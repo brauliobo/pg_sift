@@ -135,9 +135,9 @@ pub(crate) unsafe fn sift_daymask_free(b: *mut SiftDaymaskBuilder) {
     // SAFETY: `b` and its arrays were allocated in `CurrentMemoryContext`.
     unsafe {
         let br = &mut *b;
-        host_pfree(br.grans.cast());
-        host_pfree(br.payload.cast());
-        host_pfree(b.cast());
+        host_pfree(br.grans);
+        host_pfree(br.payload);
+        host_pfree(b);
     }
 }
 

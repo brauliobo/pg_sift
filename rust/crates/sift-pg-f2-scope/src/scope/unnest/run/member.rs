@@ -1,6 +1,6 @@
 //! JSON exception columns and map/member extraction helpers (`unnest/cols` split).
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::{ptr, slice};
 
@@ -79,9 +79,8 @@ pub(crate) unsafe fn json_column(
     let words = (b.n as usize).div_ceil(64);
     let w = sift_gather_width(src.r#type);
     // SAFETY: `u.jdata[i]` and `u.jvalid[i]` are allocated for `VEC_LEN`.
-    let jdata = unsafe { *u.jdata.add(i) };
     // SAFETY: `u.jvalid[i]` holds `VEC_WORDS` u64s.
-    let jvalid = unsafe { *u.jvalid.add(i) };
+    let (jdata, jvalid) = unsafe { (*u.jdata.add(i), *u.jvalid.add(i)) };
     // SAFETY: valid buffers.
     unsafe {
         ptr::copy_nonoverlapping(
@@ -111,7 +110,7 @@ pub(crate) unsafe fn json_column(
             bits &= bits - 1;
             let r = (wd * 64 + bit) as u16;
             let mut plen = 0u32;
-            let mut pay: *const c_char = ptr::null();
+            let mut pay = ptr::null();
             // SAFETY: reads exception payload directly via Rust `sift_r3_rs_pull_payload`.
             crate::try_status!(unsafe {
                 sift_r3_rs_pull_payload(u.pull, pcol_i, r, &mut plen, &mut pay, err)
@@ -119,7 +118,7 @@ pub(crate) unsafe fn json_column(
             let mut res = UN_JX_NULL;
             let mut ival = 0i64;
             let mut fval = 0.0f64;
-            let mut tptr: *const c_char = ptr::null();
+            let mut tptr = ptr::null();
             let mut tlen = 0u32;
             if !pay.is_null() && !held_i {
                 // SAFETY: parses JSON exception payload under `SIFT_HOST_TRY`.
@@ -210,7 +209,7 @@ pub(crate) unsafe fn json_raise_col(
     // SAFETY: `i < u.ncols`.
     let pcol_i = unsafe { *u.pcol.add(i) };
     let mut plen = 0u32;
-    let mut pay: *const c_char = ptr::null();
+    let mut pay = ptr::null();
     // SAFETY: fetches exception payload via Rust `sift_r3_rs_pull_payload`.
     crate::try_status!(unsafe {
         sift_r3_rs_pull_payload(u.pull, pcol_i, r as u16, &mut plen, &mut pay, err)
@@ -221,7 +220,7 @@ pub(crate) unsafe fn json_raise_col(
     let mut res = UN_JX_NULL;
     let mut ival = 0i64;
     let mut fval = 0.0f64;
-    let mut tptr: *const c_char = ptr::null();
+    let mut tptr = ptr::null();
     let mut tlen = 0u32;
     // SAFETY: checks whether payload raises under `SIFT_HOST_TRY`.
     crate::try_status!(unsafe {
@@ -269,9 +268,9 @@ pub(crate) unsafe fn member_col(
     // SAFETY: `jl < sch.ncols`.
     let cdef = unsafe { &*sch.cols.add(jl) };
     let length = cdef.kind == UN_COLK_GROUP;
-    let mut path: *mut c_void = ptr::null_mut();
-    let mut nm: *const c_void = ptr::null();
-    let mut key: *const c_char = ptr::null();
+    let mut path = ptr::null_mut();
+    let mut nm = ptr::null();
+    let mut key = ptr::null();
     let mut klen = 0i32;
     // SAFETY: extracts member path, numeric_match, and key string.
     unsafe {
@@ -416,7 +415,7 @@ unsafe fn put_member_val(
     let mut res = UN_JX_VALUE;
     let mut ival = 0i64;
     let mut fval = f;
-    let mut tptr: *const c_char = ptr::null();
+    let mut tptr = ptr::null();
     let mut tlen = 0u32;
     if number && c.cls != UN_CLS_F64 {
         // SAFETY: converts float to integer via PG helper under `SIFT_HOST_TRY`.
@@ -494,7 +493,7 @@ unsafe fn doc_member(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut pay: *const c_char = ptr::null();
+    let mut pay = ptr::null();
     let mut plen = 0u32;
     let mut found = false;
     // SAFETY: fetches document payload under `SIFT_HOST_TRY`.
@@ -667,9 +666,8 @@ pub(crate) unsafe fn member_column(
             bits &= bits - 1;
             let r = (w as u32) * 64 + bit;
             // SAFETY: `i < u.ncols`.
-            let c_copy = unsafe { *u.cols.add(i) };
             // SAFETY: `b.tid` covers `b.n`.
-            let tid = unsafe { *b.tid.add(r as usize) };
+            let (c_copy, tid) = unsafe { (*u.cols.add(i), *b.tid.add(r as usize)) };
             if c_copy.map > 0 {
                 let sidx = (u.nst + c_copy.map - 1) as usize;
                 // SAFETY: `b.elem` covers `sidx`.

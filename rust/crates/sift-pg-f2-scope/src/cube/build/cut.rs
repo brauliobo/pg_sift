@@ -238,7 +238,7 @@ pub(super) unsafe fn granule_cut(
     let mut rows_full = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
     // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
     let rows_full = unsafe { rows_full.assume_init_mut() };
-    let mut map: *const SiftScopeDictMapC = ptr::null();
+    let mut map = ptr::null();
     rows_full.want_filter =
         sp.row_filter || (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -471,7 +471,7 @@ pub(super) unsafe fn granule_cut(
         && budget >= 512 * 1024
         && fold_est <= budget / 4;
 
-    let mut folds: *mut SiftMemberFoldC = ptr::null_mut();
+    let mut folds = ptr::null_mut();
     let mut seen: *mut u32 = ptr::null_mut();
     let mut seen_gen = 0u32;
     if fold_members {
@@ -723,9 +723,9 @@ pub(super) unsafe fn granule_cut(
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        pfree(sel.cast::<c_void>());
+        pfree(sel);
         if !mset.runs.is_null() {
-            pfree(mset.runs.cast::<c_void>());
+            pfree(mset.runs);
         }
         if !mset.file.is_null() {
             sift_host_buffile_close(mset.file);

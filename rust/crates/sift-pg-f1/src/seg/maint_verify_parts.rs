@@ -150,7 +150,7 @@ pub(super) unsafe fn verify_hll(
     let wlen = unsafe {
         sift_hll_build_buf(
             def as *const SiftColDef,
-            (col as *const SiftCPaggColC).cast(),
+            core::ptr::from_ref(col).cast(),
             dict.cast(),
             want.as_mut_ptr(),
             want.len() as u32,

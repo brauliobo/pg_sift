@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
                         &mut lead_keys,
                     );
             }
-            sift_host_free(wire.cast());
+            sift_host_free(wire);
         }
         if sampled > 0 {
             out.cells = (total_cells as f64 / f64::from(sampled)) * f64::from(ng);
@@ -597,7 +597,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
         let m = &*meta.cast::<super::abi::CColMetaPageData>();
         let mut hdr = MaybeUninit::<SiftPreaggCostSynopsisHdrC>::zeroed().assume_init();
         if !sift_col_meta_tail_check_hdr(
-            (m as *const super::abi::CColMetaPageData).cast(),
+            core::ptr::from_ref(m).cast(),
             SIFT_F24_PLANNER_COST_SYNOPSIS,
             tail.cast(),
             tail_len,
@@ -739,7 +739,7 @@ unsafe fn kll_fold_part(
                     let blob =
                         sift_preagg_dist_span_read(index, pp, u64::from(off), u64::from(slen));
                     let ok = sift_kll_merge_wire(sketch.cast(), blob, slen);
-                    sift_host_free(blob.cast());
+                    sift_host_free(blob);
                     if !ok {
                         sift_host_free(gran.cells);
                         return false;
@@ -863,8 +863,8 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let mut base: *mut c_void = ptr::null_mut();
-        let mut index: *mut sift_abi::HostRel = ptr::null_mut();
+        let mut base = ptr::null_mut();
+        let mut index = ptr::null_mut();
         let mut binding_buf = [0u8; 64];
         let mut leaf: c_int = -1;
         if !sift_host_preagg_kll_open(

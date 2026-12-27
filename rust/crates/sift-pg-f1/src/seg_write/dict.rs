@@ -96,21 +96,16 @@ unsafe fn serialize_dict(
             unsafe { sift_r3_si_init(cur, &mut alt) }?;
             // SAFETY: `sift_cdict_serialize` is a Rust FFI helper.
             unsafe {
-                sift_cdict_serialize(d, pol, 0, (one as *mut StringInfoDataC).cast());
-                sift_cdict_serialize(
-                    d,
-                    pol,
-                    DICT_BLOCKS,
-                    (&mut alt as *mut StringInfoDataC).cast(),
-                );
+                sift_cdict_serialize(d, pol, 0, core::ptr::from_mut(one).cast());
+                sift_cdict_serialize(d, pol, DICT_BLOCKS, (&raw mut alt).cast());
             }
             if (alt.len as usize) <= (one.len as usize) + plan.budget {
                 plan.budget -= (alt.len as usize).max(one.len as usize) - (one.len as usize);
                 // SAFETY: replaces `one` with `alt`.
                 unsafe {
-                    si_reset((one as *mut StringInfoDataC).cast());
+                    si_reset(core::ptr::from_mut(one).cast());
                     let _ = si_append(
-                        (one as *mut StringInfoDataC).cast(),
+                        core::ptr::from_mut(one).cast(),
                         core::slice::from_raw_parts(alt.data.cast::<u8>(), alt.len as usize),
                     );
                 }
@@ -122,7 +117,7 @@ unsafe fn serialize_dict(
                 w.format = w.format.max(fmt);
             }
             // SAFETY: frees `alt` buffer.
-            unsafe { host_free(alt.data.cast()) };
+            unsafe { host_free(alt.data) };
             return Ok(());
         }
     }
@@ -148,7 +143,7 @@ unsafe fn serialize_dict(
     }
     // SAFETY: `sift_cdict_serialize` is a Rust FFI helper.
     unsafe {
-        sift_cdict_serialize(d, pol, form, (one as *mut StringInfoDataC).cast());
+        sift_cdict_serialize(d, pol, form, core::ptr::from_mut(one).cast());
     }
     if d.lz4_blocks {
         w.format = w.format.max(SIFT_COL_FORMAT_TSIG);
@@ -316,7 +311,7 @@ pub(crate) unsafe fn segw_write_dicts(
             let pos = 8 + c * 8;
             offs[pos..pos + 8].copy_from_slice(&entry_off.to_ne_bytes());
             // SAFETY: resets `one` before serializing next dict.
-            unsafe { si_reset((&mut one as *mut StringInfoDataC).cast()) };
+            unsafe { si_reset((&raw mut one).cast()) };
             // SAFETY: serializes dict `c` into `one`.
             unsafe { serialize_dict(w, c, &mut plan, &mut one) }?;
             if one.len > 0 {
@@ -330,7 +325,7 @@ pub(crate) unsafe fn segw_write_dicts(
         Ok(())
     })();
     // SAFETY: frees `one.data`.
-    unsafe { host_free(one.data.cast()) };
+    unsafe { host_free(one.data) };
     loop_res?;
 
     unsafe { sift_r3_sw_write(w.sw, offs.as_ptr().cast(), offs.len()) }?;

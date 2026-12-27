@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
         if legacy.is_null() {
             return ptr::null_mut();
         }
-        let mut upgraded: *mut c_void = ptr::null_mut();
+        let mut upgraded = ptr::null_mut();
         let mut ok = false;
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_cd_upgrade_legacy(legacy.cast(), len, &mut upgraded, &mut ok)
@@ -298,14 +298,14 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
             )
         });
         if !dv_ndead.is_null() {
-            sift_host_free(dv_ndead.cast());
+            sift_host_free(dv_ndead);
         }
         let sec = if count > 0 {
             sift_granule_state_serialize(entries, count, SIFT_GSTATE_HDR_APPLIED, len)
         } else {
             ptr::null_mut()
         };
-        sift_host_free(entries.cast());
+        sift_host_free(entries);
         sec
     }
 }

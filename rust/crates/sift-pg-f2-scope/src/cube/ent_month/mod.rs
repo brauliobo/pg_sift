@@ -242,7 +242,7 @@ unsafe fn em_release_dims(a: &mut SiftEntityMonthAccC, free_arr: bool) {
     a.dim_bytes = 0;
     if free_arr && !a.slot_dims.is_null() {
         // SAFETY: frees `a.slot_dims`.
-        unsafe { pfree(a.slot_dims.cast::<c_void>()) };
+        unsafe { pfree(a.slot_dims) };
         a.slot_dims = ptr::null_mut();
     }
 }

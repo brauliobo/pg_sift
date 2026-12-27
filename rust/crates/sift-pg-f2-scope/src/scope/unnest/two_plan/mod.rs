@@ -386,9 +386,13 @@ unsafe fn bounded_shift(
         } as usize;
         // PG Interval layout: { TimeOffset time (8); int32 day (4); int32 month (4); }
         let iv_ptr = unsafe { dr.arena.cast::<u8>().add(off) };
-        let it = unsafe { ptr::read_unaligned(iv_ptr.cast::<i64>()) };
-        let id = unsafe { ptr::read_unaligned(iv_ptr.add(8).cast::<i32>()) };
-        let im = unsafe { ptr::read_unaligned(iv_ptr.add(12).cast::<i32>()) };
+        let (it, id, im) = unsafe {
+            (
+                ptr::read_unaligned(iv_ptr.cast::<i64>()),
+                ptr::read_unaligned(iv_ptr.add(8).cast::<i32>()),
+                ptr::read_unaligned(iv_ptr.add(12).cast::<i32>()),
+            )
+        };
         let finite = it != i64::MAX && it != i64::MIN;
         if !unsafe { date_range_safe(dim, base, im, id, it, finite) } {
             return false;
@@ -456,8 +460,8 @@ pub(crate) unsafe fn two_stream_date_key(
     }) else {
         return false;
     };
-    let u_node = unsafe { sift_r3_pg_list_nth(targs, 0) };
-    let ts_arg = unsafe { sift_r3_pg_list_nth(targs, 1) };
+    let (u_node, ts_arg) =
+        unsafe { (sift_r3_pg_list_nth(targs, 0), sift_r3_pg_list_nth(targs, 1)) };
     let Some(ts_args) =
         (unsafe { as_func_call(ts_arg, pick(F_TIMESTAMPTZ_DATE, F_TIMESTAMP_DATE), 1) })
     else {
@@ -565,9 +569,13 @@ pub(crate) unsafe fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
     for i in 0..ntq {
         let tq = unsafe { sift_r3_pg_list_nth(x.test_quals, i) };
         let t = &x.test[i as usize];
-        let l0 = unsafe { sift_r3_pg_list_nth(tq, 0) };
-        let l1 = unsafe { sift_r3_pg_list_nth(tq, 1) };
-        let l2 = unsafe { sift_r3_pg_list_nth(tq, 2) };
+        let (l0, l1, l2) = unsafe {
+            (
+                sift_r3_pg_list_nth(tq, 0),
+                sift_r3_pg_list_nth(tq, 1),
+                sift_r3_pg_list_nth(tq, 2),
+            )
+        };
         if t.joined
             || t.dim >= 0
             || unsafe { t_pg_node_pred(tq, ptr::null(), 3) }
@@ -642,8 +650,7 @@ pub(crate) unsafe fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
 }
 
 pub(crate) unsafe fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool {
-    let x = unsafe { &*p.ext };
-    let y = unsafe { &*bp.ext };
+    let (x, y) = unsafe { (&*p.ext, &*bp.ext) };
     if x.ntests != y.ntests
         || x.nstreams != y.nstreams
         || !unsafe { t_pg_node_pred(x.elem_names, y.elem_names, 0) }
@@ -772,9 +779,9 @@ pub(crate) unsafe fn two_stream_arm_inner(
     {
         return SiftStatus::Ok;
     }
-    let mut ast_p: *mut CSiftAggState = ptr::null_mut();
-    let mut sub_tl: *mut c_void = ptr::null_mut();
-    let mut node_tl: *mut c_void = ptr::null_mut();
+    let mut ast_p = ptr::null_mut();
+    let mut sub_tl = ptr::null_mut();
+    let mut node_tl = ptr::null_mut();
     let mut is_unnest = false;
     if !unsafe { t_pg_arm_unwrap(node, &mut ast_p, &mut sub_tl, &mut node_tl, &mut is_unnest) } {
         return SiftStatus::Ok;
@@ -853,16 +860,14 @@ pub(crate) unsafe fn two_stream_arm_inner(
 
 pub(crate) unsafe fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
     let bs = unsafe { &*plan.base().state };
-    let b = unsafe { &*bs.sources };
-    let bp = unsafe { &*bs.spec };
+    let (b, bp) = unsafe { (&*bs.sources, &*bs.spec) };
     let br = bp.route.cast::<CSiftAggScopeRoute>();
     let b_star = !br.is_null() && unsafe { (*br).keys.is_null() };
     let base_id_col = unsafe { &*bp.key.add(plan.base().id as usize) };
     let narms = plan.arms.len();
     for a in 0..narms {
         let ast = unsafe { &*plan.arms[a].state };
-        let s = unsafe { &*ast.sources };
-        let p = unsafe { &*ast.spec };
+        let (s, p) = unsafe { (&*ast.sources, &*ast.spec) };
         let r = p.route.cast::<CSiftAggScopeRoute>();
         let s_star = !r.is_null() && unsafe { (*r).keys.is_null() };
         let sr = s_star && b_star && p.marker.is_null() && bp.marker.is_null();

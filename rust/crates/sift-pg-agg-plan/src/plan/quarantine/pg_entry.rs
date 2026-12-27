@@ -240,7 +240,7 @@ pub unsafe fn quar_host_qset_view(out: *mut CQSetView) {
     let q = unsafe { &mut *qset_get() };
     unsafe {
         *out = CQSetView {
-            raw: (q as *mut CSiftQSet).cast(),
+            raw: core::ptr::from_mut(q).cast(),
             spin_lock: (&raw mut q.lock).cast(),
             generation: &raw mut q.generation,
             dsa_state: &raw mut q.dsa_state,

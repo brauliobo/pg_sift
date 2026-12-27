@@ -360,7 +360,7 @@ unsafe fn init_one_two_jexpr(
     let mut has_exec_item = false;
     let mut nin = 0;
     let mut ridxs: [c_int; TWO_MAX_COLS] = [0; TWO_MAX_COLS];
-    let mut vars: *mut c_void = ptr::null_mut();
+    let mut vars = ptr::null_mut();
     let mut it = MaybeUninit::<CSiftAggPgItem>::zeroed();
     // SAFETY: `ctx` is valid; `sift_f2pg_two_jexpr_prep` is `F2AGG_TRY`-guarded.
     let ok = unsafe {

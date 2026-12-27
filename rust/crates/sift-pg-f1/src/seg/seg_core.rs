@@ -399,9 +399,8 @@ pub(crate) unsafe fn cseg_open_impl(
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
         let pv: *mut SegPrivC = unsafe { host_alloc(mcxt, size_of::<SegPrivC>(), 8, true) }.cast();
         // SAFETY: `seg` is valid and properly aligned per caller contract.
-        let sr = unsafe { &mut *seg };
         // SAFETY: `pv` is valid and properly aligned per caller contract.
-        let pvr = unsafe { &mut *pv };
+        let (sr, pvr) = unsafe { (&mut *seg, &mut *pv) };
         sr.index = index;
         sr.entry = er;
         sr.mcxt = mcxt;
@@ -666,9 +665,8 @@ pub(crate) unsafe fn cseg_unit_fill_impl(
     // SAFETY: `seg`, `seg.priv_ptr`, `seg.sbdir` are valid.
     let s = unsafe { &*seg };
     // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let pv = unsafe { &*s.priv_ptr };
     // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
-    let r = unsafe { &*s.sbdir.add(u as usize) };
+    let (pv, r) = unsafe { (&*s.priv_ptr, &*s.sbdir.add(u as usize)) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
     let stream_off = unsafe { seg_sec_ref(s, SIFT_SEC_POSTINGS).off } + r.off + u64::from(off);
     // SAFETY: reads chunk bytes into `unitbuf + off` and zeroes tail pad.

@@ -61,7 +61,7 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
     // SAFETY: `page` points to an 8192-byte column-delta page; outputs are writable.
     unsafe {
         let (_, mut it) = init_page_recs(page, false);
-        let mut rec_ptr: *const u8 = ptr::null();
+        let mut rec_ptr = ptr::null();
         let mut h = SiftColDeltaEntryHdr::default();
         if idx == 0 {
             for _ in 0..skip {
@@ -162,7 +162,7 @@ pub unsafe fn sift_rs_cdp_scan_page_postings(
     // SAFETY: iterates validated column-delta page records.
     unsafe {
         let (_, mut it) = init_page_recs(page, true);
-        let mut rec_ptr: *const u8 = ptr::null();
+        let mut rec_ptr = ptr::null();
         let mut h = SiftColDeltaEntryHdr::default();
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
             let mut mv = crate::types::CSiftColDeltaMove::default();
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_cdp_visit_page(
         }
         let target = &mut *t;
         let mut stats = CVisitPageStats::default();
-        let mut rec_ptr: *const u8 = ptr::null();
+        let mut rec_ptr = ptr::null();
         let mut h = SiftColDeltaEntryHdr::default();
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
             let mut mv = crate::types::CSiftColDeltaMove::default();

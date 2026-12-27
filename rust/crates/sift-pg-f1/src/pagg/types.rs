@@ -649,9 +649,8 @@ pub unsafe extern "C" fn sift_cdsets_leaves(
         return -1;
     }
     // SAFETY: caller guarantees valid `s` and `b[0..len]`.
-    let sr = unsafe { &*s };
     // SAFETY: `b` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(b, len as usize) };
+    let (sr, raw) = unsafe { (&*s, slice::from_raw_parts(b, len as usize)) };
     let nleaf = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
     let nmonths = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
     let cal_id = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);

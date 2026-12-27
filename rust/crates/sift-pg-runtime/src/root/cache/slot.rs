@@ -101,9 +101,8 @@ pub unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
         return;
     }
     // SAFETY: caller guarantees `c` and `s` are valid.
-    let cache = unsafe { &mut *c };
     // SAFETY: caller guarantees `s` is valid.
-    let slot = unsafe { &mut *s };
+    let (cache, slot) = unsafe { (&mut *c, &mut *s) };
     if !slot.in_use {
         return;
     }

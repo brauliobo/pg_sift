@@ -17,12 +17,10 @@ use crate::f2::manifest::col_delta_core::stage::sift_col_delta_stage_part_bytes;
 use crate::f2::manifest::col_delta_diff::{CSiftF2DiffResult, sift_f2_col_delta_admit_index};
 use crate::f2::manifest::col_delta_idx::{sift_cdi_prepare, sift_cdi_time_flags};
 use crate::f2::manifest::col_delta_types::{
-    CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaStage, CSiftColDeltaTarget,
-    SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR, SIFT_COL_DELTA_MAX_REC_BYTES,
+    CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaTarget, SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR,
+    SIFT_COL_DELTA_MAX_REC_BYTES,
 };
-use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::remap::{remap_lookup_impl, remap_own_end};
 use crate::f2::storage::col_delta::{
     CD_MAX_PAGES, CD_PAGE_ROOM, CD_STAGE_BYTES, CF2KeyRange, CPlanSnapshotPrefix,
@@ -189,7 +187,7 @@ unsafe fn staged_move_find(
     tid: u64,
     anchor_out: &mut u64,
 ) -> Result<bool, SiftError> {
-    let mut cd: *const CSiftColDeltaStage = ptr::null();
+    let mut cd = ptr::null();
     // SAFETY: reads `st->host_stage`.
     unsafe {
         sift_cd_pg_stage_fields(
@@ -481,7 +479,7 @@ unsafe fn stage_update_impl(
     index_unchanged: bool,
 ) -> Result<bool, SiftError> {
     let mut index = ptr::null_mut();
-    let mut range: *const CF2KeyRange = ptr::null();
+    let mut range = ptr::null();
     // SAFETY: reads `env->f`, `env->index`, `env->range`.
     let f_ptr = unsafe { sift_cd_pg_diff_env_info(env, &mut index, &mut range) };
     let (mut new_tid, mut xid, mut cmax, mut is_sub, mut skip) = (0u64, 0u32, 0u32, false, false);
@@ -513,7 +511,7 @@ unsafe fn stage_update_impl(
     }
     let mut is_unique = false;
     let mut nkey_atts = 0i32;
-    let mut schema: *const CSiftColSchema = ptr::null();
+    let mut schema = ptr::null();
     // SAFETY: checks unique key overlap.
     unsafe {
         sift_cd_pg_rel_info(
@@ -668,7 +666,7 @@ unsafe fn stage_update_impl(
     } else {
         0
     };
-    let mut host_stage: *const CSiftColDeltaStage = ptr::null();
+    let mut host_stage = ptr::null();
     // SAFETY: reads `st->host_stage`.
     unsafe {
         sift_cd_pg_stage_fields(
@@ -808,7 +806,7 @@ pub unsafe extern "C" fn sift_cdi_stage_update(
     index_unchanged: bool,
 ) -> bool {
     let mut index = ptr::null_mut();
-    let mut range: *const CF2KeyRange = ptr::null();
+    let mut range = ptr::null();
     // SAFETY: reads `env->index`.
     unsafe { sift_cd_pg_diff_env_info(env, &mut index, &mut range) };
     run_pg_out(index.cast(), false, || {

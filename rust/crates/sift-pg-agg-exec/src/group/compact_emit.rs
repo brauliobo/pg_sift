@@ -258,18 +258,18 @@ pub unsafe extern "C" fn group_compact_free(set_raw: *mut c_void) {
             sift_host_free(c.emit_acc);
         }
         if !c.code_id.is_null() {
-            sift_host_free(c.code_id.cast());
+            sift_host_free(c.code_id);
         }
         if !c.code_ent.is_null() {
-            sift_host_free(c.code_ent.cast());
+            sift_host_free(c.code_ent);
         }
         if !c.rowk.is_null() {
-            sift_host_free(c.rowk.cast());
+            sift_host_free(c.rowk);
         }
         if !c.word.is_null() {
-            sift_host_free(c.word.cast());
+            sift_host_free(c.word);
         }
-        sift_host_free(c_ptr.cast());
+        sift_host_free(c_ptr);
     }
     set.cmp = ptr::null_mut();
 }

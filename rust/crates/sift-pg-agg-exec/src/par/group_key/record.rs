@@ -42,9 +42,8 @@ pub unsafe extern "C" fn pgk_batch_bytes(
     strbytes: *mut usize,
 ) -> u64 {
     // SAFETY: `sp` is valid.
-    let s = unsafe { &*sp };
     // SAFETY: `b` is valid.
-    let batch = unsafe { &*b };
+    let (s, batch) = unsafe { (&*sp, &*b) };
     let base_rec = if s.strs != 0 {
         8 * (u64::from(s.nk) + u64::from(s.nsum))
     } else {
@@ -193,11 +192,9 @@ pub unsafe extern "C" fn pgk_put(
     r: *const CSiftParGroupRow,
 ) -> bool {
     // SAFETY: `c` is valid.
-    let t = unsafe { &*c };
     // SAFETY: `sp` is valid.
-    let spec = unsafe { &*sp };
     // SAFETY: `r` is valid.
-    let row = unsafe { &*r };
+    let (t, spec, row) = unsafe { (&*c, &*sp, &*r) };
     let mut h32 = [0u32; 32];
     let h = if spec.strs == 0 {
         // SAFETY: hashes integer key words.
@@ -243,9 +240,8 @@ pub unsafe extern "C" fn pgk_put_to(
     r: *const CSiftParGroupRow,
 ) -> bool {
     // SAFETY: `sp` is valid.
-    let spec = unsafe { &*sp };
     // SAFETY: `r` is valid.
-    let row = unsafe { &*r };
+    let (spec, row) = unsafe { (&*sp, &*r) };
     let h32 = [0u32; 32];
     if spec.strs != 0 {
         // SAFETY: writes mixed record to `part`.
@@ -268,9 +264,8 @@ pub unsafe extern "C" fn pgk_parse(
     h32: *mut u32,
 ) -> u32 {
     // SAFETY: `sp` is valid.
-    let spec = unsafe { &*sp };
     // SAFETY: `r` is valid.
-    let row = unsafe { &mut *r };
+    let (spec, row) = unsafe { (&*sp, &mut *r) };
     let mut q = b;
     for j in 0..spec.nk as usize {
         let mut x_b = [0u8; 8];

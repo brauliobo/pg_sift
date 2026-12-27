@@ -717,9 +717,8 @@ pub(crate) unsafe fn wide_dict_upsert(
         b.dcache = p.cast();
     }
     // SAFETY: `b.dcache` and `ht` are valid.
-    let dc = unsafe { &mut *b.dcache };
     // SAFETY: `ht` is valid.
-    let htr = unsafe { &*ht };
+    let (dc, htr) = unsafe { (&mut *b.dcache, &*ht) };
     let mut reset = dc.epoch == 0
         || dc.ht != ht.cast_const()
         || dc.ht_gen != htr.gen_id

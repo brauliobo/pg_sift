@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_pg_part_swap_read_page(
     saved_rp: &mut *mut c_void,
     saved_mask: &mut u8,
 ) {
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     let mut a_u2: u64 = 0;
     unsafe {
         super::pg_reads::sift_f2s_pg_part_set_read_page_part_swap_read_page(
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_pg_w5a_pdel_may_hit_part(
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_cdi_changes(cd: *const c_void, g: u32) -> *const c_void {
-    let mut a_p1: *mut c_void = core::ptr::null_mut();
+    let mut a_p1 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_changes(cd.cast_mut(), u64::from(g), &raw mut a_p1) as usize
             as *const c_void
@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_pg_w6b_sfs_attach(sfs: *mut c_void, seg: *mut c_void) 
     unsafe { super::pg_reads::sift_f2s_pg_shared_file_set_attach(sfs, seg) };
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_shm_cached() -> *mut c_void {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_w6a_bridge_payload(&raw mut a_p0);
         a_p0

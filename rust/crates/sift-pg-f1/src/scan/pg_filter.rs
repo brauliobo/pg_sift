@@ -79,7 +79,7 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
         let cr = unsafe { &*c };
         let nw = chr.n.div_ceil(64) as usize;
         let cur = unsafe { sift_cpg_mcxt_current() };
-        let mut off: *mut u32 = ptr::null_mut();
+        let mut off = ptr::null_mut();
         let bytes: *mut c_char = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_rs_cchunk_strs(ch, cur, &mut off, output, err)
         })?;
@@ -133,8 +133,7 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                     let drop_row = if is_nul {
                         true
                     } else {
-                        let o0 = unsafe { *off.add(r as usize) };
-                        let o1 = unsafe { *off.add(r as usize + 1) };
+                        let (o0, o1) = unsafe { (*off.add(r as usize), *off.add(r as usize + 1)) };
                         let holds = unsafe {
                             sift_like_shape_holds(
                                 shape,
@@ -505,8 +504,7 @@ pub(crate) unsafe fn load_stored_pg_try(
                 })?;
                 unsafe { *pw_p = p.cast() };
             }
-            let ul = unsafe { *units_loaded };
-            let pw = unsafe { *pw_p };
+            let (ul, pw) = unsafe { (*units_loaded, *pw_p) };
             for col in 0..ncols {
                 unsafe { *pw.add(col) = *chunk_units.add(col) == ul };
             }

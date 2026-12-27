@@ -238,7 +238,7 @@ where
     }
     let wt = wa.p1;
     f(wt, err)?;
-    let mut ma = pg_leaf!(TestRelation; n0: 11, p1: index.cast(), p0: wt);
+    let mut ma = pg_leaf!(TestRelation; n0: 11, p1: index, p0: wt);
     crate::crt::test_pg::checked(unsafe { ma.call(err) })?;
     let mut fa = StoreLock::default();
     fa.n0 = 9;
@@ -257,7 +257,7 @@ pub(crate) fn run_test_ambuild(
     let mut heap_tuples = 0.0f64;
     let mut entries = Vec::new();
     wt_begin_meta_finish(index, SIFT_WRITE_BULK as u32, err, |wt, eb| {
-        let mut ba = pg_leaf!(TestRelation; n0: 17, p3: ptr::from_mut(&mut bs).cast(), p2: info, p1: index.cast(), p0: heap.cast());
+        let mut ba = pg_leaf!(TestRelation; n0: 17, p3: ptr::from_mut(&mut bs), p2: info, p1: index, p0: heap);
         crate::crt::test_pg::checked(unsafe { ba.call(eb) })?;
         heap_tuples = ba.i0 as f64;
         let n = bs.vals.len().min(SIFT_DIR_WIDE_MAX);

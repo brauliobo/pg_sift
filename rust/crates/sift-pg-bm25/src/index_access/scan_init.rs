@@ -59,7 +59,11 @@ unsafe fn attr_get_rs(a: &CSiftAttrBlock, pg: usize, slot: usize, v: &mut i64) -
     }
     if a.width == c_int::from(SIFT_ATTR_RAW) {
         unsafe {
-            ptr::copy_nonoverlapping(a.row[pg].add(slot * 8), (v as *mut i64).cast::<u8>(), 8);
+            ptr::copy_nonoverlapping(
+                a.row[pg].add(slot * 8),
+                core::ptr::from_mut(v).cast::<u8>(),
+                8,
+            );
             return *a.row[pg].add((a.nslots[pg] as usize) * 8 + slot);
         }
     }

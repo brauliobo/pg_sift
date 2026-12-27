@@ -7,7 +7,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::pg_syms::{
@@ -122,7 +121,7 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
             return;
         }
         let mut eb = SiftErrBuf::default();
-        let mut ia_p0: *mut c_void = core::ptr::null_mut();
+        let mut ia_p0 = core::ptr::null_mut();
         let mut ia_ret: u64 = 0;
         if pg::sift_crt_pg_invalidations(&mut ia_p0, &mut ia_ret, &mut eb) != SiftStatus::Ok
             || ia_ret == 0
@@ -195,7 +194,7 @@ pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
     // SAFETY: drops or invalidates SHM manifest entries for pending SMGR deletes.
     unsafe {
         if ev == XACT_EVENT_PRE_COMMIT || ev == XACT_EVENT_PRE_PREPARE {
-            let mut files: *mut CRelFileLocator = ptr::null_mut();
+            let mut files = ptr::null_mut();
             let n = smgrGetPendingDeletes(true, &mut files);
             if n == 0 {
                 return;
@@ -220,7 +219,7 @@ pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
         if ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PARALLEL_ABORT {
             return;
         }
-        let mut files: *mut CRelFileLocator = ptr::null_mut();
+        let mut files = ptr::null_mut();
         let n = smgrGetPendingDeletes(false, &mut files);
         if n > 0 && !files.is_null() {
             for i in 0..(n as usize) {
@@ -274,7 +273,7 @@ pub(crate) unsafe extern "C" fn object_access(
         }
         let cat = &*sift_catalog();
         let mut eb = SiftErrBuf::default();
-        let mut la_p0: *mut c_void = core::ptr::null_mut();
+        let mut la_p0 = core::ptr::null_mut();
         let mut la_ret: u64 = 0;
         let mut la_u1: u64 = 0;
         let mut la_u2: u64 = 0;
@@ -338,7 +337,7 @@ pub(crate) unsafe extern "C" fn object_access(
             return;
         }
         CommandCounterIncrement();
-        let mut la2_p0: *mut c_void = core::ptr::null_mut();
+        let mut la2_p0 = core::ptr::null_mut();
         let mut la2_ret: u64 = 0;
         let mut la2_u1: u64 = 0;
         let mut la2_u2: u64 = 0;
@@ -382,7 +381,7 @@ pub(crate) unsafe extern "C" fn object_access(
         let idx = oa_ret as usize as *mut c_void;
         let mut ma_u0: u64 = 0;
         let mut ma_ret: u64 = 0;
-        let mut ma_p1: *mut c_void = core::ptr::null_mut();
+        let mut ma_p1 = core::ptr::null_mut();
         let mut ma_p2: *mut c_void = before;
         let enabled = pg::sift_crt_pg_index_options(
             idx,

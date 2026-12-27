@@ -143,9 +143,13 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
     frag_out: *mut [u16; 2],
 ) -> i32 {
     // SAFETY: `page` is 8 KiB, `before` has `headlen` bytes, `extra` has `extra_len` bytes.
-    let pg = unsafe { slice::from_raw_parts(page, SIFT_BLCKSZ) };
     // SAFETY: `before` has `headlen` bytes.
-    let bef = unsafe { slice::from_raw_parts(before, headlen) };
+    let (pg, bef) = unsafe {
+        (
+            slice::from_raw_parts(page, SIFT_BLCKSZ),
+            slice::from_raw_parts(before, headlen),
+        )
+    };
 
     fn delta(
         after: &[u8],
@@ -232,7 +236,7 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
     }
     v.push(header);
     // SAFETY: frees caller's `blks` (matches C contract of `sift_blocks_to_extents`).
-    unsafe { pg_free(blks.cast::<c_void>()) };
+    unsafe { pg_free(blks) };
     v.sort_unstable();
     let mut exts: Vec<CSiftExtent> = Vec::with_capacity(v.len());
     for blk in v {

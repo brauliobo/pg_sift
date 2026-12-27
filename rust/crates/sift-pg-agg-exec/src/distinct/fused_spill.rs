@@ -23,7 +23,6 @@ use crate::c_host::sift_host_hash_bytes_ext;
 use crate::host::{
     sift_bsort_bytes_cmp, sift_rs_bsort_begin_raw, sift_rs_bsort_finish, sift_rs_bsort_put_bytes,
 };
-use crate::shared::plan_order_bsort::CSiftBlockSort;
 
 use crate::shared::exec::CSiftAggBudget;
 use crate::shared::exec_consts::SIFT_AMEM_COUNT;
@@ -424,7 +423,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
         drop(tab);
         // SAFETY: rewinds `part`.
         unsafe { spill_rewind(fs.spill, part) }?;
-        let mut sort_raw: *mut CSiftBlockSort = ptr::null_mut();
+        let mut sort_raw = ptr::null_mut();
         // SAFETY: initializes bounded external sort over `fs.cx`.
         unsafe {
             crate::guard::host_try(|err| {

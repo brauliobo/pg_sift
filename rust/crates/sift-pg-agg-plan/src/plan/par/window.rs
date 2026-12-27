@@ -52,11 +52,7 @@ pub unsafe fn sift_rs_par_win_cell_of(
         let narrow = v as i32;
         // SAFETY: `cell_out` is 8 bytes, `narrow` is 4 bytes.
         unsafe {
-            ptr::copy_nonoverlapping(
-                (&narrow as *const i32).cast::<u8>(),
-                cell_out.cast::<u8>(),
-                4,
-            )
+            ptr::copy_nonoverlapping((&raw const narrow).cast::<u8>(), cell_out.cast::<u8>(), 4)
         };
     } else {
         // SAFETY: `cell_out` is valid.

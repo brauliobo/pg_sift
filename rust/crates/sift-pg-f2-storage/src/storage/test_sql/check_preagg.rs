@@ -261,7 +261,7 @@ where
         }
         for cb in &cells[..ncubes] {
             if !cb.data.is_null() {
-                pg_free(cb.data.cast());
+                pg_free(cb.data);
             }
         }
     }
@@ -561,12 +561,12 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
         }
         if !cells[k].data.is_null() {
             // SAFETY: free unpacked cell buffer.
-            unsafe { pg_free(cells[k].data.cast()) };
+            unsafe { pg_free(cells[k].data) };
         }
     }
     if !ldist_buf.data.is_null() {
         // SAFETY: free temporary sketch buffer.
-        unsafe { pg_free(ldist_buf.data.cast()) };
+        unsafe { pg_free(ldist_buf.data) };
     }
     out.extend_from_slice(&ldist_vec);
     Ok((out, old_ver, new_ver))
@@ -600,11 +600,11 @@ pub(super) fn preagg_wire_op(
                         // SAFETY: `CSiftPreaggSecHdr` is POD.
                         let ver = unsafe { (*ptr.cast::<CSiftPreaggSecHdr>()).version };
                         // SAFETY: free section bytes.
-                        unsafe { pg_free(ptr.cast()) };
+                        unsafe { pg_free(ptr) };
                         return Ok(Some(format!("v{ver}")));
                     }
                     // SAFETY: free section bytes.
-                    unsafe { pg_free(ptr.cast()) };
+                    unsafe { pg_free(ptr) };
                 }
             }
             return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
@@ -650,7 +650,7 @@ pub(super) fn preagg_wire_op(
                     Some((ptr, len)) => {
                         // SAFETY: copy section bytes and free PG buffer.
                         let v = unsafe { slice::from_raw_parts(ptr, len as usize) }.to_vec();
-                        unsafe { pg_free(ptr.cast()) };
+                        unsafe { pg_free(ptr) };
                         v
                     }
                     None => Vec::new(),
@@ -719,13 +719,13 @@ pub(super) fn preagg_wire_op(
         };
         if (len as usize) < size_of::<CSiftPreaggSecHdr>() {
             // SAFETY: free section bytes.
-            unsafe { pg_free(ptr.cast()) };
+            unsafe { pg_free(ptr) };
             return Err(err_msg("the first part has no SEC_PREAGG section"));
         }
         // SAFETY: `CSiftPreaggSecHdr` is POD.
         let ver = unsafe { (*ptr.cast::<CSiftPreaggSecHdr>()).version };
         // SAFETY: free section bytes.
-        unsafe { pg_free(ptr.cast()) };
+        unsafe { pg_free(ptr) };
         return Ok(Some(format!("v{ver}")));
     }
     Ok(None)

@@ -78,13 +78,21 @@ pub unsafe fn sift_f2_pull_empty_children(p: *mut c_void, g: c_int) {
     // SAFETY: reads `p->spec.group[g]`, `p->grp[g]`, `p->gcx`.
     let spec = unsafe { pull_spec(p) };
     // SAFETY: `gu` indexes `spec.group`.
-    let sg = unsafe { &*spec.group.add(gu) };
     // SAFETY: reads `p->grp[g]`.
-    let grp_arr = unsafe { pull_field::<*mut CPullGroup>(p, OFF_GRP) };
+    let (sg, grp_arr) = unsafe {
+        (
+            &*spec.group.add(gu),
+            pull_field::<*mut CPullGroup>(p, OFF_GRP),
+        )
+    };
     // SAFETY: `gu` indexes `grp_arr`.
-    let gr = unsafe { &mut *grp_arr.add(gu) };
     // SAFETY: reads `p->gcx`.
-    let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
+    let (gr, gcx) = unsafe {
+        (
+            &mut *grp_arr.add(gu),
+            pull_field::<*mut HostMemCtx>(p, OFF_GCX),
+        )
+    };
 
     for c in 0..sg.nchild.max(0) as usize {
         let pc = sg.child[c];
@@ -117,11 +125,15 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
     // SAFETY: reads `p->grp[g]`, `p->gcx`, `p->gcx_gen`.
     let grp_arr = unsafe { pull_field::<*mut CPullGroup>(p, OFF_GRP) };
     // SAFETY: `gu` indexes `grp_arr`.
-    let gr = unsafe { &mut *grp_arr.add(gu) };
     // SAFETY: reads `p->gcx`.
-    let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     // SAFETY: reads `p->gcx_gen`.
-    let gcx_gen = unsafe { pull_field::<u64>(p, OFF_GCX_GEN) };
+    let (gr, gcx, gcx_gen) = unsafe {
+        (
+            &mut *grp_arr.add(gu),
+            pull_field::<*mut HostMemCtx>(p, OFF_GCX),
+            pull_field::<u64>(p, OFF_GCX_GEN),
+        )
+    };
     let n = gr.n_elems;
 
     let mut run_elems = 0u32;
@@ -276,7 +288,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
             let mut at = run[0];
             while at < run[1] {
                 let cnt = (run[1] - at).min(VEC_LEN as u32) as u16;
-                let mut exc_mask: *const u64 = ptr::null();
+                let mut exc_mask = ptr::null();
                 unsafe {
                     sift_f2as_pg_vec_cursor_decode(
                         ccur,
@@ -332,9 +344,13 @@ unsafe fn decode_child_kinds(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
     // SAFETY: reads `p->spec.group[g]` and `p->grp[g]`.
     let spec = unsafe { pull_spec(p) };
     // SAFETY: `gu` indexes `spec.group`.
-    let sg = unsafe { &*spec.group.add(gu) };
     // SAFETY: reads `p->grp[g]`.
-    let grp_arr = unsafe { pull_field::<*mut CPullGroup>(p, OFF_GRP) };
+    let (sg, grp_arr) = unsafe {
+        (
+            &*spec.group.add(gu),
+            pull_field::<*mut CPullGroup>(p, OFF_GRP),
+        )
+    };
     // SAFETY: `gu` indexes `grp_arr`.
     let gr = unsafe { &mut *grp_arr.add(gu) };
     let n = gr.n_elems as usize;
@@ -439,9 +455,13 @@ pub(crate) unsafe fn pull_decode_children_impl(p: *mut c_void, g: c_int, err: *m
 /// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_decode_groups_impl(p: *mut c_void, err: *mut SiftErrBuf) {
     let spec = unsafe { pull_spec(p) };
-    let grp_arr = unsafe { pull_field::<*mut CPullGroup>(p, OFF_GRP) };
-    let chunks = unsafe { pull_field::<*mut c_int>(p, OFF_CHUNKS) };
-    let p_n = unsafe { pull_field::<u32>(p, OFF_N) };
+    let (grp_arr, chunks, p_n) = unsafe {
+        (
+            pull_field::<*mut CPullGroup>(p, OFF_GRP),
+            pull_field::<*mut c_int>(p, OFF_CHUNKS),
+            pull_field::<u32>(p, OFF_N),
+        )
+    };
 
     let mut nc = 0i32;
     for (g, gr) in unsafe { sift_pg_base::guard::opt_slice(grp_arr, spec.ngroups.max(0) as usize) }
@@ -464,8 +484,7 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut c_void, err: *mut SiftErrBu
     }
     for g in 0..spec.ngroups.max(0) {
         let gu = g as usize;
-        let gr = unsafe { &mut *grp_arr.add(gu) };
-        let sg = unsafe { &*spec.group.add(gu) };
+        let (gr, sg) = unsafe { (&mut *grp_arr.add(gu), &*spec.group.add(gu)) };
         if gr.has_layout && sg.image == 0 && gr.n_elems > 0 && gr.nruns == 0 && sg.nchild > 0 {
             unsafe { pull_stat_add(p, STAT_CHILD_STREAMS_SKIPPED, 1) };
             let offs = unsafe {
@@ -510,10 +529,14 @@ pub(crate) unsafe fn pull_read_slab_impl(
     let ncols = unsafe { (*f).ncols }.max(1) as usize;
     let mut want = vec![false; ncols];
     unsafe { crate::sink::patch::mark_spec_col_mask_leaves(p, &mut want) };
-    let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
-    let e = unsafe { pull_field::<*const CSiftPartitionEntry>(p, OFF_E) };
-    let l0_head = unsafe { pull_field::<u32>(p, OFF_L0_HEAD) };
-    let snap = unsafe { pull_field::<*mut c_void>(p, OFF_SNAP) };
+    let (index, e, l0_head, snap) = unsafe {
+        (
+            pull_field::<*mut c_void>(p, OFF_INDEX),
+            pull_field::<*const CSiftPartitionEntry>(p, OFF_E),
+            pull_field::<u32>(p, OFF_L0_HEAD),
+            pull_field::<*mut c_void>(p, OFF_SNAP),
+        )
+    };
     let rb_ptr = unsafe { pull_field_mut::<*mut CSiftRowBuf>(p, OFF_RB) };
     unsafe {
         sift_f2as_pg_l0_slab_read(
@@ -556,8 +579,7 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
     let ahead_at_ptr = unsafe { pull_field_mut::<c_int>(p, OFF_AHEAD_AT) };
     let ahead_arr = unsafe { pull_field_mut::<u32>(p, OFF_AHEAD) };
     let spec = unsafe { pull_spec(p) };
-    let prune = unsafe { p.byte_add(OFF_PRUNE) };
-    let stats = unsafe { p.byte_add(OFF_STATS) };
+    let (prune, stats) = unsafe { (p.byte_add(OFF_PRUNE), p.byte_add(OFF_STATS)) };
 
     if unsafe { *ahead_at_ptr == *ahead_n_ptr } {
         unsafe {

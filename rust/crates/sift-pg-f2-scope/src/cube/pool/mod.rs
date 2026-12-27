@@ -377,7 +377,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
             }
             // SAFETY: switches to `pr.mcxt` to create spill BufFile.
             let old = unsafe { sift_f2a_mcxt_switch(pr.mcxt) };
-            let mut f: *mut HostBufFile = ptr::null_mut();
+            let mut f = ptr::null_mut();
             // SAFETY: creates temp BufFile.
             let st = unsafe { sift_host_buffile_create_temp(false, &mut f, err) };
             if !st.is_ok() {
@@ -416,7 +416,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
             }
             if !keep_prefix {
                 // SAFETY: frees the inline buffer, which the spill never owned.
-                unsafe { pfree(inline.data.cast::<c_void>()) };
+                unsafe { pfree(inline.data) };
             }
             if !pr.spill.owns_prefix {
                 // SAFETY: releases the shared budget of the freed buffer.
@@ -529,7 +529,7 @@ pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
     }
     // SAFETY: frees scratch buffer and restores context.
     unsafe {
-        pfree(buf.cast::<c_void>());
+        pfree(buf);
         sift_f2a_mcxt_switch(old);
     }
     if status.is_ok() {

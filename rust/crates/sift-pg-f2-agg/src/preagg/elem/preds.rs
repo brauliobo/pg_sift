@@ -206,11 +206,9 @@ pub(crate) unsafe fn dim_passes_inner(
     }
     let dim = d as usize;
     // SAFETY: `cd`, `grp`, `p` are non-null.
-    let cdr = unsafe { &*cd };
     // SAFETY: `grp` is non-null.
-    let gr = unsafe { &*grp };
     // SAFETY: `p` is non-null.
-    let pr = unsafe { &*p };
+    let (cdr, gr, pr) = unsafe { (&*cd, &*grp, &*p) };
     let kind = cdr.dim_kind[dim];
     let is_null = if kind == SIFT_PDIM_NULLFLAG {
         gr.keys[dim] == 0
@@ -323,9 +321,8 @@ unsafe fn classify_pred(
     rec: &mut *mut c_void,
 ) -> u8 {
     // SAFETY: `o` and `p` are valid.
-    let or = unsafe { &*o };
     // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
+    let (or, pr) = unsafe { (&*o, &*p) };
     // SAFETY: `pr.col` indexes `or.phys`.
     let phys = unsafe { or.offer_leaf(pr.col) };
 
@@ -432,9 +429,13 @@ unsafe fn classify_pred(
         // SAFETY: non-throwing accessor for `or.gd->nrows`.
         let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
         // SAFETY: `or.schema.cols[pr.col]` and `zs[or.g]` are valid.
-        let d = unsafe { (*or.schema).cols.add(pr.col as usize) };
         // SAFETY: `or.g` indexes `zs`.
-        let zg = unsafe { zs.add(or.g as usize) };
+        let (d, zg) = unsafe {
+            (
+                (*or.schema).cols.add(pr.col as usize),
+                zs.add(or.g as usize),
+            )
+        };
         // SAFETY: calls Rust `sift_f2_zone_verdict`.
         if unsafe { sift_f2_zone_verdict(d, p, zg, nrows, exc, ps.cast()) } == ZoneVerdict::ZAll {
             return SIFT_PPRED_ZONE;
@@ -515,9 +516,8 @@ unsafe fn find_partial_month_dim(
         }
     }
     // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
     // SAFETY: `pr.col` indexes `o.schema.cols`.
-    let def = unsafe { (*o.schema).cols.add(pr.col as usize) };
+    let (cdr, def) = unsafe { (&*cd, (*o.schema).cols.add(pr.col as usize)) };
     for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
         if c_int::from(cdr.dim_leaf[d]) == phys {
             // SAFETY: `def` and `p` are valid.
@@ -574,8 +574,8 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
         }
     }
 
-    let mut hdr: *const c_void = ptr::null();
-    let mut rec: *mut c_void = ptr::null_mut();
+    let mut hdr = ptr::null();
+    let mut rec = ptr::null_mut();
     let mut res = SIFT_PPASS_FULL;
     let mut mdim = -1i32;
     let mut dleaf = -1i32;
@@ -688,16 +688,15 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
         return false;
     }
     // SAFETY: `o` and `pb` are non-null.
-    let or = unsafe { &*o };
     // SAFETY: `pb` is non-null.
-    let pbr = unsafe { &mut *pb };
+    let (or, pbr) = unsafe { (&*o, &mut *pb) };
     if or.gd.is_null() || !or.phys.is_null() || or.rows_pass || pbr.pred_class.is_null() {
         return false;
     }
 
     let mut dir: *const c_void = ptr::null();
     let mut hdr: *const c_void = ptr::null();
-    let mut rec: *mut c_void = ptr::null_mut();
+    let mut rec = ptr::null_mut();
     let mut unusable = false;
     // SAFETY: non-throwing accessor.
     let ng = unsafe { crate::abi_readers::desc_ngranules(or.desc.cast()) };
@@ -745,9 +744,8 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
         }
         if !pbr.pred_zones.is_null() && !pbr.pred_zones_done.is_null() {
             // SAFETY: `k < npred`.
-            let cur_z = unsafe { *pbr.pred_zones.add(k) };
-            // SAFETY: `k < npred`.
-            let cur_done = unsafe { *pbr.pred_zones_done.add(k) };
+            let (cur_z, cur_done) =
+                unsafe { (*pbr.pred_zones.add(k), *pbr.pred_zones_done.add(k)) };
             if cur_z.is_null() && !cur_done {
                 // SAFETY: PG_TRY-guarded C hook reads zones.
                 let zs = unsafe { crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys) };

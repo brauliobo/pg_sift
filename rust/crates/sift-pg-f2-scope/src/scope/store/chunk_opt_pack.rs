@@ -50,7 +50,7 @@ fn load_old_opt_ents(
     old_blob_len: u64,
 ) -> Result<Vec<CScopeOptSubEntry>, SiftError> {
     let mut old_cnt = 0u32;
-    let mut old_ptr: *mut CScopeOptSubEntry = ptr::null_mut();
+    let mut old_ptr = ptr::null_mut();
     unsafe {
         sift_rs_f2b_opt_read_old_ents(
             old_ctree,
@@ -65,7 +65,7 @@ fn load_old_opt_ents(
         // SAFETY: `old_ptr` holds `old_cnt` entries and was PG-allocated.
         unsafe {
             vec.extend_from_slice(slice::from_raw_parts(old_ptr, old_cnt as usize));
-            super::host_pfree(old_ptr.cast());
+            super::host_pfree(old_ptr);
         }
     }
     Ok(vec)
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
         SIFT_SCOPE_OPT_DIR_BLK
     };
     let mut comp_buf = vec![0u8; lz4_cap];
-    let mut copy_buf: *mut u8 = ptr::null_mut();
+    let mut copy_buf = ptr::null_mut();
     let mut copy_cap = 0usize;
 
     for (i, ent) in ents.iter_mut().enumerate() {
@@ -430,7 +430,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
     }
     if !copy_buf.is_null() {
         // SAFETY: `copy_buf` was PG-allocated by `sift_scope_opt_copy_old_sub`.
-        unsafe { super::host_pfree(copy_buf.cast()) };
+        unsafe { super::host_pfree(copy_buf) };
     }
     finish_opt_entries(out, &ents, nblk)?;
     let final_len = super::scope_write_meta(out).0;

@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
         // SAFETY: `tp` is valid.
         let relid = unsafe { (*tp).relid };
         if !lock_briefly_impl(relid, ACCESS_EXCLUSIVE_LOCK)? {
-            let mut tname_raw: *mut c_char = ptr::null_mut();
+            let mut tname_raw = ptr::null_mut();
             // SAFETY: looks up relation name for error message.
             let _ = unsafe { sift_r3_th_get_rel_name(relid, &mut tname_raw, &mut eb) };
             let tname = if tname_raw.is_null() {
@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
                 // SAFETY: `tname_raw` is a NUL-terminated palloc'd string.
                 let s = unsafe { CStr::from_ptr(tname_raw).to_string_lossy().into_owned() };
                 // SAFETY: frees `tname_raw`.
-                unsafe { sift_host_free(tname_raw.cast()) };
+                unsafe { sift_host_free(tname_raw) };
                 s
             };
             // SAFETY: reads index name.
@@ -418,7 +418,7 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
         rep
     };
     // SAFETY: opens `origin` and checks `copies(heap, index, orig)`.
-    let orig: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+    let orig = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
     })?;
     if orig.is_null() {
@@ -496,10 +496,9 @@ pub unsafe fn sift_rs_col_swap_origin(
             unsafe { sift_r3_th_repack_origin_oid(index, &mut origin) };
         }
         // SAFETY: opens `origin` and checks `copies(heap, index, orig)`.
-        let orig: *mut c_void =
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
-            })?;
+        let orig = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
+        })?;
         if orig.is_null() {
             // SAFETY: `out` is writable.
             unsafe { *out = INVALID_OID };

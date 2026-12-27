@@ -173,7 +173,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
     pat_em.entity_month = zero_sec;
     pat_em.no_opt_streams = true;
 
-    let mut pst: *mut SiftEmitStreamState = ptr::null_mut();
+    let mut pst = ptr::null_mut();
     // SAFETY: opens patch emit stream.
     crate::try_status!(unsafe {
         sift_rs_f2a_emit_stream_begin(
@@ -190,16 +190,14 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         // SAFETY: binds opt writers to `pst`.
         unsafe { sift_emit_stream_set_opt(pst, opt_wr.as_mut_ptr()) };
     }
-    let mut key_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut key_cx = ptr::null_mut();
     // SAFETY: creates `key_cx`.
     crate::try_status!(unsafe {
         sift_f2a_allocset_create(cur_cx, c"scope patch key".as_ptr(), &mut key_cx, err)
     });
     let mut fresh_ik = 0u32;
     let mut status = SiftStatus::Ok;
-    for ip in 0..snap.nplans {
-        // SAFETY: `ip < snap.nplans`.
-        let pl = unsafe { &*snap.plans.add(ip as usize) };
+    for pl in unsafe { sift_pg_base::guard::opt_slice(snap.plans, snap.nplans.max(0) as usize) } {
         let mut kp = *pl;
         // SAFETY: switches into `key_cx`.
         let prev_cx = unsafe { sift_f2a_mcxt_switch(key_cx) };

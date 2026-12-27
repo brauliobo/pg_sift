@@ -136,9 +136,12 @@ fn decode_dim_into(
     hr.key = key_ptr;
     hr.count = cnt_ptr;
     // SAFETY: allocated above with `ng` elements.
-    let keys = unsafe { slice::from_raw_parts_mut(key_ptr, ng) };
-    // SAFETY: allocated above with `ng` elements.
-    let counts = unsafe { slice::from_raw_parts_mut(cnt_ptr, ng) };
+    let (keys, counts) = unsafe {
+        (
+            slice::from_raw_parts_mut(key_ptr, ng),
+            slice::from_raw_parts_mut(cnt_ptr, ng),
+        )
+    };
     let nk = ng - usize::from(hr.has_null);
     for i in 0..nk {
         keys[i] = if i == 0 {
@@ -247,9 +250,13 @@ fn decode_dim_into(
         hr.min[m] = mn_ptr;
         hr.max[m] = mx_ptr;
         // SAFETY: `mn_ptr` and `mx_ptr` each hold `ng` writable i64s.
-        let mins = unsafe { slice::from_raw_parts_mut(mn_ptr, ng) };
         // SAFETY: `mx_ptr` holds `ng` writable i64s.
-        let maxs = unsafe { slice::from_raw_parts_mut(mx_ptr, ng) };
+        let (mins, maxs) = unsafe {
+            (
+                slice::from_raw_parts_mut(mn_ptr, ng),
+                slice::from_raw_parts_mut(mx_ptr, ng),
+            )
+        };
         for i in 0..ng {
             if nns[i] > 0 {
                 mins[i] = r.get_zz();
@@ -414,9 +421,8 @@ pub unsafe fn sift_cpagg_decode(
         return false;
     }
     // SAFETY: caller guarantees valid `s` and `blob[0..len]`.
-    let sr = unsafe { &*s };
     // SAFETY: `blob` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(blob, len as usize) };
+    let (sr, raw) = unsafe { (&*s, slice::from_raw_parts(blob, len as usize)) };
     let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
         return false;
     };
@@ -449,9 +455,8 @@ pub unsafe fn sift_cpagg_decode_dim(
         return -1;
     }
     // SAFETY: caller guarantees valid `s` and `blob[0..len]`.
-    let sr = unsafe { &*s };
     // SAFETY: `blob` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(blob, len as usize) };
+    let (sr, raw) = unsafe { (&*s, slice::from_raw_parts(blob, len as usize)) };
     let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
         return -1;
     };
@@ -496,9 +501,8 @@ pub unsafe fn sift_cpagg_elem_cube(
         return ptr::null();
     }
     // SAFETY: caller guarantees valid `s` and `eblob[0..elen]`.
-    let sr = unsafe { &*s };
     // SAFETY: `eblob` holds `elen` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(eblob, elen as usize) };
+    let (sr, raw) = unsafe { (&*s, slice::from_raw_parts(eblob, elen as usize)) };
     let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_SPEC_DIMS, false) else {
         // SAFETY: `len_out` is writable.
         unsafe { *len_out = u32::MAX };

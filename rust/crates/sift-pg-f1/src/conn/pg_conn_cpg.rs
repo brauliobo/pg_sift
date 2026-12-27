@@ -142,7 +142,7 @@ crate::col::build_request!(DropParents {
         scan: ptr::null_mut(),
         dependents: false,
     };
-    let mut rb = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: ptr::from_mut(&mut scan).cast(), u32s_0: child, b0: false);
+    let mut rb = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: ptr::from_mut(&mut scan), u32s_0: child, b0: false);
     unsafe { rb.try_call()? };
     let mut stale = Vec::new();
     let scan_res = (|| -> Result<(), SiftError> {
@@ -161,7 +161,7 @@ crate::col::build_request!(DropParents {
         }
         Ok(())
     })();
-    let mut re = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: ptr::from_mut(&mut scan).cast());
+    let mut re = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: ptr::from_mut(&mut scan));
     let _ = unsafe { re.try_call() };
     scan_res?;
     for old in stale {
@@ -210,7 +210,7 @@ crate::col::build_request!(ConnectionKeys {
     let (heap, index) = (c.arg0, c.arg1);
     let s = unsafe { &*c.arg2.cast::<SiftConnSpecC>() };
     let hm = unsafe { rel_meta_info(heap.cast())? };
-    let mut raf = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hm.oid, p0: s.fk.cast());
+    let mut raf = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hm.oid, p0: s.fk);
     unsafe { raf.try_call()? };
     let fk_col = unsafe { conn_index_column_impl(index.cast(), raf.i32s_2 as i16)? };
     let ok_fk = i64::from(fk_col) == c.number0;
@@ -220,7 +220,7 @@ crate::col::build_request!(ConnectionKeys {
         } == c.value0 as u32;
     let ok = if ok_rel {
         let mut rap =
-            pg_leaf!(RootFormat; i32s_0: 10, u32s_0: c.value0 as u32, p0: s.parent_key.cast());
+            pg_leaf!(RootFormat; i32s_0: 10, u32s_0: c.value0 as u32, p0: s.parent_key);
         unsafe { rap.try_call()? };
         i64::from(rap.i32s_2) == c.number1
     } else {
@@ -247,7 +247,7 @@ crate::col::build_request!(ConnectionKeys {
                 break;
             }
         }
-        let mut parent: *mut c_void = ptr::null_mut();
+        let mut parent = ptr::null_mut();
         let mut srv = 0u32;
         let mut eb2 = SiftErrBuf::zeroed();
         let st = unsafe {
@@ -475,7 +475,7 @@ crate::col::build_request!(SetOptions {
     arg0: *mut c_void, arg1: *mut c_void
 } |c| {
     let dup = unsafe { pstrdup(c.arg1.cast())? };
-    let mut r = pg_leaf!(RootFormat; i32s_0: 16, p0: c.arg0, p2: c"connect".as_ptr().cast_mut().cast(), p3: dup.cast());
+    let mut r = pg_leaf!(RootFormat; i32s_0: 16, p0: c.arg0, p2: c"connect".as_ptr().cast_mut(), p3: dup);
     unsafe { r.try_call()? };
 });
 

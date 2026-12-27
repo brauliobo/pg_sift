@@ -434,7 +434,7 @@ pub unsafe fn free_chunks(mut ch: *mut PsChunk) {
     unsafe {
         while !ch.is_null() {
             let next = (*ch).next;
-            sift_host_free(ch.cast());
+            sift_host_free(ch);
             ch = next;
         }
     }

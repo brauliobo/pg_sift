@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_f1lt_vis_removable_try(
 }
 
 pub(crate) fn sift_f1lt_ring_slot(ring: *mut u32) -> u32 {
-    let mut a = pg_leaf!(InspectRuntime; n0: 14, p0: ring.cast());
+    let mut a = pg_leaf!(InspectRuntime; n0: 14, p0: ring);
     unsafe { a.read() };
     a.n1
 }

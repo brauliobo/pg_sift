@@ -44,9 +44,7 @@ pub(crate) unsafe fn sift_scube_copy(dst: *mut SiftScopeCubeAccC, src: *const Si
     }
     for i in 0..ndim_all(sr) {
         // SAFETY: `i < ndim_all`.
-        let sd = unsafe { &*dim_at_ptr(src.cast_mut(), i) };
-        // SAFETY: `i < ndim_all`.
-        let dd = unsafe { &mut *dim_at_ptr(dst, i) };
+        let (sd, dd) = unsafe { (&*dim_at_ptr(src.cast_mut(), i), &mut *dim_at_ptr(dst, i)) };
         let bytes = (sd.ngroups as usize) * rec_size(&sr.shape, u32::from(sd.nk));
         dd.groups = ptr::null_mut();
         dd.ht = ptr::null_mut();

@@ -29,8 +29,8 @@ unsafe fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
     }
     // SAFETY: `w.codes` and `w.isnull` are either null or valid PG allocations.
     unsafe {
-        pg_free(w.codes.cast());
-        pg_free(w.isnull.cast());
+        pg_free(w.codes);
+        pg_free(w.isnull);
     }
     w.cap = n.max(1024);
     let cap = w.cap as usize;
@@ -49,7 +49,7 @@ unsafe fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
     }
     if w.nslot < nslot {
         // SAFETY: `w.slot` is null or a valid PG allocation.
-        unsafe { pg_free(w.slot.cast()) };
+        unsafe { pg_free(w.slot) };
         w.nslot = nslot;
         // SAFETY: `w.cxt` is a valid PG MemoryContext.
         w.slot =

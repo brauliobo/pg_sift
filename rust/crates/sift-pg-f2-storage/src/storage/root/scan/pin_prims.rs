@@ -163,8 +163,9 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         (*slot).job = jobno;
         (*slot).nrows = gd.nrows;
         (*slot).decided = decided;
-        let mut dg = core::ptr::null();
-        { crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pin.cast(), g, &mut dg) }?;
+        let dg = sift_pg_base::guard::result_out(core::ptr::null(), |out| {
+            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pin.cast(), g, out)
+        })?;
         let mut ndead = 0u16;
         if !dg.is_null() {
             crate::guard::host_try(|eb| {

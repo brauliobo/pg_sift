@@ -406,7 +406,7 @@ unsafe extern "C" fn collect_base_part_cb(
             }
         }
         if !parts.is_null() {
-            sift_host_free(parts.cast());
+            sift_host_free(parts);
         }
         false
     }

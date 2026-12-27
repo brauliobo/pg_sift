@@ -102,8 +102,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     a3,
                     a4,
                     a4,
-                    p2u((&mut gd as *mut u32).cast()),
-                    p2u((&mut ga as *mut u32).cast())
+                    p2u((&raw mut gd).cast()),
+                    p2u((&raw mut ga).cast())
                 )?;
                 if ok != 0 {
                     io.out[1..3].copy_from_slice(&[u64::from(gd), u64::from(ga)]);
@@ -125,8 +125,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 a2,
                 dt,
                 a4,
-                p2u((&mut r_out as *mut f64).cast()),
-                p2u((&mut ok_out as *mut bool).cast())
+                p2u((&raw mut r_out).cast()),
+                p2u((&raw mut ok_out).cast())
             )?;
             io.out[1..3].copy_from_slice(&[r_out.to_bits(), u64::from(ok_out)]);
             Ok(b)

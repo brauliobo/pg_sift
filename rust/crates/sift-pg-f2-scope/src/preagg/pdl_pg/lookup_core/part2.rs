@@ -12,8 +12,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
         if !unsafe { sift_host_lookup_locators_match(r, h) } {
             return Ok(false);
         }
-        let rv = unsafe { &*r };
-        let hv = unsafe { &*h.cast::<CPdlDerivedListHdr>() };
+        let (rv, hv) = unsafe { (&*r, &*h.cast::<CPdlDerivedListHdr>()) };
         let ent_attrs = journal_attr(hv.entity_pk_attnum) | journal_attr(hv.entity_attr_attnum);
         let spec_sig =
             { sift_lookup_spec_sig(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]) };
@@ -28,8 +27,8 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
          -> Result<(), SiftError> {
             unsafe { ptr::copy_nonoverlapping(src.as_ptr(), dst, 40) };
             if do_bloom {
-                let keys_p = unsafe { *(dst.cast::<*const i64>()) };
-                let keys_n = unsafe { *(dst.add(24).cast::<u32>()) };
+                let (keys_p, keys_n) =
+                    unsafe { (*(dst.cast::<*const i64>()), *(dst.add(24).cast::<u32>())) };
                 unsafe { crate::host::sift_rs_lookup_bloom_union(keys_p, keys_n, bloom) }?;
             }
             Ok(())
@@ -241,8 +240,8 @@ pub unsafe fn sift_host_lookup_begin_for_index(
         if !cache.is_null() {
             let card = palloc_pg(ncols.max(1) as usize, true)?.cast::<u8>();
             let indkey = sift_pdl_indkey(index.cast());
-            let pk = unsafe { (*cache).fact_pk };
-            let cols = unsafe { (*source.schema).cols.cast::<CPdlColDef>() };
+            let (pk, cols) =
+                unsafe { ((*cache).fact_pk, (*source.schema).cols.cast::<CPdlColDef>()) };
             // SAFETY: `cols` covers the input range.
             for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols as usize) }
                 .iter()
@@ -315,8 +314,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
             return Ok(ENTITY_ATTR_NULL);
         }
         let ptrs = cache_ptrs(c.cast());
-        let pk_ty = unsafe { *ptrs[1].cast::<u32>() };
-        let pk_eq = unsafe { *ptrs[1].cast::<u32>().add(1) };
+        let (pk_ty, pk_eq) = unsafe { (*ptrs[1].cast::<u32>(), *ptrs[1].cast::<u32>().add(1)) };
         let Some(d) = entity_key_datum(pk_ty, key) else {
             unsafe { sift_rs_lookup_entity_cache_put(c.cast(), key, ENTITY_ATTR_NULL) };
             return Ok(ENTITY_ATTR_NULL);
@@ -372,8 +370,8 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
             return Ok(());
         }
         let ptrs = cache_ptrs(c.cast());
-        let last_fk = unsafe { *ptrs[4].cast::<i64>() };
-        let last_fk_valid = unsafe { *ptrs[4].byte_add(16).cast::<bool>() };
+        let (last_fk, last_fk_valid) =
+            unsafe { (*ptrs[4].cast::<i64>(), *ptrs[4].byte_add(16).cast::<bool>()) };
         let mut m = 0i32;
         unsafe {
             crate::host::sift_rs_entity_filter_missing_fks(
@@ -388,8 +386,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
         if m < 2 {
             return Ok(());
         }
-        let pm = unsafe { &*ptrs[1].cast::<PkMeta>() };
-        let coll = unsafe { *(sift_pdl_indcollation(eidx)) };
+        let (pm, coll) = unsafe { (&*ptrs[1].cast::<PkMeta>(), *(sift_pdl_indcollation(eidx))) };
         let old = mcxt_switch(scratch_cx)?;
         #[cfg(feature = "testing")]
         let mut batches = 0i32;

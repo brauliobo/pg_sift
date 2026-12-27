@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
             sift_r3_trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK, output, err)
         })?;
 
-        let mut heap: *mut HostRel = ptr::null_mut();
+        let mut heap = ptr::null_mut();
         let mut opened_heap = false;
         let body_res: Result<(), SiftError> = (|| {
             // SAFETY: `index` is open.

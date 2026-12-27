@@ -204,15 +204,13 @@ pub unsafe extern "C" fn group_dist_dict_pairs_free(g_raw: *mut c_void, set_raw:
         return;
     }
     let ndist = g.ndist as usize;
-    for k in 0..ndist {
-        // SAFETY: `dpairs` covers `ndist` pointers.
-        let p = unsafe { *dpairs.add(k) };
+    for &p in unsafe { sift_pg_base::guard::opt_slice(dpairs, ndist) } {
         if !p.is_null() {
             // SAFETY: `p` is a PG allocation owned by `set`.
-            unsafe { sift_host_free(p.cast()) };
+            unsafe { sift_host_free(p) };
         }
     }
     // SAFETY: `dpairs` is a PG allocation owned by `set`.
-    unsafe { sift_host_free(dpairs.cast()) };
+    unsafe { sift_host_free(dpairs) };
     set.dstate.dpairs = ptr::null_mut();
 }

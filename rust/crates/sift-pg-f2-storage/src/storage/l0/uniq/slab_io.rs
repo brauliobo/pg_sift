@@ -2,7 +2,7 @@
 //! `sift_r3_uniq_read_href_page_try`, and `sift_r3_uniq_refresh_batches_try`
 //! in `src/col/f2/uniq/pg.c`, backed by safe `sift_f2_l0::l0_wire`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use std::collections::HashSet;
 
@@ -185,15 +185,15 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
         write_opt(skip_out, false);
         write_opt(matched_out, false);
     }
-    let mut spec: *const c_void = ptr::null();
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut spec = ptr::null();
+    let mut snap = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: gets `&sift_f2_rel(index)->spec` and optional `GetActiveSnapshot()`.
     let st0 = unsafe { sift_r3_uniq_rel_spec_snap_try(index, !rev, &mut spec, &mut snap, &mut eb) };
     if st0 != SiftStatus::Ok {
         return Err(err_from_buf(st0, &eb));
     }
-    let mut rb_ptr: *mut CRowBuf = ptr::null_mut();
+    let mut rb_ptr = ptr::null_mut();
     // SAFETY: allocates temporary `CRowBuf` via Rust `sift_r3_rowbuf_new_named`.
     let st_rb = unsafe {
         sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr, &mut eb)
@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
             // SAFETY: payload begins at offset 24 of `page`.
             let pay_ptr = unsafe { page.as_ptr().add(24).cast() };
             for i in start_b..nb {
-                let mut bptr: *const c_void = ptr::null();
+                let mut bptr = ptr::null();
                 // SAFETY: validates batch offset via Rust `sift_r3_l0_page_batch_at`.
                 unsafe {
                     sift_r3_l0_page_batch_at(

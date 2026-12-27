@@ -74,8 +74,8 @@ unsafe fn coalesce_end_run(
         let node = unsafe { node.assume_init() };
         let nd = &node.d;
         let member_end = nd.bloom_off + nd.bloom_len;
-        let mut owned: *mut c_char = ptr::null_mut();
-        let mut members: *const c_char = ptr::null();
+        let mut owned = ptr::null_mut();
+        let mut members = ptr::null();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         status = unsafe {
             sift_f2a_bytes_view(
@@ -117,8 +117,7 @@ unsafe fn coalesce_end_run(
             )
         };
         if !owned.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { pfree(owned.cast::<c_void>()) };
+            unsafe { pfree(owned) };
         }
         if !status.is_ok() {
             break;
@@ -231,10 +230,10 @@ unsafe fn coalesce_end_run(
     // SAFETY: frees temporary buffers and accumulators.
     unsafe {
         if !cmembers.is_null() {
-            pfree(cmembers.cast::<c_void>());
+            pfree(cmembers);
         }
         if !bloom.is_null() {
-            pfree(bloom.cast::<c_void>());
+            pfree(bloom);
         }
         sbld_excl_free(&mut c_excl);
         sift_scube_free(c_all.as_mut_ptr());
@@ -511,8 +510,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 }
             }
             if !blk.data.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { pfree(blk.data.cast::<c_void>()) };
+                unsafe { pfree(blk.data) };
             }
         } else {
             item.node = nj.d;
@@ -748,9 +746,9 @@ pub(super) unsafe fn release_key_acc(k: *mut KeyAccC) {
         sbld_excl_free(&mut (*k).excl);
         sift_mmap_free(&mut (*k).mmap);
         if !(*k).ring.is_null() {
-            pfree((*k).ring.cast::<c_void>());
+            pfree((*k).ring);
         }
-        pfree(k.cast::<c_void>());
+        pfree(k);
     }
 }
 

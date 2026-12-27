@@ -325,11 +325,10 @@ unsafe fn tables_next_inner(
                         ht_ptr = ptr::null();
                         break;
                     }
-                    let next_ht: *const c_void =
-                        sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                            // SAFETY: delegates directly to `sift_rs_group_spill_next`.
-                            unsafe { sift_rs_group_spill_next(set_ptr.cast(), output, eb) }
-                        })?;
+                    let next_ht = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                        // SAFETY: delegates directly to `sift_rs_group_spill_next`.
+                        unsafe { sift_rs_group_spill_next(set_ptr.cast(), output, eb) }
+                    })?;
                     ht_ptr = next_ht.cast::<CSiftSaltedHT>();
                     if ht_ptr.is_null() {
                         break;

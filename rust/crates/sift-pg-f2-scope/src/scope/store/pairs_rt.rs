@@ -149,7 +149,7 @@ unsafe fn patch_with(
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftScopePairMapC, SiftStatus> {
     let u = unsafe { sift_rs_f2b_sort_dedup_mkeys(nw.as_mut_ptr().cast(), nw.len() as u32) };
-    let mut pm: *mut SiftScopePairMapC = ptr::null_mut();
+    let mut pm = ptr::null_mut();
     let rs = unsafe { sift_rs_f2a_spm_patched(o, ch, nch, nw.as_ptr(), u, &mut pm, err) };
     if rs != SiftStatus::Ok {
         Err(rs)
@@ -182,8 +182,7 @@ unsafe fn obj_from_meta(
     if live.is_null() || p.meta.is_null() {
         return Ok(live.cast_mut());
     }
-    let lv = unsafe { &*live };
-    let mt = unsafe { &*p.meta };
+    let (lv, mt) = unsafe { (&*live, &*p.meta) };
     if !lv.base.is_null()
         || !lv.probe.is_null()
         || (mt.pair_ckpt_v2.len == 0 && mt.member_keys.len == 0)
@@ -261,7 +260,7 @@ unsafe fn read_pairs(
     } else {
         sc.owner.cast()
     };
-    let mut pm: *mut SiftScopePairMapC = ptr::null_mut();
+    let mut pm = ptr::null_mut();
     crate::check_status(unsafe {
         sift_pg_v3_probe_pairs(
             p.heap,
@@ -380,13 +379,13 @@ unsafe fn object_pairs_in_rdr(
             }
         } else if unsafe { (*sc.spec).joined.is_null() } {
             // one-hop (`spec->joined == NULL`): scan via C leaf
-            let mut out_pm: *mut SiftScopePairMapC = ptr::null_mut();
+            let mut out_pm = ptr::null_mut();
             crate::try_status!(unsafe {
                 sift_pg_ed_one_hop_scan(p_ptr.cast(), cpm, &mut out_pm, err)
             });
             out_pm
         } else {
-            let mut lv: *mut SiftScopePairMapC = ptr::null_mut();
+            let mut lv = ptr::null_mut();
             crate::try_status!(unsafe { sift_pg_v3_probe_edited(p_ptr, &mut lv, err) });
             pr = !lv.is_null();
             if !pr {
@@ -438,7 +437,7 @@ unsafe fn object_pairs_in_rdr(
         p.npair_changed = 0;
         p.pair_unknown = ptr::null();
         p.npair_unknown = 0;
-        let mut ov_pm: *mut SiftScopePairMapC = ptr::null_mut();
+        let mut ov_pm = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_pg_pck2_overlay_pm(
                 (&raw const (*p.meta).pair_ckpt_v2).cast(),
@@ -470,7 +469,7 @@ unsafe fn object_pairs_in_rdr(
             || unsafe { sift_f2s_mem_transient(sc.mem.cast()) }
             || (!p.km.is_null() && unsafe { sift_keymap_transient_n(p.km) } > 0);
         if !skip_cache {
-            let mut ach: *mut i64 = ptr::null_mut();
+            let mut ach = ptr::null_mut();
             let mut unk = if ex { ptr::null() } else { p.changed };
             let mut nunk = if ex { 0 } else { p.nchanged };
             let mut nk = if pr { p.nfkeys } else { 0 };
@@ -509,7 +508,7 @@ unsafe fn object_pairs_in_rdr(
                     } else {
                         opm_r.npairs
                     };
-                    let mut fl_raw: *mut c_void = ptr::null_mut();
+                    let mut fl_raw = ptr::null_mut();
                     crate::try_status!(unsafe {
                         sift_pg_over_pairs_array(
                             cp,
@@ -590,7 +589,7 @@ unsafe fn object_pairs_in_rdr(
                 nunk,
             );
             if keep_ok && unsafe { sift_pg_cache_room(need_b) } {
-                let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
+                let mut cx = ptr::null_mut();
                 crate::try_status!(unsafe {
                     sift_pg_cache_create_cx(c"sift cache scope pairs".as_ptr(), &mut cx, err)
                 });

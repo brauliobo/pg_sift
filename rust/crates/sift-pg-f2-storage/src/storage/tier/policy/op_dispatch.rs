@@ -12,7 +12,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
-use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::CSiftCompactCut;
 use crate::f2::storage::abi::{
     SIFT_PARTENTRY_HAS_COL_DELTA, sift_f2_pg_next_full_xid, sift_f2st_phase_visit,
@@ -524,7 +523,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     );
                 }
                 13 => {
-                    let mut rel_ext: *mut CExtent = ptr::null_mut();
+                    let mut rel_ext = ptr::null_mut();
                     let mut nrel =
                         crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
                             a.rel,

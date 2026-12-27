@@ -133,8 +133,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
     sl: &mut u32,
     mem: *mut *mut CSiftF2Mem,
 ) {
-    let sc = unsafe { &*sc_ptr };
-    let rb = unsafe { &*rb_ptr };
+    let (sc, rb) = unsafe { (&*sc_ptr, &*rb_ptr) };
     let ml = sc.member_leaf as usize;
     let is_null = unsafe { *(*rb.isnull.add(ml)).add(r as usize) };
     unsafe {
@@ -170,9 +169,13 @@ unsafe fn replace_rows_rust(
     n: u32,
     owner: *mut c_void,
 ) -> bool {
-    let p = unsafe { &mut *p_ptr };
-    let s = unsafe { &mut *s_ptr.cast::<super::slot_abi::CScopeSlotFull>() };
-    let g = unsafe { *gm.cast::<u32>() };
+    let (p, s, g) = unsafe {
+        (
+            &mut *p_ptr,
+            &mut *s_ptr.cast::<super::slot_abi::CScopeSlotFull>(),
+            *gm.cast::<u32>(),
+        )
+    };
     let dv = unsafe { super::slot_meta_rt::sift_f2s_slot_dv(p_ptr, s_ptr, g) };
     let mut dead = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
     let mut nd = 0u32;
@@ -192,7 +195,7 @@ unsafe fn replace_rows_rust(
     }
     let mut gd: sift_abi::ffi::CSiftGranuleDesc = unsafe { core::mem::zeroed() };
     let rec = unsafe { super::slot_rt::sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gd) };
-    let mut rb: *mut CRowBuf = ptr::null_mut();
+    let mut rb = ptr::null_mut();
     let xmin = unsafe { super::query_rt::sift_pg_vis_snap_xmin(p.snap) };
     let mut vers: *mut [u32; 2] = ptr::null_mut();
     unsafe {
@@ -394,7 +397,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
             ptr::null()
         };
         let mut rdr = [0u64; 3];
-        let mut map: *const c_void = ptr::null();
+        let mut map = ptr::null();
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
                 sift_pg_replace_delta_open(
@@ -467,7 +470,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                     s.replaced = rp.cast();
                 }
                 while ok {
-                    let mut gm: *const c_void = ptr::null();
+                    let mut gm = ptr::null();
                     unsafe {
                         sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
                             sift_pg_replace_delta_next(rdr.as_mut_ptr().cast(), &mut gm, eb)

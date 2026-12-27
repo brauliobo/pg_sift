@@ -19,24 +19,16 @@ fn is_pair(recs: *const CPendDelRec, n: c_int) -> bool {
         return false;
     }
     // SAFETY: `n > 1`, so indices 0 and 1 are in bounds.
-    let t0 = unsafe { (*recs).tid };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let t1 = unsafe { (*recs.add(1)).tid };
+    let (t0, t1) = unsafe { ((*recs).tid, (*recs.add(1)).tid) };
     (t0 & SIFT_PD_TID_UPDATED) != 0 && (t1 & SIFT_PD_TID_SUCC) != 0
 }
 
 fn run_pairs(recs: *const CPendDelRec, n: c_int, max: c_int) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let r0 = unsafe { *recs };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let r1 = unsafe { *recs.add(1) };
+    let (r0, r1) = unsafe { (*recs, *recs.add(1)) };
     let mut k: c_int = 1;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     while k < max && is_pair(unsafe { recs.add((2 * k) as usize) }, n - 2 * k) {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rk0 = unsafe { *recs.add((2 * k) as usize) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rk1 = unsafe { *recs.add((2 * k + 1) as usize) };
+        let (rk0, rk1) = unsafe { (*recs.add((2 * k) as usize), *recs.add((2 * k + 1) as usize)) };
         if rk0.xmax != r0.xmax
             || rk0.cmax != r0.cmax
             || rk0.tid != r0.tid.wrapping_add(k as u64)

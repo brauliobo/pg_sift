@@ -2,7 +2,7 @@
 
 use crate::status::status_ok;
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use std::collections::BinaryHeap;
@@ -119,7 +119,7 @@ pub(super) unsafe fn batch_put_rs(
             if bt.poslen + ulen > bt.poscap {
                 let want = (bt.poslen + ulen).max(BLCKSZ.max(bt.poscap.saturating_mul(2)));
                 bt.poscap = bt.pos_limit.min(want);
-                let mut nb: *mut c_void = ptr::null_mut();
+                let mut nb = ptr::null_mut();
                 status_ok(if bt.pos.is_null() {
                     pg_alloc(pg_mcxt_current(), bt.poscap, false, true, &raw mut nb, err)
                 } else {

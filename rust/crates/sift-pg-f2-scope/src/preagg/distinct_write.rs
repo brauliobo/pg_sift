@@ -1,6 +1,5 @@
 //! Live C-ABI FFI exports replacing `src/col/f2/preagg/distinct.c`.
 
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
@@ -54,7 +53,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
                 // SAFETY: copying existing bitmap prefix and freeing old buffer.
                 unsafe {
                     ptr::copy_nonoverlapping(acc.bm, new_bm, usize::from(acc.bm_bytes));
-                    host_free_ptr(acc.bm.cast::<c_void>());
+                    host_free_ptr(acc.bm);
                 }
             }
             acc.bm = new_bm;
@@ -392,9 +391,8 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
     dict: *const SiftDictEnc,
 ) -> SiftPreaggDistRef {
     // SAFETY: `dist` and `a` are valid per caller contract.
-    let dbuf = unsafe { &mut *dist };
     // SAFETY: `a` is valid and writable per caller contract.
-    let acc = unsafe { &mut *a };
+    let (dbuf, acc) = unsafe { (&mut *dist, &mut *a) };
     let mut r = SiftPreaggDistRef {
         off: dbuf.len as u32,
         len: 0,
@@ -506,9 +504,8 @@ pub unsafe fn sift_preagg_distinct_remap(
     dict: *const SiftDictEnc,
 ) -> SiftPreaggDistRef {
     // SAFETY: `ref_ptr` and `dict` are valid per caller contract.
-    let r = unsafe { *ref_ptr };
     // SAFETY: `dict` is valid per caller contract.
-    let d = unsafe { &*dict };
+    let (r, d) = unsafe { (*ref_ptr, &*dict) };
     let mut remapped = SiftPreaggDistinct {
         n: 0,
         cap: 0,
@@ -552,7 +549,7 @@ pub unsafe fn sift_preagg_distinct_remap(
     let res = unsafe { sift_preagg_distinct_write(dist, &mut remapped, dict) };
     if !remapped.bm.is_null() {
         // SAFETY: `remapped.bm` was allocated via `host_alloc_bytes`.
-        unsafe { host_free_ptr(remapped.bm.cast::<c_void>()) };
+        unsafe { host_free_ptr(remapped.bm) };
     }
     res
 }

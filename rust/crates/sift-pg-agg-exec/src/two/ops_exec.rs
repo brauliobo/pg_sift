@@ -15,7 +15,6 @@ use crate::abi::pg_sys::{
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::state::agg_state_tail;
-use crate::abi::win_topn::CSiftAggScanSrc;
 use crate::group::abi::CSiftAggGroup;
 use crate::host::{
     sift_agg_group_free, sift_agg_group_next, sift_agg_star_scan_keys, sift_mem_allocset_create,
@@ -270,7 +269,7 @@ pub(super) unsafe fn preaggregate(
                         c_try(|| {
                             sift_two_run_raw(
                                 inner_state,
-                                (src as *mut CSiftAggScanSrc).cast(),
+                                core::ptr::from_mut(src).cast(),
                                 ig.cast(),
                                 keys,
                                 nk,

@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_cc_decode_bits_a(
 // ---- Portable shredder spec parser bridge (formerly `col/shred/spec.c`) ----
 
 unsafe fn shred_spec_parse_common(text: *const c_char, one_level: bool) -> *mut CSiftShredSpec {
-    let mut spec: *mut CSiftShredSpec = ptr::null_mut();
+    let mut spec = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_shred_spec_parse` never longjmps.
     let st = unsafe { sift_rs_shred_spec_parse(text, one_level, &mut spec, &mut eb) };

@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                 return Ok(());
             }
             let mut combined = 0u64;
-            let mut winner: *const CSiftAggScopeRoute = ptr::null();
+            let mut winner = ptr::null();
             let mut cur = head;
             while !cur.is_null() {
                 let r = &mut *cur;

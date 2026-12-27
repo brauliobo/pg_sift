@@ -6,8 +6,8 @@ use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
-    CDv, CGranuleDesc, CPartDesc, CPendDelRec, CRowVer, CVisStats, INVALID_BLOCK_NUMBER,
-    SEC_TID_INDEX, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_PART_FLAG_ALL_VISIBLE,
+    CGranuleDesc, CPartDesc, CPendDelRec, CVisStats, INVALID_BLOCK_NUMBER, SEC_TID_INDEX,
+    SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_PART_FLAG_ALL_VISIBLE,
     SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN, pg_free, sift_f2d_dv_cursor_find,
     sift_f2d_dv_cursor_init, sift_f2d_dv_granule, sift_f2d_dv_read_try, sift_f2d_mcxt_create,
     sift_f2d_mcxt_delete, sift_f2d_mcxt_switch, sift_f2d_part_granule_dir_try,
@@ -224,11 +224,10 @@ pub unsafe fn sift_rs_part_inserts_visible(
     snap: *const c_void,
     out_vis: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let dir_ptr: *mut CGranuleDesc =
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: SIFT_HOST_TRY-guarded granule dir read.
-            unsafe { sift_f2d_part_granule_dir_try(rel, part, output, eb) }
-        })?;
+    let dir_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+        // SAFETY: SIFT_HOST_TRY-guarded granule dir read.
+        unsafe { sift_f2d_part_granule_dir_try(rel, part, output, eb) }
+    })?;
     // SAFETY: `part` points to a valid `SiftPart`.
     let ng = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
     let mut xc = [0u64; 67]; // 536 bytes == sizeof(SiftXidCache)
@@ -252,7 +251,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
             }
             continue;
         }
-        let mut vers: *mut CRowVer = ptr::null_mut();
+        let mut vers = ptr::null_mut();
         let mut veb = SiftErrBuf::zeroed();
         // SAFETY: SIFT_HOST_TRY-guarded version read.
         let vst =
@@ -313,7 +312,7 @@ pub unsafe fn sift_rs_part_try_seal(
         // SAFETY: opens part and granule directory inside scratch context.
         let (part_ptr, dir_ptr, ng) = unsafe { open_part_and_gdir(rel, d, part_id)? };
         for g in 0..ng {
-            let mut vers: *mut CRowVer = ptr::null_mut();
+            let mut vers = ptr::null_mut();
             let mut veb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let vst = unsafe {
@@ -368,15 +367,14 @@ unsafe fn open_part_and_gdir(
     d: *const CPartDesc,
     part_id: u32,
 ) -> Result<(*mut c_void, *mut CGranuleDesc, u32), sift_host::SiftError> {
-    let part_ptr: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let part_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: opens part under `SIFT_HOST_TRY`.
         unsafe { sift_f2d_part_open_desc_try(rel, d, part_id, output, eb) }
     })?;
-    let dir_ptr: *mut CGranuleDesc =
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: reads granule directory under `SIFT_HOST_TRY`.
-            unsafe { sift_f2d_part_granule_dir_try(rel, part_ptr, output, eb) }
-        })?;
+    let dir_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+        // SAFETY: reads granule directory under `SIFT_HOST_TRY`.
+        unsafe { sift_f2d_part_granule_dir_try(rel, part_ptr, output, eb) }
+    })?;
     // SAFETY: `part_ptr` points to a valid `SiftPart`.
     let ng = unsafe { (*part_ptr.cast::<CSiftPart>()).hdr.ngranules };
     Ok((part_ptr, dir_ptr, ng))
@@ -441,7 +439,7 @@ pub unsafe fn sift_rs_part_count_visible(
         grows.push(unsafe { (*dir_ptr.add(g as usize)).nrows });
     }
 
-    let mut tix: *mut c_void = ptr::null_mut();
+    let mut tix = ptr::null_mut();
     if !px.is_null() {
         let mut tlen = 0u64;
         let mut teb = SiftErrBuf::zeroed();
@@ -457,7 +455,7 @@ pub unsafe fn sift_rs_part_count_visible(
         }
     }
 
-    let mut dv: *mut CDv = ptr::null_mut();
+    let mut dv = ptr::null_mut();
     if d.dv_blk != INVALID_BLOCK_NUMBER {
         let mut dveb = SiftErrBuf::zeroed();
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -521,7 +519,7 @@ tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE),
             st.granules_per_row += 1;
         }
 
-        let mut vers: *mut CRowVer = ptr::null_mut();
+        let mut vers = ptr::null_mut();
         if !granule_inserts_settled(&d, gd, sx) {
             let mut veb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -532,7 +530,7 @@ tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE),
                 return Err(err_from_buf(vst, &veb));
             }
         }
-        let mut tids: *mut u64 = ptr::null_mut();
+        let mut tids = ptr::null_mut();
         if hit {
             let mut teb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.

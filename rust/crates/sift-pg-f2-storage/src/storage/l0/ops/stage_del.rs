@@ -74,7 +74,7 @@ pub(crate) fn stage_del_index_reset_impl(st: *mut c_void) -> Result<(), SiftErro
         let cur_cap = *st_del_htab_cap_mut(st);
         let slot = st_del_htab_slot(st);
         if !(*slot).is_null() && cur_cap != cap {
-            scope_free((*slot).cast());
+            scope_free(*slot);
             *slot = ptr::null_mut();
         }
         if (*slot).is_null() {

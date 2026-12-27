@@ -739,7 +739,7 @@ pub(super) unsafe fn ops_can_track() -> u64 {
 pub(super) unsafe fn ops_in_pend_del(p0: *const c_void) -> u64 {
     unsafe {
         let target = &*p0.cast::<CRelFileLocator>();
-        let mut files: *mut CRelFileLocator = ptr::null_mut();
+        let mut files = ptr::null_mut();
         let n = smgrGetPendingDeletes(false, &mut files);
         let mut found = false;
         if n > 0 && !files.is_null() {

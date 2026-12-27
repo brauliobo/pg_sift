@@ -74,7 +74,7 @@ unsafe fn kb_gather_star(
         };
         // SAFETY: clears valid bitmap and gathers star key column.
         unsafe {
-            ptr::write_bytes((*ctx.v.kb_valid.add(i)).as_mut_ptr(), 0, VEC_WORDS);
+            (*ctx.v.kb_valid.add(i)).fill(0);
             let is_str = *ctx.v.key_type.add(i) == SVEC_STRVIEW;
             crate::abi_readers::star_gather_col(
                 ctx.dims[dim as usize],
@@ -485,8 +485,8 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
     let cd = unsafe { &*v.cd };
     let naggs = v.naggs;
     let need = v.gran_ncells.max(1);
-    let mut cells: *mut c_int = ptr::null_mut();
-    let mut acc: *mut CAggAcc = ptr::null_mut();
+    let mut cells = ptr::null_mut();
+    let mut acc = ptr::null_mut();
     // SAFETY: ensures scratch buffers in `pa`'s memory context.
     if !unsafe {
         sift_f2e_pg_cells_ensure_fold_bufs(

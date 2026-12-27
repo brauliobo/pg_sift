@@ -115,9 +115,7 @@ unsafe fn elem_values(rows: &SiftRows, group1: u16, n: usize) -> c_int {
     // SAFETY: `group1 - 1 < rows.ncols` and `eoff` covers `0..=n`.
     let len = unsafe { &*rows.cols.add(usize::from(group1 - 1)) };
     // SAFETY: `eoff` holds `n + 1` offsets.
-    let e0 = unsafe { *len.eoff };
-    // SAFETY: `eoff` holds `n + 1` offsets.
-    let en = unsafe { *len.eoff.add(n) };
+    let (e0, en) = unsafe { (*len.eoff, *len.eoff.add(n)) };
     (en - e0) as c_int
 }
 
@@ -865,9 +863,8 @@ pub(crate) unsafe fn sift_pag_add_elem_cubes(
     explicit_only: bool,
 ) {
     // SAFETY: `rows` and `plan` are valid.
-    let r = unsafe { &*rows };
     // SAFETY: `plan` is valid and writable.
-    let pl = unsafe { &mut *plan };
+    let (r, pl) = unsafe { (&*rows, &mut *plan) };
     let dist_s = if ndist <= 0 || dist.is_null() {
         &[]
     } else {

@@ -389,8 +389,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     array_iterate,
                     bool_ptr_ptr_ptr,
                     p1,
-                    p2u((&mut val as *mut u64).cast()),
-                    p2u((&mut nu as *mut bool).cast())
+                    p2u((&raw mut val).cast()),
+                    p2u((&raw mut nu).cast())
                 )? == 0
                 {
                     a.u[0] = 0;
@@ -536,7 +536,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     sift_dir_export,
                     ptr_ptr_ptr,
                     dir,
-                    p2u((&mut len as *mut usize).cast())
+                    p2u((&raw mut len).cast())
                 )?;
                 let sh_p = if a.u[2] == 2 {
                     fd_get(par, FD_SIFTPAR_SH)
@@ -649,9 +649,9 @@ pub(crate) fn build_scan_keys(
         p2,
         0,
         p2u((&mut sk as *mut *mut c_void).cast()),
-        p2u((&mut nk as *mut c_int).cast()),
+        p2u((&raw mut nk).cast()),
         p2u((&mut rt as *mut *mut c_void).cast()),
-        p2u((&mut nrt as *mut c_int).cast()),
+        p2u((&raw mut nrt).cast()),
         if arrays { p2u((&raw mut ak).cast()) } else { 0 },
         if arrays { p2u((&raw mut na).cast()) } else { 0 }
     )?;

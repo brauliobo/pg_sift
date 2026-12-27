@@ -177,7 +177,7 @@ pub unsafe fn sift_compact_write_slice(
             }
             let mut rel_ext = rel_ext_init;
             let mut nrel: c_int = 0;
-            let mut written: *mut CSiftPartDesc = ptr::null_mut();
+            let mut written = ptr::null_mut();
             let mut job = CompactJobState::new(
                 rel,
                 part_id,

@@ -113,7 +113,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         };
         if !st.is_ok() {
             // SAFETY: frees buffer on error.
-            unsafe { pfree(buf.cast::<c_void>()) };
+            unsafe { pfree(buf) };
             return Err(st);
         }
     }

@@ -110,7 +110,7 @@ unsafe fn open_seg_readers(
 ) -> *mut CRunReader {
     // SAFETY: opens `CRunReader` array over segment cursors.
     unsafe {
-        let mut rd_raw: *mut c_void = ptr::null_mut();
+        let mut rd_raw = ptr::null_mut();
         check_r3(
             pg_alloc(
                 pg_mcxt_current(),
@@ -183,7 +183,7 @@ unsafe extern "C" fn seg_sample_cb(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: appends sample to `ss->all`.
     unsafe {
-        let mut copy_raw: *mut c_void = ptr::null_mut();
+        let mut copy_raw = ptr::null_mut();
         check_r3(
             pg_alloc(
                 pg_mcxt_current(),
@@ -202,7 +202,7 @@ unsafe extern "C" fn seg_sample_cb(
         if (*ss).n == (*ss).cap {
             let nc = 16.max((*ss).cap * 2);
             let bytes = (nc as usize) * size_of::<CRunSample>();
-            let mut nb: *mut c_void = ptr::null_mut();
+            let mut nb = ptr::null_mut();
             let st = if (*ss).all.is_null() {
                 pg_alloc(pg_mcxt_current(), bytes, false, false, &mut nb, &mut eb)
             } else {
@@ -265,7 +265,7 @@ pub unsafe fn sift_segs_cuts(
                 if nall + ss.n > cap {
                     cap = 64.max((2 * cap).max(nall + ss.n));
                     let bytes = (cap as usize) * size_of::<CRunSample>();
-                    let mut nb: *mut c_void = ptr::null_mut();
+                    let mut nb = ptr::null_mut();
                     let st = if all.is_null() {
                         pg_alloc(cxt, bytes, false, false, &mut nb, &mut eb)
                     } else {
@@ -511,7 +511,7 @@ pub unsafe extern "C" fn sift_run_from_segment(
         };
         ds.io.spool = run_open_write(run);
         ds.io.cap = IO_BUF.min(BLCKSZ.max(budget / 16)) as c_int;
-        let mut buf_raw: *mut c_void = ptr::null_mut();
+        let mut buf_raw = ptr::null_mut();
         check_r3(
             pg_alloc(
                 mcxt,

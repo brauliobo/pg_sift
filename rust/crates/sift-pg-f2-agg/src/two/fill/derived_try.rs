@@ -41,7 +41,6 @@ use crate::two::shared::cache::{
     two_preagg_shared_open_part,
 };
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
-use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
@@ -108,9 +107,9 @@ unsafe fn bind_payload(
             ctx.bound_record = *record;
             record = &raw const ctx.bound_record;
         }
-        let mut part: *const c_void = ptr::null();
-        let mut derived: *mut SiftDerivedListPart = ptr::null_mut();
-        let mut pp: *const CPreaggPart = ptr::null();
+        let mut part = ptr::null();
+        let mut derived = ptr::null_mut();
+        let mut pp = ptr::null();
         if !ctx.shared.is_null()
             && !record.is_null()
             && two_preagg_shared_open_part(

@@ -280,7 +280,7 @@ pub(crate) fn ranges_write(
             &bs.sref,
             plan_opaque,
             progress_segment_cb,
-            (bs as *mut BuildCtx).cast::<c_void>(),
+            core::ptr::from_mut(bs).cast::<c_void>(),
             entry,
             eb,
         )

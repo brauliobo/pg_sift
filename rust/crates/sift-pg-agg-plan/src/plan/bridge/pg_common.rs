@@ -91,7 +91,7 @@ pub unsafe fn host_realloc_ptr(p: *mut c_void, new_bytes: usize) -> *mut c_void 
 /// `p` must be null or a live host allocation.
 #[inline]
 #[allow(dead_code)]
-pub unsafe fn host_free_ptr(p: *mut c_void) {
+pub unsafe fn host_free_ptr<T>(p: *mut T) {
     if !p.is_null() {
         // SAFETY: caller guarantees `p` is a live host allocation.
         unsafe { sift_host_free(p) };
@@ -205,7 +205,7 @@ pub unsafe fn sift_bytes_free(b: *mut c_void) {
     // SAFETY: `bp` is a valid `SiftBytes`.
     unsafe {
         if !(*bp).buf.is_null() {
-            sift_host_free((*bp).buf.cast());
+            sift_host_free((*bp).buf);
         }
         *bp = core::mem::zeroed();
     }

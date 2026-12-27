@@ -220,9 +220,12 @@ pub unsafe fn sift_rs_l0_dir_totals(
         // SAFETY: `SiftL0ShardDirData`: `nshards` @4 (u16), `dir_flags` @6 (u16), `draining_slab_blk` @16 (u32), `slab_tail` @24 ([u32;8]), `slab_pages` @56 ([u16;8]), `pd_tail` @104 ([u32;8]), `pd_pages` @136 ([u16;8]).
         let nshards = usize::from(unsafe { ptr::read_unaligned(raw.add(4).cast::<u16>()) });
         // SAFETY: `dir_flags` @6.
-        let dir_flags = unsafe { ptr::read_unaligned(raw.add(6).cast::<u16>()) };
-        // SAFETY: `draining_slab_blk` @16.
-        let draining = unsafe { ptr::read_unaligned(raw.add(16).cast::<u32>()) };
+        let (dir_flags, draining) = unsafe {
+            (
+                ptr::read_unaligned(raw.add(6).cast::<u16>()),
+                ptr::read_unaligned(raw.add(16).cast::<u32>()),
+            )
+        };
         for s in 0..nshards {
             // SAFETY: `slab_tail[s]` @24+4s, `slab_pages[s]` @56+2s, `pd_tail[s]` @104+4s, `pd_pages[s]` @136+2s.
             let stail = unsafe { ptr::read_unaligned(raw.add(24 + s * 4).cast::<u32>()) };

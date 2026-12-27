@@ -209,8 +209,7 @@ pub(super) unsafe fn store_slice(
             };
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { pfree(sb.data.cast::<c_void>()) };
+    unsafe { pfree(sb.data) };
     crate::try_status!(status);
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_f2a_bld_testing_dir_hash(b, &e) };

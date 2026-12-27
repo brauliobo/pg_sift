@@ -166,11 +166,15 @@ pub unsafe extern "C" fn sift_dir_part_replace(
         return;
     }
     // SAFETY: `CUR_PARTS` is valid during `sift_dirpart_mutate`.
-    let e = unsafe { &mut *e_ptr };
     // SAFETY: caller guarantees `old[0..nold]` is readable.
-    let old_s = unsafe { opt_slice(old, nold.max(0) as usize) };
     // SAFETY: caller guarantees `neu[0..nneu]` is readable.
-    let neu_s = unsafe { opt_slice(neu, nneu.max(0) as usize) };
+    let (e, old_s, neu_s) = unsafe {
+        (
+            &mut *e_ptr,
+            opt_slice(old, nold.max(0) as usize),
+            opt_slice(neu, nneu.max(0) as usize),
+        )
+    };
 
     let mut lin: Vec<u64> = Vec::with_capacity(old_s.len());
     for &g in old_s {
@@ -240,11 +244,15 @@ pub unsafe extern "C" fn sift_dir_part_inherit(
         return;
     }
     // SAFETY: `CUR_PARTS` is valid during `sift_dirpart_mutate`.
-    let e = unsafe { &mut *e_ptr };
     // SAFETY: `old` holds `nold` entries.
-    let old_s = unsafe { slice::from_raw_parts(old, nold as usize) };
     // SAFETY: `neu` holds `nneu` entries.
-    let neu_s = unsafe { slice::from_raw_parts(neu, nneu as usize) };
+    let (e, old_s, neu_s) = unsafe {
+        (
+            &mut *e_ptr,
+            slice::from_raw_parts(old, nold as usize),
+            slice::from_raw_parts(neu, nneu as usize),
+        )
+    };
     let mut home: Option<SiftPartOfC> = None;
     for &g in old_s {
         let Some(idx) = part_find_idx(e, g) else {
@@ -376,7 +384,7 @@ pub unsafe extern "C" fn sift_dirpart_leave(e: *mut SiftDirPartsC) {
         let of = unsafe { (*e).of };
         if !of.is_null() {
             // SAFETY: `of` was allocated by host allocator.
-            unsafe { host_free(of.cast()) };
+            unsafe { host_free(of) };
         }
     }
 }

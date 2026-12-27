@@ -137,8 +137,7 @@ pub(crate) unsafe fn walk_struct_queue_inner(
     if unsafe { fsm_meta_mut(root).version } != SIFT_FSM_VERSION {
         return Ok(());
     }
-    let first = unsafe { (*out).n };
-    let q = unsafe { *fsm_struct_mut(root) };
+    let (first, q) = unsafe { ((*out).n, *fsm_struct_mut(root)) };
     let tail =
         super::fsm_rt_lists::walk_list_inner(rel, q.head, SIFT_FSM_CLASS_STRUCT_Q, out, pages)?;
     let got = (unsafe { (*out).n } - first) as u64;

@@ -194,9 +194,8 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
     // SAFETY: grows `b` to accommodate granule `g`.
     unsafe { builder_grow(b, g + 1) };
     // SAFETY: `b` and `gcols` are valid.
-    let br = unsafe { &mut *b };
     // SAFETY: caller guarantees `gcols` has `nc` entries.
-    let cslice = unsafe { slice::from_raw_parts(gcols, nc as usize) };
+    let (br, cslice) = unsafe { (&mut *b, slice::from_raw_parts(gcols, nc as usize)) };
     let nrows = cnt as usize;
     for k in 0..(br.ncols as usize) {
         // SAFETY: `k < br.ncols`.
@@ -462,8 +461,8 @@ pub unsafe extern "C" fn sift_agg_totals_check(
     part_ncols: u16,
 ) -> *const c_char {
     f2d_phase_visit(8);
-    let mut hdr: *const AggTotalsHdr = ptr::null();
-    let mut cols: *const AggTotalsCol = ptr::null();
+    let mut hdr = ptr::null();
+    let mut cols = ptr::null();
     // SAFETY: validates `sec` and populates `hdr` and `cols`.
     if !unsafe { sift_agg_totals_validate(sec, len, ngranules, &mut hdr, &mut cols) } {
         return ERR_TOTALS_HEADER.as_ptr().cast::<c_char>();
@@ -554,15 +553,15 @@ pub unsafe fn sift_rs_part_agg_totals_join(
     let mut cols_arr: Vec<*const AggTotalsCol> = Vec::with_capacity(np);
 
     for (i, &p) in parts.iter().enumerate() {
-        let mut sec_ptr: *mut c_void = ptr::null_mut();
+        let mut sec_ptr = ptr::null_mut();
         let sec_len = sift_pg_base::guard::host_out(0u64, |output, eb| {
             // SAFETY: SIFT_HOST_TRY-guarded section read.
             unsafe { sift_f2d_part_read_sec_try(rel, p, SEC_AGG_TOTALS, output, &mut sec_ptr, eb) }
         })?;
         // SAFETY: `p` points to a valid `SiftPart`.
         let ng = unsafe { (*p.cast::<CSiftPart>()).hdr.ngranules };
-        let mut h: *const AggTotalsHdr = ptr::null();
-        let mut c: *const AggTotalsCol = ptr::null();
+        let mut h = ptr::null();
+        let mut c = ptr::null();
         if sec_ptr.is_null()
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 || !unsafe { sift_agg_totals_validate(sec_ptr, sec_len, ng, &mut h, &mut c) }

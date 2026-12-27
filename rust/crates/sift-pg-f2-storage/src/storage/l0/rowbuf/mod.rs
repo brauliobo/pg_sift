@@ -394,7 +394,7 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
     use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};
 
-    let mut ptr: *mut u8 = core::ptr::null_mut();
+    let mut ptr = core::ptr::null_mut();
     let mut len: usize = 0;
     let mut cap: usize = 0;
     let mut cref = CSiftChunkRef::default();

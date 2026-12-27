@@ -212,8 +212,7 @@ pub unsafe fn sift_rs_range_meets_i64(
 
 fn param_zones_kept(z: &SiftColZonesC, leaf: usize) -> f64 {
     let n = z.n as usize;
-    let lo_arr = unsafe { *z.lo.add(leaf) };
-    let hi_arr = unsafe { *z.hi.add(leaf) };
+    let (lo_arr, hi_arr) = unsafe { (*z.lo.add(leaf), *z.hi.add(leaf)) };
     let mut lo = i64::MAX;
     let mut hi = i64::MIN;
     let mut width = 0.0f64;

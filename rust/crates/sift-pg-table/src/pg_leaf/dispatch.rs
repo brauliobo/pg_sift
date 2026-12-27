@@ -29,7 +29,7 @@ use std::ffi::CString;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostBufFile, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
@@ -153,9 +153,13 @@ fn log_debug1(msg: &str) {
 
 #[inline]
 unsafe fn page_layout_ok(pg: *const u8) -> bool {
-    let lower = unsafe { *pg.add(pg_layout().page_lower).cast::<u16>() };
-    let upper = unsafe { *pg.add(pg_layout().page_upper).cast::<u16>() };
-    let special = unsafe { *pg.add(pg_layout().page_special).cast::<u16>() };
+    let (lower, upper, special) = unsafe {
+        (
+            *pg.add(pg_layout().page_lower).cast::<u16>(),
+            *pg.add(pg_layout().page_upper).cast::<u16>(),
+            *pg.add(pg_layout().page_special).cast::<u16>(),
+        )
+    };
     let ptype = unsafe { *pg.add(usize::from(SIFT_PAGE_SPECIAL)).cast::<u16>() };
     special == SIFT_PAGE_SPECIAL
         && lower >= SIFT_PAGE_DATA_OFFSET as u16
@@ -180,8 +184,7 @@ unsafe fn page_opaque(pg: *const u8) -> (u16, u16, u32, u64) {
 #[inline]
 unsafe fn page_lsn(pg: *const u8) -> u64 {
     let lsn = unsafe { pg.add(pg_layout().page_lsn).cast::<u32>() };
-    let hi = unsafe { *lsn };
-    let lo = unsafe { *lsn.add(1) };
+    let (hi, lo) = unsafe { (*lsn, *lsn.add(1)) };
     (u64::from(hi) << 32) | u64::from(lo)
 }
 
@@ -425,10 +428,9 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         24 => {
-            let bf: *mut HostBufFile =
-                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                    sift_host_buffile_create_temp(false, output, eb)
-                })?;
+            let bf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_host_buffile_create_temp(false, output, eb)
+            })?;
             io.p1 = bf.cast();
             Ok(())
         }

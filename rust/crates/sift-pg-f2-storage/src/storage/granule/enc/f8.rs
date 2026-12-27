@@ -298,7 +298,7 @@ fn put_alp(
     })();
     sb_free(&mut blob);
     // SAFETY: `keys` was allocated by `scope_alloc_t`.
-    unsafe { scope_free(keys.cast()) };
+    unsafe { scope_free(keys) };
     r
 }
 
@@ -353,9 +353,7 @@ fn put_f8_pick(
                     vals,
                     alg: wrap_alg(opt),
                 };
-                unsafe {
-                    sift_rs_frames_put(s, nn, put_bss_frame_cb, (&mut bf as *mut BssFrames).cast())
-                }?;
+                unsafe { sift_rs_frames_put(s, nn, put_bss_frame_cb, (&raw mut bf).cast()) }?;
                 rf.enc |= FLOAT_BYTE_STREAM_SPLIT | SIFT_ENC_FRAMED;
                 return Ok(true);
             }
@@ -364,7 +362,7 @@ fn put_f8_pick(
             unsafe { sift_f2d_gran_bss_encode_f8(vals, nn as u32, planes) };
             let r = sb_append_raw(s, planes, (nn as usize) * 8);
             // SAFETY: `planes` was allocated by `scope_alloc`.
-            unsafe { scope_free(planes.cast()) };
+            unsafe { scope_free(planes) };
             r?;
             rf.enc |= FLOAT_BYTE_STREAM_SPLIT;
             Ok(true)
@@ -405,7 +403,7 @@ pub(super) fn put_f8(
         Ok(())
     })();
     // SAFETY: `vals` was allocated by `scope_alloc_t`.
-    unsafe { scope_free(vals.cast()) };
+    unsafe { scope_free(vals) };
     r
 }
 
@@ -466,7 +464,7 @@ pub(super) fn wrap_chunk(
         if clen != 0 && 8 + clen <= thresh {
             let hdr: [u32; 2] = [alg as u32, blen as u32];
             // SAFETY: `sift_host_stringinfo_reset` never longjmps.
-            unsafe { sift_host_stringinfo_reset((body as *mut CStringInfoData).cast()) };
+            unsafe { sift_host_stringinfo_reset(core::ptr::from_mut(body).cast()) };
             sb_append_raw(body, hdr.as_ptr().cast::<u8>(), 8)?;
             sb_append_raw(body, buf, clen)?;
             rf.flags |= SIFT_CHUNK_COMPRESSED;
@@ -474,7 +472,7 @@ pub(super) fn wrap_chunk(
         Ok(())
     })();
     // SAFETY: `buf` was allocated by `scope_alloc`.
-    unsafe { scope_free(buf.cast()) };
+    unsafe { scope_free(buf) };
     r
 }
 
@@ -542,7 +540,7 @@ pub(super) fn put_key_present(
             };
             sb_append_raw(
                 s,
-                (&h as *const CKeyPresentHdr).cast::<u8>(),
+                (&raw const h).cast::<u8>(),
                 core::mem::size_of::<CKeyPresentHdr>(),
             )?;
             if h.mode == SIFT_KP_BITMAP {
@@ -562,7 +560,7 @@ pub(super) fn put_key_present(
         Ok(())
     })();
     // SAFETY: `present` was allocated by `scope_alloc`.
-    unsafe { scope_free(present.cast()) };
+    unsafe { scope_free(present) };
     r
 }
 

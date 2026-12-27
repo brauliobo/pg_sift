@@ -113,9 +113,13 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
             return Err(corrupt_data("null _tid chunk body or output"));
         }
         // SAFETY: caller guarantees `body` holds `body_len` readable bytes.
-        let raw = unsafe { slice::from_raw_parts(body, body_len as usize) };
         // SAFETY: caller guarantees `out` holds `w` writable u64s.
-        let dst = unsafe { slice::from_raw_parts_mut(out, w as usize) };
+        let (raw, dst) = unsafe {
+            (
+                slice::from_raw_parts(body, body_len as usize),
+                slice::from_raw_parts_mut(out, w as usize),
+            )
+        };
         decode_tids_head(enc, raw, n as usize, w as usize, dst, &CAbiHost)
     })
 }

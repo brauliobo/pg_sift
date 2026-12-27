@@ -35,7 +35,6 @@ use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
 use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, scope_free};
 use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_is_dir;
 use crate::f2::storage::l0::ops::href_fetch::{sift_r3_l0_href_refs, sift_r3_l0_slab_is_href};
-use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::part::prune::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
 use crate::host::sift_f2_colview_decoded_bytes;
 use crate::host::sift_f2_scan_rows_to;
@@ -62,7 +61,7 @@ unsafe fn slab_href_wanted(
     l0_head: u32,
 ) -> Result<bool, SiftError> {
     let mut n = 0u32;
-    let mut refs_ptr: *mut CL0HeapRef = ptr::null_mut();
+    let mut refs_ptr = ptr::null_mut();
     unsafe { sift_r3_l0_href_refs(rel, (*e).part_id, l0_head, &mut n, &mut refs_ptr) }?;
     let refs = unsafe { crate::guard::opt_slice(refs_ptr, n as usize) };
     let tids: Vec<u64> = refs.iter().map(|r| r.ctid.to_u64()).collect();
@@ -71,7 +70,7 @@ unsafe fn slab_href_wanted(
         .map(|r| (u32::from(r.ctid.bi_hi) << 16) | u32::from(r.ctid.bi_lo))
         .collect();
     if !refs_ptr.is_null() {
-        unsafe { scope_free(refs_ptr.cast()) };
+        unsafe { scope_free(refs_ptr) };
     }
     Ok(slab_href_any_wanted(
         &tids,
@@ -130,12 +129,7 @@ unsafe fn slab_batch_chain_wanted(
                 bd.part_gen = u64::MAX;
                 bd.key_lo.copy_from_slice(lo);
                 bd.key_hi.copy_from_slice(hi);
-                unsafe {
-                    sift_f2_part_overlaps(
-                        (&bd as *const CSiftPartDesc).cast(),
-                        info.keys_ptr.cast(),
-                    )
-                }
+                unsafe { sift_f2_part_overlaps((&raw const bd).cast(), info.keys_ptr.cast()) }
             },
         );
         blk = op.g0;
@@ -459,7 +453,7 @@ pub(crate) unsafe fn load_decode_payload(
             let mut lop = CScanOp {
                 rel,
                 lg,
-                p0: (&chunk as *const c_int).cast_mut().cast(),
+                p0: (&raw const chunk).cast_mut().cast(),
                 n: 1,
                 b0: false,
                 ..Default::default()

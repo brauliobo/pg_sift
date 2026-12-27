@@ -429,14 +429,14 @@ pub unsafe fn sift_rs_preagg_v2_join(
     let res: Result<(), SiftError> = (|| {
         for (i, &p) in parts.iter().enumerate() {
             let mut slen = 0u64;
-            let sec_ptr: *mut u8 = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            let sec_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: wraps `sift_part_read_section` in `SIFT_HOST_TRY`.
                 unsafe { sift_r3_part_read_section_try(rel, p, SEC_PREAGG, &mut slen, output, eb) }
             })?;
             if sec_ptr.is_null() || slen < size_of::<SiftPreaggSecHdr>() as u64 {
                 if !sec_ptr.is_null() {
                     // SAFETY: frees `sec_ptr`.
-                    unsafe { sift_host_free(sec_ptr.cast()) };
+                    unsafe { sift_host_free(sec_ptr) };
                 }
                 return Err(corrupt("its size"));
             }
@@ -563,7 +563,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                 Ok(true)
             })();
             // SAFETY: frees `sec_ptr`.
-            unsafe { sift_host_free(sec_ptr.cast()) };
+            unsafe { sift_host_free(sec_ptr) };
             if !step? {
                 return Ok(());
             }
@@ -599,7 +599,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
         unsafe {
             part_buf_free(&mut cells[k]);
             if !first[k].is_null() {
-                sift_host_free(first[k].cast());
+                sift_host_free(first[k]);
             }
         }
     }

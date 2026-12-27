@@ -438,10 +438,14 @@ pub(super) unsafe fn journal_make_build_and_finish(
         ffi::sift_sc_journal_name(rel.cast(), m, k, &mut journal_name, eb)
     });
     let sv = unsafe { read_spec(arg_spec, 0) };
-    let kn = unsafe { cstr_lossy(sv.key_name) };
-    let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel.cast())) };
-    let name = unsafe { cstr_lossy(journal_name) };
-    let ms = unsafe { cstr_lossy(m) };
+    let (kn, rname, name, ms) = unsafe {
+        (
+            cstr_lossy(sv.key_name),
+            cstr_lossy(sift_cpg_rel_name(rel.cast())),
+            cstr_lossy(journal_name),
+            cstr_lossy(m),
+        )
+    };
     let ks = unsafe { cstr_lossy(k) };
     let (msg, det, hint) = if arg_empty {
         (
@@ -526,7 +530,7 @@ pub(super) unsafe fn journal_rel_index_list(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut lc_i1: i64 = 0;
-    let mut lc_p1: *mut c_void = ptr::null_mut();
+    let mut lc_p1 = ptr::null_mut();
     let st = unsafe { access::sift_cm_index_oids(arg_rel, &mut lc_p1, &mut lc_i1, eb) };
     on_ok(st, || {
         *out_oids = lc_p1;
@@ -673,9 +677,13 @@ pub(super) unsafe fn journal_alter_check(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_index.cast())) };
-    let uns = unsafe { cstr_lossy(un) };
-    let quns = unsafe { cstr_lossy(qun) };
+    let (iname, uns, quns) = unsafe {
+        (
+            cstr_lossy(sift_cpg_rel_name(arg_index.cast())),
+            cstr_lossy(un),
+            cstr_lossy(qun),
+        )
+    };
     let msg = CString::new(format!(
         "index \"{iname}\" is the journal of a scope of index \"{uns}\""
     ))

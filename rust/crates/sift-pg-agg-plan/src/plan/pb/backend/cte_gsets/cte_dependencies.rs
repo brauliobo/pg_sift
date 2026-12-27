@@ -454,7 +454,7 @@ impl UnionBudget {
             sift_agg_union_buckets_rewrite,
             bool_ptr_ptr,
             p2u(a.query),
-            p2u((&mut ma as *mut c_int).cast())
+            p2u((&raw mut ma).cast())
         )?;
         a.count = i64::from(ma);
 
@@ -592,7 +592,7 @@ impl EndProof {
                     ow,
                     cte,
                     deps,
-                    p2u((&mut h as *mut c_int).cast())
+                    p2u((&raw mut h).cast())
                 )?;
             }
             fd_set(w, FD_CTEWALK_HOISTED, h as i64 as u64);

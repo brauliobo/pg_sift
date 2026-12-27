@@ -283,9 +283,8 @@ pub unsafe fn sift_rs_col_dict_full(
     self_view: *mut SiftColDictC,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `gctx.cast` is valid and properly aligned per caller contract.
-    let l = unsafe { &*gctx.cast::<DictLookC>() };
     // SAFETY: `self_view` is valid and non-null per caller contract.
-    let id = unsafe { (*self_view).id };
+    let (l, id) = unsafe { (&*gctx.cast::<DictLookC>(), (*self_view).id) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
     let d = unsafe { cseg_dict_impl(l.seg, l.col)? };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_view`.

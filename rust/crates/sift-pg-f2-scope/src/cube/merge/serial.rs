@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     let mut cursor = vec![0u32; nsrc.max(1)];
 
     let cur_cx = sift_host_current_mcxt();
-    let mut key_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut key_cx = ptr::null_mut();
     // SAFETY: creates `key_cx`.
     crate::try_status!(unsafe {
         sift_f2a_allocset_exact_create(cur_cx, c"scope merge key".as_ptr(), &mut key_cx, err)
@@ -330,13 +330,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let mut total = 0u32;
     let mut part_budget = 0usize;
     let mut pool_limit = 0u64;
-    let mut spec_pb: *mut SiftScopePoolBudgetC = ptr::null_mut();
-    let mut spec_output: *mut SiftScopeWriteC = ptr::null_mut();
-    let mut spec_source: *const c_void = ptr::null();
+    let mut spec_pb = ptr::null_mut();
+    let mut spec_output = ptr::null_mut();
+    let mut spec_source = ptr::null();
     let mut spec_schema_hash = 0u64;
     let mut spec_meta_epoch = 0u64;
     let mut spec_stamps = [0u64; 9];
-    let mut spec_absorbed: *const crate::f2::cube::abi::SiftScopeAbsorbedC = ptr::null();
+    let mut spec_absorbed = ptr::null();
     let mut spec_nrows = 0u64;
     let mut spec_legacy_f2 = false;
     let mut spec_opt_v2 = false;
@@ -508,7 +508,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     // SAFETY: zero-initialized POD.
     let pcw = unsafe { pcw.assume_init_mut() };
     let mut mp_inited = false;
-    let mut st_ptr: *mut SiftEmitStreamState = ptr::null_mut();
+    let mut st_ptr = ptr::null_mut();
 
     // SAFETY: begins streaming emit.
     let mut status = unsafe {
@@ -692,7 +692,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             }
         }
         // SAFETY: frees `lc_buf.data`.
-        unsafe { pfree(lc_buf.data.cast::<c_void>()) };
+        unsafe { pfree(lc_buf.data) };
     }
 
     if status.is_ok() {

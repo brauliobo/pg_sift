@@ -371,13 +371,13 @@ pub unsafe fn rank_tie_sort(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let n = st.nrows as usize;
-    let mut groupcxt: *mut c_void = ptr::null_mut();
+    let mut groupcxt = ptr::null_mut();
     // SAFETY: creates tie-group scratch context.
     check_status(unsafe {
         sift_apc_rank_cxt_new(st.cxt, c"sift rank tie group".as_ptr(), &mut groupcxt, err)
     })?;
-    let mut slot_a: *mut c_void = ptr::null_mut();
-    let mut slot_b: *mut c_void = ptr::null_mut();
+    let mut slot_a = ptr::null_mut();
+    let mut slot_b = ptr::null_mut();
     // SAFETY: creates temporary MinimalTuple slots.
     let s1 = unsafe { sift_apc_rank_slot_new(st.desc, &mut slot_a, err) };
     if s1 != SiftStatus::Ok {

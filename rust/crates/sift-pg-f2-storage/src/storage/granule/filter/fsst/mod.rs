@@ -53,13 +53,12 @@ pub(crate) fn fsst_pred_prepare_impl(
             Ok(nd) => nd,
             Err(e) => {
                 for prev in 0..j {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { scope_free((*needles.add(prev)).enc.cast()) };
+                    unsafe { scope_free((*needles.add(prev)).enc) };
                 }
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
-                    scope_free(needles.cast());
-                    scope_free(fc_ptr.cast());
+                    scope_free(needles);
+                    scope_free(fc_ptr);
                 }
                 return Err(e);
             }
@@ -125,13 +124,13 @@ unsafe fn fsst_pred_free(fc: *mut CFsstPredCache) {
     // SAFETY: `fc` was allocated by `fsst_pred_prepare_impl`.
     unsafe {
         for j in 0..(*fc).n as usize {
-            scope_free((*(*fc).needles.add(j)).enc.cast());
+            scope_free((*(*fc).needles.add(j)).enc);
         }
-        scope_free((*fc).needles.cast());
+        scope_free((*fc).needles);
         if !(*fc).ht.is_null() {
-            scope_free((*fc).ht.cast());
+            scope_free((*fc).ht);
         }
-        scope_free(fc.cast());
+        scope_free(fc);
     }
 }
 
@@ -287,8 +286,7 @@ fn fsst_each_dense(
         };
         if st != SiftStatus::Ok {
             if owned {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { scope_free(nd.enc.cast()) };
+                unsafe { scope_free(nd.enc) };
             }
             return Err(err_from_buf(st, &eb));
         }
@@ -302,8 +300,7 @@ fn fsst_each_dense(
             };
             if st2 != SiftStatus::Ok {
                 if owned {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { scope_free(nd.enc.cast()) };
+                    unsafe { scope_free(nd.enc) };
                 }
                 return Err(err_from_buf(st2, &eb));
             }
@@ -326,7 +323,7 @@ fn fsst_each_dense(
         }
         if owned {
             // SAFETY: `nd.enc` was allocated by `fsst_needle_make`.
-            unsafe { scope_free(nd.enc.cast()) };
+            unsafe { scope_free(nd.enc) };
         }
     }
     Ok(any)

@@ -78,9 +78,13 @@ pub unsafe fn apply_pgqual_bool_mask(
         0
     } else {
         // SAFETY: caller ensures `isnull` and `vals` cover `n`.
-        let nul_s = unsafe { slice::from_raw_parts(isnull, n) };
         // SAFETY: caller ensures `vals` covers `n`.
-        let val_s = unsafe { slice::from_raw_parts(vals, n) };
+        let (nul_s, val_s) = unsafe {
+            (
+                slice::from_raw_parts(isnull, n),
+                slice::from_raw_parts(vals, n),
+            )
+        };
         bq_apply_bool_mask(&mut sel.mask, sel.n_raw, nul_s, val_s)
     };
     finish_batch_sel(sel, left);

@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
             pg_free(dr.corrs);
         }
         if !dr.corr_payload.is_null() {
-            pg_free(dr.corr_payload.cast());
+            pg_free(dr.corr_payload);
         }
     }
     dr.corrs = corrs_p.cast();

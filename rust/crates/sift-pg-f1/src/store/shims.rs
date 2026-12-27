@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_f1c_horizon_try(
     index: *mut sift_abi::HostRel,
     horizon_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreLock; n0: 12, p0: index.cast());
+    let mut a = pg_leaf!(StoreLock; n0: 12, p0: index);
     let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe { *horizon_out = a.u0 };
@@ -207,7 +207,7 @@ pub(crate) fn sift_f1c_wal_conflict_try(
     blk: u32,
     safexid: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreLock; n0: 13, p0: index.cast(), n1: blk, u0: safexid);
+    let mut a = pg_leaf!(StoreLock; n0: 13, p0: index, n1: blk, u0: safexid);
     unsafe { a.try_call() }
 }
 
@@ -255,7 +255,7 @@ pub(crate) fn sift_f1c_rel_truncate_inval_try(
     newhwm: u32,
     test_point: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreWal; p0: index.cast(), n0: 7, n1: newhwm, b0: test_point, b1: false);
+    let mut a = pg_leaf!(StoreWal; p0: index, n0: 7, n1: newhwm, b0: test_point, b1: false);
     unsafe { a.try_call() }
 }
 
@@ -456,7 +456,7 @@ pub(crate) fn sift_f1s_wt_put_page_try(
     blk: u32,
     page: *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreLock; n0: 8, p0: wt, n1: blk, p1: page.cast_mut().cast());
+    let mut a = pg_leaf!(StoreLock; n0: 8, p0: wt, n1: blk, p1: page.cast_mut());
     unsafe { a.try_call() }
 }
 

@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut ex: *mut SiftKeyExclC = ptr::null_mut();
+        let mut ex = ptr::null_mut();
         let mut fok = false;
         // SAFETY: folds blob into `k`.
         let st = unsafe {
@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             )
         };
         // SAFETY: frees view copy.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         if !st.is_ok() {
             if !ex.is_null() {
                 // SAFETY: frees `ex`.
@@ -365,7 +365,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     let mut shape = SiftScopeShapeC::default();
     let mut time_leaf = -1i16;
     let mut has_multi = false;
-    let mut pool_budget: *mut SiftScopePoolBudgetC = ptr::null_mut();
+    let mut pool_budget = ptr::null_mut();
     // SAFETY: reads merge job metadata.
     crate::try_status!(unsafe {
         sift_f2a_merge_job_pcontrib_info(
@@ -381,14 +381,14 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     });
     if nsrc == 0 {
         // SAFETY: frees temporary metas array if allocated.
-        unsafe { pfree(metas.cast_mut().cast::<c_void>()) };
+        unsafe { pfree(metas.cast_mut()) };
         return SiftStatus::Ok;
     }
     // SAFETY: `metas[0]` is valid.
     let m0_flags = unsafe { (*(*metas)).hdr.flags };
     if (m0_flags & SIFT_SMETA_L1_MEAS_ONLY) == 0 || !shape_needs_pcontrib(shape) || !has_multi {
         // SAFETY: frees temporary metas array.
-        unsafe { pfree(metas.cast_mut().cast::<c_void>()) };
+        unsafe { pfree(metas.cast_mut()) };
         return SiftStatus::Ok;
     }
     // SAFETY: records phase visit.
@@ -410,7 +410,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let st = unsafe { sift_rs_f2a_pcontrib_cursor_init(&mut curs[s], ms, err) };
         if !st.is_ok() {
             // SAFETY: frees metas array.
-            unsafe { pfree(metas.cast_mut().cast::<c_void>()) };
+            unsafe { pfree(metas.cast_mut()) };
             return st;
         }
     }
@@ -420,7 +420,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     let st = unsafe { sift_rs_f2a_pcw_init_budget(pcw, mcxt, pool_limit, pool_budget, err) };
     if !st.is_ok() {
         // SAFETY: frees metas array.
-        unsafe { pfree(metas.cast_mut().cast::<c_void>()) };
+        unsafe { pfree(metas.cast_mut()) };
         return st;
     }
 
@@ -497,7 +497,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         dst_ord += 1;
     }
     // SAFETY: frees temporary metas array.
-    unsafe { pfree(metas.cast_mut().cast::<c_void>()) };
+    unsafe { pfree(metas.cast_mut()) };
     crate::try_status!(status);
     // SAFETY: finishes `pcw`.
     unsafe { sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, true, out_sec, err) }
@@ -551,9 +551,7 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: *const c_void) -> bool {
     unsafe { sift_f2a_phase_visit_pcontrib(12) };
     for i in 0..(nparts as usize) {
         // SAFETY: `i < nparts`.
-        let pgen = unsafe { (*parts.add(i)).part_gen };
-        // SAFETY: `i < nparts`.
-        let pid = unsafe { *part_ids.add(i) };
+        let (pgen, pid) = unsafe { ((*parts.add(i)).part_gen, *part_ids.add(i)) };
         let dirty = if pgen != 0 {
             // SAFETY: checks whether `pid` is in `dirty_part_ids`.
             unsafe { sift_u64_in_sorted(dirty_part_ids, ndirty_part_ids, pid) }
@@ -648,10 +646,10 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
         let mut sflags = 0u32;
         // SAFETY: reads `spec->shape`.
         unsafe { sift_f2a_spec_join_info(spec.cast(), &mut shape, &mut sflags) };
-        let mut kc: *mut SiftScopeCubeAccC = ptr::null_mut();
-        let mut km: *mut SiftScopeMonthTableC = ptr::null_mut();
-        let mut kd: *mut SiftScopeDayTableC = ptr::null_mut();
-        let mut ke: *mut SiftKeyExclC = ptr::null_mut();
+        let mut kc = ptr::null_mut();
+        let mut km = ptr::null_mut();
+        let mut kd = ptr::null_mut();
+        let mut ke = ptr::null_mut();
         let mut cok = false;
         // SAFETY: loads cold partition contributions.
         let st = unsafe {
@@ -675,15 +673,15 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
             unsafe {
                 if !kc.is_null() {
                     sift_scube_free(kc);
-                    pfree(kc.cast::<c_void>());
+                    pfree(kc);
                 }
                 if !km.is_null() {
                     sift_smonth_free(km);
-                    pfree(km.cast::<c_void>());
+                    pfree(km);
                 }
                 if !kd.is_null() {
                     sift_sday_free(kd);
-                    pfree(kd.cast::<c_void>());
+                    pfree(kd);
                 }
                 if !ke.is_null() {
                     sift_pcontrib_free_excl(&mut ke);

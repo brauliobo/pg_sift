@@ -137,7 +137,7 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
             unsafe { sift_ext_append(rel_ext.cast(), nrel, ev.ext.cast(), ev.n) };
         }
         if !ev.ext.is_null() {
-            unsafe { sift_host_free(ev.ext.cast()) };
+            unsafe { sift_host_free(ev.ext) };
         }
         st
     })()
@@ -164,7 +164,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
     (|| -> Result<(), SiftError> {
         let store = store_open_impl(rel)?;
         let si = unsafe { stor_store_info(store.cast(), 0) };
-        let mut icx: *mut c_void = ptr::null_mut();
+        let mut icx = ptr::null_mut();
         let part = unsafe { sift_compact_open_input(rel, found, part_id as u32, &mut icx) };
         let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
         unsafe { du_op_res(1, &mut gr)? };
@@ -179,7 +179,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
             unsafe { *grows.add(g) = (*dir.add(g)).nrows };
         }
         dst.grows = grows;
-        unsafe { sift_host_free(dir.cast()) };
+        unsafe { sift_host_free(dir) };
         if si.i32s[4] != 0 {
             let mut rmr = SiftF2StorReq::default()
                 .with_i32s([2])
@@ -779,12 +779,11 @@ pub unsafe fn sift_f2d_tier_release_one_try(
         if (u32::from(d.ext_flags) & u32::from(SIFT_PART_EXT_REMOTE)) == 0
             && (d.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) == 0
         {
-            let part: *mut c_void =
-                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                    sift_r3_part_open_desc(rel, desc.cast(), part_id, output, eb)
-                })?;
+            let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_part_open_desc(rel, desc.cast(), part_id, output, eb)
+            })?;
             let mut nb: c_int = 0;
-            let mut blocks: *mut CExtent = ptr::null_mut();
+            let mut blocks = ptr::null_mut();
             unsafe { sift_r3_part_blocks(part, &mut nb, &mut blocks) }?;
             unsafe { sift_ext_append(ext_vec.cast(), ext_n, blocks.cast(), nb) };
         }

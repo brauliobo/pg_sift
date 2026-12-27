@@ -625,23 +625,23 @@ pub unsafe fn sift_key_rec_free(rec: *mut SiftKeyRecC, free_node_blocks: bool) {
             if free_node_blocks {
                 for j in 0..rr.nnodes {
                     let blk = (*rr.nodes.add(j as usize)).block;
-                    pfree(blk.cast_mut().cast::<c_void>());
+                    pfree(blk.cast_mut());
                 }
             }
-            pfree(rr.nodes.cast::<c_void>());
+            pfree(rr.nodes);
         }
         if rr.from.is_null() {
-            pfree(rr.topk.cast::<c_void>());
-            pfree(rr.monthmap.cast_mut().cast::<c_void>());
-            pfree(rr.l2block.cast_mut().cast::<c_void>());
+            pfree(rr.topk);
+            pfree(rr.monthmap.cast_mut());
+            pfree(rr.l2block.cast_mut());
         }
         if !rr.l2_years.is_null() {
             sift_syear_free(rr.l2_years);
-            pfree(rr.l2_years.cast::<c_void>());
+            pfree(rr.l2_years);
         }
         if !rr.l2_days.is_null() {
             sift_sday_free(rr.l2_days);
-            pfree(rr.l2_days.cast::<c_void>());
+            pfree(rr.l2_days);
         }
         key_excl_free(&mut rr.excl);
         ptr::write_bytes(rec, 0, 1);

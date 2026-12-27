@@ -136,10 +136,9 @@ pub(crate) unsafe fn probe_open_impl(
     col: c_int,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `g` and `seg` are valid.
-    let gr = unsafe { &mut *g };
     // SAFETY: `seg` is valid and properly aligned per caller contract.
-    let s = unsafe { &*seg };
-    let mut rel: *mut HostRel = ptr::null_mut();
+    let (gr, s) = unsafe { (&mut *g, &*seg) };
+    let mut rel = ptr::null_mut();
     // SAFETY: opens heap relation by Oid.
     let nblocks = host_out(0u32, |output, err| unsafe {
         sift_r3_probe_open_rel(gr.hrel, &mut rel, output, err)

@@ -291,7 +291,7 @@ pub unsafe fn sift_rs_row_pack_decode_block(
 }
 
 unsafe fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftStatus> {
-    let base = (b as *const SiftRowPackBlkC).cast::<u8>();
+    let base = core::ptr::from_ref(b).cast::<u8>();
     let cols_sz = usize::from(b.ncols) * core::mem::size_of::<SiftRowPackColC>();
     // SAFETY: `b` has `b.len` payload bytes immediately following header + columns.
     let bytes = unsafe {
@@ -431,9 +431,13 @@ pub unsafe fn sift_rs_row_pack_row(
     // SAFETY: `rp` was initialized above.
     let rr = unsafe { &mut *rp };
     // SAFETY: `rr.cols` and `rr.off` have `ncols` entries.
-    let cols_slice = unsafe { core::slice::from_raw_parts(rr.cols, ncols) };
     // SAFETY: `rr.off` has `ncols` writable entries.
-    let off_slice = unsafe { core::slice::from_raw_parts_mut(rr.off, ncols) };
+    let (cols_slice, off_slice) = unsafe {
+        (
+            core::slice::from_raw_parts(rr.cols, ncols),
+            core::slice::from_raw_parts_mut(rr.off, ncols),
+        )
+    };
     for (c, pc) in cols_slice.iter().enumerate() {
         if (rb[8 + c / 8] & (1u8 << (c % 8))) != 0 {
             off_slice[c] = RPACK_NO_VALUE;
@@ -502,9 +506,8 @@ pub unsafe fn sift_row_pack_cell(
         return crate::row::pack::SiftRowPackCellC::Null;
     }
     // SAFETY: caller guarantees valid `r` and `cell`.
-    let rr = unsafe { &*r };
     // SAFETY: `cell` is valid writable.
-    let out = unsafe { &mut *cell };
+    let (rr, out) = unsafe { (&*r, &mut *cell) };
     *out = crate::row::pack::SiftF2CellC::default();
     let c = col as usize;
     // SAFETY: `c < rr.ncols`.
@@ -514,9 +517,8 @@ pub unsafe fn sift_row_pack_cell(
         return crate::row::pack::SiftRowPackCellC::Null;
     }
     // SAFETY: `c < rr.ncols`.
-    let pc = unsafe { *rr.cols.add(c) };
     // SAFETY: `off` was validated within `rr.len` by `sift_rs_row_pack_row`.
-    let p = unsafe { rr.row.add(off as usize) };
+    let (pc, p) = unsafe { (*rr.cols.add(c), rr.row.add(off as usize)) };
     match u32::from(pc.kind) {
         SIFT_CELL_F8 => {
             let mut b = [0u8; 8];

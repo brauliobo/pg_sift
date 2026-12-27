@@ -49,7 +49,7 @@ fn keys_arm(r: &mut SiftCWbufReaderC) {
         return;
     }
     r.it.skip = Some(keys_skip_cb);
-    r.it.skip_arg = (r as *mut SiftCWbufReaderC).cast();
+    r.it.skip_arg = core::ptr::from_mut(r).cast();
 }
 
 pub(crate) unsafe fn wbuf_open_lazy_impl(
@@ -140,14 +140,14 @@ pub unsafe fn sift_cwbuf_close(r: *mut SiftCWbufReaderC) {
     // SAFETY: frees all PG allocations owned by `r`.
     unsafe {
         let rr = &*r;
-        pg_free(rr.joined.cast());
-        pg_free(rr.evals.cast());
-        pg_free(rr.ref_rows.cast());
-        pg_free(rr.refpay.data.cast());
-        pg_free(rr.val.cast());
-        pg_free(rr.elem.cast());
-        pg_free(rr.page.cast());
-        pg_free(r.cast());
+        pg_free(rr.joined);
+        pg_free(rr.evals);
+        pg_free(rr.ref_rows);
+        pg_free(rr.refpay.data);
+        pg_free(rr.val);
+        pg_free(rr.elem);
+        pg_free(rr.page);
+        pg_free(r);
     }
 }
 

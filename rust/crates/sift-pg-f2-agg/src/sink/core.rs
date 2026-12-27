@@ -156,17 +156,25 @@ unsafe fn pull_vectors(p: *mut c_void) {
     // SAFETY: reads `spec`.
     let spec = unsafe { pull_spec(p) };
     // SAFETY: reads `vec`.
-    let vec_arr = unsafe { pull_field::<*mut CSiftVec>(p, OFF_VEC) };
     // SAFETY: reads `valid`.
-    let valid_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_VALID) };
     // SAFETY: reads `nan`.
-    let nan_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_NAN) };
     // SAFETY: reads `bools`.
-    let bools_arr = unsafe { pull_field::<*mut *mut i64>(p, OFF_BOOLS) };
+    let (vec_arr, valid_arr, nan_arr, bools_arr) = unsafe {
+        (
+            pull_field::<*mut CSiftVec>(p, OFF_VEC),
+            pull_field::<*mut *mut u64>(p, OFF_VALID),
+            pull_field::<*mut *mut u64>(p, OFF_NAN),
+            pull_field::<*mut *mut i64>(p, OFF_BOOLS),
+        )
+    };
     // SAFETY: reads `kinds`.
-    let kinds = unsafe { pull_field::<*const u32>(p, OFF_KINDS) };
     // SAFETY: reads `mbits`.
-    let mbits_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_MBITS) };
+    let (kinds, mbits_arr) = unsafe {
+        (
+            pull_field::<*const u32>(p, OFF_KINDS),
+            pull_field::<*mut *mut u64>(p, OFF_MBITS),
+        )
+    };
 
     for (i, &cs) in unsafe { sift_pg_base::guard::opt_slice(spec.col, spec.ncols.max(0) as usize) }
         .iter()
@@ -402,9 +410,13 @@ pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void, err: *mut SiftErrBu
 
 pub(crate) unsafe fn zero_layout(p: *mut c_void) -> CSiftArrayLayout {
     // SAFETY: reads `p->gcx` and `p->n`.
-    let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     // SAFETY: reads `p->n`.
-    let n = unsafe { pull_field::<u32>(p, OFF_N) };
+    let (gcx, n) = unsafe {
+        (
+            pull_field::<*mut HostMemCtx>(p, OFF_GCX),
+            pull_field::<u32>(p, OFF_N),
+        )
+    };
     // SAFETY: allocates `(n + 2)` zeroed u32s in `gcx`.
     let zeros =
         unsafe { host_alloc_in(gcx, ((n as usize) + 2) * size_of::<u32>(), 4, true) }.cast::<u32>();

@@ -416,7 +416,7 @@ pub unsafe fn slot_for_write(
                 o.wants_horizon = true;
                 return ptr::null_mut();
             }
-            sift_rowlock_sweep(rows, si, reclaimable_cb, (o as *mut Outside).cast());
+            sift_rowlock_sweep(rows, si, reclaimable_cb, core::ptr::from_mut(o).cast());
         }
         if !sift_rowlock_has_room(rows, si) && o.wants_mx != 0 {
             return ptr::null_mut();
@@ -486,7 +486,7 @@ unsafe fn settle_locked(
     overflow_out: &mut u32,
     idle_floor: &mut u32,
 ) -> bool {
-    let mut tag: *mut u8 = ptr::null_mut();
+    let mut tag = ptr::null_mut();
     // SAFETY: runs under exclusive stripe lock `si`.
     unsafe {
         let e = sift_rowlock_find_tagged(rows, si, &t.key, &mut tag);

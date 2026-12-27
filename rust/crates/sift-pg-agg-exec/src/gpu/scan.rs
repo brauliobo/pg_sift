@@ -815,7 +815,7 @@ pub unsafe fn sift_rs_gpu_drive_topn(
         Ok((outcome, cands)) => {
             write_run_and_diag(run_ref, diag_ref, &driver.run, &outcome);
             let n = cands.len() as u32;
-            let mut dst_ptr: *mut CSiftGpuCand = core::ptr::null_mut();
+            let mut dst_ptr = core::ptr::null_mut();
             if driver.run.used && n > 0 {
                 // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `palloc` trampoline.
                 crate::try_status!(unsafe {

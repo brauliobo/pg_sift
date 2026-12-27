@@ -307,12 +307,8 @@ pub unsafe fn sift_r3_stage_rows_among(
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let np = unsafe { *st_nparts_mut(st) } as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let parts = unsafe { *st_parts_slot(st) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let tmin = unsafe { *st_tid_min_mut(st) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let tmax = unsafe { *st_tid_max_mut(st) };
+    let (parts, tmin, tmax) =
+        unsafe { (*st_parts_slot(st), *st_tid_min_mut(st), *st_tid_max_mut(st)) };
     for (i, &t) in unsafe { sift_pg_base::guard::opt_slice(tids, n as usize) }
         .iter()
         .enumerate()

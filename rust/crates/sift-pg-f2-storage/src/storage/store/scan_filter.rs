@@ -76,7 +76,7 @@ pub(crate) fn store_partition_in_window_impl(
     let key_sig = unsafe { sift_f2_spec_key_sig((&raw const (*s.store).spec).cast()) };
     let slab_ok = unsafe {
         sift_f2_l0_bounds_wanted(
-            (tv as *const CSiftPartTailView).cast(),
+            core::ptr::from_ref(tv).cast(),
             s.ks.as_ptr().cast(),
             (&raw const s.tw),
             key_sig,
@@ -94,12 +94,7 @@ pub(crate) fn store_partition_in_window_impl(
             return false;
         }
     }
-    unsafe {
-        sift_f2_entry_overlaps(
-            (e as *const CSiftPartitionEntry).cast(),
-            s.ks.as_ptr().cast(),
-        )
-    }
+    unsafe { sift_f2_entry_overlaps(core::ptr::from_ref(e).cast(), s.ks.as_ptr().cast()) }
 }
 
 // ---- Stage 2 `SiftLazyFilter` callbacks ----
@@ -117,9 +112,13 @@ unsafe extern "C" fn store_gf_load_cols(
     ncols: c_int,
 ) -> u64 {
     let gf = unsafe { &*(ctx.cast::<StoreGranFilter>()) };
-    let r = unsafe { &*(*gf.p).r };
-    let rel = unsafe { (*(*(*gf.p).s).o).rel };
-    let cs = unsafe { crate::guard::opt_slice(cols, ncols.max(0) as usize) };
+    let (r, rel, cs) = unsafe {
+        (
+            &*(*gf.p).r,
+            (*(*(*gf.p).s).o).rel,
+            crate::guard::opt_slice(cols, ncols.max(0) as usize),
+        )
+    };
     let mut chunks = Vec::with_capacity(cs.len());
     for &c in cs {
         let pcol = if !r.phys.is_null() {
@@ -365,7 +364,7 @@ impl PartFilter for StorePartHost {
             if flags != 0
                 && sift_f2_undecided(
                     (*(*s.store).schema).cols.add(pr.col as usize).cast(),
-                    (pr as *const CColPred).cast(),
+                    core::ptr::from_ref(pr).cast(),
                 )
             {
                 flags |= SIFT_BIND_UNDECIDED;
@@ -719,9 +718,13 @@ impl GranuleFacts for StorePruneHost {
             return Ok(ZoneAnswer::NoZones);
         }
         let pr = unsafe { o.preds.add(pred) };
-        let cdef = unsafe { (*(*s.store).schema).cols.add((*pr).col as usize) };
-        let pset = unsafe { s.psets.byte_add(pred * SIFT_PRED_SET_BYTES).cast() };
-        let z = unsafe { zbase.add(self.g as usize) };
+        let (cdef, pset, z) = unsafe {
+            (
+                (*(*s.store).schema).cols.add((*pr).col as usize),
+                s.psets.byte_add(pred * SIFT_PRED_SET_BYTES).cast(),
+                zbase.add(self.g as usize),
+            )
+        };
         let zv =
             unsafe { sift_f2_zone_verdict(cdef.cast(), pr.cast(), z, self.nrows, has_exc, pset) };
         Ok(match zv {

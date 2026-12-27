@@ -40,7 +40,7 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
         crate::common::tbl_pg_val(rel, || {
             flush_new_pages(d)?;
             let mut ent: [CSiftColDeltaDirEntry; SIFT_CDDIR_FLAT_PAGES as usize] = zeroed();
-            let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
+            let mut cov = ptr::null_mut();
             let mut ncov = 0u32;
             let mut dr = CSiftColDeltaDiskReader {
                 rel,
@@ -85,7 +85,7 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
                 hi.value,
             )?;
             if !cov.is_null() {
-                sift_host_free(cov.cast());
+                sift_host_free(cov);
             }
             if blk != INVALID_BLOCK_NUMBER {
                 d.alloc_blks.push(blk);

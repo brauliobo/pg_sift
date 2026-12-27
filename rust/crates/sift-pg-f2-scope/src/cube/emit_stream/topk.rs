@@ -565,7 +565,7 @@ pub(super) unsafe fn finish_topk_section(
     // SAFETY: ends TOPK section and frees scratch.
     unsafe {
         sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start);
-        pfree(s.topk_blk.data.cast::<c_void>());
+        pfree(s.topk_blk.data);
     }
     s.topk_blk = StringInfoDataC::default();
     s.topk_dir.clear();

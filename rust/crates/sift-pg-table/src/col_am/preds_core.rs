@@ -435,9 +435,12 @@ fn same_constant(def: &SiftColDef, a: &SiftColValue, b: &SiftColValue) -> bool {
             return true;
         }
         // SAFETY: string constants have `len` bytes.
-        let aslice = unsafe { core::slice::from_raw_parts(a.v.s.cast::<u8>(), a.len as usize) };
-        // SAFETY: string constants have `len` bytes.
-        let bslice = unsafe { core::slice::from_raw_parts(b.v.s.cast::<u8>(), b.len as usize) };
+        let (aslice, bslice) = unsafe {
+            (
+                core::slice::from_raw_parts(a.v.s.cast::<u8>(), a.len as usize),
+                core::slice::from_raw_parts(b.v.s.cast::<u8>(), b.len as usize),
+            )
+        };
         return aslice == bslice;
     }
     // SAFETY: non-bytes constants store integer payload in `v.i`.
@@ -466,9 +469,13 @@ fn common_constants(
         return Ok(false);
     }
     // SAFETY: `cut.vals` and `by.vals` have `ncut` / `nby` entries.
-    let cslice = unsafe { core::slice::from_raw_parts(cut.vals, ncut) };
     // SAFETY: `by.vals` has `nby` entries.
-    let bslice = unsafe { core::slice::from_raw_parts(by.vals, nby) };
+    let (cslice, bslice) = unsafe {
+        (
+            core::slice::from_raw_parts(cut.vals, ncut),
+            core::slice::from_raw_parts(by.vals, nby),
+        )
+    };
     let kept = pg_alloc_in(ptr::null_mut(), ncut * size_of::<SiftColValue>(), false)?
         .cast::<SiftColValue>();
     let mut m = 0usize;

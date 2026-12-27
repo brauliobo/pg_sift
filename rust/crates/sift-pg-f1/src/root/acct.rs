@@ -54,7 +54,7 @@ fn emit_row(
     leaf: *const c_char,
     bytes: i64,
 ) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootArgument; i32s_0: 1, p0: rsi, p1: section.as_ptr().cast_mut().cast(), p2: leaf.cast_mut().cast(), i64s_0: bytes);
+    let mut r = pg_leaf!(RootArgument; i32s_0: 1, p0: rsi, p1: section.as_ptr().cast_mut(), p2: leaf.cast_mut(), i64s_0: bytes);
     // SAFETY: `rsi` is a valid `ReturnSetInfo *`, `section` is NUL-terminated static bytes.
     unsafe { r.try_call()? };
     *total += bytes;
@@ -70,9 +70,8 @@ fn add_segment(
     // SAFETY: `seg` is an open `SiftColSegmentC`.
     let sr = unsafe { &*seg };
     // SAFETY: `sr.schema` and `sr.hdr` are valid pointers owned by `seg`.
-    let sc = unsafe { &*sr.schema };
     // SAFETY: `sr.hdr` points to `SiftSegHeaderDataC`.
-    let h = unsafe { &*(sr.hdr) };
+    let (sc, h) = unsafe { (&*sr.schema, &*(sr.hdr)) };
     let ncols = sc.ncols as usize;
 
     let mut chunk_total: i64 = 0;
@@ -109,7 +108,7 @@ fn add_segment(
         dict_total += stored as i64;
     }
 
-    let mut r_sp = pg_leaf!(RootStats; i32s_0: 6, p0: sr.hdr.cast());
+    let mut r_sp = pg_leaf!(RootStats; i32s_0: 6, p0: sr.hdr);
     // SAFETY: `sr.hdr` points to a valid `SiftSegHeaderData`.
     unsafe { r_sp.try_call()? };
     let stream_pages = r_sp.u64s_0;
@@ -208,7 +207,7 @@ unsafe fn col_f1_sections_impl(
             for c in 0..ncols {
                 // SAFETY: `sc.cols` has `ncols` entries.
                 let def_ptr = unsafe { sc.cols.add(c).cast::<c_void>() };
-                let mut r_ln = pg_leaf!(RootFormat; i32s_0: 6, p0: rel.cast(), p2: def_ptr);
+                let mut r_ln = pg_leaf!(RootFormat; i32s_0: 6, p0: rel, p2: def_ptr);
                 // SAFETY: `rel` and `def_ptr` are valid.
                 unsafe { r_ln.try_call()? };
                 let lname: *const c_char = r_ln.p1.cast();
@@ -249,10 +248,10 @@ unsafe fn col_f1_sections_impl(
         if only_gen != 0 {
             return Ok(());
         }
-        let mut r_fr = pg_leaf!(RootStats; i32s_0: 0, p0: rel.cast());
+        let mut r_fr = pg_leaf!(RootStats; i32s_0: 0, p0: rel);
         unsafe { r_fr.try_call()? };
         let free_blocks = r_fr.i64s_0;
-        let mut r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel.cast());
+        let mut r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel);
         unsafe { r_nb.try_call()? };
         let rel_blocks = i64::from(r_nb.u32s_1);
         emit_row(
@@ -279,7 +278,7 @@ unsafe fn run_sections_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     has_gen_arg: bool,
 ) -> Result<(), SiftError> {
-    let mut r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.cast(), b0: true, b1: has_gen_arg);
+    let mut r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b1: has_gen_arg);
     unsafe { r_arg.try_call()? };
     let relid = r_arg.u32s_0;
     let only_gen = if has_gen_arg { r_arg.i64s_0 } else { 0 };
@@ -315,7 +314,7 @@ unsafe fn run_sections_sql(
         }
         let mut r_ci = pg_leaf!(RootOpen; i32s_0: 8, u32s_0: meta.oid, b1: true);
         unsafe { r_ci.try_call()? };
-        let mut r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.cast(), b5: true);
+        let mut r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true);
         unsafe { r_srf.try_call()? };
         let rsi = r_srf.p1;
         let mut r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel);

@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_f2_zones_exclude_part(
     if s.is_null() {
         return false;
     }
-    let mut zones: *const CSiftColPrune = ptr::null();
+    let mut zones = ptr::null();
     let mut nzones = 0i32;
     // SAFETY: non-throwing accessor.
     unsafe { sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones) };
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
     if s.is_null() || ng < 8 || zone_by_leaf.is_null() || gids.is_null() || gds.is_null() {
         return ptr::null_mut();
     }
-    let mut zones: *const CSiftColPrune = ptr::null();
+    let mut zones = ptr::null();
     let mut nzones = 0i32;
     // SAFETY: non-throwing accessor.
     unsafe { sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones) };

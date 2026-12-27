@@ -138,7 +138,7 @@ pub(super) fn loc_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
 
 #[inline]
 pub(super) unsafe fn bridge_get(create: bool) -> *mut BridgeShmState {
-    let mut ptr_out: *mut c_void = ptr::null_mut();
+    let mut ptr_out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_pg_w6a_bridge_shm(create, size_of::<BridgeShmState>(), &mut ptr_out, eb)
@@ -246,7 +246,7 @@ pub(super) unsafe fn bridge_input_extents(
     ndesc: i32,
     ext: &mut CExtVec,
 ) -> bool {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let cur = sift_host_current_mcxt();
     unsafe {
         pg_rs_call(rel, |eb| {
@@ -350,7 +350,7 @@ pub unsafe fn sift_f2s_bridge_begin(
     };
     if !unsafe { bridge_input_extents(rel, part_id, inputs, stride, nold, &mut ext) } {
         if !ext.ext.is_null() {
-            unsafe { sift_host_free(ext.ext.cast()) };
+            unsafe { sift_host_free(ext.ext) };
         }
         return -1;
     }
@@ -418,7 +418,7 @@ pub unsafe fn sift_f2s_bridge_begin(
     unsafe {
         sift_pg_w6a_bridge_unlock(si, false);
         if !ext.ext.is_null() {
-            sift_host_free(ext.ext.cast());
+            sift_host_free(ext.ext);
         }
     }
     slot

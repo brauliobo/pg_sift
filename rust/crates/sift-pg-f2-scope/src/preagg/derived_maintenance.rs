@@ -633,7 +633,7 @@ pub unsafe fn sift_host_derived_wants_restart_open(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let heapoid = sift_host_derived_index_heap_oid(index);
-        let mut locks: *mut c_void = ptr::null_mut();
+        let mut locks = ptr::null_mut();
         *heapoid_out = heapoid;
         *heap_out = ptr::null_mut();
         *locks_out = ptr::null_mut();
@@ -797,11 +797,11 @@ pub unsafe extern "C" fn sift_derived_rekey(
             sift_uncommitted_guard_finish(guard.cast(), false);
         }
         if !prev.records.is_null() {
-            sift_host_free(prev.records.cast());
-            sift_host_free(prev.blocks.cast());
+            sift_host_free(prev.records);
+            sift_host_free(prev.blocks);
         }
         if !prev.epochs.is_null() {
-            sift_host_free(prev.epochs.cast());
+            sift_host_free(prev.epochs);
         }
         let _ = size_of::<CColMetaPageData>();
     }

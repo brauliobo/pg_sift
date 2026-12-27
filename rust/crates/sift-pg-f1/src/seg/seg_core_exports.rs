@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
-use crate::abi::bm::{SIFT_PAGE_PAYLOAD, SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE};
+use crate::abi::bm::{SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys, sift_rs_cunit_page_offmask};
 use crate::core::{SIFT_SB_PAGES, SiftCUnitViewC};
@@ -19,7 +19,6 @@ use crate::seg::seg_core::{
     sift_r3_sr_read_ranges, unit_dirty_impl,
 };
 use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
-use crate::table::host_helpers::host_free;
 
 /* ---------- FFI entrypoints ---------- */
 
@@ -145,9 +144,8 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
     // SAFETY: `seg`, `seg.schema`, `v`, `want` are valid.
     let s = unsafe { &*seg };
     // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
     // SAFETY: `v` is valid and properly aligned per caller contract.
-    let vr = unsafe { &*v };
+    let (ncols, vr) = unsafe { ((*s.schema).ncols as usize, &*v) };
     let base =
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
             unsafe { seg_sec_ref(s, SIFT_SEC_POSTINGS).off + (*s.sbdir.add(u as usize)).off };
@@ -290,8 +288,8 @@ pub unsafe fn sift_rs_col_dir_read_families(
     entity: *mut *mut c_void,
     scope: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut scp: *mut c_void = ptr::null_mut();
-    let ent: *mut c_void = host_out(ptr::null_mut(), |ent, eb| {
+    let mut scp = ptr::null_mut();
+    let ent = host_out(ptr::null_mut(), |ent, eb| {
         // SAFETY: reads segments snapshot and copies for scope family.
         unsafe { sift_r3_dir_read(index, 1, ptr::null(), ent, eb) }
     })?;
@@ -500,6 +498,5 @@ pub unsafe fn sift_rs_cseg_unit_keys(
     }
     // SAFETY: decodes unit keys.
     crate::guard::host_try(|eb| unsafe { sift_rs_cunit_keys(&v, r.id, keys, eb) })?;
-    let _ = (host_free, SIFT_PAGE_PAYLOAD);
     Ok(())
 }

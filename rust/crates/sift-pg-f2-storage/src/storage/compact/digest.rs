@@ -258,7 +258,7 @@ pub unsafe fn sift_rs_col_digest_cols(
         return Ok(());
     }
 
-    let store: *const c_void = sift_pg_base::guard::host_out(ptr::null(), |store, eb| {
+    let store = sift_pg_base::guard::host_out(ptr::null(), |store, eb| {
         // SAFETY: opens F2 store under SIFT_HOST_TRY.
         unsafe { sift_f2d_store_open_try(rel, store, eb) }
     })?;
@@ -324,14 +324,18 @@ pub unsafe fn sift_rs_col_digest_rowbuf(
         return Ok(());
     }
     // SAFETY: `rb` and `spec` point to valid C structs.
-    let n = unsafe { (*rb.cast::<CSiftRowBuf>()).n };
     // SAFETY: `spec` points to a valid `SiftPartSpec`.
-    let ncols = unsafe { (*spec.cast::<CSiftPartSpec>()).ncols };
+    let (n, ncols) = unsafe {
+        (
+            (*rb.cast::<CSiftRowBuf>()).n,
+            (*spec.cast::<CSiftPartSpec>()).ncols,
+        )
+    };
     if n <= 0 || ncols <= 0 {
         return Ok(());
     }
     let mut cols_buf = vec![0u8; (ncols as usize) * COL_IN_SIZE];
-    let mut rcols: *const u8 = ptr::null();
+    let mut rcols = ptr::null();
     // SAFETY: fills `SiftColIn` array from `SiftRowBuf`.
     unsafe { sift_f2d_rowbuf_to_col_in(rb, cols_buf.as_mut_ptr(), spec, &mut rcols) };
     // SAFETY: delegates to `sift_rs_col_digest_cols`.

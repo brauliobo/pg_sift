@@ -304,9 +304,13 @@ fn ecur_order(c: &mut SiftEntCurC) -> bool {
     }
     for j in 1..k {
         // SAFETY: `c.order[j - 1]` and `c.order[j]` are `< c.nrun`.
-        let prev = unsafe { &*c.run.add(c.order[j - 1] as usize) };
         // SAFETY: `c.order[j] < c.nrun`.
-        let curr = unsafe { &*c.run.add(c.order[j] as usize) };
+        let (prev, curr) = unsafe {
+            (
+                &*c.run.add(c.order[j - 1] as usize),
+                &*c.run.add(c.order[j] as usize),
+            )
+        };
         apart = apart && ent_less(&prev.last, &curr.first);
     }
     c.nheap = k as u32;
@@ -416,7 +420,7 @@ fn ecur_close(c: *mut SiftEntCurC) {
     let blk = unsafe { (*c).blk };
     if !blk.is_null() {
         // SAFETY: `blk` was allocated by host allocator.
-        unsafe { host_free(blk.cast()) };
+        unsafe { host_free(blk) };
     }
     // SAFETY: `c` is writable; zero-initialize.
     unsafe { ptr::write_bytes(c, 0, 1) };
@@ -557,7 +561,7 @@ pub unsafe extern "C" fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64)
         let span = sr.maxrows as usize;
         if !sr.buf.is_null() {
             // SAFETY: `sr.buf` was allocated by host allocator.
-            unsafe { host_free(sr.buf.cast()) };
+            unsafe { host_free(sr.buf) };
             sr.buf = ptr::null_mut();
             sr.cap = 0;
         }
@@ -635,9 +639,8 @@ pub unsafe extern "C" fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64)
         }
         if sr.n > 0 {
             // SAFETY: `sr.buf` holds `sr.n` sorted entries.
-            let first = unsafe { *sr.buf };
             // SAFETY: `sr.n >= 1`.
-            let last = unsafe { *sr.buf.add((sr.n - 1) as usize) };
+            let (first, last) = unsafe { (*sr.buf, *sr.buf.add((sr.n - 1) as usize)) };
             sp.flat[k] = SiftEntRunC {
                 file: ptr::null_mut(),
                 mem: sr.buf,
@@ -674,7 +677,7 @@ pub unsafe extern "C" fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64)
     }
     if !kept && !sr.buf.is_null() {
         // SAFETY: `sr.buf` was allocated by host allocator.
-        unsafe { host_free(sr.buf.cast()) };
+        unsafe { host_free(sr.buf) };
     }
     sr.buf = ptr::null_mut();
     sr.cap = 0;
@@ -697,19 +700,19 @@ pub unsafe extern "C" fn sift_eset_free(s: *mut SiftEntSetC) {
         let mem = unsafe { (*sr.sealed_run.add(i)).mem };
         if !mem.is_null() {
             // SAFETY: `mem` was allocated by host allocator.
-            unsafe { host_free(mem.cast()) };
+            unsafe { host_free(mem) };
         }
     }
     if !sr.sp.is_null() {
         // SAFETY: `sr.sp` is valid.
         bf_close(unsafe { (*sr.sp).file });
         // SAFETY: `sr.sp` was allocated by host allocator.
-        unsafe { host_free(sr.sp.cast()) };
+        unsafe { host_free(sr.sp) };
     }
     bf_close(sr.raw);
     if !sr.buf.is_null() {
         // SAFETY: `sr.buf` was allocated by host allocator.
-        unsafe { host_free(sr.buf.cast()) };
+        unsafe { host_free(sr.buf) };
     }
     let cxt = sr.cxt;
     let presort = sr.presort;
@@ -734,9 +737,8 @@ pub unsafe extern "C" fn sift_esrc_open(
     // SAFETY: `r` is writable; zero-initialize.
     unsafe { ptr::write_bytes(r, 0, 1) };
     // SAFETY: `r` and `vals` are valid.
-    let rr = unsafe { &mut *r };
     // SAFETY: `vals` is valid.
-    let vr = unsafe { &*vals };
+    let (rr, vr) = unsafe { (&mut *r, &*vals) };
     rr.vals = vals;
     rr.nulls = nulls;
     ecur_open_runs(&raw mut rr.cur, vr.cxt, vr.sealed_run, vr.nsealed);
@@ -751,9 +753,8 @@ pub unsafe extern "C" fn sift_esrc_read(r: *mut SiftEntSrcC, out: *mut SiftEntC,
         return 0;
     }
     // SAFETY: caller guarantees valid `r` and `out[0..m]`.
-    let rr = unsafe { &mut *r };
     // SAFETY: `out` has `m` writable entries.
-    let dst = unsafe { slice::from_raw_parts_mut(out, m as usize) };
+    let (rr, dst) = unsafe { (&mut *r, slice::from_raw_parts_mut(out, m as usize)) };
     let mut got = ecur_read(&mut rr.cur, dst);
     if got < m && !rr.innulls && !rr.nulls.is_null() {
         ecur_close(&raw mut rr.cur);

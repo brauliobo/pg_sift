@@ -91,12 +91,12 @@ impl RemapPages {
         }
         if !self.page.is_null() {
             // SAFETY: frees PG allocation.
-            unsafe { crate::c_host::sift_host_free(self.page.cast()) };
+            unsafe { crate::c_host::sift_host_free(self.page) };
             self.page = ptr::null_mut();
         }
         if !self.resident.is_null() {
             // SAFETY: frees PG allocation.
-            unsafe { crate::c_host::sift_host_free(self.resident.cast()) };
+            unsafe { crate::c_host::sift_host_free(self.resident) };
             self.resident = ptr::null_mut();
         }
         self.offset = -1;
@@ -474,7 +474,7 @@ unsafe fn collect_slab(
             tv.l0_head,
             copy_slab_page_cb,
             visit_slab_page_cb,
-            (reader as *mut SlabReader).cast(),
+            core::ptr::from_mut(reader).cast(),
             &mut eb,
         )
     };
@@ -498,7 +498,7 @@ unsafe fn collect_part(
 ) -> Result<(), SiftError> {
     // SAFETY: `moves.parts` is valid.
     let mut bound = unsafe { (*moves.parts).nparts }.max(0) as u64;
-    let mut why: *const c_char = ptr::null();
+    let mut why = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: first reverse pass counts entries under `SIFT_HOST_TRY`.
     let st = unsafe {
@@ -531,7 +531,7 @@ unsafe fn collect_part(
             version,
             anchor,
             part_moves_page_cb,
-            (moves as *mut PartMoves).cast(),
+            core::ptr::from_mut(moves).cast(),
             &mut why,
             &mut eb2,
         )
@@ -606,7 +606,7 @@ unsafe fn build_membership(
     // SAFETY: records phase visit.
     unsafe { sift_cd_pg_misc_hook(0, 5, ptr::null()) };
     let _g = unsafe { McxtRestoreGuard::switch_to(c.cx) };
-    let mut spec: *const CSiftPartSpec = ptr::null();
+    let mut spec = ptr::null();
     let mut seb = SiftErrBuf::zeroed();
     // SAFETY: gets `&sift_f2_store_open(index)->spec` under `SIFT_HOST_TRY`.
     let sst = unsafe { sift_cd_pg_store_spec_try(index, &mut spec, &mut seb) };
@@ -629,8 +629,7 @@ unsafe fn build_membership(
     for i in 0..view.npartitions.max(0) as usize {
         check_interrupts()?;
         // SAFETY: `view.partitions` and `view.partlists` cover `npartitions`.
-        let entry = unsafe { &*view.partitions.add(i) };
-        let parts = unsafe { view.partlists.add(i) };
+        let (entry, parts) = unsafe { (&*view.partitions.add(i), view.partlists.add(i)) };
         // SAFETY: `CSiftPartTailView` is POD.
         let mut tv: CSiftPartTailView = unsafe { zeroed() };
         let mut teb = SiftErrBuf::zeroed();
@@ -703,9 +702,13 @@ unsafe extern "C" fn locate_member_cb(
     arg: *mut c_void,
 ) -> bool {
     // SAFETY: `SiftStructRead`'s first field is `Relation rel`.
-    let rel = unsafe { *read_raw.cast::<*mut c_void>() };
-    let c = unsafe { &mut *arg.cast::<SiftCdiValidation>() };
-    let view = unsafe { &*view_raw.cast::<CPlanSnapshotPrefix>() };
+    let (rel, c, view) = unsafe {
+        (
+            *read_raw.cast::<*mut c_void>(),
+            &mut *arg.cast::<SiftCdiValidation>(),
+            &*view_raw.cast::<CPlanSnapshotPrefix>(),
+        )
+    };
     // SAFETY: test gate hook.
     unsafe { sift_cd_pg_misc_hook(1, 2, ptr::null()) };
     run_pg_out(rel.cast(), false, || {

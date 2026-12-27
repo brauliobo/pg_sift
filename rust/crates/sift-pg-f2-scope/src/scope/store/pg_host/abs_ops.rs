@@ -5,7 +5,6 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
@@ -124,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
     arg: *mut c_void,
 ) -> bool {
     let c = unsafe { &*(arg.cast::<AbsFindCtx>()) };
-    let mut parts: *mut CSiftPartDesc = ptr::null_mut();
+    let mut parts = ptr::null_mut();
     let mut np = 0i32;
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(base.cast(), |eb| {
@@ -142,7 +141,7 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
             }
         }
         if !parts.is_null() {
-            sift_host_free(parts.cast());
+            sift_host_free(parts);
         }
     }
     false
@@ -182,7 +181,7 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
     if unsafe { (*d).dv_blk == INVALID_BLOCK_NUMBER } {
         return SiftStatus::Ok;
     }
-    let mut dir: *const CSiftGranuleDesc = ptr::null();
+    let mut dir = ptr::null();
     crate::try_status!(unsafe { sift_pg_w5a_part_granule_dir(base.cast(), part, &mut dir, err) });
     let ng = unsafe { (*(part.cast::<CSiftPart>())).hdr.ngranules } as usize;
     let mut grows = vec![0u16; ng.max(1)];
@@ -346,7 +345,7 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
     if st != SiftStatus::Ok || !read_ok {
         return st;
     }
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     let st2 = unsafe {
         super::pg_storage::sift_f2s_pg_palloc(
             rel.cast(),
@@ -405,7 +404,7 @@ unsafe fn next_non_remap_patch(
 ) -> Result<Option<(u16, i16, u8, i64)>, SiftStatus> {
     loop {
         let mut a_i0: i64 = 0;
-        let mut a_p1: *mut c_void = core::ptr::null_mut();
+        let mut a_p1 = core::ptr::null_mut();
         let mut a_u1: u64 = 0;
         let mut a_u2: u64 = 0;
         let mut a_u3: u64 = 0;
@@ -495,7 +494,7 @@ pub(crate) unsafe fn sift_pg_replace_gran_patches(
     let mut rows = Vec::<u32>::with_capacity(32);
     loop {
         let mut a_i0: i64 = 0;
-        let mut a_p1: *mut c_void = core::ptr::null_mut();
+        let mut a_p1 = core::ptr::null_mut();
         let mut a_u1: u64 = 0;
         let mut a_u2: u64 = 0;
         let mut a_u3: u64 = 0;

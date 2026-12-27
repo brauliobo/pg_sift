@@ -75,7 +75,7 @@ fn tid_view(
     let mut v = unsafe { core::mem::zeroed::<CGranuleView>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        let vp = (&mut v as *mut CGranuleView).cast::<u8>();
+        let vp = (&raw mut v).cast::<u8>();
         *vp.cast::<*const c_char>() = rec;
         *vp.add(8).cast::<u32>() = end;
         *vp.add(16).cast::<*const c_void>() = rec.cast();
@@ -162,10 +162,7 @@ pub unsafe fn sift_r3_part_visit_tids(
         let mut off_acc = 0usize;
         for i in 0..wn {
             let g = g0 + w0 + i;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let gd = unsafe { dir.add(g as usize) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let end = unsafe { *ends.add(g as usize) };
+            let (gd, end) = unsafe { (dir.add(g as usize), *ends.add(g as usize)) };
             ranges.push(CByteRange {
                 off: sec_off(gs) + gd_data_off(gd),
                 len: end,
@@ -189,10 +186,7 @@ pub unsafe fn sift_r3_part_visit_tids(
         })?;
         for i in 0..wn {
             let g = g0 + w0 + i;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let gd = unsafe { dir.add(g as usize) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let end = unsafe { *ends.add(g as usize) };
+            let (gd, end) = unsafe { (dir.add(g as usize), *ends.add(g as usize)) };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let rec = unsafe {
                 buf.as_mut_ptr()

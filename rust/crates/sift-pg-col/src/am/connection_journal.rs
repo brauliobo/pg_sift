@@ -249,7 +249,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
                         snap,
                         0,
                         true,
-                        (&mut keys as *mut crate::scope::journal::SiftConnKeysC).cast(),
+                        (&raw mut keys).cast(),
                         &mut why,
                     )
                 })
@@ -292,7 +292,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     } else {
         ptr::null_mut()
     };
-    let mut deaf_str: *const c_char = ptr::null();
+    let mut deaf_str = ptr::null();
     let st = unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             crate::track::swap::sift_rs_col_track_deaf(parent.cast(), &mut deaf_str)
@@ -547,7 +547,7 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
     let mut f1 = unsafe { crate::host::agg::sift_rs_col_is_scope_journal(rk, cn) };
     if !f1 {
         let mut cc_i1: i64 = 0;
-        let mut cc_p2: *mut c_void = ptr::null_mut();
+        let mut cc_p2 = ptr::null_mut();
         let mut cc_u0: u64 = 0;
         crate::try_status!(unsafe {
             access::sift_cm_children(
@@ -566,7 +566,7 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
             let child = unsafe { *arr.add(i) };
             let mut is_col = false;
             let oc_oc: *mut c_void;
-            let mut oc_res: *mut c_void = ptr::null_mut();
+            let mut oc_res = ptr::null_mut();
             let oc_child: u64 = child as u64;
             let st = unsafe { access::sift_cm_get_relation(oc_child, &mut oc_res, err) };
             if st != SiftStatus::Ok {

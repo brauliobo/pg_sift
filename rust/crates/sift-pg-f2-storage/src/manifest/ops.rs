@@ -186,9 +186,13 @@ pub unsafe fn sift_rs_mf_leaf_search(
         return 0;
     }
     // SAFETY: `entries` holds `n` readable entries and `key` points to `BoundBytes`.
-    let slice = unsafe { slice::from_raw_parts(entries, n as usize) };
     // SAFETY: `key` points to `SIFT_BOUND_BYTES` readable bytes.
-    let k = unsafe { &*key.cast::<BoundBytes>() };
+    let (slice, k) = unsafe {
+        (
+            slice::from_raw_parts(entries, n as usize),
+            &*key.cast::<BoundBytes>(),
+        )
+    };
     leaf_search(slice, k) as i32
 }
 
@@ -201,9 +205,13 @@ pub unsafe fn sift_rs_mf_int_search(keys: *const SiftPartDirKey, n: i32, key: *c
         return 0;
     }
     // SAFETY: `keys` holds `n` readable keys.
-    let slice = unsafe { slice::from_raw_parts(keys, n as usize) };
     // SAFETY: `key` points to `SIFT_BOUND_BYTES` readable bytes.
-    let k = unsafe { &*key.cast::<BoundBytes>() };
+    let (slice, k) = unsafe {
+        (
+            slice::from_raw_parts(keys, n as usize),
+            &*key.cast::<BoundBytes>(),
+        )
+    };
     int_search(slice, k) as i32
 }
 

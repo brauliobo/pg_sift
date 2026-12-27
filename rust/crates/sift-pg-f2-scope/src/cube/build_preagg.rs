@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
         if !unsafe { key_takes_part(ctx, ord) } {
             continue;
         }
-        let mut k: *mut KeyAccC = ptr::null_mut();
+        let mut k = ptr::null_mut();
         // SAFETY: gets/creates `KeyAcc` for `ord`.
         let st = unsafe { sift_f2a_sbld_preagg_key_acc(ctx.b, ord, &mut k, &mut ctx.err) };
         if !st.is_ok() {
@@ -514,7 +514,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     let mut key_shard_n = 0u32;
     let mut key_shard_id = 0u32;
     let mut nrings = 1u32;
-    let mut pm: *const SiftScopePairMapC = ptr::null();
+    let mut pm = ptr::null();
     let mut acc_cx = ptr::null_mut();
     let mut gran_cx = ptr::null_mut();
     let mut dset_filter_meas = -1i32;
@@ -560,8 +560,8 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     let mut has_mask = false;
     let mut mask_all_lo = 0u32;
     let mut mask_all_hi = 0u32;
-    let mut mask_off: *const u32 = ptr::null();
-    let mut mask_gidx: *const u32 = ptr::null();
+    let mut mask_off = ptr::null();
+    let mut mask_gidx = ptr::null();
     // SAFETY: reads mask fields.
     unsafe {
         sift_f2a_sbld_preagg_mask_info(
@@ -759,7 +759,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     }
 
     for tk in &ctx.touched {
-        let mut k: *mut KeyAccC = ptr::null_mut();
+        let mut k = ptr::null_mut();
         // SAFETY: gets `KeyAcc` for `tk.ord`.
         let st = unsafe { sift_f2a_sbld_preagg_key_acc(b, tk.ord, &mut k, err) };
         if !st.is_ok() {

@@ -54,8 +54,7 @@ unsafe fn eligible_impl(
         return Ok(false);
     }
     let s = unsafe { &*inner_spec };
-    let route = unsafe { &*s.route.cast::<CSiftAggScopeRoute>() };
-    let ext = unsafe { &*s.ext };
+    let (route, ext) = unsafe { (&*s.route.cast::<CSiftAggScopeRoute>(), &*s.ext) };
     if s.is_table
         || s.relid == 0
         || route.summary_oid == 0
@@ -440,8 +439,7 @@ unsafe fn level_impl(
         {
             return Ok(false);
         }
-        let outer = unsafe { &*outer_spec };
-        let ext = unsafe { &*ext_p };
+        let (outer, ext) = unsafe { (&*outer_spec, &*ext_p) };
         for i in 0..(outer.nkeys.max(0) as usize) {
             let k_oid = unsafe { (*outer.key.add(i)).typid };
             let Some(kb) =

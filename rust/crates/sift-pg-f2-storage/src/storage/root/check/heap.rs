@@ -141,7 +141,7 @@ unsafe fn check_key_batch(
                     units.len() as u32,
                     size_of::<KeyCheckUnit>(),
                     nworkers,
-                    (counts as *mut KeyCheckCounts).cast(),
+                    core::ptr::from_mut(counts).cast(),
                     &mut ran,
                     &mut eb,
                 )
@@ -232,7 +232,7 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
             })();
             if !parts_ptr.is_null() {
                 // SAFETY: frees PG-allocated parts array.
-                unsafe { pg_free(parts_ptr.cast()) };
+                unsafe { pg_free(parts_ptr) };
             }
             pres?;
         }
@@ -245,7 +245,7 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
     drop(units);
     if !mr.entries.is_null() {
         // SAFETY: frees PG-allocated manifest entries array.
-        unsafe { pg_free(mr.entries.cast()) };
+        unsafe { pg_free(mr.entries) };
     }
     run_res?;
 

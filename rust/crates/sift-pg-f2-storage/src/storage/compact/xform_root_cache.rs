@@ -403,9 +403,13 @@ pub(crate) unsafe fn sift_rs_rcache_install(
     // SAFETY: `locator` and `sref` are non-null.
     let (loc, sr) = unsafe { (to_locator(&*locator), to_scope_key(&*sref)) };
     // SAFETY: `raw` is non-null with `raw_len` bytes.
-    let raw_slice = unsafe { opt_slice(raw, raw_len as usize) };
     // SAFETY: `root_ext` holds `nroot_ext` entries when `nroot_ext > 0`.
-    let ext_slice = unsafe { opt_slice(root_ext, nroot_ext.max(0) as usize) };
+    let (raw_slice, ext_slice) = unsafe {
+        (
+            opt_slice(raw, raw_len as usize),
+            opt_slice(root_ext, nroot_ext.max(0) as usize),
+        )
+    };
     let exts: Vec<CacheExtent> = ext_slice
         .iter()
         .map(|e| CacheExtent {

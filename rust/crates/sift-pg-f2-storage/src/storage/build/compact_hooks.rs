@@ -303,7 +303,7 @@ unsafe fn range_part_marks<'a>(
                 sift_key_marks_open(
                     blob,
                     len,
-                    (&r.keys as *const CKeySpec).cast(),
+                    (&raw const r.keys).cast(),
                     ngranules,
                     &mut r.range[idx].marks,
                 )
@@ -358,8 +358,7 @@ pub unsafe fn sift_f2d_compact_ranges_overlap_try(
         *out_ov = !pruning;
         sift_f2d_phase_compact_marks_overlap();
     }
-    let ar = unsafe { &*a.cast::<CSiftPartDesc>() };
-    let br = unsafe { &*b.cast::<CSiftPartDesc>() };
+    let (ar, br) = unsafe { (&*a.cast::<CSiftPartDesc>(), &*b.cast::<CSiftPartDesc>()) };
     if ranges.is_null() || (ar.ext_flags & br.ext_flags & SIFT_PART_EXT_KEY_MARKS) == 0 {
         return SiftStatus::Ok;
     }
@@ -556,9 +555,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
             return st;
         }
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
-                sift_r3_dv_release(rel, (&d as *const CSiftPartDesc).cast())
-            })
+            sift_pg_base::guard::run_ffi(err, || sift_r3_dv_release(rel, (&raw const d).cast()))
         };
         if st != SiftStatus::Ok {
             return st;

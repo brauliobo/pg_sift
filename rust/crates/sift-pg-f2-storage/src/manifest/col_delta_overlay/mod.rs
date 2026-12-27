@@ -144,16 +144,13 @@ pub unsafe extern "C" fn sift_col_delta_collector_free(c: *mut CSiftColDeltaColl
     while !col.strs.is_null() {
         // SAFETY: walks linked list of chunks.
         let next = unsafe { (*col.strs).next };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pfree(col.strs.cast()) };
+        unsafe { sift_r3_pfree(col.strs) };
         col.strs = next;
     }
     if !col.v.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pfree(col.v.cast()) };
+        unsafe { sift_r3_pfree(col.v) };
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_pfree(c.cast()) };
+    unsafe { sift_r3_pfree(c) };
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_collected`.
@@ -340,7 +337,7 @@ pub(super) unsafe fn collect_entry(
     // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
     let recs_ref = unsafe { recs.assume_init_mut() };
     let mut row = SiftColDeltaEntryHdr::default();
-    let mut rec: *const u8 = ptr::null();
+    let mut rec = ptr::null();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     while unsafe { sift_col_delta_recs_next(recs_ref, &mut rec, &mut row) } {
         if !rec.is_null() {
@@ -485,7 +482,7 @@ pub unsafe fn sift_rs_col_delta_collect_page(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid pointers.
     let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
-    let mut w: *const c_char = ptr::null();
+    let mut w = ptr::null();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let ok = unsafe {
         collect_page_inner(
@@ -539,7 +536,7 @@ pub unsafe fn sift_rs_col_delta_collect_page_by_gen(
             unsafe { sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb) }
         })?;
         if vis {
-            let mut col: *mut CSiftColDeltaCollector = ptr::null_mut();
+            let mut col = ptr::null_mut();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { sift_r3_cd_for_gen_try(for_gen, ctx, h.part_gen, h.granule_id, &mut col) }?;
             if !col.is_null() {

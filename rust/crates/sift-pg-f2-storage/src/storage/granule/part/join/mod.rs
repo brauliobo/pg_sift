@@ -199,14 +199,12 @@ fn join_tid_hash(
             let nr = gd_nrows(unsafe { dir.add((*first.add(i) + g) as usize) });
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let rc = unsafe { sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr, &mut eb) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(tids.cast()) };
+            unsafe { scope_free(tids) };
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(pdir.cast()) };
+        unsafe { scope_free(pdir) };
     }
     let mut out = ptr::null_mut();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -330,8 +328,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if off < unsafe { (*f.dir.add(f.at as usize)).data_off } {
             if !f.rec.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { scope_free(f.rec.cast()) };
+                unsafe { scope_free(f.rec) };
             }
             f.rec = ptr::null_mut();
             f.at = 0;
@@ -347,8 +344,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                 if end_at <= off {
                     f.at += 1;
                     if !f.rec.is_null() {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { scope_free(f.rec.cast()) };
+                        unsafe { scope_free(f.rec) };
                         f.rec = ptr::null_mut();
                     }
                 } else {

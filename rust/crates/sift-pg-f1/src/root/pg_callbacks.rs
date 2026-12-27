@@ -35,7 +35,7 @@ unsafe fn pg_emit_msg(
     let cm = cstr_of(msg);
     let cd = detail.map(cstr_of);
     let ch = hint.map(cstr_of);
-    let mut r = pg_leaf!(RootLimit; i32s_0: 2, i32s_2: code as i32, p0: cm.as_ptr().cast_mut().cast(), p1: cd .as_ref() .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()), p2: ch .as_ref() .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()), b0: is_error);
+    let mut r = pg_leaf!(RootLimit; i32s_0: 2, i32s_2: code as i32, p0: cm.as_ptr().cast_mut(), p1: cd .as_ref() .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut()), p2: ch .as_ref() .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut()), b0: is_error);
     // SAFETY: `cm`/`cd`/`ch` live across `call3`.
     unsafe { r.try_call() }
 }
@@ -59,7 +59,7 @@ pub unsafe fn pg_error(
 
 pub(crate) unsafe fn pg_corrupt(index: *mut HostRel, msg: &str) -> Result<(), SiftError> {
     let cm = cstr_of(msg);
-    let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: index.cast(), p1: cm.as_ptr().cast_mut().cast(), b0: true);
+    let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: index, p1: cm.as_ptr().cast_mut(), b0: true);
     // SAFETY: `index` and `cm` are valid.
     unsafe { r.try_call() }
 }
@@ -69,7 +69,7 @@ pub(crate) unsafe fn pg_option_err(
     val: *const c_char,
     msg: *const c_char,
 ) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: opt.cast_mut().cast(), p1: val.cast_mut().cast(), p2: msg.cast_mut().cast(), b0: false);
+    let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: opt.cast_mut(), p1: val.cast_mut(), p2: msg.cast_mut(), b0: false);
     // SAFETY: pointers are valid NUL-terminated C strings.
     unsafe { r.try_call() }
 }
@@ -99,7 +99,7 @@ pub struct RelMetaInfo {
 }
 
 pub unsafe fn rel_meta_info(rel: *mut HostRel) -> Result<RelMetaInfo, SiftError> {
-    let mut r = pg_leaf!(RootRelation; p0: rel.cast());
+    let mut r = pg_leaf!(RootRelation; p0: rel);
     // SAFETY: `rel` is a valid open `Relation`.
     unsafe { r.try_call()? };
     Ok(RelMetaInfo {
@@ -136,7 +136,7 @@ pub(crate) unsafe fn rel_exists(oid: u32) -> bool {
 }
 
 pub(crate) unsafe fn opt_str(rel: *mut HostRel, which: i32) -> *const c_char {
-    let mut r = pg_leaf!(RootOptions; i32s_0: 1, p0: rel.cast(), i32s_2: which);
+    let mut r = pg_leaf!(RootOptions; i32s_0: 1, p0: rel, i32s_2: which);
     // SAFETY: `rel` is a valid index relation.
     unsafe {
         let _ = r.try_call();
@@ -163,7 +163,7 @@ pub(crate) unsafe fn dir_read_snap(
     ),
     SiftError,
 > {
-    let mut r = pg_leaf!(RootDirectory; i32s_0: kind, p0: rel.cast(), b0: scope, b1: plain_segs);
+    let mut r = pg_leaf!(RootDirectory; i32s_0: kind, p0: rel, b0: scope, b1: plain_segs);
     // SAFETY: `rel` is a valid open relation.
     unsafe { r.try_call()? };
     Ok((
@@ -180,7 +180,7 @@ pub(crate) unsafe fn dir_read_snap(
 }
 
 pub(crate) unsafe fn dir_version(index: *mut HostRel) -> Result<u32, SiftError> {
-    let mut r = pg_leaf!(RootDirectory; i32s_0: 4, p0: index.cast(), b0: false);
+    let mut r = pg_leaf!(RootDirectory; i32s_0: 4, p0: index, b0: false);
     // SAFETY: `index` is valid.
     unsafe { r.try_call()? };
     Ok(r.u32s_0)
@@ -196,7 +196,7 @@ pub(crate) unsafe fn snap_version(snap: *const c_void) -> u32 {
 }
 
 pub(crate) unsafe fn f1_limit_get(name: *const c_char, def: i64) -> i64 {
-    let mut r = pg_leaf!(RootLimit; i32s_0: 0, p0: name.cast_mut().cast(), i64s_0: def);
+    let mut r = pg_leaf!(RootLimit; i32s_0: 0, p0: name.cast_mut(), i64s_0: def);
     // SAFETY: `name` is null or valid NUL-terminated string.
     unsafe {
         let _ = r.try_call();
@@ -235,7 +235,7 @@ pub unsafe fn cur_mcxt() -> *mut HostMemCtx {
 }
 
 pub unsafe fn mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut r = pg_leaf!(RootMemory; i32s_0: 2, p0: cx.cast(), b0: false);
+    let mut r = pg_leaf!(RootMemory; i32s_0: 2, p0: cx, b0: false);
     // SAFETY: switches `CurrentMemoryContext`.
     unsafe {
         let _ = r.try_call();
@@ -248,7 +248,8 @@ pub(crate) unsafe fn mcxt_create(
     name: &'static CStr,
     small: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    let mut r = pg_leaf!(RootMemory; i32s_0: 0, p0: parent.cast(), p1: name.as_ptr().cast_mut().cast(), b0: small);
+    let mut r =
+        pg_leaf!(RootMemory; i32s_0: 0, p0: parent, p1: name.as_ptr().cast_mut(), b0: small);
     // SAFETY: `name` is static NUL-terminated string.
     unsafe { r.try_call()? };
     Ok(r.p2.cast())
@@ -256,7 +257,7 @@ pub(crate) unsafe fn mcxt_create(
 
 pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
     if !cx.is_null() {
-        let mut r = pg_leaf!(RootMemory; i32s_0: 5, p0: cx.cast(), b0: true);
+        let mut r = pg_leaf!(RootMemory; i32s_0: 5, p0: cx, b0: true);
         // SAFETY: `cx` is a valid `MemoryContext`.
         unsafe {
             let _ = r.try_call();
@@ -266,7 +267,7 @@ pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
 
 pub unsafe fn mcxt_reset(cx: *mut HostMemCtx) {
     if !cx.is_null() {
-        let mut r = pg_leaf!(RootMemory; i32s_0: 5, p0: cx.cast(), b0: false);
+        let mut r = pg_leaf!(RootMemory; i32s_0: 5, p0: cx, b0: false);
         // SAFETY: `cx` is a valid `MemoryContext`.
         unsafe {
             let _ = r.try_call();
@@ -275,7 +276,7 @@ pub unsafe fn mcxt_reset(cx: *mut HostMemCtx) {
 }
 
 pub(crate) unsafe fn mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> i64 {
-    let mut r = pg_leaf!(RootMemory; i32s_0: 4, p0: cx.cast(), b0: recurse);
+    let mut r = pg_leaf!(RootMemory; i32s_0: 4, p0: cx, b0: recurse);
     // SAFETY: `cx` is a valid `MemoryContext`.
     unsafe {
         let _ = r.try_call();
@@ -362,7 +363,7 @@ pub unsafe fn table_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError>
 }
 
 pub unsafe fn table_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootOpen; i32s_0: 7, p0: rel.cast(), i32s_2: lock);
+    let mut r = pg_leaf!(RootOpen; i32s_0: 7, p0: rel, i32s_2: lock);
     // SAFETY: invokes `table_close` under `SIFT_HOST_TRY`.
     unsafe { r.try_call() }
 }
@@ -375,13 +376,13 @@ pub unsafe fn index_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError>
 }
 
 pub unsafe fn index_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootOpen; i32s_0: 6, p0: rel.cast(), i32s_2: lock);
+    let mut r = pg_leaf!(RootOpen; i32s_0: 6, p0: rel, i32s_2: lock);
     // SAFETY: invokes `index_close` under `SIFT_HOST_TRY`.
     unsafe { r.try_call() }
 }
 
 pub unsafe fn relation_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootOpen; i32s_0: 5, p0: rel.cast(), i32s_2: lock);
+    let mut r = pg_leaf!(RootOpen; i32s_0: 5, p0: rel, i32s_2: lock);
     // SAFETY: invokes `relation_close` under `SIFT_HOST_TRY`.
     unsafe { r.try_call() }
 }
@@ -406,7 +407,7 @@ pub(crate) unsafe fn repalloc(p: *mut c_void, bytes: usize) -> Result<*mut u8, S
     Ok(r.p2.cast())
 }
 
-pub unsafe fn pfree(p: *mut c_void) {
+pub unsafe fn pfree<T>(p: *mut T) {
     if !p.is_null() {
         let mut r = pg_leaf!(RootMemory; i32s_0: 3, p0: p);
         // SAFETY: invokes `pfree` under `SIFT_HOST_TRY`.
@@ -417,7 +418,7 @@ pub unsafe fn pfree(p: *mut c_void) {
 }
 
 pub(crate) unsafe fn pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
-    let mut r = pg_leaf!(RootMemory; i32s_0: 3, p0: s.cast_mut().cast(), b0: true);
+    let mut r = pg_leaf!(RootMemory; i32s_0: 3, p0: s.cast_mut(), b0: true);
     // SAFETY: invokes `pstrdup` under `SIFT_HOST_TRY`.
     unsafe { r.try_call()? };
     Ok(r.p2.cast())

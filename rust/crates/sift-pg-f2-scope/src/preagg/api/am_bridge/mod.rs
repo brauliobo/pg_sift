@@ -543,7 +543,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         let cx = sift_mem_allocset_create(saved, c"sift preagg lookup stamp".as_ptr());
         MemoryContextSwitchTo(cx);
         let mut hdr = MaybeUninit::<CDerivedListHdr>::zeroed().assume_init();
-        let mut part: *mut c_void = ptr::null_mut();
+        let mut part = ptr::null_mut();
         let where_str = read_list_hdr(index, &(*old).part, &mut hdr, &mut part);
         let mut lookup = MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
         if v_cert {

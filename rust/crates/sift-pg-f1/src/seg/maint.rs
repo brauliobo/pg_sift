@@ -71,9 +71,8 @@ pub(crate) unsafe fn decode_unit_impl(
     // SAFETY: `seg` is valid and properly aligned per caller contract.
     let s = unsafe { &*seg };
     // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
-    let r = unsafe { &*s.sbdir.add(u as usize) };
     // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
+    let (r, ncols) = unsafe { (&*s.sbdir.add(u as usize), (*s.schema).ncols as usize) };
     // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
     let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `unit_dirty_impl`.
@@ -117,7 +116,7 @@ pub(crate) unsafe fn decode_unit_impl(
                 *slot = unsafe { cseg_dict_impl(seg, c as c_int)? };
             }
         } else {
-            let mut d: *mut SiftCDictC = ptr::null_mut();
+            let mut d = ptr::null_mut();
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_stream`.
             unsafe { sift_rs_cseg_dict_stream(seg, c as c_int, &mut d) }?;
             *slot = d;

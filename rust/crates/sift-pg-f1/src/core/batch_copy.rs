@@ -87,9 +87,8 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
             return Ok(());
         }
         // SAFETY: caller guarantees valid `b` and `row`.
-        let br = unsafe { &mut *b };
         // SAFETY: `row` is valid.
-        let rr = unsafe { &*row };
+        let (br, rr) = unsafe { (&mut *b, &*row) };
         batch_row_begin_inner(br, tid_to_key(rr.tid))?;
         // SAFETY: `br.schema` is valid.
         let sr = unsafe { &*br.schema };
@@ -157,9 +156,8 @@ pub unsafe extern "C" fn sift_cbatch_value(
     // SAFETY: `col < ncols`.
     let vals = unsafe { &*br.col.add(col as usize) };
     // SAFETY: `slot < vals.n`.
-    let key = unsafe { *vals.key.add(slot as usize) };
     // SAFETY: `v` is writable.
-    let vr = unsafe { &mut *v };
+    let (key, vr) = unsafe { (*vals.key.add(slot as usize), &mut *v) };
     // SAFETY: `vals.nulls`/`vals.ovf` cover `slot` when non-null.
     vr.isnull = unsafe { bit_test(vals.nulls, slot) };
     // SAFETY: `vals.ovf` covers `slot` when non-null.
@@ -233,9 +231,13 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
     // SAFETY: `r < br.nrows`.
     rr.tid = key_to_tid(unsafe { *br.keys.add(r as usize) });
     // SAFETY: `sr.cols` has `ncols` entries.
-    let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
     // SAFETY: each group has an offset for every row plus a sentinel.
-    let columns = unsafe { opt_slice(br.col, ncols) };
+    let (cols, columns) = unsafe {
+        (
+            slice::from_raw_parts(sr.cols, ncols),
+            opt_slice(br.col, ncols),
+        )
+    };
     let span = |id: usize| {
         let offsets = unsafe { opt_slice(columns[id].eoff, br.nrows as usize + 1) };
         offsets[r as usize]..offsets[r as usize + 1]
@@ -272,7 +274,7 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
     if need_alloc {
         if !cur_blk_v.is_null() {
             // SAFETY: frees previous ElemBlock.
-            unsafe { host_free(cur_blk_v.byte_sub(size_of::<ElemBlockHeader>()).cast()) };
+            unsafe { host_free(cur_blk_v.byte_sub(size_of::<ElemBlockHeader>())) };
         }
         let cap = total.max(16);
         let bytes = size_of::<ElemBlockHeader>() + cap * size_of::<SiftColValueC>();
@@ -335,12 +337,12 @@ pub unsafe extern "C" fn sift_cbatch_row_free(row: *mut SiftColRowC) {
     let blk_v = unsafe { *rr.elem.add(ncols) };
     if !blk_v.is_null() {
         // SAFETY: frees ElemBlock starting at header.
-        unsafe { host_free(blk_v.byte_sub(size_of::<ElemBlockHeader>()).cast()) };
+        unsafe { host_free(blk_v.byte_sub(size_of::<ElemBlockHeader>())) };
     }
     // SAFETY: frees `rr.elem` and `rr.val`.
     unsafe {
-        host_free(rr.elem.cast());
-        host_free(rr.val.cast());
+        host_free(rr.elem);
+        host_free(rr.val);
         ptr::write_bytes(row, 0, 1);
     }
 }
@@ -446,9 +448,9 @@ fn copy_str_rows(
                 }
             } else {
                 // SAFETY: `id < ncols` and `ddict` is valid.
-                let dlong = unsafe { (*dst.col.add(id)).str_long };
                 // SAFETY: `ddict` is valid.
-                let dnbytes = unsafe { (*ddict).nbytes as u64 };
+                let (dlong, dnbytes) =
+                    unsafe { ((*dst.col.add(id)).str_long, (*ddict).nbytes as u64) };
                 if dlong || dnbytes > dict_bytes_lim {
                     // SAFETY: `key` is a valid code in `ddict`.
                     let clen = unsafe { cdict_len(&*ddict, key as u32) };
@@ -781,9 +783,8 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
         let dr = unsafe { &mut *dst };
         let ns = nsrc as usize;
         // SAFETY: `src` holds `ns` valid pointers.
-        let srcs = unsafe { slice::from_raw_parts(src, ns) };
         // SAFETY: `dr.schema` is valid.
-        let sr = unsafe { &*dr.schema };
+        let (srcs, sr) = unsafe { (slice::from_raw_parts(src, ns), &*dr.schema) };
         let ncols = sr.ncols.max(0) as usize;
         // SAFETY: `sr.cols` has `ncols` entries.
         let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };

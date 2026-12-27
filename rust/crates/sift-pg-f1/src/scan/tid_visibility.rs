@@ -369,7 +369,7 @@ pub(crate) unsafe fn vet_pg_try(
         })?;
         let scnt = unsafe { sift_col_sel_count(sel) };
         let few = hf && !cur.lane && !cur.v.keyed && !cur.av_ready && scnt <= 32;
-        let mut av: *const u64 = ptr::null();
+        let mut av = ptr::null();
         if few {
             host_try(|eb| unsafe { sift_rs_unit_allvisible_vm(cu, &mut av, eb) })?;
         } else {

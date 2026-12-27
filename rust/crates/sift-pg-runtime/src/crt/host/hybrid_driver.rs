@@ -118,8 +118,7 @@ struct BuildArg {
 unsafe extern "C" fn hybrid_build_sink(arg: *mut c_void, b_ptr: *const CSiftHybridBatch) {
     // SAFETY: `arg` points to stack `BuildArg`, `b_ptr` is valid batch.
     let ba = unsafe { &*arg.cast::<BuildArg>() };
-    let r = unsafe { &mut *ba.run };
-    let b = unsafe { &*b_ptr };
+    let (r, b) = unsafe { (&mut *ba.run, &*b_ptr) };
     let n = b.n.max(0) as usize;
     r.exact_vis &= b.exact_vis;
     if !b.maybe.is_null() {
@@ -301,7 +300,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
     // SAFETY: creates hybrid MemoryContext, validates invariants, initializes `CSiftHybridRun`.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            let mut cx: *mut c_void = ptr::null_mut();
+            let mut cx = ptr::null_mut();
             st_try!(super::return_value(&mut cx, |result| {
                 pg::sift_crt_pg_create_allocset(
                     parent,

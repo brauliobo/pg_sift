@@ -1,8 +1,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::preagg::scope::CSiftKeyDict;
+use crate::preagg::elem_month::CSiftF2GranOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
     sift_f2_zone_verdict,
@@ -236,7 +235,7 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
     let Some((fr, fidx)) = (unsafe { super::checked_fclause(f, fclause) }) else {
         return false;
     };
-    let mut defs: *const SiftColDef = ptr::null();
+    let mut defs = ptr::null();
     let mut ndefs: c_int = 0;
     // SAFETY: `schema` is valid.
     unsafe { sift_f2e_pg_schema_defs(schema, &mut defs, &mut ndefs) };
@@ -245,7 +244,7 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
     let mut fleaf: c_int = 0;
 
     for p in 0..npred {
-        let mut pred_ptr: *const c_void = ptr::null();
+        let mut pred_ptr = ptr::null();
         let mut grp: c_int = 0;
         let mut _vec: c_int = 0;
         // SAFETY: `p < npred`.
@@ -262,7 +261,7 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
         }
     }
     for p in 0..npred {
-        let mut pred_ptr: *const c_void = ptr::null();
+        let mut pred_ptr = ptr::null();
         let mut grp: c_int = 0;
         let mut _vec: c_int = 0;
         // SAFETY: `p < npred`.
@@ -274,7 +273,7 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
         }
         let mut all_ok = true;
         for q in 0..npred {
-            let mut qpred: *const c_void = ptr::null();
+            let mut qpred = ptr::null();
             let mut qgrp: c_int = 0;
             let mut _qvec: c_int = 0;
             // SAFETY: `q < npred`.
@@ -304,7 +303,7 @@ unsafe fn pred_zone_empty_offer(
     o: &CSiftF2GranOffer,
     pred: *const c_void,
 ) -> bool {
-    let mut defs: *const SiftColDef = ptr::null();
+    let mut defs = ptr::null();
     let mut ndefs: c_int = 0;
     // SAFETY: `o.schema` is valid.
     unsafe { sift_f2e_pg_schema_defs(o.schema.cast::<c_void>(), &mut defs, &mut ndefs) };
@@ -389,7 +388,7 @@ unsafe extern "C" fn clause_zone_empty_sample_cb(
     if unsafe { !*fr.clause_ok.add(fidx as usize) } {
         return false;
     }
-    let mut defs: *const SiftColDef = ptr::null();
+    let mut defs = ptr::null();
     let mut ndefs: c_int = 0;
     // SAFETY: `schema` is valid.
     unsafe { sift_f2e_pg_schema_defs(schema, &mut defs, &mut ndefs) };
@@ -441,12 +440,12 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
     o: *const CSiftF2GranOffer,
 ) -> bool {
     let mut info = CFilterAggBindInfo::default();
-    let mut cd: *const CSiftPreaggCubeDesc = ptr::null();
-    let mut fcol_dim: *const c_int = ptr::null();
-    let mut dict: *const CSiftKeyDict = ptr::null();
+    let mut cd = ptr::null();
+    let mut fcol_dim = ptr::null();
+    let mut dict = ptr::null();
     let mut eval_mask = 0u64;
     let mut mask = 0u64;
-    let mut agg_mode: *const u8 = ptr::null();
+    let mut agg_mode = ptr::null();
     // SAFETY: extracts `pa` and `pb` fields.
     unsafe {
         sift_f2e_pg_filter_agg_info(pa, pb, 0, &mut info);

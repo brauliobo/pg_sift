@@ -22,9 +22,7 @@ pub unsafe fn vm_cd_newest_try(
         return Ok(());
     }
     let a_raw = read_col_delta_inner(rel, unsafe { &*e.cast::<SiftPartitionEntry>() })?;
-    let a: CSiftColDeltaAnchor = unsafe {
-        core::ptr::read((&a_raw as *const sift_f2_manifest::wire::SiftColDeltaAnchor).cast())
-    };
+    let a: CSiftColDeltaAnchor = unsafe { core::ptr::read((&raw const a_raw).cast()) };
     if !anchor_sane(&a) {
         *out_ok = false;
         return Ok(());
@@ -197,13 +195,13 @@ pub unsafe fn vm_fold_col_deltas_try(
                 rel,
                 e.part_id,
                 e.key_lo.as_ptr(),
-                (&mut fresh as *mut CSiftPartitionEntry).cast(),
+                (&raw mut fresh).cast(),
             )
         }?;
         let mut tv: CSiftPartTailView = unsafe { zeroed() };
         part_tail_read_inner(
             rel,
-            unsafe { &*(&fresh as *const CSiftPartitionEntry).cast::<SiftPartitionEntry>() },
+            unsafe { &*(&raw const fresh).cast::<SiftPartitionEntry>() },
             unsafe { &mut *ptr::from_mut(&mut tv) },
         )?;
         if tv.has_col_delta {
@@ -355,7 +353,7 @@ pub unsafe fn vm_io_try(
                     false,
                 )?;
                 c.entries.extend(raw.into_iter().map(|e| unsafe {
-                    core::ptr::read((&e as *const SiftPartitionEntry).cast::<CSiftPartitionEntry>())
+                    core::ptr::read((&raw const e).cast::<CSiftPartitionEntry>())
                 }));
             }
             io.i0 = c.entries.len() as c_int;
@@ -389,9 +387,7 @@ pub unsafe fn vm_io_try(
                     )
                 }?;
                 if found {
-                    let cur_ref = unsafe {
-                        &*(&cur as *const CSiftPartitionEntry).cast::<SiftPartitionEntry>()
-                    };
+                    let cur_ref = unsafe { &*(&raw const cur).cast::<SiftPartitionEntry>() };
                     part_tail_read_inner(c.rel, cur_ref, unsafe { &mut *ptr::from_mut(&mut tv) })?;
                     let v =
                         read_parts_vec(c.rel, cur_ref, None, None, None, None)?.unwrap_or_default();
@@ -478,7 +474,7 @@ pub unsafe fn vm_io_try(
                 }
                 if tv.pd_head != INVALID_BLOCK_NUMBER {
                     let mut nr: c_int = 0;
-                    let mut recs: *mut CPendDelRec = ptr::null_mut();
+                    let mut recs = ptr::null_mut();
                     let mut pgs = ptr::null_mut();
                     let mut npg: c_int = 0;
                     unsafe {
@@ -726,8 +722,8 @@ pub unsafe fn vm_io_try(
             let mut i = 0;
             let res = (|| -> Result<(), SiftError> {
                 while i < io.i0 && !sift_maint_step_spent(cap) {
-                    let idx_rel = unsafe { *indexes.add(i as usize) };
-                    let stat_slot = unsafe { stats.add(i as usize) };
+                    let (idx_rel, stat_slot) =
+                        unsafe { (*indexes.add(i as usize), stats.add(i as usize)) };
                     host_try(|eb| unsafe {
                         sift_f2_pg_vm_op_try(
                             rel,
@@ -737,7 +733,7 @@ pub unsafe fn vm_io_try(
                             0,
                             0,
                             idx_rel,
-                            (&mut batch as *mut CSiftVacOrphanBatch).cast(),
+                            (&raw mut batch).cast(),
                             io.cp0,
                             io.cp1,
                             ptr::null_mut(),

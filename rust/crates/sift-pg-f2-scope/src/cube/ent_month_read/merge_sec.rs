@@ -339,7 +339,7 @@ unsafe fn em_merge_sections_impl(
                 };
             }
             // SAFETY: frees temporary view copy.
-            unsafe { pfree(owned.cast::<c_void>()) };
+            unsafe { pfree(owned) };
             if st.is_ok() { Ok(have) } else { Err(st) }
         };
 

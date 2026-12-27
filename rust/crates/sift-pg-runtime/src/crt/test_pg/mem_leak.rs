@@ -430,8 +430,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let n = fc_i32(fc.cast(), 1, err)?;
             for _ in 0..n {
                 let mut ctx = [0u8; 256];
-                let mut a =
-                    pg_leaf!(TestRoot; n2: relid, n1: 1, n0: 7, p0: ctx.as_mut_ptr().cast());
+                let mut a = pg_leaf!(TestRoot; n2: relid, n1: 1, n0: 7, p0: ctx.as_mut_ptr());
                 crate::crt::test_pg::checked(unsafe { a.call(err) })?;
                 a.n1 = 3;
                 crate::crt::test_pg::checked(unsafe { a.call(err) })?;

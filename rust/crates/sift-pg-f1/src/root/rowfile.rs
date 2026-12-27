@@ -92,7 +92,7 @@ impl RowBuf for ContextBuf {
 impl Drop for ContextBuf {
     fn drop(&mut self) {
         // SAFETY: `ptr` is null or owned by this buffer.
-        unsafe { pg_free(self.ptr.cast()) };
+        unsafe { pg_free(self.ptr) };
     }
 }
 

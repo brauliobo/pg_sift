@@ -121,9 +121,7 @@ fn store_part_wanted_impl(
     // SAFETY: `s.o` is valid.
     let o = unsafe { &*s.o };
     if unsafe { sift_store_gen_skipped(o.skip_gens, o.nskip_gens, d.part_gen) }
-        || !unsafe {
-            sift_f2_part_overlaps((d as *const CSiftPartDesc).cast(), s.ks.as_ptr().cast())
-        }
+        || !unsafe { sift_f2_part_overlaps(core::ptr::from_ref(d).cast(), s.ks.as_ptr().cast()) }
         || tid_excludes(s, has_cd, d.tid_min, d.tid_max)
     {
         return Ok(false);
@@ -311,7 +309,7 @@ fn morsel_part(
             (ptr::null_mut(), 0)
         };
         super::op_dispatch_scan::parallel_entry(
-            (refp as *const CSiftParPartRef).cast_mut().cast(),
+            core::ptr::from_ref(refp).cast_mut().cast(),
             tv.as_mut_ptr().cast(),
             cd_buf,
             pe.as_mut_ptr().cast(),

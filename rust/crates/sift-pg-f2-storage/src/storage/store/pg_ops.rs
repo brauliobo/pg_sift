@@ -231,7 +231,7 @@ pub(crate) fn pg_decode_payloads(
     phys: c_int,
     v: &mut CColView,
 ) -> Result<(), SiftError> {
-    super::filter_pg::decode_payloads(gview.cast_mut(), (v as *mut CColView).cast(), phys)
+    super::filter_pg::decode_payloads(gview.cast_mut(), core::ptr::from_mut(v).cast(), phys)
 }
 
 pub(crate) fn pg_invoke_sink(
@@ -256,8 +256,7 @@ pub(crate) fn pg_synopsis_find_key(
     syn: &mut CSiftScopePlanSynopsis,
     key: i64,
 ) -> Result<*const CSiftScopePlanSynopsisKey, SiftError> {
-    let op_found =
-        super::op_dispatch_meta::find_key((syn as *mut CSiftScopePlanSynopsis).cast(), key)?;
+    let op_found = super::op_dispatch_meta::find_key(core::ptr::from_mut(syn).cast(), key)?;
     Ok(op_found.cast())
 }
 
@@ -265,7 +264,7 @@ pub(crate) fn pg_synopsis_may_have_key(
     syn: &mut CSiftScopePlanSynopsis,
     key: i64,
 ) -> Result<bool, SiftError> {
-    super::op_dispatch_meta::may_have_key((syn as *mut CSiftScopePlanSynopsis).cast(), key)
+    super::op_dispatch_meta::may_have_key(core::ptr::from_mut(syn).cast(), key)
 }
 
 pub(crate) fn pg_scope_l2_find(meta: *const c_void, key: i64) -> Result<Option<u64>, SiftError> {

@@ -254,7 +254,7 @@ pub unsafe extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBu
         let count = usize::from(ncols).max(1);
         let col = host_palloc(count * core::mem::size_of::<ColAcc>(), true).cast::<ColAcc>();
         if col.is_null() {
-            host_pfree(b.cast());
+            host_pfree(b);
             return ptr::null_mut();
         }
         (*b).ncols = ncols;
@@ -422,8 +422,8 @@ pub unsafe fn sift_col_stats_finish(
                 *len = size;
             }
         }
-        host_pfree((*b).col.cast());
-        host_pfree(b.cast());
+        host_pfree((*b).col);
+        host_pfree(b);
         out.cast()
     }
 }

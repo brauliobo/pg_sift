@@ -627,7 +627,7 @@ pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
             sift_syear_free(&mut ex.years);
             sift_smonth_free(&mut ex.months);
             sift_sday_free(&mut ex.days);
-            pfree((*e).cast::<c_void>());
+            pfree(*e);
         }
         *e = ptr::null_mut();
     }

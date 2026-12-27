@@ -501,9 +501,9 @@ unsafe fn batch_drop_image(b: &mut SiftColBatchC) {
     // SAFETY: frees image buffers owned by `b`.
     unsafe {
         let img = &*b.image;
-        pg_free(img.buf.cast());
-        pg_free(img.zones.cast());
-        pg_free(b.image.cast());
+        pg_free(img.buf);
+        pg_free(img.zones);
+        pg_free(b.image);
     }
     b.image = ptr::null_mut();
 }

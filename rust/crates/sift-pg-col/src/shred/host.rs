@@ -127,7 +127,7 @@ pub unsafe fn sift_r3_shred_ctx_create(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     *out = ptr::null_mut();
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let st =
         unsafe { values::sift_cm_shred_ctx_create(small, parent.cast(), cached, &mut c_res, err) };
     if st == SiftStatus::Ok {
@@ -161,7 +161,7 @@ pub unsafe fn sift_r3_shred_call_pay_fn(
     *bytes_out = ptr::null();
     let c_p0: *mut c_void;
     let c_p1: *mut c_void;
-    let mut c_p2: *mut c_void = ptr::null_mut();
+    let mut c_p2 = ptr::null_mut();
     let mut c_u0: u64 = 0;
     (c_p0, c_p1) = (pay_fn as *mut c_void, ev.cast_mut());
     let st = unsafe { values::sift_cm_shred_call_pay_fn(c_p0, c_p1, &mut c_p2, &mut c_u0, err) };
@@ -442,7 +442,7 @@ pub unsafe fn sift_r3_jb_iter_init(
                     },
                     is_scalar: !is_obj && (hdr & JB_FSCALAR) != 0,
                 };
-                (fi as *mut FastJbIter).cast::<c_void>()
+                core::ptr::from_mut(fi).cast::<c_void>()
             })
         });
         if !pooled.is_null() {
@@ -450,7 +450,7 @@ pub unsafe fn sift_r3_jb_iter_init(
             return SiftStatus::Ok;
         }
     }
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let st = unsafe { values::sift_cm_jb_iter_init(cont as *mut c_void, &mut c_res, err) };
     if st == SiftStatus::Ok {
         *it_out = c_res;

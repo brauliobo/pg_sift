@@ -257,7 +257,7 @@ pub(super) fn preagg_spec(
         let mut set_ndims = [0; SIFT_PREAGG_MAX_CUBES];
         let mut set_idx = [0; SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS];
         let mut nsets = 0;
-        let mut why_gs: *const c_char = ptr::null();
+        let mut why_gs = ptr::null();
         unsafe {
             sift_rs_preagg_parse_grouping_sets(
                 grouping_sets,
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char
         return;
     }
     pg_call(|| {
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         unsafe {
             sift_rs_preagg_parse_grouping_sets(
                 value,

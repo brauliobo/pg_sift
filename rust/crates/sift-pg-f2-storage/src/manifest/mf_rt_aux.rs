@@ -154,13 +154,7 @@ pub fn read_col_delta_inner(
     }
     let loc = unsafe { sift_f2_pg_rel_locator(rel) };
     let mut a = SiftColDeltaAnchor::none();
-    if unsafe {
-        sift_mf_anchor_get(
-            loc,
-            (entry as *const SiftPartitionEntry).cast(),
-            (&raw mut a).cast(),
-        )
-    } {
+    if unsafe { sift_mf_anchor_get(loc, core::ptr::from_ref(entry).cast(), (&raw mut a).cast()) } {
         return Ok(a);
     }
     unsafe { sift_mf_pg_phase_visit(2) };
@@ -187,7 +181,7 @@ pub fn read_col_delta_inner(
     unsafe {
         sift_mf_anchor_put(
             loc,
-            (entry as *const SiftPartitionEntry).cast(),
+            core::ptr::from_ref(entry).cast(),
             (&raw const a)
                 .cast::<crate::f2::storage::tier::build_anchor::CColDeltaAnchor>()
                 .read(),
@@ -530,9 +524,7 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
     tv: *const CSiftPartTailView,
     edit: *const super::mf_io::CSiftManifestEdit,
 ) -> Result<(), SiftError> {
-    let ent = unsafe { &*entry };
-    let view = unsafe { &*tv };
-    let e = unsafe { &*edit };
+    let (ent, view, e) = unsafe { (&*entry, &*tv, &*edit) };
     let other = e.ndrop != 0
         || e.nadd != 0
         || e.nupdate != 0

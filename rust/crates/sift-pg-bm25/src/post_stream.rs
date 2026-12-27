@@ -598,7 +598,7 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
             let slice = st.load_list_spans(&mut host, sp, sp)?;
             bind_list_span(cur, &st.payload, slice.len, slice.prev, slice.n);
         }
-        let mut g: *const sift_pg_core::bm25_simd::SiftGrp = core::ptr::null();
+        let mut g = core::ptr::null();
         let mut eb = SiftErrBuf::default();
         // SAFETY: `seek_cb` wraps `ls_seek` in `PG_TRY`.
         let rc = unsafe { seek_cb(cur, target, &mut g, &mut eb) };
@@ -626,7 +626,7 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
             && let Some(slice) = st.list_extend_spans_for_gid(&mut host, gid)?
         {
             bind_list_span(cur, &st.payload, slice.len, slice.prev, slice.n);
-            let mut g2: *const sift_pg_core::bm25_simd::SiftGrp = core::ptr::null();
+            let mut g2 = core::ptr::null();
             // SAFETY: `seek_cb` wraps `ls_seek` in `PG_TRY`.
             let rc2 = unsafe { seek_cb(cur, gid, &mut g2, &mut eb) };
             if rc2 != SiftStatus::Ok {

@@ -78,7 +78,7 @@ impl Drop for MemberDeltaBuf {
         }
         if !self.runs_ptr.is_null() {
             // SAFETY: frees PG-allocated runs array.
-            unsafe { pg_pfree(self.runs_ptr.cast()) };
+            unsafe { pg_pfree(self.runs_ptr) };
             self.runs_ptr = ptr::null_mut();
         }
     }

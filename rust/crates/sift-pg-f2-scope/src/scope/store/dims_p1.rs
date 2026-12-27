@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::{size_of, size_of_val};
 use core::{ptr, slice};
 
-use super::{host_palloc, host_pfree};
+use super::host_palloc;
 
 use crate::f2::scope::common::{SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_DIMS_CAP};
 const SIFT_F2S_DIM_STR_MAX: u32 = 63;
@@ -286,7 +286,7 @@ pub(super) fn dim_vec_add_impl(
         v.items = if v.items.is_null() {
             host_palloc(bytes, false)? as *mut CSiftDimStrItem
         } else {
-            let np: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            let np = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: calls PG `repalloc`.
                 unsafe { sift_f2b_hook_dim_repalloc(v.items as *mut c_void, bytes, output, eb) }
             })?;
@@ -566,7 +566,6 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
         );
         *ok_out = true;
     }
-    let _ = host_pfree;
     Ok(())
 }
 

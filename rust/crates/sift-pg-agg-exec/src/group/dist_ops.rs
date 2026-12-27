@@ -352,12 +352,12 @@ unsafe fn dist_state_release(set: *mut CAggSet) {
                     sift_dictseen_free(seen);
                 }
             }
-            sift_host_free(ds.dict.cast());
+            sift_host_free(ds.dict);
         }
         if !ds.flat.is_null() {
             free_ptr_table(ds.flat, nd, sift_du64_free);
             if !ds.flat_moved.is_null() {
-                sift_host_free(ds.flat_moved.cast());
+                sift_host_free(ds.flat_moved);
             }
         }
         group_dist_tiered_free_set(set);
@@ -440,7 +440,7 @@ pub unsafe fn free_ptr_table(
                 free_elem(p);
             }
         }
-        sift_host_free(table.cast());
+        sift_host_free(table);
     }
 }
 
@@ -583,14 +583,14 @@ pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: *mut SiftErr
                     let st = sift_rs_group_dist_gflat_emit(g, set, k as i32, &mut by_gid, err);
                     if !st.is_ok() {
                         if !by_gid.is_null() {
-                            sift_host_free(by_gid.cast());
+                            sift_host_free(by_gid);
                         }
                         return st;
                     }
                 }
             }
             if !by_gid.is_null() {
-                sift_host_free(by_gid.cast());
+                sift_host_free(by_gid);
             }
             let dist = (*set).dstate.dist;
             if !dist.is_null() {

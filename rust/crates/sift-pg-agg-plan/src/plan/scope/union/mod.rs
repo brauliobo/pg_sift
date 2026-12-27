@@ -7,7 +7,7 @@
 #[cfg(feature = "host-pg")]
 pub mod exec;
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
@@ -404,7 +404,7 @@ pub fn union_try_match_ix(
             if nlegs != 2 {
                 continue;
             }
-            let mut why: *const c_char = ptr::null();
+            let mut why = ptr::null();
             let matched =
                 unsafe { sift_agg_scope_match_two_paths(subq, legs.as_ptr(), true, &mut why) };
             if matched.is_null() {

@@ -275,11 +275,15 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_read(
         return false;
     }
     // SAFETY: caller guarantees `bins`, `maps`, and `bytes` are valid.
-    let dst_bins = unsafe { &mut *bins };
     // SAFETY: caller guarantees `maps` is valid.
-    let dst_maps = unsafe { &mut *maps };
     // SAFETY: caller guarantees `bytes` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(bytes, len as usize) };
+    let (dst_bins, dst_maps, raw) = unsafe {
+        (
+            &mut *bins,
+            &mut *maps,
+            slice::from_raw_parts(bytes, len as usize),
+        )
+    };
     let mut rust_maps = maps_from_c(dst_maps);
     let Ok(decoded) = decode_base_bins(raw, Some(&mut rust_maps)) else {
         dst_bins.bin_meas = CMeasMask::default();
@@ -357,13 +361,17 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
         return false;
     }
     // SAFETY: caller guarantees `lists` is writable.
-    let dst_lists = unsafe { &mut *lists };
     // SAFETY: caller guarantees `maps` is writable.
-    let dst_maps = unsafe { &mut *maps };
     // SAFETY: caller guarantees `base_bins` is readable.
-    let bb = unsafe { &*base_bins };
     // SAFETY: caller guarantees `bytes` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(bytes, len as usize) };
+    let (dst_lists, dst_maps, bb, raw) = unsafe {
+        (
+            &mut *lists,
+            &mut *maps,
+            &*base_bins,
+            slice::from_raw_parts(bytes, len as usize),
+        )
+    };
 
     dst_lists.n = 0;
     if raw.len() < 4 {

@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const c_void) -> *const CSiftS
     if dir.is_null() {
         return ptr::null();
     }
-    let mut segs: *const CSiftSegEntry = ptr::null();
+    let mut segs = ptr::null();
     // SAFETY: `dir` is a valid `SiftDirSnapshot`.
     let n = unsafe { sift_f1lt_dir_segs(dir, &mut segs) };
     if n <= 0 || segs.is_null() {
@@ -233,7 +233,7 @@ unsafe fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
         unsafe { sift_f1lt_srun_add_try(&mut t.spilled, t.ents.cast(), u64::from(t.nents), eb) }
     })?;
     // SAFETY: frees `t.ents`.
-    unsafe { pg_free(t.ents.cast()) };
+    unsafe { pg_free(t.ents) };
     t.ents = ptr::null_mut();
     t.nents = 0;
     t.capents = 0;
@@ -470,7 +470,7 @@ unsafe fn tomb_find_inner(
         }
         .cast::<CSiftTomb>();
         // SAFETY: frees previous scratch array.
-        unsafe { pg_free(t.run.cast()) };
+        unsafe { pg_free(t.run) };
         t.run = nb;
         t.caprun = new_cap;
     }
@@ -539,7 +539,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         }
     }
     let mut cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
-    let mut scope_ptr: *mut c_void = ptr::null_mut();
+    let mut scope_ptr = ptr::null_mut();
     // SAFETY: creates `tomb_sync_batch` memory scope and allocates initial `SiftTomb` buffer.
     let mut batch_ptr: *mut CSiftTomb =
         sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
@@ -723,11 +723,10 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_pred(
         return Ok(());
     }
 
-    let (older, n, _cap): (*mut c_void, _, _) =
-        host_out((ptr::null_mut(), 0u32, 0u32), |(older, n, cap), eb| {
-            // SAFETY: searches `hotspilled` runs.
-            unsafe { sift_f1lt_srun_range_try(&log.hotspilled, key, key, older, n, cap, eb) }
-        })?;
+    let (older, n, _cap) = host_out((ptr::null_mut(), 0u32, 0u32), |(older, n, cap), eb| {
+        // SAFETY: searches `hotspilled` runs.
+        unsafe { sift_f1lt_srun_range_try(&log.hotspilled, key, key, older, n, cap, eb) }
+    })?;
     if n > 0 && !older.is_null() {
         // SAFETY: `older` holds `n` `CHotLink` entries.
         let links = unsafe { opt_slice(older.cast::<CHotLink>(), n as usize) };
@@ -767,11 +766,14 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_offsets(
     // SAFETY: queries spilled runs.
     let (sp, ns) = unsafe { spilled_range_inner(log, lo, hi)? };
     // SAFETY: slices are valid.
-    let sp_sl = unsafe { opt_slice(sp, ns as usize) };
     // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-    let m_sl = unsafe { opt_slice(log.ents, log.nents as usize) };
-    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-    let r_sl = unsafe { opt_slice(log.recent, log.nrecent as usize) };
+    let (sp_sl, m_sl, r_sl) = unsafe {
+        (
+            opt_slice(sp, ns as usize),
+            opt_slice(log.ents, log.nents as usize),
+            opt_slice(log.recent, log.nrecent as usize),
+        )
+    };
     let mut scan_arr = |arr: &[CSiftTomb], pos_slot: Option<&mut u32>| -> Result<(), SiftError> {
         if arr.is_empty() {
             return Ok(());

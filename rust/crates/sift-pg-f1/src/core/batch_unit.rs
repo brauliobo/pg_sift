@@ -150,9 +150,8 @@ fn unit_emit(
             }
         } else {
             // SAFETY: `dst.schema` and `cols[col]` are valid.
-            let def_ptr = unsafe { (*dst.schema).cols.add(col) };
             // SAFETY: `col < ncols`.
-            let cv = unsafe { &mut *dst.col.add(col) };
+            let (def_ptr, cv) = unsafe { ((*dst.schema).cols.add(col), &mut *dst.col.add(col)) };
             vals_put_var_inner(mcxt, cv, def_ptr, sptr, key as u32, isnull, ovf, tag)?;
         }
         return Ok(());
@@ -177,9 +176,9 @@ fn unit_emit(
         let cur = lf.remap[key as usize];
         if cur != u32::MAX {
             // SAFETY: `col < ncols` and `ddict` is valid.
-            let dlong = unsafe { (*dst.col.add(col)).str_long };
             // SAFETY: `ddict` is valid.
-            let dnbytes = unsafe { (*ddict).nbytes as u64 };
+            let (dlong, dnbytes) =
+                unsafe { ((*dst.col.add(col)).str_long, (*ddict).nbytes as u64) };
             if dlong || dnbytes > dict_lim {
                 // SAFETY: `cur` is a valid code in `ddict`.
                 let clen = unsafe { cdict_len(&*ddict, cur) };
@@ -262,9 +261,8 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             return Ok(());
         }
         // SAFETY: caller guarantees valid `v` and `dst`.
-        let vr = unsafe { &*v };
         // SAFETY: `dst` is valid.
-        let dr = unsafe { &mut *dst };
+        let (vr, dr) = unsafe { (&*v, &mut *dst) };
         // SAFETY: `vr.schema` is valid.
         let sr = unsafe { &*vr.schema };
         let ncols = sr.ncols.max(0) as usize;

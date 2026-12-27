@@ -295,7 +295,7 @@ unsafe fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, S
                         blobs.as_ptr(),
                         lens.as_ptr(),
                         n,
-                        (&mut cubes as *mut StringInfoDataC).cast(),
+                        (&raw mut cubes).cast(),
                     )
                 }
             {
@@ -312,7 +312,7 @@ unsafe fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, S
     let _ = unsafe { sift_r3_mcxt_delete(cx, &mut eb2) };
     if let Err(e) = merge_res {
         // SAFETY: frees `cubes` buffer on error.
-        unsafe { host_free(cubes.data.cast()) };
+        unsafe { host_free(cubes.data) };
         return Err(e);
     }
 
@@ -355,7 +355,7 @@ unsafe fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, S
         }
     }
     // SAFETY: frees `cubes.data`.
-    unsafe { host_free(cubes.data.cast()) };
+    unsafe { host_free(cubes.data) };
     Ok(true)
 }
 
@@ -415,10 +415,7 @@ unsafe fn write_blobs(
         segw_write_mirrored(
             w,
             MirrorPrio::Sets,
-            core::slice::from_raw_parts(
-                (&sh as *const SetsHeaderC).cast::<u8>(),
-                size_of::<SetsHeaderC>(),
-            ),
+            core::slice::from_raw_parts((&raw const sh).cast::<u8>(), size_of::<SetsHeaderC>()),
         )?;
         segw_write_mirrored(
             w,
@@ -777,13 +774,7 @@ pub(crate) unsafe fn segw_write_vers(w: &ColSegWriter) -> Result<(), SiftError> 
         max_xid: w.vmax,
         blob_bytes: w.vblob.len as u64,
     };
-    unsafe {
-        sift_r3_sw_write(
-            w.sw,
-            (&h as *const VersHeaderC).cast(),
-            size_of::<VersHeaderC>(),
-        )
-    }?;
+    unsafe { sift_r3_sw_write(w.sw, (&raw const h).cast(), size_of::<VersHeaderC>()) }?;
     unsafe {
         sift_r3_sw_write(
             w.sw,

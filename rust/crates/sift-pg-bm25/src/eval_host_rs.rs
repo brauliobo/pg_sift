@@ -10,7 +10,6 @@ use crate::analyze_api::sift_term_encode_field;
 use crate::bitmap_api::{
     sift_cur_and, sift_cur_andnot, sift_cur_or, sift_cur_or_heap, sift_seek_eq,
 };
-use crate::dict_api::CSiftTermMatcher;
 use crate::dict_read_api::{
     dict_iter_next_skipping_status, matcher_create_status, sift_dict_scan_matcher,
     sift_matcher_match, sift_matcher_skip,
@@ -70,8 +69,8 @@ pub(crate) unsafe fn eval_state_query_any(
     // SAFETY: extracts text slices and parses/analyzes ANY-query directly in Rust.
     unsafe {
         let cnt = n.max(0) as usize;
-        let mut s_raw: *mut c_void = ptr::null_mut();
-        let mut l_raw: *mut c_void = ptr::null_mut();
+        let mut s_raw = ptr::null_mut();
+        let mut l_raw = ptr::null_mut();
         crate::try_status!(pg_alloc(
             pg_mcxt_current(),
             cnt.max(1) * size_of::<*const c_char>(),
@@ -122,7 +121,7 @@ pub(crate) unsafe fn eval_matcher_create(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut m: *mut CSiftTermMatcher = ptr::null_mut();
+    let mut m = ptr::null_mut();
     // SAFETY: direct Rust call.
     let st = unsafe { matcher_create_status(node.cast(), &mut m, err) };
     if st == SiftStatus::Ok {
@@ -273,7 +272,7 @@ pub(crate) unsafe fn eval_post_bounds_span(
     out_hi: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut tcxt: *mut c_void = ptr::null_mut();
+    let mut tcxt = ptr::null_mut();
     // SAFETY: creates temporary context, opens posting cursor, reads first/last SB gid.
     unsafe {
         crate::try_status!(pg_mcxt_create(
@@ -371,7 +370,7 @@ pub(crate) unsafe fn eval_op_cursor(
         } else {
             sift_cur_or(c, kids.cast(), k, buf);
             if k > SIFT_OR_HEAP_MIN {
-                let mut hraw: *mut c_void = ptr::null_mut();
+                let mut hraw = ptr::null_mut();
                 crate::try_status!(pg_alloc(
                     cx,
                     (k as usize) * size_of::<*mut SiftCur>(),
@@ -402,7 +401,7 @@ pub(crate) unsafe fn eval_andnot_cursor(
 ) -> SiftStatus {
     // SAFETY: constructs AND-NOT cursor in `cx` and appends to `cs->ops`.
     unsafe {
-        let mut kraw: *mut c_void = ptr::null_mut();
+        let mut kraw = ptr::null_mut();
         crate::try_status!(pg_alloc(
             cx,
             2 * size_of::<*mut SiftCur>(),

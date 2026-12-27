@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
     old_sec: *const CSiftScopeSection,
     plan: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut swaps_ptr: *const CSiftScopeGenSwap = ptr::null();
+    let mut swaps_ptr = ptr::null();
     let mut nswaps = 0u32;
     let mut new_max_gen = 0u64;
     // SAFETY: reads gen swap table and `new_max_gen` from `plan`.

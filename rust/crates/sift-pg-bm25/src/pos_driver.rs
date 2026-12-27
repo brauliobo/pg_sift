@@ -546,7 +546,7 @@ pub unsafe fn sift_rs_phrase_match_eval(
     // SAFETY: `order[..nt]` is readable.
     let ord = unsafe { opt_slice(order, nt) };
     let fetch = |leaf_idx: i32| -> Result<(*const u32, usize), SiftError> {
-        let mut ptr: *const u32 = core::ptr::null();
+        let mut ptr = core::ptr::null();
         let mut len = 0u32;
         let mut eb = SiftErrBuf::default();
         // SAFETY: `cb` loads positions for `leaf_idx` in `PG_TRY`.

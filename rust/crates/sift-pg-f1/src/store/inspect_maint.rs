@@ -20,8 +20,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
     sp_p: *const CApiSpace,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let row = unsafe { &mut *row_p };
-    let sp = unsafe { &*sp_p };
+    let (row, sp) = unsafe { (&mut *row_p, &*sp_p) };
     let (rel, am) = unsafe { ((*r).rel, (*r).am) };
     let table = am == SIFT_API_TABLE;
     let mut sum = CF1DirSummary::default();
@@ -76,7 +75,8 @@ pub(crate) unsafe fn insp_fill_f1_rs(
     };
     status_put(row, ST_DATA_BYTES, sp.bytes as u64);
     status_put(row, ST_META_BYTES, meta_b as u64);
-    let mut pa = pg_leaf!(StoreColumn; n0: 2, p0: row_p.cast(), i0: ST_UTIL_PCT as i64, i1: used_b, i2: size);
+    let mut pa =
+        pg_leaf!(StoreColumn; n0: 2, p0: row_p, i0: ST_UTIL_PCT as i64, i1: used_b, i2: size);
     crate::try_status!(unsafe { pa.call(err) });
     status_put(row, ST_L0_SLABS, sum.l0_open as u64);
     status_put(row, ST_L0_PARTS, sum.l0_sealed as u64);
@@ -85,7 +85,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
         status_put(row, STATUS_GRANULES_COLUMN, granules as u64);
     }
     if sum.l0_sealed > 0 {
-        let mut ta = pg_leaf!(StoreColumn; n0: 0, p0: c"slab_flush".as_ptr().cast_mut().cast());
+        let mut ta = pg_leaf!(StoreColumn; n0: 0, p0: c"slab_flush".as_ptr().cast_mut());
         crate::try_status!(unsafe { ta.call(err) });
         status_put(row, ST_MAINT_DUE, ta.u0);
     }
@@ -139,7 +139,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
     } else {
         let mut before = CSiftIndexStats::default();
         let mut after = CSiftIndexStats::default();
-        let mut sa = pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut before).cast(), b1: am == SIFT_API_BM25);
+        let mut sa = pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut before), b1: am == SIFT_API_BM25);
         let fail_unlock = |err: *mut SiftErrBuf, st: SiftStatus| {
             unsafe { sift_maint_unlock(index.cast()) };
             close_idx(err);
@@ -200,7 +200,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
             close_idx(err);
             return st;
         }
-        let mut sa2 = pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut after).cast(), b1: am == SIFT_API_BM25);
+        let mut sa2 = pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut after), b1: am == SIFT_API_BM25);
         let st = unsafe { sa2.call(err) };
         if !st.is_ok() {
             close_idx(err);
@@ -231,14 +231,15 @@ pub(crate) unsafe fn insp_maint_tbl_rs(
 ) -> SiftStatus {
     let rel = unsafe { (*r).rel };
     let relid = rel_info(rel).oid;
-    let mut aa = pg_leaf!(StoreColumn; p3: ptr::null_mut(), p2: ptr::null_mut(), p1: rel.cast(), p0: ptr::null_mut(), n3: 0, n2: 0, n1: 0, n0: 9);
+    let mut aa = pg_leaf!(StoreColumn; p1: rel, n3: 0, n2: 0, n1: 0, n0: 9);
     crate::try_status!(unsafe { aa.call(err) });
     let mut la =
         pg_leaf!(StoreLock; i0: PG_SHARE_UPDATE_EXCLUSIVE_LOCK, n3: 0, n2: 0, n1: relid, n0: 3);
     crate::try_status!(unsafe { la.call(err) });
     let mut t = CSiftTblMaintain::default();
     if la.b1 {
-        let mut ma = pg_leaf!(StoreCatalog; n0: 11, p0: rel.cast(), p1: ptr::from_mut(&mut t).cast(), b0: false, b1: true);
+        let mut ma =
+            pg_leaf!(StoreCatalog; n0: 11, p0: rel, p1: ptr::from_mut(&mut t), b0: false, b1: true);
         let st = unsafe { ma.call(err) };
         unsafe { UnlockRelationOid(relid, PG_SHARE_UPDATE_EXCLUSIVE_LOCK as c_int) };
         if !st.is_ok() {

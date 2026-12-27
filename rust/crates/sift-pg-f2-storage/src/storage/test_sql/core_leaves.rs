@@ -120,7 +120,7 @@ pub fn sql_f2_range(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
     };
     if !mr.entries.is_null() {
         // SAFETY: free manifest read entries.
-        unsafe { pg_free(mr.entries.cast()) };
+        unsafe { pg_free(mr.entries) };
     }
     let v = [d_i32(mr.n), d_i32(mr.pages), d_i64(first_id)];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))
@@ -264,7 +264,7 @@ fn leaves_of_granule(
                     if dead[row] {
                         return Ok(());
                     }
-                    let mut pay_ptr: *const c_char = ptr::null();
+                    let mut pay_ptr = ptr::null();
                     let mut plen = 0u32;
                     if tags[k] != 0 {
                         // SAFETY: `er` is opened in the outer context so `pg_mcxt_reset(row_cx)`

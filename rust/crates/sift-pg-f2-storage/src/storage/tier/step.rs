@@ -147,7 +147,7 @@ impl TierManifestWalk {
         };
         if st != sift_abi::SiftStatus::Ok {
             if !all.entries.is_null() {
-                unsafe { sift_host_free(all.entries.cast()) };
+                unsafe { sift_host_free(all.entries) };
             }
             return Err(err_from_buf(st, &eb));
         }
@@ -176,7 +176,7 @@ impl Drop for TierManifestWalk {
             sift_cd_pg_mcxt_op(2, self.old);
             pg_mcxt_delete(self.cx);
             if !self.all.entries.is_null() {
-                sift_host_free(self.all.entries.cast());
+                sift_host_free(self.all.entries);
             }
         }
     }
@@ -194,7 +194,7 @@ fn entry_locked(
         None
     };
     if !mr.entries.is_null() {
-        unsafe { sift_host_free(mr.entries.cast()) };
+        unsafe { sift_host_free(mr.entries) };
     }
     Ok(found)
 }
@@ -687,7 +687,7 @@ fn move_part(
         sift_tier_upload_opts(
             t.be,
             key.as_ptr(),
-            (&src as *const CTierPartSrc).cast(),
+            (&raw const src).cast(),
             t.pol.policy_id,
             current_ts(),
             use_v2,
@@ -752,7 +752,7 @@ impl TierPartitions for TierOutRunner<'_> {
     fn eligible(&mut self, part: usize) -> Result<bool, SiftError> {
         Ok(unsafe {
             sift_tier_part_eligible(
-                (&self.parts[part] as *const CSiftPartDesc).cast(),
+                (&raw const self.parts[part]).cast(),
                 self.t.slot,
                 self.t.cutoff,
             )

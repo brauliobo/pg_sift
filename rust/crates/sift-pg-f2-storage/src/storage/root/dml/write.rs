@@ -263,7 +263,7 @@ unsafe fn try_settled_manifest_impl(
                 sift_f2s3_wr_part_heads_try(rel, e, &mut l0, &mut pd, &mut srows, true, &mut eb)
             };
             if st != SiftStatus::Ok {
-                unsafe { sift_host_free(mr.entries.cast()) };
+                unsafe { sift_host_free(mr.entries) };
                 return Err(err_from_buf(st, &eb));
             }
             slab_rows += srows;
@@ -287,14 +287,14 @@ unsafe fn try_settled_manifest_impl(
             sift_f2s3_wr_part_heads_try(rel, e, &mut l0, &mut pd, &mut dummy, false, &mut eb)
         };
         if st != SiftStatus::Ok {
-            unsafe { sift_host_free(mr.entries.cast()) };
+            unsafe { sift_host_free(mr.entries) };
             return Err(err_from_buf(st, &eb));
         }
         if !defer_slabs && l0 != INVALID_BLOCK_NUMBER {
             let mut ch = false;
             let st = unsafe { sift_f2s3_wr_settle_entry_try(rel, spec, e, 0, &mut ch, &mut eb) };
             if st != SiftStatus::Ok {
-                unsafe { sift_host_free(mr.entries.cast()) };
+                unsafe { sift_host_free(mr.entries) };
                 return Err(err_from_buf(st, &eb));
             }
             changed |= ch;
@@ -306,7 +306,7 @@ unsafe fn try_settled_manifest_impl(
             let mut ch = false;
             let st = unsafe { sift_f2s3_wr_settle_entry_try(rel, spec, e, 1, &mut ch, &mut eb) };
             if st != SiftStatus::Ok {
-                unsafe { sift_host_free(mr.entries.cast()) };
+                unsafe { sift_host_free(mr.entries) };
                 return Err(err_from_buf(st, &eb));
             }
             changed |= ch;
@@ -317,17 +317,17 @@ unsafe fn try_settled_manifest_impl(
         let mut ch = false;
         let st = unsafe { sift_f2s3_wr_settle_entry_try(rel, spec, e, 2, &mut ch, &mut eb) };
         if st != SiftStatus::Ok {
-            unsafe { sift_host_free(mr.entries.cast()) };
+            unsafe { sift_host_free(mr.entries) };
             return Err(err_from_buf(st, &eb));
         }
         changed |= ch;
     }
     if sift_f2s3_wr_step_spent(budget) {
-        unsafe { sift_host_free(mr.entries.cast()) };
+        unsafe { sift_host_free(mr.entries) };
         return Ok(false);
     }
     if changed {
-        unsafe { sift_host_free(mr.entries.cast()) };
+        unsafe { sift_host_free(mr.entries) };
         let st = unsafe {
             sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb)
         };

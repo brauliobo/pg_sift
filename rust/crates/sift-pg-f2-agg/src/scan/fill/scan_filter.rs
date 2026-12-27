@@ -787,7 +787,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             g.filter_col = fcol_ptr;
         }
         if !sift_agg_gate_reads(&g) {
-            host_free_ptr(fcol_ptr.cast());
+            host_free_ptr(fcol_ptr);
             return g.raise_groups;
         }
         (*s).bs.mask.fill(0);
@@ -808,7 +808,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 err,
             );
         }
-        host_free_ptr(fcol_ptr.cast());
+        host_free_ptr(fcol_ptr);
         g.raise_groups
     }
 }

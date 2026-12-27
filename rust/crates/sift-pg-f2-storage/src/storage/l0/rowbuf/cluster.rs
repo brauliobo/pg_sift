@@ -58,15 +58,17 @@ pub(super) struct ClusterPlan<'a> {
 #[inline]
 fn cmp_val(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> c_int {
     // SAFETY: `sift_rowbuf_cmp_val` is a pure Rust FFI function.
-    unsafe { sift_rowbuf_cmp_val((rb as *const CRowBuf).cast(), c as c_int, r1, r2) }
+    unsafe { sift_rowbuf_cmp_val(core::ptr::from_ref(rb).cast(), c as c_int, r1, r2) }
 }
 
 #[inline]
 fn same_cell(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let n1 = unsafe { *(*rb.isnull.add(c)).add(r1 as usize) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let n2 = unsafe { *(*rb.isnull.add(c)).add(r2 as usize) };
+    let (n1, n2) = unsafe {
+        (
+            *(*rb.isnull.add(c)).add(r1 as usize),
+            *(*rb.isnull.add(c)).add(r2 as usize),
+        )
+    };
     if n1 || n2 {
         return n1 == n2;
     }
@@ -75,10 +77,12 @@ fn same_cell(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> bool {
 
 #[inline]
 fn cell_cmp(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> Ordering {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let n1 = unsafe { *(*rb.isnull.add(c)).add(r1 as usize) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let n2 = unsafe { *(*rb.isnull.add(c)).add(r2 as usize) };
+    let (n1, n2) = unsafe {
+        (
+            *(*rb.isnull.add(c)).add(r1 as usize),
+            *(*rb.isnull.add(c)).add(r2 as usize),
+        )
+    };
     if n1 || n2 {
         return if n1 == n2 {
             Ordering::Equal
@@ -104,10 +108,7 @@ fn same_group(rb: &CRowBuf, spec: &CPartSpec, r1: c_int, r2: c_int) -> bool {
 
 #[inline]
 fn tid_cmp(rb: &CRowBuf, r1: c_int, r2: c_int) -> Ordering {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let t1 = unsafe { *rb.tid.add(r1 as usize) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let t2 = unsafe { *rb.tid.add(r2 as usize) };
+    let (t1, t2) = unsafe { (*rb.tid.add(r1 as usize), *rb.tid.add(r2 as usize)) };
     t1.cmp(&t2)
 }
 
@@ -810,7 +811,7 @@ pub(super) fn perm_apply(
     }
     if any_moved {
         // SAFETY: `sift_rowbuf_permute` is a pure Rust FFI function.
-        unsafe { sift_rowbuf_permute((rb as *mut CRowBuf).cast(), perm.as_ptr()) };
+        unsafe { sift_rowbuf_permute(core::ptr::from_mut(rb).cast(), perm.as_ptr()) };
     }
     if !cross_out.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

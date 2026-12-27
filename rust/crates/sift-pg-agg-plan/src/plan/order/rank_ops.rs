@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
 /// `node` must be a valid `RankPgState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut c_void) -> *mut c_void {
-    let mut slot: *mut c_void = ptr::null_mut();
+    let mut slot = ptr::null_mut();
     // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {

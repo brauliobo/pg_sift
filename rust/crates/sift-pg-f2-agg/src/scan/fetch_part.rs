@@ -277,9 +277,8 @@ pub unsafe fn sift_f2_scan_used_cols(
         )
     };
     // SAFETY: `ret_leaf` array sits at `OFF_S_RET_LEAF`.
-    let ret_leaf = unsafe { base.add(OFF_S_RET_LEAF).cast::<c_int>() };
     // SAFETY: `schema` is valid.
-    let sch = unsafe { &*schema };
+    let (ret_leaf, sch) = unsafe { (base.add(OFF_S_RET_LEAF).cast::<c_int>(), &*schema) };
     let cols = sch.cols;
     let mut n = 0i32;
 

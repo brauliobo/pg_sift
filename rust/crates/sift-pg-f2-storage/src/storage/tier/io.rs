@@ -734,7 +734,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
 /// `be` was allocated in PG memory context by `sift_rs_tier_open`.
 pub(crate) unsafe extern "C" fn sift_r3_file_close(be: *mut CTierBackend) {
     // SAFETY: `be` was allocated via `sift_host_alloc`.
-    unsafe { sift_host_free(be.cast()) };
+    unsafe { sift_host_free(be) };
 }
 
 /// Opens a `file://`, `s3://`, or `r2://` tiering backend (called via `SIFT_RS_CALL`).

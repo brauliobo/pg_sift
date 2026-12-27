@@ -386,7 +386,7 @@ unsafe fn check_sections(
     // SAFETY: `CKeySpec` is POD.
     let mut km: CKeySpec = unsafe { zeroed() };
     // SAFETY: `sift_f2_part_key_spec` is non-throwing Rust.
-    let has_km = unsafe { sift_f2_part_key_spec((spec as *const CSiftPartSpec).cast(), &mut km) };
+    let has_km = unsafe { sift_f2_part_key_spec(core::ptr::from_ref(spec).cast(), &mut km) };
     let ap = CSiftAuxPart {
         ngranules: part.hdr.ngranules,
         ncols: part.hdr.ncols,
@@ -438,7 +438,7 @@ unsafe fn check_sections(
     }
     if has_sec(SEC_SKIP_INDEX) {
         // SAFETY: `sift_rs_skip_check` returns `SiftStatus` without longjmping.
-        unsafe { sift_rs_skip_check(rel, (part as *const CSiftPart).cast()) }?;
+        unsafe { sift_rs_skip_check(rel, core::ptr::from_ref(part).cast()) }?;
     }
     if d.dv_blk != INVALID_BLOCK_NUMBER {
         let mut dv_len = 0u32;
@@ -448,7 +448,7 @@ unsafe fn check_sections(
             sift_pg_base::guard::run_ffi(&mut eb, || {
                 sift_r3_dv_read_stream(
                     rel,
-                    (d as *const CSiftPartDesc).cast(),
+                    core::ptr::from_ref(d).cast(),
                     granule_rows,
                     &mut dv_len,
                     &mut dv_out,
@@ -461,7 +461,7 @@ unsafe fn check_sections(
     }
     if has_sec(SEC_TID_HASH) {
         // SAFETY: `sift_rs_tid_hash_check` returns `SiftStatus` without longjmping.
-        unsafe { sift_rs_tid_hash_check(rel, (part as *const CSiftPart).cast(), part.hdr.nrows) }?;
+        unsafe { sift_rs_tid_hash_check(rel, core::ptr::from_ref(part).cast(), part.hdr.nrows) }?;
     }
     if has_sec(SEC_ROW_PACK) {
         unsafe { sift_f2s3_chk_row_pack_try(rel, part, part.hdr.nrows) }?;
@@ -471,7 +471,7 @@ unsafe fn check_sections(
         unsafe { check_dyn_jsonb(rel, part)? };
     }
     // SAFETY: `sift_r3_wide_check` returns `SiftStatus` without longjmping.
-    unsafe { sift_r3_wide_check(rel, (part as *const CSiftPart).cast()) }?;
+    unsafe { sift_r3_wide_check(rel, core::ptr::from_ref(part).cast()) }?;
     let _ = part_id;
     Ok(())
 }

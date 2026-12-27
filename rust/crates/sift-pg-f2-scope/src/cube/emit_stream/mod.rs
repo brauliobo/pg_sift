@@ -236,17 +236,17 @@ impl SiftEmitStreamState {
     unsafe fn free_tmp_arrays(&mut self) {
         // SAFETY: frees reusable PG scratch arrays.
         unsafe {
-            pfree(self.tmp_years.cast::<c_void>());
+            pfree(self.tmp_years);
             self.tmp_years = ptr::null_mut();
-            pfree(self.tmp_days.cast::<c_void>());
+            pfree(self.tmp_days);
             self.tmp_days = ptr::null_mut();
-            pfree(self.tmp_ekeys.cast::<c_void>());
+            pfree(self.tmp_ekeys);
             self.tmp_ekeys = ptr::null_mut();
-            pfree(self.tmp_eyears.cast::<c_void>());
+            pfree(self.tmp_eyears);
             self.tmp_eyears = ptr::null_mut();
-            pfree(self.tmp_emonths.cast::<c_void>());
+            pfree(self.tmp_emonths);
             self.tmp_emonths = ptr::null_mut();
-            pfree(self.tmp_edbs.cast::<c_void>());
+            pfree(self.tmp_edbs);
             self.tmp_edbs = ptr::null_mut();
         }
     }
@@ -516,7 +516,7 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
     // SAFETY: frees buffers, closes pools, deletes `b.mcxt`.
     unsafe {
         if !b.topk_blk.data.is_null() {
-            pfree(b.topk_blk.data.cast::<c_void>());
+            pfree(b.topk_blk.data);
             b.topk_blk = StringInfoDataC::default();
         }
         b.free_tmp_arrays();

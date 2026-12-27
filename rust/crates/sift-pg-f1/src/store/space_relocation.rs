@@ -350,7 +350,7 @@ pub(crate) unsafe fn f1s_remap_page_rs(
             let hd = &mut *lane_head_ptr(raw_page);
             hd.next = sift_store_relocated_block(hd.next, map);
             if (hd.flags & SIFT_WBUFPAGE_PJDIR) != 0 {
-                let mut qa = pg_leaf!(InspectRuntime; n0: 21, p0: raw_page.cast());
+                let mut qa = pg_leaf!(InspectRuntime; n0: 21, p0: raw_page);
                 qa.read();
                 let v2 = qa.b0;
                 let mut ga = pg_leaf!(InspectRuntime; n0: 23, b0: v2);
@@ -365,12 +365,12 @@ pub(crate) unsafe fn f1s_remap_page_rs(
                     e.block = sift_store_relocated_block(e.block, map);
                     e.next = sift_store_relocated_block(e.next, map);
                 }
-                let mut sa = pg_leaf!(InspectRuntime; n0: 22, p0: raw_page.cast());
+                let mut sa = pg_leaf!(InspectRuntime; n0: 22, p0: raw_page);
                 sa.read();
             }
         }
         if call_cb && !reloc_cb.is_null() {
-            let mut a = pg_leaf!(StoreCallback; n0: 9, p0: reloc_cb.cast_mut(), p1: raw_page.cast(), p2: map.cast_mut());
+            let mut a = pg_leaf!(StoreCallback; n0: 9, p0: reloc_cb.cast_mut(), p1: raw_page, p2: map.cast_mut());
             return a.call(err);
         }
     }
@@ -541,7 +541,7 @@ pub(crate) fn cut_lock_try_rs(
     };
     let mut waited = 0i32;
     loop {
-        let mut la = pg_leaf!(StoreLock; n0: 2, p0: rel.cast(), i0: mode);
+        let mut la = pg_leaf!(StoreLock; n0: 2, p0: rel, i0: mode);
         crate::try_status!(unsafe { la.call(err) });
         if la.b1 {
             *got_out = true;

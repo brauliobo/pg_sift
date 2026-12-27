@@ -667,9 +667,13 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
         }
         11 => unsafe { F2AggLeafArgs::ws(9, 7).ptrs((node,)).run_c(200, err).0 == SiftStatus::Ok },
         _ => {
-            let es = unsafe { *a0.cast::<*mut c_void>() };
-            let pname = unsafe { *a0.cast::<*const c_char>().add(1) };
-            let st = unsafe { &*(u0 as usize as *const CSiftAggSortStats) };
+            let (es, pname, st) = unsafe {
+                (
+                    *a0.cast::<*mut c_void>(),
+                    *a0.cast::<*const c_char>().add(1),
+                    &*(u0 as usize as *const CSiftAggSortStats),
+                )
+            };
             let mut an = leaf::custom_scan_pg::Analyze::new(es);
             unsafe { an.call(err) };
             let analyze = an.flag0;

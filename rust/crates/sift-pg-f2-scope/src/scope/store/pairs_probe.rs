@@ -5,11 +5,11 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::{host_palloc, host_pfree};
+use super::host_palloc;
 use crate::ffi_guard;
 
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
@@ -195,7 +195,6 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
                 (*out).npart_gidx_map = np;
             }
         }
-        let _ = (host_pfree, slice::from_raw_parts::<u8>);
         Ok(())
     })
 }

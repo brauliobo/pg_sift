@@ -235,7 +235,7 @@ pub unsafe fn sift_rs_scope_floor_stale(
                     break;
                 }
                 let many = f64::from(keys.n) >= limit;
-                unsafe { super::host_b2::conn_keys_free((&mut keys as *mut SiftConnKeysC).cast()) };
+                unsafe { super::host_b2::conn_keys_free((&raw mut keys).cast()) };
                 if many {
                     stale = true;
                     break;

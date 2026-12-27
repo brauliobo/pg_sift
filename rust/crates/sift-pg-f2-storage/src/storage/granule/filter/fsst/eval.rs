@@ -284,9 +284,7 @@ pub(crate) fn granule_filter_ex_impl(
     // SAFETY: testing shm hook (no-op in release builds).
     unsafe { sift_r3_cfilt_shm_ensure() };
     // SAFETY: `cp.pred` and `v.hdr` are valid.
-    let col = unsafe { (*cp.pred).col };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hdr = unsafe { &*v.hdr };
+    let (col, hdr) = unsafe { ((*cp.pred).col, &*v.hdr) };
     if col < 0 || col + 1 >= hdr.nchunks as c_int {
         return Ok(SIFT_CFILT_UNSUPPORTED);
     }

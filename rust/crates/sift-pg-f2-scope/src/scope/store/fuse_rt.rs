@@ -141,8 +141,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
     out_ptr: *mut CFuseParSrcs,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let h = unsafe { &*h_ptr.cast::<CFuseHdr>() };
-    let out = unsafe { &mut *out_ptr };
+    let (h, out) = unsafe { (&*h_ptr.cast::<CFuseHdr>(), &mut *out_ptr) };
     let np = h.nparticipants.max(0) as usize;
     let st_p = h.max_participants as usize;
     let lens = unsafe { fuse_lens_ptr(h) };
@@ -313,7 +312,7 @@ unsafe fn fuse_run_scopes(
         if !fs.merge_active {
             continue;
         }
-        let mut scx: *mut c_void = ptr::null_mut();
+        let mut scx = ptr::null_mut();
         status = unsafe {
             sift_pg_mcxt_create_exact(pcx, c"sift scope fused par worker".as_ptr(), &mut scx, err)
         };
@@ -459,9 +458,9 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                     return st;
                 }
             };
-        let mut store: *mut c_void = ptr::null_mut();
+        let mut store = ptr::null_mut();
         status = unsafe { sift_pg_f2_store_open(fz.index, &mut store, err) };
-        let mut pl: *mut CSiftScopePartMapEntry = ptr::null_mut();
+        let mut pl = ptr::null_mut();
         let (mut npl, mut held) = (0u32, 0u32);
         for s in 0..h.nscopes {
             if status != SiftStatus::Ok {

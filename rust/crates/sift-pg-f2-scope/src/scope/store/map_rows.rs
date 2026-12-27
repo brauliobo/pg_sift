@@ -8,7 +8,7 @@ use super::caches::CSiftScopeSpan;
 use super::delta_api::{sift_f2s_map_part_code, sift_f2s_map_strings};
 use super::host_palloc;
 use super::map_cells::{
-    CMapDispatch, CSiftGranuleDict, CSiftMapProjection, CSiftScopeMapMeasure, CSiftStrCell,
+    CMapDispatch, CSiftGranuleDict, CSiftMapProjection, CSiftScopeMapMeasure,
     sift_f2s_map_local_codes,
 };
 use super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP, span_has};
@@ -105,7 +105,7 @@ fn read_map_rows_meta(
     r: *const c_void,
 ) -> (i32, *const CSiftScopeMapMeasure, CSiftMeasMask, u32) {
     let (mut nmaps, mut bm, mut tl) = (0i32, 0i32, -1i32);
-    let mut entries: *const CSiftScopeMapMeasure = ptr::null();
+    let mut entries = ptr::null();
     let (mut fm, mut pm) = (CSiftMeasMask::ZERO, CSiftMeasMask::ZERO);
     let (mut rn, mut tu) = (0u32, 1i64);
     // SAFETY: reads map measure table metadata.
@@ -216,12 +216,12 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
         if !slots.any() {
             continue;
         }
-        let mut eoff: *mut u32 = ptr::null_mut();
+        let mut eoff = ptr::null_mut();
         let mut ne = 0u32;
         let (mut has_codes, mut is_part_dict) = (false, false);
-        let mut code_arr: *mut u32 = ptr::null_mut();
-        let mut key_null: *mut bool = ptr::null_mut();
-        let mut keys_arr: *mut CSiftStrCell = ptr::null_mut();
+        let mut code_arr = ptr::null_mut();
+        let mut key_null = ptr::null_mut();
+        let mut keys_arr = ptr::null_mut();
         let mut gdict = CSiftGranuleDict {
             n: 0,
             off: ptr::null(),
@@ -229,29 +229,28 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
             part: false,
             gcx_gen: 0,
         };
-        let part_dispatch: *const CMapDispatch =
-            sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                // SAFETY: decodes group lengths + element keys/codes.
-                unsafe {
-                    sift_f2b_hook_map_decode_group_prep(
-                        p,
-                        s.cast(),
-                        v.cast(),
-                        parent,
-                        key,
-                        &mut eoff,
-                        &mut ne,
-                        &mut has_codes,
-                        &mut is_part_dict,
-                        &mut code_arr,
-                        &mut key_null,
-                        &mut keys_arr,
-                        &mut gdict,
-                        output,
-                        eb,
-                    )
-                }
-            })?;
+        let part_dispatch = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            // SAFETY: decodes group lengths + element keys/codes.
+            unsafe {
+                sift_f2b_hook_map_decode_group_prep(
+                    p,
+                    s.cast(),
+                    v.cast(),
+                    parent,
+                    key,
+                    &mut eoff,
+                    &mut ne,
+                    &mut has_codes,
+                    &mut is_part_dict,
+                    &mut code_arr,
+                    &mut key_null,
+                    &mut keys_arr,
+                    &mut gdict,
+                    output,
+                    eb,
+                )
+            }
+        })?;
         if ne == 0 {
             continue;
         }

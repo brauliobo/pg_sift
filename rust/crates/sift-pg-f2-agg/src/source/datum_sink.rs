@@ -209,9 +209,13 @@ unsafe fn fill_native_key(
     if !(num || uuid) {
         return false;
     }
-    let v = unsafe { &mut *c.byte_add(OFF_AC_VEC).cast::<CSiftVec>() };
-    let valid = unsafe { c.byte_add(OFF_AC_VALID).cast::<u64>() };
-    let nan = unsafe { c.byte_add(OFF_AC_NAN).cast::<u64>() };
+    let (v, valid, nan) = unsafe {
+        (
+            &mut *c.byte_add(OFF_AC_VEC).cast::<CSiftVec>(),
+            c.byte_add(OFF_AC_VALID).cast::<u64>(),
+            c.byte_add(OFF_AC_NAN).cast::<u64>(),
+        )
+    };
     unsafe {
         ptr::write_bytes(valid, 0, VEC_WORDS);
         ptr::write_bytes(nan, 0, VEC_WORDS);

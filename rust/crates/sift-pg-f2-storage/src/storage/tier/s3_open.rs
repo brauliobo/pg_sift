@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_rs_s3_list(
     };
     // SAFETY: closes previous S3 cursor if any.
     unsafe { sift_tier_list_close(be, page) };
-    let mut body_ptr: *mut c_char = ptr::null_mut();
+    let mut body_ptr = ptr::null_mut();
     let mut r = CCurlReq {
         grow: &mut body_ptr,
         ..CCurlReq::default()
@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_rs_s3_list(
     }
     if !body_ptr.is_null() {
         // SAFETY: `body_ptr` was `palloc`'d by curl grow callback.
-        unsafe { sift_host_free(body_ptr.cast()) };
+        unsafe { sift_host_free(body_ptr) };
     }
     // SAFETY: `rc_out` writable.
     unsafe { rc_out.write(rc) };
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
     // SAFETY: `be` points to a `CS3Be`.
     let b = unsafe { &mut *be.cast::<CS3Be>() };
     let mut creq: *mut CCurlReq = ptr::null_mut();
-    let mut ud: *mut c_void = ptr::null_mut();
+    let mut ud = ptr::null_mut();
     let mut st_tier = SIFT_TIER_OK;
     let mut terr = SiftTierErrC::default();
     // SAFETY: non-throwing pop.
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
     let open = unsafe { &*o };
     let bucket_s = cstr_str(bucket).to_owned();
     let prefix_s = cstr_str(prefix).to_owned();
-    let mut curl: *mut c_void = ptr::null_mut();
+    let mut curl = ptr::null_mut();
     // SAFETY: non-throwing dlopen of libcurl.
     if unsafe { sift_curl_open(open.curl_soname, &mut curl, err) } != SIFT_TIER_OK {
         return ptr::null_mut();

@@ -124,7 +124,7 @@ unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> 
         {
             return None;
         }
-        let mut sp: *const c_char = ptr::null();
+        let mut sp = ptr::null();
         let mut slen = 0u32;
         let (mut m, mut d, mut t, mut fin) = (0, 0, 0, false);
         // SAFETY: extracts detoasted text from `Const`.
@@ -196,8 +196,7 @@ unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Option<ParsedConj>
     unsafe { u_pg_node_unpack(q, false, &mut ni) };
     if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == UN_BOOL_OR && ni.i2 == 2 {
         // SAFETY: `ni.p1` has 2 elements.
-        let a = unsafe { sift_r3_pg_list_nth(ni.p1, 0) };
-        let b = unsafe { sift_r3_pg_list_nth(ni.p1, 1) };
+        let (a, b) = unsafe { (sift_r3_pg_list_nth(ni.p1, 0), sift_r3_pg_list_nth(ni.p1, 1)) };
         if let Some(mut cj) = unsafe { parse_elem_cmp(a, st, false) } {
             if cj.op == SCMP_NE as u32 {
                 if let Some(kc) = unsafe { parse_jnull_kind(b, st) } {
@@ -241,8 +240,7 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
     for k in 0..(tq_len as usize) {
         // SAFETY: `k < tq_len`.
         let tq = unsafe { sift_r3_pg_list_nth(x.test_quals, k as c_int) };
-        let parts = unsafe { sift_r3_pg_list_nth(tq, 0) };
-        let ors = unsafe { sift_r3_pg_list_nth(tq, 2) };
+        let (parts, ors) = unsafe { (sift_r3_pg_list_nth(tq, 0), sift_r3_pg_list_nth(tq, 2)) };
         let spec_xt = &x.test[k];
         let s_idx = spec_xt.stream as usize;
         xt.stream[k] = s_idx;

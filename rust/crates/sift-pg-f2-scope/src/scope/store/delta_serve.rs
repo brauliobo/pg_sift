@@ -183,7 +183,7 @@ pub(crate) fn key_cube_impl(
     let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
 
     let mut root_buf = [0u64; 16];
-    let (unfiltered_excl, changed, nchanged, has_added_cb, has_root): (_, *const i64, _, _, _) =
+    let (unfiltered_excl, changed, nchanged, has_added_cb, has_root) =
         sift_pg_base::guard::host_out(
             (false, ptr::null(), 0u32, false, false),
             |(unfiltered_excl, changed, nchanged, has_added_cb, has_root), eb| {
@@ -409,7 +409,7 @@ pub(crate) fn range_cube_dims(
     }
     let (m_lo, m_hi) = (scope_month_of(c_lo), scope_month_of(c_hi - 1));
 
-    let (nchanged, mut nm, months): (_, _, *mut i32) = sift_pg_base::guard::host_out(
+    let (nchanged, mut nm, months) = sift_pg_base::guard::host_out(
         (0u32, 0u32, ptr::null_mut()),
         |(nchanged, nm, months), eb| {
             // SAFETY: fetches live months when `sc->nchanged == 0`.

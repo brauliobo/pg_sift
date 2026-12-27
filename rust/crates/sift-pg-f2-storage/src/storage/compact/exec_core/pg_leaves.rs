@@ -414,7 +414,7 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
             );
         }
         if !refs.is_null() {
-            crate::c_host::sift_host_free(refs.cast());
+            crate::c_host::sift_host_free(refs);
         }
         found
     }

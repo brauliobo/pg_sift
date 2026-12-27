@@ -219,8 +219,7 @@ pub(crate) fn verify_step_segment(
     cxt: *mut c_void,
     vctx_ptr: *mut c_void,
 ) -> Result<(), SiftError> {
-    let entry = unsafe { *entry_ptr };
-    let vctx = unsafe { &mut *vctx_ptr.cast::<VerifyCtx>() };
+    let (entry, vctx) = unsafe { (*entry_ptr, &mut *vctx_ptr.cast::<VerifyCtx>()) };
     let seg_idx = vctx.seg_idx;
     vctx.seg_idx += 1;
     if vctx.walk_cx.is_null() {
@@ -271,8 +270,7 @@ pub(crate) fn verify_step_segment(
         if vctx.shared.is_empty() {
             return Ok(());
         }
-        let seg_sb_lo = unsafe { (*(*seg).hdr).sb_lo };
-        let seg_sb_hi = unsafe { (*(*seg).hdr).sb_hi };
+        let (seg_sb_lo, seg_sb_hi) = unsafe { ((*(*seg).hdr).sb_lo, (*(*seg).hdr).sb_hi) };
         let budget = unsafe { seg_maint_budget() } / 2;
         let seen = vctx.seen.get_or_insert_with(|| SeenBlocks::new(budget));
         let mut clash = false;
@@ -396,9 +394,13 @@ unsafe extern "C" fn dump_post_cb(
     _plen: *const u32,
     n: c_int,
 ) {
-    let d = unsafe { &mut *arg.cast::<HeapDumpCtx>() };
-    let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
-    let ts = unsafe { opt_slice(tfs, n.max(0) as usize) };
+    let (d, ks, ts) = unsafe {
+        (
+            &mut *arg.cast::<HeapDumpCtx>(),
+            opt_slice(keys, n.max(0) as usize),
+            opt_slice(tfs, n.max(0) as usize),
+        )
+    };
     for i in 0..ks.len() {
         d.bf.add(d.th, ks[i], ts[i]);
     }
@@ -429,7 +431,7 @@ pub(crate) unsafe fn bm25_heap_check_doc_cb(
         return false;
     }
     let lim = read_bm25_limits();
-    let mut terms: *mut SiftTermFreq = ptr::null_mut();
+    let mut terms = ptr::null_mut();
     let mut dl = 0u32;
     let mut nt = 0i32;
     let r = host_status!(
@@ -557,9 +559,13 @@ pub(crate) fn verify_step_heap(
                         let key = (u64::from(blk) << 16) | u64::from(doc.tid.ip_posid);
                         ctx.bf.add(0, key, 0);
                         let nt = doc.nterms as usize;
-                        let lens = unsafe { opt_slice(doc.len, nt) };
-                        let tfs = unsafe { opt_slice(doc.tf, nt) };
-                        let hashes = unsafe { opt_slice(doc.hash, nt) };
+                        let (lens, tfs, hashes) = unsafe {
+                            (
+                                opt_slice(doc.len, nt),
+                                opt_slice(doc.tf, nt),
+                                opt_slice(doc.hash, nt),
+                            )
+                        };
                         if !ctx.pfx_an.is_null() && nt > 0 {
                             let spare = unsafe {
                                 sift_analyzer_spare_terms(ctx.pfx_an, doc.nterms as usize)

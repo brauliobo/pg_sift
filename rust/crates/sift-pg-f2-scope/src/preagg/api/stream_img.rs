@@ -511,7 +511,7 @@ pub(crate) unsafe fn sift_preagg_images_begin(
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_images_new(ncols, active, nactive, &raw mut (*images).rs)
         });
-        sift_host_free(active.cast());
+        sift_host_free(active);
         (*images).reset_cb = PgMcxtCallback {
             func: Some(images_free_cb),
             arg: images.cast(),

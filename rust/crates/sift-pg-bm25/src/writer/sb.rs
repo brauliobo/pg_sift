@@ -144,7 +144,7 @@ pub(super) unsafe fn reserve_slots(
     // SAFETY: `w.dl` and optional `w.fdl` are valid host allocations in `w.mcxt`.
     unsafe {
         w.pool.used += slot_bytes(w, cap) - slot_bytes(w, w.slotcap);
-        let mut ndl: *mut c_void = ptr::null_mut();
+        let mut ndl = ptr::null_mut();
         status_ok(pg_repalloc(
             w.dl.cast(),
             (cap as usize) * size_of::<u16>(),
@@ -155,7 +155,7 @@ pub(super) unsafe fn reserve_slots(
         w.dl = ndl.cast();
         ptr::write_bytes(w.dl.add(w.slotcap as usize), 0, (cap - w.slotcap) as usize);
         if w.nf > 0 {
-            let mut nfdl: *mut c_void = ptr::null_mut();
+            let mut nfdl = ptr::null_mut();
             status_ok(pg_alloc(
                 w.mcxt,
                 (w.nf as usize) * (cap as usize) * size_of::<u16>(),
@@ -172,7 +172,7 @@ pub(super) unsafe fn reserve_slots(
                     w.nslots as usize,
                 );
             }
-            pg_pfree(w.fdl.cast());
+            pg_pfree(w.fdl);
             w.fdl = fdl;
         }
         w.slotcap = cap;
@@ -184,7 +184,7 @@ pub(super) unsafe fn postw_open(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let mut pw: *mut c_void = ptr::null_mut();
+    let mut pw = ptr::null_mut();
     // SAFETY: `w.sw`, `w.rf`, and `w.mcxt` are valid.
     status_ok(unsafe {
         seg_postw_open(
@@ -338,12 +338,12 @@ pub(super) unsafe fn finish_docs_rs(
                 .pool
                 .used
                 .saturating_sub(OFFMASK_BYTES + slot_bytes(w, w.slotcap));
-            pg_pfree(w.offmask.cast());
+            pg_pfree(w.offmask);
             w.offmask = ptr::null_mut();
-            pg_pfree(w.dl.cast());
+            pg_pfree(w.dl);
             w.dl = ptr::null_mut();
             if !w.fdl.is_null() {
-                pg_pfree(w.fdl.cast());
+                pg_pfree(w.fdl);
                 w.fdl = ptr::null_mut();
             }
             Ok(())
@@ -365,7 +365,7 @@ pub(super) unsafe fn start_terms(
                 finish_docs_rs(w, err)?;
             }
             postw_open(w, err)?;
-            let mut dw: *mut c_void = ptr::null_mut();
+            let mut dw = ptr::null_mut();
             status_ok(seg_dictw_begin(
                 w.sw,
                 w.fmt >= SIFT_SEGFMT_PACKED,

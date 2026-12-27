@@ -322,8 +322,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     out_w: *mut GWalkWinnersOut,
     out_ok: *mut bool,
 ) -> Result<(), SiftError> {
-    let sp = unsafe { &*spec };
-    let cb = unsafe { &*cbs };
+    let (sp, cb) = unsafe { (&*spec, &*cbs) };
     let m: *mut SiftOrdMergeC = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_rs_ordm_open_from(
             ptr::null_mut(),
@@ -478,7 +477,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 }
                 continue;
             }
-            let mut slot: *mut c_void = ptr::null_mut();
+            let mut slot = ptr::null_mut();
             if use_units {
                 let idx_k = kk;
                 kk += 1;

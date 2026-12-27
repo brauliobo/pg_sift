@@ -417,8 +417,7 @@ unsafe fn emit_one_target(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe { f2s_pg_phase_visit(PV_TWO_TARGET) };
-    let outer = unsafe { &*tp.outer_spec };
-    let ext = unsafe { &*tp.ext };
+    let (outer, ext) = unsafe { (&*tp.outer_spec, &*tp.ext) };
     let nkeys = outer.nkeys.max(0) as usize;
     let old = unsafe { switch_cx(batch_cx) };
     let fill_res = (|| -> Result<(), SiftStatus> {
@@ -573,8 +572,7 @@ pub unsafe fn two_scope_emit_groups(
 ) -> Result<(), SiftStatus> {
     unsafe { f2s_pg_phase_visit(PV_TWO_EMIT) };
     unsafe { tp.stage.rewind(err)? };
-    let outer = unsafe { &*tp.outer_spec };
-    let ext = unsafe { &*tp.ext };
+    let (outer, ext) = unsafe { (&*tp.outer_spec, &*tp.ext) };
     let nkeys = outer.nkeys.max(0) as usize;
     let naggs = outer.naggs.max(0) as usize;
     let mut acc_plans = Vec::with_capacity(naggs);

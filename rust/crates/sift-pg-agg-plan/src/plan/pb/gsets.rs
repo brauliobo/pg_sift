@@ -401,8 +401,7 @@ pub(super) fn index_advice_rs(
         }
     }
 
-    for j in 0..naggs {
-        let agg = unsafe { *sp.agg.add(j as usize) };
+    for &agg in unsafe { sift_pg_base::guard::opt_slice(sp.agg, naggs.max(0) as usize) } {
         let (fn_name, is_star, is_dist) = match agg.kind {
             0 => ("count", true, false),
             1 => ("count", false, false),

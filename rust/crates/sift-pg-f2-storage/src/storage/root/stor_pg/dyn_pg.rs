@@ -246,7 +246,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 && ss.len >= 4
             {
                 let mut nids: c_int = 0;
-                let mut ids_raw: *const c_void = ptr::null();
+                let mut ids_raw = ptr::null();
                 unsafe {
                     sift_rs_tbl_f2_schema_identities(
                         ss.data.cast(),
@@ -355,7 +355,7 @@ unsafe fn dyn_read_exc_jsonb(
 ) -> Result<*mut c_void, SiftError> {
     let mut er: CExcReader = unsafe { core::mem::zeroed() };
     let mut rlen: u32 = 0;
-    let mut rref: *const c_char = ptr::null();
+    let mut rref = ptr::null();
     let res = unsafe { sift_rs_granule_exc_payload_in(v, col, row, &mut er, &mut rlen, &mut rref) }
         .and_then(|()| unsafe { dyn_decode_jsonb(rref, rlen, jbuf, row_cx, scratch) });
     unsafe { sift_exc_reader_close(&mut er) };
@@ -379,8 +379,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
-        let gd = unsafe { &*gd_ptr.cast::<CGranuleDesc>() };
-        let b_rs = unsafe { *(b.cast::<*mut c_void>()) };
+        let (gd, b_rs) = unsafe { (&*gd_ptr.cast::<CGranuleDesc>(), *(b.cast::<*mut c_void>())) };
         let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
         let mut jbuf: Vec<u8> = Vec::new();
         unsafe { sift_r3_mcxt_switch(row_cx) };
@@ -608,7 +607,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                 if tags[row] == SIFT_COLTAG_WIDE_BLOB && probe.has_wide_blob_reader {
                     let mut er: CExcReader = unsafe { core::mem::zeroed() };
                     let mut rlen: u32 = 0;
-                    let mut rref: *const c_char = ptr::null();
+                    let mut rref = ptr::null();
                     let wres = unsafe {
                         sift_rs_granule_exc_payload_in(
                             &v,

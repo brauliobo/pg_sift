@@ -547,7 +547,7 @@ pub unsafe fn sift_plan_cache_l0_count(rel: *mut HostRel, npartitions: &mut u32)
             cnt += u64::from(e.l0_count);
         }
         if !mr.entries.is_null() {
-            unsafe { pg_free(mr.entries.cast()) };
+            unsafe { pg_free(mr.entries) };
         }
         meta.l0_count_plus_one = cnt;
         meta.npartitions = n as u32;

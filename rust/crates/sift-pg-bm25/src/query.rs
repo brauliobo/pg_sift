@@ -104,9 +104,13 @@ pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> QNode {
     if c.nterms > 0 && !c.terms.is_null() && !c.termlens.is_null() {
         let nt = c.nterms as usize;
         // SAFETY: `c.terms` and `c.termlens` hold `nt` valid elements.
-        let tptrs = unsafe { slice::from_raw_parts(c.terms, nt) };
         // SAFETY: `c.termlens` holds `nt` valid lengths.
-        let tlens = unsafe { slice::from_raw_parts(c.termlens, nt) };
+        let (tptrs, tlens) = unsafe {
+            (
+                slice::from_raw_parts(c.terms, nt),
+                slice::from_raw_parts(c.termlens, nt),
+            )
+        };
         out.terms = Vec::with_capacity(nt);
         for i in 0..nt {
             if tlens[i] > 0 && !tptrs[i].is_null() {
@@ -349,7 +353,7 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
     }
 
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
-        let mut re_ptr: *mut c_void = ptr::null_mut();
+        let mut re_ptr = ptr::null_mut();
         let mut nothing = false;
         // SAFETY: `pat` is NUL-terminated below in a temporary buffer; host callback never longjmps.
         let mut nul = Vec::with_capacity(pat.len() + 1);

@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_cd_remap_build(
             unsafe { sift_col_delta_recs_init_hdrs(recs.as_mut_ptr(), first, end) };
             // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
             let recs_ref = unsafe { recs.assume_init_mut() };
-            let mut rec: *const u8 = ptr::null();
+            let mut rec = ptr::null();
             let mut h = SiftColDeltaEntryHdr::default();
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             while unsafe { sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) } {
@@ -237,15 +237,15 @@ pub(crate) unsafe fn sift_cd_remap_free(m: *mut CSiftCdRemapMap) {
     let map = unsafe { &*m };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        sift_r3_pfree(map.slot.cast());
-        sift_r3_pfree(map.by_new.cast());
-        sift_r3_pfree(map.parts.cast());
-        sift_r3_pfree(map.grans.cast());
+        sift_r3_pfree(map.slot);
+        sift_r3_pfree(map.by_new);
+        sift_r3_pfree(map.parts);
+        sift_r3_pfree(map.grans);
         if !map.slot_ht.is_null() {
-            sift_r3_pfree(map.slot_ht.cast());
-            sift_r3_pfree(map.new_ht.cast());
+            sift_r3_pfree(map.slot_ht);
+            sift_r3_pfree(map.new_ht);
         }
-        sift_r3_pfree(m.cast());
+        sift_r3_pfree(m);
     }
 }
 

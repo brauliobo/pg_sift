@@ -90,7 +90,7 @@ unsafe fn find_overlay_ord(
     // SAFETY: reads base root for `key_ord`.
     let base_r = unsafe { &*root_at(mr, key_ord, &mut br, err)? };
     let mut dord = u32::MAX;
-    let mut ov: *const SiftScopeL2RootC = ptr::null();
+    let mut ov = ptr::null();
     // SAFETY: checks delta overlay for `base_r.scope_key`.
     crate::check_status(unsafe {
         sift_rs_f2a_scope_l2_find_ord(
@@ -150,7 +150,7 @@ unsafe fn with_dayblock_view(
     let mut ok = false;
     let st = run(bytes, &mut ok);
     // SAFETY: frees view copy if allocated.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     if !st.is_ok() {
         return Err(st);
     }

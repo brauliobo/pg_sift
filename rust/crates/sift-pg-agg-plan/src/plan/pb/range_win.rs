@@ -692,8 +692,7 @@ pub(super) fn win_datum_rs(
     // SAFETY: caller provides valid `SiftAggWindowSpec *`, `f`, and `SiftWinVal *`.
     let s = unsafe { &*s_p.cast::<CSiftAggWindowSpec>() };
     let fu = f as usize;
-    let fs = unsafe { &*s.win.funcs.add(fu) };
-    let v = unsafe { *v_p.cast::<CSiftWinVal>() };
+    let (fs, v) = unsafe { (&*s.win.funcs.add(fu), *v_p.cast::<CSiftWinVal>()) };
     use sift_pg_agg_exec::consts::SWIN_AVG;
     use sift_pg_agg_exec::consts::SWIN_FIRST_VALUE;
     use sift_pg_agg_exec::consts::SWIN_LAG;

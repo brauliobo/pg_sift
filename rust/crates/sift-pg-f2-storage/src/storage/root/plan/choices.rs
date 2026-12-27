@@ -252,9 +252,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             &mut ceb,
                         );
                         if let Err(err) = check_eb(st, &ceb) {
-                            if !mr.entries.is_null() {
-                                pg_free(mr.entries.cast());
-                            }
+                            pg_free(mr.entries);
                             return Err(err);
                         }
                         if has_l0 {
@@ -338,13 +336,9 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                 }
                             }
                         }
-                        if !pd_ptr.is_null() {
-                            pg_free(pd_ptr.cast());
-                        }
+                        pg_free(pd_ptr);
                     }
-                    if !mr.entries.is_null() {
-                        pg_free(mr.entries.cast());
-                    }
+                    pg_free(mr.entries);
                     Ok(())
                 })();
                 pg_mcxt_delete(gcx);

@@ -511,8 +511,8 @@ pub(super) unsafe fn slab_guard_teardown(
     }
     unsafe {
         crate::f2::storage::build::bl_pg::bl_guard_cmd(guard, ptr::null_mut(), 2, published);
-        sift_host_free(x.cast());
-        sift_host_free(guard.cast());
+        sift_host_free(x);
+        sift_host_free(guard);
     }
 }
 
@@ -757,9 +757,13 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
             unsafe { sift_l0_href_add(pg, refs, n) };
             if !pd_pg.is_null() {
                 let pd = unsafe { pd_pg.cast::<u8>().add(24) };
-                let pflags = unsafe { *pd.add(4).cast::<u16>() };
-                let pnext = unsafe { *pd.add(12).cast::<u32>() };
-                let pmax = unsafe { *pd.add(24).cast::<u64>() };
+                let (pflags, pnext, pmax) = unsafe {
+                    (
+                        *pd.add(4).cast::<u16>(),
+                        *pd.add(12).cast::<u32>(),
+                        *pd.add(24).cast::<u64>(),
+                    )
+                };
                 let mut wr =
                     crate::f2::storage::build::bl_pg::bl_req(1, 9, rel.cast(), ptr::null_mut());
                 unsafe { bl_op_res(5, &mut wr)? };
@@ -797,15 +801,15 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                     2,
                     published,
                 );
-                sift_host_free(x.cast());
-                sift_host_free(guard.cast());
+                sift_host_free(x);
+                sift_host_free(guard);
             }
             return Err(err_v);
         }
         unsafe {
             crate::f2::storage::build::bl_pg::bl_guard_cmd(guard, ptr::null_mut(), 1, false);
-            sift_host_free(x.cast());
-            sift_host_free(guard.cast());
+            sift_host_free(x);
+            sift_host_free(guard);
         }
         if edit.set_l0_slab || edit.set_pend_del {
             let mut rr = SiftF2BlReq::default();

@@ -278,7 +278,7 @@ pub unsafe fn mc_build_slot_rs(
                 if has_cut {
                     let cp = cd_page_chain_pages(n.cut_pg);
                     sift_col_delta_watch_cover(w, &r, cp, n.cut_blk, n.cut_pg, n.cut_used);
-                    sift_host_free(n.cut_pg.cast());
+                    sift_host_free(n.cut_pg);
                     n.cut_pg = ptr::null_mut();
                 } else {
                     sift_col_delta_watch_set(w, a, &r);
@@ -401,7 +401,7 @@ pub unsafe fn mc_build_slot_rs(
                             for i in 0..cnt {
                                 sift_col_delta_part_map_unref((*(*og).add(i)).map);
                             }
-                            sift_host_free((*og).cast());
+                            sift_host_free(*og);
                             *og = ptr::null_mut();
                             *ong = 0;
                         }
@@ -436,7 +436,7 @@ pub unsafe fn mc_build_slot_rs(
                 collector_free_release(col);
             }
             if !n.cut_pg.is_null() {
-                sift_host_free(n.cut_pg.cast());
+                sift_host_free(n.cut_pg);
             }
             collector_free_release(n.c);
             collector_free_release(n.tail);

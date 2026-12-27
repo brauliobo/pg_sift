@@ -37,7 +37,7 @@ use crate::pg_leaf::{
     sift_f2_pg_xid_nonmvcc_sees,
 };
 use crate::types::{
-    CPendDelRec, CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis,
+    CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis,
 };
 
 const SIFT_F2_GATE_POINT_DELETE: c_int = 37;
@@ -142,7 +142,7 @@ unsafe fn chg_vis(v: *mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result<
 
 #[inline]
 unsafe fn gbuf_tids_res(gb: *mut CSiftF2GranuleBuf) -> Result<*const u64, SiftError> {
-    let mut ptr_out: *const u64 = ptr::null();
+    let mut ptr_out = ptr::null();
     unsafe { sift_r3_gbuf_tids(gb.cast(), &mut ptr_out) }?;
     Ok(ptr_out)
 }
@@ -163,7 +163,7 @@ unsafe fn pin_tidx_res(
     rel: *mut HostRel,
     pin: *mut c_void,
 ) -> Result<*const CSiftTidIndexEntry, SiftError> {
-    let mut out: *const c_void = ptr::null();
+    let mut out = ptr::null();
     unsafe { sift_r3_pin_tidx(rel, pin, &mut out) }?;
     Ok(out.cast())
 }
@@ -247,7 +247,7 @@ unsafe fn pend_dead_res(
     } else {
         0
     };
-    let mut log: *const c_void = ptr::null();
+    let mut log = ptr::null();
     unsafe { sift_rs_pend_del_log(vr.rel, e.cast(), ver, epoch, &mut log) }?;
     let mut i = if log.is_null() {
         -1
@@ -393,9 +393,9 @@ pub unsafe fn pending_index_head_res(
     }
     let mut v: CSiftTblVis = unsafe { zeroed() };
     let ds = unsafe { dsave(snap) };
-    unsafe { sift_rs_tbl_f2_vis_begin((&mut v as *mut CSiftTblVis).cast(), rel, snap) };
+    unsafe { sift_rs_tbl_f2_vis_begin((&raw mut v).cast(), rel, snap) };
     let mut n: c_int = 0;
-    let mut recs: *mut CPendDelRec = ptr::null_mut();
+    let mut recs = ptr::null_mut();
     let res = (|| -> Result<*mut c_void, SiftError> {
         if head != INVALID_BLOCK_NUMBER {
             unsafe {

@@ -108,11 +108,11 @@ pub(super) unsafe fn load_dim_maps(
         code: core::array::from_fn(|_| Vec::new()),
         key_to_slot: Vec::new(),
     };
-    let mut base_part: *mut c_void = ptr::null_mut();
+    let mut base_part = ptr::null_mut();
     let load_dict = |leaf: i32,
                      base_part: &mut *mut c_void|
      -> Result<*const CPartDict, SiftStatus> {
-        let mut dict: *const CPartDict = ptr::null();
+        let mut dict = ptr::null();
         // SAFETY: loads dictionary from `ppart` with fallback to `base_part`.
         crate::check_status(unsafe { sift_pg_part_dict_load(index, ppart, leaf, &mut dict, err) })?;
         if dict.is_null() {
@@ -139,8 +139,7 @@ pub(super) unsafe fn load_dim_maps(
         let dr = unsafe { &*dict };
         dm.code[d].reserve(dr.n as usize);
         for c in 0..dr.n as usize {
-            let o0 = unsafe { *dr.off.add(c) };
-            let o1 = unsafe { *dr.off.add(c + 1) };
+            let (o0, o1) = unsafe { (*dr.off.add(c), *dr.off.add(c + 1)) };
             let canon = unsafe { sift_f2s_dim_canon_str(p, dr.bytes.add(o0 as usize), o1 - o0) };
             dm.code[d].push(if canon >= 0 {
                 canon
@@ -154,12 +153,10 @@ pub(super) unsafe fn load_dim_maps(
         if kdict.is_null() {
             return Ok(None);
         }
-        let kd = unsafe { &*kdict };
-        let mm = unsafe { &*sc.map_meas };
+        let (kd, mm) = unsafe { (&*kdict, &*sc.map_meas) };
         dm.key_to_slot.reserve(kd.n as usize);
         for c in 0..kd.n as usize {
-            let o0 = unsafe { *kd.off.add(c) };
-            let o1 = unsafe { *kd.off.add(c + 1) };
+            let (o0, o1) = unsafe { (*kd.off.add(c), *kd.off.add(c + 1)) };
             let ks = unsafe {
                 slice::from_raw_parts(kd.bytes.add(o0 as usize).cast::<u8>(), (o1 - o0) as usize)
             };

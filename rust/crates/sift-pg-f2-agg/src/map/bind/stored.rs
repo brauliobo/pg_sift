@@ -273,7 +273,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
         let heap = u.vet_heap;
         let base = u.host;
         let group_leaf = (*u.x).elem.group_leaf;
-        let mut first_dummy: *const c_int = ptr::null();
+        let mut first_dummy = ptr::null();
         let schema = sift_pg_map_host_schema(base, u.table, false, &mut first_dummy, err);
         return_on_error!(err);
         let mut oids = [0u32; 256];
@@ -295,7 +295,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
             let mut cand_group_leaf = -1;
             let mut gran = SIFT_PREAGG_PART;
             let mut layout: CMapBindLayout = core::mem::zeroed();
-            let mut implied: *mut c_void = ptr::null_mut();
+            let mut implied = ptr::null_mut();
             if !cached_map_preagg_spec_rs(
                 heap.cast(),
                 base,
@@ -392,7 +392,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
                     mr.stored_granules = true;
                 }
             } else {
-                crate::common::host_free_ptr(st.cast());
+                crate::common::host_free_ptr(st);
             }
         }
         map_sort_stored_rs(m, heap.cast(), base, err);

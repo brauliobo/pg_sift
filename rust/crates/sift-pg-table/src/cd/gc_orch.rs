@@ -100,7 +100,7 @@ unsafe extern "C" fn gc_op_cb(
             } else if op == 5 {
                 trail_free(&mut g.t);
                 if !g.live.is_null() {
-                    sift_host_free(g.live.cast());
+                    sift_host_free(g.live);
                     g.live = ptr::null_mut();
                 }
                 if !g.parts.is_null() {
@@ -143,10 +143,10 @@ unsafe extern "C" fn gc_op_cb(
                 let db = sift_rs_trail_copy_dir_blks(g.t.rs, &mut ndir);
                 sift_pg_cd_gc_commit_empty(g.rel, g.pid, g.e.as_ptr().cast(), rl, nr, db, ndir);
                 if !db.is_null() {
-                    sift_host_free(db.cast());
+                    sift_host_free(db);
                 }
                 if !rl.is_null() {
-                    sift_host_free(rl.cast());
+                    sift_host_free(rl);
                 }
             } else if op == 9 {
                 let none = CSiftColDeltaAnchor {
@@ -352,7 +352,7 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
             };
             sift_pg_cd_hc_new_on_stack(hz_u64, &mut hc, &mut hz);
             let mut why = ptr::null();
-            let mut rank_eng: *mut CFoldDensity = ptr::null_mut();
+            let mut rank_eng = ptr::null_mut();
             sift_rs_cdfo_fold_gens_collect(
                 t.rs,
                 pin.as_ptr(),
@@ -546,7 +546,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             sift_rs_trail_set_from(t.rs, 0);
             sift_col_delta_compact_plan_free(&mut plan);
         }
-        sift_host_free(live.cast());
+        sift_host_free(live);
         if !rw || !pl {
             sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
             trail_free(&mut t);
@@ -571,7 +571,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             f.stripped,
         );
         if !fr.is_null() {
-            sift_host_free(fr.cast());
+            sift_host_free(fr);
         }
         trail_free(&mut t);
         true

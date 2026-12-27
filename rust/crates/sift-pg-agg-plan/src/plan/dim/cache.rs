@@ -437,7 +437,7 @@ pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool,
     a.oid0 = 4;
     a.oid1 = t.index;
     a.arg0 = t.heap.cast();
-    a.arg1 = (stamp as *const CSiftConnStamp).cast_mut().cast();
+    a.arg1 = core::ptr::from_ref(stamp).cast_mut().cast();
     a.arg2 = t.snap;
     a.execute()?;
     Ok(a.flag0)

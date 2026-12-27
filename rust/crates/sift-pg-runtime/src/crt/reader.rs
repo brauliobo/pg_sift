@@ -79,9 +79,9 @@ pub unsafe extern "C" fn sift_rs_r3_sr_init(
     gen_id: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut mcxt: *mut c_void = core::ptr::null_mut();
-    let mut bas: *mut c_void = core::ptr::null_mut();
-    let mut pagestart: *mut u32 = core::ptr::null_mut();
+    let mut mcxt = core::ptr::null_mut();
+    let mut bas = core::ptr::null_mut();
+    let mut pagestart = core::ptr::null_mut();
     // SAFETY: allocates `pagestart` array and reads `CurrentMemoryContext` / `sift_maint_ring`.
     st_try!(unsafe {
         sift_r3_host_sr_init_env(nextents, &mut mcxt, &mut bas, &mut pagestart, err)
@@ -289,7 +289,7 @@ fn sr_bytes(
         sr.buf = sr_pinned(sr, lpage, blk, err)?;
         sr.blkno = blk;
     }
-    let mut ptr: *const u8 = core::ptr::null();
+    let mut ptr = core::ptr::null();
     // SAFETY: share-locks buffer (if needed), validates page header/bounds, returns data ptr.
     check_status(unsafe { sift_r3_host_sr_lock_check_bytes(sr, in_off, len, &mut ptr, err) })?;
     Ok(ptr)

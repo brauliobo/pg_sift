@@ -209,8 +209,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
             // SAFETY: `v.dict` is a valid `CSiftGranuleDict`, `v.data` holds `u32` codes.
             let d = unsafe { &*v.dict.cast::<CSiftGranuleDict>() };
             let code = unsafe { *v.data.cast::<u32>().add(idx) } as usize;
-            let o0 = unsafe { *d.off.add(code) };
-            let o1 = unsafe { *d.off.add(code + 1) };
+            let (o0, o1) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
             let p = unsafe { d.bytes.cast::<u8>().add(o0 as usize) };
             cstring_text_datum(p, o1 - o0)
         }
@@ -309,8 +308,7 @@ pub unsafe extern "C" fn sift_agg_dict_text(v: *const CSiftVec, r: u16) -> usize
         let vec = unsafe { &*v };
         let d = unsafe { &*vec.dict.cast::<CSiftGranuleDict>() };
         let code = unsafe { *vec.data.cast::<u32>().add(usize::from(r)) } as usize;
-        let o0 = unsafe { *d.off.add(code) };
-        let o1 = unsafe { *d.off.add(code + 1) };
+        let (o0, o1) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
         let p = unsafe { d.bytes.cast::<u8>().add(o0 as usize) };
         cstring_text_datum(p, o1 - o0)
     })

@@ -26,7 +26,7 @@ use super::super::cfg_maps::{
     sift_f2s_ring_kind, sift_f2s_supported,
 };
 use super::super::cfg_structs::{
-    CF2Store, CScopeCfgFull, CScopeMapMeasures, sift_pg_scope_spec_at, sift_pg_store_is_table,
+    CScopeCfgFull, CScopeMapMeasures, sift_pg_scope_spec_at, sift_pg_store_is_table,
 };
 use super::super::cow_api::sift_f2_scope_open_ref;
 use super::super::cur_twohop::sift_rs_f2b_layout_apply_base_bins;
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_f2_scope_excl_ok(rel: *mut HostRel, ord: i32, col:
     unsafe {
         sift_f2s_plain_leaf(col_def.cast())
             && (*col_def).store == SIFT_COLS_INT
-            && sift_f2s_kept((store as *const CF2Store).cast(), spec.cast(), leaf)
+            && sift_f2s_kept(core::ptr::from_ref(store).cast(), spec.cast(), leaf)
     }
 }
 

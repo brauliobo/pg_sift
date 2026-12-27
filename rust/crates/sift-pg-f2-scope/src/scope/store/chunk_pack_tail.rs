@@ -104,7 +104,7 @@ pub(crate) fn free_patches(patches: &mut Vec<CScopeSubIndexPatch>) {
     for p in patches.drain(..) {
         if !p.index.is_null() {
             // SAFETY: `p.index` came from PG `palloc`.
-            unsafe { host_pfree(p.index.cast()) };
+            unsafe { host_pfree(p.index) };
         }
     }
 }
@@ -461,7 +461,7 @@ pub(crate) fn pack_tail_and_patch(
                 sift_f2b_hook_write_at_or_si(
                     out.cast(),
                     monthmap_meta,
-                    (monthmap as *const CScopePackedRange).cast(),
+                    core::ptr::from_ref(monthmap).cast(),
                     size_of::<CScopePackedRange>() as u64,
                     eb,
                 )
@@ -478,7 +478,7 @@ pub(crate) fn pack_tail_and_patch(
     };
     patch_at(
         hdr_off,
-        (cth as *const CScopeChunkTreeHdr).cast(),
+        core::ptr::from_ref(cth).cast(),
         size_of::<CScopeChunkTreeHdr>() as u64,
     )?;
     patch_at(
@@ -492,18 +492,18 @@ pub(crate) fn pack_tail_and_patch(
     patch_at(dict_meta_off + 8, (&raw const dict_len).cast(), 8)?;
     patch_at(
         dset_meta_off,
-        (dset_rng as *const CScopePackedRange).cast(),
+        core::ptr::from_ref(dset_rng).cast(),
         size_of::<CScopePackedRange>() as u64,
     )?;
     patch_at(
         lazy_meta_off,
-        (lazy_rng as *const CScopePackedRange).cast(),
+        core::ptr::from_ref(lazy_rng).cast(),
         size_of::<CScopePackedRange>() as u64,
     )?;
     if cth.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT {
         patch_at(
             opt_dir_meta_off,
-            (opt_dir_rng as *const CScopePackedRange).cast(),
+            core::ptr::from_ref(opt_dir_rng).cast(),
             size_of::<CScopePackedRange>() as u64,
         )?;
     }

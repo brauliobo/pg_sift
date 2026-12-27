@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_dkey_free(k: *mut CSiftBytes) {
     let kb = unsafe { &mut *k };
     if !kb.buf.is_null() {
         // SAFETY: frees buffer allocated in `kb.cx`.
-        unsafe { sift_host_free(kb.buf.cast()) };
+        unsafe { sift_host_free(kb.buf) };
     }
     *kb = CSiftBytes {
         cx: ptr::null_mut(),

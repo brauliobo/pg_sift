@@ -194,7 +194,7 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     sift_agg_pct_cont_of,
                     bool_ptr_ptr,
                     rf,
-                    p2u((&mut pd as *mut bool).cast())
+                    p2u((&raw mut pd).cast())
                 )? != 0;
             let pdisc = !pc
                 && varies
@@ -202,7 +202,7 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     sift_agg_pct_disc_of,
                     bool_ptr_ptr,
                     rf,
-                    p2u((&mut pd as *mut bool).cast())
+                    p2u((&raw mut pd).cast())
                 )? != 0;
             let cut = if pc || pdisc || dist != 0 {
                 0

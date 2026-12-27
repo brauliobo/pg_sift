@@ -215,7 +215,7 @@ unsafe fn flush_plain(o: *mut CSiftAggParDistOut, s: &mut PlainSink) -> Result<(
             sift_du64_each(
                 set.cast(),
                 put_plain_cb as *const c_void,
-                (s as *mut PlainSink).cast(),
+                core::ptr::from_mut(s).cast(),
             );
             sift_du64_free(set.cast());
         })?;

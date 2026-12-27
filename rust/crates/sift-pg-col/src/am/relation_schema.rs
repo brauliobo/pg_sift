@@ -240,7 +240,7 @@ pub(super) unsafe fn build_rel_with_inner(
     } else {
         ret_opt_p
     };
-    let mut rerr: *const c_char = ptr::null();
+    let mut rerr = ptr::null();
     let st = unsafe { sift_rs_col_am_return_walk(ret_opt, r_ptr.cast(), desc, &mut rerr, err) };
     if st != SiftStatus::Ok {
         return Err(st);
@@ -555,7 +555,7 @@ pub unsafe fn sift_r3_rel_oid_format_try(
     if amc_u1 as u32 != col_am {
         crate::try_status!(unsafe { access::sift_cm_foreign_probe(err) });
     } else {
-        let mut oc_res: *mut c_void = ptr::null_mut();
+        let mut oc_res = ptr::null_mut();
         crate::try_status!(unsafe {
             access::sift_cm_try_open(indexoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
         });
@@ -591,7 +591,7 @@ pub unsafe fn sift_r3_rel_create_plan_memo_try(
     out_cx: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let st = unsafe { access::sift_cm_memo_context(false, &mut c_res, err) };
     if st == SiftStatus::Ok {
         *out_cx = c_res.cast();
@@ -603,7 +603,7 @@ pub unsafe fn sift_r3_rel_create_cache_memo_try(
     out_cx: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let st = unsafe { access::sift_cm_memo_context(true, &mut c_res, err) };
     if st == SiftStatus::Ok {
         *out_cx = c_res.cast();

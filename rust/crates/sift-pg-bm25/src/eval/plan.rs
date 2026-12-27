@@ -121,7 +121,7 @@ unsafe fn resolve_leaf(
         let mut over = !(*l_ptr).m.is_null() && !p.capped && lim == 0 && p.nsegs > 0;
         let mut hit_plan = over;
         let ns = p.nsegs.max(0) as usize;
-        let mut nt_p: *mut c_void = ptr::null_mut();
+        let mut nt_p = ptr::null_mut();
         status_ok(pg_alloc(
             p.mcxt,
             ns.max(1) * size_of::<c_int>(),
@@ -131,7 +131,7 @@ unsafe fn resolve_leaf(
             err,
         ))?;
         (*l_ptr).nterms = nt_p.cast();
-        let mut ts_p: *mut c_void = ptr::null_mut();
+        let mut ts_p = ptr::null_mut();
         status_ok(pg_alloc(
             p.mcxt,
             ns.max(1) * size_of::<*mut CLeafTerm>(),
@@ -269,7 +269,7 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), 
                 seen[lf] |= ph.required;
             }
         }
-        let mut phok_p: *mut c_void = ptr::null_mut();
+        let mut phok_p = ptr::null_mut();
         status_ok(pg_alloc(
             p.mcxt,
             (ns * (p.nphr as usize)).max(1),
@@ -279,7 +279,7 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), 
             err,
         ))?;
         p.phok = phok_p.cast();
-        let mut sh_p: *mut c_void = ptr::null_mut();
+        let mut sh_p = ptr::null_mut();
         status_ok(pg_alloc(p.mcxt, ns.max(1), true, false, &raw mut sh_p, err))?;
         p.segheap = sh_p.cast();
         for i in 0..(p.nphr as usize) {
@@ -490,10 +490,10 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
         p.nfields = (*st).nfields;
         let dir_nsegs = eval_dir_nsegs((*st).dir);
         let dsz = (dir_nsegs.max(1) as usize) * size_of::<c_int>();
-        let mut sno_p: *mut c_void = ptr::null_mut();
+        let mut sno_p = ptr::null_mut();
         crate::try_status!(pg_alloc(mcxt, dsz, false, false, &raw mut sno_p, err));
         p.segno = sno_p.cast();
-        let mut wno_p: *mut c_void = ptr::null_mut();
+        let mut wno_p = ptr::null_mut();
         crate::try_status!(pg_alloc(mcxt, dsz, false, false, &raw mut wno_p, err));
         p.wbufno = wno_p.cast();
         for i in 0..dir_nsegs {

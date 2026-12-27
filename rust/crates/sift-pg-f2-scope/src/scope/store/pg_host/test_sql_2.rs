@@ -3,7 +3,7 @@
 
 #![cfg(feature = "testing")]
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::{HostRel, SiftStatus};
@@ -49,7 +49,7 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut sift_abi::HostCallInfo) -> u
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut ba, eb)) };
     let base = ba.p[1];
     let soid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 1) as u32) };
-    let mut summary: *mut HostRel = ptr::null_mut();
+    let mut summary = ptr::null_mut();
     unsafe {
         pg_rs_call(base.cast(), |eb| {
             super::part_manifest::sift_pg_w6b_index_open_share(soid, &mut summary, eb)
@@ -125,13 +125,13 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut sift_abi::HostCallInfo) -> u
 
 pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
-    let mut index: *mut HostRel = ptr::null_mut();
+    let mut index = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             super::part_manifest::sift_pg_w6b_index_open_share(oid, &mut index, eb)
         })
     };
-    let mut plan: *const c_void = ptr::null();
+    let mut plan = ptr::null();
     unsafe {
         pg_rs_call(index, |eb| {
             super::part_manifest::sift_pg_plan_cache_get(index, &mut plan, eb)
@@ -149,7 +149,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut sift_abi::HostCallInfo) 
         }
     }
     let cur_cx = unsafe { super::pg_reads::sift_f2s_pg_current_memory_context() };
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     unsafe {
         pg_rs_call(index, |eb| {
             sift_pg_mcxt_create(
@@ -194,7 +194,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut sift_abi::HostCallInfo) 
 
 pub(super) unsafe fn test_scope_storage(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let base_oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
-    let mut boa_p0: *mut c_void = core::ptr::null_mut();
+    let mut boa_p0 = core::ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             super::pg_storage::sift_f2s_pg_relation_open(u64::from(base_oid), &raw mut boa_p0, eb)
@@ -210,8 +210,8 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut sift_abi::HostCallInfo) -> 
     } else {
         base
     };
-    let mut dest: *mut HostRel = ptr::null_mut();
-    let mut filter: *mut HostRel = ptr::null_mut();
+    let mut dest = ptr::null_mut();
+    let mut filter = ptr::null_mut();
     let doid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 1) as u32) };
     let foid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 2) as u32) };
     unsafe {
@@ -222,7 +222,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut sift_abi::HostCallInfo) -> 
             super::part_manifest::sift_pg_w6b_index_open_share(foid, &mut filter, eb)
         });
     }
-    let mut pa_p1: *mut c_void = core::ptr::null_mut();
+    let mut pa_p1 = core::ptr::null_mut();
     unsafe {
         pg_rs_call(base.cast(), |eb| {
             super::pg_storage::sift_f2s_pg_relation_get_index_predicate(
@@ -254,7 +254,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut sift_abi::HostCallInfo) -> 
     let mut pair = SiftScopeMemberKeyC { member: 1, key: 1 };
     let pairs = unsafe { crate::f2::cube::pairmap::sift_spm_build(&mut pair, 1, false) };
     let mut out: StringInfoDataC = unsafe { core::mem::zeroed() };
-    let mut err_msg: *const c_char = ptr::null();
+    let mut err_msg = ptr::null();
     unsafe {
         pg_rs_call(base.cast(), |eb| {
             sift_pg_stringinfo_init((&raw mut out).cast(), eb)

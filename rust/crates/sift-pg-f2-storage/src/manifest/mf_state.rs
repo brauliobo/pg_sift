@@ -503,7 +503,7 @@ impl Drop for ScratchMcxtGuard {
 
 pub unsafe fn free_opt<T>(p: *mut T) {
     if !p.is_null() {
-        unsafe { sift_r3_pfree(p.cast()) };
+        unsafe { sift_r3_pfree(p) };
     }
 }
 

@@ -66,9 +66,13 @@ pub unsafe extern "C" fn sift_f1_idx_colsource(impl_ptr: *mut c_void) -> *mut c_
 /// `src` and `out` must be valid pointers.
 pub unsafe fn sift_f1_units_pruned(src: *const c_void, out: *mut SiftAggGranCountsC) {
     // SAFETY: `col_counters` returns a valid `SiftColCountersC*`.
-    let c = unsafe { &*crate::scan::source::ops::sift_col_counters(src) };
     // SAFETY: `out` is valid writable memory.
-    let o = unsafe { &mut *out };
+    let (c, o) = unsafe {
+        (
+            &*crate::scan::source::ops::sift_col_counters(src),
+            &mut *out,
+        )
+    };
     o.pruned_zone += c.units_pruned - c.units_set;
     o.pruned_skip += c.units_set;
     o.point_rows += c.point_rows;

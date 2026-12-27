@@ -201,7 +201,7 @@ unsafe fn f2as_dyn_extract_int(
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut e = unsafe { sift_f2_agg_strip_relabel_node(n) };
-    let mut gk: *const c_char = ptr::null();
+    let mut gk = ptr::null();
     let mut cw_expr: *mut c_void = ptr::null_mut();
     *cg = false;
     if !e.is_null() {
@@ -358,7 +358,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
         let lhs = unsafe { sift_r3_pg_list_nth(or.p[1], 0) };
         let mut rhs = unsafe { sift_r3_pg_list_nth(or.p[1], 1) };
         let mut attno = 0i16;
-        let mut key: *const c_char = ptr::null();
+        let mut key = ptr::null();
         let mut ltype = 0u32;
         let mut cg = false;
         if idx < prune_n && opno == TEXT_EQ_OP {

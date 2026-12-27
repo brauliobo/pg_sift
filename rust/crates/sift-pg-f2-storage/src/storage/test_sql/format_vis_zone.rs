@@ -243,7 +243,7 @@ pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
                 }
             }
             // SAFETY: `ptr` was allocated by `sift_part_read_section`.
-            unsafe { pg_free(ptr.cast()) };
+            unsafe { pg_free(ptr) };
         }
         let v = [
             d_i64(d.part_gen as i64),

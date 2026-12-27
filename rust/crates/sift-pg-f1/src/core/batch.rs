@@ -666,9 +666,7 @@ fn inline_fits(b: &SiftColBatchC, id: usize, len: u32) -> bool {
         .enumerate()
     {
         // SAFETY: `c < ncols`.
-        let store = unsafe { (*sr.cols.add(c)).store };
-        // SAFETY: `c < ncols`.
-        let d = unsafe { *b.dict.add(c) };
+        let (store, d) = unsafe { ((*sr.cols.add(c)).store, *b.dict.add(c)) };
         if store == SIFT_COLS_VAR {
             if cv.n > 0 && !cv.voff.is_null() {
                 // SAFETY: `cv.voff` has `cv.n + 1` entries.
@@ -687,9 +685,7 @@ fn inline_fits(b: &SiftColBatchC, id: usize, len: u32) -> bool {
 
 pub(crate) fn leaf_fits_inner(b: &mut SiftColBatchC, id: usize, s: *const u8, len: u32) -> bool {
     // SAFETY: `id < ncols`.
-    let d = unsafe { *b.dict.add(id) };
-    // SAFETY: `id < ncols`.
-    let v = unsafe { &*b.col.add(id) };
+    let (d, v) = unsafe { (*b.dict.add(id), &*b.col.add(id)) };
     let budget = f1_limit(c"unit_bytes", SIFT_COL_MAX_VALUE as i64);
     let dict_entry_lim = f1_limit(c"dict_entry", i64::from(SIFT_COL_DICT_MAX_ENTRY)).max(0) as u32;
     let dict_bytes_lim = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES as i64).max(0) as u64;
@@ -761,9 +757,8 @@ pub(crate) fn put_value_inner(
     // SAFETY: `b.schema` and `cols[id]` are valid.
     let def_ptr = unsafe { (*b.schema).cols.add(id) };
     // SAFETY: `def_ptr` is valid.
-    let store = unsafe { (*def_ptr).store };
     // SAFETY: `id < ncols`.
-    let dict = unsafe { *b.dict.add(id) };
+    let (store, dict) = unsafe { ((*def_ptr).store, *b.dict.add(id)) };
     let mut v = *v_in;
     let mut isnull = v.isnull || v.overflow;
     if (store == SIFT_COLS_VAR || !dict.is_null())

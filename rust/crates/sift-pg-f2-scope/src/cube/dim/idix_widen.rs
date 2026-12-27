@@ -30,7 +30,7 @@ pub unsafe fn sift_rs_f2a_idix_rebuild(
         );
     }
     // SAFETY: frees previous hash table if any.
-    unsafe { pfree((*ht).cast::<c_void>()) };
+    unsafe { pfree(*ht) };
     // SAFETY: allocates zeroed hash table.
     let new_ht = unsafe { palloc((c as usize) * size_of::<u32>(), true) }.cast::<u32>();
     // SAFETY: stores new table and capacity.
@@ -160,9 +160,8 @@ pub unsafe fn sift_scube_shape_dim_note(
             continue;
         }
         // SAFETY: `rr.meas[mi]` is non-null when `valid[mi]` is true.
-        let v = unsafe { *rr.meas[mi].add(row as usize) };
         // SAFETY: `gm[mi]` is valid.
-        let g = unsafe { &mut *gm.add(mi) };
+        let (v, g) = unsafe { (*rr.meas[mi].add(row as usize), &mut *gm.add(mi)) };
         let first = g.nn == 0;
         g.nn += 1;
         if mm_test(sr.float_meas, m) {
@@ -304,7 +303,7 @@ pub unsafe fn sift_scube_drop_dim_bins(a: *mut SiftScopeCubeAccC) {
                 }
             }
             // SAFETY: frees old buffer.
-            unsafe { pfree(d.groups.cast::<c_void>()) };
+            unsafe { pfree(d.groups) };
             d.groups = ng;
             d.cap = d.ngroups;
         }
@@ -402,7 +401,7 @@ pub(crate) unsafe fn scube_widen_inner(
             }
         }
         // SAFETY: frees old group buffer.
-        unsafe { pfree(d.groups.cast::<c_void>()) };
+        unsafe { pfree(d.groups) };
         d.groups = groups;
     }
     if !a.leaf.is_null() && !mm_any(a.null_leaves) {

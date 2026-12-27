@@ -331,9 +331,13 @@ pub unsafe extern "C" fn sift_cgord_str_order(
     collid: u32,
 ) -> c_int {
     // SAFETY: `a` readable for `la` bytes.
-    let sa = unsafe { opt_slice(a.cast::<u8>(), la as usize) };
     // SAFETY: `b` readable for `lb` bytes.
-    let sb = unsafe { opt_slice(b.cast::<u8>(), lb as usize) };
+    let (sa, sb) = unsafe {
+        (
+            opt_slice(a.cast::<u8>(), la as usize),
+            opt_slice(b.cast::<u8>(), lb as usize),
+        )
+    };
     let cmp_fn = load_cgord_strcmp();
     let c = match cmp_fn {
         Some(f) => {
@@ -420,11 +424,15 @@ pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
         return;
     }
     // SAFETY: `min`, `max`, `nvals` have `nsb` entries.
-    let mins = unsafe { core::slice::from_raw_parts(zr.min, nsb) };
     // SAFETY: `max` has `nsb` entries.
-    let maxs = unsafe { core::slice::from_raw_parts(zr.max, nsb) };
     // SAFETY: `nvals` has `nsb` entries.
-    let nvs = unsafe { core::slice::from_raw_parts(zr.nvals, nsb) };
+    let (mins, maxs, nvs) = unsafe {
+        (
+            core::slice::from_raw_parts(zr.min, nsb),
+            core::slice::from_raw_parts(zr.max, nsb),
+            core::slice::from_raw_parts(zr.nvals, nsb),
+        )
+    };
 
     let mut lo = i64::MAX;
     let mut hi = i64::MIN;

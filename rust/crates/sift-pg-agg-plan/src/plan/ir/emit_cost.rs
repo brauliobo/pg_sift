@@ -88,7 +88,7 @@ fn price_leaf_one(
 
     a.arg0 = p.cast_mut();
     a.arg1 = leaf;
-    a.arg2 = (out as *mut SiftRsPartLeafPrice).cast();
+    a.arg2 = core::ptr::from_mut(out).cast();
     a.number1 = i64::from(k);
     a.number2 = i64::from(kind);
     a.value0 = groups.to_bits();
@@ -541,8 +541,7 @@ fn rank_sort_ok(
             break;
         }
         // SAFETY: `sort_ops` and `col_idx` have `num_cols` entries.
-        let op = unsafe { *sort_ops.add(i) };
-        let att = unsafe { *col_idx.add(i) };
+        let (op, att) = unsafe { (*sort_ops.add(i), *col_idx.add(i)) };
         if op == 0 {
             keys_ok = false;
             break;

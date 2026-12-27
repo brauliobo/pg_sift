@@ -200,7 +200,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                     pg_try_void(move || {
                         let rd = sift_f2v_maint_read_claim(rel, claim);
                         sift_f2_maint_note_parts(rel, rd.entries, rd.n, true);
-                        pg_free(rd.entries.cast());
+                        pg_free(rd.entries);
                     })
                 });
             }

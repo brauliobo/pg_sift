@@ -82,8 +82,8 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
                 wr_at::<u32>(st, REL_TGT_BLK, INVALID_BLOCK_NUMBER);
                 wr_at(st, rel_off::DIR, dir);
             }
-            let tomb_ptr = unsafe { ptr_at(st, rel_off::TOMB) };
-            let dir_slot = unsafe { ptr_at(st, rel_off::DIR) };
+            let (tomb_ptr, dir_slot) =
+                unsafe { (ptr_at(st, rel_off::TOMB), ptr_at(st, rel_off::DIR)) };
             crate::table::f2::pg::tomb_init(tomb_ptr, cxt, dir_slot)?;
             unsafe { wr_at::<bool>(st, REL_TOMB_SPILL, true) };
             let opts = f1_opts_load_rs(io.u32_0, cxt.cast())?;

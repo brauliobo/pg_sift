@@ -19,9 +19,7 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid_emit::CSiftHybridIn;
-use crate::f2::storage::compact::hybrid_ops::{
-    CHybFillStep, sift_rs_hyb_fill_plan, sift_rs_hyb_should_freeze,
-};
+use crate::f2::storage::compact::hybrid_ops::{sift_rs_hyb_fill_plan, sift_rs_hyb_should_freeze};
 use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::core::sift_xid_to_fxid;
 use crate::f2::storage::l0::rowbuf::api::{
@@ -179,7 +177,7 @@ pub(super) unsafe fn hyb_fill_drop_rec(f: *mut HybFill) {
     unsafe {
         let fr = &mut *f;
         if fr.own_rec && !fr.rec.is_null() {
-            pg_free(fr.rec.cast());
+            pg_free(fr.rec);
         }
         fr.rec = ptr::null_mut();
         fr.own_rec = false;
@@ -194,7 +192,7 @@ pub(super) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
         let fr = &mut *f;
         let hx = &*fr.hx;
         let mut reset = false;
-        let mut steps: *mut CHybFillStep = ptr::null_mut();
+        let mut steps = ptr::null_mut();
         let mut nsteps = 0u32;
         pg_result(hx.rel, || {
             sift_rs_hyb_fill_plan(
@@ -258,7 +256,7 @@ pub(super) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
             }
         }
         if !steps.is_null() {
-            pg_free(steps.cast());
+            pg_free(steps);
         }
     }
 }
@@ -324,9 +322,9 @@ unsafe fn granule_range(
         let v = sift_granule_open(h.rel, rec, gd.data_len, &gd);
         sift_granule_key_range(h.spec.cast(), (&raw const v), kr.cast());
         if rec != ogr.rec {
-            pg_free(rec.cast());
+            pg_free(rec);
         }
-        pg_free(want.cast());
+        pg_free(want);
     }
 }
 
@@ -426,8 +424,8 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
             ptr::write_bytes(hi, 0xFF, kb);
         }
         sift_rowbuf_free(rb.cast());
-        pg_free(want.cast());
-        pg_free(rec.cast());
+        pg_free(want);
+        pg_free(rec);
     }
 }
 
@@ -471,7 +469,7 @@ pub(super) unsafe fn add_kll_section(
         }
         sift_f2d_mcxt_switch(old);
         sift_f2d_mcxt_delete(scratch);
-        pg_free(want.cast());
+        pg_free(want);
         sift_f2_kll_add_section(kll, secs, nsec);
         sift_f2_kll_free(kll);
     }

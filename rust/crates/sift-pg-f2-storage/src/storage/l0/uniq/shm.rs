@@ -371,7 +371,7 @@ pub unsafe fn sift_uniq_key_add(
         k.len = SIFT_UNIQ_LEN_EXTERNAL;
         return;
     }
-    let mut p: *const u8 = ptr::null();
+    let mut p = ptr::null();
     let mut len: c_int = typlen as c_int;
     if typlen < 0 {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

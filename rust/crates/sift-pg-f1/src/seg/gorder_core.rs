@@ -545,7 +545,7 @@ pub(crate) unsafe fn seg_gord_grp_read_impl(
     }
     if !gr.gfirst_ok {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-        unsafe { seg_read_impl(seg, at, 8, (&mut gr.gfirst as *mut i64).cast())? };
+        unsafe { seg_read_impl(seg, at, 8, (&raw mut gr.gfirst).cast())? };
         gr.gfirst_ok = true;
     }
     let mut off = 0u64;

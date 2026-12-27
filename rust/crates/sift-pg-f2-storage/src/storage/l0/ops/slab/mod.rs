@@ -183,7 +183,7 @@ pub(crate) fn visit_page_batches(
     let pay_ptr = unsafe { bg.page_ptr().add(24) };
     let mut off = SIFT_L0_SLAB_HDR_SIZE as u32;
     for i in 0..c_int::from(nbatches) {
-        let mut bptr: *const c_void = ptr::null();
+        let mut bptr = ptr::null();
         // SAFETY: validates batch offset/size via Rust `sift_r3_l0_page_batch_at`.
         unsafe { sift_r3_l0_page_batch_at(rel.cast(), blk, i, pay_ptr, used, off, &mut bptr) }?;
         if on_batch(bptr.cast::<u8>())? {
@@ -369,10 +369,7 @@ pub unsafe fn sift_r3_l0_page_batch_at(
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let b = unsafe { data.cast::<u8>().add(off as usize) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let bytes = unsafe { *b.add(4).cast::<u32>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let flags = unsafe { *b.add(2).cast::<u16>() };
+    let (bytes, flags) = unsafe { (*b.add(4).cast::<u32>(), *b.add(2).cast::<u16>()) };
     let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
         SIFT_L0_COMPACT_HDR as u32
     } else {

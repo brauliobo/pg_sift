@@ -282,8 +282,7 @@ unsafe fn load_end_node_at(
         err,
     );
     if !owned.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
     }
     crate::try_status!(st);
     end.nrefs = u32::from(node.d.nrefs);
@@ -314,7 +313,7 @@ unsafe fn view_read_cube_from_block(
         sift_rs_f2a_scube_read_bytes(bytes, len, c.as_mut_ptr(), true, true, &mut ok, err)
     };
     // SAFETY: frees temporary view buffer if allocated.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     if !st.is_ok() {
         return Err(st);
     }
@@ -449,7 +448,7 @@ unsafe fn decode_end_block(
         // SAFETY: decodes L1 days.
         let st = unsafe { sift_rs_f2a_l1_days_read(bytes, nd.day_len, dtgt, &mut ok, err) };
         // SAFETY: frees temporary view buffer.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         if !st.is_ok() || !ok {
             if from_days {
                 // SAFETY: frees temporary day table.
@@ -514,7 +513,7 @@ unsafe fn decode_end_block(
             )
         };
         // SAFETY: frees temporary view buffer.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         crate::try_status!(st);
         if !ok {
             return set_err(

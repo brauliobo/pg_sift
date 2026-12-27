@@ -296,7 +296,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
             return Ok(());
         }
     }
-    let mut owned_gdir: *mut CGranuleDesc = ptr::null_mut();
+    let mut owned_gdir = ptr::null_mut();
     let gdir = if !pin_p.is_null() {
         // SAFETY: `pin_p` points to a valid `SiftF2PartPin`.
         unsafe { (*pin_p).gdir.cast_const() }
@@ -350,7 +350,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
     }
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let eslice = unsafe { slice::from_raw_parts(ex, nex as usize) };
-    let mut gdir: *mut CGranuleDesc = ptr::null_mut();
+    let mut gdir = ptr::null_mut();
     let mut blocked = false;
     let mut res_err: Option<sift_host::SiftError> = None;
 
@@ -456,7 +456,7 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     unsafe { *out_has = false };
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let mut len = 0u64;
     let mut eb = SiftErrBuf::zeroed();
     let st =
@@ -471,7 +471,7 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
     let nex = (len as usize) / core::mem::size_of::<CVariantExcSummary>();
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let eslice = unsafe { slice::from_raw_parts(raw.cast::<CVariantExcSummary>(), nex) };
-    let mut gdir: *mut CGranuleDesc = ptr::null_mut();
+    let mut gdir = ptr::null_mut();
     let mut found = false;
     let mut res_err: Option<sift_host::SiftError> = None;
 
@@ -608,7 +608,7 @@ pub unsafe fn sift_rs_f2_pin_zones(
     unsafe { sift_f2d_cache_stats_zone(false) };
     // SAFETY: `pin_p` is valid.
     let cx = unsafe { (*pin_p).cx };
-    let mut z: *mut c_void = ptr::null_mut();
+    let mut z = ptr::null_mut();
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     unsafe {
         sift_f2d_part_read_sec_kept_try(
@@ -655,9 +655,8 @@ pub unsafe fn sift_rs_f2_pin_point(
     if !unsafe { (*pin_p).point_read } {
         // SAFETY: `pin_p` is valid.
         let (part, cx) = unsafe { ((*pin_p).part.cast::<c_void>(), (*pin_p).cx) };
-        let p: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { sift_f2d_point_dir_open_try(rel, part, cx, output, eb) }
+        let p = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_f2d_point_dir_open_try(rel, part, cx, output, eb)
         })?;
         // SAFETY: updates `pin` fields and notifies pin cache.
         unsafe {
@@ -687,7 +686,7 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
         // SAFETY: `pin_p` is valid.
         let part = unsafe { (*pin_p).part.cast::<c_void>() };
         let mut n: c_int = 0;
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         unsafe { sift_f2d_range_zone_read_try(rel, part, &mut n, &mut raw) }?;
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -742,7 +741,7 @@ pub unsafe fn sift_rs_f2_pin_dyn(
         if let Some((_part, buf, len)) = dyn_sec {
             // SAFETY: `pin_p` is valid.
             let cx = unsafe { (*pin_p).cx };
-            let mut dp: *mut c_void = ptr::null_mut();
+            let mut dp = ptr::null_mut();
             let res = // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                     unsafe { sift_f2d_dyn_deserialize_in_try(cx, buf, len, &mut dp) };
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -779,7 +778,7 @@ pub unsafe fn sift_rs_f2_pin_daymask(
             let kept = unsafe { pin_keep(pin_p, blob, len) };
             // SAFETY: `pin_p` and `part` are valid.
             let (cx, ng) = unsafe { ((*pin_p).cx, (*part).hdr.ngranules) };
-            let mut dm_ptr: *mut c_void = ptr::null_mut();
+            let mut dm_ptr = ptr::null_mut();
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             unsafe { sift_f2d_daymask_open_into(kept, len, ng, cx, &mut dm_ptr) };
             if !dm_ptr.is_null() {

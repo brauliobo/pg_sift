@@ -294,7 +294,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     // SAFETY: `sp` is valid.
     unsafe { read_spec_info(sp, ptr::null(), &mut info) };
     let mut budget = 0usize;
-    let mut pg_ctx: *mut c_void = ptr::null_mut();
+    let mut pg_ctx = ptr::null_mut();
     // SAFETY: creates PG lookup MemoryContext under `SIFT_HOST_TRY`.
     crate::try_status!(unsafe { pg_lookup_ctx_new(css, sp.cast(), &mut budget, &mut pg_ctx, err) });
 

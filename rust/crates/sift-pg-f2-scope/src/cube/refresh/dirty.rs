@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     stats: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut job: *mut c_void = ptr::null_mut();
+    let mut job = ptr::null_mut();
     // SAFETY: records phase visit and allocates `SiftRefreshJob` inside `SIFT_HOST_TRY`.
     let st = unsafe {
         sift_f2a_phase_visit_refresh(5);
@@ -121,8 +121,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
             )
         };
     }
-    let mut held: *mut u32 = ptr::null_mut();
-    let mut held_off: *mut u32 = ptr::null_mut();
+    let mut held = ptr::null_mut();
+    let mut held_off = ptr::null_mut();
     if status.is_ok() {
         // SAFETY: merges held-member row-update granules into `hits`.
         status = unsafe {
@@ -189,12 +189,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     }
     // SAFETY: frees `held` and `held_off`.
     unsafe {
-        pfree(held.cast::<c_void>());
-        pfree(held_off.cast::<c_void>());
+        pfree(held);
+        pfree(held_off);
     }
 
-    let mut sub: *mut SiftScopePairMapC = ptr::null_mut();
-    let mut pass: *mut u32 = ptr::null_mut();
+    let mut sub = ptr::null_mut();
+    let mut pass = ptr::null_mut();
     let mut npass = 0u32;
     if status.is_ok() {
         // SAFETY: builds subset pairmap for dirty keys.
@@ -267,15 +267,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         if !sub.is_null() {
             let _ = sift_rs_f2a_spm_free(sub, &mut eb_c);
         }
-        pfree(pass.cast::<c_void>());
+        pfree(pass);
         sift_f2a_rjob_set_plans(job.cast(), plans, ndirty);
         let _ = sift_rs_f2a_refresh_free_plans(job, &mut eb_c);
         sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
         let sn = snap.assume_init();
-        pfree(parts.cast::<c_void>());
-        pfree(part_ids.cast::<c_void>());
-        pfree(part_phys_first.cast::<c_void>());
-        pfree(sn.changed.cast::<c_void>());
+        pfree(parts);
+        pfree(part_ids);
+        pfree(part_phys_first);
+        pfree(sn.changed);
         sift_f2a_rjob_free(job);
     }
     status
@@ -414,7 +414,7 @@ pub(super) unsafe fn keys_touched(
     }
     if lazy {
         let mut n = 0u32;
-        let mut ptr_k: *mut i64 = ptr::null_mut();
+        let mut ptr_k = ptr::null_mut();
         // SAFETY: runs lazy-keys touched walk.
         let st = unsafe { sift_rs_f2a_pck2_keys_touched(pm, src, lo, hi, &mut n, &mut ptr_k, err) };
         if st.is_ok() && n > 0 && !ptr_k.is_null() {
@@ -422,7 +422,7 @@ pub(super) unsafe fn keys_touched(
             out.extend_from_slice(unsafe { core::slice::from_raw_parts(ptr_k, n as usize) });
         }
         // SAFETY: frees PG array.
-        unsafe { pfree(ptr_k.cast::<c_void>()) };
+        unsafe { pfree(ptr_k) };
         return st;
     }
     if pmr.nkeys == 0 || lo >= hi {
@@ -619,10 +619,10 @@ pub(super) unsafe fn prepare_part_swap(
     if live_granules > u64::from(u32::MAX) {
         // SAFETY: frees allocated arrays before returning limit error.
         unsafe {
-            pfree(parts.cast::<c_void>());
-            pfree(part_ids.cast::<c_void>());
-            pfree(part_phys_first.cast::<c_void>());
-            pfree(dirty_part_ids.cast::<c_void>());
+            pfree(parts);
+            pfree(part_ids);
+            pfree(part_phys_first);
+            pfree(dirty_part_ids);
         }
         let msg = format!(
             "scope summary live granule count {live_granules} exceeds {} limit",
@@ -655,10 +655,10 @@ pub(super) unsafe fn prepare_part_swap(
         };
         // SAFETY: frees part swap arrays.
         unsafe {
-            pfree(parts.cast::<c_void>());
-            pfree(part_ids.cast::<c_void>());
-            pfree(part_phys_first.cast::<c_void>());
-            pfree(dirty_part_ids.cast::<c_void>());
+            pfree(parts);
+            pfree(part_ids);
+            pfree(part_phys_first);
+            pfree(dirty_part_ids);
         }
         return st;
     }

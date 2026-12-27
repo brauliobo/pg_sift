@@ -97,9 +97,13 @@ unsafe fn borrow_dicts<'a>(
                 return Some(Vec::new());
             }
             // SAFETY: `d.p` covers `n` entries.
-            let ps = unsafe { opt_slice(d.p.cast_const(), n) };
             // SAFETY: `d.len` covers `n` entries.
-            let ls = unsafe { opt_slice(d.len.cast_const(), n) };
+            let (ps, ls) = unsafe {
+                (
+                    opt_slice(d.p.cast_const(), n),
+                    opt_slice(d.len.cast_const(), n),
+                )
+            };
             let mut entries = Vec::with_capacity(n);
             for i in 0..n {
                 let len = ls[i] as usize;

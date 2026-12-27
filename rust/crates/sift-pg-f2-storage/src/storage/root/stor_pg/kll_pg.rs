@@ -22,7 +22,7 @@ use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::l0::del_ops::pend::stamp::sift_pend_del_read;
 use crate::f2::storage::l0::ops::slab::sift_l0_slab_read;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
-use crate::f2::storage::l0::rowbuf::{CRowBuf, sift_r3_rowbuf_new_named};
+use crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::sift_r3_uniq_xid_is_current;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
@@ -402,7 +402,7 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(
                         }
                     }
                     if !oids.is_null() {
-                        unsafe { sift_host_free(oids.cast()) };
+                        unsafe { sift_host_free(oids) };
                     }
                 }
                 Ok(())
@@ -509,15 +509,14 @@ unsafe fn kll_parts_sketch(
             if tv.l0_head != INVALID_BLOCK_NUMBER {
                 let f = unsafe { sift_f2_rel(idx) };
                 let spec_ptr = unsafe { f.cast::<u8>().add(136) };
-                let rb: *mut CRowBuf =
-                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                        sift_r3_rowbuf_new_named(
-                            spec_ptr.cast(),
-                            c"sift f2 rowbuf".as_ptr(),
-                            output,
-                            eb,
-                        )
-                    })?;
+                let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_r3_rowbuf_new_named(
+                        spec_ptr.cast(),
+                        c"sift f2 rowbuf".as_ptr(),
+                        output,
+                        eb,
+                    )
+                })?;
                 unsafe {
                     sift_l0_slab_read(
                         idx,
@@ -614,7 +613,7 @@ unsafe fn kll_parts_sketch(
                 }
                 let mut merged_ok = false;
                 if d.col_delta_blk == INVALID_BLOCK_NUMBER && seen {
-                    let part_p: *mut c_void =
+                    let part_p =
                         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
                             sift_r3_part_open_desc(
                                 idx,

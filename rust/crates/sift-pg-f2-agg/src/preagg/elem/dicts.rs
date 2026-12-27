@@ -144,9 +144,8 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_dicts(
         return false;
     }
     // SAFETY: `o` and `cd` are non-null.
-    let or = unsafe { &*o };
     // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
+    let (or, cdr) = unsafe { (&*o, &*cd) };
     for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
         let kind = cdr.dim_kind[d];
         if !is_dict_dim(kind) {
@@ -252,9 +251,7 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
         }
         let code = code_key as usize;
         // SAFETY: `code + 1 <= d.n`.
-        let start = unsafe { *d.off.add(code) };
-        // SAFETY: `code + 1 <= d.n`.
-        let end = unsafe { *d.off.add(code + 1) };
+        let (start, end) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
         // SAFETY: `d.bytes + start` is valid for `end - start` bytes.
         let sv = make_strview(unsafe { d.bytes.add(start as usize) }, end - start);
         // SAFETY: `idx` is within `vr.data`.
@@ -288,9 +285,8 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
         return true;
     }
     // SAFETY: `cd` and `gran` are non-null.
-    let cdr = unsafe { &*cd };
     // SAFETY: `gran` is non-null.
-    let gr = unsafe { &*gran };
+    let (cdr, gr) = unsafe { (&*cd, &*gran) };
     let n = if cells.is_null() { gr.ncells } else { ncells };
     if n == 0 {
         return true;
@@ -434,11 +430,9 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_nullflag_preds(
         return;
     }
     // SAFETY: `o`, `cd`, `pb` are non-null.
-    let or = unsafe { &*o };
     // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
     // SAFETY: `pb` is non-null.
-    let pbr = unsafe { &mut *pb };
+    let (or, cdr, pbr) = unsafe { (&*o, &*cd, &mut *pb) };
     pbr.nf_dim = nf_dim;
     pbr.nf_want = 2;
 

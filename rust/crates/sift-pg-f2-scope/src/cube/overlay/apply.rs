@@ -168,7 +168,7 @@ unsafe fn strides_overlap(
     span: &SiftScopeSpanC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut st_ptr: *const SiftTimeStrideC = ptr::null();
+    let mut st_ptr = ptr::null();
     let mut n = 0u32;
     // SAFETY: queries granule time strides.
     crate::check_status(unsafe { sift_f2a_ent_strides(e, gidx, &mut st_ptr, &mut n, err) })?;
@@ -277,8 +277,8 @@ unsafe fn key_granules_slice(
             (*p).span = ptr::from_ref(span).cast::<c_void>();
             rows.assume_init_mut()
         };
-        let mut dead: *const u8 = ptr::null();
-        let mut map: *const SiftScopeDictMapC = ptr::null();
+        let mut dead = ptr::null();
+        let mut map = ptr::null();
         // SAFETY: reads granule rows.
         crate::check_status(unsafe {
             sift_f2a_ent_granule_rows(e, gidx, rows, &mut dead, &mut map, err)
@@ -352,9 +352,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
         return SiftStatus::Ok;
     }
     let mut own = Vec::with_capacity(nchanged as usize);
-    for i in 0..nchanged {
-        // SAFETY: `i < nchanged`.
-        let mem = unsafe { *changed.add(i as usize) };
+    for &mem in unsafe { sift_pg_base::guard::opt_slice(changed, nchanged.max(0) as usize) } {
         let mut owns = false;
         // SAFETY: checks ownership.
         crate::try_status!(unsafe { sift_f2a_ent_owns(e, mem, key, &mut owns, err) });

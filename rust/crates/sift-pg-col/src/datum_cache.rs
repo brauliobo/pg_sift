@@ -35,8 +35,7 @@ pub unsafe fn sift_flip7_types_values_to_datum(
     v: *const SiftColValue,
     cx: *mut HostMemCtx,
 ) -> usize {
-    let ty = unsafe { (*def).col_type };
-    let val = unsafe { &*v };
+    let (ty, val) = unsafe { ((*def).col_type, &*v) };
     match ty {
         SIFT_COLT_BOOL => return (unsafe { val.v.i } != 0) as usize,
         SIFT_COLT_INT2 => return unsafe { val.v.i } as i16 as usize,
@@ -143,7 +142,7 @@ pub unsafe fn sift_flip7_dc_register(
     bytes: unsafe extern "C" fn(*mut c_void) -> usize,
     relcache_cb: unsafe extern "C" fn(),
 ) -> *mut HostMemCtx {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     if unsafe {
         values::sift_cm_dc_register(
             oldest as *mut c_void,
@@ -216,7 +215,7 @@ unsafe fn dc_alloc_subcx(
     cx_out: *mut *mut HostMemCtx,
 ) -> (*mut HostMemCtx, *mut c_void) {
     unsafe { *cx_out = ptr::null_mut() };
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
     if unsafe { sift_cpg_mcxt_create(parent, name.as_ptr(), true, &mut cx, &mut eb) }
         != SiftStatus::Ok
@@ -476,7 +475,7 @@ pub unsafe fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> i64 {
 }
 
 pub unsafe fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: *mut HostMemCtx) -> *mut c_void {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     if unsafe {
         values::sift_cm_shape_fmgr_init(
             mcxt.cast(),

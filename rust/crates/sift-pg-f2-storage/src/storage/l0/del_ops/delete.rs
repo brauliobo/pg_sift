@@ -217,10 +217,8 @@ impl DelOrder {
         }
         if ordered < nu {
             ord.sort_unstable_by(|&a, &b| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let ta = unsafe { (*recs.add(a as usize)).tid };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let tb = unsafe { (*recs.add(b as usize)).tid };
+                let (ta, tb) =
+                    unsafe { ((*recs.add(a as usize)).tid, (*recs.add(b as usize)).tid) };
                 ta.cmp(&tb).then_with(|| a.cmp(&b))
             });
         }
@@ -413,7 +411,7 @@ fn locate_via_tid_hash(
             se.cast(),
             0,
             hsz,
-            (&mut hdr as *mut CTidHashHdr).cast(),
+            (&raw mut hdr).cast(),
         )
     }?;
     if hdr.magic != SIFT_TID_HASH_MAGIC
@@ -496,8 +494,7 @@ fn locate_via_tid_hash(
         }
     }
     if !probe.tids.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(probe.tids.cast()) };
+        unsafe { scope_free(probe.tids) };
     }
     res?;
     ctx.hits
@@ -632,8 +629,7 @@ pub(crate) fn locate_ordered_impl(
             unsafe { sift_r3_del_part_read_tids_try(rel, part, dir, g, output, eb) }
         })?;
         mark_granule(pgen, g, tids, nrows, cs, done, mk, dead_rows, rm, &mut hits);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(tids.cast()) };
+        unsafe { scope_free(tids) };
     }
     Ok(())
 }

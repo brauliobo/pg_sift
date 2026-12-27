@@ -447,8 +447,7 @@ pub(crate) unsafe fn sift_host_lookup_locators_match(
     r: *const CPdlListLookupResolved,
     h: *const SiftDerivedListHdr,
 ) -> bool {
-    let rv = unsafe { &*r };
-    let hv = unsafe { &*h.cast::<CPdlDerivedListHdr>() };
+    let (rv, hv) = unsafe { (&*r, &*h.cast::<CPdlDerivedListHdr>()) };
     rel_loc_eq(hv.entity_rel_loc, rv.heap[0])
         && rel_loc_eq(hv.entity_jrnl_loc, rv.journal[0])
         && rel_loc_eq(hv.lookup_rel_loc, rv.heap[1])

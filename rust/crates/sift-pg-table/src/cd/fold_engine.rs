@@ -86,7 +86,7 @@ unsafe fn walk_folded_trail_recs(
             }
             // SAFETY: `pg` is an 8192-byte column-delta page.
             let (page_bytes, mut recs) = unsafe { init_page_recs(pg, false) };
-            let mut rec_ptr: *const u8 = ptr::null();
+            let mut rec_ptr = ptr::null();
             let mut h = SiftColDeltaEntryHdr::default();
             let mut left = nrec;
             let mut seq = fs;

@@ -20,7 +20,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::caches::CSiftScopeSpan;
-use super::super::cfg_structs::{CRowBuf, CScopeCfgFull, base_measures_of};
+use super::super::cfg_structs::{CScopeCfgFull, base_measures_of};
 use super::super::cow_api::{
     sift_scope_dv_delta_put, sift_scope_live_cube_get, sift_scope_live_cube_put,
 };
@@ -47,7 +47,7 @@ use super::super::slot_abi::{
 };
 use super::super::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use super::super::store_structs::sift_pg_rel_locator_copy;
-use super::super::structs::{CScopeDv, CScopeDvDeltaEntry, CScopeParts};
+use super::super::structs::{CScopeDvDeltaEntry, CScopeParts};
 
 use super::*;
 
@@ -65,9 +65,8 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
     out: *mut c_void,
 ) {
     let p = unsafe { &*p_ptr };
-    let a = unsafe { &*p.added.cast::<CScopeRowSetFull>() };
-    let sref = unsafe { &*sref_ptr };
-    let mut rb: *mut CRowBuf = ptr::null_mut();
+    let (a, sref) = unsafe { (&*p.added.cast::<CScopeRowSetFull>(), &*sref_ptr) };
+    let mut rb = ptr::null_mut();
     unsafe {
         pg_rs_call(p.rel, |eb| {
             sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb, eb)
@@ -165,8 +164,7 @@ pub(super) unsafe fn fold_dv_entry(
     k: *mut c_void,
 ) {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let e = unsafe { &*e_ptr };
+    let (sc, e) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*e_ptr) };
     let mut rows = unsafe { sift_f2s_dv_entry_rows(e_ptr.cast()) };
     let comb = CSiftMeasMask {
         w: p.need.meas_mask.w,
@@ -225,7 +223,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     }
     let free_mask = |m: &SiftScopeReadMaskC| {
         if !m.want.is_null() {
-            unsafe { crate::c_host::sift_host_free(m.want.cast()) };
+            unsafe { crate::c_host::sift_host_free(m.want) };
         }
     };
     for i in 0..p.n.max(0) as usize {
@@ -334,7 +332,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         } else {
             0
         };
-        let mut cx: *mut c_void = ptr::null_mut();
+        let mut cx = ptr::null_mut();
         unsafe {
             let parent = sift_host_current_mcxt();
             pg_rs_call(p.rel, |eb| {
@@ -357,7 +355,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         let mut total = 0u32;
         let mut built_ok = true;
         for d in 0..dv.ndirty.max(0) as usize {
-            let mut rows_p: *const u16 = ptr::null();
+            let mut rows_p = ptr::null();
             total += unsafe {
                 sift_f2s_granule_gone(p_ptr, s_ptr, (*dv.gran.add(d)).granule_id, &mut rows_p)
             };
@@ -385,7 +383,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                 sift_f2s_decode_dv_granules(
                     p_ptr.cast(),
                     s_ptr.cast(),
-                    (dv as *const CScopeDv).cast(),
+                    core::ptr::from_ref(dv).cast(),
                     *(&raw const decode_need).cast(),
                     cached,
                     total,

@@ -154,11 +154,15 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_sel(
             return Ok(());
         }
         // SAFETY: caller guarantees valid `c`, `idx[0..m]`, `dst[0..m]`.
-        let cr = unsafe { &*c };
         // SAFETY: `idx` holds `m` readable u32s.
-        let islice = unsafe { slice::from_raw_parts(idx, m as usize) };
         // SAFETY: `dst` holds `m` writable i64s.
-        let out = unsafe { slice::from_raw_parts_mut(dst, m as usize) };
+        let (cr, islice, out) = unsafe {
+            (
+                &*c,
+                slice::from_raw_parts(idx, m as usize),
+                slice::from_raw_parts_mut(dst, m as usize),
+            )
+        };
         match cr.enc {
             SIFT_COLENC_STRS | SIFT_COLENC_ISTR => {
                 let (off, _) = decode_strs_inner(cr)?;

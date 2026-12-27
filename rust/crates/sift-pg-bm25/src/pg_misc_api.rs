@@ -144,7 +144,7 @@ fn build_estimate_key(
                 buf.extend_from_slice(mbytes);
             }
             for j in 0..(src.ntexts.max(0) as usize) {
-                let mut tptr: *const c_char = ptr::null();
+                let mut tptr = ptr::null();
                 let mut tlen: c_int = 0;
                 pos_text_slice(*src.texts.add(j), &mut tptr, &mut tlen);
                 let nbytes =
@@ -191,7 +191,7 @@ pub unsafe fn sift_estimate_cached(
         unsafe { sift_estimate_cached_src(index, srcs.as_ptr(), nqueries, est) };
         return;
     }
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     // SAFETY: allocates temporary `CSiftQuerySrc` array in `CurrentMemoryContext`.
     unsafe {
         checked_call(|eb| {
@@ -244,7 +244,7 @@ pub unsafe fn sift_estimate_cached_src(
     let key_len = key_opt.as_ref().map_or(0, Vec::len);
     let mut key_copy: *mut u8 = ptr::null_mut();
     if let Some(k) = key_opt {
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: copies key into `CurrentMemoryContext` so `Vec` drops before fallible call.
         let st = unsafe {
@@ -290,7 +290,7 @@ pub unsafe fn sift_estimate_cached_src(
                     pg_cache_stress(),
                 );
             }
-            pg_pfree(key_copy.cast());
+            pg_pfree(key_copy);
         }
     }
 }
@@ -317,9 +317,9 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
     index: *mut HostRel,
     cfg: *mut SiftAnalyzerConfig,
 ) {
-    let mut opts: *const c_void = ptr::null();
-    let mut explicit_fields: *const c_char = ptr::null();
-    let mut relname: *const c_char = ptr::null();
+    let mut opts = ptr::null();
+    let mut explicit_fields = ptr::null();
+    let mut relname = ptr::null();
     let mut attnames = [ptr::null::<c_char>(); 32];
     // SAFETY: reads PG index options, explicit fields, and key column names.
     unsafe {

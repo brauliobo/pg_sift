@@ -489,7 +489,7 @@ pub unsafe fn sift_sday_widen(t: *mut SiftScopeDayTableC, to: &SiftScopeShapeC) 
         }
     }
     // SAFETY: frees previous `tr.meas` allocated in `CurrentMemoryContext`.
-    unsafe { host_pfree(tr.meas.cast()) };
+    unsafe { host_pfree(tr.meas) };
     tr.meas = meas;
     tr.bytes +=
         (tr.cap as usize) * (new_nmeas - from as usize) * core::mem::size_of::<SiftScopeLeafAggC>();

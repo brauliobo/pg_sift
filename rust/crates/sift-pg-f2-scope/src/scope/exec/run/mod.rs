@@ -354,8 +354,7 @@ unsafe fn read_one_source(
             for i in 0..np {
                 let pc = unsafe { &*st.pcubes.add(i) };
                 if emit_err == SiftStatus::Ok && ok_ovf && !st.inexact {
-                    let pk = unsafe { *st.pkey.add(i) };
-                    let pm = unsafe { *st.pmonth.add(i) };
+                    let (pk, pm) = unsafe { (*st.pkey.add(i), *st.pmonth.add(i)) };
                     if let Err(s) = unsafe { add_row(st_ptr, pc, pk, pm, err) } {
                         emit_err = s;
                     }
@@ -421,7 +420,7 @@ unsafe fn read_open_sources(
         rel: st.rel,
         km: st.km,
     };
-    let mut merge: *mut c_void = ptr::null_mut();
+    let mut merge = ptr::null_mut();
     if opened.len() != 1 {
         crate::check_status(unsafe { sift_rs_scope_merge_begin(spec, &mut merge, err) })?;
     }
@@ -664,10 +663,14 @@ pub unsafe extern "C" fn sift_rs_scope_run(
         if !from_summary {
             break;
         }
-        let lo_p = unsafe { st.lo.add(p * spec.nlo as usize) };
-        let lo_t = unsafe { st.lo_type.add(p * spec.nlo as usize) };
-        let hi_p = unsafe { st.hi.add(p * spec.nhi as usize) };
-        let hi_t = unsafe { st.hi_type.add(p * spec.nhi as usize) };
+        let (lo_p, lo_t, hi_p, hi_t) = unsafe {
+            (
+                st.lo.add(p * spec.nlo as usize),
+                st.lo_type.add(p * spec.nlo as usize),
+                st.hi.add(p * spec.nhi as usize),
+                st.hi_type.add(p * spec.nhi as usize),
+            )
+        };
         match unsafe { month_window(cm.ec, spec, lo_p, lo_t, hi_p, hi_t, win, err) } {
             Ok(true) => {}
             Ok(false) => {

@@ -613,7 +613,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_attach(p: *mut c_void) {
                         let (comb, clear_why) =
                             rank_and_combine_routes(&sh[..n], &on[..n], &nj[..n], &mut order[..n]);
                         let _ = cat(5, a, 1, 6, &[0])?;
-                        let mut head: *mut CSiftAggScopeRoute = ptr::null_mut();
+                        let mut head = ptr::null_mut();
                         let mut tail: *mut *mut CSiftAggScopeRoute = &raw mut head;
                         for &idx in &order[..n] {
                             append_route_node(&mut tail, &cv[idx as usize].route)?;
@@ -695,7 +695,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_attach(p: *mut c_void) {
                                         || (pg(9, rte_fetch(ap0[3], d0[0] as u32)?, 0, 0)?[0]
                                             & 0xF)
                                             != 5;
-                                    let mut head: *mut CSiftAggScopeRoute = ptr::null_mut();
+                                    let mut head = ptr::null_mut();
                                     let mut tail: *mut *mut CSiftAggScopeRoute = &raw mut head;
                                     for i in 0..nm as usize {
                                         let tmp = CSiftAggScopeRoute {

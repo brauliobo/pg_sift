@@ -154,7 +154,7 @@ pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftErro
     while idx < tables.len() {
         let cur = tables[idx];
         idx += 1;
-        let mut raw: *mut u32 = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         let n = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: reads direct inheritance parents of `cur` under `SIFT_HOST_TRY`.
             unsafe { sift_r3_th_direct_parents(cur, &mut raw, output, eb) }
@@ -168,7 +168,7 @@ pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftErro
                 }
             }
             // SAFETY: `raw` was palloc'd by hook.
-            unsafe { sift_host_free(raw.cast()) };
+            unsafe { sift_host_free(raw) };
         }
     }
     Ok(tables)
@@ -195,7 +195,7 @@ fn extract_ptr_vec<T>(
         // SAFETY: `raw` holds `n` pointers.
         let s = unsafe { core::slice::from_raw_parts(raw, n as usize) }.to_vec();
         // SAFETY: frees temporary array.
-        unsafe { sift_host_free(raw.cast()) };
+        unsafe { sift_host_free(raw) };
         Ok(s)
     } else {
         Ok(Vec::new())
@@ -634,11 +634,10 @@ pub unsafe extern "C" fn sift_rs_col_hear_plan(
                     }
                 }
                 if on == 0 {
-                    let w: *mut CHearWant =
-                        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                            // SAFETY: allocates `HearWant` in `CurrentMemoryContext`.
-                            unsafe { sift_r3_th_alloc_want(tbl, want, output, eb) }
-                        })?;
+                    let w = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                        // SAFETY: allocates `HearWant` in `CurrentMemoryContext`.
+                        unsafe { sift_r3_th_alloc_want(tbl, want, output, eb) }
+                    })?;
                     plan_list_append(&mut plan.make, w.cast(), false)?;
                 }
                 plan.bad |= on > 1;

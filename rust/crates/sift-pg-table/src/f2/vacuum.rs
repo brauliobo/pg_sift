@@ -603,11 +603,14 @@ pub unsafe extern "C" fn sift_rs_f2_vac_select_dead(
 ) -> u32 {
     let nd = ndv.max(0) as usize;
     // SAFETY: caller passes valid buffers sized `nd` and `nrows`.
-    let dvr = unsafe { opt_slice(dv_rows, nd) };
-    // SAFETY: caller passes valid buffers sized `nd` and `nrows`.
-    let dvx = unsafe { opt_slice(dv_xmaxs, nd) };
     // SAFETY: caller passes valid buffers sized `nrows` when needed.
-    let xmins = unsafe { opt_slice(row_xmins, usize::from(nrows)) };
+    let (dvr, dvx, xmins) = unsafe {
+        (
+            opt_slice(dv_rows, nd),
+            opt_slice(dv_xmaxs, nd),
+            opt_slice(row_xmins, usize::from(nrows)),
+        )
+    };
     let dead = select_granule_dead_rows(
         nrows,
         frz,

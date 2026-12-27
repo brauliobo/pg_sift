@@ -389,23 +389,20 @@ fn zstd_for(
         };
     }
     if zlen < SIFT_ZSTD_DICT_MIN_BYTES {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(dict.cast()) };
+        unsafe { scope_free(dict) };
         return Ok((ptr::null_mut(), ptr::null_mut(), 0));
     }
-    let mut cb: *mut c_void = ptr::null_mut();
-    let mut cdict: *mut c_void = ptr::null_mut();
+    let mut cb = ptr::null_mut();
+    let mut cdict = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let st = unsafe { sift_r3_p1_cdict_in(cx, dict.cast(), zlen, &mut cb, &mut cdict, &mut eb) };
     if st != SiftStatus::Ok {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(dict.cast()) };
+        unsafe { scope_free(dict) };
         return Err(err_from_buf(st, &eb));
     }
     if cdict.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(dict.cast()) };
+        unsafe { scope_free(dict) };
         return Ok((ptr::null_mut(), ptr::null_mut(), 0));
     }
     let (with_dict, plain, probe_raw) = zstd_probe(col, n, cdict);
@@ -425,7 +422,7 @@ fn zstd_for(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_r3_p1_cdict_disown(cb, cdict);
-        scope_free(dict.cast());
+        scope_free(dict);
     }
     Ok((ptr::null_mut(), ptr::null_mut(), 0))
 }

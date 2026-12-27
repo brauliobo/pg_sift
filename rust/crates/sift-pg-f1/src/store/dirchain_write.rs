@@ -583,18 +583,26 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
     root_out: *mut u32,
 ) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `segs` holds `n as usize` readable elements when non-null.
-    let seg_slice = unsafe { crate::guard::opt_slice(segs, n as usize) };
     // SAFETY: caller guarantees `parts` holds `nparts as usize` readable elements when non-null.
-    let part_slice = unsafe { crate::guard::opt_slice(parts, nparts as usize) };
+    let (seg_slice, part_slice) = unsafe {
+        (
+            crate::guard::opt_slice(segs, n as usize),
+            crate::guard::opt_slice(parts, nparts as usize),
+        )
+    };
     let (old_ref, old_leaves, old_inner, old_blocks, old_segs) = if !old.is_null() {
         // SAFETY: `old` is a valid `CSiftDirChain`.
         let oc = unsafe { &*old };
         // SAFETY: caller guarantees `oc.leaf` holds `oc.nleaves as usize` readable elements when non-null.
-        let ol = unsafe { crate::guard::opt_slice(oc.leaf, oc.nleaves as usize) };
         // SAFETY: caller guarantees `oc.inner` holds `oc.ninner as usize` readable elements when non-null.
-        let oi = unsafe { crate::guard::opt_slice(oc.inner, oc.ninner as usize) };
         // SAFETY: caller guarantees `oc.blocks` holds `oc.nblocks as usize` readable elements when non-null.
-        let ob = unsafe { crate::guard::opt_slice(oc.blocks, oc.nblocks as usize) };
+        let (ol, oi, ob) = unsafe {
+            (
+                crate::guard::opt_slice(oc.leaf, oc.nleaves as usize),
+                crate::guard::opt_slice(oc.inner, oc.ninner as usize),
+                crate::guard::opt_slice(oc.blocks, oc.nblocks as usize),
+            )
+        };
         let total_old: usize = ol.iter().map(|r| usize::from(r.n)).sum();
         // SAFETY: caller guarantees `oldsegs` holds `total_old` readable elements when non-null.
         let os = unsafe { crate::guard::opt_slice(oldsegs, total_old) };

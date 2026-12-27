@@ -397,10 +397,10 @@ pub fn dir_read_rs(
         }
         unsafe {
             if !chain.leaf.is_null() {
-                sift_host_free(chain.leaf.cast());
+                sift_host_free(chain.leaf);
             }
             if !chain.inner.is_null() {
-                sift_host_free(chain.inner.cast());
+                sift_host_free(chain.inner);
             }
         }
         partial = (n as u32) < chain.nall;
@@ -510,7 +510,7 @@ pub(crate) fn dir_reload_rs(
         }
         unsafe {
             if !(*fresh).chain.is_null() {
-                sift_host_free((*fresh).chain.cast());
+                sift_host_free((*fresh).chain);
             }
             (*fresh).chain = ptr::null_mut();
             (*fresh).nchain = 0;
@@ -550,7 +550,7 @@ pub fn meta_update_rs(
             )
         };
     }
-    let mut a = pg_leaf!(StoreCallback; p4: ptr::null_mut(), p3: ptr::null_mut(), p2: arg, p1: unsafe { meta_ptr(mp) }.cast(), p0: fn_cb as *mut c_void, n1: 0, n0: 10);
+    let mut a = pg_leaf!(StoreCallback; p2: arg, p1: unsafe { meta_ptr(mp) }, p0: fn_cb as *mut c_void, n1: 0, n0: 10);
     let st = unsafe { a.call(err) };
     if !st.is_ok() {
         let _ = xlog_abort(&mut xs, err);
@@ -572,6 +572,6 @@ pub fn meta_update_rs(
 }
 
 pub(crate) fn inval_mapping_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = pg_leaf!(StoreWal; p0: index.cast(), n0: 7, b1: true);
+    let mut a = pg_leaf!(StoreWal; p0: index, n0: 7, b1: true);
     unsafe { a.call(err) }
 }

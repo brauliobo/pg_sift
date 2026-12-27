@@ -132,9 +132,13 @@ pub unsafe fn sift_cf_set_i64_keys(
         return;
     }
     // SAFETY: caller guarantees `keys` holds `nn` readable i64s.
-    let key_s = unsafe { slice::from_raw_parts(keys, nn as usize) };
     // SAFETY: caller guarantees `set` holds `nset` readable i64s.
-    let set_s = unsafe { slice::from_raw_parts(set, nset as usize) };
+    let (key_s, set_s) = unsafe {
+        (
+            slice::from_raw_parts(keys, nn as usize),
+            slice::from_raw_parts(set, nset as usize),
+        )
+    };
     let live_s = if live.is_null() {
         None
     } else {

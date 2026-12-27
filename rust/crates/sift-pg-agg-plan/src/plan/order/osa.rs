@@ -394,10 +394,9 @@ pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
         let res: Result<(), SiftError> = (|| {
             let h = pg_alloc_cx(cx, size_of::<RsOsaHeld>(), align_of::<RsOsaHeld>(), true)?
                 .cast::<RsOsaHeld>();
-            let pairs: *mut HostBufFile =
-                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                    sift_host_buffile_create_temp(false, output, eb)
-                })?;
+            let pairs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_host_buffile_create_temp(false, output, eb)
+            })?;
             let rs = osa_ship_new_inner(nsid);
             let own = own_in_cx(cx, rs, drop_osa_ship_cb)?;
             let tc = ca::Type {
@@ -437,8 +436,7 @@ pub unsafe extern "C" fn agg_osa_put(
 ) -> bool {
     rs_out(|| {
         let info = ga_mode_info(ga)?;
-        let h = unsafe { &mut *info.arg2.cast::<RsOsaHeld>() };
-        let header = unsafe { (*buf).len };
+        let (h, header) = unsafe { (&mut *info.arg2.cast::<RsOsaHeld>(), (*buf).len) };
         let mut file = 0i32;
         let mut off = 0i64;
         let mut left = 0u64;

@@ -246,7 +246,7 @@ unsafe fn read_elem_col(
             } else {
                 sift_granule_point_strs(v, col, r16, n as u16, sout);
             }
-            sift_host_free(r16.cast());
+            sift_host_free(r16);
             return true;
         }
         let cl = clen.max(1) as usize;
@@ -257,7 +257,7 @@ unsafe fn read_elem_col(
             for i in 0..n {
                 *sout.add(i as usize) = *all.add(*r.add(i as usize) as usize);
             }
-            sift_host_free(all.cast());
+            sift_host_free(all);
         } else {
             let anull = host_alloc_bytes(cl, false).cast::<bool>();
             if kind == SIFT_CELL_INT {
@@ -268,7 +268,7 @@ unsafe fn read_elem_col(
                     *iout.add(i as usize) = *all.add(idx);
                     *isnull.add(i as usize) = *anull.add(idx);
                 }
-                sift_host_free(all.cast());
+                sift_host_free(all);
             } else {
                 let all = host_alloc_bytes(cl * size_of::<f64>(), false).cast::<f64>();
                 sift_granule_f8(v, col, all, anull);
@@ -277,9 +277,9 @@ unsafe fn read_elem_col(
                     *fout.add(i as usize) = *all.add(idx);
                     *isnull.add(i as usize) = *anull.add(idx);
                 }
-                sift_host_free(all.cast());
+                sift_host_free(all);
             }
-            sift_host_free(anull.cast());
+            sift_host_free(anull);
         }
         true
     }
@@ -437,9 +437,9 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             let mut emeas = [false; SIFT_PREAGG_MAX_MEAS];
             let mut edist = [false; SIFT_PREAGG_MAX_DIST];
             let mut eenum = false;
-            let mut erows: *mut u32 = ptr::null_mut();
+            let mut erows = ptr::null_mut();
             let mut nerows = 0u32;
-            let mut offsets: *const u32 = ptr::null();
+            let mut offsets = ptr::null();
             let mut offsets_len = 0u32;
             if elements && (cdr.ndims > 0 || cdr.nmeasures > 0) {
                 if !super::exec_read::delta_elem_layout_exec(

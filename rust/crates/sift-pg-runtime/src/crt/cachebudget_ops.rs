@@ -49,7 +49,7 @@ pub(crate) fn root_context(err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStat
     if !cur.is_null() {
         return Ok(cur);
     }
-    let mut root: *mut c_void = core::ptr::null_mut();
+    let mut root = core::ptr::null_mut();
     // SAFETY: creates `SiftBackendCacheContext` inside `SIFT_HOST_TRY`.
     check_status(unsafe { sift_r3_host_cache_create_root(&mut root, err) })?;
     CACHE.with(|c| c.borrow_mut().cache_root = root);
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
     {
         return st;
     }
-    let mut cx: *mut c_void = core::ptr::null_mut();
+    let mut cx = core::ptr::null_mut();
     // SAFETY: creates child context under `root` inside `SIFT_HOST_TRY`.
     crate::try_status!(unsafe { sift_r3_host_cache_create_child(root, name, &mut cx, err) });
     if let Err(st) = register_container(cx, err) {

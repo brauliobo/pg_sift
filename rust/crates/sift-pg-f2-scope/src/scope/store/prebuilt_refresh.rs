@@ -15,7 +15,7 @@ use sift_f2_wire::page::crc32c;
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{
-    SiftScopeDirtyC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePairMapC, StringInfoDataC,
+    SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePairMapC, StringInfoDataC,
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_diff, sift_rs_f2a_spm_free};
@@ -122,9 +122,13 @@ unsafe fn sift_pg_v3_validate_compat(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     *then_out = ptr::null_mut();
-    let store = unsafe { &*store_ptr.cast::<super::cfg_structs::CF2Store>() };
-    let cfg = unsafe { &mut *cfg_ptr.cast::<CScopeCfgFull>() };
-    let old = unsafe { &*old_ptr.cast::<SiftScopeMetaC>() };
+    let (store, cfg, old) = unsafe {
+        (
+            &*store_ptr.cast::<super::cfg_structs::CF2Store>(),
+            &mut *cfg_ptr.cast::<CScopeCfgFull>(),
+            &*old_ptr.cast::<SiftScopeMetaC>(),
+        )
+    };
     let ok = old.hdr.schema_hash == u64::from(unsafe { (*store.schema).hash })
         && unsafe { super::scope_open_rt::sift_f2s_base_bins_match(cfg, old) }
         && unsafe {
@@ -153,7 +157,7 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut st_ptr: *mut c_void = ptr::null_mut();
+    let mut st_ptr = ptr::null_mut();
     crate::try_status!(unsafe { super::absorb_rt::sift_pg_f2_store_open(rel, &mut st_ptr, err) });
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     let ns = unsafe { sift_f2b_hook_cfg_nscopes(st_ptr) };
@@ -465,7 +469,7 @@ unsafe fn fast_flip_write(
                 err,
             )
         };
-        unsafe { sift_host_free(hlz4.data.cast()) };
+        unsafe { sift_host_free(hlz4.data) };
         if rs != SiftStatus::Ok {
             return Err(rs);
         }
@@ -488,17 +492,17 @@ unsafe fn fast_flip_write(
     };
     match did_inplace {
         Ok(true) => {
-            unsafe { sift_host_free(hlz4.data.cast()) };
+            unsafe { sift_host_free(hlz4.data) };
             return Ok(true);
         }
         Err(st) => {
-            unsafe { sift_host_free(hlz4.data.cast()) };
+            unsafe { sift_host_free(hlz4.data) };
             return Err(st);
         }
         Ok(false) => {}
     }
     let mut spans = vec![CFlipSpan::default(); 2 * usize::from(SIFT_SCOPE_CTREE_MAX_CHUNKS) + 5];
-    let mut pfx_data: *mut u8 = ptr::null_mut();
+    let mut pfx_data = ptr::null_mut();
     let (mut mend, mut pos) = (0u64, 0u64);
     let mut nfl = 0i32;
     let mut plan_ok = false;
@@ -518,7 +522,7 @@ unsafe fn fast_flip_write(
         })
     };
     if rs != SiftStatus::Ok || !plan_ok {
-        unsafe { sift_host_free(hlz4.data.cast()) };
+        unsafe { sift_host_free(hlz4.data) };
         return if rs != SiftStatus::Ok {
             Err(rs)
         } else {
@@ -566,9 +570,9 @@ unsafe fn fast_flip_write(
     }
     unsafe {
         if !pfx_data.is_null() {
-            sift_host_free(pfx_data.cast());
+            sift_host_free(pfx_data);
         }
-        sift_host_free(hlz4.data.cast());
+        sift_host_free(hlz4.data);
     }
     if rs != SiftStatus::Ok {
         Err(rs)
@@ -600,7 +604,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         sift_pg_refreshes_inc(3);
         return unsafe { sift_pg_v3_build_one(heap, rel, store, base_ptr, mr, snap, ref_out, err) };
     }
-    let mut then_pm: *mut SiftScopePairMapC = ptr::null_mut();
+    let mut then_pm = ptr::null_mut();
     let rs = unsafe {
         sift_pg_v3_validate_compat(
             heap,
@@ -626,7 +630,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         sift_pg_refreshes_inc(3);
         return unsafe { sift_pg_v3_build_one(heap, rel, store, base_ptr, mr, snap, ref_out, err) };
     }
-    let mut mem_p: *mut super::mem_replace::CSiftF2Mem = ptr::null_mut();
+    let mut mem_p = ptr::null_mut();
     let rs = unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             sift_rs_f2b_mem_open(heap, rel, store, (&raw const cfg).cast(), true, &mut mem_p)
@@ -638,8 +642,8 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         return rs;
     }
     cfg.mem = mem_p.cast();
-    let mut km: *mut c_void = ptr::null_mut();
-    let mut pm: *mut SiftScopePairMapC = ptr::null_mut();
+    let mut km = ptr::null_mut();
+    let mut pm = ptr::null_mut();
     let mut rs =
         unsafe { sift_rs_f2b_key_map(heap, rel.cast(), cfg.spec.cast(), true, &mut km, err) };
     if rs == SiftStatus::Ok {
@@ -656,7 +660,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             )
         };
     }
-    let mut dirty: *mut SiftScopeDirtyC = ptr::null_mut();
+    let mut dirty = ptr::null_mut();
     let mut nd = 0u32;
     if rs == SiftStatus::Ok {
         rs = unsafe { sift_rs_f2a_spm_diff(then_pm, pm, &mut dirty, &mut nd, err) };
@@ -674,7 +678,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         let keys = unsafe { crate::f2::scope::store::common::host_alloc_cur(nn * 8, false, err) }
             .cast::<i64>();
         if keys.is_null() {
-            unsafe { sift_host_free(dirty.cast()) };
+            unsafe { sift_host_free(dirty) };
             let _ = unsafe { sift_rs_f2a_spm_free(then_pm, err) };
             let _ = unsafe { sift_rs_f2a_scope_meta_close(&mut old, err) };
             return SiftStatus::ErrOom;
@@ -694,7 +698,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         }
     }
     if !dirty.is_null() {
-        unsafe { sift_host_free(dirty.cast()) };
+        unsafe { sift_host_free(dirty) };
     }
     let mut sref = CSiftManifestScopeRef::default();
     let mut patched = false;

@@ -55,9 +55,13 @@ unsafe extern "C" fn test_emit_post_cb(
     let tl = (len.max(0) as usize).min(255);
     unsafe { ptr::copy_nonoverlapping(term.cast::<u8>(), tbuf.as_mut_ptr(), tl) };
     tbuf[tl] = 0;
-    let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
-    let ts = unsafe { opt_slice(tfs, n.max(0) as usize) };
-    let ds = unsafe { opt_slice(dls, n.max(0) as usize) };
+    let (ks, ts, ds) = unsafe {
+        (
+            opt_slice(keys, n.max(0) as usize),
+            opt_slice(tfs, n.max(0) as usize),
+            opt_slice(dls, n.max(0) as usize),
+        )
+    };
     const TEST_EMIT_POST_CB_KINDS: [u8; 5] = [COL_I64, COL_CSTR, COL_RAW, COL_I32, COL_I32];
     let nulls = [false; 5];
     for i in 0..ks.len() {

@@ -54,10 +54,10 @@ impl RunWriter {
     fn begin(set: *mut CSortRunSet, err: *mut SiftErrBuf) -> Result<Self, SiftStatus> {
         // SAFETY: `set` is valid.
         let cxt = unsafe { (*set).cxt };
-        let mut file: *mut c_void = core::ptr::null_mut();
+        let mut file = core::ptr::null_mut();
         // SAFETY: creates temp BufFile in `cxt` inside `SIFT_HOST_TRY`.
         check_status(unsafe { sift_r3_host_srun_buffile_create(cxt, &mut file, err) })?;
-        let mut blk_raw: *mut c_void = core::ptr::null_mut();
+        let mut blk_raw = core::ptr::null_mut();
         // SAFETY: allocates BLCKSZ page buffer in `cxt`.
         let st = unsafe { sift_r3_host_srun_alloc_in(cxt, BLCKSZ, &mut blk_raw, err) };
         if st != SiftStatus::Ok {
@@ -66,7 +66,7 @@ impl RunWriter {
             return Err(st);
         }
         let capfence = 16u32;
-        let mut fence_raw: *mut c_void = core::ptr::null_mut();
+        let mut fence_raw = core::ptr::null_mut();
         // SAFETY: allocates initial fence array in `cxt`.
         let st = unsafe {
             sift_r3_host_srun_alloc_in(
@@ -118,7 +118,7 @@ impl RunWriter {
         if self.used == 0 {
             if self.run.nblocks == self.capfence {
                 let next_cap = self.capfence * 2;
-                let mut grown: *mut c_void = core::ptr::null_mut();
+                let mut grown = core::ptr::null_mut();
                 // SAFETY: grows fence array in `cxt` inside `SIFT_HOST_TRY`.
                 st_try!(unsafe {
                     sift_r3_host_srun_repalloc_huge(
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_init(
     cxt: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut blk: *mut c_void = core::ptr::null_mut();
+    let mut blk = core::ptr::null_mut();
     // SAFETY: allocates `BLCKSZ` cursor buffer in `cxt`.
     st_try!(unsafe { sift_r3_host_srun_alloc_in(cxt, BLCKSZ, &mut blk, err) });
     // SAFETY: `c` is valid writable `SiftSortRunCur`.
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_chunk(
     out_rec: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rec: *const c_void = core::ptr::null();
+    let mut rec = core::ptr::null();
     // SAFETY: peeks current record.
     st_try!(unsafe { sift_rs_r3_srun_cur_peek(c, &mut rec, err) });
     if rec.is_null() {
@@ -358,7 +358,7 @@ fn merge_last(s: *mut CSortRunSet, err: *mut SiftErrBuf) -> SiftStatus {
         return st;
     }
 
-    let mut old_owner: *mut c_void = core::ptr::null_mut();
+    let mut old_owner = core::ptr::null_mut();
     // SAFETY: switches `CurrentResourceOwner` to `s->resowner`.
     let st =
         unsafe { sift_r3_host_srun_resowner_enter(&raw mut (*s).resowner, &mut old_owner, err) };
@@ -379,8 +379,8 @@ fn merge_last(s: *mut CSortRunSet, err: *mut SiftErrBuf) -> SiftStatus {
             w.abort();
             return Err(st_p);
         }
-        let mut ra: *const c_void = core::ptr::null();
-        let mut rb: *const c_void = core::ptr::null();
+        let mut ra = core::ptr::null();
+        let mut rb = core::ptr::null();
         // SAFETY: peeks initial records.
         let st_a = unsafe { sift_rs_r3_srun_cur_peek(&mut ca, &mut ra, err) };
         if st_a != SiftStatus::Ok {
@@ -464,7 +464,7 @@ pub unsafe extern "C" fn sift_rs_r3_srun_add(
     unsafe {
         if (*s).nruns == (*s).capruns {
             let next_cap = ((*s).capruns * 2).max(8);
-            let mut grown: *mut c_void = core::ptr::null_mut();
+            let mut grown = core::ptr::null_mut();
             st_try!(sift_r3_host_srun_repalloc_huge(
                 (*s).cxt,
                 (*s).runs.cast::<c_void>(),
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_rs_r3_srun_add(
         }
     }
 
-    let mut old_owner: *mut c_void = core::ptr::null_mut();
+    let mut old_owner = core::ptr::null_mut();
     // SAFETY: switches `CurrentResourceOwner`.
     crate::try_status!(unsafe {
         sift_r3_host_srun_resowner_enter(&raw mut (*s).resowner, &mut old_owner, err)
@@ -592,7 +592,7 @@ pub unsafe extern "C" fn sift_rs_r3_srun_range(
         unsafe { sift_srun_cur_seek(&mut c, r_ptr, lo) };
         let res = (|| -> SiftStatus {
             loop {
-                let mut rec: *const c_void = core::ptr::null();
+                let mut rec = core::ptr::null();
                 // SAFETY: peeks record.
                 st_try!(unsafe { sift_rs_r3_srun_cur_peek(&mut c, &mut rec, err) });
                 if rec.is_null() {
@@ -608,7 +608,7 @@ pub unsafe extern "C" fn sift_rs_r3_srun_range(
                     unsafe {
                         if *n == *cap {
                             let next_cap = (*cap * 2).max(16);
-                            let mut grown: *mut c_void = core::ptr::null_mut();
+                            let mut grown = core::ptr::null_mut();
                             let bytes = (next_cap as usize) * (recsz as usize);
                             st_try!(if (*out).is_null() {
                                 sift_r3_host_srun_alloc_in(cxt, bytes, &mut grown, err)

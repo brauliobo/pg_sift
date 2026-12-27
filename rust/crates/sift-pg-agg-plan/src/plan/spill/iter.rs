@@ -229,7 +229,7 @@ impl RsGroupSpillIter {
         check_status(self.flush_and_drop(
             sp.shape,
             put_cb,
-            (&mut pa as *mut PutArg).cast(),
+            (&raw mut pa).cast(),
             &pa.status as *const SiftStatus,
             err,
         ))?;
@@ -264,7 +264,7 @@ impl RsGroupSpillIter {
             pending: false,
         });
         let run_ptr: *mut SortRun = &mut *run;
-        let mut bs: *mut c_void = ptr::null_mut();
+        let mut bs = ptr::null_mut();
         // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
         st_try!(unsafe {
             sift_r3_bsort_begin_raw(
@@ -286,7 +286,7 @@ impl RsGroupSpillIter {
         self.flush_and_drop(
             sp.shape,
             sort_put_cb,
-            (&mut spa as *mut SortPutArg).cast(),
+            (&raw mut spa).cast(),
             &spa.status as *const SiftStatus,
             err,
         )
@@ -419,7 +419,7 @@ impl RsGroupSpillIter {
         }
         if !m.ext_copy.is_null() {
             // SAFETY: `ext_copy` was PG-allocated by `sift_rec_merge*`.
-            unsafe { sift_host_free(m.ext_copy.cast()) };
+            unsafe { sift_host_free(m.ext_copy) };
         }
         if let Some(st) = res_err {
             return Err(st);
@@ -502,7 +502,7 @@ impl RsGroupSpillIter {
         }
         if !m.ext_copy.is_null() {
             // SAFETY: `ext_copy` was PG-allocated by `sift_rec_merge`.
-            unsafe { sift_host_free(m.ext_copy.cast()) };
+            unsafe { sift_host_free(m.ext_copy) };
         }
         if let Some(st) = res_err {
             return Err(st);
@@ -699,7 +699,7 @@ impl RsGroupSpillIter {
                 }
             }
         } else {
-            let mut index: *mut HostBufFile = ptr::null_mut();
+            let mut index = ptr::null_mut();
             let mut next = SpillChunk {
                 fn_: tail_fn,
                 len: 0,
@@ -741,7 +741,7 @@ impl RsGroupSpillIter {
                 let st = unsafe {
                     sift_host_buffile_read_exact(
                         shared_f,
-                        (&mut next as *mut SpillChunk).cast::<u8>(),
+                        (&raw mut next).cast::<u8>(),
                         size_of::<SpillChunk>(),
                         err,
                     )
@@ -847,7 +847,7 @@ impl RsGroupSpillIter {
         }
         if !m.ext_copy.is_null() {
             // SAFETY: `ext_copy` was PG-allocated by `sift_rec_merge`.
-            unsafe { sift_host_free(m.ext_copy.cast()) };
+            unsafe { sift_host_free(m.ext_copy) };
         }
         if let Some(st) = res_err {
             return Err(st);

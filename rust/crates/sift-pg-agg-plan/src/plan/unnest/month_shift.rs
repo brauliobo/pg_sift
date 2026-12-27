@@ -276,7 +276,7 @@ fn match_month_expr(
         let mut ir = requests::Datum::default();
         ir.i32s[0] = 7;
         ir.u64s[0] = ivi.u64s[0];
-        ir.arg0 = (const_iv as *mut CPgInterval).cast();
+        ir.arg0 = core::ptr::from_mut(const_iv).cast();
         ir.execute()?;
         let iv_ok = if check_iv_bound {
             // SAFETY: `const_iv` is valid.

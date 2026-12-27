@@ -206,7 +206,7 @@ unsafe fn fill_exceptions_impl(
             }
             return ptr::null_mut();
         }
-        let mut raises: *mut u64 = ptr::null_mut();
+        let mut raises = ptr::null_mut();
         for i in 0..n {
             let r = off + i;
             if !is_exception(cv, r) || ((*mask.add(i >> 6) >> (i & 63)) & 1) == 0 {

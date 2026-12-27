@@ -97,7 +97,7 @@ pub(crate) unsafe fn regrow_in(cx: *mut HostMemCtx, p: *mut c_void, new_bytes: u
 /// # Safety
 /// `p` must be null or a valid PG `palloc` pointer.
 #[inline]
-pub(crate) unsafe fn pfree(p: *mut c_void) {
+pub(crate) unsafe fn pfree<T>(p: *mut T) {
     if !p.is_null() {
         // SAFETY: `p` is non-null and owned by PG `MemoryContext`.
         unsafe { sift_host_free(p) };
@@ -321,7 +321,7 @@ pub(crate) unsafe fn ensure_key_excl(
     let st = unsafe { cube::scube_init_inner(&mut (*p).all, shape, err) };
     if !st.is_ok() {
         // SAFETY: frees `p`.
-        unsafe { pfree(p.cast::<c_void>()) };
+        unsafe { pfree(p) };
         return st;
     }
     // SAFETY: initializes month/day tables and stores `*ex`.
@@ -837,8 +837,8 @@ pub(crate) unsafe fn bytes_view(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut core::ffi::c_char, *const core::ffi::c_char), SiftStatus> {
-    let mut owned: *mut core::ffi::c_char = ptr::null_mut();
-    let mut bytes: *const core::ffi::c_char = ptr::null();
+    let mut owned = ptr::null_mut();
+    let mut bytes = ptr::null();
     // SAFETY: guarded section byte view.
     let st = unsafe { abi::sift_f2a_bytes_view(sec, off, len, &mut owned, &mut bytes, err) };
     if st.is_ok() {

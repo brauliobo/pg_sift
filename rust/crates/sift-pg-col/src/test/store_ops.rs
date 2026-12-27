@@ -212,7 +212,7 @@ pub(super) fn run_store_alloc_cache(
             let mut c_b1: bool = false;
             let mut c_d0: f64 = 0.0;
             let mut c_i1: i64 = 0;
-            let mut c_p2: *mut c_void = ptr::null_mut();
+            let mut c_p2 = ptr::null_mut();
             let r = unsafe {
                 pg_leaf!(
                     testing::sift_cm_test_source_stats,
@@ -240,7 +240,7 @@ pub(super) fn run_store_alloc_cache(
             let mut c_b1: bool = false;
             let mut c_d0: f64 = 0.0;
             let mut c_i1: i64 = 0;
-            let mut c_p2: *mut c_void = ptr::null_mut();
+            let mut c_p2 = ptr::null_mut();
             let r = (|| -> Result<(), SiftError> {
                 unsafe {
                     pg_leaf!(
@@ -355,8 +355,7 @@ pub(super) fn run_part_op(
                         ),
                     });
                 }
-                let pk = unsafe { *parts.add(k as usize) };
-                let pf = unsafe { *parts.add(from as usize) };
+                let (pk, pf) = unsafe { (*parts.add(k as usize), *parts.add(from as usize)) };
                 let entry = unsafe { *segs.add(pk.first as usize) };
                 let mut lo = [0u8; 40];
                 if same {

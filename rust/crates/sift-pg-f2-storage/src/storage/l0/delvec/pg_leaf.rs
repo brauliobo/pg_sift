@@ -432,7 +432,7 @@ unsafe fn dv_folds_flush(
         let gen_idx = GenIdxGuard(r.p[0]);
         let mut updated: Vec<CPartDesc> = Vec::with_capacity(folds.len());
         let mut streams: Vec<CDvStream> = Vec::with_capacity(folds.len());
-        let mut release: *mut CExtent = ptr::null_mut();
+        let mut release = ptr::null_mut();
         let mut nrel: c_int = 0;
         for f in folds.iter() {
             let mut fr = SiftF2DuReq::default()
@@ -487,17 +487,17 @@ unsafe fn dv_folds_flush(
                 ug.armed = false;
             }
             if !release.is_null() {
-                unsafe { sift_host_free(release.cast()) };
+                unsafe { sift_host_free(release) };
             }
             commit_res?;
         } else if !release.is_null() {
-            unsafe { sift_host_free(release.cast()) };
+            unsafe { sift_host_free(release) };
         }
         Ok(cnt)
     })();
     for f in folds.drain(..) {
         if !f.stream.bytes.is_null() {
-            unsafe { sift_host_free(f.stream.bytes.cast()) };
+            unsafe { sift_host_free(f.stream.bytes) };
         }
     }
     res
@@ -514,10 +514,9 @@ unsafe fn dv_fold_prepare(
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch(scratch) };
     let res = (|| -> Result<DvFold, SiftError> {
-        let part: *mut c_void =
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_r3_part_open_desc(rel, d, part_id as u32, output, eb)
-            })?;
+        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_r3_part_open_desc(rel, d, part_id as u32, output, eb)
+        })?;
         let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
         unsafe { du_op_res(1, &mut gr)? };
         let dir = gr.p[1].cast::<CGranuleDesc>();
@@ -560,7 +559,7 @@ unsafe fn dv_fold_prepare(
         }
         unsafe { sift_r3_mcxt_switch(held) };
         let mut len: u32 = 0;
-        let mut bytes: *mut core::ffi::c_char = ptr::null_mut();
+        let mut bytes = ptr::null_mut();
         let fin_res = unsafe { sift_r3_dvb_finish(builder, &mut len, &mut bytes) };
         builder = ptr::null_mut();
         let _ = builder;
@@ -642,7 +641,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             {
                 if !unsafe { maint_step_can_write_est(budget, bytes, folds.len() == 1) } {
                     if !next.stream.bytes.is_null() {
-                        unsafe { sift_host_free(next.stream.bytes.cast()) };
+                        unsafe { sift_host_free(next.stream.bytes) };
                     }
                     break;
                 }
@@ -659,7 +658,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
         } else {
             for f in folds.drain(..) {
                 if !f.stream.bytes.is_null() {
-                    unsafe { sift_host_free(f.stream.bytes.cast()) };
+                    unsafe { sift_host_free(f.stream.bytes) };
                 }
             }
         }

@@ -238,7 +238,7 @@ unsafe fn rewrite_node_refs_buf(
         let st = unsafe { si_append(ptr::from_mut(&mut blk).cast::<c_void>(), tail, err) };
         if !st.is_ok() {
             // SAFETY: frees buffer on failure.
-            unsafe { pfree(blk.data.cast::<c_void>()) };
+            unsafe { pfree(blk.data) };
             return st;
         }
     }
@@ -246,7 +246,7 @@ unsafe fn rewrite_node_refs_buf(
     let st = unsafe { finish_node_refs(nr, &blk, old_len, err) };
     if !st.is_ok() {
         // SAFETY: frees buffer on failure.
-        unsafe { pfree(blk.data.cast::<c_void>()) };
+        unsafe { pfree(blk.data) };
     }
     st
 }
@@ -262,7 +262,7 @@ unsafe fn encode_refs_si(
     let st = unsafe { sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs, err) };
     if !st.is_ok() {
         // SAFETY: frees buffer on failure.
-        unsafe { pfree(blk.data.cast::<c_void>()) };
+        unsafe { pfree(blk.data) };
         return Err(st);
     }
     Ok(blk)
@@ -347,7 +347,7 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
         };
         if !st.is_ok() {
             // SAFETY: frees buffer on failure.
-            unsafe { pfree(blk.data.cast::<c_void>()) };
+            unsafe { pfree(blk.data) };
             return st;
         }
     }
@@ -355,7 +355,7 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
     let st = unsafe { finish_node_refs(nrr, &blk, old_len, err) };
     if !st.is_ok() {
         // SAFETY: frees buffer on failure.
-        unsafe { pfree(blk.data.cast::<c_void>()) };
+        unsafe { pfree(blk.data) };
     }
     st
 }
@@ -448,7 +448,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
         // SAFETY: emits L1 node directly to stream.
         let res = unsafe { sift_rs_f2a_emit_stream_l1_node(st, &nr, err) };
         // SAFETY: frees rewritten block if allocated.
-        unsafe { pfree(nr.block.cast_mut().cast::<c_void>()) };
+        unsafe { pfree(nr.block.cast_mut()) };
         crate::try_status!(res);
     }
     let mut rec = MaybeUninit::<SiftKeyRecC>::zeroed();

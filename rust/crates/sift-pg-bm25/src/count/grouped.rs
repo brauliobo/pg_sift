@@ -57,9 +57,9 @@ unsafe fn group_counts_add(
         if gc.ngroups == gc.cap {
             let new_cap = if gc.cap == 0 { 64 } else { gc.cap * 2 };
             let new_htcap = if gc.htcap == 0 { 128 } else { gc.htcap * 2 };
-            let mut nkeys_p: *mut c_void = ptr::null_mut();
-            let mut nnull_p: *mut c_void = ptr::null_mut();
-            let mut ncnt_p: *mut c_void = ptr::null_mut();
+            let mut nkeys_p = ptr::null_mut();
+            let mut nnull_p = ptr::null_mut();
+            let mut ncnt_p = ptr::null_mut();
             if gc.cap == 0 {
                 for (dst, sz) in [
                     (&raw mut nkeys_p, (new_cap as usize) * nk * size_of::<i64>()),
@@ -92,7 +92,7 @@ unsafe fn group_counts_add(
             gc.keys = nkeys_p.cast();
             gc.nulls = nnull_p.cast();
             gc.counts = ncnt_p.cast();
-            let mut nslots: *mut c_void = ptr::null_mut();
+            let mut nslots = ptr::null_mut();
             status_ok(pg_alloc(
                 ptr::null_mut(),
                 (new_htcap as usize) * size_of::<u32>(),
@@ -111,7 +111,7 @@ unsafe fn group_counts_add(
                 }
                 *slots.add(h as usize) = (i + 1) as u32;
             }
-            pg_pfree(gc.slots.cast());
+            pg_pfree(gc.slots);
             gc.slots = slots;
             gc.cap = new_cap;
             gc.htcap = new_htcap;
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
             return SiftStatus::Ok;
         }
         // Fallback path with phrase rechecks or tidbridge
-        let mut tmpcx: *mut c_void = ptr::null_mut();
+        let mut tmpcx = ptr::null_mut();
         let st = pg_mcxt_create(
             pg_mcxt_current(),
             c"sift group count".as_ptr(),
@@ -579,7 +579,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
                             pm.blk,
                             (wd * 64 + m.trailing_zeros() as usize + 1) as u16,
                         );
-                        let mut doc: *mut c_void = ptr::null_mut();
+                        let mut doc = ptr::null_mut();
                         let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
                         let mut nm = 0u8;
                         let mut ok = false;

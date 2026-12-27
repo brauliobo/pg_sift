@@ -475,7 +475,7 @@ unsafe fn open_list_merge_sources(
             if !sift_merge_gran_clean(
                 index,
                 r,
-                (src as *const crate::shared::CSiftCompactLineageSrc).cast(),
+                core::ptr::from_ref(src).cast(),
                 lgmap,
                 g,
                 *src_gran_base.add(si as usize),

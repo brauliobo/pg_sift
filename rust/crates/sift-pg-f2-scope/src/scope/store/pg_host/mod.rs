@@ -141,7 +141,7 @@ pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     let pb = match unsafe { pg_alloc_copy(b, err) } {
         Ok(p) => p,
         Err(st) => {
-            unsafe { crate::c_host::sift_host_free(pa.cast()) };
+            unsafe { crate::c_host::sift_host_free(pa) };
             return st;
         }
     };
@@ -181,7 +181,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     unsafe { *out = ptr::null_mut() };
     let mut a_i1: i64 = 0;
     let mut a_i2: i64 = 0;
-    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_p3 = core::ptr::null_mut();
     let mut a_u1: u64 = 0;
     crate::try_status!(unsafe {
         match sub {
@@ -231,7 +231,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
 pub(crate) unsafe fn pg_copy_val<T>(val: &T, dst: *mut c_void) {
     unsafe {
         ptr::copy_nonoverlapping(
-            (val as *const T).cast::<u8>(),
+            core::ptr::from_ref(val).cast::<u8>(),
             dst.cast::<u8>(),
             core::mem::size_of::<T>(),
         );
@@ -265,7 +265,7 @@ pub(crate) unsafe fn pg_mcxt_enter(
     name: *const core::ffi::c_char,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
-    let mut scx: *mut c_void = ptr::null_mut();
+    let mut scx = ptr::null_mut();
     crate::check_status(unsafe {
         phase_stats::sift_pg_mcxt_create(parent, name, false, &mut scx, err)
     })?;

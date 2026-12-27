@@ -386,7 +386,7 @@ pub(super) fn set_cell(
             *(*rb.s.add(c)).add(idx) = ptr::null();
             *(*rb.slen.add(c)).add(idx) = 0;
         } else {
-            let mut dst: *const c_char = ptr::null();
+            let mut dst = ptr::null();
             sift_r3_rb_str_arena_copy(rb.strs.as_mut_ptr().cast(), cell.s, cell.slen, &mut dst)?;
             *(*rb.s.add(c)).add(idx) = dst;
             *(*rb.slen.add(c)).add(idx) = cell.slen;
@@ -444,7 +444,7 @@ pub(super) fn row_begin(
         if !key.is_null() {
             ptr::copy_nonoverlapping(key, (*rb.keys.add(n)).as_mut_ptr(), SIFT_BOUND_BYTES);
         } else {
-            ptr::write_bytes((*rb.keys.add(n)).as_mut_ptr(), 0, SIFT_BOUND_BYTES);
+            (*rb.keys.add(n)).fill(0);
         }
     }
     Ok(())

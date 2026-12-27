@@ -6,7 +6,7 @@ use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::hash::fmix64;
 
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::abi::vec::{sift_host_alloc_huge, write_err_buf};
 use crate::c_host::{
@@ -35,12 +35,12 @@ unsafe fn rows_of(
         let nkeys = (*spec).nkeys;
         let nvec = sift_r3_rw_spec_nvec(spec.cast());
         let nslots = nkeys + nvec;
-        let mut rs_void: *mut c_void = ptr::null_mut();
-        let mut cx: *mut c_void = ptr::null_mut();
-        let mut slot_p: *mut c_void = ptr::null_mut();
-        let mut input_p: *mut c_void = ptr::null_mut();
-        let mut keyvec_p: *mut c_void = ptr::null_mut();
-        let mut argvec_p: *mut c_void = ptr::null_mut();
+        let mut rs_void = ptr::null_mut();
+        let mut cx = ptr::null_mut();
+        let mut slot_p = ptr::null_mut();
+        let mut input_p = ptr::null_mut();
+        let mut keyvec_p = ptr::null_mut();
+        let mut argvec_p = ptr::null_mut();
         crate::leaf::spill_stream::sift_r3_rw_alloc_rows(
             g.cast(),
             core::mem::size_of::<AggRows>(),
@@ -79,7 +79,7 @@ unsafe fn rows_of(
         crate::leaf::spill_stream::sift_r3_rw_hbytes_init(cx, (&raw mut (*rs).in_buf).cast())?;
         for i in 0..nslots {
             let sl = &mut *(*rs).slot.add(i as usize);
-            let mut data_p: *mut u8 = ptr::null_mut();
+            let mut data_p = ptr::null_mut();
             crate::leaf::spill_stream::sift_r3_rw_init_slot(
                 cx,
                 VEC_BYTES,
@@ -179,7 +179,7 @@ unsafe fn row_write(
     unsafe {
         if (*rs).out[part].file.is_null() {
             let old = crate::shared::externs::sift_cpg_mcxt_switch((*rs).cx.cast());
-            let mut f: *mut HostBufFile = ptr::null_mut();
+            let mut f = ptr::null_mut();
             let st = sift_host_buffile_create_temp(false, &mut f, err);
             let stg = if st == SiftStatus::Ok {
                 sift_host_alloc_huge((*rs).cx.cast(), (*rs).stage_bytes as usize, 0, false, err)
@@ -434,7 +434,7 @@ pub(crate) unsafe fn native_group_freeze(
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         crate::leaf::grp_compact::group_sets_unfold_rs(g)?;
-        let mut rs: *mut AggRows = ptr::null_mut();
+        let mut rs = ptr::null_mut();
         rows_of(g, &mut rs)?;
         let nsets = (*g).nsets;
         for s in 0..nsets {

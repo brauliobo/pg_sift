@@ -185,7 +185,7 @@ unsafe fn spill_l2_months(
         *bytes_out = head_len + ntotal * 2 * 4 + (cubes.len as usize);
     }
     // SAFETY: frees StringInfo buffer.
-    unsafe { pfree(cubes.data.cast::<c_void>()) };
+    unsafe { pfree(cubes.data) };
     status
 }
 
@@ -735,7 +735,7 @@ pub(super) unsafe fn fold_months_leaves(
             sift_scope_month_start(mo)
         };
         if !only_oob || !sift_day_time_ok(ms) {
-            let mut slot: *mut SiftScopeCubeAccC = ptr::null_mut();
+            let mut slot = ptr::null_mut();
             // SAFETY: fetches/creates month slot and merges leaves.
             crate::try_status!(unsafe { sift_rs_f2a_smonth_get(dst, mo, l1_sh, &mut slot, err) });
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

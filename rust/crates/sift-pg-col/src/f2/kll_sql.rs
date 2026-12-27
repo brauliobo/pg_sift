@@ -157,19 +157,19 @@ ok && (empty || unsafe { sift_kll_quantiles(&sk, ps, np, out_vals) });
     }
 
     // Exact fallback via SPI `percentile_disc`
-    let mut qcol: *const c_char = ptr::null();
+    let mut qcol = ptr::null();
     // SAFETY: quotes column identifier via PG `quote_identifier`.
     unsafe { sift_r3_kll_sql_quote_ident(target.colname, &mut qcol) }?;
     // SAFETY: `qcol` is a NUL-terminated C string.
     let qcol_s = unsafe { CStr::from_ptr(qcol) }.to_string_lossy();
 
-    let mut qrel: *mut c_char = ptr::null_mut();
+    let mut qrel = ptr::null_mut();
     // SAFETY: checks heap existence and builds qualified table name.
     unsafe { sift_r3_kll_sql_heap_qualname(target.heap, &mut qrel) }?;
     // SAFETY: `qrel` is a palloc'd NUL-terminated C string.
     let qrel_s = unsafe { CStr::from_ptr(qrel).to_string_lossy().into_owned() };
     // SAFETY: frees `qrel`.
-    unsafe { sift_host_free(qrel.cast()) };
+    unsafe { sift_host_free(qrel) };
 
     let where_s = if where_sql.is_null() {
         "true".to_owned()

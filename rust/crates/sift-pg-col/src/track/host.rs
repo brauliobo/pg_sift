@@ -39,7 +39,7 @@ pub unsafe fn sift_r3_th_direct_parents(
     *out_oids = ptr::null_mut();
     *out_n = 0;
     let mut c_i0: i64 = 0;
-    let mut c_p0: *mut c_void = ptr::null_mut();
+    let mut c_p0 = ptr::null_mut();
     let st =
         unsafe { access::sift_cm_th_direct_parents(u64::from(relid), &mut c_p0, &mut c_i0, err) };
     if st == SiftStatus::Ok {
@@ -59,7 +59,7 @@ unsafe fn th_list_to_ptr_array(
         *out_n = 0;
     }
     let mut c_i0: i64 = 0;
-    let mut c_p1: *mut c_void = ptr::null_mut();
+    let mut c_p1 = ptr::null_mut();
     let st =
         unsafe { access::sift_cm_th_list_to_ptr_array(list.cast_mut(), &mut c_p1, &mut c_i0, err) };
     if st == SiftStatus::Ok {
@@ -187,7 +187,7 @@ pub unsafe fn sift_r3_th_may_make_heap_check(
         return SiftStatus::Ok;
     }
     let mut cc_i2: i64 = 0;
-    let mut cc_p0: *mut c_void = ptr::null_mut();
+    let mut cc_p0 = ptr::null_mut();
     // ShareRowExclusiveLock
     let st =
         unsafe { access::sift_cm_lock_conflicts(u64::from(hoid), 6, &mut cc_p0, &mut cc_i2, err) };

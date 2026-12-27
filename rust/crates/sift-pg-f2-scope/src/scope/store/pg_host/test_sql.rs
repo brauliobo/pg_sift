@@ -371,14 +371,14 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 for i in 1..12 {
                     v[i + 2] = s[i] as usize;
                 }
-                crate::c_host::sift_host_free(json_buf.cast());
+                crate::c_host::sift_host_free(json_buf);
                 datum_op(fcinfo, 8, v.as_ptr().cast(), nulls.as_ptr().cast(), 0, 0)
             }
         }
         5 => {
             let oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
             let part_id = unsafe { arg_i64(fcinfo, 4, 1) as u64 };
-            let mut oa_p0: *mut c_void = core::ptr::null_mut();
+            let mut oa_p0 = core::ptr::null_mut();
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     super::pg_storage::sift_f2s_pg_relation_open(u64::from(oid), &raw mut oa_p0, eb)
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 unsafe { raise_err(TEST_INTERNAL_ERROR, c"nparts out of range".as_ptr()) };
             }
             let cur_cx = unsafe { super::pg_reads::sift_f2s_pg_current_memory_context() };
-            let mut cx: *mut c_void = ptr::null_mut();
+            let mut cx = ptr::null_mut();
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     sift_pg_mcxt_create(
@@ -609,7 +609,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
 pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
-    let mut oa_p0: *mut c_void = core::ptr::null_mut();
+    let mut oa_p0 = core::ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             super::pg_storage::sift_f2s_pg_relation_open(u64::from(oid), &raw mut oa_p0, eb)

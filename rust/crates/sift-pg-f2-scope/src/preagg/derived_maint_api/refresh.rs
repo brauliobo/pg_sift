@@ -583,7 +583,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         }
         sift_derived_dirty_plan_free(&mut dplan);
         if !parts.is_null() {
-            sift_host_free(parts.cast());
+            sift_host_free(parts);
         }
         let out_p = (*build).ledger.output.cast::<CDerivedOutput>();
         if !out_p.is_null() {
@@ -663,7 +663,7 @@ pub(super) unsafe extern "C" fn checked_epochs_cb(
             return false;
         }
         let mut nparts = 0;
-        let mut cd_parts: *mut u32 = ptr::null_mut();
+        let mut cd_parts = ptr::null_mut();
         let mut ncd = 0;
         if sift_host_derived_plan_has_col_delta(
             ops,
@@ -673,12 +673,12 @@ pub(super) unsafe extern "C" fn checked_epochs_cb(
             &mut ncd,
         ) {
             if !cd_parts.is_null() {
-                sift_host_free(cd_parts.cast());
+                sift_host_free(cd_parts);
             }
             return false;
         }
         if !cd_parts.is_null() {
-            sift_host_free(cd_parts.cast());
+            sift_host_free(cd_parts);
         }
         sift_host_derived_capture_epochs_pg(
             base_rel,
@@ -712,7 +712,7 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
             return ptr::null_mut();
         }
         let mut nparts = 0;
-        let mut cd_parts: *mut u32 = ptr::null_mut();
+        let mut cd_parts = ptr::null_mut();
         let mut ncd = 0;
         let _ = sift_host_derived_plan_has_col_delta(
             ops,
@@ -723,7 +723,7 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
         );
         if nparts < 0 {
             if !cd_parts.is_null() {
-                sift_host_free(cd_parts.cast());
+                sift_host_free(cd_parts);
             }
             return ptr::null_mut();
         }
@@ -747,10 +747,10 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
         }
         let set = sift_host_derived_u64set_from_array(kept, nkept);
         if !kept.is_null() {
-            sift_host_free(kept.cast());
+            sift_host_free(kept);
         }
         if !cd_parts.is_null() {
-            sift_host_free(cd_parts.cast());
+            sift_host_free(cd_parts);
         }
         set
     }

@@ -151,14 +151,12 @@ pub(crate) unsafe fn sift_rs_maint_key_meets(v: *const RewriteViewC, i: c_int) -
     if ii >= n {
         return false;
     }
-    let klo_i = unsafe { *vr.klo.add(ii) };
-    let khi_i = unsafe { *vr.khi.add(ii) };
+    let (klo_i, khi_i) = unsafe { (*vr.klo.add(ii), *vr.khi.add(ii)) };
     for j in 0..n {
         if j == ii {
             continue;
         }
-        let klo_j = unsafe { *vr.klo.add(j) };
-        let khi_j = unsafe { *vr.khi.add(j) };
+        let (klo_j, khi_j) = unsafe { (*vr.klo.add(j), *vr.khi.add(j)) };
         if klo_i < khi_j && klo_j < khi_i {
             return true;
         }
@@ -251,8 +249,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         ..Default::default()
     };
     for &ii in &idx[..ntake] {
-        let imm = unsafe { &*vr.imm.add(ii) };
-        let seg = unsafe { *vr.seg.add(ii) };
+        let (imm, seg) = unsafe { (&*vr.imm.add(ii), *vr.seg.add(ii)) };
         unsafe { *take.add(ii) = true };
         out_ev.n += 1;
         out_ev.rows += imm.ndocs;
@@ -297,9 +294,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_pick_big_overlays_view(
         if !unsafe { *vr.kover.add(i) } {
             continue;
         }
-        let gi = unsafe { (*vr.imm.add(i)).seg_gen };
-        let loi = unsafe { *vr.klo.add(i) };
-        let hii = unsafe { *vr.khi.add(i) };
+        let (gi, loi, hii) = unsafe { ((*vr.imm.add(i)).seg_gen, *vr.klo.add(i), *vr.khi.add(i)) };
         for j in 0..n {
             if unsafe { *vr.kover.add(j) }
                 && unsafe { (*vr.imm.add(j)).seg_gen } < gi
@@ -420,8 +415,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
         let pi = unsafe { *vr.part.add(i) };
         let own = pi == at as c_int;
         let ov = pi < 0;
-        let klo = unsafe { *vr.klo.add(i) };
-        let khi = unsafe { *vr.khi.add(i) };
+        let (klo, khi) = unsafe { (*vr.klo.add(i), *vr.khi.add(i)) };
         let inw = if klo > khi {
             !rsr.win.has_hi
         } else {
@@ -605,8 +599,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
         .enumerate()
     {
         let seg = unsafe { *vr.seg.add(i) };
-        let nsb = unsafe { (*seg).nsb };
-        let stale_i = unsafe { *vr.stale.add(i) };
+        let (nsb, stale_i) = unsafe { ((*seg).nsb, *vr.stale.add(i)) };
         let d = if stale_i {
             nsb
         } else if (imm.flags & SIFT_SEG_DIRTY) != 0 {
@@ -674,8 +667,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 .filter(|&i| unsafe { sift_rs_maint_key_meets(v, i as c_int) })
                 .collect();
             ord.sort_by(|&a, &b| {
-                let ka = unsafe { *vr.klo.add(a) };
-                let kb = unsafe { *vr.klo.add(b) };
+                let (ka, kb) = unsafe { (*vr.klo.add(a), *vr.klo.add(b)) };
                 ka.cmp(&kb).then_with(|| a.cmp(&b))
             });
             let mut bytes = 0u64;

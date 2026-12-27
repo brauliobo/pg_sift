@@ -123,7 +123,7 @@ unsafe extern "C" fn inv_segw_begin_term_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    let mut pw: *mut c_void = ptr::null_mut();
+    let mut pw = ptr::null_mut();
     // SAFETY: direct Rust-to-Rust call into segment writer.
     unsafe {
         crate::try_status!(sift_rs_r3_segw_begin_term(
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_inv_free(b: *mut CSiftInvBuf) {
     unsafe {
         rs_drop_handle_now((*b).drop_handle);
         (*b).rs = ptr::null_mut();
-        pg_pfree(b.cast());
+        pg_pfree(b);
     }
 }
 
@@ -526,7 +526,7 @@ unsafe fn inv_write_tracked_inner(
     arg: *mut c_void,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cxt: *mut c_void = ptr::null_mut();
+    let mut cxt = ptr::null_mut();
     // SAFETY: creates temporary memory context under `b->parent`.
     crate::try_status!(unsafe {
         pg_mcxt_create(
@@ -545,12 +545,12 @@ unsafe fn inv_write_tracked_inner(
         let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
         let layout = sift_rs_ib_stat((*b).rs, 4) as u16;
         let positions = sift_rs_ib_stat((*b).rs, 5) != 0;
-        let mut sw: *mut CSiftSegmentWriter = ptr::null_mut();
+        let mut sw = ptr::null_mut();
         let st1 = sift_rs_r3_segw_begin(wt, seg_gen, ref_p, cxt, positions, budget, &mut sw, eb);
         if st1 != SiftStatus::Ok {
             st1
         } else {
-            let mut attr_src: *mut c_void = ptr::null_mut();
+            let mut attr_src = ptr::null_mut();
             let st2 = if layout == 0 {
                 pg_attr_src_try(wt, cxt, &mut attr_src, eb)
             } else {
@@ -559,7 +559,7 @@ unsafe fn inv_write_tracked_inner(
             if st2 != SiftStatus::Ok {
                 st2
             } else {
-                let mut bt_raw: *mut c_void = ptr::null_mut();
+                let mut bt_raw = ptr::null_mut();
                 let st3 = pg_alloc(
                     cxt,
                     core::mem::size_of::<CBatch>(),
@@ -650,7 +650,7 @@ unsafe fn spill_to_inner(
     run: *mut CSiftRun,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     // SAFETY: creates temporary spill context under `b->parent`.
     let st = unsafe { pg_mcxt_create((*b).parent, c"sift inv spill".as_ptr(), false, &mut cx, eb) };
     if st != SiftStatus::Ok {

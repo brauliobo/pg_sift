@@ -41,8 +41,7 @@ pub(crate) unsafe fn walk_entry_parts(
     )?;
     let res = (|| -> Result<(), SiftError> {
         let nu = usize::try_from(nents).unwrap_or(0);
-        for i in 0..nu {
-            let e = unsafe { &*ents.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(ents, nu) } {
             let mut raw = ptr::null_mut();
             let mut np: c_int = 0;
             check_eb(
@@ -57,11 +56,11 @@ pub(crate) unsafe fn walk_entry_parts(
                 unsafe { sift_f2s3_chk_mcxt_switch(prev) };
                 unsafe { pg_mcxt_reset(cx) };
                 if let Err(err) = pr {
-                    unsafe { sift_host_free(pd.cast()) };
+                    unsafe { sift_host_free(pd) };
                     return Err(err);
                 }
             }
-            unsafe { sift_host_free(pd.cast()) };
+            unsafe { sift_host_free(pd) };
         }
         Ok(())
     })();

@@ -1,14 +1,13 @@
 //! Cursor-based live segment merge reader (`CSiftSegCursor`) and live stats.
 
 use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::SiftTermInfo;
-use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::host::{
     check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
@@ -97,7 +96,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
 ) -> SiftStatus {
     // SAFETY: caller provides valid pointers.
     unsafe {
-        let mut cxt: *mut c_void = ptr::null_mut();
+        let mut cxt = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
             pg_mcxt_current(),
             c"sift cursor".as_ptr(),
@@ -360,7 +359,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_posting(
                     return st;
                 }
                 let cur = crate::posting_api::sift_post_cursor(c.pc.cast()).cast();
-                let mut g: *const SiftGrp = ptr::null();
+                let mut g = ptr::null();
                 let st = seg_cur_next(cur, &raw mut g, err);
                 crate::try_status!(st);
                 c.g = g;
@@ -432,7 +431,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_stats(
                 .err()
                 .unwrap_or(SiftStatus::Ok);
         }
-        let mut c: *mut CSiftSegCursor = ptr::null_mut();
+        let mut c = ptr::null_mut();
         crate::try_status!(sift_rs_r3_seg_cursor(
             s,
             ptr::null_mut(),
@@ -446,7 +445,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_stats(
         loop {
             let mut key = 0u64;
             let mut dl = 0u16;
-            let mut fdl: *const u16 = ptr::null();
+            let mut fdl = ptr::null();
             let mut ok = false;
             let st = sift_rs_r3_seg_cursor_doc(
                 c,

@@ -353,7 +353,7 @@ pub unsafe fn sift_rs_derived_retire_records(
         let mut seen = 0u64;
         #[cfg(feature = "testing")]
         let live = host_alloc_bytes(size_of::<u64>(), true).cast::<u64>();
-        let mut data: *const u8 = ptr::null();
+        let mut data = ptr::null();
         let mut len: u32 = 0;
         while !sort.is_null() && sift_bsort_next_raw(sort, &mut data, &mut len) {
             if (len as usize) == size_of::<u64>() {
@@ -522,7 +522,7 @@ pub(crate) unsafe fn derived_dir_touched_pages(
             sift_rs_derived_dir_touched_pages(previous, records, gens, nmoved, below, &mut touched)
         });
         if !gens.is_null() {
-            sift_host_free(gens.cast());
+            sift_host_free(gens);
         }
         touched
     }
@@ -654,7 +654,7 @@ pub(crate) unsafe extern "C" fn sift_derived_dir_write(
             )
         });
         if !root_branches.is_null() {
-            sift_host_free(root_branches.cast());
+            sift_host_free(root_branches);
         }
         #[cfg(feature = "testing")]
         {

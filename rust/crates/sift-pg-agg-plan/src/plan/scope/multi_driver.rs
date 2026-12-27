@@ -102,7 +102,7 @@ fn attach_dim_rels_and_check_ji(
     unsafe {
         (*p).dim_rels = pg_alloc_typed::<CScopeDimRel>(n, true)?;
     }
-    let mut dim_relids: *mut c_void = ptr::null_mut();
+    let mut dim_relids = ptr::null_mut();
     let mut dims_ok = true;
     for (di, &rti) in rs.iter().enumerate() {
         if (di as i32) != fi && (di as i32) != pi {

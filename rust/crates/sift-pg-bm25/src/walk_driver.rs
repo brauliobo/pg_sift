@@ -250,7 +250,7 @@ impl LiveBoundsHost for LbAdapter {
         let cb = self.ops.seek_docs.ok_or_else(|| SiftError::Invariant {
             msg: "missing seek_docs".to_owned(),
         })?;
-        let mut g: *const SiftGrp = core::ptr::null();
+        let mut g = core::ptr::null();
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
         // SAFETY: `cb` wraps `sift_seek` + `sift_seg_docs` in `PG_TRY`.

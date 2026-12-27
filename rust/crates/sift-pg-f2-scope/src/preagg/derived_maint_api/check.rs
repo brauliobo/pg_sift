@@ -118,7 +118,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         let ctx = &*arg.cast::<DerivedCheckCtx>();
         let index = ctx.index;
         let kind = sift_host_derived_check_kind(index);
-        let mut proj_layout: *mut c_void = ptr::null_mut();
+        let mut proj_layout = ptr::null_mut();
         if kind == SIFT_AM_PROJ {
             sift_host_derived_check_proj_begin(ctx.heap, index, &mut proj_layout);
         }
@@ -190,7 +190,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             if (r.part.flags & (SIFT_PART_FLAG_SCOPE as u16)) != 0 {
                 sift_host_derived_check_scope_part(ctx.heap, index, part);
             } else if is_lookup_route_gen(r.link.src_gen) {
-                let mut rdata: *const c_void = ptr::null();
+                let mut rdata = ptr::null();
                 let mut rlen = 0u64;
                 sift_host_derived_check_route_sec(index, part, &mut rdata, &mut rlen);
                 let rerr = sift_lookup_route_validate(rdata, rlen);
@@ -324,7 +324,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                 }
                                 Some(j) => {
                                     let mut bng = 0u32;
-                                    let mut bdir: *const c_void = ptr::null();
+                                    let mut bdir = ptr::null();
                                     sift_host_derived_check_open_base_dir(
                                         dv_info.rel.cast(),
                                         bp_descs.add(j),
@@ -370,7 +370,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             MemoryContextSwitchTo(saved);
             MemoryContextReset(part_cx);
         }
-        sift_host_free(reps.cast());
+        sift_host_free(reps);
         MemoryContextDelete(part_cx);
         if check_dv {
             sift_host_derived_check_close_base(

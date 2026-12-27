@@ -151,7 +151,7 @@ unsafe fn excl_lookup_key(
     if is_pl {
         return ExclLookup::Done(v3_fallback());
     }
-    let mut excl_sec: *const c_void = ptr::null();
+    let mut excl_sec = ptr::null();
     let mut flags = 0u32;
     // SAFETY: queries excl section & meta flags.
     unsafe { sift_f2a_meta_excl_info(m.cast(), &mut excl_sec, &mut flags) };
@@ -389,7 +389,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
             sift_f2a_v3_excl_dayrange_cube(m, key_ord, lo_day, hi_day, out, ok_out, err)
         };
     }
-    let mut excl_sec: *const c_void = ptr::null();
+    let mut excl_sec = ptr::null();
     let mut flags = 0u32;
     // SAFETY: queries excl section.
     unsafe { sift_f2a_meta_excl_info(m.cast(), &mut excl_sec, &mut flags) };
@@ -459,7 +459,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
             sift_f2a_v3_excl_days_cubes(m, key_ord, lo_day, hi_day, day, has, ok_out, err)
         };
     }
-    let mut excl_sec: *const c_void = ptr::null();
+    let mut excl_sec = ptr::null();
     let mut flags = 0u32;
     // SAFETY: queries excl section.
     unsafe { sift_f2a_meta_excl_info(m.cast(), &mut excl_sec, &mut flags) };
@@ -527,7 +527,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
         // SAFETY: delegates to v3 reader.
         return unsafe { sift_f2a_v3_excl_months(m, key_ord, months, n_out, err) };
     }
-    let mut excl_sec: *const c_void = ptr::null();
+    let mut excl_sec = ptr::null();
     let mut flags = 0u32;
     // SAFETY: queries excl section.
     unsafe { sift_f2a_meta_excl_info(m.cast(), &mut excl_sec, &mut flags) };
@@ -578,7 +578,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
 ) -> SiftStatus {
     // SAFETY: `mask_out` is valid.
     unsafe { *mask_out = 0 };
-    let mut excl_sec: *const c_void = ptr::null();
+    let mut excl_sec = ptr::null();
     let mut flags = 0u32;
     // SAFETY: queries excl section and flags.
     unsafe { sift_f2a_meta_excl_info(m.cast(), &mut excl_sec, &mut flags) };
@@ -618,7 +618,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask(
 ) -> SiftStatus {
     // SAFETY: `mask_out` is valid.
     unsafe { *mask_out = 0 };
-    let mut excl_sec: *const c_void = ptr::null();
+    let mut excl_sec = ptr::null();
     let mut flags = 0u32;
     // SAFETY: queries excl section and flags.
     unsafe { sift_f2a_meta_excl_info(m.cast(), &mut excl_sec, &mut flags) };

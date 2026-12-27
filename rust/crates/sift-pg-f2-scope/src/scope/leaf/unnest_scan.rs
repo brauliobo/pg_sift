@@ -112,8 +112,7 @@ pub(crate) unsafe fn u_pg_heap_next(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ur = unsafe { &*u };
-    let hr = unsafe { &*h };
+    let (ur, hr) = unsafe { (&*u, &*h) };
     let ust = unsafe { &*hr.st };
     if !ust.rec.is_null() {
         let mut rn = leaf::custom_scan_pg::AggRecfnNext::new(ust.rec, ur.ccx, ev.cast());

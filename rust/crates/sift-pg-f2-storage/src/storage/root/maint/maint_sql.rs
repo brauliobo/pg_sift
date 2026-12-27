@@ -478,7 +478,7 @@ unsafe fn for_each_part_entry(
                 Ok(pd) => {
                     let r = f(e, pd, np, mr.entries, mr.n);
                     if !pd.is_null() {
-                        pg_free(pd.cast());
+                        pg_free(pd);
                     }
                     if let Err(err) = r {
                         res = Err(err);
@@ -492,7 +492,7 @@ unsafe fn for_each_part_entry(
             }
         }
         if !mr.entries.is_null() {
-            pg_free(mr.entries.cast());
+            pg_free(mr.entries);
         }
         res
     }
@@ -602,7 +602,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                             sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                                 sift_r3_part_open_desc(
                                     g.rel,
-                                    (d as *const CSiftPartDesc).cast(),
+                                    core::ptr::from_ref(d).cast(),
                                     (*e).part_id as u32,
                                     output,
                                     eb,
@@ -613,7 +613,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         let mut exts = ptr::null_mut();
                         sift_r3_part_blocks(part.cast(), &mut nb, &mut exts)?;
                         if !exts.is_null() {
-                            pg_free(exts.cast());
+                            pg_free(exts);
                         }
                         let fs = [
                             F2eField::i64(d.part_gen as i64),

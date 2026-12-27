@@ -316,9 +316,9 @@ pub unsafe fn sift_merge_build_gran_runs(
             }
         }
         if !folded_flags.is_null() {
-            sift_host_free(folded_flags.cast());
+            sift_host_free(folded_flags);
         }
-        sift_host_free(planned.cast());
+        sift_host_free(planned);
         if nruns >= 0 {
             *any_rewrite_out = any_rw;
         }
@@ -441,7 +441,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
                 || r.link.src_ndead != 0
             {
                 if !carried.is_null() {
-                    sift_host_free(carried.cast());
+                    sift_host_free(carried);
                 }
                 return false;
             }
@@ -463,7 +463,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
                     );
                     if unmapped || !cm.is_null() {
                         if !carried.is_null() {
-                            sift_host_free(carried.cast());
+                            sift_host_free(carried);
                         }
                         return false;
                     }
@@ -493,14 +493,14 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
         }
         if ncarried == 0 || covered != ng || total_rows != (*desc).nrows {
             if !carried.is_null() {
-                sift_host_free(carried.cast());
+                sift_host_free(carried);
             }
             return false;
         }
         for i in 0..(ncarried as usize) {
             sift_derived_append_carried(build.cast(), carried.add(i));
         }
-        sift_host_free(carried.cast());
+        sift_host_free(carried);
         sift_derived_progress_carried(build, (*desc).nrows);
         true
     }
@@ -710,7 +710,7 @@ pub unsafe fn sift_merge_lineage_gmap(
                 &mut ok,
             )
         });
-        sift_host_free(sng.cast());
+        sift_host_free(sng);
         if ok { gmap } else { ptr::null_mut() }
     }
 }

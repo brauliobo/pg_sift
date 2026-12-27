@@ -42,9 +42,13 @@ pub unsafe fn sift_alp_npatch(vals: *const f64, keys: *const i64, nn: c_int) -> 
     }
     let n = nn as usize;
     // SAFETY: caller guarantees `vals` and `keys` hold `n` readable elements.
-    let vs = unsafe { slice::from_raw_parts(vals, n) };
     // SAFETY: caller guarantees `keys` holds `n` readable elements.
-    let ks = unsafe { slice::from_raw_parts(keys, n) };
+    let (vs, ks) = unsafe {
+        (
+            slice::from_raw_parts(vals, n),
+            slice::from_raw_parts(keys, n),
+        )
+    };
     let mut count = 0u32;
     for (&v, &k) in vs.iter().zip(ks.iter()) {
         if alp_patched(v, k) {
@@ -97,9 +101,13 @@ pub(crate) unsafe fn sift_rs_alp_put_bytes(
     if npatch > 0 && nn > 0 && !vals.is_null() && !keys.is_null() {
         let n = nn as usize;
         // SAFETY: caller guarantees `vals` and `keys` hold `n` readable elements.
-        let vs = unsafe { slice::from_raw_parts(vals, n) };
         // SAFETY: caller guarantees `keys` holds `n` readable elements.
-        let ks = unsafe { slice::from_raw_parts(keys, n) };
+        let (vs, ks) = unsafe {
+            (
+                slice::from_raw_parts(vals, n),
+                slice::from_raw_parts(keys, n),
+            )
+        };
         for i in 0..n {
             if alp_patched(vs[i], ks[i]) {
                 out.extend_from_slice(&(i as u32).to_le_bytes());

@@ -44,7 +44,7 @@ const _: () = assert!(size_of::<VariantExcEntry>() == 8);
 /* ---- Indkey / List / Pull-Var / Map-Measure Matching ---- */
 
 pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att: i16) -> i32 {
-    let mut a_p1: *mut c_void = core::ptr::null_mut();
+    let mut a_p1 = core::ptr::null_mut();
     let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(base, &raw mut a_p1) };
     let vals = a_p1.cast::<i16>();
     for i in 0..natts.max(0) as usize {
@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
         *atts_out = ptr::null_mut();
         *natts_out = 0;
     }
-    let mut a_p1: *mut c_void = core::ptr::null_mut();
+    let mut a_p1 = core::ptr::null_mut();
     crate::try_status!(unsafe {
         super::pg_storage::sift_f2s_pg_pull_var_clause(pred.cast_mut(), &raw mut a_p1, err)
     });
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
         let p2 = p_list_nth(b, 2) as usize as *mut c_void;
 
         let val_leaf_1 = unsafe { super::pg_reads::sift_f2s_pg_int_val(p1) as i32 };
-        let mut q2_p1: *mut c_void = core::ptr::null_mut();
+        let mut q2_p1 = core::ptr::null_mut();
         let key_str = unsafe {
             super::pg_reads::sift_f2s_pg_str_val(p2, &raw mut q2_p1) as usize as *const c_char
         };
@@ -238,7 +238,7 @@ unsafe fn pred_match(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let pr = unsafe { &*(*p).predicate.cast::<ScopePredicate>() };
-    let mut ba_p2: *mut c_void = core::ptr::null_mut();
+    let mut ba_p2 = core::ptr::null_mut();
     crate::try_status!(unsafe {
         super::pg_storage::sift_f2s_pg_exec_clear_tuple(pr.slot, pr.ctx, &raw mut ba_p2, err)
     });
@@ -347,7 +347,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
         return SiftStatus::ErrOom;
     }
     unsafe { (*pr).leaves = leaves };
-    let mut atts_arr: *mut i32 = ptr::null_mut();
+    let mut atts_arr = ptr::null_mut();
     let mut nvars = 0i32;
     crate::try_status!(unsafe {
         sift_pg_pull_var_attnos(sc.predicate, &mut atts_arr, &mut nvars, err)
@@ -391,15 +391,15 @@ pub(crate) unsafe fn sift_pg_pred_init(
         }
     }
     if !is_nt {
-        let mut td_q_p1: *mut c_void = core::ptr::null_mut();
+        let mut td_q_p1 = core::ptr::null_mut();
         let ds = unsafe {
             super::pg_reads::sift_f2s_pg_tuple_desc(p.heap.cast(), &raw mut td_q_p1) as usize
                 as *mut c_void
         };
-        let mut ei_p2: *mut c_void = core::ptr::null_mut();
-        let mut ei_p3: *mut c_void = core::ptr::null_mut();
-        let mut ei_p4: *mut c_void = core::ptr::null_mut();
-        let mut ei_p5: *mut c_void = core::ptr::null_mut();
+        let mut ei_p2 = core::ptr::null_mut();
+        let mut ei_p3 = core::ptr::null_mut();
+        let mut ei_p4 = core::ptr::null_mut();
+        let mut ei_p5 = core::ptr::null_mut();
         crate::try_status!(unsafe {
             super::pg_storage::sift_f2s_pg_create_executor_state(
                 sc.predicate.cast_mut(),
@@ -518,9 +518,13 @@ pub(crate) unsafe fn sift_pg_pred_filter(
     let p = p_in;
     let s = s_in;
     let v = v_in;
-    let r = unsafe { &mut *r_in };
-    let pr = unsafe { &*(*p).predicate.cast::<ScopePredicate>() };
-    let store = unsafe { &*(*p).store.cast::<CF2Store>() };
+    let (r, pr, store) = unsafe {
+        (
+            &mut *r_in,
+            &*(*p).predicate.cast::<ScopePredicate>(),
+            &*(*p).store.cast::<CF2Store>(),
+        )
+    };
     let cols = unsafe { (*store.schema).cols };
     if pr.null_leaf >= 0 {
         let mut ph = -1i32;
@@ -548,7 +552,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
         let oa = match unsafe {
             {
                 let mut result_i1: i64 = 0;
-                let mut result_p2: *mut c_void = core::ptr::null_mut();
+                let mut result_p2 = core::ptr::null_mut();
                 let mut result_u1: u64 = 0;
                 crate::check_status(super::pg_storage::sift_f2s_pg_chunk_open_col(
                     i64::from(ph),
@@ -704,7 +708,7 @@ pub(crate) unsafe fn sift_pg_mm_sort_begin(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         *out = ptr::null_mut();
         let st = super::pg_storage::sift_f2s_pg_tuplesort_begin_datum(

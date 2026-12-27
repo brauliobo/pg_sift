@@ -542,9 +542,7 @@ pub fn sql_f2_col_codec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
         // SAFETY: `plan.partitions` and `plan.partlists` have `npartitions` entries.
         let (part_id, plist) =
             unsafe { ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i)) };
-        for j in 0..plist.nparts as usize {
-            // SAFETY: `plist.parts` has `plist.nparts` entries.
-            let d = unsafe { &*plist.parts.add(j) };
+        for d in unsafe { sift_pg_base::guard::opt_slice(plist.parts, plist.nparts as usize) } {
             let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, part_id as u32)?;
             // SAFETY: `part` is a valid opened `CSiftPart`.
             let ng = unsafe { (*part).hdr.ngranules };
@@ -559,7 +557,7 @@ pub fn sql_f2_col_codec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
                     nrows[c][e] += i64::from(gd.nrows);
                 }
                 // SAFETY: `rec` was allocated by `sift_r3_part_read_granule_cols`.
-                unsafe { pg_free(rec.cast()) };
+                unsafe { pg_free(rec) };
             }
         }
     }

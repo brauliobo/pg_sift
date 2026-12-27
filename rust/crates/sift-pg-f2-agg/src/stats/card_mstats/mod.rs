@@ -515,7 +515,7 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
     let mut leaves = [0u16; SIFT_CARD_MAX_PREDS];
     let mut ndvs = [0.0f64; SIFT_CARD_MAX_PREDS];
     let mut nk = 0i32;
-    let mut joints: *const CSiftCardJoint = core::ptr::null();
+    let mut joints = core::ptr::null();
     let mut njoints = 0u32;
 
     // SAFETY: PG_TRY-guarded C helper extracts spec key leaves and column NDVs.

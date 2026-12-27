@@ -28,8 +28,8 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
 ) -> Result<(), sift_host::SiftError> {
     let mut span = CSiftScopeSpan::default();
     let mut tn = 0u32;
-    let mut t_time: *const i64 = ptr::null();
-    let t_null: *const u8 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+    let mut t_time = ptr::null();
+    let t_null = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: decodes granule time column and returns `r->span`.
         unsafe {
             sift_f2b_hook_span_rows_decode_time(

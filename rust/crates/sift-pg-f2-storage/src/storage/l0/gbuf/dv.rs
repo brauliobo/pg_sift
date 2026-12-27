@@ -113,7 +113,7 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
             }
             let r = dv_read_stream_impl(rel, d, rows, &mut len);
             // SAFETY: `rows` was allocated by `scope_alloc`.
-            unsafe { scope_free(rows.cast()) };
+            unsafe { scope_free(rows) };
             r
         })();
         // SAFETY: restores previous PG MemoryContext.
@@ -157,7 +157,7 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
             )
         {
             if !(*pin.dv_cov_bits()).is_null() {
-                scope_free((*pin.dv_cov_bits()).cast());
+                scope_free(*pin.dv_cov_bits());
                 *pin.dv_cov_bits() = ptr::null_mut();
             }
             *pin.dv_cov_valid() = false;
@@ -317,7 +317,7 @@ fn pin_dv_cov_clean(
             let _ = sift_r3_mcxt_switch(old);
             if st == SiftStatus::Ok {
                 if !(*pin.dv_cov_bits()).is_null() {
-                    scope_free((*pin.dv_cov_bits()).cast());
+                    scope_free(*pin.dv_cov_bits());
                     *pin.dv_cov_bits() = ptr::null_mut();
                 }
                 *pin.dv_cov_valid() = ok;

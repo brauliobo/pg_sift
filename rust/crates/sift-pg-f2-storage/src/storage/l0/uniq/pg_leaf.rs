@@ -290,8 +290,7 @@ unsafe extern "C" fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 
     let mut isnull = [false; INDEX_MAX_KEYS];
     let mut rk = CUniqKey::default();
     let res = (|| -> Result<u64, SiftError> {
-        let k = unsafe { &*s.k };
-        let row = unsafe { &*s.row };
+        let (k, row) = unsafe { (&*s.k, &*s.row) };
         unsafe { row_key(row, slot, values.as_mut_ptr(), isnull.as_mut_ptr())? };
         unsafe { registry_key(k, row.index, 0, values.as_ptr(), isnull.as_ptr(), &mut rk)? };
         unsafe { reset_estate(row.estate)? };
@@ -389,7 +388,7 @@ pub(super) unsafe fn warm_probe(
         err: &mut eb,
         status: SiftStatus::Ok,
     };
-    let mut parts: *const c_void = ptr::null();
+    let mut parts = ptr::null();
     unsafe {
         sift_r3_uniq_parts_prune(
             (*row).index,
@@ -440,7 +439,7 @@ pub(super) unsafe fn published_plan(
     } else {
         ptr::null()
     };
-    let mut out: *const c_void = ptr::null();
+    let mut out = ptr::null();
     unsafe {
         sift_r3_uniq_slab_prune(
             (*row).index,
@@ -475,7 +474,7 @@ pub(super) unsafe fn probe_staged(
         }
     }
     if own > SIFT_UNIQ_HITS {
-        unsafe { sift_host_free(h.hit.cast()) };
+        unsafe { sift_host_free(h.hit) };
         host_try(|eb| unsafe { sift_r3_uniq_stage_flush_try(index, eb) })?;
         let loc = unsafe { sift_r3_uniq_rel_locator(index) };
         unsafe { sift_uniq_shm_release(&loc) };

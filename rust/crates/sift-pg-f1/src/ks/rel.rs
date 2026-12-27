@@ -6,7 +6,7 @@
 use crate::common::host_out;
 use crate::guard::host_try;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
@@ -517,7 +517,7 @@ pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
-        let mut heaps_ptr: *mut u32 = ptr::null_mut();
+        let mut heaps_ptr = ptr::null_mut();
         // SAFETY: scans pg_depend for keystore tables under SIFT_HOST_TRY.
         let nheaps: usize = host_out(0, |output, err| unsafe {
             sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, err)
@@ -532,7 +532,7 @@ pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftSta
             set.add_drop(h, 0)?;
         }
         // SAFETY: frees temporary heap OID array.
-        unsafe { crate::common::pg_free(heaps_ptr.cast::<c_void>()) };
+        unsafe { crate::common::pg_free(heaps_ptr) };
         let _ = clean_heaps(&mut set)?;
         Ok(())
     })

@@ -154,10 +154,7 @@ pub(crate) unsafe fn sift_cdi_time_flags(
     leaf: *const i16,
     nleaf: c_int,
 ) -> u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let t0 = unsafe { *time_cols };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let t1 = unsafe { *time_cols.add(1) };
+    let (t0, t1) = unsafe { (*time_cols, *time_cols.add(1)) };
     let mut flags = 0u8;
     for i in 0..nleaf.max(0) as usize {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -213,10 +210,7 @@ pub(crate) unsafe fn sift_cdi_prepare(
     for i in 0..nleaf as usize {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let gr = !group_replace.is_null() && unsafe { *group_replace.add(i) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let lf = unsafe { *leaf.add(i) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let c = unsafe { *cell.add(i) };
+        let (lf, c) = unsafe { (*leaf.add(i), *cell.add(i)) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let ka = !gr && !key_absent.is_null() && unsafe { *key_absent.add(i) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -242,279 +236,146 @@ pub(crate) unsafe fn sift_cdi_prepare(
     n as c_int
 }
 
-unsafe fn put_group_cell(dst: *mut u8, mut pos: u32, cap: u32, kind: u32, c: &CSiftCell) -> u32 {
-    let cflags =
-        u8::from(c.isnull) | if !c.xp.is_null() { 2 } else { 0 } | if c.tag != 0 { 4 } else { 0 };
-    let mut need = 1u32 + u32::from(c.tag != 0);
-    if !c.xp.is_null() {
-        need = need.saturating_add(4).saturating_add(c.xplen);
-    } else if !c.isnull {
-        need = need.saturating_add(if kind == SIFT_CELL_STR {
-            4u32.saturating_add(c.slen)
-        } else {
-            8
-        });
-    }
-    if pos > cap || cap - pos < need {
-        return 0;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        *dst.add(pos as usize) = cflags;
-        pos += 1;
-        if c.tag != 0 {
-            *dst.add(pos as usize) = c.tag;
-            pos += 1;
-        }
-        if !c.xp.is_null() {
-            ptr::copy_nonoverlapping(c.xplen.to_ne_bytes().as_ptr(), dst.add(pos as usize), 4);
-            pos += 4;
-            if c.xplen > 0 {
-                ptr::copy_nonoverlapping(
-                    c.xp.cast::<u8>(),
-                    dst.add(pos as usize),
-                    c.xplen as usize,
-                );
-            }
-            pos += c.xplen;
-        } else if !c.isnull {
-            if kind == SIFT_CELL_INT {
-                ptr::copy_nonoverlapping(c.i.to_ne_bytes().as_ptr(), dst.add(pos as usize), 8);
-                pos += 8;
-            } else if kind == SIFT_CELL_F8 {
-                ptr::copy_nonoverlapping(c.f.to_ne_bytes().as_ptr(), dst.add(pos as usize), 8);
-                pos += 8;
-            } else {
-                ptr::copy_nonoverlapping(c.slen.to_ne_bytes().as_ptr(), dst.add(pos as usize), 4);
-                pos += 4;
-                if c.slen > 0 {
-                    ptr::copy_nonoverlapping(
-                        c.s.cast::<u8>(),
-                        dst.add(pos as usize),
-                        c.slen as usize,
-                    );
-                }
-                pos += c.slen;
-            }
-        }
-    }
-    pos
+fn put_bytes(dst: &mut &mut [u8], bytes: &[u8]) -> Option<()> {
+    dst.split_off_mut(..bytes.len())?.copy_from_slice(bytes);
+    Some(())
 }
 
-/// Direct C-ABI export replacing `sift_cdi_encode_group`.
-///
-/// # Safety
-/// `dst` must have `cap` writable bytes; schema and arrays valid for `ncols`.
-pub(crate) unsafe fn sift_cdi_encode_group(
-    dst: *mut u8,
-    cap: u32,
-    schema: *const CSiftColSchema,
-    kinds: *const u32,
-    parent: *const i16,
-    ncols: c_int,
-    attno: c_int,
-    newc: *const CSiftCell,
-    newe: *const *mut CSiftCell,
-) -> u32 {
-    if cap < 2 {
-        return 0;
+unsafe fn put_group_cell(dst: &mut &mut [u8], kind: u32, c: &CSiftCell) -> Option<()> {
+    let flags = u8::from(c.isnull) | (u8::from(!c.xp.is_null()) << 1) | (u8::from(c.tag != 0) << 2);
+    *dst.split_off_first_mut()? = flags;
+    if c.tag != 0 {
+        *dst.split_off_first_mut()? = c.tag;
     }
-    let mut pos = 2u32;
+    let (data, len) = if !c.xp.is_null() {
+        (c.xp, c.xplen)
+    } else if c.isnull {
+        return Some(());
+    } else if kind == SIFT_CELL_INT {
+        return put_bytes(dst, &c.i.to_ne_bytes());
+    } else if kind == SIFT_CELL_F8 {
+        return put_bytes(dst, &c.f.to_ne_bytes());
+    } else {
+        (c.s, c.slen)
+    };
+    put_bytes(dst, &len.to_ne_bytes())?;
+    if len != 0 {
+        let slot = dst.split_off_mut(..len as usize)?;
+        slot.copy_from_slice(unsafe { core::slice::from_raw_parts(data.cast(), slot.len()) });
+    }
+    Some(())
+}
+
+pub(crate) unsafe fn sift_cdi_encode_group(
+    dst: &mut [u8],
+    cols: &[sift_pg_table::types::CColDef],
+    kinds: &[u32],
+    parent: &[i16],
+    attno: c_int,
+    newc: &[CSiftCell],
+    newe: &[*mut CSiftCell],
+) -> Option<usize> {
+    let cap = dst.len();
+    let (header, mut tail) = dst.split_first_chunk_mut::<2>()?;
     let mut nleaves = 0u16;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let cols = unsafe { (*schema).cols };
-    for c in 0..ncols.max(0) as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if c_int::from(unsafe { (*cols.add(c)).attno }) != attno {
+    let fields = cols.iter().zip(kinds).zip(parent);
+    for (c, (((col, &kind), &pcol), (cell, &elements))) in
+        fields.zip(newc.iter().zip(newe)).enumerate()
+    {
+        if c_int::from(col.attno) != attno {
             continue;
         }
-        let leaf_idx = c as u16;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pcol = unsafe { *parent.add(c) };
-        let is_elem = u8::from(pcol >= 0);
-        let count = if is_elem != 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let pc = unsafe { &*newc.add(pcol as usize) };
-            if pc.isnull { 0 } else { pc.i as u32 }
+        let cells = if pcol >= 0 {
+            let pc = unsafe { newc.get_unchecked(pcol as usize) };
+            let count = if pc.isnull { 0 } else { pc.i as u32 };
+            unsafe { sift_pg_base::guard::opt_slice(elements, count as usize) }
         } else {
-            1
+            core::slice::from_ref(cell)
         };
-        if cap - pos < 8 {
-            return 0;
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let kind = unsafe { *kinds.add(c) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::copy_nonoverlapping(leaf_idx.to_ne_bytes().as_ptr(), dst.add(pos as usize), 2);
-            *dst.add(pos as usize + 2) = kind as u8;
-            *dst.add(pos as usize + 3) = is_elem;
-            ptr::copy_nonoverlapping(count.to_ne_bytes().as_ptr(), dst.add(pos as usize + 4), 4);
-        }
-        pos += 8;
-        for j in 0..count as usize {
-            let cell = if is_elem != 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { &*(*newe.add(c)).add(j) }
-            } else {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { &*newc.add(c) }
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            pos = unsafe { put_group_cell(dst, pos, cap, kind, cell) };
-            if pos == 0 {
-                return 0;
-            }
+        let [a, b] = (c as u16).to_ne_bytes();
+        let [w, x, y, z] = (cells.len() as u32).to_ne_bytes();
+        put_bytes(
+            &mut tail,
+            &[a, b, kind as u8, u8::from(pcol >= 0), w, x, y, z],
+        )?;
+        for cell in cells {
+            unsafe { put_group_cell(&mut tail, kind, cell)? };
         }
         nleaves += 1;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        ptr::copy_nonoverlapping(nleaves.to_ne_bytes().as_ptr(), dst, 2);
-    }
-    pos
+    *header = nleaves.to_ne_bytes();
+    Some(cap - tail.len())
 }
 
-/// Direct C-ABI export replacing `sift_cdi_decode_group_cell`.
-///
-/// # Safety
-/// `*p` and `end` must delimit a valid readable byte range; `out` writable.
-pub(crate) unsafe fn sift_cdi_decode_group_cell(
-    p: &mut *const u8,
-    end: *const u8,
-    kind: u32,
-    out: &mut CSiftCell,
-) -> bool {
-    let mut cell = CSiftCell::default();
-    let mut cur = *p;
-    if cur >= end {
-        *out = cell;
-        return false;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let cflags = unsafe { *cur };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    cur = unsafe { cur.add(1) };
-    cell.isnull = (cflags & 1) != 0;
-    if (cflags & 4) != 0 {
-        if cur >= end {
-            *p = cur;
-            *out = cell;
-            return false;
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        cell.tag = unsafe { *cur };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        cur = unsafe { cur.add(1) };
-    }
-    let take_bytes8 = |cur: &mut *const u8| -> Option<[u8; 8]> {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { end.offset_from(*cur) } < 8 {
-            return None;
-        }
-        let mut b = [0u8; 8];
-        // SAFETY: at least 8 bytes remain before `end`.
-        unsafe {
-            ptr::copy_nonoverlapping(*cur, b.as_mut_ptr(), 8);
-            *cur = cur.add(8);
-        }
-        Some(b)
+fn take_group_bytes<const N: usize>(src: &mut &[u8]) -> Option<[u8; N]> {
+    let (bytes, tail) = src.split_first_chunk()?;
+    *src = tail;
+    Some(*bytes)
+}
+
+fn decode_group_cell(src: &mut &[u8], kind: u32) -> Option<CSiftCell> {
+    let flags = *src.split_off_first()?;
+    let mut cell = CSiftCell {
+        isnull: flags & 1 != 0,
+        ..CSiftCell::default()
     };
-    let take_bytes = |cur: &mut *const u8| -> Option<(*const u8, u32)> {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { end.offset_from(*cur) } < 4 {
-            return None;
-        }
-        let mut b = [0u8; 4];
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::copy_nonoverlapping(*cur, b.as_mut_ptr(), 4);
-            *cur = (*cur).add(4);
-        }
-        let n = u32::from_ne_bytes(b);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if (unsafe { end.offset_from(*cur) } as u64) < u64::from(n) {
-            return None;
-        }
-        let ptr_start = *cur;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        *cur = unsafe { (*cur).add(n as usize) };
-        Some((ptr_start, n))
-    };
-    if (cflags & 2) != 0 {
-        let Some((xp, xplen)) = take_bytes(&mut cur) else {
-            *p = cur;
-            *out = cell;
-            return false;
-        };
-        cell.xp = xp.cast();
-        cell.xplen = xplen;
+    if flags & 4 != 0 {
+        cell.tag = *src.split_off_first()?;
+    }
+    if flags & 2 != 0 {
+        cell.xplen = u32::from_ne_bytes(take_group_bytes(src)?);
+        cell.xp = src.split_off(..cell.xplen as usize)?.as_ptr().cast();
     } else if !cell.isnull {
-        if kind == SIFT_CELL_INT || kind == SIFT_CELL_F8 {
-            let Some(b) = take_bytes8(&mut cur) else {
-                *p = cur;
-                *out = cell;
-                return false;
-            };
-            if kind == SIFT_CELL_INT {
-                cell.i = i64::from_ne_bytes(b);
-            } else {
-                cell.f = f64::from_ne_bytes(b);
+        match kind {
+            SIFT_CELL_INT => cell.i = i64::from_ne_bytes(take_group_bytes(src)?),
+            SIFT_CELL_F8 => cell.f = f64::from_ne_bytes(take_group_bytes(src)?),
+            _ => {
+                cell.slen = u32::from_ne_bytes(take_group_bytes(src)?);
+                cell.s = src.split_off(..cell.slen as usize)?.as_ptr().cast();
             }
-        } else {
-            let Some((s, slen)) = take_bytes(&mut cur) else {
-                *p = cur;
-                *out = cell;
-                return false;
-            };
-            cell.s = s.cast();
-            cell.slen = slen;
         }
     }
-    *p = cur;
-    *out = cell;
-    true
+    Some(cell)
 }
 
-pub(super) unsafe fn read_group_nleaves(cur: &mut *const u8, end: *const u8) -> Option<u16> {
-    // SAFETY: caller guarantees `cur <= end` within the serialized group payload.
-    if unsafe { end.offset_from(*cur) } < 2 {
-        return None;
-    }
-    let mut nb = [0u8; 2];
-    // SAFETY: at least 2 bytes remain before `end`.
+unsafe fn group_payload(patch: &CSiftColDeltaPatch) -> &[u8] {
     unsafe {
-        ptr::copy_nonoverlapping(*cur, nb.as_mut_ptr(), 2);
-        *cur = cur.add(2);
+        sift_pg_base::guard::opt_slice(patch.val_bits as usize as *const u8, patch.vlen as usize)
     }
-    Some(u16::from_ne_bytes(nb))
 }
 
-pub(super) unsafe fn read_group_leaf_hdr(
-    cur: &mut *const u8,
-    end: *const u8,
-) -> Option<(u16, u32, bool, u32)> {
-    // SAFETY: caller guarantees `cur <= end` within the serialized group payload.
-    if unsafe { end.offset_from(*cur) } < 8 {
-        return None;
-    }
-    let mut lb = [0u8; 2];
-    let mut cb = [0u8; 4];
-    // SAFETY: at least 8 bytes remain before `end`.
-    let (kind, is_elem) = unsafe {
-        ptr::copy_nonoverlapping(*cur, lb.as_mut_ptr(), 2);
-        let kind = u32::from(*cur.add(2));
-        let is_elem = *cur.add(3) != 0;
-        ptr::copy_nonoverlapping(cur.add(4), cb.as_mut_ptr(), 4);
-        *cur = cur.add(8);
-        (kind, is_elem)
+fn walk_group(
+    mut src: &[u8],
+    mut visit: impl FnMut(
+        u16,
+        u32,
+        bool,
+        u32,
+        u32,
+        Option<&CSiftCell>,
+    ) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
+    let Some(header) = take_group_bytes(&mut src) else {
+        return Ok(());
     };
-    Some((
-        u16::from_ne_bytes(lb),
-        kind,
-        is_elem,
-        u32::from_ne_bytes(cb),
-    ))
+    for _ in 0..u16::from_ne_bytes(header) {
+        let Some([a, b, k, e, w, x, y, z]) = take_group_bytes(&mut src) else {
+            return Ok(());
+        };
+        let leaf = u16::from_ne_bytes([a, b]);
+        let kind = u32::from(k);
+        let count = u32::from_ne_bytes([w, x, y, z]);
+        if e != 0 && count == 0 {
+            visit(leaf, kind, true, 0, 0, None)?;
+        }
+        for j in 0..count {
+            let Some(cell) = decode_group_cell(&mut src, kind) else {
+                return Ok(());
+            };
+            visit(leaf, kind, e != 0, j, count, Some(&cell))?;
+        }
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cdi_walk_group`.
@@ -526,40 +387,17 @@ pub unsafe fn sift_rs_cdi_walk_group(
     fn_ptr: SiftCdGroupCellFn,
     ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let patch = unsafe { &*p };
-    let mut cur = patch.val_bits as usize as *const u8;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let end = unsafe { cur.add(patch.vlen as usize) };
-    // SAFETY: `cur` and `end` bound the serialized group payload.
-    let Some(nleaves) = (unsafe { read_group_nleaves(&mut cur, end) }) else {
-        return Ok(());
-    };
-    for _ in 0..nleaves {
-        // SAFETY: `cur` and `end` bound the serialized group payload.
-        let Some((leaf_idx, kind_b, is_elem, count)) =
-            (unsafe { read_group_leaf_hdr(&mut cur, end) })
-        else {
-            return Ok(());
-        };
-        if is_elem && count == 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_cdi_group_cb_try(fn_ptr, leaf_idx, kind_b, true, 0, 0, ptr::null(), ctx)
-            }?;
-            continue;
-        }
-        for j in 0..count {
-            let mut cell = CSiftCell::default();
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            if !unsafe { sift_cdi_decode_group_cell(&mut cur, end, kind_b, &mut cell) } {
-                return Ok(());
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_cdi_group_cb_try(fn_ptr, leaf_idx, kind_b, is_elem, j, count, &cell, ctx)
-            }?;
-        }
-    }
-    Ok(())
+    let payload = unsafe { group_payload(&*p) };
+    walk_group(payload, |leaf, kind, is_elem, j, count, cell| unsafe {
+        sift_r3_cdi_group_cb_try(
+            fn_ptr,
+            leaf,
+            kind,
+            is_elem,
+            j,
+            count,
+            cell.map_or(ptr::null(), ptr::from_ref),
+            ctx,
+        )
+    })
 }

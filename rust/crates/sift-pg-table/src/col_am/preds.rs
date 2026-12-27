@@ -352,9 +352,13 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
             return Ok(());
         }
         // SAFETY: `k_ptr` and `preds_ptr` are valid non-null pointers.
-        let k = unsafe { &mut *k_ptr };
         // SAFETY: `preds_ptr` has `nkeys` elements.
-        let preds = unsafe { core::slice::from_raw_parts_mut(preds_ptr, nkeys as usize) };
+        let (k, preds) = unsafe {
+            (
+                &mut *k_ptr,
+                core::slice::from_raw_parts_mut(preds_ptr, nkeys as usize),
+            )
+        };
 
         for (i, p) in preds.iter_mut().enumerate() {
             let kv = sift_pg_base::guard::host_out(
@@ -390,7 +394,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     unsafe { *out_ok = false };
                     return Ok(());
                 }
-                let mut name_ptr: *const c_char = ptr::null();
+                let mut name_ptr = ptr::null();
                 let name_len: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
                     unsafe {
@@ -528,20 +532,19 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                 }
                 // SAFETY: `def` is valid.
                 let op = unsafe { sift_col_shape_op(def, kv.sk_strategy) };
-                let test_ptr: *const c_char =
-                    sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                        unsafe {
-                            sift_r3_pred_shape_test_try(
-                                core::ptr::from_ref(def),
-                                kv.coltype,
-                                op,
-                                kv.sk_argument,
-                                output,
-                                eb,
-                            )
-                        }
-                    })?;
+                let test_ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+                    unsafe {
+                        sift_r3_pred_shape_test_try(
+                            core::ptr::from_ref(def),
+                            kv.coltype,
+                            op,
+                            kv.sk_argument,
+                            output,
+                            eb,
+                        )
+                    }
+                })?;
                 let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), true)?
                     .cast::<SiftColValue>();
                 // SAFETY: `v` is freshly allocated.
@@ -614,15 +617,13 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     for j in 1..m {
                         let (more, less) = if key_is_float(elemtype) {
                             // SAFETY: `j < m` within `vals`.
-                            let vj = unsafe { (*vals.add(j)).v.f };
                             // SAFETY: `best < m` within `vals`.
-                            let vb = unsafe { (*vals.add(best)).v.f };
+                            let (vj, vb) = unsafe { ((*vals.add(j)).v.f, (*vals.add(best)).v.f) };
                             (vj > vb, vj < vb)
                         } else {
                             // SAFETY: `j < m` within `vals`.
-                            let vj = unsafe { (*vals.add(j)).v.i };
                             // SAFETY: `best < m` within `vals`.
-                            let vb = unsafe { (*vals.add(best)).v.i };
+                            let (vj, vb) = unsafe { ((*vals.add(j)).v.i, (*vals.add(best)).v.i) };
                             (vj > vb, vj < vb)
                         };
                         if if up { more } else { less } {

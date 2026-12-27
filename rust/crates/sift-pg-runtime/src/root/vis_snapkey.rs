@@ -39,9 +39,13 @@ unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
         return false;
     }
     // SAFETY: caller guarantees `a` and `b` hold `n` readable `u32`s.
-    let sa = unsafe { core::slice::from_raw_parts(a, n as usize) };
     // SAFETY: caller guarantees `b` holds `n` readable `u32`s.
-    let sb = unsafe { core::slice::from_raw_parts(b, n as usize) };
+    let (sa, sb) = unsafe {
+        (
+            core::slice::from_raw_parts(a, n as usize),
+            core::slice::from_raw_parts(b, n as usize),
+        )
+    };
     sa == sb
 }
 

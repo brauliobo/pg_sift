@@ -138,7 +138,7 @@ fn cdf_relocate_stale(
         Ok(moved)
     })();
     if !live.is_null() {
-        unsafe { sift_host_free(live.cast()) };
+        unsafe { sift_host_free(live) };
     }
     run
 }
@@ -530,7 +530,7 @@ fn cdf_run_stable(
     *preads += 1;
     let ok = unsafe { sift_rs_cdf_run_gens_in(cd_p, ord, lo, hi, live, parts.len() as c_int) };
     if !live.is_null() {
-        unsafe { sift_host_free(live.cast()) };
+        unsafe { sift_host_free(live) };
     }
     Ok(ok)
 }

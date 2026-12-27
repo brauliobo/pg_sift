@@ -308,7 +308,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 }
                 sift_f2d_mcxt_switch(old);
                 if !sift_vacuum_owes(vr.info, owed_lookup_compact, buf.cast()) {
-                    pg_free(buf.cast());
+                    pg_free(buf);
                 }
             }
             42 => {
@@ -372,7 +372,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             47 => mr.b0 = delta_work_remains(vr.rel, vr.spec, vr.mr.entries.add(mr.i0 as usize)),
             48 => {
                 if !vr.window.is_null() {
-                    pg_free(vr.window.cast());
+                    pg_free(vr.window);
                     vr.window = ptr::null_mut();
                 }
                 sift_f2v_finish_sweep_u64set(
@@ -478,7 +478,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             }
             76 => clean_maint_record(vr.rel, &vr.meta_after, &vr.mr, mr.u0, vr.cut),
             77 => {
-                pg_free(vr.mr.entries.cast());
+                pg_free(vr.mr.entries);
                 end_run(v, &vr.meta_after, mr.b0);
             }
             _ => {}

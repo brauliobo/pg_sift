@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
         } else if base_oid == sift_pg_rel_oid(w.heap) {
             w.heap
         } else {
-            let mut b: *mut sift_abi::HostRel = ptr::null_mut();
+            let mut b = ptr::null_mut();
             pg_rs_call(w.index, |eb| {
                 sift_pg_w6b_index_open_share(base_oid, &mut b, eb)
             });
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
                     (*sh).spec.mem_budget as usize
                 };
                 let old = sift_host_current_mcxt();
-                let mut mcx: *mut c_void = ptr::null_mut();
+                let mut mcx = ptr::null_mut();
                 pg_rs_call(w.index, |eb| {
                     sift_pg_w6b_mcxt_exact_create(
                         old.cast(),
@@ -191,14 +191,14 @@ pub unsafe extern "C" fn sift_rs_f2b_par_pool_detach_cb(pool_raw: *mut c_void) {
     unsafe {
         sift_pg_w6b_par_barrier_leave(pool.phase.as_mut_ptr().cast());
         sift_pg_w6b_maint_aux_workers(-(*pool.leader).aux_workers);
-        sift_host_free(pool.leader.cast());
+        sift_host_free(pool.leader);
         sift_host_free(pool_raw);
     }
 }
 
 pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
     let old = unsafe { sift_pg_mcxt_switch(sift_pg_w6b_top_xact_mcxt()) };
-    let mut ldr_raw: *mut c_void = ptr::null_mut();
+    let mut ldr_raw = ptr::null_mut();
     unsafe {
         pg_rs_call(par.storage.summaries.cast(), |eb| {
             sift_pg_w6b_par_enter(&mut ldr_raw, eb)
@@ -226,7 +226,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         })
     };
     if !setup_ok {
-        unsafe { sift_host_free(ldr.cast()) };
+        unsafe { sift_host_free(ldr) };
         return false;
     }
     let sh = unsafe { (*ldr).shared.cast::<ParShared>() };
@@ -314,8 +314,8 @@ pub(super) unsafe fn pool_end(par: &mut CF2ScopePar) {
         sift_pg_w6b_pool_detach_register(ldr.cast(), pool.cast(), true);
         sift_pg_w6b_par_barrier_leave((*pool).phase.as_mut_ptr().cast());
         sift_pg_w6b_par_end(ldr.cast());
-        sift_host_free(ldr.cast());
-        sift_host_free(pool.cast());
+        sift_host_free(ldr);
+        sift_host_free(pool);
     }
     par.pool = ptr::null_mut();
 }
@@ -440,8 +440,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
     dim_plan: *const CScopeDimPlan,
     out: *mut StringInfoDataC,
 ) -> bool {
-    let par = unsafe { &mut *par_ptr };
-    let cfg = unsafe { &*cfg_ptr };
+    let (par, cfg) = unsafe { (&mut *par_ptr, &*cfg_ptr) };
     let mut hdr = unsafe { make_header(par, cfg, MODE_BUILD) };
     if !dim_plan.is_null() && unsafe { (*dim_plan).ndict } > 0 {
         hdr.dict_n = unsafe { (*dim_plan).ndict };
@@ -538,7 +537,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
                 par.share
             };
             let cur = sift_host_current_mcxt();
-            let mut mcx: *mut c_void = ptr::null_mut();
+            let mut mcx = ptr::null_mut();
             pg_rs_call(par.storage.summaries.cast(), |eb| {
                 sift_pg_w6b_mcxt_exact_create(
                     cur.cast(),

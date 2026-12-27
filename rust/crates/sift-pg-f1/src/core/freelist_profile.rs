@@ -138,14 +138,9 @@ pub unsafe fn sift_free_profile_free(p: *mut SiftFreeProfileC) {
     }
     // SAFETY: frees fields and struct allocated by host allocator.
     unsafe {
-        let ptrs = [
-            (*p).start.cast(),
-            (*p).end.cast(),
-            (*p).before.cast(),
-            p.cast(),
-        ];
-        for ptr in ptrs {
-            host_free(ptr);
-        }
+        host_free((*p).start);
+        host_free((*p).end);
+        host_free((*p).before);
+        host_free(p);
     }
 }

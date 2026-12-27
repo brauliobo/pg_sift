@@ -32,7 +32,6 @@ use crate::shared::CSiftStarDim;
 use crate::shared::SiftColPred;
 use crate::shared::SiftMeasMaskC;
 use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeDimC;
 
 use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::exec::run::abi::{
@@ -167,9 +166,7 @@ fn make_collect_desc(
     period_row: u32,
     month_bucket: i32,
 ) -> TwoScopeCollectDescC {
-    let lm = unsafe { &*tp.lm };
-    let outer = unsafe { &*tp.outer_spec };
-    let ext = unsafe { &*tp.ext };
+    let (lm, outer, ext) = unsafe { (&*tp.lm, &*tp.outer_spec, &*tp.ext) };
     let mut d = TwoScopeCollectDescC {
         avg_slot: i32::from(lm.avg_slot),
         cnt_slot: i32::from(lm.cnt_slot),
@@ -214,7 +211,7 @@ unsafe fn stage_members(
     while !ids.is_empty() {
         let take = ids.len().min(SIFT_VEC_LEN);
         g.neids = take as u32;
-        let hb = unsafe { slice::from_raw_parts((g as *const TwoEmitGroupC).cast::<u8>(), hdr_sz) };
+        let hb = unsafe { slice::from_raw_parts(core::ptr::from_ref(g).cast::<u8>(), hdr_sz) };
         unsafe { tp.stage.write_bytes(hb, err)? };
         let ib =
             unsafe { slice::from_raw_parts(ids.as_ptr().cast::<u8>(), take * size_of::<i64>()) };
@@ -255,7 +252,7 @@ unsafe fn collect_dim_groups(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe { f2s_pg_phase_visit(PV_TWO_DIM) };
-    let mut sd: *const SiftScopeDimC = ptr::null();
+    let mut sd = ptr::null();
     let mut nk = 0u32;
     let mut rdims = [0u8; 4];
     let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
@@ -311,7 +308,7 @@ unsafe fn collect_dim_groups(
     let mut groups: Vec<TwoEmitGroupC> =
         vec![unsafe { core::mem::zeroed() }; (ng_in as usize).max(1)];
     let mut ngroups = 0u32;
-    let mut handle: *mut c_void = ptr::null_mut();
+    let mut handle = ptr::null_mut();
     let ok_col = unsafe {
         sift_rs_two_scope_collect_dim_groups(
             c,
@@ -388,7 +385,7 @@ unsafe fn collect_dim_groups(
         if !got {
             continue;
         }
-        let mut esd: *const SiftScopeDimC = ptr::null();
+        let mut esd = ptr::null();
         let mut enk = 0u32;
         let mut erdims = [0u8; 4];
         let mut edim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];

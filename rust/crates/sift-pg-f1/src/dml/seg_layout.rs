@@ -349,8 +349,7 @@ pub(crate) fn layout_policy_rs(
         )
     };
     if !err.is_null() {
-        let sp_s = unsafe { cstr_str(spec) };
-        let err_s = unsafe { cstr_str(err) };
+        let (sp_s, err_s) = unsafe { (cstr_str(spec), cstr_str(err)) };
         return Err(raise_pg_err(
             TABLE_ERR_INVALID_PARAM,
             &format!("invalid compression option \"{sp_s}\": {err_s}"),

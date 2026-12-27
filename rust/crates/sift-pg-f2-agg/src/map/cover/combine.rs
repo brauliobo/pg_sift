@@ -299,7 +299,7 @@ unsafe fn load_range_zone_rs(
         map_ensure_part_exc(m, o, err);
         return_on_error!(err, false);
         let mut part_z = SiftZone::default();
-        let mut z: *const SiftZone = ptr::null();
+        let mut z = ptr::null();
         let mut empty = false;
         if !sift_agg_preagg_load_range_zone(
             o,
@@ -542,7 +542,7 @@ unsafe fn try_combine_range_month_day_rs(
         let npred = (*mr.u).ps.npred;
         let mut tmp_lo: SiftColValue = core::mem::zeroed();
         let mut tmp_hi: SiftColValue = core::mem::zeroed();
-        let mut orig_preds: *mut SiftColPred = ptr::null_mut();
+        let mut orig_preds = ptr::null_mut();
         let rewrote = sift_agg_map_narrow_range_preds(
             mr.gcx.cast(),
             o,

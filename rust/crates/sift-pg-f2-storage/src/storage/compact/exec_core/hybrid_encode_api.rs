@@ -363,7 +363,7 @@ pub unsafe fn sift_hybrid_encode_slice(
                 &mut ogr.ntstrides,
             )
         });
-        pg_free(encs.cast());
+        pg_free(encs);
         sift_hybrid_row_key_bytes(hx, rb, from, ogr.key_lo.as_mut_ptr(), &mut ogr.key_cut);
         sift_hybrid_row_key_bytes(hx, rb, to - 1, ogr.key_hi.as_mut_ptr(), &mut ogr.key_cut);
         if !h.range_types.is_null() {
@@ -473,11 +473,11 @@ pub unsafe fn sift_hybrid_encode_slice(
         }
         for c in 0..nc.max(0) as usize {
             if !(*dcodes.add(c)).is_null() {
-                pg_free((*dcodes.add(c)).cast());
+                pg_free(*dcodes.add(c));
             }
         }
-        pg_free(dcodes.cast());
-        pg_free(cols.cast());
-        pg_free(gcols.cast());
+        pg_free(dcodes);
+        pg_free(cols);
+        pg_free(gcols);
     }
 }

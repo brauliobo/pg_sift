@@ -183,9 +183,9 @@ pub(crate) unsafe fn pck2_finish_and_cleanup(
     }
     // SAFETY: frees temporary buffers and closes pool.
     unsafe {
-        pfree(blocks.cast::<c_void>());
-        pfree(stage_keys.cast::<c_void>());
-        pfree(stage_mults.cast::<c_void>());
+        pfree(blocks);
+        pfree(stage_keys);
+        pfree(stage_mults);
     }
     let mut eb_c = SiftErrBuf::zeroed();
     // SAFETY: closes pool.
@@ -689,7 +689,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_pairs(
     if !st.is_ok() || handled {
         return st;
     }
-    let mut it: *mut SiftPairIterC = ptr::null_mut();
+    let mut it = ptr::null_mut();
     // SAFETY: opens pairmap iterator.
     crate::try_status!(unsafe { sift_rs_f2a_spm_iter_open(pm, &mut it, err) });
     let mcxt = sift_host_current_mcxt();

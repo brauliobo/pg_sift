@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
                 ok,
                 preagg_len as i64,
             );
-            host_free(dir.cast());
+            host_free(dir);
         }
         sift_derived_list_close(dl);
     }

@@ -14,9 +14,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
-use crate::f2::cube::abi::{
-    SiftScopeDirtyC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePairMapC,
-};
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
@@ -91,7 +89,7 @@ unsafe fn plan_base_impact(
         sift_pg_cur_delta_and_bloom(
             base,
             index,
-            (meta as *const SiftScopeMetaC).cast(),
+            core::ptr::from_ref(meta).cast(),
             plan_ptr,
             &mut delta_only,
             &mut bloom,
@@ -114,7 +112,7 @@ unsafe fn plan_base_impact(
     crate::try_status!(unsafe {
         sift_rs_f2b_diff_parts_with_mode(
             base.cast(),
-            (meta as *const SiftScopeMetaC).cast(),
+            core::ptr::from_ref(meta).cast(),
             (&raw const mr).cast(),
             true,
             &mut diff,
@@ -122,13 +120,13 @@ unsafe fn plan_base_impact(
         )
     });
     let mut have_handoff = false;
-    let mut extra_gens: *mut u64 = ptr::null_mut();
+    let mut extra_gens = ptr::null_mut();
     let mut nextra = 0u32;
     if diff.nretired > 0 {
         let st = unsafe {
             sift_pg_cur_lineage_handoff_extra(
                 base,
-                (meta as *const SiftScopeMetaC).cast(),
+                core::ptr::from_ref(meta).cast(),
                 &diff,
                 bloom,
                 &mut have_handoff,
@@ -139,10 +137,10 @@ unsafe fn plan_base_impact(
         };
         if st != SiftStatus::Ok {
             if !diff.retired.is_null() {
-                unsafe { sift_host_free(diff.retired.cast()) };
+                unsafe { sift_host_free(diff.retired) };
             }
             if !diff.added.is_null() {
-                unsafe { sift_host_free(diff.added.cast()) };
+                unsafe { sift_host_free(diff.added) };
             }
             return st;
         }
@@ -160,7 +158,7 @@ unsafe fn plan_base_impact(
     let dirty_g: Vec<u64> = if have_handoff {
         if nextra > 0 && !extra_gens.is_null() {
             let v = unsafe { core::slice::from_raw_parts(extra_gens, nextra as usize) }.to_vec();
-            unsafe { sift_host_free(extra_gens.cast()) };
+            unsafe { sift_host_free(extra_gens) };
             v
         } else {
             Vec::new()
@@ -192,10 +190,10 @@ unsafe fn plan_base_impact(
             let st = unsafe { sift_pg_dv_refresh_dirty(base, &mut pd, ng, &mut dg, err) };
             if st != SiftStatus::Ok {
                 if !diff.retired.is_null() {
-                    unsafe { sift_host_free(diff.retired.cast()) };
+                    unsafe { sift_host_free(diff.retired) };
                 }
                 if !diff.added.is_null() {
-                    unsafe { sift_host_free(diff.added.cast()) };
+                    unsafe { sift_host_free(diff.added) };
                 }
                 return st;
             }
@@ -235,10 +233,10 @@ unsafe fn plan_base_impact(
         );
     }
     if !diff.retired.is_null() {
-        unsafe { sift_host_free(diff.retired.cast()) };
+        unsafe { sift_host_free(diff.retired) };
     }
     if !diff.added.is_null() {
-        unsafe { sift_host_free(diff.added.cast()) };
+        unsafe { sift_host_free(diff.added) };
     }
     SiftStatus::Ok
 }
@@ -283,9 +281,9 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
     }
     if status == SiftStatus::Ok {
         let (mut busy, mut have_snap, mut got_edits) = (false, false, false);
-        let mut keys_ptr: *mut i64 = ptr::null_mut();
+        let mut keys_ptr = ptr::null_mut();
         let mut nkeys = 0u32;
-        let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
+        let mut edits = ptr::null_mut();
         status = unsafe {
             sift_pg_cur_lock_and_edits(
                 index,
@@ -328,7 +326,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                 } else if nkeys > 0 {
                     if !edits.is_null() && unsafe { sift_scope_member_keys_exact(&meta) } {
                         let nm = unsafe { sift_f2s_sorted_members(keys_ptr, nkeys) };
-                        let mut dirty: *mut SiftScopeDirtyC = ptr::null_mut();
+                        let mut dirty = ptr::null_mut();
                         let mut nd = 0u32;
                         status = unsafe {
                             sift_pg_scope_dirty_fast(
@@ -373,7 +371,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                             }
                         }
                         if !dirty.is_null() {
-                            unsafe { sift_host_free(dirty.cast()) };
+                            unsafe { sift_host_free(dirty) };
                         }
                     } else {
                         unsafe {
@@ -393,7 +391,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                     }
                 }
                 if !keys_ptr.is_null() {
-                    unsafe { sift_host_free(keys_ptr.cast()) };
+                    unsafe { sift_host_free(keys_ptr) };
                 }
                 if !edits.is_null() {
                     let _ = unsafe { sift_rs_f2a_spm_free(edits, err) };

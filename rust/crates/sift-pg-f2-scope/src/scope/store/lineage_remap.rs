@@ -237,10 +237,10 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     let mut ev_cnt = vec![0usize; ne];
     let mut by_old: Vec<EvGm> = Vec::new();
     for e in 0..nevents {
-        let mut ev_ptr: *const c_void = ptr::null();
+        let mut ev_ptr = ptr::null();
         let (mut flags, mut nmap) = (0u32, 0u32);
         let mut part_id = 0u64;
-        let mut gmap: *const CSiftLineageGranMap = ptr::null();
+        let mut gmap = ptr::null();
         // SAFETY: reads lineage event header fields.
         unsafe {
             sift_f2b_hook_lineage_ev_info(

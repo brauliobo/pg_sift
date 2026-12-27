@@ -50,18 +50,18 @@ pub(crate) fn p1_dict_set_free_impl(cs: &mut CP1ColSummary) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         if !cs.dict_bytes.data.is_null() {
-            scope_free(cs.dict_bytes.data.cast());
+            scope_free(cs.dict_bytes.data);
             cs.dict_bytes.data = ptr::null_mut();
             cs.dict_bytes.len = 0;
             cs.dict_bytes.maxlen = 0;
         }
-        scope_free(cs.dict_off.cast());
+        scope_free(cs.dict_off);
         cs.dict_off = ptr::null_mut();
-        scope_free(cs.dict_len.cast());
+        scope_free(cs.dict_len);
         cs.dict_len = ptr::null_mut();
-        scope_free(cs.dict_freq.cast());
+        scope_free(cs.dict_freq);
         cs.dict_freq = ptr::null_mut();
-        scope_free(cs.dict_slots.cast());
+        scope_free(cs.dict_slots);
         cs.dict_slots = ptr::null_mut();
     }
     cs.dict_n = 0;
@@ -75,10 +75,12 @@ fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), Sift
     unsafe { ptr::write_bytes(slots.cast::<u8>(), 0xFF, (new_slot_cap as usize) * 4) };
     let mask = new_slot_cap - 1;
     for id in 0..cs.dict_n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { cs.dict_bytes.data.add(*cs.dict_off.add(id) as usize) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let len = unsafe { *cs.dict_len.add(id) };
+        let (p, len) = unsafe {
+            (
+                cs.dict_bytes.data.add(*cs.dict_off.add(id) as usize),
+                *cs.dict_len.add(id),
+            )
+        };
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let h = unsafe { sift_host_hash_bytes(p.cast::<u8>(), len as usize) };
         let mut at = h & mask;
@@ -89,8 +91,7 @@ fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), Sift
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *slots.add(at as usize) = id as i32 };
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { scope_free(cs.dict_slots.cast()) };
+    unsafe { scope_free(cs.dict_slots) };
     cs.dict_slots = slots;
     cs.dict_slot_cap = new_slot_cap;
     Ok(())
@@ -291,18 +292,12 @@ fn p1_summary_begin_impl(
         if f.spec.preagg && !f.spec.preagg_decl.is_null() {
             sum.preagg_cap = SIFT_P1_PREAGG_SAMPLES.min(256usize.max(budget / 256)) as u32;
             sum.preagg_mem_cap = (32 * 1024usize).max((8 * 1024 * 1024usize).min(budget / 16));
-            let rb_out: *mut CRowBuf =
-                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_rowbuf_new_named(
-                            &f.spec,
-                            c"sift p1 preagg sample".as_ptr(),
-                            output,
-                            eb,
-                        )
-                    }
-                })?;
+            let rb_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe {
+                    sift_r3_rowbuf_new_named(&f.spec, c"sift p1 preagg sample".as_ptr(), output, eb)
+                }
+            })?;
             sum.preagg_rb = rb_out;
         }
         Ok(sum_ptr)
@@ -369,7 +364,7 @@ fn observe_str_sample(
             };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                scope_free((*cs.str_samp.add(pos)).cast());
+                scope_free(*cs.str_samp.add(pos));
                 *cs.str_samp.add(pos) = copy;
                 *cs.str_samp_len.add(pos) = clen;
                 *cs.str_samp_tag.add(pos) = tag;

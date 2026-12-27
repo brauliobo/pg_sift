@@ -135,7 +135,7 @@ pub unsafe fn sift_r3_stage_stream_begin(
         unsafe { sift_r3_stage_buffile_tell(out, fileno, offset, eb) }
     })?;
     let sz = core::mem::size_of::<CStageSliceHdr>();
-    buffile_write_raw(out, (&shdr as *const CStageSliceHdr).cast(), sz)?;
+    buffile_write_raw(out, (&raw const shdr).cast(), sz)?;
     *written_out = sz;
     Ok(())
 }
@@ -170,7 +170,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
         &mut payload,
     );
     let hsz = core::mem::size_of::<CStageChunkHdr>();
-    buffile_write_raw(out, (&hdr as *const CStageChunkHdr).cast(), hsz)?;
+    buffile_write_raw(out, (&raw const hdr).cast(), hsz)?;
     buffile_write_raw(out, payload.as_ptr(), payload.len())?;
     *written_out = hsz + payload.len();
     Ok(())
@@ -184,7 +184,7 @@ pub unsafe fn sift_r3_stage_stream_end(
 ) -> Result<(), sift_host::SiftError> {
     let sentinel = CStageChunkHdr::default();
     let sz = core::mem::size_of::<CStageChunkHdr>();
-    buffile_write_raw(out, (&sentinel as *const CStageChunkHdr).cast(), sz)?;
+    buffile_write_raw(out, (&raw const sentinel).cast(), sz)?;
     sift_r3_stage_progress_spill(false);
     *written_out = sz;
     Ok(())

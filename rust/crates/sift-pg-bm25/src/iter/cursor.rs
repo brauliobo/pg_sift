@@ -35,7 +35,7 @@ unsafe fn leaf_cursor_rs(
         let terms = *l.terms.add(s);
         let seg = *p.seg.add(s);
         for (i, t) in sift_pg_base::guard::opt_slice(terms, nt).iter().enumerate() {
-            let mut pci: *mut c_void = ptr::null_mut();
+            let mut pci = ptr::null_mut();
             status_ok(eval_post_open_blob_or_seg(
                 seg,
                 &raw const t.info,
@@ -50,7 +50,7 @@ unsafe fn leaf_cursor_rs(
                 status_ok(eval_cs_append(&raw mut (*cs).posting, pci, cx, err))?;
             }
         }
-        let mut orc: *mut c_void = ptr::null_mut();
+        let mut orc = ptr::null_mut();
         if nt > 0 {
             status_ok(eval_op_cursor(
                 cs,
@@ -83,7 +83,7 @@ unsafe fn all_cursor_rs(
 ) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: `p.seg[s]` is valid.
     unsafe {
-        let mut c: *mut c_void = ptr::null_mut();
+        let mut c = ptr::null_mut();
         status_ok(sift_rs_r3_seg_live_cursor(
             *p.seg.add(s),
             cx,
@@ -109,7 +109,7 @@ unsafe fn make_phrase_cursor_rs(
 ) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: calls `eval_phrase_cursor`.
     unsafe {
-        let mut c: *mut c_void = ptr::null_mut();
+        let mut c = ptr::null_mut();
         status_ok(eval_phrase_cursor(p, s, ph, kid, ic, cx, &raw mut c, err))?;
         if !cs.is_null() && !c.is_null() && c != kid {
             status_ok(eval_cs_append(&raw mut (*cs).ops, c, cx, err))?;
@@ -143,7 +143,7 @@ pub(crate) unsafe fn seg_cursor_rs(
             if c.is_null() {
                 return Ok(all);
             }
-            let mut out: *mut c_void = ptr::null_mut();
+            let mut out = ptr::null_mut();
             let st = eval_andnot_cursor(cs, cx, all, c, &raw mut out, err);
             return if st == SiftStatus::Ok {
                 Ok(out)
@@ -192,7 +192,7 @@ pub(crate) unsafe fn seg_cursor_rs(
         if npos == 0 || dead {
             return Ok(ptr::null_mut());
         }
-        let mut c: *mut c_void = ptr::null_mut();
+        let mut c = ptr::null_mut();
         status_ok(eval_op_cursor(
             cs,
             cx,
@@ -206,7 +206,7 @@ pub(crate) unsafe fn seg_cursor_rs(
             c = make_phrase_cursor_rs(p, s as c_int, node.phrase, c, cs, ic, cx, err)?;
         }
         if nneg > 0 {
-            let mut neg_or: *mut c_void = ptr::null_mut();
+            let mut neg_or = ptr::null_mut();
             status_ok(eval_op_cursor(
                 cs,
                 cx,
@@ -216,7 +216,7 @@ pub(crate) unsafe fn seg_cursor_rs(
                 &raw mut neg_or,
                 err,
             ))?;
-            let mut out: *mut c_void = ptr::null_mut();
+            let mut out = ptr::null_mut();
             status_ok(eval_andnot_cursor(cs, cx, c, neg_or, &raw mut out, err))?;
             c = out;
         }
@@ -281,7 +281,7 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
             leafpc: ptr::null_mut(),
             leafor: ptr::null_mut(),
         };
-        let mut kids_raw: *mut c_void = ptr::null_mut();
+        let mut kids_raw = ptr::null_mut();
         let st = pg_alloc(
             cx,
             2 * size_of::<*mut c_void>(),

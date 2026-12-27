@@ -94,7 +94,8 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
     let mut out = 0;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut req = pg_leaf!(RootColumn; i32s_0: 0, p0: index.cast(), p1: r, p2: defs.cast(), i32s_3: n, i32s_4: max);
+            let mut req =
+                pg_leaf!(RootColumn; i32s_0: 0, p0: index, p1: r, p2: defs, i32s_3: n, i32s_4: max);
             req.try_call()?;
             out = req.i32s_2;
             Ok(())
@@ -220,7 +221,7 @@ unsafe fn f1_init_rel_impl(
         let col_name = unsafe { CStr::from_ptr(*names.add(i)) }
             .to_str()
             .unwrap_or("");
-        let mut r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index.cast());
+        let mut r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index);
         unsafe { r_at.try_call()? };
         let typid = r_at.u32s_0;
         let det_coll = r_at.b1;
@@ -353,7 +354,7 @@ pub unsafe extern "C" fn sift_f1_stored_layout(
     let mut ok = false;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r = pg_leaf!(RootStats; i32s_0: 1, p0: index.cast());
+            let mut r = pg_leaf!(RootStats; i32s_0: 1, p0: index);
             r.try_call()?;
             if !hash.is_null() {
                 *hash = r.u32s_0;
@@ -384,7 +385,7 @@ unsafe fn f1_rekey_layout_impl(
             }
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)? };
-                let mut r_sl = pg_leaf!(RootPredicate; i32s_0: 5, p0: unsafe { (*seg).schema }.cast_mut().cast(), p1: schema.cast_mut().cast(), p2: index.cast());
+                let mut r_sl = pg_leaf!(RootPredicate; i32s_0: 5, p0: unsafe { (*seg).schema }.cast_mut(), p1: schema.cast_mut(), p2: index);
                 let sl_res = unsafe { r_sl.try_call() };
                 let close_r = unsafe { cseg_close_impl(seg) };
                 sl_res?;
@@ -401,7 +402,7 @@ unsafe fn f1_rekey_layout_impl(
         return Ok(false);
     }
     let hash = unsafe { (*schema).hash };
-    let mut r_rk = pg_leaf!(RootStats; i32s_0: 2, p0: index.cast(), u32s_0: hash);
+    let mut r_rk = pg_leaf!(RootStats; i32s_0: 2, p0: index, u32s_0: hash);
     unsafe { r_rk.try_call()? };
     Ok(true)
 }

@@ -307,9 +307,13 @@ unsafe fn tslot_offer(
     if s.n > 0 {
         let (wp, wlen) = tslot_bytes(s);
         // SAFETY: both slices are valid for their lengths.
-        let a = unsafe { slice::from_raw_parts(p, len) };
         // SAFETY: `wp` covers `wlen`.
-        let b = unsafe { slice::from_raw_parts(wp, wlen) };
+        let (a, b) = unsafe {
+            (
+                slice::from_raw_parts(p, len),
+                slice::from_raw_parts(wp, wlen),
+            )
+        };
         let c = a.cmp(b);
         let skip = if is_min {
             c != core::cmp::Ordering::Less
@@ -617,9 +621,8 @@ pub unsafe extern "C" fn sift_rs_group_ext_final(
     len_out: *mut u32,
 ) -> c_int {
     // SAFETY: `a_raw` is valid.
-    let kind = unsafe { (*a_raw.cast::<CSiftAggCall>()).kind };
     // SAFETY: `acc_raw` is valid.
-    let acc = unsafe { &*acc_raw };
+    let (kind, acc) = unsafe { ((*a_raw.cast::<CSiftAggCall>()).kind, &*acc_raw) };
     if kind == SAGG_COUNT_ROWS {
         // SAFETY: `i_out` is writable.
         unsafe { *i_out = acc.n };

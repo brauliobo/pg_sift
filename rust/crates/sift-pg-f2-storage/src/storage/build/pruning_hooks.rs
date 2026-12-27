@@ -271,7 +271,7 @@ pub unsafe fn sift_f2d_compact_release_part_try(
     if nb > 0 {
         unsafe {
             sift_pg_core::sys::root::extent::sift_ext_append(rel_ext.cast(), nrel, exts.cast(), nb);
-            crate::c_host::sift_host_free(exts.cast());
+            crate::c_host::sift_host_free(exts);
         }
     }
     SiftStatus::Ok
@@ -331,7 +331,7 @@ pub(crate) unsafe fn read_col_meta_page(
                 ptr::null_mut(),
                 0,
                 ptr::null_mut(),
-                (meta as *mut sift_f2_manifest::wire::SiftColMetaPageData).cast::<u8>(),
+                core::ptr::from_mut(meta).cast::<u8>(),
             )
         })
     }
@@ -511,7 +511,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
             Err(st) => return st,
         };
     unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cx) };
-    let mut refs: *mut sift_f2_manifest::wire::SiftManifestScopeRef = ptr::null_mut();
+    let mut refs = ptr::null_mut();
     let mut n = 0;
     let st = unsafe {
         sift_pg_base::guard::run_ffi(err, || {

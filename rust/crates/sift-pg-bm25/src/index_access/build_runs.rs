@@ -348,7 +348,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                     &bs.sref,
                     &mut entry,
                     progress_segment_cb,
-                    (bs as *mut BuildCtx).cast::<c_void>(),
+                    core::ptr::from_mut(bs).cast::<c_void>(),
                 )
             }?;
             bs.segs.push(entry);
@@ -474,7 +474,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                     &bs.sref,
                     &mut entry,
                     progress_segment_cb,
-                    (bs as *mut BuildCtx).cast::<c_void>(),
+                    core::ptr::from_mut(bs).cast::<c_void>(),
                 )
             }?;
         }

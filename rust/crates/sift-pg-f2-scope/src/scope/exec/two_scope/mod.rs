@@ -210,9 +210,13 @@ pub unsafe extern "C" fn sift_rs_two_scope_intersect_day_spans(
         return -1;
     }
     // SAFETY: caller guarantees `a` and `b` are valid for `na` and `nb`.
-    let sa = unsafe { slice::from_raw_parts(a, na as usize) };
     // SAFETY: caller guarantees `b` is valid for `nb`.
-    let sb = unsafe { slice::from_raw_parts(b, nb as usize) };
+    let (sa, sb) = unsafe {
+        (
+            slice::from_raw_parts(a, na as usize),
+            slice::from_raw_parts(b, nb as usize),
+        )
+    };
     let Some(res) = intersect_day_spans(sa, sb, max_out as usize) else {
         return -1;
     };
@@ -260,9 +264,8 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
         return false;
     }
     // SAFETY: caller guarantees valid `cube`, `sd`, `desc`, and `dim_slot[SIFT_SCOPE_DIMS_CAP]`.
-    let c = unsafe { &*cube };
     // SAFETY: caller guarantees valid `sd`.
-    let dim = unsafe { &*sd };
+    let (c, dim) = unsafe { (&*cube, &*sd) };
     let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
     // SAFETY: `dim_slot` has `SIFT_SCOPE_DIMS_CAP` entries.
     let dslot_in = unsafe { slice::from_raw_parts(dim_slot, SIFT_SCOPE_DIMS_CAP) };
@@ -436,9 +439,8 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
         return false;
     }
     // SAFETY: `handle` was returned by `sift_rs_two_scope_collect_dim_groups`.
-    let st = unsafe { &mut *handle };
     // SAFETY: caller guarantees valid `esd`.
-    let dim = unsafe { &*esd };
+    let (st, dim) = unsafe { (&mut *handle, &*esd) };
     let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
     // SAFETY: `edim_slot` has `SIFT_SCOPE_DIMS_CAP` entries.
     dslot.copy_from_slice(unsafe { slice::from_raw_parts(edim_slot, SIFT_SCOPE_DIMS_CAP) });
@@ -511,11 +513,15 @@ pub unsafe extern "C" fn sift_rs_two_scope_build_group_acc(
         return;
     }
     // SAFETY: caller guarantees `g` is valid.
-    let grp = unsafe { &*g };
     // SAFETY: caller guarantees `plans` has `naggs` elements.
-    let pl = unsafe { slice::from_raw_parts(plans, naggs as usize) };
     // SAFETY: caller guarantees `acc_out` has `naggs` writable elements.
-    let out = unsafe { slice::from_raw_parts_mut(acc_out, naggs as usize) };
+    let (grp, pl, out) = unsafe {
+        (
+            &*g,
+            slice::from_raw_parts(plans, naggs as usize),
+            slice::from_raw_parts_mut(acc_out, naggs as usize),
+        )
+    };
     let mut enum_sums = [0i128; SIFT_SCOPE_LIST_ENUM_MAX];
     for (e, dst) in enum_sums.iter_mut().enumerate() {
         *dst = ci128_to_i128(grp.enum_leaf[e].sum);

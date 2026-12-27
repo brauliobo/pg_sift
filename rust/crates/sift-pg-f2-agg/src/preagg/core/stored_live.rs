@@ -601,7 +601,7 @@ pub(super) unsafe fn fold_derived(
             bound.npreds = 0;
         } else if bound.npreds > 0 && pg_rel_info(par.stored.index, false, err).has_pred {
             return_on_error!(err, false);
-            let mut implied: *mut c_void = ptr::null_mut();
+            let mut implied = ptr::null_mut();
             sift_r3_rs_preagg_stored_implied_preds(
                 ptr::addr_of!(par.stored).cast(),
                 bound.rel.cast(),

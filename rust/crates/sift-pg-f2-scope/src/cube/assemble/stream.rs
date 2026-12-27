@@ -56,7 +56,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
     let oldr = unsafe { &*old };
 
     // Full streaming assembly
-    let mut st_ptr: *mut SiftEmitStreamState = ptr::null_mut();
+    let mut st_ptr = ptr::null_mut();
     // SAFETY: opens streaming emitter.
     crate::try_status!(unsafe {
         sift_rs_f2a_emit_stream_begin(out, sinfo.output, em, pool_inline, cur_cx, &mut st_ptr, err)
@@ -131,7 +131,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
         });
     }
 
-    let mut key_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut key_cx = ptr::null_mut();
     // SAFETY: creates `key_cx`.
     crate::try_status!(unsafe {
         sift_f2a_allocset_create(cur_cx, c"scope refresh key".as_ptr(), &mut key_cx, err)
@@ -172,7 +172,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
             if step.take_left {
                 let mut ovbuf = SiftScopeL2RootC::default();
                 let mut ov_ord = u32::MAX;
-                let mut ov_p: *const SiftScopeL2RootC = ptr::null();
+                let mut ov_p = ptr::null();
                 if !oldr.delta_overlay.is_null() {
                     // SAFETY: checks delta overlay for key.
                     status = unsafe {
@@ -565,7 +565,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
             sift_scpool_close(scratch_pool);
         }
         sift_f2a_rjob_set_base_order(job.cast(), ptr::null_mut());
-        pfree(base_order.cast::<c_void>());
+        pfree(base_order);
     }
     status
 }

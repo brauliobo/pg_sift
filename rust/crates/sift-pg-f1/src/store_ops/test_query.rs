@@ -581,7 +581,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
         let (mut units, mut jnull) = (0i64, 0i64);
         let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
         while next_unit(src, &mut unit, cb)? {
-            let mut seg_p: *mut c_void = ptr::null_mut();
+            let mut seg_p = ptr::null_mut();
             let mut u: u32 = 0;
             if !unsafe { sift_col_unit_stored(&unit, &mut seg_p, &mut u) } {
                 continue;

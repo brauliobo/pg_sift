@@ -171,7 +171,7 @@ unsafe fn pred_set_build(ps: &mut CSiftPredSet, p: &SiftColPred, kind: ValKind) 
             return;
         }
         // SAFETY: frees failed smaller slot table.
-        unsafe { host_free_ptr(ps.slots.cast::<c_void>()) };
+        unsafe { host_free_ptr(ps.slots) };
         ps.slots = ptr::null_mut();
         match cap.checked_mul(2) {
             Some(next) => cap = next,
@@ -218,9 +218,8 @@ pub unsafe extern "C" fn sift_f2_pred_i64_set(
         return ptr::null();
     }
     // SAFETY: `ps` and `p` are valid.
-    let psr = unsafe { &mut *ps };
     // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
+    let (psr, pr) = unsafe { (&mut *ps, &*p) };
 
     if !psr.sorted {
         psr.sorted = true;
@@ -263,7 +262,7 @@ pub unsafe extern "C" fn sift_f2_pred_i64_set(
                     }
                     if count == cap {
                         // SAFETY: frees `psr.ivals`.
-                        unsafe { host_free_ptr(psr.ivals.cast::<c_void>()) };
+                        unsafe { host_free_ptr(psr.ivals) };
                         psr.ivals = ptr::null_mut();
                         break;
                     }
@@ -566,9 +565,13 @@ pub(crate) unsafe fn str_pred_in_inner(
                 return true;
             }
             // SAFETY: `s` has at least `v.len` bytes; `v.v.s` has `v.len` bytes.
-            let sa = unsafe { slice::from_raw_parts(s.cast::<u8>(), v.len as usize) };
             // SAFETY: `v.v.s` has `v.len` bytes.
-            let sb = unsafe { slice::from_raw_parts(v.v.s.cast::<u8>(), v.len as usize) };
+            let (sa, sb) = unsafe {
+                (
+                    slice::from_raw_parts(s.cast::<u8>(), v.len as usize),
+                    slice::from_raw_parts(v.v.s.cast::<u8>(), v.len as usize),
+                )
+            };
             sa == sb
         }
         SIFT_COLOP_SUFFIX => {
@@ -582,9 +585,13 @@ pub(crate) unsafe fn str_pred_in_inner(
             }
             let off = (len - v.len) as usize;
             // SAFETY: `off + v.len == len`, so `s + off` has `v.len` readable bytes.
-            let sa = unsafe { slice::from_raw_parts(s.cast::<u8>().add(off), v.len as usize) };
             // SAFETY: `v.v.s` has `v.len` bytes.
-            let sb = unsafe { slice::from_raw_parts(v.v.s.cast::<u8>(), v.len as usize) };
+            let (sa, sb) = unsafe {
+                (
+                    slice::from_raw_parts(s.cast::<u8>().add(off), v.len as usize),
+                    slice::from_raw_parts(v.v.s.cast::<u8>(), v.len as usize),
+                )
+            };
             sa == sb
         }
         // SAFETY: `ps`, `pr`, and `s` are valid.

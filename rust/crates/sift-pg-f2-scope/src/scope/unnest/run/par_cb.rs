@@ -38,7 +38,7 @@ pub(crate) unsafe fn par_next_batch(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     loop {
-        let mut b_ptr: *const CSiftF2ExtBatch = ptr::null();
+        let mut b_ptr = ptr::null();
         // SAFETY: direct Rust `sift_r3_rs_pull_next`.
         crate::check_status(unsafe { sift_r3_rs_pull_next(u.pull, &mut b_ptr, err) })?;
         *bp = b_ptr;
@@ -139,7 +139,7 @@ pub(crate) unsafe fn par_elem_keep(
     let mut ev: [CSiftVec; UN_XELEM_COLS] = unsafe { core::mem::zeroed() };
     crate::check_status(unsafe { elem_vecs(u, 0, es0, &mut ev, err) })?;
     if ev[0].r#type == SVEC_DICT32 {
-        let mut dk: *const u64 = ptr::null();
+        let mut dk = ptr::null();
         crate::check_status(unsafe { dict_elem_keep(u, b, &ev, &mut dk, err) })?;
         if !dk.is_null() {
             return Ok(dk);

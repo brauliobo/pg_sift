@@ -16,8 +16,7 @@ use crate::livebounds_walk::{
 use crate::liveness::{sift_rs_r3_count_dead, sift_rs_r3_live2, sift_rs_r3_live2_rows};
 use crate::query_api::check_r3;
 use crate::seg_abi::{
-    CDocMap, CLive2, CSiftDocSBRef, CSiftLive2HeaderData, CSiftLive2RegionData, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY,
+    CSiftDocSBRef, CSiftLive2HeaderData, CSiftLive2RegionData, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
 };
 use crate::segment::{
     sift_rs_r3_docmap, sift_rs_r3_docref, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
@@ -27,7 +26,6 @@ use crate::walk_api::{
     seg_live2_dirty, seg_live2_header, typealign8, walk_corrupt, walk_corrupt_fmt,
 };
 use crate::walk_post::sift_rs_walk_verify_live_legacy;
-use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::consts::SIFT_LIVE2_BOUNDS_MAX;
 
@@ -134,7 +132,7 @@ pub(super) unsafe fn verify_live2(w: &mut Walk) {
         let l = seg_live_of(seg);
         let mut h = CSiftLive2HeaderData::default();
         check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
-        let mut dm: *mut CDocMap = ptr::null_mut();
+        let mut dm = ptr::null_mut();
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         let dbytes = (h.nsb as usize).div_ceil(8);
         let dirty = host_alloc_arr_checked::<u8>(pg_mcxt_current(), dbytes, false, false);
@@ -144,7 +142,7 @@ pub(super) unsafe fn verify_live2(w: &mut Walk) {
         for i in 0..dbytes {
             anydirty |= *dirty.add(i) != 0;
         }
-        let mut l2: *mut CLive2 = ptr::null_mut();
+        let mut l2 = ptr::null_mut();
         check_r3(sift_rs_r3_live2(seg, &mut l2, &mut eb), &eb);
         (*l2).rok = false;
         let mut dead: u64 = 0;
@@ -158,7 +156,7 @@ pub(super) unsafe fn verify_live2(w: &mut Walk) {
             check_r3(sift_rs_r3_load_sb(seg, dm, i, &mut eb), &eb);
             check_r3(sift_rs_r3_index_sb(seg, dm, &mut eb), &eb);
             (*l2).rok = false;
-            let mut rows: *const SiftGrp = ptr::null();
+            let mut rows = ptr::null();
             check_r3(sift_rs_r3_live2_rows(seg, sb, &mut rows, &mut eb), &eb);
             let pages_match = if rows.is_null() {
                 false

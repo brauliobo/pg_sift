@@ -199,9 +199,9 @@ pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
 }
 
 #[inline]
-pub fn pg_pfree(p: *mut c_void) -> Result<(), SiftError> {
+pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
     if !p.is_null() {
-        pg_leaf::free(p)?;
+        pg_leaf::free(p.cast())?;
     }
     Ok(())
 }

@@ -84,9 +84,8 @@ unsafe fn str_verdict_in(
     match pr.op {
         SIFT_COLOP_IPREFIX | SIFT_COLOP_IEQ => {
             // SAFETY: `pr.vals` holds at least 2 entries for `IPREFIX`/`IEQ`.
-            let v0 = unsafe { &*pr.vals };
             // SAFETY: `pr.vals[1]` carries the `has_ik` flag.
-            let v1 = unsafe { &*pr.vals.add(1) };
+            let (v0, v1) = unsafe { (&*pr.vals, &*pr.vals.add(1)) };
             // SAFETY: `s` and `v0.v.s` are valid string pointers.
             unsafe {
                 sift_f2_iprefix_test(
@@ -275,9 +274,8 @@ pub unsafe extern "C" fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftC
         return false;
     }
     // SAFETY: `d` and `p` are valid.
-    let dr = unsafe { &*d };
     // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
+    let (dr, pr) = unsafe { (&*d, &*p) };
     if pr.op >= SIFT_COLOP_IPREFIX {
         // SAFETY: `dr` and `pr` are valid.
         return !unsafe { ext_decided(dr, pr) };
@@ -398,9 +396,7 @@ unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r
         // SAFETY: `cv.dict` is non-null when `cv.dcode` is non-null.
         let dict = unsafe { &*cv.dict };
         // SAFETY: `code + 1 <= dict.n` within `dict.off`.
-        let start = unsafe { *dict.off.add(code) };
-        // SAFETY: `code + 1 <= dict.n` within `dict.off`.
-        let end = unsafe { *dict.off.add(code + 1) };
+        let (start, end) = unsafe { (*dict.off.add(code), *dict.off.add(code + 1)) };
         // SAFETY: `dict.bytes` covers `start..end`.
         (unsafe { dict.bytes.add(start as usize) }, end - start)
     } else if wide {
@@ -444,11 +440,9 @@ pub unsafe extern "C" fn sift_f2_pred_row(
     }
     let idx = r as usize;
     // SAFETY: `d`, `p`, and `cv` are non-null and valid.
-    let dr = unsafe { &*d };
     // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
     // SAFETY: `cv` is valid.
-    let cvr = unsafe { &*cv };
+    let (dr, pr, cvr) = unsafe { (&*d, &*p, &*cv) };
 
     if pr.op == SIFT_COLOP_KEY_EXISTS {
         // SAFETY: `cvr.keyp` holds row `idx`.
@@ -523,9 +517,8 @@ pub unsafe extern "C" fn sift_f2_pred_row(
     }
     let ord = if cvr.kind == SIFT_CELL_INT {
         // SAFETY: `cvr.i[idx]` is valid.
-        let rv = unsafe { *cvr.i.add(idx) };
         // SAFETY: `pr.vals[0].v.i` is valid.
-        let cv0 = unsafe { (*pr.vals).v.i };
+        let (rv, cv0) = unsafe { (*cvr.i.add(idx), (*pr.vals).v.i) };
         match rv.cmp(&cv0) {
             Ordering::Less => -1,
             Ordering::Equal => 0,
@@ -553,9 +546,8 @@ pub unsafe extern "C" fn sift_f2_pred_int_refuse(
         return false;
     }
     // SAFETY: `p` and `cv` are valid.
-    let pr = unsafe { &*p };
     // SAFETY: `cv` is valid.
-    let cvr = unsafe { &*cv };
+    let (pr, cvr) = unsafe { (&*p, &*cv) };
     if cvr.kind != SIFT_CELL_INT
         || !cvr.tag.is_null()
         || pr.op < SIFT_COLOP_EQ

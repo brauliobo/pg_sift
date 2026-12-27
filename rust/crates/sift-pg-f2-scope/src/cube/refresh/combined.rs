@@ -130,8 +130,8 @@ unsafe fn plan_combined_key(
     if !any && !takes_new && d.is_null() {
         // SAFETY: frees unused dirty arrays and clears `p`.
         unsafe {
-            pfree(pr.dirty_refs.cast::<c_void>());
-            pfree(pr.dirty_node.cast::<c_void>());
+            pfree(pr.dirty_refs);
+            pfree(pr.dirty_node);
             ptr::write_bytes(p, 0, 1);
         }
         return SiftStatus::Ok;
@@ -194,8 +194,8 @@ unsafe fn finish_part_swap_job(
         (snap.assume_init(), sinfo.assume_init())
     };
     let nkeys = keys.len() as u32;
-    let mut sub: *mut SiftScopePairMapC = ptr::null_mut();
-    let mut pass: *mut u32 = ptr::null_mut();
+    let mut sub = ptr::null_mut();
+    let mut pass = ptr::null_mut();
     let mut npass = 0u32;
     // SAFETY: builds subset pairmap for planned keys.
     let mut status = unsafe {
@@ -339,14 +339,14 @@ unsafe fn finish_part_swap_job(
         if !sub.is_null() {
             let _ = sift_rs_f2a_spm_free(sub, &mut eb_c);
         }
-        pfree(pass.cast::<c_void>());
+        pfree(pass);
         sift_f2a_rjob_set_plans(job.cast(), plans, nkeys);
         let _ = sift_rs_f2a_refresh_free_plans(job, &mut eb_c);
-        pfree(snap.parts.cast::<c_void>());
-        pfree(snap.part_ids.cast::<c_void>());
-        pfree(snap.part_phys_first.cast::<c_void>());
-        pfree(snap.dirty_part_ids.cast::<c_void>());
-        pfree(snap.changed.cast::<c_void>());
+        pfree(snap.parts);
+        pfree(snap.part_ids);
+        pfree(snap.part_phys_first);
+        pfree(snap.dirty_part_ids);
+        pfree(snap.changed);
         if status.is_ok() && !rebuild && sinfo.has_dirty_keys_out {
             let pg_keys = palloc(keys.len().max(1) * 8, false).cast::<i64>();
             sift_pg_base::guard::write_slice(pg_keys, keys.as_ref());
@@ -368,7 +368,7 @@ unsafe fn alloc_and_prepare_swap(
     retired: &mut Vec<SiftScopeGranRangeC>,
     err: *mut SiftErrBuf,
 ) -> Result<Option<*mut c_void>, SiftStatus> {
-    let mut job: *mut c_void = ptr::null_mut();
+    let mut job = ptr::null_mut();
     // SAFETY: allocates `SiftRefreshJob` inside `SIFT_HOST_TRY`.
     crate::check_status(unsafe { sift_f2a_rjob_alloc(&mut job, err) })?;
     let mut proceed = false;
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
             for &tk in &touched {
                 let mut rbuf = SiftScopeL2RootC::default();
                 let mut r_ord = u32::MAX;
-                let mut found_p: *const SiftScopeL2RootC = ptr::null();
+                let mut found_p = ptr::null();
                 // SAFETY: looks up `tk` in `old`.
                 status = unsafe {
                     sift_rs_f2a_scope_l2_find_ord(old, tk, &mut rbuf, &mut r_ord, &mut found_p, err)
@@ -613,8 +613,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
             err,
         )
     };
-    let mut held: *mut u32 = ptr::null_mut();
-    let mut held_off: *mut u32 = ptr::null_mut();
+    let mut held = ptr::null_mut();
+    let mut held_off = ptr::null_mut();
     if status.is_ok() {
         // SAFETY: merges held-member row-update granules into `hits`.
         status = unsafe {
@@ -748,8 +748,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
     }
     // SAFETY: frees `held` and `held_off`.
     unsafe {
-        pfree(held.cast::<c_void>());
-        pfree(held_off.cast::<c_void>());
+        pfree(held);
+        pfree(held_off);
     }
     if status.is_ok() {
         // SAFETY: records changed member IDs on `job`.

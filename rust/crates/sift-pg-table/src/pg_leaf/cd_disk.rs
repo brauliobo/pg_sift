@@ -696,8 +696,7 @@ pub unsafe fn sift_col_delta_watch_read_safe(
     arg: *mut c_void,
     r: *mut CSiftColDeltaWatchRead,
 ) -> bool {
-    let anc = unsafe { &*a };
-    let pid = unsafe { (*e).part_id };
+    let (anc, pid) = unsafe { (&*a, (*e).part_id) };
     if (anc.flags & SIFT_CDLA_INDEXED_DIR) == 0 || part_change_held(rel, pid) {
         return unsafe {
             sift_col_delta_watch_read(rel, e.cast(), a, ptr::null(), 0, w, pr, v, arg, r)

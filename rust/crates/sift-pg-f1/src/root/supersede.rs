@@ -125,7 +125,7 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
     let res = (|| -> Result<(), SiftError> {
         let meta = unsafe { rel_meta_info(idx.cast())? };
         if meta.relnum == rn {
-            let mut r_fl = pg_leaf!(RootWriteBuffer; i32s_0: 5, p0: idx, p1: drained.as_ptr().cast_mut().cast(), i32s_2: drained.len() as c_int);
+            let mut r_fl = pg_leaf!(RootWriteBuffer; i32s_0: 5, p0: idx, p1: drained.as_ptr().cast_mut(), i32s_2: drained.len() as c_int);
             unsafe { r_fl.try_call()? };
         }
         Ok(())
@@ -211,7 +211,7 @@ fn journal_hold(
 ) -> Result<(), SiftError> {
     let mut rec = SiftTombC::default();
     let val = unsafe { *values.add((attno - 1) as usize) } as u64;
-    let mut r_cr = pg_leaf!(RootPage; i32s_0: 1, p0: index.cast(), p1: (&raw mut rec).cast(), u32s_0: keytype, u32s_1: u32::from(SIFT_TOMB_KEPT), u64s_0: val);
+    let mut r_cr = pg_leaf!(RootPage; i32s_0: 1, p0: index, p1: (&raw mut rec), u32s_0: keytype, u32s_1: u32::from(SIFT_TOMB_KEPT), u64s_0: val);
     unsafe { r_cr.try_call()? };
     if r_cr.b0 {
         tomb_hold_impl(index, &rec)?;
@@ -224,7 +224,7 @@ pub(crate) unsafe fn is_speculative_impl(
     blk: u32,
     off: u16,
 ) -> Result<bool, SiftError> {
-    let mut r = pg_leaf!(RootPage; i32s_0: 0, p0: heap.cast(), u32s_0: blk, u32s_1: u32::from(off));
+    let mut r = pg_leaf!(RootPage; i32s_0: 0, p0: heap, u32s_0: blk, u32s_1: u32::from(off));
     unsafe { r.try_call()? };
     Ok(r.b0)
 }

@@ -83,8 +83,7 @@ pub(crate) unsafe fn sift_f2s3_pack_match_swap_rs(
 ) -> c_int {
     let nu = usize::try_from(n).unwrap_or(0).min(SIFT_PACKED_MAX_SLOTS);
     let npu = usize::try_from(np).unwrap_or(0);
-    let sl = unsafe { opt_slice(slots, nu) };
-    let pts = unsafe { opt_slice(parts, npu) };
+    let (sl, pts) = unsafe { (opt_slice(slots, nu), opt_slice(parts, npu)) };
     let mut cg = [0u64; SIFT_PACKED_MAX_SLOTS];
     let mut cb = [0u32; SIFT_PACKED_MAX_SLOTS];
     let mut cf = [0u32; SIFT_PACKED_MAX_SLOTS];
@@ -163,7 +162,7 @@ unsafe fn survey(rel: *mut HostRel) -> Result<Vec<PackCand>, SiftError> {
             survey_part(rel, e, d, &mut cands)
         })
     };
-    unsafe { sift_host_free(ents.cast()) };
+    unsafe { sift_host_free(ents) };
     res?;
     if cands.is_empty() {
         return Ok(cands);
@@ -460,7 +459,7 @@ pub(crate) unsafe fn rehome_packed_try(
                             &mut path_hi,
                         )?;
                         if !mr.entries.is_null() {
-                            sift_host_free(mr.entries.cast());
+                            sift_host_free(mr.entries);
                         }
                         if path_hi >= from {
                             sift_f2s3_pack_rehome_tail_commit_try(rel, e)?;

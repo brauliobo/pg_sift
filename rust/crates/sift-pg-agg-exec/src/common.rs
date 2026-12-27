@@ -146,7 +146,7 @@ pub unsafe fn free_owned_handle<T>(h: *mut CSiftOwnedHandle<T>) {
     // SAFETY: `h` was allocated by `alloc_owned_wrapper` in a PG MemoryContext.
     unsafe {
         sift_rs_owned_drop((*h).own);
-        sift_host_free(h.cast::<c_void>());
+        sift_host_free(h);
     }
 }
 

@@ -205,7 +205,7 @@ unsafe extern "C" fn wrap_close(s: *mut CSiftAggSource) {
     // SAFETY: closes inner source and frees `CSipSource`.
     unsafe {
         ((*inner).close)(inner);
-        sift_host_free(s.cast::<c_void>());
+        sift_host_free(s);
     }
 }
 
@@ -325,9 +325,13 @@ pub unsafe extern "C" fn sift_rs_sip_flush_stats(
     local: *const CSiftSipStats,
 ) {
     // SAFETY: `dsm_counters` points to 4 aligned `u64` fields in shared memory.
-    let atomics = unsafe { core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4) };
     // SAFETY: caller guarantees valid `local`.
-    let st = unsafe { &*local };
+    let (atomics, st) = unsafe {
+        (
+            core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
+            &*local,
+        )
+    };
     atomics[0].fetch_add(st.granules_probed, Ordering::Relaxed);
     atomics[1].fetch_add(st.granules_pruned, Ordering::Relaxed);
     atomics[2].fetch_add(st.rows_in, Ordering::Relaxed);
@@ -343,9 +347,13 @@ pub unsafe extern "C" fn sift_rs_sip_load_totals(
     out: *mut CSiftSipStats,
 ) {
     // SAFETY: `dsm_counters` points to 4 aligned `u64` fields in shared memory.
-    let atomics = unsafe { core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4) };
     // SAFETY: caller guarantees `out` is writable.
-    let dst = unsafe { &mut *out };
+    let (atomics, dst) = unsafe {
+        (
+            core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
+            &mut *out,
+        )
+    };
     dst.granules_probed = atomics[0].load(Ordering::Acquire);
     dst.granules_pruned = atomics[1].load(Ordering::Acquire);
     dst.rows_in = atomics[2].load(Ordering::Acquire);

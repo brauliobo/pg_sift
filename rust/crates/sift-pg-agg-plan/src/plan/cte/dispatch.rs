@@ -98,9 +98,8 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller guarantees `a` has `na` readable elements and `o` has output slots.
-        let args = unsafe { opt_slice(a, na as usize) };
         // SAFETY: caller guarantees `o` has at least eight writable `u64` slots.
-        let out = unsafe { opt_slice_mut(o, 8) };
+        let (args, out) = unsafe { (opt_slice(a, na as usize), opt_slice_mut(o, 8)) };
         let g = |i: usize| args.get(i).copied().unwrap_or(0);
         let mut h = PgCteHost;
         match op {

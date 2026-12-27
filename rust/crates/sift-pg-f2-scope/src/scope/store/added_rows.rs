@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
     }
     if can_member_prune {
         let mut nmembers = 0u32;
-        let member_ids: *const i64 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+        let member_ids = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             // SAFETY: resolves full pair map if applicable.
             unsafe { sift_f2b_hook_added_keyset_member_pm(p, mr, &mut nmembers, output, eb) }
         })?;
@@ -249,7 +249,7 @@ pub unsafe fn sift_rs_f2b_added_null_time(
         return Ok(());
     }
 
-    let (nruns, runs): (_, *mut u32) =
+    let (nruns, runs) =
         sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
             // SAFETY: gets key runs for `key`.
             unsafe { sift_f2b_hook_key_runs(p, added, key, nruns, runs, eb) }
@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_f2b_added_null_time(
     let mut has_null = false;
     for &run in unsafe { sift_pg_base::guard::opt_slice(runs, nruns as usize) } {
         let (mut first, mut last) = (0u32, 0u32);
-        let mut time_null: *const u8 = ptr::null();
+        let mut time_null = ptr::null();
         // SAFETY: reads run range and `time_null`.
         unsafe {
             sift_f2b_hook_added_run_time_null(
@@ -419,7 +419,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         return Ok(());
     }
 
-    let (nruns, runs): (_, *mut u32) =
+    let (nruns, runs) =
         sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
             // SAFETY: gets runs for `key`.
             unsafe { sift_f2b_hook_key_runs(p, a, key, nruns, runs, eb) }
@@ -466,9 +466,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
                 break 'outer;
             }
             // SAFETY: `i < last`.
-            let s_val = unsafe { *src.add(i as usize) };
-            // SAFETY: `i < last`.
-            let g_val = unsafe { *g.add(i as usize) };
+            let (s_val, g_val) = unsafe { (*src.add(i as usize), *g.add(i as usize)) };
             let row_val = if (s_val & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
                 i
             } else {

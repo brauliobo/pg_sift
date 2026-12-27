@@ -728,8 +728,8 @@ pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
     }
     // SAFETY: frees entry array, hash table, and zeroes `*a`.
     unsafe {
-        pfree(ar.e.cast::<c_void>());
-        pfree(ar.ht.cast::<c_void>());
+        pfree(ar.e);
+        pfree(ar.ht);
         ptr::write_bytes(a, 0, 1);
     }
 }

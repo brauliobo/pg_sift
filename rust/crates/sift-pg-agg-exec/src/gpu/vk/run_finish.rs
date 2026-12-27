@@ -530,9 +530,7 @@ pub unsafe extern "C" fn sift_vk_run(
     reap_tabs(v);
 
     // SAFETY: caller guarantees valid `job` and `res`.
-    let orig_job = unsafe { &*job };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let res_ref = unsafe { &mut *res };
+    let (orig_job, res_ref) = unsafe { (&*job, &mut *res) };
 
     let mut sample_vec: Vec<SiftVkGranule> = Vec::new();
     let mut sample_bytes = 0u64;

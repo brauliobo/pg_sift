@@ -562,16 +562,7 @@ pub unsafe fn sift_r3_diff_update_try(
             };
             att_is_jsonb[a] = ai.u32s[0] == JSONBOID;
         }
-        let changed = unsafe {
-            sift_f2_att_diff(
-                atts.as_ptr(),
-                natts,
-                ov.as_ptr(),
-                on.as_ptr(),
-                nv.as_ptr(),
-                nn.as_ptr(),
-            )
-        };
+        let changed = unsafe { sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn) };
         unsafe { (*res).nchanged_atts = changed.count_ones() as c_int };
         if changed != 0 {
             let mut rcr = SiftF2StorReq::default().with_i32s([11]).p(0, env.index);
@@ -595,28 +586,31 @@ pub unsafe fn sift_r3_diff_update_try(
                 diff_shred(env, rowcxt, newt, nv.as_ptr(), nn.as_ptr(), changed, nc, ne)?;
             }
             let sc = unsafe { &*schema };
-            for c in 0..nc_n {
-                let attno = unsafe { (*sc.cols.add(c)).attno };
-                unsafe { *want.add(c) = ((changed >> (attno - 1)) & 1) != 0 };
+            let (cols, want) = unsafe {
+                (
+                    sift_pg_base::guard::opt_slice(sc.cols, nc_n),
+                    sift_pg_base::guard::opt_slice_mut(want, nc_n),
+                )
+            };
+            for (slot, col) in want.iter_mut().zip(cols) {
+                *slot = ((changed >> (col.attno - 1)) & 1) != 0;
             }
             let fin_res = unsafe {
+                use sift_pg_base::guard::opt_slice;
                 sift_rs_diff_finish_shred(
                     schema,
-                    f.kinds.cast(),
-                    f.parent,
-                    f.ncols,
-                    natts,
-                    att_is_jsonb.as_ptr(),
-                    f.nkey,
-                    f.key_cols.as_ptr(),
+                    opt_slice(f.kinds.cast(), nc_n),
+                    opt_slice(f.parent, nc_n),
+                    &att_is_jsonb[..natts as usize],
+                    &f.key_cols[..f.nkey as usize],
                     changed,
                     want,
-                    oc,
-                    oe,
-                    nc,
-                    ne,
+                    opt_slice(oc, nc_n),
+                    opt_slice(oe, nc_n),
+                    opt_slice(nc, nc_n),
+                    opt_slice(ne, nc_n),
                     env.cx.cast(),
-                    res,
+                    &mut *res,
                 )
             };
             unsafe { reset_mcxt(rowcxt) };

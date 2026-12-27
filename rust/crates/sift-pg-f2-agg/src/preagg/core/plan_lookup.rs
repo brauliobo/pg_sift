@@ -10,7 +10,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::plan_live::{LookupPlanState, lookup_elem_leaf_covered};
 use sift_f2_agg::preagg::source_rank::{analyze_lookup_cubes, find_lookup_raw_leaf};
 
-use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, CSiftPreaggIndexSpec, SIFT_AGG_JOINED_DIM};
+use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, SIFT_AGG_JOINED_DIM};
 use super::cost::lookup_ready_inner;
 use super::host::{
     copy_predicate, copy_relname, has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth,
@@ -632,14 +632,14 @@ pub(super) unsafe fn load_cand_lookup(
     // SAFETY: guarded PG calls.
     unsafe {
         sift_pg_pp_note_stat(4);
-        let mut def: *const CSiftPreaggIndexSpec = ptr::null();
+        let mut def = ptr::null();
         if lookup_ready_inner(heap, index, base, &mut def, err)
             && !has_err(err)
             && !def.is_null()
             && !(*def).lookup_decl.is_null()
         {
             let decl = &*(*def).lookup_decl;
-            let mut schema: *const SiftColSchema = ptr::null();
+            let mut schema = ptr::null();
             sift_pg_pp_rel_schema(
                 heap,
                 base,
@@ -704,7 +704,7 @@ pub(super) unsafe fn plan_cand_get(
         let base_oid = pg_rel_info(base.cast(), false, err).oid;
         let key = (heap_oid, base_oid, ix_oid);
         let mut plan_epoch = 0u64;
-        let mut memo_cx_h: *mut sift_abi::HostMemCtx = ptr::null_mut();
+        let mut memo_cx_h = ptr::null_mut();
         sift_rs_col_plan_memo(&mut plan_epoch, &mut memo_cx_h, err);
         let memo_cx: *mut c_void = memo_cx_h.cast();
         let (use_memo, slot_opt, cx) = if !memo_cx.is_null() {
@@ -792,7 +792,7 @@ pub(super) unsafe fn plan_cand_get(
                             entry.indpred = copy_predicate(ri.indpred, err) as usize;
                         }
                         if !has_err(err) && entry.has_unnest {
-                            let mut sc: *const SiftColSchema = ptr::null();
+                            let mut sc = ptr::null();
                             sift_pg_pp_rel_schema(
                                 heap,
                                 base,

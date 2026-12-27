@@ -47,11 +47,7 @@ fn load_word(bits: *const u8, nbytes: u32, at: u32) -> u64 {
         let take = (nbytes - at).min(8) as usize;
         // SAFETY: `at + take <= nbytes`.
         unsafe {
-            ptr::copy_nonoverlapping(
-                bits.add(at as usize),
-                (&mut w as *mut u64).cast::<u8>(),
-                take,
-            );
+            ptr::copy_nonoverlapping(bits.add(at as usize), (&raw mut w).cast::<u8>(), take);
         }
     }
     w
@@ -205,19 +201,19 @@ pub(crate) fn vec_cursor_close_impl(cur: &mut CGranVecCursor) {
             sift_cc_close(cur.cc);
         }
         if cur.dict_ready && !cur.dict.part {
-            scope_free(cur.dict.off.cast_mut().cast());
-            scope_free(cur.dict.bytes.cast_mut().cast());
+            scope_free(cur.dict.off.cast_mut());
+            scope_free(cur.dict.bytes.cast_mut());
         }
-        scope_free(cur.dict_codes.cast());
-        scope_free(cur.alp_all.cast());
-        scope_free(cur.str_p.cast());
-        scope_free(cur.str_len.cast());
+        scope_free(cur.dict_codes);
+        scope_free(cur.alp_all);
+        scope_free(cur.str_p);
+        scope_free(cur.str_len);
         sift_str_own_free(&mut cur.str_own);
-        scope_free(cur.exc.cast());
-        scope_free(cur.exc_mask_own.cast());
+        scope_free(cur.exc);
+        scope_free(cur.exc_mask_own);
         scope_free(cur.num);
-        scope_free(cur.batch_p.cast());
-        scope_free(cur.batch_len.cast());
+        scope_free(cur.batch_p);
+        scope_free(cur.batch_len);
         if cur.open {
             chunk_close_impl(&mut cur.chunk);
         }
@@ -241,8 +237,7 @@ fn cursor_exc(cur: &mut CGranVecCursor) -> Result<*const CVariantExcStream, Sift
     let mask = match chunk_exc_mask_impl(c) {
         Ok(m) => m,
         Err(e) => {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(x.cast()) };
+            unsafe { scope_free(x) };
             return Err(e);
         }
     };
@@ -660,7 +655,7 @@ fn cursor_decode_inner(
                     valid,
                 )
             };
-            dst.dict = (&cur.dict as *const CGranuleDict).cast();
+            dst.dict = (&raw const cur.dict).cast();
         }
         _ => {
             cursor_fill_strs(cur, k0, k1, nrows as usize, dst, valid)?;
@@ -742,8 +737,7 @@ fn granule_decode_vec_impl(
             chunk_close_impl(&mut cur.chunk);
         }
     } else if (cur.chunk.owned & SIFT_CHUNK_OWN_VALID) != 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(cur.chunk.validity.cast_mut().cast()) };
+        unsafe { scope_free(cur.chunk.validity.cast_mut()) };
         cur.chunk.owned &= !SIFT_CHUNK_OWN_VALID;
     }
     cur.open = false;

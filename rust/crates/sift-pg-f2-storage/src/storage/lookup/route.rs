@@ -306,9 +306,13 @@ pub(crate) unsafe fn lookup_route_affected(
     // SAFETY: `eng_ptr` and `dirty` are valid.
     let (eng, dr) = unsafe { (&mut *eng_ptr, &*dirty) };
     // SAFETY: `entity_ids.keys` and `map_hashes.keys` cover their counts.
-    let eids = unsafe { opt_slice(dr.entity_ids.keys, dr.entity_ids.n as usize) };
     // SAFETY: `map_hashes.keys` covers `dr.map_hashes.n` elements.
-    let mhs = unsafe { opt_slice(dr.map_hashes.keys, dr.map_hashes.n as usize) };
+    let (eids, mhs) = unsafe {
+        (
+            opt_slice(dr.entity_ids.keys, dr.entity_ids.n as usize),
+            opt_slice(dr.map_hashes.keys, dr.map_hashes.n as usize),
+        )
+    };
     let (exact, bm) = eng.affected_bitmap(
         &dr.key_raw,
         dr.entity_unchanged,

@@ -25,9 +25,13 @@ use crate::f2::proj::*;
 unsafe fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering {
     if kind == SIFT_CELL_STR {
         // SAFETY: caller guarantees `a.s`/`b.s` hold `a.len`/`b.len` readable bytes when non-null.
-        let sa = unsafe { crate::guard::opt_slice(a.s.cast::<u8>(), a.len as usize) };
         // SAFETY: caller guarantees `b.s` holds `b.len` readable bytes when non-null.
-        let sb = unsafe { crate::guard::opt_slice(b.s.cast::<u8>(), b.len as usize) };
+        let (sa, sb) = unsafe {
+            (
+                crate::guard::opt_slice(a.s.cast::<u8>(), a.len as usize),
+                crate::guard::opt_slice(b.s.cast::<u8>(), b.len as usize),
+            )
+        };
         return sa.cmp(sb);
     }
     if kind == SIFT_CELL_F8 {
@@ -58,9 +62,13 @@ pub unsafe extern "C" fn sift_agg_in_seek_values(
     }
     let nvals = p.nvals as usize;
     // SAFETY: `p.vals` holds `nvals` readable items; `out` holds `nvals` writable items.
-    let src = unsafe { slice::from_raw_parts(p.vals, nvals) };
     // SAFETY: `out` holds `nvals` writable items.
-    let dst = unsafe { slice::from_raw_parts_mut(out, nvals) };
+    let (src, dst) = unsafe {
+        (
+            slice::from_raw_parts(p.vals, nvals),
+            slice::from_raw_parts_mut(out, nvals),
+        )
+    };
     dst.copy_from_slice(src);
     let kind = p.kind;
     // SAFETY: string pointers in `dst` are valid for the duration of the sort.
@@ -92,9 +100,13 @@ pub unsafe extern "C" fn sift_agg_in_seek_preds(
     }
     let len = n as usize;
     // SAFETY: `preds` and `out` hold `len` entries.
-    let src = unsafe { slice::from_raw_parts(preds, len) };
     // SAFETY: `out` holds `len` writable entries.
-    let dst = unsafe { slice::from_raw_parts_mut(out, len) };
+    let (src, dst) = unsafe {
+        (
+            slice::from_raw_parts(preds, len),
+            slice::from_raw_parts_mut(out, len),
+        )
+    };
     dst.copy_from_slice(src);
     if in_idx >= 0 && (in_idx as usize) < len {
         let idx = in_idx as usize;
@@ -123,9 +135,13 @@ pub unsafe extern "C" fn sift_agg_in_seek_pred_index(
         return -1;
     }
     // SAFETY: caller guarantees valid `order` and `preds`.
-    let leaf = unsafe { (*order).key[u.in_key_idx as usize].leaf };
     // SAFETY: `preds` holds `n` readable entries.
-    let ps = unsafe { slice::from_raw_parts(preds, n as usize) };
+    let (leaf, ps) = unsafe {
+        (
+            (*order).key[u.in_key_idx as usize].leaf,
+            slice::from_raw_parts(preds, n as usize),
+        )
+    };
     for (i, p) in ps.iter().enumerate() {
         if p.op == SPO_IN && p.leaf == leaf {
             return i as c_int;
@@ -170,9 +186,13 @@ unsafe fn compare_cell(p: &CSiftProjPred, c: &CSiftCell, k: &CSiftProjConst) -> 
         return f8_cmp(c.f, k.f);
     }
     // SAFETY: cell `c` holds `c.slen` readable bytes when non-null.
-    let sc = unsafe { crate::guard::opt_slice(c.s.cast::<u8>(), c.slen as usize) };
     // SAFETY: constant `k` holds `k.len` readable bytes when non-null.
-    let sk = unsafe { crate::guard::opt_slice(k.s.cast::<u8>(), k.len as usize) };
+    let (sc, sk) = unsafe {
+        (
+            crate::guard::opt_slice(c.s.cast::<u8>(), c.slen as usize),
+            crate::guard::opt_slice(k.s.cast::<u8>(), k.len as usize),
+        )
+    };
     match sc.cmp(sk) {
         Ordering::Less => -1,
         Ordering::Equal => 0,
@@ -405,9 +425,8 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
         return 0;
     }
     // SAFETY: caller guarantees valid pointers.
-    let pps_ref = unsafe { &*pps };
     // SAFETY: caller guarantees valid pointer.
-    let spec_ref = unsafe { &*spec };
+    let (pps_ref, spec_ref) = unsafe { (&*pps, &*spec) };
     let mut ks = CSiftKeySpec {
         ncols: 0,
         key_bytes: SIFT_KEY_BYTES_MAX,
@@ -457,9 +476,13 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
         }
         if pred.nvals > 0 && !pred.vals.is_null() {
             // SAFETY: `pred.vals` holds `pred.nvals` readable constants.
-            let src_vals = unsafe { slice::from_raw_parts(pred.vals, pred.nvals as usize) };
             // SAFETY: `vals` holds `nv >= pred.nvals` writable `CSiftKeyVal`s.
-            let dst_vals = unsafe { slice::from_raw_parts_mut(vals, pred.nvals as usize) };
+            let (src_vals, dst_vals) = unsafe {
+                (
+                    slice::from_raw_parts(pred.vals, pred.nvals as usize),
+                    slice::from_raw_parts_mut(vals, pred.nvals as usize),
+                )
+            };
             for (dst, src) in dst_vals.iter_mut().zip(src_vals.iter()) {
                 *dst = if pred.kind == SIFT_CELL_STR {
                     CSiftKeyVal {

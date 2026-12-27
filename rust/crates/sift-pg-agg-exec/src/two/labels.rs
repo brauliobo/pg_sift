@@ -53,7 +53,7 @@ unsafe fn elem_label(sub: *mut c_void, vno: u64, vatt: i16) -> Result<String, Si
     } else {
         ptr::null_mut()
     };
-    let mut path: *mut c_void = ptr::null_mut();
+    let mut path = ptr::null_mut();
     let doc = if !fe.is_null() {
         let args: *mut c_void = u64_p(node_fields(4, fe)?[2]);
         if !args.is_null() {

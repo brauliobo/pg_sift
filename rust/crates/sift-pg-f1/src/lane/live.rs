@@ -486,7 +486,7 @@ pub(crate) struct LiveEmit {
 impl LiveEmit {
     pub(crate) fn flush(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         page_set_used(self.page.as_mut_ptr(), self.used as u32);
-        let mut a = pg_leaf!(StoreLock; n0: 8, p0: self.wt, n1: self.first + self.next, p1: self.page.as_mut_ptr().cast());
+        let mut a = pg_leaf!(StoreLock; n0: 8, p0: self.wt, n1: self.first + self.next, p1: self.page.as_mut_ptr());
         self.next += 1;
         self.used = 0;
         unsafe { a.call(err) }
@@ -752,8 +752,7 @@ pub unsafe extern "C" fn sift_live_write(
                     &mut used,
                 );
                 page_set_used(page.as_mut_ptr(), used);
-                let mut pa =
-                    pg_leaf!(StoreLock; n0: 8, p0: wt, n1: fst + i, p1: page.as_mut_ptr().cast());
+                let mut pa = pg_leaf!(StoreLock; n0: 8, p0: wt, n1: fst + i, p1: page.as_mut_ptr());
                 crate::try_status!(pa.call(eb));
             }
             SiftStatus::Ok

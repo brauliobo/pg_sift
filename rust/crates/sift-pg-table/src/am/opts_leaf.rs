@@ -324,7 +324,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.cp1 = why;
                 }
                 6 => {
-                    let mut why: *const c_char = ptr::null();
+                    let mut why = ptr::null();
                     io.b0 = unsafe { !sift_conn_parse(io.cp0, &mut why).is_null() };
                     io.cp1 = why;
                 }

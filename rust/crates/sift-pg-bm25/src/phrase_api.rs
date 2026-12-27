@@ -1,7 +1,7 @@
 //! Direct C-ABI entrypoints for BM25 phrase evaluation and document scoring/recheck
 //! (replaces section 3 of `src/bm25/bridge/pos.c`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::fmt::Write as _;
 use core::mem::size_of;
 use core::ptr;
@@ -68,7 +68,7 @@ use crate::host_ops::pos_text_slice;
 use crate::wbind::scoring::leaf_weighed;
 
 unsafe fn alloc_zero_array<T>(mcxt: *mut c_void, count: usize) -> *mut T {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed array in `mcxt`.
     let st = unsafe { pg_alloc(mcxt, count * size_of::<T>(), true, false, &mut raw, &mut eb) };
@@ -365,7 +365,7 @@ pub(crate) unsafe extern "C" fn phrase_cursor(
             };
         }
         let pc = alloc_zero_array::<PhraseCur>(cx, 1);
-        let mut buf: *mut c_void = ptr::null_mut();
+        let mut buf = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st = pg_alloc_aligned(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, false, &mut buf, &mut eb);
         raise_r3_if_err(st, &eb);
@@ -451,7 +451,7 @@ pub(crate) unsafe extern "C" fn doc_pass(
     doc: *mut c_void,
     score: *mut f32,
 ) -> bool {
-    let mut ptr: *const c_char = ptr::null();
+    let mut ptr = ptr::null();
     let mut len: c_int = 0;
     // SAFETY: `p` and `doc` are valid.
     unsafe {
@@ -474,7 +474,7 @@ pub(crate) unsafe extern "C" fn doc_pass(
 /// # Safety
 /// `p`, `doc`, and `score` must be valid.
 pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut c_void, score: &mut f32) -> bool {
-    let mut ptr: *const c_char = ptr::null();
+    let mut ptr = ptr::null();
     let mut len: c_int = 0;
     // SAFETY: `p`, `doc`, and `score` are valid.
     unsafe {

@@ -44,7 +44,7 @@ use crate::types::{
     CSiftF2GranuleBuf, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot,
     CSiftRowBuf, CSiftTblVis,
 };
-use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
+use sift_pg_base::c_host::sift_host_alloc;
 use sift_pg_base::guard::host_try;
 use sift_pg_col::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress};
 
@@ -96,8 +96,7 @@ unsafe extern "C" fn blob_cnt_cb(_rb: *const c_void, _c: c_int, _r: c_int, a: *m
 }
 
 unsafe extern "C" fn blob_col_cb(rb_p: *const c_void, c: c_int, r: c_int, a: *mut c_void) {
-    let ctx = unsafe { &mut *a.cast::<SpillCtx>() };
-    let rb = unsafe { &*rb_p.cast::<CSiftRowBuf>() };
+    let (ctx, rb) = unsafe { (&mut *a.cast::<SpillCtx>(), &*rb_p.cast::<CSiftRowBuf>()) };
     let raw = unsafe { *(*rb.xpay.add(c as usize)).add(r as usize) }.cast::<u8>();
     let rl = unsafe { *(*rb.xplen.add(c as usize)).add(r as usize) };
     let mut stored = raw;
@@ -476,10 +475,10 @@ unsafe extern "C" fn pg_visit_cb(
 ) -> bool {
     let pl = unsafe { &mut *arg.cast::<PageLoadCtx>() };
     let res = (|| -> Result<(), SiftError> {
-        let mut tids: *const u64 = ptr::null();
+        let mut tids = ptr::null();
         unsafe { sift_r3_gbuf_tids(gb.cast(), &mut tids) }?;
         let g = unsafe { &*gb };
-        let mut gm: *const c_void = ptr::null();
+        let mut gm = ptr::null();
         unsafe {
             sift_rs_col_delta_scan_granule(
                 pl.delta.cast(),
@@ -636,7 +635,7 @@ pub unsafe fn smp_collect_parts_try(
     np: &mut c_int,
 ) -> Result<(), SiftError> {
     let mut ow = ptr::null_mut();
-    let mut v_ptr: *const c_void = ptr::null();
+    let mut v_ptr = ptr::null();
     unsafe { sift_rs_tbl_f2_scan_page_view(scan, &mut ow, &mut v_ptr) }?;
     let v = unsafe { &*v_ptr.cast::<CSiftPlanSnapshot>() };
     let mut tot = 0usize;
@@ -710,7 +709,7 @@ pub unsafe fn smp_sparse_part_try(
     unsafe { sift_r3_pin_open(rel, store, d.cast(), pid, true, &mut pin_raw) }?;
     let pin_held = hold_pin_try(pin_raw)?;
     let res = (|| -> Result<(), SiftError> {
-        let mut tidx_raw: *const c_void = ptr::null();
+        let mut tidx_raw = ptr::null();
         unsafe { sift_r3_pin_tidx(rel, pin_held, &mut tidx_raw) }?;
         if tidx_raw.is_null() {
             let _ = unsafe { push_fn(ctx, flo, fhi) };
@@ -763,7 +762,6 @@ pub unsafe fn smp_sparse_part_try(
         Ok(())
     })();
     unsafe { sift_f2_pin_unhold(pin_held) };
-    let _ = sift_host_free;
     res
 }
 

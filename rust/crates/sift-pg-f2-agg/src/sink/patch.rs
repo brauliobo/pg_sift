@@ -101,9 +101,13 @@ pub(crate) unsafe fn pull_index_begin(
     err: *mut SiftErrBuf,
 ) {
     // SAFETY: reads `p->index`, `p->snap`, `p->cx`.
-    let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
-    let snap = unsafe { pull_field::<*mut c_void>(p, OFF_SNAP) };
-    let cx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_CX_LOCAL) };
+    let (index, snap, cx) = unsafe {
+        (
+            pull_field::<*mut c_void>(p, OFF_INDEX),
+            pull_field::<*mut c_void>(p, OFF_SNAP),
+            pull_field::<*mut HostMemCtx>(p, OFF_CX_LOCAL),
+        )
+    };
     let f = unsafe { sift_f2as_pg_f2_rel(index.cast(), err) };
     if err_failed(err) || f.is_null() {
         return;
@@ -237,12 +241,20 @@ pub(crate) unsafe fn pull_begin_part(p: *mut c_void, err: *mut SiftErrBuf) {
             *pi_ptr = v + 1;
             v as usize
         };
-        let pd = unsafe { list.parts.add(pi) };
-        let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
-        let e = unsafe { pull_field::<*const CSiftPartitionEntry>(p, OFF_E) };
-        let tv = unsafe { pull_field::<*const CSiftPartTailView>(p, OFF_TV) };
-        let px = unsafe { pull_field::<*const c_void>(p, OFF_PX) };
-        let mver = unsafe { pull_field::<u64>(p, OFF_MANIFEST_VER) };
+        let (pd, index, e, tv) = unsafe {
+            (
+                list.parts.add(pi),
+                pull_field::<*mut c_void>(p, OFF_INDEX),
+                pull_field::<*const CSiftPartitionEntry>(p, OFF_E),
+                pull_field::<*const CSiftPartTailView>(p, OFF_TV),
+            )
+        };
+        let (px, mver) = unsafe {
+            (
+                pull_field::<*const c_void>(p, OFF_PX),
+                pull_field::<u64>(p, OFF_MANIFEST_VER),
+            )
+        };
         unsafe { *pull_field_mut::<*const CSiftPartDesc>(p, OFF_PD) = pd };
 
         let pin = unsafe {
@@ -251,8 +263,7 @@ pub(crate) unsafe fn pull_begin_part(p: *mut c_void, err: *mut SiftErrBuf) {
         if err_failed(err) || pin.is_null() {
             return false;
         }
-        let part = unsafe { (*pin).part };
-        let dir = unsafe { (*pin).gdir };
+        let (part, dir) = unsafe { ((*pin).part, (*pin).gdir) };
         unsafe {
             *pull_field_mut::<*mut CSiftF2PartPin>(p, OFF_PIN) = pin;
             *pull_field_mut::<*mut CSiftPart>(p, OFF_PART) = part;
@@ -337,13 +348,21 @@ pub(crate) unsafe fn pull_begin_entry(p: *mut c_void, err: *mut SiftErrBuf) {
     return_on_error!(err);
     let plan = unsafe { pull_field::<*const c_void>(p, OFF_PLAN) };
     let ent = unsafe { pull_field::<c_int>(p, OFF_ENT) } as usize;
-    let parts_arr = unsafe { rd_off::<*const CSiftPartitionEntry>(plan, OFF_PLAN_PARTITIONS) };
-    let tails_arr = unsafe { rd_off::<*const CSiftPartTailView>(plan, OFF_PLAN_TAILS) };
-    let lists_arr = unsafe { rd_off::<*const CSiftPlanPartList>(plan, OFF_PLAN_PARTLISTS) };
-    let mver = unsafe { rd_off::<u64>(plan, OFF_PLAN_MVER) };
-    let e = unsafe { parts_arr.add(ent) };
-    let tv = unsafe { tails_arr.add(ent) };
-    let list = unsafe { lists_arr.add(ent) };
+    let (parts_arr, tails_arr, lists_arr) = unsafe {
+        (
+            rd_off::<*const CSiftPartitionEntry>(plan, OFF_PLAN_PARTITIONS),
+            rd_off::<*const CSiftPartTailView>(plan, OFF_PLAN_TAILS),
+            rd_off::<*const CSiftPlanPartList>(plan, OFF_PLAN_PARTLISTS),
+        )
+    };
+    let (mver, e, tv, list) = unsafe {
+        (
+            rd_off::<u64>(plan, OFF_PLAN_MVER),
+            parts_arr.add(ent),
+            tails_arr.add(ent),
+            lists_arr.add(ent),
+        )
+    };
     let l0_head = unsafe { (*tv).l0_head };
     let spec = unsafe { pull_spec(p) };
     let slab_pending = !spec.skip_slabs && l0_head != u32::MAX;
@@ -372,15 +391,23 @@ pub(crate) unsafe fn pull_unit_impl(
     n: u32,
     err: *mut SiftErrBuf,
 ) {
-    let cur_e = unsafe { pull_field::<*const CSiftPartitionEntry>(p, OFF_E) };
-    let unit_e_ptr = unsafe { p.byte_add(OFF_UNIT_E).cast::<CSiftPartitionEntry>() };
-    let unit_tv_ptr = unsafe { p.byte_add(OFF_UNIT_TV).cast::<CSiftPartTailView>() };
+    let (cur_e, unit_e_ptr, unit_tv_ptr) = unsafe {
+        (
+            pull_field::<*const CSiftPartitionEntry>(p, OFF_E),
+            p.byte_add(OFF_UNIT_E).cast::<CSiftPartitionEntry>(),
+            p.byte_add(OFF_UNIT_TV).cast::<CSiftPartTailView>(),
+        )
+    };
     let ref_pid = unsafe { rd_off::<u64>(ref_p, OFF_PAR_PART_ID) };
     let same_entry = !cur_e.is_null() && unsafe { (*unit_e_ptr).part_id == ref_pid };
     unsafe { sift_f2as_pg_par_ref_unpack(ref_p, unit_e_ptr, unit_tv_ptr) };
-    let ref_mver = unsafe { rd_off::<u64>(ref_p, OFF_PAR_MVER) };
-    let ref_l0 = unsafe { rd_off::<u32>(ref_p, OFF_PAR_L0_HEAD) };
-    let ref_mgen = unsafe { rd_off::<u64>(ref_p, OFF_PAR_MGEN) };
+    let (ref_mver, ref_l0, ref_mgen) = unsafe {
+        (
+            rd_off::<u64>(ref_p, OFF_PAR_MVER),
+            rd_off::<u32>(ref_p, OFF_PAR_L0_HEAD),
+            rd_off::<u64>(ref_p, OFF_PAR_MGEN),
+        )
+    };
     let ref_flags = u32::from(unsafe { rd_off::<u16>(ref_p, OFF_PAR_HDR_FLAGS) });
     let ref_gbase = unsafe { rd_off::<u32>(ref_p, OFF_PAR_G_BASE) };
     unsafe {
@@ -452,13 +479,21 @@ pub(crate) unsafe fn pull_granule_answered(p: *const c_void, g: u32, err: *mut S
         ptr::null()
     };
     let prune_ptr = unsafe { p.byte_add(OFF_PRUNE) };
-    let npred = unsafe { rd_off::<c_int>(prune_ptr, 8) };
-    let pred_ptr = unsafe { rd_off::<*const CColPred>(prune_ptr, 16) };
-    let zones_ptr = unsafe { rd_off::<*const *const CZone>(prune_ptr, 3504) };
-    let exc_ptr = unsafe { rd_off::<*const CVariantExcSummary>(prune_ptr, 3552) };
-    let nexc = unsafe { rd_off::<c_int>(prune_ptr, 3560) };
-    let patch_ptr = unsafe { rd_off::<*const CVariantExcSummary>(prune_ptr, 3568) };
-    let npatch = unsafe { rd_off::<c_int>(prune_ptr, 3576) };
+    let (npred, pred_ptr, zones_ptr, exc_ptr) = unsafe {
+        (
+            rd_off::<c_int>(prune_ptr, 8),
+            rd_off::<*const CColPred>(prune_ptr, 16),
+            rd_off::<*const *const CZone>(prune_ptr, 3504),
+            rd_off::<*const CVariantExcSummary>(prune_ptr, 3552),
+        )
+    };
+    let (nexc, patch_ptr, npatch) = unsafe {
+        (
+            rd_off::<c_int>(prune_ptr, 3560),
+            rd_off::<*const CVariantExcSummary>(prune_ptr, 3568),
+            rd_off::<c_int>(prune_ptr, 3576),
+        )
+    };
     let np = npred.max(0) as usize;
     let mut zones_vec: Vec<*const SiftZone> = Vec::new();
     let mut excs_vec: Vec<bool> = Vec::new();
@@ -466,8 +501,7 @@ pub(crate) unsafe fn pull_granule_answered(p: *const c_void, g: u32, err: *mut S
         zones_vec.resize(np, ptr::null());
         excs_vec.resize(np, false);
         for k in 0..np {
-            let col = unsafe { (*pred_ptr.add(k)).col };
-            let zk = unsafe { *zones_ptr.add(k) };
+            let (col, zk) = unsafe { ((*pred_ptr.add(k)).col, *zones_ptr.add(k)) };
             zones_vec[k] = if !zk.is_null() {
                 unsafe { zk.add(g as usize).cast() }
             } else {
@@ -481,9 +515,13 @@ pub(crate) unsafe fn pull_granule_answered(p: *const c_void, g: u32, err: *mut S
     let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
     let schema = unsafe { pull_col_schema(index.cast(), err) };
     return_on_error!(err, false);
-    let dir = unsafe { pull_field::<*const CGranuleDesc>(p, OFF_DIR) };
-    let cd = unsafe { pull_field::<*mut CSiftColDeltaPartMap>(p, OFF_CD) };
-    let px = unsafe { pull_field::<*const c_void>(p, OFF_PX) };
+    let (dir, cd, px) = unsafe {
+        (
+            pull_field::<*const CGranuleDesc>(p, OFF_DIR),
+            pull_field::<*mut CSiftColDeltaPartMap>(p, OFF_CD),
+            pull_field::<*const c_void>(p, OFF_PX),
+        )
+    };
     let tix = unsafe { pull_field::<*const CSiftTidIndexEntry>(p, OFF_TIX) };
     let pend_hit =
         !px.is_null() && !tix.is_null() && unsafe { pdel_may_hit(px, tix.add(g as usize)) };
@@ -539,9 +577,13 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
     let ncols = unsafe { (*part).hdr.ncols }.max(1) as usize;
     let mut want = vec![false; ncols];
     let prune_ptr = unsafe { p.byte_add(OFF_PRUNE) };
-    let npred = unsafe { rd_off::<c_int>(prune_ptr, 8) };
-    let pred_ptr = unsafe { rd_off::<*const CColPred>(prune_ptr, 16) };
-    let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
+    let (npred, pred_ptr, index) = unsafe {
+        (
+            rd_off::<c_int>(prune_ptr, 8),
+            rd_off::<*const CColPred>(prune_ptr, 16),
+            pull_field::<*mut c_void>(p, OFF_INDEX),
+        )
+    };
     if npred > 0 {
         let schema = unsafe { pull_col_schema(index.cast(), err) };
         if err_failed(err) || schema.is_null() {
@@ -613,10 +655,13 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
 /* ---- Pure-Rust col-delta patch application for sink_ext_slice & sink_ext_granule ---- */
 
 unsafe fn own_valid(p: *mut c_void, i: usize, cnt: u16) {
-    let vec_arr = unsafe { pull_field::<*mut CSiftVec>(p, OFF_VEC) };
-    let valid_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_VALID) };
-    let v = unsafe { &mut *vec_arr.add(i) };
-    let pv = unsafe { *valid_arr.add(i) };
+    let (vec_arr, valid_arr) = unsafe {
+        (
+            pull_field::<*mut CSiftVec>(p, OFF_VEC),
+            pull_field::<*mut *mut u64>(p, OFF_VALID),
+        )
+    };
+    let (v, pv) = unsafe { (&mut *vec_arr.add(i), *valid_arr.add(i)) };
     if v.all_valid {
         unsafe { ptr::write_bytes(pv.cast::<u8>(), 0xff, VEC_WORDS * size_of::<u64>()) };
     } else {
@@ -638,8 +683,7 @@ unsafe fn put_patch(
 ) {
     let idx = col as usize;
     let spec = unsafe { pull_spec(p) };
-    let cs = unsafe { *spec.col.add(idx) };
-    let vec_arr = unsafe { pull_field::<*mut CSiftVec>(p, OFF_VEC) };
+    let (cs, vec_arr) = unsafe { (*spec.col.add(idx), pull_field::<*mut CSiftVec>(p, OFF_VEC)) };
     let v = unsafe { &mut *vec_arr.add(idx) };
     let ju = usize::from(j);
     if cs.jtype {

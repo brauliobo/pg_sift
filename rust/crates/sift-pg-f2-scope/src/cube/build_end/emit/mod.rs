@@ -154,7 +154,7 @@ unsafe fn build_end_emit(
 
     // SAFETY: begins emit stream in `out_cx`.
     unsafe { sift_f2a_mcxt_switch(v.out_cx) };
-    let mut st: *mut SiftEmitStreamState = ptr::null_mut();
+    let mut st = ptr::null_mut();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let status_begin = unsafe {
         sift_rs_f2a_emit_stream_begin(out, output, em, pool_limit, v.run_cx, &mut st, err)
@@ -316,16 +316,13 @@ unsafe fn build_end_emit(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_f2a_bld_register_key_cb(b, key_cx) };
 
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let nruns = unsafe { *v.nruns };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let pm_nkeys = unsafe { (*v.pm).nkeys };
+    let (nruns, pm_nkeys) = unsafe { (*v.nruns, (*v.pm).nkeys) };
     if !sp.partial {
         let total = if nruns > 0 { pm_nkeys } else { nactive as u32 };
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_f2a_bld_progress_phase(c"summaries".as_ptr(), u64::from(total)) };
     }
-    let mut raw: *mut SiftSbldRawIterState = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     if nruns > 0 {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let st_ro = unsafe { sift_rs_f2a_sbld_raw_open(b, &mut raw, err) };
@@ -353,7 +350,7 @@ unsafe fn build_end_emit(
         }
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let prev_cx = unsafe { sift_f2a_mcxt_switch(key_cx) };
-        let mut k: *mut KeyAccC = ptr::null_mut();
+        let mut k = ptr::null_mut();
         let mut ev_nodes = zero_sec;
         let mut ev_n = 0u32;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -559,8 +556,7 @@ unsafe fn build_end_emit(
             }
         }
         if has_final && !final_blk.data.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { pfree(final_blk.data.cast::<c_void>()) };
+            unsafe { pfree(final_blk.data) };
             final_blk.data = ptr::null_mut();
         }
         if status.is_ok() {
@@ -746,7 +742,7 @@ unsafe fn build_end_emit(
                 sift_scpool_close(v.end_nodes);
             }
             if !l2.data.is_null() {
-                pfree(l2.data.cast::<c_void>());
+                pfree(l2.data);
             } else {
                 sift_scpool_close(v.end_time_block);
                 sift_f2a_bld_zero_time_runs(b.cast());
@@ -758,10 +754,10 @@ unsafe fn build_end_emit(
                 sift_syear_free(&mut (*rec.excl).years);
             }
             if !slot.data.is_null() {
-                pfree(slot.data.cast::<c_void>());
+                pfree(slot.data);
             }
             if !mm.data.is_null() {
-                pfree(mm.data.cast::<c_void>());
+                pfree(mm.data);
             }
             release_key_acc(k);
             sift_f2a_mcxt_switch(prev_cx);

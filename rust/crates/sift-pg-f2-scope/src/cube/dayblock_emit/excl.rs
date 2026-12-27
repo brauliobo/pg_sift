@@ -46,9 +46,9 @@ unsafe fn copy_excl_from_meta(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut l2_year: *const c_void = ptr::null();
-    let mut dayblocks: *const c_void = ptr::null();
-    let mut excl: *const c_void = ptr::null();
+    let mut l2_year = ptr::null();
+    let mut dayblocks = ptr::null();
+    let mut excl = ptr::null();
     // SAFETY: queries sections from `m`.
     unsafe { sift_f2a_meta_dayblock_emit_secs(m.cast(), &mut l2_year, &mut dayblocks, &mut excl) };
     // SAFETY: reads trailing excl footer.
@@ -221,9 +221,7 @@ pub(super) unsafe fn emit_year_table_cells(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    for j in 0..yt.n {
-        // SAFETY: `j < yt.n`.
-        let ye = unsafe { &*yt.e.add(j as usize) };
+    for ye in unsafe { sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) } {
         // SAFETY: streams year cube at current offset.
         let (at, clen) = match unsafe { stream_cube_at(out, base, &ye.cube, opt, err) } {
             Ok(v) => v,
@@ -369,9 +367,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
     unsafe { sift_smonth_sort(&ex.months) };
     ek.month_dir_off = *nm;
     ek.nmonths = ex.months.n as u16;
-    for j in 0..ex.months.n {
-        // SAFETY: `j < ex.months.n`.
-        let me = unsafe { &*ex.months.e.add(j as usize) };
+    for me in unsafe { sift_pg_base::guard::opt_slice(ex.months.e, ex.months.n.max(0) as usize) } {
         // SAFETY: streams excluded month cube.
         let (at, clen) = match unsafe { stream_cube_at(out, base, &me.cube, opt, err) } {
             Ok(v) => v,
@@ -407,10 +403,10 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
     // SAFETY: reads starting offset and current MemoryContext.
     let base = unsafe { sift_f2a_write_len(out.cast()) };
     let mcxt = sift_host_current_mcxt();
-    let mut keys: *mut SiftScopeExclKeyC = ptr::null_mut();
-    let mut years: *mut SiftScopeYearCellC = ptr::null_mut();
-    let mut months: *mut SiftScopeExclMonthCellC = ptr::null_mut();
-    let mut dbs: *mut SiftScopeDayBlockEntryC = ptr::null_mut();
+    let mut keys = ptr::null_mut();
+    let mut years = ptr::null_mut();
+    let mut months = ptr::null_mut();
+    let mut dbs = ptr::null_mut();
     let (mut nk, mut ck) = (0u32, 0u32);
     let (mut ny, mut cy) = (0u32, 0u32);
     let (mut nm, mut cm) = (0u32, 0u32);
@@ -495,10 +491,10 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
     }
     // SAFETY: frees temporary directory arrays.
     unsafe {
-        pfree(keys.cast::<c_void>());
-        pfree(years.cast::<c_void>());
-        pfree(months.cast::<c_void>());
-        pfree(dbs.cast::<c_void>());
+        pfree(keys);
+        pfree(years);
+        pfree(months);
+        pfree(dbs);
     }
     st
 }

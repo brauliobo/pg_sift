@@ -113,9 +113,8 @@ pub unsafe fn sift_rs_cseg_zone_sample(
     zs: *mut SiftColZonesC,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` and `zs` are valid.
-    let s = unsafe { &*seg };
     // SAFETY: `zs` is valid and properly aligned per caller contract.
-    let zsr = unsafe { &mut *zs };
+    let (s, zsr) = unsafe { (&*seg, &mut *zs) };
     // SAFETY: `s.schema` is valid and non-null per caller contract.
     let ncols = unsafe { (*s.schema).ncols as usize }.min(zsr.ncols as usize);
     // SAFETY: loads optional `LstHeader` block.
@@ -226,9 +225,8 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
     c: *mut SiftCPaggCensusC,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg`, `spec`, `c` are valid.
-    let s = unsafe { &*seg };
     // SAFETY: `spec` is valid and properly aligned per caller contract.
-    let sp = unsafe { &*spec };
+    let (s, sp) = unsafe { (&*seg, &*spec) };
     // SAFETY: checks whether kinds are exact.
     let exact = unsafe { cseg_kinds_exact_impl(seg) }?;
     let minmax = sp.minmax && sp.ndims > 0 && setting >= i32::from(SIFT_COL_FORMAT_MINMAX) && exact;
@@ -290,11 +288,9 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
     out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg`, `spec`, and `c` are valid.
-    let s = unsafe { &*seg };
     // SAFETY: `spec` is valid and properly aligned per caller contract.
-    let sp = unsafe { &*spec };
     // SAFETY: `c` is valid and properly aligned per caller contract.
-    let cr = unsafe { &*c };
+    let (s, sp, cr) = unsafe { (&*seg, &*spec, &*c) };
     if cr.odd > 0 {
         *out = true;
         return Ok(());
@@ -563,9 +559,7 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
     // SAFETY: loads zone arrays for leaf `col`.
     let z = unsafe { &*zone_arrays_impl(seg, col)? };
     // SAFETY: `seg` and `t` are valid.
-    let nsb = unsafe { (*seg).nsb };
-    // SAFETY: `t` is valid and properly aligned per caller contract.
-    let tr = unsafe { &*t };
+    let (nsb, tr) = unsafe { ((*seg).nsb, &*t) };
     uhi = uhi.min(nsb);
     if ulo >= uhi {
         return Ok(());

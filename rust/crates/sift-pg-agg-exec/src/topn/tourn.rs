@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
     // SAFETY: `t` was allocated by `alloc_owned_wrapper`.
     unsafe {
         sift_rs_owned_drop((*t).own);
-        sift_host_free(t.cast::<c_void>());
+        sift_host_free(t);
     }
 }
 

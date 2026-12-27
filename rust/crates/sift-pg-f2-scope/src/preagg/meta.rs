@@ -721,9 +721,8 @@ pub unsafe extern "C" fn sift_preagg_family_meta_accum(
         return;
     }
     // SAFETY: `dst` and `src` are valid.
-    let d = unsafe { &mut *dst };
     // SAFETY: `src` is valid.
-    let s = unsafe { &*src };
+    let (d, s) = unsafe { (&mut *dst, &*src) };
     if s.hdr.ncubes == 0 {
         return;
     }

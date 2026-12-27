@@ -77,9 +77,9 @@ pub unsafe extern "C" fn sift_pf_free(plan: *mut CSiftPfPlan) {
     // SAFETY: frees `runs` and `plan` in PG context.
     unsafe {
         if !(*plan).runs.is_null() {
-            sift_host_free((*plan).runs.cast());
+            sift_host_free((*plan).runs);
         }
-        sift_host_free(plan.cast());
+        sift_host_free(plan);
     }
 }
 

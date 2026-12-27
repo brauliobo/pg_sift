@@ -2,7 +2,7 @@
 
 use crate::guard::opt_slice;
 use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -57,8 +57,8 @@ unsafe fn attr_dir_ref(
             )?;
             return Ok((&raw const dm.atmp).cast());
         }
-        let mut dir: *mut c_void = ptr::null_mut();
-        let mut handle: *mut c_void = ptr::null_mut();
+        let mut dir = ptr::null_mut();
+        let mut handle = ptr::null_mut();
         let mut hit = false;
         status_ok(segcache_get(
             seg,

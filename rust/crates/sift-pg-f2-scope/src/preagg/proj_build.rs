@@ -66,9 +66,8 @@ pub unsafe extern "C" fn sift_proj_layout_width(
     cols: *const SiftProjColumns,
 ) -> c_int {
     // SAFETY: `s` and `cols` are valid per caller contract.
-    let spec = unsafe { &*s };
     // SAFETY: `cols` is valid per caller contract.
-    let cdesc = unsafe { &*cols };
+    let (spec, cdesc) = unsafe { (&*s, &*cols) };
     let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
         &[]
     } else {
@@ -94,9 +93,8 @@ pub(crate) unsafe fn sift_proj_layout(
     out: *mut SiftProjLayoutCol,
 ) -> c_int {
     // SAFETY: `s` and `cols` are valid per caller contract.
-    let spec = unsafe { &*s };
     // SAFETY: `cols` is valid per caller contract.
-    let cdesc = unsafe { &*cols };
+    let (spec, cdesc) = unsafe { (&*s, &*cols) };
     let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
         &[]
     } else {
@@ -155,18 +153,26 @@ pub unsafe extern "C" fn sift_proj_part_spec(
     unsafe { base.add(PROJ_PARTSPEC_OFF_NLAY).cast::<c_int>().write(nlay) };
 
     // SAFETY: reading `store->hints` and `store->scales` at verified offsets.
-    let store_hints = unsafe { store.byte_add(STORE_OFF_HINTS).cast::<*const u8>().read() };
     // SAFETY: reading `store->scales` at verified offset.
-    let store_scales = unsafe { store.byte_add(STORE_OFF_SCALES).cast::<*const u8>().read() };
+    let (store_hints, store_scales) = unsafe {
+        (
+            store.byte_add(STORE_OFF_HINTS).cast::<*const u8>().read(),
+            store.byte_add(STORE_OFF_SCALES).cast::<*const u8>().read(),
+        )
+    };
 
     // SAFETY: embedded arrays at verified offsets inside `SiftProjPartSpec`.
-    let kinds_ptr = unsafe { base.add(PROJ_PARTSPEC_OFF_KINDS).cast::<u32>() };
     // SAFETY: embedded `hints` array at verified offset.
-    let hints_ptr = unsafe { base.add(PROJ_PARTSPEC_OFF_HINTS) };
     // SAFETY: embedded `scales` array at verified offset.
-    let scales_ptr = unsafe { base.add(PROJ_PARTSPEC_OFF_SCALES) };
     // SAFETY: embedded `sort` array at verified offset.
-    let sort_ptr = unsafe { base.add(PROJ_PARTSPEC_OFF_SORT).cast::<u16>() };
+    let (kinds_ptr, hints_ptr, scales_ptr, sort_ptr) = unsafe {
+        (
+            base.add(PROJ_PARTSPEC_OFF_KINDS).cast::<u32>(),
+            base.add(PROJ_PARTSPEC_OFF_HINTS),
+            base.add(PROJ_PARTSPEC_OFF_SCALES),
+            base.add(PROJ_PARTSPEC_OFF_SORT).cast::<u16>(),
+        )
+    };
 
     for (i, &lc) in unsafe { sift_pg_base::guard::opt_slice(lay_ptr, nlay.max(0) as usize) }
         .iter()

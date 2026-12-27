@@ -201,14 +201,14 @@ pub unsafe fn sift_compact_batch_record_xform(
             return;
         }
         let old = sift_f2d_mcxt_switch(br.xform_cx);
-        let mut promoted: *mut CSiftTransformDraft = ptr::null_mut();
+        let mut promoted = ptr::null_mut();
         let nprom =
             sift_transform_collect_inline_inputs(br.rel, inputs, stride, nold, &mut promoted);
         for i in 0..nprom.max(0) as usize {
             batch_push_xform(b, *promoted.add(i));
         }
         if !promoted.is_null() {
-            pg_free(promoted.cast());
+            pg_free(promoted);
         }
         let cloned = sift_transform_draft_clone(draft);
         batch_push_xform(b, cloned);

@@ -248,7 +248,7 @@ unsafe fn rank_intern(
                 sift_apc_rank_cxt_new(cxt, c"sift rank key".as_ptr(), &mut k.valcxt, err)
             })?;
         }
-        let mut copy: *mut u8 = ptr::null_mut();
+        let mut copy = ptr::null_mut();
         // SAFETY: allocates `len` bytes in `k.valcxt`.
         check_status(unsafe { sift_apc_rank_cxt_alloc(k.valcxt, len, &mut copy, err) })?;
         if len > 0 {
@@ -542,7 +542,7 @@ unsafe fn rank_to_bsort(
         colls[i] = st.keys[i].collation;
         nfs[i] = st.keys[i].nulls_first;
     }
-    let mut ts: *mut CSiftBlockSort = ptr::null_mut();
+    let mut ts = ptr::null_mut();
     // SAFETY: queries PG `work_mem` and initializes fallback SiftBlockSort in Rust.
     let budget = unsafe { sift_apc_rank_work_mem_bytes() as u64 };
     // SAFETY: initializes fallback block sort.
@@ -730,7 +730,7 @@ pub unsafe fn rank_fill(st: &mut RankState, err: *mut SiftErrBuf) -> Result<(), 
     let work_bytes = unsafe { sift_apc_rank_work_mem_bytes() };
 
     loop {
-        let mut tup: *mut u8 = ptr::null_mut();
+        let mut tup = ptr::null_mut();
         let mut tup_len = 0u32;
         let mut vals = [0usize; RANK_MAX_KEYS];
         let mut nulls = [false; RANK_MAX_KEYS];

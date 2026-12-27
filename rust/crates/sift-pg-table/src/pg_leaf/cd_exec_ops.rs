@@ -154,7 +154,7 @@ pub unsafe fn cds_load_map_try(
     set: &mut bool,
     fc: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut loaded: *mut c_void = ptr::null_mut();
+    let mut loaded = ptr::null_mut();
     let mut settled = false;
     let hit = unsafe {
         sift_col_delta_mapcache_get(
@@ -468,7 +468,7 @@ pub unsafe fn sift_col_delta_writers_of(
                         app,
                     );
                 } else {
-                    let mut lg: *const c_void = ptr::null();
+                    let mut lg = ptr::null();
                     sift_rs_col_delta_log(
                         rel,
                         ptr::from_ref(&e).cast(),

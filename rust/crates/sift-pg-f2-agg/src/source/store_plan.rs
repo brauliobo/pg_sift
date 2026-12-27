@@ -293,8 +293,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: *
         let tails: *const CSiftPartTailView = unsafe { rd_off(view, 104) };
         let mver: u64 = unsafe { rd_off(view, 16) };
         for i in 0..npart.max(0) as usize {
-            let e = unsafe { parts_arr.add(i) };
-            let tv = unsafe { tails.add(i) };
+            let (e, tv) = unsafe { (parts_arr.add(i), tails.add(i)) };
             let mut dirty = [false; 2];
             unsafe { sift_store_partition_dirty(tv, dirty.as_mut_ptr()) };
             if !unsafe { sift_store_partition_in_window(s.cast(), tv, e, dirty.as_ptr()) } {
@@ -496,8 +495,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
     }
     let mut rt_indices = Vec::<c_int>::new();
     for i in 0..nq {
-        let cl = unsafe { sift_r3_pg_list_nth(quals, i) };
-        let sk = unsafe { keys.add(i as usize * 72) };
+        let (cl, sk) = unsafe { (sift_r3_pg_list_nth(quals, i), keys.add(i as usize * 72)) };
         let mut nr = SiftF2AsPgReq::default().p(0, cl);
         if unsafe { sift_f2as_node_info(&mut nr, err) } != SiftStatus::Ok {
             return;

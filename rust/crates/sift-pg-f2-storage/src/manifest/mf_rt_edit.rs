@@ -626,8 +626,7 @@ pub unsafe extern "C" fn sift_manifest_merge(
     drop_lo: *const u8,
 ) {
     pg_call_res(rel, || {
-        let klo = unsafe { *keep_lo.cast::<BoundBytes>() };
-        let dlo = unsafe { *drop_lo.cast::<BoundBytes>() };
+        let (klo, dlo) = unsafe { (*keep_lo.cast::<BoundBytes>(), *drop_lo.cast::<BoundBytes>()) };
         let _ = run_change_inner(rel, &[keep_id, drop_id], None, false, |rel, t, ch, cr| {
             let lk = find_leaf(t, klo.as_ptr());
             let ld = find_leaf(t, dlo.as_ptr());

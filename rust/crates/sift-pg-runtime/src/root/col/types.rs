@@ -675,7 +675,7 @@ pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgI
 }
 
 unsafe fn set_numeric_exception(d: usize, v: *mut SiftColValue, lanes: usize) {
-    let mut ptr_out: *const c_char = ptr::null();
+    let mut ptr_out = ptr::null();
     let mut len_out = 0u32;
     // SAFETY: detoasts numeric datum inside `PG_TRY`.
     let detoasted =
@@ -756,7 +756,7 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
             unsafe { (*v).v.f = f64::from_bits(d as u64) };
         }
         SIFT_COLT_NUMERIC => {
-            let mut ptr_out: *const c_char = ptr::null();
+            let mut ptr_out = ptr::null();
             let mut len_out = 0u32;
             // SAFETY: detoasts numeric datum.
             let nd =

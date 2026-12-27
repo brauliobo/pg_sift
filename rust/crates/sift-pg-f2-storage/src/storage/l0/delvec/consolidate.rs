@@ -19,7 +19,7 @@ use crate::f2::storage::l0::delvec::dv_exports::{
     sift_r3_dv_extents_push, sift_r3_dv_settle, sift_r3_dv_write,
 };
 use crate::f2::storage::l0::delvec::{
-    CDv, CDvGranuleEntry, CDvHeaderData, CExtent, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED,
+    CDvGranuleEntry, CDvHeaderData, CExtent, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED,
     dv_entries_off, sift_r3_dv_alloc_scratch_cx, sift_r3_dv_delete_release_cx,
 };
 use crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv;
@@ -93,7 +93,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
     release: *mut *mut CExtent,
     nrelease: *mut c_int,
 ) -> Result<(), SiftError> {
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `op = 0` opens `SiftF2Store *` for `rel`.
     let st0 =
@@ -101,7 +101,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
     if st0 != SiftStatus::Ok {
         return Err(err_from_buf(st0, &eb));
     }
-    let mut pin: *mut c_void = ptr::null_mut();
+    let mut pin = ptr::null_mut();
     // SAFETY: opens uncached pin via Rust `sift_r3_pin_open`.
     let st1 = unsafe { sift_r3_pin_open(rel, store, d, part_id, true, &mut pin, &mut eb) };
     if st1 != SiftStatus::Ok {
@@ -122,11 +122,11 @@ pub(crate) unsafe fn dv_settle_part_impl(
     unsafe {
         let _ = sift_r3_mcxt_switch(scx);
     }
-    let mut dv: *const CDv = ptr::null();
+    let mut dv = ptr::null();
     // SAFETY: reads DV via Rust `sift_r3_pin_dv`.
     unsafe { sift_r3_pin_dv(rel, pin, &mut dv) }?;
     let mut stripped = 0u64;
-    let mut settled: *mut CDv = ptr::null_mut();
+    let mut settled = ptr::null_mut();
     // SAFETY: settles DV against `horizon` via Rust `sift_r3_dv_settle`.
     unsafe { sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled) }?;
     // SAFETY: switches back to `old` before pushing release extents.

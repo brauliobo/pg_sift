@@ -93,8 +93,7 @@ pub unsafe fn sift_rs_fsm_release_guard(
         };
         if let Err(e) = unsafe { collect_held(rel, root, &mut held) } {
             if !held.v.is_null() {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_pfree(held.v.cast()) };
+                unsafe { sift_r3_pfree(held.v) };
             }
             return Err(e);
         }
@@ -116,8 +115,7 @@ pub unsafe fn sift_rs_fsm_release_guard(
             .collect();
         let check_res = release_guard_check_unheld(&check_ranges, &held_ranges);
         if !held.v.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_pfree(held.v.cast()) };
+            unsafe { sift_r3_pfree(held.v) };
         }
         check_res?;
     }
@@ -462,10 +460,10 @@ pub unsafe extern "C" fn sift_uncommitted_guard_disarm(g: *mut CSiftUncommittedG
         guard.armed = false;
         guard.may_orphan = false;
         if !guard.ext.is_null() && !ptr::eq(guard.ext, guard.ext_inline.as_ptr()) {
-            sift_r3_pfree(guard.ext.cast());
+            sift_r3_pfree(guard.ext);
         }
         if !guard.parts.is_null() && !ptr::eq(guard.parts, guard.part_inline.as_ptr()) {
-            sift_r3_pfree(guard.parts.cast());
+            sift_r3_pfree(guard.parts);
         }
         guard.ext = ptr::null_mut();
         guard.parts = ptr::null_mut();

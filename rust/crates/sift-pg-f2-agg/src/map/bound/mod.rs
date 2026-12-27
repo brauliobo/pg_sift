@@ -595,7 +595,7 @@ pub(crate) unsafe fn map_try_bound_rs(
             let mut gran: CLiveGran = core::mem::zeroed();
             let mut need_live = false;
             let mut whole = false;
-            let mut old_cx: *mut HostMemCtx = ptr::null_mut();
+            let mut old_cx = ptr::null_mut();
             let read_rc = read_gran_rs(
                 m,
                 o,

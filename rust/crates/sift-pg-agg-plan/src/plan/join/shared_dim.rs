@@ -135,7 +135,7 @@ impl RewriteCtx {
 }
 
 fn rewrite_expr(n: u64, c: &mut RewriteCtx) -> Result<u64, SiftError> {
-    cb_mutate_rewrite_expr((c as *mut RewriteCtx).cast(), n)
+    cb_mutate_rewrite_expr(core::ptr::from_mut(c).cast(), n)
 }
 
 pub fn cb_mutate_rewrite_expr(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> {

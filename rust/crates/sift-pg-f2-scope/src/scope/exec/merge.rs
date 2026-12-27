@@ -123,7 +123,7 @@ fn take_dset(
     }
     let (n, ids_ptr) = if ds.sorted != ds.n {
         let mut n_out = 0u32;
-        let mut ptr_out: *const i64 = ptr::null();
+        let mut ptr_out = ptr::null();
         // SAFETY: C helper calls `sift_scube_distinct` under `SIFT_HOST_TRY`.
         crate::check_status(unsafe {
             pg_merge_scube_distinct(cube, src_d, &mut n_out, &mut ptr_out, err)
@@ -209,7 +209,7 @@ pub unsafe fn sift_rs_scope_merge_begin(
     let mut key_len = 0i16;
     let mut key_byval = true;
     let mut budget = 0usize;
-    let mut pg_ctx: *mut c_void = ptr::null_mut();
+    let mut pg_ctx = ptr::null_mut();
     // SAFETY: C helper initializes PG contexts & type cache under `SIFT_HOST_TRY`.
     crate::try_status!(unsafe {
         pg_merge_ctx_new(
@@ -273,9 +273,8 @@ pub unsafe fn sift_rs_scope_merge_add(
         return SiftStatus::Ok;
     }
     // SAFETY: caller passes valid `ScopeMergeState` and `SiftScopeCubeAccC`.
-    let m = unsafe { &mut *merge };
     // SAFETY: caller passes valid `cube`.
-    let c = unsafe { &*cube };
+    let (m, c) = unsafe { (&mut *merge, &*cube) };
     if c.row_count == 0 {
         return SiftStatus::Ok;
     }
@@ -479,7 +478,7 @@ fn emit_spilled(
     loop {
         let mut k: Datum = 0;
         let mut mo: i32 = 0;
-        let mut pay_ptr: *const u8 = ptr::null();
+        let mut pay_ptr = ptr::null();
         let mut pay_len: usize = 0;
         let mut got = false;
         // SAFETY: C helper fetches next tuple from tuplesort under `SIFT_HOST_TRY`.

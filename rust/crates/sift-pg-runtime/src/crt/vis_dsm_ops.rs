@@ -447,8 +447,7 @@ pub(crate) unsafe fn dsm_host_map_entry(
         }
         return st;
     }
-    let mut r =
-        pg_leaf!(EntrySegmentPin; b0: true, p4: r.p4, p2: unsafe { (&raw mut (*e).users).cast() });
+    let mut r = pg_leaf!(EntrySegmentPin; b0: true, p4: r.p4, p2: unsafe { (&raw mut (*e).users) });
     let st2 = unsafe { r.call(err) };
     if st2 != SiftStatus::Ok {
         let partial = unsafe { dsm_find_mapping(handle) };

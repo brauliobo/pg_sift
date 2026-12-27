@@ -140,9 +140,8 @@ fn calendar_date_timestamp(day: i64) -> Option<i64> {
 /// `b` and `stride` must be valid pointers.
 pub unsafe fn sift_datebin_init(b: *mut CSiftDateBin, stride: *const CSiftInterval16, origin: i64) {
     // SAFETY: `b` and `stride` are valid.
-    let db = unsafe { &mut *b };
     // SAFETY: `stride` is valid.
-    let iv = unsafe { &*stride };
+    let (db, iv) = unsafe { (&mut *b, &*stride) };
     db.origin = origin;
     db.date_source = false;
     db.out_date = false;
@@ -238,9 +237,8 @@ pub unsafe extern "C" fn sift_datebin_batch(
         return unsafe { sift_datebin_batch_run(b, bs, in_v, out, err_row) };
     }
     // SAFETY: `bs` and `in_v` are valid.
-    let sel = unsafe { &*bs };
     // SAFETY: `in_v` is valid.
-    let v = unsafe { &*in_v };
+    let (sel, v) = unsafe { (&*bs, &*in_v) };
     let x = v.data.cast::<i64>();
     let n_words = usize::from(sel.n_raw).div_ceil(64);
     for w in 0..n_words {

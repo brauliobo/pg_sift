@@ -109,7 +109,7 @@ unsafe extern "C" fn names_expr_quiet(
 }
 
 unsafe fn host_ns_name(host: u32) -> *const c_char {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
     if unsafe { access::sift_cm_names_namespace(host as u64, &mut c_res, &mut eb) }
         == SiftStatus::Ok
@@ -308,7 +308,7 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(
     let mut eb = SiftErrBuf::default();
     let info = unsafe { cm_rel_info(index) };
     let host = info.heap_oid;
-    let mut ac_res: *mut c_void = ptr::null_mut();
+    let mut ac_res = ptr::null_mut();
     if unsafe { access::sift_cm_names_am_name(u64::from(info.am), &mut ac_res, &mut eb) }
         != SiftStatus::Ok
     {
@@ -324,7 +324,7 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(
         return ptr::null_mut();
     }
     let mut uc_i1: i64 = 0;
-    let mut uc_p0: *mut c_void = ptr::null_mut();
+    let mut uc_p0 = ptr::null_mut();
     if unsafe { access::sift_cm_option_pairs(rc_u0, &mut uc_p0, &mut uc_i1, &mut eb) }
         != SiftStatus::Ok
     {
@@ -367,8 +367,8 @@ pub unsafe fn rewrite_expr_try(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i0: i64 = 0;
-    let mut c_p2: *mut c_void = ptr::null_mut();
-    let mut c_p3: *mut c_void = ptr::null_mut();
+    let mut c_p2 = ptr::null_mut();
+    let mut c_p3 = ptr::null_mut();
     crate::try_status!(unsafe {
         access::sift_cm_names_expression_refs(
             from as *mut c_void,
@@ -732,10 +732,14 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
             eb,
         )
     });
-    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(idx.cast())) };
-    let from = unsafe { cstr_lossy(ch.cast()) };
-    let to = unsafe { cstr_lossy(p2.cast()) };
-    let qn = unsafe { cstr_lossy(qname) };
+    let (iname, from, to, qn) = unsafe {
+        (
+            cstr_lossy(sift_cpg_rel_name(idx.cast())),
+            cstr_lossy(ch.cast()),
+            cstr_lossy(p2.cast()),
+            cstr_lossy(qname),
+        )
+    };
     let msg = CString::new(format!(
                 "sift_col index \"{iname}\": its segments cannot follow the rename of column \"{from}\" to \"{to}\""
             ))

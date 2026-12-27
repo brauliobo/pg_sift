@@ -217,7 +217,7 @@ pub(crate) fn maint_sql_impl(
         }
         3 => {
             let dry = unsafe { sift_cpg_arg_bool(fcinfo, 1) };
-            let mut rsi: *mut c_void = ptr::null_mut();
+            let mut rsi = ptr::null_mut();
             let mut lc = crate::maint::worker_dispatch::SqlRepairLock {
                 value0: u64::from(relid),
                 flag0: true,

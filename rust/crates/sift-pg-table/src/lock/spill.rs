@@ -159,7 +159,7 @@ pub unsafe fn sift_rs_rowlock_spill_write_run(
         .take(uniq)
         .map(crate::common::CSiftTouched::from)
         .collect();
-    let mut bf: *mut c_void = core::ptr::null_mut();
+    let mut bf = core::ptr::null_mut();
     // SAFETY: `create_and_write` wraps PG BufFile I/O in `SIFT_HOST_TRY`.
     host_call(|eb| unsafe {
         (host.create_and_write)(c_sorted.as_ptr(), c_sorted.len() as u32, &mut bf, eb)
@@ -418,7 +418,7 @@ pub unsafe fn sift_rs_rowlock_spill_consume_batches(
     }
     // SAFETY: caller guarantees `ops` is valid and `loc` is null or readable.
     let (host, filter_loc) = unsafe { (*ops, loc.as_ref().copied()) };
-    let mut keep_bf: *mut c_void = core::ptr::null_mut();
+    let mut keep_bf = core::ptr::null_mut();
     let mut keep_nrecs = 0u32;
 
     let res: Result<(), SiftError> = (|| {

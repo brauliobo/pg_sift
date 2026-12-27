@@ -398,7 +398,7 @@ pub unsafe extern "C" fn sift_agg_exists_split(
         let arr = u64_ptr::<*mut c_void>(srw[6]);
         let arr_sz = srw[7] as usize;
         let fact_relids = native::join_path_raw(0, ptr_u64(s.fact), 0, 0, 0, 0, 0, 0, 0)?[7];
-        let mut inner: *const c_void = ptr::null();
+        let mut inner = ptr::null();
         let mut ok = true;
         for r in 1..arr_sz {
             // SAFETY: `r < arr_sz`.

@@ -113,10 +113,10 @@ pub unsafe fn sift_rs_tbl_f2_page_open(
     rowcx: *mut c_void,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut rel: *mut sift_abi::HostRel = ptr::null_mut();
-    let mut owner: *mut c_void = ptr::null_mut();
-    let mut tid_scan: *mut c_void = ptr::null_mut();
-    let mut patch_cx: *mut c_void = ptr::null_mut();
+    let mut rel = ptr::null_mut();
+    let mut owner = ptr::null_mut();
+    let mut tid_scan = ptr::null_mut();
+    let mut patch_cx = ptr::null_mut();
     unsafe {
         pg_open_state_try(
             scan,
@@ -171,7 +171,7 @@ fn page_load_impl(
     noffsets: c_int,
 ) -> Result<(), sift_host::SiftError> {
     page_clear_rows(pg);
-    let pg_ptr: *mut c_void = (pg as *mut SiftTblF2PageRs).cast();
+    let pg_ptr: *mut c_void = core::ptr::from_mut(pg).cast();
     {
         // SAFETY: runs predicate lock and TID scan visitor inside `SIFT_HOST_TRY`.
         unsafe {
@@ -308,16 +308,16 @@ fn sample_init_rs(
     sm: &mut SiftTblF2SampleRs,
 ) -> Result<(), sift_host::SiftError> {
     sm.blk = SAMPLE_INVALID_BLOCK;
-    let mut rel: *mut sift_abi::HostRel = ptr::null_mut();
-    let mut store: *mut c_void = ptr::null_mut();
-    let mut parts_ptr: *mut CSamplePartInfo = ptr::null_mut();
+    let mut rel = ptr::null_mut();
+    let mut store = ptr::null_mut();
+    let mut parts_ptr = ptr::null_mut();
     let mut nparts: c_int = 0;
     unsafe { smp_collect_parts_try(scan, &mut rel, &mut store, &mut parts_ptr, &mut nparts) }?;
     let parts = if !parts_ptr.is_null() {
         // SAFETY: `parts_ptr` holds `nparts` items and is freed immediately after copying.
         unsafe {
             let v = crate::guard::opt_slice(parts_ptr, nparts.max(0) as usize).to_vec();
-            sift_host_free(parts_ptr.cast());
+            sift_host_free(parts_ptr);
             v
         }
     } else {

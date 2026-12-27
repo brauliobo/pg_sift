@@ -78,7 +78,7 @@ unsafe fn weigh_leaf(
             }
             let wb_n = eval_mtab_count(l.mtab).max(0) as usize;
             let total = (seg_n + wb_n).max(1);
-            let mut raw_a: *mut c_void = ptr::null_mut();
+            let mut raw_a = ptr::null_mut();
             status_ok(pg_alloc(
                 p.mcxt,
                 total * size_of::<*mut CLeafTerm>(),
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_export(
             let n = eval_mtab_count((*plan.leaves.add(i)).mtab).max(0) as usize;
             total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
         }
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         crate::try_status!(pg_alloc(
             ptr::null_mut(),
             total,
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_rs_r3_dir_export(
         let mut h = core::mem::zeroed::<CSharedBind>();
         h.dir_len = dir_len;
         let total = size_of::<CSharedBind>() + dir_len;
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         crate::try_status!(pg_alloc(
             ptr::null_mut(),
             total,
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
 ) -> SiftStatus {
     // SAFETY: reads directory, exports it, frees temp dir.
     unsafe {
-        let mut dir: *mut c_void = ptr::null_mut();
+        let mut dir = ptr::null_mut();
         crate::try_status!(eval_dir_read(index, &raw mut dir, err));
         let st = sift_rs_r3_dir_export(dir, len_out, out, err);
         pg_pfree(dir);

@@ -579,7 +579,7 @@ pub(crate) unsafe fn slot_part_open(
         let old = unsafe {
             super::pg_leaf::sift_pg_mcxt_switch(super::delta_rt::sift_pg_mcxt_of(p_ptr.cast()))
         };
-        let mut part: *mut c_void = core::ptr::null_mut();
+        let mut part = core::ptr::null_mut();
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call((*p_ptr).rel, |eb| {
                 sift_pg_w5a_part_open_desc((*p_ptr).rel, &s.d, s.part_id as u32, &mut part, eb)

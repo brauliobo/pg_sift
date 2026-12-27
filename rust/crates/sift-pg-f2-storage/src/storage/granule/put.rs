@@ -41,10 +41,7 @@ unsafe fn chunk_rows(in_: &CGranuleIn, col: &CColIn) -> Result<c_int, sift_host:
     }
     // SAFETY: `gidx < in_.ncols` and `g.eoff` holds `in_.nrows + 1` offsets.
     let g = unsafe { &*in_.cols.add(gidx as usize) };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let e0 = unsafe { *g.eoff };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let en = unsafe { *g.eoff.add(in_.nrows as usize) };
+    let (e0, en) = unsafe { (*g.eoff, *g.eoff.add(in_.nrows as usize)) };
     Ok((en - e0) as c_int)
 }
 
@@ -562,9 +559,12 @@ pub unsafe fn sift_rs_range_zone_build(
         }
         let nc = ncols as usize;
         // SAFETY: `cols` and `types` hold `nc` entries.
-        let cslice = unsafe { slice::from_raw_parts(cols, nc) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let tslice = unsafe { slice::from_raw_parts(types, nc) };
+        let (cslice, tslice) = unsafe {
+            (
+                slice::from_raw_parts(cols, nc),
+                slice::from_raw_parts(types, nc),
+            )
+        };
         for c in 0..nc {
             if tslice[c] != 0 {
                 let mut z = CRangeZone {
@@ -603,7 +603,7 @@ pub unsafe fn sift_rs_range_zone_read(
     n_out: *mut c_int,
     out_ptr: *mut *const CRangeZone,
 ) -> Result<(), sift_host::SiftError> {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: SIFT_HOST_TRY-guarded `SEC_RANGE_ZONES` read.
         unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_RANGE_ZONES, output, &mut raw, eb) }
@@ -631,7 +631,7 @@ pub unsafe fn sift_rs_range_zone_join(
     goff: u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut n: c_int = 0;
-    let mut src: *const CRangeZone = ptr::null();
+    let mut src = ptr::null();
     unsafe { sift_rs_range_zone_read(rel, part, &mut n, &mut src) }?;
     if n <= 0 || src.is_null() {
         return Ok(());

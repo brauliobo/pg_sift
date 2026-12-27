@@ -451,7 +451,7 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
                 ndist += 1;
             }
         }
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_build_grouping_set_cubes(
                 &tmpl,
@@ -514,8 +514,8 @@ pub unsafe fn sift_rs_preagg_spec_prepare_finish(
             s.plan.cube[k].max_groups_per_gran = u32::MAX;
         }
         sift_preagg_spec_mark_inputs(
-            (s as *mut CPreaggIndexSpec).cast(),
-            (base as *const CDerivedBase).cast(),
+            core::ptr::from_mut(s).cast(),
+            core::ptr::from_ref(base).cast(),
         );
         s.att_bloom = sift_preagg_inputs_att_bloom(s.input_leaves, base.store);
     }

@@ -191,9 +191,9 @@ fn table_compare(
 ) -> SiftStatus {
     // SAFETY: caller provides writable `out`.
     unsafe { *out = ptr::null_mut() };
-    let mut q: *mut c_void = ptr::null_mut();
-    let mut l: *mut c_void = ptr::null_mut();
-    let mut r: *mut c_void = ptr::null_mut();
+    let mut q = ptr::null_mut();
+    let mut l = ptr::null_mut();
+    let mut r = ptr::null_mut();
     let mut _opno = 0u32;
     let mut nargs = 0;
     // SAFETY: copies `OpExpr` and unpacks args inside `SIFT_HOST_TRY`.
@@ -274,8 +274,8 @@ fn table_in_list(
     unsafe { *out = ptr::null_mut() };
     let mut use_or = false;
     let mut opno = 0u32;
-    let mut l: *mut c_void = ptr::null_mut();
-    let mut r: *mut c_void = ptr::null_mut();
+    let mut l = ptr::null_mut();
+    let mut r = ptr::null_mut();
     // SAFETY: inspects `ScalarArrayOpExpr`.
     unsafe { sift_qual_host_saop_inspect(sa, &mut use_or, &mut opno, &mut l, &mut r) };
     let att = table_column(schema, l);
@@ -306,8 +306,8 @@ fn table_in_list(
         return SiftStatus::Ok;
     }
 
-    let mut el: *mut usize = ptr::null_mut();
-    let mut nl: *mut bool = ptr::null_mut();
+    let mut el = ptr::null_mut();
+    let mut nl = ptr::null_mut();
     let mut n: c_int = 0;
     // SAFETY: detoasts and deconstructs PG `ArrayType` inside `SIFT_HOST_TRY`.
     try_status!(unsafe {
@@ -340,7 +340,7 @@ fn table_null_test(
     // SAFETY: caller provides writable `out`.
     unsafe { *out = ptr::null_mut() };
     let mut argisrow = false;
-    let mut arg: *mut c_void = ptr::null_mut();
+    let mut arg = ptr::null_mut();
     // SAFETY: inspects `NullTest` fields.
     unsafe { sift_qual_host_nulltest_inspect(nt, &mut argisrow, &mut arg) };
     if argisrow || table_column(schema, arg) == 0 {
@@ -368,7 +368,7 @@ pub(crate) unsafe extern "C" fn sift_rs_store_table_qual(
     // SAFETY: dispatches on `nodeTag(clause)`.
     match unsafe { sift_qual_host_clause_kind(clause) } {
         QUAL_KIND_VAR_OR_BOOL => {
-            let mut op: *mut c_void = ptr::null_mut();
+            let mut op = ptr::null_mut();
             // SAFETY: constructs `Var = true/false` OpExpr inside `SIFT_HOST_TRY`.
             let st = unsafe { sift_qual_host_bool_qual(clause, &mut op, err) };
             if st != SiftStatus::Ok || op.is_null() {

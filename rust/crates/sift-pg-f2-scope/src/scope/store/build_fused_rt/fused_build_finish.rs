@@ -70,8 +70,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             false,
         )
     };
-    let mut store: *mut c_void = ptr::null_mut();
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
+    let mut part = ptr::null_mut();
     unsafe {
         pg_rs_call(fz.index, |eb| {
             sift_pg_f2_store_open(fz.index, &mut store, eb)
@@ -87,8 +87,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
         }
         unsafe { sift_pg_w6b_mcxt_set_parent(cx, fz.bcx) };
         for s in 0..unsafe { (*fz.h).nscopes } {
-            let fs = unsafe { &*fuse_scope_ptr(fz.h, s) };
-            let wb = unsafe { &mut *fz.wb.add(s as usize) };
+            let (fs, wb) = unsafe { (&*fuse_scope_ptr(fz.h, s), &mut *fz.wb.add(s as usize)) };
             let p_raw = unsafe {
                 sift_f2s_parts_new(
                     fz.index,
@@ -170,8 +169,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
         return;
     }
     let nscopes = unsafe { (*fz.h).nscopes };
-    for i in 0..nscopes {
-        let s = unsafe { *fz.flush_order.add(i as usize) };
+    for &s in unsafe { sift_pg_base::guard::opt_slice(fz.flush_order, nscopes.max(0) as usize) } {
         let wb = unsafe { &mut *fz.wb.add(s as usize) };
         if wb.b.is_null() {
             continue;
@@ -183,7 +181,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
                 false,
             )
         };
-        let mut f: *mut c_void = ptr::null_mut();
+        let mut f = ptr::null_mut();
         let stride = unsafe { (*fz.h).max_participants };
         if fz.fs.is_null() {
             let prev = unsafe { sift_pg_mcxt_switch(fz.cx) };
@@ -229,8 +227,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
 }
 
 pub(super) unsafe fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> bool {
-    let np = unsafe { (*fz.h).nparticipants };
-    let stride = unsafe { (*fz.h).max_participants };
+    let (np, stride) = unsafe { ((*fz.h).nparticipants, (*fz.h).max_participants) };
     let pn = p.n.max(0) as usize;
     let mut mg = vec![0u64; pn.max(1)];
     let mut mn = vec![0u32; pn.max(1)];
@@ -256,7 +253,7 @@ pub(super) unsafe fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopePart
         } else {
             let ord = unsafe { (*fuse_scope_ptr(fz.h, s)).ord };
             let cname = std::ffi::CString::new(format!("fscope.{ord}.{who}")).unwrap();
-            let mut fh: *mut c_void = ptr::null_mut();
+            let mut fh = ptr::null_mut();
             unsafe {
                 pg_rs_call(fz.index, |eb| {
                     sift_pg_w6b_buffile_open_fs(fz.fs, cname.as_ptr(), &mut fh, eb)
@@ -347,8 +344,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
     p_ptr: *mut CScopeParts,
     pm: &mut SiftScopePairMapC,
 ) -> bool {
-    let fz = unsafe { &mut *fz_ptr };
-    let p = unsafe { &mut *p_ptr };
+    let (fz, p) = unsafe { (&mut *fz_ptr, &mut *p_ptr) };
     let fs = unsafe { &*fuse_scope_ptr(fz.h, s) };
     let fcl = fs.spec.flags & SIFT_SMETA_CLUSTERED;
     if p.n == 0 || (fcl != 0 && fcl != unsafe { sift_spm_cluster_auto(pm) }) {
@@ -414,9 +410,13 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
 }
 
 pub(super) unsafe fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) {
-    let np = unsafe { (*fz.h).nparticipants };
-    let stride = unsafe { (*fz.h).max_participants };
-    let ord = unsafe { (*fuse_scope_ptr(fz.h, s)).ord };
+    let (np, stride, ord) = unsafe {
+        (
+            (*fz.h).nparticipants,
+            (*fz.h).max_participants,
+            (*fuse_scope_ptr(fz.h, s)).ord,
+        )
+    };
     for who in 0..np {
         if !fz.fs.is_null() {
             let cname = std::ffi::CString::new(format!("fscope.{ord}.{who}")).unwrap();
@@ -448,7 +448,7 @@ pub(super) unsafe fn manifest_parts(
             fz.heap,
             cfg,
             fz.snap,
-            (pm as *mut SiftScopePairMapC).cast(),
+            core::ptr::from_mut(pm).cast(),
             n,
         )
     };
@@ -462,7 +462,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
     let fz = unsafe { &mut *fz_ptr };
     unsafe { sift_f2_scope_fuse_flush(fz_ptr) };
     let (cx, old) = unsafe { open_temp_mcxt(fz.index, c"sift scope fused summaries".as_ptr()) };
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     let mut mr: CManifestRead = unsafe { core::mem::zeroed() };
     unsafe {
         pg_rs_call(fz.index, |eb| {
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         if (held & (1u32 << s)) == 0 {
             continue;
         }
-        let mut scx: *mut c_void = ptr::null_mut();
+        let mut scx = ptr::null_mut();
         let prev = unsafe {
             pg_rs_call(fz.index, |eb| {
                 sift_pg_mcxt_create(cx, c"sift scope fused one".as_ptr(), false, &mut scx, eb)
@@ -519,8 +519,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         if !refs.is_empty() {
             unsafe { pg_rs_call(fz.index, |eb| sift_pg_w6b_gate(0, eb)) };
         }
-        let fs = unsafe { &mut *fuse_scope_ptr(fz.h, s) };
-        let pn = unsafe { (*p).n.max(0) as usize };
+        let (fs, pn) = unsafe { (&mut *fuse_scope_ptr(fz.h, s), (*p).n.max(0) as usize) };
         let mut parts: Vec<SiftScopePartMapEntryC> = Vec::with_capacity(pn.max(1));
         let mut part_ids = Vec::<u64>::with_capacity(pn.max(1));
         let slots = unsafe { (*p).s.cast::<CScopeSlotFull>() };

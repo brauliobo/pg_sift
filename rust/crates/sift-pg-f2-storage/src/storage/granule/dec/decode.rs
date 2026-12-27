@@ -115,7 +115,7 @@ pub(crate) fn chunk_strs_own_impl(
                 };
                 if st != SiftStatus::Ok {
                     // SAFETY: `code` was allocated by `scope_alloc_t`.
-                    unsafe { scope_free(code.cast()) };
+                    unsafe { scope_free(code) };
                     return Err(err_from_buf(st, &eb));
                 }
                 for k in 0..nn as usize {
@@ -129,14 +129,14 @@ pub(crate) fn chunk_strs_own_impl(
                     }
                 }
                 // SAFETY: `code` was allocated by `scope_alloc_t`.
-                unsafe { scope_free(code.cast()) };
+                unsafe { scope_free(code) };
             } else {
                 let m = (k1 - k0).max(1) as usize;
                 let code = scope_alloc_t::<i64>(m, false)?;
                 let res = cc_blob_ints_impl(codes, codes_len, nn as u32, k0, k1, code);
                 if let Err(e) = res {
                     // SAFETY: `code` was allocated by `scope_alloc_t`.
-                    unsafe { scope_free(code.cast()) };
+                    unsafe { scope_free(code) };
                     return Err(e);
                 }
                 for k in k0..k1 {
@@ -144,7 +144,7 @@ pub(crate) fn chunk_strs_own_impl(
                     let cd = unsafe { *code.add((k - k0) as usize) } as u64;
                     if cd >= d.n as u64 {
                         // SAFETY: `code` was allocated by `scope_alloc_t`.
-                        unsafe { scope_free(code.cast()) };
+                        unsafe { scope_free(code) };
                         return Err(corrupt_err(
                             "sift: a dictionary code is past its dictionary",
                         ));
@@ -158,7 +158,7 @@ pub(crate) fn chunk_strs_own_impl(
                     }
                 }
                 // SAFETY: `code` was allocated by `scope_alloc_t`.
-                unsafe { scope_free(code.cast()) };
+                unsafe { scope_free(code) };
             }
             Ok(())
         }
@@ -191,7 +191,7 @@ pub(crate) fn chunk_strs_own_impl(
                 Ok(l) => l,
                 Err(e) => {
                     // SAFETY: `tmp` was allocated by `scope_alloc_t`.
-                    unsafe { scope_free(tmp.cast()) };
+                    unsafe { scope_free(tmp) };
                     return Err(e);
                 }
             };
@@ -207,7 +207,7 @@ pub(crate) fn chunk_strs_own_impl(
                         Ok(l) => l,
                         Err(e) => {
                             // SAFETY: `tmp` was allocated by `scope_alloc_t`.
-                            unsafe { scope_free(tmp.cast()) };
+                            unsafe { scope_free(tmp) };
                             return Err(e);
                         }
                     };
@@ -224,7 +224,7 @@ pub(crate) fn chunk_strs_own_impl(
                 unsafe { sift_cc_close(lane) };
                 if st != SiftStatus::Ok {
                     // SAFETY: `tmp` was allocated by `scope_alloc_t`.
-                    unsafe { scope_free(tmp.cast()) };
+                    unsafe { scope_free(tmp) };
                     return Err(err_from_buf(st, &eb));
                 }
                 for k in k0..k1 {
@@ -248,7 +248,7 @@ pub(crate) fn chunk_strs_own_impl(
                 }
             }
             // SAFETY: `tmp` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(tmp.cast()) };
+            unsafe { scope_free(tmp) };
             Ok(())
         }
         enc => Err(unsupported_enc(enc)),
@@ -329,10 +329,10 @@ pub(crate) fn chunk_fixed16_sel_impl(
         Ok(())
     })();
     // SAFETY: `tmp` was allocated by `scope_alloc_t`.
-    unsafe { scope_free(tmp.cast()) };
+    unsafe { scope_free(tmp) };
     if res.is_err() {
         // SAFETY: `vals` was allocated by `scope_alloc`.
-        unsafe { scope_free(vals.cast()) };
+        unsafe { scope_free(vals) };
     }
     res
 }

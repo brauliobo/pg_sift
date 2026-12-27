@@ -77,7 +77,7 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
             tier_op(15, &mut cop)?;
         }
         if !all.entries.is_null() {
-            unsafe { sift_host_free(all.entries.cast()) };
+            unsafe { sift_host_free(all.entries) };
         }
     }
     Ok(())

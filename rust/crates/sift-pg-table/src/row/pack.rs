@@ -236,9 +236,13 @@ pub unsafe fn sift_rs_row_pack_build(
     let nrows = r.nrows as usize;
     let ncols = r.ncols as usize;
     // SAFETY: `r.cols` has `ncols` entries, `r.tid` has `nrows` entries.
-    let col_ins = unsafe { core::slice::from_raw_parts(r.cols, ncols) };
     // SAFETY: `r.tid` has `nrows` entries.
-    let tids = unsafe { core::slice::from_raw_parts(r.tid, nrows) };
+    let (col_ins, tids) = unsafe {
+        (
+            core::slice::from_raw_parts(r.cols, ncols),
+            core::slice::from_raw_parts(r.tid, nrows),
+        )
+    };
 
     let mut cols = Vec::with_capacity(ncols);
     for col in col_ins {

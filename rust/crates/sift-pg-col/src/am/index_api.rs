@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             let oc_oc: *mut c_void;
-            let mut oc_res: *mut c_void = ptr::null_mut();
+            let mut oc_res = ptr::null_mut();
             let oc_child = oid as u64;
             let st = access::sift_cm_get_relation(oc_child, &mut oc_res, eb);
             if st != SiftStatus::Ok || oc_res.is_null() {
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_col_rel_file_view(
 ) -> *mut c_void {
     unsafe {
         pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
-            let mut c_res: *mut c_void = ptr::null_mut();
+            let mut c_res = ptr::null_mut();
             let st = access::sift_cm_file_view(idx.cast(), loc as *mut c_void, &mut c_res, eb);
             if st == SiftStatus::Ok {
                 *out = c_res;
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_col_rel_private(idx: *mut HostRel, cx: *mut c_void
 pub unsafe extern "C" fn sift_col_peer_open(oid: u32) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            let mut oc_res: *mut c_void = ptr::null_mut();
+            let mut oc_res = ptr::null_mut();
             crate::try_status!(access::sift_cm_get_relation(oid as u64, &mut oc_res, eb));
             if oc_res.is_null() {
                 let msg = std::ffi::CString::new(std::format!(
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_col_att_expr(idx: *mut HostRel, attno: c_int) -> *
     let c_i1: i64;
     let mut c_i2: i64 = 0;
     let mut c_idx: *mut c_void = ptr::null_mut();
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let mut c_aq: u64 = 0;
     let mut c_u1: u64 = 0;
     if ha != 0 {

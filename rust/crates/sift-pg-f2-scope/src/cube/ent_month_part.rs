@@ -355,7 +355,7 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
     if ar.drop_part_id {
         key.part_id = 0;
     }
-    let mut slot: *mut c_char = ptr::null_mut();
+    let mut slot = ptr::null_mut();
     // SAFETY: looks up or inserts slot.
     crate::try_status!(unsafe { sift_f2a_em_get(a, key, true, &mut slot, err) });
     if !slot.is_null() {
@@ -741,7 +741,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
     }
 
     // SAFETY: frees frame buffer if allocated.
-    unsafe { pfree(in_f.buf.cast::<c_void>()) };
+    unsafe { pfree(in_f.buf) };
     status
 }
 
@@ -800,7 +800,7 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
         (*rows.as_mut_ptr()).want_filter = want_filter;
         rows.assume_init_mut()
     };
-    let mut map: *const SiftScopeDictMapC = ptr::null();
+    let mut map = ptr::null();
     // SAFETY: calls `src->rows` in current context.
     crate::try_status!(unsafe { sift_f2a_gran_source_rows_direct(src, gidx, rows, &mut map, err) });
     let rb = rows.as_rows();

@@ -40,7 +40,7 @@ pub unsafe fn sift_r3_recheck_value_text(
     out: &mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let st = unsafe { values::sift_cm_recheck_value_text(v as *mut c_void, &mut c_res, err) };
     if st == SiftStatus::Ok {
         *out = c_res.cast();
@@ -78,7 +78,7 @@ pub unsafe fn sift_flip7_jsonb_spec_parse(
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let old = unsafe { sift_cpg_mcxt_switch(mcxt.cast()) };
-    let mut spec: *mut CSiftShredSpec = ptr::null_mut();
+    let mut spec = ptr::null_mut();
     let st = unsafe { sift_rs_shred_spec_parse(cleaned, true, &mut spec, eb) };
     unsafe { sift_cpg_mcxt_switch(old) };
     if st != SiftStatus::Ok {
@@ -162,7 +162,7 @@ pub unsafe fn sift_flip7_jsonb_shred_ensure(
     keep_payloads: bool,
 ) -> *mut c_void {
     let old = unsafe { sift_cpg_mcxt_switch(mcxt.cast()) };
-    let mut sh: *mut CSiftShred = ptr::null_mut();
+    let mut sh = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_pg_base::guard::run_ffi(&mut eb, || {
@@ -255,7 +255,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
             }
             sh.ev = ptr::null();
             let dc_b0: bool = unsafe { *is_array.add(i) };
-            let mut dc_res: *mut c_void = ptr::null_mut();
+            let mut dc_res = ptr::null_mut();
             if unsafe {
                 values::sift_cm_jsonb_shred_row_fill(
                     dc_b0,

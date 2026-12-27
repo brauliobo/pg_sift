@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_lookup_str_intern(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
-        let mut existing: *const c_void = ptr::null();
+        let mut existing = ptr::null();
         pg_result(ptr::null_mut(), || {
             sift_rs_str_pool_find(rs_cache, p, len, &mut existing)
         });
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_derived_cache_entity(
             let mut found = if !entity_full.is_null() {
                 sift_host_lookup_entity_full_find(entity_full, fk)
             } else {
-                let mut a: *const c_void = ptr::null();
+                let mut a = ptr::null();
                 let rs_cache = read_ptr(c, OFF_RS_CACHE);
                 pg_result(ptr::null_mut(), || {
                     sift_rs_entity_cache_find(rs_cache, fk, &mut a)
@@ -404,7 +404,7 @@ pub unsafe fn sift_rs_lookup_find_entry(
         let k = &*key;
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
         let has_btree = !read_ptr(c, OFF_BTREE).is_null();
-        let mut entry: *mut c_void = ptr::null_mut();
+        let mut entry = ptr::null_mut();
         pg_result(ptr::null_mut(), || {
             sift_rs_lookup_lru_find(
                 rs_cache, k.p[0], k.len[0], k.p[1], k.len[1], k.p[2], k.len[2], has_btree,
@@ -467,7 +467,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
                 || lbytes + charge > budget
                 || !cache_room(lookup_cx, need, budget)
             {
-                let mut victim: *mut c_void = ptr::null_mut();
+                let mut victim = ptr::null_mut();
                 pg_result(ptr::null_mut(), || {
                     sift_rs_lookup_lru_evict(rs_cache, &mut victim)
                 });

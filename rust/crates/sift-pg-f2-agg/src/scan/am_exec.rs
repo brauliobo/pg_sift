@@ -402,10 +402,14 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
     px: *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let npreds = unsafe { rd_off::<c_int>(s, OFF_S_NPRED) };
-    let preds = unsafe { rd_off::<*const SiftColPred>(s, OFF_S_PREDS) };
-    let exc = unsafe { rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC) };
-    let nexc = unsafe { rd_off::<c_int>(pp, OFF_PP_NEXC) };
+    let (npreds, preds, exc, nexc) = unsafe {
+        (
+            rd_off::<c_int>(s, OFF_S_NPRED),
+            rd_off::<*const SiftColPred>(s, OFF_S_PREDS),
+            rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC),
+            rd_off::<c_int>(pp, OFF_PP_NEXC),
+        )
+    };
     for (k, &zk) in unsafe { sift_pg_base::guard::opt_slice(zones, npreds.max(0) as usize) }
         .iter()
         .enumerate()
@@ -487,10 +491,14 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
         return false;
     }
     if !pp.is_null() {
-        let exc = unsafe { rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC) };
-        let nexc = unsafe { rd_off::<c_int>(pp, OFF_PP_NEXC) };
-        let patch = unsafe { rd_off::<*const CVariantExcSummary>(pp, OFF_PP_PATCH) };
-        let npatch = unsafe { rd_off::<c_int>(pp, OFF_PP_NPATCH) };
+        let (exc, nexc, patch, npatch) = unsafe {
+            (
+                rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC),
+                rd_off::<c_int>(pp, OFF_PP_NEXC),
+                rd_off::<*const CVariantExcSummary>(pp, OFF_PP_PATCH),
+                rd_off::<c_int>(pp, OFF_PP_NPATCH),
+            )
+        };
         if (nexc > 0 && unsafe { sift_f2_exc_has(exc, nexc, g, leaf) })
             || (npatch > 0 && unsafe { sift_f2_exc_has(patch, npatch, g, leaf) })
         {
@@ -560,12 +568,20 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
             return;
         }
     }
-    let has_cdi = unsafe { rd_off::<bool>(ctx, OFF_DEF_HAS_CDI) };
-    let pp = unsafe { rd_off::<*const c_void>(ctx, OFF_DEF_PP) };
-    let cd_map = unsafe { rd_off::<*const c_void>(pp, OFF_PP_CD_MAP) };
-    let views = unsafe { rd_off::<*mut CColView>(ctx, OFF_DEF_VIEWS) };
-    let schema = unsafe { &*rd_off::<*const SiftColSchema>(ctx, OFF_DEF_SCHEMA) };
-    let v = unsafe { rd_off::<*const c_void>(ctx, OFF_DEF_V) };
+    let (has_cdi, pp) = unsafe {
+        (
+            rd_off::<bool>(ctx, OFF_DEF_HAS_CDI),
+            rd_off::<*const c_void>(ctx, OFF_DEF_PP),
+        )
+    };
+    let (cd_map, views, schema, v) = unsafe {
+        (
+            rd_off::<*const c_void>(pp, OFF_PP_CD_MAP),
+            rd_off::<*mut CColView>(ctx, OFF_DEF_VIEWS),
+            &*rd_off::<*const SiftColSchema>(ctx, OFF_DEF_SCHEMA),
+            rd_off::<*const c_void>(ctx, OFF_DEF_V),
+        )
+    };
     let n = unsafe { rd_off::<c_int>(ctx, OFF_DEF_N) };
     let lfu = leaf as usize;
     let col = unsafe { schema.cols.add(lfu) };
@@ -605,21 +621,32 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
     px: *const c_void,
     err: *mut SiftErrBuf,
 ) {
-    let w_base = unsafe { rd_off::<u32>(w, OFF_W_BASE) };
-    let w_end = unsafe { rd_off::<u32>(w, OFF_W_END) };
+    let (w_base, w_end) = unsafe { (rd_off::<u32>(w, OFF_W_BASE), rd_off::<u32>(w, OFF_W_END)) };
     let wn = w_end - w_base;
-    let skipped = unsafe { w.byte_add(OFF_W_SKIPPED).cast::<bool>() };
-    let decided = unsafe { rd_off::<*mut bool>(w, OFF_W_DECIDED) };
-    let npreds = unsafe { rd_off::<c_int>(s, OFF_S_NPRED) };
+    let (skipped, decided, npreds) = unsafe {
+        (
+            w.byte_add(OFF_W_SKIPPED).cast::<bool>(),
+            rd_off::<*mut bool>(w, OFF_W_DECIDED),
+            rd_off::<c_int>(s, OFF_S_NPRED),
+        )
+    };
     let np = npreds.max(1) as usize;
-    let survey = unsafe { rd_off::<bool>(s, OFF_S_SURVEY) };
-    let row_mask = unsafe { rd_off::<*const c_void>(s, OFF_S_ROW_MASK) };
-    let gran_sink = unsafe { rd_off::<*const c_void>(s, OFF_S_GRAN_SINK) };
-    let bridge = unsafe { rd_off::<*const c_void>(s, OFF_S_BRIDGE) };
-    let cands = unsafe { rd_off::<*const c_void>(s, OFF_S_CANDS) };
-    let grans = unsafe { rd_off::<*mut u8>(s, OFF_S_GRANS) };
-    let exc = unsafe { rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC) };
-    let nexc = unsafe { rd_off::<c_int>(pp, OFF_PP_NEXC) };
+    let (survey, row_mask, gran_sink, bridge) = unsafe {
+        (
+            rd_off::<bool>(s, OFF_S_SURVEY),
+            rd_off::<*const c_void>(s, OFF_S_ROW_MASK),
+            rd_off::<*const c_void>(s, OFF_S_GRAN_SINK),
+            rd_off::<*const c_void>(s, OFF_S_BRIDGE),
+        )
+    };
+    let (cands, grans, exc, nexc) = unsafe {
+        (
+            rd_off::<*const c_void>(s, OFF_S_CANDS),
+            rd_off::<*mut u8>(s, OFF_S_GRANS),
+            rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC),
+            rd_off::<c_int>(pp, OFF_PP_NEXC),
+        )
+    };
     let cd_map = unsafe { rd_off::<*const c_void>(pp, OFF_PP_CD_MAP) };
     let gdir = dir.cast::<CGranuleDesc>();
     for i in 0..wn {
@@ -702,9 +729,13 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
             }
         }
     }
-    let pinwin = unsafe { rd_off::<*const c_void>(s, OFF_S_PINWIN) };
-    let router = unsafe { rd_off::<*const c_void>(s, OFF_S_ROUTER) };
-    let af = unsafe { s.byte_add(OFF_S_LF_AF).cast() };
+    let (pinwin, router, af) = unsafe {
+        (
+            rd_off::<*const c_void>(s, OFF_S_PINWIN),
+            rd_off::<*const c_void>(s, OFF_S_ROUTER),
+            s.byte_add(OFF_S_LF_AF).cast(),
+        )
+    };
     let dense = !router.is_null() || unsafe { sift_afilt_dense(af) };
     let mut spans = [[0u32; 2]; SIFT_PF_WINDOW_SPANS];
     if !survey && pinwin.is_null() && !dir.is_null() && sift_pf_window_wanted(w_base - g0, dense) {
@@ -786,9 +817,13 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
     px: *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let sink_fn = unsafe { rd_off::<*const c_void>(s, OFF_S_PART_DICT_SINK) };
-    let sink_dict = unsafe { rd_off::<*const bool>(s, OFF_S_SINK_DICT) };
-    let pin_ref = unsafe { &*pin.cast::<CSiftF2PartPin>() };
+    let (sink_fn, sink_dict, pin_ref) = unsafe {
+        (
+            rd_off::<*const c_void>(s, OFF_S_PART_DICT_SINK),
+            rd_off::<*const bool>(s, OFF_S_SINK_DICT),
+            &*pin.cast::<CSiftF2PartPin>(),
+        )
+    };
     if sink_fn.is_null()
         || sink_dict.is_null()
         || !unsafe { scan_whole_parts(s) }

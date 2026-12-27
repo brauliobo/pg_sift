@@ -1,8 +1,17 @@
 #[macro_export]
 macro_rules! pg_leaf {
     ($($ty:ident)::+; $($key:ident $(: $value:expr)?),+ $(,)?) => {
-        $($ty)::+ { $($key $(: $value)?,)* ..Default::default() }
+        $($ty)::+ { $($key $(: $crate::pg_leaf!(@value $key $value))?,)* ..Default::default() }
     };
+    (@value p0 $v:expr) => { ($v).cast() };
+    (@value p1 $v:expr) => { ($v).cast() };
+    (@value p2 $v:expr) => { ($v).cast() };
+    (@value p3 $v:expr) => { ($v).cast() };
+    (@value p4 $v:expr) => { ($v).cast() };
+    (@value p5 $v:expr) => { ($v).cast() };
+    (@value p6 $v:expr) => { ($v).cast() };
+    (@value p7 $v:expr) => { ($v).cast() };
+    (@value $key:ident $v:expr) => { $v };
     (@methods read) => {};
     (@methods call) => {
         #[inline]

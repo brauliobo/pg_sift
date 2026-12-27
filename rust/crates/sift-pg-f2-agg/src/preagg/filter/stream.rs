@@ -115,9 +115,8 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_put(
     r: c_int,
 ) {
     // SAFETY: `f` and `grp` are valid.
-    let fr = unsafe { &mut *f };
     // SAFETY: `grp` is valid.
-    let gr = unsafe { &*grp };
+    let (fr, gr) = unsafe { (&mut *f, &*grp) };
     // SAFETY: extracts `pb` fields.
     let info = unsafe { read_pb_fcols_info(pb) };
     // SAFETY: `info.cd` is valid.
@@ -277,11 +276,11 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_to(
 ) {
     let mut eval_mask = 0u64;
     if !f.is_null() && !pb.is_null() {
-        let mut cd: *const CSiftPreaggCubeDesc = ptr::null();
-        let mut fcol_dim: *const c_int = ptr::null();
-        let mut dict: *const CSiftKeyDict = ptr::null();
+        let mut cd = ptr::null();
+        let mut fcol_dim = ptr::null();
+        let mut dict = ptr::null();
         let mut res_mask = 0u64;
-        let mut agg_mode: *const u8 = ptr::null();
+        let mut agg_mode = ptr::null();
         // SAFETY: `pb` is non-null.
         unsafe {
             sift_f2e_pg_pb_fcols_info(

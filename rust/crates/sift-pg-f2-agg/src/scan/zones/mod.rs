@@ -534,7 +534,7 @@ pub unsafe extern "C" fn sift_f2_zones_leaves(s: *const c_void, leaves: *mut boo
     if s.is_null() {
         return;
     }
-    let mut zones: *const CSiftColPrune = ptr::null();
+    let mut zones = ptr::null();
     let mut nzones = 0i32;
     // SAFETY: non-throwing accessor.
     unsafe { sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones) };
@@ -591,7 +591,7 @@ pub unsafe extern "C" fn sift_f2_zones_exclude(
     if s.is_null() {
         return false;
     }
-    let mut zones: *const CSiftColPrune = ptr::null();
+    let mut zones = ptr::null();
     let mut nzones = 0i32;
     // SAFETY: non-throwing accessor.
     unsafe { sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones) };

@@ -505,7 +505,7 @@ pub unsafe fn sift_rs_skip_check(
     rel: *mut HostRel,
     part: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r: *mut CSkipReader = ptr::null_mut();
+    let mut r = ptr::null_mut();
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     unsafe { sift_rs_skip_open(rel, part, &mut r) }?;
     if r.is_null() {

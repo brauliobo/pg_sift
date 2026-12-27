@@ -458,7 +458,7 @@ pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut c_
     let ex = pg_leaf::sort_expressions(group_clause, tlist)?;
     let grouped = ex;
 
-    let mut keys: *mut c_void = ptr::null_mut();
+    let mut keys = ptr::null_mut();
     let n = list_len(proc_gc);
     for i in 0..n {
         let sgc = list_nth(proc_gc, i);
@@ -480,7 +480,7 @@ pub fn scope_parse_rs(
     err_out: *mut *const c_char,
 ) -> Result<*mut c_void, SiftError> {
     let mut eb = sift_abi::SiftErrBuf::zeroed();
-    let mut parsed: *mut SiftRsScopeParsed = ptr::null_mut();
+    let mut parsed = ptr::null_mut();
     // SAFETY: `text` is a valid C string from caller.
     let st = unsafe { sift_rs_scope_parse(text, &raw mut parsed, &raw mut eb) };
     if st != sift_abi::SiftStatus::Ok || parsed.is_null() {
@@ -611,7 +611,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, Sift
 
     let cx = backend::core_ops::path_properties::specs_context()?;
     let old = pg_mcxt_switch(cx)?;
-    let mut parse_err: *const c_char = ptr::null();
+    let mut parse_err = ptr::null();
     let specs_res = scope_parse_rs(text_ptr, &raw mut parse_err);
     let specs = match specs_res {
         Ok(s) => s,

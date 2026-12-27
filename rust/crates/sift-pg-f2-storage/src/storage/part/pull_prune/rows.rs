@@ -308,9 +308,7 @@ pub unsafe fn sift_f2_pull_elem_runs(
         // SAFETY: `rows` has at least `n.div_ceil(64)` words; `offsets` has `n + 1` u32s.
         let bit = (unsafe { *rows.add(r >> 6) } >> (r & 63)) & 1;
         // SAFETY: `r + 1 <= n`.
-        let o0 = unsafe { *offsets.add(r) };
-        // SAFETY: `r + 1 <= n`.
-        let o1 = unsafe { *offsets.add(r + 1) };
+        let (o0, o1) = unsafe { (*offsets.add(r), *offsets.add(r + 1)) };
         if bit == 0 || o0 == o1 {
             continue;
         }
@@ -349,9 +347,8 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
         // SAFETY: `k < prr.npred`.
         let p = unsafe { prr.pred.add(k as usize) };
         // SAFETY: `p` is readable.
-        let pr_ref = unsafe { &*p };
         // SAFETY: reads schema cols.
-        let cols = unsafe { (*sift_f2d_col_rel_schema(prr.index)).cols };
+        let (pr_ref, cols) = unsafe { (&*p, (*sift_f2d_col_rel_schema(prr.index)).cols) };
         // SAFETY: `g < ngranules`.
         let nrows = u32::from(unsafe { (*prr.dir.add(g as usize)).nrows });
         // SAFETY: `psets[k]`.
@@ -446,6 +443,5 @@ pub unsafe fn sift_rs_f2_pull_prune_elems(
         }
     }
     *verdict_out = SIFT_F2_ELEMS_MAYBE as i32;
-    let _ = pg_free;
     Ok(())
 }

@@ -76,7 +76,7 @@ unsafe fn dayblocks_unpack_sec(
         // SAFETY: unpacks dayblock into `dst`.
         let st = unsafe { sift_rs_f2a_dayblock_unpack_to_table(bytes, &e, dst, &mut ok, err) };
         // SAFETY: frees view copy if allocated.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         crate::try_status!(st);
         if !ok {
             return set_err(
@@ -388,10 +388,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                     "scope join L2 merge: damaged native v3 partition cubes",
                 );
             }
-            let mut ka: *mut SiftScopeCubeAccC = ptr::null_mut();
-            let mut km: *mut SiftScopeMonthTableC = ptr::null_mut();
-            let mut kd: *mut SiftScopeDayTableC = ptr::null_mut();
-            let mut ke: *mut SiftKeyExclC = ptr::null_mut();
+            let mut ka = ptr::null_mut();
+            let mut km = ptr::null_mut();
+            let mut kd = ptr::null_mut();
+            let mut ke = ptr::null_mut();
             let mut vok = false;
             // SAFETY: loads v3 cold cubes.
             crate::try_status!(unsafe {
@@ -423,7 +423,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                 // SAFETY: frees `ka`.
                 unsafe {
                     sift_scube_free(ka);
-                    pfree(ka.cast::<c_void>());
+                    pfree(ka);
                 }
                 crate::try_status!(st);
             }
@@ -433,7 +433,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                 // SAFETY: frees `km`.
                 unsafe {
                     sift_smonth_free(km);
-                    pfree(km.cast::<c_void>());
+                    pfree(km);
                 }
                 crate::try_status!(st);
             }
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                 // SAFETY: frees `kd`.
                 unsafe {
                     sift_sday_free(kd);
-                    pfree(kd.cast::<c_void>());
+                    pfree(kd);
                 }
                 crate::try_status!(dst_st);
             }
@@ -461,7 +461,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                     sift_scube_free(&mut (*ke).all);
                     sift_smonth_free(&mut (*ke).months);
                     sift_sday_free(&mut (*ke).days);
-                    pfree(ke.cast::<c_void>());
+                    pfree(ke);
                 }
                 crate::try_status!(est);
             }

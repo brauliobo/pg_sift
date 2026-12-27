@@ -264,9 +264,8 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
         return Ok(());
     }
     // SAFETY: `h` and `s.priv_ptr` are valid.
-    let hr = unsafe { &*h };
     // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let pv = unsafe { &mut *s.priv_ptr };
+    let (hr, pv) = unsafe { (&*h, &mut *s.priv_ptr) };
     // SAFETY: `pv.sleaf` covers `ncols`.
     if unsafe { (*pv.sleaf.add(c)).is_null() } {
         let mut slot = 0u64;

@@ -504,11 +504,15 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
     for i in 0..plan.nrefs as usize {
         // `SiftParPartRef` (456 bytes): hdr(ngranules@0:u32, flags@4:u16), desc@16, part_id@328:u64, g_base@392:u32, entry_flags@396:u32, l0_head@404:u32.
         let rptr = unsafe { plan.refs.add(i * 456) };
-        let ngrans = unsafe { *rptr.cast::<u32>() };
-        let hdr_flags = unsafe { *rptr.add(4).cast::<u16>() };
-        let part_id = unsafe { *rptr.add(328).cast::<u64>() };
-        let g_base = unsafe { *rptr.add(392).cast::<u32>() };
-        let entry_flags = unsafe { *rptr.add(396).cast::<u32>() };
+        let (ngrans, hdr_flags, part_id, g_base, entry_flags) = unsafe {
+            (
+                *rptr.cast::<u32>(),
+                *rptr.add(4).cast::<u16>(),
+                *rptr.add(328).cast::<u64>(),
+                *rptr.add(392).cast::<u32>(),
+                *rptr.add(396).cast::<u32>(),
+            )
+        };
         let l0_head = unsafe { *rptr.add(404).cast::<u32>() };
         if (u32::from(hdr_flags) & SIFT_PAR_PART_L0_SLAB as u32) != 0 {
             let mut l0 = leaf::preaggregate_pg::L0SlabRows::new(l0_head, part_id as i32, host);

@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                     borrow_source: ptr::null(),
                 };
                 let mut cost = 0u64;
-                let mut dir: *mut CScopeCowDir = ptr::null_mut();
+                let mut dir = ptr::null_mut();
                 op_st = unsafe {
                     sift_pg_base::guard::run_ffi(err, || {
                         sift_rs_f2b_cow_plan(
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                         }
                         if op_st == SiftStatus::Ok {
                             unsafe { (*bld.cast::<CDerivedBuildCow>()).cow_clean = true };
-                            let mut enc_ptr: *mut c_void = ptr::null_mut();
+                            let mut enc_ptr = ptr::null_mut();
                             op_st = unsafe {
                                 sift_rs_f2b_cow_encode(dir, &mut secs[1].len, &mut enc_ptr, err)
                             };

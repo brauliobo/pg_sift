@@ -102,9 +102,13 @@ pub unsafe extern "C" fn sift_rs_scope_subset_sorted(
     nsup: i32,
 ) -> bool {
     // SAFETY: caller guarantees `sub` holds `nsub as usize` readable elements when non-null.
-    let a = unsafe { crate::guard::opt_slice(sub, nsub as usize) };
     // SAFETY: caller guarantees `sup` holds `nsup as usize` readable elements when non-null.
-    let b = unsafe { crate::guard::opt_slice(sup, nsup as usize) };
+    let (a, b) = unsafe {
+        (
+            crate::guard::opt_slice(sub, nsub as usize),
+            crate::guard::opt_slice(sup, nsup as usize),
+        )
+    };
     subset_sorted_i64(a, b)
 }
 
@@ -123,9 +127,12 @@ pub unsafe extern "C" fn sift_rs_scope_intersect_keys(
         return 0;
     }
     // SAFETY: caller guarantees valid slices.
-    let sn = unsafe { slice::from_raw_parts(named, nnamed as usize) };
-    // SAFETY: caller guarantees valid slices.
-    let sg = unsafe { slice::from_raw_parts(got, ngot as usize) };
+    let (sn, sg) = unsafe {
+        (
+            slice::from_raw_parts(named, nnamed as usize),
+            slice::from_raw_parts(got, ngot as usize),
+        )
+    };
     let cap = (nnamed.min(ngot)) as usize;
     let mut keys_tmp = vec![0i64; cap];
     let mut idx_tmp = if out_got_idx.is_null() {
@@ -167,9 +174,13 @@ pub unsafe extern "C" fn sift_rs_scope_lc_dict_find(
     let o = unsafe { slice::from_raw_parts(offs, nstrings as usize + 1) };
     let data_len = o[nstrings as usize] as usize;
     // SAFETY: caller guarantees `data` holds `data_len` readable elements when non-null.
-    let d = unsafe { crate::guard::opt_slice(data, data_len) };
     // SAFETY: caller guarantees `needle` holds `needle_len` readable elements when non-null.
-    let s = unsafe { crate::guard::opt_slice(needle, needle_len) };
+    let (d, s) = unsafe {
+        (
+            crate::guard::opt_slice(data, data_len),
+            crate::guard::opt_slice(needle, needle_len),
+        )
+    };
     lc_dict_find(o, d, s)
 }
 
@@ -213,9 +224,13 @@ pub unsafe extern "C" fn sift_rs_scope_lc_table_fold(
         return;
     }
     // SAFETY: `ptr` is a valid `ListCubeExecTable`.
-    let tab = unsafe { &mut *ptr.cast::<ListCubeExecTable>() };
     // SAFETY: `cells` holds `ncells` valid `LcCellC`s.
-    let cs = unsafe { slice::from_raw_parts(cells, ncells as usize) };
+    let (tab, cs) = unsafe {
+        (
+            &mut *ptr.cast::<ListCubeExecTable>(),
+            slice::from_raw_parts(cells, ncells as usize),
+        )
+    };
     let gs = if !group_strs.is_null() && ngroup_strs > 0 {
         // SAFETY: `group_strs` holds `ngroup_strs` entries.
         unsafe { slice::from_raw_parts(group_strs, usize::from(ngroup_strs)) }
@@ -308,9 +323,13 @@ pub unsafe extern "C" fn sift_rs_scope_topn_merge(
         return 0;
     }
     // SAFETY: caller guarantees `stream_ptrs` and `stream_lens` hold `nstreams` entries.
-    let ptrs = unsafe { slice::from_raw_parts(stream_ptrs, nstreams as usize) };
     // SAFETY: caller guarantees `stream_lens` holds `nstreams` entries.
-    let lens = unsafe { slice::from_raw_parts(stream_lens, nstreams as usize) };
+    let (ptrs, lens) = unsafe {
+        (
+            slice::from_raw_parts(stream_ptrs, nstreams as usize),
+            slice::from_raw_parts(stream_lens, nstreams as usize),
+        )
+    };
     let mut slices: Vec<&[TopRowC]> = Vec::with_capacity(nstreams as usize);
     for (&p, &l) in ptrs.iter().zip(lens.iter()) {
         if !p.is_null() && l > 0 {

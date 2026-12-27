@@ -313,7 +313,7 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
         let mut stamp = CSiftConnStamp::default();
         let mut lcache = ptr::null_mut();
         let ok = keyed_shm_open_run(
-            (k as *mut RsKeyedDim).cast(),
+            core::ptr::from_mut(k).cast(),
             set,
             &c_skey,
             se,
@@ -336,7 +336,7 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
             "{}:{}:{}:{}",
             sig, loc_b.spc_oid, loc_b.db_oid, loc_b.rel_number
         );
-        if !keyed_fallback_open_run((k as *mut RsKeyedDim).cast())? {
+        if !keyed_fallback_open_run(core::ptr::from_mut(k).cast())? {
             return Ok(false);
         }
     }

@@ -137,7 +137,7 @@ pub unsafe fn run_new(
     id: c_int,
     nfields: c_int,
 ) -> *mut CSiftRun {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let total = size_of::<CSiftRun>() + (nfields.max(0) as usize) * size_of::<u64>();
     // SAFETY: allocates zeroed `CSiftRun` with flexible `sum_fdl` array in `mcxt`.
@@ -191,7 +191,7 @@ pub(crate) unsafe fn run_open_write_status(
 ) -> SiftStatus {
     // SAFETY: opens shared named spool or zero-budget private spool.
     unsafe {
-        let mut sp: *mut c_void = ptr::null_mut();
+        let mut sp = ptr::null_mut();
         if !(*run).fileset.is_null() {
             let name = fmt_run_file_stack((*run).worker, (*run).id);
             crate::try_status!(pg_spool_shared_named(
@@ -219,7 +219,7 @@ pub(crate) unsafe fn run_open_write_status(
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn run_open_write(run: *mut CSiftRun) -> *mut c_void {
-    let mut sp: *mut c_void = ptr::null_mut();
+    let mut sp = ptr::null_mut();
     // SAFETY: delegates to status helper.
     unsafe { checked_call(|eb| run_open_write_status(run, &mut sp, eb)) };
     sp
@@ -287,7 +287,7 @@ unsafe fn merge_to_run_status(
     // SAFETY: merges `runs[..nruns]` into a single new `CSiftRun`.
     unsafe {
         let out = run_new_home(pg_mcxt_current(), home, (**runs).nfields);
-        let mut cxt: *mut c_void = ptr::null_mut();
+        let mut cxt = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
             pg_mcxt_current(),
             c"sift run merge".as_ptr(),
@@ -301,7 +301,7 @@ unsafe fn merge_to_run_status(
             mo.run = out;
             mo.home = home;
             let mut positions = false;
-            let mut rd: *mut CRunReader = ptr::null_mut();
+            let mut rd = ptr::null_mut();
             crate::try_status!(sift_rs_r3_io_init_write(&raw mut mo.io, out, budget, eb));
             crate::try_status!(sift_rs_r3_runs_open_readers(
                 runs,
@@ -353,7 +353,7 @@ unsafe fn merge_to_run_status(
                     );
                 }
                 run_close_local(r);
-                pg_pfree(r.cast());
+                pg_pfree(r);
             }
             if (*home).resident_budget != 0 {
                 (*home).resident_used +=
@@ -378,7 +378,7 @@ pub unsafe fn sift_merge_to_run(
     budget: usize,
     home: *mut CRunHome,
 ) -> *mut CSiftRun {
-    let mut out: *mut CSiftRun = ptr::null_mut();
+    let mut out = ptr::null_mut();
     // SAFETY: delegates to status helper.
     unsafe { checked_call(|eb| merge_to_run_status(runs, nruns, budget, home, &mut out, eb)) };
     out
@@ -412,7 +412,7 @@ pub unsafe fn sift_shrink_work(
     if nruns <= target {
         return 0;
     }
-    let mut docs_raw: *mut c_void = ptr::null_mut();
+    let mut docs_raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: gathers run doc counts and delegates to Rust shrink-work estimator.
     unsafe {
@@ -488,7 +488,7 @@ pub unsafe fn runs_segw_begin(
     // SAFETY: opens segment writer and configures arena, attrs, and fields.
     unsafe {
         let sw = sift_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget);
-        let mut attr_src: *mut c_void = ptr::null_mut();
+        let mut attr_src = ptr::null_mut();
         if attr_layout == 0 {
             check_r3(pg_attr_src_try(wt, mcxt, &mut attr_src, &mut eb), &eb);
         }
@@ -522,7 +522,7 @@ pub(super) unsafe fn runs_open_and_begin(
     unsafe {
         let mut positions = false;
         let mut ndocs: u64 = 0;
-        let mut rd: *mut CRunReader = ptr::null_mut();
+        let mut rd = ptr::null_mut();
         let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
         let st = sift_rs_r3_runs_open_readers(
             runs,

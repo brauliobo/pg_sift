@@ -527,7 +527,7 @@ pub(crate) unsafe fn try_drain_gflat_slot(
                 (&raw mut ctx).cast(),
             );
         });
-        sift_host_free(by_gid.cast());
+        sift_host_free(by_gid);
         if !st.is_ok() || !ctx.st.is_ok() {
             return if !st.is_ok() { st } else { ctx.st };
         }

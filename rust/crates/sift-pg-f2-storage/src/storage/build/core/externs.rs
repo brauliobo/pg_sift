@@ -513,7 +513,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
         };
     }
     if !blocks.is_null() {
-        unsafe { crate::c_host::sift_host_free(blocks.cast()) };
+        unsafe { crate::c_host::sift_host_free(blocks) };
     }
 }
 

@@ -197,9 +197,7 @@ pub unsafe fn two_disjoint_arms(
     }
     let mut has_spine_left = false;
     let mut allow_null_disjoint = true;
-    for d in 0..t.ndims {
-        // SAFETY: `t.dim` covers `t.ndims`.
-        let dm = unsafe { &*t.dim.add(d as usize) };
+    for dm in unsafe { sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) } {
         if dm.kind == TWO_DIM_SPINE_LEFT {
             has_spine_left = true;
             allow_null_disjoint &= unsafe { spine_join_keys_in_common(t, dm, common_mask, eb) }?;

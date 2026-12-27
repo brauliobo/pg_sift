@@ -57,7 +57,7 @@ pub(super) struct AttrSet {
 }
 pub(super) fn attr_set(datum: u64) -> Result<AttrSet, SiftError> {
     pg_try(|| unsafe {
-        let mut set: *mut i64 = ptr::null_mut();
+        let mut set = ptr::null_mut();
         let mut any_null = false;
         AttrSet {
             count: i64::from(crate::index_access::doc::sift_attr_array_set(
@@ -131,8 +131,8 @@ pub(super) fn estimate_src(
         if is_arr {
             let cnt = pg_try(|| unsafe {
                 let arr = pg_detoast_datum_packed(val as *mut c_void);
-                let mut el: *mut usize = ptr::null_mut();
-                let mut nl: *mut bool = ptr::null_mut();
+                let mut el = ptr::null_mut();
+                let mut nl = ptr::null_mut();
                 let mut n: c_int = 0;
                 deconstruct_array(arr, 25, -1, false, b'i' as c_char, &mut el, &mut nl, &mut n);
                 let texts =

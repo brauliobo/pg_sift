@@ -429,7 +429,8 @@ pub(crate) fn col_log_impl(index: *mut HostRel, entries: bool) -> Result<*mut c_
     let Some(seg_gen) = (unsafe { check_seg_fmt(index, dir_slot, log_max_read())? }) else {
         return Ok(ptr::null_mut());
     };
-    let mut r_sy = pg_leaf!(RootCache; i32s_0: 1, p0: index.cast(), p1: cxt.cast(), p2: log, u64s_0: seg_gen, b0: entries);
+    let mut r_sy =
+        pg_leaf!(RootCache; i32s_0: 1, p0: index, p1: cxt, p2: log, u64s_0: seg_gen, b0: entries);
     unsafe { r_sy.try_call()? };
     Ok(log)
 }
@@ -470,7 +471,7 @@ pub(crate) fn col_log_appender_impl(index: *mut HostRel) -> Result<*mut c_void, 
     let max_read = log_max_read();
     let (relid, found) = check_prepared_seg_format(index, max_read)?;
     if !found {
-        let mut r_cs = pg_leaf!(RootStats; i32s_0: 5, p0: index.cast());
+        let mut r_cs = pg_leaf!(RootStats; i32s_0: 5, p0: index);
         unsafe { r_cs.try_call()? };
         let _ = check_prepared_seg_format(index, max_read)?;
     }
@@ -490,7 +491,7 @@ pub(crate) fn col_log_create_impl(index: *mut HostRel) -> Result<(), SiftError> 
     if found {
         return Ok(());
     }
-    let mut r_cs = pg_leaf!(RootStats; i32s_0: 5, p0: index.cast());
+    let mut r_cs = pg_leaf!(RootStats; i32s_0: 5, p0: index);
     unsafe { r_cs.try_call() }
 }
 

@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_slc_merge(
             if s != SiftStatus::Ok {
                 for p in &secs {
                     if !p.is_null() {
-                        unsafe { pg_free(p.cast_mut().cast()) };
+                        unsafe { pg_free(p.cast_mut()) };
                     }
                 }
                 return s;
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_slc_merge(
         };
         for p in &secs {
             if !p.is_null() {
-                unsafe { pg_free(p.cast_mut().cast()) };
+                unsafe { pg_free(p.cast_mut()) };
             }
         }
         s
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_slc_read_header(
     let (buf, len) = unsafe { read_scope_sec_bytes(sec) };
     let ok = !buf.is_null() && unsafe { sift_rs_slc_read_header(buf, len, hdr, groups) };
     if !buf.is_null() {
-        unsafe { pg_free(buf.cast()) };
+        unsafe { pg_free(buf) };
     }
     ok
 }
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_slc_read_dict(
     let (buf, len) = unsafe { read_scope_sec_bytes(sec) };
     let ok = !buf.is_null() && unsafe { sift_rs_slc_read_dict(buf, len, offs_out, data_out) };
     if !buf.is_null() {
-        unsafe { pg_free(buf.cast()) };
+        unsafe { pg_free(buf) };
     }
     ok
 }
@@ -294,7 +294,7 @@ pub unsafe extern "C" fn sift_slc_read_key(
     let ok = !buf.is_null()
         && unsafe { sift_rs_slc_read_key(buf, len, scope_key, cells_out, ncells_out) };
     if !buf.is_null() {
-        unsafe { pg_free(buf.cast()) };
+        unsafe { pg_free(buf) };
     }
     ok
 }
@@ -320,7 +320,7 @@ pub unsafe extern "C" fn sift_scope_map_meas_read(
     let (buf, len) = unsafe { read_scope_sec_bytes(sec) };
     let ok = !buf.is_null() && unsafe { sift_rs_scope_map_meas_read(maps, buf, len) };
     if !buf.is_null() {
-        unsafe { pg_free(buf.cast()) };
+        unsafe { pg_free(buf) };
     }
     ok
 }
@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sift_scope_base_bins_read(
     let (buf, len) = unsafe { read_scope_sec_bytes(sec) };
     let ok = !buf.is_null() && unsafe { sift_rs_scope_base_bins_read(bins, maps, buf, len) };
     if !buf.is_null() {
-        unsafe { pg_free(buf.cast()) };
+        unsafe { pg_free(buf) };
     }
     ok
 }
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn sift_scope_list_meas_read(meta: *mut c_void, sec: *cons
             sift_rs_scope_list_meas_read(lists.cast(), maps.cast(), bins.cast(), buf, len)
         };
     if !buf.is_null() {
-        unsafe { pg_free(buf.cast()) };
+        unsafe { pg_free(buf) };
     }
     ok
 }

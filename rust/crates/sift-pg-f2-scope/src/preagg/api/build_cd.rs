@@ -169,7 +169,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
         {
             return false;
         }
-        let mut base_rel: *mut c_void = ptr::null_mut();
+        let mut base_rel = ptr::null_mut();
         let bpart = open_base_no_remap(cbase, part, part_id, &mut base_rel);
         if bpart.is_null() {
             return false;
@@ -249,7 +249,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             if pa_data.is_null() || pa_len == 0 {
                 break 'cleanup;
             }
-            let mut out_data: *mut c_void = ptr::null_mut();
+            let mut out_data = ptr::null_mut();
             let mut out_len = 0u64;
             if !super::exec_read::patch_cd_section_exec(
                 index,
@@ -271,7 +271,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             sections[0].data = out_data;
             sections[0].len = out_len;
             let mut nsections: c_int = 1;
-            let mut rollup_out: *mut c_void = ptr::null_mut();
+            let mut rollup_out = ptr::null_mut();
             let mut rollup_out_len = 0u64;
             if ng > 1 && ((*old).link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 {
                 let mut rlen = 0u64;
@@ -434,7 +434,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
         if (*old).link.src_dv_gen == 0 && !sift_preagg_part_delta_ok((*part).nrows, (*part).ndead) {
             return false;
         }
-        let mut base_rel: *mut c_void = ptr::null_mut();
+        let mut base_rel = ptr::null_mut();
         let bpart = open_base_no_remap(cbase, part, part_id, &mut base_rel);
         if bpart.is_null() {
             return false;
@@ -467,8 +467,8 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
         let mut ngrans: c_int = 0;
         let mut pred_buf = MaybeUninit::<super::abi::CDerivedPredicate>::zeroed().assume_init();
         let mut input_buf = MaybeUninit::<super::abi::CPreaggPartInput>::zeroed().assume_init();
-        let mut pred_want: *mut bool = ptr::null_mut();
-        let mut pred_phys: *mut bool = ptr::null_mut();
+        let mut pred_want = ptr::null_mut();
+        let mut pred_phys = ptr::null_mut();
         let mut gran_cx: *mut c_void = ptr::null_mut();
         if has_predicate {
             super::exec_read::dv_pred_begin_exec(
@@ -523,10 +523,10 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 if has_predicate {
                     rows =
                         host_alloc_bytes((ndiff as usize) * size_of::<u16>(), false).cast::<u16>();
-                    let mut selected: *const bool = ptr::null();
+                    let mut selected = ptr::null();
                     let read_ok = read_granule_pred_sel(
                         gran_cx,
-                        (&input_buf as *const super::abi::CPreaggPartInput).cast(),
+                        (&raw const input_buf).cast(),
                         store_ncols,
                         g,
                         gdesc,

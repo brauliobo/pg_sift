@@ -38,7 +38,7 @@ impl Drop for PgFoldSpill {
 impl PgFoldSpill {
     fn ensure_file(&mut self) -> Result<*mut HostBufFile, SiftError> {
         if self.file.is_null() {
-            let mut f: *mut HostBufFile = ptr::null_mut();
+            let mut f = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: creates PG temp BufFile under `SIFT_HOST_TRY`.
             let st = unsafe { sift_host_buffile_create_temp(false, &mut f, &mut eb) };

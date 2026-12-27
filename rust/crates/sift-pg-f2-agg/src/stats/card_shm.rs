@@ -226,8 +226,8 @@ fn card_shm_key_eq(a: &CCardShmKey, b: &CCardShmKey) -> bool {
     let n = size_of::<CCardShmKey>();
     // SAFETY: `CCardShmKey` is a plain `#[repr(C)]` struct with zeroed padding.
     unsafe {
-        core::slice::from_raw_parts((a as *const CCardShmKey).cast::<u8>(), n)
-            == core::slice::from_raw_parts((b as *const CCardShmKey).cast::<u8>(), n)
+        core::slice::from_raw_parts(core::ptr::from_ref(a).cast::<u8>(), n)
+            == core::slice::from_raw_parts(core::ptr::from_ref(b).cast::<u8>(), n)
     }
 }
 

@@ -18,7 +18,7 @@ use super::types::{
 pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
     // SAFETY: `JpathKey` is `#[repr(C)]` POD with explicit zeroed padding fields.
     unsafe {
-        core::slice::from_raw_parts((key as *const JpathKey).cast::<u8>(), size_of::<JpathKey>())
+        core::slice::from_raw_parts(core::ptr::from_ref(key).cast::<u8>(), size_of::<JpathKey>())
     }
 }
 

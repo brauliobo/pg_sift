@@ -98,8 +98,8 @@ unsafe fn fill_sum_pair_checked(
     why: *const c_char,
     err: *mut CSiftErr,
 ) -> Option<(*mut u64, *mut u64)> {
-    let mut sm: *mut u64 = ptr::null_mut();
-    let mut ct: *mut u64 = ptr::null_mut();
+    let mut sm = ptr::null_mut();
+    let mut ct = ptr::null_mut();
     // SAFETY: delegates to `par_fill_sum_pair` with valid arena and error pointers.
     let ok = unsafe { par_fill_sum_pair(&shape.sum_src[m], ld, sc, &mut sm, &mut ct, why, err) };
     ok.then_some((sm, ct))
@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_par_grp_fill(
         let shape = &*sh;
         let o = &mut *out;
         let mut ld = core::mem::MaybeUninit::<CParLoad>::zeroed().assume_init();
-        let mut kn: *mut u64 = ptr::null_mut();
+        let mut kn = ptr::null_mut();
         let Some(nact) =
             load_granule_knulls(sh, win, lo, sc, err, shape.gs.has_knulls, &mut ld, &mut kn)
         else {
@@ -336,7 +336,7 @@ pub unsafe extern "C" fn sift_rs_par_dist_fill(
         let shape = &*sh;
         let out = &mut *b;
         let mut ld = core::mem::MaybeUninit::<CParLoad>::zeroed().assume_init();
-        let mut kn: *mut u64 = ptr::null_mut();
+        let mut kn = ptr::null_mut();
         let Some(nact) =
             load_granule_knulls(sh, win, lo, sc, err, shape.dist_knulls, &mut ld, &mut kn)
         else {

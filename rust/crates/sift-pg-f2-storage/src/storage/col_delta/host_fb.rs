@@ -11,7 +11,7 @@ use sift_host::SiftError;
 
 use crate::f2::manifest::col_delta_core::sift_col_delta_decode_col;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
-use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel, CSiftF2Store, CSiftPartSpec};
+use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartSpec};
 use crate::f2::storage::col_delta::{
     CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, check_interrupts, run_pg,
     sift_cd_pg_col_info, sift_cd_pg_host_load_info_try, sift_cd_pg_part_spec_clone_try,
@@ -78,10 +78,10 @@ unsafe fn host_load_options_impl(
     s: *mut CSiftF2Store,
     cx: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut r_raw: *const c_void = ptr::null();
-    let mut f_raw: *const CSiftF2Rel = ptr::null();
-    let mut skip_s: *const c_char = ptr::null();
-    let mut tslice_s: *const c_char = ptr::null();
+    let mut r_raw = ptr::null();
+    let mut f_raw = ptr::null();
+    let mut skip_s = ptr::null();
+    let mut tslice_s = ptr::null();
     let mut track = false;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_cd_pg_host_load_info_try` wraps PG reloption lookups in `SIFT_HOST_TRY`.
@@ -100,7 +100,7 @@ unsafe fn host_load_options_impl(
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    let mut schema: *const CSiftColSchema = ptr::null();
+    let mut schema = ptr::null();
     // SAFETY: `r_raw` is valid `SiftColRel`.
     unsafe {
         sift_cd_pg_col_info(
@@ -241,7 +241,7 @@ pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(
     rel: *mut HostRel,
     _store: *const CSiftF2Store,
 ) {
-    let mut shred: *mut c_void = ptr::null_mut();
+    let mut shred = ptr::null_mut();
     // SAFETY: reads `sift_col_rel(rel)->shred` and resets keys in Rust.
     unsafe {
         sift_cd_pg_col_info(
@@ -420,7 +420,7 @@ pub unsafe fn sift_cdi_fallback(
     hi: c_int,
 ) {
     run_pg(index, || {
-        let mut f_ptr: *const CSiftF2Rel = ptr::null();
+        let mut f_ptr = ptr::null();
         // SAFETY: reads `sift_f2_rel(index)` and fetches stage via Rust `sift_r3_stage_get`.
         unsafe {
             sift_cd_pg_col_info(

@@ -242,25 +242,25 @@ unsafe fn start_spill(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
         }
         let st = sift_r3_ps_spill_begin(ps.cx, &ps.spec, ps.spec.max_bytes, &mut ps.sp, err);
         if !st.is_ok() {
-            sift_host_free(take.cast());
+            sift_host_free(take);
             return st;
         }
         for i in 0..(ps.n as usize) {
             let st = sift_host_check_interrupts(err);
             if !st.is_ok() {
-                sift_host_free(take.cast());
+                sift_host_free(take);
                 return st;
             }
             let st = put_held_row(ps, i, err);
             if !st.is_ok() {
-                sift_host_free(take.cast());
+                sift_host_free(take);
                 return st;
             }
         }
         let selected = slice::from_raw_parts_mut(take, ps.n as usize);
         selected[0] = 1;
         let st = retain(ps, selected, err);
-        sift_host_free(take.cast());
+        sift_host_free(take);
         if !st.is_ok() {
             return st;
         }
@@ -391,7 +391,7 @@ unsafe fn compact(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
         }
         let st = sort_rows(ps, err);
         if !st.is_ok() {
-            sift_host_free(take.cast());
+            sift_host_free(take);
             return st;
         }
         let selected = slice::from_raw_parts_mut(take, ps.n as usize);
@@ -399,7 +399,7 @@ unsafe fn compact(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
             selected[row as usize] = 1;
         }
         let st = retain(ps, selected, err);
-        sift_host_free(take.cast());
+        sift_host_free(take);
         st
     }
 }
@@ -761,29 +761,29 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
         let no = ps.spec.n_ord as usize;
         if ps.cap > 0 {
             for c in 0..nc {
-                sift_host_free(ps.col[c].data.cast());
-                sift_host_free(ps.col[c].valid.cast());
+                sift_host_free(ps.col[c].data);
+                sift_host_free(ps.col[c].valid);
             }
-            sift_host_free(ps.tag.cast());
-            sift_host_free(ps.perm.cast());
+            sift_host_free(ps.tag);
+            sift_host_free(ps.perm);
             for k in 0..no {
-                sift_host_free((*ps.peer.add(k)).cast());
+                sift_host_free(*ps.peer.add(k));
             }
         }
         for i in 0..(nc + 1 + no) {
-            sift_host_free((*ps.obuf.add(i)).cast());
+            sift_host_free(*ps.obuf.add(i));
         }
-        sift_host_free(ps.spill_peer.cast());
-        sift_host_free(ps.speer.cast());
-        sift_host_free(ps.peer.cast());
-        sift_host_free(ps.ovec.cast());
-        sift_host_free(ps.obuf.cast());
-        sift_host_free(ps.ovalid.cast());
-        sift_host_free(ps.onan.cast());
+        sift_host_free(ps.spill_peer);
+        sift_host_free(ps.speer);
+        sift_host_free(ps.peer);
+        sift_host_free(ps.ovec);
+        sift_host_free(ps.obuf);
+        sift_host_free(ps.ovalid);
+        sift_host_free(ps.onan);
         for c in 0..nc {
-            sift_host_free(ps.ostate[c].cast());
+            sift_host_free(ps.ostate[c]);
         }
-        sift_host_free(ps_ptr.cast());
+        sift_host_free(ps_ptr);
     }
 }
 

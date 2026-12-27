@@ -352,7 +352,7 @@ unsafe fn rcol_expr_req_dims_ok(
     direct: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut vars: *mut c_void = ptr::null_mut();
+    let mut vars = ptr::null_mut();
     // SAFETY: `sift_pg_map_pgexpr_vars` is `SIFT_HOST_TRY`-wrapped.
     unsafe {
         if !sift_pg_map_pgexpr_vars(e, &mut vars, err) || err_failed(err) {
@@ -561,7 +561,7 @@ pub(crate) unsafe fn map_layout_req_dims_ok_rs(
         if lr.ncubes <= 0 {
             return true;
         }
-        let mut first: *const c_int = ptr::null();
+        let mut first = ptr::null();
         let _ = sift_pg_map_host_schema(base, (*spec).is_table, false, &mut first, err);
         return_on_error!(err, false);
         for c in 0..(lr.ncubes.min(48) as usize) {
@@ -796,7 +796,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
             if !map_preagg_spec_ok_rs(spec, eev, &mut dims, err) || err_failed(err) {
                 return Ok(());
             }
-            let mut first: *const c_int = ptr::null();
+            let mut first = ptr::null();
             let schema = sift_pg_map_host_schema(base, sr.is_table, true, &mut first, err);
             if err_failed(err) || schema.is_null() {
                 return Ok(());

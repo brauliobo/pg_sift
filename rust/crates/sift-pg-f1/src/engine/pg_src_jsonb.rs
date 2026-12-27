@@ -70,7 +70,8 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const c
             } else {
                 (1, 0)
             };
-            let mut rf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 2, p0: s.cx.cast(), u64s_0: lo, u64s_1: hi);
+            let mut rf =
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 2, p0: s.cx, u64s_0: lo, u64s_1: hi);
             rf.try_call()?;
             out = rf.p1;
             Ok(())
@@ -84,8 +85,7 @@ pub unsafe extern "C" fn sift_f1_src_tid_narrow(
     s_p: *mut SiftF1SrcC,
     b_p: *mut SiftAggBatchC,
 ) -> bool {
-    let s = unsafe { &mut *s_p };
-    let b = unsafe { &mut *b_p };
+    let (s, b) = unsafe { (&mut *s_p, &mut *b_p) };
     if b.mask != s.mask.as_ptr() {
         unsafe { sift_rs_eng_init_batch_mask(s.mask.as_mut_ptr(), c_int::from(b.n), b.mask) };
     }
@@ -152,14 +152,14 @@ unsafe fn src_filter_key_impl(
         let slen = unsafe { core::ffi::CStr::from_ptr(sval).to_bytes().len() as u32 };
         let rk =
             unsafe { pg::f4_datum(0, false, 0.0, true, sval.cast_mut().cast(), slen, false, 0) }?;
-        let mut rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit).cast(), i32s_3: l.id, u32s_0: t.types, p3: bits.cast());
+        let mut rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: t.types, p3: bits);
         unsafe { rft.try_call()? };
         let known = rft.b1;
         let mut v: SiftSrcVecC = unsafe { MaybeUninit::zeroed().assume_init() };
         if !known {
             unsafe { ptr::write_bytes(bits, 0, nw) };
         } else if !t.rootless {
-            let mut rrd = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 17, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit).cast(), i32s_3: l.id, p3: ptr::from_mut(&mut v).cast());
+            let mut rrd = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 17, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, p3: ptr::from_mut(&mut v));
             unsafe { rrd.try_call()? };
         }
         let mut fctx = FilterKeyCtx {
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
             for t in 0..nt {
                 if s.types[t].key {
                     let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
-                    let mut rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: s.rels.rel.cast(), p3: ptr::from_mut(&mut st).cast(), b0: s.r#in.is_table);
+                    let mut rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: s.rels.rel, p3: ptr::from_mut(&mut st), b0: s.r#in.is_table);
                     rst.try_call()?;
                     s.types[t].rootless = st.rootless[s.types[t].leaf as usize] > 0.0;
                 }
@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                 let t_leaf = s.texts[ti].leaf;
                 let q = &*s.texts[ti].q.cast::<SiftTextQualC>();
                 let op = text_op(q);
-                let unit = ptr::addr_of_mut!(s.unit).cast();
+                let unit = ptr::addr_of_mut!(s.unit);
                 let leaf_request = |action| pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: action, p0: s.rd.cast_mut(), p1: s.src, p2: unit, i32s_3: t_leaf);
                 let text_request = |action| ParallelPlanner {
                     i32s_4: op,
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                 let d = &*v.dict;
                 if s.texts[ti].dict != d.id {
                     if !s.texts[ti].pass.is_null() {
-                        pfree(s.texts[ti].pass.cast());
+                        pfree(s.texts[ti].pass);
                         s.texts[ti].pass = ptr::null_mut();
                     }
                     let old = mcxt_switch(s.cx);
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                     } else {
                         let mut buf = [0u8; SIFT_SRC_DICT_ENTRY];
                         for c in 0..d.n {
-                            let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 22, p0: v.dict.cast_mut().cast(), u32s_0: c, p1: buf.as_mut_ptr().cast());
+                            let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 22, p0: v.dict.cast_mut(), u32s_0: c, p1: buf.as_mut_ptr());
                             rs.try_call()?;
                             *pass.add(c as usize) = sift_pg_agg_exec::host::sift_text_qual_holds(
                                 s.texts[ti].q,
@@ -429,7 +429,8 @@ unsafe fn jsonb_key_leaf_impl(
         }
     }
     let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
-        let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel.cast(), b0: is_table);
+        let mut rlay =
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table);
         unsafe { rlay.try_call()? };
         let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
         if unsafe { list_len(path.cast_mut()) } != 1 {
@@ -490,7 +491,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
                 return Ok(());
             }
             let leaf_res = with_f1_rel(relid, is_t, |rel| -> Result<c_int, SiftError> {
-                let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel.cast(), b0: is_t);
+                let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_t);
                 rlay.try_call()?;
                 let mut leaf = -1;
                 sift_rs_f1_member_value_leaf(rlay.p3.cast(), att, path, &mut leaf)?;
@@ -519,7 +520,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
     unsafe {
         pg_result(ptr::null_mut(), || {
             let res = with_f1_rel(relid, is_t, |rel| -> Result<bool, SiftError> {
-                let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel.cast(), b0: is_t);
+                let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_t);
                 rlay.try_call()?;
                 let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
                 let plen = list_len(path.cast_mut());

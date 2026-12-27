@@ -495,8 +495,9 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         let mut gb = core::ptr::null_mut();
         crate::host::sift_rs_f2_gcache_get(rel, store, pg.0, granule, &mut gb)?;
         (*loc).gb = gb;
-        let mut dg = core::ptr::null();
-        { crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pg.0, granule, &mut dg) }?;
+        let dg = sift_pg_base::guard::result_out(core::ptr::null(), |out| {
+            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pg.0, granule, out)
+        })?;
         if !dg.is_null() {
             let mut dead = false;
             crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(

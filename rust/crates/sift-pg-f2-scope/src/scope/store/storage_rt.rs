@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
     let pl = if st.base == st.summaries && !base.is_null() {
         base
     } else {
-        let mut p: *const c_void = ptr::null();
+        let mut p = ptr::null();
         crate::try_status!(unsafe { sift_pg_plan_cache_get(st.summaries.cast(), &mut p, err) });
         p
     };
@@ -141,12 +141,12 @@ unsafe fn refs_extents(
         if (r.flags & SIFT_SCOPEREF_HELD) == 0 {
             continue;
         }
-        let mut rp: *mut c_void = ptr::null_mut();
+        let mut rp = ptr::null_mut();
         crate::check_status(unsafe {
             sift_pg_part_open(rel, r.header_blk, r.meta_gen, 0, &mut rp, err)
         })?;
         let kp = if let Some(ks) = keep {
-            let mut kptr: *mut c_void = ptr::null_mut();
+            let mut kptr = ptr::null_mut();
             crate::check_status(unsafe {
                 sift_pg_part_open(rel, ks[i].header_blk, ks[i].meta_gen, 0, &mut kptr, err)
             })?;
@@ -154,7 +154,7 @@ unsafe fn refs_extents(
         } else {
             ptr::null_mut()
         };
-        let mut e: *mut c_void = ptr::null_mut();
+        let mut e = ptr::null_mut();
         let mut nb = 0i32;
         crate::check_status(unsafe {
             sift_rs_f2b_scope_part_blocks(rel, rp, kp, keep.is_none(), &mut nb, &mut e, err)
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
     rel_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut old: *mut CSiftManifestScopeRef = ptr::null_mut();
+    let mut old = ptr::null_mut();
     let mut nold = 0i32;
     crate::try_status!(unsafe { sift_pg_manifest_read_scopes(rel, &mut old, &mut nold, err) });
     let mut release: Vec<CSiftExtent> = Vec::new();
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
             crate::try_status!(unsafe {
                 sift_pg_part_open(rel, n.header_blk, n.meta_gen, 0, &mut np_p, err)
             });
-            let mut e: *mut c_void = ptr::null_mut();
+            let mut e = ptr::null_mut();
             let mut nb = 0i32;
             crate::try_status!(unsafe {
                 sift_rs_f2b_scope_part_blocks(rel, op, np_p, false, &mut nb, &mut e, err)
@@ -338,7 +338,7 @@ unsafe fn commit_scopes_cas_inner(
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut cur: *mut CSiftManifestScopeRef = ptr::null_mut();
+    let mut cur = ptr::null_mut();
     let mut ncur = 0i32;
     let mut st = unsafe { sift_pg_manifest_read_scopes(rel, &mut cur, &mut ncur, err) };
     let mut matched = false;
@@ -363,7 +363,7 @@ unsafe fn commit_scopes_cas_inner(
             )
         };
         if !cur.is_null() {
-            unsafe { sift_host_free(cur.cast()) };
+            unsafe { sift_host_free(cur) };
         }
         if matched {
             match unsafe { refs_extents(rel, esl, Some(rsl), err) } {
@@ -456,7 +456,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         };
         return SiftStatus::Ok;
     }
-    let mut pl_ptr: *const c_void = ptr::null();
+    let mut pl_ptr = ptr::null();
     let st = unsafe { sift_pg_plan_cache_get_plan(base.cast(), &mut pl_ptr, err) };
     if st != SiftStatus::Ok {
         return st;

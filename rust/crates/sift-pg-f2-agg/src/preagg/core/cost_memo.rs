@@ -337,7 +337,7 @@ pub(super) unsafe fn bindable_quals(
         if !(*spec).derived_quals_implied
             && (!(*spec).indexqual.is_null() || !(*spec).jsonqual.is_null())
         {
-            let mut plan_quals: *mut c_void = ptr::null_mut();
+            let mut plan_quals = ptr::null_mut();
             if !plan_scan_quals((*spec).indexqual, &mut plan_quals, &mut param_atts, err)
                 || has_err(err)
             {
@@ -387,7 +387,7 @@ pub(super) unsafe fn bindable_quals(
                 return_on_error!(err, false);
             }
             if npreds > 0 {
-                let mut implied: *mut c_void = ptr::null_mut();
+                let mut implied = ptr::null_mut();
                 sift_r3_rs_preagg_stored_implied_preds(
                     ptr::addr_of!(tmp).cast(),
                     base,
@@ -569,7 +569,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 let def_p = if !ctx.cached_def.is_null() {
                     ctx.cached_def
                 } else {
-                    let mut sp: *const c_void = ptr::null();
+                    let mut sp = ptr::null();
                     sift_pg_pp_derived_op(
                         2,
                         ctx.heap,
@@ -652,7 +652,7 @@ unsafe fn read_cost_facts(
 
 unsafe fn plan_memo_ctx() -> (*mut c_void, u64) {
     let mut plan = 0u64;
-    let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: reads planning memo context.
     unsafe { sift_rs_col_plan_memo(&mut plan, &mut cx, &mut eb) };
@@ -723,7 +723,7 @@ pub(super) unsafe fn catalog_definition(
                 return ptr::null();
             }
         }
-        let mut def_p: *const c_void = ptr::null();
+        let mut def_p = ptr::null();
         sift_pg_pp_derived_op(
             2,
             heap,

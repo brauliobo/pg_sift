@@ -92,9 +92,8 @@ pub unsafe extern "C" fn sift_match_page_next(
     key: *mut u64,
 ) -> bool {
     // SAFETY: caller guarantees valid pointers.
-    let pm_ref = unsafe { &mut *pm };
     // SAFETY: caller guarantees valid `word` pointer.
-    let w_ref = unsafe { &mut *word };
+    let (pm_ref, w_ref) = unsafe { (&mut *pm, &mut *word) };
     if let Some(k) = hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, w_ref) {
         // SAFETY: `key` is writable.
         unsafe { *key = k };
@@ -204,9 +203,13 @@ pub unsafe fn hybrid_visible_batch_impl(
     }
     let nwords = n_u.div_ceil(64);
     // SAFETY: caller guarantees `tid` has `n_u` elements and `live` has `nwords` words.
-    let tids = unsafe { slice::from_raw_parts(tid, n_u) };
     // SAFETY: caller guarantees `live` is writable for `nwords` words.
-    let live_s = unsafe { slice::from_raw_parts_mut(live, nwords) };
+    let (tids, live_s) = unsafe {
+        (
+            slice::from_raw_parts(tid, n_u),
+            slice::from_raw_parts_mut(live, nwords),
+        )
+    };
 
     let mut blocks: Vec<u32> = Vec::with_capacity(n_u);
     let mut rows: Vec<usize> = Vec::with_capacity(n_u);

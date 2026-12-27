@@ -322,7 +322,7 @@ pub(super) unsafe fn write_cube(
                 };
                 if cp.batch_dv {
                     let mut slice_buf = [0u8; 64];
-                    let mut grans: *mut c_void = ptr::null_mut();
+                    let mut grans = ptr::null_mut();
                     if sift_preagg_dv_slice(
                         input_dv,
                         record.granule,

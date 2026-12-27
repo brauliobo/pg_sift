@@ -683,7 +683,7 @@ pub(crate) unsafe fn sift_host_derived_spec_prepare_lookup(
         *status_out = (*view).status;
         if (*view).status != SIFT_LOOKUP_OK {
             sift_derived_list_view_end(view);
-            sift_host_free(view.cast());
+            sift_host_free(view);
             return true;
         }
         (*build).lookup_view = view.cast();

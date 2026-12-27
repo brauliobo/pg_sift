@@ -127,9 +127,13 @@ pub unsafe fn ref_cmp(x: &RowRefC, y: &RowRefC, c: &OrderCtxC) -> Ordering {
         return ord;
     }
     // SAFETY: `x.b` is valid and non-null per caller contract.
-    let tx = unsafe { *(*x.b).keys.add(x.r as usize) };
     // SAFETY: `y.b` is valid and non-null per caller contract.
-    let ty = unsafe { *(*y.b).keys.add(y.r as usize) };
+    let (tx, ty) = unsafe {
+        (
+            *(*x.b).keys.add(x.r as usize),
+            *(*y.b).keys.add(y.r as usize),
+        )
+    };
     tx.cmp(&ty)
 }
 

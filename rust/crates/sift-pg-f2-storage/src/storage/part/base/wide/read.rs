@@ -178,7 +178,7 @@ pub unsafe fn sift_r3_wide_open(
             part_inline_payload(part)
                 .add((*sec).off as usize)
                 .cast::<u8>(),
-            (&mut m as *mut CWideMeta).cast::<u8>(),
+            (&raw mut m).cast::<u8>(),
             msz as usize,
         );
     }
@@ -188,7 +188,7 @@ pub unsafe fn sift_r3_wide_open(
             || m.version < SIFT_WIDE_FORMAT_VER_1
             || m.version > SIFT_WIDE_FORMAT_VER
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            || unsafe { sift_r3_part_crc32c((&check as *const CWideMeta).cast(), msz as usize) }
+            || unsafe { sift_r3_part_crc32c((&raw const check).cast(), msz as usize) }
                 != m.crc32c
     {
         return Err(corrupt_err(
@@ -224,13 +224,7 @@ pub unsafe fn sift_r3_wide_open(
     )?;
     let mut ih = CWideIdxHdr::default();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        ptr::copy_nonoverlapping(
-            blob.as_ptr(),
-            (&mut ih as *mut CWideIdxHdr).cast::<u8>(),
-            ihsz as usize,
-        )
-    };
+    unsafe { ptr::copy_nonoverlapping(blob.as_ptr(), (&raw mut ih).cast::<u8>(), ihsz as usize) };
     if ih.magic != SIFT_WIDE_IDX_MAGIC
         || ih.version != m.version
         || ih.ngranules != m.ngranules
@@ -257,7 +251,7 @@ pub unsafe fn sift_r3_wide_open(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_r3_part_crc32c_pair(
-                (&ih_check as *const CWideIdxHdr).cast(),
+                (&raw const ih_check).cast(),
                 ihsz as usize,
                 body.as_ptr().cast(),
                 body.len(),

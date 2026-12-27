@@ -136,7 +136,7 @@ fn walk_value(
                 let txt = unsafe { CStr::from_ptr(s) }.to_str().unwrap_or("");
                 tree.record_hit(node, 3, 0, txt);
                 // SAFETY: frees `s`.
-                unsafe { sift_host_free(s.cast()) };
+                unsafe { sift_host_free(s) };
             }
         }
         JBV_BINARY => {

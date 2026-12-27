@@ -129,7 +129,7 @@ pub unsafe fn sift_r3_f2_build_use_ranges(bs: *mut c_void, ranges: *const CBuild
     // SAFETY: `bs` is a valid `SiftF2Build`.
     unsafe {
         let b = CBuildPtr(bs.cast());
-        scope_free((*b.splits()).cast_mut().cast());
+        scope_free((*b.splits()).cast_mut());
         *b.splits() = ranges;
         *b.ranges() = n;
     }
@@ -651,12 +651,12 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(
         if nedits > 0 {
             let st = sift_r3_bs_manifest_commit_many_try(b.index().cast(), edits, nedits, &mut eb);
             if st != SiftStatus::Ok {
-                scope_free(edits.cast());
+                scope_free(edits);
                 return Err(err_from_buf(st, &eb));
             }
         }
         *b.ranged_committed() = true;
-        scope_free(edits.cast());
+        scope_free(edits);
         let spec = f2rel_spec(b.f());
         for r in 0..ranges {
             let out = (*b.range_out()).add(r);

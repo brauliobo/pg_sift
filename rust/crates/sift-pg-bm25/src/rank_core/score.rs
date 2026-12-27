@@ -660,7 +660,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
                     rank_stat_inc(STAT_BMW_KID_SKIPS, 1);
                     continue;
                 }
-                let mut ug_i: *const SiftGrp = ptr::null();
+                let mut ug_i = ptr::null();
                 status_ok(rank_seek_eq_cand(
                     *kid_ptr.add(i),
                     gid,
@@ -677,7 +677,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
             }
             have = (pages[0] | pages[1] | pages[2] | pages[3]) != 0;
         } else {
-            let mut g: *const SiftGrp = ptr::null();
+            let mut g = ptr::null();
             status_ok(rank_seek_eq_cand(rs.root, gid, cmask, &raw mut g, err))?;
             *gp = g;
             have = !g.is_null();

@@ -9,7 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::amscan::cost_ranges::{CostPlanInC, CostQualC};
@@ -98,7 +98,7 @@ pub(super) unsafe fn cost_env() -> CostEnv {
 
 pub(super) unsafe fn is_scope_journal_rel(rel: *mut HostRel) -> Result<bool, SiftError> {
     let rk = unsafe { opt_str(rel, 0) };
-    let mut rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel.cast());
+    let mut rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel);
     // SAFETY: reads `sift_col_options_connect(rel)` via `f1_pg_parallel_build.c`.
     unsafe { rc.try_call()? };
     let conn = rc.p1.cast::<c_char>();
@@ -134,7 +134,7 @@ pub(super) unsafe fn node_inspect(node: *mut c_void) -> pg::NodeInfo {
 
 unsafe fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError> {
     let mut plan: u64 = 0;
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: calls `sift_rs_col_plan_memo`.
     let st = unsafe { sift_rs_col_plan_memo(&mut plan, &mut cx, &mut eb) };
@@ -254,8 +254,7 @@ unsafe fn clause_range(
     }
     let opno = ni.1;
     let args = ni.3;
-    let left = unsafe { list_nth_ptr(args, 0) };
-    let right0 = unsafe { list_nth_ptr(args, 1) };
+    let (left, right0) = unsafe { (list_nth_ptr(args, 0), list_nth_ptr(args, 1)) };
     let mut strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
 
     let re = unsafe { pg::estimate_expression_value(root, right0) }?;
@@ -410,7 +409,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         let _ = unsafe { index_close(irel.cast(), ACCESS_SHARE_LOCK) };
     };
 
-    let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.cast());
+    let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel);
     let cr_check = (|| -> Result<bool, SiftError> {
         if unsafe { is_scope_journal_rel(irel)? } || unsafe { scope_journal_managed(indexoid)? } {
             return Ok(true);

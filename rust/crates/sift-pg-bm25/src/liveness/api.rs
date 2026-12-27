@@ -380,7 +380,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
             *out = t.ldf > 0;
             return SiftStatus::Ok;
         }
-        let mut cx: *mut c_void = ptr::null_mut();
+        let mut cx = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
             pg_mcxt_current(),
             c"sift term live".as_ptr(),
@@ -388,7 +388,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
             &raw mut cx,
             err,
         ));
-        let mut pc: *mut c_void = ptr::null_mut();
+        let mut pc = ptr::null_mut();
         let st = seg_post_open(s, info, cx, false, &raw mut pc, err);
         if st != SiftStatus::Ok {
             pg_mcxt_delete(cx);
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
         let mut live = false;
         let res = (|| -> Result<(), SiftStatus> {
             while !live {
-                let mut g_ptr: *const SiftGrp = ptr::null();
+                let mut g_ptr = ptr::null();
                 status_ok(seg_cur_next(cur, &raw mut g_ptr, err))?;
                 if g_ptr.is_null() {
                     break;

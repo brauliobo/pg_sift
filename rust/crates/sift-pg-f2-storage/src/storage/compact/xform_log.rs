@@ -211,9 +211,13 @@ fn write_one_event_part(
     let nsec = if d.ncorrections > 0 {
         let cb_len = (d.ncorrections as usize) * core::mem::size_of::<SiftTransformCorrection>();
         // SAFETY: `d.corrs` holds `d.ncorrections` entries; `d.corr_payload` holds `d.corr_payload_bytes`.
-        let cs_bytes = unsafe { opt_slice(d.corrs.cast::<u8>(), cb_len) };
         // SAFETY: `d.corr_payload` holds `d.corr_payload_bytes`.
-        let cp = unsafe { opt_slice(d.corr_payload, d.corr_payload_bytes as usize) };
+        let (cs_bytes, cp) = unsafe {
+            (
+                opt_slice(d.corrs.cast::<u8>(), cb_len),
+                opt_slice(d.corr_payload, d.corr_payload_bytes as usize),
+            )
+        };
         corr_wire = encode_corr_section_wire(d.ncorrections, d.fold_overflow, cs_bytes, cp);
         secs[1].flags = if (d.flags & SIFT_XFORM_F_COMPLETE_CORR) != 0 {
             SIFT_SEC_FLAG_REQUIRED
@@ -378,7 +382,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
     let mut prev: CSiftTransformRootView = unsafe { zeroed() };
     // SAFETY: POD zero-init.
     let mut old_ref: CSiftManifestScopeRef = unsafe { zeroed() };
-    let mut old_ext: *mut CExtent = ptr::null_mut();
+    let mut old_ext = ptr::null_mut();
     let mut nold_ext: c_int = 0;
     let mut found_ref = false;
     // SAFETY: non-throwing root cache lookup.
@@ -703,10 +707,10 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
             pg_free(p.root_raw);
         }
         if !p.new_events.is_null() {
-            pg_free(p.new_events.cast());
+            pg_free(p.new_events);
         }
         if !p.old_ext.is_null() {
-            pg_free(p.old_ext.cast());
+            pg_free(p.old_ext);
         }
         *p = zeroed();
     }

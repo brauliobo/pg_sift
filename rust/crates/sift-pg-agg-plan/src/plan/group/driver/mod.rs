@@ -184,9 +184,7 @@ pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) 
         return;
     };
     // SAFETY: caller upholds C-ABI pointer and bounds invariants.
-    let spec = unsafe { &*grp.spec };
-    // SAFETY: caller upholds C-ABI pointer and bounds invariants.
-    let set0 = unsafe { &mut *grp.set };
+    let (spec, set0) = unsafe { (&*grp.spec, &mut *grp.set) };
     let naggs = spec.naggs.max(0) as usize;
     // SAFETY: caller upholds C-ABI pointer and bounds invariants.
     let plain = unsafe { opt_slice_mut(set0.plain, naggs) };

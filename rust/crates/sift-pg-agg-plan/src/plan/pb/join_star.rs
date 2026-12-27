@@ -70,8 +70,7 @@ pub(super) fn star_fit_push_rs(
     out_p: *mut c_void,
 ) -> Result<bool, SiftError> {
     // SAFETY: caller provides valid `SiftAggXDim`, `SiftStarDim`, `SiftStarPush` pointers.
-    let xd = unsafe { &*xd_p.cast::<CSiftAggXDim>() };
-    let d = unsafe { &*d_p.cast::<CSiftStarDim>() };
+    let (xd, d) = unsafe { (&*xd_p.cast::<CSiftAggXDim>(), &*d_p.cast::<CSiftStarDim>()) };
     let ku = k as usize;
     let typid = xd.ftype[ku];
     let is_period = matches!(xd.mode, 5 | 8 | 9 | 10 | 12); // sift_star_period

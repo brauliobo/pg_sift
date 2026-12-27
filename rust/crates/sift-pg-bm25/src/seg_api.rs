@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_segw_begin(
     positions: bool,
     budget: usize,
 ) -> *mut CSiftSegmentWriter {
-    let mut w: *mut CSiftSegmentWriter = ptr::null_mut();
+    let mut w = ptr::null_mut();
     // SAFETY: delegates to Rust writer.
     unsafe {
         checked_call(|eb| {
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_segw_begin_term(
     term: *const c_char,
     len: c_int,
 ) -> *mut c_void {
-    let mut pw: *mut c_void = ptr::null_mut();
+    let mut pw = ptr::null_mut();
     // SAFETY: delegates to Rust writer.
     unsafe {
         checked_call(|eb| sift_rs_r3_segw_begin_term(w, term.cast::<u8>(), len, &mut pw, eb))
@@ -140,7 +140,7 @@ pub unsafe fn sift_segw_begin_range(
     mcxt: *mut c_void,
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
-    let mut w: *mut CSiftSegmentWriter = ptr::null_mut();
+    let mut w = ptr::null_mut();
     // SAFETY: delegates to Rust writer.
     unsafe {
         checked_call(|eb| {
@@ -170,7 +170,7 @@ pub unsafe fn sift_segw_begin_emit(
     mcxt: *mut c_void,
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
-    let mut w: *mut CSiftSegmentWriter = ptr::null_mut();
+    let mut w = ptr::null_mut();
     // SAFETY: delegates to Rust writer.
     unsafe {
         checked_call(|eb| {
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_seg_open(
     entry: *const SiftSegEntry,
     mcxt: *mut c_void,
 ) -> *mut CSiftSegment {
-    let mut seg: *mut CSiftSegment = ptr::null_mut();
+    let mut seg = ptr::null_mut();
     // SAFETY: delegates to Rust segment opener.
     unsafe { checked_call(|eb| sift_rs_r3_seg_open(index, entry, mcxt, false, &mut seg, eb)) };
     seg
@@ -276,7 +276,7 @@ pub unsafe fn sift_seg_open_once(
     entry: *const SiftSegEntry,
     mcxt: *mut c_void,
 ) -> *mut CSiftSegment {
-    let mut seg: *mut CSiftSegment = ptr::null_mut();
+    let mut seg = ptr::null_mut();
     // SAFETY: delegates to Rust segment opener.
     unsafe { checked_call(|eb| sift_rs_r3_seg_open(index, entry, mcxt, true, &mut seg, eb)) };
     seg
@@ -286,7 +286,7 @@ pub unsafe fn sift_seg_open_once(
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn docmap(seg: *mut CSiftSegment) -> *mut CDocMap {
-    let mut dm: *mut CDocMap = ptr::null_mut();
+    let mut dm = ptr::null_mut();
     // SAFETY: delegates to Rust docmap loader.
     unsafe { checked_call(|eb| sift_rs_r3_docmap(seg, &mut dm, eb)) };
     dm
@@ -303,7 +303,7 @@ pub unsafe fn load_sb(seg: *mut CSiftSegment, dm: *mut CDocMap, i: i64) {
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loaded(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
-    let mut dm: *mut CDocMap = ptr::null_mut();
+    let mut dm = ptr::null_mut();
     // SAFETY: delegates to Rust docmap loader.
     unsafe { checked_call(|eb| sift_rs_r3_loaded(seg, dc, &mut dm, eb)) };
     dm
@@ -313,7 +313,7 @@ pub unsafe extern "C" fn loaded(seg: *mut CSiftSegment, dc: *const CSiftDocChunk
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn indexed(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
-    let mut dm: *mut CDocMap = ptr::null_mut();
+    let mut dm = ptr::null_mut();
     // SAFETY: delegates to Rust docmap indexer.
     unsafe { checked_call(|eb| sift_rs_r3_indexed(seg, dc, &mut dm, eb)) };
     dm

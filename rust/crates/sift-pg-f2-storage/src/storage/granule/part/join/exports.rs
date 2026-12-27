@@ -148,9 +148,7 @@ pub unsafe fn sift_r3_part_write_joined(
         for g in 0..pg {
             let dst_g = (goff + g) as usize;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let src_gd = unsafe { pdir.add(g as usize) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let dst_gd = unsafe { dir.add(dst_g) };
+            let (src_gd, dst_gd) = unsafe { (pdir.add(g as usize), dir.add(dst_g)) };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 *dst_gd = *src_gd;
@@ -236,16 +234,16 @@ pub unsafe fn sift_r3_part_write_joined(
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            scope_free(ptix.cast());
-            scope_free(ptid_end.cast());
-            scope_free(pz.cast());
+            scope_free(ptix);
+            scope_free(ptid_end);
+            scope_free(pz);
             if !pe.is_null() {
-                scope_free(pe.cast());
+                scope_free(pe);
             }
             if !pts.is_null() {
-                scope_free(pts.cast_mut().cast());
+                scope_free(pts.cast_mut());
             }
-            scope_free(pdir.cast());
+            scope_free(pdir);
         }
         goff += pg;
     }
@@ -576,7 +574,7 @@ pub unsafe fn sift_r3_part_write_joined(
     let rc = unsafe { sift_r3_gpw_part_write_try(rel, &pin, &mut d, &mut eb) };
     if !fill.rec.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(fill.rec.cast()) };
+        unsafe { scope_free(fill.rec) };
     }
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));

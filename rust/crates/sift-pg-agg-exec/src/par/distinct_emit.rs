@@ -182,9 +182,8 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
     // SAFETY: `arg` is `DistInputCtx *`.
     let ctx = unsafe { &*arg.cast::<DistInputCtx>() };
     // SAFETY: `ctx.d` and `ctx.w` are valid.
-    let d = unsafe { &*ctx.d };
     // SAFETY: `ctx.w` is valid.
-    let w = unsafe { &*ctx.w };
+    let (d, w) = unsafe { (&*ctx.d, &*ctx.w) };
     let rb = rec_bytes(d);
     let mut at = 0usize;
     while at < (len as usize) {

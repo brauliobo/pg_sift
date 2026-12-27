@@ -39,7 +39,7 @@ unsafe fn merge_excl_into(
             let p = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
             let st = scube_init_inner(&mut (*p).all, shape, err);
             if !st.is_ok() {
-                pfree(p.cast::<c_void>());
+                pfree(p);
                 return st;
             }
             sift_smonth_init(&mut (*p).months);
@@ -516,7 +516,7 @@ pub(super) unsafe fn join_rings(
             rec.topk_wide = wide;
         } else {
             // SAFETY: frees buffer on failure.
-            unsafe { pfree(slot.data.cast::<c_void>()) };
+            unsafe { pfree(slot.data) };
         }
     }
     for hr in h.iter_mut().take(nrings as usize) {
@@ -706,7 +706,7 @@ pub(super) unsafe fn join_monthmap(
             rec.root.flags |= SIFT_L2_HAS_MONTHMAP;
         } else {
             // SAFETY: frees buffer on failure.
-            unsafe { pfree(mm.data.cast::<c_void>()) };
+            unsafe { pfree(mm.data) };
         }
     }
     // SAFETY: frees monthmap accumulator.

@@ -656,9 +656,9 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
             if !recs[i].is_null() {
                 unsafe {
                     if !(*recs[i]).data.is_null() {
-                        sift_host_free((*recs[i]).data.cast());
+                        sift_host_free((*recs[i]).data);
                     }
-                    sift_host_free(recs[i].cast());
+                    sift_host_free(recs[i]);
                 }
             }
         }

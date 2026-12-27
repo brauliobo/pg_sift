@@ -250,9 +250,13 @@ fn cstrset_make(vals: *const SiftColValueC, n: c_int) -> *mut SiftCStrSetC {
             // SAFETY: `a` and `b` point into `vals[0..n_u]` with valid string slices.
             let (xa, xb) = unsafe { (&*a, &*b) };
             // SAFETY: `xa.v` has `xa.len` bytes; `xb.v` has `xb.len` bytes.
-            let sa = unsafe { slice::from_raw_parts(xa.as_str_ptr(), xa.len as usize) };
             // SAFETY: `xb.v` has `xb.len` bytes.
-            let sb = unsafe { slice::from_raw_parts(xb.as_str_ptr(), xb.len as usize) };
+            let (sa, sb) = unsafe {
+                (
+                    slice::from_raw_parts(xa.as_str_ptr(), xa.len as usize),
+                    slice::from_raw_parts(xb.as_str_ptr(), xb.len as usize),
+                )
+            };
             sa.cmp(sb)
         });
     }
@@ -308,9 +312,8 @@ pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut Si
     // SAFETY: `t` is writable; zero-initialize.
     unsafe { ptr::write_bytes(t, 0, 1) };
     // SAFETY: `p` and `t` are valid.
-    let pr = unsafe { &*p };
     // SAFETY: `t` is initialized.
-    let tr = unsafe { &mut *t };
+    let (pr, tr) = unsafe { (&*p, &mut *t) };
     if (pr.op as u32) == SIFT_COLOP_ISNULL || (pr.op as u32) == SIFT_COLOP_NOTNULL {
         tr.kind = if (pr.op as u32) == SIFT_COLOP_ISNULL {
             COL_TEST_IS_NULL
@@ -351,11 +354,9 @@ pub unsafe extern "C" fn sift_ctest_make(
     // SAFETY: `t` is writable; zero-initialize.
     unsafe { ptr::write_bytes(t, 0, 1) };
     // SAFETY: `def`, `p`, `t` are valid.
-    let dr = unsafe { &*def };
     // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
     // SAFETY: `t` is initialized.
-    let tr = unsafe { &mut *t };
+    let (dr, pr, tr) = unsafe { (&*def, &*p, &mut *t) };
     if (pr.op as u32) == SIFT_COLOP_ISNULL || (pr.op as u32) == SIFT_COLOP_NOTNULL {
         tr.kind = if (pr.op as u32) == SIFT_COLOP_ISNULL {
             COL_TEST_IS_NULL

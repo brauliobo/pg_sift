@@ -508,7 +508,7 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
                 host_try(|eb| unsafe { sift_keyed_table(rcx, &raw mut (*e).probes, eb) })?;
             }
             k.ent = e;
-            pg_mcxt_register(k.t.mcx, probe_abort_cb, (k as *mut RsKeyedDim).cast())?;
+            pg_mcxt_register(k.t.mcx, probe_abort_cb, core::ptr::from_mut(k).cast())?;
             a.flag_a = true;
         }
         _ => {}

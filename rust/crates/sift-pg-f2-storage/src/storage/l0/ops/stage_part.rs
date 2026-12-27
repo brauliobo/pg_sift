@@ -67,7 +67,7 @@ fn part_htab_rebuild(st: *mut c_void) -> Result<(), SiftError> {
         let nparts = (*st_nparts_mut(st)).max(0) as usize;
         let slot = st_part_htab_slot(st);
         if !(*slot).is_null() {
-            scope_free((*slot).cast());
+            scope_free(*slot);
             *slot = ptr::null_mut();
         }
         let cap = stage_part_htab_cap(nparts);
@@ -124,10 +124,7 @@ struct CancelCtx {
 }
 
 unsafe extern "C" fn cancel_row_cb(rb: *mut c_void, r: c_int, arg: *mut c_void) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ctx = unsafe { &mut *arg.cast::<CancelCtx>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let tid = unsafe { *rb_tid(rb).add(r as usize) };
+    let (ctx, tid) = unsafe { (&mut *arg.cast::<CancelCtx>(), *rb_tid(rb).add(r as usize)) };
     if let Ok(idx) = ctx.dead.binary_search(&tid) {
         ctx.hit[idx] = true;
         true
@@ -147,8 +144,7 @@ fn drop_updates(head: *mut *mut UpdateQueue) {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_l0_spool_close(rows) };
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { scope_free(q.cast()) };
+    unsafe { scope_free(q) };
 }
 
 fn take_update(
@@ -271,7 +267,7 @@ pub unsafe fn sift_r3_stage_part_get(
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
                     ptr::copy_nonoverlapping(*parts_slot, np, nparts);
-                    scope_free((*parts_slot).cast());
+                    scope_free(*parts_slot);
                 }
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -301,10 +297,7 @@ pub unsafe fn sift_r3_stage_part_get(
     unsafe { *st_nparts_mut(st) += 1 };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let nparts = unsafe { *st_nparts_mut(st) } as u32;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ht = unsafe { *st_part_htab_slot(st) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mask = unsafe { *st_part_htab_mask_mut(st) };
+    let (ht, mask) = unsafe { (*st_part_htab_slot(st), *st_part_htab_mask_mut(st)) };
     if ht.is_null() || nparts * 2 > mask + 1 {
         part_htab_rebuild(st)?;
     } else {

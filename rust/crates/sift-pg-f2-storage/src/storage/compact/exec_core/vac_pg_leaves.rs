@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_f2v_drop_reclaim_granule<T>(
                     v.cast(),
                 );
             }
-            crate::c_host::sift_host_free(p.cast());
+            crate::c_host::sift_host_free(p);
         }
     }
 }

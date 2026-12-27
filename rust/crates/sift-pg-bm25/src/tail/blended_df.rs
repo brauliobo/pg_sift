@@ -42,7 +42,7 @@ pub(crate) unsafe fn tail_wbuf_terms_rs(
         let mut ents = vec![core::mem::zeroed::<CWbufTermEnt>(); count];
         let got = eval_mtab_dump(l.mtab, ents.as_mut_ptr(), count as c_int) as usize;
         for (idx, e) in ents.iter().take(got).enumerate() {
-            let mut raw_t: *mut c_void = ptr::null_mut();
+            let mut raw_t = ptr::null_mut();
             status_ok(pg_alloc(
                 ptr::null_mut(),
                 size_of::<CLeafTerm>(),
@@ -56,7 +56,7 @@ pub(crate) unsafe fn tail_wbuf_terms_rs(
                 .iter()
                 .position(|&b| b == 0)
                 .unwrap_or(SIFT_MAX_TERM_BYTES);
-            let mut raw_s: *mut c_void = ptr::null_mut();
+            let mut raw_s = ptr::null_mut();
             status_ok(pg_alloc(
                 ptr::null_mut(),
                 tlen + 1,
@@ -198,7 +198,7 @@ unsafe fn stream_next(
         };
         let dirty = ((*ts.seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         loop {
-            let mut tptr: *const u8 = ptr::null();
+            let mut tptr = ptr::null();
             let mut tlen = 0;
             let mut info = core::mem::zeroed::<SiftTermInfo>();
             let mut ok = false;
@@ -278,7 +278,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
         );
         let mut streams: Vec<TermStream> = Vec::with_capacity(ns + 1);
         for &seg in sift_pg_base::guard::opt_slice(p.seg, ns) {
-            let mut it: *mut c_void = ptr::null_mut();
+            let mut it = ptr::null_mut();
             let st = seg_dict_iter_new(
                 (*seg).dict,
                 lo,
@@ -372,7 +372,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                             if (cur_info[i].flags & SIFT_TERM_INLINE) != 0
                                 && cur_info[i].pos_len > 0
                             {
-                                let mut pbuf: *mut c_void = ptr::null_mut();
+                                let mut pbuf = ptr::null_mut();
                                 status_ok(pg_alloc(
                                     p.mcxt,
                                     cur_info[i].pos_len as usize,
@@ -450,7 +450,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             let items: Vec<TopItem> = heap_top.into_vec();
             tt.n = items.len() as c_int;
             for (idx, item) in items.into_iter().enumerate() {
-                let mut raw_t: *mut c_void = ptr::null_mut();
+                let mut raw_t = ptr::null_mut();
                 status_ok(pg_alloc(
                     p.mcxt,
                     item.term.len().max(1),
@@ -495,7 +495,7 @@ pub(crate) unsafe fn tail_weigh_top_rs(
     unsafe {
         tt.e = eval_max_expansions().clamp(1, WIDE_TOP_MAX);
         tt.n = 0;
-        let mut raw_t: *mut c_void = ptr::null_mut();
+        let mut raw_t = ptr::null_mut();
         status_ok(pg_alloc(
             ptr::null_mut(),
             (tt.e as usize) * size_of::<CTopTerm>(),
@@ -506,10 +506,10 @@ pub(crate) unsafe fn tail_weigh_top_rs(
         ))?;
         tt.t = raw_t.cast();
         let ns = p.nsegs.max(1) as usize;
-        let mut raw_tm: *mut c_void = ptr::null_mut();
+        let mut raw_tm = ptr::null_mut();
         status_ok(pg_alloc(p.mcxt, ns, true, false, &raw mut raw_tm, err))?;
         l.tail_mb = raw_tm.cast();
-        let mut raw_am: *mut c_void = ptr::null_mut();
+        let mut raw_am = ptr::null_mut();
         status_ok(pg_alloc(p.mcxt, ns, true, false, &raw mut raw_am, err))?;
         l.all_mb = raw_am.cast();
         tail_wide_blended_df_rs(p, l, Some(tt), nterms, err)
@@ -539,7 +539,7 @@ pub(crate) unsafe fn tail_top_install_rs(
                 *l.terms.add(s) = ptr::null_mut();
                 continue;
             }
-            let mut raw_lt: *mut c_void = ptr::null_mut();
+            let mut raw_lt = ptr::null_mut();
             status_ok(pg_alloc(
                 p.mcxt,
                 n * size_of::<CLeafTerm>(),
@@ -556,7 +556,7 @@ pub(crate) unsafe fn tail_top_install_rs(
                 if inf.ldf == 0 {
                     continue;
                 }
-                let mut tbuf: *mut c_void = ptr::null_mut();
+                let mut tbuf = ptr::null_mut();
                 status_ok(pg_alloc(
                     p.mcxt,
                     (it.len as usize).max(1),
@@ -575,10 +575,10 @@ pub(crate) unsafe fn tail_top_install_rs(
             }
         }
         for it in items.iter() {
-            pg_pfree(it.info.cast());
-            pg_pfree(it.term.cast());
+            pg_pfree(it.info);
+            pg_pfree(it.term);
         }
-        pg_pfree(tt.t.cast());
+        pg_pfree(tt.t);
     }
     Ok(())
 }

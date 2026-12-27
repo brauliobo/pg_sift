@@ -280,7 +280,7 @@ unsafe fn cal_pred_of(
         return Ok(false);
     }
     let typid = unsafe { (*l).typid };
-    let mut rop = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 3, p0: unsafe { crate::root::pg_callbacks::cur_mcxt() }.cast(), p1: e, u32s_0: typid);
+    let mut rop = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 3, p0: unsafe { crate::root::pg_callbacks::cur_mcxt() }, p1: e, u32s_0: typid);
     unsafe { rop.try_call()? };
     let ct = unsafe { palloc_cur(size_of::<SiftF1CalTestC>(), false)? }.cast::<SiftF1CalTestC>();
     unsafe {
@@ -447,8 +447,7 @@ pub(crate) unsafe fn zone_tests_impl(
         unsafe { palloc_cur(nq.max(1) * size_of::<SiftF1PredC>(), true)? }.cast::<SiftF1PredC>();
     unsafe { (*t).pred = preds };
     for i in 0..nq {
-        let q = unsafe { list_nth_ptr(quals, i as i32) };
-        let p = unsafe { &mut *preds.add(i) };
+        let (q, p) = unsafe { (list_nth_ptr(quals, i as i32), &mut *preds.add(i)) };
         unsafe { (*t).n += 1 };
         if !unsafe { pred_of_impl(host, lay, q, p)? } {
             return Ok(ptr::null_mut());
@@ -458,8 +457,7 @@ pub(crate) unsafe fn zone_tests_impl(
 }
 
 pub(super) unsafe fn binary_args(args: *mut c_void) -> (pg::NodeInfo, pg::NodeInfo) {
-    let a0 = unsafe { list_nth_ptr(args, 0) };
-    let a1 = unsafe { list_nth_ptr(args, 1) };
+    let (a0, a1) = unsafe { (list_nth_ptr(args, 0), list_nth_ptr(args, 1)) };
     let vi = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
     let ki = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
     (vi, ki)
@@ -486,8 +484,7 @@ unsafe fn compound_pred(
     p.kind = kind;
     p.kid = kids;
     for i in 0..n {
-        let arg = unsafe { list_nth_ptr(args, i as i32) };
-        let k = unsafe { &mut *kids.add(i) };
+        let (arg, k) = unsafe { (list_nth_ptr(args, i as i32), &mut *kids.add(i)) };
         p.n += 1;
         if !child(arg, k)? || k.leaf != unsafe { (*kids).leaf } {
             return Ok(false);

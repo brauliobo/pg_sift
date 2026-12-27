@@ -263,7 +263,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
             0
         };
         let cx = sift_mem_allocset_create(outer, c"sift preagg contrib patch".as_ptr());
-        let mut result: *mut c_void = ptr::null_mut();
+        let mut result = ptr::null_mut();
         MemoryContextSwitchTo(cx);
         'done: {
             let mut prior_in = MaybeUninit::<SiftContribPatchInputC>::zeroed().assume_init();

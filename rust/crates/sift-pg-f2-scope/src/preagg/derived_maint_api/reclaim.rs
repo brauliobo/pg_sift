@@ -176,9 +176,9 @@ unsafe fn derived_tail_pinned(
             pinned = sift_derived_part_touches_tail(p, cut, ptr::null_mut());
         }
         if !rgens.is_null() {
-            sift_host_free(rgens.cast());
-            sift_host_free(rhdrs.cast());
-            sift_host_free(cidx.cast());
+            sift_host_free(rgens);
+            sift_host_free(rhdrs);
+            sift_host_free(cidx);
         }
         if !previous.input.is_null() {
             sift_spool_close(previous.input);

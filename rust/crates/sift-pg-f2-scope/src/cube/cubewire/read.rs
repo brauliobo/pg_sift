@@ -457,7 +457,7 @@ unsafe fn read_ext_kind(
     if m.is_null() {
         return Ok(false);
     }
-    let mut fbuf: *mut c_char = ptr::null_mut();
+    let mut fbuf = ptr::null_mut();
     let mut flen = 0u32;
     // SAFETY: reads frame from optional stream.
     let got = unsafe {
@@ -474,7 +474,7 @@ unsafe fn read_ext_kind(
         unsafe { sift_opt_get_group_frame(fbuf, flen, a, pmask, wmask, dim_bins, ext_mode) }
     };
     // SAFETY: frees frame buffer.
-    unsafe { pfree(fbuf.cast::<c_void>()) };
+    unsafe { pfree(fbuf) };
     if !ok {
         return Ok(false);
     }
@@ -582,7 +582,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
         if !rst.is_ok() {
             if !owned.is_null() {
                 // SAFETY: frees view buffer.
-                unsafe { pfree(owned.cast::<c_void>()) };
+                unsafe { pfree(owned) };
             }
             return Err(rst);
         }
@@ -648,7 +648,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
     }
     if !owned.is_null() {
         // SAFETY: frees view buffer.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
     }
     res
 }

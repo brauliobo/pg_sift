@@ -56,7 +56,7 @@ unsafe fn excl_acc_free(e: &mut *mut crate::f2::cube::abi::KeyExclAccC) {
             sift_scube_free(&mut ex.all);
             sift_smonth_free(&mut ex.months);
             sift_sday_free(&mut ex.days);
-            pfree((*e).cast::<c_void>());
+            pfree(*e);
         }
         *e = ptr::null_mut();
     }
@@ -254,9 +254,9 @@ pub unsafe fn sift_sbld_release_open_l1(k: *mut KeyAccC) {
         sift_smonth_free(&mut kr.l1_months);
         sift_sday_free(&mut kr.l1_days);
         excl_acc_free(&mut kr.l1_excl);
-        pfree(kr.l1_rows.data.cast::<c_void>());
+        pfree(kr.l1_rows.data);
         ptr::write_bytes(&mut kr.l1_rows, 0, 1);
-        pfree(kr.members.cast::<c_void>());
+        pfree(kr.members);
     }
     kr.members = ptr::null_mut();
     kr.nmembers = 0;
@@ -424,14 +424,14 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
     let st = unsafe { sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n, &mut blk, err) };
     if !st.is_ok() {
         // SAFETY: frees `blk.data` if allocated.
-        unsafe { pfree(blk.data.cast::<c_void>()) };
+        unsafe { pfree(blk.data) };
         return st;
     }
     // SAFETY: folds open L1 into L2.
     let st = unsafe { sift_rs_f2a_sbld_fold_l1_to_l2(b, k, err) };
     if !st.is_ok() {
         // SAFETY: frees `blk.data`.
-        unsafe { pfree(blk.data.cast::<c_void>()) };
+        unsafe { pfree(blk.data) };
         return st;
     }
     // SAFETY: checks allocated bytes in `acc_cx`.
@@ -440,7 +440,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
     let st = unsafe { open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2, err) };
     if !st.is_ok() {
         // SAFETY: frees `blk.data`.
-        unsafe { pfree(blk.data.cast::<c_void>()) };
+        unsafe { pfree(blk.data) };
         return st;
     }
     // SAFETY: appends encoded block to `l1pool`.
@@ -449,7 +449,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
     let st =
         unsafe { sift_f2a_scpool_append(l1pool, blk.data.cast::<c_void>(), blk.len as u64, err) };
     // SAFETY: frees `blk.data`.
-    unsafe { pfree(blk.data.cast::<c_void>()) };
+    unsafe { pfree(blk.data) };
     crate::try_status!(st);
     let _ = size_of::<NodeRecC>();
     // SAFETY: appends `n` to `b->nodes`.

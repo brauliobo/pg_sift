@@ -224,7 +224,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
             }
             check_interrupts(err)?;
             let mut tid = sift_key_to_tid(c.key);
-            let mut doc: *mut c_void = ptr::null_mut();
+            let mut doc = ptr::null_mut();
             (*r.plan).stats.candidates += 1;
             let old = pg_mcxt_switch(r.tmpcx);
             r.verify_seg = c.seg;
@@ -341,7 +341,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
             r.hot.clear();
             let wm_hits =
                 ((rank_work_mem_kb().max(1) as i64) * 1024 / 2) / (size_of::<SiftHit>() as i64);
-            let mut out_sp: *mut c_void = ptr::null_mut();
+            let mut out_sp = ptr::null_mut();
             let use_stream = r.spill_ok
                 && (!r.spill.is_null()
                     || crate::par_api::sift_par_needs_stream(r.par.cast(), wm_hits))
@@ -401,7 +401,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                 r.complete = r.ties || r.nhit < r.big_k;
             } else {
                 let mut n = 0i64;
-                let mut all_p: *mut CSiftParHit = ptr::null_mut();
+                let mut all_p = ptr::null_mut();
                 status_ok(crate::par_api::par_collect_status(
                     r.par.cast(),
                     &raw mut n,
@@ -429,7 +429,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                 r.complete = r.ties || n < r.big_k;
                 let st = rank_budget_check(nh * size_of::<SiftHit>(), err);
                 if st != SiftStatus::Ok {
-                    pg_pfree(all_p.cast());
+                    pg_pfree(all_p);
                     return Err(st);
                 }
                 r.hit.clear();
@@ -443,7 +443,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                         r.hot.insert(h.key, h.root);
                     }
                 }
-                pg_pfree(all_p.cast());
+                pg_pfree(all_p);
             }
             if !(*r.plan).complement && !r.par_seg {
                 let claimed = crate::par_api::sift_par_units_claimed(r.par.cast(), r.nunit);

@@ -510,7 +510,7 @@ unsafe fn ht_rebuild(
     }
     if !ht_p.is_null() {
         // SAFETY: prior hash table was host-allocated.
-        unsafe { sift_host_free((*ht_p).cast()) };
+        unsafe { sift_host_free(*ht_p) };
     }
     *ht_p = nht;
     *ht_cap_p = ncap as c_int;
@@ -612,7 +612,7 @@ unsafe fn epoch_ensure_raw(
                 unsafe { ptr::copy_nonoverlapping(*items, new_items, n * elem_sz) };
             }
             // SAFETY: frees previous host allocation.
-            unsafe { sift_host_free((*items).cast()) };
+            unsafe { sift_host_free(*items) };
         }
         *items = new_items;
         *cap = new_cap as c_int;

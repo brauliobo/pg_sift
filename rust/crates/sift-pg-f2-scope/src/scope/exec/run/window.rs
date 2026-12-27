@@ -218,15 +218,13 @@ pub unsafe fn scope_group_kr(
             let gi = (ht[h] - 1) as usize;
             let mut same = true;
             for c in 0..nkg {
-                let n_a = unsafe { *groups[gi].nulls.add(c) };
-                let n_b = unsafe { *kr_nulls[i].add(c) };
+                let (n_a, n_b) = unsafe { (*groups[gi].nulls.add(c), *kr_nulls[i].add(c)) };
                 if n_a != n_b {
                     same = false;
                     break;
                 }
                 if !n_b {
-                    let va = unsafe { *groups[gi].vals.add(c) };
-                    let vb = unsafe { *kr_vals[i].add(c) };
+                    let (va, vb) = unsafe { (*groups[gi].vals.add(c), *kr_vals[i].add(c)) };
                     if !unsafe { eq2_coll(eq_f[c], colls[c], va, vb, err)? } {
                         same = false;
                         break;

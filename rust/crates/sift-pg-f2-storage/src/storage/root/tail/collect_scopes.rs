@@ -286,7 +286,7 @@ pub(super) unsafe fn add_scopes(
     })();
     if !refs_ptr.is_null() {
         // SAFETY: frees PG-allocated scope refs array.
-        unsafe { pg_free(refs_ptr.cast()) };
+        unsafe { pg_free(refs_ptr) };
     }
     res
 }

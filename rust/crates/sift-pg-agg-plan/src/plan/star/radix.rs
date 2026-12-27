@@ -205,11 +205,9 @@ pub unsafe fn sift_rs_star_radix_put(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: pointers are valid.
-    let rx = unsafe { &mut *rx_ptr };
     // SAFETY: `sh_ptr` is valid.
-    let sh = unsafe { &*sh_ptr };
     // SAFETY: `row_ptr` is valid.
-    let row = unsafe { &*row_ptr };
+    let (rx, sh, row) = unsafe { (&mut *rx_ptr, &*sh_ptr, &*row_ptr) };
     let mut buf = Vec::new();
     encode_row(&mut buf, sh, row);
     if is_null {
@@ -260,9 +258,8 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: pointers are valid.
-    let rx = unsafe { &mut *rx_ptr };
     // SAFETY: `dim_ptr` is valid.
-    let dim = unsafe { &*dim_ptr };
+    let (rx, dim) = unsafe { (&mut *rx_ptr, &*dim_ptr) };
     let sh = &dim.shape;
 
     rx.nparts = nparts.max(1);
@@ -399,9 +396,8 @@ pub unsafe fn sift_rs_star_radix_get(
         return SiftStatus::Ok;
     }
     // SAFETY: `rx_ptr`, `sh_ptr`, and `row_out` are valid.
-    let rx = unsafe { &mut *rx_ptr };
     // SAFETY: `sh_ptr` is valid.
-    let sh = unsafe { &*sh_ptr };
+    let (rx, sh) = unsafe { (&mut *rx_ptr, &*sh_ptr) };
     // SAFETY: PG_TRY-wrapped spill get.
     let got = match unsafe {
         crate::plan::join::grace::spill_get_next(set, part, &mut rx.scan_buf, &mut rx.scan_cap, err)
@@ -457,14 +453,14 @@ unsafe fn free_pending_strings(rx: &mut CSiftStarRadix, sh: &CSiftStarShape) {
     for k in 0..(sh.nkeys as usize) {
         if sh.kcls[k] == SSC_STR && !rx.pend_row.key_null[k] && rx.pend_row.key_len[k] > 0 {
             // SAFETY: frees copy allocated by `save_pending_row`.
-            unsafe { sift_host_free(rx.pend_row.key_p[k].cast_mut().cast()) };
+            unsafe { sift_host_free(rx.pend_row.key_p[k].cast_mut()) };
             rx.pend_row.key_p[k] = ptr::null();
         }
     }
     for c in 0..(sh.npay as usize) {
         if sh.pcls[c] == SSC_STR && !rx.pend_row.pay_null[c] && rx.pend_row.pay_len[c] > 0 {
             // SAFETY: frees copy allocated by `save_pending_row`.
-            unsafe { sift_host_free(rx.pend_row.pay_p[c].cast_mut().cast()) };
+            unsafe { sift_host_free(rx.pend_row.pay_p[c].cast_mut()) };
             rx.pend_row.pay_p[c] = ptr::null();
         }
     }
@@ -488,11 +484,9 @@ pub unsafe fn sift_rs_star_radix_load(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: pointers are valid.
-    let rx = unsafe { &mut *rx_ptr };
     // SAFETY: `sh_ptr` is valid.
-    let sh = unsafe { &*sh_ptr };
     // SAFETY: `dim_ptr` is valid.
-    let dim = unsafe { &mut *dim_ptr };
+    let (rx, sh, dim) = unsafe { (&mut *rx_ptr, &*sh_ptr, &mut *dim_ptr) };
 
     if rewind {
         // SAFETY: PG_TRY-wrapped rewind.
@@ -663,11 +657,9 @@ pub unsafe fn sift_rs_star_radix_fit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: pointers are valid.
-    let rx = unsafe { &mut *rx_ptr };
     // SAFETY: `sh_ptr` is valid.
-    let sh = unsafe { &*sh_ptr };
     // SAFETY: `dim_ptr` is valid.
-    let dim = unsafe { &mut *dim_ptr };
+    let (rx, sh, dim) = unsafe { (&mut *rx_ptr, &*sh_ptr, &mut *dim_ptr) };
     let splits = !star_period(sh.mode) && sh.nkeys > 0;
     // SAFETY: `nparts_io` is valid.
     let mut nparts = unsafe { *nparts_io };

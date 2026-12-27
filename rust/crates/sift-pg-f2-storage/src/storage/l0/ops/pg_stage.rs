@@ -253,9 +253,13 @@ pub unsafe fn sift_r3_stg_bulk_when_loading_try(
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let st = st_ptr.cast::<u8>();
-        let bulk_rows = unsafe { *st.add(STG_BULK_ROWS).cast::<u32>() };
-        let mem_bytes = unsafe { *st.add(STG_MEM_BYTES).cast::<u64>() };
-        let total_rows = unsafe { *st.add(STG_TOTAL_ROWS).cast::<u64>() };
+        let (bulk_rows, mem_bytes, total_rows) = unsafe {
+            (
+                *st.add(STG_BULK_ROWS).cast::<u32>(),
+                *st.add(STG_MEM_BYTES).cast::<u64>(),
+                *st.add(STG_TOTAL_ROWS).cast::<u64>(),
+            )
+        };
         let wm = unsafe { sift_r3_stg_work_mem_bytes() };
         if bulk_rows == 0 && mem_bytes >= wm && total_rows > 0 {
             let store = crate::f2::storage::store::store_open_impl(rel)?;
@@ -395,7 +399,7 @@ pub unsafe fn sift_r3_sf_release_rb_wide(rel: *mut HostRel, rb_raw: *mut c_void)
         }
     }
     if !ev.ext.is_null() {
-        unsafe { sift_host_free(ev.ext.cast()) };
+        unsafe { sift_host_free(ev.ext) };
     }
     // Clear wide tags/payloads on `rb` so subsequent teardown won't double-release.
     for (col, &tags) in unsafe { sift_pg_base::guard::opt_slice(rb.tag, rb.ncols.max(0) as usize) }

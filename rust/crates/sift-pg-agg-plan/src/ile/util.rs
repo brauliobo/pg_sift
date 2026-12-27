@@ -48,7 +48,7 @@ pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
         let res = (|| -> Result<*mut c_void, SiftError> {
             let b = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftGjBits>(), true)?
                 .cast::<CSiftGjBits>();
-            let mut rs: *mut c_void = ptr::null_mut();
+            let mut rs = ptr::null_mut();
             host_try(|eb| {
                 // SAFETY: `rs` and `eb` are valid writable pointers.
                 unsafe { sift_rs_gj_bits_open(&mut rs, eb) }

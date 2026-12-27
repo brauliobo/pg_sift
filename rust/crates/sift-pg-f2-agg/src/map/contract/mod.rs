@@ -92,7 +92,7 @@ unsafe fn load_enum_dict<'a>(
         off: ptr::null(),
         bytes: ptr::null(),
     };
-    let mut raw_pd: *const c_void = ptr::null();
+    let mut raw_pd = ptr::null();
     // SAFETY: `sift_pg_map_load_part_dict` is `SIFT_HOST_TRY`-wrapped.
     if !unsafe { sift_pg_map_load_part_dict(o, enum_leaf, &mut dict, &mut raw_pd, err) }
         || err_failed(err)

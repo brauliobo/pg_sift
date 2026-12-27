@@ -397,7 +397,7 @@ pub(crate) unsafe fn stored_can_open_inner(
             );
             return_on_error!(err, false);
         }
-        let mut sp: *const c_void = ptr::null();
+        let mut sp = ptr::null();
         if !b.rel.is_null() {
             sift_pg_pp_derived_op(
                 2,
@@ -472,7 +472,7 @@ pub(crate) unsafe fn stored_open_inner(
             return false;
         }
         let mut binding = CSiftDerivedBase::default();
-        let mut spec: *const CSiftPreaggIndexSpec = ptr::null();
+        let mut spec = ptr::null();
         if !stored_can_open_inner(
             heap,
             base,
@@ -620,7 +620,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                             return ptr::null_mut();
                         }
                     } else {
-                        host_free_ptr(stored.cast());
+                        host_free_ptr(stored);
                     }
                 }
             }

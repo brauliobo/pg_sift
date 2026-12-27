@@ -8,8 +8,6 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use sift_pg_core::bm25_simd::SiftGrp;
-
 use crate::eval_abi::{
     CSiftPageMatch, CSiftPlan, SIFT_TIDPROBE_NO, eval_phrases_hold, eval_tidbridge_probe_tid,
     sift_key_from_tid, sift_key_to_tid,
@@ -425,7 +423,7 @@ unsafe fn term_seek_rs(
             }
             t.gc = t.sc;
         }
-        let mut g: *const SiftGrp = ptr::null();
+        let mut g = ptr::null();
         status_ok(seg_cur_seek(
             crate::posting_api::sift_post_cursor(t.gc.cast()).cast(),
             gid,
@@ -537,7 +535,7 @@ pub(super) unsafe fn rank_unit_stg(
                 }
             }
             rank_cur_reset_ops(r.seg[s].cs.ops);
-            let mut g: *const SiftGrp = ptr::null();
+            let mut g = ptr::null();
             let mut pages = [0u64; 4];
             let mut have = rank_seek_unit_pages_rs(
                 r, s, u.gid, blk_mask, theta0, fs, bsb, &mut g, &mut pages, err,
@@ -576,7 +574,7 @@ pub(super) unsafe fn rank_unit_stg(
                 for i in 0..r.seg[s].phrase_score.len() {
                     let ps = r.seg[s].phrase_score[i];
                     r.seg[s].phrase_group[i] = if !ps.is_null() {
-                        let mut pg_out: *const SiftGrp = ptr::null();
+                        let mut pg_out = ptr::null();
                         status_ok(crate::eval_abi::eval_cur_seek_eq(
                             ps,
                             u.gid,

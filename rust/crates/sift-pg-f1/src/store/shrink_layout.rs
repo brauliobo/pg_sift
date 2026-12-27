@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
         if s.kind != SiftSegKind::Immutable as u8 {
             continue;
         }
-        let mut ext_p: *mut CSiftExtent = ptr::null_mut();
+        let mut ext_p = ptr::null_mut();
         // SAFETY: fetches extents of immutable segment under SIFT_HOST_TRY.
         let n = host_out(0i32, |output, err| unsafe {
             sift_f1s_imm_extents_try(rel, s, &mut ext_p, output, err)
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
             // SAFETY: `ext_p` holds `n` entries.
             let v = unsafe { slice::from_raw_parts(ext_p, n as usize) }.to_vec();
             // SAFETY: frees PG-allocated extent array.
-            unsafe { crate::common::pg_free(ext_p.cast::<c_void>()) };
+            unsafe { crate::common::pg_free(ext_p) };
             v
         } else {
             Vec::new()

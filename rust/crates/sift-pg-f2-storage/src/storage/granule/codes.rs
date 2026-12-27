@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/col/granule/codes.c` and `src/col/granule/point_decode.c`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
     max_val: u32,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let cc: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let cc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: arena/host-safe `sift_cc_blob_open`.
         unsafe { sift_f2d_gran_cc_blob_open_try(p, avail, nvals, output, eb) }
     })?;
@@ -162,7 +162,7 @@ unsafe fn open_dict_codes_chunk(
     c: &mut core::mem::MaybeUninit<CChunk>,
     dict: *mut CGranuleDict,
 ) -> Result<Option<(&mut CChunk, *const c_char, u32)>, sift_host::SiftError> {
-    let mut blob: *const c_char = ptr::null();
+    let mut blob = ptr::null();
     let mut blob_len = 0u32;
     let mut opened = false;
     // SAFETY: opens dict-coded chunk.
@@ -313,7 +313,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
             }
             return Ok(());
         }
-        let mut cc: *mut c_void = ptr::null_mut();
+        let mut cc = ptr::null_mut();
         let mut ceb = SiftErrBuf::zeroed();
         // SAFETY: opens cc blob.
         let cst = unsafe {
@@ -656,7 +656,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
         }
         let mut vals = vec![0i64; k.len().max(1)];
         if !k.is_empty() {
-            let mut cc: *mut c_void = ptr::null_mut();
+            let mut cc = ptr::null_mut();
             let mut ceb = SiftErrBuf::zeroed();
             // SAFETY: opens cc blob.
             let cst = unsafe {

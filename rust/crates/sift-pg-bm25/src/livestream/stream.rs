@@ -39,7 +39,7 @@ pub(super) unsafe fn work_new_rs(
 ) -> Result<*mut CStreamWork, SiftStatus> {
     // SAFETY: allocates `CStreamWork` in its own child context.
     unsafe {
-        let mut cxt: *mut c_void = ptr::null_mut();
+        let mut cxt = ptr::null_mut();
         status_ok(pg_mcxt_create(
             mcxt,
             c"sift stream work".as_ptr(),
@@ -47,7 +47,7 @@ pub(super) unsafe fn work_new_rs(
             &raw mut cxt,
             err,
         ))?;
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         let st = pg_alloc(
             cxt,
             size_of::<CStreamWork>(),
@@ -84,7 +84,7 @@ unsafe fn regrow_in<T>(
     huge: bool,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let mut nb: *mut c_void = ptr::null_mut();
+    let mut nb = ptr::null_mut();
     // SAFETY: allocates or reallocates in `cxt`.
     status_ok(unsafe {
         if (*ptr_ref).is_null() {
@@ -152,7 +152,7 @@ pub(super) unsafe fn stream_slice_add(
             let tid = *sw.tids.add(j as usize);
             let mut dl = sbdocs_dl_rs(&s.dc, e, tid, err)?;
             let mut rlen = 0u32;
-            let mut rec: *const u8 = ptr::null();
+            let mut rec = ptr::null();
             if !pr.is_null() {
                 status_ok(seg_post_pos_next(pr, &raw mut rlen, &raw mut rec, err))?;
             }
@@ -280,7 +280,7 @@ unsafe fn cur_next_grp(
     cur: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<Option<*const SiftGrp>, SiftStatus> {
-    let mut g: *const SiftGrp = ptr::null();
+    let mut g = ptr::null();
     // SAFETY: `cur` and `err` are valid.
     status_ok(unsafe { seg_cur_next(cur, &raw mut g, err) })?;
     Ok((!g.is_null()).then_some(g))
@@ -329,7 +329,7 @@ pub(super) unsafe extern "C" fn stream_term_cb(
         let s = &mut *env.s;
         let err = env.err;
         let res = (|| -> Result<(), SiftStatus> {
-            let mut pc: *mut c_void = ptr::null_mut();
+            let mut pc = ptr::null_mut();
             status_ok(seg_post_open(
                 s.seg,
                 info,
@@ -341,7 +341,7 @@ pub(super) unsafe extern "C" fn stream_term_cb(
             let mut live = *info;
             let haspos = (live.flags & SIFT_TERM_POS) != 0;
             let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
-            let mut pr: *mut c_void = ptr::null_mut();
+            let mut pr = ptr::null_mut();
             if haspos {
                 status_ok(seg_post_pos_reader(pc, (*s.w).tcxt, &raw mut pr, err))?;
             }
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
 ) -> SiftStatus {
     // SAFETY: caller provides valid pointers.
     unsafe {
-        let mut cxt: *mut c_void = ptr::null_mut();
+        let mut cxt = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
             pg_mcxt_current(),
             c"sift stream".as_ptr(),
@@ -504,7 +504,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
                         continue;
                     }
                     let mut live = [0u64; SIFT_OFFMASK_WORDS];
-                    let mut row: *const u16 = ptr::null();
+                    let mut row = ptr::null();
                     seg_page_rs(&mut *seg, &ch, p, live.as_mut_ptr(), &raw mut row, err)?;
                     if ch.dirty {
                         seg_page_live_rs(&mut *seg, &ch, p, live.as_mut_ptr(), err)?;

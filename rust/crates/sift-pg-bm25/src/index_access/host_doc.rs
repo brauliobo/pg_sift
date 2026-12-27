@@ -554,7 +554,7 @@ pub(crate) unsafe fn bm25a_unique_tsort_next_try(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ptr: *const u8 = ptr::null();
+    let mut ptr = ptr::null();
     let mut len: usize = 0;
     let st = unsafe {
         crate::index_access::host_ranges::bm25a_extract_tsort_bytea_get_try(

@@ -304,10 +304,10 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
         if !ctx.ok {
             sift_uncommitted_guard_finish(ctx.tree_guard.as_mut_ptr().cast(), false);
             if !(*out).nodes.is_null() {
-                sift_host_free((*out).nodes.cast());
+                sift_host_free((*out).nodes);
             }
             if !(*out).carried.is_null() {
-                sift_host_free((*out).carried.cast());
+                sift_host_free((*out).carried);
             }
             ptr::write_bytes(out, 0, 1);
         }
@@ -429,7 +429,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_tree_finish(
                 }
             }
         }
-        sift_host_free(leaves.cast());
+        sift_host_free(leaves);
         done
     }
 }

@@ -291,7 +291,7 @@ pub(super) unsafe fn bind_cubes(
             ctx.inner_spec
         };
         return_on_error!(err, false);
-        let mut implied: *mut c_void = ptr::null_mut();
+        let mut implied = ptr::null_mut();
         if !stored.is_null() {
             let _ = sift_r3_rs_preagg_stored_implied_preds(
                 stored.cast::<c_void>(),

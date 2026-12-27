@@ -185,7 +185,7 @@ pub fn cover_ext(
             out[1] = k;
         }
         111 => {
-            let mut why: *const c_char = ptr::null();
+            let mut why = ptr::null();
             out[0] = p2u(unsafe { sift_agg_scope_match_two_paths(u2p(a), u2p(b), true, &mut why) });
         }
         112 => {

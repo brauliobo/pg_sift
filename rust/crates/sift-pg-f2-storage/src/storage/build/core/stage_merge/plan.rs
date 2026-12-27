@@ -591,7 +591,7 @@ pub unsafe fn sift_r3_f2_stage_merge_serial(
             close_reduce(&mut st.reduce, false, 0);
             Ok(())
         })();
-        scope_free(order.cast());
+        scope_free(order);
         res
     })
 }

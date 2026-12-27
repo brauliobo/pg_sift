@@ -374,13 +374,13 @@ pub(crate) unsafe fn bind_wbuf_rs(
             }
             let entry = eval_dir_seg(dir, *p.wbufno.add(wi));
             let use_filter = !(fields && !eval_wbuf_has_field_totals(entry));
-            let mut reader: *mut c_void = ptr::null_mut();
+            let mut reader = ptr::null_mut();
             status_ok(eval_wbuf_open(
                 index,
                 entry,
                 p.mcxt,
                 if use_filter { Some(filter_cb) } else { None },
-                (p as *mut CSiftPlan).cast(),
+                core::ptr::from_mut(p).cast(),
                 &raw mut reader,
                 err,
             ))?;
@@ -559,7 +559,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                         let sz = size_of::<CWbufTfs>()
                             + nf * size_of::<u16>()
                             + nt * (size_of::<i32>() + 1);
-                        let mut raw_t: *mut c_void = ptr::null_mut();
+                        let mut raw_t = ptr::null_mut();
                         status_ok(pg_alloc(p.mcxt, sz, false, false, &raw mut raw_t, err))?;
                         let r = raw_t.cast::<CWbufTfs>();
                         let leaf_dst = r.add(1).cast::<i32>();
@@ -624,14 +624,14 @@ pub(crate) unsafe fn bind_wbuf_rs(
                 } else {
                     hits[k - 1].needs_heap |= hits[j].needs_heap;
                     if !hits[j].tfs.is_null() {
-                        pg_pfree(hits[j].tfs.cast());
+                        pg_pfree(hits[j].tfs);
                     }
                 }
             }
             hits.truncate(k);
         }
         if !hits.is_empty() {
-            let mut raw_h: *mut c_void = ptr::null_mut();
+            let mut raw_h = ptr::null_mut();
             status_ok(pg_alloc(
                 p.mcxt,
                 hits.len() * size_of::<CWbufHit>(),
@@ -671,7 +671,7 @@ pub(crate) unsafe fn import_wbuf_rs(
         p.wbuf_fdocs = h.wbuf_fdocs;
         p.wbuf_fsum = h.wbuf_fsum;
         p.nmhit = h.nmhit;
-        let mut raw_h: *mut c_void = ptr::null_mut();
+        let mut raw_h = ptr::null_mut();
         status_ok(pg_alloc(
             p.mcxt,
             (h.nmhit.max(1) as usize) * size_of::<CWbufHit>(),

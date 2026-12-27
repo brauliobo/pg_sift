@@ -414,7 +414,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
             (*rspec).vqual = ranges;
             (*rspec).vqual_prune_n = pg_list_len(ranges);
             let ok = sift_agg_preagg_elem_bind_init(eb, rspec.cast(), o, rdim, range_leaf, npred);
-            host_free_ptr(rspec.cast());
+            host_free_ptr(rspec);
             if ok && !absent.is_null() && !(*eb).vq.is_null() {
                 (*(*eb).vq).absent_zones = absent;
             }

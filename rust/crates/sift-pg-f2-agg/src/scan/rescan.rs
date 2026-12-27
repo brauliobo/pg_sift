@@ -702,11 +702,15 @@ unsafe fn fill_granule(
             break;
         }
         // SAFETY: `vals` is a flat `[nleaf * nu]` array.
-        let iv = unsafe { slice::from_raw_parts(vals.add(i * nu), nu) };
         // SAFETY: `nulls` is a flat `[nleaf * nu]` array.
-        let nl = unsafe { slice::from_raw_parts(nulls.add(i * nu), nu) };
         // SAFETY: `i < nleaf`.
-        let rc = unsafe { &mut *gr.col.add(i) };
+        let (iv, nl, rc) = unsafe {
+            (
+                slice::from_raw_parts(vals.add(i * nu), nu),
+                slice::from_raw_parts(nulls.add(i * nu), nu),
+                &mut *gr.col.add(i),
+            )
+        };
         // SAFETY: packs column `i` into `cx`.
         ok = unsafe { col_keep(cx, rc, iv, nl) };
     }
@@ -768,8 +772,7 @@ pub(crate) unsafe fn rescan_granule_impl(
                 wr_off(pin, OFF_PIN_RESCAN, rp_raw);
             }
         }
-        let uncached = unsafe { rd_off::<bool>(pin, OFF_PIN_UNCACHED) };
-        let rp = unsafe { &mut *rp_raw };
+        let (uncached, rp) = unsafe { (rd_off::<bool>(pin, OFF_PIN_UNCACHED), &mut *rp_raw) };
         // SAFETY: selects matching slot or LRU victim in `rp`.
         let (slot_idx, found) = unsafe { slot_for(rp, g, sc.leaves) };
         let mut kept = true;

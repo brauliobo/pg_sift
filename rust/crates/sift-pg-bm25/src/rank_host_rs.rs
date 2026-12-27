@@ -83,7 +83,7 @@ pub(crate) unsafe fn rank_post_block_tf(
     unsafe {
         sift_post_block_tf(pc.cast(), rank, cnt, dst);
         if pg_block_tf_check_on() {
-            let mut raw: *mut c_void = ptr::null_mut();
+            let mut raw = ptr::null_mut();
             crate::try_status!(pg_alloc(
                 pg_mcxt_current(),
                 (total_n as usize) + SIFT_KERN_PAD,

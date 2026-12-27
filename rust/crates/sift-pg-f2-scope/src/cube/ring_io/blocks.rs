@@ -4,7 +4,7 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
     if b.loaded {
         return Ok(true);
     }
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     // SAFETY: creates child MemoryContext via `SIFT_HOST_TRY`.
     let st = unsafe {
         sift_f2a_allocset_create(
@@ -248,7 +248,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         Err(st) => {
             // SAFETY: frees `b_ptr` and clears reader on error.
             unsafe {
-                pfree(b_ptr.cast::<c_void>());
+                pfree(b_ptr);
                 let mut cleared = new_sec;
                 cleared.read = ptr::null();
                 cleared.arg = ptr::null_mut();
@@ -260,7 +260,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
     if !ok {
         // SAFETY: frees `b_ptr` and clears reader.
         unsafe {
-            pfree(b_ptr.cast::<c_void>());
+            pfree(b_ptr);
             let mut cleared = new_sec;
             cleared.read = ptr::null();
             cleared.arg = ptr::null_mut();
@@ -375,9 +375,12 @@ unsafe fn topk_copy_all(
     }
     for i in 0..b.count {
         // SAFETY: `i + 1 <= b.count`.
-        let off = unsafe { (*b.fences.add(i as usize)).raw_off };
-        // SAFETY: `i + 1 <= b.count`.
-        let next = unsafe { (*b.fences.add(i as usize + 1)).raw_off };
+        let (off, next) = unsafe {
+            (
+                (*b.fences.add(i as usize)).raw_off,
+                (*b.fences.add(i as usize + 1)).raw_off,
+            )
+        };
         let len = next - off;
         if len == 0 {
             continue;

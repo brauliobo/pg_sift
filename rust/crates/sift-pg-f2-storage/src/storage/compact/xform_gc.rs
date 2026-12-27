@@ -87,7 +87,7 @@ use crate::f2::storage::compact::exec_core::pg_leaves::sift_f2c_manifest_commit_
 fn free_raw_opt(p: *mut u8) {
     if !p.is_null() {
         // SAFETY: frees PG-allocated raw buffer.
-        unsafe { pg_free(p.cast()) };
+        unsafe { pg_free(p) };
     }
 }
 
@@ -145,7 +145,7 @@ fn part_blocks_vec(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
     // SAFETY: `ptr_ext` holds `n` `CExtent` entries.
     let v = unsafe { opt_slice(ptr_ext, n as usize) }.to_vec();
     // SAFETY: frees temporary PG allocation.
-    unsafe { pg_free(ptr_ext.cast()) };
+    unsafe { pg_free(ptr_ext) };
     Ok(v)
 }
 
@@ -169,9 +169,13 @@ fn part_blocks_inner(
         return Err(e);
     }
     // SAFETY: `rv.dir` and `krv.dir` hold declared counts.
-    let rdir = unsafe { opt_slice(rv.dir, rv.dir_hdr.ndir as usize) };
     // SAFETY: `krv.dir` holds `krv.dir_hdr.ndir` entries.
-    let kdir = unsafe { opt_slice(krv.dir, krv.dir_hdr.ndir as usize) };
+    let (rdir, kdir) = unsafe {
+        (
+            opt_slice(rv.dir, rv.dir_hdr.ndir as usize),
+            opt_slice(krv.dir, krv.dir_hdr.ndir as usize),
+        )
+    };
     let diff: Vec<CSiftTransformDirEntry> = rdir
         .iter()
         .copied()
@@ -316,9 +320,13 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
             if ns.n > 0 && !ns.used.is_null() && !ns.key.is_null() {
                 let slots = (ns.mask as usize).saturating_add(1);
                 // SAFETY: `used` holds `(slots + 63) / 64` words; `key` holds `slots` u64s.
-                let used = unsafe { opt_slice(ns.used, slots.div_ceil(64)) };
                 // SAFETY: `key` holds `slots` u64s.
-                let keys = unsafe { opt_slice(ns.key, slots) };
+                let (used, keys) = unsafe {
+                    (
+                        opt_slice(ns.used, slots.div_ceil(64)),
+                        opt_slice(ns.key, slots),
+                    )
+                };
                 named_keys.reserve(ns.n as usize);
                 for (i, &k) in keys.iter().enumerate() {
                     if ((used[i >> 6] >> (i & 63)) & 1) != 0 {
@@ -565,7 +573,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         unsafe { pg_try(move || sift_f2c_manifest_commit_scope(rel, nr_p, or_p, rel_ext, nrel_i)) };
     if !rel_ext.is_null() {
         // SAFETY: frees temporary release extent array.
-        unsafe { pg_free(rel_ext.cast()) };
+        unsafe { pg_free(rel_ext) };
     }
     let applied = match commit_res {
         Ok(a) => a,

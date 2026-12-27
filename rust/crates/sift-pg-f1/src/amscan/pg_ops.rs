@@ -130,7 +130,7 @@ pub(super) unsafe fn col_rel_scan_info(
     ),
     SiftError,
 > {
-    let mut r = pg_leaf!(RootOptions; i32s_0: 4, p0: index.cast());
+    let mut r = pg_leaf!(RootOptions; i32s_0: 4, p0: index);
     // SAFETY: calls `sift_col_rel` under `SIFT_HOST_TRY` in `f1_pg_root_hooks.c`.
     unsafe { r.try_call()? };
     Ok((
@@ -298,10 +298,10 @@ pub(super) unsafe fn fetch_heap_tuple(
         if so.fetch.is_null() {
             let old = mcxt_switch(so.cxt);
             let res = (|| -> Result<(), SiftError> {
-                let mut rf = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap.cast());
+                let mut rf = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap);
                 rf.try_call()?;
                 so.fetch = rf.p1;
-                let mut rs = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap.cast(), b1: true);
+                let mut rs = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap, b1: true);
                 rs.try_call()?;
                 so.slot = rs.p1;
                 Ok(())

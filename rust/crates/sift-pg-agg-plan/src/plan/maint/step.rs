@@ -665,9 +665,8 @@ pub unsafe fn sift_rs_maint_switch_segments(
     let old_n = nold.max(0) as usize;
     let more_n = nmore.max(0) as usize;
     // SAFETY: `segs` has `cur_n` readable elements; `old_gens` has `old_n` readable elements.
-    let cur = unsafe { opt_slice(segs, cur_n) };
     // SAFETY: `old_gens` has `old_n` readable elements.
-    let old = unsafe { opt_slice(old_gens, old_n) };
+    let (cur, old) = unsafe { (opt_slice(segs, cur_n), opt_slice(old_gens, old_n)) };
     let mut new_vec = Vec::with_capacity(usize::from(!neu.is_null()) + more_n);
     if !neu.is_null() {
         // SAFETY: `neu` points to one valid `CSiftSegEntry`.

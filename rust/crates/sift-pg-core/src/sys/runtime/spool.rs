@@ -684,10 +684,10 @@ pub unsafe extern "C" fn sift_spool_close(sp: *mut c_void) {
             if !(*sp_t).pool.is_null() {
                 (*(*sp_t).pool).used -= (*sp_t).cap;
             }
-            sift_host_free((*sp_t).buf.cast());
+            sift_host_free((*sp_t).buf);
         }
         if !(*sp_t).name.is_null() {
-            sift_host_free((*sp_t).name.cast());
+            sift_host_free((*sp_t).name);
         }
         sift_host_free(sp);
     }

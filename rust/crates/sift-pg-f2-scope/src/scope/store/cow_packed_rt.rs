@@ -103,11 +103,11 @@ impl PackedOut {
         self.bytes.clear();
         self.bytes.shrink_to_fit();
         if !self.spans.is_null() {
-            unsafe { sift_host_free(self.spans.cast()) };
+            unsafe { sift_host_free(self.spans) };
             self.spans = ptr::null_mut();
         }
         if !self.span_borrowed.is_null() {
-            unsafe { sift_host_free(self.span_borrowed.cast()) };
+            unsafe { sift_host_free(self.span_borrowed) };
             self.span_borrowed = ptr::null_mut();
         }
     }
@@ -131,7 +131,7 @@ pub(crate) unsafe extern "C" fn pmark_cb(arg: *mut c_void, mut off: u64, mut len
                     let nb = sift_host_alloc(o.mcxt.cast(), ptr::null_mut(), b_sz, 0, false, eb)
                         .cast::<u64>();
                     if nb.is_null() {
-                        sift_host_free(ns.cast());
+                        sift_host_free(ns);
                         return SiftStatus::ErrOom;
                     }
                     if o.nspans > 0 {
@@ -139,10 +139,10 @@ pub(crate) unsafe extern "C" fn pmark_cb(arg: *mut c_void, mut off: u64, mut len
                         ptr::copy_nonoverlapping(o.span_borrowed, nb, o.nspans as usize);
                     }
                     if !o.spans.is_null() {
-                        sift_host_free(o.spans.cast());
+                        sift_host_free(o.spans);
                     }
                     if !o.span_borrowed.is_null() {
-                        sift_host_free(o.span_borrowed.cast());
+                        sift_host_free(o.span_borrowed);
                     }
                     o.spans = ns;
                     o.span_borrowed = nb;
@@ -381,8 +381,7 @@ pub(crate) unsafe fn read_root_hdr(
     out: *mut *mut CScopeChunkExtent,
     err: *mut SiftErrBuf,
 ) -> Result<RootHdr, SiftStatus> {
-    let part = unsafe { &*part_ptr.cast::<CSiftPart>() };
-    let se = unsafe { &*sec };
+    let (part, se) = unsafe { (&*part_ptr.cast::<CSiftPart>(), &*sec) };
     if se.len < size_of::<RootHdr>() as u64 {
         return Err(unsafe {
             sift_pg_seg_corrupt(
@@ -450,11 +449,11 @@ pub(crate) unsafe fn read_root_hdr(
         )
     };
     if st != SiftStatus::Ok {
-        unsafe { sift_host_free(ex.cast()) };
+        unsafe { sift_host_free(ex) };
         return Err(st);
     }
     if unsafe { sift_rs_f2b_cow_root_crc(h.owner_gen, h.first_gen, ex, h.nextents) } != h.crc {
-        unsafe { sift_host_free(ex.cast()) };
+        unsafe { sift_host_free(ex) };
         return Err(unsafe {
             sift_pg_seg_corrupt(
                 rel,
@@ -582,7 +581,7 @@ unsafe fn store_extent(
                 err,
             )
         };
-        let mut pt: *mut c_void = ptr::null_mut();
+        let mut pt = ptr::null_mut();
         let st = if st == SiftStatus::Ok {
             unsafe { sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut pt, err) }
         } else {
@@ -916,7 +915,7 @@ pub(crate) unsafe fn write_root_object(
     #[cfg(feature = "testing")]
     {
         unsafe { sift_pg_chunk_stats_add(12, sec_len) };
-        let mut op: *mut c_void = ptr::null_mut();
+        let mut op = ptr::null_mut();
         if unsafe { sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut op, err) }
             == SiftStatus::Ok
         {

@@ -108,8 +108,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_possible(
     st_ptr: *const c_void,
     c_ptr: *const c_void,
 ) -> bool {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    let c = unsafe { &*c_ptr.cast::<CScopeCfgFull>() };
+    let (st, c) = unsafe { (&*st_ptr.cast::<CF2Store>(), &*c_ptr.cast::<CScopeCfgFull>()) };
     if st.spec.parent.is_null() || usize::from(c.shape.nmeas) == SIFT_SCOPE_MEAS_CAP {
         return false;
     }
@@ -129,8 +128,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_reads(
     c_ptr: *const c_void,
     lf: i32,
 ) -> bool {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    let c = unsafe { &*c_ptr.cast::<CScopeCfgFull>() };
+    let (st, c) = unsafe { (&*st_ptr.cast::<CF2Store>(), &*c_ptr.cast::<CScopeCfgFull>()) };
     if st.spec.parent.is_null() || usize::from(c.shape.nmeas) == SIFT_SCOPE_MEAS_CAP {
         return false;
     }
@@ -152,10 +150,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind_from(
     st_ptr: *const CF2Store,
     fr: i32,
 ) {
-    let c = unsafe { &mut *c_ptr };
-    let st = unsafe { &*st_ptr };
-    let ms = unsafe { &*c.map_meas };
-    let cols = unsafe { (*st.schema).cols };
+    let (c, st) = unsafe { (&mut *c_ptr, &*st_ptr) };
+    let (ms, cols) = unsafe { (&*c.map_meas, (*st.schema).cols) };
     for i in (fr.max(0) as usize)..usize::from(ms.n) {
         let m = &ms.entry[i];
         let sl = usize::from(m.slot);
@@ -187,9 +183,13 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind(
     st_ptr: *const c_void,
     ms_ptr: *const c_void,
 ) -> bool {
-    let c = unsafe { &*c_ptr.cast::<CScopeCfgFull>() };
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    let ms = unsafe { &*ms_ptr.cast::<CScopeMapMeasures>() };
+    let (c, st, ms) = unsafe {
+        (
+            &*c_ptr.cast::<CScopeCfgFull>(),
+            &*st_ptr.cast::<CF2Store>(),
+            &*ms_ptr.cast::<CScopeMapMeasures>(),
+        )
+    };
     if ms.n == 0 {
         return true;
     }
@@ -269,9 +269,13 @@ pub(crate) unsafe fn finalize_pick(
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
 ) {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    let c = unsafe { &*c_ptr.cast::<CScopeCfgFull>() };
-    let ms = unsafe { &mut *ms_ptr.cast::<CScopeMapMeasures>() };
+    let (st, c, ms) = unsafe {
+        (
+            &*st_ptr.cast::<CF2Store>(),
+            &*c_ptr.cast::<CScopeCfgFull>(),
+            &mut *ms_ptr.cast::<CScopeMapMeasures>(),
+        )
+    };
     let nl = st.ncols.max(1) as usize;
     let mut hcut = vec![false; nl];
     let mut cuts = vec![[0.0f64; 2]; nl];
@@ -336,13 +340,12 @@ pub(crate) unsafe fn for_each_map_granule(
     err: *mut SiftErrBuf,
     mut body: impl FnMut(u32, &[bool], *mut SiftErrBuf) -> Result<bool, SiftStatus>,
 ) -> Result<bool, SiftStatus> {
-    let s = unsafe { &*s_ptr };
-    let part = unsafe { &*part_ptr };
+    let (s, part) = unsafe { (&*s_ptr, &*part_ptr) };
     let mut want = vec![false; usize::from(part.hdr.ncols).max(1)];
     want[pr as usize] = true;
     want[k as usize] = true;
     let parent_cx = sift_host_current_mcxt();
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     crate::check_status(unsafe {
         sift_pg_mcxt_create(parent_cx.cast(), cx_name, false, &mut cx, err)
     })?;
@@ -394,7 +397,7 @@ pub(crate) unsafe fn scan_map_granules(
             err,
             |g, want, eb| {
                 let mut ne = 0u32;
-                let mut ks: *mut CSiftStrCell = ptr::null_mut();
+                let mut ks = ptr::null_mut();
                 crate::check_status(sift_f2b_hook_mm_granule_elems(
                     rel,
                     part_ptr,

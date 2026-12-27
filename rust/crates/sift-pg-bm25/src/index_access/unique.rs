@@ -36,8 +36,7 @@ use crate::planner_maintenance::exports::{sift_wbuf_close, sift_wbuf_next, sift_
 use crate::seg_abi::CSiftSegment;
 
 unsafe extern "C" fn unique_bloom_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
-    let words = unsafe { opt_slice(bloom, nwords.max(0) as usize) };
-    let h = unsafe { *arg.cast::<u32>() };
+    let (words, h) = unsafe { (opt_slice(bloom, nwords.max(0) as usize), *arg.cast::<u32>()) };
     sift_bm25::wbuf_codec::wbuf_bloom_has(words, h)
 }
 
@@ -142,8 +141,7 @@ fn scan_wbuf_candidates(
                 continue;
             }
             let n = doc.nterms as usize;
-            let hs = unsafe { opt_slice(doc.hash, n) };
-            let ls = unsafe { opt_slice(doc.len, n) };
+            let (hs, ls) = unsafe { (opt_slice(doc.hash, n), opt_slice(doc.len, n)) };
             let total: usize = ls.iter().map(|&l| usize::from(l)).sum();
             let ts = unsafe { opt_slice(doc.terms, total) };
             if sift_bm25::mig_heavy::unique::doc_has_term(hs, ls, ts, hash, term) {

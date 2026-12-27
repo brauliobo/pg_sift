@@ -36,9 +36,13 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     'body: {
-        let b_ptr = unsafe { rd_off::<*const CSiftF2Bound>(s, OFF_S_BOUND) };
-        let sl_arr = unsafe { rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES) };
-        let bsl = unsafe { rd_off::<c_int>(s, OFF_S_BOUND_SINK_LEAF) };
+        let (b_ptr, sl_arr, bsl) = unsafe {
+            (
+                rd_off::<*const CSiftF2Bound>(s, OFF_S_BOUND),
+                rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES),
+                rd_off::<c_int>(s, OFF_S_BOUND_SINK_LEAF),
+            )
+        };
         let bleaf = if sl_arr.is_null() {
             -1
         } else {

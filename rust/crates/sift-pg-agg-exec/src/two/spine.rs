@@ -509,9 +509,7 @@ pub unsafe fn two_outer_parallel_safe(
     if !inputs_safe {
         return Ok(false);
     }
-    for d in 0..t.ndims {
-        // SAFETY: `t.dim` covers `t.ndims`.
-        let dm = unsafe { &*t.dim.add(d as usize) };
+    for dm in unsafe { sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) } {
         let nops = list_len(dm.ops);
         for k in 0..nops {
             let op = list_nth_oid(dm.ops, k);

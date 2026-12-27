@@ -246,7 +246,7 @@ pub(crate) unsafe fn lane_extents_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut blks: *mut u32 = ptr::null_mut();
+    let mut blks = ptr::null_mut();
     let mut nb = 0;
     crate::try_status!(unsafe {
         sift_rs_f1_lane_blocks(index, entry.cast(), &mut nb, &mut blks, err)

@@ -239,14 +239,14 @@ pub(crate) unsafe fn derived_retain_superseded(
                 append_record(build, br, true);
             }
             if !cur_gens.is_null() {
-                sift_host_free(cur_gens.cast());
+                sift_host_free(cur_gens);
             }
             if !prev_gens.is_null() {
-                sift_host_free(prev_gens.cast());
+                sift_host_free(prev_gens);
             }
-            sift_host_free(ret_gens.cast());
+            sift_host_free(ret_gens);
             if !indices.is_null() {
-                sift_host_free(indices.cast());
+                sift_host_free(indices);
             }
             sift_host_derived_u64set_free(retain);
             return;

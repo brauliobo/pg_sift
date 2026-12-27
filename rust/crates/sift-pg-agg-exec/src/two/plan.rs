@@ -39,9 +39,7 @@ unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void
         return Ok(ptr::null_mut());
     }
     let mut dims: *mut c_void = ptr::null_mut();
-    for d in 0..t.ndims {
-        // SAFETY: `t.dim` covers `t.ndims`.
-        let dm = unsafe { &*t.dim.add(d as usize) };
+    for dm in unsafe { sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) } {
         let mut il: *mut c_void = ptr::null_mut();
         let mut m = -1;
         loop {
@@ -96,8 +94,8 @@ unsafe fn build_two_path(
     for i in 0..t.narms {
         // SAFETY: `t.arm` covers `t.narms`.
         let arm = unsafe { &*t.arm.add(i as usize) };
-        let mut group: *const c_void = ptr::null();
-        let mut ispec: *mut CSiftAggSpec = ptr::null_mut();
+        let mut group = ptr::null();
+        let mut ispec = ptr::null_mut();
         let read =
             unsafe { two_arm_read_inner(arm.path, !arm.id.is_null(), &mut group, &mut ispec, eb) }?;
         let mut arm_fold = 0.0f64;
@@ -173,9 +171,7 @@ unsafe fn build_two_path(
         }
     }
     let mut dim_entries = Vec::with_capacity(t.ndims.max(0) as usize);
-    for d in 0..t.ndims {
-        // SAFETY: `t.dim` covers `t.ndims`.
-        let dm = unsafe { &*t.dim.add(d as usize) };
+    for dm in unsafe { sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) } {
         let mut dio = CTgvIo::default().integers(&[31]).ptrs((dm.path,));
         unsafe { two_call(TWO_OP_PLAN, &mut dio, eb) }?;
         dim_entries.push(TwoDimCostEntry {
@@ -261,7 +257,7 @@ unsafe fn build_two_path(
             &mut (*t.spec).groups_est,
         );
     }
-    let mut arm_id_attnos: *mut c_void = ptr::null_mut();
+    let mut arm_id_attnos = ptr::null_mut();
     let disjoint = unsafe { two_disjoint_arms(t, &mut arm_id_attnos, eb) }?;
     let single_id = if t.narms == 1 {
         list_nth_i32(arm_id_attnos, 0)

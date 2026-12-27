@@ -211,7 +211,7 @@ fn build_run(
         sift_pg_base::pg::check_interrupts()?;
         let start = items.len();
         let next = read_data(rel, part_id, ver, cur.prev, cur.left, page)?;
-        let mut recs: *mut CPointRecInfo = ptr::null_mut();
+        let mut recs = ptr::null_mut();
         let mut n = 0u32;
         {
             // SAFETY: extracts postings from `page` inside `SIFT_HOST_TRY`.
@@ -259,7 +259,7 @@ fn build_run(
                 last_row = rh;
             }
             // SAFETY: frees host-allocated buffer.
-            unsafe { crate::c_host::sift_host_free(recs.cast()) };
+            unsafe { crate::c_host::sift_host_free(recs) };
         }
         if overflow {
             break 'outer;
@@ -450,8 +450,8 @@ pub unsafe fn sift_rs_col_delta_point(
         let mut cov = tvi.cd_cov;
         let mut ncov = tvi.ncd_cov;
         let mut cov_complete = tvi.cd_cov_complete;
-        let mut owned_ent: *mut CSiftColDeltaDirEntry = ptr::null_mut();
-        let mut owned_cov: *mut CSiftCdCoverage = ptr::null_mut();
+        let mut owned_ent = ptr::null_mut();
+        let mut owned_cov = ptr::null_mut();
         let nent = c_int::from(tvi.anchor.npages);
         let mut handled = false;
 
@@ -476,8 +476,8 @@ pub unsafe fn sift_rs_col_delta_point(
             fn drop(&mut self) {
                 // SAFETY: frees temporary PG allocations.
                 unsafe {
-                    crate::c_host::sift_host_free(self.0.cast());
-                    crate::c_host::sift_host_free(self.1.cast());
+                    crate::c_host::sift_host_free(self.0);
+                    crate::c_host::sift_host_free(self.1);
                 }
             }
         }

@@ -569,7 +569,7 @@ pub unsafe extern "C" fn sift_gspill_iter_begin(
 
 pub fn gspill_iter_next_res(it: *mut c_void) -> Result<*const CSiftSaltedHT, SiftError> {
     let old = unsafe { sift_r3_mcxt_switch(gspill_iter_cxt_inner(it)) };
-    let mut out: *const CSiftSaltedHT = ptr::null();
+    let mut out = ptr::null();
     let res = crate::guard::host_try(|eb| unsafe { gspill_iter_next_inner(it, &mut out, eb) });
     unsafe { sift_r3_mcxt_switch(old) };
     res?;

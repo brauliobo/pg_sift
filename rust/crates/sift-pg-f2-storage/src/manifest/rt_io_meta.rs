@@ -105,8 +105,7 @@ pub unsafe extern "C" fn sift_rs_ios_next_block_cb(
     ios_raw: *mut c_void,
     meta: *mut CSiftIoBufMeta,
 ) -> u32 {
-    let ios = unsafe { &mut *ios_raw.cast::<CSiftExtentReadStream>() };
-    let m = unsafe { &mut *meta };
+    let (ios, m) = unsafe { (&mut *ios_raw.cast::<CSiftExtentReadStream>(), &mut *meta) };
     let ok = if !ios.reqs.is_null() {
         unsafe {
             sift_rs_ios_next_req(
@@ -147,7 +146,7 @@ fn ios_begin_stream(
     ios.paced = paced;
     ios.bas = ptr::null_mut();
     ios.stream = ptr::null_mut();
-    let ios_ptr = (ios as *mut CSiftExtentReadStream).cast::<c_void>();
+    let ios_ptr = core::ptr::from_mut(ios).cast::<c_void>();
     unsafe {
         sift_f2r_pg_ios_open_stream_try(ios.rel, fk, sk, ios_ptr, &mut ios.bas, &mut ios.stream)
     }
@@ -235,9 +234,7 @@ fn ios_next_inner(
             return Ok(INVALID_BUFFER);
         }
     } else {
-        let blk = unsafe {
-            sift_rs_ios_next_block_cb((ios as *mut CSiftExtentReadStream).cast(), &mut m)
-        };
+        let blk = unsafe { sift_rs_ios_next_block_cb(core::ptr::from_mut(ios).cast(), &mut m) };
         if blk == INVALID_BLOCK_NUMBER {
             return Ok(INVALID_BUFFER);
         }

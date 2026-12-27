@@ -31,7 +31,7 @@ impl GraceJoin {
         let mut old = core::mem::take(&mut self.tab);
         if !old.head.is_null() {
             // SAFETY: frees old head table immediately.
-            unsafe { sift_host_free(old.head.cast()) };
+            unsafe { sift_host_free(old.head) };
             old.head = ptr::null_mut();
             old.hcap = 0;
         }
@@ -62,9 +62,8 @@ impl GraceJoin {
         if keep != GJ_NO_PART {
             let mut kept = 0u32;
             let mut kept_bytes = 0u64;
-            for i in 0..old.nrows {
-                // SAFETY: `i < old.nrows`.
-                let r = unsafe { &*old.rows.add(i as usize) };
+            for r in unsafe { sift_pg_base::guard::opt_slice(old.rows, old.nrows.max(0) as usize) }
+            {
                 if spill_part_of(r.hash, nparts) == keep {
                     kept += 1;
                     kept_bytes +=

@@ -66,11 +66,11 @@ unsafe fn input_add(
     Phase::InputAdd.visit();
     if part.d.ngranules == 0 {
         let old = unsafe { sift_pg_mcxt_switch(scan.cx) };
-        let mut pt: *mut c_void = ptr::null_mut();
+        let mut pt = ptr::null_mut();
         let st = unsafe {
             sift_pg_part_open_desc(
                 scan.rel,
-                (d as *const CSiftPartDesc).cast(),
+                core::ptr::from_ref(d).cast(),
                 part_id as u32,
                 &mut pt,
                 err,
@@ -353,8 +353,7 @@ pub(crate) unsafe fn sift_f2b_hook_capture_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     Phase::Capture.visit();
-    let scan = unsafe { &mut *scan_ptr };
-    let mr = unsafe { &*mr_ptr };
+    let (scan, mr) = unsafe { (&mut *scan_ptr, &*mr_ptr) };
     let inp = unsafe {
         crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeInput>(), true, err)
     }
@@ -448,8 +447,8 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
     };
     let old = unsafe { sift_pg_mcxt_switch(s.cx) };
     s.index = i;
-    let mut part: *mut c_void = ptr::null_mut();
-    let mut sl_ptr: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
+    let mut sl_ptr = ptr::null_mut();
     let mut st = unsafe {
         sift_pg_scan_parts_new(
             s.rel, s.store, s.heap, s.cfg, s.snap, s.pm, 1, &mut part, err,
@@ -538,7 +537,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             sift_f2b_hook_cursor_find_run(scan_ptr.cast(), first, &mut i, err)
         });
     }
-    let mut sp: *mut c_void = ptr::null_mut();
+    let mut sp = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_scan_sibling_preagg_open(
             scan.heap, scan.rel, scan.store, scan.cfg, excl_leaf, &mut sp, err,
@@ -552,7 +551,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
     let mut status = SiftStatus::Ok;
     let mut g = first;
     while g < end && status == SiftStatus::Ok {
-        let mut p_ptr: *mut c_void = ptr::null_mut();
+        let mut p_ptr = ptr::null_mut();
         status = unsafe { sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr, err) };
         if status != SiftStatus::Ok {
             break;

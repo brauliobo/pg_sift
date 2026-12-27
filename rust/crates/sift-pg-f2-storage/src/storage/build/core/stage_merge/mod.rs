@@ -15,7 +15,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_buffile_create_temp, sift_host_limit_get, sift_host_realloc};
-use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::commit::{
@@ -62,7 +62,7 @@ use crate::f2::storage::common::{
     corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
 };
 use crate::f2::storage::granule::enc::sb_init;
-use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, sift_r3_rb_ctx_delete};
+use crate::f2::storage::l0::rowbuf::{CPartSpec, sift_r3_rb_ctx_delete};
 
 use crate::f2::storage::build::core::build::run_status;
 
@@ -119,7 +119,7 @@ unsafe fn open_batch_cursors(
         for (i, cursor_slot) in cursors.iter_mut().enumerate().take(k as usize) {
             let s = &*batch.add(i);
             let mut mem_base: *const c_void = ptr::null();
-            let mut sf: *mut c_void = ptr::null_mut();
+            let mut sf = ptr::null_mut();
             let mut owns_file = false;
 
             if s.in_spill {
@@ -204,7 +204,7 @@ unsafe fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError>
         if sw.is_null() {
             return Ok(());
         }
-        let mut ended: *const CPendDelRec = ptr::null();
+        let mut ended = ptr::null();
         let nended: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
             sift_r3_part_stream_finish(sw, &mut ended, output, &mut es.desc, eb)
         })?;
@@ -327,7 +327,7 @@ unsafe fn stage_merge_batch(
             cursor: 0,
             pad: 0,
         };
-        let mut dst_rb: *mut CRowBuf = ptr::null_mut();
+        let mut dst_rb = ptr::null_mut();
         let mut dels: *mut CSliceStageDel = ptr::null_mut();
         let mut ndels: c_int = 0;
         let mut dels_cap: c_int = 0;

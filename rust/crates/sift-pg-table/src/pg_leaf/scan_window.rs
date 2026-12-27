@@ -310,7 +310,7 @@ fn sc_list_units(
                 c.span = 0;
             }
             if !sp.items.is_null() && sp.items != sp.local.as_mut_ptr() {
-                unsafe { sift_host_free(sp.items.cast()) };
+                unsafe { sift_host_free(sp.items) };
             }
         }
         Ok(w.n != 0)
@@ -415,7 +415,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         return Ok(false);
     }
     if !s.prune.is_null() {
-        let mut gm: *const c_void = ptr::null();
+        let mut gm = ptr::null();
         unsafe {
             sift_rs_col_delta_scan_granule(
                 s.delta.cast(),
@@ -549,7 +549,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         }?;
     }
     if n > 0 && s.has_range {
-        let mut tids: *const u64 = ptr::null();
+        let mut tids = ptr::null();
         unsafe { sift_r3_gbuf_tids(s.gb.cast(), &mut tids) }?;
         // SAFETY: `tids` covers the input range.
         for (r, &t) in unsafe { sift_pg_base::guard::opt_slice(tids, usize::from(nrows)) }
@@ -613,7 +613,7 @@ pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
                         par.image.as_mut_ptr(),
                         BLCKSZ,
                     );
-                    sift_host_free(par.cursor.source.image.cast());
+                    sift_host_free(par.cursor.source.image);
                 }
                 par.cursor.source.image = ptr::null_mut();
             }

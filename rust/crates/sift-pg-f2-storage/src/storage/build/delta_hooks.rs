@@ -13,7 +13,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
-    CExtent, CGranuleDesc, SEC_PREAGG, SEC_ZONES, pg_alloc, pg_free, sift_f2d_fsm_release_try,
+    CExtent, SEC_PREAGG, SEC_ZONES, pg_alloc, pg_free, sift_f2d_fsm_release_try,
     sift_f2d_part_granule_dir_try, sift_f2d_part_read_sec_try, sift_f2d_part_section,
     sift_f2d_xid_horizon_status,
 };
@@ -127,8 +127,8 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                     allow_micro,
                     given_p,
                     ngiven_p,
-                    (res_cur as *mut CCompactResult).cast(),
-                    (joined_cur as *mut CSiftPartDesc).cast(),
+                    core::ptr::from_mut(res_cur).cast(),
+                    core::ptr::from_mut(joined_cur).cast(),
                     done_cur,
                     err,
                 )
@@ -421,7 +421,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut kll: *mut crate::host::CSiftF2KllBuild = ptr::null_mut();
+    let mut kll = ptr::null_mut();
     if !spec.kll.is_null()
         && !unsafe { sift_f2d_part_section(src[0], SEC_KLL) }.is_null()
         && unsafe { sift_dv_join_keeps_sketch(nrows.as_ptr(), ndead.as_ptr(), n) }
@@ -491,7 +491,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         if st != SiftStatus::Ok {
             return st;
         }
-        let mut dir: *mut CGranuleDesc = ptr::null_mut();
+        let mut dir = ptr::null_mut();
         let st = unsafe { sift_f2d_part_granule_dir_try(rel, src[i], &mut dir, err) };
         if st != SiftStatus::Ok {
             return st;

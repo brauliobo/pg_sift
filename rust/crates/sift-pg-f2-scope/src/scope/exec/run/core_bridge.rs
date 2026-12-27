@@ -223,7 +223,7 @@ unsafe fn prepare_set(
             .ss_arr([len as i32])
             .ptrs((s_ptr.cast_mut(),));
         let (status, result) = unsafe { args.run_a(crate::shared::A_FUNC_TZ_OP, err) };
-        unsafe { pg_pfree(owned.cast()) };
+        unsafe { pg_pfree(owned) };
         crate::check_status(status)?;
         if !result.b[0] {
             let rsl =
@@ -489,7 +489,7 @@ unsafe fn members_covered_impl(
             let vsl = unsafe { crate::guard::opt_slice(vals, nvals as usize) };
             ok = subset_sorted_i64(lsl, vsl);
         }
-        unsafe { pg_pfree(live.cast()) };
+        unsafe { pg_pfree(live) };
     }
     unsafe {
         rel_close(summary, false, false);
@@ -618,7 +618,7 @@ pub unsafe fn verify_member_cover(
             };
         if !got_live {
             unsafe {
-                pg_pfree(live.cast());
+                pg_pfree(live);
                 crate::host::sift_agg_scope_union_probe_close(&mut pr);
                 *fallback =
                     c"live scope member set exceeds memory budget for coverage proof".as_ptr();
@@ -629,7 +629,7 @@ pub unsafe fn verify_member_cover(
         for i in 0..(nlive as usize) {
             if let Err(ist) = check_interrupts(err) {
                 unsafe {
-                    pg_pfree(live.cast());
+                    pg_pfree(live);
                     crate::host::sift_agg_scope_union_probe_close(&mut pr);
                 }
                 return Err(ist);
@@ -643,7 +643,7 @@ pub unsafe fn verify_member_cover(
             }
         }
         unsafe {
-            pg_pfree(live.cast());
+            pg_pfree(live);
             crate::host::sift_agg_scope_union_probe_close(&mut pr);
         }
         if !ok {
@@ -668,7 +668,7 @@ pub unsafe fn verify_member_cover(
             let eval_res = unsafe { eval_expr(member_cover, cm.ec, err) };
             match eval_res {
                 Err(st) => {
-                    unsafe { pg_pfree(live.cast()) };
+                    unsafe { pg_pfree(live) };
                     return Err(st);
                 }
                 Ok((_, true)) => *fallback = c"member filter is NULL".as_ptr(),
@@ -693,9 +693,9 @@ pub unsafe fn verify_member_cover(
                     };
                     if st != SiftStatus::Ok {
                         if !vals.is_null() && vals != stack.as_mut_ptr() {
-                            unsafe { pg_pfree(vals.cast()) };
+                            unsafe { pg_pfree(vals) };
                         }
-                        unsafe { pg_pfree(live.cast()) };
+                        unsafe { pg_pfree(live) };
                         return Err(st);
                     }
                     let nvals = nvals_u as i32;
@@ -708,7 +708,7 @@ pub unsafe fn verify_member_cover(
                                 .as_ptr();
                     }
                     if !vals.is_null() && vals != stack.as_mut_ptr() {
-                        unsafe { pg_pfree(vals.cast()) };
+                        unsafe { pg_pfree(vals) };
                     }
                 }
             }
@@ -724,13 +724,13 @@ pub unsafe fn verify_member_cover(
             let mut bad = false;
             loop {
                 if let Err(ist) = check_interrupts(err) {
-                    unsafe { pg_pfree(live.cast()) };
+                    unsafe { pg_pfree(live) };
                     return Err(ist);
                 }
                 let sl = match unsafe { child_next(ps, err) } {
                     Ok(s) => s,
                     Err(st) => {
-                        unsafe { pg_pfree(live.cast()) };
+                        unsafe { pg_pfree(live) };
                         return Err(st);
                     }
                 };
@@ -740,7 +740,7 @@ pub unsafe fn verify_member_cover(
                 let (d, isnull, typid, _, _) = match unsafe { slot_col(sl, 1, err) } {
                     Ok(v) => v,
                     Err(st) => {
-                        unsafe { pg_pfree(live.cast()) };
+                        unsafe { pg_pfree(live) };
                         return Err(st);
                     }
                 };
@@ -793,7 +793,7 @@ pub unsafe fn verify_member_cover(
             }
         }
     }
-    unsafe { pg_pfree(live.cast()) };
+    unsafe { pg_pfree(live) };
     Ok(ok)
 }
 
@@ -823,7 +823,7 @@ unsafe fn fetch_live_key_members(
         )
     };
     if st != SiftStatus::Ok {
-        unsafe { pg_pfree(live.cast()) };
+        unsafe { pg_pfree(live) };
         return Err(st);
     }
     Ok((live, nlive, got))

@@ -377,8 +377,8 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
             ch.to = st_p3.cast();
         }
         5 => {
-            let mut bschema: *mut c_char = ptr::null_mut();
-            let mut bname: *mut c_char = ptr::null_mut();
+            let mut bschema = ptr::null_mut();
+            let mut bname = ptr::null_mut();
             // SAFETY: reads pre-SET SCHEMA state into `CurrentMemoryContext`.
             if !unsafe { sift_rs_names_before_get(relid, &mut bschema, &mut bname) } {
                 return Err(SiftError::Invariant {
@@ -405,8 +405,8 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
 pub unsafe fn sift_rs_col_names_before(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c_p1: *mut c_void = ptr::null_mut();
-    let mut c_p2: *mut c_void = ptr::null_mut();
+    let mut c_p1 = ptr::null_mut();
+    let mut c_p2 = ptr::null_mut();
     let mut c_u0: u64 = 0;
     unsafe {
         pg_leaf!(
@@ -436,9 +436,9 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
 ) -> SiftStatus {
     ffi_guard!(eb, {
         let mut st_i0: i64 = 0;
-        let mut st_p1: *mut c_void = ptr::null_mut();
-        let mut st_p2: *mut c_void = ptr::null_mut();
-        let mut st_p3: *mut c_void = ptr::null_mut();
+        let mut st_p1 = ptr::null_mut();
+        let mut st_p2 = ptr::null_mut();
+        let mut st_p3 = ptr::null_mut();
         let mut st_u1: u64 = 0;
         unsafe {
             pg_leaf!(
@@ -478,7 +478,7 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
             };
             if ch.kind == SiftNameKind::Column {
                 let mut inh_i1: i64 = 0;
-                let mut inh_p0: *mut c_void = ptr::null_mut();
+                let mut inh_p0 = ptr::null_mut();
                 unsafe {
                     pg_leaf!(
                         access::sift_cm_names_inheritors,
@@ -504,8 +504,8 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
                 if ch.kind == SiftNameKind::Table {
                     unsafe { crate::host::f1::sift_rs_ks_follow_names(ch.relid) }?;
                     if catalog_exists(c"projections")? {
-                        let mut q_p4: *mut c_void = ptr::null_mut();
-                        let mut q_p5: *mut c_void = ptr::null_mut();
+                        let mut q_p4 = ptr::null_mut();
+                        let mut q_p5 = ptr::null_mut();
                         unsafe {
                             pg_leaf!(
                                 access::sift_cm_names_qualified_names,

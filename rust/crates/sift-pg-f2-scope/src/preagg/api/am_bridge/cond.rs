@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             }
             let mut gran_cells = [ptr::null::<c_void>(); SIFT_PREAGG_MAX_CUBES];
             let mut gran_ncells = [0u32; SIFT_PREAGG_MAX_CUBES];
-            let mut selected: *const bool = ptr::null();
+            let mut selected = ptr::null();
             let mut nrows: c_int = 0;
             MemoryContextSwitchTo(gran_cx);
             for k in 0..ncubes {
@@ -144,9 +144,9 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         }
         MemoryContextDelete(gran_cx);
         let out_buf = sift_preagg_cond_build_finish(cb, len_out);
-        sift_host_free(cols.cast());
-        sift_host_free(phys_want.cast());
-        sift_host_free(want.cast());
+        sift_host_free(cols);
+        sift_host_free(phys_want);
+        sift_host_free(want);
         out_buf
     }
 }

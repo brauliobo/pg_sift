@@ -236,9 +236,9 @@ pub(crate) unsafe fn sift_agg_preagg_quals_safe(
     if pb.is_null() || o.is_null() {
         return false;
     }
-    let mut quals: *const CSiftPreaggQual = ptr::null();
+    let mut quals = ptr::null();
     let mut nquals = 0i32;
-    let mut exc: *const c_void = ptr::null();
+    let mut exc = ptr::null();
     let mut nexc = 0i32;
     // SAFETY: non-throwing accessor.
     unsafe {

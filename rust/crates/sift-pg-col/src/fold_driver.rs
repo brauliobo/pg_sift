@@ -202,7 +202,7 @@ pub unsafe fn srcfold_open_driver(
     let c_res = unsafe { granules::sift_cm_fold_state(f) };
     // SAFETY: `c_res` is `f->rs`.
     unsafe { sift_rs_srcfold_reset_seen(c_res) };
-    let mut o_res: *mut c_void = ptr::null_mut();
+    let mut o_res = ptr::null_mut();
     unsafe {
         pg_leaf!(
             granules::sift_cm_fold_open,
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_srcfold_scankey_quals(
 ) -> *mut c_void {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            let mut c_res: *mut c_void = ptr::null_mut();
+            let mut c_res = ptr::null_mut();
             let st = granules::sift_cm_fold_scan_quals(
                 i64::from(nkeys),
                 keys,
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn sift_srcfold_heap_quals(
 ) -> *mut c_void {
     unsafe {
         pg_rs_call_out(host.cast(), ptr::null_mut(), |out, eb| {
-            let mut c_res: *mut c_void = ptr::null_mut();
+            let mut c_res = ptr::null_mut();
             let st = granules::sift_cm_fold_heap_quals(indexqual.cast_mut(), host, &mut c_res, eb);
             if st == SiftStatus::Ok {
                 *out = c_res;

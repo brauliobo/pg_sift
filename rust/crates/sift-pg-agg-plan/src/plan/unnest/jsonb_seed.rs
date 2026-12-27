@@ -48,7 +48,7 @@ pub unsafe fn unnest_member_type_inner(
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let mut key: *const c_char = ptr::null();
+        let mut key = ptr::null();
         let att = if *pv.is_table {
             table_column(p, rte, &mut key)?
         } else {
@@ -90,7 +90,7 @@ pub unsafe fn unnest_doc_leaf_inner(
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let mut key: *const c_char = ptr::null();
+        let mut key = ptr::null();
         let att = if !rte.key.is_null() && !*pv.is_table {
             rte_column(p, rte, &mut key)? + 1
         } else {
@@ -128,7 +128,7 @@ unsafe fn fn_seed(
             SAGG_E_ELEMS_TEXT | SAGG_E_ELEMS_INT => {
                 let mut r = requests::PlanAction::default();
                 r.arg0 = pv.leaves.cast();
-                r.arg1 = (e as *mut CSiftAggXElem).cast();
+                r.arg1 = core::ptr::from_mut(e).cast();
                 r.arg2 = key.cast_mut().cast();
                 r.arg3 = (names as *mut *mut c_void).cast();
                 r.i32s[0] = att;
@@ -157,7 +157,7 @@ pub unsafe fn unnest_elem_seed_inner(
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let mut key: *const c_char = ptr::null();
+        let mut key = ptr::null();
         let att = if *pv.is_table {
             table_column(p, rte, &mut key)?
         } else {
@@ -185,8 +185,8 @@ pub unsafe fn unnest_elem_seed_inner(
         }
         let mut r = requests::PlanAction::default();
         r.arg0 = p;
-        r.arg1 = (e as *mut CSiftAggXElem).cast();
-        r.arg2 = (rte as *const CSiftAggElemRte).cast_mut().cast();
+        r.arg1 = core::ptr::from_mut(e).cast();
+        r.arg2 = core::ptr::from_ref(rte).cast_mut().cast();
         r.arg3 = (names as *mut *mut c_void).cast();
         Ok(r.execute(51)?.u64s[0] != 0)
     }

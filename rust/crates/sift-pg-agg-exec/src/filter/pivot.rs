@@ -38,9 +38,8 @@ pub unsafe extern "C" fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBat
         return 0;
     }
     // SAFETY: caller guarantees `bs` is valid and `dst` holds `VEC_WORDS` writable u64s.
-    let bs_ref = unsafe { &*bs };
     // SAFETY: `dst` is valid for `VEC_WORDS` writable u64s.
-    let out = unsafe { slice::from_raw_parts_mut(dst, VEC_WORDS) };
+    let (bs_ref, out) = unsafe { (&*bs, slice::from_raw_parts_mut(dst, VEC_WORDS)) };
     let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
     let words = n_raw.div_ceil(64);
     if words > 0 {
@@ -79,12 +78,12 @@ pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut C
         // SAFETY: freeing partially allocated host pointers.
         unsafe {
             if !bits.is_null() {
-                sift_host_free(bits.cast());
+                sift_host_free(bits);
             }
             if !rows.is_null() {
-                sift_host_free(rows.cast());
+                sift_host_free(rows);
             }
-            sift_host_free(m.cast());
+            sift_host_free(m);
         }
         return ptr::null_mut();
     }
@@ -181,9 +180,13 @@ pub unsafe extern "C" fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const 
     for f in 0..nf {
         let off = f * VEC_WORDS;
         // SAFETY: `off + VEC_WORDS <= total_words`.
-        let src = unsafe { slice::from_raw_parts(fm.base_bits.add(off), VEC_WORDS) };
         // SAFETY: `off + VEC_WORDS <= total_words`, disjoint from `base_bits`.
-        let dst = unsafe { slice::from_raw_parts_mut(fm.bits.add(off), VEC_WORDS) };
+        let (src, dst) = unsafe {
+            (
+                slice::from_raw_parts(fm.base_bits.add(off), VEC_WORDS),
+                slice::from_raw_parts_mut(fm.bits.add(off), VEC_WORDS),
+            )
+        };
         for w in 0..words {
             dst[w] = src[w] & fm.active[w];
         }
@@ -252,9 +255,8 @@ pub unsafe fn sift_fmasks_union_rows(
         return;
     }
     // SAFETY: caller guarantees valid pointers.
-    let bs_ref = unsafe { &*bs };
     // SAFETY: caller guarantees valid writable pointer.
-    let dst = unsafe { &mut *out };
+    let (bs_ref, dst) = unsafe { (&*bs, &mut *out) };
     let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
     let words = n_raw.div_ceil(64);
     dst.mask.fill(0);

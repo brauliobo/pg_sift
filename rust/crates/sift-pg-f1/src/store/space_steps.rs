@@ -48,7 +48,7 @@ pub(crate) fn wt_publish_switch(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt, p1: ptr::from_ref(&chg).cast_mut().cast());
+    let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt, p1: ptr::from_ref(&chg).cast_mut());
     unsafe { pa.call(err) }
 }
 
@@ -84,7 +84,7 @@ pub(crate) unsafe fn space_move_rs(
     }
     mv.header = fresh.header_blk;
     if !ops.is_null() {
-        let mut ra = pg_leaf!(StoreColumn; n0: 18, n1: 0, p0: ops.cast_mut(), p1: rel.cast());
+        let mut ra = pg_leaf!(StoreColumn; n0: 18, n1: 0, p0: ops.cast_mut(), p1: rel);
         ra.u0 = unsafe { (*mv.entry).generation };
         ra.u1 = fresh.generation;
         ra.u2 = mv.recut;
@@ -103,7 +103,7 @@ pub(crate) unsafe fn space_move_rs(
         err
     ));
     if !ops.is_null() {
-        let mut sa = pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops.cast_mut(), p1: rel.cast());
+        let mut sa = pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops.cast_mut(), p1: rel);
         crate::try_status!(unsafe { sa.call(err) });
     }
     let ndocs = unsafe { (*mv.entry).ndocs };
@@ -249,7 +249,7 @@ pub(crate) unsafe fn space_chain_rs(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt, p1: ptr::from_ref(&chg).cast_mut().cast());
+    let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt, p1: ptr::from_ref(&chg).cast_mut());
     unsafe { pa.call(err) }
 }
 
@@ -261,7 +261,7 @@ pub(crate) fn run_step_pg_op(
     done_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(StoreCallback; p4: ptr::null_mut(), p3: ptr::null_mut(), p2: ptr::null_mut(), p1: arg, p0: rel.cast(), n1: step_id, n0: 13);
+    let mut a = pg_leaf!(StoreCallback; p1: arg, p0: rel, n1: step_id, n0: 13);
     let st = unsafe { a.call(err) };
     if st.is_ok() {
         unsafe { *done_out = a.b0 };

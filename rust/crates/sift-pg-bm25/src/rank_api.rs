@@ -50,13 +50,13 @@ pub unsafe extern "C" fn sift_rank_begin(
     >,
     arg: *mut c_void,
 ) -> *mut RankHandle {
-    let mut rs: *mut Ranker = ptr::null_mut();
+    let mut rs = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: constructs `Ranker` in Rust.
     let st = unsafe { sift_rs_r3_rank_begin(plan, k, verify, arg, &mut rs, &mut eb) };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     // SAFETY: allocates handle in `plan->mcxt` and registers drop callback.
     let st2 = unsafe {
         pg_alloc(

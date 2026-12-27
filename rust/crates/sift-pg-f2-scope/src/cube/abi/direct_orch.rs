@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_f2a_rdep_finish(
             ptr::null_mut()
         };
         crate::host::sift_rdep_builder_free(rb);
-        pfree(rb.cast());
+        pfree(rb);
         if !out.is_null() && len > u64::from(u32::MAX) {
             pfree(out);
             len = 0;
@@ -514,7 +514,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     let mut bs_buf = [0u64; 512];
     let mut scratch_out = crate::f2::cube::empty_write();
     let mut use_scratch = false;
-    let mut out_write: *mut SiftScopeWriteC = ptr::null_mut();
+    let mut out_write = ptr::null_mut();
     // SAFETY: initializes local `SiftScopeBuildSpec` copy for subbuild.
     unsafe {
         sift_f2a_rjob_subbuild_spec_init(
@@ -542,7 +542,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         scratch_out.read = sift_f2a_scpool_read_fn();
         out_write = &raw mut scratch_out;
     }
-    let mut b: *mut c_void = ptr::null_mut();
+    let mut b = ptr::null_mut();
     // SAFETY: begins subbuild directly in Rust.
     crate::try_status!(unsafe {
         crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
@@ -648,7 +648,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     }
     let mut bs_buf = [0u64; 512];
     let mut rsrc_buf = [0u64; 32];
-    let mut mat: *mut SiftScopePairMapC = ptr::null_mut();
+    let mut mat = ptr::null_mut();
     // SAFETY: initializes remapped `SiftScopeBuildSpec` and `SiftScopeGranSource` in C.
     crate::try_status!(unsafe {
         sift_f2a_compact_setup_spec(
@@ -667,7 +667,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         )
     });
     let use_pm = if mat.is_null() { pm } else { mat };
-    let mut b: *mut c_void = ptr::null_mut();
+    let mut b = ptr::null_mut();
     // SAFETY: runs compact rebuild directly in Rust.
     crate::try_status!(unsafe {
         crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
@@ -770,7 +770,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
         .saturating_mul(4)
         .saturating_add(u64::from(wr.nparts) * 1024))
     .clamp(256u64 << 10, 32u64 << 20);
-    let mut rdep_h: *mut c_void = ptr::null_mut();
+    let mut rdep_h = ptr::null_mut();
     // SAFETY: creates PG rdep builder.
     crate::try_status!(unsafe { sift_f2a_rdep_begin(max_bytes, &mut rdep_h, err) });
     let mut overflow = false;
@@ -789,8 +789,8 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
             }
             // SAFETY: `p.block_first + b < wr.nblocks`.
             let blk = unsafe { &*wr.blocks.add((p.block_first + b) as usize) };
-            let mut owned: *mut c_char = ptr::null_mut();
-            let mut raw: *const c_char = ptr::null();
+            let mut owned = ptr::null_mut();
+            let mut raw = ptr::null();
             // SAFETY: views block bytes from `dsec`.
             let st_v = unsafe {
                 sift_f2a_bytes_view(
@@ -830,7 +830,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                 let st_a = unsafe { sift_f2a_rdep_add(rdep_h, cur_mem, pi, &mut overflow, err) };
                 if st_a != SiftStatus::Ok {
                     // SAFETY: frees owned buffer on error.
-                    unsafe { pfree(owned.cast()) };
+                    unsafe { pfree(owned) };
                     let mut tmp_p = ptr::null_mut();
                     let mut tmp_l = 0u64;
                     let mut ig = SiftErrBuf::zeroed();
@@ -845,7 +845,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                 }
             }
             // SAFETY: frees owned copy if allocated.
-            unsafe { pfree(owned.cast()) };
+            unsafe { pfree(owned) };
         }
     }
     // SAFETY: finishes and frees PG rdep builder.

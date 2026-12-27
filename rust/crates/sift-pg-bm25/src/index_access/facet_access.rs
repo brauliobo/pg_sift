@@ -7,7 +7,6 @@ use sift_host::SiftError;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::SiftTermFreq;
 use crate::analyze_api::sift_analyze_doc;
 use crate::bm25_host::sift_mem_sort_kb;
 use crate::bm25_host::sift_quarantine_require;
@@ -317,7 +316,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
                     let mut dp = ptr::null();
                     let mut dlen: c_int = 0;
                     pos_text_slice(doc, &mut dp, &mut dlen);
-                    let mut ts: *mut SiftTermFreq = ptr::null_mut();
+                    let mut ts = ptr::null_mut();
                     let mut dl = 0u32;
                     let an = (*fst.cast::<CSiftIndexState>()).analyzer;
                     if sift_analyze_doc(an.cast(), dp, dlen, &mut ts, &mut dl) > 0 {

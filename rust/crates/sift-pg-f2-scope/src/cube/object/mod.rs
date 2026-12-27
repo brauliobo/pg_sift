@@ -595,8 +595,8 @@ unsafe fn topk_unpack(
     crate::check_status(unsafe { sift_f2a_colz_require_lz4(c"scope topk".as_ptr(), err) })?;
     // SAFETY: allocates unpacked ring buffer in current context.
     let raw = unsafe { palloc(raw_len as usize, false) }.cast::<c_char>();
-    let mut owned: *mut c_char = ptr::null_mut();
-    let mut view: *const c_char = ptr::null();
+    let mut owned = ptr::null_mut();
+    let mut view = ptr::null();
     // SAFETY: views compressed ring bytes.
     let st = unsafe {
         sift_f2a_bytes_view(
@@ -610,7 +610,7 @@ unsafe fn topk_unpack(
     };
     if !st.is_ok() {
         // SAFETY: frees raw buffer.
-        unsafe { pfree(raw.cast::<c_void>()) };
+        unsafe { pfree(raw) };
         return Err(st);
     }
     let mut dec_eb = SiftErrBuf::zeroed();
@@ -625,10 +625,10 @@ unsafe fn topk_unpack(
         )
     };
     // SAFETY: frees temporary view copy if allocated.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     if !dec_st.is_ok() {
         // SAFETY: frees raw buffer on failure.
-        unsafe { pfree(raw.cast::<c_void>()) };
+        unsafe { pfree(raw) };
         return Ok(false);
     }
     m.topk_raw = raw;
@@ -687,7 +687,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_close(
     } else {
         if !mr.delta_buf.is_null() {
             // SAFETY: frees delta buffer.
-            unsafe { pfree(mr.delta_buf.cast::<c_void>()) };
+            unsafe { pfree(mr.delta_buf) };
         }
         if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
             if !mr.topk_cx.is_null() {
@@ -700,7 +700,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_close(
             }
         } else if !mr.topk_raw.is_null() {
             // SAFETY: frees unpacked topk buffer.
-            unsafe { pfree(mr.topk_raw.cast::<c_void>()) };
+            unsafe { pfree(mr.topk_raw) };
         }
     }
     mr.hot_pin = ptr::null_mut();

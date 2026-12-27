@@ -49,8 +49,7 @@ pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
     if sr.route.is_null() || sr.ext.is_null() {
         return false;
     }
-    let route = unsafe { &*sr.route.cast::<CSiftAggScopeRoute>() };
-    let x = unsafe { &*sr.ext };
+    let (route, x) = unsafe { (&*sr.route.cast::<CSiftAggScopeRoute>(), &*sr.ext) };
     !route.keys.is_null()
         && x.unnest
         && sr.par_strategy == 0
@@ -191,9 +190,7 @@ pub(super) unsafe fn check_inner_joins_common(
     }
     if let Some(t) = tp {
         if !t.rdim.is_null() && unsafe { (*t.rdim).nrng > 1 } {
-            let dim = unsafe { &*t.rdim };
-            let outer = unsafe { &*t.outer_spec };
-            let ext = unsafe { &*t.ext };
+            let (dim, outer, ext) = unsafe { (&*t.rdim, &*t.outer_spec, &*t.ext) };
             let mut mask = 0u32;
             for i in 0..(outer.nkeys.max(0) as usize) {
                 if ext.keys[i].kind == STWO_KEY_RDIM_PAY {
@@ -270,9 +267,7 @@ pub(super) unsafe fn check_key_plan(
                 != sift_abi::agg::SVEC_DATUM;
         return ok.then_some(kb);
     }
-    let inner = unsafe { &*tp.inner_spec };
-    let ext = unsafe { &*tp.ext };
-    let store = unsafe { &*tp.store };
+    let (inner, ext, store) = unsafe { (&*tp.inner_spec, &*tp.ext, &*tp.store) };
     if kp.kind == STWO_KEY_MONTH {
         for b in 0..(inner.nbins.max(0) as usize) {
             if inner.bin[b].stride_us != SIFT_DATEBIN_MONTH {
@@ -347,10 +342,8 @@ pub(super) unsafe fn bind_list_and_aggs(
     tp: &mut TwoScopePlan,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let inner = unsafe { &*tp.inner_spec };
-    let outer = unsafe { &*tp.outer_spec };
-    let ext = unsafe { &*tp.ext };
-    let store = unsafe { &*tp.store };
+    let (inner, outer, ext, store) =
+        unsafe { (&*tp.inner_spec, &*tp.outer_spec, &*tp.ext, &*tp.store) };
     let el = &unsafe { &*inner.ext }.elem;
     if tp.cfg.list_meas.is_null() {
         return Ok(false);

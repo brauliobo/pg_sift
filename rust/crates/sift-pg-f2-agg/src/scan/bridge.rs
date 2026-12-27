@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
         unsafe { *tids_out = tids };
     } else {
         // SAFETY: frees temporary `tids`.
-        unsafe { host_free_ptr(tids.cast::<c_void>()) };
+        unsafe { host_free_ptr(tids) };
     }
     kept
 }

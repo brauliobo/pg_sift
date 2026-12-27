@@ -52,7 +52,7 @@ impl Drop for SinkGuard {
         // SAFETY: the guard owns the day array and every cube not taken from it.
         unsafe {
             self.0.clear_days();
-            crate::scope::store::host_pfree(self.0.day.cast());
+            crate::scope::store::host_pfree(self.0.day);
         }
     }
 }
@@ -313,7 +313,7 @@ where
                     };
                     unsafe {
                         scube_free(gc);
-                        pg_pfree(gc.cast());
+                        pg_pfree(gc);
                     }
                     match take_res {
                         Ok(tok) => ok = tok,
@@ -321,7 +321,7 @@ where
                             unsafe {
                                 if !ac.is_null() {
                                     scube_free(ac);
-                                    pg_pfree(ac.cast());
+                                    pg_pfree(ac);
                                 }
                                 scube_free(&mut acc);
                             }
@@ -333,7 +333,7 @@ where
                 if !ac.is_null() {
                     let mut ac_val = unsafe { *ac };
                     let r = unsafe { take_cube(&mut acc, &mut have, &mut ac_val, true, err) };
-                    unsafe { pg_pfree(ac.cast()) };
+                    unsafe { pg_pfree(ac) };
                     if let Err(s) = r {
                         if have {
                             unsafe { scube_free(&mut acc) };

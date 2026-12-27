@@ -8,7 +8,7 @@ use core::ptr;
 use sift_host::SiftError;
 
 use crate::hooks::pg_mcxt_delete;
-use crate::plan::abi::ir::{SiftRsCatalog, SiftRsCteDriver, SiftRsPathCost};
+use crate::plan::abi::ir::{SiftRsCteDriver, SiftRsPathCost};
 use crate::plan::cte::trial::{
     SiftRsCteStep, SiftRsPlannedStmtSummary, sift_rs_cte_driver_begin, sift_rs_cte_driver_drop,
     sift_rs_cte_driver_feed, sift_rs_cte_driver_new,
@@ -239,7 +239,7 @@ pub fn plan_kept_dimensions(
 }
 
 pub fn notify_cte_driver_begin(parse: *const c_void) -> (*mut SiftRsCteDriver, SiftRsCteStep) {
-    let mut cat: *mut SiftRsCatalog = ptr::null_mut();
+    let mut cat = ptr::null_mut();
     // SAFETY: `parse` is valid.
     let ir = unsafe {
         sift_pg_extract_query_ir(

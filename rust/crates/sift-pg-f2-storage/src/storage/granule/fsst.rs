@@ -364,9 +364,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
         for j in 0..cnt {
             let k = (base + j) as usize;
             // SAFETY: `k < n`.
-            let cl = unsafe { *fr.clen.add(k) };
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let cur = unsafe { *fr.off.add(k) };
+            let (cl, cur) = unsafe { (*fr.clen.add(k), *fr.off.add(k)) };
             if cl < 0 || (cl as u64) > u64::from(fr.coded_bytes - cur) {
                 return Err(corrupt_err(
                     "sift: a coded string is past the end of its chunk",

@@ -1,6 +1,6 @@
 //! Ledger, baseline DV, and record access for `preagg_source.c` Rust cutover.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
@@ -280,7 +280,7 @@ unsafe fn stored_cov_misses(
         let mut best =
             rr.npred + rr.nreq + c_int::from(rr.range_leaf >= 0) + c_int::from(rr.month_leaf >= 0);
         let mut best_grain = 255u8;
-        let mut implied: *mut c_void = ptr::null_mut();
+        let mut implied = ptr::null_mut();
         if rr.npred > 0 {
             sift_r3_rs_preagg_stored_implied_preds(
                 s.cast(),
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
             if n < 2 {
                 return;
             }
-            let mut schema: *const SiftColSchema = ptr::null();
+            let mut schema = ptr::null();
             if !base.is_null() {
                 sift_pg_pp_rel_schema(
                     heap,
@@ -633,7 +633,7 @@ pub(crate) unsafe fn open_derived_part(
     // SAFETY: opens derived part via `sift_r3_part_open_desc`.
     unsafe {
         let pid = sift_derived_part_id(index);
-        let mut part: *mut c_void = ptr::null_mut();
+        let mut part = ptr::null_mut();
         sift_r3_part_open_desc(index, desc.cast(), pid, &mut part, err);
         if has_err(err) {
             ptr::null()
@@ -792,7 +792,7 @@ pub(crate) unsafe fn part_baseline_inner(
             return if has_err(err) { ptr::null() } else { dv_io };
         }
         let mut len = 0u64;
-        let mut hdr_p: *mut c_void = ptr::null_mut();
+        let mut hdr_p = ptr::null_mut();
         sift_r3_part_read_section(sr.index, part, SEC_DELVEC, &mut len, &mut hdr_p, err);
         if has_err(err) || hdr_p.is_null() || len < 48 || len > u64::from(u32::MAX) {
             return ptr::null();
@@ -833,7 +833,7 @@ pub(crate) unsafe fn part_baseline_inner(
             err,
         );
         return_on_error!(err, ptr::null());
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         let mut dv_out: *mut c_void = ptr::null_mut();
         sift_pg_base::guard::run_ffi(err, || {
             sift_r3_dvd_deserialize(

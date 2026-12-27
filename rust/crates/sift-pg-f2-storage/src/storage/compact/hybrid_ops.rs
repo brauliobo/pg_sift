@@ -200,9 +200,13 @@ pub(crate) unsafe fn sift_rs_hyb_match_rew_lineage(
     cross_granule: bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `items` holds `total` entries; `out` holds `ng` entries.
-    let c_items = unsafe { opt_slice(items, total as usize) };
     // SAFETY: `out` holds `ng` mutable entries.
-    let outs = unsafe { opt_slice_mut(out, ng as usize) };
+    let (c_items, outs) = unsafe {
+        (
+            opt_slice(items, total as usize),
+            opt_slice_mut(out, ng as usize),
+        )
+    };
     let mut li = Vec::with_capacity(c_items.len());
     for it in c_items {
         li.push(HybLineageItem {
@@ -253,9 +257,8 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
     }
     let n = cnt.max(0) as usize;
     // SAFETY: `xmin` and `cmin` hold `n` entries.
-    let xs = unsafe { opt_slice(xmin, n) };
     // SAFETY: `cmin` holds `n` entries.
-    let cs = unsafe { opt_slice(cmin, n) };
+    let (xs, cs) = unsafe { (opt_slice(xmin, n), opt_slice(cmin, n)) };
     let s = classify_granule_xids(xs, cs);
     // SAFETY: `out` is non-null.
     unsafe {
@@ -310,9 +313,8 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
     let ncols = nc.max(0) as usize;
     let nrows = cnt.max(0) as usize;
     // SAFETY: `gcols` holds `ncols` entries; `chunk_encs` holds `ncols` entries.
-    let cols = unsafe { opt_slice(gcols, ncols) };
     // SAFETY: `chunk_encs` holds `ncols` entries.
-    let encs = unsafe { opt_slice(chunk_encs, ncols) };
+    let (cols, encs) = unsafe { (opt_slice(gcols, ncols), opt_slice(chunk_encs, ncols)) };
     let mut zones = vec![CSiftZone::default(); ncols.max(1)];
 
     for c in 0..ncols {
@@ -445,9 +447,8 @@ pub(crate) unsafe fn sift_rs_hyb_pack_str_dict_flat(
     let d = unsafe { &*enc };
     let n = d.n as usize;
     // SAFETY: `d.p` and `d.len` hold `n` entries.
-    let ptrs = unsafe { opt_slice(d.p, n) };
     // SAFETY: `d.len` holds `n` entries.
-    let lens = unsafe { opt_slice(d.len, n) };
+    let (ptrs, lens) = unsafe { (opt_slice(d.p, n), opt_slice(d.len, n)) };
     let mut entries = Vec::with_capacity(n);
     for i in 0..n {
         // SAFETY: `ptrs[i]` holds `lens[i]` bytes.
@@ -506,9 +507,13 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_dir_layout(
         }
         let n = ng as usize;
         // SAFETY: `grans` holds `n` entries; `in_ngranules` holds `ngens` entries.
-        let gs = unsafe { opt_slice(grans, n) };
         // SAFETY: `in_ngranules` holds `ngens` entries.
-        let ing = unsafe { opt_slice(in_ngranules, ngens.max(0) as usize) };
+        let (gs, ing) = unsafe {
+            (
+                opt_slice(grans, n),
+                opt_slice(in_ngranules, ngens.max(0) as usize),
+            )
+        };
         let summaries: Vec<EmitGranSummary> = gs
             .iter()
             .map(|g| EmitGranSummary {
@@ -524,11 +529,14 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_dir_layout(
             .collect();
         let lay = compute_emit_dir_layout(&summaries, ing);
         // SAFETY: output arrays hold `n` entries.
-        let d_dst = unsafe { opt_slice_mut(dir_out, n) };
         // SAFETY: output array holds `n` entries.
-        let t_dst = unsafe { opt_slice_mut(tix_out, n) };
-        // SAFETY: output array holds `n` entries.
-        let e_dst = unsafe { opt_slice_mut(tid_end_out, n) };
+        let (d_dst, t_dst, e_dst) = unsafe {
+            (
+                opt_slice_mut(dir_out, n),
+                opt_slice_mut(tix_out, n),
+                opt_slice_mut(tid_end_out, n),
+            )
+        };
         for i in 0..n {
             let mut gd = gs[i].gd;
             gd.data_off = lay.data_offs[i];

@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     if out.is_null() {
                         return SiftStatus::ErrOom;
                     }
-                    let mut kp: *mut bool = ptr::null_mut();
+                    let mut kp = ptr::null_mut();
                     crate::try_status!(sift_pg_w4_decode_keyp(v, phys, nr, &mut kp, eb));
                     let pleaf = doc_present_leaf(store, i32::from(desc.leaf));
                     let mut pphys = -1i32;
@@ -567,9 +567,13 @@ pub(crate) unsafe fn sift_f2s_dims_slab_exact(
     want: u32,
 ) -> u32 {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let store = unsafe { &*p.store.cast::<CF2Store>() };
-    let rb = unsafe { &*rb_ptr };
+    let (sc, store, rb) = unsafe {
+        (
+            &*p.sc.cast::<CScopeCfgFull>(),
+            &*p.store.cast::<CF2Store>(),
+            &*rb_ptr,
+        )
+    };
     let mut exact = want;
     for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
         if ((want >> d) & 1) == 0 {

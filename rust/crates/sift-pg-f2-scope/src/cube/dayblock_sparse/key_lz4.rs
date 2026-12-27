@@ -59,9 +59,8 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         return SiftStatus::Ok;
     }
     // SAFETY: `dtr.n > 0`.
-    let first_day = unsafe { (*dtr.e).day_id };
-    // SAFETY: `dtr.n > 0`.
-    let last_day = unsafe { (*dtr.e.add((dtr.n - 1) as usize)).day_id };
+    let (first_day, last_day) =
+        unsafe { ((*dtr.e).day_id, (*dtr.e.add((dtr.n - 1) as usize)).day_id) };
     let first_mid = scope_month_of(sift_scope_day_start(first_day));
     let last_mid = scope_month_of(sift_scope_day_start(last_day));
     let span = i64::from(last_mid) - i64::from(first_mid);
@@ -374,12 +373,16 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
     // SAFETY: allocates `rlen` bytes in `CurrentMemoryContext`.
     let raw = unsafe { palloc(rlen as usize, false) };
     // SAFETY: `bytes + 5` spans `len - 5` bytes and `raw` spans `rlen` bytes.
-    let src = unsafe { slice::from_raw_parts(bytes.add(5).cast::<u8>(), (len - 5) as usize) };
     // SAFETY: `raw` spans `rlen` bytes.
-    let dst = unsafe { slice::from_raw_parts_mut(raw, rlen as usize) };
+    let (src, dst) = unsafe {
+        (
+            slice::from_raw_parts(bytes.add(5).cast::<u8>(), (len - 5) as usize),
+            slice::from_raw_parts_mut(raw, rlen as usize),
+        )
+    };
     if !lz4_decompress_exact(src, dst) {
         // SAFETY: frees temporary allocation.
-        unsafe { crate::f2::cube::pfree(raw.cast::<c_void>()) };
+        unsafe { crate::f2::cube::pfree(raw) };
         return Ok(false);
     }
     *raw_out = raw.cast::<c_char>();

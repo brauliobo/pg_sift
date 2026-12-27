@@ -150,8 +150,8 @@ unsafe fn part_codec_entry_matches(
             bb.cast(),
         );
         let eq = core::slice::from_raw_parts(ba, len) == core::slice::from_raw_parts(bb, len);
-        pg_free(ba.cast());
-        pg_free(bb.cast());
+        pg_free(ba);
+        pg_free(bb);
         eq
     }
 }
@@ -397,7 +397,7 @@ pub(crate) unsafe fn init_inputs(
                 pi
             } else {
                 let (p_out, cx_out) = pg_try(move || {
-                    let mut cx_raw: *mut c_void = ptr::null_mut();
+                    let mut cx_raw = ptr::null_mut();
                     let p = sift_compact_open_input(rel, ati.cast(), pid, &mut cx_raw)
                         .cast::<CSiftPart>();
                     (p, cx_raw.cast::<HostMemCtx>())

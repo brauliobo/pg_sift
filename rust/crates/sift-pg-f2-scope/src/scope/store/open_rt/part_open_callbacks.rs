@@ -166,9 +166,7 @@ pub(crate) unsafe fn sift_f2b_open_finish(
             && (slot.d.dv_blk != INVALID_BLOCK_NUMBER || slot.unseen);
         p.any_dirty |= slot.dirty;
     }
-    let sc = unsafe { &mut *o.sc };
-    let cfg = unsafe { &*o.cfg };
-    let cols = unsafe { (*(*o.store).schema).cols };
+    let (sc, cfg, cols) = unsafe { (&mut *o.sc, &*o.cfg, (*(*o.store).schema).cols) };
     sc.rel = o.rel;
     sc.cx = o.cx;
     sc.ord = o.ord;
@@ -292,7 +290,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                     &mut o.cx,
                     eb,
                 ));
-                let mut pl: *const c_void = ptr::null();
+                let mut pl = ptr::null();
                 crate::try_status!(sift_pg_w5b_plan_hydrated_get(o.rel, o.cx, &mut pl, eb));
                 o.plan = pl.cast();
                 o.old = sift_pg_mcxt_switch(o.cx);
@@ -376,9 +374,7 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let plan = unsafe { &*plan_ptr };
-    let m = unsafe { &*m_ptr };
+    let (sc, plan, m) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*plan_ptr, &*m_ptr) };
     let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
     unsafe { sift_pg_w5a_store_time_cols(p.store.cast(), &mut tc0, &mut tc1, &mut _tc) };
     let time_slot = if tc0 == sc.time_leaf + 1 {
@@ -599,7 +595,7 @@ pub(crate) unsafe fn sift_f2b_np_finish(
     }
     unsafe {
         if !mask_want.is_null() {
-            sift_host_free(mask_want.cast());
+            sift_host_free(mask_want);
         }
         if missing != 0 && pinned {
             crate::try_status!(sift_pg_w5b_bridge_unpin(p_ptr, err));
@@ -608,7 +604,7 @@ pub(crate) unsafe fn sift_f2b_np_finish(
         p.bridged = bridged;
         p.bridge_rows = dead.n;
         if !dead.tids.is_null() {
-            sift_host_free(dead.tids.cast());
+            sift_host_free(dead.tids);
         }
     }
     SiftStatus::Ok

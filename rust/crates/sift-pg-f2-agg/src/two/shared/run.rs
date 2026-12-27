@@ -19,7 +19,7 @@ use crate::sink::granule::sift_r3_rs_pull_next;
 use crate::source::plan_injective::{
     sift_r3_rs_preagg_cover_parts, sift_r3_rs_two_preagg_ctx_finish, sift_r3_rs_two_preagg_ctx_init,
 };
-use crate::source::small::{CSiftF2ExtBatch, sift_r3_rs_preagg_probe_first_granule};
+use crate::source::small::sift_r3_rs_preagg_probe_first_granule;
 use crate::two::core::abi::{
     CSiftTwoCellsPlan, CSiftTwoCoverage, CSiftTwoExtPlan, CSiftTwoSharedArm, CTwoPreaggCtx,
     CTwoPullProgress, CTwoUnRun, TWO_EXT_MAGIC, TWO_SEC_DERIVED_LIST,
@@ -175,7 +175,7 @@ pub(super) unsafe fn two_preagg_pull(
                 (*u).host,
                 snap,
                 sift_f2pg_two_solo_probe_cb as *const c_void,
-                (ctx as *mut CTwoPreaggCtx).cast::<c_void>(),
+                core::ptr::from_mut(ctx).cast::<c_void>(),
                 err,
             );
             return_on_error!(err, false);
@@ -198,7 +198,7 @@ pub(super) unsafe fn two_preagg_pull(
         if !ctx.stored.is_null()
             && ((*u).star.is_null() || (!ctx.ext.is_null() && (*ctx.ext).dead_left_dim < 0))
         {
-            let mut plan: *const c_void = ptr::null();
+            let mut plan = ptr::null();
             let _ = sift_r3_rs_preagg_cover_parts(
                 (*u).vet_heap.cast(),
                 (*u).host,
@@ -208,7 +208,7 @@ pub(super) unsafe fn two_preagg_pull(
                 &mut (*u).ps.skip_gens,
                 &mut (*u).ps.nskip_gens,
                 two_preagg_try_granule as *const c_void,
-                (ctx as *mut CTwoPreaggCtx).cast::<c_void>(),
+                core::ptr::from_mut(ctx).cast::<c_void>(),
                 &mut plan,
                 err,
             );
@@ -224,7 +224,7 @@ pub(super) unsafe fn two_preagg_pull(
         };
         loop {
             sift_f2pg_two_rstat_inc(15, 1);
-            let mut pull_p: *mut c_void = ptr::null_mut();
+            let mut pull_p = ptr::null_mut();
             let _ = sift_r3_rs_pull_begin(
                 (*u).host.cast(),
                 snap,
@@ -235,7 +235,7 @@ pub(super) unsafe fn two_preagg_pull(
             (*u).pull = pull_p;
             return_on_error!(err, false);
             loop {
-                let mut b: *const CSiftF2ExtBatch = ptr::null();
+                let mut b = ptr::null();
                 let _ = sift_r3_rs_pull_next((*u).pull, &mut b, err);
                 return_on_error!(err, false);
                 if b.is_null() {

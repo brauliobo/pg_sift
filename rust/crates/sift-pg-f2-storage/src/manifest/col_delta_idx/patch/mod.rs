@@ -9,9 +9,8 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::f2::manifest::col_delta_types::{
-    CSiftCell, CSiftColDeltaPatch, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG,
-    SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT, SIFT_CELL_F8, SIFT_CELL_INT, col_kind,
-    pack_col_flags,
+    CSiftColDeltaPatch, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL,
+    SIFT_CDCOL_KEY_ABSENT, SIFT_CELL_F8, SIFT_CELL_INT, col_kind, pack_col_flags,
 };
 
 use super::super::col_delta_overlay::{
@@ -360,28 +359,12 @@ unsafe fn patch_group_views(
     n: c_int,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut cur = patch.val_bits as usize as *const u8;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let end = unsafe { cur.add(patch.vlen as usize) };
-    // SAFETY: `cur` and `end` bound the serialized group payload.
-    let Some(nleaves) = (unsafe { read_group_nleaves(&mut cur, end) }) else {
-        return Ok(());
-    };
     let mut elem_off = 0u32;
     let mut elem_total = 0u32;
-    for _ in 0..nleaves {
-        // SAFETY: `cur` and `end` bound the serialized group payload.
-        let Some((leaf_idx, kind, is_elem, count)) =
-            (unsafe { read_group_leaf_hdr(&mut cur, end) })
-        else {
-            return Ok(());
-        };
-        let apply_one = |elem_idx: u32,
-                         cell_opt: Option<&CSiftCell>,
-                         elem_off: &mut u32,
-                         elem_total: &mut u32,
-                         copied: &mut [bool]|
-         -> Result<(), SiftError> {
+    let payload = unsafe { group_payload(patch) };
+    walk_group(
+        payload,
+        |leaf_idx, kind, is_elem, elem_idx, count, cell_opt| {
             if c_int::from(leaf_idx) >= ncols {
                 return Ok(());
             }
@@ -425,8 +408,8 @@ unsafe fn patch_group_views(
                         }
                         total += c;
                     }
-                    *elem_off = off;
-                    *elem_total = total - old_cnt + count;
+                    elem_off = off;
+                    elem_total = total - old_cnt + count;
                     if count != old_cnt {
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         unsafe { copy_view_resize(v, off, old_cnt, count, total, cx)? };
@@ -440,7 +423,7 @@ unsafe fn patch_group_views(
                 if count == 0 {
                     return Ok(());
                 }
-                ((*elem_off + elem_idx) as usize, *elem_total as usize)
+                ((elem_off + elem_idx) as usize, elem_total as usize)
             } else {
                 if elem_idx != 0 {
                     return Ok(());
@@ -498,19 +481,6 @@ unsafe fn patch_group_views(
                 }
             }
             Ok(())
-        };
-        if is_elem && count == 0 {
-            apply_one(0, None, &mut elem_off, &mut elem_total, copied)?;
-            continue;
-        }
-        for j in 0..count {
-            let mut cell = CSiftCell::default();
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            if !unsafe { sift_cdi_decode_group_cell(&mut cur, end, kind, &mut cell) } {
-                return Ok(());
-            }
-            apply_one(j, Some(&cell), &mut elem_off, &mut elem_total, copied)?;
-        }
-    }
-    Ok(())
+        },
+    )
 }

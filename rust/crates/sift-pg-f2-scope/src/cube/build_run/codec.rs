@@ -240,7 +240,7 @@ unsafe fn rd_and_merge_cube(
     err: *mut SiftErrBuf,
     merge_fn: impl FnOnce(*const SiftScopeCubeAccC) -> SiftStatus,
 ) -> SiftStatus {
-    let mut p: *const c_char = ptr::null();
+    let mut p = ptr::null();
     let mut len = 0u32;
     // SAFETY: reads cube blob and undumps it.
     crate::try_status!(unsafe { rd_blob(r, &mut p, &mut len, err) });
@@ -301,7 +301,7 @@ unsafe fn fold_tables(
             )
         });
     }
-    let mut p: *const c_char = ptr::null();
+    let mut p = ptr::null();
     let mut len = 0u32;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     crate::try_status!(unsafe { rd_blob(r, &mut p, &mut len, err) });

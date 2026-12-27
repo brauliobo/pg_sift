@@ -291,7 +291,7 @@ pub(crate) fn cc_blob_ints_impl(
     let len = blob_len(p, avail, "a codec blob")?;
 
     let mut eb = SiftErrBuf::zeroed();
-    let rs: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |rs, eb| {
+    let rs = sift_pg_base::guard::host_out(ptr::null_mut(), |rs, eb| {
         // SAFETY: `p + 8` has `len` bytes verified by `blob_len`.
         unsafe {
             sift_rs_cc_open(
@@ -318,7 +318,7 @@ pub(crate) fn cc_blob_ints_impl(
                     unsafe { ptr::copy_nonoverlapping(all, out, m as usize) };
                 }
                 // SAFETY: `all` was allocated by `scope_alloc_t`.
-                unsafe { scope_free(all.cast()) };
+                unsafe { scope_free(all) };
                 if st2 != SiftStatus::Ok {
                     Err(err_from_buf(st2, &eb))
                 } else {
@@ -353,7 +353,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
     let res = cc_blob_ints_impl(blob, stored.payload_bytes, nrows as u32, 0, nrows, tags);
     if let Err(e) = res {
         // SAFETY: `tags` was allocated by `scope_alloc_t`.
-        unsafe { scope_free(tags.cast()) };
+        unsafe { scope_free(tags) };
         return Err(e);
     }
     let mut n: u32 = 0;
@@ -362,7 +362,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
         let t = unsafe { *tags.add(i) };
         if !(0..=255).contains(&t) {
             // SAFETY: `tags` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(tags.cast()) };
+            unsafe { scope_free(tags) };
             return Err(corrupt_err(format!("sift: the kind of a row is {t}")));
         }
         if t != 0 {
@@ -371,7 +371,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
     }
     if n != stored.n_entries as u32 {
         // SAFETY: `tags` was allocated by `scope_alloc_t`.
-        unsafe { scope_free(tags.cast()) };
+        unsafe { scope_free(tags) };
         return Err(corrupt_err(format!(
             "sift: a chunk lists {n} kinds for {} exceptions",
             stored.n_entries
@@ -385,7 +385,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
         Ok(p) => p.cast::<CExcHeader>(),
         Err(e) => {
             // SAFETY: `tags` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(tags.cast()) };
+            unsafe { scope_free(tags) };
             return Err(e);
         }
     };
@@ -417,13 +417,13 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
                 }
             }
         }
-        scope_free(tags.cast());
+        scope_free(tags);
     }
     Ok(h.cast_const())
 }
 
 fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
-    let base = (h as *const CExcHeader).cast::<u8>();
+    let base = core::ptr::from_ref(h).cast::<u8>();
     // SAFETY: caller verified `exc_block_len(h)` fits within the chunk.
     let entries = unsafe {
         base.add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes(h.flags))
@@ -432,9 +432,7 @@ fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
     let n = h.n_entries as usize;
     for i in 0..n {
         // SAFETY: `i + 1 <= n` and `n + 1` entries exist.
-        let ei = unsafe { *entries.add(i) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let enext = unsafe { *entries.add(i + 1) };
+        let (ei, enext) = unsafe { (*entries.add(i), *entries.add(i + 1)) };
         let bad_prev = if i > 0 {
             // SAFETY: `i - 1 < n`.
             ei.row_idx <= unsafe { (*entries.add(i - 1)).row_idx }
@@ -463,11 +461,7 @@ fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
             let mut word = 0u64;
             // SAFETY: `w < SIFT_EXC_MASK_WORDS`.
             unsafe {
-                ptr::copy_nonoverlapping(
-                    mask.add(w).cast::<u8>(),
-                    (&mut word as *mut u64).cast::<u8>(),
-                    8,
-                );
+                ptr::copy_nonoverlapping(mask.add(w).cast::<u8>(), (&raw mut word).cast::<u8>(), 8);
             }
             let forbidden = if w == start_w {
                 !((1u64 << (nrows & 63)) - 1)
@@ -524,9 +518,7 @@ pub(crate) fn chunk_open_impl(
     c: &mut CChunk,
 ) -> Result<(), SiftError> {
     // SAFETY: `v.hdr` is valid and `idx < hdr.nchunks`.
-    let hdr = unsafe { &*v.hdr };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rf = unsafe { &*view_hdr_chunks(v).add(idx as usize) };
+    let (hdr, rf) = unsafe { (&*v.hdr, &*view_hdr_chunks(v).add(idx as usize)) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let mut p = unsafe { chunk_ptr_checked(v, idx)? };
     let mut len = rf.len;

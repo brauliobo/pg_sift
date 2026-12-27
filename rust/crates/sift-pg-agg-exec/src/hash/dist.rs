@@ -71,9 +71,13 @@ unsafe fn dist_resize(s: &mut CSiftDistSet, cap: u32) -> Result<(), SiftError> {
     // SAFETY: `s.cxt` is a valid PG `MemoryContext`.
     let new_cells = unsafe { allocate(s.cxt, bytes, 8, true) }?.cast::<u64>();
     // SAFETY: `new_cells` has `cap` zeroed `u64`s.
-    let dst = unsafe { slice::from_raw_parts_mut(new_cells, cap as usize) };
     // SAFETY: `s.cells` has `s.cap` readable `u64`s.
-    let src = unsafe { slice::from_raw_parts(s.cells, s.cap as usize) };
+    let (dst, src) = unsafe {
+        (
+            slice::from_raw_parts_mut(new_cells, cap as usize),
+            slice::from_raw_parts(s.cells, s.cap as usize),
+        )
+    };
     for &cv in src {
         if cv == 0 {
             continue;
@@ -86,7 +90,7 @@ unsafe fn dist_resize(s: &mut CSiftDistSet, cap: u32) -> Result<(), SiftError> {
         dst[at as usize] = cv;
     }
     // SAFETY: frees old cell array in PG context.
-    unsafe { sift_host_free(s.cells.cast()) };
+    unsafe { sift_host_free(s.cells) };
     s.cells = new_cells;
     s.cap = cap;
     Ok(())
@@ -194,7 +198,7 @@ pub(crate) unsafe fn new_set(
     unsafe {
         let set = allocate(cxt, size_of::<CSiftDistSet>(), 8, true)?.cast::<CSiftDistSet>();
         let bytes = DIST_MIN_CELLS as usize * size_of::<u64>();
-        let cells = allocate(cxt, bytes, 8, true).inspect_err(|_| sift_host_free(set.cast()))?;
+        let cells = allocate(cxt, bytes, 8, true).inspect_err(|_| sift_host_free(set))?;
         (*set).cxt = cxt;
         (*set).cap = DIST_MIN_CELLS;
         (*set).cells = cells.cast();
@@ -215,17 +219,17 @@ pub unsafe extern "C" fn sift_dist_free(s: *mut CSiftDistSet) {
     if !set.chunk.is_null() {
         for i in 0..set.nchunk as usize {
             // SAFETY: each chunk was allocated by PG context.
-            unsafe { sift_host_free((*set.chunk.add(i)).cast()) };
+            unsafe { sift_host_free(*set.chunk.add(i)) };
         }
         // SAFETY: frees chunk pointer array.
-        unsafe { sift_host_free(set.chunk.cast()) };
+        unsafe { sift_host_free(set.chunk) };
     }
     if !set.cells.is_null() {
         // SAFETY: frees cells array.
-        unsafe { sift_host_free(set.cells.cast()) };
+        unsafe { sift_host_free(set.cells) };
     }
     // SAFETY: frees `SiftDistSet` struct itself.
-    unsafe { sift_host_free(s.cast()) };
+    unsafe { sift_host_free(s) };
 }
 
 /// Resident memory bytes of `SiftDistSet` (`sift_dist_bytes`).

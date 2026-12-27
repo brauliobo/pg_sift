@@ -81,9 +81,13 @@ pub unsafe extern "C" fn sift_rs_colb_compact_pick(
         return 0;
     }
     // SAFETY: `segs` and `lvl` have `nsegs_u` valid elements.
-    let seg_s = unsafe { core::slice::from_raw_parts(segs, nsegs_u) };
     // SAFETY: `lvl` has `nsegs_u` elements.
-    let lvl_s = unsafe { core::slice::from_raw_parts(lvl, nsegs_u) };
+    let (seg_s, lvl_s) = unsafe {
+        (
+            core::slice::from_raw_parts(segs, nsegs_u),
+            core::slice::from_raw_parts(lvl, nsegs_u),
+        )
+    };
     let fan = ((maxruns - 1) / 4).clamp(2, 32) as usize;
 
     let mut count = [0usize; 16];
@@ -158,9 +162,13 @@ pub unsafe extern "C" fn sift_rs_colb_open_victim(
         return -1;
     }
     // SAFETY: slices have length `nu`.
-    let cxs = unsafe { core::slice::from_raw_parts(cx_ptrs, nu) };
     // SAFETY: slice has length `nu`.
-    let bts = unsafe { core::slice::from_raw_parts(bytes, nu) };
+    let (cxs, bts) = unsafe {
+        (
+            core::slice::from_raw_parts(cx_ptrs, nu),
+            core::slice::from_raw_parts(bytes, nu),
+        )
+    };
     let mut v: c_int = -1;
     for i in 0..nu {
         if !cxs[i].is_null() && (v < 0 || bts[i] > bts[v as usize]) {

@@ -154,7 +154,7 @@ pub unsafe fn scope_months_live_vec(
         )
     })?;
     let out = unsafe { crate::guard::opt_slice(m_ptr, nm as usize) }.to_vec();
-    unsafe { pg_pfree(m_ptr.cast()) };
+    unsafe { pg_pfree(m_ptr) };
     Ok(out)
 }
 
@@ -265,11 +265,11 @@ pub unsafe fn scope_dict_get_raw(
         )
     };
     if st != SiftStatus::Ok {
-        unsafe { pg_pfree(owned.cast()) };
+        unsafe { pg_pfree(owned) };
         return Err(st);
     }
     if s_ptr.is_null() {
-        unsafe { pg_pfree(owned.cast()) };
+        unsafe { pg_pfree(owned) };
         return Ok(None);
     }
     Ok(Some((s_ptr, len, owned)))
@@ -284,7 +284,7 @@ pub unsafe fn scope_dict_text(
         return Ok(None);
     };
     let res = unsafe { cstring_to_text(s_ptr, len as i32, err) };
-    unsafe { pg_pfree(owned.cast()) };
+    unsafe { pg_pfree(owned) };
     res.map(Some)
 }
 

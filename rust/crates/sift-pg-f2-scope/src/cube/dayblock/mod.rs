@@ -141,9 +141,9 @@ pub unsafe extern "C" fn sift_sday_free(t: *mut SiftScopeDayTableC) {
     // SAFETY: clears and frees all backing arrays.
     unsafe {
         sift_sday_clear(t);
-        pfree((*t).e.cast::<c_void>());
-        pfree((*t).meas.cast::<c_void>());
-        pfree((*t).ht.cast::<c_void>());
+        pfree((*t).e);
+        pfree((*t).meas);
+        pfree((*t).ht);
         ptr::write_bytes(t, 0, 1);
     }
 }
@@ -407,9 +407,7 @@ unsafe fn sday_merge_leaves(
     }
     for m in 0..nm {
         // SAFETY: `m < nm`.
-        let dl = unsafe { &mut *leaf.add(m) };
-        // SAFETY: `m < nm`.
-        let sl = unsafe { &*src_leaf.add(m) };
+        let (dl, sl) = unsafe { (&mut *leaf.add(m), &*src_leaf.add(m)) };
         leaf_merge(&t.shape, m as u32, dl, de.row_count, sl, src_rows);
     }
     if src_has_time {
@@ -515,9 +513,7 @@ pub unsafe fn sift_rs_f2a_sday_merge(
     // SAFETY: `src` is valid.
     let sr = unsafe { &*src };
     let snm = usize::from(sr.shape.nmeas);
-    for i in 0..sr.n {
-        // SAFETY: `i < sr.n`.
-        let se = unsafe { &*sr.e.add(i as usize) };
+    for se in unsafe { sift_pg_base::guard::opt_slice(sr.e, sr.n.max(0) as usize) } {
         let pick_sh = if sr.shape.nmeas > shape.nmeas {
             sr.shape
         } else {

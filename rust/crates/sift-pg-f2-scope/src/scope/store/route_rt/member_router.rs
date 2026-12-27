@@ -549,7 +549,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
     if !unsafe { sift_pg_w5b_scope_ops_readable(rel) } {
         return ptr::null_mut();
     }
-    let mut store_raw: *mut c_void = ptr::null_mut();
+    let mut store_raw = ptr::null_mut();
     unsafe { pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store_raw, eb)) };
     let nscopes = unsafe { sift_f2s_nscopes(store_raw) };
     let st = CSiftScopeStorage {
@@ -596,7 +596,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
                 sift_f2_scope_build_member_router_storage(&st, ord, snap, members, nm, mcxt)
             };
             if !members.is_null() {
-                unsafe { sift_host_free(members.cast()) };
+                unsafe { sift_host_free(members) };
             }
             if !r.is_null() {
                 return r;

@@ -58,9 +58,13 @@ pub unsafe extern "C" fn sift_rs_two_partition_cohorts(
     }
     let n = narms as usize;
     // SAFETY: caller guarantees `arms` holds `n` readable entries.
-    let src = unsafe { slice::from_raw_parts(arms, n) };
     // SAFETY: caller guarantees `out` holds `n` writable entries.
-    let dst = unsafe { slice::from_raw_parts_mut(out, n) };
+    let (src, dst) = unsafe {
+        (
+            slice::from_raw_parts(arms, n),
+            slice::from_raw_parts_mut(out, n),
+        )
+    };
 
     let mut metas = Vec::with_capacity(n);
     for (idx, a) in src.iter().enumerate() {

@@ -374,7 +374,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
         }
         if !any {
             if !cols.is_null() {
-                sift_host_free(cols.cast());
+                sift_host_free(cols);
             }
             return SiftPreaggCdDigestC::default();
         }
@@ -386,7 +386,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
             h0 ^= (*c).hash_lo;
             h1 ^= (*c).hash_hi;
         }
-        sift_host_free(cols.cast());
+        sift_host_free(cols);
         SiftPreaggCdDigestC {
             delta_cut: (*gm).delta_cut,
             h0: if h0 == 0 && h1 == 0 { 1 } else { h0 },

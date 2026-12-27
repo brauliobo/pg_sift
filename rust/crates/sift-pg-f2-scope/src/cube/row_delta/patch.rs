@@ -5,7 +5,7 @@ unsafe fn spec_row_delta_info(
 ) -> (SiftScopeShapeC, *const [f64; 2], *const c_void, bool) {
     let mut spec_shape = SiftScopeShapeC::default();
     let mut bin_cut: *const [f64; 2] = ptr::null();
-    let mut taken_src: *const c_void = ptr::null();
+    let mut taken_src = ptr::null();
     let mut moves = false;
     // SAFETY: reads spec row-delta fields.
     unsafe {
@@ -39,7 +39,7 @@ unsafe fn with_l2_and_psub(
     }
     // SAFETY: `l2` is initialized when `lok` is true.
     let mut l2 = unsafe { l2.assume_init() };
-    let mut psub: *mut c_void = ptr::null_mut();
+    let mut psub = ptr::null_mut();
     // SAFETY: starts partition subtract context.
     let st = unsafe { sift_rs_f2a_psub_begin(old, p, pr.old_ord, &l2, &mut psub, err) };
     if !st.is_ok() {
@@ -113,10 +113,10 @@ unsafe fn finish_patch_plan(
             for i in 0..l1_count {
                 let blk = (*patched.add(i)).block;
                 if !blk.is_null() {
-                    pfree(blk.cast_mut().cast::<c_void>());
+                    pfree(blk.cast_mut());
                 }
             }
-            pfree(patched.cast::<c_void>());
+            pfree(patched);
         }
         if !status.is_ok() {
             return Err(status);
@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     // SAFETY: loads L2 state, begins partition subtract context, and runs the row-delta patch.
     unsafe {
         with_l2_and_psub(old, p, err, |l2, psub| {
-            let mut sub_granules: *mut u64 = ptr::null_mut();
+            let mut sub_granules = ptr::null_mut();
             let mut new_l0_slices = 0u32;
             sift_f2a_refresh_job_row_delta_info(job.cast(), &mut sub_granules, &mut new_l0_slices);
 
@@ -447,7 +447,7 @@ unsafe fn patch_mem_node(
         let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
         // SAFETY: zeroed `rows`.
         let rows = unsafe { rows.assume_init_mut() };
-        let mut map: *const SiftScopeDictMapC = ptr::null();
+        let mut map = ptr::null();
         // SAFETY: calls `src->rows` in `gran_cx`.
         status = unsafe { sift_f2a_gran_source_rows(src, gidx, gran_cx, rows, &mut map, err) };
         if !status.is_ok() {
@@ -627,7 +627,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     unsafe {
         with_l2_and_psub(old, p, err, |l2, psub| {
             let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(spec);
-            let mut sub_granules: *mut u64 = ptr::null_mut();
+            let mut sub_granules = ptr::null_mut();
             let mut cur_new_l0 = 0u32;
             sift_f2a_refresh_job_row_delta_info(job.cast(), &mut sub_granules, &mut cur_new_l0);
             let mut next_new_sid = oldr.hdr.nl0_slices + cur_new_l0;
@@ -717,7 +717,7 @@ pub unsafe fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
     // SAFETY: frees `slices` and `taken` arrays.
     unsafe {
         pfree(pr.slices);
-        pfree(pr.taken.cast::<c_void>());
+        pfree(pr.taken);
     }
 }
 

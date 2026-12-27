@@ -84,9 +84,8 @@ pub unsafe extern "C" fn ord_row_cmp(
     // SAFETY: reads `os->nulls_first[0..3]`.
     let nf = unsafe { rd::<[bool; 3]>(os, OFF_OS_NULLS_FIRST) };
     // SAFETY: `a` and `b` are valid `OrdRow *`.
-    let ra = unsafe { &*a };
     // SAFETY: `b` is valid.
-    let rb = unsafe { &*b };
+    let (ra, rb) = unsafe { (&*a, &*b) };
     ord_row_cmp_keys(
         nkey,
         &desc[..nkey],
@@ -110,9 +109,13 @@ pub(crate) unsafe fn ord_cur_granule(c: *const c_void, gi: u32) -> u32 {
     // SAFETY: reads `c->nspans`.
     let nspans = unsafe { rd::<c_int>(c, OFF_C_NSPANS) }.max(0) as usize;
     // SAFETY: reads `c->span_ends`.
-    let ends_ptr = unsafe { rd::<*const u32>(c, OFF_C_SPAN_ENDS) };
     // SAFETY: `items` has `nspans` entries.
-    let spans = unsafe { slice::from_raw_parts(items, nspans) };
+    let (ends_ptr, spans) = unsafe {
+        (
+            rd::<*const u32>(c, OFF_C_SPAN_ENDS),
+            slice::from_raw_parts(items, nspans),
+        )
+    };
     let ends = if !ends_ptr.is_null() {
         // SAFETY: `ends_ptr` has `nspans` entries.
         Some(unsafe { slice::from_raw_parts(ends_ptr, nspans) })
@@ -134,11 +137,15 @@ unsafe fn req_all(c: *const c_void, gi: u32) -> OrdReq {
 
 unsafe fn req_keep(c: *const c_void, mut r: OrdReq) -> OrdReq {
     // SAFETY: reads `c->cached`, `c->nwin`, `c->os->window_rows`.
-    let cached = unsafe { rd::<bool>(c, OFF_C_CACHED) };
     // SAFETY: reads `c->nwin`.
-    let nwin = unsafe { rd::<c_int>(c, OFF_C_NWIN) };
     // SAFETY: reads `c->os`.
-    let os = unsafe { rd::<*const c_void>(c, OFF_C_OS) };
+    let (cached, nwin, os) = unsafe {
+        (
+            rd::<bool>(c, OFF_C_CACHED),
+            rd::<c_int>(c, OFF_C_NWIN),
+            rd::<*const c_void>(c, OFF_C_OS),
+        )
+    };
     // SAFETY: reads `os->window_rows`.
     let win_rows = unsafe { rd::<c_int>(os, OFF_OS_WINDOW_ROWS) };
     r.keep = ord_req_keep(cached, nwin, win_rows);
@@ -163,9 +170,8 @@ unsafe fn win_next(c: *const c_void, fwd: bool) -> Option<OrdReq> {
         return None;
     }
     // SAFETY: reads `c->win` and `c->ngran`.
-    let p = unsafe { rd::<OrdWin>(c, OFF_C_WIN) };
     // SAFETY: reads `c->ngran`.
-    let ngran = unsafe { rd::<u32>(c, OFF_C_NGRAN) };
+    let (p, ngran) = unsafe { (rd::<OrdWin>(c, OFF_C_WIN), rd::<u32>(c, OFF_C_NGRAN)) };
     // SAFETY: computes full-granule bounds for `p.gi`.
     let here = unsafe { req_all(c, p.gi) };
     let base = if if fwd { p.hi < here.w.hi } else { p.lo > 0 } {
@@ -303,9 +309,13 @@ pub(crate) unsafe fn ord_cur_head_impl(
         return_on_error!(err, -1);
     }
     if !unsafe { rd::<*const c_void>(c, OFF_C_SLAB_SORT) }.is_null() {
-        let slab_fwd = unsafe { rd::<bool>(c, OFF_C_SLAB_FWD) };
-        let slab_pos = unsafe { rd::<i64>(c, OFF_C_SLAB_POS) };
-        let slab_nrows = unsafe { rd::<i64>(c, OFF_C_SLAB_NROWS) };
+        let (slab_fwd, slab_pos, slab_nrows) = unsafe {
+            (
+                rd::<bool>(c, OFF_C_SLAB_FWD),
+                rd::<i64>(c, OFF_C_SLAB_POS),
+                rd::<i64>(c, OFF_C_SLAB_NROWS),
+            )
+        };
         let want = if fwd == slab_fwd {
             slab_pos
         } else {
@@ -318,8 +328,7 @@ pub(crate) unsafe fn ord_cur_head_impl(
         return if err_failed(err) { -1 } else { 0 };
     }
     loop {
-        let pos = unsafe { rd::<c_int>(c, OFF_C_POS) };
-        let nrows = unsafe { rd::<c_int>(c, OFF_C_NROWS) };
+        let (pos, nrows) = unsafe { (rd::<c_int>(c, OFF_C_POS), rd::<c_int>(c, OFF_C_NROWS)) };
         if if fwd { pos < nrows } else { pos > 0 } {
             return if fwd { pos } else { pos - 1 };
         }
@@ -350,8 +359,7 @@ pub(crate) unsafe fn ord_cur_unstep_impl(
         return;
     }
     loop {
-        let pos = unsafe { rd::<c_int>(c, OFF_C_POS) };
-        let nrows = unsafe { rd::<c_int>(c, OFF_C_NROWS) };
+        let (pos, nrows) = unsafe { (rd::<c_int>(c, OFF_C_POS), rd::<c_int>(c, OFF_C_NROWS)) };
         if !(if fwd { pos == 0 } else { pos == nrows }) {
             break;
         }
@@ -407,8 +415,7 @@ pub(crate) unsafe fn ord_cur_restore_impl(
         }
         return;
     }
-    let loaded = unsafe { rd::<bool>(c, OFF_C_LOADED) };
-    let cur_win = unsafe { rd::<OrdWin>(c, OFF_C_WIN) };
+    let (loaded, cur_win) = unsafe { (rd::<bool>(c, OFF_C_LOADED), rd::<OrdWin>(c, OFF_C_WIN)) };
     let same = loaded && cur_win == p.win;
     if p.loaded && !same {
         unsafe { ord_cur_load_impl(os, c, p.win.gi, p.win.lo, p.win.hi, 0, true, err) };

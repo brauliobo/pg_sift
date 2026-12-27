@@ -640,7 +640,7 @@ pub(super) fn bridge(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Bridge, Sift
         InitMaterializedSRF(fcinfo, 0);
         let args = host::bridge_args(fcinfo);
         let idx = index_open(sift_rel_must_exist(args.oid as u32), ACCESS_SHARE_LOCK);
-        let mut el: *mut usize = ptr::null_mut();
+        let mut el = ptr::null_mut();
         let mut n: c_int = 0;
         deconstruct_array(
             args.array,

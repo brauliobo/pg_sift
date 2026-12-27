@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_deps_base_part_pruned(
                 &mut pruned,
             )
         });
-        sift_host_free(zones.cast());
+        sift_host_free(zones);
         pruned
     }
 }
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_derived_list_dirty_view(
         let budget = (sift_mem_budget_bytes(kind, 1, 1) / 8)
             .max(128 * 1024)
             .min(8 * 1024 * 1024);
-        let mut found_p: *mut c_void = ptr::null_mut();
+        let mut found_p = ptr::null_mut();
         let mut need_reset = false;
         pg_result(ptr::null_mut(), || {
             sift_rs_dirty_view_probe(
@@ -637,7 +637,7 @@ pub unsafe extern "C" fn sift_derived_list_view_end(view: *mut CDerivedListBuild
         (*v).probe = ptr::null();
         (*v).probe_bytes = 0;
         if !(*v).where_str.is_null() {
-            sift_host_free((*v).where_str.cast());
+            sift_host_free((*v).where_str);
         }
         (*v).where_str = ptr::null_mut();
         (*v).snapshot = ptr::null_mut();

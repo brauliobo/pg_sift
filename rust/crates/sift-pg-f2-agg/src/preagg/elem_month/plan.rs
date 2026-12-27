@@ -152,9 +152,8 @@ pub unsafe extern "C" fn sift_agg_preagg_partial_months(
         return false;
     }
     // SAFETY: `o` and `cd` are non-null.
-    let or = unsafe { &*o };
     // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
+    let (or, cdr) = unsafe { (&*o, &*cd) };
     // SAFETY: `dleaf >= 0` within `or.phys`.
     let phys = unsafe { or.offer_leaf(dleaf) };
     if phys < 0
@@ -181,7 +180,7 @@ pub unsafe extern "C" fn sift_agg_preagg_partial_months(
         return false;
     }
     let mut part_z = SiftZone::default();
-    let mut z: *const SiftZone = ptr::null();
+    let mut z = ptr::null();
     let mut empty = false;
     // SAFETY: calls `sift_agg_preagg_load_range_zone`.
     if !unsafe {

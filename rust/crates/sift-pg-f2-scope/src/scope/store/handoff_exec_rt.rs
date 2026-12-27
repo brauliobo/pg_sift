@@ -384,8 +384,7 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
     plan_ptr: *mut CScopeHandoffPlan,
     out_ptr: *mut SiftScopeMetaC,
 ) -> bool {
-    let plan = unsafe { &mut *plan_ptr };
-    let old = unsafe { &*old_ptr };
+    let (plan, old) = unsafe { (&mut *plan_ptr, &*old_ptr) };
     if !plan.is_v3 && plan.any_remapped {
         let mut sw = unsafe {
             handoff_pool_open(
@@ -506,8 +505,7 @@ pub(crate) unsafe fn sift_f2s_lineage_compose_handoff(
         unsafe { sift_f2s_lineage_plan_free(plan_ptr) };
         return false;
     }
-    let plan = unsafe { &*plan_ptr };
-    let diff = unsafe { &mut *diff_ptr };
+    let (plan, diff) = unsafe { (&*plan_ptr, &mut *diff_ptr) };
     diff.retired = plan.rem_retired;
     diff.nretired = plan.nrem_retired;
     diff.added = plan.extra_added;

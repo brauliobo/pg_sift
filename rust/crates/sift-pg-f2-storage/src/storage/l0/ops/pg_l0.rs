@@ -28,7 +28,7 @@ use crate::f2::storage::l0::ops::{
     CL0Bounds, CL0Totals, CXlL0Append, SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK,
     SIFT_L0_COMPACT_HDR,
 };
-use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, sift_r3_rowbuf_new_named};
+use crate::f2::storage::l0::rowbuf::{CPartSpec, sift_r3_rowbuf_new_named};
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::root::stor_pg::{SiftF2StorReq, st_fast, st_op, stor_globals};
 
@@ -250,7 +250,7 @@ pub unsafe fn sift_r3_l0_rowbuf_new_try(
     } else {
         spec.cast::<CPartSpec>()
     };
-    let mut rb: *mut CRowBuf = ptr::null_mut();
+    let mut rb = ptr::null_mut();
     let st = unsafe { sift_r3_rowbuf_new_named(sp, c"sift f2 rowbuf".as_ptr(), &mut rb, err) };
     if st == SiftStatus::Ok {
         *out = rb.cast();

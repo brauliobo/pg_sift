@@ -295,9 +295,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             let ag = unsafe { &mut *(r.a[0] as usize as *mut CAggGen) };
             // SAFETY: valid `spec`.
             let naggs = unsafe { (*ag.spec).naggs };
-            for j in 0..naggs {
-                // SAFETY: `j < naggs`.
-                let ga = unsafe { *ag.agg.add(j as usize) };
+            for &ga in unsafe { sift_pg_base::guard::opt_slice(ag.agg, naggs.max(0) as usize) } {
                 if !ga.is_null() {
                     end_inputs(ga as usize as u64)?;
                     // SAFETY: `ga` is valid.
@@ -591,9 +589,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 (ag, &*ag.spec)
             };
             let kb = sort_kb_of(spec)?;
-            for j in 0..spec.naggs {
-                // SAFETY: `j < spec.naggs`.
-                let ga = unsafe { *ag.agg.add(j as usize) };
+            for &ga in unsafe { sift_pg_base::guard::opt_slice(ag.agg, spec.naggs.max(0) as usize) }
+            {
                 if !ga.is_null() && unsafe { (*ga).sorted } {
                     let ga_u64 = ga as usize as u64;
                     let _ = s1_exec_q(7, ag_u64, ga_u64, 0, 0, 20)?;
@@ -626,9 +623,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             // SAFETY: `spec_p` is valid `CSiftAggSpec`.
             let spec = unsafe { &*spec_p };
             let kb = sort_kb_of(spec)?;
-            for j in 0..spec.naggs {
-                // SAFETY: `j < spec.naggs`.
-                let ga = unsafe { *agg_p.add(j as usize) };
+            for &ga in unsafe { sift_pg_base::guard::opt_slice(agg_p, spec.naggs.max(0) as usize) }
+            {
                 if !ga.is_null() && unsafe { (*ga).sorted } {
                     let ga_u64 = ga as usize as u64;
                     let _ = s1_exec_6(7, [ga_u64, 0, 0, 0, 0, 0], 4, 4)?;

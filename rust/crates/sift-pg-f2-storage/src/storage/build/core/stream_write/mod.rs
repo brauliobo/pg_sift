@@ -136,11 +136,11 @@ pub(crate) unsafe fn build_rowbuf_reset_impl(rb: *mut CRowBuf) {
                 let nv = rowbuf_values(r, c) as usize;
                 for &p in sift_pg_base::guard::opt_slice(xp, nv) {
                     if !p.is_null() {
-                        scope_free(p.cast_mut().cast());
+                        scope_free(p.cast_mut());
                     }
                 }
-                scope_free(xp.cast());
-                scope_free((*r.xplen.add(c)).cast());
+                scope_free(xp);
+                scope_free(*r.xplen.add(c));
                 *r.xpay.add(c) = ptr::null_mut();
                 *r.xplen.add(c) = ptr::null_mut();
             }
@@ -159,7 +159,7 @@ unsafe fn buf_recycle(b: *mut CPartBuf) -> Result<(), SiftError> {
     // SAFETY: `b` is a valid `SiftPartBuf`.
     unsafe {
         if (*b).cap > STREAM_KEEP_BUF_BYTES {
-            scope_free((*b).data.cast());
+            scope_free((*b).data);
             *b = CPartBuf {
                 data: ptr::null_mut(),
                 len: 0,

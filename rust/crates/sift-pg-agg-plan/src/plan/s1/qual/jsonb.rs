@@ -185,7 +185,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 s: ptr::null(),
                 len: 0,
             };
-            let ap = pg_leaf::json_literal(u2p(a0), (&mut lit as *mut ApLit).cast())?;
+            let ap = pg_leaf::json_literal(u2p(a0), (&raw mut lit).cast())?;
             if ap == 0 {
                 return Ok((-1i64) as u64);
             }
@@ -338,7 +338,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     if hn != 0 {
                         return Ok(false);
                     }
-                    let la = pg_leaf::path_literal(val, u2p(a1), (lit as *mut ApLit).cast())?;
+                    let la = pg_leaf::path_literal(val, u2p(a1), core::ptr::from_mut(lit).cast())?;
                     Ok(la != 0)
                 };
                 if !try_side(
@@ -402,7 +402,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         27 => {
             let mut ty: u32 = 0;
-            let r = invoke::int_ptr_ptr_ptr(u2p(a0), a1, a2, p2u((&mut ty as *mut u32).cast()))?;
+            let r = invoke::int_ptr_ptr_ptr(u2p(a0), a1, a2, p2u((&raw mut ty).cast()))?;
             io.out[1] = u64::from(ty);
             Ok(r)
         }

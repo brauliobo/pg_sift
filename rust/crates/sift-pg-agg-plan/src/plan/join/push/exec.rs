@@ -484,7 +484,7 @@ fn push_next(node: u64) -> Result<u64, SiftError> {
     let has_row = if st.order != 0 {
         join_host::ext::group(st.order, slot, 3, &[])?[0] != 0
     } else {
-        cb_push_group_next((st as *mut PushState).cast(), slot)? != 0
+        cb_push_group_next(core::ptr::from_mut(st).cast(), slot)? != 0
     };
     if !has_row {
         return Ok(0);

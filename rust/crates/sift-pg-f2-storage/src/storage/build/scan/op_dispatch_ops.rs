@@ -626,9 +626,9 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                             rp,
                         )
                         .cast();
-                        crate::c_host::sift_host_free(rp.cast());
+                        crate::c_host::sift_host_free(rp);
                     }
-                    crate::c_host::sift_host_free(all_dir.cast());
+                    crate::c_host::sift_host_free(all_dir);
                 }
                 55 => {
                     let info = CScanPgInfo::load(a.s);

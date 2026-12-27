@@ -63,9 +63,9 @@ pub(crate) unsafe fn seg_corrupt_msg(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Corrupt; i0: 0, p0: index.cast(), u0: seg_gen, p1: msg.cast_mut().cast())
-        .with_status(err)
-        .0
+        pg_leaf!(crate::host_ops::Bm25Corrupt; i0: 0, p0: index, u0: seg_gen, p1: msg.cast_mut())
+            .with_status(err)
+            .0
     }
 }
 
@@ -82,7 +82,7 @@ pub(crate) unsafe fn seg_corrupt_hdr(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Corrupt; i0: 1, p0: index.cast(), u0: seg_gen, u1: h_gen, u2: ndocs, u3: u64::from(sb_lo), u4: u64::from(sb_hi), f0: f64::from(avgdl_ref))
+        pg_leaf!(crate::host_ops::Bm25Corrupt; i0: 1, p0: index, u0: seg_gen, u1: h_gen, u2: ndocs, u3: u64::from(sb_lo), u4: u64::from(sb_hi), f0: f64::from(avgdl_ref))
         .with_status(err)
         .0
     }
@@ -96,7 +96,7 @@ pub(crate) unsafe fn seg_bad_format_err(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Corrupt; i0: 2, p0: index.cast(), u0: u64::from(fmt), u1: u64::from(max_fmt))
+        pg_leaf!(crate::host_ops::Bm25Corrupt; i0: 2, p0: index, u0: u64::from(fmt), u1: u64::from(max_fmt))
         .with_status(err)
         .0
     }

@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_delete`.
         let _ = unsafe { sift_r3_mcxt_delete(cx, ptr::null_mut()) };
         scan_res?;
-        let mut heap: *mut HostRel = ptr::null_mut();
+        let mut heap = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_open_heap`.
         host_out(false, |output, err| unsafe {
             sift_r3_kc_open_heap(index, false, &mut heap, output, err)
@@ -257,9 +257,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_open_impl`.
                 let seg = unsafe { cseg_open_impl(index, e, cx)? };
                 // SAFETY: `seg` is valid and non-null per caller contract.
-                let nsb = unsafe { (*seg).nsb };
-                // SAFETY: `seg` is valid and non-null per caller contract.
-                let ncols = unsafe { (*(*seg).schema).ncols as usize };
+                let (nsb, ncols) = unsafe { ((*seg).nsb, (*(*seg).schema).ncols as usize) };
                 units += nsb;
                 // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
                 let mut census: SiftCPaggCensusC = unsafe { core::mem::zeroed() };

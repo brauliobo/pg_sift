@@ -185,7 +185,7 @@ pub(crate) unsafe fn conn_changed_impl(
     if why != SIFT_CONN_OK {
         return Ok(why);
     }
-    let mut walk: *mut c_void = ptr::null_mut();
+    let mut walk = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_walk_begin`.
     unsafe { sift_r3_conn_walk_begin(index, log, stamp.xmin, adds, tags, tagatt, &mut walk) }?;
@@ -354,13 +354,13 @@ pub unsafe extern "C" fn sift_conn_keys_free(k: *mut SiftConnKeysC) {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
     unsafe {
         if !kr.keys.is_null() {
-            host_free(kr.keys.cast());
+            host_free(kr.keys);
         }
         if !kr.kept.is_null() {
-            host_free(kr.kept.cast());
+            host_free(kr.kept);
         }
         if !kr.added.is_null() {
-            host_free(kr.added.cast());
+            host_free(kr.added);
         }
     }
     *kr = SiftConnKeysC::default();

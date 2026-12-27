@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
         let mut take = n.min(SIFT_CDDIR_MAX_ENTRIES as c_int);
         while take > 1 {
             let mut ncov = 0u32;
-            let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
+            let mut cov = ptr::null_mut();
             unsafe {
                 sift_rs_cddir_cov_batches_extract(
                     rel, blks, parts, take, first_ord, &mut ncov, &mut cov,
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
                 return Ok(());
             }
             // SAFETY: frees oversized candidate coverage buffer.
-            unsafe { crate::c_host::sift_host_free(cov.cast()) };
+            unsafe { crate::c_host::sift_host_free(cov) };
             take = (take / 2).max(1);
         }
         unsafe {
@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
     // SAFETY: `reader` is valid.
     let rdr = unsafe { &*reader };
     let mut blk = head;
-    let mut why: *const c_char = ptr::null();
+    let mut why = ptr::null();
 
     for i in (0..n).rev() {
         // SAFETY: reads data page inside `SIFT_HOST_TRY`.
@@ -493,7 +493,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
     if !why.is_null() {
         if !ent_ptr.is_null() {
             // SAFETY: frees temporary PG allocation.
-            unsafe { crate::c_host::sift_host_free(ent_ptr.cast()) };
+            unsafe { crate::c_host::sift_host_free(ent_ptr) };
         }
         // SAFETY: sets null outputs on error.
         unsafe {

@@ -384,11 +384,11 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
     } else {
         let mut src_ext = false;
         if !src.is_null() {
-            let mut ds: *const SiftScopeSectionC = ptr::null();
-            let mut gs: *const SiftScopeSectionC = ptr::null();
-            let mut od: *const SiftScopeSectionC = ptr::null();
-            let mut c0: *mut SiftOptStreamCacheC = ptr::null_mut();
-            let mut c1: *mut SiftOptStreamCacheC = ptr::null_mut();
+            let mut ds = ptr::null();
+            let mut gs = ptr::null();
+            let mut od = ptr::null();
+            let mut c0 = ptr::null_mut();
+            let mut c1 = ptr::null_mut();
             // SAFETY: queries optional stream lengths.
             unsafe {
                 sift_f2a_meta_opt_info(src.cast(), &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
@@ -459,7 +459,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
     }
     if !owned.is_null() {
         // SAFETY: frees view buffer.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
     }
     status
 }
@@ -475,7 +475,7 @@ unsafe fn rebind_one_opt_frame(
     missing_msg: &str,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut fbuf: *mut c_char = ptr::null_mut();
+    let mut fbuf = ptr::null_mut();
     let mut flen = 0u32;
     // SAFETY: reads frame from `src`.
     match unsafe {
@@ -491,7 +491,7 @@ unsafe fn rebind_one_opt_frame(
             // SAFETY: appends frame to `dst_stream`.
             let app = unsafe { opt_stream_append_inner(dst_stream, fsl, err) };
             // SAFETY: frees frame buffer.
-            unsafe { pfree(fbuf.cast::<c_void>()) };
+            unsafe { pfree(fbuf) };
             match app {
                 Ok(new_ord) => {
                     put_var(out, u64::from(new_ord));

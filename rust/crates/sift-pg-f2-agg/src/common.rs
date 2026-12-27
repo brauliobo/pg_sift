@@ -46,7 +46,7 @@ pub(crate) unsafe fn host_realloc_ptr(ptr_arg: *mut c_void, new_bytes: usize) ->
 /// # Safety
 /// `p` must be null or a live pointer allocated by the host allocator.
 #[inline]
-pub(crate) unsafe fn host_free_ptr(p: *mut c_void) {
+pub(crate) unsafe fn host_free_ptr<T>(p: *mut T) {
     if !p.is_null() {
         // SAFETY: caller guarantees `p` was allocated by the host allocator.
         unsafe { sift_host_free(p) };

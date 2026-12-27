@@ -172,9 +172,8 @@ pub(crate) unsafe fn sift_pag_dict_codes_kept(c: *const SiftColIn, d: *const Sif
         return false;
     }
     // SAFETY: `c` and `d` are non-null and valid.
-    let cr = unsafe { &*c };
     // SAFETY: `d` is valid.
-    let dr = unsafe { &*d };
+    let (cr, dr) = unsafe { (&*c, &*d) };
     !cr.dcode.is_null() || !cr.pdict.is_null() || !dr.row_codes.is_null()
 }
 
@@ -223,9 +222,8 @@ unsafe fn sample_astext_tags(col: &SiftColIn, n: usize) -> (u32, u32) {
 
 unsafe fn col_info(rows: &SiftRows, dicts: *const *const SiftDictEnc, c: usize) -> ColInfo {
     // SAFETY: `c < rows.ncols`.
-    let col = unsafe { &*rows.cols.add(c) };
     // SAFETY: `rows.preagg_decl` is null or valid.
-    let dc = unsafe { rows.preagg_decl.as_ref() };
+    let (col, dc) = unsafe { (&*rows.cols.add(c), rows.preagg_decl.as_ref()) };
     let buckets = dc.is_some_and(|d| d.nbuckets > 0);
     // SAFETY: `rows.preagg_decl` is null or valid.
     let distinct = unsafe { sift_preagg_decl_distinct(rows.preagg_decl, c as c_int) };
@@ -799,9 +797,8 @@ pub unsafe extern "C" fn sift_preagg_v2_plan(
     plan: *mut SiftPreaggPlan,
 ) -> bool {
     // SAFETY: `rows` and `plan` are valid per caller contract.
-    let r = unsafe { &*rows };
     // SAFETY: `plan` is valid and writable.
-    let pl = unsafe { &mut *plan };
+    let (r, pl) = unsafe { (&*rows, &mut *plan) };
     let ngu = ng.max(0) as usize;
     let gs = if gstart.is_null() {
         &[]

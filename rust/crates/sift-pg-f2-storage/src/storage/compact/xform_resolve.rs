@@ -124,12 +124,8 @@ pub unsafe fn sift_transform_preagg_corrs_free(c: *mut CSiftTransformPreaggCorrs
     }
     // SAFETY: frees PG-allocated fields and zeroes `c`.
     unsafe {
-        if !(*c).corrs.is_null() {
-            pg_free((*c).corrs);
-        }
-        if !(*c).payload.is_null() {
-            pg_free((*c).payload.cast());
-        }
+        pg_free((*c).corrs);
+        pg_free((*c).payload);
         *c = zeroed();
     }
 }

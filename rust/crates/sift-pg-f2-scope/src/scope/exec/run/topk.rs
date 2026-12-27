@@ -186,7 +186,7 @@ unsafe fn excl_time_never_null(
         }
     }
     if in_years == 0 {
-        let mut em: *mut i32 = ptr::null_mut();
+        let mut em = ptr::null_mut();
         let mut nem = 0u32;
         let st = unsafe {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_months(
@@ -212,7 +212,7 @@ unsafe fn excl_time_never_null(
                 {
                     Ok(g) => g,
                     Err(st) => {
-                        unsafe { pg_pfree(em.cast()) };
+                        unsafe { pg_pfree(em) };
                         return Err(st);
                     }
                 };
@@ -221,7 +221,7 @@ unsafe fn excl_time_never_null(
                 unsafe { scube_free(&mut mc) };
             }
         }
-        unsafe { pg_pfree(em.cast()) };
+        unsafe { pg_pfree(em) };
         return Ok(in_m == ex_rows);
     }
     Ok(false)
@@ -486,7 +486,7 @@ unsafe fn topn_collect_key(
     let mut flat = rows;
     if sp.tie_col > 0 && !flat.is_empty() && tie_at_cut {
         let cut_time = flat[flat.len() - 1].time;
-        let mut ties_ptr: *mut SiftScopeNewestC = ptr::null_mut();
+        let mut ties_ptr = ptr::null_mut();
         let mut nties = 0u32;
         crate::check_status(unsafe {
             crate::f2::cube::topk::sift_rs_f2a_scope_ring_ties(
@@ -504,7 +504,7 @@ unsafe fn topn_collect_key(
         let total = keep + nties as usize;
         if total < flat.len() {
             unsafe {
-                pg_pfree(ties_ptr.cast());
+                pg_pfree(ties_ptr);
                 *why = c"the ring keeps fewer of the rows tied at its cut than the limit needs"
                     .as_ptr();
             }
@@ -513,7 +513,7 @@ unsafe fn topn_collect_key(
         flat.truncate(keep);
         let ties_sl = unsafe { crate::guard::opt_slice(ties_ptr, nties as usize) };
         flat.extend_from_slice(ties_sl);
-        unsafe { pg_pfree(ties_ptr.cast()) };
+        unsafe { pg_pfree(ties_ptr) };
     }
     if edited && !flat.is_empty() {
         let mut m: Vec<CSiftF2ScopeCell> = vec![unsafe { core::mem::zeroed() }; flat.len()];
@@ -596,7 +596,7 @@ unsafe fn topn_collect_key(
                 })
             };
             if st != SiftStatus::Ok {
-                unsafe { pg_pfree(added_ptr.cast()) };
+                unsafe { pg_pfree(added_ptr) };
                 return Err(st);
             }
         }
@@ -614,7 +614,7 @@ unsafe fn topn_collect_key(
                 })
             };
             if st != SiftStatus::Ok {
-                unsafe { pg_pfree(added_ptr.cast()) };
+                unsafe { pg_pfree(added_ptr) };
                 return Err(st);
             }
         }
@@ -623,7 +623,7 @@ unsafe fn topn_collect_key(
     for (i, r) in flat.iter().enumerate() {
         if sp.tie_col > 0 && tr[i].isnull {
             unsafe {
-                pg_pfree(added_ptr.cast());
+                pg_pfree(added_ptr);
                 *why = c"a row of the key has a NULL tie value".as_ptr();
             }
             return Ok(None);
@@ -646,7 +646,7 @@ unsafe fn topn_collect_key(
     for (i, a) in added.iter().enumerate() {
         if sp.tie_col > 0 && ta[i].isnull {
             unsafe {
-                pg_pfree(added_ptr.cast());
+                pg_pfree(added_ptr);
                 *why = c"a row of the key has a NULL tie value".as_ptr();
             }
             return Ok(None);
@@ -666,7 +666,7 @@ unsafe fn topn_collect_key(
             add_row: a.row,
         });
     }
-    unsafe { pg_pfree(added_ptr.cast()) };
+    unsafe { pg_pfree(added_ptr) };
     topn_sort_rows(&mut c_rows, sp.tie_desc);
     let have = c_rows.len().min(sp.limit.max(0) as usize);
     if (have as i32) != sp.limit && !not_null {

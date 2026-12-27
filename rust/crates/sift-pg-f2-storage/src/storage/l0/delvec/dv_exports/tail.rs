@@ -27,7 +27,7 @@ pub unsafe fn sift_r3_dv_release(
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let st = unsafe { sift_r3_dv_fsm_release_try(rel, exts, n, &mut eb) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(exts.cast()) };
+        unsafe { scope_free(exts) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
@@ -51,8 +51,7 @@ pub unsafe fn sift_r3_dv_extents_push(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let st = unsafe { sift_r3_dv_ext_append_try(v, n, exts, ne, &mut eb) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { scope_free(exts.cast()) };
+    unsafe { scope_free(exts) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }

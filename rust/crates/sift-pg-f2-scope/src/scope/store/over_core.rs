@@ -189,7 +189,7 @@ pub unsafe fn sift_rs_f2b_rowset_index(
     let n = idx.key_run.len();
     let key_val = host_palloc(nkeys.max(1) as usize * size_of::<i64>(), false)? as *mut i64;
     let key_off = host_palloc((nkeys as usize + 1) * size_of::<u32>(), false)? as *mut u32;
-    let mut key_run_raw: *mut c_void = ptr::null_mut();
+    let mut key_run_raw = ptr::null_mut();
     super::call_eb(|eb| {
         // SAFETY: allocates huge-safe array via `sift_f2s_pairs_array`.
         unsafe { sift_f2b_hook_pairs_array(n as u64, size_of::<u32>(), &mut key_run_raw, eb) }
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_sink(
     span: CSiftScopeSpan,
     k: *mut CSiftF2sSink,
 ) -> Result<(), sift_host::SiftError> {
-    let (nruns, runs): (_, *mut u32) =
+    let (nruns, runs) =
         sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
             // SAFETY: looks up runs owned by `scope_key`.
             unsafe { sift_f2b_hook_key_runs(p, a, scope_key, nruns, runs, eb) }
@@ -412,7 +412,7 @@ pub unsafe fn sift_rs_f2b_slot_pending(
         *out = bridge;
         return Ok(());
     }
-    let raw: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: allocates in `GetMemoryChunkContext(p)`.
         unsafe { sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, output, eb) }
     })?;
@@ -549,7 +549,7 @@ pub unsafe fn sift_rs_f2b_keys_mask(
     span: *const CSiftScopeSpan,
     out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut found: *const c_void = ptr::null();
+    let mut found = ptr::null();
     let mut slot_idx = 0i32;
     // SAFETY: checks 2-slot cache on `p->keys_mask`.
     unsafe { sift_f2b_hook_keys_mask_lookup_or_slot(p.cast(), span, &mut found, &mut slot_idx) };

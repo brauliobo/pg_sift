@@ -86,7 +86,7 @@ unsafe fn note_inserter(s: &mut SiftCWbufStreamC, xmin: u32, st: u8) {
 
 unsafe fn sort_next(s: &mut SiftCWbufStreamC) -> Result<Option<(*mut u8, usize)>, SiftError> {
     loop {
-        let mut p: *mut u8 = ptr::null_mut();
+        let mut p = ptr::null_mut();
         let mut len: usize = 0;
         // SAFETY: reads next bytea payload from tuplesort via `SIFT_HOST_TRY`.
         let got = host_out(false, |output, err| unsafe {
@@ -99,7 +99,7 @@ unsafe fn sort_next(s: &mut SiftCWbufStreamC) -> Result<Option<(*mut u8, usize)>
         let key = unsafe { rec_key(p) };
         if s.have_prev && key == s.prev {
             // SAFETY: frees returned datum copy.
-            unsafe { pg_free(p.cast()) };
+            unsafe { pg_free(p) };
             continue;
         }
         s.have_prev = true;
@@ -110,7 +110,7 @@ unsafe fn sort_next(s: &mut SiftCWbufStreamC) -> Result<Option<(*mut u8, usize)>
 
 unsafe fn stream_rewind_impl(s: &mut SiftCWbufStreamC) -> Result<(), SiftError> {
     // SAFETY: `s.ahead` is null or a valid PG allocation.
-    unsafe { pg_free(s.ahead.cast()) };
+    unsafe { pg_free(s.ahead) };
     s.ahead = ptr::null_mut();
     s.ahead_len = 0;
     s.have_prev = false;
@@ -164,7 +164,7 @@ unsafe fn stream_next_impl(
         // SAFETY: appends row to batch via `SIFT_HOST_TRY`.
         let st = unsafe { cbatch_add_try(b, &row, &mut eb) };
         // SAFETY: frees temporary datum copy regardless of error.
-        unsafe { pg_free(rec_p.cast()) };
+        unsafe { pg_free(rec_p) };
         if !st.is_ok() {
             return Err(err_from_buf(st, &eb));
         }
@@ -293,7 +293,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                         s.seq = s.seq.wrapping_add(1);
                         rec_buf.extend_from_slice(&seq.to_be_bytes());
                         let tid_bytes = core::slice::from_raw_parts(
-                            (&rec.tid as *const CItemPointerData).cast::<u8>(),
+                            (&raw const rec.tid).cast::<u8>(),
                             size_of::<CItemPointerData>(),
                         );
                         rec_buf.extend_from_slice(tid_bytes);
@@ -323,7 +323,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                 sb = rsb;
                 s.rows += 1;
                 // SAFETY: frees temporary datum copy.
-                unsafe { pg_free(rec_p.cast()) };
+                unsafe { pg_free(rec_p) };
             }
             // SAFETY: rewinds tuplesort.
             unsafe { stream_rewind_impl(s)? };

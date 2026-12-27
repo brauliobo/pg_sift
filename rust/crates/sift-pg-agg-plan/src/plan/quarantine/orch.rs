@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_quar_orch_reason(
             }
         })?;
     }
-    let mut p: *mut c_char = ptr::null_mut();
+    let mut p = ptr::null_mut();
     if buf[0] != 0 {
         host_try(|eb| {
             // SAFETY: `buf` is NUL-terminated; pstrdups in CurrentMemoryContext.

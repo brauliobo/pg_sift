@@ -302,7 +302,7 @@ pub unsafe fn col_track_entry_try(
     trigger: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CColTrackEntry, SiftStatus> {
-    let mut hc_res: *mut c_void = ptr::null_mut();
+    let mut hc_res = ptr::null_mut();
     let st = unsafe { access::sift_cm_track_context(&mut hc_res, err) };
     if st != SiftStatus::Ok {
         return Err(st);
@@ -340,7 +340,7 @@ pub unsafe fn col_track_entry_try(
                 return Err(st);
             }
             if flags.live {
-                let mut oc_res: *mut c_void = ptr::null_mut();
+                let mut oc_res = ptr::null_mut();
                 let st = unsafe {
                     access::sift_cm_try_open(
                         idx_oid as u64,

@@ -629,7 +629,7 @@ pub(crate) fn granule_load(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftE
         rm_rows.cast()
     };
     let (offered, answered) =
-        super::op_dispatch_scan::prefetch_offered((pr as *mut CSiftPartRead).cast(), g)?;
+        super::op_dispatch_scan::prefetch_offered(core::ptr::from_mut(pr).cast(), g)?;
     if offered && answered {
         return Ok(false);
     }

@@ -40,7 +40,7 @@ fn plan_adaptive_alt(
     let mut aw_a = backend::cte_gsets::cte_dependencies::NewWalk { walk: w };
     aw_a.execute()?;
     let aw = aw_a.walk;
-    let mut acx: *mut c_void = ptr::null_mut();
+    let mut acx = ptr::null_mut();
     let alt_snap = super::cte::cte_prepare_variant_rs(
         pp.parse,
         caller,

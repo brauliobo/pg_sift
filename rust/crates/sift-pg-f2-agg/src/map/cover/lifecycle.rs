@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                 )
                 .cast::<CMapTwoExtPlan>();
                 if le.is_null() {
-                    crate::common::host_free_ptr(m.cast());
+                    crate::common::host_free_ptr(m);
                     return Ok(());
                 }
                 *le = list_ext;
@@ -180,7 +180,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     -1
                 };
                 if mr.rpay[i] >= 0 && mr.has_count_rows && sift_agg_key_generic(spec, k) {
-                    crate::common::host_free_ptr(m.cast());
+                    crate::common::host_free_ptr(m);
                     return Ok(());
                 }
             }
@@ -189,7 +189,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     (crate::host().sift_mem_end)(mr.validation_mem.as_mut_ptr().cast());
                 }
                 map_dim_close_rs(m);
-                crate::common::host_free_ptr(m.cast());
+                crate::common::host_free_ptr(m);
                 return Ok(());
             }
             let nkeys_alloc = nkeys.max(1);

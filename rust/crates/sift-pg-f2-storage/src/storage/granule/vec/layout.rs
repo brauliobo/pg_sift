@@ -92,7 +92,7 @@ fn unwrap_layout_res(res: Result<u32, (usize, i64, u32)>, buf: *mut u32) -> Resu
         Ok(total) => Ok(total),
         Err((row, l, prev)) => {
             // SAFETY: `buf` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(buf.cast()) };
+            unsafe { scope_free(buf) };
             Err(corrupt_err(format!(
                 "sift: array {row} of a granule has {l} elements after {prev}"
             )))
@@ -232,12 +232,16 @@ pub(super) fn granule_array_layout_valid_impl(
         unsafe { ptr::copy_nonoverlapping(c.body.cast::<u8>().add(4), hdr_nelems.as_mut_ptr(), 4) };
         let stored_nelems = u32::from_ne_bytes(hdr_nelems);
         // SAFETY: `c.body_len >= 8 + nb * 4` and `blocks` holds `nb` `u32`s.
-        let stored_blocks = unsafe { slice::from_raw_parts(c.body.cast::<u8>().add(8), nb * 4) };
         // SAFETY: `blocks` holds `nb` `u32`s.
-        let got_blocks = unsafe { slice::from_raw_parts(blocks.cast::<u8>(), nb * 4) };
+        let (stored_blocks, got_blocks) = unsafe {
+            (
+                slice::from_raw_parts(c.body.cast::<u8>().add(8), nb * 4),
+                slice::from_raw_parts(blocks.cast::<u8>(), nb * 4),
+            )
+        };
         if stored_nelems != acc || stored_blocks != got_blocks {
             // SAFETY: `buf` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(buf.cast()) };
+            unsafe { scope_free(buf) };
             return Err(corrupt_err(format!(
                 "sift: the lengths of the arrays of column {col} sum to {acc} elements, their header says another layout"
             )));
@@ -513,9 +517,7 @@ pub unsafe fn sift_array_layout_runs(
             let r = (off + w * 64 + bits.trailing_zeros() as c_int) as usize;
             bits &= bits - 1;
             // SAFETY: `lay.offsets.add` is valid and within bounds per caller contract.
-            let lo = unsafe { *lay.offsets.add(r) };
-            // SAFETY: `lay.offsets.add` is valid and within bounds per caller contract.
-            let hi = unsafe { *lay.offsets.add(r + 1) };
+            let (lo, hi) = unsafe { (*lay.offsets.add(r), *lay.offsets.add(r + 1)) };
             if lo == hi {
                 continue;
             }

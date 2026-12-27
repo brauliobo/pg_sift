@@ -284,7 +284,7 @@ unsafe fn tag_of(v: &CStripeView, area: *mut c_void, e: *const RowLockEntry) -> 
             return (*c).tags.as_mut_ptr().add(idx);
         }
         let r = &*p.cast::<COvfRoot>();
-        let mut tg: *mut u8 = ptr::null_mut();
+        let mut tg = ptr::null_mut();
         if r.nhash_pages > 0 {
             let found = ovf_hash_find(area, r, &(*e).key, None, None, None, &mut tg);
             if found == e.cast_mut() {

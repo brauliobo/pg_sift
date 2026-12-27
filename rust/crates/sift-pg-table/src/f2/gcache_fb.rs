@@ -36,13 +36,13 @@ fn frame_drop_keep(f: &mut SiftF2FrameRs) {
     // SAFETY: frees PG-allocated copies in `f.cx`.
     unsafe {
         if !f.off.is_null() {
-            sift_host_free(f.off.cast());
+            sift_host_free(f.off);
         }
         if !f.bytes.is_null() {
-            sift_host_free(f.bytes.cast());
+            sift_host_free(f.bytes);
         }
         if !f.f8.is_null() {
-            sift_host_free(f.f8.cast());
+            sift_host_free(f.f8);
         }
     }
     f.off = ptr::null_mut();
@@ -91,10 +91,10 @@ fn frame_get_rs(
         return Ok(s);
     }
 
-    let mut off: *mut u32 = ptr::null_mut();
-    let mut bytes_buf: *mut c_char = ptr::null_mut();
+    let mut off = ptr::null_mut();
+    let mut bytes_buf = ptr::null_mut();
     let mut nstr = 0u32;
-    let mut f8: *mut f64 = ptr::null_mut();
+    let mut f8 = ptr::null_mut();
     let mut entry_bytes: usize = 0;
     unsafe {
         sift_r3_gc_f_inflate_try(
@@ -132,9 +132,9 @@ fn frame_get_rs(
     drop_f_slot(displaced);
     // SAFETY: commits cache budget.
     if !unsafe { sift_cache_commit() } {
-        let mut u_off: *mut u32 = ptr::null_mut();
-        let mut u_bytes: *mut c_char = ptr::null_mut();
-        let mut u_f8: *mut f64 = ptr::null_mut();
+        let mut u_off = ptr::null_mut();
+        let mut u_bytes = ptr::null_mut();
+        let mut u_f8 = ptr::null_mut();
         let res = unsafe {
             sift_r3_gc_f_install_unkept_try(
                 off,
@@ -307,7 +307,7 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
         unsafe { *out = b };
         return Ok(());
     }
-    let mut block: *mut c_void = ptr::null_mut();
+    let mut block = ptr::null_mut();
     unsafe { sift_r3_gc_b_read_cached_try(rel, pin, blk, &mut block) }?;
     let now_tick = sift_cache_tick();
     let displaced = GC.with(|c| {

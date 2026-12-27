@@ -9,7 +9,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::shared::CColPred;
 
-use super::super::cfg_structs::CPartDict;
 use super::super::members_scan_rt::CColVal;
 use super::super::slot_abi::CSiftZone;
 use super::host_try_copy;
@@ -68,13 +67,13 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
     pr.op = COLOP_IN;
     pr.nvals = n as i32;
     pr.vals = vals.cast();
-    let mut dt: *const CPartDict = ptr::null();
+    let mut dt = ptr::null();
     if has_mem {
         crate::try_status!(unsafe { sift_pg_part_dict_load(rel, part, lf, &mut dt, err) });
     }
     let mut dc: *mut c_void = ptr::null_mut();
     if !dt.is_null() {
-        let mut da_p2: *mut c_void = core::ptr::null_mut();
+        let mut da_p2 = core::ptr::null_mut();
         let mut da_u1: u64 = 0;
         crate::try_status!(unsafe {
             super::pg_storage::sift_f2s_pg_dict_pred_prepare(

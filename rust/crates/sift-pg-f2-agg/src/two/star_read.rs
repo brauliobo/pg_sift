@@ -130,9 +130,8 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
     // SAFETY: zeroes `spec`.
     unsafe { ptr::write_bytes(spec, 0, 1) };
     // SAFETY: `cd` and `spec` are valid.
-    let cdr = unsafe { &*cd };
     // SAFETY: `spec` is valid.
-    let spr = unsafe { &mut *spec };
+    let (cdr, spr) = unsafe { (&*cd, &mut *spec) };
 
     if sv.npred > 0 && !sv.pred.is_null() && !sv.pred_dim.is_null() {
         // SAFETY: `sv.pred` holds `sv.npred` entries.

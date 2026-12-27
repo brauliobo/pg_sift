@@ -68,9 +68,13 @@ pub(crate) unsafe fn ord_emit_row_impl(
     }
     let s = unsafe { rd_off::<*mut c_void>(os, OFF_OS_S) };
     let nret = unsafe { rd_off::<c_int>(s, OFF_S_NRET) }.max(0) as usize;
-    let ret_att = unsafe { s.byte_add(OFF_S_RET_ATT).cast::<c_int>() };
-    let ret_leaf = unsafe { s.byte_add(OFF_S_RET_LEAF).cast::<c_int>() };
-    let ret_slot = unsafe { os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>() };
+    let (ret_att, ret_leaf, ret_slot) = unsafe {
+        (
+            s.byte_add(OFF_S_RET_ATT).cast::<c_int>(),
+            s.byte_add(OFF_S_RET_LEAF).cast::<c_int>(),
+            os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>(),
+        )
+    };
     let mut vals = [0u64; 32];
     let mut nulls = [true; 32];
     let slab_sort = unsafe { rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT) };
@@ -106,15 +110,23 @@ pub(crate) unsafe fn ord_emit_row_impl(
     if !itup_ok {
         let pin = unsafe { &*rd_off::<*const CSiftF2PartPin>(c, OFF_C_PIN) };
         let g = unsafe { ord_cur_granule(c, rd_off::<OrdWin>(c, OFF_C_WIN).gi) };
-        let pgen = unsafe { (*pin.part).hdr.part_gen };
-        let rel = unsafe { rd_off::<*mut c_void>(os, OFF_OS_REL) };
-        let mat_valid = unsafe { rd_off::<bool>(os, OFF_OS_MAT_VALID) };
-        let mat_pgen = unsafe { rd_off::<u64>(os, OFF_OS_MAT_PART_GEN) };
+        let (pgen, rel, mat_valid, mat_pgen) = unsafe {
+            (
+                (*pin.part).hdr.part_gen,
+                rd_off::<*mut c_void>(os, OFF_OS_REL),
+                rd_off::<bool>(os, OFF_OS_MAT_VALID),
+                rd_off::<u64>(os, OFF_OS_MAT_PART_GEN),
+            )
+        };
         let mat_g = unsafe { rd_off::<u32>(os, OFF_OS_MAT_G) };
         let nbyref = unsafe { rd_off::<c_int>(os, OFF_OS_NBYREF_LEAVES) }.max(0) as usize;
-        let byref = unsafe { os.byte_add(OFF_OS_BYREF_LEAVES).cast::<c_int>() };
-        let mat_lg = unsafe { os.byte_add(OFF_OS_MAT_LG).cast::<CSiftLazyGranule>() };
-        let mat_v = unsafe { os.byte_add(OFF_OS_MAT_V) };
+        let (byref, mat_lg, mat_v) = unsafe {
+            (
+                os.byte_add(OFF_OS_BYREF_LEAVES).cast::<c_int>(),
+                os.byte_add(OFF_OS_MAT_LG).cast::<CSiftLazyGranule>(),
+                os.byte_add(OFF_OS_MAT_V),
+            )
+        };
         if !mat_valid || mat_pgen != pgen || mat_g != g {
             let mcx = unsafe { rd_off::<*mut HostMemCtx>(os, OFF_OS_MAT_CX) };
             unsafe { sift_host_pg_mcxt_reset(mcx, err) };

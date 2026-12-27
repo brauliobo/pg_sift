@@ -232,7 +232,7 @@ pub(crate) unsafe fn single_dead_l0(rel: *mut HostRel, e: *const CSiftPartitionE
                         }
                         due = sift_compact_dead_l0(parts.add(i).cast(), scale);
                     }
-                    pg_free(parts.cast());
+                    pg_free(parts);
                 }
                 due
             })
@@ -567,7 +567,7 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
                         &mr,
                         sift_fsm_quarantine_backpressure(rel),
                     );
-                    pg_free(mr.entries.cast());
+                    pg_free(mr.entries);
                 })?;
             }
             let sflags = meta.state_flags;
@@ -598,7 +598,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                 let c2 = sift_mem_allocset_create(caller, c"sift compaction plan".as_ptr());
                 (c1, c2)
             })?;
-            let mut prev_ring: *mut c_void = ptr::null_mut();
+            let mut prev_ring = ptr::null_mut();
             sift_f2v_maint_ring_swap(true, &mut prev_ring);
             let start = sift_f2v_now_us();
             let horizon = pg_try(move || sift_standby_safe_horizon(rel, false))?;
@@ -732,10 +732,10 @@ pub(crate) unsafe fn sift_f2v_has_sub_l2_parts(
                                 break;
                             }
                         }
-                        pg_free(parts.cast());
+                        pg_free(parts);
                     }
                 }
-                pg_free(mr.entries.cast());
+                pg_free(mr.entries);
                 found
             })
         })

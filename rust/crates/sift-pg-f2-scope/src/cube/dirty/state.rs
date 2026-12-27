@@ -69,9 +69,7 @@ pub unsafe fn sift_scope_fold_repair(
                 for m in 0..nmeas {
                     let mi = m as usize;
                     // SAFETY: `mi < nmeas`.
-                    let sm_m = unsafe { &*sm.add(mi) };
-                    // SAFETY: `mi < nmeas`.
-                    let dm_m = unsafe { &mut *dm.add(mi) };
+                    let (sm_m, dm_m) = unsafe { (&*sm.add(mi), &mut *dm.add(mi)) };
                     if mm_test(lr.groups, m) && sm_m.nn > 0 {
                         // SAFETY: `mi < nmeas`.
                         let (se_m, de_m) = unsafe { (&*se.add(mi), &mut *de.add(mi)) };
@@ -118,9 +116,7 @@ pub unsafe fn sift_scope_apply_repair(
     let nmeas = u32::from(ar.shape.nmeas);
     for m in 0..nmeas {
         // SAFETY: `m < nmeas`.
-        let al = unsafe { &mut *ar.leaf.add(m as usize) };
-        // SAFETY: `m < nmeas`.
-        let rl = unsafe { &*rr.leaf.add(m as usize) };
+        let (al, rl) = unsafe { (&mut *ar.leaf.add(m as usize), &*rr.leaf.add(m as usize)) };
         if mm_test(lr.float_leaves, m) {
             al.sum_f = rl.sum_f;
             al.zflags |= rl.zflags & SIFT_SLA_SKIP;
@@ -493,7 +489,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
         }
     }
     // SAFETY: frees view copy if allocated.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     crate::try_status!(status);
     *ok_out = ok;
     SiftStatus::Ok
@@ -539,10 +535,10 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
 
     if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
-        let mut ka: *mut SiftScopeCubeAccC = ptr::null_mut();
-        let mut km: *mut SiftScopeMonthTableC = ptr::null_mut();
-        let mut kd: *mut SiftScopeDayTableC = ptr::null_mut();
-        let mut ke: *mut SiftKeyExclC = ptr::null_mut();
+        let mut ka = ptr::null_mut();
+        let mut km = ptr::null_mut();
+        let mut kd = ptr::null_mut();
+        let mut ke = ptr::null_mut();
         let mut vok = false;
         let shape = all.shape;
         // SAFETY: loads v3 cold partition contributions.

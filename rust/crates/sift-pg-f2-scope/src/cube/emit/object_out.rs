@@ -153,8 +153,8 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
             blk_len = blk.len as u32;
             let mut stream_orig = false;
             if cell_delta == 0 && blk_len == rr.l2block_len {
-                let mut owned: *mut c_char = ptr::null_mut();
-                let mut prev: *const c_char = ptr::null();
+                let mut owned = ptr::null_mut();
+                let mut prev = ptr::null();
                 // SAFETY: views original block to check if unchanged.
                 status = unsafe {
                     sift_f2a_bytes_view(
@@ -174,7 +174,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                     };
                 }
                 // SAFETY: frees temporary view copy.
-                unsafe { pfree(owned.cast::<c_void>()) };
+                unsafe { pfree(owned) };
             }
             if status.is_ok() {
                 status = if stream_orig {
@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
             }
         }
         // SAFETY: frees `blk.data`.
-        unsafe { pfree(blk.data.cast::<c_void>()) };
+        unsafe { pfree(blk.data) };
         crate::try_status!(status);
     } else {
         let p = if rr.from.is_null() {

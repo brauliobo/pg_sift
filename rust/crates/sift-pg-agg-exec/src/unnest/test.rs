@@ -615,8 +615,8 @@ pub unsafe fn sift_rs_un_dim_filter_on(
     let mut truthy = [false; VEC_LEN];
 
     while pending != 0 {
-        let mut isnull_ptr: *const bool = ptr::null();
-        let mut vals_ptr: *const usize = ptr::null();
+        let mut isnull_ptr = ptr::null();
+        let mut vals_ptr = ptr::null();
         // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `eval_pred` callback.
         crate::try_status!(unsafe {
             eval_cb(

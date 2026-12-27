@@ -55,7 +55,7 @@ pub struct ScopeSpool {
 }
 
 fn new_file(mem: *mut c_void) -> Result<*mut HostBufFile, SiftError> {
-    let f: *mut HostBufFile = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let f = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: switches into `mem->root_cx` and creates temp `BufFile` inside `SIFT_HOST_TRY`.
         unsafe { sift_f2b_hook_spool_new_file(mem, output, eb) }
     })?;
@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
     kind: i32,
     spool_out: &mut *mut ScopeSpool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut root_cx: *mut c_void = ptr::null_mut();
+    let mut root_cx = ptr::null_mut();
     let mut budget = 0usize;
     // SAFETY: reads `mem->root_cx` and `mem->budget`.
     unsafe { sift_f2b_hook_mem_info(mem.cast(), &mut root_cx, &mut budget) };
@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_sort(
     spill(s)?;
     if !s.rows.is_null() {
         // SAFETY: `s.rows` came from `sift_host_alloc`.
-        unsafe { host_pfree(s.rows.cast()) };
+        unsafe { host_pfree(s.rows) };
         s.rows = ptr::null_mut();
     }
     let rr = s.run_rows;
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_scope_spool_free(s_ptr: *mut ScopeSpool) {
         }
         if !k.rows.is_null() {
             // SAFETY: frees PG-allocated rows.
-            unsafe { host_pfree(k.rows.cast()) };
+            unsafe { host_pfree(k.rows) };
             k.rows = ptr::null_mut();
         }
     }
@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_scope_spool_free(s_ptr: *mut ScopeSpool) {
     }
     if !s.rows.is_null() {
         // SAFETY: frees PG-allocated rows.
-        unsafe { host_pfree(s.rows.cast()) };
+        unsafe { host_pfree(s.rows) };
     }
     let _ = s.root_cx;
 }
@@ -509,7 +509,7 @@ impl sift_f2_scope_store::spill::SpoolStream for SpoolRef {
     type Error = SiftError;
 
     fn sort(&mut self) -> Result<(), SiftError> {
-        let mut keys_out: *mut ScopeSpool = ptr::null_mut();
+        let mut keys_out = ptr::null_mut();
         unsafe { sift_rs_f2b_spool_sort(self.0, &mut keys_out) }
     }
 
@@ -573,7 +573,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_remap_codes(
     // SAFETY: checks whether `pairs` spilled to disk.
     let spilled = unsafe { sift_scope_spool_spilled(pairs) };
     if spilled {
-        let mut mapped: *mut ScopeSpool = ptr::null_mut();
+        let mut mapped = ptr::null_mut();
         unsafe { sift_rs_f2b_spool_new(mem, 3, &mut mapped) }?;
         let mut src = SpoolRef(pairs);
         let mut dst = SpoolRef(mapped);

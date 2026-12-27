@@ -316,8 +316,8 @@ pub unsafe extern "C" fn sift_derived_list_begin(
         );
         let old = MemoryContextSwitchTo(cx);
         let mut owns_cache = false;
-        let mut schema: *const c_void = ptr::null();
-        let mut row_card: *mut u8 = ptr::null_mut();
+        let mut schema = ptr::null();
+        let mut row_card = ptr::null_mut();
         let cache = sift_host_lookup_begin_for_index(
             index,
             ncols,
@@ -365,7 +365,7 @@ pub unsafe fn sift_derived_list_begin_on_view(
         );
         let old = MemoryContextSwitchTo(cx);
         let mut owns_cache = false;
-        let mut schema: *const c_void = ptr::null();
+        let mut schema = ptr::null();
         let cache =
             sift_host_lookup_begin_open(source, ncols, view, cx, &mut owns_cache, &mut schema);
         if cache.is_null() {

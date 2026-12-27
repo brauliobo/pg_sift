@@ -229,7 +229,7 @@ pub(crate) fn rcache_install_or_invalidate(
                 0,
                 ptr::null_mut(),
             );
-            pg_free(raw.cast());
+            pg_free(raw);
         }
     } else {
         let mut loc = CRelFileLocator::default();

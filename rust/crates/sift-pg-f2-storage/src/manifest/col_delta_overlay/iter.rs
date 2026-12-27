@@ -39,12 +39,12 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             if !map.strpool.is_null() {
-                sift_r3_pfree(map.strpool.cast());
+                sift_r3_pfree(map.strpool);
             }
-            sift_r3_pfree(map.granule_dirty_bits.cast());
-            sift_r3_pfree(map.patch_pool.cast());
-            sift_r3_pfree(map.grans.cast());
-            sift_r3_pfree(m.cast());
+            sift_r3_pfree(map.granule_dirty_bits);
+            sift_r3_pfree(map.patch_pool);
+            sift_r3_pfree(map.grans);
+            sift_r3_pfree(m);
         }
         Ok(())
     })

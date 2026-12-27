@@ -163,7 +163,7 @@ impl ForeignRuns {
                             if *len > 0 {
                                 ptr::copy_nonoverlapping(*ptr, p, *len);
                             }
-                            host_free((*ptr).cast());
+                            host_free(*ptr);
                         }
                         p
                     };
@@ -204,7 +204,7 @@ impl ForeignRuns {
                     *cap = 0;
                     // SAFETY: frees oversized run array in `foreign_cx`.
                     unsafe {
-                        host_free(old_ptr.cast());
+                        host_free(old_ptr);
                         (ops.resync_cx)();
                     }
                 }
@@ -227,7 +227,7 @@ impl ForeignRuns {
             {
                 // SAFETY: frees run array in `foreign_cx`.
                 unsafe {
-                    host_free(old_ptr.cast());
+                    host_free(old_ptr);
                     (ops.resync_cx)();
                 }
             }
@@ -648,7 +648,7 @@ pub unsafe extern "C" fn sift_rs_foreign_visit_page_recs(
                 sift_rs_foreign_advance_seq(u64::from(rows));
             } else {
                 let mut recs: CSiftColDeltaRecs = core::mem::MaybeUninit::zeroed().assume_init();
-                let mut rec_ptr: *const u8 = ptr::null();
+                let mut rec_ptr = ptr::null();
                 let mut row = SiftColDeltaEntryHdr::default();
                 sift_col_delta_recs_init_hdrs(
                     &mut recs,

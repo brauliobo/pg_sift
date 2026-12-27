@@ -512,8 +512,8 @@ pub fn match_planned(
     let root = p2u(pl.root);
     let pid = pg(10, p2u(pl.pairs), 0, 0)?[0] as u32;
     let written = pg(9, rte_fetch(root, pid)?, 0, 0)?[1];
-    let mut why: *const c_char = ptr::null();
-    let mut ignored: *const c_char = ptr::null();
+    let mut why = ptr::null();
+    let mut ignored = ptr::null();
     let q = unsafe { sift_agg_scope_match_two_paths(pl.pairs_raw, legs, pl.once, &mut why) };
     let rel0 = unsafe { (*legs).rel };
     if q.is_null()

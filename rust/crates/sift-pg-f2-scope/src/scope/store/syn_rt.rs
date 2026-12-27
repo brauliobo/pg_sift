@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
+use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_SCOPE};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
@@ -561,7 +561,7 @@ pub(crate) unsafe fn syn_fill_layout_apply(
     unsafe { *ok_out = false };
     let mut loc = CRelFileLocator::default();
     let (mut shash, mut thash, mut is_tbl, mut ncols) = (0u64, 0u32, false, 0i32);
-    let mut cols_ptr: *const CSiftColDef = ptr::null();
+    let mut cols_ptr = ptr::null();
     // SAFETY: reads relation locator and store schema metadata.
     unsafe {
         sift_pg_rel_and_store_meta(

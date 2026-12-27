@@ -321,7 +321,7 @@ pub unsafe fn sift_r3_proj_quote_ident(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     *out = ptr::null();
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let c_source: u64 = 0;
     let st = unsafe {
         access::sift_cm_proj_quote_ident(false, c_source, ident as *mut c_void, &mut c_res, err)
@@ -339,7 +339,7 @@ pub unsafe fn sift_r3_proj_source_qualname(
 ) -> SiftStatus {
     *out = ptr::null_mut();
     let c_p0: *mut c_void = ptr::null_mut();
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let st =
         unsafe { access::sift_cm_proj_quote_ident(true, source as u64, c_p0, &mut c_res, err) };
     if st == SiftStatus::Ok {

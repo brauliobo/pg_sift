@@ -551,7 +551,7 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBu
         if !locked {
             return Ok(());
         }
-        let mut heap: *mut HostRel = ptr::null_mut();
+        let mut heap = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_open_heap`.
         let pushed = host_out(false, |output, err| unsafe {
             sift_r3_kc_open_heap(index, true, &mut heap, output, err)

@@ -25,7 +25,6 @@ use crate::host::table::{
     sift_rs_col_build_lock, sift_rs_col_oid_format, sift_rs_col_ops_of_major,
     sift_rs_col_sql_requires_maintain, sift_rs_conn_serving_index,
 };
-use crate::host::types::CSiftConnSpecs;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -48,7 +47,7 @@ const COL_SQL_CLUSTERING: c_int = 15;
 const COL_SQL_CHOICES: c_int = 16;
 
 unsafe fn sql_table_major(relid: u32, err: *mut SiftErrBuf) -> Result<u16, SiftStatus> {
-    let mut oc_res: *mut c_void = ptr::null_mut();
+    let mut oc_res = ptr::null_mut();
     let st = unsafe {
         access::sift_cm_try_open(relid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
     };
@@ -236,7 +235,7 @@ unsafe fn sql_dispatch_stored(
         let mut ac_b0: bool = false;
         let mut ac_b1: bool = false;
         let mut ac_b2: bool = false;
-        let mut ac_p1: *mut c_void = ptr::null_mut();
+        let mut ac_p1 = ptr::null_mut();
         let st = unsafe {
             access::sift_cm_storage_info(rel, &mut ac_b0, &mut ac_b1, &mut ac_b2, &mut ac_p1, err)
         };
@@ -297,7 +296,7 @@ pub unsafe fn conn_fill_none_try(
 ) -> SiftStatus {
     let mut rsi = ptr::null_mut();
     crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
-    let mut sp: *mut CSiftConnSpecs = ptr::null_mut();
+    let mut sp = ptr::null_mut();
     crate::try_status!(unsafe { sift_r3_conn_specs_try(idx, &mut sp, err) });
     if !sp.is_null() {
         let n = unsafe { (*sp).n } as usize;
@@ -311,7 +310,7 @@ pub unsafe fn conn_fill_none_try(
 }
 
 unsafe fn sql_open_inspect(oid: u32, err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let st = unsafe { access::sift_cm_open_inspect(oid as u64, &mut c_res, err) };
     if st != SiftStatus::Ok {
         Err(st)
@@ -450,7 +449,7 @@ unsafe fn sql_conn_list(
         unsafe { sift_cpg_index_close(idx.cast(), NO_LOCK) };
         return st;
     }
-    let mut sp: *mut CSiftConnSpecs = ptr::null_mut();
+    let mut sp = ptr::null_mut();
     let st = unsafe { sift_r3_conn_specs_try(idx.cast(), &mut sp, err) };
     if st != SiftStatus::Ok {
         unsafe { sift_cpg_index_close(idx.cast(), NO_LOCK) };
@@ -494,7 +493,7 @@ unsafe fn sql_conn_list(
                 }
             };
             if poid != 0 && maj != 0 {
-                let mut oc_res: *mut c_void = ptr::null_mut();
+                let mut oc_res = ptr::null_mut();
                 run_st = unsafe {
                     access::sift_cm_try_open(
                         poid as u64,
@@ -522,7 +521,7 @@ unsafe fn sql_conn_list(
                     }
                 }
             }
-            let mut tc_res: *mut c_void = ptr::null_mut();
+            let mut tc_res = ptr::null_mut();
             run_st = unsafe { access::sift_cm_connection_text(s.cast(), &mut tc_res, err) };
             if run_st != SiftStatus::Ok {
                 break;

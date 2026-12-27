@@ -40,7 +40,6 @@ use crate::host::sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_s
 use crate::shared::CSiftAggExt;
 use crate::shared::CSiftAggSpec;
 use crate::shared::CSiftBatchSel;
-use crate::shared::CSiftF2ExtBatch;
 use crate::shared::CSiftF2GranOffer;
 use crate::shared::CSiftVec;
 use sift_abi::agg::SVEC_DICT32;
@@ -99,15 +98,15 @@ pub(crate) unsafe fn ts_fold_output(
             )
         };
     }
-    let mut pvals: *mut usize = ptr::null_mut();
-    let mut pnulls: *mut bool = ptr::null_mut();
+    let mut pvals = ptr::null_mut();
+    let mut pnulls = ptr::null_mut();
     let nsk = if spine_keys.is_null() {
         0
     } else {
         unsafe { sift_r3_pg_list_len(spine_keys) }
     };
     if *probed_spine {
-        let mut mk: *mut c_void = ptr::null_mut();
+        let mut mk = ptr::null_mut();
         crate::try_status!(unsafe {
             t_pg_slot_ops(
                 ptr::null_mut(),
@@ -149,7 +148,7 @@ pub(crate) unsafe fn ts_fold_output(
             return SiftStatus::Ok;
         }
     }
-    let mut mk: *mut c_void = ptr::null_mut();
+    let mut mk = ptr::null_mut();
     crate::try_status!(unsafe {
         t_pg_slot_ops(
             ptr::null_mut(),
@@ -183,7 +182,7 @@ pub(crate) unsafe fn ts_fold_output(
         )
     });
     crate::try_status!(unsafe { sift_rs_two_hash_probe(spine.cast(), probe, err) });
-    let mut sp: *mut c_void = ptr::null_mut();
+    let mut sp = ptr::null_mut();
     crate::try_status!(unsafe { sift_rs_two_hash_next(spine.cast(), &mut sp, err) });
     *last_spine = sp;
     *probed_spine = reuse_spine;
@@ -322,8 +321,7 @@ pub(crate) unsafe fn ts_serial_rows(
     coded: u32,
     mut row_cb: impl FnMut(&[Datum; SIFT_AGG_MAX_KEYS], u32, u32, &[f64; STREAM_MAX_AGGS]) -> bool,
 ) -> Result<(), sift_host::SiftError> {
-    let plan = unsafe { &*plan_raw };
-    let bs = unsafe { &*bs_raw };
+    let (plan, bs) = unsafe { (&*plan_raw, &*bs_raw) };
     let spec = plan.base_spec();
     let naggs = spec.naggs.max(0) as usize;
     let nkeys = spec.nkeys.max(0) as usize;
@@ -450,8 +448,7 @@ pub(crate) unsafe fn ts_first_row_id(
     id_valid: &mut bool,
     id_out: &mut Datum,
 ) {
-    let plan = unsafe { &*plan_raw };
-    let bs = unsafe { &*bs_raw };
+    let (plan, bs) = unsafe { (&*plan_raw, &*bs_raw) };
     let first_r = if bs.has_sel {
         (bs.n_active > 0).then(|| bs.sel[0])
     } else if bs.all_active {
@@ -523,8 +520,7 @@ unsafe extern "C" fn stream_cov_gran_skip(arg: *mut c_void, offer: *const c_void
     if e.is_null() {
         return false;
     }
-    let er = unsafe { &*e };
-    let all = unsafe { (*cov).all_arms_mask };
+    let (er, all) = unsafe { (&*e, (*cov).all_arms_mask) };
     er.whole_granule && (er.arm_mask & all) == all
 }
 
@@ -561,7 +557,7 @@ pub(crate) unsafe fn ts_scan_driver(
         return status_from_err(err);
     }
     let old_cx = unsafe { u_pg_mcxt_ctx(scan_cx, 2) };
-    let mut codes: *mut c_void = ptr::null_mut();
+    let mut codes = ptr::null_mut();
     let mut st = unsafe { t_pg_genkeys_new(scan_cx, ast.spec, &mut codes, err) };
     if st != SiftStatus::Ok {
         unsafe {
@@ -682,8 +678,7 @@ pub(crate) unsafe fn ts_scan_driver(
     }
     if !unsafe { *rejected_ptr } && !u.where_empty {
         let ust = &u.st[0];
-        let grp = unsafe { &mut *u.ps.group };
-        let el0 = unsafe { &*ust.el };
+        let (grp, el0) = unsafe { (&mut *u.ps.group, &*ust.el) };
         for c in 0..(grp.nchild.max(0) as usize) {
             let cs = ust.child_slot[c] as usize;
             if grp.child[c].vec_type == SVEC_STRVIEW && el0.col_valid_type[cs] == 0 {
@@ -704,7 +699,7 @@ pub(crate) unsafe fn ts_scan_driver(
             let disj = complete && src.router.is_null();
             if unsafe { setup_par(ctx, codes, coded, reuse, allow_par, disj) } {
                 while st == SiftStatus::Ok && !unsafe { *rejected_ptr } {
-                    let mut b_ptr: *const CSiftF2ExtBatch = ptr::null();
+                    let mut b_ptr = ptr::null();
                     st = unsafe { sift_r3_rs_pull_next(u.pull, &mut b_ptr, err) };
                     if st != SiftStatus::Ok || b_ptr.is_null() {
                         break;

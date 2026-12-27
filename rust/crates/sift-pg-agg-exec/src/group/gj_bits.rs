@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_rs_gj_bits_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut file: *mut HostBufFile = ptr::null_mut();
+    let mut file = ptr::null_mut();
     // SAFETY: `sift_host_buffile_create_temp` runs under `SIFT_HOST_TRY`.
     crate::try_status!(unsafe { sift_host_buffile_create_temp(false, &mut file, err) });
     let b = Box::new(RsGjBits {

@@ -201,10 +201,7 @@ pub(crate) fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr>
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let rptr = unsafe { sl.add(SIZEOF_L0_SLAB_HDR as usize).cast::<CL0HeapRef>() };
     for i in 0..prows as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { &*rptr.add(i) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rflags = unsafe { *rptr.add(i).byte_add(6).cast::<u16>() };
+        let (r, rflags) = unsafe { (&*rptr.add(i), *rptr.add(i).byte_add(6).cast::<u16>()) };
         if r.ctid.ip_posid == 0 || (rflags & !(SIFT_L0_HREF_MIDTXN | SIFT_L0_HREF_UPDATE_NEW)) != 0
         {
             return Some(c"a reference has no address or a reserved flag");
@@ -396,7 +393,7 @@ pub unsafe fn sift_r3_l0_href_chain_append(
         }
 
         let mut last_blk = tail;
-        let mut last: *mut c_char = ptr::null_mut();
+        let mut last = ptr::null_mut();
         if !tail_sealed {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let rc = unsafe {

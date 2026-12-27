@@ -18,8 +18,8 @@ unsafe fn rebuild_affected_em(
     let dual = (sinfo.flags & SIFT_SMETA_DUAL_EXCL) != 0;
     let filt = (sinfo.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
     let cur_cx = sift_host_current_mcxt();
-    let mut em_cx: *mut HostMemCtx = ptr::null_mut();
-    let mut gcx: *mut HostMemCtx = ptr::null_mut();
+    let mut em_cx = ptr::null_mut();
+    let mut gcx = ptr::null_mut();
     // SAFETY: creates `em_cx`.
     crate::try_status!(unsafe {
         sift_f2a_allocset_create(cur_cx, c"scope refresh em".as_ptr(), &mut em_cx, err)

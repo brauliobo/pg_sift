@@ -70,7 +70,7 @@ pub unsafe fn sift_r3_f2_build_begin(
         *b.field::<*mut c_void>(8) = index.cast();
         *b.field::<*mut c_void>(328) = sift_r3_mcxt_current();
         let mut eb = SiftErrBuf::zeroed();
-        let mut f: *const CF2Rel = ptr::null();
+        let mut f = ptr::null();
         check_host(sift_r3_bld_f2_rel_try(index, &mut f, &mut eb), &eb)?;
         *b.field::<*const CF2Rel>(16) = f;
         let spec = &*f2rel_spec(f);
@@ -268,7 +268,7 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
             }
             commit_parts(b, all, nall as c_int)
         })();
-        scope_free(all.cast());
+        scope_free(all);
         res
     })
 }
@@ -384,7 +384,7 @@ pub unsafe fn sift_r3_f2_ambuild(
             &eb,
         )?;
 
-        let mut bs_raw: *mut c_void = ptr::null_mut();
+        let mut bs_raw = ptr::null_mut();
         let body_res = (|| -> Result<(), SiftError> {
             let mut is_uniq = false;
             let mut is_conc = false;

@@ -467,7 +467,7 @@ unsafe fn key_set_init(s: *mut CF2Src, err: *mut SiftErrBuf) {
         }
         for p in preds.iter().take(n) {
             if p.op == SIFT_COLOP_IN {
-                host_free_ptr(p.vals.cast_mut().cast());
+                host_free_ptr(p.vals.cast_mut());
             }
         }
     }

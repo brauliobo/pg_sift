@@ -13,7 +13,6 @@ use sift_host::SiftError;
 
 use crate::consts::SIFT_BLCKSZ;
 use crate::pg::externs::sift_xid_unassignable;
-use crate::store::relocate::RsShrinkLayout;
 use crate::store::shrink_layout::{
     sift_rs_f1_shrink_layout, sift_store_shrink_above, sift_store_shrink_layout_free,
 };
@@ -133,7 +132,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_target(
 ) -> Result<(), SiftError> {
     let dir = crate::store::space::dir_read_snap(rel)?;
     let hwm = dir.hwm;
-    let mut l: *mut RsShrinkLayout = ptr::null_mut();
+    let mut l = ptr::null_mut();
     // SAFETY: computes shrink layout while `dir.snap` is alive.
     unsafe { sift_rs_f1_shrink_layout(rel, dir.snap, &mut l) }?;
     drop(dir);
@@ -173,7 +172,7 @@ pub(crate) unsafe fn sift_rs_f1_buffer_above_shrink(
             }
             let (ext, raw, _) = seg_extents(rel, s)?;
             // SAFETY: frees PG extent array.
-            unsafe { crate::common::pg_free(raw.cast::<c_void>()) };
+            unsafe { crate::common::pg_free(raw) };
             for e in &ext {
                 above |= e.start + e.nblocks > keep;
                 wbuf_blocks += u64::from(e.nblocks);
@@ -225,7 +224,7 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
             }
             let (ext, raw, _) = seg_extents(rel, s)?;
             // SAFETY: frees PG extent array.
-            unsafe { crate::common::pg_free(raw.cast::<c_void>()) };
+            unsafe { crate::common::pg_free(raw) };
             let end = ext.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
             if end > keep {
                 cands.push((s.generation, end));

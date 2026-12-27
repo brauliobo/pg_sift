@@ -342,7 +342,7 @@ unsafe fn load_snap(
                 if !reused[k] {
                     let pp = unsafe { (*sr.partlists.add(k)).parts };
                     if !pp.is_null() {
-                        unsafe { pg_free(pp.cast()) };
+                        unsafe { pg_free(pp) };
                     }
                 }
             }

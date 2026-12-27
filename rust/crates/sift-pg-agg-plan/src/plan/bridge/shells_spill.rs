@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_gjoin_free(j: *mut CSiftGraceJoin) {
         sift_rs_owned_drop((*j).owned);
         (*j).rs = ptr::null_mut();
         (*j).owned = ptr::null_mut();
-        sift_host_free(j.cast());
+        sift_host_free(j);
     }
 }
 
@@ -240,13 +240,13 @@ pub unsafe extern "C" fn sift_star_radix_free(rx: *mut CSiftStarRadix) {
             spill_free((*rx).nulls);
         }
         if !(*rx).scan_buf.is_null() {
-            sift_host_free((*rx).scan_buf.cast());
+            sift_host_free((*rx).scan_buf);
         }
         if !(*rx).pend_cx.is_null() {
             pg_mcxt_delete((*rx).pend_cx.cast());
         }
         sift_bytes_free((&raw mut (*rx).rec).cast());
-        sift_host_free(rx.cast());
+        sift_host_free(rx);
     }
 }
 

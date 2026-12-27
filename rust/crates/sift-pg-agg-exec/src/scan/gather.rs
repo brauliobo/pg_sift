@@ -130,9 +130,8 @@ pub unsafe fn sift_vec_gather_nan(
         return;
     }
     // SAFETY: `out` and `src` are valid `CSiftVec` pointers.
-    let s = unsafe { &*src };
     // SAFETY: `out` is valid and writable.
-    let o = unsafe { &mut *out };
+    let (s, o) = unsafe { (&*src, &mut *out) };
     o.nan = ptr::null();
     if s.nan.is_null() || out_nan.is_null() {
         return;

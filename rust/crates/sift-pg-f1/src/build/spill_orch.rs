@@ -572,7 +572,7 @@ allow / 1_048_576.0
         return Ok(());
     }
     let gn = (*g_out).n.max(0) as usize;
-    let mut plan: *mut c_void = ptr::null_mut();
+    let mut plan = ptr::null_mut();
     if scope_leaf < 0 {
         let mut cnt = vec![0u64; gn.max(1)];
         for &ba in unsafe { sift_pg_base::guard::opt_slice(held, nheld.max(0) as usize) } {

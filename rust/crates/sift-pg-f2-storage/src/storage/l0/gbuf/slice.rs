@@ -58,16 +58,10 @@ fn read_slice_batch(
 ) -> Result<u64, SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let cx = unsafe { gb.cx() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let prefix_len = unsafe { *gb.prefix_len() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let gran_base = unsafe { *gb.gran_base() };
+    let (prefix_len, gran_base) = unsafe { (*gb.prefix_len(), *gb.gran_base()) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let rec = unsafe { *gb.rec() }.cast::<u8>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let slices = unsafe { *gb.chunk_slices() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let maint = unsafe { *gb.maint_io() };
+    let (slices, maint) = unsafe { (*gb.chunk_slices(), *gb.maint_io()) };
 
     if reqs.len() == 1 {
         let r = reqs[0];
@@ -223,12 +217,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
     let hdr = unsafe { *gb.view().byte_add(16).cast::<*const u8>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let chunks_arr = unsafe { hdr.add(16).cast::<CChunkRef>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let total_chunks = unsafe { *gb.nchunks() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let prefix_len = unsafe { *gb.prefix_len() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rec = unsafe { *gb.rec() };
+    let (total_chunks, prefix_len, rec) = unsafe { (*gb.nchunks(), *gb.prefix_len(), *gb.rec()) };
     let mut reqs: Vec<SliceReq> = Vec::with_capacity(nchunks as usize);
     for &c in unsafe { sift_pg_base::guard::opt_slice(chunks, nchunks as usize) } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -369,10 +358,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     let hdrlen = 16u32 + nchunks * (core::mem::size_of::<CChunkRef>() as u32);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let gd = unsafe { gb.gdesc() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let data_off = unsafe { *gd.cast::<u64>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let data_len = unsafe { *gd.byte_add(8).cast::<u32>() };
+    let (data_off, data_len) = unsafe { (*gd.cast::<u64>(), *gd.byte_add(8).cast::<u32>()) };
     let gs_off = if gs.is_null() {
         0
     } else {
@@ -393,10 +379,12 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
         )));
     }
     let base = gs_off + data_off;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let remote = unsafe { *part.byte_add(176).cast::<*const c_void>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let wide = unsafe { *part.byte_add(184).cast::<*const c_void>() };
+    let (remote, wide) = unsafe {
+        (
+            *part.byte_add(176).cast::<*const c_void>(),
+            *part.byte_add(184).cast::<*const c_void>(),
+        )
+    };
     let prefix = if remote.is_null() && wide.is_null() {
         slice_prefix_len(base, hdrlen, data_len)
     } else {

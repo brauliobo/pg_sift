@@ -256,9 +256,13 @@ pub(crate) fn to_c_clng_hdr(h: CompactLineageHdr) -> CSiftCompactLineageHdr {
 
 unsafe fn root_view_to_owned(rv: &CSiftTransformRootView) -> Result<RootDirData, SiftError> {
     // SAFETY: `rv.dir` holds `rv.dir_hdr.ndir` entries.
-    let cdir = unsafe { opt_slice(rv.dir, rv.dir_hdr.ndir as usize) };
     // SAFETY: `rv.out_idx` holds `rv.dir_hdr.nout_idx` entries.
-    let cout = unsafe { opt_slice(rv.out_idx, rv.dir_hdr.nout_idx as usize) };
+    let (cdir, cout) = unsafe {
+        (
+            opt_slice(rv.dir, rv.dir_hdr.ndir as usize),
+            opt_slice(rv.out_idx, rv.dir_hdr.nout_idx as usize),
+        )
+    };
     Ok(RootDirData {
         next_seq: rv.root.next_seq,
         retired_seq: rv.dir_hdr.retired_seq,
@@ -285,9 +289,13 @@ unsafe fn root_view_to_owned(rv: &CSiftTransformRootView) -> Result<RootDirData,
 
 unsafe fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEventData, SiftError> {
     // SAFETY: slice pointers and lengths come from validated `SiftTransformEventView`.
-    let srcs = unsafe { opt_slice(ev.srcs.cast::<SiftTransformPart>(), ev.hdr.nsrc as usize) };
     // SAFETY: validated view array.
-    let outs = unsafe { opt_slice(ev.outs.cast::<SiftTransformPart>(), ev.hdr.nout as usize) };
+    let (srcs, outs) = unsafe {
+        (
+            opt_slice(ev.srcs.cast::<SiftTransformPart>(), ev.hdr.nsrc as usize),
+            opt_slice(ev.outs.cast::<SiftTransformPart>(), ev.hdr.nout as usize),
+        )
+    };
     // SAFETY: validated view array.
     let runs = unsafe { opt_slice(ev.runs.cast::<SiftTransformRun>(), ev.hdr.nruns as usize) };
     // SAFETY: validated view array.
@@ -298,9 +306,12 @@ unsafe fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEvent
         )
     };
     // SAFETY: validated view array.
-    let dicts = unsafe { opt_slice(ev.dicts.cast::<SiftTransformDict>(), ev.hdr.ndicts as usize) };
-    // SAFETY: validated view array.
-    let codes = unsafe { opt_slice(ev.codes, ev.hdr.ncodes as usize) };
+    let (dicts, codes) = unsafe {
+        (
+            opt_slice(ev.dicts.cast::<SiftTransformDict>(), ev.hdr.ndicts as usize),
+            opt_slice(ev.codes, ev.hdr.ncodes as usize),
+        )
+    };
     // SAFETY: validated view array.
     let col_digests = unsafe {
         opt_slice(
@@ -495,7 +506,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
         return Ok(());
     };
 
-    let mut folded_gs: *mut c_void = ptr::null_mut();
+    let mut folded_gs = ptr::null_mut();
     if !res.initial_event.states.is_empty() && !res.initial_event.col_digests.is_empty() {
         // SAFETY: zero-initialized C view struct populated with slices into `res.initial_event`.
         let mut ev_c: CSiftTransformEventView = unsafe { core::mem::zeroed() };

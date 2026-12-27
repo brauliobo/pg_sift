@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     let u = unsafe { &mut *u_p.cast::<UnRun>() };
     unsafe { ptr::write_bytes(keep, 0, SIFT_VEC_WORDS + 1) };
     if !u.eev.is_null() {
-        let mut re = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev.cast(), u32s_0: n, p2: ptr::null_mut(), p3: keep.cast(), b1: true);
+        let mut re = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev, u32s_0: n, p3: keep, b1: true);
         unsafe { re.try_call()? };
     } else {
         for i in 0..n as usize {
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     for e in 0..nel as usize {
         unsafe { (*ev.add(e)).len = n as u16 };
     }
-    let mut rem = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: ptr::addr_of_mut!(u.em).cast(), p1: ev.cast(), p2: keep.cast(), p3: acc.cast_mut().cast(), u32s_0: n);
+    let mut rem = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: ptr::addr_of_mut!(u.em), p1: ev, p2: keep, p3: acc.cast_mut(), u32s_0: n);
     unsafe { rem.try_call() }
 }
 
@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
     ok: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 12, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut().cast(), p3: pred.cast_mut());
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 12, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), p3: pred.cast_mut());
     let res = unsafe { r.try_call() };
     if res.is_ok() {
         *rows = r.u64s_0;

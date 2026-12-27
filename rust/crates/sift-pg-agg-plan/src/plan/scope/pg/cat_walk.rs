@@ -278,7 +278,7 @@ pub fn match_lax_jsonpath_filter(
         let la = pg_leaf::path_literal(
             l_buf.as_mut_ptr().cast(),
             vars,
-            (lit as *mut crate::plan::abi::unnest::CLit).cast(),
+            core::ptr::from_mut(lit).cast(),
         )?;
         Ok(if la != 0 { ka } else { ptr::null_mut() })
     };

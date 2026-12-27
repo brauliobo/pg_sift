@@ -147,10 +147,7 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
     // dels@248 (*const {row_idx: u32, ...}, sz=12), cols@232 (*const StageColView, sz=80),
     // spec@8 (*const SiftPartSpec, kinds@8 (*const i32)).
     let cp = cur.cast::<u8>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let row = unsafe { *cp.add(196).cast::<u32>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ndels = unsafe { *cp.add(240).cast::<u32>() };
+    let (row, ndels) = unsafe { (*cp.add(196).cast::<u32>(), *cp.add(240).cast::<u32>()) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let del_at_ptr = unsafe { cp.add(244).cast::<u32>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -166,10 +163,12 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
             return Ok(());
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let cols = unsafe { *cp.add(232).cast::<*const u8>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let spec = unsafe { *cp.add(8).cast::<*const u8>() };
+    let (cols, spec) = unsafe {
+        (
+            *cp.add(232).cast::<*const u8>(),
+            *cp.add(8).cast::<*const u8>(),
+        )
+    };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let kinds = unsafe { *spec.add(8).cast::<*const c_int>() };
 

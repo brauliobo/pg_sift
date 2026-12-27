@@ -17,7 +17,7 @@ pub(crate) fn tbl_seg_load_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     seg.npages = 0;
-    let mut a = pg_leaf!(StoreCatalog; n0: 9, p0: rel.cast(), p1: ptr::from_mut(seg).cast(), n2: 0);
+    let mut a = pg_leaf!(StoreCatalog; n0: 9, p0: rel, p1: ptr::from_mut(seg), n2: 0);
     unsafe { a.call(err) }
 }
 
@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_tbl_load_vblock_in(
                     continue;
                 }
                 *held = true;
-                let mut a = pg_leaf!(StoreCatalog; n0: 9, p0: rel.cast(), p1: ptr::from_mut(seg).cast(), n2: vblock - vbase);
+                let mut a = pg_leaf!(StoreCatalog; n0: 9, p0: rel, p1: ptr::from_mut(seg), n2: vblock - vbase);
                 crate::try_status!(a.call(eb));
                 let blk = a.n2;
                 if blk == INVALID_BLOCK_NUMBER {
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                 Err(st) => return st,
             };
             let snap = sift_dir_copy(dir_p.cast());
-            let mut ma = pg_leaf!(StoreColumn; n0: 10, p0: current_mcxt(), p1: c"sift_table net pass".as_ptr().cast_mut().cast());
+            let mut ma = pg_leaf!(StoreColumn; n0: 10, p0: current_mcxt(), p1: c"sift_table net pass".as_ptr().cast_mut());
             let st = ma.call(eb);
             if !st.is_ok() {
                 sift_dir_free(snap);
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                     continue;
                 }
                 let old = switch_mcxt(segcx);
-                let mut oa = pg_leaf!(StoreCatalog; n0: 4, p0: rel.cast(), p1: ptr::from_ref(e).cast_mut().cast(), p3: segcx);
+                let mut oa = pg_leaf!(StoreCatalog; n0: 4, p0: rel, p1: ptr::from_ref(e).cast_mut(), p3: segcx);
                 let st = oa.call(eb);
                 if !st.is_ok() {
                     switch_mcxt(old);
@@ -148,12 +148,11 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                 let st = na.call(eb);
                 if st.is_ok() && !na.p2.is_null() {
                     let start = GetCurrentTimestamp();
-                    let mut wa =
-                        pg_leaf!(StoreLock; n0: 11, p0: rel.cast(), n1: SIFT_WRITE_SHARED as u32);
+                    let mut wa = pg_leaf!(StoreLock; n0: 11, p0: rel, n1: SIFT_WRITE_SHARED as u32);
                     let st = wa.call(eb);
                     if st.is_ok() {
                         let wt = wa.p1;
-                        let mut nw = pg_leaf!(StoreColumn; n0: 13, p0: seg, p1: wt, p2: ptr::from_ref(e).cast_mut().cast(), p3: na.p2);
+                        let mut nw = pg_leaf!(StoreColumn; n0: 13, p0: seg, p1: wt, p2: ptr::from_ref(e).cast_mut(), p3: na.p2);
                         let st = nw.call(eb);
                         if !st.is_ok() {
                             err_st = st;
@@ -184,7 +183,7 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
             }
             MemoryContextDelete(segcx);
             if err_st.is_ok() && wrote {
-                let mut ra2 = pg_leaf!(StoreCatalog; n0: 7, p0: rel.cast(), p1: st_rel);
+                let mut ra2 = pg_leaf!(StoreCatalog; n0: 7, p0: rel, p1: st_rel);
                 err_st = ra2.call(eb);
             }
             sift_dir_free(snap);
@@ -199,8 +198,7 @@ pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut sift_abi::HostRel, pa: *
     let mut spec = [0u8; 4096];
     unsafe {
         pg_rs_call(index, |eb| {
-            let mut a =
-                pg_leaf!(StoreColumn; n0: 17, p0: index.cast(), p1: spec.as_mut_ptr().cast());
+            let mut a = pg_leaf!(StoreColumn; n0: 17, p0: index, p1: spec.as_mut_ptr());
             a.call(eb)
         });
         sift_src_preagg_spec(spec.as_ptr().cast(), pa.cast());
@@ -208,7 +206,7 @@ pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut sift_abi::HostRel, pa: *
 }
 
 pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> c_int {
-    let mut qa = pg_leaf!(InspectRuntime; n0: 20, p0: index.cast());
+    let mut qa = pg_leaf!(InspectRuntime; n0: 20, p0: index);
     unsafe { qa.read() };
     if !qa.b0 {
         return -1;
@@ -257,7 +255,7 @@ pub unsafe extern "C" fn sift_f1_card_view(relid: u32, is_table: bool) -> *const
     let mut view = ptr::null();
     with_open_card_idx(relid, |idx, eb| {
         let mut st_buf = vec![0u8; 13888];
-        let mut sa = pg_leaf!(StoreCatalog; n0: 18, p0: idx, p2: st_buf.as_mut_ptr().cast());
+        let mut sa = pg_leaf!(StoreCatalog; n0: 18, p0: idx, p2: st_buf.as_mut_ptr());
         let st = unsafe { sa.call(eb) };
         if st.is_ok() {
             view = unsafe {
@@ -362,7 +360,7 @@ pub(crate) unsafe extern "C" fn pred_keys_cb(
         let pk = &*(arg.cast::<PredKeys>());
         let mut r = ptr::null_mut();
         pg_rs_call(pk.index, |eb| {
-            let mut a = pg_leaf!(StoreCatalog; n0: 19, p0: pk.index.cast());
+            let mut a = pg_leaf!(StoreCatalog; n0: 19, p0: pk.index);
             let st = a.call(eb);
             if st.is_ok() {
                 r = a.p1;
@@ -461,7 +459,7 @@ pub unsafe fn sift_f1_src_vet(s_ptr: *mut SiftF1SrcC, b_ptr: *mut SiftAggBatchC)
                     *bits.add(ord / 64) |= 1u64 << (ord % 64);
                 }
             }
-            let mut va = pg_leaf!(StoreColumn; n0: 14, p0: s_ptr.cast(), p1: bits.cast());
+            let mut va = pg_leaf!(StoreColumn; n0: 14, p0: s_ptr, p1: bits);
             crate::try_status!(va.call(eb));
             for r in vf..n {
                 let ord = s.ords[r - vf] as usize;
@@ -485,7 +483,7 @@ pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge
     if !bridge.is_null() && s.r#in.is_table {
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {
-                let mut a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap.cast());
+                let mut a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap);
                 let st = a.call(eb);
                 if st.is_ok() {
                     s.hot = a.p1;
@@ -510,7 +508,7 @@ pub unsafe fn sift_f1_src_bridge_narrow(s_ptr: *mut SiftF1SrcC, b_ptr: *mut Sift
     let mut keys_ptr = ptr::null();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = pg_leaf!(StoreColumn; n0: 15, p0: s_ptr.cast(), p1: b.tag.cast_mut().cast(), i0: i64::from(b.n), p3: root.as_mut_ptr().cast());
+            let mut a = pg_leaf!(StoreColumn; n0: 15, p0: s_ptr, p1: b.tag.cast_mut(), i0: i64::from(b.n), p3: root.as_mut_ptr());
             let st = a.call(eb);
             if st.is_ok() {
                 keys_ptr = a.p2.cast();
@@ -551,7 +549,7 @@ pub unsafe extern "C" fn sift_f1_src_bridge_unit(s_ptr: *mut SiftF1SrcC) -> bool
     let mut ok = true;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = pg_leaf!(StoreColumn; n0: 16, p0: s_ptr.cast());
+            let mut a = pg_leaf!(StoreColumn; n0: 16, p0: s_ptr);
             let st = a.call(eb);
             if st.is_ok() {
                 ok = a.b0;

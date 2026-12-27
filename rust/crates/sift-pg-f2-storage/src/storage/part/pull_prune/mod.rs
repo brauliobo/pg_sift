@@ -7,7 +7,7 @@ use sift_abi::col::{SIFT_COLOP_IN, SIFT_COLOP_KEY_EXISTS};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
-    CPartDesc, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_part_section,
+    CPartDesc, CVariantExcSummary, pg_alloc, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, CZone};
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};

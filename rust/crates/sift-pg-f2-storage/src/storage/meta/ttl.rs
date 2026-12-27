@@ -202,10 +202,10 @@ pub unsafe fn sift_ttl_plan_free(plan: *mut SiftTtlPlanC) {
     }
     // SAFETY: frees host allocations owned by `plan`.
     unsafe {
-        host_pfree((*plan).drop_gens.cast());
-        host_pfree((*plan).mark_gens.cast());
-        host_pfree((*plan).unmark_gens.cast());
-        host_pfree(plan.cast());
+        host_pfree((*plan).drop_gens);
+        host_pfree((*plan).mark_gens);
+        host_pfree((*plan).unmark_gens);
+        host_pfree(plan);
     }
 }
 

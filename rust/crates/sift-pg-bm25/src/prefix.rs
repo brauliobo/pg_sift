@@ -18,7 +18,6 @@ use crate::c_host::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write,
 };
-use sift_pg_core::bm25_simd::SiftGrp;
 
 use super::eval_abi::{
     eval_dict_scan_matcher, eval_postw_mem_add, eval_postw_mem_begin, eval_prefix_budget,
@@ -277,7 +276,7 @@ unsafe fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), Si
             }
             return Ok(());
         }
-        let mut pc: *mut c_void = ptr::null_mut();
+        let mut pc = ptr::null_mut();
         status_ok(seg_post_open(
             u.seg,
             info,
@@ -288,7 +287,7 @@ unsafe fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), Si
         ))?;
         seg_sr_unlock(&raw mut (*u.seg).sr);
         let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
-        let mut g_ptr: *const SiftGrp = ptr::null();
+        let mut g_ptr = ptr::null();
         status_ok(seg_cur_seek(cur, u.from, &raw mut g_ptr, u.err))?;
         while !g_ptr.is_null() && (*g_ptr).gid <= u.to {
             let g = &*g_ptr;
@@ -387,7 +386,7 @@ unsafe fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftStatu
         while j < n {
             let blk = sift_key_block(u.keys[j]);
             let mut present = [0u64; SIFT_OFFMASK_WORDS];
-            let mut row: *const u16 = ptr::null();
+            let mut row = ptr::null();
             let page = (blk as usize) & (SIFT_SB_PAGES - 1);
             seg_page_rs(
                 &mut *u.seg,
@@ -688,7 +687,7 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
 ) -> SiftStatus {
     // SAFETY: caller provides valid pointers; child contexts are always deleted on exit.
     unsafe {
-        let mut cx: *mut c_void = ptr::null_mut();
+        let mut cx = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
             pg_mcxt_current(),
             c"sift prefix union".as_ptr(),
@@ -696,7 +695,7 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
             &raw mut cx,
             err,
         ));
-        let mut tcxt: *mut c_void = ptr::null_mut();
+        let mut tcxt = ptr::null_mut();
         let st = pg_mcxt_create(cx, c"sift prefix term".as_ptr(), false, &raw mut tcxt, err);
         if st != SiftStatus::Ok {
             pg_mcxt_delete(cx);
@@ -781,7 +780,7 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
                     union_emit(&mut u, gid)?;
                 }
             }
-            let mut blob: *const u8 = ptr::null();
+            let mut blob = ptr::null();
             if u.any {
                 status_ok(crate::postw_api::postw_end_term_mem_status(
                     u.w.cast(),

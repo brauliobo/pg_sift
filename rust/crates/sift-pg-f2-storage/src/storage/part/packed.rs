@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/col/f2/part/packed.c`, backed by
 //! `sift_f2_part::packed`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 
 use sift_abi::HostRel;
@@ -42,14 +42,13 @@ pub unsafe fn sift_rs_pack_item(
     part_id: u32,
     out_item: &mut CPackItem,
 ) -> Result<(), sift_host::SiftError> {
-    let part_ptr: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let part_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: SIFT_HOST_TRY-guarded part open.
         unsafe { sift_f2d_part_open_desc_try(rel, d, part_id, output, eb) }
     })?;
     // SAFETY: `d` and `part_ptr` are valid.
-    let part_gen = unsafe { (*d).part_gen };
     // SAFETY: `part_ptr` points to a valid `SiftPart`.
-    let part = unsafe { &*part_ptr.cast::<CSiftPart>() };
+    let (part_gen, part) = unsafe { ((*d).part_gen, &*part_ptr.cast::<CSiftPart>()) };
     let hdr = part.hdr;
     let inline_payload = part.inline_payload.cast_const();
     let inline_len = part.inline_len;

@@ -29,7 +29,6 @@ use crate::seg::SiftColSegmentC;
 use crate::seg::dict_exports::sift_rs_cseg_dict;
 use crate::seg::pagg::sift_rs_cseg_agg;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
-use crate::table::col::dict::SiftCDictC;
 
 use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
@@ -66,7 +65,7 @@ fn next_unit(src: *mut c_void, unit: &mut SiftColUnitC) -> Result<bool, SiftErro
 }
 
 fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
-    let mut seg_p: *mut c_void = ptr::null_mut();
+    let mut seg_p = ptr::null_mut();
     let mut u: u32 = 0;
     if unsafe { sift_col_unit_stored(unit, &mut seg_p, &mut u) } {
         Some((seg_p.cast::<SiftColSegmentC>(), u))
@@ -88,8 +87,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
     leaf: c_int,
     cbs: *const PaggSqlCbs,
 ) -> Result<(), SiftError> {
-    let cb = unsafe { &*cbs };
-    let def = unsafe { &*(*sc).cols.add(leaf as usize) };
+    let (cb, def) = unsafe { (&*cbs, &*(*sc).cols.add(leaf as usize)) };
     let is_float = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
     let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
     while next_unit(src, &mut unit)? {
@@ -160,8 +158,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
     meas: c_int,
     cbs: *const PaggSqlCbs,
 ) -> Result<(), SiftError> {
-    let cb = unsafe { &*cbs };
-    let dd = unsafe { &*(*sc).cols.add(dim as usize) };
+    let (cb, dd) = unsafe { (&*cbs, &*(*sc).cols.add(dim as usize)) };
     let md = if meas >= 0 {
         Some(unsafe { &*(*sc).cols.add(meas as usize) })
     } else {
@@ -186,7 +183,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
         let mut exact = false;
         unsafe { sift_rs_pagg_unit_preagg_ok(&unit, &mut exact) }?;
         let seg_gen = unsafe { (*seg).entry.seg_gen } as usize;
-        let mut dict: *mut SiftCDictC = ptr::null_mut();
+        let mut dict = ptr::null_mut();
         if dd.store == SIFT_COLS_STR {
             host_try(|eb| unsafe { sift_rs_cseg_dict(seg, dim, &mut dict, eb) })?;
         }
@@ -203,8 +200,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                 if dd.store == SIFT_COLS_STR {
                     let dr = unsafe { &*dict };
                     let cu = kg as u32 as usize;
-                    let off0 = unsafe { *dr.off.add(cu) };
-                    let off1 = unsafe { *dr.off.add(cu + 1) };
+                    let (off0, off1) = unsafe { (*dr.off.add(cu), *dr.off.add(cu + 1)) };
                     let sp = unsafe { dr.bytes.add(off0 as usize) };
                     host_try(|eb| unsafe {
                         sift_cpg_cstr_to_text(

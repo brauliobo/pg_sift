@@ -265,7 +265,7 @@ fn walk_chain(
     let nb = rel_nblocks(w.rel)?;
     let mut ok = false;
     let mut why = ptr::null();
-    let w_ptr = (w as *mut CSiftF2BlockWalk).cast::<c_void>();
+    let w_ptr = core::ptr::from_mut(w).cast::<c_void>();
     unsafe {
         sift_rs_bw_walk_chain(
             w.rel,
@@ -406,7 +406,7 @@ fn walk_slab(
         );
     }
 
-    let w_ptr = (w as *mut CSiftF2BlockWalk).cast::<c_void>();
+    let w_ptr = core::ptr::from_mut(w).cast::<c_void>();
     let (is_dir, bad, wext, wn) = sift_pg_base::guard::host_out(
         (false, false, ptr::null_mut(), 0i32),
         |(is_dir, bad, wext, wn), eb| unsafe {
@@ -530,7 +530,7 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
         unsafe { *w.slabs.own = true };
     }
     let nb = rel_nblocks(w.rel)?;
-    let w_ptr = (w as *mut CSiftF2BlockWalk).cast::<c_void>();
+    let w_ptr = core::ptr::from_mut(w).cast::<c_void>();
     unsafe {
         sift_rs_bw_walk_allocator(
             w.rel,

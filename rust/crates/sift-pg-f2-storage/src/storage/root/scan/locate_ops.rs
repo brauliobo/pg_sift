@@ -84,7 +84,7 @@ unsafe fn try_tid_dir_grans(
     }
     let v = unsafe { opt_slice(gptr, usize::try_from(ng).unwrap_or(0)) }.to_vec();
     if !gptr.is_null() {
-        unsafe { pg_free(gptr.cast()) };
+        unsafe { pg_free(gptr) };
     }
     Ok(Some(v))
 }
@@ -290,7 +290,7 @@ unsafe fn visit_desc(
                     SiftStatus::Ok
                 };
                 if !hits_ptr.is_null() {
-                    unsafe { pg_free(hits_ptr.cast()) };
+                    unsafe { pg_free(hits_ptr) };
                 }
                 let n_dedup = ok_n.map_err(|_| {
                     corrupt_data_err("sift: an address hash entry names a row outside its granule")

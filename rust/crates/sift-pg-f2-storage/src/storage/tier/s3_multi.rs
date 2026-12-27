@@ -77,7 +77,7 @@ fn multipart_complete(
         arg: xml_b.as_ptr() as *mut c_void,
     };
     let hex = sha256_hex(xml_b);
-    let mut body_ptr: *mut c_char = ptr::null_mut();
+    let mut body_ptr = ptr::null_mut();
     let mut r = CCurlReq {
         upload: (&raw const src).cast(),
         grow: &mut body_ptr,
@@ -105,7 +105,7 @@ fn multipart_complete(
     }
     if !body_ptr.is_null() {
         // SAFETY: `body_ptr` was `palloc`'d by curl grow callback.
-        unsafe { sift_host_free(body_ptr.cast()) };
+        unsafe { sift_host_free(body_ptr) };
     }
     Ok(rc)
 }
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
     };
     if !body_ptr.is_null() {
         // SAFETY: `body_ptr` was `palloc`'d by curl grow callback.
-        unsafe { sift_host_free(body_ptr.cast()) };
+        unsafe { sift_host_free(body_ptr) };
     }
     let Some(uid) = upload_id else {
         // SAFETY: `rc_out` writable.

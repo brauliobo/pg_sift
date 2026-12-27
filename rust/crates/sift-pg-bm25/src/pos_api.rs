@@ -99,11 +99,11 @@ unsafe fn read_cursor_view(c: *mut c_void) -> CursorView {
     let mut df = 0u32;
     let mut nck = 0u32;
     let mut flags = 0u8;
-    let mut inline_pos: *const u8 = ptr::null();
-    let mut sr: *mut c_void = ptr::null_mut();
+    let mut inline_pos = ptr::null();
+    let mut sr = ptr::null_mut();
     let mut posoff = 0u64;
     let mut cache_slot: *mut *mut c_void = ptr::null_mut();
-    let mut mcxt: *mut c_void = ptr::null_mut();
+    let mut mcxt = ptr::null_mut();
     // SAFETY: `c` is a valid `SiftPostingCursor`.
     unsafe {
         pos_cursor_view(
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_post_pos_reader(
     c: *mut c_void,
     mcxt: *mut c_void,
 ) -> *mut CSiftPosReader {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed `CSiftPosReader` in `mcxt`.
     let st = unsafe {
@@ -503,7 +503,7 @@ pub unsafe extern "C" fn sift_post_pos_reader(
 /// `r` and `len` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u32) -> *const u8 {
-    let mut rec: *const u8 = ptr::null();
+    let mut rec = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `r` and `len` are valid.
     let st = unsafe {
@@ -525,7 +525,7 @@ pub(crate) unsafe fn sift_post_pos_record(
     rank: u32,
     len: *mut u32,
 ) -> *const u8 {
-    let mut rec: *const u8 = ptr::null();
+    let mut rec = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `r` and `len` are valid.
     let st = unsafe {

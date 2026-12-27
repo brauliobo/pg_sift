@@ -3,7 +3,7 @@
 //! Live summary cube reads under deletion vectors, surgical granule replacement,
 //! L1 node fallback, live months merge, pair-edit patching, and member dedupe.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
@@ -224,8 +224,8 @@ unsafe fn rows_cube(
         (*p).need = q.need;
         rows.assume_init_mut()
     };
-    let mut dead: *const u8 = ptr::null();
-    let mut map: *const SiftScopeDictMapC = ptr::null();
+    let mut dead = ptr::null();
+    let mut map = ptr::null();
     crate::try_status!(if mode == RowMode::Dead {
         // SAFETY: fetches dead rows via `SIFT_HOST_TRY`.
         unsafe { sift_f2a_ent_dead_rows(e, gref.global_granule_idx, rows, &mut map, err) }
@@ -341,7 +341,7 @@ unsafe fn granule_gross(
         // SAFETY: initializes `out`.
         crate::try_status!(unsafe { scube_init_inner(out, shape, err) });
         let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let mut map: *const SiftScopeDictMapC = ptr::null();
+        let mut map = ptr::null();
         let mut ok = false;
         // SAFETY: queries granule pre-aggregate cube.
         let st = unsafe {
@@ -574,7 +574,7 @@ unsafe fn granule_contribution(
     let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
     if ndead == 0 && pure {
         let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let mut map: *const SiftScopeDictMapC = ptr::null();
+        let mut map = ptr::null();
         let mut ok = false;
         let mut has_cb = false;
         // SAFETY: tries granule pre-aggregate cube.

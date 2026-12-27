@@ -352,8 +352,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
                 live = unsafe { cseg_live_rows(seg) }?;
                 unsafe { sift_rs_cseg_preagg_bytes(seg, &mut pb) }
             })();
-            let nsb = unsafe { (*seg).nsb };
-            let nextents = unsafe { (*(*seg).hdr).nextents };
+            let (nsb, nextents) = unsafe { ((*seg).nsb, (*(*seg).hdr).nextents) };
             let cl = unsafe { cseg_close_impl(seg) };
             step?;
             cl?;

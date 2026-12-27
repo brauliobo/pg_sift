@@ -142,7 +142,7 @@ pub unsafe fn seg_dictw_begin(
     out_dw: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut dw: *mut crate::dict_api::CSiftDictWriter = core::ptr::null_mut();
+    let mut dw = core::ptr::null_mut();
     // SAFETY: direct Rust dict writer creation.
     unsafe {
         crate::try_status!(crate::dict_api::dict_writer_begin_status(
@@ -187,7 +187,7 @@ pub unsafe fn seg_dict_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut d: *mut crate::dict_api::CSiftDict = core::ptr::null_mut();
+    let mut d = core::ptr::null_mut();
     // SAFETY: direct Rust dict open.
     unsafe {
         crate::try_status!(crate::dict_read_api::dict_open_status(
@@ -236,7 +236,7 @@ pub unsafe fn seg_dict_iter_new(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut it: *mut crate::dict_api::CSiftDictIter = core::ptr::null_mut();
+    let mut it = core::ptr::null_mut();
     // SAFETY: direct Rust dict iter open.
     unsafe {
         let st = crate::dict_read_api::dict_iter_open_status(

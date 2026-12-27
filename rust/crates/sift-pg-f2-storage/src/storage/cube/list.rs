@@ -299,9 +299,13 @@ pub(crate) unsafe fn sift_rs_slc_merge(
             return Ok(());
         }
         // SAFETY: caller guarantees `secs` and `lens` hold `nsrc` entries.
-        let sp = unsafe { slice::from_raw_parts(secs, nsrc as usize) };
         // SAFETY: caller guarantees `lens` holds `nsrc` entries.
-        let sl = unsafe { slice::from_raw_parts(lens, nsrc as usize) };
+        let (sp, sl) = unsafe {
+            (
+                slice::from_raw_parts(secs, nsrc as usize),
+                slice::from_raw_parts(lens, nsrc as usize),
+            )
+        };
         let mut slices: Vec<&[u8]> = Vec::with_capacity(nsrc as usize);
         for (&p, &l) in sp.iter().zip(sl.iter()) {
             // SAFETY: caller guarantees `p` holds `l` readable bytes when non-null.
@@ -392,7 +396,7 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
     .cast::<u8>();
     if data_p.is_null() {
         // SAFETY: frees `offs_p` allocated above.
-        unsafe { sift_host_free(offs_p.cast::<c_void>()) };
+        unsafe { sift_host_free(offs_p) };
         return false;
     }
     let mut off = 0usize;

@@ -406,7 +406,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
     if crate::common::err_failed(err) {
         return false;
     }
-    let mut pr: *mut c_void = ptr::null_mut();
+    let mut pr = ptr::null_mut();
     let mut pv = SiftF2AsPgReq::default().p(0, rfr.p[2]).p(1, (&raw mut pr));
     let _ = unsafe { sift_f2as_varattnos(&mut pv, err) };
     let base_store: *const c_void = unsafe { rd_off(base.as_ptr(), 8) };

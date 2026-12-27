@@ -229,7 +229,7 @@ pub(crate) unsafe fn open_temp_mcxt(
     rel: *mut HostRel,
     name: *const c_char,
 ) -> (*mut c_void, *mut c_void) {
-    let mut cx: *mut c_void = core::ptr::null_mut();
+    let mut cx = core::ptr::null_mut();
     let old = unsafe {
         let cur = super::pg_leaf::sift_host_current_mcxt();
         pg_rs_call(rel, |eb| {

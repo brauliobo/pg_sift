@@ -36,9 +36,8 @@ pub unsafe fn sift_preagg_same_cube(
     b: *const SiftPreaggCubeDesc,
 ) -> bool {
     // SAFETY: `a` and `b` are valid per caller contract.
-    let ca = unsafe { &*a };
     // SAFETY: `b` is valid per caller contract.
-    let cb = unsafe { &*b };
+    let (ca, cb) = unsafe { (&*a, &*b) };
     let mask =
         SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN;
     ((ca.flags ^ cb.flags) & mask) == 0
@@ -79,9 +78,13 @@ pub unsafe extern "C" fn sift_preagg_copy_sketches(
     let sk_off = (c.cell_size() as usize)
         - (c.cell_ndist() as usize + usize::from(c.nsketches)) * size_of::<SiftPreaggSketchRef>();
     // SAFETY: `sk_off` lies inside the AoS cell at `group`.
-    let sk_ptr = unsafe { group.byte_add(sk_off).cast::<SiftPreaggSketchRef>() };
     // SAFETY: `data` is valid and writable.
-    let out = unsafe { &mut *data };
+    let (sk_ptr, out) = unsafe {
+        (
+            group.byte_add(sk_off).cast::<SiftPreaggSketchRef>(),
+            &mut *data,
+        )
+    };
     for s in 0..usize::from(c.nsketches) {
         // SAFETY: `s < c.nsketches`.
         let r = unsafe { &mut *sk_ptr.add(s) };

@@ -328,8 +328,8 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
             }
             let si = list_nth_i32(stored_arms, i) as usize;
             let arm = &*(*t).arm.add(si);
-            let mut g: *const c_void = ptr::null();
-            let mut sp: *mut CSiftAggSpec = ptr::null_mut();
+            let mut g = ptr::null();
+            let mut sp = ptr::null_mut();
             let rd =
                 c_try(|| sift_two_arm_read(arm.path, !arm.id.is_null(), &raw mut g, &raw mut sp))?;
             if rd == TWO_ARM_STORED && !sp.is_null() {

@@ -708,9 +708,13 @@ pub unsafe extern "C" fn sift_cdict_serialize(
         && plain >= SIFT_CC_MIN_WRAP
     {
         // SAFETY: `dr.off` has `n + 1` entries and `dr.bytes` has `dr.nbytes` bytes.
-        let offs = unsafe { core::slice::from_raw_parts(dr.off, n + 1) };
         // SAFETY: `dr.bytes` readable for `dr.nbytes`.
-        let bytes = unsafe { opt_slice(dr.bytes, dr.nbytes) };
+        let (offs, bytes) = unsafe {
+            (
+                core::slice::from_raw_parts(dr.off, n + 1),
+                opt_slice(dr.bytes, dr.nbytes),
+            )
+        };
         let mut scan = CcScan::default();
         let scan_opt = if dr.scan { Some(&mut scan) } else { None };
         if encode_strs(&mut encoded, offs, bytes, &rust_pol, scan_opt, &CAbiHost).is_ok() {

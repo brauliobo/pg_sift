@@ -582,7 +582,7 @@ pub unsafe fn tbl_pg_cptr<T>(
     rel: *mut sift_abi::HostRel,
     f: impl FnOnce() -> Result<*const T, SiftError>,
 ) -> *const T {
-    let mut out: *const T = ptr::null();
+    let mut out = ptr::null();
     // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
     unsafe {
         crate::types::pg_rs_call(rel, |eb| {

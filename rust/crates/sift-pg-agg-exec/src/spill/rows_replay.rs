@@ -108,12 +108,12 @@ unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput, err: *mut SiftErrBu
             sl.valid[(r >> 6) as usize] |= 1u64 << (r & 63);
             if t == (SVEC_STRVIEW as i32) {
                 let s = &mut *sl.data.cast::<SiftStrView>().add(r as usize);
-                ptr::write_bytes((s as *mut SiftStrView).cast::<u8>(), 0, 16);
+                ptr::write_bytes(core::ptr::from_mut(s).cast::<u8>(), 0, 16);
                 s.len = len;
                 if len <= 12 {
                     ptr::copy_nonoverlapping(
                         p,
-                        (s as *mut SiftStrView).cast::<u8>().add(4),
+                        core::ptr::from_mut(s).cast::<u8>().add(4),
                         len as usize,
                     );
                 } else {
@@ -337,7 +337,7 @@ unsafe fn row_sort_begin(
     // SAFETY: g, rs, and f are valid.
     unsafe {
         let work_kb = ((*g).budget / 1024).max(64) as c_int;
-        let mut sort: *mut c_void = ptr::null_mut();
+        let mut sort = ptr::null_mut();
         crate::try_status!(sift_r3_rw_sort_begin((*rs).cx, work_kb, &mut sort, err));
         (*rs).sort = sort;
         let mut ord: u64 = 0;
@@ -467,7 +467,7 @@ unsafe fn out_seal(rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
             if !(*rs).out[p].file.is_null() {
                 let mut file = (*rs).out[p];
                 crate::try_status!(stage_flush(rs, p, err));
-                sift_host_free((*rs).stage[p].cast());
+                sift_host_free((*rs).stage[p]);
                 (*rs).stage[p] = ptr::null_mut();
                 file.level = (*rs).level + 1;
                 file.sort = file.level >= ROW_MAX_LEVEL || file.rows >= input_rows - input_rows / 4;
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_rs_group_rows_hold(
             let need = (!(*g).r#gen.is_null() || may_raise) && rows_deferred(rs);
             (*rs).hold = if need { 1 } else { -1 };
             if (*rs).hold > 0 {
-                let mut slot: *mut c_void = ptr::null_mut();
+                let mut slot = ptr::null_mut();
                 crate::try_status!(sift_r3_rw_hold_groups(
                     g.cast(),
                     (*rs).cx,

@@ -461,8 +461,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
                 leaf::preaggregate_pg::StarKeyDim::new(8, d, pa.cast_mut(), pb.cast_mut()).query()
             };
             let skd: *const c_int = sd.arg0.cast();
-            for k in 0..sd.index0 as usize {
-                let kd = unsafe { *skd.add(k) };
+            for &kd in unsafe { sift_pg_base::guard::opt_slice(skd, sd.index0 as usize) } {
                 if kd >= 0 {
                     sp.dim_mask |= 1u16 << kd;
                 }
@@ -507,8 +506,8 @@ pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
     unsafe { a0.call(err) };
     let naggs = a0.index0;
     let nkeys = a0.index1;
-    let mut cells_p: *mut c_int = ptr::null_mut();
-    let mut acc_p: *mut CAggAcc = ptr::null_mut();
+    let mut cells_p = ptr::null_mut();
+    let mut acc_p = ptr::null_mut();
     if !unsafe {
         super::cells_map::sift_f2e_pg_cells_ensure_fold_bufs(
             pa,

@@ -308,8 +308,7 @@ pub unsafe fn sift_r3_stg_rowbuf_has_wide(rb: *const c_void, sub: u32) -> bool {
         {
             continue;
         }
-        let tc = unsafe { *r.tag.add(c) };
-        let xc = unsafe { *r.xpay.add(c) };
+        let (tc, xc) = unsafe { (*r.tag.add(c), *r.xpay.add(c)) };
         for i in 0..r.n.max(0) as usize {
             if (sub == 0 || unsafe { *r.subxid.add(i) } == sub)
                 && unsafe { *tc.add(i) } == sift_abi::col::SIFT_COLTAG_WIDE_BLOB
@@ -575,7 +574,7 @@ fn tid_htab_build(st: *mut c_void) -> Result<(), SiftError> {
         let live = *st_total_rows_mut(st) as u32;
         let slot = st_tid_htab_slot(st);
         if !(*slot).is_null() {
-            scope_free((*slot).cast());
+            scope_free(*slot);
         }
         stage_tid_htab_cap(live)
     };
@@ -874,7 +873,7 @@ fn add_delete_impl(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 ptr::copy_nonoverlapping(cur, nd, *ndels_p as usize);
-                scope_free(cur.cast());
+                scope_free(cur);
             }
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -909,10 +908,7 @@ fn add_delete_impl(
             *sm = by.sub;
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let htab = unsafe { *st_del_htab_slot(st) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hcap = unsafe { *st_del_htab_cap_mut(st) };
+    let (htab, hcap) = unsafe { (*st_del_htab_slot(st), *st_del_htab_cap_mut(st)) };
     if htab.is_null() || ((idx + 1) as u32) * 4 > hcap * 3 {
         stage_del_index_reset_impl(st)?;
     } else {

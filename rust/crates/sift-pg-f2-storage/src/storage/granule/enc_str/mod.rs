@@ -78,7 +78,7 @@ fn cc_encode_strs_to_sb(
     cdict: *const c_void,
 ) -> Result<bool, SiftError> {
     let mut used_dict = false;
-    let mut ptr_out: *mut u8 = ptr::null_mut();
+    let mut ptr_out = ptr::null_mut();
     let mut len_out: usize = 0;
     let mut cap_out: usize = 0;
     let mut eb = SiftErrBuf::zeroed();
@@ -128,9 +128,7 @@ pub(crate) fn dict_codes(
             continue;
         }
         // SAFETY: `p` and `len` have `n` entries.
-        let pi = unsafe { *p.add(i) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let li = unsafe { *len.add(i) };
+        let (pi, li) = unsafe { (*p.add(i), *len.add(i)) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let si = unsafe { slice_of(pi, li) };
         // SAFETY: `sift_host_hash_bytes` never longjmps.
@@ -140,9 +138,7 @@ pub(crate) fn dict_codes(
         while slot[at] >= 0 {
             let f = first[slot[at] as usize] as usize;
             // SAFETY: `f < n`.
-            let pf = unsafe { *p.add(f) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let lf = unsafe { *len.add(f) };
+            let (pf, lf) = unsafe { (*p.add(f), *len.add(f)) };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             if lf == li && unsafe { slice_of(pf, lf) } == si {
                 break;
@@ -384,14 +380,7 @@ pub(crate) fn put_block(
                 bytes: bytes.cast_const(),
                 pol: &pol,
             };
-            unsafe {
-                sift_rs_frames_put(
-                    s,
-                    nn,
-                    put_block_frame_cb,
-                    (&mut bf as *mut BlockFrames).cast(),
-                )
-            }?;
+            unsafe { sift_rs_frames_put(s, nn, put_block_frame_cb, (&raw mut bf).cast()) }?;
             return Ok(SIFT_ENC_FRAMED);
         }
         let mut blob = CStringInfoData {
@@ -464,7 +453,7 @@ pub(crate) fn put_block(
                             &mut framed,
                             nn,
                             put_block_frame_cb,
-                            (&mut bf as *mut BlockFrames).cast(),
+                            (&raw mut bf).cast(),
                         )
                     })
                 };
@@ -488,7 +477,7 @@ pub(crate) fn put_block(
     })();
 
     // SAFETY: `bytes` was allocated by `scope_alloc` or `scope_alloc_huge`.
-    unsafe { scope_free(bytes.cast()) };
+    unsafe { scope_free(bytes) };
     res
 }
 
@@ -538,9 +527,7 @@ pub(crate) fn put_fsst(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if col.isnull.is_null() || !unsafe { *col.isnull.add(i) } {
             // SAFETY: `col.s` and `col.slen` have `n` entries.
-            let sp = unsafe { *col.s.add(i) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let sl = unsafe { *col.slen.add(i) };
+            let (sp, sl) = unsafe { (*col.s.add(i), *col.slen.add(i)) };
             p[k] = sp;
             len[k] = sl;
             raw += sl as u64;
@@ -584,7 +571,7 @@ pub(crate) fn put_fsst(
     })();
     // SAFETY: `enc` and `t` were allocated by `scope_alloc`.
     unsafe {
-        scope_free(enc.cast());
+        scope_free(enc);
         scope_free(t);
     }
     r?;
@@ -689,7 +676,7 @@ pub(crate) fn put_part_fsst(
         Ok(())
     };
     // SAFETY: `enc` was allocated by `scope_alloc`.
-    unsafe { scope_free(enc.cast()) };
+    unsafe { scope_free(enc) };
     r?;
     Ok(pays)
 }
@@ -732,9 +719,8 @@ pub(crate) fn put_view(
             // SAFETY: `p` and `len` have `n` entries.
             let sp = unsafe { *p.add(i) }.cast::<u8>();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let sl = unsafe { *len.add(i) };
             // SAFETY: `k < nn`.
-            let dst = unsafe { views.add(k * 16) };
+            let (sl, dst) = unsafe { (*len.add(i), views.add(k * 16)) };
             k += 1;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
@@ -760,7 +746,7 @@ pub(crate) fn put_view(
     })();
     sb_free(&mut heap);
     // SAFETY: `views` was allocated by `sift_r3_alloc_aligned`.
-    unsafe { scope_free(views.cast()) };
+    unsafe { scope_free(views) };
     r
 }
 

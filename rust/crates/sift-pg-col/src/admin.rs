@@ -277,20 +277,18 @@ pub unsafe fn sift_rs_col_projection_index_sql(
     ffi_guard!(err, {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: resolves and qualifies `source_oid` under `SIFT_HOST_TRY`.
-        let qname: *mut c_char =
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_r3_proj_source_qualname(source_oid, output, eb)
-            })?;
+        let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_r3_proj_source_qualname(source_oid, output, eb)
+        })?;
         // SAFETY: `qname` is a palloc'd NUL-terminated string.
         let qname_s = unsafe { CStr::from_ptr(qname).to_string_lossy().into_owned() };
         // SAFETY: frees `qname`.
-        unsafe { sift_host_free(qname.cast()) };
+        unsafe { sift_host_free(qname) };
 
         // SAFETY: quotes `index_name` via PG `quote_identifier`.
-        let qidx: *const c_char =
-            sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-                sift_r3_proj_quote_ident(index_name, output, eb)
-            })?;
+        let qidx = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+            sift_r3_proj_quote_ident(index_name, output, eb)
+        })?;
         // SAFETY: `qidx` is a NUL-terminated C string.
         let qidx_s = unsafe { CStr::from_ptr(qidx).to_string_lossy().into_owned() };
 
@@ -453,10 +451,9 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
     // SAFETY: `s` is initialized.
     if !unsafe { (*s).ios } {
         // SAFETY: calls `index_getnext_slot`.
-        let slot: *mut c_void =
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_r3_ixscan_next_non_ios(s, output, eb)
-            })?;
+        let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_r3_ixscan_next_non_ios(s, output, eb)
+        })?;
         return Ok(slot);
     }
     loop {
@@ -476,10 +473,9 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
         })?;
         if vis {
             // SAFETY: takes predicate lock and populates virtual index slot.
-            let slot: *mut c_void =
-                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                    sift_r3_ixscan_index_row(s, blk, output, eb)
-                })?;
+            let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_ixscan_index_row(s, blk, output, eb)
+            })?;
             return Ok(slot);
         }
         // SAFETY: fetches visible heap tuple via `index_fetch_heap`.

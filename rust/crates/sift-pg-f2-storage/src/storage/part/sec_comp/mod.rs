@@ -337,7 +337,7 @@ unsafe fn compress_sections_impl(
     if !sift_f2d_colz_available(c_int::from(alg)) {
         return Ok(ptr::null_mut());
     }
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let comp_hdr_sz = core::mem::size_of::<SiftSecCompression>() as u64;
     for sec in secs.iter_mut() {
         if !section_allows_compress(sec.tag)

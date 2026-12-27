@@ -120,10 +120,10 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
     stmt: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut err_kind: c_int = 0;
-    let mut col_p: *const c_char = ptr::null();
-    let mut opt_or_what_p: *const c_char = ptr::null();
-    let mut type_p: *const c_char = ptr::null();
-    let mut qcol_p: *const c_char = ptr::null();
+    let mut col_p = ptr::null();
+    let mut opt_or_what_p = ptr::null();
+    let mut type_p = ptr::null();
+    let mut qcol_p = ptr::null();
     let mut is_str = false;
     unsafe {
         ddl_before_try(
@@ -141,11 +141,15 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
         return Ok(());
     }
     // SAFETY: returned strings are valid NUL-terminated PG strings.
-    let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
     // SAFETY: `col_p` is valid when `err_kind != 0`.
-    let col = unsafe { cstr_str(col_p) };
     // SAFETY: `opt_or_what_p` is valid for kinds 1 and 2.
-    let extra = unsafe { cstr_str(opt_or_what_p) };
+    let (rname, col, extra) = unsafe {
+        (
+            cstr_str(sift_r3_host_rel_name(rel)),
+            cstr_str(col_p),
+            cstr_str(opt_or_what_p),
+        )
+    };
     match err_kind {
         1 => Err(raise_pg_err(
             TABLE_ERR_DEPENDENT_OBJECTS,
@@ -167,9 +171,8 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
         )),
         3 => {
             // SAFETY: `type_p` and `qcol_p` are valid when `err_kind == 3`.
-            let tname = unsafe { cstr_str(type_p) };
             // SAFETY: `qcol_p` is quoted identifier from `quote_identifier`.
-            let qcol = unsafe { cstr_str(qcol_p) };
+            let (tname, qcol) = unsafe { (cstr_str(type_p), cstr_str(qcol_p)) };
             let suffix = if is_str { " || ''" } else { " + 0" };
             Err(raise_pg_err(
                 TABLE_ERR_FEATURE_NOT_SUPPORTED,

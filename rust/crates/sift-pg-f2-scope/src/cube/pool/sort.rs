@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_f2a_scpool_seal(p: *mut SiftScopePoolC, err: *mut SiftErrB
         let st = unsafe { sift_f2a_spill_seek(&mut pr.spill, 0, err) };
         if !st.is_ok() {
             // SAFETY: frees prefix on seek failure.
-            unsafe { pfree(pref.cast::<c_void>()) };
+            unsafe { pfree(pref) };
             return st;
         }
         // SAFETY: reads entire compressed spill into prefix cache.
@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_f2a_scpool_seal(p: *mut SiftScopePoolC, err: *mut SiftErrB
         };
         if !st.is_ok() {
             // SAFETY: frees prefix on read failure.
-            unsafe { pfree(pref.cast::<c_void>()) };
+            unsafe { pfree(pref) };
             return st;
         }
         pr.spill.prefix = pref;
@@ -261,12 +261,12 @@ unsafe fn pool_free(p: &mut SiftScopePoolC) {
     unsafe {
         pool_budget_release(p);
         if !p.bytes.data.is_null() {
-            pfree(p.bytes.data.cast::<c_void>());
+            pfree(p.bytes.data);
             p.bytes = StringInfoDataC::default();
         }
         sift_f2a_spill_free(&mut p.spill);
         if !p.refs.is_null() {
-            pfree(p.refs.cast::<c_void>());
+            pfree(p.refs);
         }
     }
     p.refs = ptr::null_mut();
@@ -326,13 +326,13 @@ pub unsafe fn sift_rs_f2a_scope_sections_equal(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let mut ob: *mut c_char = ptr::null_mut();
-    let mut pb: *const c_char = ptr::null();
+    let mut ob = ptr::null_mut();
+    let mut pb = ptr::null();
     // SAFETY: views `b`.
     let st = unsafe { sift_f2a_bytes_view(b.cast::<c_void>(), 0, br.len, &mut ob, &mut pb, err) };
     if !st.is_ok() {
         // SAFETY: frees `oa`.
-        unsafe { pfree(oa.cast::<c_void>()) };
+        unsafe { pfree(oa) };
         return st;
     }
     // SAFETY: both views span `ar.len` bytes.
@@ -342,8 +342,8 @@ pub unsafe fn sift_rs_f2a_scope_sections_equal(
     };
     // SAFETY: frees temporary views and writes output.
     unsafe {
-        pfree(oa.cast::<c_void>());
-        pfree(ob.cast::<c_void>());
+        pfree(oa);
+        pfree(ob);
         *eq_out = eq;
     }
     SiftStatus::Ok
@@ -690,7 +690,7 @@ pub unsafe fn sift_scsort_close(s: *mut SiftScopeSortC) {
     // SAFETY: `s` is valid.
     let sr = unsafe { &mut *s };
     // SAFETY: frees items buffer.
-    unsafe { pfree(sr.items.cast::<c_void>()) };
+    unsafe { pfree(sr.items) };
     if sr.runs > 0 {
         // SAFETY: closes active run pool.
         unsafe { sift_scpool_close(&mut sr.pool[sr.active as usize]) };

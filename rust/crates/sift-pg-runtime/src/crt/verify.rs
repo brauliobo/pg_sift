@@ -84,7 +84,7 @@ impl BlockBitset {
     }
 
     fn to_pg_bms(&self, err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
-        let mut bms: *mut c_void = core::ptr::null_mut();
+        let mut bms = core::ptr::null_mut();
         for (wi, &word) in self.words.iter().enumerate() {
             let mut w = word;
             while w != 0 {
@@ -213,7 +213,7 @@ fn mark_immutable(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
         b"segment header\0",
         s.gen_id,
     ));
-    let mut ext: *mut CExtent = core::ptr::null_mut();
+    let mut ext = core::ptr::null_mut();
     let mut n = 0u32;
     let mut live_first = 0u32;
     let mut live_npages = 0u32;
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
     out_ext: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ext: *mut CExtent = core::ptr::null_mut();
+    let mut ext = core::ptr::null_mut();
     let mut n = 0u32;
     let mut live_first = 0u32;
     let mut live_npages = 0u32;
@@ -406,7 +406,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
             err,
         )
     });
-    let mut grown: *mut c_void = core::ptr::null_mut();
+    let mut grown = core::ptr::null_mut();
     let new_bytes = ((n as usize) + 2) * core::mem::size_of::<CExtent>();
     // SAFETY: grows `ext` array via `repalloc` inside `SIFT_HOST_TRY`.
     st_try!(unsafe { sift_r3_host_repalloc(ext.cast::<c_void>(), new_bytes, &mut grown, err) });
@@ -442,7 +442,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_store_extent_map(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap: *mut c_void = core::ptr::null_mut();
+    let mut snap = core::ptr::null_mut();
     // SAFETY: acquires maintenance share lock and reads directory snapshot.
     crate::try_status!(unsafe { sift_r3_host_verify_read_view(index, &mut snap, err) });
     let res = referenced_blocks(index, snap, visit, arg, err);
@@ -538,7 +538,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
     out_bms: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap: *mut c_void = core::ptr::null_mut();
+    let mut snap = core::ptr::null_mut();
     // SAFETY: reads directory snapshot.
     crate::try_status!(unsafe { sift_r3_host_verify_dir_read(index, &mut snap, err) });
     let ref_set = match referenced_blocks(index, snap, None, core::ptr::null_mut(), err) {
@@ -681,7 +681,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_block_extents(
             nblocks: 1,
         });
     }
-    let mut raw: *mut c_void = core::ptr::null_mut();
+    let mut raw = core::ptr::null_mut();
     let bytes = (exts.len() + 1) * core::mem::size_of::<CExtent>();
     // SAFETY: allocates PG return array inside `SIFT_HOST_TRY`.
     st_try!(unsafe { sift_r3_host_palloc(bytes, &mut raw, err) });
@@ -706,7 +706,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_store_verify(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap: *mut c_void = core::ptr::null_mut();
+    let mut snap = core::ptr::null_mut();
     // SAFETY: acquires maintenance lock and reads directory snapshot.
     crate::try_status!(unsafe { sift_r3_host_verify_read_view(index, &mut snap, err) });
     let res = (|| -> SiftStatus {

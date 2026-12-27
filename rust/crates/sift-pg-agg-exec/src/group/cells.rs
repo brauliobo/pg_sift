@@ -614,7 +614,7 @@ pub unsafe fn sift_rs_cells_dist_update(
         );
         if !st.is_ok() {
             if !owned_argvec.is_null() {
-                sift_host_free(owned_argvec.cast());
+                sift_host_free(owned_argvec);
             }
             return st;
         }
@@ -722,7 +722,7 @@ pub unsafe fn sift_rs_cells_dist_update(
             fail_st
         };
         if !owned_argvec.is_null() {
-            sift_host_free(owned_argvec.cast());
+            sift_host_free(owned_argvec);
         }
         leave_st
     }

@@ -383,7 +383,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                             tids.push((u64::from(blk) << 16) | u64::from(ct.ip_posid));
                         }
                         if !refs.is_null() {
-                            pg_free(refs.cast());
+                            pg_free(refs);
                         }
                     } else {
                         let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -496,7 +496,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             pr.flush()?;
         }
         if !mr.entries.is_null() {
-            pg_free(mr.entries.cast());
+            pg_free(mr.entries);
         }
         Ok(())
     }
@@ -557,7 +557,7 @@ unsafe fn wr_offer_part_rs(
                         sparse_tids,
                         sparse_ntids,
                         wr_record_dead_cb,
-                        (dead as *mut WrDeadBuf).cast(),
+                        core::ptr::from_mut(dead).cast(),
                         &mut part_out,
                         &mut dir_out,
                         output,
@@ -618,7 +618,7 @@ unsafe fn wr_offer_part_rs(
                 c0,
                 c1,
                 wr_record_dead_cb,
-                (dead as *mut WrDeadBuf).cast(),
+                core::ptr::from_mut(dead).cast(),
                 dead.use_probe,
                 use_sparse
                     && (*d).tid_max != 0

@@ -554,7 +554,7 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ptr_out: *const SiftScopeL2RootC = core::ptr::null();
+    let mut ptr_out = core::ptr::null();
     // SAFETY: delegates directly to `sift_rs_f2a_scope_l2_find_ord` in Rust.
     let st = unsafe {
         crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(

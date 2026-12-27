@@ -215,7 +215,7 @@ impl MergeSrc {
                         unsafe { host_mcxt_reset(self.scratch) }?;
                     }
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
-                    unsafe { crate::table::host_helpers::host_free(one.cast()) };
+                    unsafe { crate::table::host_helpers::host_free(one) };
                 }
                 Ok(())
             })();
@@ -374,7 +374,7 @@ impl MergeSrc {
             }
             self.inputs_vec[idx].done = true;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
-            unsafe { crate::table::host_helpers::host_free(one.cast()) };
+            unsafe { crate::table::host_helpers::host_free(one) };
         }
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_done_impl`.
         unsafe { colsort_done_impl(self.sorter) }
@@ -671,7 +671,7 @@ pub(crate) unsafe fn colk_merge_rs(
     };
 
     let mut eb = SiftErrBuf::zeroed();
-    let scratch: *mut HostMemCtx = host_out(ptr::null_mut(), |scratch, eb| {
+    let scratch = host_out(ptr::null_mut(), |scratch, eb| {
         // SAFETY: creates child AllocSet under `cx`.
         unsafe { crate::abi::ws::allocset_create(cx, c"sift_col merge unit".as_ptr(), scratch, eb) }
     })?;

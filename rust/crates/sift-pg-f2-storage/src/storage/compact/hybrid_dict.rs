@@ -102,7 +102,7 @@ fn build_col_dict_inner(
     let mut loaded_dicts: Vec<Option<CPartDict>> = Vec::with_capacity(np);
     let mut eb = SiftErrBuf::default();
     for hin in cins {
-        let mut dptr: *const CPartDict = ptr::null();
+        let mut dptr = ptr::null();
         // SAFETY: calls `SIFT_HOST_TRY` dictionary loader.
         let st = unsafe { sift_f2d_part_dict_load_str_try(rel, hin.part, c, &mut dptr, &mut eb) };
         if st != SiftStatus::Ok {
@@ -244,9 +244,8 @@ fn preagg_cubes_need_col(
         return false;
     }
     // SAFETY: `cubes` and `sketches` hold `ncubes` entries.
-    let cs = unsafe { opt_slice(cubes, ncubes) };
     // SAFETY: `sketches` holds `ncubes` rows of `SIFT_PREAGG_MAX_SKETCHES`.
-    let sks = unsafe { opt_slice(sketches, ncubes) };
+    let (cs, sks) = unsafe { (opt_slice(cubes, ncubes), opt_slice(sketches, ncubes)) };
     let mut flags = Vec::with_capacity(ncubes);
     let mut enum_leaves = Vec::with_capacity(ncubes);
     let mut dims_own: Vec<Vec<(u16, u8)>> = Vec::with_capacity(ncubes);
@@ -303,13 +302,17 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_build_dict_plan_full(
         let nc = sp.ncols.max(0) as usize;
         let np = ngens.max(0) as usize;
         // SAFETY: `sp.kinds`, `in_parts`, `part_has_pass`, `he.items` hold declared counts.
-        let kinds = unsafe { opt_slice(sp.kinds, nc) };
         // SAFETY: `in_parts` holds `np` entries.
-        let cins = unsafe { opt_slice(in_parts, np) };
         // SAFETY: `part_has_pass` holds `np` entries.
-        let php = unsafe { opt_slice(part_has_pass, np) };
         // SAFETY: `he` is non-null.
-        let epochs = unsafe { &*he };
+        let (kinds, cins, php, epochs) = unsafe {
+            (
+                opt_slice(sp.kinds, nc),
+                opt_slice(in_parts, np),
+                opt_slice(part_has_pass, np),
+                &*he,
+            )
+        };
         // SAFETY: `epochs.items` holds `nbuckets` entries.
         let eitems = unsafe { opt_slice(epochs.items, epochs.nbuckets.max(0) as usize) };
 
@@ -371,7 +374,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_build_dict_plan_full(
             }
             let need_codes = preagg_cubes_need_col(pa_cubes, pa_sketches, pa_nc, c as u16)
                 || preagg_cubes_need_col(der_cubes, der_sketches, der_nc, c as u16);
-            let mut dom_d: *const CPartDict = ptr::null();
+            let mut dom_d = ptr::null();
             // SAFETY: checks dominant part STR dict.
             let st = unsafe {
                 sift_f2d_part_dict_load_str_try(
@@ -399,7 +402,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_build_dict_plan_full(
                 if !php[p] {
                     continue;
                 }
-                let mut pd: *const CPartDict = ptr::null();
+                let mut pd = ptr::null();
                 // SAFETY: checks pass part STR dict.
                 let st = unsafe {
                     sift_f2d_part_dict_load_str_try(rel, cins[p].part, c as c_int, &mut pd, &mut eb)
@@ -484,13 +487,17 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
     let sp = unsafe { &*spec };
     let nc = sp.ncols.max(0) as usize;
     // SAFETY: `sp.kinds` holds `nc` entries.
-    let kinds = unsafe { opt_slice(sp.kinds, nc) };
     // SAFETY: `pd` non-null.
-    let pdr = unsafe { &*pd };
     // SAFETY: `in_parts` holds `ngens` entries.
-    let cins = unsafe { opt_slice(in_parts, ngens.max(0) as usize) };
     // SAFETY: `grans` holds `ng` entries.
-    let cgrs = unsafe { opt_slice(grans, ng as usize) };
+    let (kinds, pdr, cins, cgrs) = unsafe {
+        (
+            opt_slice(sp.kinds, nc),
+            &*pd,
+            opt_slice(in_parts, ngens.max(0) as usize),
+            opt_slice(grans, ng as usize),
+        )
+    };
     let in_excs: Vec<&[ExcRaw]> = cins
         .iter()
         // SAFETY: `h.excs` holds `h.nexcs` entries.

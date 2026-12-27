@@ -187,7 +187,7 @@ unsafe extern "C" fn star_fill_cb(
     unsafe {
         let r = &*arg.cast::<StarRun>();
         let mut col: [CSiftParCol; 32] = core::mem::zeroed();
-        let mut act: *mut u64 = ptr::null_mut();
+        let mut act = ptr::null_mut();
         let mut na = 0u32;
         if !sift_agg_pin_slot_cols(
             sl,

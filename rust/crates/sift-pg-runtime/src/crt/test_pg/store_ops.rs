@@ -447,7 +447,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 return Err(ct_err("invalid SQLSTATE", err));
             }
             let mut ectx = [0u8; 256];
-            let mut ea = pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr().cast());
+            let mut ea = pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr());
             crate::crt::test_pg::checked(unsafe { ea.call(err) })?;
             let code = make_sqlstate([sb[0], sb[1], sb[2], sb[3], sb[4]]);
             let st = raise_ereport(
@@ -604,7 +604,8 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
     let kind = fc_text(fc.cast(), 1, err)?;
     let ext_first = fc_bool(fc.cast(), 2, err)?;
     let mut ectx = [0u8; 256];
-    let mut a = pg_leaf!(TestRoot; n2: fc_oid(fc.cast(), 0, err)?, n1: 1, n0: 7, p0: ectx.as_mut_ptr().cast());
+    let mut a =
+        pg_leaf!(TestRoot; n2: fc_oid(fc.cast(), 0, err)?, n1: 1, n0: 7, p0: ectx.as_mut_ptr());
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     a.n1 = 4;
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
@@ -628,11 +629,8 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
             }
             unsafe { UnlockReleaseBuffer(ea.i0 as i32) };
         }
-        let msg = c"raised under the extension lock"
-            .as_ptr()
-            .cast_mut()
-            .cast();
-        let mut da = pg_leaf!(TestRoot; n1: 10, n0: 7, p1: msg, p0: core::ptr::null_mut());
+        let msg = c"raised under the extension lock".as_ptr().cast_mut();
+        let mut da = pg_leaf!(TestRoot; n1: 10, n0: 7, p1: msg);
         match kind.as_str() {
             "index" | "data" | "scope" | "other_data" | "other_index" => {
                 (da.p0, da.n2) = match kind.as_str() {

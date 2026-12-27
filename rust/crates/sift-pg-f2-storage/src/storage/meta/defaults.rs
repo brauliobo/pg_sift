@@ -316,10 +316,12 @@ pub unsafe extern "C" fn sift_defaults_encode(
     let total = at + values;
     // SAFETY: allocates zeroed output section.
     let buf = unsafe { pg_alloc(ptr::null_mut(), total as usize, true) };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let ent_ptr = unsafe { buf.add(hdr_sz as usize).cast::<CDefaultsEnt>() };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let vals_ptr = unsafe { buf.add(at as usize) };
+    let (ent_ptr, vals_ptr) = unsafe {
+        (
+            buf.add(hdr_sz as usize).cast::<CDefaultsEnt>(),
+            buf.add(at as usize),
+        )
+    };
     let mut off = 0u64;
     for (i, v) in unsafe { sift_pg_base::guard::opt_slice(dr.e, n) }
         .iter()
@@ -402,9 +404,12 @@ pub unsafe extern "C" fn sift_defaults_decode(
         return SIFT_DEFAULTS_SHORT;
     }
     // SAFETY: `len >= hdr_sz`.
-    let bytes = unsafe { slice::from_raw_parts(buf, len as usize) };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let h = unsafe { ptr::read_unaligned(buf.cast::<CDefaultsHdr>()) };
+    let (bytes, h) = unsafe {
+        (
+            slice::from_raw_parts(buf, len as usize),
+            ptr::read_unaligned(buf.cast::<CDefaultsHdr>()),
+        )
+    };
     if h.magic != SIFT_DEFAULTS_MAGIC {
         return SIFT_DEFAULTS_MAGIC_BAD;
     }

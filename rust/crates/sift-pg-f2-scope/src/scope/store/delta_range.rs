@@ -102,7 +102,7 @@ fn range_fill_dsets(
     if !have_cand {
         return Ok(false);
     }
-    let mut ids: *const i64 = ptr::null();
+    let mut ids = ptr::null();
     let mut nent = 0u32;
     let mut d1m = -1i32;
     let mut cand_ok = false;

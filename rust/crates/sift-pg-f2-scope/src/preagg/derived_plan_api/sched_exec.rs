@@ -538,7 +538,7 @@ unsafe fn assign_split(s: *mut CSchedule, src: &SiftDerivedSourcePart) {
         for cl in sift_pg_base::guard::opt_slice(claims, nclaims as usize) {
             assign_claim(s, src, cl.owner, cl.first, cl.end);
         }
-        sift_host_free(claims.cast());
+        sift_host_free(claims);
         (*s).vst.split -= u64::from(ng);
     }
 }
@@ -689,7 +689,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
             (*out).records = sift_spool_shared(arena, ptr::null_mut(), ptr::null());
         }
         if !(*s).whole.is_null() {
-            let mut data: *const u8 = ptr::null();
+            let mut data = ptr::null();
             let mut len = 0u32;
             sift_bsort_finish((*s).whole);
             while sift_bsort_next_raw((*s).whole, &mut data, &mut len) {

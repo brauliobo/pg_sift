@@ -30,7 +30,7 @@ unsafe fn is_child(rb: &SiftRowBuf, c: usize) -> bool {
 unsafe fn release_ptr<T>(p: *mut T) {
     if !p.is_null() {
         // SAFETY: `p` was allocated via host memory context (`palloc` / `sift_host_alloc`).
-        unsafe { sift_host_free(p.cast()) };
+        unsafe { sift_host_free(p) };
     }
 }
 
@@ -189,9 +189,7 @@ pub unsafe fn sift_rowbuf_drop_sub(rb: *mut SiftRowBuf, sub: u32, to: u32, order
     if !ordered {
         let mut m = SubMove { sub, to };
         // SAFETY: `m` lives on the stack for the duration of `sift_rowbuf_drop_if`.
-        return unsafe {
-            sift_rowbuf_drop_if(rb, Some(sub_drops), (&mut m as *mut SubMove).cast())
-        };
+        return unsafe { sift_rowbuf_drop_if(rb, Some(sub_drops), (&raw mut m).cast()) };
     }
     // SAFETY: caller guarantees valid `rb`; slices `subxid[..n]`.
     let buf = unsafe { &mut *rb };

@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
                 return 1;
             }
         }
-        let mut bn_err: *const c_char = ptr::null();
+        let mut bn_err = ptr::null();
         let bn = sift_rs_blob_n(blob, &mut bn_err);
         if !bn_err.is_null() {
             *detail_out = bn_err;

@@ -264,9 +264,9 @@ unsafe fn diff_dv_inner(
         let desc = &(*source).part;
         let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
-        let mut remap: *const c_void = ptr::null();
-        let mut dicts: *const c_void = ptr::null();
-        let mut local: *const c_void = ptr::null();
+        let mut remap = ptr::null();
+        let mut dicts = ptr::null();
+        let mut local = ptr::null();
         let mut has_pred = false;
         let mut bpart_ng = 0u32;
         let mut bpart_nrows = 0u64;
@@ -296,7 +296,7 @@ unsafe fn diff_dv_inner(
         } else {
             ptr::null()
         };
-        let mut cache: *mut CDvCacheEntry = ptr::null_mut();
+        let mut cache = ptr::null_mut();
         let mut cache_len = 0usize;
         let mut cache_cap = 0usize;
         let mut pos = sift_derived_lower(previous, desc.part_gen);

@@ -521,8 +521,8 @@ pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
         }
         vals[6] = fallbacks;
         if !ledger.records.is_null() {
-            host_free(ledger.records.cast());
-            host_free(ledger.blocks.cast());
+            host_free(ledger.records);
+            host_free(ledger.blocks);
         }
     }
 }
@@ -571,11 +571,11 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
                 vals[4] = vals[4].max(i64::from(c));
                 vals[5] = vals[5].min(i64::from(c));
             }
-            host_free(cov.cast());
+            host_free(cov);
         }
         if !ledger.records.is_null() {
-            host_free(ledger.records.cast());
-            host_free(ledger.blocks.cast());
+            host_free(ledger.records);
+            host_free(ledger.blocks);
         }
     }
 }
@@ -731,15 +731,15 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
                 if len > 0 {
                     ptr::copy_nonoverlapping(buf, nb, len);
                 }
-                host_free(buf.cast());
+                host_free(buf);
                 buf = nb;
             }
             ptr::copy_nonoverlapping(rec.cast::<u8>(), buf.add(len), gd.data_len as usize);
             len += gd.data_len as usize;
-            host_free(rec.cast());
+            host_free(rec);
         }
         let crc = sift_crc32c(buf.cast(), len);
-        host_free(buf.cast());
+        host_free(buf);
         *ngranules_out = ng;
         crc
     }
@@ -809,9 +809,9 @@ pub unsafe fn sift_rs_test_f2_order_scan(
                     prev_null = is_n;
                     started = true;
                 }
-                host_free(val.cast());
-                host_free(isnull.cast());
-                host_free(rec.cast());
+                host_free(val);
+                host_free(isnull);
+                host_free(rec);
             }
             if part_first {
                 o.first += 1;

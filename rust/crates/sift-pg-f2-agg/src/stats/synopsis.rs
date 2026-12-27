@@ -213,7 +213,7 @@ unsafe fn decode_with_meta(
     unsafe {
         ptr::copy_nonoverlapping(
             tail.cast::<u8>(),
-            (&mut hdr as *mut CSiftColPlanSynopsisHdr).cast::<u8>(),
+            (&raw mut hdr).cast::<u8>(),
             size_of::<CSiftColPlanSynopsisHdr>(),
         );
     }
@@ -358,7 +358,7 @@ unsafe fn load_inline_col_synopsis(
 ) -> bool {
     let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
     let mut tlen = 0usize;
-    let mut ents: *mut c_void = ptr::null_mut();
+    let mut ents = ptr::null_mut();
     let mut nents: c_int = 0;
     let mut mi = CSynMetaInfo::default();
     // SAFETY: reads metapage tail and inline partition entries.
@@ -455,7 +455,7 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
     card_cx: *mut c_void,
 ) -> *mut c_void {
     let mut syn = Box::new(CSiftColPlanSynopsis::default());
-    let mut ents: *mut c_void = ptr::null_mut();
+    let mut ents = ptr::null_mut();
     let mut nents: c_int = 0;
     let mut total_parts = 0u32;
     let mut has_l0 = false;
@@ -759,7 +759,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
     if !can_refresh {
         return;
     }
-    let mut ents: *mut c_void = ptr::null_mut();
+    let mut ents = ptr::null_mut();
     let mut nents: c_int = 0;
     let mut mi = CSynMetaInfo::default();
     // SAFETY: reads inline metapage and partition entries.
@@ -822,11 +822,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
     // SAFETY: `syn_bytes == hdr_bytes + col_bytes + j_bytes <= wire.len()`.
     unsafe {
         let mut wp = wire.as_mut_ptr();
-        ptr::copy_nonoverlapping(
-            (&syn.hdr as *const CSiftColPlanSynopsisHdr).cast::<u8>(),
-            wp,
-            hdr_bytes,
-        );
+        ptr::copy_nonoverlapping((&raw const syn.hdr).cast::<u8>(), wp, hdr_bytes);
         wp = wp.add(hdr_bytes);
         ptr::copy_nonoverlapping(syn.cols.as_ptr().cast::<u8>(), wp, col_bytes);
         wp = wp.add(col_bytes);

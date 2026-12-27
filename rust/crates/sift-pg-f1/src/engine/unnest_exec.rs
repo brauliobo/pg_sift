@@ -196,7 +196,7 @@ fn tests_from_heap_impl(
     let res = (|| -> Result<(), SiftError> {
         let mut yes = [false; SIFT_AGG_XTESTS];
         let mut known = [false; SIFT_AGG_XTESTS];
-        let mut err_ptr: *mut c_void = ptr::null_mut();
+        let mut err_ptr = ptr::null_mut();
         let mut groups = false;
         let nt = ntests as usize;
         let ns = nst as usize;
@@ -369,7 +369,7 @@ fn unnest_batch_impl(
                 bi.eidx,
                 walk_emit_pairs_cb,
                 walk_heap_cb,
-                (&mut wctx as *mut WalkCtx).cast(),
+                (&raw mut wctx).cast(),
             );
         }
     } else if !eb.is_null() {
@@ -380,7 +380,7 @@ fn unnest_batch_impl(
                 bi.n as u32,
                 fallback.as_ptr(),
                 walk_heap_cb,
-                (&mut wctx as *mut WalkCtx).cast(),
+                (&raw mut wctx).cast(),
             );
         }
     } else {
@@ -389,7 +389,7 @@ fn unnest_batch_impl(
                 bi.n as u32,
                 bi.bs_mask,
                 walk_heap_cb,
-                (&mut wctx as *mut WalkCtx).cast(),
+                (&raw mut wctx).cast(),
             );
         }
     }
@@ -464,8 +464,7 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
     let elem = unsafe { palloc_cur(size_of::<SiftF1ElemSpecC>(), true)? }.cast::<SiftF1ElemSpecC>();
     let mut elems = false;
     for i in 0..n {
-        let arm = unsafe { &*arms.cast::<super::ScanArm>().add(i) };
-        let run = unsafe { runs.add(i) };
+        let (arm, run) = unsafe { (&*arms.cast::<super::ScanArm>().add(i), runs.add(i)) };
         unsafe {
             unnest_open_impl(
                 run,

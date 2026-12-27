@@ -90,8 +90,8 @@ unsafe fn open_patch_page(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     for i in 0..*x_n {
-        let mut qa_p1: *mut c_void = core::ptr::null_mut();
-        let mut qa_p2: *mut c_void = core::ptr::null_mut();
+        let mut qa_p1 = core::ptr::null_mut();
+        let mut qa_p2 = core::ptr::null_mut();
         let mut qa_u1: u64 = 0;
         crate::try_status!(unsafe {
             super::pg_storage::sift_f2s_pg_buffer_get_block_number(
@@ -109,8 +109,8 @@ unsafe fn open_patch_page(
             return SiftStatus::Ok;
         }
     }
-    let mut ra_p2: *mut c_void = core::ptr::null_mut();
-    let mut ra_p3: *mut c_void = core::ptr::null_mut();
+    let mut ra_p2 = core::ptr::null_mut();
+    let mut ra_p3 = core::ptr::null_mut();
     crate::try_status!(unsafe {
         super::pg_storage::sift_f2s_pg_xlog_register(
             x,
@@ -142,8 +142,8 @@ unsafe fn checked_patch_page(
     ptype: u64,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
-    let mut orig: *mut c_void = ptr::null_mut();
-    let mut wk: *mut c_void = ptr::null_mut();
+    let mut orig = ptr::null_mut();
+    let mut wk = ptr::null_mut();
     crate::check_status(unsafe { open_patch_page(x, x_n, rel, blk, &mut orig, &mut wk, err) })?;
     let _ = unsafe {
         {
@@ -207,7 +207,7 @@ unsafe fn patch_range(
                 Ok(v) => v,
                 Err(st) => return st,
             };
-        let mut go_p1: *mut c_void = core::ptr::null_mut();
+        let mut go_p1 = core::ptr::null_mut();
         let mut go_u1: u64 = 0;
         let _ = unsafe {
             super::pg_storage::sift_f2s_pg_page_get_data(orig, &raw mut go_p1, &raw mut go_u1, err)
@@ -223,7 +223,7 @@ unsafe fn patch_range(
                 sift_pg_seg_corrupt(rel, (*part).hdr.part_gen, msg.as_ptr().cast(), err)
             };
         }
-        let mut gw_p1: *mut c_void = core::ptr::null_mut();
+        let mut gw_p1 = core::ptr::null_mut();
         let mut gw_u1: u64 = 0;
         let _ = unsafe {
             super::pg_storage::sift_f2s_pg_page_get_data(wk, &raw mut gw_p1, &raw mut gw_u1, err)
@@ -315,8 +315,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                 sec.len - (u64::from(r.hdr.hot_hdr_off) + hsp),
             );
         }
-        let hblk = unsafe { (*pt).header_blk };
-        let pgen = unsafe { (*pt).hdr.part_gen };
+        let (hblk, pgen) = unsafe { ((*pt).header_blk, (*pt).hdr.part_gen) };
         let (orig, hp) =
             match unsafe { checked_patch_page(x, &mut x_n, rel, pt, hblk, SIFT_PT_PARTHDR, err) } {
                 Ok(v) => v,
@@ -330,7 +329,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
             let msg = format!("Block {hblk}: part header checksum mismatch.\0");
             return unsafe { sift_pg_seg_corrupt(rel, pgen, msg.as_ptr().cast(), err) };
         }
-        let mut ghp_p1: *mut c_void = core::ptr::null_mut();
+        let mut ghp_p1 = core::ptr::null_mut();
         let mut ghp_u1: u64 = 0;
         let _ = unsafe {
             super::pg_storage::sift_f2s_pg_page_get_data(hp, &raw mut ghp_p1, &raw mut ghp_u1, err)
@@ -472,7 +471,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             nest += if ro.nparts > 0 { ro.nparts } else { 1 };
         }
     }
-    let mut p_ptr: *mut c_void = ptr::null_mut();
+    let mut p_ptr = ptr::null_mut();
     let st4 = unsafe {
         super::bridge_ops::sift_pg_scan_parts_new(
             fz.index,
@@ -509,7 +508,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         };
         let rid = unsafe { (*ranges.add(r)).id };
         for k in 0..np as usize {
-            let mut pt: *mut c_void = ptr::null_mut();
+            let mut pt = ptr::null_mut();
             st_loop = unsafe {
                 sift_pg_part_open_desc(fz.index, ds.add(k).cast(), rid as u32, &mut pt, err)
             };
@@ -520,7 +519,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             if ng == 0 {
                 continue;
             }
-            let mut sl: *mut c_void = ptr::null_mut();
+            let mut sl = ptr::null_mut();
             st_loop = unsafe {
                 super::bridge_ops::sift_pg_scan_parts_add(
                     p_ptr,

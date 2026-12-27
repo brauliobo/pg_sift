@@ -314,7 +314,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
             let (roid, col, att) = (a.u[0] as u32, a.i[1] as c_int, a.i[2] as i16);
             let (es, snap, qcxt, qs, key) =
                 (a.p[1], a.p[2], a.p[3], a.p[4], a.p[5].cast::<c_char>());
-            let mut set: *mut i64 = ptr::null_mut();
+            let mut set = ptr::null_mut();
             let mut nset: c_int = 0;
             let hit = !key.is_null()
                 && sift_semi_cache_get(roid, att, key, snap, qcxt, &mut set, &mut nset);
@@ -823,7 +823,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
                     let d = ev.u[0];
                     let pt = ev.u[1] as u32;
                     if t.op == SIFT_AT_IN || t.op == SIFT_AT_NOT_IN {
-                        let mut set: *mut i64 = ptr::null_mut();
+                        let mut set = ptr::null_mut();
                         let mut an = false;
                         let lim = bm25a_limit(7, SIFT_SEMI_MAX_SET) as c_int;
                         let kk = if isn {

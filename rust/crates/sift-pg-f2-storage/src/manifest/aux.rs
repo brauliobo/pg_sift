@@ -399,9 +399,7 @@ pub unsafe fn sift_l0_bounds_widen(
     add: *const SiftL0Bounds,
 ) -> SiftL0Bounds {
     // SAFETY: caller passes valid `SiftL0Bounds` pointers (or null).
-    let cur_ref = unsafe { cur.as_ref() };
-    // SAFETY: caller passes valid `SiftL0Bounds` pointers (or null).
-    let add_ref = unsafe { add.as_ref() };
+    let (cur_ref, add_ref) = unsafe { (cur.as_ref(), add.as_ref()) };
     if !has_existing {
         return add_ref.copied().unwrap_or_else(zero_l0_bounds);
     }

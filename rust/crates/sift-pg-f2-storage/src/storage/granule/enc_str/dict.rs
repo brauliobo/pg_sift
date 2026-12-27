@@ -139,7 +139,7 @@ fn dict_enc_adopt_impl(
     };
     if !ok_all {
         // SAFETY: `row_codes` was allocated by `scope_alloc_t`.
-        unsafe { scope_free(row_codes.cast()) };
+        unsafe { scope_free(row_codes) };
         return Ok(ptr::null_mut());
     }
     let d = scope_alloc_t::<CR3DictEnc>(1, true)?;

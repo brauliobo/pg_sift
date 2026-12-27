@@ -264,11 +264,13 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     for c in raw_p1 {
         let dn = c.dict_n as usize;
         // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let freqs = unsafe { opt_slice(c.dict_freq, dn) };
-        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let strs = unsafe { opt_slice(c.dict_str, dn) };
-        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let lens = unsafe { opt_slice(c.dict_len, dn) };
+        let (freqs, strs, lens) = unsafe {
+            (
+                opt_slice(c.dict_freq, dn),
+                opt_slice(c.dict_str, dn),
+                opt_slice(c.dict_len, dn),
+            )
+        };
         let mut active = Vec::new();
         if !c.dict_overflow && dn > 0 && dn <= 4 {
             for i in 0..dn {

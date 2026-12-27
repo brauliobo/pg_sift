@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
         let is_table = (pw[6] & 1) != 0;
         let rw = native::rel_info_raw(rel as *mut _)?;
         let br = u64_ptr::<c_void>(rw[6]);
-        let mut leaves_bms: *mut c_void = ptr::null_mut();
+        let mut leaves_bms = ptr::null_mut();
         let mut min_cast_cost = 1e100f64;
         for i in 0..list_len(br)? {
             let riw = native::restriction_raw((ptr_u64(list_nth(br, i)?)) as *mut _)?;

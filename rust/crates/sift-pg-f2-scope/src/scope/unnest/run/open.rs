@@ -394,7 +394,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         if !spec.scope_weights.is_null() {
             unsafe {
                 (*u.pipe).sink = sift_f2_unnest_scope_sink as *const c_void;
-                (*u.pipe).sink_arg = (u as *mut CUnRun).cast();
+                (*u.pipe).sink_arg = core::ptr::from_mut(u).cast();
             }
         }
     }
@@ -566,7 +566,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
     u.where_empty = qs == UN_QUALS_EMPTY;
     if !u.where_empty {
         let mut nz = 0i32;
-        let mut z: *const CSiftColPrune = ptr::null();
+        let mut z = ptr::null();
         crate::try_status!(unsafe {
             u_pg_zone_tests(spec_p, u.host, u.star, &mut nz, u.stats, &mut z, err)
         });

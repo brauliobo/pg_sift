@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
         let zs = unsafe { sift_f2d_part_section(part, SEC_ZONES) };
         let in_key = part_gen >= ksr.trusted_gen;
         let km = if in_key && plan_state == SIFT_KEY_PLAN_RANGES {
-            let mut kmp: *const c_void = ptr::null();
+            let mut kmp = ptr::null();
             // SAFETY: reads key marks under SIFT_HOST_TRY.
             unsafe { sift_f2d_part_key_marks_try(rel, part, f, &mut kmp) }?;
             kmp

@@ -394,9 +394,8 @@ pub unsafe extern "C" fn sift_agg_sort_use(
         return out;
     }
     // SAFETY: caller guarantees valid pointers.
-    let ord = unsafe { &*order };
     // SAFETY: caller guarantees valid pointer.
-    let qr = unsafe { &*q };
+    let (ord, qr) = unsafe { (&*order, &*q) };
     let nkeys = ord.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
     let npred = qr.npred.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
 
@@ -618,17 +617,20 @@ unsafe fn sort_cost(
         return (f64::INFINITY, 0);
     }
     // SAFETY: caller guarantees valid candidate pointers.
-    let spec = unsafe { &*c.spec };
     // SAFETY: caller guarantees valid `c.parts`.
-    let parts_hdr = unsafe { &*c.parts };
+    let (spec, parts_hdr) = unsafe { (&*c.spec, &*c.parts) };
     let nparts = parts_hdr.nparts.max(0) as usize;
     let nlinks = parts_hdr.nlinks.max(0) as usize;
     // SAFETY: `parts_hdr.parts` holds `nparts` entries.
-    let parts = unsafe { crate::guard::opt_slice(parts_hdr.parts, nparts) };
     // SAFETY: `parts_hdr.links` holds `nlinks` entries.
-    let links = unsafe { crate::guard::opt_slice(parts_hdr.links, nlinks) };
     // SAFETY: `c.serve` holds `base.len()` entries.
-    let serve = unsafe { slice::from_raw_parts(c.serve, base.len()) };
+    let (parts, links, serve) = unsafe {
+        (
+            crate::guard::opt_slice(parts_hdr.parts, nparts),
+            crate::guard::opt_slice(parts_hdr.links, nlinks),
+            slice::from_raw_parts(c.serve, base.len()),
+        )
+    };
 
     let denom_cols = if spec.all_columns {
         input.ncols
@@ -693,9 +695,8 @@ pub unsafe extern "C" fn sift_agg_proj_choose(
         return ch;
     }
     // SAFETY: `inp.q` is non-null and valid.
-    let q = unsafe { &*inp.q };
     // SAFETY: `cols` is valid.
-    let cols_ref = unsafe { &*cols };
+    let (q, cols_ref) = unsafe { (&*inp.q, &*cols) };
     let nbase = inp.nbase.max(0) as usize;
     let base = if nbase == 0 || inp.base.is_null() {
         &[][..]

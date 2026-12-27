@@ -24,7 +24,7 @@ use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
 
 use crate::f2::manifest::col_delta_idx::CColView;
-use crate::f2::storage::abi::base::{CColDef, CColPred, CVariantExcSummary};
+use crate::f2::storage::abi::base::{CColPred, CVariantExcSummary};
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -236,8 +236,8 @@ pub(crate) unsafe fn part_cfilt_impl(
         let is_str = (is_ext || (ok_k && cfk.str))
             && !unsafe {
                 sift_f2_undecided(
-                    (col_def as *const CColDef).cast(),
-                    (p as *const CColPred).cast(),
+                    core::ptr::from_ref(col_def).cast(),
+                    core::ptr::from_ref(p).cast(),
                 )
             };
         if is_str {
@@ -246,7 +246,7 @@ pub(crate) unsafe fn part_cfilt_impl(
                 part,
                 k: p.col,
                 p0: (cfk as *mut CSiftCfiltPred).cast(),
-                p1: (p as *const CColPred).cast_mut().cast(),
+                p1: core::ptr::from_ref(p).cast_mut().cast(),
                 b0: false,
                 ..Default::default()
             };
@@ -260,7 +260,7 @@ pub(crate) unsafe fn part_cfilt_impl(
                                 part,
                                 schema,
                                 k: p.col,
-                                p0: (p as *const CColPred).cast_mut().cast(),
+                                p0: core::ptr::from_ref(p).cast_mut().cast(),
                                 p1: exc.cast_mut().cast(),
                                 n: nexc,
                                 b1: true,
@@ -287,7 +287,7 @@ pub(crate) unsafe fn part_cfilt_impl(
                 part,
                 k: p.col,
                 p0: (cfk as *mut CSiftCfiltPred).cast(),
-                p1: (p as *const CColPred).cast_mut().cast(),
+                p1: core::ptr::from_ref(p).cast_mut().cast(),
                 b0: true,
                 ..Default::default()
             };
@@ -372,7 +372,7 @@ pub(crate) unsafe fn scan_part_preds_impl(
                 k: p.col,
                 n: k as c_int,
                 p1: ppr.skip,
-                p2: (p as *const CColPred).cast_mut().cast(),
+                p2: core::ptr::from_ref(p).cast_mut().cast(),
                 p3: unsafe { ppr.cf.add(k) }.cast(),
                 ..Default::default()
             };
@@ -399,7 +399,7 @@ pub(crate) unsafe fn load_pred_chunks_impl(
         let mut mop = CScanOp {
             schema,
             k: p.col,
-            p0: (p as *const CColPred).cast_mut().cast(),
+            p0: core::ptr::from_ref(p).cast_mut().cast(),
             ..Default::default()
         };
         unsafe { sift_scan_pg_misc_cb(5, &mut mop) };

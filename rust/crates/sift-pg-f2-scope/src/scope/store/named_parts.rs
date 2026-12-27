@@ -225,7 +225,7 @@ impl NamedPartsHost for NamedPartsHostState {
         if from >= self.dead.n {
             return Ok(None);
         }
-        let mut idx_ptr: *const c_void = ptr::null();
+        let mut idx_ptr = ptr::null();
         // SAFETY: `self.dead.tids + from` covers `self.dead.n - from` entries.
         Self::call(|eb| unsafe {
             sift_f2b_np_index_dead(

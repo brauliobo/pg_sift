@@ -511,7 +511,7 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
     }
     blk_mem_base.push(mem_base);
 
-    let mut it: *mut SiftPairIterC = ptr::null_mut();
+    let mut it = ptr::null_mut();
     // SAFETY: opens iterator over `s`.
     crate::try_status!(unsafe { sift_rs_f2a_pck2_iter_open(s, &mut it, err) });
 

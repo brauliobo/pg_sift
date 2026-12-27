@@ -135,7 +135,7 @@ pub unsafe fn sift_ks_drop_unused_for_heap_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *cleaned_out = false;
-    let mut oc_res: *mut c_void = ptr::null_mut();
+    let mut oc_res = ptr::null_mut();
     let st = unsafe {
         access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
     };
@@ -293,7 +293,7 @@ pub unsafe fn sift_ks_follow_owner_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
 }
 
 pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut oc_res: *mut c_void = ptr::null_mut();
+    let mut oc_res = ptr::null_mut();
     let st = unsafe {
         access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
     };

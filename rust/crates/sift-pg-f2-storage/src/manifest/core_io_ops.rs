@@ -101,9 +101,13 @@ pub unsafe fn sift_rs_ios_next_range(
         return false;
     };
     // SAFETY: `extents` holds `nextents` readable `CSiftExtent`s.
-    let exts = unsafe { slice::from_raw_parts(extents, nextents as usize) };
     // SAFETY: `pagestart` holds `nextents` readable u64s.
-    let ps = unsafe { slice::from_raw_parts(pagestart, nextents as usize) };
+    let (exts, ps) = unsafe {
+        (
+            slice::from_raw_parts(extents, nextents as usize),
+            slice::from_raw_parts(pagestart, nextents as usize),
+        )
+    };
     let mut cur = *ec as usize;
     // Direct linear advance without heap allocation on hot ReadStream callback path.
     if *cl >= end_lpage || cur >= exts.len() {
@@ -295,9 +299,13 @@ pub(crate) unsafe fn sift_rs_vm_page_or(
         return;
     };
     // SAFETY: `word_idx` holds `nwords` readable u16s.
-    let idx = unsafe { slice::from_raw_parts(word_idx, nwords as usize) };
     // SAFETY: `bit_or` holds `nwords` readable u64s.
-    let bits = unsafe { slice::from_raw_parts(bit_or, nwords as usize) };
+    let (idx, bits) = unsafe {
+        (
+            slice::from_raw_parts(word_idx, nwords as usize),
+            slice::from_raw_parts(bit_or, nwords as usize),
+        )
+    };
     vm_page_or_words(buf, idx, bits);
 }
 

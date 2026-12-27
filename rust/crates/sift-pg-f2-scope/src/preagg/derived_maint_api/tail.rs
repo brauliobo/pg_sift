@@ -173,7 +173,7 @@ unsafe fn live_tail_part(
             &mut rec_idx,
         );
         if !rgens.is_null() {
-            sift_host_free(rgens.cast());
+            sift_host_free(rgens);
         }
         if act == 1 {
             *tail_dir = true;
@@ -505,9 +505,9 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                         )
                     });
                     if !te.is_null() {
-                        sift_host_free(te.cast());
-                        sift_host_free(eo.cast());
-                        sift_host_free(il.cast());
+                        sift_host_free(te);
+                        sift_host_free(eo);
+                        sift_host_free(il);
                     }
                     if final_meta <= SIFT_FSM_META_SLAB
                         && sift_fsm_move_meta_below(index, cut, final_meta)

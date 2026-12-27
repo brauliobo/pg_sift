@@ -32,10 +32,7 @@ fn stream_skip_finish_impl(
         .map(|i| unsafe { streams_ptr.add(i) })
         .collect();
     list.sort_by(|&a, &b| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let xa = unsafe { &*a };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let xb = unsafe { &*b };
+        let (xa, xb) = unsafe { (&*a, &*b) };
         xa.col.cmp(&xb.col).then_with(|| xa.kind.cmp(&xb.kind))
     });
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -96,7 +93,7 @@ fn stream_skip_finish_impl(
             let off32 = off as u32;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let st = unsafe {
-                sift_r3_part_buf_append(&mut body, (&off32 as *const u32).cast(), 4, &mut eb)
+                sift_r3_part_buf_append(&mut body, (&raw const off32).cast(), 4, &mut eb)
             };
             if st != SiftStatus::Ok {
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -168,8 +165,8 @@ fn point_stream_free_col(w: &CStreamWriterPtr, pc: &mut CPointStreamCol) {
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        scope_free(pc.hashes.cast());
-        scope_free(pc.refs.cast());
+        scope_free(pc.hashes);
+        scope_free(pc.refs);
         *w.pt_mem_used() -= (pc.cap as usize) * (8 + 4);
     }
     pc.hashes = ptr::null_mut();
@@ -416,7 +413,7 @@ fn stream_point_finish_impl(
     };
     let hsz = core::mem::size_of::<CPointHdr>();
     let csz = core::mem::size_of::<CPointCol>();
-    sb_append_raw(out, (&hdr as *const CPointHdr).cast::<u8>(), hsz)?;
+    sb_append_raw(out, (&raw const hdr).cast::<u8>(), hsz)?;
     crate::guard::host_try(|eb| {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_f2d_gran_sb_spaces(out, (nkeep * csz) as c_int, eb) }

@@ -379,9 +379,9 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     bool_ptr_ptr_ptr_ptr_ptr,
                     a1,
                     a2,
-                    p2u((&mut docs as *mut f64).cast()),
-                    p2u((&mut posts as *mut f64).cast()),
-                    p2u((&mut dict as *mut f64).cast())
+                    p2u((&raw mut docs).cast()),
+                    p2u((&raw mut posts).cast()),
+                    p2u((&raw mut dict).cast())
                 )?;
                 io.f = [docs, posts, dict, f64::from_bits(avf)];
                 io.out[1..3].copy_from_slice(&[pgs, tups]);

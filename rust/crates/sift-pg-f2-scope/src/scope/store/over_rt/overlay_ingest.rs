@@ -64,7 +64,7 @@ pub(super) unsafe fn added_part_granule(
     let gr = SIFT_GRANULE_ROWS;
     let mut live = [0u16; 8192];
     let mut rows = [0u16; 8192];
-    let mut gone: *const u16 = ptr::null();
+    let mut gone = ptr::null();
     let ngone = unsafe { sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gone) };
     let nlive = if ngone > 0 {
         let nrows = unsafe { (*sift_f2s_slot_gdir(p_ptr, s_ptr).add(g as usize)).nrows };
@@ -199,7 +199,7 @@ pub(super) unsafe fn add_unnamed_slot(
     part_id: u64,
     dead: *const c_void,
 ) {
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
     let ng = if unsafe { (*d).ngranules } == 0 {
         unsafe {
             pg_rs_call((*p_ptr).rel, |eb| {
@@ -376,8 +376,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         if !ok {
             break;
         }
-        let e = unsafe { &*mr.entries.add(k) };
-        let tail = unsafe { &*p.tails.add(k) };
+        let (e, tail) = unsafe { (&*mr.entries.add(k), &*p.tails.add(k)) };
         let keys_ok = !span_empty(p.added_span)
             && !ks_empty
             && (!use_ks || unsafe { sift_pg_w5a_entry_overlaps(e, ks.as_ptr().cast()) });
@@ -433,7 +432,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             continue;
         }
         let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
-        let mut idx: *const c_void = ptr::null();
+        let mut idx = ptr::null();
         unsafe {
             pg_rs_call(p.rel, |eb| {
                 crate::try_status!(sift_pg_w5a_pending_dead_head(
@@ -447,7 +446,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                 ));
                 let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx, eb);
                 if !dead.is_null() {
-                    sift_host_free(dead.cast());
+                    sift_host_free(dead);
                 }
                 rs
             });

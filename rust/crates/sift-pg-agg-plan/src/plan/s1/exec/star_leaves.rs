@@ -329,7 +329,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     star_join_parts(),
                     u64::from(a4 != 0),
                     a5,
-                    p2u((&mut ok as *mut bool).cast())
+                    p2u((&raw mut ok).cast())
                 )?;
                 io.out[1] = u64::from(ok);
                 Ok(r)
@@ -346,7 +346,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     u64::from((a4 & 1) != 0),
                     u64::from((a4 & 2) != 0),
                     u64::from((a4 & 4) != 0),
-                    p2u((&mut ok as *mut bool).cast())
+                    p2u((&raw mut ok).cast())
                 )?;
                 io.out[1] = u64::from(ok);
                 Ok(r)
@@ -406,7 +406,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     a1,
                     a2,
                     a3,
-                    p2u((&mut ld as *mut bool).cast())
+                    p2u((&raw mut ld).cast())
                 )?;
                 io.out[1] = u64::from(ld);
                 Ok(r)

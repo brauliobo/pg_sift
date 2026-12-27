@@ -1,7 +1,7 @@
 //! DOCMAP loading, superblock indexing, and dirty-bit inspection.
 
 use crate::status::status_ok;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -294,7 +294,7 @@ pub(crate) unsafe fn docmap_rs(
             dm.rank_step = nsb.div_ceil(SIFT_DOCDIR_RANKS);
             docmap_read(seg, dm, ptr::null_mut(), err)?;
         } else {
-            let mut handle: *mut c_void = ptr::null_mut();
+            let mut handle = ptr::null_mut();
             let mut hit = false;
             status_ok(seg_docdir_get(
                 seg,
@@ -452,7 +452,7 @@ pub(crate) unsafe fn load_sb_rs(
             ));
         }
         let mut count = 0u32;
-        let mut bad: *const c_char = ptr::null();
+        let mut bad = ptr::null();
         let mut pm = [0u64; 4];
         let mut got_np = 0;
         let mut width = 0;
@@ -547,7 +547,7 @@ pub(super) unsafe fn sb_bit_dirty(
             return Ok(((dm.dirty[(byte - dm.dirty_first) as usize] >> (idx % 8)) & 1) != 0);
         }
         if seg.live.is_null() {
-            let mut p: *mut c_void = ptr::null_mut();
+            let mut p = ptr::null_mut();
             status_ok(pg_alloc(
                 seg.mcxt,
                 l.nsb.div_ceil(8) as usize,

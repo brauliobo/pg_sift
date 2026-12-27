@@ -458,8 +458,7 @@ pub unsafe fn dml_publish_staged_try(
     by_p: *const c_void,
     tok: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let x = unsafe { &*tbl_extra(store) };
-    let by = unsafe { &*by_p.cast::<CStageBy>() };
+    let (x, by) = unsafe { (&*tbl_extra(store), &*by_p.cast::<CStageBy>()) };
     let ok = if tok != 0 {
         unsafe { sift_tbl_rowlock_set_staged(rel, tid, tok) }
     } else if x.has_unique {

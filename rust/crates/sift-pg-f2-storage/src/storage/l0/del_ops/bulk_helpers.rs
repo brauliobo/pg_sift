@@ -10,7 +10,7 @@ use sift_f2_l0::del_route::{
     count_unresolved, dv_delta_updated_section_flags, lf_view_raced, part_may_hold_dels,
 };
 
-use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::common::{
     err_from_buf, limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge,
 };
@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_del_locate_part(
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    let mut dir: *mut CGranuleDesc = ptr::null_mut();
+    let mut dir = ptr::null_mut();
     // SAFETY: reads granule directory for `part`.
     let st2 = unsafe { sift_r3_part_granule_dir(rel, part, &mut dir, &mut eb) };
     if st2 != SiftStatus::Ok {
@@ -183,7 +183,7 @@ pub unsafe fn sift_rs_del_locate_part(
     }
     // SAFETY: reads `d->dv_blk` from valid `CPartDesc`.
     let dv_blk = unsafe { *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF) };
-    let mut dead: *mut CDvImage = ptr::null_mut();
+    let mut dead = ptr::null_mut();
     if dv_blk != INVALID_BLOCK_NUMBER {
         // SAFETY: reads existing DV image for `d`.
         unsafe { sift_r3_dv_image_read(rel, d, grows, unaborted_out, &mut dead) }?;

@@ -29,7 +29,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::call!(
                     sift_agg_scope_show,
                     void_ptr_ptr_ptr_ptr,
-                    p2u((&sh as *const ScopeShow).cast()),
+                    p2u((&raw const sh).cast()),
                     in_u(5),
                     in_u(6),
                     p0
@@ -395,8 +395,8 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::void_ptr_ptr_ptr(
                     u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_COUNTS)),
                     in_u(0),
-                    p2u((&mut kp as *mut i64).cast()),
-                    p2u((&mut tot as *mut i64).cast()),
+                    p2u((&raw mut kp).cast()),
+                    p2u((&raw mut tot).cast()),
                 )?;
                 let rn = fd_get(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_NPARTS);
                 a.u[0] = kp as u64;

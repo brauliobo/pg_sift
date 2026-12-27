@@ -123,9 +123,13 @@ pub unsafe extern "C" fn sift_rs_query_leaf_dead_prefix(
         unsafe { slice::from_raw_parts(node.text.cast::<u8>(), hl) }
     };
     // SAFETY: `node.tail` holds `node.ntail` `pg_wchar`s.
-    let qw = unsafe { opt_slice(node.tail, node.ntail.max(0) as usize) };
     // SAFETY: caller guarantees `term` holds `len` readable bytes.
-    let bytes = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
+    let (qw, bytes) = unsafe {
+        (
+            opt_slice(node.tail, node.ntail.max(0) as usize),
+            slice::from_raw_parts(term.cast::<u8>(), len as usize),
+        )
+    };
     fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as c_int
 }
 

@@ -359,40 +359,22 @@ unsafe fn write_part_rust(
                 p.part_id,
                 p.key_lo.as_ptr(),
                 p.key_hi.as_ptr(),
-                (&mut now as *mut CSiftPartitionEntry).cast(),
+                (&raw mut now).cast(),
                 &mut locked,
             )
         })
     };
     if rc != SiftStatus::Ok {
-        unsafe {
-            sift_f2d_compact_release_outputs_quiet(
-                rel,
-                p.part_id,
-                (&mut d as *mut CPartDesc).cast(),
-                1,
-            )
-        };
+        unsafe { sift_f2d_compact_release_outputs_quiet(rel, p.part_id, (&raw mut d).cast(), 1) };
         return Err(rc);
     }
     if !locked {
         let rc = unsafe {
-            sift_f2d_compact_release_outputs_try(
-                rel,
-                p.part_id,
-                (&mut d as *mut CPartDesc).cast(),
-                1,
-                err,
-            )
+            sift_f2d_compact_release_outputs_try(rel, p.part_id, (&raw mut d).cast(), 1, err)
         };
         if rc != SiftStatus::Ok {
             unsafe {
-                sift_f2d_compact_release_outputs_quiet(
-                    rel,
-                    p.part_id,
-                    (&mut d as *mut CPartDesc).cast(),
-                    1,
-                )
+                sift_f2d_compact_release_outputs_quiet(rel, p.part_id, (&raw mut d).cast(), 1)
             };
             return Err(rc);
         }
@@ -417,12 +399,7 @@ unsafe fn write_part_rust(
     if rc != SiftStatus::Ok {
         if !committed {
             unsafe {
-                sift_f2d_compact_release_outputs_quiet(
-                    rel,
-                    p.part_id,
-                    (&mut d as *mut CPartDesc).cast(),
-                    1,
-                )
+                sift_f2d_compact_release_outputs_quiet(rel, p.part_id, (&raw mut d).cast(), 1)
             };
         } else {
             unsafe { disarm_wide(p.rb, 0, n) };
@@ -771,8 +748,7 @@ unsafe fn reroute_stage_parts(
     st: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let old = unsafe { *st_parts_slot(st) };
-    let nold = unsafe { *st_nparts_mut(st) };
+    let (old, nold) = unsafe { (*st_parts_slot(st), *st_nparts_mut(st)) };
     unsafe {
         sift_r3_sf_phase_visit(4);
         *st_parts_slot(st) = ptr::null_mut();
@@ -836,19 +812,18 @@ unsafe fn reroute_stage_parts(
         for i in 0..nold.max(0) as usize {
             unsafe { sift_r3_sf_release_rb_wide(rel, (*old.add(i)).rb) };
         }
-        let ncur = unsafe { *st_nparts_mut(st) };
-        let cur_parts = unsafe { *st_parts_slot(st) };
+        let (ncur, cur_parts) = unsafe { (*st_nparts_mut(st), *st_parts_slot(st)) };
         for i in 0..ncur.max(0) as usize {
             unsafe { sift_r3_sf_release_rb_wide(rel, (*cur_parts.add(i)).rb) };
         }
         note_orphans(rel);
         if !old.is_null() {
-            unsafe { scope_free(old.cast()) };
+            unsafe { scope_free(old) };
         }
         return Err(rc);
     }
     if !old.is_null() {
-        unsafe { scope_free(old.cast()) };
+        unsafe { scope_free(old) };
     }
     Ok(())
 }
@@ -874,8 +849,7 @@ pub(super) unsafe fn write_stage_rust(
         if rc != SiftStatus::Ok {
             return Err(rc);
         }
-        let np = unsafe { *st_nparts_mut(st) };
-        let parts = unsafe { *st_parts_slot(st) };
+        let (np, parts) = unsafe { (*st_nparts_mut(st), *st_parts_slot(st)) };
         for i in 0..np.max(0) as usize {
             let rb = unsafe { &*(*parts.add(i)).rb.cast::<CSiftRowBuf>() };
             for r in 0..rb.n.max(0) as usize {
@@ -914,8 +888,7 @@ pub(super) unsafe fn write_stage_rust(
         Ok(())
     })();
     if let Err(rc) = run_res {
-        let np = unsafe { *st_nparts_mut(st) };
-        let parts = unsafe { *st_parts_slot(st) };
+        let (np, parts) = unsafe { (*st_nparts_mut(st), *st_parts_slot(st)) };
         for i in 0..np.max(0) as usize {
             unsafe { sift_r3_sf_release_rb_wide(rel, (*parts.add(i)).rb) };
         }
@@ -933,7 +906,7 @@ pub(super) unsafe fn write_stage_rust(
                     rel,
                     f.part_id,
                     f.key_lo.as_ptr(),
-                    (&mut e as *mut CSiftPartitionEntry).cast(),
+                    (&raw mut e).cast(),
                     &mut found,
                     err,
                 )

@@ -132,9 +132,7 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(
         crate::f2::cube::abi::sift_f2a_bld_phase_visit(8);
         &mut *s
     };
-    for i in 0..sr.nruns {
-        // SAFETY: `i < sr.nruns`.
-        let r = unsafe { *sr.runs.add(i as usize) };
+    for &r in unsafe { sift_pg_base::guard::opt_slice(sr.runs, sr.nruns.max(0) as usize) } {
         let rec = SiftEntRoutePartRecC {
             entity_id: r.entity_id,
             home: r.home,

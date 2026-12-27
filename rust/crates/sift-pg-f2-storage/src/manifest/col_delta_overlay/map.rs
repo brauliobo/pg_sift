@@ -477,7 +477,7 @@ unsafe fn lay_over(
     let nwords = (m.ngranules.min(u_ref.ngranules) as usize).div_ceil(64);
     // SAFETY: frees old `m.grans`, ORs `u_ref.granule_dirty_bits`, and pins `under`.
     unsafe {
-        sift_r3_pfree(m.grans.cast());
+        sift_r3_pfree(m.grans);
         if nwords > 0 {
             let dst_bits = slice::from_raw_parts_mut(m.granule_dirty_bits, nwords);
             let src_bits = slice::from_raw_parts(u_ref.granule_dirty_bits, nwords);
@@ -640,7 +640,7 @@ pub unsafe fn sift_rs_col_delta_build_part_map(
     let c = unsafe { alloc_collector_in_current_cx()? };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let ch = unsafe { &mut *chain };
-    let mut w: *const c_char = ptr::null();
+    let mut w = ptr::null();
     let mut ok = true;
     let mut eb = SiftErrBuf::default();
     for i in 0..ch.npages {

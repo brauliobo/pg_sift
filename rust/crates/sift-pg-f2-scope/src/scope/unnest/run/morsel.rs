@@ -18,7 +18,6 @@ use crate::host::sift_r3_rs_pull_unit;
 use crate::host::sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;
 use crate::shared::CSiftAggScanStats;
 use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftF2ExtBatch;
 
 #[repr(C, align(64))]
 struct UMorselState {
@@ -203,7 +202,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         return SiftStatus::Ok;
     }
     let lk = if is_stream {
-        let mut out: *const c_void = ptr::null();
+        let mut out = ptr::null();
         // SAFETY: builds `SiftPdelLookup` under `F2AGG_TRY`.
         crate::try_status!(unsafe {
             u_pg_pdel_lookup(lookup.unwrap_unchecked(), arg, &mut out, err)
@@ -245,7 +244,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
     let mut st = unsafe { sift_r3_rs_pull_unit(p.u.pull, hdr, first, n, err) };
     if st == SiftStatus::Ok {
         loop {
-            let mut b: *const CSiftF2ExtBatch = ptr::null();
+            let mut b = ptr::null();
             // SAFETY: direct Rust `sift_r3_rs_pull_next`.
             st = unsafe { sift_r3_rs_pull_next(p.u.pull, &mut b, err) };
             if st != SiftStatus::Ok || b.is_null() {

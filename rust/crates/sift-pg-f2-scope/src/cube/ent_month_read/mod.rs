@@ -165,8 +165,8 @@ pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC, err: *mut SiftErrBuf) -> 
     let eor = unsafe { &mut *eo };
     // SAFETY: frees scratch and `part_ids`.
     unsafe {
-        pfree(eor.scratch.data.cast::<c_void>());
-        pfree(eor.part_ids.cast::<c_void>());
+        pfree(eor.scratch.data);
+        pfree(eor.part_ids);
     }
     eor.scratch = StringInfoDataC::default();
     eor.part_ids = ptr::null_mut();

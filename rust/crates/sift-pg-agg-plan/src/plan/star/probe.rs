@@ -651,9 +651,8 @@ pub unsafe fn sift_star_probe_key(
     row: u32,
 ) -> u32 {
     // SAFETY: `d_ptr` and `src_ptr` are valid.
-    let d = unsafe { &*d_ptr };
     // SAFETY: `src_ptr` is valid.
-    let src = unsafe { &*src_ptr };
+    let (d, src) = unsafe { (&*d_ptr, &*src_ptr) };
     // SAFETY: `row` is valid in `src`.
     if unsafe { star_row_null_key(src, row) } {
         return 0;
@@ -712,9 +711,8 @@ pub unsafe extern "C" fn sift_star_row_part(
     nparts: u32,
 ) -> u32 {
     // SAFETY: `sh_ptr` and `row_ptr` are valid.
-    let sh = unsafe { &*sh_ptr };
     // SAFETY: `row_ptr` is valid.
-    let row = unsafe { &*row_ptr };
+    let (sh, row) = unsafe { (&*sh_ptr, &*row_ptr) };
     if star_period(sh.mode) {
         return 0;
     }
@@ -784,9 +782,8 @@ pub unsafe extern "C" fn sift_star_probe_part(
     nparts: u32,
 ) -> u32 {
     // SAFETY: `sh_ptr` and `p_ptr` are valid.
-    let sh = unsafe { &*sh_ptr };
     // SAFETY: `p_ptr` is valid.
-    let p = unsafe { &*p_ptr };
+    let (sh, p) = unsafe { (&*sh_ptr, &*p_ptr) };
     if star_period(sh.mode) {
         return 0;
     }

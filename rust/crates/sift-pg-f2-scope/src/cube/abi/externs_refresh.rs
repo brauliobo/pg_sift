@@ -246,7 +246,7 @@ pub unsafe fn sift_f2a_bld_alloc_build(
 ) -> SiftStatus {
     unsafe {
         let spec = &*vspec;
-        let mut cx: *mut HostMemCtx = ptr::null_mut();
+        let mut cx = ptr::null_mut();
         crate::try_status!(sift_f2a_allocset_create(
             crate::host::sift_r3_current_mcxt(),
             c"scope summary build".as_ptr(),
@@ -593,8 +593,7 @@ pub unsafe fn sift_f2a_bld_src_has_preagg(src: *const SiftScopeGranSourceC) -> b
 }
 
 unsafe extern "C" fn f2a_cmp_u32(a: *const c_void, b: *const c_void) -> i32 {
-    let va = unsafe { *a.cast::<u32>() };
-    let vb = unsafe { *b.cast::<u32>() };
+    let (va, vb) = unsafe { (*a.cast::<u32>(), *b.cast::<u32>()) };
     if va < vb {
         -1
     } else if va > vb {

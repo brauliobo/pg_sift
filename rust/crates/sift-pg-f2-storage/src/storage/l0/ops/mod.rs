@@ -515,10 +515,10 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
             return SiftStatus::ErrOom;
         }
         let old = sift_r3_mcxt_switch(cx);
-        let mut rb: *mut crate::f2::storage::l0::rowbuf::CRowBuf = core::ptr::null_mut();
+        let mut rb = core::ptr::null_mut();
         let mut st = sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb, err);
         if st == SiftStatus::Ok {
-            let mut pages: *mut u32 = core::ptr::null_mut();
+            let mut pages = core::ptr::null_mut();
             let mut npages: c_int = 0;
             let mut is_href = false;
             st = slab::sift_r3_l0_slab_read_full(

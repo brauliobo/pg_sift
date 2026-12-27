@@ -34,7 +34,7 @@ pub(super) fn span_unref(span: *mut CPreaggSpan) {
             if !(*span).owned.is_null() {
                 sift_host_free((*span).owned);
             }
-            sift_host_free(span.cast());
+            sift_host_free(span);
         }
     }
 }

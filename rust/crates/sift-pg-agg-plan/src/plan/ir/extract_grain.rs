@@ -55,7 +55,7 @@ fn grain_unit_from_const(
         sift_rs_calendar_grain_unit(is_field, name, cstr_len(name), &mut keep, &mut stays)
     };
     // SAFETY: `name` was palloc'd.
-    unsafe { sift_host_free(name.cast()) };
+    unsafe { sift_host_free(name) };
     Ok(ok.then_some((keep, stays)))
 }
 
@@ -259,7 +259,7 @@ fn const_text_eq(node: *const c_void, expected: &str) -> Result<bool, SiftError>
     let s = a.value0 as usize as *mut c_char;
     let ok = pg_str_eq_ci(s, expected);
     // SAFETY: `s` was palloc'd.
-    unsafe { sift_host_free(s.cast()) };
+    unsafe { sift_host_free(s) };
     Ok(ok)
 }
 
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_unit(
         // SAFETY: `s` and `stride_us` are valid.
         ok = unsafe { sift_rs_date_trunc_unit(s, cstr_len(s), stride_us) };
         // SAFETY: `s` was palloc'd.
-        unsafe { sift_host_free(s.cast()) };
+        unsafe { sift_host_free(s) };
         Ok(())
     });
     ok
@@ -342,7 +342,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
                 // SAFETY: `s` and `stride_us` are valid.
                 let ok = unsafe { sift_rs_date_trunc_unit(s, cstr_len(s), stride_us) };
                 // SAFETY: `s` was palloc'd.
-                unsafe { sift_host_free(s.cast()) };
+                unsafe { sift_host_free(s) };
                 if ok {
                     out = src;
                 }

@@ -196,7 +196,7 @@ unsafe fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &Si
 unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
     let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
     let r = unsafe { &*sift_scope_root_at(m, k, &mut rbuf) };
-    let mut v3_months: *mut i32 = ptr::null_mut();
+    let mut v3_months = ptr::null_mut();
     let nm = if (r.flags & SIFT_L2_PART_LOCAL) != 0 {
         unsafe { sift_v3_key_months(m, k, &mut v3_months) }
     } else {
@@ -242,13 +242,13 @@ unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
         }
     }
     if !v3_months.is_null() {
-        unsafe { crate::c_host::sift_host_free(v3_months.cast()) };
+        unsafe { crate::c_host::sift_host_free(v3_months) };
     }
     if m.hdr.time_leaf >= 0 {
         let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
         if unsafe {
             sift_scope_key_dayrange_cube(
-                (m as *const SiftScopeMetaC).cast(),
+                core::ptr::from_ref(m).cast(),
                 k,
                 i32::MIN / 2,
                 i32::MAX / 2,
@@ -275,8 +275,7 @@ unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
     }
     for ring in 0..u32::from(m.ntopk_rings) {
         let mut e: [SiftScopeNewestC; 64] = unsafe { core::mem::zeroed() };
-        let n = if unsafe { sift_scope_ring_present((m as *const SiftScopeMetaC).cast(), r, ring) }
-        {
+        let n = if unsafe { sift_scope_ring_present(core::ptr::from_ref(m).cast(), r, ring) } {
             unsafe { sift_scope_topk_get_ring(m, r, ring, e.as_mut_ptr()) }
         } else {
             0
@@ -525,7 +524,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
     );
     if !do_build {
         let _store: *mut c_void = ptr::null_mut();
-        let mut plan: *const CPlanSnapshot = ptr::null();
+        let mut plan = ptr::null();
         let (store, mut cfg) = unsafe { open_store_and_cfg(&storage, options_ptr) };
         // SAFETY: hydrates plan cache for `storage.base`.
         unsafe {
@@ -783,7 +782,7 @@ unsafe fn open_store_and_cfg(
     storage: &CScopeStorageFull,
     options_ptr: *const CScopeOptions,
 ) -> (*mut c_void, CScopeCfgFull) {
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     // SAFETY: opens F2 store and populates `CScopeCfgFull` via `sift_f2s_cfg_options`.
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     unsafe {

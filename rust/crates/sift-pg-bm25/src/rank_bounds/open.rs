@@ -57,7 +57,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Resul
         } else {
             ptr::null()
         };
-        let mut root: *mut c_void = ptr::null_mut();
+        let mut root = ptr::null_mut();
         status_ok(sift_rs_r3_seg_rank_cursor(
             p,
             s as c_int,
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_begin(
     // SAFETY: allocates `Ranker` on Rust heap; caller binds lifetime to `plan.mcxt`.
     unsafe {
         let p = &*plan;
-        let mut tmpcx: *mut c_void = ptr::null_mut();
+        let mut tmpcx = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
             p.mcxt,
             c"sift candidate".as_ptr(),

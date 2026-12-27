@@ -186,9 +186,13 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     let hb = h_ptr.cast::<u8>();
     // Offsets in `SiftDerivedListHdr` (`src/col/f2/lookup/deps.h`, 168 bytes):
     // `entity_relid` at 8 (u32), `entity_pk_attnum` at 120 (i16), `entity_attr_attnum` at 122 (i16).
-    let entity_relid = unsafe { ptr::read_unaligned(hb.add(8).cast::<u32>()) };
-    let entity_pk_attnum = unsafe { ptr::read_unaligned(hb.add(120).cast::<i16>()) };
-    let entity_attr_attnum = unsafe { ptr::read_unaligned(hb.add(122).cast::<i16>()) };
+    let (entity_relid, entity_pk_attnum, entity_attr_attnum) = unsafe {
+        (
+            ptr::read_unaligned(hb.add(8).cast::<u32>()),
+            ptr::read_unaligned(hb.add(120).cast::<i16>()),
+            ptr::read_unaligned(hb.add(122).cast::<i16>()),
+        )
+    };
     let mut pi = leaf::custom_scan_pg::OuterPlanState::new(1, ps);
     if unsafe { pi.call(err) } != SiftStatus::Ok {
         return;

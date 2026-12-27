@@ -8,7 +8,6 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
-use super::host_pfree;
 use super::map_rows::sift_scope_dict_code;
 use super::over_core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP};
 
@@ -71,10 +70,10 @@ pub unsafe fn sift_rs_f2b_map_strings(
     p: *mut c_void,
     out: &mut *const CMapDispatch,
 ) -> Result<(), sift_host::SiftError> {
-    let mut existing: *const CMapDispatch = ptr::null();
+    let mut existing = ptr::null();
     let mut n = 0i32;
-    let mut entries: *const CSiftScopeMapMeasure = ptr::null();
-    let alloc: *mut CMapDispatch = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let mut entries = ptr::null();
+    let alloc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: returns cached `map_strings` or allocates zeroed `MapDispatch`.
         unsafe {
             sift_f2b_hook_map_strings_get_or_init(
@@ -301,25 +300,17 @@ pub unsafe fn sift_rs_f2b_granule_cells(
             } else if is_flt {
                 c.f = fv[r];
             } else {
-                let copy: *const c_char =
-                    sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                        // SAFETY: copies string into `out_cx`.
-                        unsafe {
-                            sift_f2b_hook_copy_cstr_in(
-                                out_cx,
-                                sv[r].p.cast(),
-                                sv[r].len,
-                                output,
-                                eb,
-                            )
-                        }
-                    })?;
+                let copy = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                    // SAFETY: copies string into `out_cx`.
+                    unsafe {
+                        sift_f2b_hook_copy_cstr_in(out_cx, sv[r].p.cast(), sv[r].len, output, eb)
+                    }
+                })?;
                 c.s = copy;
                 c.len = sv[r].len;
             }
         }
     }
-    let _ = host_pfree;
     Ok(())
 }
 

@@ -24,7 +24,7 @@ unsafe fn sift_f2a_test_probed_pairmap(
     n: u32,
 ) -> *mut SiftScopePairMapC {
     unsafe {
-        let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
+        let mut cx = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let _ = super::abi::sift_f2a_allocset_exact_create(
             crate::host::sift_r3_current_mcxt(),
@@ -217,7 +217,7 @@ unsafe fn scenario_ceilings(t: &mut TCheck) {
     // SAFETY: exercises overflow guard in `sift_rs_f2a_sdict_write`.
     let st_dict = unsafe { super::emit::sift_rs_f2a_sdict_write(&d, &mut tmp_si, &mut eb) };
     // SAFETY: frees temporary buffer.
-    unsafe { pfree(tmp_si.data.cast()) };
+    unsafe { pfree(tmp_si.data) };
     t.chk(st_dict == SiftStatus::ErrLimit, "sdict overflow guard");
 
     let mut shift_out = 0u32;
@@ -261,8 +261,8 @@ unsafe fn scenario_ceilings(t: &mut TCheck) {
     m64.dict.p = sec_bytes.as_ptr().cast();
     m64.dict.len = sec_bytes.len() as u64;
     let mut got_len = 0u32;
-    let mut owned: *mut c_char = ptr::null_mut();
-    let mut got_ptr: *const c_char = ptr::null();
+    let mut owned = ptr::null_mut();
+    let mut got_ptr = ptr::null();
     // SAFETY: reads entry 1 ("beta").
     let st_dg = unsafe {
         super::sdict::sift_rs_f2a_scope_dict_get(
@@ -281,7 +281,7 @@ unsafe fn scenario_ceilings(t: &mut TCheck) {
         && unsafe { core::slice::from_raw_parts(got_ptr.cast::<u8>(), 4) } == b"beta";
     t.chk(beta_ok, "32-bit dict backward compat");
     // SAFETY: frees optional owned copy.
-    unsafe { pfree(owned.cast()) };
+    unsafe { pfree(owned) };
 
     // 3. SIFT_SMETA_OFF64 monthmap past 4 GiB + emit + reader roundtrip.
     let mh = SiftScopeMonthMapHeaderC {
@@ -576,7 +576,7 @@ unsafe fn scenario_probed(t: &mut TCheck) {
             *(*held).scope_keys.add((*held).nkeys as usize - 1),
         ]
     };
-    let mut sub: *mut SiftScopePairMapC = ptr::null_mut();
+    let mut sub = ptr::null_mut();
     // SAFETY: builds probed subset.
     let _ = unsafe {
         super::pairmap::sift_rs_f2a_spm_probed_subset(probed, want.as_ptr(), 3, &mut sub, &mut eb)
@@ -781,7 +781,7 @@ unsafe fn scenario_cube(t: &mut TCheck, rich: bool) {
                 &mut ok,
                 &mut eb,
             );
-            pfree(si.data.cast());
+            pfree(si.data);
             (sw, sr, ok)
         };
         t.chk(

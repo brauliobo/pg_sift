@@ -204,8 +204,8 @@ impl PlanHooks for PgPlanHooks<'_> {
         unsafe {
             sift_rs_compact_ranges_overlap(
                 self.ranges,
-                (&self.c_parts[a] as *const SiftPartDesc).cast(),
-                (&self.c_parts[b] as *const SiftPartDesc).cast(),
+                (&raw const self.c_parts[a]).cast(),
+                (&raw const self.c_parts[b]).cast(),
                 pruning,
                 &mut ov,
             )

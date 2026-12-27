@@ -91,8 +91,7 @@ pub(super) unsafe fn where_key(
     }
     let mut opno = qi.oid;
     let coll = if saop { qi.oid2 } else { qi.i2 as u32 };
-    let a0 = unsafe { sift_r3_pg_list_nth(qi.p1, 0) };
-    let a1 = unsafe { sift_r3_pg_list_nth(qi.p1, 1) };
+    let (a0, a1) = unsafe { (sift_r3_pg_list_nth(qi.p1, 0), sift_r3_pg_list_nth(qi.p1, 1)) };
     let arg: *const c_void = a0;
     let mut rhs: *const c_void = a1;
     let mut att = {
@@ -338,8 +337,8 @@ pub(super) unsafe fn where_or_keys(
                     a_exact = false;
                 } else if (k.sk_flags & UN_SK_SEARCHARRAY) != 0 {
                     let mut et = 0u32;
-                    let mut el_p: *mut usize = ptr::null_mut();
-                    let mut nl_p: *mut bool = ptr::null_mut();
+                    let mut el_p = ptr::null_mut();
+                    let mut nl_p = ptr::null_mut();
                     let mut n_el = 0i32;
                     let (mut ao, mut at) = (0usize, 0u32);
                     crate::try_status!(unsafe {

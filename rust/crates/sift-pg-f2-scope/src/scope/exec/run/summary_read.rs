@@ -348,7 +348,7 @@ pub unsafe fn list_cube_run(
                         &aggs,
                     );
                 }
-                unsafe { pg_pfree(cells_p.cast()) };
+                unsafe { pg_pfree(cells_p) };
             }
         }
         if sp.by_month {
@@ -431,7 +431,7 @@ unsafe fn read_scope_op(
 ) -> Result<bool, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
     let sp_p = st.spec.cast();
-    let q_p = (q as *const CSiftScopeQueryNeeds).cast();
+    let q_p = core::ptr::from_ref(q).cast();
     let mut ok = false;
     let status = match op {
         ScopeReadOp::Months(root, key) => unsafe {
@@ -778,8 +778,7 @@ pub unsafe fn read_summary(
             let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
             let root = unsafe { scope_l2_find(sv.meta, k, &mut rbuf, err)? };
             if !st.kr_vals.is_null() {
-                let kv = unsafe { *st.kr_vals.add(i) };
-                let kn = unsafe { *st.kr_nulls.add(i) };
+                let (kv, kn) = unsafe { (*st.kr_vals.add(i), *st.kr_nulls.add(i)) };
                 st.cur_kr_vals = kv;
                 st.dim_ext.cur_kr_vals = kv;
                 st.cur_kr_nulls = kn;
@@ -793,7 +792,7 @@ pub unsafe fn read_summary(
         }
         return Ok(ok && !st.inexact);
     }
-    let mut ak_p: *mut i64 = ptr::null_mut();
+    let mut ak_p = ptr::null_mut();
     let mut na = 0u32;
     crate::check_status(unsafe {
         crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys(sc, &mut ak_p, &mut na, err)
@@ -808,7 +807,7 @@ pub unsafe fn read_summary(
             match unsafe { scope_root_at(sv.meta, i, &mut rbuf, err) } {
                 Ok(p) => p,
                 Err(s) => {
-                    unsafe { pg_pfree(ak_p.cast()) };
+                    unsafe { pg_pfree(ak_p) };
                     return Err(s);
                 }
             }
@@ -833,10 +832,10 @@ pub unsafe fn read_summary(
             unsafe { read_key(st_ptr, sc, root, key, &q, w, err) }
         };
         if let Err(s) = step {
-            unsafe { pg_pfree(ak_p.cast()) };
+            unsafe { pg_pfree(ak_p) };
             return Err(s);
         }
     }
-    unsafe { pg_pfree(ak_p.cast()) };
+    unsafe { pg_pfree(ak_p) };
     Ok(ok && !st.inexact)
 }

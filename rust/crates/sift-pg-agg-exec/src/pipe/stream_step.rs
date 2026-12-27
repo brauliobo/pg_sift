@@ -570,14 +570,14 @@ pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
     unsafe {
         let s = &mut *se;
         if !s.cursors.is_null() {
-            sift_host_free(s.cursors.cast());
+            sift_host_free(s.cursors);
         }
-        sift_host_free(s.cur_group.key.cast());
-        sift_host_free(s.cur_group.key_nulls.cast());
-        sift_host_free(s.cur_group.v.cast());
+        sift_host_free(s.cur_group.key);
+        sift_host_free(s.cur_group.key_nulls);
+        sift_host_free(s.cur_group.v);
         for i in 0..3 {
-            sift_host_free(s.scratch[i].key.cast());
-            sift_host_free(s.scratch[i].key_nulls.cast());
+            sift_host_free(s.scratch[i].key);
+            sift_host_free(s.scratch[i].key_nulls);
         }
         s.cursors = ptr::null_mut();
         s.n_parts = 0;

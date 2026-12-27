@@ -445,9 +445,8 @@ unsafe fn image_open(
     buf: &mut [c_char; SIFT_SRC_DICT_ENTRY],
 ) -> Result<bool, SiftError> {
     // SAFETY: `head.data` holds `u32` codes.
-    let code = unsafe { *(head.data as *const u32).add(o as usize) };
     // SAFETY: `head.dict` is valid.
-    let dict = unsafe { &*head.dict };
+    let (code, dict) = unsafe { (*(head.data as *const u32).add(o as usize), &*head.dict) };
     // SAFETY: `dict` and `code` are valid.
     let (p_raw, len) = unsafe { crate::store_ops::batch::srcdict_lookup(dict, code, buf)? };
     let p = p_raw as *const u8;
@@ -466,7 +465,7 @@ unsafe fn put_image(
     cx: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
     loop {
-        let mut ep: *const u8 = ptr::null();
+        let mut ep = ptr::null();
         let mut elen: u32 = 0;
         let mut v: i64 = 0;
         // SAFETY: `a` is initialized.

@@ -186,7 +186,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                     }
                 }
                 if !parts.is_null() {
-                    pg_free(parts.cast());
+                    pg_free(parts);
                 }
                 if k > 0 {
                     eds_meta.push((grp.part_id, g, nupd, k, r0, nrel - r0));

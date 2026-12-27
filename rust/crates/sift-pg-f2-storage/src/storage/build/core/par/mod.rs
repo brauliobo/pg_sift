@@ -334,11 +334,7 @@ unsafe fn leader_publish_codecs(
         sh.shared_codecs_dp = sc_dp;
         sh.shared_codecs_len = sc_len;
         check_host(
-            sift_r3_f2_build_stage_plan_claims(
-                leader,
-                (&mut sh.claims as *mut CStageClaims).cast(),
-                &mut eb,
-            ),
+            sift_r3_f2_build_stage_plan_claims(leader, (&raw mut sh.claims).cast(), &mut eb),
             &eb,
         )?;
         Ok(fz)

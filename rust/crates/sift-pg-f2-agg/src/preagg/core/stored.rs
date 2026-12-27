@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                         }
                         return_on_error!(err);
                         if !ok {
-                            host_free_ptr(sq.cast());
+                            host_free_ptr(sq);
                             par.stored_quals_unusable = true;
                             note_preagg_fallback(pa, SIFT_PREAGG_FB_QUALS_UNUSABLE);
                         } else {
@@ -200,7 +200,7 @@ unsafe fn tracked_part_visible(
         sift_host_pg_mcxt_reset(par.gcx.cast(), err);
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
-        let mut part: *mut c_void = ptr::null_mut();
+        let mut part = ptr::null_mut();
         sift_r3_part_open_desc(
             par.base.cast(),
             desc.cast(),
@@ -277,7 +277,7 @@ unsafe fn stored_plan_preds_ok(
         if par.stored.plan_layout.ncubes <= 0 {
             return false;
         }
-        let mut implied: *mut c_void = ptr::null_mut();
+        let mut implied = ptr::null_mut();
         if pg_rel_info(par.stored.index, false, err).has_pred && !has_err(err) {
             sift_r3_rs_preagg_stored_implied_preds(
                 ptr::addr_of!(par.stored).cast(),

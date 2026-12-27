@@ -108,11 +108,9 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
         return false;
     }
     // SAFETY: pointers are non-null.
-    let or = unsafe { &*o };
     // SAFETY: `pbind` is valid.
-    let pbr = unsafe { &*pbind };
     // SAFETY: `eb` is valid.
-    let ebr = unsafe { &mut *eb };
+    let (or, pbr, ebr) = unsafe { (&*o, &*pbind, &mut *eb) };
 
     if !ebr.vq.is_null() {
         // SAFETY: `ebr.vq` is non-null.
@@ -306,9 +304,8 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_fdims(
         return false;
     }
     // SAFETY: pointers are valid.
-    let or = unsafe { &*o };
     // SAFETY: `eb` is valid.
-    let ebr = unsafe { &mut *eb };
+    let (or, ebr) = unsafe { (&*o, &mut *eb) };
     ebr.fdims = fdims;
     ebr.nfdims = nfdims;
     for i in 0..nfdims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize {
@@ -355,13 +352,10 @@ pub(crate) unsafe fn elem_cell_passes_inner(
         return false;
     }
     // SAFETY: pointers are valid.
-    let cdr = unsafe { &*cd };
     // SAFETY: `grp` is valid.
-    let gr = unsafe { &*grp };
     // SAFETY: `pbind` is valid.
-    let pbr = unsafe { &*pbind };
     // SAFETY: `eb` is valid.
-    let ebr = unsafe { &*eb };
+    let (cdr, gr, pbr, ebr) = unsafe { (&*cd, &*grp, &*pbind, &*eb) };
 
     if is_per_fact {
         // SAFETY: per-fact count sits at `pag_fact_count_offset(cdr)` bytes past `grp`.
@@ -557,11 +551,9 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_verify_cells(
         return false;
     }
     // SAFETY: pointers are valid.
-    let cdr = unsafe { &*cd };
     // SAFETY: `gran` is valid.
-    let granr = unsafe { &*gran };
     // SAFETY: `eb` is valid.
-    let ebr = unsafe { &*eb };
+    let (cdr, granr, ebr) = unsafe { (&*cd, &*gran, &*eb) };
     let csize = pag_cell_size(cdr);
     let base = granr.cells.cast::<u8>();
     let mut last_ok_cal_key: Option<i64> = None;
@@ -702,9 +694,8 @@ pub unsafe fn sift_agg_preagg_month_vec_put(
             return;
         }
         // SAFETY: `eb` and `grp` are non-null.
-        let ebr = unsafe { &*eb };
         // SAFETY: `grp` is non-null.
-        let gr = unsafe { &*grp };
+        let (ebr, gr) = unsafe { (&*eb, &*grp) };
         if ebr.month_key_dim < 0 || ((gr.dim_null_mask >> (ebr.month_key_dim as u32)) & 1) != 0 {
             return;
         }

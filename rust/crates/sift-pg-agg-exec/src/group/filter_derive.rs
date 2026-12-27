@@ -136,8 +136,8 @@ unsafe fn eval_filters_inner(
     let n_raw = u32::from(unsafe { (*bs).n_raw });
 
     let mut nf_out = 0i32;
-    let mut active: *const u64 = ptr::null();
-    let mut bits: *mut u64 = ptr::null_mut();
+    let mut active = ptr::null();
+    let mut bits = ptr::null_mut();
     // SAFETY: `sift_fmasks_eval_begin` is pure Rust in `agg_exec_f2_ffi`.
     unsafe { sift_fmasks_eval_begin(fmasks, bs, &mut nf_out, &mut active, &mut bits) };
     for f in 0..(nf_out as usize) {

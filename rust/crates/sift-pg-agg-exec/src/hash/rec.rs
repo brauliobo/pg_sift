@@ -239,9 +239,13 @@ pub unsafe extern "C" fn sift_rec_order_key(
     rec: *const u8,
 ) -> CSiftRecOrderKey {
     // SAFETY: `sh` and `rec` are valid.
-    let shape = unsafe { &*sh };
-    let kind = unsafe { rec.add(4).cast::<u32>().read_unaligned() };
-    let key_at = unsafe { rec.add(REC_HDR_SIZE + 8) };
+    let (shape, kind, key_at) = unsafe {
+        (
+            &*sh,
+            rec.add(4).cast::<u32>().read_unaligned(),
+            rec.add(REC_HDR_SIZE + 8),
+        )
+    };
     let key_words = unsafe { key_at.cast::<[u64; 2]>().read_unaligned() };
     let mut out = CSiftRecOrderKey {
         kind,

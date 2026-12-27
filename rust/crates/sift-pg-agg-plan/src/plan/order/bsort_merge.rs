@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_planner::sort_layout::{
     BSORT_INIT_ARENA, BSORT_K0_NULL_FLAG, BSORT_LEN_MASK, bsort_merge_plan,
     bsort_should_prune_bound, maxalign,
@@ -31,8 +31,8 @@ use crate::hooks::check_status;
 use crate::plan::consts::SEEK_SET;
 
 unsafe fn tape_create(cx: *mut c_void, err: *mut SiftErrBuf) -> Result<BsTape, SiftStatus> {
-    let mut data: *mut HostBufFile = ptr::null_mut();
-    let mut headers: *mut HostBufFile = ptr::null_mut();
+    let mut data = ptr::null_mut();
+    let mut headers = ptr::null_mut();
     // SAFETY: creates temp BufFile in `cx` via `SIFT_HOST_TRY`.
     check_status(unsafe { sift_apc_bsort_buffile_create(cx, &mut data, err) })?;
     // SAFETY: creates temp BufFile in `cx` via `SIFT_HOST_TRY`.
@@ -188,9 +188,7 @@ pub unsafe fn bsort_spill_current_run(
     // SAFETY: initializes output run position.
     unsafe { start_run(s, &tape) };
     let mut out_run = s.output;
-    for i in 0..emit_n {
-        // SAFETY: `i < emit_n <= s.nrows`.
-        let e = unsafe { *s.entries.add(i as usize) };
+    for &e in unsafe { sift_pg_base::guard::opt_slice(s.entries, emit_n.max(0) as usize) } {
         // SAFETY: writes sorted row to spill tape.
         unsafe {
             write_run_record(
@@ -226,9 +224,7 @@ pub unsafe fn bsort_try_prune_bound(
     unsafe { bsort_sort_in_memory(s, err) }?;
     let keep = s.bound as u64;
     let mut need = 0u64;
-    for i in 0..keep {
-        // SAFETY: `i < keep < s.nrows`.
-        let e = unsafe { *s.entries.add(i as usize) };
+    for &e in unsafe { sift_pg_base::guard::opt_slice(s.entries, keep.max(0) as usize) } {
         need += maxalign(u64::from(e.len_flags & BSORT_LEN_MASK));
     }
     let new_cap = need.max(BSORT_INIT_ARENA);
@@ -474,18 +470,16 @@ unsafe fn heap_sift_down(
         let mut best = l;
         if r < s.heap_n {
             // SAFETY: `r < s.heap_n` and `l < s.heap_n`.
-            let hr = unsafe { *s.heap.add(r as usize) };
             // SAFETY: reads left child.
-            let hl = unsafe { *s.heap.add(l as usize) };
+            let (hr, hl) = unsafe { (*s.heap.add(r as usize), *s.heap.add(l as usize)) };
             // SAFETY: compares children.
             if unsafe { mrun_cmp(s, hr, hl, err) }? < 0 {
                 best = r;
             }
         }
         // SAFETY: reads parent and best child.
-        let hi_val = unsafe { *s.heap.add(i as usize) };
         // SAFETY: reads best child.
-        let hb_val = unsafe { *s.heap.add(best as usize) };
+        let (hi_val, hb_val) = unsafe { (*s.heap.add(i as usize), *s.heap.add(best as usize)) };
         // SAFETY: compares parent against best child.
         if unsafe { mrun_cmp(s, hi_val, hb_val, err) }? <= 0 {
             break;
@@ -648,7 +642,7 @@ unsafe fn bsort_materialize_random_file(
 ) -> Result<(), SiftStatus> {
     // SAFETY: records phase visit.
     unsafe { sift_apc_bsort_phase_visit(BSORT_PHASE_MATERIALIZE_RANDOM) };
-    let mut rf: *mut HostBufFile = ptr::null_mut();
+    let mut rf = ptr::null_mut();
     // SAFETY: creates random-access temp BufFile.
     check_status(unsafe { sift_apc_bsort_buffile_create(s.cx, &mut rf, err) })?;
     let mut prev_fn: c_int = 0;

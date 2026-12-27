@@ -78,9 +78,13 @@ pub unsafe fn sift_f2_cfilt_apply_res(
     if res == SIFT_CFILT_BITS as u32 {
         let nw = (nrows as usize).div_ceil(64);
         // SAFETY: `active` and `mask` cover `nw` words.
-        let act_sl = unsafe { slice::from_raw_parts_mut(active, nw) };
         // SAFETY: `mask` covers `nw` words.
-        let msk_sl = unsafe { slice::from_raw_parts_mut(mask, nw) };
+        let (act_sl, msk_sl) = unsafe {
+            (
+                slice::from_raw_parts_mut(active, nw),
+                slice::from_raw_parts_mut(mask, nw),
+            )
+        };
         let mut count = 0u32;
         if has_recheck && !recheck.is_null() {
             // SAFETY: `recheck` covers `nw` words.

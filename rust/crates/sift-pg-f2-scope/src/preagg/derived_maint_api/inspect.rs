@@ -164,13 +164,13 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
                 MemoryContextReset(scratch);
             }
         }
-        sift_host_free(reps.cast());
+        sift_host_free(reps);
         if !scratch.is_null() {
             MemoryContextDelete(scratch);
         }
         if !ledger.records.is_null() {
-            sift_host_free(ledger.records.cast());
-            sift_host_free(ledger.blocks.cast());
+            sift_host_free(ledger.records);
+            sift_host_free(ledger.blocks);
         }
         n
     }
@@ -304,7 +304,7 @@ unsafe fn derived_dirty_summary(
         dirty.version_lag = mi.base_manifest_ver.saturating_sub(synced);
         dirty.resume_pending = lr.resume.src_gen != 0;
         let mut lplanner_buf = [0u8; 320];
-        let mut spec: *const c_void = ptr::null();
+        let mut spec = ptr::null();
         let kind = sift_host_derived_inspect_check_dirty(
             heap,
             index,
@@ -360,11 +360,11 @@ unsafe fn derived_dirty_summary(
             plan_is_inc_cb,
         );
         if !full.records.is_null() {
-            sift_host_free(full.records.cast());
-            sift_host_free(full.blocks.cast());
+            sift_host_free(full.records);
+            sift_host_free(full.blocks);
         }
         if !full.epochs.is_null() {
-            sift_host_free(full.epochs.cast());
+            sift_host_free(full.epochs);
         }
         sift_host_derived_inspect_close_lplanner(lplanner_buf.as_mut_ptr().cast());
         dirty
@@ -458,11 +458,11 @@ unsafe extern "C" fn status_read_cb(
             (*out).has_slack = true;
             (*out).slack_bytes = sift_derived_slack_bytes(full.records, full.n) as i64;
             if !full.records.is_null() {
-                sift_host_free(full.records.cast());
-                sift_host_free(full.blocks.cast());
+                sift_host_free(full.records);
+                sift_host_free(full.blocks);
             }
             if !full.epochs.is_null() {
-                sift_host_free(full.epochs.cast());
+                sift_host_free(full.epochs);
             }
         }
         (*out).live_rows = ledger.header.total_linked_rows as i64;

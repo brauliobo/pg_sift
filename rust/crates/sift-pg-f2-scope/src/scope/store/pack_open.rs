@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_f2_scope_ref(
     if plan.is_null() {
         return ptr::null();
     }
-    let mut scopes_ptr: *const CSiftManifestScopeRef = ptr::null();
+    let mut scopes_ptr = ptr::null();
     let mut nscopes = 0i32;
     // SAFETY: reads `plan->scopes` and `plan->nscopes`.
     unsafe { sift_f2b_hook_plan_scopes(plan, &mut scopes_ptr, &mut nscopes) };

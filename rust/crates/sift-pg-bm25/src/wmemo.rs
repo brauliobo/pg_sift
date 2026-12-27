@@ -193,9 +193,13 @@ pub unsafe extern "C" fn sift_rs_wmemo_store(
     stress: bool,
 ) {
     // SAFETY: `name[..len]` and `all_mb[..nsegs]` are readable.
-    let key = unsafe { slice::from_raw_parts(name, len) };
     // SAFETY: `all_mb[..nsegs]` is readable.
-    let mb = unsafe { slice::from_raw_parts(all_mb, nsegs) };
+    let (key, mb) = unsafe {
+        (
+            slice::from_raw_parts(name, len),
+            slice::from_raw_parts(all_mb, nsegs),
+        )
+    };
     let h = fnv1a_64(key);
     let entry_bytes = core::mem::size_of::<MemoEntry>() + nsegs + len;
     let mut cache = match WMEMO.lock() {

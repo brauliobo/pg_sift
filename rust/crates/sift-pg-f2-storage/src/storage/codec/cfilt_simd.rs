@@ -79,9 +79,13 @@ unsafe extern "C" fn cf_range_w8_scalar(p: *const u8, n: u32, a: u8, span: u8, o
         return;
     }
     // SAFETY: caller guarantees `p` holds `n` bytes and `out` holds `ceil(n/64)` u64s.
-    let src = unsafe { slice::from_raw_parts(p, n as usize) };
     // SAFETY: caller guarantees `out` holds `nw` writable u64s.
-    let dst = unsafe { slice::from_raw_parts_mut(out, nw) };
+    let (src, dst) = unsafe {
+        (
+            slice::from_raw_parts(p, n as usize),
+            slice::from_raw_parts_mut(out, nw),
+        )
+    };
     for (w, slot) in dst.iter_mut().enumerate() {
         let base = w * 64;
         let cnt = 64.min((n as usize) - base);

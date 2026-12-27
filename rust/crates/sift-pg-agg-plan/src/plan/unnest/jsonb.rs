@@ -182,7 +182,7 @@ pub fn unnest_rte_function_inner(
         let mut r = requests::PlanAction::default();
         r.arg0 = rtf.cast_mut();
         r.arg1 = v.cast_mut();
-        r.arg2 = (out as *mut CSiftAggElemRte).cast();
+        r.arg2 = core::ptr::from_mut(out).cast();
         return Ok(r.execute(49)?.u64s[0] != 0);
     }
     if fe.u32s[0] == F_JSONB_OBJECT_KEYS {

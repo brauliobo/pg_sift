@@ -149,8 +149,7 @@ fn rewrite_dv_inner(
 ) -> Result<u64, SiftError> {
     loop {
         host_try(|eb| sift_f1tw_lock_try(rel, false, eb))?;
-        let dir_slot = unsafe { (*t).dir };
-        let cxt = unsafe { (*t).cxt };
+        let (dir_slot, cxt) = unsafe { ((*t).dir, (*t).cxt) };
         unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt.cast()) }?;
         let old_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
         if old_ptr.is_null() {
@@ -199,7 +198,7 @@ fn rewrite_dv_inner(
         let mut rec = [CSiftTomb::default(); SIFT_TOMB_CAP];
         let mut page_ents = Vec::<CSiftTomb>::with_capacity(SIFT_TOMB_CAP);
         let mut nrec = 0u32;
-        let mut ent: *mut CSiftTomb = ptr::null_mut();
+        let mut ent = ptr::null_mut();
         unsafe { sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent) }?;
 
         let mut kept = 0u64;
@@ -269,7 +268,7 @@ fn rewrite_dv_inner(
         impl Drop for BuiltDrop {
             fn drop(&mut self) {
                 if !self.0.is_null() {
-                    unsafe { sift_host_free(self.0.cast()) };
+                    unsafe { sift_host_free(self.0) };
                 }
             }
         }

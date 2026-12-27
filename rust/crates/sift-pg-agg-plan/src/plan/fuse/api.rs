@@ -160,7 +160,7 @@ unsafe fn run_fuse_entry(
                 root,
                 fact_spec,
                 Some(fuse_cb_shim),
-                (cx as *const CFuseCtx).cast(),
+                core::ptr::from_ref(cx).cast(),
                 bool_out,
                 bool2_out,
                 u8_out,

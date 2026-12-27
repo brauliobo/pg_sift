@@ -87,9 +87,7 @@ unsafe fn derived_proj_spec_inner(
     let ri = unsafe { stor_rel_info(index, ptr::null_mut()) };
     let nkeys = ri.i32s[4];
     let td_natts = unsafe { stor_rel_att(index, -1).i32s[1] };
-    let base = unsafe { &*base_ptr };
-    let cols = unsafe { &*cols_ptr };
-    let spec = unsafe { &mut *spec_ptr };
+    let (base, cols, spec) = unsafe { (&*base_ptr, &*cols_ptr, &mut *spec_ptr) };
     unsafe { ptr::write_bytes(spec, 0, 1) };
     spec.nkeys = nkeys;
     spec.all_columns = ri.i32s[7] != 0;
@@ -139,8 +137,8 @@ unsafe fn derived_proj_spec_inner(
             spec.ninclude += 1;
         } else {
             let typid = unsafe { stor_rel_att(index, i as i32).u32s[0] };
-            let coll = unsafe { *indcoll.add(i) };
-            let col_kind = unsafe { (*cols.col.add(leaf as usize)).kind };
+            let (coll, col_kind) =
+                unsafe { (*indcoll.add(i), (*cols.col.add(leaf as usize)).kind) };
             if !unsafe { sift_derived_proj_orderable(typid, coll) }
                 || (typid == NUMERICOID && col_kind != SIFT_CELL_INT)
             {
@@ -329,8 +327,7 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
     source: *const SiftDerivedSourcePart,
     build: *mut c_void,
 ) {
-    let p = unsafe { &*spec.cast::<ProjBuildSpec>() };
-    let s = unsafe { &*source };
+    let (p, s) = unsafe { (&*spec.cast::<ProjBuildSpec>(), &*source) };
     unsafe {
         pg_result(index, || {
             sift_rs_proj_write_part(
@@ -538,7 +535,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
     }
     (|| -> Result<(), SiftError> {
         let base = unsafe { &*base_ptr.cast::<CDerivedBase>() };
-        let mut part: *mut c_void = ptr::null_mut();
+        let mut part = ptr::null_mut();
         host_try(|eb| unsafe {
             sift_r3_part_open_desc(
                 base.rel,
@@ -630,10 +627,10 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
             *ok_out = true;
         } else {
             if !recs.is_null() {
-                unsafe { sift_host_free(recs.cast()) };
+                unsafe { sift_host_free(recs) };
             }
             if !gens.is_null() {
-                unsafe { sift_host_free(gens.cast()) };
+                unsafe { sift_host_free(gens) };
             }
         }
         Ok(())

@@ -98,9 +98,13 @@ pub unsafe extern "C" fn sift_rs_vcal_date_to_ts(
         return -1;
     }
     // SAFETY: caller guarantees `a` holds `count` readable `i32`s.
-    let src = unsafe { slice::from_raw_parts(a, count) };
     // SAFETY: caller guarantees `d` holds `count` writable `i64`s.
-    let dst = unsafe { slice::from_raw_parts_mut(d, count) };
+    let (src, dst) = unsafe {
+        (
+            slice::from_raw_parts(a, count),
+            slice::from_raw_parts_mut(d, count),
+        )
+    };
     let mask = load_mask(chk, count as u16);
     // SAFETY: `zone_from`/`zone_off` hold `zone_n` elements when `zone_n > 0`.
     let zone = unsafe { build_zone(zone_from, zone_off, zone_n) };

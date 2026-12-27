@@ -94,8 +94,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
     cfg_ptr: *const CScopeCfgFull,
     groups: *mut CSiftScopeListCubeGroup,
 ) -> u16 {
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    let cfg = unsafe { &*cfg_ptr };
+    let (st, cfg) = unsafe { (&*st_ptr.cast::<CF2Store>(), &*cfg_ptr) };
     if st.schema.is_null() || cfg.time_leaf < 0 || !cfg.mem.is_null() {
         return 0;
     }
@@ -380,7 +379,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     }
     let lcb = unsafe { sift_rs_slc_builder_new(groups.as_ptr().cast::<CListCubeGroup>(), ng) };
     let parent_cx = sift_host_current_mcxt();
-    let mut gcx: *mut c_void = ptr::null_mut();
+    let mut gcx = ptr::null_mut();
     let rs = unsafe {
         sift_pg_mcxt_create(
             parent_cx.cast(),
@@ -402,7 +401,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     let mut g = first;
     let cfg = unsafe { &*scan.cfg.cast::<CScopeCfgFull>() };
     while g < end && status == SiftStatus::Ok {
-        let mut p_ptr: *mut c_void = ptr::null_mut();
+        let mut p_ptr = ptr::null_mut();
         status = unsafe { sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr, err) };
         if status != SiftStatus::Ok {
             break;
@@ -411,7 +410,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         let s_ptr = p.s.cast::<c_void>();
         let s = unsafe { &mut *p.s };
         let lim = end.min(s.base + s.ng);
-        let mut part_ptr: *mut c_void = ptr::null_mut();
+        let mut part_ptr = ptr::null_mut();
         status = unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part_ptr, err) };
         if status != SiftStatus::Ok {
             break;
@@ -581,7 +580,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     let _ = unsafe { sift_host_pg_mcxt_delete(gcx.cast(), err) };
     if status == SiftStatus::Ok {
         let mut wrote = false;
-        let mut out_ptr: *mut u8 = ptr::null_mut();
+        let mut out_ptr = ptr::null_mut();
         let (mut out_len, mut out_cap) = (0usize, 0usize);
         status = unsafe {
             sift_pg_base::guard::run_ffi(err, || {
@@ -628,8 +627,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     out_ptr: *mut CSiftF2ScopeLayout,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let meta = unsafe { &*meta_ptr };
-    let out = unsafe { &mut *out_ptr };
+    let (meta, out) = unsafe { (&*meta_ptr, &mut *out_ptr) };
     out.nlist_cubes = 0;
     if (meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0 || meta.list_cube.len == 0 {
         return SiftStatus::Ok;

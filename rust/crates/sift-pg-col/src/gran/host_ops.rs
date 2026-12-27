@@ -271,7 +271,7 @@ pub unsafe fn sift_r3_gpw_col_stats_finish_try(
     let c_i1: i64;
     let c_p0: *mut c_void;
     let c_p1: *mut c_void;
-    let mut c_p2: *mut c_void = ptr::null_mut();
+    let mut c_p2 = ptr::null_mut();
     let mut c_u0: u64 = 0;
     (c_p0, c_p1, c_i0, c_i1) = (cs, dicts.cast_mut().cast(), i64::from(nc), i64::from(ng));
     let st = unsafe {

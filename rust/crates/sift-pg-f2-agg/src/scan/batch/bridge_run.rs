@@ -121,13 +121,13 @@ pub(super) unsafe fn run_close(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrB
             let inline_ptr = ptr::addr_of!((*r).spans.local) as usize;
             let items_ptr = (*r).spans.items as usize;
             if items_ptr < inline_ptr || items_ptr >= inline_ptr + 128 {
-                host_free_ptr((*r).spans.items.cast());
+                host_free_ptr((*r).spans.items);
             }
             (*r).spans.items = ptr::null_mut();
         }
         (*r).nspans = 0;
         if !(*r).zones.is_null() {
-            host_free_ptr((*r).zones.cast());
+            host_free_ptr((*r).zones);
             (*r).zones = ptr::null_mut();
         }
         (*r).sip_zones = ptr::null_mut();

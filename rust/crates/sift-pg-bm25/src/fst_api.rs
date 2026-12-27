@@ -50,7 +50,7 @@ pub(crate) unsafe fn fst_flush_chunk_status(
     b: *mut CSiftFstBuilder,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ptr_u8: *mut u8 = ptr::null_mut();
+    let mut ptr_u8 = ptr::null_mut();
     let mut len: usize = 0;
     let mut cap: usize = 0;
     // SAFETY: drains buffered FST bytes and writes to `sw` or `spool`.
@@ -138,7 +138,7 @@ pub(crate) unsafe extern "C" fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) 
             pg_spool_close((*b).spool);
         }
         sift_rs_fst_builder_drop((*b).rs);
-        pg_pfree(b.cast());
+        pg_pfree(b);
     }
 }
 
@@ -154,7 +154,7 @@ pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
         let st = fst_flush_chunk_status(b, &mut eb);
         let bytes = sift_rs_fst_builder_written((*b).rs);
         sift_rs_fst_builder_drop((*b).rs);
-        pg_pfree(b.cast());
+        pg_pfree(b);
         (st, bytes)
     };
     // SAFETY: zero live `Drop` locals.
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_fst_open_stream(
     len: u64,
     mcxt: *mut c_void,
 ) -> *mut SiftFst {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let alloc_len = (len as usize).max(1);
     // SAFETY: allocates huge buffer in `mcxt` and copies FST payload from `sr`.
@@ -214,7 +214,7 @@ pub unsafe fn sift_fst_scan_blocks(
     cb: SiftFstBlockCbFn,
     arg: *mut c_void,
 ) -> bool {
-    let mut blocks: *mut u64 = ptr::null_mut();
+    let mut blocks = ptr::null_mut();
     let mut count: usize = 0;
     let mut handled = false;
     let mut eb = SiftErrBuf::zeroed();
@@ -247,7 +247,7 @@ pub unsafe fn sift_fst_scan_blocks(
     }
     if !blocks.is_null() {
         // SAFETY: `blocks` was allocated in `CurrentMemoryContext`.
-        unsafe { pg_pfree(blocks.cast()) };
+        unsafe { pg_pfree(blocks) };
     }
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(cb_st, &eb) };

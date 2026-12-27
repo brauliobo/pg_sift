@@ -36,7 +36,6 @@ use crate::seg_write::points::{segw_build_points, segw_free_points, segw_put8, s
 use crate::seg_write::summary::{segw_write_vers, segw_write_zones};
 use crate::seg_write::{CDICT_LOOKUP_MIN, ColSegWriter, MirrorPiece, MirrorPrio, segw_sw_pad8};
 use crate::table::col::api::{sift_cschema_nconn, sift_cschema_nscope, sift_cschema_serialize};
-use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::gorder_meta::sift_cgord_rows;
 use crate::table::col::ktab::sift_ktab_finish;
 use crate::table::host_helpers::{host_alloc, host_free};
@@ -203,10 +202,8 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
     };
     // SAFETY: writes 24-byte `MirrorHeaderC` at start of `blk`.
     unsafe {
-        let hbytes = core::slice::from_raw_parts(
-            (&h as *const MirrorHeaderC).cast::<u8>(),
-            size_of::<MirrorHeaderC>(),
-        );
+        let hbytes =
+            core::slice::from_raw_parts((&raw const h).cast::<u8>(), size_of::<MirrorHeaderC>());
         blk[0..size_of::<MirrorHeaderC>()].copy_from_slice(hbytes);
     }
     blk.truncate(hlen);
@@ -321,9 +318,8 @@ pub unsafe fn sift_rs_colw_finish(
     entry: *mut SiftSegEntry,
 ) -> Result<(), SiftError> {
     // SAFETY: caller guarantees valid `w` and `entry`.
-    let w = unsafe { &mut *w };
     // SAFETY: pointers and bounds validated by segment writer invariants.
-    let entry = unsafe { &mut *entry };
+    let (w, entry) = unsafe { (&mut *w, &mut *entry) };
     if w.nsb == 0 {
         return Err(corrupt_err("sift_col: a segment needs at least one unit"));
     }
@@ -539,7 +535,7 @@ pub unsafe fn sift_rs_colw_finish(
         // SAFETY: `w.sw` and `w.kt` are valid.
         let bytes = unsafe { sift_sw_tell(w.sw) } as usize;
         // SAFETY: pointers and bounds validated by segment writer invariants.
-        unsafe { sift_ktab_finish(w.kt, bytes, (&mut w.ktab as *mut StringInfoDataC).cast()) };
+        unsafe { sift_ktab_finish(w.kt, bytes, (&raw mut w.ktab).cast()) };
     }
     if w.ktab.len > 0 {
         w.format = w.format.max(SIFT_COL_FORMAT_KTAB);
@@ -551,7 +547,7 @@ pub unsafe fn sift_rs_colw_finish(
     // SAFETY: initializes temporary `schema_si`.
     unsafe { sift_r3_si_init(cur, &mut schema_si) }?;
     // SAFETY: serializes schema into `schema_si`.
-    unsafe { sift_cschema_serialize(w.schema, (&mut schema_si as *mut StringInfoDataC).cast()) };
+    unsafe { sift_cschema_serialize(w.schema, (&raw mut schema_si).cast()) };
     let mut schema_bytes = if schema_si.len > 0 {
         // SAFETY: `schema_si.data` has `schema_si.len` bytes.
         unsafe { core::slice::from_raw_parts(schema_si.data.cast::<u8>(), schema_si.len as usize) }
@@ -560,7 +556,7 @@ pub unsafe fn sift_rs_colw_finish(
         Vec::new()
     };
     // SAFETY: frees temporary `schema_si.data`.
-    unsafe { host_free(schema_si.data.cast()) };
+    unsafe { host_free(schema_si.data) };
 
     // SAFETY: pads `w.sw` to 8 bytes.
     unsafe { segw_sw_pad8(w.sw) }?;

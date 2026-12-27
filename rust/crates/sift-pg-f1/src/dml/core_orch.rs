@@ -104,7 +104,7 @@ pub(super) fn core_op(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftError> {
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 
 unsafe fn drain_f1_delete_queue() {
-    let mut p: *mut c_void = ptr::null_mut();
+    let mut p = ptr::null_mut();
     // SAFETY: pops contexts owned by the F1 relcache.
     unsafe {
         while sift_rs_f1_relcache_pop_delete(&mut p) {
@@ -127,7 +127,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut 
         return;
     }
     sift_rs_f1_relcache_xact_begin();
-    let mut p: *mut c_void = ptr::null_mut();
+    let mut p = ptr::null_mut();
     // SAFETY: pops contexts and live stores owned by the F1 relcache.
     unsafe {
         drain_f1_delete_queue();
@@ -158,7 +158,7 @@ pub extern "C" fn sift_f1_tbl_cache_oldest_cb(_ctx: *mut c_void) -> u64 {
 /// Cache-budget evict-one callback for `table_f1_store`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
-    let mut cxt: *mut c_void = ptr::null_mut();
+    let mut cxt = ptr::null_mut();
     // SAFETY: evicts one unused context and frees it via cache budget helper.
     unsafe {
         if !sift_rs_f1_relcache_evict(Some(sift_cache_used_in_xact), &mut cxt) {
@@ -261,7 +261,7 @@ pub(super) fn tbl_rel_impl(rel: *mut HostRel) -> Result<*mut c_void, SiftError> 
     let relid = io.u32_0;
     let relnumber = io.u32_1;
     let had_amcache = io.b1;
-    let mut stp: *mut c_void = ptr::null_mut();
+    let mut stp = ptr::null_mut();
     // SAFETY: looks up existing relcache entry.
     if unsafe { sift_rs_f1_relcache_lookup(relid, relnumber, had_amcache, tick, &mut stp) } {
         return Ok(stp);
@@ -428,10 +428,10 @@ pub unsafe fn sift_tbl_vers_build(
                     let sums_p = load_io.p3.cast::<GcColVerSum>();
                     sift_rs_f1_gcache_vg_put(st, gen_id, sbs_p, sums_p, nsb);
                     if !sbs_p.is_null() {
-                        crate::c_host::sift_host_free(sbs_p.cast());
+                        crate::c_host::sift_host_free(sbs_p);
                     }
                     if !sums_p.is_null() {
-                        crate::c_host::sift_host_free(sums_p.cast());
+                        crate::c_host::sift_host_free(sums_p);
                     }
                 }
                 let mut sbs = vec![0u32; (nsb as usize).max(1)];
@@ -445,10 +445,10 @@ pub unsafe fn sift_tbl_vers_build(
             }
             sift_rs_f1_gcache_vg_retain(st, live_ptr, n_live);
             if !gens_ptr.is_null() {
-                crate::c_host::sift_host_free(gens_ptr.cast());
+                crate::c_host::sift_host_free(gens_ptr);
             }
             if !live_ptr.is_null() {
-                crate::c_host::sift_host_free(live_ptr.cast());
+                crate::c_host::sift_host_free(live_ptr);
             }
             let boxed = Box::into_raw(Box::new(F1TblVersRs {
                 rel,
@@ -609,7 +609,7 @@ pub(super) fn tomb_claim_rs(
     loop {
         let mut lio = CF1CoreOp {
             p2: tid.cast_mut().cast(),
-            p3: (rv as *mut CSiftTblRowVer).cast(),
+            p3: core::ptr::from_mut(rv).cast(),
             b0: locking,
             ..CF1CoreOp::relation(rel, st)
         };
@@ -672,7 +672,7 @@ pub(super) fn tomb_claim_rs(
         let mut uio = CF1CoreOp {
             p0: rel.cast(),
             p1: tid.cast_mut().cast(),
-            p2: (rv as *mut CSiftTblRowVer).cast(),
+            p2: core::ptr::from_mut(rv).cast(),
             ..Default::default()
         };
         core_op(19, &mut uio)?;

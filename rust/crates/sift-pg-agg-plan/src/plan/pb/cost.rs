@@ -144,8 +144,7 @@ pub fn group_spill_cost_rs(
         let mut ndvs = Vec::with_capacity(nkeys as usize);
         let mut all_ok = true;
         let sp_ref = unsafe { &*spec.cast::<CSiftAggSpec>() };
-        for i in 0..nkeys {
-            let k = unsafe { *sp_ref.key.add(i as usize) };
+        for &k in unsafe { sift_pg_base::guard::opt_slice(sp_ref.key, nkeys.max(0) as usize) } {
             if k.src != 0 || k.derive != 0 || (k.attno <= 0 && k.jleaf <= 0) {
                 all_ok = false;
                 break;

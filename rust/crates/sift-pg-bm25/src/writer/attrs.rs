@@ -207,7 +207,7 @@ pub(super) unsafe fn attr_spool(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut sp: *mut c_void = ptr::null_mut();
+    let mut sp = ptr::null_mut();
     // SAFETY: `w.arena` or `&mut w.pool` is valid.
     status_ok(unsafe {
         if !w.arena.is_null() {

@@ -181,9 +181,12 @@ pub(crate) unsafe fn sift_rs_f1_prepare_free(
     plan: *mut CFreePlan,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller guarantees `release` holds `nrelease as usize` readable elements when non-null.
-    let rel_slice = unsafe { crate::guard::opt_slice(release, nrelease as usize) };
-    // SAFETY: `plan` is valid and writable.
-    let p = unsafe { &mut *plan };
+    let (rel_slice, p) = unsafe {
+        (
+            crate::guard::opt_slice(release, nrelease as usize),
+            &mut *plan,
+        )
+    };
     prepare_free_rs(index, metabuf, rel_slice, safexid, p)
 }
 

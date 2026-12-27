@@ -209,7 +209,7 @@ pub unsafe fn sift_f2_scope_dim_setup(
     if needs_mm && !c.shape.minmax {
         return false;
     }
-    let mut sd: *const SiftScopeDimC = ptr::null();
+    let mut sd = ptr::null();
     let mut nk = 0u32;
     let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
     // SAFETY: `sift_f2_scope_select_dim` is pure Rust.
@@ -350,7 +350,7 @@ fn read_exact_dset_count(
         return Ok(None);
     }
     let mut n = 0u32;
-    let mut ids: *const i64 = ptr::null();
+    let mut ids = ptr::null();
     // SAFETY: computes distinct count under `SIFT_HOST_TRY`.
     crate::check_status(unsafe { pg_scope_dset_ids(c, slot, &mut n, &mut ids, err) })?;
     Ok(Some(u64::from(n)))
@@ -576,7 +576,7 @@ fn compute_map_each_dist(
             return Ok(false);
         }
         let (d_lo, d_hi) = drange.unwrap_or((0, 0));
-        let mut ids_ptr: *const i64 = ptr::null();
+        let mut ids_ptr = ptr::null();
         let mut nent = 0u32;
         // SAFETY: fetches distinct IDs under `SIFT_HOST_TRY`.
         crate::check_status(unsafe { pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr, err) })?;

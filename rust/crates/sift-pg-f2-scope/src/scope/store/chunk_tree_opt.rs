@@ -197,7 +197,7 @@ fn opt_lru_read_sub(
         let nb = cx_alloc(r.cx, e.raw_len as usize)?;
         if !raw_ptr.is_null() {
             // SAFETY: previous victim buffer came from `cx_alloc`.
-            unsafe { host_pfree(raw_ptr.cast()) };
+            unsafe { host_pfree(raw_ptr) };
         }
         raw_ptr = nb;
         r.opt_cache[slot].lru[victim_idx].sub_bytes = nb;

@@ -148,7 +148,7 @@ static CUR_HOST_OPS: SiftCurHostOps = SiftCurHostOps {
 };
 
 unsafe extern "C" fn gr_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
-    let mut g: *const SiftGrp = ptr::null();
+    let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is a valid GROUPED `SiftCur`.
     let st = unsafe { sift_rs_cur_gr_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
@@ -158,7 +158,7 @@ unsafe extern "C" fn gr_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
 }
 
 unsafe extern "C" fn ls_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
-    let mut err: *const c_char = ptr::null();
+    let mut err = ptr::null();
     // SAFETY: `c` is a valid LIST `SiftCur`.
     let g = unsafe { sift_rs_ls_seek(c, target, &mut err) };
     // SAFETY: zero live `Drop` locals.
@@ -167,7 +167,7 @@ unsafe extern "C" fn ls_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
 }
 
 unsafe extern "C" fn and_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
-    let mut g: *const SiftGrp = ptr::null();
+    let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is a valid AND `SiftCur`.
     let st = unsafe { sift_rs_cur_and_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
@@ -177,7 +177,7 @@ unsafe extern "C" fn and_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
 }
 
 unsafe extern "C" fn or_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
-    let mut g: *const SiftGrp = ptr::null();
+    let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is a valid OR `SiftCur`.
     let st = unsafe { sift_rs_cur_or_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
@@ -187,7 +187,7 @@ unsafe extern "C" fn or_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
 }
 
 unsafe extern "C" fn andnot_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
-    let mut g: *const SiftGrp = ptr::null();
+    let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is a valid ANDNOT `SiftCur`.
     let st = unsafe { sift_rs_cur_andnot_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
@@ -202,7 +202,7 @@ unsafe extern "C" fn andnot_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp
 /// `blob` must point to a valid posting blob header.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blob_n(blob: *const u8) -> u32 {
-    let mut err: *const c_char = ptr::null();
+    let mut err = ptr::null();
     // SAFETY: `blob` is readable per caller contract.
     let n = unsafe { sift_rs_blob_n(blob, &mut err) };
     // SAFETY: zero live `Drop` locals.
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_blob_n(blob: *const u8) -> u32 {
 /// `chunk`, `g`, and `buf` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_grp(chunk: *const u8, gid: u32, g: *mut SiftGrp, buf: *mut u8) {
-    let mut err: *const c_char = ptr::null();
+    let mut err = ptr::null();
     // SAFETY: caller provides valid buffers.
     unsafe { sift_rs_chunk_grp(chunk, gid, g, buf, &mut err) };
     // SAFETY: zero live `Drop` locals.
@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_chunk_grp(chunk: *const u8, gid: u32, g: *mut Sift
 /// `blob[..len]` and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keylist_decode(blob: *const u8, len: usize, out: *mut u64) -> u32 {
-    let mut err: *const c_char = ptr::null();
+    let mut err = ptr::null();
     // SAFETY: caller provides valid buffers.
     let n = unsafe { sift_rs_keylist_decode(blob, len, out, &mut err) };
     // SAFETY: zero live `Drop` locals.
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_keylist_decode(blob: *const u8, len: usize, out: *
 /// # Safety
 /// `c` and `out` must be valid.
 pub(crate) unsafe extern "C" fn sift_cur_gids(c: *mut SiftCur, out: *mut u32) -> u32 {
-    let mut err: *const c_char = ptr::null();
+    let mut err = ptr::null();
     // SAFETY: caller provides valid pointers.
     let ng = unsafe { sift_rs_cur_gids(c, out, &mut err) };
     // SAFETY: zero live `Drop` locals.
@@ -255,7 +255,7 @@ pub(crate) unsafe extern "C" fn sift_cur_gids(c: *mut SiftCur, out: *mut u32) ->
 /// # Safety
 /// `c`, `lo`, and `hi` must be valid.
 pub(crate) unsafe extern "C" fn sift_cur_gid_span(c: *const SiftCur, lo: *mut u32, hi: *mut u32) {
-    let mut err: *const c_char = ptr::null();
+    let mut err = ptr::null();
     // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_cur_gid_span(c, lo, hi, &mut err) };
     // SAFETY: zero live `Drop` locals.
@@ -295,7 +295,7 @@ pub(crate) unsafe extern "C" fn sift_cur_window(
 /// `c`, `blob[..len]`, and `buf` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_blob(c: *mut SiftCur, blob: *const u8, len: usize, buf: *mut u8) {
-    let mut err: *const c_char = ptr::null();
+    let mut err = ptr::null();
     // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_cur_blob_init(c, blob, len, buf, Some(ls_seek), Some(gr_seek), &mut err) };
     // SAFETY: zero live `Drop` locals.
@@ -391,7 +391,7 @@ pub(crate) unsafe fn cur_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
 /// `c` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seek_eq(c: *mut SiftCur, gid: u32) -> *const SiftGrp {
-    let mut g: *const SiftGrp = ptr::null();
+    let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is valid.
     let st = unsafe { sift_rs_cur_seek_eq(&CUR_HOST_OPS, c, gid, &mut g, &mut eb) };

@@ -453,7 +453,7 @@ pub(super) unsafe fn sql_status_guarded(
         let cand = a_p0;
         let row = a_p1;
         let scratch = a_p2;
-        let mut sa_p3: *mut c_void = core::ptr::null_mut();
+        let mut sa_p3 = core::ptr::null_mut();
         let mut sa_u1: u64 = 0;
         st_try!(pg::sift_crt_pg_status_row(
             cand, row, scratch, &mut sa_p3, &mut sa_u1, err

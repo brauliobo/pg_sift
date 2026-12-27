@@ -6,7 +6,7 @@ use crate::guard::{host_try, opt_slice};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::{
     SIFT_KEYSTORE_FORMAT_MINOR, SIFT_KEYSTORE_MAX_CODES, SIFT_KEYSTORE_META_FLAG, VRUN_MAX_BYTES,
     VRUN_MERGE_ABOVE, VRUN_MERGE_WIDTH, VRunHead,
@@ -62,7 +62,7 @@ fn write_one_run(
         )));
     }
     let bulk = is_uninitialized(ks)?;
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     // SAFETY: creates temporary context and `SiftCDict`.
     let t: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_ks_cdict_create_try(c"sift scope key store run".as_ptr(), &mut cx, output, err)
@@ -281,7 +281,7 @@ fn append_missing(
     pol: *const c_void,
     map: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
-    let mut batch_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut batch_cx = ptr::null_mut();
     // SAFETY: creates temporary context and `SiftCDict`.
     let fresh: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_ks_cdict_create_try(
@@ -403,9 +403,12 @@ pub unsafe extern "C" fn sift_rs_ks_merge_current_check(
         return false;
     }
     // SAFETY: caller passes valid slices.
-    let seg_slice = unsafe { slice::from_raw_parts(segs, nsegs as usize) };
-    // SAFETY: caller passes valid slices.
-    let old_slice = unsafe { slice::from_raw_parts(old, nold as usize) };
+    let (seg_slice, old_slice) = unsafe {
+        (
+            slice::from_raw_parts(segs, nsegs as usize),
+            slice::from_raw_parts(old, nold as usize),
+        )
+    };
     let mut found = 0usize;
     for s in seg_slice {
         for &g in old_slice {

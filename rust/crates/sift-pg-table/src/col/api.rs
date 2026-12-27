@@ -100,9 +100,8 @@ pub unsafe extern "C" fn sift_rs_ident_take(
         return ptr::null_mut();
     }
     // SAFETY: caller guarantees `*pp` and `stops` are valid NUL-terminated C strings.
-    let raw = unsafe { cstr_bytes(start_ptr) };
     // SAFETY: caller guarantees `stops` is a valid NUL-terminated C string.
-    let stop_bytes = unsafe { cstr_bytes(stops) };
+    let (raw, stop_bytes) = unsafe { (cstr_bytes(start_ptr), cstr_bytes(stops)) };
 
     if let (Ok(input_str), Ok(stops_str)) =
         (core::str::from_utf8(raw), core::str::from_utf8(stop_bytes))

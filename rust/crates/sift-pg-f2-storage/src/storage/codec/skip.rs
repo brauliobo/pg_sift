@@ -54,11 +54,13 @@ pub(crate) unsafe fn sift_rs_skip_join(
         }
         let n_parts = n as usize;
         // SAFETY: caller guarantees arrays hold `n_parts` elements.
-        let sec_ptrs = unsafe { slice::from_raw_parts(secs, n_parts) };
-        // SAFETY: caller guarantees arrays hold `n_parts` elements.
-        let lens = unsafe { slice::from_raw_parts(sec_lens, n_parts) };
-        // SAFETY: caller guarantees arrays hold `n_parts` elements.
-        let ngs = unsafe { slice::from_raw_parts(ngranules, n_parts) };
+        let (sec_ptrs, lens, ngs) = unsafe {
+            (
+                slice::from_raw_parts(secs, n_parts),
+                slice::from_raw_parts(sec_lens, n_parts),
+                slice::from_raw_parts(ngranules, n_parts),
+            )
+        };
 
         let mut total_ng = 0u64;
         let mut any = false;

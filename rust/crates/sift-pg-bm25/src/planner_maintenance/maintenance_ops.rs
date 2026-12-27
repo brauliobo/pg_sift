@@ -167,7 +167,7 @@ unsafe extern "C" fn heal_docs_cb(
             }
             let k = *keys.add(i);
             let tid = CItemPointerData::new((k >> 16) as u32, (k & 0xFFFF) as u16);
-            let mut terms: *mut SiftTermFreq = ptr::null_mut();
+            let mut terms = ptr::null_mut();
             let (mut nt, mut len) = (0i32, 0i32);
             let mut doclen = 0u32;
             if sift_doctext_terms(

@@ -15,9 +15,9 @@ use crate::crt::progress_ops::{
     sift_progress_detach, sift_progress_end, sift_progress_enter, sift_progress_inputs,
     sift_progress_page, sift_progress_reservation,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub(crate) unsafe fn sift_crt_progress_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -25,7 +25,7 @@ pub(crate) unsafe fn sift_crt_progress_rows(
 ) -> SiftStatus {
     // SAFETY: phase visit + SRF init + visit rows.
     unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32) };
-    let mut rsi: *mut c_void = ptr::null_mut();
+    let mut rsi = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
     out_rejected: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rel: *mut HostRel = ptr::null_mut();
+    let mut rel = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rel, |result| {
             pg::sift_crt_pg_progress_open(u64::from(relid), result, err)

@@ -321,12 +321,12 @@ pub unsafe extern "C" fn sift_star_dense_free(d_ptr: *mut CSiftStarDim) {
     // SAFETY: `d_ptr` is valid; frees host allocations owned by `d`.
     unsafe {
         let d = &mut *d_ptr;
-        host_free_ptr(d.dhas.cast());
+        host_free_ptr(d.dhas);
         d.dhas = ptr::null_mut();
         for c in 0..(d.shape.npay as usize) {
             host_free_ptr(d.dpay[c]);
-            host_free_ptr(d.dnull[c].cast());
-            host_free_ptr(d.dlen[c].cast());
+            host_free_ptr(d.dnull[c]);
+            host_free_ptr(d.dlen[c]);
             d.dpay[c] = ptr::null_mut();
             d.dnull[c] = ptr::null_mut();
             d.dlen[c] = ptr::null_mut();

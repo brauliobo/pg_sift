@@ -49,11 +49,11 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin(
             w.positions = positions;
             w.pool.budget = crate::runs::runs_api::merge_writer_bytes(budget);
             status_ok(seg_sw_begin(wt, seg_gen, &raw mut w.sw, err))?;
-            let mut om: *mut c_void = ptr::null_mut();
+            let mut om = ptr::null_mut();
             status_ok(pg_alloc(mcxt, OFFMASK_BYTES, true, false, &raw mut om, err))?;
             w.offmask = om.cast();
             w.slotcap = SIFT_MAX_OFFSET as u32;
-            let mut dl: *mut c_void = ptr::null_mut();
+            let mut dl = ptr::null_mut();
             status_ok(pg_alloc(
                 mcxt,
                 (w.slotcap as usize) * size_of::<u16>(),
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_fields(
                 w.fmt = w.fmt.min(knob as u8);
             }
             let bytes = (nfields as usize) * (w.slotcap as usize) * size_of::<u16>();
-            let mut fdl: *mut c_void = ptr::null_mut();
+            let mut fdl = ptr::null_mut();
             status_ok(pg_alloc(w.mcxt, bytes, true, false, &raw mut fdl, err))?;
             w.fdl = fdl.cast();
             w.pool.used += bytes;

@@ -327,15 +327,15 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
             atts = match pg_alloc_cur(nmax * size_of::<i16>(), false) {
                 Ok(p) => p.cast(),
                 Err(e) => {
-                    pg_free(raw_oids.cast());
+                    pg_free(raw_oids);
                     return run_ffi(err, || Err(e));
                 }
             };
             coids = match pg_alloc_cur(nmax * size_of::<u32>(), false) {
                 Ok(p) => p.cast(),
                 Err(e) => {
-                    pg_free(atts.cast());
-                    pg_free(raw_oids.cast());
+                    pg_free(atts);
+                    pg_free(raw_oids);
                     return run_ffi(err, || Err(e));
                 }
             };
@@ -347,7 +347,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
             let st = sift_jrnl_unique_att(heap, ioid, &mut att, err);
             if st != SiftStatus::Ok {
                 if !raw_oids.is_null() {
-                    pg_free(raw_oids.cast());
+                    pg_free(raw_oids);
                 }
                 return st;
             }
@@ -358,7 +358,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
             }
         }
         if !raw_oids.is_null() {
-            pg_free(raw_oids.cast());
+            pg_free(raw_oids);
         }
         *atts_out = atts;
         *oids_out = coids;
@@ -388,7 +388,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
                 Ok(v) => v,
                 Err(st) => {
                     if !edges.is_null() {
-                        pg_free(edges.cast());
+                        pg_free(edges);
                     }
                     return st;
                 }
@@ -406,10 +406,10 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
                 let st = sift_jrnl_consumer_att(ce.rel, heap_oid, &mut att, err);
                 if st != SiftStatus::Ok {
                     if !cedges.is_null() {
-                        pg_free(cedges.cast());
+                        pg_free(cedges);
                     }
                     if !edges.is_null() {
-                        pg_free(edges.cast());
+                        pg_free(edges);
                     }
                     return st;
                 }
@@ -425,14 +425,14 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
                 }
             }
             if !cedges.is_null() {
-                pg_free(cedges.cast());
+                pg_free(cedges);
             }
             if conflict {
                 break;
             }
         }
         if !edges.is_null() {
-            pg_free(edges.cast());
+            pg_free(edges);
         }
         *att_out = found;
         SiftStatus::Ok
@@ -457,7 +457,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
                 let mut key = 0;
                 let st = sift_jrnl_key_att(ioid, &mut key, err);
                 if st != SiftStatus::Ok {
-                    pg_free(oids.cast());
+                    pg_free(oids);
                     return Err(st);
                 }
                 if key != att {
@@ -466,7 +466,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
                 let (edges, ne) = match collect_depend_edges(ioid, true, 0, err) {
                     Ok(v) => v,
                     Err(st) => {
-                        pg_free(oids.cast());
+                        pg_free(oids);
                         return Err(st);
                     }
                 };
@@ -477,17 +477,17 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
                     }
                     let st = sift_jrnl_check_dependency(heap.cast(), e.rel, att, err);
                     if st != SiftStatus::Ok {
-                        pg_free(edges.cast());
-                        pg_free(oids.cast());
+                        pg_free(edges);
+                        pg_free(oids);
                         return Err(st);
                     }
                 }
                 if !edges.is_null() {
-                    pg_free(edges.cast());
+                    pg_free(edges);
                 }
             }
             if !oids.is_null() {
-                pg_free(oids.cast());
+                pg_free(oids);
             }
             Ok(())
         })();
@@ -530,7 +530,7 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
             );
             if st != SiftStatus::Ok {
                 if !edges.is_null() {
-                    pg_free(edges.cast());
+                    pg_free(edges);
                 }
                 return st;
             }
@@ -547,7 +547,7 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
             }
         }
         if !edges.is_null() {
-            pg_free(edges.cast());
+            pg_free(edges);
         }
         *n_out = n;
         SiftStatus::Ok

@@ -69,7 +69,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_vers<V>(
     out: &mut *mut V,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_p3 = core::ptr::null_mut();
     let st = unsafe {
         super::pg_storage::sift_f2s_pg_part_read_vers(
             rel.cast(),
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_tstride(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_i0: i64 = 0;
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     let st = unsafe {
         super::pg_storage::sift_f2s_pg_part_read_tstride(
             rel.cast(),
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_read_tids(
     out: *mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_p3 = core::ptr::null_mut();
     let st = unsafe {
         super::pg_storage::sift_f2s_pg_part_read_tids(
             rel.cast(),
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_pg_part_dict_load(
     out: &mut *const CPartDict,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     unsafe {
         *out = ptr::null();
         let st = super::pg_storage::sift_f2s_pg_part_dict_load(
@@ -368,7 +368,7 @@ pub(crate) unsafe fn sift_pg_w5a_build_col_map(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_p3 = core::ptr::null_mut();
     let st = unsafe {
         super::pg_storage::sift_f2s_pg_build_col_map(
             store.cast_mut().cast(),

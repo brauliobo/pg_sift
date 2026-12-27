@@ -201,7 +201,7 @@ pub(crate) fn repack_lists_inner(
     let mut freed = 0u64;
     unsafe {
         sift_rs_fsm_repack_lists(
-            (c as *mut CFsmCtx).cast(),
+            core::ptr::from_mut(c).cast(),
             rel,
             &env,
             new_hw,
@@ -242,7 +242,7 @@ pub(crate) fn coalesce_lists_inner(c: &mut CFsmCtx, target: c_int) -> Result<boo
         true
     } else {
         let mut ch = false;
-        unsafe { sift_rs_fsm_coalesce_window((c as *mut CFsmCtx).cast(), target, &mut ch) }?;
+        unsafe { sift_rs_fsm_coalesce_window(core::ptr::from_mut(c).cast(), target, &mut ch) }?;
         ch
     };
     c.in_reclaim = false;
@@ -434,8 +434,7 @@ pub(crate) fn reclaim_batch_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     let mut promoted = 0usize;
     while promoted < RECLAIM_BATCH_EXTENTS {
         let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
-        let m = unsafe { *fsm_meta_mut(root_buf.page) };
-        let v2 = unsafe { *fsm_v2_mut(root_buf.page) };
+        let (m, v2) = unsafe { (*fsm_meta_mut(root_buf.page), *fsm_v2_mut(root_buf.page)) };
         let head = m.quarantine_head;
         let mut lag = 0u64;
         unsafe { sift_rs_fsm_quarantine_lag(c.rel, m.quarantine_blocks, c.standby_lag, &mut lag) }?;
@@ -550,7 +549,7 @@ pub(crate) fn reclaim_locked_inner(c: &mut CFsmCtx, new_hw: *mut u32) -> Result<
     freed += repack_lists_inner(c, new_hw, 0)?;
     if outer && new_hw.is_null() && !c.keep_empty {
         unsafe {
-            let _ = sift_fsm_recycle_and_trim_slabs((c as *mut CFsmCtx).cast(), u32::MAX);
+            let _ = sift_fsm_recycle_and_trim_slabs(core::ptr::from_mut(c).cast(), u32::MAX);
         }
     }
     c.in_reclaim = !outer;

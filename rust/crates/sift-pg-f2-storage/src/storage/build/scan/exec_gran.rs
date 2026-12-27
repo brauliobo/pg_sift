@@ -7,7 +7,7 @@ use core::ptr;
 use sift_f2_l0::scan_algo::{eq_pass_selectivity, expand_point_cand_spans, price_filter_prior};
 use sift_host::SiftError;
 
-use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc, CVariantExcSummary};
+use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -186,8 +186,8 @@ unsafe fn granule_ruled_out(
         let pset = unsafe { info.psets.cast::<crate::host::CSiftPredSet>().add(k) };
         let zv = unsafe {
             sift_f2_zone_verdict(
-                (col_def as *const CColDef).cast(),
-                (p as *const CColPred).cast(),
+                core::ptr::from_ref(col_def).cast(),
+                core::ptr::from_ref(p).cast(),
                 z,
                 nrows,
                 exceptions[k],
@@ -214,7 +214,7 @@ unsafe fn granule_ruled_out(
     }
     if !zone_skip && pp.dm_use && !pp.daymask.is_null() {
         let mut dm_op = CScanOp {
-            pp: (pp as *const CPartPreds).cast_mut(),
+            pp: core::ptr::from_ref(pp).cast_mut(),
             ..Default::default()
         };
         unsafe { sift_scan_pg_misc_cb(13, &mut dm_op) };

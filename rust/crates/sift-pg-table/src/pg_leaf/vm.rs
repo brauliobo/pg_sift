@@ -69,7 +69,7 @@ use crate::pg_leaf::{
     tbl_extra,
 };
 use crate::types::{
-    CCacheKind, CDHashLocal, CPendDelRec, CSiftColDeltaPageData, CSiftF2PartPin, CSiftF2Store,
+    CCacheKind, CDHashLocal, CSiftColDeltaPageData, CSiftF2PartPin, CSiftF2Store,
     CSiftPartTailView, CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, StructReadGuard,
     sift_f2_pg_vac_delay_point_try,
 };
@@ -495,9 +495,8 @@ unsafe extern "C" fn vmr_match_db_cb(
 pub unsafe fn vmr_delete_db(mut db: u32) {
     RECYCLE_SHM.with(|cell| {
         let mut s = cell.borrow_mut();
-        let _ = unsafe {
-            sift_shm_dhash_delete_if(&mut s.loc, vmr_match_db_cb, (&mut db as *mut u32).cast())
-        };
+        let _ =
+            unsafe { sift_shm_dhash_delete_if(&mut s.loc, vmr_match_db_cb, (&raw mut db).cast()) };
     });
 }
 
@@ -628,7 +627,7 @@ pub unsafe extern "C" fn vmc_clear_page_cb(arg: *mut c_void, base: u64, words: *
             0,
             0,
             0,
-            (&mut c.vmbuf as *mut c_int).cast(),
+            (&raw mut c.vmbuf).cast(),
             ptr::null_mut(),
             words.cast(),
             ptr::null(),
@@ -655,7 +654,7 @@ pub unsafe fn vmc_clear_ranges_end(arg: *mut c_void) {
                 0,
                 0,
                 0,
-                (&mut c.vmbuf as *mut c_int).cast(),
+                (&raw mut c.vmbuf).cast(),
                 ptr::null_mut(),
                 ptr::null(),
                 ptr::null(),
@@ -724,13 +723,13 @@ pub unsafe fn vmo_ensure(db: u32, relid: u32, h: u64) -> bool {
         unsafe {
             sift_shm_dhash_visit(
                 &mut s.loc,
-                (&k as *const OrphanKey).cast(),
+                (&raw const k).cast(),
                 h,
                 Some(orphan_nop_cb),
                 ptr::null_mut(),
             ) || sift_shm_dhash_insert_capped(
                 &mut s.loc,
-                (&k as *const OrphanKey).cast(),
+                (&raw const k).cast(),
                 h,
                 ORPHAN_SHARD_CAP,
                 Some(orphan_make_cb),
@@ -759,15 +758,7 @@ pub unsafe fn vmo_visit(
     let k = OrphanKey { db, rel: relid };
     ORPHAN_SHM.with(|cell| {
         let mut s = cell.borrow_mut();
-        unsafe {
-            sift_shm_dhash_visit(
-                &mut s.loc,
-                (&k as *const OrphanKey).cast(),
-                h,
-                Some(cb),
-                arg,
-            )
-        }
+        unsafe { sift_shm_dhash_visit(&mut s.loc, (&raw const k).cast(), h, Some(cb), arg) }
     })
 }
 

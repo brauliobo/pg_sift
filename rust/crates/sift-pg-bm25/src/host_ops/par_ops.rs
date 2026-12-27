@@ -332,8 +332,7 @@ pub(crate) unsafe fn par_units_grow_try(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sh = unsafe { (*par).sh };
-    let area = unsafe { (*par).area };
+    let (sh, area) = unsafe { ((*par).sh, (*par).area) };
     let lay = unsafe { par_layout(sh) };
     let bytes = (ncap as usize).saturating_mul(width);
     let (dp, dst) = match unsafe { dsa_alloc_try(area, bytes, err) } {

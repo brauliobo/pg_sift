@@ -190,11 +190,7 @@ fn note_deleters(
         let mut x = CDvXmaxEntry::default();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            ptr::copy_nonoverlapping(
-                recs.add(i * 8),
-                (&mut x as *mut CDvXmaxEntry).cast::<u8>(),
-                8,
-            );
+            ptr::copy_nonoverlapping(recs.add(i * 8), (&raw mut x).cast::<u8>(), 8);
         }
         if x.xmax == 0 {
             continue;
@@ -442,7 +438,7 @@ pub(crate) fn dvb_finish_impl(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         ptr::copy_nonoverlapping(
-            (&cov as *const CDvCoverage).cast::<u8>(),
+            (&raw const cov).cast::<u8>(),
             buf.add(hdr_sz as usize),
             cov_sz as usize,
         );
@@ -465,11 +461,7 @@ pub(crate) fn dvb_finish_impl(
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        ptr::copy_nonoverlapping(
-            (&h as *const CDvHeaderData).cast::<u8>(),
-            buf,
-            hdr_sz as usize,
-        );
+        ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), buf, hdr_sz as usize);
         if !b.ent.is_empty() {
             ptr::copy_nonoverlapping(
                 b.ent.as_ptr().cast::<u8>(),
@@ -617,11 +609,7 @@ fn dv_write_streams_body_impl(
             let mut dir_pay = vec![0u8; hsz + esz];
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                ptr::copy_nonoverlapping(
-                    (&hdir as *const CDvHeaderData).cast::<u8>(),
-                    dir_pay.as_mut_ptr(),
-                    hsz,
-                );
+                ptr::copy_nonoverlapping((&raw const hdir).cast::<u8>(), dir_pay.as_mut_ptr(), hsz);
                 ptr::copy_nonoverlapping(
                     exts.as_ptr().cast::<u8>(),
                     dir_pay.as_mut_ptr().add(hsz),

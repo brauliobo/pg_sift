@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_r3_pin_open(
         let is_slab = unsafe { desc_is_slab(d) };
         let cache_off = PIN_CACHE.with(|c| c.borrow().cache_off);
         let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
-            let mut pin_p: *mut c_void = ptr::null_mut();
+            let mut pin_p = ptr::null_mut();
             let (mut rid, mut rhash) = (0u32, 0u32);
             crate::guard::host_try(|eb| {
                 // SAFETY: builds pin under `SIFT_HOST_TRY`.
@@ -425,7 +425,7 @@ pub unsafe extern "C" fn sift_r3_pin_open(
             return Ok(());
         }
 
-        let mut pins_cx: *mut c_void = ptr::null_mut();
+        let mut pins_cx = ptr::null_mut();
         crate::guard::host_try_uninit(|eb| {
             // SAFETY: lazily registers cache & invalidator and returns `pins.cx`.
             unsafe { sift_r3_gb_pin_cache_cx_try(&mut pins_cx, eb) }
@@ -493,8 +493,8 @@ pub unsafe fn sift_r3_gbuf_single_row(
     let ncols = rb.ncols.max(0) as usize;
     // SAFETY: `rb.tid`, `rb.xmin`, `rb.cmin` hold `rb.n` elements.
     let (tid, xmin, cmin) = unsafe { (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row)) };
-    let mut gb_p: *mut c_void = ptr::null_mut();
-    let mut old_cx: *mut c_void = ptr::null_mut();
+    let mut gb_p = ptr::null_mut();
+    let mut old_cx = ptr::null_mut();
     crate::guard::host_try_uninit(|eb| {
         // SAFETY: allocates `pin_cx` + `pin` + `gb_cx` + `gb`, registers callbacks, switches to `gb->cx`.
         unsafe {

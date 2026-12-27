@@ -811,11 +811,12 @@ pub unsafe extern "C" fn sift_cpagg_excepts(
     xcube: *mut c_void,
     xecube: *mut c_void,
 ) -> bool {
-    if s.is_null() || spec.is_null() || cols.is_null() || xcube.is_null() || xecube.is_null() {
+    if cols.is_null() || xcube.is_null() || xecube.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid `s`, `spec`, `cols[0..s.ncols]`.
-    let (sr, sp) = unsafe { (&*s, &*spec) };
+    let (Some(sr), Some(sp)) = (unsafe { (s.as_ref(), spec.as_ref()) }) else {
+        return false;
+    };
     let ncols = sr.ncols.max(0) as usize;
     // SAFETY: `cols` holds `ncols` entries.
     let cslice = unsafe { slice::from_raw_parts(cols, ncols) };

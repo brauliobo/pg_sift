@@ -80,7 +80,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
             }
             // SAFETY: frees view copy and stores output count.
             unsafe {
-                pfree(owned.cast::<c_void>());
+                pfree(owned);
                 *n_out = total.min(u64::from(u32::MAX)) as u32;
             }
             return SiftStatus::Ok;
@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
         }
     }
     // SAFETY: frees view copy.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     SiftStatus::Ok
 }
 

@@ -47,7 +47,7 @@ pub unsafe fn sift_rs_tbl_f2_defaults_attach(
 ) -> Result<(), sift_host::SiftError> {
     let mut bad_att: c_int = 0;
     let mut bad_st: c_int = SIFT_DEFAULTS_OK;
-    let mut bad_text: *const c_char = ptr::null();
+    let mut bad_text = ptr::null();
     let mut encode_failed = false;
     unsafe {
         def_attach_scan_try(
@@ -61,9 +61,8 @@ pub unsafe fn sift_rs_tbl_f2_defaults_attach(
     }?;
     if bad_st != SIFT_DEFAULTS_OK {
         // SAFETY: returns valid NUL-terminated relation name and status text.
-        let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
         // SAFETY: `bad_text` is a static NUL-terminated status text.
-        let stxt = unsafe { cstr_str(bad_text) };
+        let (rname, stxt) = unsafe { (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(bad_text)) };
         return Err(raise_pg_err(
             TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
             &format!(
@@ -187,7 +186,7 @@ fn resolve_table_paths_bytes(
     attno: i16,
     spec: *const c_char,
 ) -> Result<Option<Vec<u8>>, sift_host::SiftError> {
-    let mut raw: *mut c_char = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     unsafe { pth_table_paths_try(rel, relid, attno, spec, &mut raw) }?;
     let mut out: Option<Vec<u8>> = None;
     if !raw.is_null() {
@@ -197,10 +196,10 @@ fn resolve_table_paths_bytes(
             out = Some(b.to_vec());
         }
         // SAFETY: frees temporary buffer.
-        unsafe { sift_host_free(raw.cast()) };
+        unsafe { sift_host_free(raw) };
     }
     if out.is_none() && attno == 0 {
-        let mut opt_ptr: *const c_char = ptr::null();
+        let mut opt_ptr = ptr::null();
         unsafe { pth_option_val_try(relid, &mut opt_ptr) }?;
         if !opt_ptr.is_null() {
             // SAFETY: `opt_ptr` is NUL-terminated.
@@ -318,7 +317,7 @@ pub unsafe fn sift_rs_tbl_f2_paths_check_opt(
     relid: u32,
     value: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let mut raw: *mut c_char = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     // SAFETY: checks whether `sift.table_paths` has any declarations for `relid`.
     unsafe { pth_table_paths_try(rel, relid, 0, ptr::null(), &mut raw) }?;
     let has_decl = if raw.is_null() {
@@ -327,7 +326,7 @@ pub unsafe fn sift_rs_tbl_f2_paths_check_opt(
         // SAFETY: `raw` is NUL-terminated.
         let non_empty = !unsafe { cstr_bytes(raw) }.is_empty();
         // SAFETY: frees temporary buffer.
-        unsafe { sift_host_free(raw.cast()) };
+        unsafe { sift_host_free(raw) };
         non_empty
     };
     if has_decl {
@@ -383,7 +382,7 @@ pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
     out_next: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let mut k: c_int = 0;
-    let mut attname: *const c_char = ptr::null();
+    let mut attname = ptr::null();
     unsafe { pth_add_leaves_try(rel, store, attno, n, &mut k, &mut attname) }?;
     if k > 0 {
         let mut defs = Vec::with_capacity(k as usize);

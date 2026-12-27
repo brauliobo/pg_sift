@@ -129,7 +129,7 @@ pub(super) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
         }
         if !unsafe { *px_built.add(k) } {
             let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
-            let mut idx: *const c_void = ptr::null();
+            let mut idx = ptr::null();
             unsafe {
                 pg_rs_call(p.rel, |eb| {
                     crate::try_status!(sift_pg_w5a_pending_dead_head(
@@ -145,7 +145,7 @@ pub(super) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
                     let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx, eb);
                     let _ = sift_pg_mcxt_switch(old);
                     if !dead.is_null() {
-                        sift_host_free(dead.cast());
+                        sift_host_free(dead);
                     }
                     rs
                 });
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
     let dir = unsafe { sift_f2s_slot_gdir(p_ptr, s_ptr) };
     let part = unsafe { slot_part_open(p_ptr, s_ptr) };
     let xmin = unsafe { sift_pg_vis_snap_xmin(p.snap) };
-    let mut tids: *mut u64 = ptr::null_mut();
+    let mut tids = ptr::null_mut();
     let mut vers: *mut [u32; 2] = ptr::null_mut();
     let px = unsafe { (*s_ptr.cast::<CScopeSlotFull>()).px };
     unsafe {
@@ -292,8 +292,7 @@ pub(crate) unsafe fn sift_f2s_rowset_append(
     i: u32,
     row: u32,
 ) {
-    let a = unsafe { &*a_ptr };
-    let r = unsafe { &*r_ptr };
+    let (a, r) = unsafe { (&*a_ptr, &*r_ptr) };
     if unsafe { *r.member_null.add(i as usize) } != 0 {
         return;
     }
@@ -345,10 +344,8 @@ pub(crate) unsafe fn sift_f2s_added_rows(
     n: u32,
 ) {
     Phase::AddedRows.visit();
-    let a = unsafe { &mut *a_ptr };
-    let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*a.sc };
-    let rb = unsafe { &*rb_ptr };
+    let (a, p) = unsafe { (&mut *a_ptr, &*p_ptr) };
+    let (sc, rb) = unsafe { (&*a.sc, &*rb_ptr) };
     unsafe { sift_f2s_rowset_room(a_ptr, n) };
     if !sc.mem.is_null() {
         unsafe { sift_f2s_mem_hold(sc.mem.cast()) };
@@ -550,14 +547,13 @@ pub unsafe extern "C" fn sift_f2s_key_runs(
     key: i64,
     n: *mut u32,
 ) -> *mut u32 {
-    let a = unsafe { &*a_ptr };
-    let p = unsafe { &*p_ptr };
+    let (a, p) = unsafe { (&*a_ptr, &*p_ptr) };
     let nkr = if a.nkeys > 0 && !a.key_off.is_null() {
         unsafe { *a.key_off.add(a.nkeys as usize) }
     } else {
         0
     };
-    let mut runs: *mut u32 = ptr::null_mut();
+    let mut runs = ptr::null_mut();
     unsafe {
         crate::pg_result(p.rel, || {
             sift_rs_f2b_key_runs(
@@ -627,7 +623,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_months(
             )
         });
         if !runs.is_null() {
-            sift_host_free(runs.cast());
+            sift_host_free(runs);
         }
         *months = all;
     }

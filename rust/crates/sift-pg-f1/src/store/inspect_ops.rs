@@ -19,8 +19,8 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     freed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut seen: *mut c_void = ptr::null_mut();
-    let mut cand: *mut c_void = ptr::null_mut();
+    let mut seen = ptr::null_mut();
+    let mut cand = ptr::null_mut();
     crate::try_status!(unsafe { sift_rs_r3_store_orphans(index, &mut seen, &mut cand, err) });
     let mut ea = pg_leaf!(StoreBitmap; n0: 0, p0: cand);
     crate::try_status!(unsafe { ea.call(err) });
@@ -58,7 +58,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         }
         return st;
     }
-    let mut ref_bms: *mut c_void = ptr::null_mut();
+    let mut ref_bms = ptr::null_mut();
     let st = unsafe {
         sift_rs_r3_store_segment_blocks_since(index, snap.cast(), seen, &mut ref_bms, err)
     };
@@ -88,7 +88,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     let cand2 = da.p2;
     let nmem = da.i0;
     let mut n = 0i32;
-    let mut ext: *mut sift_abi::ffi::CSiftExtent = ptr::null_mut();
+    let mut ext = ptr::null_mut();
     let st = unsafe { sift_rs_r3_store_block_extents(cand2, &mut n, &mut ext, err) };
     let st = if st.is_ok() && n > 0 {
         let mut chg = CSiftDirChange::default();
@@ -107,7 +107,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         bms_free(ref_bms);
         bms_free(cand2);
         if !ext.is_null() {
-            sift_host_free(ext.cast());
+            sift_host_free(ext);
         }
         if st.is_ok() {
             *freed_out = nmem;
@@ -132,7 +132,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
 ) -> SiftStatus {
     let ops = unsafe { &*(ops_ptr.cast::<CSiftF1VerifyOps>()) };
     let old_cx = current_mcxt();
-    let mut sa = pg_leaf!(StoreBitmap; n0: 2, p0: ops.cxt_name.cast_mut().cast());
+    let mut sa = pg_leaf!(StoreBitmap; n0: 2, p0: ops.cxt_name.cast_mut());
     crate::try_status!(unsafe { sa.call(err) });
     let snapshot = sa.p2;
     let cxt = sa.p3;
@@ -260,7 +260,7 @@ pub(crate) fn part_begin(
 ) -> SiftStatus {
     row.v.fill(0);
     row.nulls.fill(true);
-    let mut a = pg_leaf!(StoreColumn; n0: 0, p0: kind.as_ptr().cast_mut().cast());
+    let mut a = pg_leaf!(StoreColumn; n0: 0, p0: kind.as_ptr().cast_mut());
     let st = unsafe { a.call(err) };
     if st.is_ok() {
         part_set(row, PC_KIND, a.u0);
@@ -269,7 +269,7 @@ pub(crate) fn part_begin(
 }
 
 pub(crate) fn part_emit(row: &mut SegmentPartRow, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = pg_leaf!(StoreColumn; n0: 1, p0: ptr::from_mut(row).cast());
+    let mut a = pg_leaf!(StoreColumn; n0: 1, p0: ptr::from_mut(row));
     unsafe { a.call(err) }
 }
 
@@ -341,7 +341,7 @@ pub(crate) unsafe fn insp_space_dir_rs(
         return st;
     }
     let mut ist = CSiftIndexStats::default();
-    let mut sa = pg_leaf!(StoreCatalog; n0: 6, p0: rel.cast(), p1: snap.cast(), p2: ptr::from_mut(&mut ist).cast(), b0: am == SIFT_API_BM25);
+    let mut sa = pg_leaf!(StoreCatalog; n0: 6, p0: rel, p1: snap, p2: ptr::from_mut(&mut ist), b0: am == SIFT_API_BM25);
     let st = unsafe { sa.call(err) };
     if !st.is_ok() {
         unsafe { sift_dir_free(snap) };
@@ -406,8 +406,7 @@ pub(crate) unsafe fn insp_space_tbl_rs(
     if nblks > 0 {
         crate::try_status!(store_free_stats_rs(rel, &mut fs, err));
     }
-    let dir = unsafe { &*(dir_p.cast::<CSiftDirSnapshot>()) };
-    let s = unsafe { &mut *s_ptr };
+    let (dir, s) = unsafe { (&*(dir_p.cast::<CSiftDirSnapshot>()), &mut *s_ptr) };
     s.high_water = i64::from(dir.meta_u32(52));
     s.free_blocks = fs.blocks;
     s.reusable_blocks = fs.reusable;
@@ -436,7 +435,7 @@ pub(crate) unsafe fn insp_space_tbl_rs(
     // `SIFT_TBL_NEXT_VBLOCK(&meta)` == `meta.sum_dl` (offset 40)
     let next_vb = dir.meta_u64(40);
     s.vblocks_left = i64::from(0xFFFF_FFFEu32) - next_vb as i64;
-    let mut ba = pg_leaf!(InspectRuntime; n0: 7, p0: rel.cast());
+    let mut ba = pg_leaf!(InspectRuntime; n0: 7, p0: rel);
     unsafe { ba.read() };
     unsafe { sift_inspect_set_busy(s_ptr, ba.b0) };
     SiftStatus::Ok
@@ -471,7 +470,7 @@ pub(crate) unsafe fn insp_parts_col_rs(
             part_set(row, PC_PART_GEN, e.generation);
             part_set(row, PC_ROWS, unsafe { sift_tomb_entries(rel, snap) });
         } else {
-            let mut wa = pg_leaf!(StoreCatalog; n0: 5, p0: rel.cast(), p1: ptr::from_ref(e).cast_mut().cast());
+            let mut wa = pg_leaf!(StoreCatalog; n0: 5, p0: rel, p1: ptr::from_ref(e).cast_mut());
             crate::try_status!(unsafe { wa.call(err) });
             let kind = if e.kind == SiftSegKind::WbufOpen as u8 {
                 c"buffer"

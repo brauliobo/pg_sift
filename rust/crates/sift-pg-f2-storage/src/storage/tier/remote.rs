@@ -401,7 +401,7 @@ fn v2_find_leaf(
         if idx >= es.len() || es[idx].first_off > off {
             if !owned.is_null() {
                 // SAFETY: frees temp interior block.
-                unsafe { sift_host_free(owned.cast()) };
+                unsafe { sift_host_free(owned) };
             }
             let ks = cstr_str(r.key.as_ptr());
             // SAFETY: `tier_err` is null or writable.
@@ -422,7 +422,7 @@ fn v2_find_leaf(
                     slot.used = r.leaf_clock;
                     if !owned.is_null() {
                         // SAFETY: frees temp interior block.
-                        unsafe { sift_host_free(owned.cast()) };
+                        unsafe { sift_host_free(owned) };
                     }
                     return Ok((SIFT_TIER_OK, slot.ranges, slot.nranges));
                 }
@@ -440,7 +440,7 @@ fn v2_find_leaf(
             tier_err,
         )?;
         let mut nitems = 0u32;
-        let mut items: *mut c_void = ptr::null_mut();
+        let mut items = ptr::null_mut();
         if rc == SIFT_TIER_OK {
             // SAFETY: pure Rust index-block parser.
             rc = unsafe {
@@ -475,7 +475,7 @@ fn v2_find_leaf(
         }
         if !owned.is_null() {
             // SAFETY: frees temp interior block.
-            unsafe { sift_host_free(owned.cast()) };
+            unsafe { sift_host_free(owned) };
         }
         if rc != SIFT_TIER_OK {
             return Ok((rc, ptr::null(), 0));
@@ -489,7 +489,7 @@ fn v2_find_leaf(
             }
             if !r.leaf_cache[best_slot].ranges.is_null() {
                 // SAFETY: evicts LRU leaf.
-                unsafe { sift_host_free(r.leaf_cache[best_slot].ranges.cast()) };
+                unsafe { sift_host_free(r.leaf_cache[best_slot].ranges) };
             }
             r.leaf_clock += 1;
             r.leaf_cache[best_slot] = CTierIdxLeafCache {
@@ -736,11 +736,11 @@ pub(crate) unsafe fn sift_tier_remote_close(r: *mut CTierRemote) {
     for slot in &rem.leaf_cache {
         if !slot.ranges.is_null() {
             // SAFETY: allocated in PG memory context.
-            unsafe { sift_host_free(slot.ranges.cast()) };
+            unsafe { sift_host_free(slot.ranges) };
         }
     }
     // SAFETY: `r` itself was allocated in PG memory context.
-    unsafe { sift_host_free(r.cast()) };
+    unsafe { sift_host_free(r) };
 }
 
 /// # Safety

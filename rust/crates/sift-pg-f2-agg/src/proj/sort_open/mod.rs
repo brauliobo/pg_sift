@@ -241,7 +241,7 @@ unsafe fn drain_parts_topk(
         let scan_cx = unsafe { sift_r3_pg_mcxt_switch(part_cx) };
         // SAFETY: `i < nbase`.
         let srv = unsafe { *s.sv.serve.add(i as usize) };
-        let mut guard: *mut c_void = ptr::null_mut();
+        let mut guard = ptr::null_mut();
         // SAFETY: guarded PartDead construction.
         let dead = unsafe {
             sift_r3_pg_sort_part_dead_new(s.ctx_storage, i, srv.serve, l0, &mut guard, err)
@@ -312,7 +312,7 @@ unsafe fn drain_parts_topk(
                 }
                 loop {
                     let mut tid = 0u64;
-                    let mut row: *const CSiftCell = ptr::null();
+                    let mut row = ptr::null();
                     // SAFETY: advances local `PartStream`.
                     let mut got = false;
                     // SAFETY: caller guarantees valid C-ABI pointers and bounds.
@@ -382,16 +382,16 @@ unsafe fn open_part_streams(
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: `i < s.cv.nbase`.
-    let src_gen = unsafe { (*s.cv.base_parts.add(i as usize)).part_gen };
     // SAFETY: `s.sv.parts` is valid.
-    let parts_ref = unsafe { &*s.sv.parts };
+    let (src_gen, parts_ref) =
+        unsafe { ((*s.cv.base_parts.add(i as usize)).part_gen, &*s.sv.parts) };
     // SAFETY: `parts_ref.links` has `nlinks` entries.
     let links_end = unsafe { parts_ref.links.add(parts_ref.nlinks.max(0) as usize) };
     // SAFETY: binary search over links.
     let l0 = unsafe { sift_proj_link_of(s.sv.parts.cast(), src_gen) }.cast::<CSiftProjLink>();
     // SAFETY: `i < s.cv.nbase`.
     let srv = unsafe { *s.sv.serve.add(i as usize) };
-    let mut guard: *mut c_void = ptr::null_mut();
+    let mut guard = ptr::null_mut();
     // SAFETY: guarded `PartDead` construction.
     let dead =
         unsafe { sift_r3_pg_sort_part_dead_new(s.ctx_storage, i, srv.serve, l0, &mut guard, err) };

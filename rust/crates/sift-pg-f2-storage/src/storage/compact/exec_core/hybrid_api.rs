@@ -421,7 +421,7 @@ unsafe fn interleave_side(
                 hx, rb, &mut rows, &mut rpos, rn, epoch_id, &mut out, &mut cap, &mut ng,
             );
             if !cols.is_null() {
-                pg_free(cols.cast());
+                pg_free(cols);
             }
             (out, ng)
         })?;
@@ -542,7 +542,7 @@ pub unsafe fn sift_compact_hybrid_write(
                 cleanup_hcx(None);
                 return Ok(false);
             }
-            let mut items: *mut CSiftHybClassItem = ptr::null_mut();
+            let mut items = ptr::null_mut();
             let (mut total_g, mut n_pass) = (0u32, 0u32);
             let mut eb = sift_abi::SiftErrBuf::default();
             let kb = (*hx_ptr).km_spec_key_bytes;
@@ -602,7 +602,7 @@ pub unsafe fn sift_compact_hybrid_write(
                 let tmp_r = sift_rowbuf_rows(tmp_rb, tmp_c, spec.cast());
                 let rt = sift_range_zone_types(rel, (&raw const tmp_r).cast());
                 sift_rowbuf_free(tmp_rb);
-                pg_free(tmp_c.cast());
+                pg_free(tmp_c);
                 rt
             });
             match rtypes {

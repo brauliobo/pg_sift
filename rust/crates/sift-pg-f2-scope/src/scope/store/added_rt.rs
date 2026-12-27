@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
     let sc = unsafe { &*sc_ptr };
     let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
     let rs = rb;
-    let mut r: *const SiftScopeL2RootC = ptr::null();
+    let mut r = ptr::null();
     let st =
         unsafe { sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, rs, ptr::null_mut(), &mut r, err) };
     if st != SiftStatus::Ok {
@@ -145,8 +145,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     have: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr };
-    let qq = unsafe { &*qq_ptr };
+    let (sc, qq) = unsafe { (&*sc_ptr, &*qq_ptr) };
     unsafe { *ex = true };
     let span = super::over_core::span_month(qq.month);
     if !hr {
@@ -322,7 +321,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
     let sh = unsafe { (*(*sc.entity.arg.cast::<CScopeParts>()).sc).shape };
     crate::try_status!(unsafe { sift_rs_f2a_scube_init(out_ptr, sh, err) });
     let mut s_buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
-    let mut r: *const SiftScopeL2RootC = ptr::null();
+    let mut r = ptr::null();
     crate::try_status!(unsafe {
         sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, &mut s_buf, ptr::null_mut(), &mut r, err)
     });
@@ -374,7 +373,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
     let mut s_buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
     let mut fb: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
     fb.scope_key = key;
-    let mut r: *const SiftScopeL2RootC = ptr::null();
+    let mut r = ptr::null();
     crate::try_status!(unsafe {
         sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, &mut s_buf, ptr::null_mut(), &mut r, err)
     });
@@ -430,7 +429,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_find_root_ord(
 ) -> SiftStatus {
     let sc = unsafe { &*sc_ptr };
     let rs = rb;
-    let mut r_out: *const SiftScopeL2RootC = ptr::null();
+    let mut r_out = ptr::null();
     crate::try_status!(unsafe {
         sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, rs, ptr::null_mut(), &mut r_out, err)
     });
@@ -534,8 +533,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
     ok: &mut bool,
 ) {
     let sc = unsafe { &*sc_ptr };
-    let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
-    let cand = unsafe { &*cand_ptr };
+    let (p, cand) = unsafe { (&*sc.entity.arg.cast::<CScopeParts>(), &*cand_ptr) };
     let d0 = cand.dset[0];
     let can_use =
         !(cand.shape.ndsets == 0 || d0.is_null() || unsafe { (*d0).overflow || (*d0).n > 512 });
@@ -665,7 +663,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
         }
     }
     let pm = if need {
-        let mut pm_out: *mut SiftScopePairMapC = ptr::null_mut();
+        let mut pm_out = ptr::null_mut();
         crate::try_status!(unsafe { sift_pg_over_pairs_get(p_ptr, &mut pm_out, err) });
         pm_out.cast_const()
     } else {
@@ -766,8 +764,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_top_ring_info(
     row: *mut *const u32,
 ) {
     let p = unsafe { &*p_ptr };
-    let a = unsafe { &*p.added };
-    let nrings = unsafe { (*p.sc).nrings };
+    let (a, nrings) = unsafe { (&*p.added, (*p.sc).nrings) };
     unsafe {
         *nr = nrings;
         *v = ptr::null();
@@ -800,8 +797,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
     cells: *mut CSiftF2ScopeCell,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
-    let g0 = unsafe { &**grp };
+    let (p, g0) = unsafe { (&*p_ptr.cast::<CScopeParts>(), &**grp) };
     if (g0.src & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
         let old = unsafe { sift_pg_mcxt_switch(cx.cast()) };
         let st = unsafe {

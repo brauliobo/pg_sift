@@ -679,7 +679,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                     .min(bloom_est_members(pop, ndr.bloom_len));
                 *mr = SIFT_COAL_MEM_BLOOM;
             } else {
-                pfree(tmp.cast::<c_void>());
+                pfree(tmp);
                 *mr = SIFT_COAL_MEM_RANGE;
             }
         }

@@ -159,9 +159,8 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             continue;
         }
         // SAFETY: both `dst` and `src` have full leaf arrays in subtract path.
-        let l = unsafe { &mut *dr.leaf.add(m as usize) };
         // SAFETY: `m < nmeas`.
-        let o = unsafe { &*sr.leaf.add(m as usize) };
+        let (l, o) = unsafe { (&mut *dr.leaf.add(m as usize), &*sr.leaf.add(m as usize)) };
         if (o.zflags & SIFT_SLA_SKIP) != 0 {
             l.zflags |= SIFT_SLA_SKIP;
             continue;
@@ -328,8 +327,8 @@ pub unsafe extern "C" fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
     // SAFETY: clears and frees backing arrays.
     unsafe {
         sift_smonth_clear(t);
-        pfree((*t).e.cast::<c_void>());
-        pfree((*t).ht.cast::<c_void>());
+        pfree((*t).e);
+        pfree((*t).ht);
         ptr::write_bytes(t, 0, 1);
     }
 }
@@ -459,7 +458,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
     // SAFETY: iterates non-null timed rows in `sel`.
     unsafe {
         crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
-            let mut c: *mut SiftScopeCubeAccC = ptr::null_mut();
+            let mut c = ptr::null_mut();
             // SAFETY: gets or creates month cube.
             crate::try_status!(smonth_get_inner(t, scope_month_of(ts), shape, &mut c, err));
             // SAFETY: measures bytes before and after adding row.
@@ -486,7 +485,7 @@ pub unsafe fn sift_rs_f2a_smonth_merge_cube(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c: *mut SiftScopeCubeAccC = ptr::null_mut();
+    let mut c = ptr::null_mut();
     // SAFETY: gets or creates month cube.
     crate::try_status!(unsafe { smonth_get_inner(t, month_id, shape, &mut c, err) });
     // SAFETY: measures bytes before merge.

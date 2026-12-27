@@ -44,10 +44,7 @@ pub unsafe fn sift_stage_part_changed(st: *mut c_void, p: *mut CStagePart) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let live = (rb_n(rb) - unsafe { (*p).ndropped }) as u32;
     let mb = rb_mem_bytes(rb) as u64;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let old_mb = unsafe { *part_mem_seen_mut(p) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let old_r = unsafe { *part_rows_seen_mut(p) };
+    let (old_mb, old_r) = unsafe { (*part_mem_seen_mut(p), *part_rows_seen_mut(p)) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *st_mem_bytes_mut(st) = (*st_mem_bytes_mut(st))

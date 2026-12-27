@@ -90,7 +90,7 @@ unsafe fn exception_granules(
             *g.add(i) = (*ex.add(i)).granule;
         }
         if !ex.is_null() {
-            pg_free(ex.cast());
+            pg_free(ex);
         }
         *n = sift_drop_unique_granules(g, ne);
         g
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_part_wide_extents(
             sift_f2v_drop_reclaim_granule(rel, store, gb, v);
             sift_f2_gbuf_unref(gb);
         }
-        pg_free(g.cast());
+        pg_free(g);
     }
 }
 
@@ -184,7 +184,7 @@ pub unsafe fn sift_drop_clear_vm(
         if nranges > 0 && sift_f2v_drop_vm_note_eligible(rel) {
             crate::host::sift_tbl_vm_note_orphans(rel);
         }
-        pg_free(ranges.cast());
+        pg_free(ranges);
     }
 }
 
@@ -237,7 +237,7 @@ unsafe fn commit_partition(
             upd.add((*plan).nmark as usize).cast(),
         );
         if (*plan).ndrop + nupd > 0 {
-            let mut rel_ext: *mut CExtent = ptr::null_mut();
+            let mut rel_ext = ptr::null_mut();
             let mut nrel = sift_tier_release_extents(
                 rel,
                 (*e).part_id,
@@ -277,13 +277,13 @@ unsafe fn commit_partition(
                 nrel,
             );
             if !rel_ext.is_null() {
-                pg_free(rel_ext.cast());
+                pg_free(rel_ext);
             }
         }
         sift_drop_add_tally(res, (&raw const tally));
         sift_ttl_plan_free(plan.cast());
-        pg_free(upd.cast());
-        pg_free(parts.cast());
+        pg_free(upd);
+        pg_free(parts);
     }
 }
 
@@ -323,7 +323,7 @@ pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
                 for j in 0..np.max(0) as usize {
                     flagged |= ((*ps.add(j)).ext_flags & SIFT_PART_EXT_EXPIRED) != 0;
                 }
-                pg_free(ps.cast());
+                pg_free(ps);
             }
             if !skippable || flagged {
                 if !sift_tier_lock_compaction(rel, (*listed).part_id) {
@@ -335,7 +335,7 @@ pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
                             exp += 1;
                         }
                     }
-                    pg_free(ps.cast());
+                    pg_free(ps);
                     res.parts_unsettled += exp;
                 } else {
                     sift_tier_lock_part(rel, (*listed).part_id);
@@ -358,7 +358,7 @@ pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
             let _ = sift_f2_pg_vac_delay_point_try(&mut eb);
         }
         sift_f2d_mcxt_delete(part_cx);
-        pg_free(all.entries.cast());
+        pg_free(all.entries);
         if res.parts_dropped == 0 {
             return res;
         }

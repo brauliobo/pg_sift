@@ -271,9 +271,8 @@ pub unsafe extern "C" fn sift_agg_preagg_find_date_span(
         return false;
     }
     // SAFETY: `preds` holds `npred` entries.
-    let ps = unsafe { slice::from_raw_parts(preds, npred as usize) };
     // SAFETY: `schema` is valid.
-    let cols = unsafe { (*schema).cols };
+    let (ps, cols) = unsafe { (slice::from_raw_parts(preds, npred as usize), (*schema).cols) };
     let mut lo_idx = -1i32;
     let mut hi_idx = -1i32;
     let mut date_leaf = -1i32;

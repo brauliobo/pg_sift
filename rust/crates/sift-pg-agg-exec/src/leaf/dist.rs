@@ -234,7 +234,7 @@ pub(crate) unsafe fn try_call_dist_put(
                 );
             });
         }
-        let mut d: *mut c_void = ptr::null_mut();
+        let mut d = ptr::null_mut();
         crate::group::dist::group_dist_dist_of(g, set, &mut d)?;
         dist_add_raw(d, slot, buf.cast(), len)
     }

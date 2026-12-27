@@ -899,7 +899,7 @@ pub(crate) unsafe fn scan_set_ext_impl(
         if !sift_pg_scan_rel_meta(index, false, &mut meta, err) || err_failed(err) {
             return;
         }
-        let mut ext: *mut SiftColPred = ptr::null_mut();
+        let mut ext = ptr::null_mut();
         let mut next: c_int = 0;
         agg_ext_preds(
             spec,

@@ -111,9 +111,13 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
     }
     let cap = (v.pk_mask as usize) + 1;
     // SAFETY: `pk_used` and `pk_keys` hold `cap` entries.
-    let used = unsafe { slice::from_raw_parts(v.pk_used, cap) };
     // SAFETY: `pk_keys` holds `cap` entries.
-    let keys = unsafe { slice::from_raw_parts(v.pk_keys, cap) };
+    let (used, keys) = unsafe {
+        (
+            slice::from_raw_parts(v.pk_used, cap),
+            slice::from_raw_parts(v.pk_keys, cap),
+        )
+    };
     let mut h = (c_sift_fmix64(pk as u64) as u32) & v.pk_mask;
     while used[h as usize] != 0 {
         if keys[h as usize] == pk {

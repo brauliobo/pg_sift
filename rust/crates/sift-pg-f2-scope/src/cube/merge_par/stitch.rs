@@ -448,7 +448,7 @@ pub(super) unsafe fn rebind_one_cube(
             unsafe { sift_f2a_scope_write(dst, cb.data.cast::<c_void>(), u64::from(out_len), err) };
     }
     // SAFETY: frees temporary buffer.
-    unsafe { pfree(cb.data.cast::<c_void>()) };
+    unsafe { pfree(cb.data) };
     if st.is_ok() {
         *len_out = out_len;
     }
@@ -557,7 +557,7 @@ pub(super) unsafe fn rebind_l2_root(
         }
     }
     // SAFETY: frees temporary buffer.
-    unsafe { pfree(blk.data.cast::<c_void>()) };
+    unsafe { pfree(blk.data) };
     st
 }
 

@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mu
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(vst, &eb) };
 
-    let mut q: *mut SiftQuery = ptr::null_mut();
+    let mut q = ptr::null_mut();
     eb = SiftErrBuf::zeroed();
     // SAFETY: caller guarantees valid `src[..len]`.
     let st = unsafe {
@@ -239,7 +239,7 @@ pub unsafe fn sift_query_parse_any(
         }
     }
 
-    let mut q: *mut SiftQuery = ptr::null_mut();
+    let mut q = ptr::null_mut();
     eb = SiftErrBuf::zeroed();
     // SAFETY: caller guarantees valid arrays.
     let st = unsafe {
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_query_analyze(
     a: *mut RsAnalyzer,
 ) -> *mut SiftQuery {
     let lim = read_bm25_limits();
-    let mut q: *mut SiftQuery = ptr::null_mut();
+    let mut q = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: prepares host snowball/ts stemmer before entering Rust.
     unsafe { sift_bm25_host_analyzer_ts_begin(a.cast::<c_void>()) };
@@ -319,7 +319,7 @@ pub(crate) unsafe extern "C" fn sift_query_weigh(
 /// `q` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char {
-    let mut out: *mut c_char = ptr::null_mut();
+    let mut out = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `q` is valid.
     let st = unsafe {
@@ -368,7 +368,7 @@ pub(crate) unsafe fn sift_query_leaf_dead_prefix(
 /// `a` and `text[..len]` must be valid.
 pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int) -> *mut RsDoc {
     let lim = read_bm25_limits();
-    let mut d: *mut RsDoc = ptr::null_mut();
+    let mut d = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: prepares host snowball/ts stemmer before entering Rust.
     unsafe { sift_bm25_host_analyzer_ts_begin(a.cast::<c_void>()) };

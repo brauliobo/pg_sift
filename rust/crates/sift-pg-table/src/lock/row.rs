@@ -353,7 +353,7 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
             let eff_snap = if !snap.is_null() {
                 snap
             } else {
-                let mut latest: *mut c_void = ptr::null_mut();
+                let mut latest = ptr::null_mut();
                 lrow_latest_snap_try(&mut latest)?;
                 latest
             };

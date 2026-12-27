@@ -516,7 +516,7 @@ pub unsafe fn sift_rs_par_ts_fill(
             v: ptr::null(),
             isnull: ptr::null(),
         }; SIFT_TS_LEAVES_MAX + SIFT_PAR_GROUP_MAX_KEYS];
-        let mut act: *mut u64 = ptr::null_mut();
+        let mut act = ptr::null_mut();
         let mut na: u32 = 0;
         if !sift_agg_pin_slot_cols(
             sl,

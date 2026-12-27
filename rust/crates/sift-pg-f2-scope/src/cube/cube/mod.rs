@@ -364,9 +364,8 @@ pub unsafe fn sift_scube_fold_leaves(dst: *mut SiftScopeCubeAccC, src: *const Si
     if !mm_any(sr.null_leaves) && !mm_any(dr.null_leaves) {
         for m in 0..u32::from(dr.shape.nmeas) {
             // SAFETY: both cubes have full leaf arrays.
-            let dl = unsafe { &mut *dr.leaf.add(m as usize) };
             // SAFETY: `m < nmeas`.
-            let sl = unsafe { &*sr.leaf.add(m as usize) };
+            let (dl, sl) = unsafe { (&mut *dr.leaf.add(m as usize), &*sr.leaf.add(m as usize)) };
             leaf_merge(&dr.shape, m, dl, dr.row_count, sl, sr.row_count);
         }
         return;
@@ -478,7 +477,7 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
         d.unsorted = false;
         if !d.ht.is_null() {
             // SAFETY: frees dim hash table.
-            unsafe { pfree(d.ht.cast::<c_void>()) };
+            unsafe { pfree(d.ht) };
             d.ht = ptr::null_mut();
         }
         d.ht_cap = 0;
@@ -490,7 +489,7 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
     if mm_any(ar.null_leaves) || ar.leaf.is_null() {
         if !ar.leaf.is_null() {
             // SAFETY: frees leaf array.
-            unsafe { pfree(ar.leaf.cast::<c_void>()) };
+            unsafe { pfree(ar.leaf) };
         }
         // SAFETY: re-initializes cube with existing validated shape.
         unsafe {
@@ -534,8 +533,8 @@ pub(crate) unsafe fn sift_scube_free_tables(a: *mut SiftScopeCubeAccC) {
         if !ds.is_null() {
             // SAFETY: frees distinct set and its id array.
             unsafe {
-                pfree((*ds).ids.cast::<c_void>());
-                pfree(ds.cast::<c_void>());
+                pfree((*ds).ids);
+                pfree(ds);
             }
         }
     }
@@ -551,7 +550,7 @@ pub unsafe extern "C" fn sift_scube_free(a: *mut SiftScopeCubeAccC) {
     // SAFETY: releases tables and leaf array.
     unsafe {
         sift_scube_free_tables(a);
-        pfree((*a).leaf.cast::<c_void>());
+        pfree((*a).leaf);
         (*a).leaf = ptr::null_mut();
     }
 }

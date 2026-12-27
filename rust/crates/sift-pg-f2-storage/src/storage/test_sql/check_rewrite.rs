@@ -101,7 +101,7 @@ fn rewrite_dicts_unsorted(
     }
     // SAFETY: `SiftCcPolicy` is POD.
     let pol: SiftCcPolicy = unsafe { zeroed() };
-    let mut blob_ptr: *mut u8 = ptr::null_mut();
+    let mut blob_ptr = ptr::null_mut();
     let mut blob_len = 0usize;
     let mut blob_cap = 0usize;
     let mut used_dict = false;
@@ -192,7 +192,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
             Some((ptr, len)) => {
                 // SAFETY: copy section bytes and free PG buffer.
                 let v = unsafe { slice::from_raw_parts(ptr, len as usize) }.to_vec();
-                unsafe { pg_free(ptr.cast()) };
+                unsafe { pg_free(ptr) };
                 v
             }
             None => Vec::new(),
@@ -312,7 +312,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                 7 => {
                     let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
                     // SAFETY: free unused record buffer.
-                    unsafe { pg_free(rec.cast()) };
+                    unsafe { pg_free(rec) };
                     let coff = gd.data_off as usize
                         + size_of::<CGranuleHeader>()
                         + ((col + 1) as usize) * size_of::<CChunkRef>();
@@ -349,7 +349,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                 ptr::write_unaligned(rec.byte_add(coff).cast::<CChunkRef>(), cref);
                 let hlen = size_of::<CGranuleHeader>() + nc * size_of::<CChunkRef>();
                 let c = crc32c(slice::from_raw_parts(rec.cast::<u8>(), hlen));
-                pg_free(rec.cast());
+                pg_free(rec);
                 c
             };
             let crc_off = offset_of!(CGranuleDesc, crc32c);

@@ -130,16 +130,7 @@ pub unsafe fn sift_rs_conn_keyset_load(
     let mut eb = SiftErrBuf::zeroed();
     crate::guard::host_try(|eb| {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_scan_keys`.
-        unsafe {
-            sift_r3_conn_scan_keys(
-                parent,
-                key,
-                snap,
-                count_key_cb,
-                (&mut st as *mut KeyStats).cast(),
-                eb,
-            )
-        }
+        unsafe { sift_r3_conn_scan_keys(parent, key, snap, count_key_cb, (&raw mut st).cast(), eb) }
     })?;
     let range = if st.rows == 0 {
         0
@@ -170,14 +161,7 @@ pub unsafe fn sift_rs_conn_keyset_load(
         crate::guard::host_try(|eb| {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_scan_keys`.
             unsafe {
-                sift_r3_conn_scan_keys(
-                    parent,
-                    key,
-                    snap,
-                    set_bit_cb,
-                    (&mut df as *mut DenseFill).cast(),
-                    eb,
-                )
+                sift_r3_conn_scan_keys(parent, key, snap, set_bit_cb, (&raw mut df).cast(), eb)
             }
         })?;
         KeySetData::Dense {

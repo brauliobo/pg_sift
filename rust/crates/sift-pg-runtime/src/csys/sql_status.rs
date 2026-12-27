@@ -124,7 +124,7 @@ fn fill_heap_bytes(
     if c.heap == c.relid {
         return SiftStatus::Ok;
     }
-    let mut heap: *mut HostRel = ptr::null_mut();
+    let mut heap = ptr::null_mut();
     let mut busy = false;
     // SAFETY: attempts conditional open of heap relation inside `SIFT_HOST_TRY`.
     let st = unsafe { sift_sql_host_try_open_listed(c.heap, &mut heap, &mut busy, err) };
@@ -283,9 +283,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_one(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides valid pointers.
-    let c = unsafe { &*cand };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let row = unsafe { &mut *row };
+    let (c, row) = unsafe { (&*cand, &mut *row) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out_emit = false };
 
@@ -311,8 +309,8 @@ pub(crate) unsafe extern "C" fn sift_rs_status_one(
     }
 
     let derived = api_am_is_derived(c.am);
-    let mut heap: *mut HostRel = ptr::null_mut();
-    let mut base: *mut HostRel = ptr::null_mut();
+    let mut heap = ptr::null_mut();
+    let mut base = ptr::null_mut();
     let mut busy = false;
 
     if derived {
@@ -383,8 +381,8 @@ pub(crate) unsafe extern "C" fn sift_rs_status_one(
 
     let mut compat = false;
     let mut index_quar = false;
-    let mut quar_reason: *const c_char = ptr::null();
-    let mut inspect_note: *const c_char = ptr::null();
+    let mut quar_reason = ptr::null();
+    let mut inspect_note = ptr::null();
     let mut is_scope_journal = false;
     // SAFETY: peeks format, resolves inspect ops, quarantine status, and scope journal flag.
     let mut st = unsafe {
@@ -506,9 +504,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_row_unreadable(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides valid pointers.
-    let row = unsafe { &mut *row };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let c = unsafe { &*cand };
+    let (row, c) = unsafe { (&mut *row, &*cand) };
     try_status!(row_begin(row, c, err));
     try_status!(put_text_checked(row, ST_STATE, c"invalid".as_ptr(), err));
     // SAFETY: `msg` is a valid C string (or null).
@@ -533,7 +529,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_run(
     rsi: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cands_ptr: *mut CStatusCandidate = ptr::null_mut();
+    let mut cands_ptr = ptr::null_mut();
     let mut ncands = 0usize;
     // SAFETY: collects candidate relations from `pg_class` / syscache inside `SIFT_HOST_TRY`.
     try_status!(unsafe {
@@ -549,7 +545,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_run(
         Vec::new()
     };
 
-    let mut scratch: *mut c_void = ptr::null_mut();
+    let mut scratch = ptr::null_mut();
     // SAFETY: creates scratch MemoryContext inside `SIFT_HOST_TRY`.
     try_status!(unsafe {
         sift_sql_host_scratch_create(c"sift status".as_ptr(), &mut scratch, err)
@@ -567,7 +563,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_run(
         }
         if !c.valid {
             if active_builds.is_none() {
-                let mut oids_ptr: *mut u32 = ptr::null_mut();
+                let mut oids_ptr = ptr::null_mut();
                 let mut noids = 0usize;
                 // SAFETY: scans backend progress/locks for active index builds inside `SIFT_HOST_TRY`.
                 let st =
@@ -636,7 +632,7 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_lag(
         *out_datum = 0;
         *out_isnull = true;
     }
-    let mut cands_ptr: *mut CStatusCandidate = ptr::null_mut();
+    let mut cands_ptr = ptr::null_mut();
     let mut ncands = 0usize;
     // SAFETY: resolves single candidate via syscache.
     let st = unsafe {
@@ -653,7 +649,7 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_lag(
         return SiftStatus::Ok;
     }
 
-    let mut scratch: *mut c_void = ptr::null_mut();
+    let mut scratch = ptr::null_mut();
     // SAFETY: creates scratch MemoryContext.
     try_status!(unsafe {
         sift_sql_host_scratch_create(c"sift derived health".as_ptr(), &mut scratch, err)
@@ -699,7 +695,7 @@ fn inspect_rel_flag(
     if st != SiftStatus::Ok || !may {
         return st;
     }
-    let mut rel: *mut HostRel = ptr::null_mut();
+    let mut rel = ptr::null_mut();
     let mut busy = false;
     // SAFETY: conditionally opens relation.
     let st = unsafe { sift_sql_host_try_open_listed(relid, &mut rel, &mut busy, err) };

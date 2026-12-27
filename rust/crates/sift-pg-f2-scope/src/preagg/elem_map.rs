@@ -37,9 +37,8 @@ pub unsafe fn sift_pag_plan_derived(
     row_card: *const u8,
 ) -> bool {
     // SAFETY: `rows` and `plan` are valid.
-    let r = unsafe { &*rows };
     // SAFETY: `plan` is valid and writable.
-    let pl = unsafe { &mut *plan };
+    let (r, pl) = unsafe { (&*rows, &mut *plan) };
     let first = r.ncols - nout;
     // SAFETY: `first < r.ncols`.
     let group1 = unsafe { (*r.cols.add(first as usize)).group1 };
@@ -99,9 +98,8 @@ pub unsafe fn sift_pag_plan_derived(
         for c in 0..(first.max(0) as usize) {
             let ci_i = c as c_int;
             // SAFETY: `c < first`.
-            let rc = unsafe { *row_card.add(c) };
             // SAFETY: `c < r.ncols`.
-            let col = unsafe { &*r.cols.add(c) };
+            let (rc, col) = unsafe { (*row_card.add(c), &*r.cols.add(c)) };
             if ci_i == fk
                 || ci_i == month
                 || rc == 0
@@ -407,9 +405,8 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
     ndist: c_int,
 ) {
     // SAFETY: `rows` and `plan` are valid.
-    let r = unsafe { &*rows };
     // SAFETY: `plan` is valid and writable.
-    let pl = unsafe { &mut *plan };
+    let (r, pl) = unsafe { (&*rows, &mut *plan) };
     let rf = row_first.max(0) as usize;
     let rl = row_last.max(0) as usize;
     let rank_s = if rank.is_null() {
@@ -420,9 +417,13 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
     };
     let ncu = ncand.max(0) as usize;
     // SAFETY: caller guarantees `cand_dims` holds `ncu` readable elements when non-null.
-    let cdims = unsafe { crate::guard::opt_slice(cand_dims, ncu) };
     // SAFETY: caller guarantees `cand_kinds` holds `ncu` readable elements when non-null.
-    let ckinds = unsafe { crate::guard::opt_slice(cand_kinds, ncu) };
+    let (cdims, ckinds) = unsafe {
+        (
+            crate::guard::opt_slice(cand_dims, ncu),
+            crate::guard::opt_slice(cand_kinds, ncu),
+        )
+    };
     let dist_s = if ndist <= 0 || dist.is_null() {
         &[]
     } else {

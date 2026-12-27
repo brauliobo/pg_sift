@@ -557,10 +557,10 @@ pub unsafe fn staged_stub(slot: *mut c_void, tid: u64) {
 pub unsafe fn mx_free(s: *mut CSiftMxMembers) {
     let m = unsafe { &mut *s };
     if !m.members.is_null() {
-        unsafe { sift_host_free(m.members.cast()) };
+        unsafe { sift_host_free(m.members) };
     }
     if !m.running.is_null() {
-        unsafe { sift_host_free(m.running.cast()) };
+        unsafe { sift_host_free(m.running) };
     }
     *m = unsafe { core::mem::zeroed() };
 }

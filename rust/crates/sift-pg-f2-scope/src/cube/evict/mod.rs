@@ -650,7 +650,7 @@ unsafe fn read_spill_subblock(
     let mut ok = false;
     let st = decode(bytes, &mut ok);
     // SAFETY: frees owned view buffer if allocated.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     crate::try_status!(st);
     if !ok {
         return set_err(err, SiftStatus::ErrInvariant, err_msg);

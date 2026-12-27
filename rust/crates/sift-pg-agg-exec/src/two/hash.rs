@@ -568,13 +568,13 @@ pub unsafe fn sift_two_hash_close(h_ptr: *mut CTwoHash) {
             sift_spill_free(h.cell_spill);
         }
         if !h.buf.is_null() {
-            sift_host_free(h.buf.cast());
+            sift_host_free(h.buf);
         }
         if !h.cell_buf.is_null() {
-            sift_host_free(h.cell_buf.cast());
+            sift_host_free(h.cell_buf);
         }
         if !h.record.is_null() {
-            sift_host_free(h.record.cast());
+            sift_host_free(h.record);
         }
         sift_r3_th_close_pg(h_ptr);
     }

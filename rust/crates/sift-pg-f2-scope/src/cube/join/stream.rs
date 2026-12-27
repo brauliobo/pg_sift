@@ -234,14 +234,14 @@ unsafe fn coalesce_run(
             out.block_len = blk.len as u32;
         } else {
             // SAFETY: frees buffer on failure.
-            unsafe { pfree(blk.data.cast::<c_void>()) };
+            unsafe { pfree(blk.data) };
         }
     }
 
     // SAFETY: frees temporary buffers & accumulators.
     unsafe {
-        pfree(cmembers.cast::<c_void>());
-        pfree(cbloom.cast::<c_void>());
+        pfree(cmembers);
+        pfree(cbloom);
         key_excl_free(&mut c_excl);
         sift_scube_free(c_all.as_mut_ptr());
         sift_smonth_free(c_months.as_mut_ptr());
@@ -572,7 +572,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         }
         if !nr.block.is_null() && (!patched || nr.block != cur.blk) {
             // SAFETY: frees temporary rewritten/coalesced block.
-            unsafe { pfree(nr.block.cast_mut().cast::<c_void>()) };
+            unsafe { pfree(nr.block.cast_mut()) };
         }
         out_nnodes += 1;
         members += u64::from(nr.node.member_count);
@@ -637,7 +637,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 // SAFETY: frees `rec.l2_days`.
                 unsafe {
                     sift_sday_free(rec.l2_days);
-                    pfree(rec.l2_days.cast::<c_void>());
+                    pfree(rec.l2_days);
                 }
                 rec.l2_days = ptr::null_mut();
             }
@@ -674,7 +674,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 }
             } else {
                 // SAFETY: frees buffer on failure.
-                unsafe { pfree(l2.data.cast::<c_void>()) };
+                unsafe { pfree(l2.data) };
             }
         }
         if status.is_ok() {

@@ -419,9 +419,8 @@ pub unsafe fn sift_rs_cseg_dict_tsig_check(
         return Ok(());
     }
     // SAFETY: `l` is valid and properly aligned per caller contract.
-    let lr = unsafe { &*l };
     // SAFETY: `seg` is valid and non-null per caller contract.
-    let fmt = unsafe { (*seg).entry.format };
+    let (lr, fmt) = unsafe { (&*l, (*seg).entry.format) };
     if fmt < SIFT_COL_FORMAT_TSIG {
         return Err(seg_corrupt(format!(
             "The dictionary of leaf {col} has trigram signatures in a segment of column format 1.{fmt}."

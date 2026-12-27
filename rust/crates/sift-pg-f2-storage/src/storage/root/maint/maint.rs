@@ -68,18 +68,18 @@ unsafe fn read_granule_hdr_buf(
     let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * CHUNK_REF_BYTES;
     if ng == 0 {
         if !gdir.is_null() {
-            unsafe { sift_host_free(gdir.cast()) };
+            unsafe { sift_host_free(gdir) };
         }
         return Ok(None);
     }
     let gslice = unsafe { opt_slice(gdir, ng as usize) };
     let ranges = match plan_granule_hdr_ranges_gdir(gslice, has_sec, sec_off, sec_len, hdrlen) {
         Ok(rs) => {
-            unsafe { sift_host_free(gdir.cast()) };
+            unsafe { sift_host_free(gdir) };
             rs
         }
         Err(bad_g) => {
-            unsafe { sift_host_free(gdir.cast()) };
+            unsafe { sift_host_free(gdir) };
             let st = unsafe {
                 sift_f2s3_maint_seg_corrupt_try(index.cast(), part_gen, bad_g, true, &mut eb)
             };
@@ -261,7 +261,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
             Ok(())
         })
     };
-    unsafe { sift_host_free(ents.cast()) };
+    unsafe { sift_host_free(ents) };
     walk_res?;
     let st = unsafe {
         sift_f2s3_maint_leaves_emit_close_try(fcinfo, index, lc.as_ptr(), ncols, &mut eb)

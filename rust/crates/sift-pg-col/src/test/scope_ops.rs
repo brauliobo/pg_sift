@@ -155,7 +155,7 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
             let hoid = unsafe { sift_cpg_rel_indrelid(idx.cast()) };
             unsafe { pg_leaf!(sift_cpg_table_open, hoid, ACCESS_SHARE, &mut heap) }?;
             let kname = cstr_arg(fcinfo, 1)?;
-            let mut mc_p4: *mut c_void = ptr::null_mut();
+            let mut mc_p4 = ptr::null_mut();
             let mut mc_u0: u64 = 0;
             let mr = unsafe {
                 pg_leaf!(
@@ -250,7 +250,7 @@ fn run_tomb_ops(
                         if u16::from(t.kind) == 6 {
                             let slots = unsafe {
                                 crate::host::f1::sift_dv_slots_of(
-                                    (&all[i] as *const SiftTombC).cast(),
+                                    (&raw const all[i]).cast(),
                                     (n - i) as u32,
                                 )
                             } as usize;
@@ -571,10 +571,7 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
     kv: *const *mut crate::host::types::agg::CSiftVec,
     av: *const *mut crate::host::types::agg::CSiftVec,
 ) {
-    let p = unsafe { &mut *arg.cast::<ParParticipantC>() };
-    let bs = unsafe { &*bs };
-    let k = unsafe { &**kv };
-    let a1 = unsafe { *av.add(1) };
+    let (p, bs, k, a1) = unsafe { (&mut *arg.cast::<ParParticipantC>(), &*bs, &**kv, *av.add(1)) };
     p.batches += 1;
     for r in 0..usize::from(bs.n_raw) {
         if !bs.all_active && ((bs.mask[r >> 6] >> (r & 63)) & 1) == 0 {

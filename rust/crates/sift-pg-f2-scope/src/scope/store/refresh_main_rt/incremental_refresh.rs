@@ -117,7 +117,7 @@ pub(super) unsafe fn refresh_incremental(
             &mut journal_lagged,
         )
     } {
-        let mut ckpt_reason: *const c_char = ptr::null();
+        let mut ckpt_reason = ptr::null();
         let mn = unsafe { (*mr).n.max(0) as usize };
         let mut ebytes = vec![0u64; mn.max(1)];
         for k in 0..mn {
@@ -127,7 +127,7 @@ pub(super) unsafe fn refresh_incremental(
             unsafe { sift_rs_f2b_refresh_rebuild_steps(ebytes.as_ptr(), mn as u32, cap) };
         if !unsafe {
             sift_f2s_checkpoint_diff_pairs(
-                (storage as *const CScopeStorageFull).cast(),
+                core::ptr::from_ref(storage).cast(),
                 heap,
                 store.cast(),
                 (&raw mut cfg).cast(),
@@ -248,7 +248,7 @@ pub(super) unsafe fn refresh_incremental(
             }
             if unsafe {
                 sift_f2s_lineage_try_handoff(
-                    (storage as *const CScopeStorageFull).cast(),
+                    core::ptr::from_ref(storage).cast(),
                     rel.cast(),
                     &handoff_old,
                     (&raw const diff).cast(),
@@ -453,7 +453,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
     };
     let mut old: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let (mut partial, mut held) = (false, false);
-    let mut fallback_reason: *const c_char = ptr::null();
+    let mut fallback_reason = ptr::null();
     let mode = if !building
         && unsafe {
             sift_pg_w6a_maint_step_active()
@@ -617,7 +617,7 @@ unsafe extern "C" fn refresh_stale_for_test(
 }
 
 pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBuilderFn) -> i32 {
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     unsafe { pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb)) };
     let nscope = unsafe { sift_f2s_nscopes(store) };
     if nscope == 0 {
@@ -626,7 +626,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
     let heap = if unsafe { sift_pg_store_is_table(store) } {
         rel
     } else {
-        let mut h: *mut sift_abi::HostRel = ptr::null_mut();
+        let mut h = ptr::null_mut();
         unsafe {
             pg_rs_call(rel, |eb| {
                 sift_pg_w6b_table_open_fact_nowait(rel, &mut h, eb)
@@ -710,7 +710,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                     }
                 }
                 if !expect_all.is_null() {
-                    unsafe { sift_host_free(expect_all.cast()) };
+                    unsafe { sift_host_free(expect_all) };
                 }
             }
         }
@@ -731,7 +731,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             unsafe {
                 sift_f2s_bridge_build_end(bridge_pin, false);
                 if !mr.entries.is_null() {
-                    sift_host_free(mr.entries.cast_mut().cast());
+                    sift_host_free(mr.entries.cast_mut());
                 }
                 pg_rs_call(rel, |eb| sift_pg_w6b_maint_request_refresh(rel, eb));
             }
@@ -759,7 +759,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
         unsafe {
             sift_f2s_bridge_build_end(bridge_pin, false);
             if !mr.entries.is_null() {
-                sift_host_free(mr.entries.cast_mut().cast());
+                sift_host_free(mr.entries.cast_mut());
             }
         }
         if applied {

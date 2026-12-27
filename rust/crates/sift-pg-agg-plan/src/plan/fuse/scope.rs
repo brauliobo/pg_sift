@@ -549,7 +549,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
         let narms = unsafe { (*c).narms };
         if narms == 1 {
             // SAFETY: `c` was allocated in PG MemoryContext.
-            unsafe { sift_host_free(c.cast()) };
+            unsafe { sift_host_free(c) };
             return Ok(());
         }
         let mut eb2 = sift_abi::SiftErrBuf::zeroed();
@@ -607,7 +607,7 @@ pub unsafe extern "C" fn sift_agg_fuse_keep(
             }
         }
         if n == 0 {
-            sift_host_free(c.cast());
+            sift_host_free(c);
             false
         } else {
             (*c).narms = n as c_int;

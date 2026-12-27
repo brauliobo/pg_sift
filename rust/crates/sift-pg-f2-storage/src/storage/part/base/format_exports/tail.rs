@@ -311,7 +311,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         unsafe {
             sift_r3_mcxt_switch(cx);
             sift_r3_pf_bulk_abort(bw, run, holdoff);
-            scope_free(ext.cast());
+            scope_free(ext);
         }
         return Err(e);
     }
@@ -454,8 +454,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(dummy.cast()) };
+            unsafe { scope_free(dummy) };
         }
         let made = scope_alloc(
             ((1 + nlist + nto) as usize) * core::mem::size_of::<CExtent>(),
@@ -487,7 +486,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        scope_free(ext.cast());
+        scope_free(ext);
         *out = mv;
     }
     Ok(())

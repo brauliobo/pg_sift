@@ -285,14 +285,13 @@ pub unsafe fn row_pack_check_rs(
             sift_pg_base::pg::check_interrupts()?;
             let bnrows = (*b).nrows;
             for r in 0..bnrows {
-                let row_p: *mut SiftRowPackRowC =
-                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        sift_rs_row_pack_row(b, r, output, eb)
-                    })?;
-                sift_host_free(row_p.cast());
+                let row_p = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    sift_rs_row_pack_row(b, r, output, eb)
+                })?;
+                sift_host_free(row_p);
             }
             seen += u64::from(bnrows);
-            sift_host_free(b.cast());
+            sift_host_free(b);
         }
         if seen != nrows {
             return Err(SiftError::CorruptData {

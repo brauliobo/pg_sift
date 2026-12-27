@@ -95,15 +95,14 @@ pub(super) fn refresh(
             if j == now.len() || now[j].bloom != o.bloom {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
-                    scope_free(o.bloom.cast());
+                    scope_free(o.bloom);
                     if !o.tags.is_null() {
-                        scope_free(o.tags.cast());
+                        scope_free(o.tags);
                     }
                 }
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(f.covered.cast()) };
+        unsafe { scope_free(f.covered) };
     }
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -187,10 +186,7 @@ pub(super) fn narrowed(
     }
     for (i, &cnt) in counts.iter().enumerate().take(np) {
         if cnt > 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let list = unsafe { &mut *partlists.add(i) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rest = unsafe { &*f.rest_partlists.add(i) };
+            let (list, rest) = unsafe { (&mut *partlists.add(i), &*f.rest_partlists.add(i)) };
             let total = (list.nparts as usize) + cnt;
             // SAFETY: allocates `CPartDesc` array in `cx`.
             let arr: *mut CPartDesc =
@@ -276,10 +272,7 @@ pub(super) fn candidate_parts(
             (*plan_tails_mut(slice)).add((probe.first as usize) * SIZEOF_PART_TAIL_VIEW);
     }
     for i in 0..count {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let src = unsafe { &*parts.add((probe.first as usize) + i) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let dst = unsafe { &mut *lists.add(i) };
+        let (src, dst) = unsafe { (&*parts.add((probe.first as usize) + i), &mut *lists.add(i)) };
         *dst = *src;
         dst.nparts = 0;
         for j in 0..src.nparts as usize {

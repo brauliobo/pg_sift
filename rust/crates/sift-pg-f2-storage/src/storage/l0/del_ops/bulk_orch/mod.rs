@@ -115,7 +115,7 @@ pub(super) unsafe fn route_check(
                 part_id,
                 key_lo,
                 key_hi,
-                (out_entry as *mut CSiftPartitionEntry).cast(),
+                core::ptr::from_mut(out_entry).cast(),
                 &mut ok,
                 &mut eb,
             )
@@ -140,7 +140,7 @@ pub(super) unsafe fn del_entry_tail(
                 rel,
                 part_id,
                 key_lo,
-                (e as *mut CSiftPartitionEntry).cast::<CPartitionEntryBuf>(),
+                core::ptr::from_mut(e).cast::<CPartitionEntryBuf>(),
                 &mut found,
                 &mut eb,
             )
@@ -154,7 +154,7 @@ pub(super) unsafe fn del_entry_tail(
         unsafe {
             sift_r3_del_part_tail_read_try(
                 rel,
-                (e as *const CSiftPartitionEntry).cast::<CPartitionEntryBuf>(),
+                core::ptr::from_ref(e).cast::<CPartitionEntryBuf>(),
                 tv,
                 &mut eb,
             )

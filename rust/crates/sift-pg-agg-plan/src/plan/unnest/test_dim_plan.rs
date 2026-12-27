@@ -448,7 +448,7 @@ fn run_res_mutator(n: *mut c_void, c: &mut TestResCtx) -> Result<*mut c_void, Si
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `res_mutator_cb` uses `SIFT_HOST_TRY` leaves.
-    let out = unsafe { res_mutator_cb(n, (c as *mut TestResCtx).cast(), &mut st, &mut eb) };
+    let out = unsafe { res_mutator_cb(n, core::ptr::from_mut(c).cast(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
@@ -621,7 +621,7 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut c_void, sh: *con
                     if !ok {
                         break;
                     }
-                    let mut td_ptr: *const c_void = ptr::null();
+                    let mut td_ptr = ptr::null();
                     let mut tqp: *mut *mut c_void = ptr::null_mut();
                     if !unnest_test_info_inner(
                         p,

@@ -223,9 +223,8 @@ pub(crate) unsafe fn sift_rs_tier_cache_prime(
     let (cache, host) = unsafe { (&mut *c, host_mut(c)) };
     let count_in = n.max(0) as usize;
     // SAFETY: `keys` holds `count_in` readable pointers.
-    let kslice = unsafe { opt_slice(keys, count_in) };
     // SAFETY: `refs` holds `count_in` readable entries.
-    let rslice = unsafe { opt_slice(refs, count_in) };
+    let (kslice, rslice) = unsafe { (opt_slice(keys, count_in), opt_slice(refs, count_in)) };
 
     let mut items: Vec<(usize, u32, u64, u32)> = Vec::new();
     let mut total_bytes = 0u64;

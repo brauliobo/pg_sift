@@ -23,9 +23,8 @@ use crate::runs::runs_api::{
     runs_open_and_begin, runs_run_release, runs_spool_export,
 };
 use crate::runs::{
-    CMergeOut, CRunIO, CRunReader, CSiftRun, CSiftTermCut, sift_rs_r3_runs_cuts,
-    sift_rs_r3_runs_merge_docs, sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_open_readers,
-    sift_rs_r3_runs_seek_range,
+    CMergeOut, CRunIO, CSiftRun, CSiftTermCut, sift_rs_r3_runs_cuts, sift_rs_r3_runs_merge_docs,
+    sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_open_readers, sift_rs_r3_runs_seek_range,
 };
 use crate::seg_abi::CSiftScoreRef;
 use crate::writer::CSiftSegmentWriter;
@@ -41,7 +40,7 @@ unsafe fn open_samples(
     // SAFETY: prepares sample trailer stream in `io`.
     unsafe {
         let _ = plan;
-        let mut sp: *mut c_void = ptr::null_mut();
+        let mut sp = ptr::null_mut();
         crate::try_status!(run_open_read_status(run, &mut sp, eb));
         (*io).buf = win;
         (*io).cap = 2048;
@@ -88,10 +87,10 @@ pub unsafe fn sift_runs_cuts(
     // SAFETY: chooses balanced term cuts inside a temporary context.
     let (res, ncuts) = unsafe {
         host_in_temp_mcxt(c"sift run cuts", false, |cxt, _e| {
-            let mut ios_raw: *mut c_void = ptr::null_mut();
-            let mut wins_raw: *mut c_void = ptr::null_mut();
-            let mut pool: *mut c_void = ptr::null_mut();
-            let mut offsets: *mut c_void = ptr::null_mut();
+            let mut ios_raw = ptr::null_mut();
+            let mut wins_raw = ptr::null_mut();
+            let mut pool = ptr::null_mut();
+            let mut offsets = ptr::null_mut();
             let mut ncuts: c_int = 0;
             let mut live: c_int = 0;
             let mut samples: u64 = 0;
@@ -261,7 +260,7 @@ pub unsafe fn sift_runs_write_range(
         host_in_temp_mcxt(c"sift run range", false, |_cxt, _e| {
             let mut positions = false;
             let mut ndocs: u64 = 0;
-            let mut rd: *mut CRunReader = ptr::null_mut();
+            let mut rd = ptr::null_mut();
             let st = (|| -> SiftStatus {
                 crate::try_status!(sift_rs_r3_runs_open_readers(
                     runs,

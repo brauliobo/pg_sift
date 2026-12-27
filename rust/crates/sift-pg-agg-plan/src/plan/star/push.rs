@@ -314,9 +314,7 @@ pub unsafe fn sift_star_dim_range(
     // SAFETY: `dim_ptr` is valid and `r < dim.nrng`.
     let dim = unsafe { &*dim_ptr };
     // SAFETY: `r < dim.nrng`.
-    let lo = unsafe { *dim.rng_lo.add(r as usize) };
-    // SAFETY: `r < dim.nrng`.
-    let hi = unsafe { *dim.rng_hi.add(r as usize) };
+    let (lo, hi) = unsafe { (*dim.rng_lo.add(r as usize), *dim.rng_hi.add(r as usize)) };
     let Some((clo, chi)) = star_closed_period_range(lo, hi, dim.shape.lo_inc, dim.shape.hi_inc)
     else {
         return false;
@@ -337,9 +335,7 @@ unsafe fn period_push(d: &CSiftStarDim) -> CSiftStarPush {
     let mut ranges: Vec<(i64, i64)> = Vec::new();
     for i in 0..d.nrng {
         // SAFETY: `i < d.nrng`.
-        let rlo = unsafe { *d.rng_lo.add(i as usize) };
-        // SAFETY: `i < d.nrng`.
-        let rhi = unsafe { *d.rng_hi.add(i as usize) };
+        let (rlo, rhi) = unsafe { (*d.rng_lo.add(i as usize), *d.rng_hi.add(i as usize)) };
         let Some((lo, hi)) = star_closed_period_range(rlo, rhi, d.shape.lo_inc, d.shape.hi_inc)
         else {
             continue;

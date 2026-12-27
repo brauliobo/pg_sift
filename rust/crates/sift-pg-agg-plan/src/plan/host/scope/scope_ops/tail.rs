@@ -142,10 +142,7 @@ pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     fsp,
                     [
                         (FD_SIFTAGGSPEC_NPARTS, 1),
-                        (
-                            FD_SIFTAGGSPEC_PART_IS_TABLE,
-                            p2u((&mut it_flag as *mut bool).cast()),
-                        ),
+                        (FD_SIFTAGGSPEC_PART_IS_TABLE, p2u((&raw mut it_flag).cast())),
                         (FD_SIFTAGGSPEC_PART_NCOLS, ma),
                         (FD_SIFTAGGSPEC_PART_ATTNO, ta),
                     ],
@@ -179,7 +176,7 @@ pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sift_agg_agg_kind,
                 bool_ptr_ptr,
                 p2u(ar),
-                p2u((&mut k as *mut u32).cast())
+                p2u((&raw mut k).cast())
             )?;
             a.u[1] = u64::from(k);
             Ok(true)

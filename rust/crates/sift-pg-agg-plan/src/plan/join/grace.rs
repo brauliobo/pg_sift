@@ -342,16 +342,16 @@ impl GjTab {
             // SAFETY: `c` is a live host allocation.
             let next = unsafe { (*c).next };
             // SAFETY: frees chunk.
-            unsafe { sift_host_free(c.cast()) };
+            unsafe { sift_host_free(c) };
             c = next;
         }
         if !self.rows.is_null() {
             // SAFETY: frees rows array.
-            unsafe { sift_host_free(self.rows.cast()) };
+            unsafe { sift_host_free(self.rows) };
         }
         if !self.head.is_null() {
             // SAFETY: frees head array.
-            unsafe { sift_host_free(self.head.cast()) };
+            unsafe { sift_host_free(self.head) };
         }
         *self = Self::default();
     }
@@ -373,7 +373,7 @@ impl GjTab {
     ) -> SiftStatus {
         if !self.head.is_null() {
             // SAFETY: frees old head table.
-            unsafe { sift_host_free(self.head.cast()) };
+            unsafe { sift_host_free(self.head) };
             self.head = ptr::null_mut();
             self.hcap = 0;
         }
@@ -389,7 +389,7 @@ impl GjTab {
                 let st = check_interrupt(err);
                 if st != SiftStatus::Ok {
                     // SAFETY: frees partial head table.
-                    unsafe { sift_host_free(h.cast()) };
+                    unsafe { sift_host_free(h) };
                     return st;
                 }
             }
@@ -492,7 +492,7 @@ impl GjScan {
     pub unsafe fn free(&mut self) {
         if !self.buf.is_null() {
             // SAFETY: frees scan buffer.
-            unsafe { sift_host_free(self.buf.cast()) };
+            unsafe { sift_host_free(self.buf) };
             self.buf = ptr::null_mut();
         }
         self.cap = 0;

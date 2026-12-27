@@ -40,7 +40,7 @@ pub(super) unsafe fn link_covered_rows(
     }
     let r = summary_ref(root);
     let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
-    let mut plan: *const CPlanSnapshot = ptr::null();
+    let mut plan = ptr::null();
     unsafe {
         super::super::cow_api::sift_f2_scope_open_ref(
             index,
@@ -69,8 +69,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     info: *const c_void,
     cap: u64,
 ) -> i32 {
-    let base = unsafe { &*base_ptr };
-    let build = unsafe { &mut *build_ptr };
+    let (base, build) = unsafe { (&*base_ptr, &mut *build_ptr) };
     let storage = CScopeStorageFull {
         base: base.rel.cast(),
         summaries: index.cast(),
@@ -234,7 +233,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     }
     if result == SIFT_SCOPE_REFRESH_REBUILD {
         let saved_state = build.am_state;
-        let mut slice_cx: *mut c_void = ptr::null_mut();
+        let mut slice_cx = ptr::null_mut();
         let mut partial_build = false;
         let mut slice_nparts = 0u32;
         let mut total_parts = 0u32;
@@ -417,8 +416,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
     build_ptr: *mut CDerivedBuild,
     superseded: *mut SiftPartDesc,
 ) -> bool {
-    let base = unsafe { &*base_ptr };
-    let build = unsafe { &mut *build_ptr };
+    let (base, build) = unsafe { (&*base_ptr, &mut *build_ptr) };
     if base.rel.is_null() || build.ledger.n == 0 || build.ledger.records.is_null() {
         return false;
     }
@@ -428,7 +426,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
     }
     let mut root = unsafe { *build.ledger.records };
     let before = root.part;
-    let mut plan: *const CPlanSnapshot = ptr::null();
+    let mut plan = ptr::null();
     unsafe {
         pg_rs_call(base.rel, |eb| {
             sift_pg_w4_plan_cache_get(base.rel, &mut plan, eb)
@@ -572,8 +570,8 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
             false,
         )
     };
-    let mut old_p: *mut c_void = ptr::null_mut();
-    let mut new_p: *mut c_void = ptr::null_mut();
+    let mut old_p = ptr::null_mut();
+    let mut new_p = ptr::null_mut();
     let mut old_dj = CScopeDeltaJournalHdr::default();
     let mut new_dj = CScopeDeltaJournalHdr::default();
     let open_part = |blk: u32, gen_id: u64, dst: &mut *mut c_void| {
@@ -708,7 +706,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                 unsafe { *new_blks.add(i) = (*spans.add(i)).header_blk };
             }
         }
-        let mut drop_refs: *mut CCowBlockRef = ptr::null_mut();
+        let mut drop_refs = ptr::null_mut();
         let mut ndrop = 0u32;
         unsafe {
             crate::pg_result(index, || {
@@ -728,13 +726,13 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                 });
             }
             if !drop_refs.is_null() {
-                sift_host_free(drop_refs.cast());
+                sift_host_free(drop_refs);
             }
             if !old_refs.is_null() {
-                sift_host_free(old_refs.cast());
+                sift_host_free(old_refs);
             }
             if !new_blks.is_null() {
-                sift_host_free(new_blks.cast());
+                sift_host_free(new_blks);
             }
         }
     }

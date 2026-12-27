@@ -150,8 +150,7 @@ unsafe fn key_raw_bytes(
         // SAFETY: `v.dict` is a valid `CSiftGranuleDict`.
         let d = unsafe { &*v.dict.cast::<CSiftGranuleDict>() };
         let c = unsafe { *v.data.cast::<u32>().add(idx) } as usize;
-        let o0 = unsafe { *d.off.add(c) };
-        let o1 = unsafe { *d.off.add(c + 1) };
+        let (o0, o1) = unsafe { (*d.off.add(c), *d.off.add(c + 1)) };
         return Some((unsafe { d.bytes.cast::<u8>().add(o0 as usize) }, o1 - o0));
     }
     let sz = vec_cell_size(v.r#type);

@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_agg_rows_put(
             let st = sift_rs_topk_run_wants(
                 r.run,
                 sift_r3_rows_datum_value_fn(),
-                (&mut c as *mut DatumCand).cast(),
+                (&raw mut c).cast(),
                 &mut wants,
                 err,
             );
@@ -462,7 +462,7 @@ pub unsafe fn sift_rs_agg_rows_update(
                     let st = sift_rs_topk_run_wants_compare(
                         r.run,
                         cmp_fn,
-                        (&mut c as *mut RowCand).cast(),
+                        (&raw mut c).cast(),
                         &mut wants,
                         err,
                     );
@@ -587,7 +587,7 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
                 st = sift_rs_topk_run_wants(
                     r.run,
                     sift_r3_rows_datum_value_fn(),
-                    (&mut c as *mut DatumCand).cast(),
+                    (&raw mut c).cast(),
                     &mut keep,
                     err,
                 );

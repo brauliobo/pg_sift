@@ -8,7 +8,7 @@ use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_col_am::am_orch::make_sqlstate;
 use sift_f2_manifest::inspect_ops::{
-    CSecDirEntry, compute_maintain_result, compute_status_bytes, due_name, extract_live_pend_tids,
+    compute_maintain_result, compute_status_bytes, due_name, extract_live_pend_tids,
     part_section_sizes, stamp_quarantine_meta_page, tally_part_levels,
 };
 use sift_f2_manifest::wire::{SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry};
@@ -82,9 +82,9 @@ fn tally_one_partition(
         unsafe { sift_f2i_pg_slab_rows_try(rel, e.part_id, tail.l0_head, &mut slab_rows) }?;
     }
     let mut dirty_del = 0i64;
-    let mut pend_px: *mut c_void = ptr::null_mut();
+    let mut pend_px = ptr::null_mut();
     if tail.pd_head != INVALID_BLOCK_NUMBER {
-        let mut raw_ptr: *mut u64 = ptr::null_mut();
+        let mut raw_ptr = ptr::null_mut();
         let raw_n: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
             sift_f2i_pg_pend_read_live_try(rel, e.part_id, tail.pd_head, &mut raw_ptr, output, eb)
         })?;
@@ -125,7 +125,7 @@ fn tally_one_partition(
 
     for p in parts {
         if (p.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
-            let mut secs: *const CSecDirEntry = ptr::null();
+            let mut secs = ptr::null();
             let mut nsec = 0i32;
             let mut stream_bytes = 0u64;
             let mut ngranules = 0u32;
@@ -218,8 +218,7 @@ pub unsafe extern "C" fn sift_rs_f2_fill(
     r: *const CInspectRelation,
     sp: *const CInspectSpace,
 ) {
-    let rel = unsafe { (*r).rel };
-    let space = unsafe { &*sp };
+    let (rel, space) = unsafe { ((*r).rel, &*sp) };
     pg_call_res(rel, || {
         let meta = col_meta_read(rel)?;
         let mut crowded = false;
@@ -232,7 +231,7 @@ pub unsafe extern "C" fn sift_rs_f2_fill(
             tally_one_partition(&mut t, rel, e, tail, parts)?;
             Ok(true)
         })?;
-        let mut scope_refs: *mut SiftManifestScopeRef = ptr::null_mut();
+        let mut scope_refs = ptr::null_mut();
         let mut nscopes: c_int = 0;
         read_scopes_inner(rel, &meta, &mut scope_refs, &mut nscopes)?;
         struct ScopeDrop(*mut SiftManifestScopeRef);

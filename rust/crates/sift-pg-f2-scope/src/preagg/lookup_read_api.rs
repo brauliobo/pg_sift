@@ -107,7 +107,6 @@ use crate::host::sift_rs_preagg_part_open_embedded;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::CDerivedListHdr;
 use crate::shared::CLookupRawCubePart;
-use crate::shared::CPreaggPart;
 use crate::shared::CSecDirEntry;
 use crate::shared::CSiftPart;
 use crate::shared::SiftDepsRefIter;
@@ -459,7 +458,7 @@ unsafe fn derived_list_open_impl(
         } else if sift_part_section(part.cast(), SEC_LOOKUP_DEPS).is_null() {
             (*dlp).deps_loaded = true;
         }
-        let mut pa_out: *mut CPreaggPart = ptr::null_mut();
+        let mut pa_out = ptr::null_mut();
         let pa_off = u64::from(dh.preagg_off);
         let pa_len = u64::from(dh.preagg_len);
         let n_out = c_int::from(dh.n_out);
@@ -852,7 +851,7 @@ pub unsafe fn sift_derived_list_refs_match(
                 );
             }
             if !fks_pg.is_null() {
-                sift_host_free(fks_pg.cast());
+                sift_host_free(fks_pg);
             }
         }
         let mut rec = MaybeUninit::<SiftDepsRefRec>::zeroed();

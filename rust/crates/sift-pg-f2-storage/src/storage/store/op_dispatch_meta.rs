@@ -499,7 +499,7 @@ pub(super) fn pair_edits(
     unsafe {
         pg_try(move || {
             let km = crate::host::sift_f2_scope_keymap(owner.cast(), ord);
-            let mut changed: *mut i64 = ptr::null_mut();
+            let mut changed = ptr::null_mut();
             let mut nchanged: u32 = 0;
             let valid: bool = crate::host::sift_f2s_pair_edits(
                 owner.cast(),
@@ -513,7 +513,7 @@ pub(super) fn pair_edits(
                 &mut nchanged,
             );
             if !changed.is_null() {
-                crate::c_host::sift_host_free(changed.cast());
+                crate::c_host::sift_host_free(changed);
             }
             let changed: u64 = u64::from(nchanged);
             (valid, changed)

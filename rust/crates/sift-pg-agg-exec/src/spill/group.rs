@@ -624,7 +624,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
             let d_acc = dst.add(*(*owner).off.add(j as usize) as usize);
             let s_acc = src_bytes.add((j as usize) * SIZEOF_AGG_ACC);
             if !gen_agg.is_null() && !(*gen_agg.add(j as usize)).is_null() {
-                let mut next_at: *const c_char = ptr::null();
+                let mut next_at = ptr::null();
                 crate::try_status!(sift_r3_sp_agg_gen_state_take(
                     agen,
                     j,

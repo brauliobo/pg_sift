@@ -14,8 +14,8 @@ use sift_table_f2::col_delta::chain_ops;
 
 use crate::cd::compact::CSiftColDeltaChain;
 use crate::cd::dir_cov_pg::{
-    CSiftCdCoverage, CSiftColDeltaDirEntry as DirEntry, CSiftColDeltaPageReader,
-    CSiftColDeltaPrune, sift_rs_cddir_read_entries, sift_rs_cddir_read_entries_cov,
+    CSiftColDeltaPageReader, CSiftColDeltaPrune, sift_rs_cddir_read_entries,
+    sift_rs_cddir_read_entries_cov,
 };
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
@@ -52,7 +52,7 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
     pages_out: *mut *mut u32,
     npages_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let mut ord: *mut c_int = ptr::null_mut();
+    let mut ord = ptr::null_mut();
     let mut nlive: c_int = 0;
     // SAFETY: delegates directly to `stage`.
     host_call(|eb| unsafe {
@@ -273,11 +273,11 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
     out: *mut CSiftColDeltaChain,
     why_out: *mut *const c_char,
 ) -> Result<(), SiftError> {
-    let mut ents: *mut DirEntry = ptr::null_mut();
-    let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
+    let mut ents = ptr::null_mut();
+    let mut cov = ptr::null_mut();
     let mut ncov: u32 = 0;
     let mut comp = false;
-    let mut why: *const c_char = ptr::null();
+    let mut why = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: the directory and coverage buffers are valid for this call.
     unsafe {
@@ -312,10 +312,10 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
             sift_rs_cddir_read_entries(ents, npages, reader, prune, out, &mut why, &mut eb)
         };
         if !cov.is_null() {
-            host_free(cov.cast());
+            host_free(cov);
         }
         if !ents.is_null() {
-            host_free(ents.cast());
+            host_free(ents);
         }
         if st2 != SiftStatus::Ok {
             return Err(host_err(st2, &eb));
@@ -337,7 +337,7 @@ unsafe fn collect_page_checked(
     ops: *const c_void,
     eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftError> {
-    let mut why: *const c_char = ptr::null();
+    let mut why = ptr::null();
     let mut ok = false;
     // SAFETY: caller guarantees valid collector, page, and ops pointers.
     let st = unsafe {

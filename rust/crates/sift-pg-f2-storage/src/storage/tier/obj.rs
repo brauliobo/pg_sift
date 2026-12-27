@@ -890,8 +890,8 @@ pub unsafe fn sift_tier_obj_free(obj: *mut SiftTierObjC) {
     }
     // SAFETY: frees host allocations owned by `obj`.
     unsafe {
-        host_pfree((*obj).tail.cast());
-        host_pfree((*obj).work_ranges.cast());
+        host_pfree((*obj).tail);
+        host_pfree((*obj).work_ranges);
         (*obj).tail = ptr::null_mut();
         (*obj).work_ranges = ptr::null_mut();
     }

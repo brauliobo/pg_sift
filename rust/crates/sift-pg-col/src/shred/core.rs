@@ -419,7 +419,7 @@ pub unsafe fn shred_begin_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
         for i in 0..(sh.doc.npay as usize) {
             let p = (*sh.doc.pay.add(i)).ptr;
             if !p.is_null() {
-                sift_host_free(p.cast_mut().cast());
+                sift_host_free(p.cast_mut());
             }
         }
         pay_ht_reset(&mut sh.doc);

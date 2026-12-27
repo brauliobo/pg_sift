@@ -524,7 +524,7 @@ pub(super) unsafe fn trk_trigger_rust(
                         leaf::f2r_close_copy(cr.cast(), copy);
                     }
                     if !oids.is_null() {
-                        pg_free(oids.cast());
+                        pg_free(oids);
                     }
                     ctx.live = ctx.own.index != 0 || !ctx.copies.is_empty();
                     let dc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {

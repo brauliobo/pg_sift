@@ -244,7 +244,7 @@ pub(crate) fn seg_extents(
     rel: *mut HostRel,
     e: &CSiftSegEntry,
 ) -> Result<(Vec<CSiftExtent>, *mut CSiftExtent, i32), SiftError> {
-    let mut ext_p: *mut CSiftExtent = ptr::null_mut();
+    let mut ext_p = ptr::null_mut();
     let mut n = 0i32;
     let mut eb = SiftErrBuf::zeroed();
     let st = if e.kind == SiftSegKind::Immutable as u8 {
@@ -271,7 +271,7 @@ fn space_segments(rel: *mut HostRel, segs: &[CSiftSegEntry]) -> Result<Vec<Space
     for s in segs {
         let (ext, raw, _) = seg_extents(rel, s)?;
         // SAFETY: frees PG extent array.
-        unsafe { crate::common::pg_free(raw.cast::<c_void>()) };
+        unsafe { crate::common::pg_free(raw) };
         let blocks: u64 = ext.iter().map(|e| u64::from(e.nblocks)).sum();
         let end = ext.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
         out.push(SpaceSeg {
@@ -366,7 +366,7 @@ pub(crate) fn shrink_keep(
     snap: *const c_void,
     hwm: u32,
 ) -> Result<u32, SiftError> {
-    let mut l: *mut RsShrinkLayout = ptr::null_mut();
+    let mut l = ptr::null_mut();
     // SAFETY: builds shrink layout.
     unsafe { sift_rs_f1_shrink_layout(rel, snap, &mut l) }?;
     let keep = shrink_fit(l, hwm);
@@ -414,12 +414,12 @@ impl Drop for DirSnapGuard {
 }
 
 pub(crate) fn dir_read_snap(rel: *mut HostRel) -> Result<DirSnapGuard, SiftError> {
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     let mut hwm = 0u32;
     let mut backoff = false;
-    let mut sp: *const CSiftSegEntry = ptr::null();
+    let mut sp = ptr::null();
     let mut ns = 0i32;
-    let mut cp: *const u32 = ptr::null();
+    let mut cp = ptr::null();
     // SAFETY: reads directory snapshot under SIFT_HOST_TRY.
     let nc = host_out(0i32, |output, err| unsafe {
         sift_f1s_dir_read_try(
@@ -544,7 +544,7 @@ fn space_relocate(
                 )
             };
             // SAFETY: frees PG extent array.
-            unsafe { crate::common::pg_free(raw_ext.cast::<c_void>()) };
+            unsafe { crate::common::pg_free(raw_ext) };
             if st3 != SiftStatus::Ok {
                 return Err(err_from_buf(st3, &eb3));
             }

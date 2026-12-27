@@ -21,8 +21,8 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::cfg_maps::{sift_f2s_kept, sift_f2s_measure_cuts, sift_f2s_measure_option};
 use super::cfg_structs::{
-    CBuildSharedCodecs, CF2Store, CPartDict, CScopeCfgFull, sift_pg_def_map_key,
-    sift_pg_part_dict_load, sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct,
+    CBuildSharedCodecs, CF2Store, CScopeCfgFull, sift_pg_def_map_key, sift_pg_part_dict_load,
+    sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct,
 };
 use super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
 use super::list_meas_exec::{
@@ -105,7 +105,7 @@ unsafe fn build_col_metas(store: &CF2Store, cfg: *const CScopeCfgFull) -> Vec<Li
             kept: if !cfg.is_null() {
                 unsafe {
                     sift_f2s_kept(
-                        (store as *const CF2Store).cast(),
+                        core::ptr::from_ref(store).cast(),
                         (*cfg).spec.cast(),
                         i as i32,
                     )
@@ -190,8 +190,7 @@ pub unsafe extern "C" fn sift_f2s_lists_possible(
     store_ptr: *const CF2Store,
     cfg_ptr: *const CScopeCfgFull,
 ) -> bool {
-    let store = unsafe { &*store_ptr };
-    let cfg = unsafe { &*cfg_ptr };
+    let (store, cfg) = unsafe { (&*store_ptr, &*cfg_ptr) };
     let cols = unsafe { build_col_metas(store, cfg_ptr) };
     unsafe {
         sift_rs_f2b_lists_possible(
@@ -230,8 +229,7 @@ pub(crate) unsafe fn sift_f2s_bind_lists(
     if lists.is_null() || unsafe { (*lists).n } == 0 {
         return true;
     }
-    let store = unsafe { &*store_ptr };
-    let cfg = unsafe { &mut *cfg_ptr };
+    let (store, cfg) = unsafe { (&*store_ptr, &mut *cfg_ptr) };
     let cols = unsafe { build_col_metas(store, cfg_ptr) };
     if !unsafe {
         sift_rs_f2b_lists_validate_bind(cols.as_ptr(), store.ncols as u32, cfg.shape.nmeas, lists)
@@ -248,9 +246,7 @@ pub(crate) unsafe fn sift_f2s_lists_buckets_match(
     base_ptr: *const CScopeCfgFull,
     meta_ptr: *const SiftScopeMetaC,
 ) -> bool {
-    let store = unsafe { &*store_ptr };
-    let base = unsafe { &*base_ptr };
-    let meta = unsafe { &*meta_ptr };
+    let (store, base, meta) = unsafe { (&*store_ptr, &*base_ptr, &*meta_ptr) };
     let cols = unsafe { build_col_metas(store, base_ptr) };
     let map_n =
         unsafe { (*(&raw const meta.map_meas).cast::<super::cfg_structs::CScopeMapMeasures>()).n };
@@ -360,11 +356,11 @@ unsafe extern "C" fn list_scan_part_cb(
     add_fn: unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32),
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut p_ptr: *mut CScopeParts = ptr::null_mut();
+    let mut p_ptr = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr, err) });
     let p = unsafe { &*p_ptr };
     let s = p.s;
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr.cast(), s, &mut part, err) });
     let pphys = match unsafe { phys_direct(p_ptr, s, i32::from(parent), err) } {
         Ok(v) => v,
@@ -409,7 +405,7 @@ unsafe extern "C" fn list_scan_part_cb(
         if !pv_exact || !e_exact {
             unsafe { *cand_exact.add(ci as usize) = false };
         }
-        let mut dict: *const CPartDict = ptr::null();
+        let mut dict = ptr::null();
         crate::try_status!(unsafe { sift_pg_part_dict_load(p.rel, part, ephys, &mut dict, err) });
         if !dict.is_null() {
             let d = unsafe { &*dict };
@@ -418,8 +414,7 @@ unsafe extern "C" fn list_scan_part_cb(
                 continue;
             }
             for c in 0..d.n as usize {
-                let o0 = unsafe { *d.off.add(c) };
-                let o1 = unsafe { *d.off.add(c + 1) };
+                let (o0, o1) = unsafe { (*d.off.add(c), *d.off.add(c + 1)) };
                 unsafe { add_fn(add_ctx, ci, d.bytes.add(o0 as usize), o1 - o0) };
             }
         } else {
@@ -481,8 +476,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
     lists: *mut CSiftScopeListMeasures,
 ) {
     let scan = unsafe { &*scan_ptr };
-    let store = unsafe { &*scan.store.cast::<CF2Store>() };
-    let cfg = unsafe { &mut *cfg_ptr };
+    let (store, cfg) = unsafe { (&*scan.store.cast::<CF2Store>(), &mut *cfg_ptr) };
     let cols = unsafe { build_col_metas(store, cfg_ptr) };
     unsafe { ptr::write_bytes(lists, 0, 1) };
     let nparts = unsafe { (*scan.input).nparts };

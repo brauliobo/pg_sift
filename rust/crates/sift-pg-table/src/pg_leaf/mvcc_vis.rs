@@ -228,7 +228,7 @@ unsafe extern "C" fn filt_gran_cb(
 ) -> bool {
     let f = unsafe { &mut *arg.cast::<PageFiltCtx>() };
     let res = (|| -> Result<(), SiftError> {
-        let mut ix: *const c_void = ptr::null();
+        let mut ix = ptr::null();
         unsafe {
             sift_rs_mv_page_pdel_get(
                 f.pdel,
@@ -239,8 +239,7 @@ unsafe extern "C" fn filt_gran_cb(
                 &mut ix,
             )
         }?;
-        let vr = unsafe { &*f.vis };
-        let g = unsafe { &*gb };
+        let (vr, g) = unsafe { (&*f.vis, &*gb) };
         if unsafe { snap_type_of(vr.snap) } == SNAPSHOT_MVCC
             && !g.pin.is_null()
             && unsafe { ins_all_vis(vr, g) }
@@ -312,7 +311,7 @@ pub unsafe fn filter_page_visit_try(
             lo,
             lo | 0xFFFF,
             filt_gran_cb as *const c_void,
-            (&mut f as *mut PageFiltCtx).cast(),
+            (&raw mut f).cast(),
         )?;
     }
     if let Some(e) = f.err {
@@ -398,7 +397,7 @@ pub unsafe fn locate_visible_res(
             store,
             tid,
             chk_vis_cb as *const c_void,
-            (&mut p as *mut PtVisCtx).cast(),
+            (&raw mut p).cast(),
             packed_p,
             loc,
             mver,
@@ -419,7 +418,7 @@ pub unsafe fn locate_visible_res(
                     store,
                     tid,
                     chk_vis_cb as *const c_void,
-                    (&mut p as *mut PtVisCtx).cast(),
+                    (&raw mut p).cast(),
                     ptr::null_mut(),
                     loc,
                     mver,
@@ -482,15 +481,15 @@ pub unsafe fn tuple_satisfies_try(
     let mut wait = false;
     unsafe { sift_r3_stage_flush(rel) }?;
     unsafe { crate::pg_leaf::serializable_check(rel, snap, tid, 3) }?;
-    unsafe { sift_rs_tbl_f2_vis_begin((&mut v as *mut CSiftTblVis).cast(), rel, snap) };
+    unsafe { sift_rs_tbl_f2_vis_begin((&raw mut v).cast(), rel, snap) };
     let ok = unsafe {
         locate_visible_res(
             rel,
             &mut store,
             tid,
-            (&mut v as *mut CSiftTblVis).cast(),
+            (&raw mut v).cast(),
             false,
-            (&mut loc as *mut CSiftF2Loc).cast(),
+            (&raw mut loc).cast(),
             ptr::null_mut(),
             &mut wait,
             ptr::null_mut(),

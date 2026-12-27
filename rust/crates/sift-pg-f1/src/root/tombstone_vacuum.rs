@@ -120,7 +120,7 @@ unsafe fn journal_horizon_rs(
                         break;
                     }
                     let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                    let mut r_f2 = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr().cast(), i32s_2: s, b1: true);
+                    let mut r_f2 = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr(), i32s_2: s, b1: true);
                     unsafe { r_f2.try_call()? };
                     ok = r_f2.b2
                         && unsafe {
@@ -141,7 +141,7 @@ unsafe fn journal_horizon_rs(
                     if !ok {
                         break;
                     }
-                    let mut r_fl = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr().cast(), p2: meta_p.cast_mut(), i32s_2: s, b2: true);
+                    let mut r_fl = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr(), p2: meta_p.cast_mut(), i32s_2: s, b2: true);
                     unsafe { r_fl.try_call()? };
                     ok = unsafe {
                         fold_stamp_horizon_impl(
@@ -199,14 +199,12 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
 
     if keys_cover && lineage != 0 {
         let mut wbuf = [0u64; 32];
-        let mut r_kb =
-            pg_leaf!(RootCache; i32s_0: 7, i32s_2: 0, p0: wbuf.as_mut_ptr().cast(), p1: log);
+        let mut r_kb = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 0, p0: wbuf.as_mut_ptr(), p1: log);
         unsafe { r_kb.try_call()? };
         let mut old = false;
         let scan_res = (|| -> Result<(), SiftError> {
             while !old {
-                let mut r_kn =
-                    pg_leaf!(RootCache; i32s_0: 7, i32s_2: 1, p0: wbuf.as_mut_ptr().cast());
+                let mut r_kn = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 1, p0: wbuf.as_mut_ptr());
                 unsafe { r_kn.try_call()? };
                 if r_kn.p1.is_null() {
                     break;
@@ -222,10 +220,8 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             }
             Ok(())
         })();
-        let mut r_ke = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 2, p0: wbuf.as_mut_ptr().cast());
-        unsafe {
-            let _ = r_ke.try_call();
-        };
+        let _ =
+            unsafe { pg_leaf!(RootCache; i32s_0: 7, i32s_2: 2, p0: wbuf.as_mut_ptr()).try_call() };
         scan_res?;
         if old {
             let new_trim = if trim < 3 || xid_precedes(trim, aged) {
@@ -233,15 +229,17 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             } else {
                 trim
             };
-            let mut r_sk = pg_leaf!(RootCache; i32s_0: 3, p0: index.cast(), p1: log, u32s_0: new_trim, b0: true);
+            let mut r_sk =
+                pg_leaf!(RootCache; i32s_0: 3, p0: index, p1: log, u32s_0: new_trim, b0: true);
             unsafe { r_sk.try_call()? };
         }
     }
 
-    let mut r_df = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 0, p0: index.cast(), p1: log, p2: stats, u32s_0: frozen);
+    let mut r_df =
+        pg_leaf!(RootCache; i32s_0: 8, i32s_2: 0, p0: index, p1: log, p2: stats, u32s_0: frozen);
     unsafe { r_df.try_call()? };
     let settle = if dvecs > 0 {
-        let mut r_sb = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 1, p0: index.cast());
+        let mut r_sb = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 1, p0: index);
         unsafe { r_sb.try_call()? };
         r_sb.p3
     } else {
@@ -291,10 +289,8 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             }
             Ok(())
         })();
-        let mut r_ee = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 5, p0: ebuf.as_mut_ptr().cast());
-        unsafe {
-            let _ = r_ee.try_call();
-        };
+        let _ =
+            unsafe { pg_leaf!(RootCache; i32s_0: 7, i32s_2: 5, p0: ebuf.as_mut_ptr()).try_call() };
         each_res?;
 
         if d.changed == 0 && dvecs > 0 {
@@ -303,7 +299,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             unsafe { begin_vacuum_scan(log, &mut wbuf, 6)? };
             let walk_res = (|| -> Result<(), SiftError> {
                 while d.changed == 0 {
-                    let mut r_wn = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 7, p0: wbuf.as_mut_ptr().cast(), p1: rbuf.as_mut_ptr().cast());
+                    let mut r_wn = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 7, p0: wbuf.as_mut_ptr(), p1: rbuf.as_mut_ptr());
                     unsafe { r_wn.try_call()? };
                     if r_wn.p2.is_null() {
                         break;
@@ -315,7 +311,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                 }
                 Ok(())
             })();
-            let mut r_we = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 8, p0: wbuf.as_mut_ptr().cast());
+            let mut r_we = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 8, p0: wbuf.as_mut_ptr());
             unsafe {
                 let _ = r_we.try_call();
             };
@@ -323,7 +319,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         }
 
         if d.changed != 0 {
-            let mut r_rw = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 9, p0: index.cast(), p1: log, p2: cb.cast_mut(), p3: cb_state, p4: (&raw mut d).cast());
+            let mut r_rw = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 9, p0: index, p1: log, p2: cb.cast_mut(), p3: cb_state, p4: (&raw mut d));
             unsafe { r_rw.try_call()? };
         }
         Ok(())
@@ -345,7 +341,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         witness: [0, 0],
     };
     if should_freeze_chan_impl(&chan, frozen) {
-        let mut r_sc = pg_leaf!(RootCache; i32s_0: 3, p0: index.cast(), p1: log);
+        let mut r_sc = pg_leaf!(RootCache; i32s_0: 3, p0: index, p1: log);
         unsafe { r_sc.try_call()? };
     }
     Ok(())
@@ -364,14 +360,18 @@ pub(crate) unsafe fn sup_prep_rs(
         out.skip = true;
         return Ok(out);
     }
-    let mut r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast());
+    let mut r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index);
     unsafe { r_cr.try_call()? };
     let attno = r_cr.i32s_2;
     let imeta = unsafe { rel_meta_info(index)? };
     // SAFETY: `attno` is 1-based within `indkey`.
-    let hatt = unsafe { *imeta.indkey.add((attno - 1) as usize) };
     // SAFETY: `isnull` has at least `attno` entries.
-    let is_null = unsafe { *isnull.add((attno - 1) as usize) };
+    let (hatt, is_null) = unsafe {
+        (
+            *imeta.indkey.add((attno - 1) as usize),
+            *isnull.add((attno - 1) as usize),
+        )
+    };
     if is_null
         || !unsafe { row_key_notnull_impl(heap, hatt)? }
         || (speculative_stmt && unsafe { is_speculative_impl(heap, new_blk, new_off)? })
@@ -380,7 +380,7 @@ pub(crate) unsafe fn sup_prep_rs(
         return Ok(out);
     }
     let hmeta = unsafe { rel_meta_info(heap)? };
-    let mut r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap.cast());
+    let mut r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap);
     unsafe { r_att.try_call()? };
     out.is_heap_am = hmeta.is_heap_am;
     out.heap_oid = hmeta.oid;
@@ -473,7 +473,7 @@ pub(crate) unsafe fn sup_probe_rs(
 ) -> Result<(bool, u32, u16), SiftError> {
     // SAFETY: `values` holds `attno` Datums.
     let key = unsafe { *values.add((attno - 1) as usize) } as u64;
-    let mut r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap.cast());
+    let mut r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap);
     unsafe { r_att.try_call()? };
     let typid = r_att.u32s_0;
     let coll = r_att.u32s_1;
@@ -499,7 +499,7 @@ pub(crate) unsafe fn sup_probe_rs(
     let res = (|| -> Result<(), SiftError> {
         if uoid != INVALID_OID {
             let (uidx, _, coll0, eq) = unsafe { super::rowkey_checks::open_unique_index(uoid)? };
-            let mut r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast(), b1: true);
+            let mut r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true);
             unsafe { r_sl.try_call()? };
             let slot = r_sl.p1;
             let (scan, heapfetch) =
@@ -558,7 +558,7 @@ pub(crate) unsafe fn sup_probe_rs(
             };
             scan_res?;
         } else {
-            let mut r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap.cast(), p1: index.cast(), p2: snap, i32s_2: 1);
+            let mut r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: index, p2: snap, i32s_2: 1);
             unsafe { r_bs.try_call()? };
             let scan = r_bs.p3;
             let mut cands: Vec<(u32, u16)> = Vec::new();
@@ -581,10 +581,10 @@ pub(crate) unsafe fn sup_probe_rs(
             };
             sres?;
             if !cands.is_empty() {
-                let mut r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast(), b1: true);
+                let mut r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true);
                 unsafe { r_sl.try_call()? };
                 let slot = r_sl.p1;
-                let mut r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast());
+                let mut r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: heap);
                 unsafe { r_fb.try_call()? };
                 let fetch = r_fb.p1;
                 let fres = (|| -> Result<(), SiftError> {
@@ -640,13 +640,12 @@ unsafe fn begin_vacuum_scan(
     ebuf: &mut [u64; 32],
     op: i32,
 ) -> Result<(), SiftError> {
-    let mut r_eb =
-        pg_leaf!(RootCache; i32s_0: 7, i32s_2: op, p0: ebuf.as_mut_ptr().cast(), p1: log);
+    let mut r_eb = pg_leaf!(RootCache; i32s_0: 7, i32s_2: op, p0: ebuf.as_mut_ptr(), p1: log);
     unsafe { r_eb.try_call() }
 }
 
 unsafe fn next_vacuum_batch(buf: &mut [u64; 32]) -> Result<RootCache, SiftError> {
-    let mut batch = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 4, p0: buf.as_mut_ptr().cast());
+    let mut batch = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 4, p0: buf.as_mut_ptr());
     unsafe { batch.try_call()? };
     Ok(batch)
 }

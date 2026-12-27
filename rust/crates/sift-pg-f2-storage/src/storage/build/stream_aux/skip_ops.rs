@@ -62,10 +62,7 @@ pub(super) fn skip_stream_of(
         skip_stream_ensure_gcap(unsafe { &mut *s }, gcap)?;
         return Ok(s);
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let n = unsafe { *w.nskip_streams() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let cap = unsafe { *w.skip_cap() };
+    let (n, cap) = unsafe { (*w.nskip_streams(), *w.skip_cap()) };
     if n == cap {
         let ncap = (cap * 2).max(16);
         let bytes = (ncap as usize) * core::mem::size_of::<CSkipStreamCol>();
@@ -151,10 +148,7 @@ pub(super) fn skip_put(
 
 #[inline]
 pub(super) fn skip_auto_room(w: CStreamWriterPtr, stream_cap: u64) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let fb = unsafe { *w.skip_filter_bytes() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let eb = unsafe { *w.skip_explicit_bytes() };
+    let (fb, eb) = unsafe { (*w.skip_filter_bytes(), *w.skip_explicit_bytes()) };
     fb < stream_cap && fb + eb < SIFT_AUX_SKIP_AGG_CAP
 }
 
@@ -408,7 +402,7 @@ pub(super) fn stream_skip_add_impl(
                             // SAFETY: `s` is a valid `CSkipStreamCol`.
                             unsafe { &mut *s },
                             g,
-                            (&bs as *const CSkipIntBitset64).cast::<u8>(),
+                            (&raw const bs).cast::<u8>(),
                             16,
                             true,
                         )?;

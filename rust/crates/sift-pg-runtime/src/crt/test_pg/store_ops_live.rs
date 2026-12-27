@@ -230,7 +230,7 @@ pub(super) fn run_test_seghdr(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
             return Err(st);
         }
     };
-    let mut sa = pg_leaf!(TestRelation; n3: extralen, n2: n, n1: 0, n0: 10, p3: extra.as_ptr().cast_mut().cast(), p2: ext.as_ptr().cast_mut().cast(), p1: h.as_mut_ptr().cast(), p0: wt);
+    let mut sa = pg_leaf!(TestRelation; n3: extralen, n2: n, n1: 0, n0: 10, p3: extra.as_ptr().cast_mut(), p2: ext.as_ptr().cast_mut(), p1: h.as_mut_ptr(), p0: wt);
     let r = crate::crt::test_pg::checked(unsafe { sa.call(err) });
     if let Err(st) = r {
         maint_unlock(idx.cast(), false);

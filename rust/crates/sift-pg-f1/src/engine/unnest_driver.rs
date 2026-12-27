@@ -259,7 +259,7 @@ impl UnCubeState {
                         self.acc.as_mut_ptr(),
                         un_cube_strview_cb,
                         un_cube_emit_cb,
-                        (&mut rctx as *mut UnCubeRunCtx).cast(),
+                        (&raw mut rctx).cast(),
                     );
                 }
                 if let Some(err) = rctx.err {

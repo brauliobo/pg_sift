@@ -39,7 +39,6 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_scope::preagg::meta::{
     SiftPreaggCubeMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost,
 };
-use sift_pg_table::col::api::SiftColSchema;
 
 fn scale_cube_stats(
     facts: &PreaggCostMemo,
@@ -738,10 +737,10 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
         };
         let def = &*(facts.definition as *const CSiftPreaggIndexSpec);
         let cube = &def.plan.cube[matched_cube as usize];
-        let mut sc: *const SiftColSchema = ptr::null();
-        let mut first: *const c_int = ptr::null();
+        let mut sc = ptr::null();
+        let mut first = ptr::null();
         let mut base_nkey = 0;
-        let mut base_keys: *const u16 = ptr::null();
+        let mut base_keys = ptr::null();
         sift_pg_pp_rel_schema(
             if (*spec).is_table {
                 base.cast()

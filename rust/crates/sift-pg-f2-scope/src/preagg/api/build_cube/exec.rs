@@ -183,11 +183,10 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             }
             *want.add(leaf as usize) = true;
         }
-        let phys_want =
-            sift_preagg_physical_columns((&input as *const CPreaggPartInput).cast(), want);
+        let phys_want = sift_preagg_physical_columns((&raw const input).cast(), want);
         if !predicate.qual.is_null() {
             super::super::build_read::compute_pred_masks(
-                (&input as *const CPreaggPartInput).cast(),
+                (&raw const input).cast(),
                 ncols,
                 want,
                 &mut pred_want,
@@ -573,7 +572,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     let prior_clean = cd_equal(sift_preagg_cd_slot(prior.src.cd, pslot), cur_cd)
                         && (sift_dv_granule_equal(prior.src.dv, pslot_dv, input.dv, g)
                             || sift_preagg_dv_diff_excluded(
-                                (&input as *const CPreaggPartInput).cast(),
+                                (&raw const input).cast(),
                                 gd,
                                 g,
                                 prior.src.dv.cast(),
@@ -632,7 +631,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                     None
                                 },
                                 if !images.is_null() {
-                                    (&mut remap_ctx as *mut CPreaggPriorImageRemap).cast()
+                                    (&raw mut remap_ctx).cast()
                                 } else {
                                     ptr::null_mut()
                                 },
@@ -672,7 +671,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         g,
                         slot,
                         gd,
-                        (&input as *const CPreaggPartInput).cast(),
+                        (&raw const input).cast(),
                         spec.cast(),
                         want,
                         phys_want,

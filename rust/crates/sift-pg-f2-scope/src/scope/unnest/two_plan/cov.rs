@@ -24,8 +24,7 @@ use crate::host::sift_two_hash_spilled;
 use crate::host::sift_two_hash_unmatched;
 
 unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_void) -> bool {
-    let keys = unsafe { sift_r3_pg_list_nth(dim, 1) };
-    let ops = unsafe { sift_r3_pg_list_nth(dim, 3) };
+    let (keys, ops) = unsafe { (sift_r3_pg_list_nth(dim, 1), sift_r3_pg_list_nth(dim, 3)) };
     *keys_out = keys;
     if !unsafe { sift_r3_pg_list_nth(ops, 3) }.is_null() {
         return false;
@@ -183,9 +182,9 @@ pub(crate) unsafe fn ts_cov_inner(
         return SiftStatus::Ok;
     }
     let a0 = unsafe { sift_r3_pg_list_nth(arms, 0) };
-    let mut ad: *mut c_void = ptr::null_mut();
+    let mut ad = ptr::null_mut();
     let natts = unsafe { t_pg_node_natts(a0, &mut ad) };
-    let mut spine_keys: *mut c_void = ptr::null_mut();
+    let mut spine_keys = ptr::null_mut();
     if natts > (SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS) as c_int
         || (!dim.is_null() && !unsafe { spine_supported(dim, natts, &mut spine_keys) })
     {
@@ -218,7 +217,7 @@ pub(crate) unsafe fn ts_cov_inner(
             plan.base_idx = a;
         }
     }
-    let mut d_inputs: *mut c_void = ptr::null_mut();
+    let mut d_inputs = ptr::null_mut();
     let mut ok = false;
     let mut opened = [ptr::null_mut(); 32];
     let mut hash = shared_hash;
@@ -371,7 +370,7 @@ pub(crate) unsafe fn ts_cov_inner(
         unsafe { sift_two_hash_close(hash.cast()) };
     }
     if !probe.is_null() {
-        let mut mk: *mut c_void = ptr::null_mut();
+        let mut mk = ptr::null_mut();
         let _ = unsafe {
             t_pg_slot_ops(
                 ptr::null_mut(),

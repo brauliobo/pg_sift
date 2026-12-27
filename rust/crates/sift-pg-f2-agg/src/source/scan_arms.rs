@@ -101,9 +101,13 @@ struct ArmsCtx {
 
 #[inline]
 unsafe fn col_dict_ok(col: *const c_void) -> bool {
-    let cls = unsafe { rd_off::<c_int>(col, OFF_AC_CLS) };
-    let json = unsafe { rd_off::<bool>(col, OFF_AC_JSON) };
-    let dcap = unsafe { rd_off::<u8>(col, OFF_AC_DICT_CAPS) };
+    let (cls, json, dcap) = unsafe {
+        (
+            rd_off::<c_int>(col, OFF_AC_CLS),
+            rd_off::<bool>(col, OFF_AC_JSON),
+            rd_off::<u8>(col, OFF_AC_DICT_CAPS),
+        )
+    };
     cls == SAGG_C_TEXT as c_int
         && !json
         && (dcap & AGG_DCAP_MASK) != 0
@@ -143,8 +147,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
         }
         let spec = unsafe { rd_off::<*const c_void>(s, OFF_AS_SPEC) };
         let fvec = unsafe { sift_f2as_pg_agg_spec_fvec(spec) };
-        let nfcols = unsafe { rd_off::<c_int>(spec, OFF_SPEC_NFCOLS) };
-        let b = unsafe { &*a.b };
+        let (nfcols, b) = unsafe { (rd_off::<c_int>(spec, OFF_SPEC_NFCOLS), &*a.b) };
         let pgen = if !b.part.is_null() {
             unsafe { (*b.part).part_gen }
         } else {
@@ -260,8 +263,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     (|| {
-        let a = unsafe { &mut *(arg.cast::<ArmsCtx>()) };
-        let b = unsafe { &*b_ptr };
+        let (a, b) = unsafe { (&mut *(arg.cast::<ArmsCtx>()), &*b_ptr) };
         let narms = unsafe { rd_off::<c_int>(a.cohort, OFF_COHORT_NARMS) }.max(0) as usize;
         let lead = a.s.cast::<c_void>();
         let mut lead_vis = false;
@@ -354,9 +356,13 @@ unsafe fn gate_pred_to_col(
         }
         SPO_IN => {
             out.op = SIFT_COLOP_IN as c_int;
-            let emp_arr = unsafe { rd_off::<bool>(pred, OFF_PRED_EMPTY_ARR) };
-            let emp_set = unsafe { rd_off::<bool>(pred, OFF_PRED_SET_EMPTY) };
-            let sn = unsafe { rd_off::<u32>(pred, OFF_PRED_SET_N) };
+            let (emp_arr, emp_set, sn) = unsafe {
+                (
+                    rd_off::<bool>(pred, OFF_PRED_EMPTY_ARR),
+                    rd_off::<bool>(pred, OFF_PRED_SET_EMPTY),
+                    rd_off::<u32>(pred, OFF_PRED_SET_N),
+                )
+            };
             if emp_arr || emp_set || sn == 0 {
                 return true;
             }
@@ -411,21 +417,33 @@ unsafe fn arms_zones(
     let narms = unsafe { rd_off::<c_int>(a.cohort, OFF_COHORT_NARMS) }.max(0) as usize;
     if narms == 1 {
         let s0 = a.s.cast::<c_void>();
-        let spec0 = unsafe { rd_off::<*const c_void>(s0, OFF_AS_SPEC) };
-        let stats0 = unsafe { rd_off::<*mut c_void>(s0, OFF_AS_STATS) };
-        let star0 = unsafe { rd_off::<*mut c_void>(arms, OFF_ARM_STAR) };
+        let (spec0, stats0, star0) = unsafe {
+            (
+                rd_off::<*const c_void>(s0, OFF_AS_SPEC),
+                rd_off::<*mut c_void>(s0, OFF_AS_STATS),
+                rd_off::<*mut c_void>(arms, OFF_ARM_STAR),
+            )
+        };
         return unsafe { sift_f2as_pg_agg_zone_tests(spec0, host, star0, nzones, stats0, err) };
     }
     let per_arm =
         unsafe { host_alloc_in(ptr::null_mut(), narms * size_of::<CSiftColPrune>(), 8, true) }
             .cast::<CSiftColPrune>();
     for i in 0..narms {
-        let si = unsafe { a.s.add(i * AGG_SCAN_SIZE).cast::<c_void>() };
-        let arm_i = unsafe { arms.byte_add(i * ARM_SIZE) };
-        let spec_i = unsafe { rd_off::<*const c_void>(si, OFF_AS_SPEC) };
-        let stats_i = unsafe { rd_off::<*mut c_void>(si, OFF_AS_STATS) };
-        let star_i = unsafe { rd_off::<*mut c_void>(arm_i, OFF_ARM_STAR) };
-        let gate_i = unsafe { rd_off::<*const c_void>(arm_i, OFF_ARM_GATE) };
+        let (si, arm_i) = unsafe {
+            (
+                a.s.add(i * AGG_SCAN_SIZE).cast::<c_void>(),
+                arms.byte_add(i * ARM_SIZE),
+            )
+        };
+        let (spec_i, stats_i, star_i, gate_i) = unsafe {
+            (
+                rd_off::<*const c_void>(si, OFF_AS_SPEC),
+                rd_off::<*mut c_void>(si, OFF_AS_STATS),
+                rd_off::<*mut c_void>(arm_i, OFF_ARM_STAR),
+                rd_off::<*const c_void>(arm_i, OFF_ARM_GATE),
+            )
+        };
         let mut nz = 0i32;
         let az =
             unsafe { sift_f2as_pg_agg_zone_tests(spec_i, host, star_i, &mut nz, stats_i, err) };
@@ -553,8 +571,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         if err_failed(err) || store.is_null() {
             return;
         }
-        let schema = unsafe { (*store).schema };
-        let first = unsafe { (*store).att_first };
+        let (schema, first) = unsafe { ((*store).schema, (*store).att_first) };
         let narms = unsafe { rd_off::<c_int>(cohort, OFF_COHORT_NARMS) }.max(0) as usize;
         let scans =
             unsafe { host_alloc_in(ptr::null_mut(), narms.max(1) * AGG_SCAN_SIZE, 64, true) }

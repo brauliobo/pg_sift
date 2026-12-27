@@ -144,7 +144,7 @@ pub(crate) fn scope_alloc_pair<H, A>(a_len: usize) -> Result<(*mut H, *mut A), S
         Ok(p) => p,
         Err(e) => {
             // SAFETY: `h` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(h.cast()) };
+            unsafe { scope_free(h) };
             return Err(e);
         }
     };
@@ -326,8 +326,7 @@ pub(crate) fn dict_pred_prepare_impl(
                                     )
                                 };
                                 if st != SiftStatus::Ok {
-                                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                                    unsafe { scope_free(maybe.cast()) };
+                                    unsafe { scope_free(maybe) };
                                     return Err(err_from_buf(st, &eb));
                                 }
                                 if hit {
@@ -338,7 +337,7 @@ pub(crate) fn dict_pred_prepare_impl(
                             }
                         }
                         // SAFETY: `maybe` was allocated above.
-                        unsafe { scope_free(maybe.cast()) };
+                        unsafe { scope_free(maybe) };
                     }
                 }
             }
@@ -410,10 +409,10 @@ pub(crate) fn dict_pred_prepare_impl(
         // SAFETY: free allocated buffers on error.
         unsafe {
             if !r.maybe_bits.is_null() {
-                scope_free(r.maybe_bits.cast());
+                scope_free(r.maybe_bits);
             }
-            scope_free(r.bits.cast());
-            scope_free(r_ptr.cast());
+            scope_free(r.bits);
+            scope_free(r_ptr);
         }
         return Err(e);
     }
@@ -651,15 +650,14 @@ fn cascade_set(
         unsafe { sift_rs_cc_decode(cc_rs, keys) }
     };
     if let Err(e) = dec_res {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(keys.cast()) };
+        unsafe { scope_free(keys) };
         return Err(e);
     }
     // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS` words; `sift_cf_set_i64_keys` is pure Rust.
     unsafe {
         ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS);
         sift_cf_set_i64_keys(keys, nn, set, nset, live, dense);
-        scope_free(keys.cast());
+        scope_free(keys);
     }
     Ok(())
 }
@@ -809,15 +807,7 @@ fn float_dense(
     // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS` words.
     unsafe { ptr::write_bytes(dense, 0, (nn as usize).div_ceil(64)) };
     if alp_rd {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_rs_alp_rd_open(
-                c.body.cast::<u8>(),
-                c.body_len,
-                nn,
-                (&mut rd as *mut CAlpRd).cast(),
-            )
-        }?;
+        unsafe { sift_rs_alp_rd_open(c.body.cast::<u8>(), c.body_len, nn, (&raw mut rd).cast()) }?;
     }
     let mut base = 0u32;
     while base < nn {
@@ -838,7 +828,7 @@ fn float_dense(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_rs_alp_rd_f8(
-                    (&rd as *const CAlpRd).cast(),
+                    (&raw const rd).cast(),
                     base as c_int,
                     (base + n) as c_int,
                     f.as_mut_ptr(),
@@ -850,7 +840,7 @@ fn float_dense(
         for (i, &fv) in f.iter().enumerate().take(n as usize) {
             let key = col_f8_key(fv);
             // SAFETY: `sift_ctest_key` is a pure Rust FFI function.
-            if unsafe { sift_ctest_key((test as *const CCTest).cast(), key) } {
+            if unsafe { sift_ctest_key(core::ptr::from_ref(test).cast(), key) } {
                 let idx = base as usize + i;
                 // SAFETY: `idx < nn`.
                 unsafe { *dense.add(idx >> 6) |= 1u64 << (idx & 63) };

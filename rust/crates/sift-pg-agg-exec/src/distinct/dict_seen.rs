@@ -136,9 +136,13 @@ pub unsafe extern "C" fn sift_rs_dictseen_batch(
     let n_rows = n_raw as usize;
     let n_words = n_rows.div_ceil(64);
     // SAFETY: caller guarantees `code` holds `n_rows` readable elements when non-null.
-    let codes = unsafe { crate::guard::opt_slice(code, n_rows) };
     // SAFETY: caller guarantees `take` holds `n_words` readable elements when non-null.
-    let take_s = unsafe { crate::guard::opt_slice(take, n_words) };
+    let (codes, take_s) = unsafe {
+        (
+            crate::guard::opt_slice(code, n_rows),
+            crate::guard::opt_slice(take, n_words),
+        )
+    };
     let valid_s = if n_words == 0 || valid.is_null() {
         None
     } else {

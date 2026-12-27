@@ -270,7 +270,7 @@ pub(crate) unsafe fn colb_btree_best(
                         let cmp = rproc;
                         let btm = unsafe { rel_meta_info(bt)? };
                         let coll0 = unsafe { *btm.indcollation };
-                        let mut rdesc = pg_leaf!(RootDescriptor; i32s_0: 1, p0: bt.cast());
+                        let mut rdesc = pg_leaf!(RootDescriptor; i32s_0: 1, p0: bt);
                         unsafe { rdesc.try_call()? };
                         // Fetch attbyval/attlen for attribute 0 via `f1_pg_index_scan.c`? Let's get via `pg_type` or `TupleDescAttr`:
                         // Wait: `f1_pg_root_hooks.c` op 1 gives `indcollation`, let's check `attbyval`/`attlen` via `sift_col_rel` or add 2 fields to `f1_pg_root_hooks.c` op 4!
@@ -499,7 +499,7 @@ pub(crate) unsafe fn colb_btree_candidates(
     let plain =
         (def.path.is_null() || unsafe { *def.path == 0 }) && (def.flags & SIFT_COLD_DERIVED) == 0;
     let typid = if attno > 0 {
-        let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: heap.cast());
+        let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: heap);
         unsafe { rtd.try_call()? };
         let rbt = unsafe { pg::scan_get_base_type(core::ptr::null_mut(), rtd.u32s_0, true) }?;
         rbt.0
@@ -517,7 +517,7 @@ pub(crate) unsafe fn colb_btree_candidates(
     } else {
         0
     };
-    let mut ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap.cast());
+    let mut ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap);
     unsafe { ril.try_call()? };
     let ilist = ril.p1;
     let nidx = unsafe { list_len(ilist) };
@@ -617,7 +617,7 @@ pub(super) unsafe fn colb_btree_scan(
     let res = (|| -> Result<f64, SiftError> {
         let kleaf = unsafe { sift_rs_colb_key_leaf(b.r.schema, b.r.cut, b.r.ncut) };
         let kdef = unsafe { (*b.r.schema).cols.add(kleaf as usize) };
-        let mut rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast(), b1: true);
+        let mut rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true);
         unsafe { rsl.try_call()? };
         let slot = rsl.p1;
         let res_st = unsafe { pg::create_executor_state(slot) }?;

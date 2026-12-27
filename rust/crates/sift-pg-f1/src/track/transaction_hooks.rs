@@ -589,7 +589,7 @@ pub(crate) unsafe fn sift_r3_trk_rearmable(
     });
     if trigs.is_null() {
         let mut rk_ok = false;
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         if unsafe { sift_r3_trk_index_ready(index) && crate::track::sift_col_track_on(index) } {
             crate::try_status!(unsafe {
                 sift_r3_trk_check_rowkey_valid(heap, index, &mut rk_ok, eb)

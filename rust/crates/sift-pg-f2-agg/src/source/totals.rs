@@ -562,9 +562,8 @@ pub unsafe fn sift_agg_totals_try_granule(
         return false;
     }
     // SAFETY: `t` and `o` are non-null.
-    let tr = unsafe { &mut *t };
     // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
+    let (tr, or) = unsafe { (&mut *t, &*o) };
     if tr.group.is_null() || or.gd.is_null() {
         return false;
     }
@@ -693,13 +692,13 @@ pub(crate) unsafe fn sift_agg_totals_end(t: *mut SiftAggTotals) {
     }
     // SAFETY: frees all host-allocated arrays and `t`.
     unsafe {
-        host_free_ptr(tr.agg_kinds.cast::<c_void>());
-        host_free_ptr(tr.leaf.cast::<c_void>());
-        host_free_ptr(tr.at.cast::<c_void>());
-        host_free_ptr(tr.want_kind.cast::<c_void>());
-        host_free_ptr(tr.want_scale.cast::<c_void>());
-        host_free_ptr(tr.accs.cast::<c_void>());
-        host_free_ptr(tr.bind.cast::<c_void>());
-        host_free_ptr(t.cast::<c_void>());
+        host_free_ptr(tr.agg_kinds);
+        host_free_ptr(tr.leaf);
+        host_free_ptr(tr.at);
+        host_free_ptr(tr.want_kind);
+        host_free_ptr(tr.want_scale);
+        host_free_ptr(tr.accs);
+        host_free_ptr(tr.bind);
+        host_free_ptr(t);
     }
 }

@@ -319,7 +319,7 @@ pub(crate) unsafe fn fill_member_impl(
         let mut raises = if mem.group >= 0 && !mem.length {
             fill_map_member(s, c, views, tid, off, n, mask, err)
         } else {
-            let mut r_mask: *mut u64 = ptr::null_mut();
+            let mut r_mask = ptr::null_mut();
             let nu = n.max(0) as usize;
             let nw = nu.div_ceil(64).min(VEC_WORDS);
             for w in 0..nw {

@@ -716,7 +716,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 cost_arg: (&raw mut pk).cast(),
             };
             let mut nw = 0i32;
-            let mut why: *const c_char = ptr::null();
+            let mut why = ptr::null();
             let st = sift_agg_par_choose_strategy(&raw const inp, &raw mut nw, &raw mut why);
             if st == SAGG_P_SERIAL {
                 return Ok(why);

@@ -106,9 +106,8 @@ pub(crate) unsafe fn seg_dict_region(
     // SAFETY: `seg`, `seg.hdr`, `seg.schema`, `seg.priv_ptr` are valid.
     let s = unsafe { &*seg };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-    let sec = unsafe { *seg_sec_ref(s, SIFT_SEC_DICT) };
     // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
+    let (sec, ncols) = unsafe { (*seg_sec_ref(s, SIFT_SEC_DICT), (*s.schema).ncols as usize) };
     // SAFETY: `s.priv_ptr` is valid and non-null per caller contract.
     let mut next = unsafe { (*s.priv_ptr).dict_end };
     let mut hdr = [0u32; 2];
@@ -149,7 +148,7 @@ pub(crate) unsafe fn dict_load_impl(
         // SAFETY: reads 8-byte dictionary header.
         unsafe { seg_read_impl(seg, at, 8, head.as_mut_ptr().cast())? };
         if head[0] == DICT_REF {
-            let mut d: *mut SiftCDictC = ptr::null_mut();
+            let mut d = ptr::null_mut();
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_dict_ref_load`.
             unsafe { sift_rs_seg_dict_ref_load(seg, col, at, len, mcxt, &mut d) }?;
             return Ok(d);
@@ -234,9 +233,8 @@ pub(crate) unsafe fn cseg_dict_release_impl(seg: *mut SiftColSegmentC) -> Result
     // SAFETY: `seg`, `seg.schema`, `seg.priv_ptr` are valid.
     let s = unsafe { &*seg };
     // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
     // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let pv = unsafe { &mut *s.priv_ptr };
+    let (ncols, pv) = unsafe { ((*s.schema).ncols as usize, &mut *s.priv_ptr) };
     for col in 0..ncols {
         // SAFETY: `pv.stream_cx.add` is valid and within bounds per caller contract.
         let cx = unsafe { *pv.stream_cx.add(col) };
@@ -470,7 +468,7 @@ unsafe fn look_at(
                 seg,
                 lr.offs_at + u64::from(lr.n) * 4,
                 4,
-                (&mut lr.nbytes as *mut u32).cast(),
+                (&raw mut lr.nbytes).cast(),
             )?
         };
         lr.bytes_at = lr.offs_at + (u64::from(lr.n) + 1) * 4;
@@ -506,14 +504,7 @@ unsafe fn look_at(
         }
         let mut blen = 0u32;
         // SAFETY: reads total block bytes length.
-        unsafe {
-            seg_read_impl(
-                seg,
-                lr.boff_at + nblk * 4,
-                4,
-                (&mut blen as *mut u32).cast(),
-            )?
-        };
+        unsafe { seg_read_impl(seg, lr.boff_at + nblk * 4, 4, (&raw mut blen).cast())? };
         lr.blk_len = u64::from(blen);
         let mut end = lr.blk_at + lr.blk_len;
         if head[0] == DICT_LOOKUP || head[0] == DICT_LOOKUP_COUNT {
@@ -541,7 +532,7 @@ unsafe fn look_at(
                         seg,
                         lr.cum_at + 8 * u64::from(dict_count_nb(lr.n)) + 4,
                         4,
-                        (&mut count_last as *mut u32).cast(),
+                        (&raw mut count_last).cast(),
                     )?
                 };
                 if lr.cum_at + chead + u64::from(count_last) > off + len {

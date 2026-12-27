@@ -151,9 +151,9 @@ pub unsafe extern "C" fn sift_agg_vis_fence(
 /// `m` and `v` must be valid pointers; `index` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_open(m: *mut c_void, v: *mut c_void, index: *mut HostRel) {
-    let mut heap: *mut HostRel = ptr::null_mut();
-    let mut snap: *mut c_void = ptr::null_mut();
-    let mut cur_cx: *mut c_void = ptr::null_mut();
+    let mut heap = ptr::null_mut();
+    let mut snap = ptr::null_mut();
+    let mut cur_cx = ptr::null_mut();
     // SAFETY: valid pointers from C caller.
     unsafe {
         sift_f2e_pg_vis_open_fields(v, &mut heap, &mut snap, &mut cur_cx);
@@ -385,7 +385,7 @@ unsafe fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> *mut S
     let slot_idx = stat_slot_index(rel.rel_number, part_gen, leaf);
     let mut base = STAT_SLOTS_PTR.load(Ordering::Relaxed);
     if base.is_null() {
-        let mut cx: *mut c_void = ptr::null_mut();
+        let mut cx = ptr::null_mut();
         // SAFETY: allocates `STAT_SLOTS * sizeof(StatEnt)` inside PG cache context.
         let p = unsafe {
             sift_f2e_pg_colstat_alloc_slots(
@@ -682,7 +682,7 @@ pub unsafe extern "C" fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_
     let mut part_gen = 0u64;
     let mut has_part = false;
     let mut n: c_int = 0;
-    let mut live_ptr: *const u64 = ptr::null();
+    let mut live_ptr = ptr::null();
     // SAFETY: `b` is valid.
     unsafe {
         sift_f2e_pg_colstat_batch_info(b, &mut part_gen, &mut has_part, &mut n, &mut live_ptr);
@@ -703,8 +703,8 @@ pub unsafe extern "C" fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_
     let live = count_live_words(live_sl, n_usize);
     cs.rows += live;
     for (&lf, tk) in leaves.iter().zip(tots.iter_mut()) {
-        let mut ints: *const i64 = ptr::null();
-        let mut isnull: *const bool = ptr::null();
+        let mut ints = ptr::null();
+        let mut isnull = ptr::null();
         // SAFETY: extracts `b->views[lf]` with `n_usize` rows.
         let (x_sl, nl_sl) = unsafe {
             sift_f2e_pg_colstat_batch_leaf_view(b, lf, &mut ints, &mut isnull);

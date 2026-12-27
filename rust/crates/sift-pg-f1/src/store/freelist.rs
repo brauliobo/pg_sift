@@ -229,7 +229,15 @@ fn fl_walk<T>(
 ) -> Result<(), sift_host::SiftError> {
     crate::guard::host_try(|eb| {
         // SAFETY: walks freelist chain under SIFT_HOST_TRY.
-        unsafe { sift_f1c_fl_walk_try(index, metabuf, cb, (ctx as *mut T).cast::<c_void>(), eb) }
+        unsafe {
+            sift_f1c_fl_walk_try(
+                index,
+                metabuf,
+                cb,
+                core::ptr::from_mut(ctx).cast::<c_void>(),
+                eb,
+            )
+        }
     })
 }
 
@@ -405,9 +413,8 @@ struct FreeScan {
 
 extern "C" fn scan_free_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool {
     // SAFETY: valid callback arguments.
-    let v = unsafe { &*view };
     // SAFETY: valid `FreeScan` pointer.
-    let s = unsafe { &mut *ctx.cast::<FreeScan>() };
+    let (v, s) = unsafe { (&*view, &mut *ctx.cast::<FreeScan>()) };
     if s.room == INVALID_BLOCK_NUMBER && SIFT_FREELIST_CAP.saturating_sub(v.n as usize) >= s.need {
         s.room = v.blk;
     }
@@ -485,7 +492,7 @@ pub(crate) fn prepare_free_rs(
                 index,
                 metabuf,
                 scan_free_cb,
-                (&mut scan as *mut FreeScan).cast::<c_void>(),
+                (&raw mut scan).cast::<c_void>(),
                 eb,
             )
         }
@@ -555,9 +562,8 @@ pub(crate) struct RsFreeChain {
 
 extern "C" fn collect_chain_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool {
     // SAFETY: valid callback arguments.
-    let v = unsafe { &*view };
     // SAFETY: valid `RsFreeChain` pointer.
-    let c = unsafe { &mut *ctx.cast::<RsFreeChain>() };
+    let (v, c) = unsafe { (&*view, &mut *ctx.cast::<RsFreeChain>()) };
     // SAFETY: caller guarantees `v.ext` holds `v.n as usize` readable elements when non-null.
     let exts = unsafe { crate::guard::opt_slice(v.ext, v.n as usize) };
     for &raw in exts {

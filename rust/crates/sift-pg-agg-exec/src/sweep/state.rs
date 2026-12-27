@@ -316,9 +316,8 @@ pub unsafe fn sift_rs_sweep_plan_new(
         .enumerate()
     {
         // SAFETY: reads `unit_refs[i]` and `unit_gs[i]`.
-        let r = unsafe { *unit_refs.add(i) };
         // SAFETY: reads `unit_gs[i]`.
-        let g = unsafe { *unit_gs.add(i) };
+        let (r, g) = unsafe { (*unit_refs.add(i), *unit_gs.add(i)) };
         let nnull = z.nnull.min(z.rows - z.loose.min(z.rows));
         let mut u = SweepUnit {
             ref_idx: r,
@@ -452,11 +451,9 @@ pub unsafe fn sift_rs_sweep_route_batch(
     counts_out: *mut u16,
 ) -> u32 {
     // SAFETY: `p`, `bs`, `v` are valid.
-    let plan = unsafe { &mut *p.cast::<RsSweepPlan>() };
     // SAFETY: `bs` and `v` are valid.
-    let sel = unsafe { &*bs };
     // SAFETY: `v` is valid.
-    let vec = unsafe { &*v };
+    let (plan, sel, vec) = unsafe { (&mut *p.cast::<RsSweepPlan>(), &*bs, &*v) };
     let mut n_seen = 0usize;
     let n_words = usize::from(sel.n_raw).div_ceil(64);
     for w in 0..n_words {

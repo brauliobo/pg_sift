@@ -122,7 +122,7 @@ pub unsafe extern "C" fn doccache_release(dc: *mut CDocCache) {
     // SAFETY: caller provides valid `dc`.
     unsafe {
         if !(*dc).spare.is_null() {
-            pg_pfree((*dc).spare.cast());
+            pg_pfree((*dc).spare);
             (*dc).spare = ptr::null_mut();
         }
     }

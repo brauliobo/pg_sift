@@ -146,8 +146,8 @@ pub unsafe fn sift_rs_group_tlht_next(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut bht: *const CSiftSaltedHT = ptr::null();
-        let mut s: *const CSiftAggSlot64 = ptr::null();
+        let mut bht = ptr::null();
+        let mut s = ptr::null();
         if !sift_rs_group_tlht_next_slot(set.cast(), &mut bht, &mut s) {
             *acc_out = ptr::null();
             return SiftStatus::Ok;

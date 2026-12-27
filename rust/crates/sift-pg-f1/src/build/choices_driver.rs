@@ -137,8 +137,7 @@ fn after_auto(opt: *const c_char) -> Option<*const c_char> {
 
 unsafe extern "C" fn caps_add_cb(ctx: *mut c_void, id: *const c_char, val: *const c_char) {
     // SAFETY: `ctx` is `&mut DeriveState`, `id` and `val` are NUL-terminated C strings.
-    let d = unsafe { &mut *ctx.cast::<DeriveState>() };
-    let id_c = unsafe { CStr::from_ptr(id) };
+    let (d, id_c) = unsafe { (&mut *ctx.cast::<DeriveState>(), CStr::from_ptr(id)) };
     let val_c = to_cstring(cstr_opt(val));
     let _ = d.add(id_c, val_c, None);
 }
@@ -418,7 +417,7 @@ fn derive_all(
     }
     if has_wk {
         let ls = d.stats()?;
-        let mut val: *mut c_char = ptr::null_mut();
+        let mut val = ptr::null_mut();
         if unsafe {
             sift_rs_ch_derive_key_overflow(d.mcxt, d.defs_cols, d.defs_ncols, ls, &mut val)
         } {

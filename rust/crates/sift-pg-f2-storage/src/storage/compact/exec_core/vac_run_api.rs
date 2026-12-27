@@ -673,7 +673,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 &mut step,
             )
         });
-        pg_free(gs.cast());
+        pg_free(gs);
         step
     }
 }
@@ -712,7 +712,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             let cx = pg_try(move || {
                 sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift compaction".as_ptr())
             })?;
-            let mut prev_ring: *mut c_void = ptr::null_mut();
+            let mut prev_ring = ptr::null_mut();
             sift_f2v_maint_ring_swap(true, &mut prev_ring);
             let budget_owner = sift_f2v_is_autovac() && sift_maint_step_begin();
             let mut vac_read = false;

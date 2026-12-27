@@ -114,7 +114,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
     st.natts = natts;
     st.paths = ptr::null_mut();
     st.has_groups = false;
-    let mut decl_paths: *mut c_char = ptr::null_mut();
+    let mut decl_paths = ptr::null_mut();
     unsafe {
         sift_rs_tbl_f2_declared_paths(rel, prid, 0, ptr::null(), cx.cast(), &mut decl_paths)
     }?;
@@ -317,8 +317,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
         sift_preagg_decl_parse(st.opts.preagg, st.schema.cast(), false, pd.cast(), &mut off)
     };
     if !bad.is_null() {
-        let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-        let bmsg = unsafe { cstr_str(bad) };
+        let (rname, bmsg) = unsafe { (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(bad)) };
         return Err(raise_pg_err(
             TABLE_ERR_INVALID_PARAM,
             &format!("option preagg of table \"{rname}\" is not valid: {bmsg}"),
@@ -416,14 +415,14 @@ pub unsafe fn ddl_build_col_map_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { *out = ptr::null_mut() };
     let mut slen = 0u64;
-    let mut sc: *mut c_void = ptr::null_mut();
+    let mut sc = ptr::null_mut();
     unsafe { sift_r3_part_read_section(rel, part, SEC_SCHEMA, &mut slen, &mut sc) }?;
     if sc.is_null() {
         return Ok(());
     }
     let s = unsafe { &*s_p.cast::<CSiftF2Store>() };
     let mut nids = 0i32;
-    let mut ids_raw: *const c_void = ptr::null();
+    let mut ids_raw = ptr::null();
     let id_res =
         unsafe { sift_rs_tbl_f2_schema_identities(sc.cast(), slen, &mut nids, &mut ids_raw) };
     if let Err(e) = id_res {

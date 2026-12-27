@@ -217,7 +217,7 @@ unsafe fn two_run(
     st.n_arm_groups = 0;
     st.arm_group_at = 0;
     let res = (|| -> Result<(), SiftStatus> {
-        let mut fold: *mut TwoFold = ptr::null_mut();
+        let mut fold = ptr::null_mut();
         if !unsafe { two_run_preagg(st_ptr, estate, &mut fold, eb) }? {
             let dk0 = if st.ndims > 0 {
                 unsafe { *st.dim_kind }

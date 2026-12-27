@@ -161,7 +161,7 @@ pub unsafe extern "C" fn sift_sip_create(
 pub unsafe extern "C" fn sift_sip_free(sip: *mut CSiftSipFilter) {
     if !sip.is_null() {
         // SAFETY: `sip` was allocated by `sift_host_alloc`.
-        unsafe { sift_host_free(sip.cast()) };
+        unsafe { sift_host_free(sip) };
     }
 }
 

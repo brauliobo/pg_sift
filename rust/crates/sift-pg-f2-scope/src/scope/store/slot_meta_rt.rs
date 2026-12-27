@@ -44,7 +44,7 @@ use super::slot_rt::{
     sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put, sift_f2s_slot_leaf_exact,
 };
 use super::store_structs::{CGenMap, CManifestRead, CSiftPart};
-use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
+use super::structs::{CScopeDvGran, CScopeParts, CScopeSlot};
 
 use crate::f2::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_SMETA_L2_ONLY};
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
@@ -155,8 +155,7 @@ unsafe fn granule_excl_mode(
     for_summary: bool,
 ) -> u32 {
     Phase::GranuleExclMode.visit();
-    let p = unsafe { &*p_ptr };
-    let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
+    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
     let slot = unsafe { s_ptr.offset_from(p.s) as i32 };
     let xcache = unsafe { parts_field::<CScopeExcl>(p_ptr, OFF_PARTS_XCACHE) };
     let idx = ((g as usize) + 5 * (slot as usize) + usize::from(for_summary)) % SIFT_F2S_EXCL_SLOTS;
@@ -232,7 +231,7 @@ unsafe fn granule_excl_mode(
     x.n = xn;
     unsafe {
         if !x.rows.is_null() {
-            sift_host_free(x.rows.cast());
+            sift_host_free(x.rows);
         }
         pg_rs_call(p.rel, |eb| {
             let rp = sift_host_alloc(
@@ -291,8 +290,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_preagg_single_day(
     months: *mut c_void,
     days: *mut c_void,
 ) -> bool {
-    let p = unsafe { &*p_ptr };
-    let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
+    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     if p.excl_leaf >= 0
         || !p.predicate.is_null()
@@ -412,7 +410,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdir(
         let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr.cast())) };
         let part = unsafe { slot_part_open(p_ptr, s_ptr) };
         s.count = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
-        let mut gd: *const CSiftGranuleDesc = ptr::null();
+        let mut gd = ptr::null();
         unsafe {
             pg_rs_call((*p_ptr).rel, |eb| {
                 sift_pg_w5a_part_granule_dir((*p_ptr).rel, part, &mut gd, eb)
@@ -497,7 +495,7 @@ pub(crate) unsafe fn sift_f2s_slot_phys(
     if !s.map_read {
         let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr.cast())) };
         let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-        let mut mp: *mut c_void = ptr::null_mut();
+        let mut mp = ptr::null_mut();
         unsafe {
             pg_rs_call((*p_ptr).rel, |eb| {
                 sift_pg_w5a_build_col_map((*p_ptr).store.cast(), (*p_ptr).rel, part, &mut mp, eb)
@@ -695,8 +693,7 @@ pub(crate) unsafe fn sift_f2s_parts_visibility_begin(
     p_ptr: *mut CScopeParts,
     plan_ptr: *const CPlanSnapshot,
 ) {
-    let p = unsafe { &mut *p_ptr };
-    let plan = unsafe { &*plan_ptr };
+    let (p, plan) = unsafe { (&mut *p_ptr, &*plan_ptr) };
     p.mr_entries = plan.partitions.cast();
     p.mr_n = plan.npartitions;
     p.mr_version = plan.manifest_version;
@@ -758,8 +755,7 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map(
     let cd_slot = unsafe { parts_field::<*mut CScopeSlot>(p_ptr, OFF_PARTS_CD_SLOT) };
     let cd_p = unsafe { parts_field::<*mut c_void>(p_ptr, OFF_PARTS_CD) };
     if unsafe { *cd_slot } != s_ptr {
-        let p = unsafe { &mut *p_ptr };
-        let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
+        let (p, s) = unsafe { (&mut *p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
         unsafe {
             pg_rs_call(p.rel, |eb| {
                 let mut cx = p.cd_cx;
@@ -827,7 +823,7 @@ pub(crate) unsafe fn sift_f2s_slot_dv(
             .map(|i| unsafe { (*dir.add(i)).nrows })
             .collect();
         let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr.cast())) };
-        let mut dv: *mut CScopeDv = ptr::null_mut();
+        let mut dv = ptr::null_mut();
         unsafe {
             pg_rs_call((*p_ptr).rel, |eb| {
                 sift_pg_w5a_dv_read_stream(
@@ -862,8 +858,7 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(
     mr_ptr: *const CManifestRead,
     flags: u32,
 ) {
-    let p = unsafe { &*p_ptr };
-    let mr = unsafe { &*mr_ptr };
+    let (p, mr) = unsafe { (&*p_ptr, &*mr_ptr) };
     let mut base = 0u32;
     unsafe {
         pg_rs_call(p.rel, |eb| {
@@ -877,7 +872,7 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(
                     if !at_wm {
                         continue;
                     }
-                    let mut part: *mut c_void = ptr::null_mut();
+                    let mut part = ptr::null_mut();
                     crate::try_status!(sift_pg_w5a_part_open_desc(
                         p.rel,
                         pd,

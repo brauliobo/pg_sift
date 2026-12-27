@@ -39,7 +39,7 @@ use sift_pg_f2_storage::storage::abi::base::CPartDict;
 use sift_pg_f2_storage::storage::l0::vers_codec::sift_vers_v2_validate;
 use sift_pg_f2_storage::storage::meta::daymask::sift_daymask_verify;
 use sift_pg_f2_storage::storage::meta::defaults::{
-    CSchemaDefaults, sift_defaults_decode, sift_defaults_free, sift_defaults_status_text,
+    sift_defaults_decode, sift_defaults_free, sift_defaults_status_text,
 };
 use sift_pg_f2_storage::storage::meta::key_marks::sift_key_marks_verify;
 use sift_pg_f2_storage::storage::meta::mstats::{SiftMStatsC, sift_mstats_open};
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_aux_check(
             unsafe { sift_agg_totals_check(sec, len, part.ngranules, part.ncols) }
         }
         SEC_SCHEMA_DEFAULTS => {
-            let mut d: *mut CSchemaDefaults = ptr::null_mut();
+            let mut d = ptr::null_mut();
             // SAFETY: `bytes[..len]` is readable.
             unsafe {
                 let st = sift_defaults_decode(bytes, len, &mut d);

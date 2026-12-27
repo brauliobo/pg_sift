@@ -63,7 +63,7 @@ pub unsafe fn sift_flip7_types_desc_att_name(desc: *const c_void, attno: c_int) 
 }
 
 pub unsafe fn sift_flip7_types_format_type(typid: u32) -> *mut c_char {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     if unsafe {
         values::sift_cm_types_format_type(typid as u64, &mut c_res, &mut SiftErrBuf::default())
             == SiftStatus::Ok
@@ -80,7 +80,7 @@ pub unsafe fn sift_flip7_types_att_info(
     typmod: &mut i32,
 ) -> *const c_char {
     let mut c_i0: i64 = 0;
-    let mut c_p1: *mut c_void = ptr::null_mut();
+    let mut c_p1 = ptr::null_mut();
     let mut c_u0: u64 = 0;
     unsafe { values::sift_cm_types_att_info(att as *mut c_void, &mut c_u0, &mut c_i0, &mut c_p1) };
     *base_oid = c_u0 as u32;
@@ -181,7 +181,7 @@ pub unsafe fn sift_flip7_types_numeric_wide_key(
     hi: *mut i64,
     lo: *mut i64,
 ) -> c_int {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     if !unsafe {
         values::sift_cm_types_numeric_wide_key(
             value as u64,
@@ -245,7 +245,7 @@ pub unsafe fn sift_flip7_types_numeric_image(
 ) -> *mut u8 {
     let c_b0: bool = false;
     let mut c_i1: i64 = 0;
-    let mut c_p0: *mut c_void = ptr::null_mut();
+    let mut c_p0 = ptr::null_mut();
     if !unsafe {
         values::sift_cm_types_numeric_image(
             value as u64,
@@ -299,7 +299,7 @@ pub unsafe fn sift_flip7_types_numeric_datum_detoast(
     out_ptr: &mut *const c_char,
     out_len: &mut u32,
 ) -> usize {
-    let mut c_p0: *mut c_void = ptr::null_mut();
+    let mut c_p0 = ptr::null_mut();
     let mut c_u1: u64 = 0;
     let mut c_u2: u64 = 0;
     let _ = unsafe {
@@ -326,7 +326,7 @@ pub unsafe fn sift_flip7_types_numeric_wide_datum(
         return false;
     }
     let mut c_i1: i64 = 0;
-    let mut c_p0: *mut c_void = ptr::null_mut();
+    let mut c_p0 = ptr::null_mut();
     if !unsafe {
         values::sift_cm_types_numeric_image(
             d as u64,
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_cseg_dict_cached(
         return d;
     }
     let mut key = DictKey::default();
-    let mut seg_mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut seg_mcxt = ptr::null_mut();
     unsafe { sift_flip7_dc_seg_key(seg, col, 0, &mut key, &mut seg_mcxt) };
     let cx = unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -469,8 +469,7 @@ pub unsafe fn sift_flip7_types_datum_to_values(
     name: bool,
     v: *mut SiftColValue,
 ) {
-    let ty = unsafe { (*def).col_type };
-    let val = unsafe { &mut *v };
+    let (ty, val) = unsafe { ((*def).col_type, &mut *v) };
     match ty {
         SIFT_COLT_UUID | SIFT_COLT_MACADDR | SIFT_COLT_MACADDR8 | SIFT_COLT_TIMETZ => {
             val.v.s = d as *const c_char;
@@ -496,7 +495,7 @@ pub unsafe fn sift_flip7_types_datum_to_values(
                 return;
             }
             let mut c_i1: i64 = 0;
-            let mut c_p0: *mut c_void = ptr::null_mut();
+            let mut c_p0 = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
             if unsafe { access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, &mut eb) }
                 == SiftStatus::Ok

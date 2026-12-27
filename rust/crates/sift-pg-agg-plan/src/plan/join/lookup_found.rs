@@ -129,9 +129,8 @@ pub unsafe fn sift_agg_lookup_unmatched(
     cap: u32,
 ) -> u32 {
     // SAFETY: caller guarantees valid pointers.
-    let dim = unsafe { &*d };
     // SAFETY: `next` is valid and uniquely accessed.
-    let cur = unsafe { &mut *next };
+    let (dim, cur) = unsafe { (&*d, &mut *next) };
     let mut n = 0u32;
     while *cur < dim.nrows && n < cap {
         let idx = *cur as usize;
@@ -422,9 +421,8 @@ pub unsafe extern "C" fn sift_agg_resid_filter(
 ) {
     pg_call(|| {
         // SAFETY: caller guarantees valid pointers.
-        let res = unsafe { &*r };
         // SAFETY: caller guarantees valid mutable `bs`.
-        let sel = unsafe { &mut *bs };
+        let (res, sel) = unsafe { (&*r, &mut *bs) };
         run_resid_filter(res, res.all[(1 + dim) as usize], cols, sel)
     });
 }

@@ -92,7 +92,7 @@ pub(crate) unsafe fn unit_give_back(pv: *mut SegPrivC) {
     }
     if !keep {
         // SAFETY: `buf` was allocated from PG memory context.
-        unsafe { host_free(buf.cast()) };
+        unsafe { host_free(buf) };
     }
 }
 

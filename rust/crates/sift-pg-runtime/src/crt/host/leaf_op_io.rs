@@ -304,7 +304,7 @@ pub(super) unsafe fn wt_spare_push(
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        let owner = (wt as *mut CSiftWriteTarget).cast();
+        let owner = core::ptr::from_mut(wt).cast();
         wt_push_extent(
             owner,
             &mut wt.spare,
@@ -581,7 +581,7 @@ pub(super) unsafe fn sr_stream_begin(
         let ba_p0: *mut c_void = sr.index.cast();
         let ba_p1: *mut c_void = sr.bas;
         let ba_p2: *mut c_void = sr_stream_cb as *mut c_void;
-        let ba_p3: *mut c_void = (sr as *mut CSiftStreamReader).cast();
+        let ba_p3: *mut c_void = core::ptr::from_mut(sr).cast();
         let ba_u0 = u64::from(full); // READ_STREAM_FULL vs DEFAULT
         let ba_u1 = 4; // sizeof(uint32) per_buffer_data
         let st = pg::sift_crt_pg_begin_stream(
@@ -718,7 +718,7 @@ pub(super) unsafe fn sr_read_ranges(
             while p < end {
                 let mut cur = 0i32;
                 let blk = super::io_stream::sift_crt_sr_page_block(
-                    (sr as *const CSiftStreamReader).cast(),
+                    core::ptr::from_ref(sr).cast(),
                     p,
                     &mut cur,
                 );

@@ -466,12 +466,15 @@ pub unsafe fn read_dim_filter_desc(
 ) {
     const SDFLT_JOIN_KEYS: u8 = 4;
     // SAFETY: caller guarantees valid pointers.
-    let sp = unsafe { &*sp_p };
-    let dx = unsafe { &*dx_p };
+    let (sp, dx) = unsafe { (&*sp_p, &*dx_p) };
     let sv = unsafe { super::pg_leaf::scope_view(sc_p) };
-    let flt = unsafe { &*sp.dim_filters.add(f as usize) };
-    let fe = unsafe { &*dx.filters.add(f as usize) };
-    let m = unsafe { &*sv.meta };
+    let (flt, fe, m) = unsafe {
+        (
+            &*sp.dim_filters.add(f as usize),
+            &*dx.filters.add(f as usize),
+            &*sv.meta,
+        )
+    };
     let (jkeys, jnkeys) = if flt.op == SDFLT_JOIN_KEYS {
         // SAFETY: `flt.ival` indexes `dx.joins`.
         let jk = unsafe { &*dx.joins.add(flt.ival as usize) };

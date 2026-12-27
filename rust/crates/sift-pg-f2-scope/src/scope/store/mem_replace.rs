@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
     write: bool,
     out: &mut *mut CSiftF2Mem,
 ) -> Result<(), sift_host::SiftError> {
-    let mut map: *mut c_void = ptr::null_mut();
+    let mut map = ptr::null_mut();
     let mut store_oid = 0u32;
     let (map_out, oid_out) = (&raw mut map, &raw mut store_oid);
     let ok: bool = host_out(|ok, eb| {
@@ -142,7 +142,7 @@ fn mem_hold_st(mem: *mut CSiftF2Mem, err: *mut SiftErrBuf) -> SiftStatus {
     let prev = m.holds;
     m.holds = prev + 1;
     if prev == 0 {
-        let mut store: *mut c_void = ptr::null_mut();
+        let mut store = ptr::null_mut();
         // SAFETY: opens and refreshes keystore directly into caller `err` (zero `SiftErrBuf` copy).
         let st = unsafe { sift_f2b_hook_mem_hold_open(m.store_oid, &mut store, err) };
         if st != SiftStatus::Ok {
@@ -510,7 +510,7 @@ fn translate_transient_st(
     for t in 0..nt {
         let code = -1 - i64::from(t);
         let mut len = 0u32;
-        let mut s_ptr: *const c_char = ptr::null();
+        let mut s_ptr = ptr::null();
         // SAFETY: gets bytes for transient code using caller `err`.
         crate::check_status(unsafe {
             sift_f2b_hook_keymap_bytes(map, code, &mut len, &mut s_ptr, err)
@@ -664,7 +664,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate(
         *ok_out = true;
         return SiftStatus::Ok;
     }
-    let mut m: *mut i64 = ptr::null_mut();
+    let mut m = ptr::null_mut();
     let mut n = 0u32;
     let mut all_stored = false;
     let ok1 = match translate_stored_st(
@@ -713,9 +713,9 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
 ) -> SiftStatus {
     let mut is_null = false;
     let mut int_val = 0i64;
-    let mut str_ptr: *const c_char = ptr::null();
+    let mut str_ptr = ptr::null();
     let mut str_len = 0u32;
-    let mut mem: *mut CSiftF2Mem = ptr::null_mut();
+    let mut mem = ptr::null_mut();
     // SAFETY: reads rowbuf member cell.
     unsafe {
         sift_f2b_hook_mem_slab_cell(
@@ -766,7 +766,7 @@ pub(crate) unsafe fn sift_rs_f2b_owns_cell(
 ) -> SiftStatus {
     let mut code = cell.i;
     let mut known = !cell.isnull;
-    let mut mem: *mut CSiftF2Mem = ptr::null_mut();
+    let mut mem = ptr::null_mut();
     // SAFETY: reads `p->sc->mem`.
     unsafe { sift_f2b_hook_owns_cell_info(sc.cast(), &mut mem) };
     if known && !mem.is_null() {

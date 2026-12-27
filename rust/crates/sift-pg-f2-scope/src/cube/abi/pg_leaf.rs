@@ -369,7 +369,7 @@ impl KeyIdxTab {
             }
             if !old_slots.is_null() {
                 // SAFETY: frees old slot array.
-                unsafe { crate::f2::cube::pfree(old_slots.cast()) };
+                unsafe { crate::f2::cube::pfree(old_slots) };
             }
         }
         let mask = self.cap - 1;

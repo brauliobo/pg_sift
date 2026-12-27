@@ -158,7 +158,7 @@ pub(crate) fn load_run(
     }
     let mut vhead_bytes = [0u8; VRUN_HEAD_SIZE];
     let mut cdict_hdr = [0u32; CDICT_HEADER_U32S];
-    let mut dict: *mut c_void = ptr::null_mut();
+    let mut dict = ptr::null_mut();
     let mut info = CDictInfo {
         mcxt: ptr::null_mut(),
         n: 0,
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut rel: *mut HostRel = ptr::null_mut();
+        let mut rel = ptr::null_mut();
         // SAFETY: opens relation and creates view MemoryContext under SIFT_HOST_TRY.
         let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_ks_open_rel_try(store, lock, &mut rel, output, err)
@@ -464,7 +464,7 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
             );
             if !kept_in_pin {
                 // SAFETY: frees temporary uncached `slots`.
-                unsafe { pg_free(slots.cast::<c_void>()) };
+                unsafe { pg_free(slots) };
             }
             if !probe_res? {
                 room = false;

@@ -472,8 +472,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     getTypeInputInfo,
                     void_u32_ptr_ptr,
                     tty,
-                    p2u((&mut infn as *mut u32).cast()),
-                    p2u((&mut iop as *mut u32).cast())
+                    p2u((&raw mut infn).cast()),
+                    p2u((&raw mut iop).cast())
                 )?;
                 let cs = invoke::call!(text_to_cstring, ptr_ptr, init_txt)?;
                 let iv = invoke::call!(
@@ -629,7 +629,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     let (raw, _) = gen_invoke(gn, ga, u2p(sfc), false, false)?;
                     let r = u2p(invoke::call!(pg_detoast_datum_packed, ptr_ptr, raw)?);
                     let len = varsize_any(r.cast()) as u32;
-                    hbytes_put(buf, (&len as *const u32).cast(), 4)?;
+                    hbytes_put(buf, (&raw const len).cast(), 4)?;
                     hbytes_put(buf, r.cast(), len as usize)?;
                 } else {
                     let sz = invoke::call!(
@@ -641,7 +641,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         tlen
                     )? as usize;
                     let len = sz as u32;
-                    hbytes_put(buf, (&len as *const u32).cast(), 4)?;
+                    hbytes_put(buf, (&raw const len).cast(), 4)?;
                     let mut at = hbytes_room(buf, sz)?;
                     invoke::call!(
                         datumSerialize,
@@ -660,7 +660,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let mut tail = a.p[2].cast::<u8>();
                 let mut len = 0u32;
                 unsafe {
-                    ptr::copy_nonoverlapping(tail, (&mut len as *mut u32).cast::<u8>(), 4);
+                    ptr::copy_nonoverlapping(tail, (&raw mut len).cast::<u8>(), 4);
                     tail = tail.add(4);
                 }
                 let dfc = fd_get(ga, FD_AGGGENAGG_DFC);
@@ -677,7 +677,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         datumRestore,
                         u64_ptr_ptr,
                         p2u((&mut at as *mut *const u8).cast()),
-                        p2u((&mut nl as *mut bool).cast())
+                        p2u((&raw mut nl).cast())
                     )?
                 };
                 let _ = pg_leaf::switch(old);

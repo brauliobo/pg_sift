@@ -243,9 +243,7 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
     m: *mut CAggMember,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let sr = unsafe { &*s };
-    let cr = unsafe { &*c };
-    let mr = unsafe { &mut *m };
+    let (sr, cr, mr) = unsafe { (&*s, &*c, &mut *m) };
     let mut mp =
         leaf::preaggregate_pg::AggMemberPath::new(i32::from(cr.jmember), sr.spec.cast_mut().cast());
     if unsafe { mp.call(err) } != SiftStatus::Ok {

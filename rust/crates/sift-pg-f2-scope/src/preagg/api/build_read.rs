@@ -222,10 +222,10 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
         let mut pred_in = *inp;
         pred_in.dv = ptr::null();
         let store_ncols = (*(*inp.base).store).spec.ncols;
-        let mut selected: *const bool = ptr::null();
+        let mut selected = ptr::null();
         let read_ok = read_granule_pred_sel(
             gran_cx,
-            (&pred_in as *const super::abi::CPreaggPartInput).cast(),
+            (&raw const pred_in).cast(),
             store_ncols,
             g,
             gd,
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
             false,
         )
         .cast::<SiftColIn>();
-        let mut selected: *const bool = ptr::null();
+        let mut selected = ptr::null();
         let mut nrows = c_int::from((*gd).nrows);
         if sift_preagg_read_granule(
             input,

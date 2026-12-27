@@ -5,7 +5,6 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
@@ -154,7 +153,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
     r.has_need = true;
     r.need = unsafe { ptr::read((&raw const need).cast::<SiftScopeNeedMaskC>()) };
     if nmissing > 0 {
-        let mut gcx: *mut c_void = ptr::null_mut();
+        let mut gcx = ptr::null_mut();
         crate::try_status!(unsafe { sift_pg_over_gcx_reset(p_ptr, &mut gcx, err) });
         let old = unsafe { sift_pg_mcxt_switch(gcx) };
         let st =
@@ -201,8 +200,7 @@ pub(crate) unsafe fn sift_f2b_hook_slot_dirty_run(
     dirty_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
-    let s = unsafe { &*s_ptr.cast::<CScopeSlot>() };
+    let (p, s) = unsafe { (&*p_ptr.cast::<CScopeParts>(), &*s_ptr.cast::<CScopeSlot>()) };
     if s.pruned {
         unsafe { *dirty_out = false };
         return SiftStatus::Ok;
@@ -265,7 +263,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
-    let mut gone_cx: *mut c_void = ptr::null_mut();
+    let mut gone_cx = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_over_cx_ensure(
             p_ptr,
@@ -284,7 +282,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
         *max_out = sift_pg_over_overlay_cap(p_ptr);
     }
     if !p.meta.is_null() && (p.nfkeys > 0 || !p.gone_span.all) {
-        let mut m_ptr: *const c_void = ptr::null();
+        let mut m_ptr = ptr::null();
         crate::try_status!(unsafe {
             sift_pg_base::guard::run_ffi(err, || {
                 sift_rs_f2b_keys_mask(p_ptr, &p.gone_span, &mut m_ptr)
@@ -309,8 +307,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     *ng_out = 0;
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let s_ptr = unsafe { p.s.add(idx as usize) };
-    let s = unsafe { &*s_ptr };
-    let mask = unsafe { &*mask_ptr };
+    let (s, mask) = unsafe { (&*s_ptr, &*mask_ptr) };
     if s.part_gen == 0 || !rmask_want_span(mask, s.base, s.ng) {
         return SiftStatus::Ok;
     }
@@ -337,13 +334,13 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
             sift_pg_over_dv_meta_excludes(p_ptr.cast(), s_ptr, &p.gone_span, &mut excl, err)
         };
         if st != SiftStatus::Ok {
-            unsafe { sift_host_free(out.cast()) };
+            unsafe { sift_host_free(out) };
             return st;
         }
         if !excl {
             let st = unsafe { sift_pg_over_slot_dv(p_ptr, s_ptr.cast(), err) };
             if st != SiftStatus::Ok {
-                unsafe { sift_host_free(out.cast()) };
+                unsafe { sift_host_free(out) };
                 return st;
             }
             let dv = unsafe { (*s_ptr).dv };
@@ -362,21 +359,21 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
             }
         }
     } else if !s.unseen {
-        let mut dir: *const CSiftGranuleDesc = ptr::null();
+        let mut dir = ptr::null();
         let st = unsafe { sift_pg_over_slot_gdir(p_ptr, s_ptr.cast(), &mut dir, err) };
         if st != SiftStatus::Ok {
-            unsafe { sift_host_free(out.cast()) };
+            unsafe { sift_host_free(out) };
             return st;
         }
         let mut any_excl = false;
         let st = unsafe { sift_pg_over_slot_excl(p_ptr, s_ptr.cast(), &mut any_excl, err) };
         if st != SiftStatus::Ok {
-            unsafe { sift_host_free(out.cast()) };
+            unsafe { sift_host_free(out) };
             return st;
         }
         let st = unsafe { sift_pg_over_slot_dv(p_ptr, s_ptr.cast(), err) };
         if st != SiftStatus::Ok {
-            unsafe { sift_host_free(out.cast()) };
+            unsafe { sift_host_free(out) };
             return st;
         }
         let dv = unsafe { (*s_ptr).dv };
@@ -417,7 +414,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
         }
     }
     if cnt == 0 {
-        unsafe { sift_host_free(out.cast()) };
+        unsafe { sift_host_free(out) };
     } else {
         *grans = out;
         *ng_out = cnt as u32;
@@ -460,18 +457,18 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let s_ptr = unsafe { p.s.add(slot_idx as usize) };
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, err) });
-    let mut gcx: *mut c_void = ptr::null_mut();
+    let mut gcx = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_over_gcx_reset(p_ptr, &mut gcx, err) });
     let mut r: SiftScopeRowsFullC = unsafe { core::mem::zeroed() };
     r.want_filter = p.meta_excl_covered;
     let g_old = unsafe { sift_pg_mcxt_switch(gcx) };
-    let mut saved_rp: *mut c_void = ptr::null_mut();
+    let mut saved_rp = ptr::null_mut();
     let mut saved_mask = 0u8;
     unsafe { sift_pg_part_swap_read_page(part, page, 0, &mut saved_rp, &mut saved_mask) };
     let st = unsafe { sift_pg_over_decode_rows(p_ptr, s_ptr.cast(), g, rows, n, &mut r, err) };
-    let mut dummy_rp: *mut c_void = ptr::null_mut();
+    let mut dummy_rp = ptr::null_mut();
     let mut dummy_m = 0u8;
     unsafe { sift_pg_part_swap_read_page(part, saved_rp, saved_mask, &mut dummy_rp, &mut dummy_m) };
     let _ = unsafe { sift_pg_mcxt_switch(g_old) };
@@ -539,7 +536,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
         return SiftStatus::Ok;
     }
     let mut sc: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
-    let mut r: *const SiftScopeL2RootC = ptr::null();
+    let mut r = ptr::null();
     let st = unsafe {
         sift_rs_f2a_scope_l2_find_ord(p.meta, key, &mut sc, ptr::null_mut(), &mut r, err)
     };

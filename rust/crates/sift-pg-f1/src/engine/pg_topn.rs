@@ -67,7 +67,7 @@ unsafe fn gwalk_rows_impl(
         return Ok(-1.0);
     };
     let mut st: SiftSrcStatsC = unsafe { MaybeUninit::zeroed().assume_init() };
-    let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: index.cast(), p3: ptr::from_mut(&mut st).cast(), b0: false);
+    let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: index, p3: ptr::from_mut(&mut st), b0: false);
     unsafe { rs.try_call()? };
     let group = st.gord_group[leaf as usize];
     let mut pinned = false;
@@ -112,13 +112,13 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
     unsafe {
         pg_result(ptr::null_mut(), || {
             att = super::cube_abi::with_f1_rel(relid, false, |rel| {
-                let mut rkl = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 4, p0: rel.rel.cast(), b0: false);
+                let mut rkl = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 4, p0: rel.rel, b0: false);
                 rkl.try_call()?;
                 let leaf = rkl.i32s_3;
                 if leaf < 0 {
                     return Ok(0);
                 }
-                let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel.cast(), b0: false);
+                let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: false);
                 rlay.try_call()?;
                 let lay = rlay.p3.cast::<SiftSrcLayoutC>();
                 Ok((*(*lay).leaf.add(leaf as usize)).attno)
@@ -256,7 +256,7 @@ unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *co
                         row.key[j] = rik;
                     }
                 }
-                let mut ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, p1: ptr::from_ref(&row).cast_mut().cast(), b0: false);
+                let mut ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, p1: ptr::from_ref(&row).cast_mut(), b0: false);
                 ro.try_call()?;
             }
             Ok(())
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             res_es.try_call()?;
             let qcx: *mut HostMemCtx = res_es.p1.cast();
             let snap = res_es.p2;
-            let mut rmc = pg_leaf!(RootMemory; i32s_0: 0, p0: qcx.cast(), p1: c"sift f1 topn".as_ptr().cast_mut().cast(), b1: true);
+            let mut rmc = pg_leaf!(RootMemory; i32s_0: 0, p0: qcx, p1: c"sift f1 topn".as_ptr().cast_mut(), b1: true);
             rmc.try_call()?;
             let cx: *mut HostMemCtx = rmc.p2.cast();
             let index = index_open(spec.indexoid, ACCESS_SHARE_LOCK)?;
@@ -424,8 +424,8 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
                 s.typid[j] = spec.key[j].typid;
                 s.att[j] = *im.indkey.add((spec.key[j].attno - 1) as usize);
             }
-            let mut rft = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast());
-            let mut rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast(), b1: true);
+            let mut rft = pg_leaf!(RootPage; i32s_0: 8, p0: heap);
+            let mut rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true);
             rft.try_call()?;
             rsl.try_call()?;
             s.fetch = rft.p1;

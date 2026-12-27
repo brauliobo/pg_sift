@@ -313,11 +313,14 @@ pub(crate) unsafe fn sift_rs_f1_match_wbuf_gens(
     match_out: *mut i32,
 ) {
     // SAFETY: null-safe slice conversion guarded by caller lengths.
-    let old_s = unsafe { opt_slice(old_gens, nold) };
-    // SAFETY: null-safe slice conversion guarded by caller lengths.
-    let new_s = unsafe { opt_slice(new_gens, nnew) };
     // SAFETY: null-safe mutable slice conversion guarded by caller length.
-    let out_s = unsafe { opt_slice_mut(match_out, nnew) };
+    let (old_s, new_s, out_s) = unsafe {
+        (
+            opt_slice(old_gens, nold),
+            opt_slice(new_gens, nnew),
+            opt_slice_mut(match_out, nnew),
+        )
+    };
     if out_s.len() < new_s.len() {
         return;
     }

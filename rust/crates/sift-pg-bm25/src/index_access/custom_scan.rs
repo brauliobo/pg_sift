@@ -224,9 +224,7 @@ unsafe extern "C" fn scan_verify_cb(
 unsafe fn read_pg_tid(tid_ptr: *const c_void) -> (u32, u16) {
     // PostgreSQL ItemPointerData layout: { BlockIdData { uint16 bi_hi, bi_lo }; OffsetNumber ip_posid }
     let p = tid_ptr.cast::<u16>();
-    let bi_hi = unsafe { *p };
-    let bi_lo = unsafe { *p.add(1) };
-    let off = unsafe { *p.add(2) };
+    let (bi_hi, bi_lo, off) = unsafe { (*p, *p.add(1), *p.add(2)) };
     let blk = (u32::from(bi_hi) << 16) | u32::from(bi_lo);
     (blk, off)
 }
@@ -284,7 +282,7 @@ fn start_scan(ss: &mut CScanState) -> Result<(), SiftError> {
                     ss.info.nkeys,
                     need_max,
                     Some(scan_verify_cb),
-                    (ss as *mut CScanState).cast::<c_void>(),
+                    core::ptr::from_mut(ss).cast::<c_void>(),
                     &mut empty,
                     &mut need_heap,
                     &mut max_score,

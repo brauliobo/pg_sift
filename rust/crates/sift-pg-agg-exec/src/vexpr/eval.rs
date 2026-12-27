@@ -179,15 +179,15 @@ unsafe fn alloc_bufs(c: &mut CSiftVexprCtx, reg_bytes: usize) -> Result<(), Sift
         Ok(p) => p.cast::<u8>(),
         Err(st) => {
             // SAFETY: frees `bufs` on failure.
-            unsafe { sift_host_free(bufs.cast()) };
+            unsafe { sift_host_free(bufs) };
             return Err(st);
         }
     };
     if !c.bufs.is_null() {
         // SAFETY: frees old buffers.
         unsafe {
-            sift_host_free(c.bufs.cast());
-            sift_host_free(c.scratch.cast());
+            sift_host_free(c.bufs);
+            sift_host_free(c.scratch);
         }
     }
     c.bufs = bufs;
@@ -219,7 +219,7 @@ pub(crate) unsafe fn new_context(cxt: *mut HostMemCtx) -> Result<*mut CSiftVexpr
     unsafe {
         let ctx = allocate(cxt, size_of::<CSiftVexprCtx>(), 64, true)?.cast::<CSiftVexprCtx>();
         (*ctx).cxt = cxt;
-        alloc_bufs(&mut *ctx, REG_BYTES_NARROW).inspect_err(|_| sift_host_free(ctx.cast()))?;
+        alloc_bufs(&mut *ctx, REG_BYTES_NARROW).inspect_err(|_| sift_host_free(ctx))?;
         Ok(ctx)
     }
 }
@@ -235,12 +235,12 @@ pub unsafe extern "C" fn sift_rs_vexpr_ctx_free_mem(c: *mut CSiftVexprCtx) {
     // SAFETY: `c` is valid; frees owned buffers and struct.
     unsafe {
         if !(*c).bufs.is_null() {
-            sift_host_free((*c).bufs.cast());
+            sift_host_free((*c).bufs);
         }
         if !(*c).scratch.is_null() {
-            sift_host_free((*c).scratch.cast());
+            sift_host_free((*c).scratch);
         }
-        sift_host_free(c.cast());
+        sift_host_free(c);
     }
 }
 
@@ -287,11 +287,9 @@ pub unsafe extern "C" fn sift_rs_vexpr_cmp_finish(
     run: *const CSiftVexprRun,
 ) {
     // SAFETY: `c` is valid.
-    let ctx = unsafe { &mut *c };
     // SAFETY: `op` is valid.
-    let o = unsafe { &*op };
     // SAFETY: `run` is valid.
-    let r = unsafe { &*run };
+    let (ctx, o, r) = unsafe { (&mut *c, &*op, &*run) };
     let a = ctx.regs[o.a as usize];
     let bk = (o.flags & VOP_FLAG_CONST_B) != 0;
     let b = if bk { a } else { ctx.regs[o.b as usize] };
@@ -334,13 +332,10 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
     run: *mut CSiftVexprRun,
 ) -> u32 {
     // SAFETY: `c` is valid.
-    let ctx = unsafe { &mut *c };
     // SAFETY: `prog` is valid.
-    let p = unsafe { &*prog };
     // SAFETY: `input` is valid.
-    let inp = unsafe { &*input };
     // SAFETY: `run` is valid.
-    let r = unsafe { &mut *run };
+    let (ctx, p, inp, r) = unsafe { (&mut *c, &*prog, &*input, &mut *run) };
     let (n, n_usize, nw, tail) = (r.n, usize::from(r.n), r.nw, r.tail);
 
     while r.pc < p.n_ops {
@@ -897,9 +892,8 @@ pub unsafe extern "C" fn sift_rs_vexpr_finish_out(
     out: *mut CSiftVexprOut,
 ) {
     // SAFETY: `c` is valid.
-    let ctx = unsafe { &*c };
     // SAFETY: `prog` is valid.
-    let p = unsafe { &*prog };
+    let (ctx, p) = unsafe { (&*c, &*prog) };
     let idx = p.out as usize;
     // SAFETY: `out` is valid and writable.
     unsafe {

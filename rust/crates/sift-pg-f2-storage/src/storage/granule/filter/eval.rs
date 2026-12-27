@@ -21,7 +21,7 @@ pub(super) fn eval_cf_cc_live_stats(
     // SAFETY: `cc_rs` points to a live `RsCcHandle`.
     let handle = unsafe { &*cc_rs.cast::<RsCcHandle>() };
     // SAFETY: `CCfTest` has identical layout to `SiftCfTest`.
-    let test = unsafe { test_to_rust(&*(cft as *const CCfTest).cast::<SiftCfTest>()) };
+    let test = unsafe { test_to_rust(&*core::ptr::from_ref(cft).cast::<SiftCfTest>()) };
     let n = handle.chunk.nrows();
     *tag_out = handle.chunk.tag() as u8;
     if n == 0 {
@@ -143,7 +143,7 @@ pub(super) fn numeric_dense(
             unsafe { ptr::copy_nonoverlapping(c.body.cast::<u8>(), kb.as_mut_ptr(), 8) };
             let key = i64::from_ne_bytes(kb);
             // SAFETY: `sift_ctest_key` is pure Rust.
-            let hit = unsafe { sift_ctest_key((&cp.ct as *const CCTest).cast(), key) };
+            let hit = unsafe { sift_ctest_key((&raw const cp.ct).cast(), key) };
             return Ok(if hit {
                 SIFT_CFILT_ALL_TRUE
             } else {
@@ -156,10 +156,8 @@ pub(super) fn numeric_dense(
                     "sift: a boolean chunk is shorter than its {nn} values"
                 )));
             }
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let p0 = unsafe { sift_ctest_key((&cp.ct as *const CCTest).cast(), 0) };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let p1 = unsafe { sift_ctest_key((&cp.ct as *const CCTest).cast(), 1) };
+            let p0 = unsafe { sift_ctest_key((&raw const cp.ct).cast(), 0) };
+            let p1 = unsafe { sift_ctest_key((&raw const cp.ct).cast(), 1) };
             // SAFETY: `sift_cf_bool` is pure Rust.
             let r = unsafe { sift_cf_bool(c.body.cast::<u8>(), nn, p0, p1, dense) };
             return Ok(match r {
@@ -181,7 +179,7 @@ pub(super) fn numeric_dense(
                         live,
                         dense,
                         framed_cc_cb,
-                        (&cp.ct as *const CCTest).cast_mut().cast(),
+                        (&raw const cp.ct).cast_mut().cast(),
                         &mut ok,
                     )
                 }?;
@@ -394,17 +392,17 @@ pub(super) fn dict_dense(
         // SAFETY: `own` and its arrays were allocated by `dict_pred_prepare_impl`.
         unsafe {
             if !(*own).maybe_bits.is_null() {
-                scope_free((*own).maybe_bits.cast());
+                scope_free((*own).maybe_bits);
             }
-            scope_free((*own).bits.cast());
-            scope_free(own.cast());
+            scope_free((*own).bits);
+            scope_free(own);
         }
     }
     if !d.part {
         // SAFETY: granule dictionary arrays were allocated by `chunk_dict_impl`.
         unsafe {
-            scope_free(d.off.cast_mut().cast());
-            scope_free(d.bytes.cast_mut().cast());
+            scope_free(d.off.cast_mut());
+            scope_free(d.bytes.cast_mut());
         }
     }
     res

@@ -167,12 +167,13 @@ pub unsafe extern "C" fn sift_tid_hash_build(
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let h = unsafe { *hdr };
     let nb = 1u32 << h.log2_buckets;
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let start = unsafe { hdr.add(1).cast::<u32>() };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let tids = unsafe { slice::from_raw_parts(tids_ptr, nrows as usize) };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let gs = unsafe { slice::from_raw_parts(gstart, (ng + 1) as usize) };
+    let (start, tids, gs) = unsafe {
+        (
+            hdr.add(1).cast::<u32>(),
+            slice::from_raw_parts(tids_ptr, nrows as usize),
+            slice::from_raw_parts(gstart, (ng + 1) as usize),
+        )
+    };
     for &tid in tids {
         let b = tid_hash_bucket(tid, h.log2_buckets) as usize;
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -300,12 +301,13 @@ pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *c
     }
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let br = unsafe { &mut *b };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let log2_b = unsafe { (*br.hdr).log2_buckets };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let start = unsafe { br.hdr.add(1).cast::<u32>() };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let ts = unsafe { slice::from_raw_parts(tids, n as usize) };
+    let (log2_b, start, ts) = unsafe {
+        (
+            (*br.hdr).log2_buckets,
+            br.hdr.add(1).cast::<u32>(),
+            slice::from_raw_parts(tids, n as usize),
+        )
+    };
     for &tid in ts {
         let p = br.pos as usize;
         let bkt = tid_hash_bucket(tid, log2_b);

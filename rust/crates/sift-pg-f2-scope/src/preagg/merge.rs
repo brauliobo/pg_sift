@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_granule(
             unsafe { merge_dict_len(dicts, leaf) }
         };
         let mut read_sketch_cb = |off: u32, len: u32| -> Result<Vec<u8>, SiftError> {
-            let mut ptr_out: *const u8 = core::ptr::null();
+            let mut ptr_out = core::ptr::null();
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: `sketch_read` wraps PG I/O in `SIFT_HOST_TRY`.
             let rc = unsafe { sketch_read(io_ctx, off, len, &mut ptr_out, &mut eb) };

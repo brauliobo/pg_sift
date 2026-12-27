@@ -54,7 +54,7 @@ pub unsafe fn sift_rs_tbl_f2_options_unapplied(
 ) -> Result<(), sift_host::SiftError> {
     let mut nkey: c_int = 0;
     let mut has_paths = false;
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     unsafe { ops_store_open_try(rel, &mut nkey, &mut has_paths, &mut store) }?;
     let mut unkeyed = false;
     if nkey > 0 {
@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_tbl_f2_key_leaf(
     };
     for c in first..ncols {
         let mut leaf_att: c_int = 0;
-        let mut kptr: *const c_char = ptr::null();
+        let mut kptr = ptr::null();
         let mut klen: c_int = 0;
         // SAFETY: inspects `leaf_attno[c]` and `sift_f2_def_top_key(&path_def[c])`.
         let has_top = unsafe { ops_leaf_top_key(st, c, &mut leaf_att, &mut kptr, &mut klen) };
@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_upgrade_table(
     upgraded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let rel: *mut HostRel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: opens target relation under AccessExclusiveLock with ACL_MAINTAIN.
         unsafe { upg_open_try(relid, output, eb) }
     })?;
@@ -176,9 +176,13 @@ pub unsafe fn sift_rs_upgrade_table(
     unsafe { upg_peek_try(rel, &mut peek) }?;
     if peek.status == SIFT_FMT_OTHER as i32 {
         // SAFETY: returns valid NUL-terminated relation name and module version.
-        let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
         // SAFETY: returns static NUL-terminated version string.
-        let mver = unsafe { cstr_str(upg_module_version()) };
+        let (rname, mver) = unsafe {
+            (
+                cstr_str(sift_r3_host_rel_name(rel)),
+                cstr_str(upg_module_version()),
+            )
+        };
         return Err(raise_pg_err(
             TABLE_ERR_FEATURE_NOT_SUPPORTED,
             &format!(

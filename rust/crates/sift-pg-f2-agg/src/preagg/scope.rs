@@ -138,9 +138,8 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
     }
     let sd = sbr.scope_dim as usize;
     // SAFETY: `grp` and `cd` are non-null.
-    let gr = unsafe { &*grp };
     // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
+    let (gr, cdr) = unsafe { (&*grp, &*cd) };
     if sd >= SIFT_PREAGG_MAX_DIMS || ((gr.dim_null_mask >> sd) & 1) != 0 {
         return 0;
     }
@@ -156,9 +155,7 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
         }
         let code = key as usize;
         // SAFETY: `code + 1 <= d.n` within `d.off`.
-        let start = unsafe { *d.off.add(code) };
-        // SAFETY: `code + 1 <= d.n` within `d.off`.
-        let end = unsafe { *d.off.add(code + 1) };
+        let (start, end) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
         // SAFETY: `d.bytes + start` has `end - start` readable bytes.
         unsafe {
             sift_agg_scope_weight_str(

@@ -119,7 +119,7 @@ unsafe fn find_part(
         .find(|d| d.part_gen == it.generation)
         .copied();
     // SAFETY: frees PG-allocated parts array.
-    unsafe { pg_free(parts_ptr.cast()) };
+    unsafe { pg_free(parts_ptr) };
     Ok(found.map(|d| (entry, d)))
 }
 
@@ -235,7 +235,7 @@ unsafe fn move_dv(
     unsafe {
         sift_r3_dv_extents(
             rel,
-            (planned as *const CSiftPartDesc).cast(),
+            core::ptr::from_ref(planned).cast(),
             &mut from_ptr,
             &mut nfrom,
         )
@@ -245,7 +245,7 @@ unsafe fn move_dv(
     let from = unsafe { opt_slice(from_ptr, nf) }.to_vec();
     if !from_ptr.is_null() {
         // SAFETY: frees PG-allocated extents.
-        unsafe { pg_free(from_ptr.cast()) };
+        unsafe { pg_free(from_ptr) };
     }
     let stamp = unsafe { dv_stamp_try(rel, planned.dv_blk)? };
     let mut to = Vec::with_capacity(nf);
@@ -455,7 +455,7 @@ unsafe fn move_pieces_locked(
             );
             if !dvp.is_null() {
                 // SAFETY: frees PG-allocated extents.
-                unsafe { pg_free(dvp.cast()) };
+                unsafe { pg_free(dvp) };
             }
             if dv_blocks > 0 {
                 let Some(moved_dv) = (unsafe { move_dv(rel, &planned, below)? }) else {

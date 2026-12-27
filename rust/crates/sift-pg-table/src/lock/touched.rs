@@ -163,7 +163,7 @@ impl TouchedStorage for PgTouchedStorage {
         let old_ix = core::mem::replace(&mut self.ix, new_ix);
         if let IxBuf::Pg { ptr, .. } = old_ix {
             // SAFETY: `ptr` was allocated by `host_alloc` in `sift_rowlock_txn_cx()`.
-            unsafe { host_free(ptr.cast()) };
+            unsafe { host_free(ptr) };
         }
         Ok(())
     }
@@ -177,7 +177,7 @@ impl TouchedStorage for PgTouchedStorage {
                 freed += TOUCHED_CHUNK * size_of::<TouchedRowSlot>();
                 if let ChunkBuf::Pg(p) = chunk {
                     // SAFETY: `p` was allocated in `sift_rowlock_txn_cx()`.
-                    unsafe { host_free(p.cast()) };
+                    unsafe { host_free(p) };
                 }
             }
         }
@@ -190,7 +190,7 @@ impl TouchedStorage for PgTouchedStorage {
                 IxBuf::Pg { ptr, cap } => {
                     freed += cap * size_of::<u32>();
                     // SAFETY: `ptr` was allocated in `sift_rowlock_txn_cx()`.
-                    unsafe { host_free(ptr.cast()) };
+                    unsafe { host_free(ptr) };
                 }
                 IxBuf::Rust(v) => {
                     freed += v.capacity() * size_of::<u32>();

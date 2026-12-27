@@ -263,8 +263,8 @@ pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                 ix,
                 0,
                 vq,
-                p2u((&mut bo as *mut f64).cast()),
-                p2u((&mut bs as *mut f64).cast())
+                p2u((&raw mut bo).cast()),
+                p2u((&raw mut bs).cast())
             )?;
         } else {
             invoke::call!(
@@ -275,8 +275,8 @@ pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                 relid,
                 p2u(ss),
                 g(0),
-                p2u((&mut bo as *mut f64).cast()),
-                p2u((&mut bs as *mut f64).cast())
+                p2u((&raw mut bo).cast()),
+                p2u((&raw mut bs).cast())
             )?;
         }
         let mut nd = 0.0f64;
@@ -293,7 +293,7 @@ pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                     p2u(ss),
                     g(0),
                     g(1),
-                    p2u((&mut nd as *mut f64).cast())
+                    p2u((&raw mut nd).cast())
                 )?)
         } else {
             0.0
@@ -362,7 +362,7 @@ pub fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                     a,
                     g(0),
                     g(1),
-                    p2u((&mut ex as *mut bool).cast())
+                    p2u((&raw mut ex).cast())
                 )?,
                 0,
                 0,
@@ -371,17 +371,9 @@ pub fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
         }
         3 => {
             let (mut pl, mut ep) = (0u64, 0u64);
-            let ok = invoke::call!(
-                sift_col_plan_memo,
-                ptr_ptr,
-                p2u((&mut pl as *mut u64).cast())
-            )? != 0;
+            let ok = invoke::call!(sift_col_plan_memo, ptr_ptr, p2u((&raw mut pl).cast()))? != 0;
             if ok {
-                invoke::call!(
-                    sift_col_plan_cache_memo,
-                    ptr_ptr,
-                    p2u((&mut ep as *mut u64).cast())
-                )?;
+                invoke::call!(sift_col_plan_cache_memo, ptr_ptr, p2u((&raw mut ep).cast()))?;
             }
             Ok([
                 u64::from(ok),

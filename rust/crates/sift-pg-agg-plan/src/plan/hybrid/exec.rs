@@ -39,9 +39,13 @@ pub fn setup_point_cols(
     ncols: usize,
 ) -> Result<bool, SiftError> {
     // SAFETY: `cols_p` holds `ncols` `CSiftAggFoldCol` entries.
-    let cols = unsafe { opt_slice(cols_p as usize as *const CSiftAggFoldCol, ncols) };
     // SAFETY: short-lived read.
-    let store_index = unsafe { (*ptr).store_index };
+    let (cols, store_index) = unsafe {
+        (
+            opt_slice(cols_p as usize as *const CSiftAggFoldCol, ncols),
+            (*ptr).store_index,
+        )
+    };
     let indkey_p = if store_index != 0 {
         s1_exec_6(50, [sh, 27, store_index, 0, 0, 0], 28, 0)?[0] as usize as *const i16
     } else {

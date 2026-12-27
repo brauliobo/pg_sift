@@ -127,8 +127,8 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         };
         let mut want: *mut bool = ptr::null_mut();
         let mut phys_want: *mut bool = ptr::null_mut();
-        let mut pred_want: *mut bool = ptr::null_mut();
-        let mut pred_phys: *mut bool = ptr::null_mut();
+        let mut pred_want = ptr::null_mut();
+        let mut pred_phys = ptr::null_mut();
         let mut gran_cx: *mut c_void = ptr::null_mut();
         if any_dirty {
             predicate = sift_derived_predicate_begin(heap, (*spec).predicate);
@@ -142,11 +142,10 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 }
                 *want.add(leaf as usize) = true;
             }
-            phys_want =
-                sift_preagg_physical_columns((&input as *const CPreaggPartInput).cast(), want);
+            phys_want = sift_preagg_physical_columns((&raw const input).cast(), want);
             if !predicate.qual.is_null() {
                 super::super::build_read::compute_pred_masks(
-                    (&input as *const CPreaggPartInput).cast(),
+                    (&raw const input).cast(),
                     ncols,
                     want,
                     &mut pred_want,
@@ -164,14 +163,14 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             let gs = *gstate.add(g as usize);
             let gd = dir.add(g as usize);
             if gs == SIFT_MLU_DIRTY {
-                let mut selected: *const bool = ptr::null();
+                let mut selected = ptr::null();
                 let mut nrows = c_int::from((*gd).nrows);
                 MemoryContextSwitchTo(gran_cx);
                 let sncols = (*(*base).store).spec.ncols as usize;
                 let cols =
                     host_alloc_bytes(sncols.max(1) * size_of::<crate::shared::CColIn>(), false);
                 if sift_preagg_read_granule(
-                    (&input as *const CPreaggPartInput).cast(),
+                    (&raw const input).cast(),
                     spec.cast(),
                     g,
                     gd,

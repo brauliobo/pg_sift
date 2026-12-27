@@ -2,7 +2,7 @@
 
 use crate::status::status_ok;
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_abi::pg::BLCKSZ;
 use std::collections::BinaryHeap;
@@ -28,7 +28,7 @@ unsafe fn out_begin_term_rs(
     // SAFETY: `mo.sw` or `mo.io` is valid.
     unsafe {
         if !mo.sw.is_null() {
-            let mut pw: *mut c_void = ptr::null_mut();
+            let mut pw = ptr::null_mut();
             status_ok(runs_segw_begin_term(
                 mo.sw,
                 term.as_ptr(),
@@ -340,7 +340,7 @@ unsafe fn runs_merge_terms_rs(
         })();
 
         if !bt.pos.is_null() {
-            pg_pfree(bt.pos.cast());
+            pg_pfree(bt.pos);
         }
         let _ = slice::from_raw_parts(rd, nr);
         res

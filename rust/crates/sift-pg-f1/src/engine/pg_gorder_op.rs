@@ -57,7 +57,7 @@ unsafe fn keep_reader(
     unsafe { mcxt_reset(k.cx) };
     k.index = im.oid;
     k.snapshot = snap;
-    let mut rop = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap.cast(), p2: index.cast(), p3: snap, p4: k.cx.cast());
+    let mut rop = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap, p2: index, p3: snap, p4: k.cx);
     unsafe { rop.try_call()? };
     k.reader = rop.p3;
     Ok(k.reader)
@@ -103,10 +103,10 @@ unsafe extern "C" fn rows_emit_tramp(
             let f = &*arg.cast::<RowsFoldCtx>();
             let mut rt = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 4, p0: f.fold.get());
             rt.try_call()?;
-            let mut ru = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: f.rows, p1: bs.cast_mut(), p2: kv.cast_mut().cast(), p3: rt.p1, b2: true);
+            let mut ru = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: f.rows, p1: bs.cast_mut(), p2: kv.cast_mut(), p3: rt.p1, b2: true);
             ru.try_call()?;
             if !f.totals.is_null() {
-                let mut rg = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: f.totals, p1: bs.cast_mut(), p2: kv.cast_mut().cast(), p3: av.cast_mut().cast());
+                let mut rg = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: f.totals, p1: bs.cast_mut(), p2: kv.cast_mut(), p3: av.cast_mut());
                 rg.try_call()?;
             }
             Ok(())
@@ -132,7 +132,7 @@ unsafe extern "C" fn rows_open_tramp(
             let o = &*arg.cast::<RowsOpenCtx>();
             let mut sc = o.scan;
             sc.texts = texts;
-            let mut ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: o.cx.cast(), p1: o.snap, p2: in_p.cast_mut(), p3: quals.cast_mut(), p4: ptr::from_ref(&sc).cast_mut().cast());
+            let mut ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: o.cx, p1: o.snap, p2: in_p.cast_mut(), p3: quals.cast_mut(), p4: ptr::from_ref(&sc).cast_mut());
             ro.try_call()?;
             out = ro.p2;
             Ok(())
@@ -161,7 +161,7 @@ unsafe extern "C" fn head_offer_tramp(
         pg_result(ptr::null_mut(), || {
             let h = &mut *arg.cast::<HeadSink>();
             let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = core::mem::zeroed();
-            let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 13, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut().cast(), i32s_3: h.leaf, b1: h.desc, u32s_0: h.want, p3: ents.as_mut_ptr().cast());
+            let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 13, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: h.leaf, b1: h.desc, u32s_0: h.want, p3: ents.as_mut_ptr());
             r.try_call()?;
             if !r.b0 {
                 out = false;
@@ -169,7 +169,7 @@ unsafe extern "C" fn head_offer_tramp(
             }
             let isnull = false;
             for i in 0..h.want as usize {
-                let mut rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: h.rows, p1: ptr::addr_of!(ents[i].key).cast_mut().cast(), p2: ptr::from_ref(&isnull).cast_mut().cast(), u64s_0: ents[i].addr, b1: true);
+                let mut rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: h.rows, p1: ptr::addr_of!(ents[i].key).cast_mut(), p2: ptr::from_ref(&isnull).cast_mut(), u64s_0: ents[i].addr, b1: true);
                 rp.try_call()?;
             }
             (*h.stats).run_heads += 1;
@@ -316,7 +316,7 @@ crate::col::build_request!(BeginWalk {
     p.nblocks = rnb.u32s_1;
 
     let reader = if keep.is_null() {
-        let mut rop = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap, p2: index, p3: snap, p4: unsafe { cur_mcxt() }.cast());
+        let mut rop = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap, p2: index, p3: snap, p4: unsafe { cur_mcxt() });
         unsafe { rop.try_call()? };
         rop.p3
     } else {
@@ -451,7 +451,7 @@ crate::col::build_request!(PrepareRows {
         let k_res = (|| -> Result<*mut SiftF1GOrdKeepC, SiftError> {
             let k = unsafe { palloc_cur(size_of::<SiftF1GOrdKeepC>(), true)? }
                 .cast::<SiftF1GOrdKeepC>();
-            let mut rmc = pg_leaf!(RootMemory; i32s_0: 0, p0: kcx.cast(), p1: c"sift f1 gorder kept reader".as_ptr().cast_mut().cast(), b1: true);
+            let mut rmc = pg_leaf!(RootMemory; i32s_0: 0, p0: kcx, p1: c"sift f1 gorder kept reader".as_ptr().cast_mut(), b1: true);
             unsafe { rmc.try_call()? };
             unsafe { (*k).cx = rmc.p2.cast() };
             Ok(k)
@@ -472,12 +472,11 @@ crate::col::build_request!(ReleaseRows {
     arg3: *mut c_void
 } |c| {
     let rows = c.arg0;
-    let stats = unsafe { &mut *c.arg1.cast::<CSiftAggScanStats>() };
-    let w = unsafe { &*c.arg2.cast::<GWalkWinnersOut>() };
+    let (stats, w) = unsafe { (&mut *c.arg1.cast::<CSiftAggScanStats>(), &*c.arg2.cast::<GWalkWinnersOut>()) };
     let nkeys = unsafe { (*c.arg3.cast::<CSiftAggSpec>()).nkeys } as usize;
     if c.flag0 {
         for i in 0..w.n as usize {
-            let mut rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: rows, p1: unsafe { w.val.add(i * nkeys).cast() }, p2: unsafe { w.nul.add(i * nkeys).cast() }, u64s_0: unsafe { *w.tid.add(i) }, b0: true);
+            let mut rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: rows, p1: unsafe { w.val.add(i * nkeys) }, p2: unsafe { w.nul.add(i * nkeys) }, u64s_0: unsafe { *w.tid.add(i) }, b0: true);
             unsafe { rp.try_call()? };
         }
     }
@@ -615,7 +614,7 @@ crate::col::build_request!(FinishOrder {
     }
     let mut ropen = RowsOpenCtx { cx, snap, scan };
     if next_chunk == 0 {
-        let mut rr = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen).cast(), p2: rows_open_tramp as *mut c_void);
+        let mut rr = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen), p2: rows_open_tramp as *mut c_void);
         unsafe { rr.try_call()? };
     } else {
         loop {
@@ -625,10 +624,10 @@ crate::col::build_request!(FinishOrder {
                 break;
             }
             let bridge = rnc.p2;
-            let mut rcc = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: stats.cast(), p1: bridge);
+            let mut rcc = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: stats, p1: bridge);
             unsafe { rcc.try_call()? };
             ropen.scan.bridge = bridge;
-            let mut rr = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen).cast(), p2: rows_open_tramp as *mut c_void);
+            let mut rr = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen), p2: rows_open_tramp as *mut c_void);
             unsafe { rr.try_call()? };
         }
     }

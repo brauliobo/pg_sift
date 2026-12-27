@@ -343,7 +343,7 @@ pub(super) unsafe fn route_meta_acquire(
         })
     };
     let old = unsafe { sift_pg_mcxt_switch(cx.cast()) };
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
     unsafe {
         pg_rs_call(rel, |eb| {
             sift_pg_w5b_part_open(rel, sref.header_blk, sref.meta_gen, &mut part, eb)
@@ -576,7 +576,7 @@ pub(super) unsafe fn with_scope_meta(
 ) {
     let storage = unsafe { &*storage_ptr };
     let (rel, summary) = (storage.base, storage.summaries);
-    let mut store_raw: *mut c_void = ptr::null_mut();
+    let mut store_raw = ptr::null_mut();
     unsafe {
         pg_rs_call(rel.cast(), |eb| {
             sift_pg_f2_store_open(rel.cast(), &mut store_raw, eb)
@@ -589,17 +589,17 @@ pub(super) unsafe fn with_scope_meta(
         return;
     }
     unsafe { crate::f2::scope::store::common::horizon_begin_pair(rel.cast(), summary) };
-    let mut scratch: *mut c_void = ptr::null_mut();
+    let mut scratch = ptr::null_mut();
     unsafe {
         pg_rs_call(rel.cast(), |eb| {
             sift_pg_mcxt_create(mcxt, ctx_name.as_ptr(), false, &mut scratch, eb)
         })
     };
     let old = unsafe { sift_pg_mcxt_switch(scratch) };
-    let mut plan_raw: *const c_void = ptr::null();
+    let mut plan_raw = ptr::null();
     let mut local_slot: RouteMetaSlot = unsafe { core::mem::zeroed() };
     let mut slot: *mut RouteMetaSlot = ptr::null_mut();
-    let mut pin: *mut SiftCachePin = ptr::null_mut();
+    let mut pin = ptr::null_mut();
     unsafe {
         pg_rs_call(rel.cast(), |eb| {
             sift_pg_w5b_plan_get(rel.cast(), scratch, false, &mut plan_raw, eb)

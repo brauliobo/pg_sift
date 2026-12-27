@@ -484,7 +484,7 @@ pub fn scan_keys(
             p2u((&mut ks as *mut *mut c_void).cast()),
             p2u(count),
             p2u((&mut rt as *mut *mut c_void).cast()),
-            p2u((&mut nrt as *mut c_int).cast())
+            p2u((&raw mut nrt).cast())
         )?;
         if nrt > 0 {
             let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);

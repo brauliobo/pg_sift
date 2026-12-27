@@ -365,12 +365,12 @@ pub unsafe fn sift_rs_f2a_sbld_member_sort(
         // SAFETY: snapshots memory context usage and frees `items`.
         mr.peak = unsafe { sift_f2a_mcxt_mem_allocated(mr.cx, false) };
         // SAFETY: frees `mr.items`.
-        unsafe { pfree(mr.items.cast::<c_void>()) };
+        unsafe { pfree(mr.items) };
         mr.items = ptr::null_mut();
 
         let mut width = u64::from(MEMBER_RUN);
         while width < mr.total {
-            let mut out: *mut HostBufFile = ptr::null_mut();
+            let mut out = ptr::null_mut();
             // SAFETY: creates output merge BufFile in `mr.cx`.
             crate::try_status!(unsafe { member_file(mr.cx, &mut out, err) });
             // SAFETY: updates peak estimate.

@@ -6,7 +6,7 @@
 //! `group_raise_overflow`, `group_ht_any`, `group_tlht_next`, and `group_ext_datum`.
 
 use crate::common::ht_next_occupied;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
@@ -466,7 +466,7 @@ pub unsafe fn group_compact_key_datums_rs(
             if !valid {
                 *values.add(k) = 0;
             } else if i as i32 == (*c).strk {
-                let mut p: *const c_char = ptr::null();
+                let mut p = ptr::null();
                 let mut len = 0u32;
                 sift_rs_compact_slot_text(c, slot, x, &mut p, &mut len);
                 *values.add(k) = text_datum(p.cast(), len)?;

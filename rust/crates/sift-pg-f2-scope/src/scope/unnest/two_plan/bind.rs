@@ -274,12 +274,10 @@ unsafe fn bind_dim(
     b_p: *const CSiftStarDim,
     j: usize,
 ) -> bool {
-    let x = unsafe { &*(*(*arm.state).spec).ext };
-    let y = unsafe { &*base_spec.ext };
+    let (x, y) = unsafe { (&*(*(*arm.state).spec).ext, &*base_spec.ext) };
     let xd = &x.dim[d];
     let yd = &y.dim[j];
-    let a = unsafe { &*a_p };
-    let b = unsafe { &*b_p };
+    let (a, b) = unsafe { (&*a_p, &*b_p) };
     if a_p != b_p {
         let ok = if !a.lazy.is_null() || !b.lazy.is_null() {
             unsafe { sift_star_lazy_same(a.lazy, b.lazy) }
@@ -367,8 +365,7 @@ unsafe fn bind_arm(
     let x = unsafe { &*spec.ext };
     let mut ap: CSiftAggPipe = unsafe { core::mem::zeroed() };
     let mut bp: CSiftAggPipe = unsafe { core::mem::zeroed() };
-    let a_star = unsafe { (*arm_state).star };
-    let b_star = unsafe { (*base_state).star };
+    let (a_star, b_star) = unsafe { ((*arm_state).star, (*base_state).star) };
     if !a_star.is_null() {
         crate::try_status!(unsafe { u_pg_star_attach(a_star, &mut ap, false, err) });
     }

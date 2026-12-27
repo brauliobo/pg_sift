@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
     let mut view = SIFT_F2S_VIEW_NEW;
     let (mut a, mut t, mut m) = (ptr::null(), ptr::null(), ptr::null());
     let (mut na, mut nt, mut nm) = (0u32, 0u32, 0u32);
-    let mut ex: *mut u8 = ptr::null_mut();
+    let mut ex = ptr::null_mut();
     // SAFETY: gathers absorbed/taken/moved row lists and existing `r->excluded`.
     unsafe {
         sift_f2b_hook_exclude_absorbed_info(
@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
 ) {
     let mut base_meas = 0i32;
     let mut nc = 0u32;
-    let mut cells_ptr: *const CSiftScopeAbsorbedCell = ptr::null();
+    let mut cells_ptr = ptr::null();
     // SAFETY: reads absorbed cell slice for `(part_gen, g)` and base measure count.
     unsafe {
         sift_f2b_hook_patch_counted_info(p, s.cast(), g, &mut base_meas, &mut nc, &mut cells_ptr)
@@ -251,8 +251,8 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
             continue;
         }
         let mut att = 0i16;
-        let mut meas_ptr: *mut u64 = ptr::null_mut();
-        let mut null_ptr: *mut u8 = ptr::null_mut();
+        let mut meas_ptr = ptr::null_mut();
+        let mut null_ptr = ptr::null_mut();
         // SAFETY: reads delta attnum and measure/null output buffers.
         unsafe {
             sift_f2b_hook_patch_counted_meas_ptrs(

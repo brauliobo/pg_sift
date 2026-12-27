@@ -10,9 +10,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::TCheck;
 use crate::f2::cube::abi::{
-    SIFT_SMETA_ENTITY_MONTH, SiftEntityMonthAccC, SiftScopeCubeAccC, SiftScopeGranHeadC,
-    SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopePairMapC, SiftScopeRowsC,
-    SiftScopeSectionC, SiftScopeShapeC, SiftScopeZoneC, StringInfoDataC,
+    SIFT_SMETA_ENTITY_MONTH, SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeL2RootC,
+    SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopePairMapC, SiftScopeRowsC, SiftScopeSectionC,
+    SiftScopeShapeC, SiftScopeZoneC, StringInfoDataC,
 };
 use crate::f2::cube::{empty_section, empty_write, palloc, pfree, stringinfo_new};
 
@@ -52,7 +52,7 @@ unsafe fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBu
         src.arg = r.arg;
         src.head = (r.head_fn as usize) as *const c_void;
         src.rows = (r.rows_fn as usize) as *const c_void;
-        let mut b: *mut c_void = ptr::null_mut();
+        let mut b = ptr::null_mut();
         crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
             (&raw const spec).cast(),
             r.pm,
@@ -281,7 +281,7 @@ unsafe fn build_and_verify(
         nparts: w.nparts,
         granules_per_part: w.g_per_part,
         pm,
-        arg: (w as *mut SynthWorld).cast(),
+        arg: core::ptr::from_mut(w).cast(),
         head_fn: synth_head,
         rows_fn: synth_rows,
         out_buf: &raw mut out_buf,
@@ -320,7 +320,7 @@ unsafe fn build_and_verify(
             for (k, exp_cnt, exp_sum) in w.key_totals() {
                 // SAFETY: POD zeroed init.
                 let mut root: SiftScopeL2RootC = unsafe { MaybeUninit::zeroed().assume_init() };
-                let mut ptr_out: *const SiftScopeL2RootC = ptr::null();
+                let mut ptr_out = ptr::null();
                 // SAFETY: looks up L2 root for key `k`.
                 let st_f = unsafe {
                     crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
@@ -369,7 +369,7 @@ unsafe fn build_and_verify(
     }
     // SAFETY: frees output buffer and pairmap.
     unsafe {
-        pfree(out_buf.data.cast());
+        pfree(out_buf.data);
         let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm, &mut eb);
     }
     (evictions, l1_flushes, spilled_keys, peak_bytes, runs)
@@ -489,7 +489,7 @@ pub(super) unsafe fn run_world_scenario(scenario: &str, t: &mut TCheck) {
             build_and_verify(&mut w, t, 0, SIFT_SMETA_ENTITY_MONTH);
             let mut shape: SiftScopeShapeC = MaybeUninit::zeroed().assume_init();
             shape.nmeas = 1;
-            let mut em_acc: *mut SiftEntityMonthAccC = ptr::null_mut();
+            let mut em_acc = ptr::null_mut();
             let st_b = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
                 ptr::null_mut(),
                 shape,
@@ -523,7 +523,7 @@ pub(super) unsafe fn run_world_scenario(scenario: &str, t: &mut TCheck) {
                 let _ = crate::f2::cube::ent_month_read::sift_rs_f2a_em_nentries(
                     &sec, &mut nent, &mut eb,
                 );
-                pfree(sec_buf.data.cast());
+                pfree(sec_buf.data);
             }
         }
         t.outl("compact_em unpaired_member_gone=1 newly_paired_keeps_old_rows=1");

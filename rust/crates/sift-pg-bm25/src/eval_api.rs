@@ -69,7 +69,7 @@ use crate::host_ops::pos_text_slice;
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_begin(plan: *mut CSiftPlan) -> *mut CSiftMatchIter {
-    let mut it: *mut CSiftMatchIter = ptr::null_mut();
+    let mut it = ptr::null_mut();
     // SAFETY: delegates to Rust iterator begin.
     unsafe { checked_call(|eb| sift_rs_r3_iter_begin(plan, false, &mut it, eb)) };
     it
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_state_open_dir(
     mcxt: *mut c_void,
     dir: *const c_void,
 ) -> *mut CSiftIndexState {
-    let mut s: *mut CSiftIndexState = ptr::null_mut();
+    let mut s = ptr::null_mut();
     // SAFETY: delegates to Rust state opener.
     unsafe { checked_call(|eb| sift_rs_r3_state_open_dir(index, mcxt, dir, &mut s, eb)) };
     s
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_state_query(
     q: *const c_char,
     len: c_int,
 ) -> *mut CSiftQuery {
-    let mut r: *mut CSiftQuery = ptr::null_mut();
+    let mut r = ptr::null_mut();
     // SAFETY: delegates to Rust query parser/analyzer.
     unsafe { checked_call(|eb| sift_rs_r3_state_query(st_in, q, len, &mut r, eb)) };
     r
@@ -289,7 +289,7 @@ pub unsafe fn sift_state_query_any(
     texts: *const *mut c_void,
     n: c_int,
 ) -> *mut CSiftQuery {
-    let mut r: *mut CSiftQuery = ptr::null_mut();
+    let mut r = ptr::null_mut();
     // SAFETY: delegates to Rust ANY-query parser/analyzer.
     unsafe { checked_call(|eb| sift_rs_r3_state_query_any(st_in, texts, n, &mut r, eb)) };
     r
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_plan_bind(
     nqueries: c_int,
     flags: c_int,
 ) -> *mut CSiftPlan {
-    let mut p: *mut CSiftPlan = ptr::null_mut();
+    let mut p = ptr::null_mut();
     // SAFETY: delegates to Rust plan binder.
     unsafe {
         checked_call(|eb| {
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_plan_bind_bridge(
     flags: c_int,
     bridge: *const CSiftTidBridge,
 ) -> *mut CSiftPlan {
-    let mut p: *mut CSiftPlan = ptr::null_mut();
+    let mut p = ptr::null_mut();
     // SAFETY: delegates to Rust plan binder.
     unsafe {
         checked_call(|eb| {
@@ -361,7 +361,7 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
     flags: c_int,
     shared: *const c_void,
 ) -> *mut CSiftPlan {
-    let mut p: *mut CSiftPlan = ptr::null_mut();
+    let mut p = ptr::null_mut();
     // SAFETY: delegates to Rust plan binder.
     unsafe {
         checked_call(|eb| {
@@ -384,7 +384,7 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) -> *mut c_void {
-    let mut r: *mut c_void = ptr::null_mut();
+    let mut r = ptr::null_mut();
     // SAFETY: delegates to Rust plan exporter.
     unsafe { checked_call(|eb| sift_rs_r3_plan_export(p, len, &mut r, eb)) };
     r
@@ -393,7 +393,7 @@ pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe extern "C" fn sift_dir_export(dir: *const c_void, len: *mut usize) -> *mut c_void {
-    let mut r: *mut c_void = ptr::null_mut();
+    let mut r = ptr::null_mut();
     // SAFETY: delegates to Rust dir exporter.
     unsafe { checked_call(|eb| sift_rs_r3_dir_export(dir, len, &mut r, eb)) };
     r
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_index_dir_export(
     index: *mut HostRel,
     len: *mut usize,
 ) -> *mut c_void {
-    let mut r: *mut c_void = ptr::null_mut();
+    let mut r = ptr::null_mut();
     // SAFETY: delegates to Rust index dir exporter.
     unsafe { checked_call(|eb| sift_rs_r3_index_dir_export(index, len, &mut r, eb)) };
     r
@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_state_open_shared(
     mcxt: *mut c_void,
     shared: *const c_void,
 ) -> *mut CSiftIndexState {
-    let mut s: *mut CSiftIndexState = ptr::null_mut();
+    let mut s = ptr::null_mut();
     // SAFETY: delegates to Rust shared state opener.
     unsafe { checked_call(|eb| sift_rs_r3_state_open_shared(index, mcxt, shared, &mut s, eb)) };
     s
@@ -531,7 +531,7 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
             total += (*(*l).nterms.add(s)) as usize;
         }
         let mut stack_ldfs = [0u32; 64];
-        let mut heap_raw: *mut c_void = ptr::null_mut();
+        let mut heap_raw = ptr::null_mut();
         let ldfs = if total <= 64 {
             stack_ldfs.as_mut_ptr()
         } else {
@@ -657,7 +657,7 @@ pub unsafe fn sift_eval_estimate_src(
                 *q.add(i) = if src.any {
                     sift_state_query_any(st, src.texts, src.ntexts)
                 } else {
-                    let mut ptr_c: *const c_char = ptr::null();
+                    let mut ptr_c = ptr::null();
                     let mut len_c: c_int = 0;
                     pos_text_slice(*src.texts, &mut ptr_c, &mut len_c);
                     sift_state_query(st, ptr_c, len_c)

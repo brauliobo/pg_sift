@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
         unsafe { *ok_out = true };
         return SiftStatus::Ok;
     }
-    let mut raw: *mut c_char = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let mut rlen = 0u32;
     let mut owned = false;
     let mut is_sparse = false;
@@ -454,7 +454,7 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
     }
     if owned {
         // SAFETY: frees temporary decompressed buffer.
-        unsafe { pfree(raw.cast::<c_void>()) };
+        unsafe { pfree(raw) };
     }
     crate::try_status!(status);
     // SAFETY: `ok_out` is valid.
@@ -527,7 +527,7 @@ pub(crate) unsafe fn l1_excl_fold_inner(
     days: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut raw: *mut c_char = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let mut rlen = 0u32;
     let mut owned = false;
     // SAFETY: unwraps LZ4 header.
@@ -550,7 +550,7 @@ pub(crate) unsafe fn l1_excl_fold_inner(
     if c.bad || alen > c.avail() as u64 {
         if owned {
             // SAFETY: frees temporary buffer.
-            unsafe { pfree(raw.cast::<c_void>()) };
+            unsafe { pfree(raw) };
         }
         return Ok(false);
     }
@@ -564,14 +564,14 @@ pub(crate) unsafe fn l1_excl_fold_inner(
             Ok(false) => {
                 if owned {
                     // SAFETY: frees temporary buffer.
-                    unsafe { pfree(raw.cast::<c_void>()) };
+                    unsafe { pfree(raw) };
                 }
                 return Ok(false);
             }
             Err(st) => {
                 if owned {
                     // SAFETY: frees temporary buffer.
-                    unsafe { pfree(raw.cast::<c_void>()) };
+                    unsafe { pfree(raw) };
                 }
                 return Err(st);
             }
@@ -645,7 +645,7 @@ pub(crate) unsafe fn l1_excl_fold_inner(
     }
     if owned {
         // SAFETY: frees temporary buffer.
-        unsafe { pfree(raw.cast::<c_void>()) };
+        unsafe { pfree(raw) };
     }
     if !status.is_ok() {
         if !all.is_null() {

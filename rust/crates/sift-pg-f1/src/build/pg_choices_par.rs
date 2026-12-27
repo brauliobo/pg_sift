@@ -106,7 +106,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_leaf_name(
     idx: *mut HostRel,
     def: *const SiftColDef,
 ) -> *const c_char {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 6, p0: idx.cast(), p2: def.cast_mut().cast());
+    let mut r = pg_leaf!(RootFormat; i32s_0: 6, p0: idx, p2: def.cast_mut());
     // SAFETY: calls `sift_col_leaf_name` via `f1_pg_root_hooks.c` op 2, k=6.
     unsafe {
         let _ = r.try_call();
@@ -131,7 +131,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_grp_reason(
     idx: *mut HostRel,
     col: *const c_char,
 ) -> *const c_char {
-    let mut out: *const c_char = ptr::null();
+    let mut out = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: calls `sift_rs_col_group_reason` directly in Rust.
     let _ = unsafe {
@@ -147,7 +147,8 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_help_row(
     cells: *const *const c_char,
     n: c_int,
 ) {
-    let mut r = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rsi, p1: cells.cast_mut().cast(), i32s_2: n);
+    let mut r =
+        pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rsi, p1: cells.cast_mut(), i32s_2: n);
     // SAFETY: calls `tuplestore_putvalues` via `f1_pg_parallel_build.c` op 0, k=1, m=3.
     let _ = unsafe { r.try_call() };
 }
@@ -181,11 +182,11 @@ unsafe fn say_same_layout(heap: *mut HostRel, index: *mut HostRel) -> Result<(),
     let nm = unsafe { CStr::from_ptr(nm_c) }.to_str().unwrap_or("");
     let im = unsafe { rel_meta_info(index)? };
     let hm = unsafe { rel_meta_info(heap)? };
-    let mut rim = pg_leaf!(RootRelation; p0: index.cast());
+    let mut rim = pg_leaf!(RootRelation; p0: index);
     unsafe { rim.try_call()? };
     let idx_pred = rim.p6;
 
-    let mut ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap.cast());
+    let mut ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap);
     unsafe { ril.try_call()? };
     let ilist = ril.p1;
     let nidx = unsafe { list_len(ilist) };
@@ -318,7 +319,7 @@ crate::col::build_request!(LayoutWidth {
 crate::col::build_request!(ScopeKind {
     arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
 } |c| {
-    let mut out: *const c_char = ptr::null();
+    let mut out = ptr::null();
     unsafe { sift_rs_col_scope_key(c.arg0.cast(), c.arg1.cast(), false, &mut out) }?;
     c.arg2 = out.cast_mut().cast();
 });
@@ -654,7 +655,7 @@ crate::col::build_request!(WriteChoice {
     ];
     let mut rf = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fc, b1: true);
     unsafe { rf.try_call()? };
-    let mut rp = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rf.p2, p1: cells.as_ptr().cast_mut().cast(), i32s_2: 9);
+    let mut rp = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rf.p2, p1: cells.as_ptr().cast_mut(), i32s_2: 9);
     unsafe { rp.try_call()? };
 });
 

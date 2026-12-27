@@ -160,19 +160,22 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
     }
     let (np, nc, ngr) = (ngens.max(0) as usize, ncols.max(0) as usize, ng as usize);
     // SAFETY: `in_parts` holds `np` entries; `grans` holds `ngr` entries.
-    let cins = unsafe { opt_slice(in_parts, np) };
     // SAFETY: `grans` holds `ngr` entries.
-    let cgrs = unsafe { opt_slice(grans, ngr) };
+    let (cins, cgrs) = unsafe { (opt_slice(in_parts, np), opt_slice(grans, ngr)) };
 
     let mut ins_meta = Vec::with_capacity(np);
     for hin in cins {
         let zlen = nc.saturating_mul(hin.ngranules as usize);
         // SAFETY: input part metadata arrays match declared lengths.
-        let zones = unsafe { opt_slice(hin.zones, zlen) };
         // SAFETY: `hin.excs` holds `hin.nexcs` entries.
-        let excs = unsafe { opt_slice(hin.excs, hin.nexcs.max(0) as usize) };
         // SAFETY: `hin.rz` holds `hin.nrz` entries.
-        let rzs = unsafe { opt_slice(hin.rz, hin.nrz.max(0) as usize) };
+        let (zones, excs, rzs) = unsafe {
+            (
+                opt_slice(hin.zones, zlen),
+                opt_slice(hin.excs, hin.nexcs.max(0) as usize),
+                opt_slice(hin.rz, hin.nrz.max(0) as usize),
+            )
+        };
         let tstride_sec = if hin.tstride_sec.is_null() {
             None
         } else {
@@ -196,9 +199,13 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
             unsafe { opt_slice(og.zones.cast::<ZoneRaw>(), nc) }
         };
         // SAFETY: `og.excs` holds `og.nexcs` entries.
-        let excs = unsafe { opt_slice(og.excs.cast::<ExcRaw>(), og.nexcs.max(0) as usize) };
         // SAFETY: `og.rz` holds `og.nrz` entries.
-        let rzs = unsafe { opt_slice(og.rz.cast::<RangeZoneRaw>(), og.nrz.max(0) as usize) };
+        let (excs, rzs) = unsafe {
+            (
+                opt_slice(og.excs.cast::<ExcRaw>(), og.nexcs.max(0) as usize),
+                opt_slice(og.rz.cast::<RangeZoneRaw>(), og.nrz.max(0) as usize),
+            )
+        };
         // SAFETY: `og.tstrides` holds `og.ntstrides` entries.
         let tstrides =
             unsafe { opt_slice(og.tstrides.cast::<TStrideRaw>(), og.ntstrides as usize) };
@@ -376,13 +383,17 @@ pub unsafe fn sift_rs_hyb_splice_skip_full(
     let np = nparts.max(0) as usize;
     let nc = ncols.max(0) as usize;
     // SAFETY: input arrays match declared counts.
-    let cins = unsafe { opt_slice(in_parts, np) };
     // SAFETY: `grans` holds `ng` entries.
-    let cgrs = unsafe { opt_slice(grans, ng as usize) };
     // SAFETY: `dicts` holds `nc` pointers.
-    let cdicts = unsafe { opt_slice(dicts, nc) };
     // SAFETY: `code_maps` and `map_ns` hold `np * nc` entries.
-    let cmaps = unsafe { opt_slice(code_maps, np * nc) };
+    let (cins, cgrs, cdicts, cmaps) = unsafe {
+        (
+            opt_slice(in_parts, np),
+            opt_slice(grans, ng as usize),
+            opt_slice(dicts, nc),
+            opt_slice(code_maps, np * nc),
+        )
+    };
     // SAFETY: `map_ns` holds `np * nc` entries.
     let mns = unsafe { opt_slice(map_ns, np * nc) };
     let decl = if skip_decl.is_null() {
@@ -504,9 +515,13 @@ unsafe fn splice_col_stats(
             }
         } else {
             // SAFETY: `og.zones` holds `nc` entries.
-            let zslice = unsafe { opt_slice(og.zones.cast::<ZoneRaw>(), nc) };
             // SAFETY: `og.rec` holds `16 + (nc + 1) * 16` header bytes.
-            let gh = unsafe { opt_slice(og.rec.cast::<u8>(), 16 + (nc + 1) * 16) };
+            let (zslice, gh) = unsafe {
+                (
+                    opt_slice(og.zones.cast::<ZoneRaw>(), nc),
+                    opt_slice(og.rec.cast::<u8>(), 16 + (nc + 1) * 16),
+                )
+            };
             for (c, z) in zslice.iter().enumerate() {
                 let nn = u64::from(u32::from_le_bytes([z[16], z[17], z[18], z[19]]));
                 let off = 16 + (c + 1) * 16;
@@ -658,8 +673,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
     };
 
     let np = ngens.max(0) as usize;
-    let cins = unsafe { opt_slice(in_parts, np) };
-    let cgrs = unsafe { opt_slice(grans, ng as usize) };
+    let (cins, cgrs) = unsafe { (opt_slice(in_parts, np), opt_slice(grans, ng as usize)) };
     if let Some(wire) = splice_marks(nkey_cols, key_bytes, cins, cgrs) {
         let marks_ptr = unsafe { pg_dup_slice(&wire)? };
         let marks_len = wire.len() as u64;
@@ -731,7 +745,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
     let agg_cap = off_max.min(64 << 20);
     let auto_cap = sbudget.min(agg_cap);
     let exp_cap = sbudget.max(16 << 20).min(agg_cap).max(auto_cap);
-    let mut swire: *mut u8 = ptr::null_mut();
+    let mut swire = ptr::null_mut();
     let mut swlen = 0u64;
     // SAFETY: calls our Rust splice_skip_full helper.
     unsafe {

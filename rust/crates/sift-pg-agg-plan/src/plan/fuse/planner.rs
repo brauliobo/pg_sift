@@ -84,13 +84,17 @@ pub unsafe fn sift_rs_fuse_union_keys(
         return false;
     }
     // SAFETY: caller guarantees input slices have `na` and `nb` readable entries.
-    let alo = unsafe { slice::from_raw_parts(a_lo, na as usize) };
     // SAFETY: caller guarantees `a_hi` has `na` readable entries.
-    let ahi = unsafe { slice::from_raw_parts(a_hi, na as usize) };
     // SAFETY: caller guarantees `b_lo` has `nb` readable entries.
-    let blo = unsafe { slice::from_raw_parts(b_lo, nb as usize) };
     // SAFETY: caller guarantees `b_hi` has `nb` readable entries.
-    let bhi = unsafe { slice::from_raw_parts(b_hi, nb as usize) };
+    let (alo, ahi, blo, bhi) = unsafe {
+        (
+            slice::from_raw_parts(a_lo, na as usize),
+            slice::from_raw_parts(a_hi, na as usize),
+            slice::from_raw_parts(b_lo, nb as usize),
+            slice::from_raw_parts(b_hi, nb as usize),
+        )
+    };
 
     let a_spans: Vec<KeySpan> = alo
         .iter()
@@ -114,9 +118,13 @@ pub unsafe fn sift_rs_fuse_union_keys(
             return false;
         }
         // SAFETY: caller guarantees `out_lo` and `out_hi` have capacity `max_spans >= merged.len()`.
-        let olo = unsafe { slice::from_raw_parts_mut(out_lo, max_spans as usize) };
         // SAFETY: caller guarantees `out_hi` has capacity `max_spans`.
-        let ohi = unsafe { slice::from_raw_parts_mut(out_hi, max_spans as usize) };
+        let (olo, ohi) = unsafe {
+            (
+                slice::from_raw_parts_mut(out_lo, max_spans as usize),
+                slice::from_raw_parts_mut(out_hi, max_spans as usize),
+            )
+        };
         for (i, s) in merged.iter().enumerate() {
             olo[i] = s.lo;
             ohi[i] = s.hi;
@@ -160,21 +168,29 @@ pub unsafe fn sift_rs_fuse_union_time(
     }
     let n = ncols as usize;
     // SAFETY: caller guarantees all input/output slices have length `n`.
-    let au = unsafe { slice::from_raw_parts(a_use, n) };
     // SAFETY: caller guarantees `a_lo` has length `n`.
-    let alo = unsafe { slice::from_raw_parts(a_lo, n) };
     // SAFETY: caller guarantees `a_hi` has length `n`.
-    let ahi = unsafe { slice::from_raw_parts(a_hi, n) };
     // SAFETY: caller guarantees `b_use` has length `n`.
-    let bu = unsafe { slice::from_raw_parts(b_use, n) };
+    let (au, alo, ahi, bu) = unsafe {
+        (
+            slice::from_raw_parts(a_use, n),
+            slice::from_raw_parts(a_lo, n),
+            slice::from_raw_parts(a_hi, n),
+            slice::from_raw_parts(b_use, n),
+        )
+    };
     // SAFETY: caller guarantees `b_lo` has length `n`.
-    let blo = unsafe { slice::from_raw_parts(b_lo, n) };
     // SAFETY: caller guarantees `b_hi` has length `n`.
-    let bhi = unsafe { slice::from_raw_parts(b_hi, n) };
     // SAFETY: caller guarantees `out_use` has length `n`.
-    let ou = unsafe { slice::from_raw_parts_mut(out_use, n) };
     // SAFETY: caller guarantees `out_lo` has length `n`.
-    let olo = unsafe { slice::from_raw_parts_mut(out_lo, n) };
+    let (blo, bhi, ou, olo) = unsafe {
+        (
+            slice::from_raw_parts(b_lo, n),
+            slice::from_raw_parts(b_hi, n),
+            slice::from_raw_parts_mut(out_use, n),
+            slice::from_raw_parts_mut(out_lo, n),
+        )
+    };
     // SAFETY: caller guarantees `out_hi` has length `n`.
     let ohi = unsafe { slice::from_raw_parts_mut(out_hi, n) };
 

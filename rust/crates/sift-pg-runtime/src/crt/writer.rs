@@ -93,7 +93,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
     }
 
     let alloc_count = result.len().max(1);
-    let mut raw: *mut c_void = core::ptr::null_mut();
+    let mut raw = core::ptr::null_mut();
     // SAFETY: allocates result in `GetMemoryChunkContext(wt)`.
     st_try!(unsafe {
         sift_r3_host_wt_alloc_in_owner(
@@ -333,7 +333,7 @@ fn sw_start_page(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
         // SAFETY: `nlocal < SW_BATCH_PAGES` and each block is `8192` bytes.
         unsafe { sw.local.add((sw.nlocal as usize) * 8192) }
     };
-    let mut page: *mut u8 = core::ptr::null_mut();
+    let mut page = core::ptr::null_mut();
     // SAFETY: acquires page buffer inside `SIFT_HOST_TRY`.
     st_try!(unsafe { sift_r3_host_wt_get_page(sw.wt, local_slot, &mut page, err) });
     sw.page = page;

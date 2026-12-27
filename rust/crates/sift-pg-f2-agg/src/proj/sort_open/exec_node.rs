@@ -25,7 +25,6 @@ use crate::proj::sort_ios::{
     sift_r3_rs_sort_ios_fill, sift_r3_rs_vet_cache_end, sift_r3_rs_vet_cache_put,
     sift_r3_rs_vet_cache_take,
 };
-use sift_pg_agg_exec::f2_proj::{CSiftCell, CSiftProjPred};
 
 /// C-ABI mirror of `ProjSortBody` (`src/host_pg/f2_agg_pg_preagg_proj_sort.c`, 232 bytes).
 #[repr(C)]
@@ -136,7 +135,7 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
             }
         }
         let owner_td = rel_descr(owner, err);
-        let mut preds: *mut CSiftProjPred = ptr::null_mut();
+        let mut preds = ptr::null_mut();
         let mut pok = false;
         if !has_err(err) {
             sift_r3_rs_proj_preds_of_keys(
@@ -154,7 +153,7 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
         if !has_err(err) && pok {
             br.host.preds = preds.cast();
             let q = build_sort_query(s, br.store, preds);
-            let mut sc: *mut SiftAggSortScan = ptr::null_mut();
+            let mut sc = ptr::null_mut();
             let vet_fn: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, u64, bool) -> bool> =
                 Some(sift_rs_projsort_vet_row);
             let _ = vet_cb;
@@ -285,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
                 };
             }
             let mut tid = 0u64;
-            let mut row: *const CSiftCell = ptr::null();
+            let mut row = ptr::null();
             while sift_agg_proj_sort_next(br.scan, &mut tid, &mut row) {
                 if s.ios && sift_agg_proj_sort_cells_current(br.scan) {
                     let vis_ok = if br.index.is_null() {

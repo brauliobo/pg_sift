@@ -169,7 +169,7 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
     // SAFETY: switches into `tmpcx` and always restores/resets it.
     unsafe {
         let old = pg_mcxt_switch(tmpcx);
-        let mut doc: *mut c_void = ptr::null_mut();
+        let mut doc = ptr::null_mut();
         let mut ok = false;
         let st = if let Some(vcb) = verify {
             eval_call_verify(vcb, arg, tid, doc_needed, &raw mut doc, &raw mut ok, err)

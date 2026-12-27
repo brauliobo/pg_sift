@@ -9,7 +9,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use crate::shared::CSiftPartTailView;
 use crate::shared::CSiftPartitionEntry;
 
-use super::super::cfg_structs::{CF2Store, CPartDict, CRowBuf};
+use super::super::cfg_structs::{CF2Store, CRowBuf};
 use super::super::slot_abi::CChainStamp;
 use super::super::store_abi::CExtVec;
 use super::super::structs::CScopeParts;
@@ -29,7 +29,7 @@ pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
 ) -> SiftStatus {
     match unsafe {
         {
-            let mut result_p6: *mut c_void = core::ptr::null_mut();
+            let mut result_p6 = core::ptr::null_mut();
             crate::check_status(super::pg_storage::sift_f2s_pg_cdi_snapshot_map(
                 rel.cast(),
                 e.cast_mut().cast(),
@@ -74,7 +74,7 @@ pub(crate) unsafe fn sift_pg_replace_delta_open(
     map_out: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p4: *mut c_void = core::ptr::null_mut();
+    let mut a_p4 = core::ptr::null_mut();
     unsafe {
         *map_out = ptr::null();
         let st = super::pg_storage::sift_f2s_pg_open(
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_pg_replace_delta_next(
     gm_out: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p1: *mut c_void = core::ptr::null_mut();
+    let mut a_p1 = core::ptr::null_mut();
     unsafe {
         *gm_out = ptr::null();
         let st = super::pg_storage::sift_f2s_pg_next(rdr_buf, &raw mut a_p1, err);
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_pg_keystore_open_refresh(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         *out = ptr::null_mut();
         let st = super::pg_storage::sift_f2s_pg_keystore_open(u64::from(oid), &raw mut a_p0, err);
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_pg_mem_bytes_raw(
     ptr_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     let mut a_u1: u64 = 0;
     let st = unsafe {
         super::pg_storage::sift_f2s_pg_keymap_bytes(
@@ -343,7 +343,7 @@ pub(crate) unsafe fn sift_pg_part_dict_code(
     code_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut dict: *const CPartDict = ptr::null();
+    let mut dict = ptr::null();
     *code_out = -1;
     let st = unsafe { sift_pg_part_dict_load(rel, part, key_leaf, &mut dict, err) };
     if st == SiftStatus::Ok && !dict.is_null() {
@@ -457,7 +457,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_enter(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     let st = unsafe { super::pg_storage::sift_f2s_pg_par_enter(&raw mut a_p0, err) };
     *out = a_p0;
     st
@@ -584,7 +584,7 @@ pub(crate) unsafe fn sift_pg_mpost_build_layout(
             };
             *ngran_out = pl.ngranules;
             if !pl.spans.is_null() {
-                crate::c_host::sift_host_free(pl.spans.cast());
+                crate::c_host::sift_host_free(pl.spans);
             }
         })
     }

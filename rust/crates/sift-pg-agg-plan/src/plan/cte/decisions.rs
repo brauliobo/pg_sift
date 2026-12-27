@@ -303,13 +303,17 @@ pub unsafe extern "C" fn sift_rs_f6_bin_band_finalize(
     let n = naggs as usize;
     let nb = nbin_bands as usize;
     // SAFETY: caller guarantees `agg_kinds`, `agg_fclauses`, `agg_attnos` hold `n` elements.
-    let kinds = unsafe { crate::guard::opt_slice(agg_kinds, n) };
     // SAFETY: caller guarantees `agg_fclauses` holds `n` elements.
-    let fclauses = unsafe { crate::guard::opt_slice(agg_fclauses, n) };
     // SAFETY: caller guarantees `agg_attnos` holds `n` elements.
-    let attnos = unsafe { crate::guard::opt_slice(agg_attnos, n) };
     // SAFETY: caller guarantees `band_masks` holds `nb` writable elements.
-    let masks = unsafe { crate::guard::opt_slice_mut(band_masks, nb) };
+    let (kinds, fclauses, attnos, masks) = unsafe {
+        (
+            crate::guard::opt_slice(agg_kinds, n),
+            crate::guard::opt_slice(agg_fclauses, n),
+            crate::guard::opt_slice(agg_attnos, n),
+            crate::guard::opt_slice_mut(band_masks, nb),
+        )
+    };
     bin_band_finalize(
         nb,
         bin_qual_meas,

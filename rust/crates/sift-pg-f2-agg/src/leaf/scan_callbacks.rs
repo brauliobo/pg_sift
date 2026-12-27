@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_f2_pull_end(p: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_next(p: *mut c_void) -> *const c_void {
-    let mut r: *const crate::source::small::CSiftF2ExtBatch = ptr::null();
+    let mut r = ptr::null();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_next(p, &mut r, eb));
     }

@@ -117,7 +117,7 @@ pub(super) fn setup_dim_view(
     ext: *const c_void,
     cube: *const SiftScopeCubeAccC,
 ) -> Option<(*const SiftScopeDimC, u32, [i32; SIFT_SCOPE_DIMS_CAP], bool)> {
-    let mut sd_ptr: *const SiftScopeDimC = ptr::null();
+    let mut sd_ptr = ptr::null();
     let mut nk = 0u32;
     let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
     let mut has_dist = false;
@@ -160,7 +160,7 @@ pub(super) fn query_ent_month_dist(
 ) -> Result<Option<EntMonthDistPrep>, SiftStatus> {
     let mut mo_lo = 0i32;
     let mut mo_hi = 0i32;
-    let mut ids_ptr: *const i64 = ptr::null();
+    let mut ids_ptr = ptr::null();
     let mut nent = 0u32;
     let mut can_em = false;
     // SAFETY: checks entity-month availability under `SIFT_HOST_TRY`.
@@ -234,8 +234,8 @@ pub(super) fn for_each_ent_month_cube(
     } else {
         &[]
     };
-    let mut scratch_cx: *mut c_void = ptr::null_mut();
-    let mut old_cx: *mut c_void = ptr::null_mut();
+    let mut scratch_cx = ptr::null_mut();
+    let mut old_cx = ptr::null_mut();
     // SAFETY: creates scratch MemoryContext under `SIFT_HOST_TRY`.
     let st =
         unsafe { pg_scope_scratch_enter(scratch_name.as_ptr(), &mut scratch_cx, &mut old_cx, err) };

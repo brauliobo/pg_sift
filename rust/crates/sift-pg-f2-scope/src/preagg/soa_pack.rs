@@ -206,13 +206,17 @@ pub(crate) unsafe fn sift_preagg_soa_cube_pack(
     let csize = c_cd.cell_size() as usize;
     let ng_u = ng as usize;
     // SAFETY: `first` has `ng + 1` entries.
-    let first_s = unsafe { slice::from_raw_parts(first, ng_u + 1) };
     // SAFETY: `wdir` has `ng + 1` writable u32s.
-    let wdir_s = unsafe { slice::from_raw_parts_mut(wdir, ng_u + 1) };
     // SAFETY: `cells` is a valid `SiftPartBuf`.
-    let cells_ref = unsafe { &*cells };
     // SAFETY: `packed` is a valid mutable `SiftPartBuf`.
-    let packed_ref = unsafe { &mut *packed };
+    let (first_s, wdir_s, cells_ref, packed_ref) = unsafe {
+        (
+            slice::from_raw_parts(first, ng_u + 1),
+            slice::from_raw_parts_mut(wdir, ng_u + 1),
+            &*cells,
+            &mut *packed,
+        )
+    };
     for g in 0..ng_u {
         wdir_s[g] = packed_ref.len as u32;
         let start = first_s[g] as usize;
@@ -293,9 +297,8 @@ pub unsafe extern "C" fn sift_preagg_cube_nulls(
         return;
     }
     // SAFETY: `cd` is valid per caller contract.
-    let c_cd = unsafe { &*cd };
     // SAFETY: `out` is valid and writable per caller contract.
-    let out_s = unsafe { slice::from_raw_parts_mut(out, 1) };
+    let (c_cd, out_s) = unsafe { (&*cd, slice::from_raw_parts_mut(out, 1)) };
     let first = [0u32, n];
     // SAFETY: `cells` covers `n` cells per caller contract.
     unsafe { cube_nulls_into(c_cd, 1, &first, cells.cast::<u8>(), out_s) };
@@ -463,7 +466,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         out.extend_from_slice(nbytes);
     }
     // SAFETY: `nulls` is host-allocated and consumed by this function.
-    unsafe { host_free_ptr(nulls.cast::<c_void>()) };
+    unsafe { host_free_ptr(nulls) };
 
     for k in 0..nc {
         if !wdir_s[k].is_null() {
@@ -634,9 +637,13 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
         cd[k] = cube_s[k];
         if ng_u > 0 && !nulls.is_null() && !first_s[k].is_null() {
             // SAFETY: `first_s[k]` holds `ng + 1` u32s.
-            let fk = unsafe { slice::from_raw_parts(first_s[k], ng_u + 1) };
             // SAFETY: `nulls` holds `nc * ng` entries.
-            let nk = unsafe { slice::from_raw_parts_mut(nulls.add(k * ng_u), ng_u) };
+            let (fk, nk) = unsafe {
+                (
+                    slice::from_raw_parts(first_s[k], ng_u + 1),
+                    slice::from_raw_parts_mut(nulls.add(k * ng_u), ng_u),
+                )
+            };
             // SAFETY: `cells_s[k].data` covers `fk[ng]` cells.
             unsafe { cube_nulls_into(&cube_s[k], ng_u, fk, cells_s[k].data, nk) };
         }
@@ -665,9 +672,13 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
             }
         } else if !wdir[k].is_null() && !kfirst_ptr.is_null() {
             // SAFETY: `kfirst_ptr` holds `ng + 1` u32s.
-            let kf = unsafe { slice::from_raw_parts(kfirst_ptr, ng_u + 1) };
             // SAFETY: `wdir[k]` holds `ng + 1` writable u32s.
-            let wd = unsafe { slice::from_raw_parts_mut(wdir[k], ng_u + 1) };
+            let (kf, wd) = unsafe {
+                (
+                    slice::from_raw_parts(kfirst_ptr, ng_u + 1),
+                    slice::from_raw_parts_mut(wdir[k], ng_u + 1),
+                )
+            };
             // SAFETY: `kcells_ptr` is valid.
             unsafe { compact_cube_pack(&cd[k], ng_u, kf, kcells_ptr, wd, &mut packed[k]) };
         }

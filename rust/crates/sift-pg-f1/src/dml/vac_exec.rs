@@ -615,8 +615,8 @@ pub(crate) fn scan_note_rs(rel: *mut sift_abi::HostRel, st: *mut c_void) -> Resu
         return Ok(());
     }
     let dir: *mut c_void = unsafe { rd_at(st, rel_off::DIR) };
-    let meta = unsafe { ptr_at(dir, dir_off::META) };
-    let reads_scans = unsafe { ptr_at(dir, dir_off::META_READS) };
+    let (meta, reads_scans) =
+        unsafe { (ptr_at(dir, dir_off::META), ptr_at(dir, dir_off::META_READS)) };
     crate::table::f2::pg::flush_reads(rel, meta, reads_scans)?;
     Ok(())
 }

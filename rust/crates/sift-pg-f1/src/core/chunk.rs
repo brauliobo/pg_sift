@@ -464,9 +464,13 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
     }
     if !chunk.ovf.is_null() {
         // SAFETY: `chunk.ovf` and `chunk.nulls` each have `words` words.
-        let ovf_s = unsafe { slice::from_raw_parts(chunk.ovf, words) };
         // SAFETY: `chunk.nulls` is non-null whenever `chunk.ovf` is non-null.
-        let nul_s = unsafe { slice::from_raw_parts(chunk.nulls, words) };
+        let (ovf_s, nul_s) = unsafe {
+            (
+                slice::from_raw_parts(chunk.ovf, words),
+                slice::from_raw_parts(chunk.nulls, words),
+            )
+        };
         for w in 0..words {
             if (ovf_s[w] & !nul_s[w]) != 0 {
                 return false;

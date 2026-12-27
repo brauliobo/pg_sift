@@ -22,7 +22,7 @@ pub(super) unsafe fn collect_granule_contrib(
     let mut have_live = false;
 
     let mut spec_shape = SiftScopeShapeC::default();
-    let mut old_src: *const c_void = ptr::null();
+    let mut old_src = ptr::null();
     let mut bin_cut: *const [f64; 2] = ptr::null();
     let mut retired_lossless = false;
     let mut has_spec = false;
@@ -195,7 +195,7 @@ pub(super) unsafe fn collect_granule_contrib(
         (*p).want_filter = outr.dual_excl || outr.null_filt;
         rows.assume_init_mut()
     };
-    let mut map: *const SiftScopeDictMapC = ptr::null();
+    let mut map = ptr::null();
     // SAFETY: calls `src->rows` inside `gran_cx`.
     let st = unsafe {
         sift_f2a_gran_source_rows(src, gref.global_granule_idx, gran_cx, rows, &mut map, err)

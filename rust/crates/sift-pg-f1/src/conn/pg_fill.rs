@@ -33,8 +33,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `hook` is offset 0 of `SiftConnFillC`.
-    let f = unsafe { &mut *hook.cast::<SiftConnFillC>() };
-    let nrows = unsafe { (*view).nrows };
+    let (f, nrows) = unsafe { (&mut *hook.cast::<SiftConnFillC>(), (*view).nrows) };
     for i in 0..(f.nconn.max(0) as usize) {
         let fc = &mut f.c[i];
         if fc.probe.is_null() {

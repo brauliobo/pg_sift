@@ -344,7 +344,7 @@ pub(super) fn hist_merge_dist(
             hd_put_i64,
             hd_put_str,
             hd_flush,
-            (&mut ctx as *mut HistDistCtx).cast(),
+            (&raw mut ctx).cast(),
         );
     }
     if let Some(e) = ctx.err {
@@ -399,7 +399,7 @@ pub(super) fn presence_merge_dist(
             p.nwords,
             SIFT_VEC_LEN as u32,
             Some(pres_flush_cb),
-            (&mut ctx as *mut PresFlushCtx).cast(),
+            (&raw mut ctx).cast(),
         );
     }
     if let Some(e) = ctx.err {
@@ -512,8 +512,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_offer(
     unit: *const SiftSrcUnitC,
     out_done: *mut bool,
 ) -> Result<(), SiftError> {
-    let k = unsafe { &mut *arg.cast::<KtabState>() };
-    let ur = unsafe { &*unit };
+    let (k, ur) = unsafe { (&mut *arg.cast::<KtabState>(), &*unit) };
     let seg = if ur.nsu == 0 {
         unsafe { sift_cpg_f1rd_unit_seg(rd, src, unit) }
     } else {
@@ -653,7 +652,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_net(
             leaves.as_ptr(),
             npred,
             Some(cube_zone_verdict_cb),
-            (&mut ctx as *mut CubeVerdictCtx).cast(),
+            (&raw mut ctx).cast(),
         )
     };
     if let Some(e) = ctx.err {

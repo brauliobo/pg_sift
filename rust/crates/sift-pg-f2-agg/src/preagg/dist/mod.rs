@@ -285,9 +285,8 @@ pub unsafe extern "C" fn sift_agg_preagg_row_dim_leaf(
         return false;
     }
     // SAFETY: `or.schema` is valid.
-    let ncols = unsafe { (*or.schema).ncols };
     // SAFETY: `or.schema.cols` holds `ncols` entries.
-    let cols = unsafe { (*or.schema).cols };
+    let (ncols, cols) = unsafe { ((*or.schema).ncols, (*or.schema).cols) };
     for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) }
         .iter()
         .enumerate()
@@ -538,9 +537,8 @@ pub unsafe extern "C" fn sift_agg_preagg_dist3_cells_ok(
                 }
             }
             // SAFETY: `j < naggs`.
-            let dz = unsafe { *dist_zones.add(j) };
             // SAFETY: `pbind` is valid.
-            let pbr = unsafe { &*pbind };
+            let (dz, pbr) = unsafe { (*dist_zones.add(j), &*pbind) };
             if dz.is_null() {
                 return false;
             }

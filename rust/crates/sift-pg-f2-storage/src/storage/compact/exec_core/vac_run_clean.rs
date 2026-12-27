@@ -95,7 +95,7 @@ pub(crate) unsafe fn settle_due(
             }
             sift_f2_pace_pay();
         }
-        pg_free(mr.entries.cast());
+        pg_free(mr.entries);
     }
 }
 
@@ -470,8 +470,8 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
                 &mut step,
             )
         });
-        pg_free(gens.cast());
-        pg_free(parts.cast());
+        pg_free(gens);
+        pg_free(parts);
         step
     }
 }

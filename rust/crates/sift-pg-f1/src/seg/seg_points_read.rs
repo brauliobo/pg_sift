@@ -75,9 +75,8 @@ pub(crate) unsafe fn seg_points_read_impl(
     }
     pv.pt_checked = true;
     // SAFETY: `s.hdr` and `s.schema` are valid.
-    let sec = unsafe { *seg_sec_ref(s, SIFT_SEC_DICT) };
     // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
+    let (sec, ncols) = unsafe { (*seg_sec_ref(s, SIFT_SEC_DICT), (*s.schema).ncols as usize) };
     pv.dict_end = sec.len;
     if s.entry.format < SIFT_COL_FORMAT_DICTIDX || sec.len < 32 {
         return Ok(ptr::null());

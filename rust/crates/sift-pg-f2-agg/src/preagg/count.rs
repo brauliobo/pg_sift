@@ -55,11 +55,7 @@ pub(crate) unsafe fn sift_agg_preagg_count(
                 return false;
             }
             // SAFETY: `or.npreds == 1`.
-            let zone = unsafe { *or.zones };
-            // SAFETY: `or.npreds == 1`.
-            let exc0 = unsafe { *or.exceptions };
-            // SAFETY: `or.npreds == 1`.
-            let op = unsafe { (*or.preds).op };
+            let (zone, exc0, op) = unsafe { (*or.zones, *or.exceptions, (*or.preds).op) };
             if zone.is_null() || exc0 || (op != SIFT_COLOP_ISNULL && op != SIFT_COLOP_NOTNULL) {
                 return false;
             }

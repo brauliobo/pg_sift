@@ -529,7 +529,7 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
                 unsafe {
                     ptr::copy_nonoverlapping(
                         lg.rec.add(r.off as usize).cast::<u8>(),
-                        (&mut fhdr as *mut CChunkFrameHdr).cast::<u8>(),
+                        (&raw mut fhdr).cast::<u8>(),
                         8,
                     );
                 }
@@ -544,10 +544,8 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
                                 run_start = f;
                             }
                         } else if run_start < nframes {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            let lo = unsafe { *foff.add(run_start as usize) };
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            let hi = unsafe { *foff.add(f as usize) };
+                            let (lo, hi) =
+                                unsafe { (*foff.add(run_start as usize), *foff.add(f as usize)) };
                             if lo <= hi && hi <= r.len - table {
                                 let abs_lo = r.off + table + lo;
                                 let abs_hi = r.off + table + hi;

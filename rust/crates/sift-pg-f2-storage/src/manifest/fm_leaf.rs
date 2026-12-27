@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_r3_palloc_try(
     huge: bool,
     err: &mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut a = pg_leaf!(Cf2Alloc; p0: cx.cast(), u0: bytes as u64, b1: huge, b0: zero);
+    let mut a = pg_leaf!(Cf2Alloc; p0: cx, u0: bytes as u64, b1: huge, b0: zero);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         a.p1
@@ -83,8 +83,8 @@ pub(crate) unsafe fn sift_r3_repalloc_try(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_pfree(ptr_val: *mut c_void) {
-    unsafe { pfree(ptr_val) };
+pub(crate) unsafe fn sift_r3_pfree<T>(ptr_val: *mut T) {
+    unsafe { pfree(ptr_val.cast()) };
 }
 
 #[inline]
@@ -103,7 +103,7 @@ pub(crate) unsafe fn sift_r3_gen_mcxt_create_try(
     name: *const c_char,
     err: &mut SiftErrBuf,
 ) -> *mut HostMemCtx {
-    let mut a = pg_leaf!(Cf2Generation; p1: name.cast_mut().cast(), p0: parent.cast());
+    let mut a = pg_leaf!(Cf2Generation; p1: name.cast_mut(), p0: parent);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         a.p2.cast()
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_commit_anchor_try(
     w: *const c_void,
     anchor: *const SiftColDeltaAnchor,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2DeltaWrite; p1: anchor.cast_mut().cast(), p0: w.cast_mut(), n0: 1);
+    let mut a = pg_leaf!(Cf2DeltaWrite; p1: anchor.cast_mut(), p0: w.cast_mut(), n0: 1);
     unsafe { a.try_call() }
 }
 
@@ -167,7 +167,8 @@ pub(crate) unsafe fn sift_r3_cd_writer_append_head_try(
     next: u64,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2DeltaWrite; p1: b.cast(), p0: w.cast_mut(), n2: dir_head, n1: head, n0: 2, u0: next);
+    let mut a =
+        pg_leaf!(Cf2DeltaWrite; p1: b, p0: w.cast_mut(), n2: dir_head, n1: head, n0: 2, u0: next);
     unsafe { a.try_call() }?;
 
     *out_ok = a.b0;
@@ -215,7 +216,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_new_page_try(
     pgen: u64,
     out_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2DeltaWrite; p1: b.cast_mut().cast(), p0: w.cast_mut(), n0: 5);
+    let mut a = pg_leaf!(Cf2DeltaWrite; p1: b.cast_mut(), p0: w.cast_mut(), n0: 5);
     a.n2 = prev;
     a.n3 = u32::from(depth);
     a.u0 = pgen;
@@ -235,7 +236,8 @@ pub(crate) unsafe fn sift_r3_cd_writer_dir_add_try(
     n: c_int,
     out_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2DeltaWrite; p2: parts.cast_mut().cast(), p1: blks.cast_mut().cast(), p0: w.cast_mut(), n0: 6);
+    let mut a =
+        pg_leaf!(Cf2DeltaWrite; p2: parts.cast_mut(), p1: blks.cast_mut(), p0: w.cast_mut(), n0: 6);
     a.n2 = dir_head;
     a.i0 = i64::from(n);
     unsafe { a.try_call() }?;
@@ -253,7 +255,7 @@ pub(crate) unsafe fn sift_r3_cd_reader_read_try(
     out_why: &mut *const c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2DeltaRead; p1: dst.cast(), p0: reader.cast_mut(), n1: blk, n0: 0);
+    let mut a = pg_leaf!(Cf2DeltaRead; p1: dst, p0: reader.cast_mut(), n1: blk, n0: 0);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         *out_why = a.p4.cast();
@@ -269,7 +271,7 @@ pub(crate) unsafe fn sift_r3_cddir_chain_read_try(
     out: *mut CSiftColDeltaChain,
     out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2DeltaRead; p3: out.cast(), p2: prune.cast_mut(), p1: reader.cast_mut(), p0: anchor.cast_mut().cast(), n0: 1);
+    let mut a = pg_leaf!(Cf2DeltaRead; p3: out, p2: prune.cast_mut(), p1: reader.cast_mut(), p0: anchor.cast_mut(), n0: 1);
     unsafe { a.try_call() }?;
 
     *out_why = a.p4.cast();
@@ -375,7 +377,7 @@ pub unsafe fn sift_r3_cache_create_context_in_try(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut HostMemCtx {
-    let mut a = pg_leaf!(Cf2CacheContext; p1: name.cast_mut().cast(), p0: parent.cast());
+    let mut a = pg_leaf!(Cf2CacheContext; p1: name.cast_mut(), p0: parent);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         a.p2.cast()
@@ -631,7 +633,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
             *out_moved = false;
             return SiftStatus::Ok;
         }
-        let mut a = pg_leaf!(Cf2StreamUntailed; p0: index.cast(), n0: dr.dv_blk);
+        let mut a = pg_leaf!(Cf2StreamUntailed; p0: index, n0: dr.dv_blk);
         let st = a.call(err);
         if st == SiftStatus::Ok {
             *out_dv_len = a.n1;
@@ -707,7 +709,7 @@ pub(crate) unsafe fn sift_r3_vis_dv_stream_len_try(
     dv_blk: u32,
     out_len: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2StreamLength; p0: index.cast(), n0: dv_blk);
+    let mut a = pg_leaf!(Cf2StreamLength; p0: index, n0: dv_blk);
     unsafe { a.try_call() }?;
 
     *out_len = a.n1;
@@ -797,7 +799,7 @@ pub(crate) unsafe fn sift_r3_fsm_release_part_quiet(
         let mut eb = SiftErrBuf::default();
         let mut ok = false;
         if let Ok(scratch) = ScratchMcxtGuard::aside(c"sift release part quiet") {
-            let mut a = pg_leaf!(Cf2StoreContext; p1: scratch.cx.cast(), p0: rel.cast(), n2: part_id, n1: header_blk, n0: 0, u0: part_gen);
+            let mut a = pg_leaf!(Cf2StoreContext; p1: scratch.cx, p0: rel, n2: part_id, n1: header_blk, n0: 0, u0: part_gen);
             if a.call(&mut eb) == SiftStatus::Ok {
                 ok = true;
                 let blocks = a.p3.cast::<CSiftExtent>();
@@ -836,7 +838,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
                 out.standby_skipped = true;
                 break;
             }
-            let mut la = pg_leaf!(Cf2TryRelation; p0: rel.cast());
+            let mut la = pg_leaf!(Cf2TryRelation; p0: rel);
             la.b1 = true;
             let st = la.call(err);
             if st != SiftStatus::Ok {
@@ -874,7 +876,7 @@ pub(crate) unsafe fn sift_r3_fsm_truncate_main_try(
     out_ok: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2InvalidateBlocks; p0: rel.cast(), n0: nblocks);
+    let mut a = pg_leaf!(Cf2InvalidateBlocks; p0: rel, n0: nblocks);
     let st = unsafe { a.call(err) };
     *out_ok = st == SiftStatus::Ok && a.b0;
     st

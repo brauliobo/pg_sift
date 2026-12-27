@@ -155,8 +155,7 @@ where
 }
 
 fn run_blob_damage(fcinfo: *mut sift_abi::HostCallInfo, is_run: bool) -> Result<usize, SiftError> {
-    let oid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
-    let maxunits = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
+    let (oid, maxunits) = unsafe { (sift_cpg_arg_oid(fcinfo, 0), sift_cpg_arg_i32(fcinfo, 1)) };
     let mut d = CBlobDamage::default();
     with_test_scan(oid, ptr::null_mut(), TEST_NOWBUF, false, |sc| {
         while d.blobs < i64::from(maxunits) {
@@ -351,9 +350,13 @@ fn dispatch_store(
             Ok(0)
         }
         31 => {
-            let oid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
-            let maxunits = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
-            let rows = unsafe { sift_cpg_arg_bool(fcinfo, 2) };
+            let (oid, maxunits, rows) = unsafe {
+                (
+                    sift_cpg_arg_oid(fcinfo, 0),
+                    sift_cpg_arg_i32(fcinfo, 1),
+                    sift_cpg_arg_bool(fcinfo, 2),
+                )
+            };
             let mut r = SiftTestDamageC::default();
             with_test_scan(oid, ptr::null_mut(), TEST_NOWBUF, true, |sc| {
                 let (ts, pagg, cx) = (sc.ts, sc.pagg, sc.unit.cast::<HostMemCtx>());
@@ -495,8 +498,8 @@ fn dispatch_store(
                     43 => {
                         let leaf = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
                         let mask = unsafe { sift_cpg_arg_i32(fcinfo, 2) } as u32;
-                        let deftag = unsafe { sift_cpg_arg_i32(fcinfo, 3) };
-                        let mixed = unsafe { sift_cpg_arg_bool(fcinfo, 4) };
+                        let (deftag, mixed) =
+                            unsafe { (sift_cpg_arg_i32(fcinfo, 3), sift_cpg_arg_bool(fcinfo, 4)) };
                         unsafe {
                             sift_rs_test_col_types(
                                 rsi,
@@ -511,8 +514,8 @@ fn dispatch_store(
                         }
                     }
                     44 => {
-                        let dim = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
-                        let meas = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
+                        let (dim, meas) =
+                            unsafe { (sift_cpg_arg_i32(fcinfo, 1), sift_cpg_arg_i32(fcinfo, 2)) };
                         let (mut u, mut a, mut ng, mut r, mut tot) = (0i64, 0i64, 0i32, 0i64, 0i64);
                         unsafe {
                             sift_rs_test_col_pagg_fold(
@@ -588,8 +591,8 @@ fn dispatch_store(
             }
             if id == 57 {
                 let name = f1t_cstr(fcinfo, 0)?;
-                let n = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
-                let iters = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
+                let (n, iters) =
+                    unsafe { (sift_cpg_arg_i32(fcinfo, 1), sift_cpg_arg_i32(fcinfo, 2)) };
                 let mut rate = 0.0f64;
                 unsafe { pg_leaf!(sift_rs_test_shred_kern_rate, name, n, iters, &mut rate) }?;
                 return Ok(unsafe { sift_cpg_f8_datum(rate) });
@@ -617,9 +620,13 @@ fn dispatch_store(
             Ok(0)
         }
         58 => {
-            let is_str = unsafe { sift_cpg_arg_bool(fcinfo, 0) };
-            let n = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
-            let seed = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
+            let (is_str, n, seed) = unsafe {
+                (
+                    sift_cpg_arg_bool(fcinfo, 0),
+                    sift_cpg_arg_i32(fcinfo, 1),
+                    sift_cpg_arg_i32(fcinfo, 2),
+                )
+            };
             let (mut framed, mut ab, mut bb, mut fail) = (0, 0u32, 0u32, 0);
             unsafe {
                 sift_rs_test_f2_framed_chunks(
@@ -636,8 +643,7 @@ fn dispatch_store(
             f1t_text_datum(&s)
         }
         59 => {
-            let n = unsafe { sift_cpg_arg_i32(fcinfo, 0) };
-            let seed = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
+            let (n, seed) = unsafe { (sift_cpg_arg_i32(fcinfo, 0), sift_cpg_arg_i32(fcinfo, 1)) };
             let mut fail = 0;
             unsafe { pg_leaf!(sift_rs_test_granule_point, n, seed, &mut fail) }?;
             Ok(fail as usize)

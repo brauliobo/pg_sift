@@ -157,9 +157,13 @@ pub unsafe fn cdi_head_mask_read_try(
     tv_p: *const c_void,
     o_p: *mut CHeadMaskInfo,
 ) -> Result<(), sift_host::SiftError> {
-    let d = unsafe { &mut *d_p.cast::<CSiftColDeltaDiskReader>() };
-    let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
-    let o = unsafe { &mut *o_p };
+    let (d, tv, o) = unsafe {
+        (
+            &mut *d_p.cast::<CSiftColDeltaDiskReader>(),
+            &*tv_p.cast::<CSiftPartTailView>(),
+            &mut *o_p,
+        )
+    };
     *o = unsafe { zeroed() };
     if tv.cd_mask != 0 {
         o.has_tv_mask = true;
@@ -421,7 +425,7 @@ pub unsafe fn cdi_load_map_pruned_try(
             );
             ops_uninit.assume_init()
         };
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         m = unsafe {
             sift_col_delta_build_part_map(
                 ptr::from_mut(&mut ch),
@@ -496,9 +500,13 @@ pub unsafe fn cdi_plan_try(
     nw_sl: *mut c_void,
     plan_p: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let store = unsafe { &*store_p.cast::<CSiftF2Store>() };
-    let loc = unsafe { &*loc_p.cast::<CSiftF2Loc>() };
-    let plan = unsafe { &mut *plan_p.cast::<CSiftColDeltaPlan>() };
+    let (store, loc, plan) = unsafe {
+        (
+            &*store_p.cast::<CSiftF2Store>(),
+            &*loc_p.cast::<CSiftF2Loc>(),
+            &mut *plan_p.cast::<CSiftColDeltaPlan>(),
+        )
+    };
     *plan = unsafe { zeroed() };
     let x = unsafe { tbl_extra(store_p) };
     let mut ts = ptr::null_mut();

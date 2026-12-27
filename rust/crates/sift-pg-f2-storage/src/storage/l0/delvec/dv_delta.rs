@@ -113,8 +113,8 @@ pub(crate) fn dvd_gran_union_impl(g: &mut CDvGran, t: &CDvGran) -> Result<(), Si
     }
     // SAFETY: frees old `g.rows` and `g.xmax` allocated by `scope_alloc`.
     unsafe {
-        scope_free(g.rows.cast());
-        scope_free(g.xmax.cast());
+        scope_free(g.rows);
+        scope_free(g.xmax);
     }
     g.rows = nr;
     g.xmax = nx;
@@ -231,8 +231,8 @@ pub(crate) fn dvd_read_granule_impl(
     if !why.is_null() && !g.rows.is_null() {
         // SAFETY: frees partially decoded `rows` and `xmax` on validation error.
         unsafe {
-            scope_free(g.rows.cast());
-            scope_free(g.xmax.cast());
+            scope_free(g.rows);
+            scope_free(g.xmax);
         }
     }
     Ok(why)
@@ -379,10 +379,8 @@ pub(crate) fn dvd_read_tail_impl(
                 let t = gran_new(b)?;
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 dvd_gran_union_impl(unsafe { &mut *dv.gran.add(a) }, &t)?;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { scope_free(t.rows.cast()) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { scope_free(t.xmax.cast()) };
+                unsafe { scope_free(t.rows) };
+                unsafe { scope_free(t.xmax) };
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { *out.add(k) = *dv.gran.add(a) };
                 a += 1;
@@ -399,8 +397,7 @@ pub(crate) fn dvd_read_tail_impl(
             a += 1;
             k += 1;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(dv.gran.cast()) };
+        unsafe { scope_free(dv.gran) };
         dv.gran = out;
         dv.ndirty = k as c_int;
     }
@@ -446,8 +443,7 @@ pub(crate) fn dvd_deserialize_impl(
         )
     };
     if gran.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(dv.cast()) };
+        unsafe { scope_free(dv) };
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -503,15 +499,11 @@ pub(crate) fn dvd_deserialize_impl(
         for i in 0..unsafe { (*dv).ndirty as usize } {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let g = unsafe { &*(*dv).gran.add(i) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(g.rows.cast()) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(g.xmax.cast()) };
+            unsafe { scope_free(g.rows) };
+            unsafe { scope_free(g.xmax) };
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free((*dv).gran.cast()) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(dv.cast()) };
+        unsafe { scope_free((*dv).gran) };
+        unsafe { scope_free(dv) };
         return Ok(ptr::null_mut());
     }
     Ok(dv)
@@ -542,7 +534,7 @@ fn bare_need(bytes: *const c_char, len: u32, e: &CDvGranuleEntry) -> u32 {
                 bytes
                     .add(e.payload_off as usize + ((e.ndead as usize) - 1) * 2)
                     .cast::<u8>(),
-                (&mut row as *mut u16).cast::<u8>(),
+                (&raw mut row).cast::<u8>(),
                 2,
             );
         }
@@ -695,7 +687,7 @@ pub(super) fn dv_head_page(
     let mut h = CDvHeaderData::default();
     let hsz = core::mem::size_of::<CDvHeaderData>();
     // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-    unsafe { ptr::copy_nonoverlapping(page.as_ptr(), (&mut h as *mut CDvHeaderData).cast(), hsz) };
+    unsafe { ptr::copy_nonoverlapping(page.as_ptr(), (&raw mut h).cast(), hsz) };
     if h.magic != SIFT_DV_MAGIC
         || !dv_hdr_ver_ok(&h)
         || ((h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0

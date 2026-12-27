@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_cddir_page_widen_last(
             let mut pflags = 0u8;
             let mut used = 0u32;
             let mut sum_ok = false;
-            let mut dp: *const u8 = ptr::null();
+            let mut dp = ptr::null();
             sift_r3_cdd_page_layout_info(
                 page.cast_const(),
                 &mut layout_ok,
@@ -386,7 +386,7 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
     let mut pflags = 0u8;
     let mut used = 0u32;
     let mut sum_ok = false;
-    let mut dp: *const u8 = ptr::null();
+    let mut dp = ptr::null();
     // SAFETY: inspects page header, opaque, used bytes, and checksum.
     unsafe {
         sift_r3_cdd_page_layout_info(
@@ -470,7 +470,7 @@ pub(super) unsafe fn cdd_page_data_ptr(page: *const c_char) -> *const u8 {
     let mut dummy_b = false;
     let mut dummy_u8 = 0u8;
     let mut dummy_u32 = 0u32;
-    let mut dp: *const u8 = ptr::null();
+    let mut dp = ptr::null();
     // SAFETY: retrieves data pointer of validated page.
     unsafe {
         sift_r3_cdd_page_layout_info(
@@ -550,7 +550,7 @@ pub unsafe fn sift_rs_cddir_read_selected(
     chain.arena = arena.cast();
     chain.blks = blks;
     chain.nchain = n;
-    let mut why: *const c_char = ptr::null();
+    let mut why = ptr::null();
 
     for i in 0..n {
         // SAFETY: `wanted` has `n` entries.
@@ -559,9 +559,12 @@ pub unsafe fn sift_rs_cddir_read_selected(
         }
         sift_pg_base::pg::check_interrupts()?;
         // SAFETY: `chain.npages < count`.
-        let dst = unsafe { chain.arena.add((chain.npages as usize) * BLCKSZ) };
-        // SAFETY: `ent` has `n` entries.
-        let e_cur = unsafe { &*ent.add(i as usize) };
+        let (dst, e_cur) = unsafe {
+            (
+                chain.arena.add((chain.npages as usize) * BLCKSZ),
+                &*ent.add(i as usize),
+            )
+        };
         crate::guard::host_try(|eb| {
             // SAFETY: reads data page inside `SIFT_HOST_TRY`.
             unsafe {

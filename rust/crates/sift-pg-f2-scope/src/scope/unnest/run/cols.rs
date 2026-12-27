@@ -1,6 +1,6 @@
 //! Column setup, teardown, JSON exception columns, member extraction, and path recheck in Rust.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -109,9 +109,13 @@ pub(crate) unsafe fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBat
     // SAFETY: `u.cols[i]` and `b.masks` are valid.
     let mask_idx = unsafe { (*u.cols.add(i)).mask - 1 } as usize;
     // SAFETY: `b.masks` covers `mask_idx`.
-    let bits = unsafe { (*b.masks.add(mask_idx)).bits };
     // SAFETY: `u.jdata[i]` holds `b.n` `i64`s.
-    let dst = unsafe { (*u.jdata.add(i)).cast::<i64>() };
+    let (bits, dst) = unsafe {
+        (
+            (*b.masks.add(mask_idx)).bits,
+            (*u.jdata.add(i)).cast::<i64>(),
+        )
+    };
     for r in 0..(b.n as usize) {
         // SAFETY: `r < b.n`.
         unsafe {
@@ -282,7 +286,7 @@ pub(crate) unsafe fn col_index(
         uc.typid = c.typid;
         uc.jint = jint;
         uc.read = true;
-        let mut key: *const c_char = ptr::null();
+        let mut key = ptr::null();
         let mut klen = 0i32;
         if *r.key_leaf.add(leaf as usize) && sift_f2_def_top_key(d, &mut key, &mut klen) {
             uc.json = true;
@@ -338,8 +342,7 @@ unsafe fn add_col(
 /// `u`, `r`, and `err` must be valid.
 pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `u.spec` and `u.x` are valid.
-    let spec = unsafe { &*u.spec };
-    let x = unsafe { &*u.x };
+    let (spec, x) = unsafe { (&*u.spec, &*u.x) };
     for (i, k) in unsafe { sift_pg_base::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize) }
         .iter()
         .enumerate()
@@ -470,9 +473,13 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
 /// `u` and `since` must be valid (`u.pull` non-null).
 pub(crate) unsafe fn count_grans(u: &CUnRun, since: &CUnPullStats) {
     // SAFETY: `u.pull` and `u.stats` are valid.
-    let now = unsafe { &*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>() };
     // SAFETY: `u.stats` is valid.
-    let st = unsafe { &mut *u.stats };
+    let (now, st) = unsafe {
+        (
+            &*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>(),
+            &mut *u.stats,
+        )
+    };
     st.grans += (now.granules_read - since.granules_read) as u64;
     st.grans_pruned_zone += ((now.granules_key_skipped
         + now.granules_zone_skipped

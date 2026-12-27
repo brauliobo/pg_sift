@@ -342,7 +342,7 @@ pub unsafe fn sift_f2a_pcw_pools_create(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut own_cx: *mut HostMemCtx = ptr::null_mut();
+        let mut own_cx = ptr::null_mut();
         crate::try_status!(sift_f2a_allocset_exact_create(
             cx,
             c"scope pcontrib".as_ptr(),

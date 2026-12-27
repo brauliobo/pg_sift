@@ -149,7 +149,7 @@ unsafe fn eval_granule_selection(
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let mut rb: *mut CRowBuf = ptr::null_mut();
+        let mut rb = ptr::null_mut();
         if !decode_rowbuf_cols(input, view, gm, layout, want_mask, nrows, &mut rb, cols) {
             return false;
         }
@@ -218,7 +218,7 @@ pub(crate) unsafe fn read_granule_exec(
         let bytes =
             MemoryContextAllocHuge(sift_f2c_current_mem_ctx().cast(), (*gd).data_len as usize)
                 .cast::<c_char>();
-        let mut selected: *mut bool = ptr::null_mut();
+        let mut selected = ptr::null_mut();
         let mut kept = c_int::from((*gd).nrows);
         let view: CGranuleView;
         let pass: *mut bool;
@@ -576,8 +576,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             cd_map: ptr::null_mut(),
             local_dicts: ptr::null_mut(),
         };
-        let phys_want =
-            sift_preagg_physical_columns((&pinput as *const CPreaggPartInput).cast(), want);
+        let phys_want = sift_preagg_physical_columns((&raw const pinput).cast(), want);
         sift_corr_row_init(corr, (*base).rel, work_cx);
         (*corr).enabled = true;
         let mut dvi = 0;
@@ -752,9 +751,8 @@ pub(crate) unsafe fn dv_pred_begin_exec(
             cd_map: ptr::null_mut(),
             local_dicts: ptr::null_mut(),
         };
-        sift_preagg_want_predicate((&tmp as *const CPreaggPartInput).cast(), *pred_want_out);
-        *pred_phys_out =
-            sift_preagg_physical_columns((&tmp as *const CPreaggPartInput).cast(), *pred_want_out);
+        sift_preagg_want_predicate((&raw const tmp).cast(), *pred_want_out);
+        *pred_phys_out = sift_preagg_physical_columns((&raw const tmp).cast(), *pred_want_out);
         *input_buf = tmp;
     }
 }

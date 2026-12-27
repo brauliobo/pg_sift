@@ -174,9 +174,8 @@ unsafe fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
     let n = a.len.min(b.len) as usize;
     if n > 0 {
         // SAFETY: `a.p` and `b.p` cover `n` readable bytes.
-        let sa = unsafe { slice::from_raw_parts(a.p, n) };
         // SAFETY: `b.p` covers `n` readable bytes.
-        let sb = unsafe { slice::from_raw_parts(b.p, n) };
+        let (sa, sb) = unsafe { (slice::from_raw_parts(a.p, n), slice::from_raw_parts(b.p, n)) };
         match sa.cmp(sb) {
             core::cmp::Ordering::Less => return -1,
             core::cmp::Ordering::Greater => return 1,
@@ -192,11 +191,15 @@ unsafe fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
 
 unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *const c_void) -> bool {
     // SAFETY: `ctx`, `va`, `vb` are valid pointers from `SiftParTopK`.
-    let sp = unsafe { &*ctx.cast::<CSiftParRowsSpec>() };
     // SAFETY: `va` and `vb` are `RowEnt *`.
-    let a = unsafe { &*va.cast::<RowEnt>() };
     // SAFETY: `vb` is `RowEnt *`.
-    let b = unsafe { &*vb.cast::<RowEnt>() };
+    let (sp, a, b) = unsafe {
+        (
+            &*ctx.cast::<CSiftParRowsSpec>(),
+            &*va.cast::<RowEnt>(),
+            &*vb.cast::<RowEnt>(),
+        )
+    };
     let ak = if !a.candidate.is_null() {
         a.candidate
     } else {
@@ -209,9 +212,8 @@ unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *cons
     };
     for j in 0..usize::from(sp.nkeys) {
         // SAFETY: `ak` and `bk` cover `sp.nkeys`.
-        let x = unsafe { &*ak.add(j) };
         // SAFETY: `bk` covers `j`.
-        let y = unsafe { &*bk.add(j) };
+        let (x, y) = unsafe { (&*ak.add(j), &*bk.add(j)) };
         if x.isnull != y.isnull {
             return x.isnull == sp.nulls_first[j];
         }
@@ -316,11 +318,15 @@ unsafe extern "C" fn row_store(
     // SAFETY: `tk_ptr`, `dst`, `cand` are valid.
     let tk = unsafe { &mut *tk_ptr };
     // SAFETY: `tk.ctx` is `CSiftParRowsSpec *`.
-    let sp = unsafe { &*tk.ctx.cast::<CSiftParRowsSpec>() };
     // SAFETY: `cand` and `dst` are `RowEnt *`.
-    let r = unsafe { &*cand.cast::<RowEnt>() };
     // SAFETY: `dst` is writable `RowEnt *`.
-    let e = unsafe { &mut *dst.cast::<RowEnt>() };
+    let (sp, r, e) = unsafe {
+        (
+            &*tk.ctx.cast::<CSiftParRowsSpec>(),
+            &*cand.cast::<RowEnt>(),
+            &mut *dst.cast::<RowEnt>(),
+        )
+    };
     let nkeys = usize::from(sp.nkeys);
     let mut len = 0usize;
     for (j, rk) in unsafe { sift_pg_base::guard::opt_slice(r.candidate, nkeys) }
@@ -458,10 +464,7 @@ unsafe extern "C" fn rows_phase1(
         };
         // SAFETY: offers candidate to `tk`.
         if !unsafe {
-            sift_par_topk_offer(
-                (tk as *mut CSiftParTopK).cast(),
-                ptr::from_ref(&cand).cast(),
-            )
+            sift_par_topk_offer(core::ptr::from_mut(tk).cast(), ptr::from_ref(&cand).cast())
         } {
             // SAFETY: fills `SiftErr`.
             unsafe {
@@ -588,9 +591,8 @@ pub unsafe extern "C" fn sift_par_rows_create(
 ) -> *mut c_void {
     let ar = ar_raw.cast::<CSiftParArenas>();
     // SAFETY: `spec` and `ar_raw` are valid.
-    let sp = unsafe { &*spec };
     // SAFETY: `ar_raw` points to a valid `SiftParArenas`.
-    let arenas = unsafe { &mut *ar };
+    let (sp, arenas) = unsafe { (&*spec, &mut *ar) };
     let nw = arenas.n as usize;
     let boot = &mut arenas.w[0].state;
     // SAFETY: reads limits.

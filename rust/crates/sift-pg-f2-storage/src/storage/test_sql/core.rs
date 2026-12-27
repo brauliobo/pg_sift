@@ -12,7 +12,7 @@ use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{
-    CColIn, CExtent, SEC_GRANULES, SEC_ZONES, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED, pg_free,
+    CColIn, SEC_GRANULES, SEC_ZONES, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED, pg_free,
 };
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
@@ -395,7 +395,7 @@ pub fn sql_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
                 && unsafe { slice::from_raw_parts(ptr, len as usize) == want };
             good += i32::from(eq);
             // SAFETY: free section bytes.
-            unsafe { pg_free(ptr.cast()) };
+            unsafe { pg_free(ptr) };
         }
     }
     let sch_inl =
@@ -521,7 +521,7 @@ pub fn sql_f2_drop_part(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
     let pgen = d.part_gen;
-    let mut ext: *mut CExtent = ptr::null_mut();
+    let mut ext = ptr::null_mut();
     let mut nrel: c_int = 0;
     // SAFETY: `sift_rs_tier_release_extents` returns `SiftStatus`.
     unsafe {

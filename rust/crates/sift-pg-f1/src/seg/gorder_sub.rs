@@ -558,7 +558,7 @@ unsafe fn plain_load(
     unsafe { seg_read_impl(seg, pgr.at + u64::from(d.off), kl + al, raw) }?;
     if !pc.raw.is_null() {
         // SAFETY: frees previous cached raw buffer.
-        unsafe { host_free(pc.raw.cast()) };
+        unsafe { host_free(pc.raw) };
     }
     pc.raw = raw;
     pc.c = c;

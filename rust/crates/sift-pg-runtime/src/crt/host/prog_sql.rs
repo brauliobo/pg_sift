@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
 ) -> SiftStatus {
     // SAFETY: phase visit + SRF init.
     unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceBounds as i32) };
-    let mut rsi: *mut c_void = ptr::null_mut();
+    let mut rsi = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
         st_try!(unsafe {
             super::return_value(&mut arr_d, |result| {
                 pg::sift_crt_pg_limit_defaults(
-                    (r as *const CSiftResource).cast_mut().cast(),
+                    core::ptr::from_ref(r).cast_mut().cast(),
                     defaults.as_ptr().cast_mut().cast(),
                     result,
                     err,

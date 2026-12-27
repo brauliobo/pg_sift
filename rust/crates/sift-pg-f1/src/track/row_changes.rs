@@ -122,7 +122,7 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) ->
                                 if st != SiftStatus::Ok {
                                     out_st = st;
                                 } else {
-                                    let mut why: *const c_char = ptr::null();
+                                    let mut why = ptr::null();
                                     let _ = unsafe {
                                         sift_r3_trk_track_deaf(heap.cast(), &mut why, eb)
                                     };

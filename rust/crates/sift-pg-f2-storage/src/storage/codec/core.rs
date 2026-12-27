@@ -374,9 +374,12 @@ pub unsafe fn sift_rs_cc_decode_sel(
         return Ok(());
     }
     // SAFETY: caller guarantees `idx` and `dst` hold `m` entries.
-    let idxs = unsafe { slice::from_raw_parts(idx, m as usize) };
-    // SAFETY: caller guarantees `dst` holds `m` writable i64s.
-    let out = unsafe { slice::from_raw_parts_mut(dst, m as usize) };
+    let (idxs, out) = unsafe {
+        (
+            slice::from_raw_parts(idx, m as usize),
+            slice::from_raw_parts_mut(dst, m as usize),
+        )
+    };
     h.chunk.decode_sel(idxs, out)
 }
 

@@ -290,7 +290,7 @@ fn serving_index_impl(
     key: i16,
     want_major: u16,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut raw: *mut CServingCandInfo = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
         sift_r3_conn_collect_serving_cands_try(parent, key, &mut raw, output, eb)
@@ -386,11 +386,13 @@ fn serving_parent_impl(
     // SAFETY: `spec` is non-null and valid.
     let s = unsafe { &*spec };
     // SAFETY: spec strings are valid NUL-terminated C strings.
-    let fk = unsafe { cstr_str(s.fk) };
-    // SAFETY: spec strings are valid NUL-terminated C strings.
-    let ptable = unsafe { cstr_str(s.parent_table) };
-    // SAFETY: spec strings are valid NUL-terminated C strings.
-    let pkey = unsafe { cstr_str(s.parent_key) };
+    let (fk, ptable, pkey) = unsafe {
+        (
+            cstr_str(s.fk),
+            cstr_str(s.parent_table),
+            cstr_str(s.parent_key),
+        )
+    };
     match err_kind {
         1 => {
             return Err(raise_pg_err(
@@ -455,7 +457,7 @@ fn route_parent_impl(
     let parent = *parent_out;
     fn fetch_rel_name_and_major(oid: u32) -> Result<(String, u16), sift_host::SiftError> {
         let mut maj: u16 = 0;
-        let rname: *mut c_char = sift_pg_base::guard::host_out(ptr::null_mut(), |rname, eb| {
+        let rname = sift_pg_base::guard::host_out(ptr::null_mut(), |rname, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
             unsafe { sift_r3_conn_rel_name_try(oid, rname, eb) }
         })?;
@@ -486,9 +488,7 @@ fn route_parent_impl(
     // SAFETY: `spec` is non-null and valid.
     let s = unsafe { &*spec };
     // SAFETY: spec strings are valid C strings.
-    let ptable = unsafe { cstr_str(s.parent_table) };
-    // SAFETY: spec strings are valid C strings.
-    let pkey = unsafe { cstr_str(s.parent_key) };
+    let (ptable, pkey) = unsafe { (cstr_str(s.parent_table), cstr_str(s.parent_key)) };
     Err(raise_pg_err(
         TABLE_ERR_UNDEFINED_OBJECT,
         &format!("connect: table \"{ptable}\" has no sift_col index that tracks \"{pkey}\""),
@@ -524,7 +524,7 @@ pub unsafe fn sift_rs_conn_parents(
     let count = (sp.n.max(0) as usize).min(8);
     let mut refs: Vec<CSiftConnParent> = Vec::with_capacity(count);
     for spec_ptr in &sp.c[..count] {
-        let mut parent: *mut c_void = ptr::null_mut();
+        let mut parent = ptr::null_mut();
         let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, major)?;
         // SAFETY: `parent` is a valid open PG `Relation`.
         let table_oid = unsafe { sift_cpg_rel_oid(parent.cast()) };
@@ -576,11 +576,10 @@ fn any_parent_check(
     want_major: u16,
     check_f1: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let specs: *mut CSiftConnSpecs =
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_specs_try(index, output, eb) }
-        })?;
+    let specs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_conn_specs_try(index, output, eb) }
+    })?;
     if specs.is_null() {
         return Ok(false);
     }
@@ -598,7 +597,7 @@ fn any_parent_check(
     let sp = unsafe { &*specs };
     let count = (sp.n.max(0) as usize).min(8);
     for spec_ptr in &sp.c[..count] {
-        let mut parent: *mut c_void = ptr::null_mut();
+        let mut parent = ptr::null_mut();
         let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, want_major)?;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_conn_table_close_nolock_try(parent.cast()) };

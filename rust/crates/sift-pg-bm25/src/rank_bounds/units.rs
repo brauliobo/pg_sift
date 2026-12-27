@@ -405,7 +405,7 @@ unsafe fn leaf_bounds_list(
         let ub_accum = (*sift_kern.load(AtomOrd::Acquire)).ub_accum;
         if nt == 1 {
             let mut n = 0;
-            let mut g: *const CSiftGroupBounds = ptr::null();
+            let mut g = ptr::null();
             status_ok(rank_post_bounds(*pcs, &raw mut n, &raw mut g, err))?;
             let mut wt = 0.0f32;
             status_ok(eval_leaf_ub_weight(
@@ -616,7 +616,7 @@ pub(crate) unsafe fn rank_materialize_units_rs(
         if !r.par.is_null() {
             let n = collected.len() as i64;
             if n > 0 {
-                let mut ptr_out: *mut CUnit = ptr::null_mut();
+                let mut ptr_out = ptr::null_mut();
                 status_ok(rank_par_units_grow(r.par, 0, n, &raw mut ptr_out, err))?;
                 sift_pg_base::guard::write_slice(ptr_out, collected.as_ref());
                 r.unit_ptr = ptr_out;

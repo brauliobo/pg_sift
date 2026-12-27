@@ -116,7 +116,7 @@ pub unsafe fn sift_conn_read_qualified(
     name: &mut *mut c_char,
     err: *mut *const c_char,
 ) -> *const c_char {
-    let mut first: *mut c_char = ptr::null_mut();
+    let mut first = ptr::null_mut();
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_read_name`.
     let next = unsafe { sift_conn_read_name(p, &mut first, err) };
     if next.is_null() {
@@ -280,17 +280,17 @@ pub unsafe extern "C" fn sift_conn_specs_free(all: *mut SiftConnSpecsC) {
         let s = unsafe { &*ar.c[i] };
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
         unsafe {
-            host_free(s.fk.cast());
+            host_free(s.fk);
             if !s.parent_schema.is_null() {
-                host_free(s.parent_schema.cast());
+                host_free(s.parent_schema);
             }
-            host_free(s.parent_table.cast());
-            host_free(s.parent_key.cast());
-            host_free(ar.c[i].cast());
+            host_free(s.parent_table);
+            host_free(s.parent_key);
+            host_free(ar.c[i]);
         }
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
-    unsafe { host_free(all.cast()) };
+    unsafe { host_free(all) };
 }
 
 /// Pure C-ABI export for `sift_conn_integer_type`.

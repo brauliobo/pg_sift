@@ -593,7 +593,7 @@ unsafe fn build_contrib_node(
             rec.link.derived_gen = pgen;
             let mut key_lo = MaybeUninit::<SiftPreaggKeyBoundC>::zeroed().assume_init();
             let mut key_hi = MaybeUninit::<SiftPreaggKeyBoundC>::zeroed().assume_init();
-            let mut contrib_data: *mut c_void = ptr::null_mut();
+            let mut contrib_data = ptr::null_mut();
             let mut contrib_len = 0u64;
             crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_contrib_serialize(

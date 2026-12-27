@@ -19,7 +19,6 @@ use sift_host::SiftError;
 use crate::c_host::sift_host_alloc;
 use crate::f2::prefetch::CGranuleDesc;
 use crate::host::agg::sift_gpu_dead_count;
-use crate::host::types::CPartDesc;
 use crate::host::types::CZone;
 use crate::{
     f2::gpu_chunk::CSiftVkChunk, f2::gpu_chunk::SIFT_CELL_F8, f2::gpu_chunk::SIFT_CELL_STR,
@@ -452,8 +451,8 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         released: false,
     });
     let pv_raw = Box::into_raw(pv_box);
-    let mut plan_cx: *mut HostMemCtx = ptr::null_mut();
-    let mut load_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut plan_cx = ptr::null_mut();
+    let mut load_cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: creates `plan_cx`, `load_cx` and registers `mcxt` reset callback to drop `pv_raw`.
     let st = unsafe {
@@ -487,7 +486,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         }
     }
 
-    let mut kp: *mut c_void = ptr::null_mut();
+    let mut kp = ptr::null_mut();
     let mut kp_possible = false;
     let mut kp_has_in = false;
     let mut kp_nkey = 0;
@@ -518,7 +517,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         if vet && qv.heap.is_null() {
             copy_why_str(&mut p.why, "the heap of the index is not at hand");
         } else {
-            let mut walk: *mut c_void = ptr::null_mut();
+            let mut walk = ptr::null_mut();
             let mut manifest_ver = 0u64;
             let mut npartitions = 0;
             let mut xmin = 0u64;
@@ -548,7 +547,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     p.cpu_rest |= has_l0;
                     let part_res = (|| -> Result<(), SiftError> {
                         for j in 0..np {
-                            let mut desc: *const CPartDesc = ptr::null();
+                            let mut desc = ptr::null();
                             let mut skip = false;
                             // SAFETY: fetches `j`-th part descriptor and key-overlap test.
                             unsafe {
@@ -561,7 +560,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                                 continue;
                             }
                             let mut cls = 0;
-                            let mut why: *const c_char = ptr::null();
+                            let mut why = ptr::null();
                             // SAFETY: `desc` is valid.
                             if !unsafe { sift_gpu_part_eligible(desc, xmin, &mut cls, &mut why) } {
                                 copy_why(&mut p.why, why);

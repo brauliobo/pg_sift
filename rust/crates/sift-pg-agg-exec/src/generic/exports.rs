@@ -23,9 +23,7 @@ pub fn gen_mem_bytes_impl(ag_u64: u64) -> Result<u64, SiftError> {
     let res = s1_exec_q(1, res_cx, 0, 0, 0, 8)?[0];
     let mut bytes = res;
     let mut cxs = Vec::new();
-    for j in 0..naggs {
-        // SAFETY: `j < naggs`.
-        let ga = unsafe { *ag.agg.add(j as usize) };
+    for &ga in unsafe { sift_pg_base::guard::opt_slice(ag.agg, naggs.max(0) as usize) } {
         if !ga.is_null() {
             // SAFETY: `ga` is valid.
             let pt = s1_exec_q(3, unsafe { (*ga).cx } as usize as u64, 0, 0, 0, 11)?;
@@ -54,9 +52,7 @@ pub fn gen_can_spill_impl(ag_u64: u64) -> Result<bool, SiftError> {
         let ag = &*(ag_u64 as usize as *const CAggGen);
         (ag, (*ag.spec).naggs)
     };
-    for j in 0..naggs {
-        // SAFETY: `j < naggs`.
-        let ga = unsafe { *ag.agg.add(j as usize) };
+    for &ga in unsafe { sift_pg_base::guard::opt_slice(ag.agg, naggs.max(0) as usize) } {
         if ga.is_null() {
             continue;
         }

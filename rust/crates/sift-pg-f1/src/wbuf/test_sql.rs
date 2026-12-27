@@ -33,7 +33,7 @@ use crate::wbuf::read::{sift_cwbuf_close, sift_rs_cwbuf_next, sift_rs_cwbuf_open
 use crate::wbuf::{
     SIFT_COL_FORMAT_WBUFKEY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS,
     SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC, SiftCWbufKeysC,
-    SiftCWbufReaderC, SiftSegEntryC, block_sb, key_block,
+    SiftSegEntryC, block_sb, key_block,
 };
 
 const TEST_ROW_COLUMNS: usize = 10;
@@ -480,7 +480,7 @@ pub unsafe fn sift_rs_test_wbuf_rows(
         if !is_wbuf(e) {
             continue;
         }
-        let mut r: *mut SiftCWbufReaderC = ptr::null_mut();
+        let mut r = ptr::null_mut();
         unsafe { sift_rs_cwbuf_open(index, e, sc, mcxt, &mut r) }?;
         let step = (|| -> Result<(), SiftError> {
             loop {
@@ -728,7 +728,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
             } else {
                 let (mut nrows, mut npages, mut live) = (0u64, 0u64, 0u64);
                 let mut next: c_int = 0;
-                let mut ext_p: *mut c_void = ptr::null_mut();
+                let mut ext_p = ptr::null_mut();
                 unsafe { sift_rs_cwbuf_summary(index, e, &mut nrows, &mut npages) }?;
                 unsafe { sift_rs_cwbuf_pages(index, e, &mut next, &mut ext_p) }?;
                 let mut blocks: i64 = 0;
@@ -803,7 +803,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
                     index,
                     e,
                     dead_every_cb,
-                    (&mut m as *mut i32).cast(),
+                    (&raw mut m).cast(),
                     stats,
                     output,
                     err,

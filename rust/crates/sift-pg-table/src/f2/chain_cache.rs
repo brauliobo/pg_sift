@@ -287,8 +287,8 @@ pub unsafe fn sift_rs_pend_del_log(
         delete_slot_cx(dropped);
     }
 
-    let mut cx: *mut c_void = ptr::null_mut();
-    let mut log_ptr: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
+    let mut log_ptr = ptr::null_mut();
     let mut stamp = CPageStamp::default();
     let mut is_probe = false;
     let mut stable = false;
@@ -490,8 +490,8 @@ pub unsafe fn sift_rs_col_delta_log(
 
     let prev_u = CC.with(|c| c.borrow_mut().take_uncached(true));
     delete_slot_cx(prev_u);
-    let mut cx: *mut c_void = ptr::null_mut();
-    let mut log_ptr: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
+    let mut log_ptr = ptr::null_mut();
     // SAFETY: creates fresh column delta log and reads chain inside `SIFT_HOST_TRY`.
     unsafe { cc_cd_create_try(rel, entry, tv, &mut cx, &mut log_ptr) }?;
     let slot = HostSlot {

@@ -626,9 +626,13 @@ pub unsafe fn sift_rs_catalog_add_store(
     let mut atts = Vec::with_capacity(natts as usize);
     if !attnos.is_null() && !typids.is_null() && natts > 0 {
         // SAFETY: caller guarantees `attnos` and `typids` have `natts` readable entries.
-        let att_slice = unsafe { slice::from_raw_parts(attnos, natts as usize) };
         // SAFETY: caller guarantees `typids` has `natts` readable entries.
-        let typ_slice = unsafe { slice::from_raw_parts(typids, natts as usize) };
+        let (att_slice, typ_slice) = unsafe {
+            (
+                slice::from_raw_parts(attnos, natts as usize),
+                slice::from_raw_parts(typids, natts as usize),
+            )
+        };
         for (&attno, &typid) in att_slice.iter().zip(typ_slice.iter()) {
             atts.push(StoreAtt {
                 attno,

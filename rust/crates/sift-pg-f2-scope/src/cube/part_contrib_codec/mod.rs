@@ -91,9 +91,7 @@ fn fill_bounds(
     if !months.is_null() {
         // SAFETY: `months` is non-null.
         let mr = unsafe { &*months };
-        for i in 0..mr.n {
-            // SAFETY: `i < mr.n`.
-            let me = unsafe { &*mr.e.add(i as usize) };
+        for me in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) } {
             if me.cube.row_count > 0 {
                 note_bound(&mut have_m, &mut b.min_month, &mut b.max_month, me.month_id);
             }
@@ -102,9 +100,7 @@ fn fill_bounds(
     if !days.is_null() {
         // SAFETY: `days` is non-null.
         let dr = unsafe { &*days };
-        for i in 0..dr.n {
-            // SAFETY: `i < dr.n`.
-            let de = unsafe { &*dr.e.add(i as usize) };
+        for de in unsafe { sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize) } {
             if de.row_count > 0 {
                 note_bound(&mut have_d, &mut b.min_day, &mut b.max_day, de.day_id);
             }
@@ -201,7 +197,7 @@ unsafe fn pcontrib_init_kept(
     let st = unsafe { scube_init_inner(ap, shape, err) };
     if !st.is_ok() {
         // SAFETY: frees `ap` on error.
-        unsafe { pfree(ap.cast::<c_void>()) };
+        unsafe { pfree(ap) };
         return st;
     }
     // SAFETY: `all` is valid.
@@ -279,9 +275,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
         let mr = unsafe { &*months };
         if mr.n > 0 {
             let mark = buf.len();
-            for i in 0..mr.n {
-                // SAFETY: `i < mr.n`.
-                let me = unsafe { &*mr.e.add(i as usize) };
+            for me in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) } {
                 if me.cube.row_count == 0 {
                     continue;
                 }
@@ -531,7 +525,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
             }
         }
     }
-    let mut excl: *mut SiftKeyExclC = ptr::null_mut();
+    let mut excl = ptr::null_mut();
     if dual && excl_len > 0 {
         // SAFETY: merges excluded key state via `SIFT_HOST_TRY`.
         let st = unsafe { sift_f2a_scope_excl_merge_key(m, ord, all.shape, &mut excl, err) };

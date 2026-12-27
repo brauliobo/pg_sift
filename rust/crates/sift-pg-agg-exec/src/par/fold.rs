@@ -124,7 +124,7 @@ pub unsafe fn tail_build(
                     } else {
                         (ak.n & AGGGEN_INIT) != 0 && (ak.n & AGGGEN_NULL) == 0
                     };
-                let tslot = &*(ak as *const CAggAcc).cast::<CSiftTextSlot>();
+                let tslot = &*core::ptr::from_ref(ak).cast::<CSiftTextSlot>();
                 let tt = group_is_text_slot(a) && ak.n > 0 && (tslot.pad & SIFT_TSLOT_INLINE) == 0;
                 if !gt && !tt {
                     *out.add(k) = *ak;
@@ -174,10 +174,10 @@ pub unsafe fn tail_build(
                 }
             } else if group_is_text_slot(a)
                 && aj.n > 0
-                && ((*(aj as *const CAggAcc).cast::<CSiftTextSlot>()).pad & SIFT_TSLOT_INLINE) == 0
+                && ((*core::ptr::from_ref(aj).cast::<CSiftTextSlot>()).pad & SIFT_TSLOT_INLINE) == 0
             {
                 let mut len = 0u32;
-                let w = sift_tslot_bytes((aj as *const CAggAcc).cast(), &raw mut len);
+                let w = sift_tslot_bytes(core::ptr::from_ref(aj).cast(), &raw mut len);
                 if (*buf).len > 0 && (*buf).len + (len as usize) > PAR_TAIL_CHUNK {
                     return Ok(true);
                 }
@@ -755,7 +755,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
             let set = &*g.set.add(s);
             if set.nk > 0 {
                 b += (sift_ht_bytes(&raw const set.ht) as u64)
-                    + group_compact_bytes((set as *const crate::group::abi::CAggSet).cast());
+                    + group_compact_bytes(core::ptr::from_ref(set).cast());
             }
         }
         b.max(MemoryContextMemAllocated(l.cx.cast(), true) as u64) + l.growth

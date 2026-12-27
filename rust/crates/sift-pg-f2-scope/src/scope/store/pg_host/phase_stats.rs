@@ -351,14 +351,14 @@ pub(crate) unsafe fn sift_pg_w6b_par_worker_num() -> i32 {
     unsafe { super::pg_reads::sift_f2s_pg_w6b_par_worker_num() as i32 }
 }
 pub(crate) unsafe fn sift_pg_w6b_current_resowner() -> *mut c_void {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_w6b_current_resowner(&raw mut a_p0);
         a_p0
     }
 }
 pub(crate) unsafe fn sift_pg_w6b_top_xact_mcxt() -> *mut c_void {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_w6b_top_xact_mcxt(&raw mut a_p0);
         a_p0
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_pg_call_write_stop(f: *const c_void) -> bool {
     unsafe { super::pg_reads::sift_f2s_pg_call_write_stop(f.cast_mut()) != 0 }
 }
 pub(crate) unsafe fn sift_pg_mcxt_switch(cx: *mut c_void) -> *mut c_void {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_mcxt_switch(cx, &raw mut a_p0);
         a_p0
@@ -406,14 +406,14 @@ pub(crate) unsafe fn sift_pg_mcxt_allocated(cx: *mut c_void) -> u64 {
     unsafe { super::pg_reads::sift_f2s_pg_memory_context_mem_allocated(cx) }
 }
 pub(crate) unsafe fn sift_pg_mcxt_of(ptr: *const c_void) -> *mut c_void {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_get_memory_chunk_context(ptr.cast_mut(), &raw mut a_p0);
         a_p0
     }
 }
 pub(crate) unsafe fn sift_pg_mcxt_parent(cx: *mut c_void) -> *mut c_void {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_memory_context_get_parent(cx, &raw mut a_p0);
         a_p0
@@ -464,7 +464,7 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_reparent(
     };
 }
 pub(crate) unsafe fn sift_pg_dsa_get_addr(dsa: *mut c_void, dp: u64) -> *mut c_void {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_dsa_get_address(dsa, dp, &raw mut a_p0);
         a_p0
@@ -522,7 +522,7 @@ pub(crate) unsafe fn sift_pg_scope_spec_at(
     rel: *mut sift_abi::HostRel,
     ord: i32,
 ) -> *const CScopeKeyDecl {
-    let mut a_p1: *mut c_void = core::ptr::null_mut();
+    let mut a_p1 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_scope_specs_scope_spec_at(
             i64::from(ord),
@@ -574,7 +574,7 @@ pub(crate) unsafe fn sift_pg_syn_page_meta_ok(page: *const c_void) -> bool {
 pub(crate) unsafe fn sift_pg_page_col_meta(page: *const c_void) -> *const SiftColMetaPageData {
     unsafe {
         ({
-            let mut result_p1: *mut c_void = core::ptr::null_mut();
+            let mut result_p1 = core::ptr::null_mut();
             super::pg_reads::sift_f2s_pg_col_meta(page.cast_mut(), &raw mut result_p1)
         }) as usize as *const SiftColMetaPageData
     }
@@ -599,7 +599,7 @@ pub(crate) unsafe fn sift_pg_rel_and_store_meta(
     cols_out: &mut *const CSiftColDef,
 ) {
     let mut a_i0: i64 = 0;
-    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_p3 = core::ptr::null_mut();
     let mut a_u1: u64 = 0;
     let mut a_u2: u64 = 0;
     let mut a_u3: u64 = 0;
@@ -630,7 +630,7 @@ pub(crate) unsafe fn sift_pg_w5a_store_time_cols(
     let mut a_i0: i64 = 0;
     let mut a_i1: i64 = 0;
     let mut a_i2: i64 = 0;
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_w5a_store_time_cols(
             store.cast_mut().cast(),
@@ -668,7 +668,7 @@ pub(crate) unsafe fn sift_pg_part_set_read_page_if_unset(
     rp: *mut c_void,
     mask: u8,
 ) {
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     let mut a_u2: u64 = 0;
     let _ = unsafe {
         super::pg_reads::sift_f2s_pg_part_set_read_page_part_set_read_page_if_unset(

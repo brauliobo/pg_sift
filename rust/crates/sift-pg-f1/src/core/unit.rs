@@ -35,11 +35,14 @@ pub(crate) fn page_sparse_len_inner(v: &SiftCUnitViewC, p: u32) -> u32 {
         return 0;
     }
     // SAFETY: `v.maxoff` has `v.npages` entries; `v.rowstart` has `v.npages + 1`.
-    let mo = unsafe { *v.maxoff.add(p as usize) };
     // SAFETY: `v.rowstart` has `v.npages + 1` entries.
-    let r0 = unsafe { *v.rowstart.add(p as usize) };
-    // SAFETY: `v.rowstart` has `v.npages + 1` entries.
-    let r1 = unsafe { *v.rowstart.add(p as usize + 1) };
+    let (mo, r0, r1) = unsafe {
+        (
+            *v.maxoff.add(p as usize),
+            *v.rowstart.add(p as usize),
+            *v.rowstart.add(p as usize + 1),
+        )
+    };
     if u32::from(mo) == r1 - r0 {
         0
     } else {
@@ -292,9 +295,13 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
         return false;
     }
     // SAFETY: allocated above with matching sizes.
-    let blocks = unsafe { slice::from_raw_parts_mut(blocks_ptr, (np as usize).max(1)) };
     // SAFETY: allocated above with `np + 1` elements.
-    let rowstart = unsafe { slice::from_raw_parts_mut(rowstart_ptr, (np as usize) + 1) };
+    let (blocks, rowstart) = unsafe {
+        (
+            slice::from_raw_parts_mut(blocks_ptr, (np as usize).max(1)),
+            slice::from_raw_parts_mut(rowstart_ptr, (np as usize) + 1),
+        )
+    };
 
     let mut blk = u64::from(v.kblk0);
     let mut rows = 0u64;
@@ -346,9 +353,13 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
     // SAFETY: `v` is valid and `rowstart`, `kdone`, `koff` are populated.
     let vr = unsafe { &mut *v };
     // SAFETY: `p < vr.npages`, so `p` and `p + 1` are valid indices into `rowstart`.
-    let r0 = unsafe { *vr.rowstart.add(p as usize) };
     // SAFETY: `p + 1 <= vr.npages`.
-    let r1 = unsafe { *vr.rowstart.add(p as usize + 1) };
+    let (r0, r1) = unsafe {
+        (
+            *vr.rowstart.add(p as usize),
+            *vr.rowstart.add(p as usize + 1),
+        )
+    };
     let cnt = (r1 - r0) as usize;
     // SAFETY: `vr.kdone` has `vr.npages` entries.
     if unsafe { *vr.kdone.add(p as usize) } {

@@ -70,9 +70,7 @@ pub unsafe fn sift_rs_col_delta_batch_split(
     head: *mut CSiftColDeltaBatch,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid writable `b` and `head`.
-    let batch = unsafe { &mut *b };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let head_ref = unsafe { &mut *head };
+    let (batch, head_ref) = unsafe { (&mut *b, &mut *head) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let mut prefix = unsafe { batch_slice(batch, 0, room, next)? };
     *head_ref = empty_batch();
@@ -112,7 +110,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch) {
     let batch = unsafe { &mut *b };
     if !batch.bytes.is_null() {
         // SAFETY: `batch.bytes` was allocated via palloc.
-        unsafe { sift_r3_pfree(batch.bytes.cast()) };
+        unsafe { sift_r3_pfree(batch.bytes) };
     }
     *batch = empty_batch();
 }
@@ -383,9 +381,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
     out_remaining: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid anchor and batch pointers.
-    let anchor = unsafe { &mut *a };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let batch = unsafe { &mut *b };
+    let (anchor, batch) = unsafe { (&mut *a, &mut *b) };
     let fresh = !anchor_has_chain(anchor);
     let leaves = (batch.page_flags & SIFT_CDPG_LEAVES) != 0;
     let mut indexed = (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0;
@@ -553,9 +549,7 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
     out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid pointers.
-    let anc = unsafe { &*anchor };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let chain = unsafe { &mut *out };
+    let (anc, chain) = unsafe { (&*anchor, &mut *out) };
     *chain = CSiftColDeltaChain {
         npages: 0,
         arena: ptr::null_mut(),
@@ -574,7 +568,7 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
     }
     let mut eb = SiftErrBuf::default();
     let why: *const c_char = if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-        let mut w: *const c_char = ptr::null();
+        let mut w = ptr::null();
         // SAFETY: `SIFT_HOST_TRY`-guarded C helper.
         unsafe { sift_r3_cddir_chain_read_try(anchor, reader, prune, out, &mut w) }?;
         w
@@ -643,16 +637,13 @@ pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {
     // SAFETY: `c` is valid.
     let ch = unsafe { &mut *c };
     if !ch.arena.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pfree(ch.arena.cast()) };
+        unsafe { sift_r3_pfree(ch.arena) };
     }
     if !ch.blks.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pfree(ch.blks.cast()) };
+        unsafe { sift_r3_pfree(ch.blks) };
     }
     if !ch.dir_blks.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pfree(ch.dir_blks.cast()) };
+        unsafe { sift_r3_pfree(ch.dir_blks) };
     }
     *ch = CSiftColDeltaChain {
         npages: 0,

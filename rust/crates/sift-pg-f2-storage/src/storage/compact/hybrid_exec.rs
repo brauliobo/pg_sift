@@ -85,9 +85,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
     let sp = unsafe { &*spec };
     let nc = sp.ncols.max(0) as usize;
     // SAFETY: `sp.kinds` holds `nc` entries; `in_parts` holds `np` entries.
-    let kinds = unsafe { opt_slice(sp.kinds, nc) };
-    // SAFETY: `in_parts` holds `np` entries.
-    let cins = unsafe { opt_slice(in_parts, np) };
+    let (kinds, cins) = unsafe { (opt_slice(sp.kinds, nc), opt_slice(in_parts, np)) };
 
     let mut total = 0usize;
     let mut codec_diff = vec![0u8; np * nc];
@@ -319,9 +317,12 @@ pub(crate) unsafe fn sift_rs_hyb_mark_pass_epochs(
         return Err(invalid_err("null mark_pass_epochs arg"));
     }
     // SAFETY: `items` holds `total`; `part_has_pass` holds `ngens`.
-    let its = unsafe { opt_slice(items, total as usize) };
-    // SAFETY: `part_has_pass` holds `ngens` entries.
-    let php = unsafe { opt_slice_mut(part_has_pass, ngens.max(0) as usize) };
+    let (its, php) = unsafe {
+        (
+            opt_slice(items, total as usize),
+            opt_slice_mut(part_has_pass, ngens.max(0) as usize),
+        )
+    };
     let mut dom_pass = false;
     for it in its {
         if !it.rewrite {
@@ -383,7 +384,7 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
         return Ok(());
     }
     let nchunks = nc + 1;
-    let mut raw_rec: *mut c_char = ptr::null_mut();
+    let mut raw_rec = ptr::null_mut();
     let mut got_nchunks = 0;
     let mut nrows = 0u32;
     let mut c_refs = vec![CSiftChunkRef::default(); nchunks];
@@ -414,7 +415,7 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
     });
     if !needs_chunk {
         // SAFETY: frees PG-allocated `raw_rec`.
-        unsafe { pg_free(raw_rec.cast()) };
+        unsafe { pg_free(raw_rec) };
         return Ok(());
     }
 
@@ -435,9 +436,9 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
                 && (cr.enc & SIFT_ENC_PART_DICT) != 0
                 && cr.nnonnull > 0;
             if is_remap_col {
-                let mut hptr: *const u8 = ptr::null();
+                let mut hptr = ptr::null();
                 let mut hlen = 0u64;
-                let mut cptr: *mut u8 = ptr::null_mut();
+                let mut cptr = ptr::null_mut();
                 let mut clen = 0u64;
                 let mut nnn = 0u32;
                 // SAFETY: decodes, remaps, and re-encodes dict codes for chunk `k` directly in Rust.
@@ -470,9 +471,13 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
         let mut body_slices = Vec::with_capacity(nchunks);
         for k in 0..nchunks {
             // SAFETY: `heads[k]` and `owned_codes[k]` hold declared byte lengths.
-            let hs = unsafe { opt_slice(heads[k].0, heads[k].1) };
             // SAFETY: `owned_codes[k]` holds `owned_codes[k].1` bytes.
-            let cs = unsafe { opt_slice(owned_codes[k].0, owned_codes[k].1) };
+            let (hs, cs) = unsafe {
+                (
+                    opt_slice(heads[k].0, heads[k].1),
+                    opt_slice(owned_codes[k].0, owned_codes[k].1),
+                )
+            };
             body_slices.push((hs, cs));
         }
         let laid = build_remap_granule_layout(nrows, &r_refs, &body_slices, !rec_out.is_null())
@@ -517,11 +522,11 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
     for (p_c, _) in owned_codes {
         if !p_c.is_null() {
             // SAFETY: frees PG-allocated encoded codes buffer.
-            unsafe { pg_free(p_c.cast()) };
+            unsafe { pg_free(p_c) };
         }
     }
     // SAFETY: frees PG-allocated `raw_rec`.
-    unsafe { pg_free(raw_rec.cast()) };
+    unsafe { pg_free(raw_rec) };
     loop_res
 }
 
@@ -540,11 +545,15 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
     let build = |out: &mut *mut c_char, err| {
         ffi_guard!(err, {
             // SAFETY: the context holds one input per generation.
-            let cins = unsafe { opt_slice(h.in_parts, h.ngens.max(0) as usize) };
             // SAFETY: `grans` and `dir` hold `ng` entries.
-            let cgrs = unsafe { opt_slice(grans, ng as usize) };
             // SAFETY: `dir` holds `ng` entries.
-            let cdir = unsafe { opt_slice(dir, ng as usize) };
+            let (cins, cgrs, cdir) = unsafe {
+                (
+                    opt_slice(h.in_parts, h.ngens.max(0) as usize),
+                    opt_slice(grans, ng as usize),
+                    opt_slice(dir, ng as usize),
+                )
+            };
             // SAFETY: zero-init `CTidHashBuild` and begin via pure Rust `tid_ffi`.
             let mut b: CTidHashBuild = unsafe { core::mem::zeroed() };
             // SAFETY: `tid_ffi` pure Rust builder.
@@ -555,7 +564,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
                     (og.tids, false)
                 } else {
                     let hin = &cins[usize::from(og.src_part)];
-                    let mut tp: *mut u64 = ptr::null_mut();
+                    let mut tp = ptr::null_mut();
                     // SAFETY: reads granule TIDs via `sift_f2d_part_read_tids_try`.
                     let st = unsafe {
                         sift_f2d_part_read_tids_try(
@@ -571,7 +580,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
                 unsafe { sift_tid_hash_build_add(&mut b, tids, u32::from(cdir[g].nrows)) };
                 if owned && !tids.is_null() {
                     // SAFETY: frees PG-allocated TIDs.
-                    unsafe { pg_free(tids.cast()) };
+                    unsafe { pg_free(tids) };
                 }
             }
             // SAFETY: `tid_ffi` pure Rust builder finish.

@@ -57,7 +57,7 @@ unsafe fn grow_open_hash_table<T: Copy>(
             for &entry in slice::from_raw_parts(old_ptr, old_cap as usize) {
                 insert(dst, entry);
             }
-            sift_r3_pfree(old_ptr.cast());
+            sift_r3_pfree(old_ptr);
         }
         Ok(p)
     }
@@ -306,8 +306,7 @@ unsafe fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Result<(
     let it_copy = *it;
     // SAFETY: updates books and frees record.
     unsafe { stage_book_inner(st, &it_copy, -i64::from(h.rec_bytes), -1)? };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_pfree(rec_ptr.cast()) };
+    unsafe { sift_r3_pfree(rec_ptr) };
     it.rec = ptr::null_mut();
     Ok(())
 }
@@ -355,9 +354,7 @@ pub unsafe fn sift_rs_col_delta_stage_drop_sub(
         stage.tids_n = 0;
         // SAFETY: `stage.tids` has `stage.tids_cap` u64 entries.
         unsafe { ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize) };
-        for k in 0..stage.n {
-            // SAFETY: `k < stage.n`.
-            let it = unsafe { &*stage.items.add(k as usize) };
+        for it in unsafe { sift_pg_base::guard::opt_slice(stage.items, stage.n.max(0) as usize) } {
             if !it.rec.is_null() {
                 let mut h = SiftColDeltaEntryHdr::default();
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -500,9 +497,12 @@ pub unsafe fn sift_rs_col_delta_stage_by_part(
     let ord_slice = unsafe { slice::from_raw_parts_mut(ord, live) };
     ord_slice.sort_by(|&a, &b| {
         // SAFETY: `a` and `b` are valid indices in `0..stage.n`.
-        let ia = unsafe { (*stage.items.add(a as usize)).part_id };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ib = unsafe { (*stage.items.add(b as usize)).part_id };
+        let (ia, ib) = unsafe {
+            (
+                (*stage.items.add(a as usize)).part_id,
+                (*stage.items.add(b as usize)).part_id,
+            )
+        };
         ia.cmp(&ib).then_with(|| a.cmp(&b))
     });
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -581,16 +581,14 @@ pub unsafe extern "C" fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage) 
         unsafe { sift_r3_mcxt_delete(stage.records) };
     }
     if !stage.items.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pfree(stage.items.cast()) };
+        unsafe { sift_r3_pfree(stage.items) };
     }
     if !stage.part_bytes_tab.is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_pfree(stage.part_bytes_tab) };
     }
     if !stage.tids.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pfree(stage.tids.cast()) };
+        unsafe { sift_r3_pfree(stage.tids) };
     }
     // SAFETY: zero entire struct.
     unsafe { ptr::write_bytes(st, 0, 1) };

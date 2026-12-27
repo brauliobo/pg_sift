@@ -165,7 +165,7 @@ unsafe fn ht_arena_clear(ht: &mut CSiftSaltedHT) {
     unsafe {
         while !chunk.is_null() {
             let next = (*chunk).next;
-            sift_host_free(chunk.cast());
+            sift_host_free(chunk);
             chunk = next;
         }
     }
@@ -201,7 +201,7 @@ unsafe fn ht_alloc(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftErro
         let ctrl = match allocate(ht.cxt, ctrl_bytes, 16, true) {
             Ok(p) => p.cast::<u8>(),
             Err(st) => {
-                sift_host_free(slots.cast());
+                sift_host_free(slots);
                 return Err(st);
             }
         };
@@ -272,8 +272,8 @@ unsafe fn ht_grow(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftError
                 ht.count += 1;
             }
         }
-        sift_host_free(old_ctrl.cast());
-        sift_host_free(old_slots.cast());
+        sift_host_free(old_ctrl);
+        sift_host_free(old_slots);
     }
     Ok(())
 }
@@ -289,7 +289,7 @@ unsafe fn ext_resize(ht: &mut CSiftSaltedHT, cap: u32) -> Result<(), SiftError> 
                 slab,
                 (ht.ext_used as usize) * (ht.ext_stride as usize),
             );
-            sift_host_free(ht.ext_slab.cast());
+            sift_host_free(ht.ext_slab);
         }
         ht.ext_slab = slab;
         ht.ext_cap = cap;
@@ -613,10 +613,10 @@ pub unsafe extern "C" fn sift_ht_destroy(ht: *mut CSiftSaltedHT) {
         let t = &mut *ht;
         let bytes = ht_bytes(t);
         ht_free_sets(t);
-        sift_host_free(t.ctrl.cast());
-        sift_host_free(t.slots.cast());
+        sift_host_free(t.ctrl);
+        sift_host_free(t.slots);
         if !t.ext_slab.is_null() {
-            sift_host_free(t.ext_slab.cast());
+            sift_host_free(t.ext_slab);
         }
         ht_arena_clear(t);
         ptr::write_bytes(ht, 0, 1);
@@ -644,15 +644,15 @@ pub(crate) unsafe fn shrink_to(t: &mut CSiftSaltedHT, min_slots: u32) -> Result<
     // SAFETY: `ht` is valid; frees ext slab, arena, and shrinks ctrl/slots if oversized.
     unsafe {
         if !t.ext_slab.is_null() {
-            sift_host_free(t.ext_slab.cast());
+            sift_host_free(t.ext_slab);
         }
         ht_arena_clear(t);
         (t.ext_slab, t.ext_cap) = (ptr::null_mut(), 0);
         if t.capacity <= cap {
             return Ok(());
         }
-        sift_host_free(t.ctrl.cast());
-        sift_host_free(t.slots.cast());
+        sift_host_free(t.ctrl);
+        sift_host_free(t.slots);
         ht_alloc(t, cap)
     }
 }

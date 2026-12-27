@@ -425,8 +425,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let ist = unsafe { sift_host_check_interrupts(&mut eb) };
         if ist != SiftStatus::Ok {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_pfree(dead_tids.cast()) };
+            unsafe { sift_r3_pfree(dead_tids) };
             return Err(err_from_buf(ist, &eb));
         }
         if sparse_too_dense(ndead, b, ndirty, max_dead) {
@@ -447,8 +446,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
             )
         };
         if st2 != SiftStatus::Ok {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_pfree(dead_tids.cast()) };
+            unsafe { sift_r3_pfree(dead_tids) };
             return Err(err_from_buf(st2, &eb));
         }
         for &tid in &blk_buf[..nblk_dead as usize] {
@@ -463,8 +461,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
                     match unsafe { try_realloc(dead_tids.cast(), cap * size_of::<u64>(), false) } {
                         Ok(p) => p.cast(),
                         Err(e) => {
-                            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                            unsafe { sift_r3_pfree(dead_tids.cast()) };
+                            unsafe { sift_r3_pfree(dead_tids) };
                             return Err(e);
                         }
                     };
@@ -478,8 +475,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         }
     }
     if !ok {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pfree(dead_tids.cast()) };
+        unsafe { sift_r3_pfree(dead_tids) };
         return Ok(());
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -674,7 +670,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
     unsafe { sift_r3_vac_part_desc_info(d, &mut part_gen, &mut dv_blk, &mut nrows) };
     let mut se_off = 0u64;
     let mut se_flags = 0u32;
-    let mut inline_payload: *const u8 = ptr::null();
+    let mut inline_payload = ptr::null();
     let mut hdr = CSiftTidHashHdr {
         magic: 0,
         version: 0,
@@ -909,11 +905,9 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                 while g1 < vfy.len() && vfy[g1].0 == g {
                     g1 += 1;
                 }
-                let gtids: *mut u64 =
-                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { sift_r3_vac_part_read_tids_try(rel, part, dir, g, output, eb) }
-                    })?;
+                let gtids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_r3_vac_part_read_tids_try(rel, part, dir, g, output, eb)
+                })?;
                 let mut rec_err: Option<SiftError> = None;
                 for j in g0..g1 {
                     if j > g0 && vfy[j].2 == vfy[j - 1].2 && vfy[j].1 == vfy[j - 1].1 {
@@ -930,8 +924,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                         }
                     }
                 }
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_pfree(gtids.cast()) };
+                unsafe { sift_r3_pfree(gtids) };
                 if let Some(e) = rec_err {
                     return Err(e);
                 }

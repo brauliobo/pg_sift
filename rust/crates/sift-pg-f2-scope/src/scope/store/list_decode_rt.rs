@@ -14,7 +14,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::caches::CSiftScopeSpan;
 use super::cfg_structs::{
-    CChunkRef, CF2Store, CGranuleView, CPartDict, CRowBuf, CScopeCfgFull, sift_pg_granule_f8,
+    CChunkRef, CF2Store, CGranuleView, CRowBuf, CScopeCfgFull, sift_pg_granule_f8,
     sift_pg_granule_ints, sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_part_dict_load,
     sift_pg_rowbuf_is_group, sift_pg_slot_leaf_exact,
 };
@@ -251,9 +251,9 @@ unsafe fn decode_one_list(
             });
             if coded {
                 let gd_part = gd.part;
-                let mut pd: *const CPartDict = ptr::null();
+                let mut pd = ptr::null();
                 if gd_part {
-                    let mut part: *mut c_void = ptr::null_mut();
+                    let mut part = ptr::null_mut();
                     crate::try_status!(unsafe {
                         sift_pg_over_slot_part(p_ptr.cast(), s_ptr, &mut part, err)
                     });
@@ -383,7 +383,7 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(
                             &mut part,
                             eb
                         ));
-                        let mut gd_p: *const sift_abi::ffi::CSiftGranuleDesc = ptr::null();
+                        let mut gd_p = ptr::null();
                         crate::try_status!(sift_pg_over_slot_gdir(
                             p_ptr.cast(),
                             s_ptr.cast(),
@@ -467,9 +467,7 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
     span_ptr: *const CSiftScopeSpan,
 ) -> CSiftMeasMask {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let rb = unsafe { &*rb_ptr };
-    let span = unsafe { &*span_ptr };
+    let (sc, rb, span) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*rb_ptr, &*span_ptr) };
     let mut exact = want;
     if sc.list_meas.is_null() || !want.any() {
         return exact;
@@ -581,8 +579,7 @@ pub(crate) unsafe fn sift_f2s_list_slab(
         return;
     }
     let store = unsafe { &*p.store.cast::<CF2Store>() };
-    let vstore = unsafe { (*(*store.schema).cols.add(vl)).store };
-    let es = unsafe { *rb.estart.add(pl) };
+    let (vstore, es) = unsafe { ((*(*store.schema).cols.add(vl)).store, *rb.estart.add(pl)) };
     let en = if enum_idx >= 0 {
         Some(&lm.enums[enum_idx as usize])
     } else {

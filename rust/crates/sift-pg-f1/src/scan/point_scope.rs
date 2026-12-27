@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
         }
         let mut m = 0u32;
         let mut r = 0u64;
-        let mut t: *mut CItemPointerData = ptr::null_mut();
+        let mut t = ptr::null_mut();
         // SAFETY: invokes `sift_rs_cwbuf_lookup`.
         unsafe { sift_rs_cwbuf_lookup(index, seg, schema, p, src_mcxt, &mut m, &mut r, &mut t) }?;
         rows += r;

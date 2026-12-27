@@ -72,7 +72,7 @@ impl Drop for SpillReadBuf {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
             // SAFETY: frees host buffer allocated by `spill_get`.
-            unsafe { sift_host_free(self.ptr.cast()) };
+            unsafe { sift_host_free(self.ptr) };
         }
     }
 }
@@ -330,11 +330,15 @@ pub unsafe extern "C" fn dist_packed_cmp(
     arg: *mut c_void,
 ) -> c_int {
     // SAFETY: `arg` points to `RsDistinct`.
-    let d = unsafe { &*arg.cast::<RsDistinct>() };
     // SAFETY: `a` covers `alen` readable bytes.
-    let sa = unsafe { slice::from_raw_parts(a, alen as usize) };
     // SAFETY: `b` covers `blen` readable bytes.
-    let sb = unsafe { slice::from_raw_parts(b, blen as usize) };
+    let (d, sa, sb) = unsafe {
+        (
+            &*arg.cast::<RsDistinct>(),
+            slice::from_raw_parts(a, alen as usize),
+            slice::from_raw_parts(b, blen as usize),
+        )
+    };
     let mut ua = [0u8; DIST_PACK_MAX];
     let mut ub = [0u8; DIST_PACK_MAX];
     let ka = dist_unpack(sa, &mut ua);

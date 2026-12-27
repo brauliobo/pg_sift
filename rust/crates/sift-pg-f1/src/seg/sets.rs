@@ -184,7 +184,7 @@ pub(super) unsafe fn seg_read_struct<T: Default>(
 ) -> Result<T, SiftError> {
     let mut val = T::default();
     // SAFETY: reads `size_of::<T>()` bytes into stack `val`.
-    unsafe { seg_read_impl(seg, at, size_of::<T>(), (&mut val as *mut T).cast()) }?;
+    unsafe { seg_read_impl(seg, at, size_of::<T>(), (&raw mut val).cast()) }?;
     Ok(val)
 }
 

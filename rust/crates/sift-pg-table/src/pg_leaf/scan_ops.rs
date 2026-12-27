@@ -297,7 +297,7 @@ pub unsafe fn sc_next_try(sc: *mut c_void, dir: c_int, sl: *mut c_void) -> Resul
         } else {
             (s.gb, s.r as u16)
         };
-        let mut gm: *const c_void = ptr::null();
+        let mut gm = ptr::null();
         if reloc {
             let g = unsafe { &*gb };
             unsafe {

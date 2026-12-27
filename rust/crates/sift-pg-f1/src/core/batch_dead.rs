@@ -41,17 +41,21 @@ pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *con
         }
         if !br.dead.is_null() {
             // SAFETY: `br.dead` was allocated by host allocator.
-            unsafe { host_free(br.dead.cast()) };
+            unsafe { host_free(br.dead) };
         }
         br.dead = dead;
         br.deadrows = (words as u32) * 64;
     }
     // SAFETY: `br.keys` holds `br.nrows` keys; `keys` holds `n` keys.
-    let bkeys = unsafe { slice::from_raw_parts(br.keys, br.nrows as usize) };
     // SAFETY: `keys` holds `n` keys.
-    let kslice = unsafe { slice::from_raw_parts(keys, n as usize) };
     // SAFETY: `br.dead` holds `br.deadrows / 64` words.
-    let dead = unsafe { slice::from_raw_parts_mut(br.dead, (br.deadrows / 64) as usize) };
+    let (bkeys, kslice, dead) = unsafe {
+        (
+            slice::from_raw_parts(br.keys, br.nrows as usize),
+            slice::from_raw_parts(keys, n as usize),
+            slice::from_raw_parts_mut(br.dead, (br.deadrows / 64) as usize),
+        )
+    };
     let mut r = 0usize;
     for &key in kslice {
         let mut hi = bkeys.len();
@@ -146,9 +150,8 @@ pub unsafe extern "C" fn sift_cfound_view(
         return ptr::null_mut();
     }
     // SAFETY: caller guarantees valid `c` and `src`.
-    let cr = unsafe { &mut *c };
     // SAFETY: `src` is valid.
-    let sr = unsafe { &*src };
+    let (cr, sr) = unsafe { (&mut *c, &*src) };
     // SAFETY: `sr.schema` is valid.
     let ncols = unsafe { (*sr.schema).ncols }.max(0) as usize;
     cr.view = *sr;

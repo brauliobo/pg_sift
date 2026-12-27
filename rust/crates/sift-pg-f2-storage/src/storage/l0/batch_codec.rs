@@ -119,9 +119,8 @@ fn cell_state(c: &CCell) -> u8 {
 
 unsafe fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CCell {
     // SAFETY: `c < rb.ncols` and `idx` is within the column's valid range.
-    let kind = unsafe { *rb.kinds.add(c) };
     // SAFETY: `rb.isnull` has `rb.ncols` entries.
-    let nlc = unsafe { *rb.isnull.add(c) };
+    let (kind, nlc) = unsafe { (*rb.kinds.add(c), *rb.isnull.add(c)) };
     // SAFETY: `idx` is in bounds for column `c`.
     let isnull = !nlc.is_null() && unsafe { *nlc.add(idx) };
     // SAFETY: `rb.tag` has `rb.ncols` entries.
@@ -439,9 +438,7 @@ pub unsafe fn sift_rs_l0_encode_batches(
     let mut out_n: c_int = 0;
     while from < n {
         // SAFETY: `from < n`.
-        let xm0 = unsafe { *xmins.add(from) };
-        // SAFETY: `from < n`.
-        let cm0 = unsafe { *cmins.add(from) };
+        let (xm0, cm0) = unsafe { (*xmins.add(from), *cmins.add(from)) };
         let mut to = from + 1;
         // SAFETY: C-ABI pointers and verified offsets.
         while to < n && unsafe { *xmins.add(to) } == xm0 && unsafe { *cmins.add(to) } == cm0 {
@@ -454,7 +451,7 @@ pub unsafe fn sift_rs_l0_encode_batches(
             }
             // SAFETY: encodes compact batch into Rust Vec then copies into PG StringInfo.
             let buf = unsafe { encode_compact_buf(rbr, from, to) };
-            let si: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            let si = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: allocates PG StringInfo under SIFT_HOST_TRY.
                 unsafe {
                     sift_f2d_make_strinfo_bytes_try(buf.as_ptr(), buf.len() as c_int, output, eb)
@@ -469,7 +466,7 @@ pub unsafe fn sift_rs_l0_encode_batches(
             continue;
         }
         let mut actual_to: c_int = to as c_int;
-        let mut si: *mut c_void = ptr::null_mut();
+        let mut si = ptr::null_mut();
         let wide = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: encodes granule batch under SIFT_HOST_TRY.
             unsafe {
@@ -501,13 +498,17 @@ pub unsafe fn sift_rs_l0_encode_batches(
 
 fn check_batch_compact(b: *const u8) -> Result<(bool, u16, u32, u32, u32), sift_host::SiftError> {
     // SAFETY: `SiftL0BatchHeader`: `nrows` @0 (u16), `flags` @2 (u16), `bytes` @4 (u32), `xmin` @8 (u32), `cmin` @12 (u32).
-    let nrows = unsafe { ptr::read_unaligned(b.cast::<u16>()) };
     // SAFETY: `flags` @2.
-    let flags = unsafe { ptr::read_unaligned(b.add(2).cast::<u16>()) };
     // SAFETY: `bytes` @4.
-    let bytes = unsafe { ptr::read_unaligned(b.add(4).cast::<u32>()) };
     // SAFETY: `xmin` @8.
-    let xmin = unsafe { ptr::read_unaligned(b.add(8).cast::<u32>()) };
+    let (nrows, flags, bytes, xmin) = unsafe {
+        (
+            ptr::read_unaligned(b.cast::<u16>()),
+            ptr::read_unaligned(b.add(2).cast::<u16>()),
+            ptr::read_unaligned(b.add(4).cast::<u32>()),
+            ptr::read_unaligned(b.add(8).cast::<u32>()),
+        )
+    };
     // SAFETY: `cmin` @12.
     let cmin = unsafe { ptr::read_unaligned(b.add(12).cast::<u32>()) };
     let compact = (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0;

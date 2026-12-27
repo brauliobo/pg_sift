@@ -228,7 +228,7 @@ unsafe fn push_kept_del_tids(
         }
     }
     // SAFETY: frees PG-allocated `tids`.
-    unsafe { pg_free(tids.cast_mut().cast()) };
+    unsafe { pg_free(tids.cast_mut()) };
 }
 
 fn reserve_deletes_inner(del: *mut CSiftCompactDeletes, more: i64) -> Result<(), SiftError> {
@@ -438,7 +438,7 @@ pub unsafe fn sift_compact_collect_settled_dead(
                 }
                 let tids = read_tids_for(&mut st, g, nrows)?;
                 if let Err(e) = reserve_deletes_inner(del, rows.len() as i64) {
-                    pg_free(tids.cast());
+                    pg_free(tids);
                     return Err(e);
                 }
                 let kept: Vec<(u16, u32, u32)> = rows.into_iter().map(|r| (r, 0, 0)).collect();
@@ -522,7 +522,7 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
                                 if !kept.is_empty() {
                                     let tids = read_tids_for(&mut st, dg.granule_id, nrows)?;
                                     if let Err(e) = reserve_deletes_inner(del, kept.len() as i64) {
-                                        pg_free(tids.cast());
+                                        pg_free(tids);
                                         return Err(e);
                                     }
                                     push_kept_del_tids(del, tids, &kept);
@@ -612,7 +612,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                         } else {
                             ptr::null_mut()
                         };
-                        let mut marks_out: *mut CDvMark = ptr::null_mut();
+                        let mut marks_out = ptr::null_mut();
                         let nm = sift_del_locate(
                             rel,
                             part.cast(),

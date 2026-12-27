@@ -360,7 +360,7 @@ impl SortPlanCtx {
             let nri = pg_list_len(self.sh.baserestrictinfo);
             for i in 0..nri {
                 let ri = pg_list_nth(self.sh.baserestrictinfo, i);
-                let mut k: *mut c_void = ptr::null_mut();
+                let mut k = ptr::null_mut();
                 let mut att: c_int = 0;
                 let rc = qual_key_of(self, ri, att_first, &mut k, &mut att, err);
                 if has_err(err) || rc < 0 {

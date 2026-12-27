@@ -828,9 +828,8 @@ pub unsafe fn sift_cpagg_spec_parse(
     spec: *mut SiftCPaggSpecC,
 ) -> *const c_char {
     // SAFETY: `opt`, `s`, `spec` per caller contract.
-    let sref = unsafe { s.as_ref() };
     // SAFETY: `spec` per caller contract.
-    let spref = unsafe { spec.as_mut() };
+    let (sref, spref) = unsafe { (s.as_ref(), spec.as_mut()) };
     // SAFETY: `opt` per caller contract.
     res_to_c(parse_option(unsafe { opt_str(opt) }, sref, names, spref))
 }

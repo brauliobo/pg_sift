@@ -50,7 +50,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
     prr.dm_use = false;
 
     if npred > 0 {
-        let mut dm: *const c_void = ptr::null();
+        let mut dm = ptr::null();
         // SAFETY: reads pinned daymask under SIFT_HOST_TRY.
         unsafe { sift_f2d_pin_daymask_try(index, pin, &mut dm) }?;
         let dm_p = dm.cast::<CSiftDaymask>();
@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
     prr.zone_by_leaf = zbl;
 
     let mut nexc: c_int = 0;
-    let mut exc: *const CVariantExcSummary = ptr::null();
+    let mut exc = ptr::null();
     if nleaf + nzt > 0 {
         // SAFETY: reads pinned exception summary under SIFT_HOST_TRY.
         unsafe { sift_f2d_pin_exc_try(index, pin, &mut nexc, &mut exc) }?;
@@ -128,7 +128,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         unsafe { sift_f2d_prune_leaves(zt.cast::<c_void>(), nzt, pruned_leaf.as_mut_ptr()) };
     }
     let mut npatch: c_int = 0;
-    let mut patch: *const CVariantExcSummary = ptr::null();
+    let mut patch = ptr::null();
     // SAFETY: extracts column-delta patch exceptions.
     unsafe {
         sift_f2d_cdi_exceptions_try(
@@ -167,7 +167,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             // SAFETY: `k - npred < nelem`.
             unsafe { (*elem.add((k - npred) as usize)).col }
         };
-        let mut zp: *mut CZone = ptr::null_mut();
+        let mut zp = ptr::null_mut();
         let mut zeb = SiftErrBuf::zeroed();
         // SAFETY: reads pinned zones for `leaf`.
         let zst = unsafe { sift_f2d_pin_zones_try(index, pin, leaf, &mut zp, &mut zeb) };
@@ -193,7 +193,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         for (leaf, &want) in leaves.iter().enumerate().take(part_ncols as usize) {
             // SAFETY: `leaf < part_ncols`.
             if want && unsafe { (*zbl.add(leaf)).is_null() } {
-                let mut zp: *mut CZone = ptr::null_mut();
+                let mut zp = ptr::null_mut();
                 let mut zeb = SiftErrBuf::zeroed();
                 // SAFETY: reads pinned zones for `leaf`.
                 let zst =
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             prr.nspans = 0;
             return Ok(());
         }
-        let mut skip: *mut c_void = ptr::null_mut();
+        let mut skip = ptr::null_mut();
         let mut skeb = SiftErrBuf::zeroed();
         // SAFETY: opens skip reader under SIFT_HOST_TRY.
         let skst = unsafe { sift_f2d_skip_open_try(index, part_void, &mut skip, &mut skeb) };
@@ -340,7 +340,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 let pdict = unsafe { (*pcf.add(k)).part };
                 // SAFETY: `psets[k]` stride is `SIFT_PRED_SET_SIZE` (88).
                 let pset = unsafe { psets.add(k * SIFT_PRED_SET_SIZE) }.cast::<c_void>();
-                let mut sqk: *mut c_void = ptr::null_mut();
+                let mut sqk = ptr::null_mut();
                 let mut qeb = SiftErrBuf::zeroed();
                 // SAFETY: builds skip query under SIFT_HOST_TRY.
                 let qst = unsafe {

@@ -121,7 +121,7 @@ unsafe fn sbdocs_room(
         let set = &mut *dc.set;
         if set.used.saturating_add(align8(size)) > set.budget {
             doccache_release(dc);
-            let mut p: *mut c_void = ptr::null_mut();
+            let mut p = ptr::null_mut();
             status_ok(pg_alloc(dc.mcxt, size, false, false, &raw mut p, err))?;
             dc.spare = p.cast();
             return Ok(dc.spare);
@@ -129,7 +129,7 @@ unsafe fn sbdocs_room(
         let e: *mut CSBDocs = if !set.share.is_null() {
             set.share.add(set.used).cast()
         } else {
-            let mut p: *mut c_void = ptr::null_mut();
+            let mut p = ptr::null_mut();
             status_ok(pg_alloc(set.entries, size, false, false, &raw mut p, err))?;
             p.cast()
         };
@@ -279,7 +279,7 @@ pub(super) unsafe fn docset_init_rs(
     // SAFETY: allocates in `mcxt`.
     unsafe {
         if use_share {
-            let mut p: *mut c_void = ptr::null_mut();
+            let mut p = ptr::null_mut();
             status_ok(pg_alloc(
                 mcxt,
                 budget.max(used),

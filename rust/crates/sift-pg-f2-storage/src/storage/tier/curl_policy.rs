@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_curl_open(
     let c = raw_c.cast::<CSiftCurl>();
     let lib = unsafe { dlopen(name_p, DL_FLAGS) };
     if lib.is_null() {
-        unsafe { crate::c_host::sift_host_free(c.cast()) };
+        unsafe { crate::c_host::sift_host_free(c) };
         return unsafe {
             write_tier_err(
                 err,
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_curl_open(
         if p.is_null() {
             unsafe {
                 dlclose(lib);
-                crate::c_host::sift_host_free(c.cast());
+                crate::c_host::sift_host_free(c);
             }
             return unsafe {
                 write_tier_err(
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_curl_open(
                 ((*c).easy_cleanup)(easy);
             }
             dlclose(lib);
-            crate::c_host::sift_host_free(c.cast());
+            crate::c_host::sift_host_free(c);
             return write_tier_err(
                 err,
                 SIFT_TIER_E_NO_CURL,
@@ -690,8 +690,8 @@ unsafe fn drain_completed_xfers(
     eb: &mut SiftErrBuf,
 ) {
     loop {
-        let mut done_req: *mut CSiftCurlReq = ptr::null_mut();
-        let mut ud: *mut c_void = ptr::null_mut();
+        let mut done_req = ptr::null_mut();
+        let mut ud = ptr::null_mut();
         let mut item_st: c_int = SIFT_TIER_OK;
         let mut found = false;
         // SAFETY: delegates to `sift_rs_curl_multi_pop`.
@@ -762,7 +762,7 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
             let _ = sift_rs_curl_multi_step(c, owner, 0, &mut inflight, tier_err, &mut st, &mut eb);
         }
     }
-    let mut held: *mut c_void = ptr::null_mut();
+    let mut held = ptr::null_mut();
     // SAFETY: non-throwing interrupt check + pop/step loop.
     while st == SIFT_TIER_OK && inflight > 0 && !unsafe { sift_curl_c_interrupt_pending() } {
         // SAFETY: pops all completed transfers for this batch.

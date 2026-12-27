@@ -183,11 +183,15 @@ pub unsafe fn sift_preagg_rollup_elide(
     let csize = c.cell_size() as usize;
     let ndims = usize::from(c.ndims);
     // SAFETY: `ffirst`, `first`, and `out_first` each have `ng + 1` elements.
-    let ff = unsafe { slice::from_raw_parts(ffirst, ng_u + 1) };
     // SAFETY: `first` has `ng + 1` elements.
-    let cf = unsafe { slice::from_raw_parts(first, ng_u + 1) };
     // SAFETY: `out_first` has `ng + 1` writable elements.
-    let of = unsafe { slice::from_raw_parts_mut(out_first, ng_u + 1) };
+    let (ff, cf, of) = unsafe {
+        (
+            slice::from_raw_parts(ffirst, ng_u + 1),
+            slice::from_raw_parts(first, ng_u + 1),
+            slice::from_raw_parts_mut(out_first, ng_u + 1),
+        )
+    };
     // SAFETY: buffers are valid `SiftPartBuf`s.
     let (fc_bytes, c_bytes, dist_bytes) = unsafe {
         (
@@ -536,11 +540,15 @@ pub unsafe fn sift_preagg_sec_gran_cells(
         return false;
     }
     // SAFETY: caller guarantees `sec` holds `slen` readable bytes.
-    let sec_s = unsafe { slice::from_raw_parts(sec, slen as usize) };
     // SAFETY: caller guarantees `cubes` holds at least `k + 1` entries.
-    let cubes_s = unsafe { slice::from_raw_parts(cubes, (k as usize) + 1) };
     // SAFETY: `cells` and `ncells` are valid writable pointers.
-    let cells_buf = unsafe { &mut *cells };
+    let (sec_s, cubes_s, cells_buf) = unsafe {
+        (
+            slice::from_raw_parts(sec, slen as usize),
+            slice::from_raw_parts(cubes, (k as usize) + 1),
+            &mut *cells,
+        )
+    };
     let cd = &cubes_s[k as usize];
     let csize = cd.cell_size() as usize;
     let base = cells_buf.len;

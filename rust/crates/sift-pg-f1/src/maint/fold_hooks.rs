@@ -79,8 +79,7 @@ pub(crate) fn xid_precedes(a: u32, b: u32) -> bool {
 }
 
 pub(crate) unsafe fn fold_dead_cb_rs(tid: *const CItemPointerData, arg: *mut c_void) -> bool {
-    let f = unsafe { &*arg.cast::<Fold>() };
-    let t = unsafe { *tid };
+    let (f, t) = unsafe { (&*arg.cast::<Fold>(), *tid) };
     let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
     let k = (u64::from(blk) << 16) | u64::from(t.ip_posid);
     let slice = unsafe { crate::guard::opt_slice(f.keys, f.n as usize) };
@@ -428,7 +427,7 @@ pub(crate) unsafe fn sift_r3_fold_clear(
                         f.index,
                         e.cast(),
                         crate::leaf::maintenance_callbacks::sift_rs_b2_fold_dead_cb,
-                        (f as *mut Fold).cast(),
+                        core::ptr::from_mut(f).cast(),
                         f.stats.as_mut_ptr().cast(),
                         &mut rem,
                         eb,
@@ -452,7 +451,7 @@ pub(crate) unsafe fn sift_r3_fold_clear(
                     pg::raw::maint_bulkdelete_tomb(
                         f.index.cast(),
                         e.cast(),
-                        (f as *mut Fold).cast(),
+                        core::ptr::from_mut(f).cast(),
                         f.stats.as_mut_ptr().cast(),
                         eb,
                     )

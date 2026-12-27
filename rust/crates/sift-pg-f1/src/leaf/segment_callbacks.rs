@@ -15,7 +15,6 @@ use crate::core::SiftColBatchC;
 use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::host::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
 use crate::seg::{DictLookC, SiftColSegmentC};
-use crate::table::col::dict::SiftCDictC;
 use crate::table::col::gorder::StringInfoDataC;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
@@ -176,7 +175,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
 ) -> u64 {
     match id {
         0 => {
-            let mut o: *mut SiftCDictC = ptr::null_mut();
+            let mut o = ptr::null_mut();
             // SAFETY: `dict_load`.
             unsafe {
                 crate::leaf::segment_callbacks::seg_result(a.cast(), || {
@@ -241,7 +240,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
         }
         4 | 5 => {
             let rel = unsafe { (*(*a.cast::<DictLookC>()).seg).index };
-            let mut o: *const c_char = ptr::null();
+            let mut o = ptr::null();
             unsafe {
                 pg_rs_call(rel, |eb| {
                     if id == 4 {
@@ -285,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                         o_u64 = u64::from(b_out);
                         s
                     } else {
-                        let mut p_out: *mut c_void = ptr::null_mut();
+                        let mut p_out = ptr::null_mut();
                         let s = sift_pg_base::guard::run_ffi(eb, || {
                             crate::seg::probe::sift_rs_probe_open(
                                 a.cast_mut().cast(),

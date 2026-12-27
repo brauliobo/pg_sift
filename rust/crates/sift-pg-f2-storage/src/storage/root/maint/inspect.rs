@@ -185,8 +185,7 @@ pub(crate) unsafe fn sift_f2s3_insp_block_cause_rs(
 }
 
 unsafe extern "C" fn add_chunk_ref_cb(col: c_int, cref: *const c_void, arg: *mut c_void) {
-    let c = unsafe { &mut *arg.cast::<Census>() };
-    let r = unsafe { &*cref.cast::<CChunkRef>() };
+    let (c, r) = unsafe { (&mut *arg.cast::<Census>(), &*cref.cast::<CChunkRef>()) };
     if let Ok(ci) = usize::try_from(col) {
         c.add_column(ci, r.enc, u64::from(r.len));
     }
@@ -225,7 +224,7 @@ unsafe fn granule_bytes_fast(
         }
     } else {
         unsafe {
-            sift_f2_part_chunk_refs(rel, part, add_chunk_ref_cb, (c as *mut Census).cast());
+            sift_f2_part_chunk_refs(rel, part, add_chunk_ref_cb, core::ptr::from_mut(c).cast());
         }
     }
     let added = c.cols - before;
@@ -342,7 +341,7 @@ unsafe fn stream_bytes(
                     }
                 }
                 if !exts.is_null() {
-                    unsafe { sift_host_free(exts.cast()) };
+                    unsafe { sift_host_free(exts) };
                 }
             }
             unsafe { scope_bytes(rel, part, got + inline_chunks, c)? };
@@ -551,7 +550,7 @@ unsafe fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64),
     })();
     unsafe { sift_f2s3_insp_end_census(rel, guarded) };
     if !all_ents.is_null() {
-        unsafe { sift_host_free(all_ents.cast()) };
+        unsafe { sift_host_free(all_ents) };
     }
     let total = res?;
     c.bytes[Category::ManifestMeta as usize] =
@@ -696,8 +695,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(
 pub unsafe extern "C" fn sift_f2_index_stats(index: *mut HostRel, st: *mut CSiftIndexStats) {
     let cx = unsafe { sift_f2s3_tail_mcxt_current() };
     let v: *const CSiftPlanSnapshot = unsafe { sift_plan_cache_get(index, cx) };
-    let vr = unsafe { &*v };
-    let sr = unsafe { &mut *st };
+    let (vr, sr) = unsafe { (&*v, &mut *st) };
     let np = usize::try_from(vr.npartitions).unwrap_or(0);
     for pl in unsafe { sift_pg_base::guard::opt_slice(vr.partlists, np) } {
         sr.segments += i64::from(pl.nparts);

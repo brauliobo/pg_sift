@@ -305,8 +305,8 @@ impl Drop for EncodedBatchesGuard {
         }
         // SAFETY: frees auxiliary pointer/len arrays.
         unsafe {
-            scope_free(self.recs.cast());
-            scope_free(self.lens.cast());
+            scope_free(self.recs);
+            scope_free(self.lens);
         }
     }
 }
@@ -326,8 +326,8 @@ pub unsafe fn sift_r3_l0_slab_append(
     out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let mut recs: *mut *const c_char = ptr::null_mut();
-    let mut lens: *mut u32 = ptr::null_mut();
-    let mut sbufs: *mut c_void = ptr::null_mut();
+    let mut lens = ptr::null_mut();
+    let mut sbufs = ptr::null_mut();
     let mut nrecs: c_int = 0;
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();

@@ -19,8 +19,7 @@ use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
 use crate::win::dict::{sift_rs_win_dict_intern_prep, sift_rs_win_dict_spill};
 use crate::win::frame::{
-    CSiftWinDict, CSiftWinFrameBuf, CSiftWinVarLoc, sift_rs_win_frame_create,
-    sift_rs_win_frame_push,
+    CSiftWinDict, CSiftWinVarLoc, sift_rs_win_frame_create, sift_rs_win_frame_push,
 };
 use crate::win::frame_eval::{sift_rs_win_frame_finish, sift_rs_win_frame_next};
 use crate::win::stream_abi::{CSiftWinBatch, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
@@ -462,7 +461,7 @@ pub unsafe fn sift_r3_win_frame_create(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut fb: *mut CSiftWinFrameBuf = ptr::null_mut();
+    let mut fb = ptr::null_mut();
     let st = unsafe { sift_rs_win_frame_create(cxt, spec, max_bytes, &mut fb, err) };
     if st.is_ok() {
         unsafe { *out = fb.cast() };

@@ -237,11 +237,15 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         return false;
     }
     // SAFETY: caller guarantees valid `s` and `blob[0..len]`.
-    let sr = unsafe { &*s };
     // SAFETY: `blob` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(blob, len as usize) };
     // SAFETY: `need` is null or valid.
-    let need_ref = unsafe { need.as_ref() };
+    let (sr, raw, need_ref) = unsafe {
+        (
+            &*s,
+            slice::from_raw_parts(blob, len as usize),
+            need.as_ref(),
+        )
+    };
 
     let mut rd = Rd::new(raw);
     let Some(head) = read_rollup_head(sr, &mut rd) else {
@@ -549,9 +553,7 @@ pub unsafe fn sift_cpagg_rollup_dim(
         }
         if !na {
             // SAFETY: `key_j` covers `nt` entries.
-            let ka = unsafe { *key_j.add(a) };
-            // SAFETY: `key_j` covers `nt` entries.
-            let kb = unsafe { *key_j.add(b) };
+            let (ka, kb) = unsafe { (*key_j.add(a), *key_j.add(b)) };
             if ka != kb {
                 return ka.cmp(&kb);
             }

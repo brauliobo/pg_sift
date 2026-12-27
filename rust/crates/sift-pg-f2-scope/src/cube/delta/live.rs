@@ -45,8 +45,8 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
             u64::from(nr.excl_off)
         };
         if eoff <= mr.l1.len && u64::from(nr.excl_len) <= mr.l1.len - eoff {
-            let mut owned: *mut c_char = ptr::null_mut();
-            let mut bytes: *const c_char = ptr::null();
+            let mut owned = ptr::null_mut();
+            let mut bytes = ptr::null();
             // SAFETY: views L1 excl bytes.
             let st = unsafe {
                 sift_f2a_bytes_view(
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                 )
             };
             // SAFETY: frees view buffer if allocated.
-            unsafe { pfree(owned.cast::<c_void>()) };
+            unsafe { pfree(owned) };
             if !st.is_ok() {
                 if have {
                     // SAFETY: frees `out`.

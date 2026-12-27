@@ -169,8 +169,8 @@ pub(crate) unsafe fn pre_vet_add(
         unsafe { pre_vet_add_isnull(u, r, first_leaf) };
         return SiftStatus::Ok;
     }
-    let mut store: *const c_void = ptr::null();
-    let mut td: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null();
+    let mut td = ptr::null_mut();
     let mut hdrless = false;
     let mut natts = 0i32;
     // SAFETY: reads `RelationGetDescr(u.host)`.
@@ -194,7 +194,7 @@ pub(crate) unsafe fn pre_vet_add(
     // SAFETY: direct Rust `sift_rs_col_key_preds`.
     crate::try_status!(unsafe {
         sift_rs_col_key_preds(
-            (key as *const CScanKeyData).cast(),
+            core::ptr::from_ref(key).cast(),
             1,
             &mut ck,
             &mut pred,
@@ -380,8 +380,7 @@ unsafe fn fact_keys(
     pr: &mut crate::shared::CSiftStarProbe,
 ) -> bool {
     // SAFETY: `u.pipe` and `u.x` are valid.
-    let p = unsafe { &*u.pipe };
-    let x = unsafe { &*u.x };
+    let (p, x) = unsafe { (&*u.pipe, &*u.x) };
     let xd = &x.dim[d];
     let dim_p = p.dim[d];
     let mode = if !dim_p.is_null() {
@@ -614,8 +613,7 @@ struct BqCbArg<'a> {
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
     // SAFETY: `arg` points to `BqCbArg` and `c` is valid.
     let ba = unsafe { &mut *arg.cast::<BqCbArg<'_>>() };
-    let u = unsafe { &mut *ba.u };
-    let ic = unsafe { &*c };
+    let (u, ic) = unsafe { (&mut *ba.u, &*c) };
     let att = c_int::from(ic.attno);
     let col = if vatt_is_json(att) {
         // SAFETY: non-throwing `sift_agg_spec_vatt_col`.
@@ -673,8 +671,7 @@ pub(crate) unsafe fn scope_filter(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `u.spec` and `b.col` are valid.
-    let w = unsafe { (*u.spec).scope_weights };
-    let member = unsafe { b.col.add(u.scope_col as usize) };
+    let (w, member) = unsafe { ((*u.spec).scope_weights, b.col.add(u.scope_col as usize)) };
     let words = (b.n as usize).div_ceil(64);
     let mut any = 0u64;
     for word in 0..words {

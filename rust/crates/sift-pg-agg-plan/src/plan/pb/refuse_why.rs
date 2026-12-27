@@ -437,9 +437,9 @@ pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftE
 
     let mut i: c_int = 1;
     loop {
-        let mut slug: *const c_char = ptr::null();
-        let mut text: *const c_char = ptr::null();
-        let mut action: *const c_char = ptr::null();
+        let mut slug = ptr::null();
+        let mut text = ptr::null();
+        let mut action = ptr::null();
         let mut limit = false;
         // SAFETY: local pointers are valid.
         if !unsafe {
@@ -531,9 +531,9 @@ fn emit_arm(
     arm: Option<&ArmPrice>,
     winner: Option<&ArmPrice>,
 ) -> Result<(), SiftError> {
-    let mut slug_p: *const c_char = ptr::null();
-    let mut base_p: *const c_char = ptr::null();
-    let mut action_p: *const c_char = ptr::null();
+    let mut slug_p = ptr::null();
+    let mut base_p = ptr::null();
+    let mut action_p = ptr::null();
     let mut is_lim = false;
     // SAFETY: local out pointers are valid.
     let has_why = unsafe {

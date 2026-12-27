@@ -300,9 +300,13 @@ pub unsafe fn read_spec_to_rust(spec: &SiftPreaggReadSpec) -> PreaggReadSpec {
         let spans = if cb.nspans > 0 && !cb.span_lo.is_null() && !cb.span_hi.is_null() {
             let n = usize::from(cb.nspans);
             // SAFETY: caller guarantees `span_lo` and `span_hi` hold `nspans` i64s.
-            let lo = unsafe { slice::from_raw_parts(cb.span_lo, n) };
             // SAFETY: caller guarantees `span_hi` holds `nspans` i64s.
-            let hi = unsafe { slice::from_raw_parts(cb.span_hi, n) };
+            let (lo, hi) = unsafe {
+                (
+                    slice::from_raw_parts(cb.span_lo, n),
+                    slice::from_raw_parts(cb.span_hi, n),
+                )
+            };
             lo.iter().copied().zip(hi.iter().copied()).collect()
         } else {
             Vec::new()

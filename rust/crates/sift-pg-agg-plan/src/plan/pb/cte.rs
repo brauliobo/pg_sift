@@ -492,7 +492,7 @@ pub(super) fn resolve_values_rtes_rs(
             }
         }
         if has_join {
-            let mut jquals: *mut c_void = ptr::null_mut();
+            let mut jquals = ptr::null_mut();
             collect_inner_join_quals(ql.jointree, &mut jquals)?;
             if !jquals.is_null() {
                 copy = pg_copy_object(q)?;

@@ -393,7 +393,7 @@ pub(crate) unsafe fn sift_r3_sr_get_copy(
     let sr = unsafe { (&raw mut (*seg).sr).cast() };
     while rem > 0 {
         let n = rem.min(SIFT_PAGE_PAYLOAD * 8);
-        let mut src: *const c_void = ptr::null();
+        let mut src = ptr::null();
         // SAFETY: direct Rust `sift_rs_r3_sr_get`.
         crate::try_status!(unsafe { sift_rs_r3_sr_get(sr, off, n, p.cast(), &mut src, err) });
         if src != p.cast() {
@@ -605,7 +605,7 @@ pub(crate) unsafe fn sift_r3_dir_read(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap: *mut CSiftDirSnapshot = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     let st = match kind {
         0 => dir_read_rs(index, true, ptr::null(), &mut snap, err),
         1 => dir_read_segs_rs(index, &mut snap, err),

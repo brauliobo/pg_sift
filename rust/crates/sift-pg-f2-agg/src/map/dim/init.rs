@@ -639,7 +639,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 };
             }
         } else if !u.host.is_null() {
-            let mut first_dummy: *const c_int = ptr::null();
+            let mut first_dummy = ptr::null();
             let schema = sift_pg_map_host_schema(u.host, u.table, false, &mut first_dummy, err);
             return_on_error!(err, false);
             if !schema.is_null()

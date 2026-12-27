@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
     }
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_pcontrib(6) };
-    let mut blob_sec: *const SiftScopeSectionC = ptr::null();
+    let mut blob_sec = ptr::null();
     let mut dir_off = 0u64;
     let mut is_v3 = false;
     let mut lo = 0u32;
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
             };
         }
         // SAFETY: frees `buf.data`.
-        unsafe { pfree(buf.data.cast::<c_void>()) };
+        unsafe { pfree(buf.data) };
         return st2;
     }
     for i in lo..hi {
@@ -244,8 +244,8 @@ unsafe fn pcw_merge_group(
                 return st;
             }
         };
-        let mut owned: *mut c_char = ptr::null_mut();
-        let mut bytes: *const c_char = ptr::null();
+        let mut owned = ptr::null_mut();
+        let mut bytes = ptr::null();
         // SAFETY: views blob bytes.
         let st = unsafe {
             sift_f2a_bytes_view(
@@ -283,7 +283,7 @@ unsafe fn pcw_merge_group(
             )
         };
         // SAFETY: frees view copy.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         if !st.is_ok() || !ok {
             // SAFETY: restores context and resets `merge_cx`.
             unsafe {
@@ -599,7 +599,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
     };
     if !st.is_ok() {
         // SAFETY: frees `buf.data`.
-        unsafe { pfree(buf.data.cast::<c_void>()) };
+        unsafe { pfree(buf.data) };
         return st;
     }
     // SAFETY: adds bytes to `b->pcw`.
@@ -607,7 +607,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
         sift_rs_f2a_pcw_add_bytes(pcw, kr.ord, kr.open_part_id, buf.data, buf.len as u32, err)
     };
     // SAFETY: frees `buf.data`.
-    unsafe { pfree(buf.data.cast::<c_void>()) };
+    unsafe { pfree(buf.data) };
     crate::try_status!(st);
 
     // SAFETY: resets `l2_all` and `l2_months` for the next partition.
@@ -637,7 +637,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
                 sift_scube_free(&mut ex.all);
                 sift_smonth_free(&mut ex.months);
                 sift_sday_free(&mut ex.days);
-                pfree(kr.excl.cast::<c_void>());
+                pfree(kr.excl);
             }
             kr.excl = ptr::null_mut();
         }

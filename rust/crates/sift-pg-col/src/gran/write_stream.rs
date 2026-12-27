@@ -27,7 +27,7 @@ pub unsafe fn sift_r3_gpw_mstats_finish_try(
             }
         }
     }
-    let mut c_p2: *mut c_void = core::ptr::null_mut();
+    let mut c_p2 = core::ptr::null_mut();
     let mut c_u2: u64 = 0;
     let st = unsafe {
         granules::sift_cm_gpw_mstats_finish(ms, u64::from(ng), nrows, &mut c_p2, &mut c_u2, err)

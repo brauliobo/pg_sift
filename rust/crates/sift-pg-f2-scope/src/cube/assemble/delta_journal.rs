@@ -64,7 +64,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         if !ov.is_null() {
             let mut tmp_r = SiftScopeL2RootC::default();
             let mut tmp_o = 0u32;
-            let mut found_p: *const SiftScopeL2RootC = ptr::null();
+            let mut found_p = ptr::null();
             // SAFETY: checks if key already exists in `ov`.
             let st = unsafe {
                 sift_rs_f2a_scope_l2_find_ord(ov, pl.key, &mut tmp_r, &mut tmp_o, &mut found_p, err)
@@ -137,7 +137,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         sift_rs_f2a_pcontrib_cursor_init(fresh_pcur.as_mut_ptr(), fresh, err)
     });
 
-    let mut dst: *mut SiftEmitStreamState = ptr::null_mut();
+    let mut dst = ptr::null_mut();
     // SAFETY: opens delta emit stream.
     crate::try_status!(unsafe {
         sift_rs_f2a_emit_stream_begin(
@@ -150,7 +150,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
             err,
         )
     });
-    let mut key_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut key_cx = ptr::null_mut();
     // SAFETY: creates `key_cx`.
     crate::try_status!(unsafe {
         sift_f2a_allocset_create(

@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     }
     if !raw.keys_ptr.is_null() {
         // SAFETY: `raw.keys_ptr` was allocated by PG `palloc`.
-        unsafe { super::host_pfree(raw.keys_ptr.cast::<c_void>()) };
+        unsafe { super::host_pfree(raw.keys_ptr) };
     }
 
     let mut ring_leaves = Vec::new();

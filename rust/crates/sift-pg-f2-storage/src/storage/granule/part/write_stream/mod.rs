@@ -597,8 +597,7 @@ pub(crate) fn part_rows_writer_append_impl(
                 }
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(gcols.cast()) };
+        unsafe { scope_free(gcols) };
         Ok(())
     })();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

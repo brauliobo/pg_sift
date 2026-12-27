@@ -163,7 +163,7 @@ unsafe fn grow_open_table<E: Copy>(
                 *dst.add(at as usize) = e;
             }
         }
-        host_free_ptr(src.cast());
+        host_free_ptr(src);
         *table_ptr = dst;
         *cap_ptr = ncap;
     }
@@ -198,7 +198,7 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
                 true,
             )
             .cast::<CLazyMemoEntry>();
-            host_free_ptr((*v.memo).cast());
+            host_free_ptr(*v.memo);
             *v.memo_cap = LAZY_MEMO_INIT;
             *v.memo = nm;
         } else {
@@ -206,7 +206,7 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
         }
         if *v.memo_arena_cap > 1024 {
             let na = host_alloc_in(v.cx, 1024, false).cast::<c_char>();
-            host_free_ptr((*v.memo_arena).cast());
+            host_free_ptr(*v.memo_arena);
             *v.memo_arena_cap = 1024;
             *v.memo_arena = na;
         }

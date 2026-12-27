@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
         }
         // SAFETY: `inp` is a valid `SiftAggInput` pointer.
         let estate = unsafe { (*inp).estate };
-        let mut vals: *const i64 = ptr::null();
+        let mut vals = ptr::null();
         let mut n: c_int = 0;
         if !array_ints_impl(
             keep,

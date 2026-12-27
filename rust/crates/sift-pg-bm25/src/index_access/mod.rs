@@ -177,7 +177,7 @@ pub(crate) unsafe fn register_box_drop<T>(
         }
     }
     let raw = Box::into_raw(val);
-    let mut slot: *mut c_void = core::ptr::null_mut();
+    let mut slot = core::ptr::null_mut();
     let res = host_try(|eb| unsafe {
         host_system::bm25a_rs_own_try(mcxt, raw.cast::<c_void>(), drop_boxed::<T>, &mut slot, eb)
     });

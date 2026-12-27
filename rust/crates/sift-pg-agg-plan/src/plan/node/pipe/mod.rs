@@ -172,9 +172,8 @@ impl PipeHost for PipeBridge {
     fn pipe_meta(&self) -> PipeMeta {
         let p = self.p();
         // SAFETY: `p.spec` is valid on every `SiftAggPipe`.
-        let sp = unsafe { &*p.spec };
         // SAFETY: `p.gate` is valid on every `SiftAggPipe`.
-        let g = unsafe { &*p.gate };
+        let (sp, g) = unsafe { (&*p.spec, &*p.gate) };
         let (nmain, elem_semi, probe_empty) = if !sp.ext.is_null() {
             // SAFETY: `sp.ext` is valid when non-null.
             let x = unsafe { &*sp.ext };
@@ -211,9 +210,8 @@ impl PipeHost for PipeBridge {
     fn dim_meta(&self, d: usize) -> DimMeta {
         let p = self.p();
         // SAFETY: `p.spec` is valid.
-        let sp = unsafe { &*p.spec };
         // SAFETY: `p.gate` is valid.
-        let g = unsafe { &*p.gate };
+        let (sp, g) = unsafe { (&*p.spec, &*p.gate) };
         let dim = p.dim[d];
         let mut has_kexpr = false;
         let mut ext_mode = 0i32;

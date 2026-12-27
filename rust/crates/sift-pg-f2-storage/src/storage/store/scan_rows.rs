@@ -154,9 +154,13 @@ impl RowEval for StoreRowHost {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &*(*self.p).r) };
         let pr = unsafe { o.preds.add(pred) };
         let col = unsafe { (*pr).col as usize };
-        let cdef = unsafe { (*(*s.store).schema).cols.add(col).cast() };
-        let pset = unsafe { s.psets.byte_add(pred * SIFT_PRED_SET_BYTES) };
-        let view = unsafe { r.views.add(col).cast() };
+        let (cdef, pset, view) = unsafe {
+            (
+                (*(*s.store).schema).cols.add(col).cast(),
+                s.psets.byte_add(pred * SIFT_PRED_SET_BYTES),
+                r.views.add(col).cast(),
+            )
+        };
         let mut no = 0u64;
         let mut maybe = 0u64;
         let mut bits = rows;

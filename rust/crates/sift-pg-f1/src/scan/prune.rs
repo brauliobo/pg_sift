@@ -657,9 +657,13 @@ unsafe fn sig_same(src: *const c_void, p: *const SiftColPredC, n: c_int) -> bool
             }
             if is_str && y.len > 0 {
                 // SAFETY: compares string bytes.
-                let xs = unsafe { core::slice::from_raw_parts(x.v as *const u8, y.len as usize) };
                 // SAFETY: `y.v as *const u8` is valid and readable for the slice length.
-                let ys = unsafe { core::slice::from_raw_parts(y.v as *const u8, y.len as usize) };
+                let (xs, ys) = unsafe {
+                    (
+                        core::slice::from_raw_parts(x.v as *const u8, y.len as usize),
+                        core::slice::from_raw_parts(y.v as *const u8, y.len as usize),
+                    )
+                };
                 if xs != ys {
                     return false;
                 }

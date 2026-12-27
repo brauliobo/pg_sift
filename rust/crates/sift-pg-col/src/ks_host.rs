@@ -456,7 +456,7 @@ pub unsafe fn sift_ks_write_run_try(
         unsafe { sift_cpg_pfree(out.data.cast()) };
         return st;
     }
-    let mut rel_ext: *mut c_void = ptr::null_mut();
+    let mut rel_ext = ptr::null_mut();
     let mut nrel = 0i32;
     let mut old_gens = [0u64; 4];
     if nold > 0 {

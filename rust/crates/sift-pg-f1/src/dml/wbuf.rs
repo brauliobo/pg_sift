@@ -98,9 +98,12 @@ pub(crate) unsafe fn sift_rs_f1_tbl_path_zones_key(
     let mut key = n as u64;
     if n > 0 && !gens.is_null() && !is_imm.is_null() {
         // SAFETY: caller guarantees arrays hold `n` elements.
-        let gs = unsafe { slice::from_raw_parts(gens, n) };
-        // SAFETY: caller guarantees arrays hold `n` elements.
-        let im = unsafe { slice::from_raw_parts(is_imm, n) };
+        let (gs, im) = unsafe {
+            (
+                slice::from_raw_parts(gens, n),
+                slice::from_raw_parts(is_imm, n),
+            )
+        };
         for i in 0..n {
             key = key
                 .wrapping_mul(1_000_003)

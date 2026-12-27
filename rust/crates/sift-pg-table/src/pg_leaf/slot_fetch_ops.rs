@@ -305,7 +305,7 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
     to: &mut u64,
 ) {
     let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
-    let mut tids: *const u64 = ptr::null();
+    let mut tids = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb, &mut tids)) };
     unsafe {
@@ -464,7 +464,7 @@ fn try_store_delta_point(
     sl: *mut c_void,
     cur_cx: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let mut gm: *const c_void = ptr::null();
+    let mut gm = ptr::null();
     let mut ok = false;
     unsafe {
         sift_rs_col_delta_scan_point(
@@ -507,7 +507,7 @@ pub unsafe fn ft_store_locked_step_try(
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
     let loc = unsafe { &mut *loc_p.cast::<CSiftF2Loc>() };
-    let mut tids: *const u64 = ptr::null();
+    let mut tids = ptr::null();
     unsafe { sift_r3_gbuf_tids(loc.gb, &mut tids) }?;
     let tid = unsafe { *tids.add(usize::from(loc.row)) };
     *so = -1;

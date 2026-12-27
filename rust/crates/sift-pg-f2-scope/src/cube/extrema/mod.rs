@@ -2,7 +2,7 @@
 //! and distinct-set helpers mirroring `extrema.h`, `leaf_f8.h`, `access.h`,
 //! `dset.h`, and `int.h`.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
 

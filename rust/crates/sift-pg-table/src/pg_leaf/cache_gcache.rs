@@ -117,8 +117,7 @@ pub unsafe fn cc_cd_fits_read_try(
     rows_out: &mut u64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-    let a = unsafe { &*a_p };
+    let (e, a) = unsafe { (&*entry.cast::<CSiftPartitionEntry>(), &*a_p) };
     *ok_out = false;
     *rows_out = 0;
     if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
@@ -130,7 +129,7 @@ pub unsafe fn cc_cd_fits_read_try(
         };
         let r = unsafe { sift_col_delta_disk_reader(&mut d) };
         let mut rows = 0u64;
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         unsafe {
             sift_rs_walk_reverse_run(
                 a_p,
@@ -147,8 +146,8 @@ pub unsafe fn cc_cd_fits_read_try(
             *ok_out = true;
         }
     } else {
-        let mut ent: *mut CSiftColDeltaDirEntry = ptr::null_mut();
-        let mut db: *mut u32 = ptr::null_mut();
+        let mut ent = ptr::null_mut();
+        let mut db = ptr::null_mut();
         let mut nd: c_int = 0;
         let why = unsafe {
             sift_col_delta_safe_cddir_entries(rel, e.part_id, 0, a_p, &mut ent, &mut db, &mut nd)
@@ -758,11 +757,6 @@ pub unsafe fn gc_locate_checked_try(
         )?
     };
     unsafe { *ok = found };
-    let _ = (
-        sift_host_free,
-        BLCKSZ,
-        SIFT_PAGE_OPAQUE_SIZE,
-        RefCell::new(()),
-    );
+    let _ = (BLCKSZ, SIFT_PAGE_OPAQUE_SIZE, RefCell::new(()));
     Ok(())
 }

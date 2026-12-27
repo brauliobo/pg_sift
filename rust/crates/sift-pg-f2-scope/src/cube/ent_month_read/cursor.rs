@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
                     &mut rok,
                     err,
                 );
-                pfree(owned.cast::<c_void>());
+                pfree(owned);
                 if !st.is_ok() {
                     return Err(st);
                 }
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         return SiftStatus::Ok;
     }
     let mut cbuf = [0u8; 4096];
-    let mut owned: *mut c_char = ptr::null_mut();
+    let mut owned = ptr::null_mut();
     let bytes: *const c_char = if !mr.entity_month.p.is_null() {
         // SAFETY: `bytes_fit` verified offset + length <= section length.
         unsafe { mr.entity_month.p.add((hr.cubes_off + er.cube_off) as usize) }
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         });
         cbuf.as_ptr().cast::<c_char>()
     } else {
-        let mut p: *const c_char = ptr::null();
+        let mut p = ptr::null();
         // SAFETY: views larger cube via `sift_scope_bytes_view`.
         crate::try_status!(unsafe {
             sift_f2a_bytes_view(
@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         )
     };
     // SAFETY: frees temporary view copy if any.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     crate::try_status!(st);
     if ok && (!require_rows || row_count > 0) {
         let mut mm = meas_mask;

@@ -8,6 +8,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
+use crate::SiftAnalyzerConfig;
 #[cfg(feature = "testing")]
 use crate::SiftTermInfo;
 use crate::analyze::{sift_analyzer_nfields, sift_analyzer_reset, sift_analyzer_set_positions};
@@ -47,7 +48,6 @@ use crate::planner_maintenance::pg_syms::{
 use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
 #[cfg(feature = "testing")]
 use crate::posting_tf_api::sift_post_group_tf;
-use crate::{SiftAnalyzerConfig, SiftTermFreq};
 
 use crate::consts::SIFT_MAX_FIELDS;
 #[cfg(feature = "testing")]
@@ -365,7 +365,7 @@ pub(super) fn prepare_insert(
             let mut tp = ptr::null();
             let mut tlen: c_int = 0;
             pos_text_slice(t, &mut tp, &mut tlen);
-            let mut terms: *mut SiftTermFreq = ptr::null_mut();
+            let mut terms = ptr::null_mut();
             let mut dl = 0u32;
             let mut n = sift_analyze_doc(st.analyzer.cast(), tp, tlen, &mut terms, &mut dl);
             if keyed {

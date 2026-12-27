@@ -146,9 +146,13 @@ unsafe fn sub_day_table(
         let rem_rc = de.row_count - se.row_count;
         for m in 0..dnm {
             // SAFETY: slot offsets are within `meas` buffers.
-            let dl = unsafe { &mut *dr.meas.add((de.slot as usize) * dnm + m) };
             // SAFETY: slot offsets are within `sr.meas`.
-            let sl = unsafe { &*sr.meas.add((se.slot as usize) * snm + m) };
+            let (dl, sl) = unsafe {
+                (
+                    &mut *dr.meas.add((de.slot as usize) * dnm + m),
+                    &*sr.meas.add((se.slot as usize) * snm + m),
+                )
+            };
             let fl = mm_test(dr.shape.float_meas, m as u32);
             let gross = dl.sum_f;
             let src_has = se.row_count > sl.nnull;
@@ -273,7 +277,7 @@ unsafe fn add_leaves(
             let mor = unsafe { &mut *mo };
             for ame in unsafe { sift_pg_base::guard::opt_slice(ag.months.e, ag.months.n as usize) }
             {
-                let mut c: *mut SiftScopeCubeAccC = ptr::null_mut();
+                let mut c = ptr::null_mut();
                 // SAFETY: gets or creates month entry.
                 crate::try_status!(unsafe {
                     smonth_get_inner(mo, ame.month_id, l1_sh, &mut c, err)

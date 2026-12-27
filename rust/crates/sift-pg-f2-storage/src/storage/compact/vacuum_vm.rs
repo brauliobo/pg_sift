@@ -189,11 +189,11 @@ pub unsafe extern "C" fn sift_vm_dirty_free(ds: *mut CVmDirtySet) {
     if !d.all_dirty {
         if !d.nonempty.is_null() {
             // SAFETY: `nonempty` was allocated in PG memory context.
-            unsafe { sift_host_free(d.nonempty.cast()) };
+            unsafe { sift_host_free(d.nonempty) };
         }
         if !d.blocks.is_null() {
             // SAFETY: `blocks` was allocated in PG memory context.
-            unsafe { sift_host_free(d.blocks.cast()) };
+            unsafe { sift_host_free(d.blocks) };
         }
     }
     *d = CVmDirtySet {

@@ -236,7 +236,7 @@ unsafe fn parse_pend_rec(
 }
 
 unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, SiftError> {
-    let mut schema: *const SiftColSchema = ptr::null();
+    let mut schema = ptr::null();
     // SAFETY: zero-init `SiftCWbufHintC`.
     let mut h: SiftCWbufHintC = host_out(unsafe { core::mem::zeroed() }, |output, eb| {
         // SAFETY: reads schema and hint from `sift_col_rel(index)` via `SIFT_HOST_TRY`.
@@ -545,7 +545,7 @@ pub unsafe fn sift_rs_cwbuf_pend(
         // SAFETY: `tid` is `Copy` 6-byte struct.
         let tid_bytes = unsafe {
             core::slice::from_raw_parts(
-                (&tid as *const CItemPointerData).cast::<u8>(),
+                (&raw const tid).cast::<u8>(),
                 size_of::<CItemPointerData>(),
             )
         };
@@ -566,7 +566,7 @@ pub unsafe fn sift_rs_cwbuf_pend(
         let c = unsafe { pend_flush_slot(index, slot_idx)? };
         // SAFETY: `crossed` is valid.
         unsafe { *crossed = c };
-        let _: *const SiftColSchema = host_out(ptr::null(), |output, eb| {
+        let _ = host_out(ptr::null(), |output, eb| {
             // SAFETY: reads updated hint back into caller's `*h`.
             unsafe { rel_schema_and_hint(index, output, href, eb) }
         })?;

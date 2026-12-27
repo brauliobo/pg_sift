@@ -35,8 +35,8 @@ use crate::posting_api::{
 use crate::posting_tf_api::{sift_post_bounds, sift_post_check, sift_post_group_tf};
 use crate::query_api::check_r3;
 use crate::seg_abi::{
-    CDocCache, CDocMap, CSBDocs, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT,
-    SIFT_SB_PAGES, SIFT_SEGFMT_F21, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
+    CDocCache, CDocMap, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT, SIFT_SB_PAGES,
+    SIFT_SEGFMT_F21, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
 };
 use crate::segment::{
     sift_rs_r3_docmap, sift_rs_r3_expand_row, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
@@ -183,7 +183,7 @@ unsafe fn walk_docs(w: &mut Walk) {
     // SAFETY: walks every SB in `docmap(seg)` and verifies doc counts & dl totals.
     unsafe {
         let seg = w.seg;
-        let mut dm: *mut CDocMap = ptr::null_mut();
+        let mut dm = ptr::null_mut();
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         let mut sum: u64 = 0;
         for i in 0..i64::from((*dm).nsb) {
@@ -416,7 +416,7 @@ unsafe extern "C" fn walk_term_cb(
                     format_args!("Term \"{tstr}\" has no bound for SB {}.", (*g).gid),
                 );
             }
-            let mut docs: *mut CSBDocs = ptr::null_mut();
+            let mut docs = ptr::null_mut();
             check_r3(
                 sift_rs_r3_sbdocs_get(&raw mut (*w).dc, (*g).gid, &mut docs, &mut eb),
                 &eb,
@@ -539,7 +539,7 @@ unsafe extern "C" fn walk_term_cb(
                 }
             }
             if field_term {
-                pg_pfree(bdl.cast());
+                pg_pfree(bdl);
             }
             prev = *(*w).tids.add((k - 1) as usize);
             if (*w).visit.is_some() {
@@ -687,7 +687,7 @@ pub unsafe extern "C" fn sift_seg_walk(
                 ),
             );
         }
-        let mut dm: *mut CDocMap = ptr::null_mut();
+        let mut dm = ptr::null_mut();
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         sift_rs_walk_finalize_parts(
             &raw mut (*st_out).parts,

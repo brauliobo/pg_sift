@@ -47,8 +47,7 @@ pub(crate) fn keys_doc_impl(
     let mut info = Bm25aIndexInfo::default();
     unsafe { bm25a_index_info(index, &mut info) };
     let nkey = info.nkeyatts.max(0) as usize;
-    let vals = unsafe { opt_slice(values, nkey) };
-    let nulls = unsafe { opt_slice(isnull, nkey) };
+    let (vals, nulls) = unsafe { (opt_slice(values, nkey), opt_slice(isnull, nkey)) };
     let any = nulls.iter().any(|&n| !n);
     with_mcxt(cx, || {
         if !any {
@@ -136,8 +135,7 @@ pub(crate) fn keys_unique_impl(
         return Ok(None);
     }
     let nkey = info.nkeyatts.max(0) as usize;
-    let vals = unsafe { opt_slice(values, nkey) };
-    let nulls = unsafe { opt_slice(isnull, nkey) };
+    let (vals, nulls) = unsafe { (opt_slice(values, nkey), opt_slice(isnull, nkey)) };
     let mut h = 0u64;
     for k in 0..nkey {
         if nulls[k] {
@@ -225,8 +223,7 @@ pub(crate) fn attr_array_set_impl(
         return Ok(if n == 0 { 0 } else { -1 });
     }
     let nu = n as usize;
-    let es = unsafe { opt_slice(elems, nu) };
-    let ns = unsafe { opt_slice(nulls, nu) };
+    let (es, ns) = unsafe { (opt_slice(elems, nu), opt_slice(nulls, nu)) };
     let mut vals: Vec<i64> = Vec::with_capacity(nu);
     let mut saw_null = false;
     for i in 0..nu {

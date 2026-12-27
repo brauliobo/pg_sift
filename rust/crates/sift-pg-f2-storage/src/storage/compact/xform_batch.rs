@@ -143,9 +143,8 @@ fn parse_corr_into_view(
 ) -> Result<(), SiftError> {
     compact_visit(CompactVisit::ParseCorrBytes);
     // SAFETY: `raw` holds `len` bytes; `out` non-null.
-    let slice = unsafe { opt_slice(raw, len as usize) };
     // SAFETY: `out` non-null.
-    let expect_nc = unsafe { (*out).hdr.ncorrections };
+    let (slice, expect_nc) = unsafe { (opt_slice(raw, len as usize), (*out).hdr.ncorrections) };
     let lay = parse_corr_bytes_layout(slice, expect_nc).map_err(|e| {
         let msg = match e {
             CorrParseErr::Truncated => "The transformation corrections section is truncated.",
@@ -504,9 +503,13 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                 }
                 if (view.hdr.flags & SIFT_CLNG_GRANULE_CONCAT) == 0 && !view.grans.is_null() {
                     // SAFETY: `view.sources` and `view.grans` match header counts.
-                    let c_srcs = unsafe { opt_slice(view.sources, view.hdr.nsources as usize) };
                     // SAFETY: `view.grans` holds `ngranules` entries.
-                    let c_grans = unsafe { opt_slice(view.grans, view.hdr.ngranules as usize) };
+                    let (c_srcs, c_grans) = unsafe {
+                        (
+                            opt_slice(view.sources, view.hdr.nsources as usize),
+                            opt_slice(view.grans, view.hdr.ngranules as usize),
+                        )
+                    };
                     let r_srcs: Vec<CompactLineageSrc> = c_srcs
                         .iter()
                         .map(|s| CompactLineageSrc {

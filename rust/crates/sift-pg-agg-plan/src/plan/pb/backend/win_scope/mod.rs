@@ -169,8 +169,8 @@ impl ScopeClause {
                 bool_ptr_ptr_ptr_ptr,
                 p2u(sp),
                 p2u(a.clause),
-                p2u((&mut m as *mut c_int).cast()),
-                p2u((&mut bm as *mut c_int).cast())
+                p2u((&raw mut m).cast()),
+                p2u((&raw mut bm).cast())
             )? == 0
             || ((bqm as i64) >= 0 && bqm as i64 != i64::from(m))
         {
@@ -285,7 +285,7 @@ impl BandFilter {
                     bool_ptr_ptr_ptr,
                     p2u(sp),
                     ex,
-                    p2u((&mut pm as *mut c_int).cast())
+                    p2u((&raw mut pm).cast())
                 )? != 0
             } else {
                 invoke::call!(
@@ -293,8 +293,8 @@ impl BandFilter {
                     bool_ptr_ptr_ptr_ptr,
                     p2u(sp),
                     ex,
-                    p2u((&mut m as *mut c_int).cast()),
-                    p2u((&mut pm as *mut c_int).cast())
+                    p2u((&raw mut m).cast()),
+                    p2u((&raw mut pm).cast())
                 )? != 0
             };
         *a = if ok {

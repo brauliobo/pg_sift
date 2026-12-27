@@ -500,7 +500,7 @@ unsafe fn cold_ensure_kept(
     let st = unsafe { scube_init_inner(a, shape, err) };
     if !st.is_ok() {
         // SAFETY: frees `a`.
-        unsafe { pfree(a.cast::<c_void>()) };
+        unsafe { pfree(a) };
         return st;
     }
     // SAFETY: stores `*all`.
@@ -582,7 +582,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_node_days(
         unsafe { sift_rs_f2a_l1_days_read(bytes, len, days, ok_out, err) }
     };
     // SAFETY: frees view copy if allocated.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     st
 }
 

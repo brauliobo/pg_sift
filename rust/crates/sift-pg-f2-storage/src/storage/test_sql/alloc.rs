@@ -401,7 +401,7 @@ pub fn sql_f2_encs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 counts[c][(cr.enc & SIFT_ENC_MASK & 31) as usize] += 1;
             }
             // SAFETY: free granule record buffer.
-            unsafe { pg_free(rec.cast()) };
+            unsafe { pg_free(rec) };
         }
     }
     let mut out = String::new();

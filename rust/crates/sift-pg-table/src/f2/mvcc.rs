@@ -205,7 +205,7 @@ pub unsafe fn sift_rs_mv_page_pdel_get(
         *idx_out = idx;
         return Ok(());
     }
-    let mut index: *mut c_void = ptr::null_mut();
+    let mut index = ptr::null_mut();
     let mut bytes: usize = 0;
     unsafe { pdel_build_in_try(vis, part_id, pd_head, cx, &mut index, &mut bytes) }?;
     let limit = sift_cache_scan_bytes();

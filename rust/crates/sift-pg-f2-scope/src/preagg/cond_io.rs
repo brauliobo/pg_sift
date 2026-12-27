@@ -225,7 +225,7 @@ unsafe fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) 
             // SAFETY: copying existing entries and freeing old buffer.
             unsafe {
                 ptr::copy_nonoverlapping(cb.entries, dst, cb.nentries as usize);
-                host_free_ptr(cb.entries.cast::<c_void>());
+                host_free_ptr(cb.entries);
             }
         }
         cb.entries = dst;

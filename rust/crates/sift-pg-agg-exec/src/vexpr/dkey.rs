@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64,
             _ => {
                 let mut raw_w128 = crate::shared::table_col_ktab::SiftW128C { lo: 0, hi: 0 };
                 let st = sift_col_decimal_to_w128(text, scale, &mut raw_w128);
-                sift_host_free(text.cast::<c_void>());
+                sift_host_free(text);
                 let value = i128::from(raw_w128.lo) | (i128::from(raw_w128.hi) << 64);
                 let ok = st == SIFT_W128_OK
                     && if s.kind == SPK_INT {

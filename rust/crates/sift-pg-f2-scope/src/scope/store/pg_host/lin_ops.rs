@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_write_fs(
     plan: *const CSiftScopeDimPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut f: *mut c_void = ptr::null_mut();
+    let mut f = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_w6b_buffile_create_fs(fs, name, &mut f, err) });
     let pl = unsafe { &*plan };
     let st2 = unsafe {
@@ -172,7 +172,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
     plan: *mut CSiftScopeDimPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut f: *mut c_void = ptr::null_mut();
+    let mut f = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_w6b_buffile_open_fs(fs, name, &mut f, err) });
     let lens_bytes = (n as usize).max(1) * size_of::<u32>();
     let lens = unsafe { crate::f2::scope::store::common::host_alloc_cur(lens_bytes, false, err) }
@@ -209,7 +209,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
             super::super::lineage_api::sift_f2s_dim_plan_unpack(n, lens, data, plan);
         })
     };
-    unsafe { sift_host_free(lens.cast()) };
+    unsafe { sift_host_free(lens) };
     st5
 }
 
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let dr = dr_raw.cast::<crate::shared::CSiftTransformDraft>();
-    let mut prom: *mut crate::shared::CSiftTransformDraft = ptr::null_mut();
+    let mut prom = ptr::null_mut();
     let mut np = 0i32;
     crate::try_status!(unsafe {
         host_try_copy(err, || {
@@ -368,8 +368,8 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
             })
         };
         unsafe {
-            sift_host_free(prom.cast());
-            sift_host_free(b.cast());
+            sift_host_free(prom);
+            sift_host_free(b);
         }
         return st2;
     }
@@ -568,7 +568,7 @@ pub(super) unsafe fn collect_derived_vec(
     let is_ix = unsafe { sift_pg_rel_is_index(rel) };
     let h = if is_ix {
         let indrelid = unsafe { super::pg_reads::sift_f2s_pg_index_heap_oid(rel.cast()) as u32 };
-        let mut oa_p0: *mut c_void = core::ptr::null_mut();
+        let mut oa_p0 = core::ptr::null_mut();
         crate::check_status(unsafe {
             super::pg_storage::sift_f2s_pg_table_open_collect_derived_vec(
                 u64::from(indrelid),
@@ -580,7 +580,7 @@ pub(super) unsafe fn collect_derived_vec(
     } else {
         rel.cast()
     };
-    let mut la_p1: *mut c_void = core::ptr::null_mut();
+    let mut la_p1 = core::ptr::null_mut();
     let st3 =
         unsafe { super::pg_storage::sift_f2s_pg_relation_get_index_list(h, &raw mut la_p1, err) };
     if st3 != SiftStatus::Ok {

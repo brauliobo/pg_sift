@@ -216,7 +216,7 @@ unsafe fn leaf_find(seg: *const c_void, col: c_int, unit: u32) -> *mut c_void {
         return ptr::null_mut();
     }
     let mut k = DictKey::default();
-    let mut mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey` and `seg->mcxt`.
     unsafe { sift_flip7_dc_seg_key(seg, col, unit, &mut k, &mut mcxt) };
     find_and_pin(&k, mcxt).unwrap_or(ptr::null_mut())
@@ -230,7 +230,7 @@ unsafe fn leaf_keep(
     obj: *mut c_void,
 ) {
     let mut k = DictKey::default();
-    let mut mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey` and `seg->mcxt`.
     unsafe { sift_flip7_dc_seg_key(seg, col, unit, &mut k, &mut mcxt) };
     obj_keep(k, cx, obj, mcxt);
@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_cseg_gordh_keep(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_gordh_grew(seg: *const c_void, col: c_int, bytes: usize) {
     let mut k = DictKey::default();
-    let mut mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey`.
     unsafe { sift_flip7_dc_seg_key(seg, col, GORDH_UNIT, &mut k, &mut mcxt) };
 
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_cseg_sets_keep(
 unsafe fn with_ask_ent<R>(seg: *const c_void, col: c_int, f: impl FnOnce(&mut AskEnt) -> R) -> R {
     let _ = ensure_init();
     let mut k = DictKey::default();
-    let mut mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey`.
     unsafe { sift_flip7_dc_seg_key(seg, col, u32::MAX, &mut k, &mut mcxt) };
     let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_cseg_dict_heavy(seg: *const c_void, col: c_int, sp
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_dict_peek(seg: *const c_void, col: c_int) -> *mut c_void {
     let mut k = DictKey::default();
-    let mut mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey` and `seg->mcxt`.
     unsafe { sift_flip7_dc_seg_key(seg, col, u32::MAX, &mut k, &mut mcxt) };
     let res = find_and_pin(&k, mcxt);
@@ -495,7 +495,7 @@ pub unsafe fn sift_rs_cseg_dict_keep(
     sift_cdict_cache_stats.loads.fetch_add(1, Ordering::Relaxed);
     let _ = ensure_init();
     let mut k = DictKey::default();
-    let mut seg_mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut seg_mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey` and `seg->mcxt`.
     unsafe { sift_flip7_dc_seg_key(seg, col, u32::MAX, &mut k, &mut seg_mcxt) };
     let mut n = 0u32;
@@ -538,10 +538,10 @@ pub unsafe extern "C" fn sift_cseg_bisect(seg: *const c_void, col: c_int) -> *mu
         return existing;
     }
     let mut k = DictKey::default();
-    let mut seg_mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut seg_mcxt = ptr::null_mut();
     // SAFETY: extracts `seg->mcxt`.
     unsafe { sift_flip7_dc_seg_key(seg, col, BISECT_UNIT, &mut k, &mut seg_mcxt) };
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     // SAFETY: allocates `SiftCBisect` in a child context of `seg_mcxt`.
     let b = unsafe { sift_flip7_dc_alloc_bisect(seg_mcxt, &mut cx) };
     if !b.is_null() && !cx.is_null() {
@@ -568,10 +568,10 @@ pub unsafe extern "C" fn sift_cseg_bisect_slots(
         slots *= 2;
     }
     let mut k = DictKey::default();
-    let mut seg_mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut seg_mcxt = ptr::null_mut();
     // SAFETY: extracts `seg->mcxt`.
     unsafe { sift_flip7_dc_seg_key(seg, col, SLOTS_UNIT, &mut k, &mut seg_mcxt) };
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     // SAFETY: allocates `SiftCBisectSlots` in a child context of `seg_mcxt`.
     let t = unsafe { sift_flip7_dc_alloc_bisect_slots(seg_mcxt, slots, &mut cx) };
     if !t.is_null() && !cx.is_null() {
@@ -592,7 +592,7 @@ pub unsafe fn sift_cseg_lens_find(
         return ptr::null();
     }
     let mut k = DictKey::default();
-    let mut seg_mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut seg_mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey`.
     unsafe { sift_flip7_dc_seg_key(seg, col, unit, &mut k, &mut seg_mcxt) };
     let res = find_and_pin(&k, arena);
@@ -615,7 +615,7 @@ pub unsafe fn sift_cseg_lens_keep(
 ) {
     let _ = ensure_init();
     let mut k = DictKey::default();
-    let mut seg_mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut seg_mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey`.
     unsafe { sift_flip7_dc_seg_key(seg, col, unit, &mut k, &mut seg_mcxt) };
     let slice = if n > 0 && !counts.is_null() {
@@ -627,7 +627,7 @@ pub unsafe fn sift_cseg_lens_keep(
     if slice.iter().any(|&c| c > u16::MAX as u32) {
         return;
     }
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let mut size = 0usize;
     let est = 16 + (n as usize) * size_of::<u16>();
     let limit = sift_cache_limit_bytes();

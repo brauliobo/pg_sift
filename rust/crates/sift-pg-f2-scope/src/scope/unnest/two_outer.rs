@@ -629,9 +629,8 @@ pub unsafe fn sift_two_stream_outer_add(
     fact: u16,
 ) {
     // SAFETY: `b` and `row` are valid.
-    let st = unsafe { &mut *b };
     // SAFETY: `row` is valid.
-    let r = unsafe { &*row };
+    let (st, r) = unsafe { (&mut *b, &*row) };
     st.add_common(
         r.arm,
         words,
@@ -759,9 +758,8 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
     }
     let w = words.max(0) as usize;
     // SAFETY: `view.bs_mask` has at least `w` words.
-    let mask = unsafe { slice::from_raw_parts_mut(view.bs_mask, w) };
     // SAFETY: `view.date_vec` is valid.
-    let dv = unsafe { &*view.date_vec };
+    let (mask, dv) = unsafe { (slice::from_raw_parts_mut(view.bs_mask, w), &*view.date_vec) };
     let n = w * 64;
     let is_i32 = dv.r#type == SVEC_I32;
     let d32 = if is_i32 {
@@ -784,8 +782,12 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
     };
     let nm = view.nmonths as usize;
     // SAFETY: `day_lo` and `day_hi` hold `nm` entries.
-    let lo = unsafe { slice::from_raw_parts(view.day_lo, nm) };
     // SAFETY: `day_hi` holds `nm` entries.
-    let hi = unsafe { slice::from_raw_parts(view.day_hi, nm) };
+    let (lo, hi) = unsafe {
+        (
+            slice::from_raw_parts(view.day_lo, nm),
+            slice::from_raw_parts(view.day_hi, nm),
+        )
+    };
     apply_two_cov_dates(mask, w, is_i32, d32, d64, dvalid, lo, hi)
 }

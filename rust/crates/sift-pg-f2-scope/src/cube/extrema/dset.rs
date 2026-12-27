@@ -416,7 +416,7 @@ pub(crate) fn dim_key_checked(
 pub(crate) unsafe fn dset_mark_overflow(s: &mut SiftScopeDSetC) {
     if !s.ids.is_null() {
         // SAFETY: `s.ids` was allocated in PG `MemoryContext`.
-        unsafe { pfree(s.ids.cast::<c_void>()) };
+        unsafe { pfree(s.ids) };
     }
     s.ids = ptr::null_mut();
     s.n = 0;
@@ -511,7 +511,7 @@ pub(crate) unsafe fn dset_norm(s: &mut SiftScopeDSetC) {
             if u == SIFT_SCOPE_DSET_CAP as usize {
                 // SAFETY: frees temporary buffer and marks overflow.
                 unsafe {
-                    pfree(merged_ptr.cast::<c_void>());
+                    pfree(merged_ptr);
                     dset_mark_overflow(s);
                 }
                 return;
@@ -522,7 +522,7 @@ pub(crate) unsafe fn dset_norm(s: &mut SiftScopeDSetC) {
     }
     ids[..u].copy_from_slice(&merged[..u]);
     // SAFETY: frees temporary buffer.
-    unsafe { pfree(merged_ptr.cast::<c_void>()) };
+    unsafe { pfree(merged_ptr) };
     s.n = u as u32;
     s.sorted = u as u32;
 }

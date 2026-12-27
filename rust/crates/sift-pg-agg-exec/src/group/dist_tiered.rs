@@ -688,7 +688,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
             }
         }
         if !by_gid.is_null() {
-            sift_host_free(by_gid.cast());
+            sift_host_free(by_gid);
         }
         fail
     }
@@ -716,7 +716,7 @@ pub unsafe extern "C" fn group_dist_tiered_free_set(set: *mut CAggSet) {
         crate::group::dist_ops::free_ptr_table(ds.fused, nf, fused_free_void);
         crate::group::dist_ops::free_ptr_table(ds.fused_spill, nf, sift_fused_spill_free);
         if !ds.fused_moved.is_null() {
-            sift_host_free(ds.fused_moved.cast());
+            sift_host_free(ds.fused_moved);
         }
         ds.fused = ptr::null_mut();
         ds.fused_spill = ptr::null_mut();
@@ -736,7 +736,7 @@ pub unsafe extern "C" fn group_dist_gflat_free(set: *mut CAggSet) {
         if !ds.gflat.is_null() {
             crate::group::dist_ops::free_ptr_table(ds.gflat, nd, sift_du64g_free);
             if !ds.tier.is_null() {
-                sift_host_free(ds.tier.cast());
+                sift_host_free(ds.tier);
             }
         }
         ds.gflat = ptr::null_mut();

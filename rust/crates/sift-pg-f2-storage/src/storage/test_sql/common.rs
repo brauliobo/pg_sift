@@ -286,7 +286,7 @@ pub fn find_parts_rs(
     if mr.n == 0 || mr.entries.is_null() {
         if !mr.entries.is_null() {
             // SAFETY: `mr.entries` was palloc'd by `sift_manifest_read_range`.
-            unsafe { pg_free(mr.entries.cast()) };
+            unsafe { pg_free(mr.entries) };
         }
         return Err(err_msg(format!(
             "partition {part_id} is not in the manifest"
@@ -295,7 +295,7 @@ pub fn find_parts_rs(
     // SAFETY: `mr.n > 0` and `mr.entries` is valid.
     let entry = unsafe { *mr.entries };
     // SAFETY: free manifest read buffer after copying first entry.
-    unsafe { pg_free(mr.entries.cast()) };
+    unsafe { pg_free(mr.entries) };
     if entry.part_id != part_id as u64 {
         return Err(err_msg(format!(
             "partition {part_id} is not in the manifest"
@@ -320,7 +320,7 @@ pub fn read_parts_vec(
     };
     if !ptr.is_null() {
         // SAFETY: `ptr` was allocated by `sift_manifest_read_parts`.
-        unsafe { pg_free(ptr.cast()) };
+        unsafe { pg_free(ptr) };
     }
     Ok(out)
 }
@@ -339,7 +339,7 @@ pub fn read_all_partitions(
     };
     if !mr.entries.is_null() {
         // SAFETY: `mr.entries` was allocated by `sift_manifest_read_range`.
-        unsafe { pg_free(mr.entries.cast()) };
+        unsafe { pg_free(mr.entries) };
     }
     Ok((mr.version, entries))
 }
@@ -483,7 +483,7 @@ pub fn part_read_sec_rs(
     part: *const CSiftPart,
     tag: u16,
 ) -> Result<Option<(*mut u8, u64)>, SiftError> {
-    let mut ptr_out: *mut c_void = ptr::null_mut();
+    let mut ptr_out = ptr::null_mut();
     let mut len_out = 0u64;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_f2d_part_read_sec_try` uses `SIFT_HOST_TRY`.
@@ -555,7 +555,7 @@ pub fn part_read_tids_rs(
 
 pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
     let mut n: c_int = 0;
-    let mut ptr_out: *mut CExtent = ptr::null_mut();
+    let mut ptr_out = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
         sift_pg_base::guard::run_ffi(&mut eb, || {
@@ -571,7 +571,7 @@ pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError>
     };
     if !ptr_out.is_null() {
         // SAFETY: `ptr_out` was palloc'd by `sift_r3_part_blocks`.
-        unsafe { pg_free(ptr_out.cast()) };
+        unsafe { pg_free(ptr_out) };
     }
     Ok(out)
 }
@@ -812,7 +812,7 @@ pub fn open_part_granule_rs(
     };
     if st != sift_abi::SiftStatus::Ok {
         // SAFETY: free `rec` before propagating error.
-        unsafe { pg_free(rec.cast()) };
+        unsafe { pg_free(rec) };
         check_st(st, &eb)?;
     }
     Ok((rec, gd, v))
@@ -877,7 +877,7 @@ pub fn pending_dead_vec_rs(
     e: &CSiftPartitionEntry,
     snap: *mut c_void,
 ) -> Result<Vec<u64>, SiftError> {
-    let mut pend_ptr: *mut u64 = ptr::null_mut();
+    let mut pend_ptr = ptr::null_mut();
     let mut npend: c_int = 0;
     // SAFETY: `sift_rs_f2_pending_dead` returns `SiftStatus`.
     unsafe {

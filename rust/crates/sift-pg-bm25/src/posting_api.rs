@@ -207,7 +207,7 @@ unsafe fn cursor_buf_alloc(mcxt: *mut c_void, info: *const SiftTermInfo) -> *mut
     let size = unsafe { sift_rs_post_cursor_buf_size((*info).flags, (*info).df) };
     pg_post_stat(0, 1);
     pg_post_stat(1, size as u64);
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates aligned buffer.
     let st = unsafe { pg_alloc_aligned(mcxt, size, SIFT_SIMD_ALIGN, false, &mut raw, &mut eb) };
@@ -357,7 +357,7 @@ unsafe fn post_attach(
             }
             if ((*info).flags & SIFT_TERM_POS) != 0 {
                 (*c).poslen = (*info).pos_len;
-                let mut praw: *mut c_void = ptr::null_mut();
+                let mut praw = ptr::null_mut();
                 let pst = pg_alloc(
                     mcxt,
                     (*info).pos_len as usize,
@@ -382,7 +382,7 @@ unsafe fn post_attach(
         (*c).posoff = (*info).post_off + ((*c).bloblen as u64);
         (*c).blob = blob;
         let mut sc = MaybeUninit::<SiftPostSidecar>::zeroed().assume_init();
-        let mut detail: *const c_char = ptr::null();
+        let mut detail = ptr::null();
         let rc = sift_rs_post_attach_parse(
             info,
             blob,
@@ -437,7 +437,7 @@ unsafe fn post_open_mode(
     mode: PostOpenMode,
 ) -> *mut CSiftPostingCursor {
     let mut blob: *mut u8 = ptr::null_mut();
-    let mut handle: *mut c_void = ptr::null_mut();
+    let mut handle = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: reads/caches term blob if not inline.
     unsafe {
@@ -445,7 +445,7 @@ unsafe fn post_open_mode(
             let len = blob_len_checked(info);
             let mut kept = false;
             if mode != PostOpenMode::Cached || len < blob_keep_min() {
-                let mut braw: *mut c_void = ptr::null_mut();
+                let mut braw = ptr::null_mut();
                 let st = pg_alloc_aligned(
                     mcxt,
                     len + SIFT_KERN_PAD,
@@ -457,7 +457,7 @@ unsafe fn post_open_mode(
                 check_r3(st, &eb);
                 blob = braw.cast::<u8>();
             } else {
-                let mut obj: *mut c_void = ptr::null_mut();
+                let mut obj = ptr::null_mut();
                 let st = pg_segcache_get_sr(
                     sr,
                     SIFT_SEGCACHE_BLOB,
@@ -565,7 +565,7 @@ pub(super) unsafe fn cursor_from_cur(cur: *mut SiftCur) -> *mut CSiftPostingCurs
 /// # Safety
 /// `c` must be valid and streaming.
 pub unsafe fn sift_post_window_bound(c: *mut CSiftPostingCursor, i: u32) -> *const CGroupBounds {
-    let mut out: *const CGroupBounds = ptr::null();
+    let mut out = ptr::null();
     // SAFETY: delegates to Rust stream driver.
     unsafe {
         crate::query_api::checked_result(|| {
@@ -658,7 +658,7 @@ pub(super) unsafe extern "C" fn post_group_read(
     off: u64,
     len: u32,
 ) -> *const u8 {
-    let mut out: *const u8 = ptr::null();
+    let mut out = ptr::null();
     // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
     unsafe {
         crate::query_api::checked_result(|| {
@@ -694,7 +694,7 @@ pub unsafe fn sift_post_open_stream(
         {
             return sift_post_open_uncached(sr, info, mcxt);
         }
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st = pg_alloc(
             mcxt,
@@ -747,7 +747,7 @@ pub(crate) unsafe extern "C" fn sift_post_clone(
     src: *const CSiftPostingCursor,
     mcxt: *mut c_void,
 ) -> *mut CSiftPostingCursor {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     // SAFETY: allocates clone struct in `mcxt`.
     unsafe {
         checked_call(|eb| {

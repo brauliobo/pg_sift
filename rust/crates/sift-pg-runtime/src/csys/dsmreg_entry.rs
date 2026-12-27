@@ -24,7 +24,7 @@ pub unsafe extern "C" fn sift_dsm_try(
     size: usize,
     init: SiftDsmInitFn,
 ) -> *mut c_void {
-    let mut p: *mut c_void = ptr::null_mut();
+    let mut p = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_dsm_try(name, size, init, false, 0, &mut p, eb)
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_dsm_try_warm(
     init: SiftDsmInitFn,
     area: bool,
 ) -> *mut c_void {
-    let mut p: *mut c_void = ptr::null_mut();
+    let mut p = ptr::null_mut();
     let mode = if area { 2 } else { 1 };
     // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_try`.
     unsafe {
@@ -157,7 +157,7 @@ pub unsafe fn sift_dsm_find_build(
     build: *const c_char,
     size: *mut usize,
 ) -> *mut c_void {
-    let mut p: *mut c_void = ptr::null_mut();
+    let mut p = ptr::null_mut();
     // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_find_build`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_dsm_attach(
     guc: *const c_char,
     test_fail: bool,
 ) -> *mut c_void {
-    let mut p: *mut c_void = ptr::null_mut();
+    let mut p = ptr::null_mut();
     // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_attach`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

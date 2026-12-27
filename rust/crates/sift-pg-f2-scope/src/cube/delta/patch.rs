@@ -93,13 +93,13 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
     crate::try_status!(unsafe {
         sift_rs_f2a_scope_monthmap_nmonths(m.cast::<c_void>(), r, &mut nm, err)
     });
-    let mut more: *const i32 = ptr::null();
+    let mut more = ptr::null();
     let mut nmore = 0u32;
     // SAFETY: queries `e->added_months`.
     crate::try_status!(unsafe {
         sift_f2a_ent_added_months(e, rr.scope_key, &mut more, &mut nmore, err)
     });
-    let mut excl_m: *mut i32 = ptr::null_mut();
+    let mut excl_m = ptr::null_mut();
     let mut nexcl = 0u32;
     if (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
         let mut ord = u32::MAX;
@@ -128,7 +128,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         };
         if !st.is_ok() {
             // SAFETY: frees `excl_m`.
-            unsafe { pfree(excl_m.cast::<c_void>()) };
+            unsafe { pfree(excl_m) };
             return st;
         }
     }
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         v.extend_from_slice(unsafe { core::slice::from_raw_parts(excl_m, nexcl as usize) });
     }
     // SAFETY: frees `excl_m`.
-    unsafe { pfree(excl_m.cast::<c_void>()) };
+    unsafe { pfree(excl_m) };
     v.sort_unstable();
     v.dedup();
     // SAFETY: allocates PG-owned `int32` output array.
@@ -276,7 +276,7 @@ pub(crate) unsafe fn fetch_member_cubes(
         };
         if !st.is_ok() {
             // SAFETY: frees temporary cubes buffer.
-            unsafe { pfree(cubes.cast::<c_void>()) };
+            unsafe { pfree(cubes) };
             return Err(st);
         }
     }
@@ -291,7 +291,7 @@ unsafe fn free_member_cubes(cubes: *mut SiftScopeCubeAccC, has: &[bool], n: usiz
         }
     }
     // SAFETY: frees cubes buffer.
-    unsafe { pfree(cubes.cast::<c_void>()) };
+    unsafe { pfree(cubes) };
 }
 
 /// FFI helper for `inspect.c`: counts L2 roots with non-empty ring (`topk_count > 0`).

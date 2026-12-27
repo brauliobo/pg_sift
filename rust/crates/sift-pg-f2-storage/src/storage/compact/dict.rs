@@ -10,9 +10,7 @@ use std::collections::BinaryHeap;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2::storage::abi::base::{
-    PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc, pg_free,
-};
+use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::common::{err_from_buf, oom_err};
 
@@ -300,7 +298,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
         let mut per_col: Vec<Vec<OwnedDict>> = (0..ncols).map(|_| Vec::new()).collect();
         let mut sizes = vec![0usize; ncols];
         for k in 0..np {
-            let mut icx: *mut c_void = ptr::null_mut();
+            let mut icx = ptr::null_mut();
             let opened_k = if !opened.is_null() {
                 // SAFETY: `k < np`.
                 unsafe { *opened.add(k) }
@@ -310,7 +308,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
             let part = if !opened_k.is_null() {
                 opened_k
             } else {
-                let mut p: *mut c_void = ptr::null_mut();
+                let mut p = ptr::null_mut();
                 let mut eb = SiftErrBuf::zeroed();
                 // SAFETY: opens input part under SIFT_HOST_TRY.
                 let st = unsafe {
@@ -348,7 +346,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                 } else {
                     c as c_int
                 };
-                let mut dptr: *const CPartDict = ptr::null();
+                let mut dptr = ptr::null();
                 if phys_col >= 0 {
                     let mut eb = SiftErrBuf::zeroed();
                     // SAFETY: loads string dictionary under SIFT_HOST_TRY.
@@ -415,7 +413,6 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
     }
     // SAFETY: `out_ptr` is writable.
     unsafe { *out_ptr = m };
-    let _ = pg_free;
     Ok(())
 }
 
@@ -427,7 +424,7 @@ pub unsafe fn sift_dict_merge_spec(
 ) -> CSiftPartSpec {
     let mut out: CSiftPartSpec = unsafe { core::mem::zeroed() };
     unsafe {
-        sift_rs_dict_merge_spec(m, spec.cast(), (&mut out as *mut CSiftPartSpec).cast());
+        sift_rs_dict_merge_spec(m, spec.cast(), (&raw mut out).cast());
     }
     out
 }
@@ -450,9 +447,8 @@ pub unsafe fn sift_dict_merge_finish(
     res: *mut u8,
 ) {
     // SAFETY: `m` is readable.
-    let mr = unsafe { &*m };
     // SAFETY: `rb` points to a valid `SiftRowBuf`.
-    let rbr = unsafe { &*rb.cast::<CSiftRowBuf>() };
+    let (mr, rbr) = unsafe { (&*m, &*rb.cast::<CSiftRowBuf>()) };
     let rb_i = rbr.i.cast::<*const i64>();
     let rb_null = rbr.isnull.cast::<*const bool>();
     for (c, d) in unsafe { sift_pg_base::guard::opt_slice(mr.dict, mr.ncols.max(0) as usize) }
@@ -466,9 +462,8 @@ pub unsafe fn sift_dict_merge_finish(
         // SAFETY: counts values for column `c`.
         let nvals = unsafe { sift_f2d_rowbuf_values(rb, c as c_int) } as usize;
         // SAFETY: `rb_i[c]` and `rb_null[c]`.
-        let code = unsafe { *rb_i.add(c) };
         // SAFETY: `rb_null[c]`.
-        let isnull = unsafe { *rb_null.add(c) };
+        let (code, isnull) = unsafe { (*rb_i.add(c), *rb_null.add(c)) };
         let mut used = vec![false; dn];
         let mut nn: u32 = 0;
         for i in 0..nvals {
@@ -520,9 +515,8 @@ pub unsafe fn sift_dict_merge_finish(
             for (u, &is_u) in used.iter().enumerate() {
                 if is_u {
                     // SAFETY: `u < dn`.
-                    let o0 = unsafe { *d.off.add(u) };
                     // SAFETY: `u + 1 <= dn`.
-                    let o1 = unsafe { *d.off.add(u + 1) };
+                    let (o0, o1) = unsafe { (*d.off.add(u), *d.off.add(u + 1)) };
                     // SAFETY: `k < nd`.
                     unsafe {
                         *pp.add(k) = d.bytes.add(o0 as usize);
@@ -565,9 +559,7 @@ pub unsafe fn sift_dict_merge_finish(
                     // SAFETY: `code[i] < dn`.
                     let idx = unsafe { *code.add(i) } as usize;
                     // SAFETY: `idx + 1 <= dn`.
-                    let o0 = unsafe { *d.off.add(idx) };
-                    // SAFETY: `idx + 1 <= dn`.
-                    let o1 = unsafe { *d.off.add(idx + 1) };
+                    let (o0, o1) = unsafe { (*d.off.add(idx), *d.off.add(idx + 1)) };
                     // SAFETY: `i < nvals`.
                     unsafe {
                         *sp.add(i) = d.bytes.add(o0 as usize);

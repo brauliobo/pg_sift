@@ -90,7 +90,7 @@ pub unsafe fn host_regrow_in<T>(
             unsafe { ptr::copy_nonoverlapping(*buf, raw, len as usize) };
         }
         // SAFETY: `*buf` was allocated by `sift_host_alloc`.
-        unsafe { sift_host_free(buf.cast()) };
+        unsafe { sift_host_free(buf) };
     }
     *buf = raw;
     *cap = ncap;

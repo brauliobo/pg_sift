@@ -315,7 +315,7 @@ pub(crate) unsafe fn facet_dict_terms_rs(
                     let mut h = ptr::null_mut();
                     check_st(seg_read_header(findex.cast(), en, &mut h, &mut eb), &eb);
                     n += (*h).nterms;
-                    pg_pfree(h.cast());
+                    pg_pfree(h);
                     if n > cap {
                         break;
                     }

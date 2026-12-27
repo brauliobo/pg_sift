@@ -3,7 +3,7 @@
 //! Format 2.3 on-demand partition cube readers over `SEC_SCOPE_KEY_PART_ROUTE`
 //! (`0x0422`) and `SEC_SCOPE_PART_CUBES` (`0x041D`).
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
@@ -69,7 +69,7 @@ pub(crate) unsafe fn v3_contrib_span_info(
     ord: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*const c_void, u64, bool, u32, u32), SiftStatus> {
-    let mut blob_sec: *const c_void = ptr::null();
+    let mut blob_sec = ptr::null();
     let mut dir_off = 0u64;
     let mut is_v3 = false;
     let mut lo = 0u32;
@@ -115,7 +115,7 @@ pub(super) unsafe fn with_v3_months_slice<T>(
     let res = f(msl);
     if !owned.is_null() {
         // SAFETY: frees view buffer.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
     }
     res
 }
@@ -444,8 +444,8 @@ unsafe fn v3_fold_excl_blobs(
                     + u64::from(bh.all_len)
                     + u64::from(bh.months_len)
                     + u64::from(bh.days_len);
-                let mut owned: *mut c_char = ptr::null_mut();
-                let mut eb: *const c_char = ptr::null();
+                let mut owned = ptr::null_mut();
+                let mut eb = ptr::null();
                 // SAFETY: views excl blob bytes.
                 let st = sift_f2a_bytes_view(
                     part_cubes,
@@ -479,7 +479,7 @@ unsafe fn v3_fold_excl_blobs(
                 let fold_res = l1_excl_fold_inner(eb, bh.excl_len, ea.as_mut_ptr(), mp, dp, err);
                 if !owned.is_null() {
                     // SAFETY: frees view buffer.
-                    pfree(owned.cast::<c_void>());
+                    pfree(owned);
                 }
                 if months_out.is_null() {
                     // SAFETY: frees temporary month table.
@@ -567,9 +567,7 @@ unsafe fn v3_days_scan(
         minmax: days.shape.minmax,
         ..SiftScopeShapeC::default()
     };
-    for i in 0..days.n {
-        // SAFETY: `i < days.n`.
-        let de = unsafe { &*days.e.add(i as usize) };
+    for de in unsafe { sift_pg_base::guard::opt_slice(days.e, days.n.max(0) as usize) } {
         if de.day_id < lo_day || de.day_id > hi_day || de.row_count == 0 {
             continue;
         }

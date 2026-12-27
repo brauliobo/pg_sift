@@ -97,7 +97,7 @@ unsafe fn cursor_free_ovf(cur: &mut CStageSliceCursor) {
         let mut slab = cur.scratch_ovf.cast::<CStageScratchSlab>();
         while !slab.is_null() {
             let next = (*slab).next;
-            scope_free(slab.cast());
+            scope_free(slab);
             slab = next;
         }
         cur.scratch_ovf = ptr::null_mut();
@@ -121,9 +121,7 @@ unsafe fn cursor_arena_alloc(
         if ovf.is_null() || (*ovf).used + need > (*ovf).cap {
             let slab_cap = need.max(65536).max(cur.scratch_cap / 2);
             let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(sift_r3_st_chunk_cx(
-                (cur as *const CStageSliceCursor).cast(),
-            ));
+            sift_r3_mcxt_switch(sift_r3_st_chunk_cx(core::ptr::from_ref(cur).cast()));
             let alloc_res = scope_alloc_huge(core::mem::size_of::<CStageScratchSlab>() + slab_cap);
             sift_r3_mcxt_switch(old);
             let slab = alloc_res?.cast::<CStageScratchSlab>();
@@ -287,13 +285,13 @@ unsafe fn decode_compact_ints(
         read_bytes(p, end, &mut enc, 1)?;
         if enc == STAGE_ENC_CONST {
             let mut v = 0i64;
-            read_bytes(p, end, (&mut v as *mut i64).cast(), 8)?;
+            read_bytes(p, end, (&raw mut v).cast(), 8)?;
             for i in 0..nv {
                 *iv.add(i) = v;
             }
         } else if matches!(enc, STAGE_ENC_U8 | STAGE_ENC_U16 | STAGE_ENC_U32) {
             let mut base = 0i64;
-            read_bytes(p, end, (&mut base as *mut i64).cast(), 8)?;
+            read_bytes(p, end, (&raw mut base).cast(), 8)?;
             let width = match enc {
                 STAGE_ENC_U8 => 1usize,
                 STAGE_ENC_U16 => 2,
@@ -330,7 +328,7 @@ unsafe fn decode_compact_u32s(
         read_bytes(p, end, &mut enc, 1)?;
         if enc == STAGE_ENC_CONST {
             let mut v = 0u32;
-            read_bytes(p, end, (&mut v as *mut u32).cast(), 4)?;
+            read_bytes(p, end, (&raw mut v).cast(), 4)?;
             for i in 0..nv {
                 *dst.add(i) = v;
             }

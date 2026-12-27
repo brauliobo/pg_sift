@@ -602,7 +602,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                     continue;
                 }
                 if !(*pp).dirty_bits.is_null() {
-                    sift_host_free((*pp).dirty_bits.cast());
+                    sift_host_free((*pp).dirty_bits);
                 }
                 dv_diff::plan_step_part(
                     heap,

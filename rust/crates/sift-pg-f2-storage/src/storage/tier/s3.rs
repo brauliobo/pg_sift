@@ -400,7 +400,7 @@ fn s3_send(
     let st = unsafe {
         curl_perform_status(
             b.curl.cast(),
-            (r as *mut CCurlReq).cast(),
+            core::ptr::from_mut(r).cast(),
             tier_err,
             &mut rc,
             &mut eb,

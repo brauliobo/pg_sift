@@ -195,13 +195,13 @@ pub(crate) unsafe fn pjdir_page_ptr(page: *mut u8) -> *mut CSiftPairJrnlDirPage 
 }
 
 pub(crate) fn pjdir_query(page: *mut u8) -> (bool, bool, u16) {
-    let mut a = pg_leaf!(InspectRuntime; n0: 21, p0: page.cast());
+    let mut a = pg_leaf!(InspectRuntime; n0: 21, p0: page);
     unsafe { a.read() };
     (a.b0, a.b1, a.n1 as u16)
 }
 
 pub(crate) fn pjdir_seal(page: *mut u8) {
-    let mut a = pg_leaf!(InspectRuntime; n0: 22, p0: page.cast());
+    let mut a = pg_leaf!(InspectRuntime; n0: 22, p0: page);
     unsafe { a.read() };
 }
 
@@ -408,7 +408,7 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
     pred: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(StoreTomb; n0: 0, p0: hotm_slot.cast(), p1: cxt, u0: succ, u1: pred);
+    let mut a = pg_leaf!(StoreTomb; n0: 0, p0: hotm_slot, p1: cxt, u0: succ, u1: pred);
     unsafe { a.call(err) }
 }
 
@@ -434,7 +434,7 @@ pub(crate) unsafe fn f1lt_hotm_spill_rs(
     let st = unsafe { f1lt_srun_add_rs(hotspilled, links.cast(), n as u64, err) };
     if !links.is_null() {
         // SAFETY: `links` was `palloc`'d by C.
-        unsafe { sift_host_free(links.cast()) };
+        unsafe { sift_host_free(links) };
     }
     st
 }

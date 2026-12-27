@@ -115,7 +115,7 @@ impl EmCursor {
         }
         if !self.in_f.buf.is_null() {
             // SAFETY: frees frame buffer.
-            unsafe { pfree(self.in_f.buf.cast::<c_void>()) };
+            unsafe { pfree(self.in_f.buf) };
             self.in_f = EmFrameInC {
                 buf: ptr::null_mut(),
                 pos: 0,

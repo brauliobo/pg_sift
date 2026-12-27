@@ -12,16 +12,16 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PATCH_MEMBERS,
     SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NULL_FILTERED, SiftScopeCubeAccC,
-    SiftScopeDeltaStatsC, SiftScopeDictMapC, SiftScopeEditC, SiftScopeGranRefC, SiftScopeL1NodeC,
-    SiftScopeL2RootC, SiftScopeQueryNeedsC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC,
-    SiftScopeSpanC, SiftTimeStrideC, sift_f2a_derived_classify_leaf, sift_f2a_ent_added_cube,
-    sift_f2a_ent_dead_count, sift_f2a_ent_granule_rows, sift_f2a_ent_member_cubes,
-    sift_f2a_ent_old_owns, sift_f2a_ent_owns, sift_f2a_ent_part_dirty, sift_f2a_ent_strides,
-    sift_f2a_meta_overlay_info, sift_f2a_monthmap_granules, sift_f2a_monthmap_ngranules,
-    sift_f2a_scope_cube_live, sift_f2a_scope_cube_patch, sift_f2a_scope_gidx_part,
-    sift_f2a_scope_key_gross_cube, sift_f2a_scope_key_refs, sift_f2a_scope_l1_can_serve,
-    sift_f2a_scope_node_at, sift_f2a_scope_node_gross_cube, sift_f2a_scope_node_has_member,
-    sift_f2a_scope_node_hits_any, sift_f2a_scope_node_refs,
+    SiftScopeDeltaStatsC, SiftScopeEditC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC,
+    SiftScopeQueryNeedsC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSpanC,
+    sift_f2a_derived_classify_leaf, sift_f2a_ent_added_cube, sift_f2a_ent_dead_count,
+    sift_f2a_ent_granule_rows, sift_f2a_ent_member_cubes, sift_f2a_ent_old_owns, sift_f2a_ent_owns,
+    sift_f2a_ent_part_dirty, sift_f2a_ent_strides, sift_f2a_meta_overlay_info,
+    sift_f2a_monthmap_granules, sift_f2a_monthmap_ngranules, sift_f2a_scope_cube_live,
+    sift_f2a_scope_cube_patch, sift_f2a_scope_gidx_part, sift_f2a_scope_key_gross_cube,
+    sift_f2a_scope_key_refs, sift_f2a_scope_l1_can_serve, sift_f2a_scope_node_at,
+    sift_f2a_scope_node_gross_cube, sift_f2a_scope_node_has_member, sift_f2a_scope_node_hits_any,
+    sift_f2a_scope_node_refs,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, sift_scube_free,
@@ -49,7 +49,7 @@ pub(super) unsafe fn merge_and_free_cubes(
         }
     }
     // SAFETY: frees temporary cubes array.
-    unsafe { pfree(cubes.cast::<c_void>()) };
+    unsafe { pfree(cubes) };
     mst
 }
 
@@ -244,10 +244,10 @@ pub(crate) unsafe fn sift_scope_edit_free(ed: *mut SiftScopeEditC) {
     }
     // SAFETY: frees arrays and zeroes `*ed`.
     unsafe {
-        pfree((*ed).changed.cast::<c_void>());
-        pfree((*ed).own.cast::<c_void>());
-        pfree((*ed).added.cast::<c_void>());
-        pfree((*ed).removed.cast::<c_void>());
+        pfree((*ed).changed);
+        pfree((*ed).own);
+        pfree((*ed).added);
+        pfree((*ed).removed);
         ptr::write_bytes(ed, 0, 1);
     }
 }
@@ -386,8 +386,8 @@ unsafe fn scan_node(
             (*p).need = q.need;
             rows.assume_init_mut()
         };
-        let mut dead: *const u8 = ptr::null();
-        let mut map: *const SiftScopeDictMapC = ptr::null();
+        let mut dead = ptr::null();
+        let mut map = ptr::null();
         // SAFETY: reads granule rows via `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
             sift_f2a_ent_granule_rows(e, gr.global_granule_idx, rows, &mut dead, &mut map, err)
@@ -501,7 +501,7 @@ unsafe fn nodes_cube(
         };
         if !st.is_ok() {
             // SAFETY: frees temporary array.
-            unsafe { pfree(all.cast::<c_void>()) };
+            unsafe { pfree(all) };
             return Err(st);
         }
         // SAFETY: merges member cubes into `out` and frees temporary array.

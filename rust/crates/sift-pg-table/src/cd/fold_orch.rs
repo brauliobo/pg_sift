@@ -194,16 +194,16 @@ unsafe fn trail_finish(
                 ndir,
                 pre_rs,
                 trail_read_blk_cb,
-                (t as *mut Trail).cast(),
+                core::ptr::from_mut(t).cast(),
                 &mut t.rs,
                 &mut rs_why,
             )
         });
         if !ent.is_null() {
-            sift_host_free(ent.cast());
+            sift_host_free(ent);
         }
         if !dir_blks.is_null() {
-            sift_host_free(dir_blks.cast());
+            sift_host_free(dir_blks);
         }
         if !rs_why.is_null() {
             sift_pg_cd_corrupt_why(rel, rs_why, pid);
@@ -422,7 +422,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
                     &mut why,
                 )
             });
-            sift_host_free(live.cast());
+            sift_host_free(live);
             if !why.is_null() {
                 sift_pg_cd_corrupt_why(rel, why, sift_pg_cd_entry_part_id(e));
             }

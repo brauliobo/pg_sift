@@ -148,8 +148,7 @@ unsafe extern "C" fn edit_heard_cb(
     arg: *const c_void,
     check_only: bool,
 ) -> bool {
-    let m = unsafe { &mut *m };
-    let a = unsafe { &*arg.cast::<HeardArg>() };
+    let (m, a) = unsafe { (&mut *m, &*arg.cast::<HeardArg>()) };
     if check_only {
         if a.try_only {
             return (m.state_flags & (SIFT_META_FLAG_TRACK_PROBED | SIFT_META_FLAG_QUARANTINED))
@@ -297,8 +296,7 @@ unsafe extern "C" fn edit_fail_cb(
     if check_only {
         return true;
     }
-    let m = unsafe { &mut *m };
-    let n = unsafe { &*arg.cast::<FailNote>() };
+    let (m, n) = unsafe { (&mut *m, &*arg.cast::<FailNote>()) };
     let keep_first =
         m.failures_consec > 0 && m.maint_errcode == n.errcode && m.maint_errmsg[0] != 0;
     m.failures_consec = m.failures_consec.saturating_add(1).min(u32::MAX - 1);

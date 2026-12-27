@@ -150,7 +150,7 @@ fn rehash_tab(f: &mut SlabFilter, mut put: impl FnMut(u64)) {
         }
     }
     // SAFETY: frees old hash table buffer.
-    unsafe { scope_free(f.tab.cast()) };
+    unsafe { scope_free(f.tab) };
 }
 
 fn tab_grow(f: &mut SlabFilter) {
@@ -222,15 +222,13 @@ fn tab_has(f: &SlabFilter, fp: u64) -> bool {
 
 fn filter_reset(f: &mut SlabFilter) -> Result<(), SiftError> {
     if !f.bloom.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(f.bloom.cast()) };
+        unsafe { scope_free(f.bloom) };
         f.bloom = ptr::null_mut();
         f.bblocks = 0;
     }
     if f.tab.is_null() || f.nslots > SLAB_SLOTS_MIN {
         if !f.tab.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(f.tab.cast()) };
+            unsafe { scope_free(f.tab) };
         }
         let mut eb = SiftErrBuf::zeroed();
         let tab =
@@ -583,8 +581,7 @@ fn refresh_shard(
         s.stamped = true;
         if ntids > 0 && !tids.is_null() {
             let fold_res = filter_fold(f, heap, tids, ntids, key_fp, arg);
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(tids.cast()) };
+            unsafe { scope_free(tids) };
             fold_res?;
         }
         Ok(())

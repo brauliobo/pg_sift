@@ -216,9 +216,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_par_begin(
     snap: *mut c_void,
     sort_bytes: usize,
 ) -> *mut CF2ScopePar {
-    let storage = unsafe { &*storage_ptr };
-    let cfg = unsafe { &*cfg_ptr };
-    let inp = unsafe { &*input };
+    let (storage, cfg, inp) = unsafe { (&*storage_ptr, &*cfg_ptr, &*input) };
     Phase::ParBegin.visit();
     if inp.nparts == 0
         || inp.granules == 0
@@ -369,7 +367,7 @@ pub(super) unsafe fn participate(
     wc: *mut ParWorkerCleanup,
 ) {
     let old = sift_host_current_mcxt();
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     unsafe {
         pg_rs_call(storage.summaries.cast(), |eb| {
             sift_pg_mcxt_create(
@@ -401,7 +399,7 @@ pub(super) unsafe fn participate(
     unsafe {
         sift_pg_w6b_mem_init_sub(mem, c"scope_par_build".as_ptr(), cx, (*sh).spec.mem_budget)
     };
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     unsafe {
         pg_rs_call(storage.base.cast(), |e| {
             sift_pg_f2_store_open(storage.base.cast(), &mut store, e)
@@ -417,7 +415,7 @@ pub(super) unsafe fn participate(
     let mut dim_plan: CScopeDimPlan = unsafe { core::mem::zeroed() };
     unsafe {
         sift_f2s_storage_cfg(
-            (storage as *const CScopeStorageFull).cast(),
+            core::ptr::from_ref(storage).cast(),
             store.cast(),
             (*sh).ord,
             &mut cfg,
@@ -595,7 +593,7 @@ pub(super) unsafe fn participate(
                 sift_pg_w6b_atomic_u64_fetch_add(&mut (*sh).granule_visits, scan.granule_visits);
             sift_scope_build_end(b, ptr::null_mut(), ptr::null_mut());
             if !lc_buf.data.is_null() {
-                sift_host_free(lc_buf.data.cast());
+                sift_host_free(lc_buf.data);
             }
             let _ = sift_pg_w6b_mem_used(mem);
             #[cfg(feature = "testing")]
@@ -653,8 +651,7 @@ pub(super) unsafe fn open_merge_readers(
     mr.metas = alloc_zero(size_of::<SiftScopeMetaC>() * n).cast();
     mr.src = alloc_zero(size_of::<SiftScopeMergeSrcC>() * n).cast();
     for who in 0..np {
-        let len = unsafe { *out_len.add(who as usize) };
-        let r = unsafe { mr.readers.add(who as usize) };
+        let (len, r) = unsafe { (*out_len.add(who as usize), mr.readers.add(who as usize)) };
         unsafe { handoff_open(sh, who, MODE_BUILD, len, r) };
         let sec = SiftScopeSectionC {
             p: ptr::null(),
@@ -687,12 +684,12 @@ pub(super) unsafe fn close_merge_readers(mr: &mut ParMergeReaders) {
     }
     unsafe {
         if !mr.src.is_null() {
-            sift_host_free(mr.src.cast());
+            sift_host_free(mr.src);
         }
         if !mr.metas.is_null() {
-            sift_host_free(mr.metas.cast());
+            sift_host_free(mr.metas);
         }
-        sift_host_free(mr.readers.cast());
+        sift_host_free(mr.readers);
     }
     *mr = ParMergeReaders {
         np: 0,

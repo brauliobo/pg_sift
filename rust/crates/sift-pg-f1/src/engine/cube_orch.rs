@@ -184,7 +184,7 @@ impl CubeState {
                 self.preds.len() as c_int,
                 self.hist_leaf,
                 Some(cube_zone_verdict_cb),
-                (&mut ctx as *mut CubeVerdictCtx).cast(),
+                (&raw mut ctx).cast(),
                 except,
                 alone,
                 &mut self.by_group,
@@ -214,7 +214,7 @@ impl CubeState {
             return Ok(true);
         }
         if g.sketch {
-            let mut blob: *const u8 = ptr::null();
+            let mut blob = ptr::null();
             let ok = host_out(false, |output, err| unsafe {
                 sift_cpg_f1rd_unit_hll(rd, src, unit, g.leaf, &mut blob, output, err)
             })?;
@@ -447,8 +447,7 @@ impl CubeState {
             } else {
                 let d = unsafe { &*h.dict };
                 let code = unsafe { *h.key.add(r as usize) } as usize;
-                let off0 = unsafe { *d.off.add(code) };
-                let off1 = unsafe { *d.off.add(code + 1) };
+                let (off0, off1) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
                 unsafe { SiftStrViewC::make(d.bytes.cast::<u8>().add(off0 as usize), off1 - off0) }
             };
             self.kdata[ru] = sv;
@@ -469,7 +468,7 @@ impl CubeState {
         self.kvec.len = n;
         self.kvp[0] = &mut self.kvec;
         if !self.cal_key.is_null() {
-            let mut v: *mut SiftVecC = ptr::null_mut();
+            let mut v = ptr::null_mut();
             unsafe { sift_cpg_f1_cal_key_vec(self.cal_key, c_int::from(n), &mut v) }?;
             self.kvp[0] = v;
         }
@@ -499,7 +498,7 @@ impl CubeState {
                 kept_cb,
                 put_cb,
                 flush_cb,
-                (&mut ctx as *mut CubeFoldCtx).cast(),
+                (&raw mut ctx).cast(),
             )
         };
         if let Some(e) = ctx.err {

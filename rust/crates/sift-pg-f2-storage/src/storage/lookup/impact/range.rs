@@ -116,7 +116,7 @@ pub(super) unsafe fn plan_payload_range(
                 let _ = note_stats;
                 return false;
             }
-            let mut tmp_bm: *mut u8 = ptr::null_mut();
+            let mut tmp_bm = ptr::null_mut();
             let mut nchanged: u32 = 0;
             let ok =
                 sift_lookup_rdep_dirty_granules(dlp, phys_ng, dirty, &mut tmp_bm, &mut nchanged);
@@ -135,7 +135,7 @@ pub(super) unsafe fn plan_payload_range(
             e.rdep_entity_stamp = es;
             e.rdep_lookup_stamp = ls;
             if !tmp_bm.is_null() {
-                sift_host_free(tmp_bm.cast());
+                sift_host_free(tmp_bm);
             }
             if !dirty.is_null() {
                 let b_cost = u64::from((*dirty).entity_ids.n + (*dirty).map_hashes.n) * 64

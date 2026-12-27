@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_mf_pg_take_preferred_page_try(
     out_blk: &mut u32,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2PreferredPage; p0: rel.cast());
+    let mut a = pg_leaf!(Cf2PreferredPage; p0: rel);
     let st = unsafe { a.try_call() };
     {
         *out_ok = st.is_ok() && a.b0;
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_mf_pg_dv_stream_len_try(
     blk: u32,
     out_len: &mut u32,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2StreamLength; p0: rel.cast(), n0: blk);
+    let mut a = pg_leaf!(Cf2StreamLength; p0: rel, n0: blk);
     let st = unsafe { a.try_call() };
     *out_len = if st.is_ok() { a.n1 } else { 0 };
     st
@@ -223,7 +223,7 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_enter_try(
     out_old: &mut *mut HostMemCtx,
     out_cx: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2Allocset; p0: name.cast_mut().cast());
+    let mut a = pg_leaf!(Cf2Allocset; p0: name.cast_mut());
     let st = unsafe { a.try_call() };
     *out_old = if st.is_ok() {
         a.p1.cast()
@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_leave(old: *mut HostMemCtx, cx: *mut HostMe
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut a = pg_leaf!(PeekSwitchContext; p0: cx.cast());
+    let mut a = pg_leaf!(PeekSwitchContext; p0: cx);
     unsafe { a.read() };
     a.p1.cast()
 }
@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_mf_pg_col_meta_recheck_ver_try(
     rel: *mut HostRel,
     out_ver: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2MetaVersion; p0: rel.cast());
+    let mut a = pg_leaf!(Cf2MetaVersion; p0: rel);
     unsafe { a.try_call() }?;
 
     *out_ver = a.u0;
@@ -495,7 +495,7 @@ pub(crate) unsafe fn sift_mf_pg_lease_take_gen_try(
     out_gen: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2Lease; p1: (grow as usize) as *mut c_void, p0: rel.cast(), n0: n);
+    let mut a = pg_leaf!(Cf2Lease; p1: (grow as usize) as *mut c_void, p0: rel, n0: n);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         *out_gen = a.u0;
@@ -578,7 +578,7 @@ pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
     unsafe {
         let vr = &mut *v;
         let run_cd_op = |mcxt_p: *mut c_void, indexed: bool| -> Result<Cf2TailView, SiftStatus> {
-            let mut a = pg_leaf!(Cf2TailView; p2: mcxt_p, p1: v.cast(), p0: rel.cast(), n0: part_id, u0: snap_ver, b0: indexed);
+            let mut a = pg_leaf!(Cf2TailView; p2: mcxt_p, p1: v, p0: rel, n0: part_id, u0: snap_ver, b0: indexed);
             let st = a.call(err);
             if st == SiftStatus::Ok { Ok(a) } else { Err(st) }
         };
@@ -686,7 +686,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
     out_copy: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2Alloc; p0: mcxt.cast(), u0: 608);
+    let mut a = pg_leaf!(Cf2Alloc; p0: mcxt, u0: 608);
     let st = unsafe { a.call(err) };
     if st != SiftStatus::Ok {
         return st;
@@ -707,7 +707,7 @@ pub(crate) unsafe fn sift_mf_pg_match_cb_try(
     arg: *mut c_void,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2ManifestMatch; p3: arg, p2: cb.cast_mut(), p1: e.cast_mut().cast(), p0: rel.cast());
+    let mut a = pg_leaf!(Cf2ManifestMatch; p3: arg, p2: cb.cast_mut(), p1: e.cast_mut(), p0: rel);
     unsafe { a.try_call() }?;
 
     *out = a.b0;
@@ -721,7 +721,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_match_cb_try(
     arg: *mut c_void,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2PartMatch; p2: arg, p1: cb.cast_mut(), p0: e.cast_mut().cast());
+    let mut a = pg_leaf!(Cf2PartMatch; p2: arg, p1: cb.cast_mut(), p0: e.cast_mut());
     unsafe { a.try_call() }?;
 
     *out = a.b0;
@@ -738,7 +738,7 @@ pub(crate) unsafe fn sift_mf_pg_visit_part_cb_try(
     arg: *mut c_void,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2VisitPart; p4: arg, p3: cb.cast_mut(), p2: tv.cast_mut().cast(), p1: e.cast_mut().cast(), p0: rel.cast(), u0: ver);
+    let mut a = pg_leaf!(Cf2VisitPart; p4: arg, p3: cb.cast_mut(), p2: tv.cast_mut(), p1: e.cast_mut(), p0: rel, u0: ver);
     unsafe {
         let status = a.try_call();
         if status.is_ok() {

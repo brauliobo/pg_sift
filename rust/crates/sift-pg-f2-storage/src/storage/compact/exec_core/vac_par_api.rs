@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
             );
             let mode =
                 sift_maint_step_lock(SIFT_MK_COMPACT_PART as u32, (*window).entries[0].part_id);
-            let mut prev_lock: *mut c_void = ptr::null_mut();
+            let mut prev_lock = ptr::null_mut();
             sift_f2v_par_drain_begin(rel, mode, queue.cast(), &mut prev_lock);
             let saved = sift_maint_set_slice_kb((*queue).slice_kb);
             struct DrainGuard {

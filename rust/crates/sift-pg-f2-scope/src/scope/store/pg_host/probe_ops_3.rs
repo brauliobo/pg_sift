@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         };
     let ma = unsafe { rel_attr_meta(prel.cast(), att_a) };
     let ka = unsafe { rel_attr_meta(prel.cast(), att_b) };
-    let mut inda_p1: *mut c_void = core::ptr::null_mut();
+    let mut inda_p1 = core::ptr::null_mut();
     let nkey = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(ix, &raw mut inda_p1) as i32 };
     let vals = inda_p1.cast::<i16>();
     let find_att = |att: i16| -> i16 {
@@ -436,8 +436,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                 }
             }
         } else {
-            for k_idx in 0..p.nfkeys as usize {
-                let fk = unsafe { *p.fkeys.add(k_idx) };
+            for &fk in unsafe { sift_pg_base::guard::opt_slice(p.fkeys, p.nfkeys as usize) } {
                 let kd = match set_skey_id(sk[ksk_idx].as_mut_ptr().cast(), ka.typid, p.km, fk, err)
                 {
                     Ok(d) => d,

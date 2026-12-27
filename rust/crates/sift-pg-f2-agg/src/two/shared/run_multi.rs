@@ -291,12 +291,12 @@ unsafe fn begin_and_pull_next(
     // SAFETY: `u` and `ps` are valid pointers.
     unsafe {
         if (*u).pull.is_null() {
-            let mut pull_p: *mut c_void = ptr::null_mut();
+            let mut pull_p = ptr::null_mut();
             let _ = sift_r3_rs_pull_begin((*u).host.cast(), snap, ps.cast(), &mut pull_p, err);
             (*u).pull = pull_p;
             return_on_error!(err, None);
         }
-        let mut bp: *const CSiftF2ExtBatch = ptr::null();
+        let mut bp = ptr::null();
         let _ = sift_r3_rs_pull_next((*u).pull, &mut bp, err);
         if err_failed(err) || bp.is_null() {
             None
@@ -608,7 +608,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                             || (!(*ctxs.add(sh.lead_idx as usize)).ext.is_null()
                                 && (*(*ctxs.add(sh.lead_idx as usize)).ext).dead_left_dim < 0))
                     {
-                        let mut plan: *const c_void = ptr::null();
+                        let mut plan = ptr::null();
                         let _ = sift_r3_rs_preagg_cover_parts(
                             (*lead).vet_heap.cast(),
                             (*lead).host,

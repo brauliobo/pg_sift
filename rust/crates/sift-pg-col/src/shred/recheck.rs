@@ -93,7 +93,7 @@ unsafe fn save_error(
     buf.extend_from_slice(msg.as_bytes());
     buf.push(0);
     // SAFETY: `sift_r3_recheck_save_error` saves ErrorData in `rc.err_cx`.
-    let edata: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+    let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_r3_recheck_save_error(rc.err_cx, code_tag, buf.as_ptr().cast(), output, eb)
     })?;
     // SAFETY: `rc` is valid.
@@ -113,7 +113,7 @@ unsafe fn convert(
     let mut ival = 0i64;
     let mut fval = 0.0f64;
     // SAFETY: calls `InputFunctionCallSafe` in `rc.err_cx` and frees `text`.
-    let edata: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+    let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_r3_recheck_input_call_safe(
             rc.in_fns, col, ty, rc.err_cx, text, &mut ok, &mut ival, &mut fval, output, eb,
         )
@@ -145,13 +145,13 @@ unsafe fn convert(
 
 unsafe fn format_type_string(to: u32) -> Result<String, SiftError> {
     // SAFETY: `sift_r3_recheck_format_type` wraps `format_type_be`.
-    let raw: *mut c_char = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+    let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_r3_recheck_format_type(to, output, eb)
     })?;
     // SAFETY: `raw` is a NUL-terminated palloc'd string.
     let s = unsafe { CStr::from_ptr(raw).to_string_lossy().into_owned() };
     // SAFETY: `raw` was palloc'd by `format_type_be`.
-    unsafe { sift_host_free(raw.cast()) };
+    unsafe { sift_host_free(raw) };
     Ok(s)
 }
 
@@ -189,10 +189,9 @@ unsafe fn cast_number(
 ) -> Result<bool, SiftError> {
     if to == FLOAT4OID || to == FLOAT8OID {
         // SAFETY: formats `num` via `numeric_out`.
-        let text: *mut c_char =
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_r3_numeric_out(num, output, eb)
-            })?;
+        let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_r3_numeric_out(num, output, eb)
+        })?;
         // SAFETY: `convert` consumes and frees `text`.
         return unsafe { convert(sh, rc, col, text) };
     }
@@ -229,9 +228,12 @@ unsafe fn recheck_leaf(
     col: c_int,
 ) -> Result<bool, SiftError> {
     // SAFETY: `col` is within `rc.spec.ncols`.
-    let mode = unsafe { *rc.col.add(col as usize) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ty = unsafe { (*(*rc.spec).cols.add(col as usize)).ty };
+    let (mode, ty) = unsafe {
+        (
+            *rc.col.add(col as usize),
+            (*(*rc.spec).cols.add(col as usize)).ty,
+        )
+    };
     if mode == SRC_JSONCAST {
         let to = leaf_type(ty);
         if v.ty == JBV_NUMERIC {
@@ -250,7 +252,7 @@ unsafe fn recheck_leaf(
         return Ok(false);
     }
     // SAFETY: extracts text representation of `v`.
-    let text: *mut c_char = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+    let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_r3_recheck_value_text(v, output, eb)
     })?;
     if !is_textual(ty) {
@@ -262,7 +264,7 @@ unsafe fn recheck_leaf(
         let len = CStr::from_ptr(text).to_bytes().len() as c_int;
         (*sh).any_length = true;
         let res = shred_string_impl(sh, text, len);
-        sift_host_free(text.cast());
+        sift_host_free(text);
         (*sh).any_length = false;
         res?;
     }
@@ -402,12 +404,11 @@ pub unsafe fn sift_rs_shred_recheck_create(
             &eb,
         ));
     }
-    let mut err_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut err_cx = ptr::null_mut();
     // SAFETY: initializes `err_cx` and `FmgrInfo` array in `mcxt`.
-    let in_fns: *mut c_void =
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, output, eb)
-        })?;
+    let in_fns = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, output, eb)
+    })?;
     // SAFETY: `rc_ptr` and `out` are valid writable pointers.
     unsafe {
         *rc_ptr = CSiftShredRecheck {

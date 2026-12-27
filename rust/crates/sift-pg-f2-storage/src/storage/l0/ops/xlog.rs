@@ -24,10 +24,12 @@ pub unsafe fn sift_r3_l0_xlog_append(
     batch: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // Verified SiftL0BatchHeader: nrows@0 (u32), bytes@4 (u32), xmin@8 (u32)
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let bytes = unsafe { *batch.byte_add(4).cast::<u32>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let xmin = unsafe { *batch.byte_add(8).cast::<u32>() };
+    let (bytes, xmin) = unsafe {
+        (
+            *batch.byte_add(4).cast::<u32>(),
+            *batch.byte_add(8).cast::<u32>(),
+        )
+    };
     let rec = CXlL0Append {
         part_gen,
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

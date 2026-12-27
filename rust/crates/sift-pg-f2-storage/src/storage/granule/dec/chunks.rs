@@ -6,13 +6,13 @@ pub(crate) fn chunk_close_impl(c: &mut CChunk) {
     // SAFETY: pointers in `c` were allocated by `scope_alloc` when corresponding `OWN_*` bit is set.
     unsafe {
         if (c.owned & SIFT_CHUNK_OWN_EXC) != 0 {
-            scope_free(c.exc.cast_mut().cast());
+            scope_free(c.exc.cast_mut());
         }
         if (c.owned & SIFT_CHUNK_OWN_VALID) != 0 {
-            scope_free(c.validity.cast_mut().cast());
+            scope_free(c.validity.cast_mut());
         }
         if (c.owned & SIFT_CHUNK_OWN_RAW) != 0 {
-            scope_free(chunk_raw(c).cast_mut().cast());
+            scope_free(chunk_raw(c).cast_mut());
         }
     }
     c.owned = 0;
@@ -64,7 +64,7 @@ pub(crate) fn chunk_rank_advance_impl(
         unsafe {
             ptr::copy_nonoverlapping(
                 c.validity.add((*cur_word as usize) * 8),
-                (&mut w as *mut u64).cast::<u8>(),
+                (&raw mut w).cast::<u8>(),
                 8,
             );
         }
@@ -82,7 +82,7 @@ pub(crate) fn chunk_rank_advance_impl(
         unsafe {
             ptr::copy_nonoverlapping(
                 c.validity.add((tw as usize) * 8),
-                (&mut tail as *mut u64).cast::<u8>(),
+                (&raw mut tail).cast::<u8>(),
                 avail,
             );
         }
@@ -483,9 +483,13 @@ pub(crate) fn chunk_ints_sel_impl(
             return Ok(());
         }
         // SAFETY: caller guarantees `idx` and `out` hold `count` entries.
-        let idxs = unsafe { slice::from_raw_parts(idx, count) };
         // SAFETY: caller guarantees `out` holds `count` writable i64s.
-        let dst = unsafe { slice::from_raw_parts_mut(out, count) };
+        let (idxs, dst) = unsafe {
+            (
+                slice::from_raw_parts(idx, count),
+                slice::from_raw_parts_mut(out, count),
+            )
+        };
         return cc.decode_sel(idxs, dst);
     }
     for (i, &ix) in unsafe { sift_pg_base::guard::opt_slice(idx, m as usize) }
@@ -573,7 +577,7 @@ fn open_alp_rd(c: &CChunk) -> Result<CAlpRd, SiftError> {
             c.body.cast::<u8>(),
             c.body_len,
             c.nnonnull as u32,
-            (&mut rd as *mut CAlpRd).cast(),
+            (&raw mut rd).cast(),
         )
     }?;
     Ok(rd)
@@ -645,7 +649,7 @@ pub(crate) fn chunk_f8_sel_impl(
 }
 
 pub(super) fn part_dict(c: &CChunk, kind: c_int) -> Result<&'static CGranulePartDict, SiftError> {
-    let pd: *const CGranulePartDict = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+    let pd = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: `sift_r3_granule_part_dict_try` wraps `sift_granule_part_dict` in `f2d_gran_run`.
         unsafe { sift_r3_granule_part_dict_try(c.view, c.idx - 1, kind, output, eb) }
     })?;
@@ -667,7 +671,7 @@ pub(super) fn block_strs(
 ) -> Result<(*mut u32, *mut c_char, u32), SiftError> {
     let len = blob_len(p, avail, "a list of strings")?;
 
-    let (off, bytes): (*mut u32, *mut c_char) =
+    let (off, bytes) =
         sift_pg_base::guard::host_out((ptr::null_mut(), ptr::null_mut()), |(off, bytes), eb| {
             // SAFETY: `p + 8` has `len` bytes verified by `blob_len`.
             unsafe {

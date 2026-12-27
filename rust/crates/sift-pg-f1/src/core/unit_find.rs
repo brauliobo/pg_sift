@@ -42,9 +42,13 @@ pub(crate) unsafe fn find_keyed_inner(
         return Ok(0);
     }
     // SAFETY: `blocks` has `npages` entries; `rowstart` has `npages + 1` entries.
-    let blocks = unsafe { slice::from_raw_parts(vr.blocks, npages) };
     // SAFETY: `rowstart` has `npages + 1` entries.
-    let rowstart = unsafe { slice::from_raw_parts(vr.rowstart, npages + 1) };
+    let (blocks, rowstart) = unsafe {
+        (
+            slice::from_raw_parts(vr.blocks, npages),
+            slice::from_raw_parts(vr.rowstart, npages + 1),
+        )
+    };
 
     let dense =
         (keys.len() as u64) >= FIND_DENSE_KEYS * (u64::from(vr.kblk1) - u64::from(vr.kblk0) + 1);
@@ -186,13 +190,17 @@ pub unsafe fn sift_rs_cunit_find_addrs(
         return Ok(());
     }
     // SAFETY: `blocks` holds `npages` entries; `rowstart` holds `npages + 1`.
-    let blocks = unsafe { slice::from_raw_parts(vr.blocks, npages) };
     // SAFETY: `rowstart` holds `npages + 1` entries.
-    let rowstart = unsafe { slice::from_raw_parts(vr.rowstart, npages + 1) };
     // SAFETY: `ir.keys` holds `ir.n` entries; `rows`/`at` hold `ir.n` writable entries.
-    let keys = unsafe { slice::from_raw_parts(ir.keys, ir.n as usize) };
     // SAFETY: `rows` holds `ir.n` writable entries.
-    let rslice = unsafe { slice::from_raw_parts_mut(rows, ir.n as usize) };
+    let (blocks, rowstart, keys, rslice) = unsafe {
+        (
+            slice::from_raw_parts(vr.blocks, npages),
+            slice::from_raw_parts(vr.rowstart, npages + 1),
+            slice::from_raw_parts(ir.keys, ir.n as usize),
+            slice::from_raw_parts_mut(rows, ir.n as usize),
+        )
+    };
     // SAFETY: `at` holds `ir.n` writable entries.
     let aslice = unsafe { slice::from_raw_parts_mut(at, ir.n as usize) };
     let span = (u64::from(ir.blk1) - u64::from(ir.blk0) + 1) as usize;

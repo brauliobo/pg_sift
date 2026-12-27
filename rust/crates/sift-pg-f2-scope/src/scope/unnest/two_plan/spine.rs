@@ -266,7 +266,7 @@ pub(crate) unsafe fn outer_add_lit(
     let is_str = t == UN_OID_TEXT || t == UN_OID_VARCHAR;
     let mut sv = crate::shared::CSiftStrView::empty();
     if is_str {
-        let mut ptr: *const core::ffi::c_char = ptr::null();
+        let mut ptr = ptr::null();
         let mut len = 0u32;
         crate::try_status!(unsafe { t_pg_detoast_str(d, &mut ptr, &mut len, err) });
         let bytes = unsafe { slice::from_raw_parts(ptr.cast::<u8>(), len as usize) };
@@ -462,8 +462,8 @@ unsafe fn spine_build(
             sm.proj_valid = vec![0u32; nrows as usize];
         }
         for r in 0..nrows {
-            let mut rkeys: *const u64 = ptr::null();
-            let mut rnulls: *const bool = ptr::null();
+            let mut rkeys = ptr::null();
+            let mut rnulls = ptr::null();
             let slot =
                 unsafe { sift_two_hash_row_at(spine.cast(), r as i64, &mut rkeys, &mut rnulls) };
             let jbase = (r as usize) * nsk;

@@ -170,9 +170,9 @@ pub unsafe fn sift_rs_srcfold_take_raises(
     let words = usize::from(b.n_raw).div_ceil(64).min(VEC_WORDS);
     let nc = ncols.max(0) as usize;
     // SAFETY: `raises` holds `nc` pointers; `tags` holds `n_raw` elements.
-    let r_ptrs = unsafe { opt_slice(raises, nc) };
     // SAFETY: `tags` holds `n_raw` elements when non-null.
-    let tag_sl = unsafe { opt_slice(tags, usize::from(b.n_raw)) };
+    let (r_ptrs, tag_sl) =
+        unsafe { (opt_slice(raises, nc), opt_slice(tags, usize::from(b.n_raw))) };
     let host = PgHost::new(ctx, cb);
     let mut hit = [0u64; VEC_WORDS];
     for (i, &rp) in r_ptrs.iter().enumerate() {
@@ -187,9 +187,8 @@ pub unsafe fn sift_rs_srcfold_take_raises(
             rows
         };
         // SAFETY: `cast_ptr` and `rp` cover `words` `u64` words.
-        let cast_sl = unsafe { opt_slice(cast_ptr, words) };
         // SAFETY: `rp` covers `words` `u64` words.
-        let col_r = unsafe { opt_slice(rp, words) };
+        let (cast_sl, col_r) = unsafe { (opt_slice(cast_ptr, words), opt_slice(rp, words)) };
         s.scan_raises_col(
             cast_sl,
             col_r,

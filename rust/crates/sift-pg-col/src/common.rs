@@ -104,7 +104,7 @@ pub unsafe fn try_open_rel_op(
     lockmode: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     let st =
         unsafe { access::sift_cm_try_open(u64::from(relid), i64::from(lockmode), &mut c_res, err) };
     if st != SiftStatus::Ok {
@@ -154,7 +154,7 @@ pub unsafe fn rel_index_oids(
     err: *mut SiftErrBuf,
 ) -> Result<(*mut u32, usize), SiftStatus> {
     let mut lc_i1: i64 = 0;
-    let mut lc_p1: *mut c_void = ptr::null_mut();
+    let mut lc_p1 = ptr::null_mut();
     let st = unsafe { access::sift_cm_index_oids(rel.cast(), &mut lc_p1, &mut lc_i1, err) };
     if st != SiftStatus::Ok {
         return Err(st);

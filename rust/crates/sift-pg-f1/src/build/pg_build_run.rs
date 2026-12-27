@@ -107,13 +107,12 @@ pub(super) unsafe fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), 
 unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result<(), SiftError> {
     for s in 0..b.scopes.len() {
         let fk_leaf = unsafe { sift_scope_fill_fk_leaf(b.sfill, s as c_int) } as usize;
-        let mut members: *const i64 = ptr::null();
+        let mut members = ptr::null();
         let mut eb = SiftErrBuf::zeroed();
         let st1 =
             unsafe { sift_rs_scope_fill_members(b.sfill, s as c_int, src, &mut members, &mut eb) };
         check_host_st(st1, &eb)?;
-        let nulls = unsafe { (*(*src).col.add(fk_leaf)).nulls };
-        let nrows = unsafe { (*src).nrows };
+        let (nulls, nrows) = unsafe { ((*(*src).col.add(fk_leaf)).nulls, (*src).nrows) };
         let mut n = 0u32;
         let st2 = unsafe {
             sift_pg_base::guard::run_ffi(&mut eb, || {
@@ -697,7 +696,7 @@ pub(super) unsafe fn serial_build(
     let mut rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7);
     unsafe { rsz.try_call()? };
     let acc = unsafe { palloc_cur(rsz.u64s_4 as usize, true)? };
-    let mut rsl = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 3, p0: acc.cast());
+    let mut rsl = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 3, p0: acc);
     unsafe { rsl.try_call()? };
     let mut mt = SiftMemTrackerC::default();
     unsafe { pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(1))? };

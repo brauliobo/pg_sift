@@ -571,7 +571,7 @@ unsafe fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
             p0: (&raw mut (*r).se).cast::<c_void>(),
             p1: sift_stream_emit_rs as *const () as *mut c_void,
             p2: sift_stream_feed_next_rs as *const () as *mut c_void,
-            p3: (st as *mut StreamStateRs).cast::<c_void>(),
+            p3: core::ptr::from_mut(st).cast::<c_void>(),
             p4: fd.cast::<c_void>(),
             i0: i64::from(st.spec.nkeys),
             i1: i64::from(st.spec.nvals),
@@ -629,7 +629,7 @@ unsafe fn stream_release_rs(node: *mut c_void, kind: u64) -> Result<(), SiftErro
     if !st.run.is_null() {
         unsafe {
             sift_stream_free(&raw mut (*st.run).se);
-            crate::c_host::sift_host_free(st.run.cast::<c_void>());
+            crate::c_host::sift_host_free(st.run);
         }
     }
     if !st.src.is_null() {

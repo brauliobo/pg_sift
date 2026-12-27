@@ -22,8 +22,8 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 bool_ptr_ptr_ptr_ptr,
                 p2u(a.p[2]),
                 p2u(a.p[0]),
-                p2u((&mut ad as *mut u64).cast()),
-                p2u((&mut an as *mut bool).cast())
+                p2u((&raw mut ad).cast()),
+                p2u((&raw mut an).cast())
             )? == 0
             {
                 a.u[0] = 0;
@@ -414,7 +414,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             operations::pg_plan_hooks(&mut ra)?;
             let slot = ra.u[0] as usize;
             let s = unsafe { &mut *ra.p[0].cast::<SpecsMemoSlot>().add(slot) };
-            if memo_publish((s as *mut SpecsMemoSlot).cast(), a.p[0])? {
+            if memo_publish(core::ptr::from_mut(s).cast(), a.p[0])? {
                 s.index = a.u[2] as u32;
                 s.text = a.p[1];
                 s.specs = a.p[2];
@@ -499,7 +499,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 leg.via_pred = pg_leaf::ast_copy(leg.via_pred)?;
             }
             let _ = pg_leaf::switch(old);
-            if memo_publish((s as *mut LegsMemoSlot).cast(), cx)? {
+            if memo_publish(core::ptr::from_mut(s).cast(), cx)? {
                 s.index = a.u[2] as u32;
                 s.scope = a.i[0] as c_int;
                 s.gen_id = a.u[3];
@@ -523,7 +523,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     hash_search,
                     ptr_ptr_ptr_int_ptr,
                     ctes,
-                    p2u((&k as *const CteKey).cast()),
+                    p2u((&raw const k).cast()),
                     0,
                     0
                 )? != 0,

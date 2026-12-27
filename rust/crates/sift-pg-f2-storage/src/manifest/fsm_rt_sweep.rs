@@ -1,7 +1,7 @@
 //! Rust runtime orchestration for Format 2 FSM orphan sweep (`core/f2/fsm/sweep.c`),
 //! replacing `src/host_pg/core_f2_fsm_sweep_pg.c` completely.
 
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::ptr;
 use std::ffi::CString;
@@ -312,7 +312,7 @@ fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
         why: None,
     };
     let mut slabs = CSiftFsmSlabDir::default();
-    let mut why_ptr: *const c_char = ptr::null();
+    let mut why_ptr = ptr::null();
     let ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: PG leaf hook walks blocks and populates outputs under `SIFT_HOST_TRY`.
         unsafe {

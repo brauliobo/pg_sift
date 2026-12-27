@@ -105,16 +105,15 @@ pub(super) fn build_str_codec(
             )
         };
         if zlen >= SIFT_ZSTD_DICT_MIN_BYTES {
-            let mut cb: *mut c_void = ptr::null_mut();
-            let mut cdict: *mut c_void = ptr::null_mut();
+            let mut cb = ptr::null_mut();
+            let mut cdict = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let st = unsafe {
                 sift_r3_p1_cdict_in(sc.cx, dict.cast(), zlen, &mut cb, &mut cdict, &mut eb)
             };
             if st != SiftStatus::Ok {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { scope_free(dict.cast()) };
+                unsafe { scope_free(dict) };
                 return Err(err_from_buf(st, &eb));
             }
             if !cdict.is_null() {
@@ -176,8 +175,7 @@ pub(super) fn build_str_codec(
                 unsafe { sift_r3_p1_cdict_disown(cb, cdict) };
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(dict.cast()) };
+        unsafe { scope_free(dict) };
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     if !unsafe { (*pc.raw.add(c)).is_null() } {
@@ -465,12 +463,8 @@ pub(crate) fn p1_build_shared_codecs_impl(
                 if !dptr.is_null() {
                     let nv = rowbuf_values(prb, c) as usize;
                     let mut rcodes = vec![0u32; nv.max(1)];
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let isnull = unsafe { *prb.isnull.add(c) };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let sv = unsafe { *prb.s.add(c) };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let sl = unsafe { *prb.slen.add(c) };
+                    let (isnull, sv, sl) =
+                        unsafe { (*prb.isnull.add(c), *prb.s.add(c), *prb.slen.add(c)) };
                     for (i, rc_slot) in rcodes.iter_mut().enumerate().take(nv) {
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         *rc_slot = if !isnull.is_null() && unsafe { *isnull.add(i) } {

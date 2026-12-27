@@ -29,9 +29,7 @@ use crate::shred::exports::{
 use crate::shred::host::sift_shred_pay_jsonb;
 use crate::shred::kern::sift_shred_init;
 use crate::shred::pg::{sift_rs_shred_jsonb, sift_rs_shred_value_rc};
-use crate::shred::recheck::{
-    CSiftShredRecheck, sift_rs_shred_recheck_create, sift_shred_recheck_begin,
-};
+use crate::shred::recheck::{sift_rs_shred_recheck_create, sift_shred_recheck_begin};
 
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
 use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
@@ -238,8 +236,7 @@ pub unsafe extern "C" fn sift_rs_test_shred(
                     } else {
                         unsafe { *gr.end.add(p - 1) }
                     };
-                    let hi = unsafe { *gr.end.add(p) };
-                    let lstate = unsafe { *gr.lstate.add(p) };
+                    let (hi, lstate) = unsafe { (*gr.end.add(p), *gr.lstate.add(p)) };
                     let cnt = format!("{}", hi - lo);
                     put_shred_row(
                         rsi,
@@ -365,7 +362,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
         unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh) }?;
         let res = (|| -> Result<(), SiftError> {
             let cur = unsafe { sift_cpg_mcxt_current() };
-            let mut rc: *mut CSiftShredRecheck = ptr::null_mut();
+            let mut rc = ptr::null_mut();
             unsafe { sift_rs_shred_recheck_create(cur, spec, &mut rc) }?;
             let ncols = unsafe { (*spec).ncols as usize };
             // SAFETY: sets mode byte for every column.
@@ -707,8 +704,7 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
                     sift_rs_dyn_builder_end_row(b);
                 }
             } else {
-                let jb = unsafe { *jbs.add(i) };
-                let jl = unsafe { *jblens.add(i) };
+                let (jb, jl) = unsafe { (*jbs.add(i), *jblens.add(i)) };
                 unsafe { sift_rs_dyn_builder_add_jsonb_bytes(b, jb, jl) }?;
             }
         }

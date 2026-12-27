@@ -146,7 +146,7 @@ unsafe fn cube_extract_body(
     let mut rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
     unsafe { rcaps.try_call()? };
     if rcaps.b4 {
-        let mut rpa = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: a.host, p3: ptr::from_mut(&mut pa).cast(), b0: a.is_table);
+        let mut rpa = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: a.host, p3: ptr::from_mut(&mut pa), b0: a.is_table);
         unsafe { rpa.try_call()? };
     }
     out.group = a.group;
@@ -199,8 +199,7 @@ unsafe fn cube_extract_body(
                 unsafe { sift_f1_att_leaf(lay, ac.arg.attno) }
             };
             let cls = unsafe { sift_agg_class(ac.arg.typid) } as u32;
-            let lin_p = unsafe { lins.add(j * 64).cast::<c_void>() };
-            let dst = unsafe { &mut *aggs.add(j) };
+            let (lin_p, dst) = unsafe { (lins.add(j * 64).cast::<c_void>(), &mut *aggs.add(j)) };
             *dst = CubeAggFlatC {
                 kind: ac.kind as c_int,
                 slot: -1,
@@ -342,8 +341,7 @@ unsafe fn dc_bind_one(
     if ni.0 != TAG_OP_EXPR || unsafe { list_len(ni.3) } != 2 {
         return Ok(false);
     }
-    let a0 = unsafe { list_nth_ptr(ni.3, 0) };
-    let a1 = unsafe { list_nth_ptr(ni.3, 1) };
+    let (a0, a1) = unsafe { (list_nth_ptr(ni.3, 0), list_nth_ptr(ni.3, 1)) };
     let mut vi = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
     if vi.0 == TAG_RELABEL && vi.1 == TEXTOID {
         vi = unsafe { pg::inspect_node(vi.3) }.unwrap_or_default();
@@ -625,7 +623,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                 }
                 let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
                 if cov > 0.0 {
-                    let mut rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.rel.cast(), p3: ptr::from_mut(&mut st).cast(), b0: is_table);
+                    let mut rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.rel, p3: ptr::from_mut(&mut st), b0: is_table);
                     rst.try_call()?;
                 }
                 Ok((st.exact_frac + cov - 1.0).max(0.0))
@@ -648,7 +646,7 @@ pub(super) unsafe fn preagg_info(
     is_table: bool,
 ) -> Result<SiftSrcPreaggC, SiftError> {
     let mut pa: SiftSrcPreaggC = unsafe { MaybeUninit::zeroed().assume_init() };
-    let mut rpa = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel.cast(), p3: ptr::from_mut(&mut pa).cast(), b0: is_table);
+    let mut rpa = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel, p3: ptr::from_mut(&mut pa), b0: is_table);
     unsafe { rpa.try_call()? };
     Ok(pa)
 }

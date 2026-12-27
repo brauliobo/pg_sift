@@ -145,15 +145,13 @@ pub unsafe fn sift_r3_stage_conflict_in(
         let rc = unsafe { sift_r3_sf_conflict_in_page_try(rel, *pages.add(i), &mut eb) };
         if rc != SiftStatus::Ok {
             if !pages.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { scope_free(pages.cast()) };
+                unsafe { scope_free(pages) };
             }
             return Err(err_from_buf(rc, &eb));
         }
     }
     if !pages.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(pages.cast()) };
+        unsafe { scope_free(pages) };
     }
     Ok(())
 }
@@ -246,7 +244,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             };
             let nr = to - from + nupd;
             if nr >= SIFT_BULK_DEL_MIN as c_int {
-                let mut recs: *mut CPendDelRec = ptr::null_mut();
+                let mut recs = ptr::null_mut();
                 let mut nrecs: c_int = 0;
                 // SAFETY: builds `SiftPendDelRec` array in scratch context.
                 unsafe {
@@ -270,7 +268,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                     )
                 };
                 // SAFETY: frees `recs`.
-                unsafe { scope_free(recs.cast()) };
+                unsafe { scope_free(recs) };
                 if rc_d != SiftStatus::Ok {
                     return Err(err_from_buf(rc_d, &eb));
                 }
@@ -330,7 +328,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                     )
                 })
             };
-            let mut recs: *mut CPendDelRec = ptr::null_mut();
+            let mut recs = ptr::null_mut();
             let mut nrecs: c_int = 0;
             // SAFETY: builds `SiftPendDelRec` array.
             let rc_b = unsafe {
@@ -355,7 +353,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             // SAFETY: releases partition lock unconditionally and frees `recs`.
             unsafe {
                 sift_r3_l0_part_lock_release(rel, e_pid, PART_LOCK_CHANGE);
-                scope_free(recs.cast());
+                scope_free(recs);
             }
             if rc_dr != SiftStatus::Ok {
                 return Err(err_from_buf(rc_dr, &eb));
@@ -538,22 +536,19 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
 
     let pr = unsafe { &*p };
     let pn = rb_n(pr.rb);
-    let bulk_rows = unsafe { *st_bulk_rows_mut(st) };
-    let bulk_budget = unsafe { *st_bulk_budget_mut(st) };
+    let (bulk_rows, bulk_budget) = unsafe { (*st_bulk_rows_mut(st), *st_bulk_budget_mut(st)) };
     if pn == bulk_rows as c_int && pn > 0 {
         let per_row = (rb_mem_bytes(pr.rb) as u64) / (pn as u64);
         let next = sift_batch_flush_rows(bulk_budget, per_row);
         unsafe { *st_bulk_rows_mut(st) = bulk_rows.max(next) };
     }
-    let bulk_rows = unsafe { *st_bulk_rows_mut(st) };
-    let st_mem = unsafe { *st_mem_bytes_mut(st) };
+    let (bulk_rows, st_mem) = unsafe { (*st_bulk_rows_mut(st), *st_mem_bytes_mut(st)) };
     if pn < bulk_rows as c_int && st_mem < bulk_budget {
         return SiftStatus::Ok;
     }
     let mut victim = p;
     if pn < bulk_rows as c_int {
-        let np = unsafe { *st_nparts_mut(st) };
-        let parts = unsafe { *st_parts_slot(st) };
+        let (np, parts) = unsafe { (*st_nparts_mut(st), *st_parts_slot(st)) };
         let mut best_mem = rb_mem_bytes(unsafe { (*victim).rb });
         for i in 0..np.max(0) as usize {
             let cand = unsafe { parts.add(i) };

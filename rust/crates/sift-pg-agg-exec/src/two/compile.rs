@@ -287,7 +287,7 @@ pub unsafe fn arms_of(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, Sif
             add_arm(t, t.rel, arm_vars, eb)
         }? && t.candidate);
     }
-    let mut visited: *mut c_void = ptr::null_mut();
+    let mut visited = ptr::null_mut();
     let found = unsafe { collect_arms(t, t.srti, ptr::null_mut(), &mut visited, eb) }?;
     unsafe { pg_bms_free(visited) };
     Ok(found && t.candidate)
@@ -670,7 +670,7 @@ pub unsafe fn compile_aggs(
             unsafe { compile_agg(t, n, eb) }?
         } else {
             let compiled = unsafe {
-                super::ops_exec::compile_grouping((t as *mut CTwoPlan).cast(), n)
+                super::ops_exec::compile_grouping(core::ptr::from_mut(t).cast(), n)
                     .map_err(|e| crate::guard::write_error(eb, &e))
             }?;
             compiled

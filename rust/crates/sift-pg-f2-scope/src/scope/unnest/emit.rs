@@ -45,8 +45,7 @@ pub(crate) unsafe fn emit_pairs_inner(
     if pm_mask != 0 {
         let m_u = m as usize;
         // SAFETY: `u.pidx` holds `m` parent row indices.
-        let pidx = unsafe { slice::from_raw_parts(u.pidx, m_u) };
-        let pipe = unsafe { &mut *u.pipe };
+        let (pidx, pipe) = unsafe { (slice::from_raw_parts(u.pidx, m_u), &mut *u.pipe) };
         pipe.pre_mask = pm_mask;
         let mut pm = pm_mask;
         while pm != 0 {
@@ -141,7 +140,7 @@ unsafe fn held_row_reads(
         if !read_out[p % nc].is_null() {
             continue;
         }
-        let mut ed: *mut c_void = ptr::null_mut();
+        let mut ed = ptr::null_mut();
         crate::try_status!(unsafe {
             u_pg_try_col_read(u, p as c_int, row, heap_read_trampoline, &mut ed, err)
         });
@@ -234,7 +233,7 @@ unsafe fn heap_chunks(
         done: true,
         _pad: [0; 7],
     };
-    let mut ferr: *mut c_void = ptr::null_mut();
+    let mut ferr = ptr::null_mut();
     crate::try_status!(unsafe { u_pg_heap_open(u, 0, &mut h, catch_err, &mut ferr, err) });
     if !ferr.is_null() {
         if !u.stream_rejected.is_null() {
@@ -265,7 +264,7 @@ unsafe fn heap_chunks(
         if st != SiftStatus::Ok || nel == 0 {
             break;
         }
-        let mut keep: *const u64 = ptr::null();
+        let mut keep = ptr::null();
         let mut late: *mut *mut c_void = ptr::null_mut();
         st = unsafe { u_pg_heap_late_keep(u, ev.as_mut_ptr(), nel, &mut keep, &mut late, err) };
         if st != SiftStatus::Ok {
@@ -419,8 +418,7 @@ unsafe fn heap_pairs(
         let mut gon = [false; SIFT_AGG_MAX_DERIVE];
         let mut on = [true; SIFT_AGG_MAX_DERIVE];
         let mut lazy_vec: Vec<bool> = Vec::new();
-        let x = unsafe { &*u.x };
-        let pipe_ext = unsafe { &*(*(*u.pipe).spec).ext };
+        let (x, pipe_ext) = unsafe { (&*u.x, &*(*(*u.pipe).spec).ext) };
         let lazy_ptr = if x.row_tests && !pipe_ext.jexpr.is_null() {
             lazy_vec.resize(u.ncols.max(1) as usize, false);
             for (i, slot) in lazy_vec.iter_mut().enumerate().take(u.ncols as usize) {
@@ -744,7 +742,7 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
     let mut known = [false; UN_XTESTS];
     let mut kept = false;
     let mut groups = false;
-    let mut ferr: *mut c_void = ptr::null_mut();
+    let mut ferr = ptr::null_mut();
     let mut estg = -1i32;
     let mut reads: Vec<*mut c_void> = Vec::new();
     let mut any_read = false;

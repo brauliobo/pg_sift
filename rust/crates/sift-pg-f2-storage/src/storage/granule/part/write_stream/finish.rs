@@ -802,7 +802,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                     if !rc_ptr.is_null() && !keep {
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         unsafe {
-                            scope_free(rc_ptr.cast());
+                            scope_free(rc_ptr);
                             *slot = ptr::null_mut();
                         }
                     }

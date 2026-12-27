@@ -95,7 +95,7 @@ unsafe fn kll_regrow(s: &mut SiftKll, new_cap: u32) {
     }
     if !s.items.is_null() {
         // SAFETY: `s.items` was allocated via `sift_host_alloc`.
-        unsafe { sift_host_free(s.items.cast()) };
+        unsafe { sift_host_free(s.items) };
     }
     s.items = p;
     s.cap = new_cap;
@@ -115,7 +115,7 @@ unsafe fn kll_scratch(s: &mut SiftKll, n: u32) -> *mut f64 {
         }
         if !s.tmp.is_null() {
             // SAFETY: `s.tmp` was allocated via `sift_host_alloc`.
-            unsafe { sift_host_free(s.tmp.cast()) };
+            unsafe { sift_host_free(s.tmp) };
         }
         s.tmp = p;
         s.tmp_cap = new_cap;
@@ -281,11 +281,11 @@ pub unsafe extern "C" fn sift_kll_free(s: *mut SiftKll) {
     unsafe {
         let sk = &mut *s;
         if !sk.items.is_null() {
-            sift_host_free(sk.items.cast());
+            sift_host_free(sk.items);
             sk.items = ptr::null_mut();
         }
         if !sk.tmp.is_null() {
-            sift_host_free(sk.tmp.cast());
+            sift_host_free(sk.tmp);
             sk.tmp = ptr::null_mut();
         }
         sk.cap = 0;
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
     d.l0_sorted = d.l0_sorted && s.l0_sorted && join_sorted;
     if !d.items.is_null() {
         // SAFETY: `d.items` was allocated in `d.cxt`.
-        unsafe { sift_host_free(d.items.cast()) };
+        unsafe { sift_host_free(d.items) };
     }
     d.items = p;
     d.cap = new_cap;

@@ -752,7 +752,7 @@ pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedB
     // SAFETY: zero live `Drop` locals across PG spool / FSM calls.
     unsafe {
         let out = &mut *(*build).ledger.output.cast::<CDerivedOutput>();
-        let mut guard_rel: *mut sift_abi::HostRel = ptr::null_mut();
+        let mut guard_rel = ptr::null_mut();
         if !out.pending.is_null()
             && sift_host_derived_output_guard_armed(build.cast(), &mut guard_rel)
         {

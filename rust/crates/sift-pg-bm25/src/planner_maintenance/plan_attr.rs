@@ -229,7 +229,7 @@ fn qual_test(
                 }
                 if op == SIFT_AT_NOT_IN && any_null {
                     if !set_ptr.is_null() {
-                        unsafe { pg_pfree(set_ptr.cast()) };
+                        unsafe { pg_pfree(set_ptr) };
                     }
                     *tests = add_test(*tests, col, SIFT_AT_NOT_IN, 0, &[], -1)?;
                     return Ok(true);
@@ -239,7 +239,7 @@ fn qual_test(
                 }
                 let slice = unsafe { opt_slice(set_ptr, m as usize) };
                 let res = add_test(*tests, col, op, 0, slice, -1);
-                unsafe { pg_pfree(set_ptr.cast()) };
+                unsafe { pg_pfree(set_ptr) };
                 *tests = res?;
                 return Ok(true);
             }

@@ -98,8 +98,7 @@ pub(crate) unsafe fn pg_lookup_map_keys_init(
     out: *mut Datum,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ctx = unsafe { &*ptr };
-    let sp = unsafe { &*sp_p };
+    let (ctx, sp) = unsafe { (&*ptr, &*sp_p) };
     let old = unsafe { switch_cx(ctx.lcx) };
     let mut st = SiftStatus::Ok;
     for s in 0..(sp.nmap_active.max(0) as usize) {
@@ -125,8 +124,7 @@ pub(crate) unsafe fn pg_lookup_begin_table(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ctx = unsafe { &mut *ptr.cast::<LookupPgCtx>() };
-    let sp = unsafe { &*sp_p };
+    let (ctx, sp) = unsafe { (&mut *ptr.cast::<LookupPgCtx>(), &*sp_p) };
     let lk = unsafe { &*sp.lookups.add(k as usize) };
     let cm = unsafe { css_meta(css) };
     let lps = unsafe { list_nth(cm.ps_list, ctx.layout.ps_lookups.0 + k) };
@@ -172,8 +170,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
     status_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ctx = unsafe { &*ptr };
-    let sp = unsafe { &*sp_p };
+    let (ctx, sp) = unsafe { (&*ptr, &*sp_p) };
     let lk = unsafe { &*sp.lookups.add(k as usize) };
     let old = unsafe { switch_cx(ctx.lcx) };
     let res = (|| -> Result<i32, SiftStatus> {
@@ -258,8 +255,7 @@ pub(crate) unsafe fn pg_lookup_init_groups(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ctx = unsafe { &mut *ptr };
-    let sp = unsafe { &*sp_p };
+    let (ctx, sp) = unsafe { (&mut *ptr, &*sp_p) };
     let cm = unsafe { css_meta(css) };
     let old = unsafe { switch_cx(ctx.lcx) };
     let res = (|| -> Result<bool, SiftStatus> {

@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
     let mut source = ptr::null_mut();
     let mut want = ptr::null_mut();
     let mut ncols: c_int = 0;
-    let mut kinds_ptr: *const c_int = ptr::null();
+    let mut kinds_ptr = ptr::null();
     let mut budget = 0u64;
     // SAFETY: initializes cursor, predicate, source desc, and column want mask.
     unsafe {
@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
 
     let run_res: Result<(), SiftError> = (|| {
         loop {
-            let mut src_rb: *const c_void = ptr::null();
+            let mut src_rb = ptr::null();
             let mut r: c_int = 0;
             let mut has = false;
             // SAFETY: advances Rust-owned `ProjCursor`.
@@ -547,8 +547,8 @@ pub(crate) unsafe fn sift_rs_proj_merge_part(
     merged_out: *mut bool,
 ) -> Result<(), SiftError> {
     let mut ok = false;
-    let mut gens_ptr: *mut u64 = ptr::null_mut();
-    let mut recs_ptr: *mut c_void = ptr::null_mut();
+    let mut gens_ptr = ptr::null_mut();
+    let mut recs_ptr = ptr::null_mut();
     let mut ncarried: c_int = 0;
     let mut nrows: u64 = 0;
     // SAFETY: reads lineage and collects candidate carried records.
@@ -586,7 +586,7 @@ pub(crate) unsafe fn sift_rs_proj_merge_part(
         }
         if !gens_ptr.is_null() {
             // SAFETY: `gens_ptr` was `palloc`'d by `sift_r3_pa_merge_setup_try`.
-            unsafe { scope_free(gens_ptr.cast()) };
+            unsafe { scope_free(gens_ptr) };
         }
         if !recs_ptr.is_null() {
             // SAFETY: `recs_ptr` was `palloc`'d by `sift_r3_pa_merge_setup_try`.

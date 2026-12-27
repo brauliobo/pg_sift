@@ -480,7 +480,7 @@ pub(crate) fn build_scan(
             shared,
             progress,
             table_scan_cb,
-            (bs as *mut BuildCtx).cast::<c_void>(),
+            core::ptr::from_mut(bs).cast::<c_void>(),
             &mut reltuples,
             eb,
         )

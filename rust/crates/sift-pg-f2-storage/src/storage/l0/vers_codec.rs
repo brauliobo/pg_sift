@@ -301,9 +301,13 @@ pub unsafe extern "C" fn sift_vers_v2_decode_slice(
         return false;
     }
     // SAFETY: caller guarantees valid `palette` and `out`.
-    let pal = unsafe { slice::from_raw_parts(palette, palette_n as usize) };
     // SAFETY: caller guarantees `out` holds `nrows` writable entries.
-    let dst = unsafe { slice::from_raw_parts_mut(out, nrows as usize) };
+    let (pal, dst) = unsafe {
+        (
+            slice::from_raw_parts(palette, palette_n as usize),
+            slice::from_raw_parts_mut(out, nrows as usize),
+        )
+    };
     if bit_width == 0 {
         if palette_n < 1 {
             return false;
@@ -372,7 +376,7 @@ pub unsafe extern "C" fn sift_vers_v2_maybe_compact(
     if vb.len == 0 || !vb.len.is_multiple_of(rv_sz) || vb.data.is_null() {
         return false;
     }
-    let mut enc: *mut c_char = ptr::null_mut();
+    let mut enc = ptr::null_mut();
     let mut enc_len = 0u64;
     // SAFETY: `vb.data` holds `vb.len / 8` `SiftRowVer` entries.
     if !unsafe {
@@ -386,7 +390,7 @@ pub unsafe extern "C" fn sift_vers_v2_maybe_compact(
         return false;
     }
     // SAFETY: `vb.data` was allocated by the host allocator (`palloc`).
-    unsafe { sift_host_free(vb.data.cast()) };
+    unsafe { sift_host_free(vb.data) };
     vb.data = enc.cast();
     vb.len = enc_len;
     vb.cap = enc_len;

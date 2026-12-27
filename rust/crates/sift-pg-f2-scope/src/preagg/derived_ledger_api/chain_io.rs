@@ -692,13 +692,13 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
                 let tail = page.add(SIFT_PAGE_DATA_OFFSET + base_end).cast::<c_void>();
                 if is_scope {
                     has_scope_syn = sift_scope_plan_synopsis_decode(
-                        (meta as *const CColMetaPageData).cast(),
+                        core::ptr::from_ref(meta).cast(),
                         tail,
                         tlen,
                         (&raw mut scope_syn).cast(),
                     );
                 } else if sift_preagg_cost_synopsis_decode(
-                    (meta as *const CColMetaPageData).cast(),
+                    core::ptr::from_ref(meta).cast(),
                     tail,
                     tlen,
                     &mut synopsis,

@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_pg_over_cx_ensure(
 ) -> SiftStatus {
     unsafe {
         if (*slot).is_null() {
-            let mut cx: *mut c_void = ptr::null_mut();
+            let mut cx = ptr::null_mut();
             crate::try_status!(sift_pg_mcxt_create(
                 sift_pg_mcxt_of(p),
                 name,
@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_pg_over_gcx_reset(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_over_cx_ensure(
             p,

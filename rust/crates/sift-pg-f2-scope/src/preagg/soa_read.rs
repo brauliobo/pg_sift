@@ -150,7 +150,7 @@ unsafe fn finish_empty_or_budget(
     if budget_exceeded {
         if !raw_ptr.is_null() {
             // SAFETY: `raw_ptr` was allocated by `host_alloc_bytes`.
-            unsafe { host_free_ptr(raw_ptr.cast()) };
+            unsafe { host_free_ptr(raw_ptr) };
         }
         if !cells_out.is_null() {
             // SAFETY: caller guarantees `cells_out` is writable.
@@ -175,7 +175,7 @@ unsafe fn finish_empty_or_budget(
     if pruned_all || ncells == 0 {
         if !raw_ptr.is_null() {
             // SAFETY: `raw_ptr` was allocated by `host_alloc_bytes`.
-            unsafe { host_free_ptr(raw_ptr.cast()) };
+            unsafe { host_free_ptr(raw_ptr) };
         }
         if !cells_out.is_null() {
             // SAFETY: caller guarantees `cells_out` is writable.
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
         else {
             if !raw_ptr.is_null() {
                 // SAFETY: `raw_ptr` was allocated by `host_alloc_bytes` above.
-                unsafe { host_free_ptr(raw_ptr.cast()) };
+                unsafe { host_free_ptr(raw_ptr) };
             }
             return false;
         };
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             unsafe { *cells_out = raw_ptr.cast::<c_void>() };
         } else if !raw_ptr.is_null() {
             // SAFETY: `raw_ptr` was allocated by `host_alloc_bytes`.
-            unsafe { host_free_ptr(raw_ptr.cast::<c_void>()) };
+            unsafe { host_free_ptr(raw_ptr) };
         }
         // SAFETY: caller guarantees `ncells_out` is writable.
         unsafe { *ncells_out = res.ncells as u32 };

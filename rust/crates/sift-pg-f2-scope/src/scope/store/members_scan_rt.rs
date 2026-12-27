@@ -6,7 +6,7 @@ pub(crate) use super::pg_host::{
     sift_pg_mc_gran_spans, sift_pg_mc_key_plan, sift_pg_mc_skip_open, sift_pg_mc_skip_probe,
     sift_pg_mc_spans_release, sift_pg_mc_zone_verdict,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
@@ -71,12 +71,11 @@ pub(crate) unsafe fn member_mask_probe_rust(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let store = unsafe { &*p.store.cast::<CF2Store>() };
+    let (sc, store) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>()) };
     let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast::<c_void>();
     let mem = sc.mem;
     let cx = sift_host_current_mcxt().cast::<c_void>();
-    let mut batch: *mut c_void = ptr::null_mut();
+    let mut batch = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_mcxt_create(
             cx,
@@ -104,7 +103,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
             ..unsafe { core::mem::zeroed() }
         }; SIFT_SCOPE_MEMBERS_BATCH];
         for i in 0..chunk {
-            let mut ptr_s: *const c_char = ptr::null();
+            let mut ptr_s = ptr::null();
             let mut slen = 0u32;
             status = unsafe {
                 sift_rs_f2b_mem_bytes(mem.cast(), *members.add(at + i), &mut slen, &mut ptr_s, err)
@@ -177,8 +176,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
     out: *mut SiftScopeCubeAccC,
 ) {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let store = unsafe { &*p.store.cast::<CF2Store>() };
+    let (sc, store) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>()) };
     let mem = sc.mem;
     let out_cx = sift_host_current_mcxt().cast::<c_void>();
     if !mem.is_null() {
@@ -230,7 +228,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
     let mut keys_buf = [0u64; 227];
     let mut plan_buf = [0u64; 171];
     let mut kp_ok = false;
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     unsafe {
         pg_rs_call(p.rel, |eb| {
             crate::try_status!(sift_pg_mcxt_create(
@@ -382,7 +380,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                         continue;
                                     }
                                 }
-                                let mut gn: *const u16 = ptr::null();
+                                let mut gn = ptr::null();
                                 let ngn =
                                     unsafe { sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gn) };
                                 let mut gcx: *mut c_void = ptr::null_mut();

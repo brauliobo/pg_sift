@@ -360,13 +360,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
 ) -> SiftStatus {
     let _res: bool = (|| -> bool {
         // SAFETY: `o`, `cd_ptr`, `gran_ptr`, `cell_cap` are valid.
-        let offer = unsafe { &*o };
         // SAFETY: `cd_ptr` is valid.
-        let cd = unsafe { &*cd_ptr };
         // SAFETY: `gran_ptr` is valid.
-        let gran = unsafe { &mut *gran_ptr };
         // SAFETY: `cell_cap` is valid.
-        let cap = unsafe { &mut *cell_cap };
+        let (offer, cd, gran, cap) = unsafe { (&*o, &*cd_ptr, &mut *gran_ptr, &mut *cell_cap) };
         // SAFETY: reads `o->part->hdr.ncols`.
         let ncols = unsafe { sift_r3_pg_live_elem_part_ncols(o) }.max(0) as usize;
         let per_fact = (cd.flags & SIFT_PCUBE_PER_FACT) != 0;

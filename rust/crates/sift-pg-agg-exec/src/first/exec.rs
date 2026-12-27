@@ -138,7 +138,7 @@ unsafe fn pass_new(
             err,
         );
         if !st.is_ok() {
-            sift_host_free(p_ptr.cast());
+            sift_host_free(p_ptr);
             return st;
         }
         f.st.passes += 1;
@@ -151,7 +151,7 @@ unsafe fn pass_free(p: *mut FirstPass) {
     // SAFETY: destroys pass sort/context and frees `p`.
     unsafe {
         sift_r3_first_pass_free_pg((*p).cx, (*p).sort);
-        sift_host_free(p.cast());
+        sift_host_free(p);
     }
 }
 
@@ -189,7 +189,7 @@ unsafe fn tab_grow(p: &mut FirstPass, err: *mut SiftErrBuf) -> SiftStatus {
             }
         }
         if !p.tab.is_null() {
-            sift_host_free(p.tab.cast());
+            sift_host_free(p.tab);
         }
         p.tab = n;
         p.cap = ncap;
@@ -538,9 +538,9 @@ pub unsafe fn sift_agg_first_free(f_ptr: *mut CSiftAggFirst) {
             sift_r3_first_tstore_end((*f.pending.add(i)).rows);
         }
         if !f.pending.is_null() {
-            sift_host_free(f.pending.cast());
+            sift_host_free(f.pending);
         }
         sift_r3_first_free_pg(f.pg_state);
-        sift_host_free(f_ptr.cast());
+        sift_host_free(f_ptr);
     }
 }

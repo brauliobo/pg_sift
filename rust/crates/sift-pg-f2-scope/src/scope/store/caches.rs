@@ -422,8 +422,8 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
 
     let mut named = true;
     if !miss.is_empty() {
-        let mut h_tids: *mut u64 = ptr::null_mut();
-        let mut h_grans: *mut u32 = ptr::null_mut();
+        let mut h_tids = ptr::null_mut();
+        let mut h_grans = ptr::null_mut();
         let mut nhits = 0u32;
         let mut resolved = false;
         let mut eb = SiftErrBuf::zeroed();
@@ -466,8 +466,8 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                 }
                 // SAFETY: `h_tids` and `h_grans` came from PG `palloc`.
                 unsafe {
-                    super::host_pfree(h_tids.cast());
-                    super::host_pfree(h_grans.cast());
+                    super::host_pfree(h_tids);
+                    super::host_pfree(h_grans);
                 }
             }
             hits.sort_unstable();

@@ -497,11 +497,15 @@ pub unsafe fn sift_f2_key_partitions(
 /// `d` points to `SiftPartDesc`; `k` points to `CF2KeyRange`.
 pub unsafe fn sift_f2_key_range_meets(d: *const c_void, k: *const CF2KeyRange) -> bool {
     // SAFETY: `k` is readable; `d.key_lo` @80, `d.key_hi` @120.
-    let kr = unsafe { &*k };
     // SAFETY: `SiftPartDesc.key_lo` @80.
-    let d_lo = unsafe { slice::from_raw_parts(d.cast::<u8>().add(80), SIFT_BOUND_BYTES) };
     // SAFETY: `SiftPartDesc.key_hi` @120.
-    let d_hi = unsafe { slice::from_raw_parts(d.cast::<u8>().add(120), SIFT_BOUND_BYTES) };
+    let (kr, d_lo, d_hi) = unsafe {
+        (
+            &*k,
+            slice::from_raw_parts(d.cast::<u8>().add(80), SIFT_BOUND_BYTES),
+            slice::from_raw_parts(d.cast::<u8>().add(120), SIFT_BOUND_BYTES),
+        )
+    };
     !(kr.has_lo && d_hi < &kr.lo[..]) && !(kr.has_hi && d_lo >= &kr.hi[..])
 }
 
@@ -514,9 +518,13 @@ fn prefix_before(v: i64, flags: u32, key: &[u8]) -> bool {
 
 unsafe fn part_meets_list(d: *const c_void, ks: &CF2KeySet) -> bool {
     // SAFETY: `ks.extra.in_vals` holds `ks.n_in_vals` elements.
-    let vals = unsafe { slice::from_raw_parts(ks.extra.in_vals, ks.n_in_vals as usize) };
     // SAFETY: `SiftPartDesc.key_lo` @80, `key_hi` @120.
-    let d_lo = unsafe { slice::from_raw_parts(d.cast::<u8>().add(80), SIFT_BOUND_BYTES) };
+    let (vals, d_lo) = unsafe {
+        (
+            slice::from_raw_parts(ks.extra.in_vals, ks.n_in_vals as usize),
+            slice::from_raw_parts(d.cast::<u8>().add(80), SIFT_BOUND_BYTES),
+        )
+    };
     // SAFETY: `SiftPartDesc.key_hi` @120.
     let d_hi = unsafe { slice::from_raw_parts(d.cast::<u8>().add(120), SIFT_BOUND_BYTES) };
     let lo = vals.partition_point(|&v| prefix_before(v, ks.flags, d_lo));

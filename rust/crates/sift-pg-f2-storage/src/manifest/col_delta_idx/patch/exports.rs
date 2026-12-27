@@ -5,81 +5,35 @@ use super::*;
 pub(super) unsafe fn walk_group_collect_leaves(
     patch: &CSiftColDeltaPatch,
     parent: *const i16,
-    ncols: usize,
     seen: &mut [bool],
     out: &mut [c_int],
     n: &mut usize,
-) {
-    let mut cur = patch.val_bits as usize as *const u8;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let end = unsafe { cur.add(patch.vlen as usize) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if unsafe { end.offset_from(cur) } < 2 {
-        return;
-    }
-    let mut nb = [0u8; 2];
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        ptr::copy_nonoverlapping(cur, nb.as_mut_ptr(), 2);
-        cur = cur.add(2);
-    }
-    let nleaves = u16::from_ne_bytes(nb);
-    for _ in 0..nleaves {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { end.offset_from(cur) } < 8 {
-            return;
+) -> Result<(), SiftError> {
+    let payload = unsafe { group_payload(patch) };
+    let parents = unsafe { sift_pg_base::guard::opt_slice(parent, seen.len()) };
+    let mut note = |index: usize| {
+        if let Some(hit) = seen.get_mut(index)
+            && !*hit
+            && let Some(slot) = out.get_mut(*n)
+        {
+            *hit = true;
+            *slot = index as c_int;
+            *n += 1;
         }
-        let mut lb = [0u8; 2];
-        let mut cb = [0u8; 4];
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::copy_nonoverlapping(cur, lb.as_mut_ptr(), 2) };
-        let leaf_idx = u16::from_ne_bytes(lb) as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let kind = u32::from(unsafe { *cur.add(2) });
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let is_elem = unsafe { *cur.add(3) } != 0;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::copy_nonoverlapping(cur.add(4), cb.as_mut_ptr(), 4);
-            cur = cur.add(8);
-        }
-        let count = u32::from_ne_bytes(cb);
-        let mut note = || {
-            if leaf_idx < ncols {
-                if !seen[leaf_idx] && *n < out.len() {
-                    seen[leaf_idx] = true;
-                    out[*n] = leaf_idx as c_int;
-                    *n += 1;
-                }
-                if is_elem && !parent.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let pcol = unsafe { *parent.add(leaf_idx) };
-                    if pcol >= 0 && (pcol as usize) < ncols {
-                        let pi = pcol as usize;
-                        if !seen[pi] && *n < out.len() {
-                            seen[pi] = true;
-                            out[*n] = pcol as c_int;
-                            *n += 1;
-                        }
-                    }
-                }
-            }
-        };
-        if is_elem && count == 0 {
-            note();
-            continue;
-        }
-        for j in 0..count {
-            let mut cell = CSiftCell::default();
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            if !unsafe { sift_cdi_decode_group_cell(&mut cur, end, kind, &mut cell) } {
-                return;
-            }
-            if j == 0 {
-                note();
+    };
+    walk_group(payload, |leaf, _, is_elem, j, _, _| {
+        if j == 0 {
+            let index = usize::from(leaf);
+            note(index);
+            if is_elem
+                && let Some(&p) = parents.get(index)
+                && p >= 0
+            {
+                note(p as usize);
             }
         }
-    }
+        Ok(())
+    })
 }
 
 unsafe fn for_each_gran_patch(
@@ -133,9 +87,7 @@ pub(crate) unsafe extern "C" fn sift_cdi_gran_group_leaves(
             if seen.is_empty() {
                 seen.resize(nc, false);
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            walk_group_collect_leaves(pr, parent, nc, &mut seen, out_slice, &mut n);
-            Ok(())
+            walk_group_collect_leaves(pr, parent, &mut seen, out_slice, &mut n)
         })
     };
     n as c_int
@@ -289,14 +241,7 @@ pub(super) unsafe fn pruned_leaf_excs(
                 let mut gseen = vec![false; ncols];
                 let mut gleaves = vec![0i32; ncols];
                 let mut ng = 0usize;
-                walk_group_collect_leaves(
-                    pr,
-                    ptr::null(),
-                    ncols,
-                    &mut gseen,
-                    &mut gleaves,
-                    &mut ng,
-                );
+                walk_group_collect_leaves(pr, ptr::null(), &mut gseen, &mut gleaves, &mut ng)?;
                 for &lf in &gleaves[..ng] {
                     if lf >= 0 && (lf as usize) < ncols && pruned_leaf[lf as usize] {
                         seen[lf as usize] = true;

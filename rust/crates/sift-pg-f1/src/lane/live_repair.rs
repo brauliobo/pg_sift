@@ -299,9 +299,8 @@ pub unsafe fn sift_rs_f1_live_audit(
     a_out: *mut CSiftLiveAudit,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `l` is valid.
-    let lv = unsafe { &*l };
     // SAFETY: `units` holds `nunits` elements.
-    let us = unsafe { opt_slice(units, nunits as usize) };
+    let (lv, us) = unsafe { (&*l, opt_slice(units, nunits as usize)) };
     let w = run_live_walk(lv, us)?;
     // SAFETY: `a_out` is writable.
     unsafe { *a_out = w.audit };
@@ -318,9 +317,8 @@ pub unsafe fn sift_rs_f1_live_repair(
 ) -> Result<(), sift_host::SiftError> {
     {
         // SAFETY: `l` is valid.
-        let lv = unsafe { &*l };
         // SAFETY: `units` holds `nunits` elements.
-        let us = unsafe { opt_slice(units, nunits as usize) };
+        let (lv, us) = unsafe { (&*l, opt_slice(units, nunits as usize)) };
         let mut w = run_live_walk(lv, us)?;
         let s = live_start(lv.nsb) as u64;
         for i in 0..lv.npages {

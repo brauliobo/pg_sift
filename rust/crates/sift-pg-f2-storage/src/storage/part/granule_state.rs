@@ -335,7 +335,7 @@ pub unsafe fn sift_rs_granule_state_read(
         return Ok(());
     }
     f2d_phase_visit(21);
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: SIFT_HOST_TRY-guarded section read.
         unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_GRANULE_STATE, output, &mut raw, eb) }

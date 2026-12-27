@@ -145,7 +145,7 @@ unsafe fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
                 // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
                 unsafe { s.keys.add(s.kpos as usize) }
             };
-            let mut tids: *mut u64 = ptr::null_mut();
+            let mut tids = ptr::null_mut();
             let mut n = 0u32;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_tids_impl`, `null`.
             let found = unsafe {
@@ -171,7 +171,7 @@ unsafe fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
             s.kchunk = (s.kchunk * 4).min(SIFT_CPOINT_CHUNK_LAST);
             if !s.buf.is_null() {
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
-                unsafe { host_free(s.buf.cast()) };
+                unsafe { host_free(s.buf) };
             }
             s.buf = tids;
             s.nbuf = n;
@@ -366,9 +366,13 @@ pub unsafe fn sift_rs_cseg_point_stream_open_places(
         return Ok(());
     }
     // SAFETY: `pl_arr.add` is valid and properly aligned per caller contract.
-    let pl = unsafe { &*pl_arr.add(col as usize) };
     // SAFETY: `seg` is valid and non-null per caller contract.
-    let last = unsafe { &*(*seg).sbdir.add(((*seg).nsb - 1) as usize) };
+    let (pl, last) = unsafe {
+        (
+            &*pl_arr.add(col as usize),
+            &*(*seg).sbdir.add(((*seg).nsb - 1) as usize),
+        )
+    };
     let seg_rows = last.rank_base + u64::from(last.nrows);
     if pl.nslots == 0 || !pl.tids || seg_rows > SIFT_CPOINT_CHUNK_ROWS {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
@@ -575,7 +579,7 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
         }
         if !a.t.is_null() {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
-            unsafe { host_free(a.t.cast()) };
+            unsafe { host_free(a.t) };
         }
         i = j;
     }

@@ -297,7 +297,7 @@ pub(crate) fn alloc_tracking_slot(err: *mut SiftErrBuf) -> Result<*mut c_void, S
             s.track_header = hdr;
         });
     }
-    let mut ptr: *mut c_void = core::ptr::null_mut();
+    let mut ptr = core::ptr::null_mut();
     // SAFETY: allocates zeroed slot from `track_cx` inside `SIFT_HOST_TRY`.
     check_status(unsafe { sift_r3_host_cache_slab_alloc(track_cx, size, &mut ptr, err) })?;
     CACHE.with(|c| c.borrow_mut().live_slots += 1);

@@ -703,7 +703,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
                 );
                 return Ok(());
             }
-            let mut miss_reason: *const c_char = ptr::null();
+            let mut miss_reason = ptr::null();
             let mut miss_fixable = true;
             if !mr.bound
                 || mr.part_gen != part_gen

@@ -112,8 +112,8 @@ pub unsafe fn sift_mheap_free(h: *mut SiftMaxHeapC) {
     }
     // SAFETY: `h` is valid and its arrays were allocated in PG `MemoryContext`.
     unsafe {
-        pfree((*h).ord.cast::<c_void>());
-        pfree((*h).pos.cast::<c_void>());
+        pfree((*h).ord);
+        pfree((*h).pos);
     }
 }
 
@@ -311,7 +311,7 @@ pub unsafe fn sift_topk_release(h: *mut SiftTopKHeapC) {
     // SAFETY: `h` is valid; frees `hr.e` in PG `MemoryContext`.
     unsafe {
         let hr = &mut *h;
-        pfree(hr.e.cast::<c_void>());
+        pfree(hr.e);
         hr.e = ptr::null_mut();
         hr.n = 0;
         hr.cap = 0;

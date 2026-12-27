@@ -194,7 +194,7 @@ pub(crate) fn wbuf_open(
     filter: Option<SiftWbufPageFilter>,
     filter_arg: *mut c_void,
 ) -> Result<*mut RsPgWbufReader, SiftError> {
-    let mut page_raw: *mut c_void = ptr::null_mut();
+    let mut page_raw = ptr::null_mut();
     host_status!(pg_alloc, mcxt, BLCKSZ, false, false, &mut page_raw)?;
     let r_box = Box::new(RsPgWbufReader {
         st: WbufPageState {
@@ -217,7 +217,7 @@ pub(crate) fn wbuf_open(
     let init = host::lane_iter(
         mcxt,
         index,
-        (entry as *const SiftSegEntry).cast_mut().cast(),
+        core::ptr::from_ref(entry).cast_mut().cast(),
         r_ptr.cast(),
     );
     let init = match init {
@@ -246,7 +246,7 @@ pub(crate) unsafe fn wbuf_close(r: *mut RsPgWbufReader) {
         let lane_it = (*r).st.lane_it;
         let handle = (*r).drop_handle;
         rs_drop_handle_now(handle);
-        pg_pfree(page.cast());
+        pg_pfree(page);
         pg_pfree(lane_it);
     }
 }
@@ -403,7 +403,7 @@ pub(crate) fn wbuf_bulkdelete(
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
     let res = host::lane_delete(
         index,
-        (entry as *const SiftSegEntry).cast_mut().cast(),
+        core::ptr::from_ref(entry).cast_mut().cast(),
         unsafe { (*r).st.page.cast() },
         r.cast(),
         cb,
@@ -445,7 +445,7 @@ pub(crate) fn wbuf_verify(index: *mut HostRel, entry: &SiftSegEntry) -> Result<u
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
     let res = write_buffer_ops::verify_lane(
         index,
-        (entry as *const SiftSegEntry).cast_mut().cast(),
+        core::ptr::from_ref(entry).cast_mut().cast(),
         r.cast(),
         unsafe { (*r).st.hs as u64 },
     );

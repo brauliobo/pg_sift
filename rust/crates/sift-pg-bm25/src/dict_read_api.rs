@@ -141,7 +141,7 @@ pub unsafe fn sift_dict_iter(
     lolen: c_int,
     mcxt: *mut c_void,
 ) -> *mut CSiftDictIter {
-    let mut it: *mut CSiftDictIter = ptr::null_mut();
+    let mut it = ptr::null_mut();
     // SAFETY: delegates to status helper.
     unsafe { checked_call(|eb| dict_iter_open_status(d, lo, lolen, mcxt, &mut it, eb)) };
     it
@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_dict_iter_close(it: *mut CSiftDictIter) {
     // SAFETY: drops Rust iter and frees `it`.
     unsafe {
         rs_drop_handle_now((*it).drop_handle);
-        pg_pfree(it.cast());
+        pg_pfree(it);
     }
 }
 
@@ -281,12 +281,12 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
     arg: *mut c_void,
 ) {
     let mut eb = SiftErrBuf::zeroed();
-    let mut it: *mut CSiftDictIter = ptr::null_mut();
+    let mut it = ptr::null_mut();
     // SAFETY: opens iterator in `CurrentMemoryContext`.
     let st = unsafe { dict_iter_open_status(d, lo, lolen, pg_mcxt_current(), &mut it, &mut eb) };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
-    let mut term: *const c_char = ptr::null();
+    let mut term = ptr::null();
     let mut len: c_int = 0;
     let mut info = core::mem::MaybeUninit::<SiftTermInfo>::zeroed();
     let mut loop_st;
@@ -401,8 +401,8 @@ pub(crate) unsafe fn matcher_create_status(
         Ok(p) => p,
         Err(st) => return st,
     };
-    let mut raw_pfx: *const c_char = ptr::null();
-    let mut owned_pfx: *mut c_char = ptr::null_mut();
+    let mut raw_pfx = ptr::null();
+    let mut owned_pfx = ptr::null_mut();
     let mut raw_len: c_int = 0;
     // SAFETY: extracts fuzzy/regex prefix via host helper and creates `RsTermMatcher`.
     unsafe {
@@ -432,7 +432,7 @@ pub(crate) unsafe fn matcher_create_status(
             )
         });
         if !owned_pfx.is_null() {
-            pg_pfree(owned_pfx.cast());
+            pg_pfree(owned_pfx);
         }
         if st2 != SiftStatus::Ok {
             return st2;
@@ -478,7 +478,7 @@ pub(crate) unsafe extern "C" fn sift_matcher_skip(
     next: *mut *const c_char,
     nextlen: *mut c_int,
 ) -> bool {
-    let mut stripped: *const c_char = ptr::null();
+    let mut stripped = ptr::null();
     let mut slen: c_int = 0;
     // SAFETY: strips field byte and checks dead prefix directly in Rust.
     unsafe {
@@ -499,7 +499,7 @@ pub(crate) unsafe extern "C" fn sift_matcher_match(
     term: *const c_char,
     len: c_int,
 ) -> bool {
-    let mut stripped: *const c_char = ptr::null();
+    let mut stripped = ptr::null();
     let mut slen: c_int = 0;
     // SAFETY: strips field byte and matches leaf directly in Rust.
     unsafe {
@@ -540,7 +540,7 @@ unsafe extern "C" fn fst_match_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ctx = arg.cast::<FstScanCtx>();
-    let mut stripped: *const c_char = ptr::null();
+    let mut stripped = ptr::null();
     let mut slen: c_int = 0;
     // SAFETY: strips field byte and checks leaf match without longjmp.
     unsafe {
@@ -675,8 +675,8 @@ pub(crate) unsafe extern "C" fn sift_dict_scan_matcher(
             }
         }
     }
-    let mut lo: *const c_char = ptr::null();
-    let mut hi: *const c_char = ptr::null();
+    let mut lo = ptr::null();
+    let mut hi = ptr::null();
     let mut lolen: c_int = 0;
     let mut hilen: c_int = 0;
     let mut fc = FallbackCtx { m, visit, arg };

@@ -111,7 +111,7 @@ pub(crate) fn sb_pad8(s: &mut CStringInfoData) -> Result<(), SiftError> {
 pub(crate) fn sb_free(s: &mut CStringInfoData) {
     if !s.data.is_null() {
         // SAFETY: `s.data` was allocated by `sift_sb_init`.
-        unsafe { scope_free(s.data.cast()) };
+        unsafe { scope_free(s.data) };
         s.data = ptr::null_mut();
     }
 }
@@ -160,7 +160,7 @@ pub(crate) fn cc_encode_to_sb(
     pol: &SiftCcPolicy,
     info: Option<&mut CCcInfo>,
 ) -> Result<(), SiftError> {
-    let mut ptr_out: *mut u8 = ptr::null_mut();
+    let mut ptr_out = ptr::null_mut();
     let mut len_out: usize = 0;
     let mut cap_out: usize = 0;
     let mut eb = SiftErrBuf::zeroed();
@@ -233,7 +233,7 @@ pub(crate) unsafe fn pack_nonnull_col<T: Copy>(
         if isnull.is_null() || !unsafe { *isnull.add(i) } {
             if k >= nn as usize {
                 // SAFETY: `vals` was allocated by `scope_alloc_t`.
-                unsafe { scope_free(vals.cast()) };
+                unsafe { scope_free(vals) };
                 return Err(invalid_err(
                     "a column holds as many values as the rows it says have one",
                 ));
@@ -329,7 +329,7 @@ fn put_flags_bitmap(
         Ok(())
     })();
     // SAFETY: `bm` was allocated by `scope_alloc`.
-    unsafe { scope_free(bm.cast()) };
+    unsafe { scope_free(bm) };
     r
 }
 
@@ -375,7 +375,7 @@ fn put_packed_kinds(
     }
     let r = put_cc_ints_impl(s, kinds, n, opt);
     // SAFETY: `kinds` was allocated by `scope_alloc_t`.
-    unsafe { scope_free(kinds.cast()) };
+    unsafe { scope_free(kinds) };
     r.map(|_| ())
 }
 
@@ -440,7 +440,7 @@ fn put_exceptions(
             let r2 = (|| {
                 sb_append_raw(
                     s,
-                    (&h as *const CExcHeader).cast::<u8>(),
+                    (&raw const h).cast::<u8>(),
                     core::mem::size_of::<CExcHeader>(),
                 )?;
                 sb_append_raw(s, kinds.data.cast::<u8>(), kinds.len as usize)?;
@@ -453,7 +453,7 @@ fn put_exceptions(
     }
     sb_append_raw(
         s,
-        (&h as *const CExcHeader).cast::<u8>(),
+        (&raw const h).cast::<u8>(),
         core::mem::size_of::<CExcHeader>(),
     )?;
     if (h.flags & 1) != 0 {
@@ -480,7 +480,7 @@ fn put_exceptions(
             };
             sb_append_raw(
                 s,
-                (&e as *const CVariantExcEntry).cast::<u8>(),
+                (&raw const e).cast::<u8>(),
                 core::mem::size_of::<CVariantExcEntry>(),
             )?;
             off += xp_len(col, i);
@@ -494,7 +494,7 @@ fn put_exceptions(
     };
     sb_append_raw(
         s,
-        (&sentinel as *const CVariantExcEntry).cast::<u8>(),
+        (&raw const sentinel).cast::<u8>(),
         core::mem::size_of::<CVariantExcEntry>(),
     )?;
     for i in 0..n as usize {
@@ -532,7 +532,7 @@ fn put_bits(s: &mut CStringInfoData, vals: *const i64, nn: c_int) -> Result<(), 
     }
     let r = put_flags_bitmap(s, flags, nn, false, true);
     // SAFETY: `flags` was allocated by `scope_alloc`.
-    unsafe { scope_free(flags.cast()) };
+    unsafe { scope_free(flags) };
     r
 }
 
@@ -625,7 +625,7 @@ pub(crate) fn chunk_put_int_impl(
                 Ok(())
             })();
             // SAFETY: `boff` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(boff.cast()) };
+            unsafe { scope_free(boff) };
             r2?;
         } else if min_v == max_v {
             sb_append(s, &min_v.to_ne_bytes())?;
@@ -646,12 +646,7 @@ pub(crate) fn chunk_put_int_impl(
                 let mut framed = sb_zeroed();
                 sb_init(&mut framed)?;
                 let st_res = unsafe {
-                    sift_rs_frames_put(
-                        &mut framed,
-                        nn,
-                        put_int_frame_cb,
-                        (&mut arg as *mut IntFrameArg).cast(),
-                    )
+                    sift_rs_frames_put(&mut framed, nn, put_int_frame_cb, (&raw mut arg).cast())
                 };
                 let fr = if let Err(e) = st_res {
                     Err(e)
@@ -676,6 +671,6 @@ pub(crate) fn chunk_put_int_impl(
         Ok(())
     })();
     // SAFETY: `vals` was allocated by `scope_alloc_t`.
-    unsafe { scope_free(vals.cast()) };
+    unsafe { scope_free(vals) };
     res
 }

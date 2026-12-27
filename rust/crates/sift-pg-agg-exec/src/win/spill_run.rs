@@ -606,7 +606,7 @@ unsafe fn next_payload(
         let vals: *mut u64 = u64_p(tsf[0]);
         let nulls: *mut bool = u64_p(tsf[1]);
         if (*sp).raw_keys {
-            let mut row: *const u8 = ptr::null();
+            let mut row = ptr::null();
             let mut len = 0u32;
             let ts = (*sp).ts;
             if !c_try(|| sift_bsort_next_raw(ts.cast(), &raw mut row, &raw mut len))? {

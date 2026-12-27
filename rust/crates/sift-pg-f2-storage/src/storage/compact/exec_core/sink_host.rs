@@ -236,7 +236,7 @@ impl SinkHost for PgCompact<'_> {
             }
             if adopt_dicts && self.job.adopt.is_null() && self.job.adopt_cx.is_null() {
                 let (ad, acx) = pg_try(move || {
-                    let mut acx_raw: *mut c_void = ptr::null_mut();
+                    let mut acx_raw = ptr::null_mut();
                     let ad = sift_compact_adopt_part_dicts(
                         rel,
                         (&raw const pending).cast(),

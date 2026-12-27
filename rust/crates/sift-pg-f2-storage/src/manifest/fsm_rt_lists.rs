@@ -52,7 +52,7 @@ pub(crate) unsafe fn push_class_in_inner(
     let rel = c.rel;
     let m = unsafe { fsm_meta_mut(root) };
     let head = m.class_head[cls as usize];
-    let mut page: *mut u8 = ptr::null_mut();
+    let mut page = ptr::null_mut();
     if head != INVALID_BLOCK_NUMBER {
         page = unsafe { xlog_registered(x, head) };
         if page.is_null() {

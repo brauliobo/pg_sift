@@ -511,7 +511,7 @@ unsafe fn iter_box_close(arg: *mut F2aIterBox, close: unsafe extern "C" fn(*mut 
     // SAFETY: closes Rust state and frees PG-allocated `F2aIterBox`.
     unsafe {
         close((*b).rs_state);
-        crate::f2::cube::pfree(b.cast());
+        crate::f2::cube::pfree(b);
     }
 }
 

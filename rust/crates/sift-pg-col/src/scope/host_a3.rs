@@ -323,8 +323,7 @@ pub(super) unsafe fn init_scope_leaf(
     crate::try_status!(unsafe { access::sift_cm_index_column(idx.cast(), &mut ic_res, eb) });
     let fk = ic_res as i16;
     if fk == 0 {
-        let kn = unsafe { cstr_lossy(sv.key_name) };
-        let fks = unsafe { cstr_lossy(sv.fk) };
+        let (kn, fks) = unsafe { (cstr_lossy(sv.key_name), cstr_lossy(sv.fk)) };
         return unsafe {
             raise(
                 5,
@@ -462,10 +461,14 @@ pub(super) unsafe fn check_dup_hop_err(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sv = unsafe { read_spec(arg_spec, arg_hop) };
-    let kn = unsafe { cstr_lossy(sv.key_name) };
-    let rn = unsafe { cstr_lossy(sv.name) };
-    let ra = unsafe { cstr_lossy(sv.a) };
-    let rb = unsafe { cstr_lossy(sv.b) };
+    let (kn, rn, ra, rb) = unsafe {
+        (
+            cstr_lossy(sv.key_name),
+            cstr_lossy(sv.name),
+            cstr_lossy(sv.a),
+            cstr_lossy(sv.b),
+        )
+    };
     unsafe {
         raise(
             2,

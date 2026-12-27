@@ -73,7 +73,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
     // SAFETY: gets section view of `wr.data`.
     unsafe { sift_f2a_scpool_section(wr.data.as_ptr().cast::<c_void>(), &mut dsec) };
 
-    let mut rdep_buf: *mut c_void = ptr::null_mut();
+    let mut rdep_buf = ptr::null_mut();
     let mut rdep_len = 0u64;
     if wr.nparts > 1 && wr.nblocks > 0 {
         // SAFETY: builds optional reverse-dependency directory via C helper.
@@ -207,8 +207,8 @@ pub unsafe fn sift_rs_f2a_mpost_mw_close(
     let st = unsafe { sift_f2a_scpool_close(wr.data.as_mut_ptr().cast::<c_void>(), false, err) };
     // SAFETY: frees parts and blocks arrays.
     unsafe {
-        pfree(wr.parts.cast::<c_void>());
-        pfree(wr.blocks.cast::<c_void>());
+        pfree(wr.parts);
+        pfree(wr.blocks);
     }
     st
 }
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     let nrecs = sorted.len / rsz;
 
     let mut out_limit = 0u64;
-    let mut out_shared: *mut SiftScopePoolBudgetC = ptr::null_mut();
+    let mut out_shared = ptr::null_mut();
     // SAFETY: reads `out_pool->limit` and `out_pool->shared`.
     unsafe { sift_f2a_scpool_meta(out_pool.cast(), &mut out_limit, &mut out_shared) };
     let budget = if !ar.budget.is_null() {
@@ -544,7 +544,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
             }
         }
         // SAFETY: frees `pl.spans`.
-        unsafe { pfree(pl.spans.cast::<c_void>()) };
+        unsafe { pfree(pl.spans) };
         if !status.is_ok() {
             break;
         }
@@ -599,8 +599,8 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
     out_sec: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut sparts: *mut SiftScopePartMapEntryC = ptr::null_mut();
-    let mut sowners: *mut u64 = ptr::null_mut();
+    let mut sparts = ptr::null_mut();
+    let mut sowners = ptr::null_mut();
     let mut snparts = 0u32;
     let mut has_src = false;
     // SAFETY: collects parts/owners from `SiftScopePartSource` if non-empty.
@@ -625,8 +625,8 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
         unsafe { sift_rs_f2a_mpost_finish(a, sparts, sowners, snparts, out_pool, out_sec, err) };
     // SAFETY: frees temporary buffers.
     unsafe {
-        pfree(sowners.cast::<c_void>());
-        pfree(sparts.cast::<c_void>());
+        pfree(sowners);
+        pfree(sparts);
     }
     st
 }

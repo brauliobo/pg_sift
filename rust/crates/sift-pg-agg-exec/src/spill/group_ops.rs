@@ -533,7 +533,7 @@ pub unsafe extern "C" fn sift_rs_group_spill_open(
                 }
                 let spill = (*set).spill;
                 if !spill.is_null() {
-                    let mut it: *mut c_void = ptr::null_mut();
+                    let mut it = ptr::null_mut();
                     crate::try_status!(sift_r3_sp_gspill_iter_begin(
                         spill,
                         iter_budget,

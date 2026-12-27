@@ -109,7 +109,7 @@ fn pg_ereport(lvl: u32, msg: *const c_char, detail: *const c_char, hint: *const 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
     pg_call_res(index, || {
-        let mut a = pg_leaf!(Cf2Options; p0: index.cast());
+        let mut a = pg_leaf!(Cf2Options; p0: index);
         unsafe { a.try_call() }?;
         Ok(SiftF2Choices {
             key_order: a.b0,
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut
     sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
     if (unsafe { cf2_rel_flags(heap) }.n0 & 256) == 0 {
         pg_call_res(index, || {
-            let mut a = pg_leaf!(Cf2ScopeCount; p0: index.cast());
+            let mut a = pg_leaf!(Cf2ScopeCount; p0: index);
             unsafe { a.try_call() }?;
             let idx = [
                 PROGRESS_CREATEIDX_PARTITIONS_TOTAL,
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut
 pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index: *mut HostRel) {
     if (unsafe { cf2_rel_flags(heap) }.n0 & 256) == 0 {
         pg_call_res(index, || {
-            let mut a = pg_leaf!(Cf2ScopeCount; p0: index.cast());
+            let mut a = pg_leaf!(Cf2ScopeCount; p0: index);
             unsafe { a.try_call() }?;
             unsafe {
                 pgstat_progress_update_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, i64::from(a.n0))
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index:
 
 unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftError> {
     let mut c = SiftF2Census::default();
-    let mut ma = pg_leaf!(Cf2Allocset; p0: c"sift f2 census".as_ptr().cast_mut().cast());
+    let mut ma = pg_leaf!(Cf2Allocset; p0: c"sift f2 census".as_ptr().cast_mut());
     unsafe { ma.try_call() }?;
     let old = ma.p1;
     let cx = ma.p2;
@@ -245,7 +245,7 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
             .unwrap_or_default();
             if deep {
                 for (p, pd) in parts.iter().enumerate() {
-                    let mut pa = pg_leaf!(Cf2OpenDesc; p0: rel.cast());
+                    let mut pa = pg_leaf!(Cf2OpenDesc; p0: rel);
                     pa.p1 = (pd as *const sift_f2_manifest::wire::SiftPartDesc)
                         .cast_mut()
                         .cast();
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
         }
         if client {
             let _ = sift_f2_ux_choices(chosen.as_mut_ptr(), chosen.len(), &choices);
-            let mut qa = pg_leaf!(Cf2QualifiedName; p0: index.cast());
+            let mut qa = pg_leaf!(Cf2QualifiedName; p0: index);
             qa.try_call()?;
             let qname = core::ffi::CStr::from_ptr(qa.p1.cast()).to_string_lossy();
             let detail = if chose {
@@ -410,7 +410,7 @@ unsafe fn index_facts(
 ) -> Result<SiftF2IndexFacts, SiftError> {
     let pages = rel_nblocks(t.index)?;
     let mut meta = SiftColMetaPageData::default();
-    let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta).cast(), p0: t.index.cast());
+    let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta), p0: t.index);
     unsafe { ma.try_call() }?;
     let high = meta.high_water;
     let irf = unsafe { cf2_rel_flags(t.index) };

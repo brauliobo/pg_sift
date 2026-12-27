@@ -6,9 +6,13 @@ pub(super) unsafe fn stride_rows(
     g: u32,
 ) -> *const CScopeRowsFull {
     let slot_idx = unsafe { s_ptr.offset_from((*p_ptr).s) as i32 };
-    let dec_slot = unsafe { parts_field::<i32>(p_ptr, OFF_PARTS_DEC_SLOT) };
-    let dec_g = unsafe { parts_field::<u32>(p_ptr, OFF_PARTS_DEC_G) };
-    let dec_rows = unsafe { parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_DEC_ROWS) };
+    let (dec_slot, dec_g, dec_rows) = unsafe {
+        (
+            parts_field::<i32>(p_ptr, OFF_PARTS_DEC_SLOT),
+            parts_field::<u32>(p_ptr, OFF_PARTS_DEC_G),
+            parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_DEC_ROWS),
+        )
+    };
     if unsafe { *dec_slot != slot_idx || *dec_g != g } {
         unsafe {
             with_reset_child_cx(p_ptr, OFF_PARTS_DCX2, c"sift scope stride granule", || {
@@ -111,7 +115,7 @@ unsafe extern "C" fn ent_scan_stride(
     let p_ptr = arg.cast::<CScopeParts>();
     let mut g = 0u32;
     let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let mut dead: *const u16 = ptr::null();
+    let mut dead = ptr::null();
     let nd = unsafe { sift_f2s_granule_excl(p_ptr, s, g, &mut dead) };
     let r = unsafe { &*stride_rows(p_ptr, s, g) };
     let mut n = 0u32;
@@ -154,7 +158,7 @@ unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrows: *mut u32
     let p_ptr = arg.cast::<CScopeParts>();
     let mut g = 0u32;
     let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let mut rows: *const u16 = ptr::null();
+    let mut rows = ptr::null();
     unsafe {
         *nrows = u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows)
             - sift_f2s_absorbed_count(p_ptr.cast(), s.cast(), g);
@@ -169,9 +173,13 @@ unsafe extern "C" fn ent_dead_rows(
     map: *mut *const c_void,
 ) {
     let p_ptr = arg.cast::<CScopeParts>();
-    let p = unsafe { &*p_ptr };
-    let dcx_slot = unsafe { parts_field::<*mut c_void>(p_ptr, OFF_PARTS_DCX) };
-    let dr_slot = unsafe { parts_field::<*mut *mut CScopeRowsFull>(p_ptr, OFF_PARTS_DEAD_ROWS) };
+    let (p, dcx_slot, dr_slot) = unsafe {
+        (
+            &*p_ptr,
+            parts_field::<*mut c_void>(p_ptr, OFF_PARTS_DCX),
+            parts_field::<*mut *mut CScopeRowsFull>(p_ptr, OFF_PARTS_DEAD_ROWS),
+        )
+    };
     if unsafe { (*dr_slot).is_null() } {
         let p_cx = unsafe { sift_pg_mcxt_of(p_ptr.cast()) };
         let last = unsafe { &*p.s.add((p.n - 1) as usize) };
@@ -205,7 +213,7 @@ unsafe extern "C" fn ent_dead_rows(
     if unsafe { (*entry).is_null() } {
         let mut g = 0u32;
         let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-        let mut ords: *const u16 = ptr::null();
+        let mut ords = ptr::null();
         let nd = unsafe { sift_f2s_granule_gone(p_ptr, s, g, &mut ords) };
         let few = nd * 8 < u32::from(unsafe { (*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows });
         let mut gcx: *mut c_void = ptr::null_mut();
@@ -232,7 +240,7 @@ unsafe extern "C" fn ent_dead_rows(
             );
             let _ = sift_pg_mcxt_switch(*dcx_slot);
             let sc = &*p.sc.cast::<CScopeCfgFull>();
-            let mut gathered: *mut SiftScopeRowsFullC = ptr::null_mut();
+            let mut gathered = ptr::null_mut();
             crate::pg_result(p.rel, || {
                 sift_rs_f2b_gather_dead_rows(
                     (&raw const all).cast(),
@@ -265,7 +273,7 @@ unsafe extern "C" fn ent_granule_rows(
     let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
     let mut g = 0u32;
     let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let mut ords: *const u16 = ptr::null();
+    let mut ords = ptr::null();
     let nd = unsafe { sift_f2s_granule_gone(p_ptr, s, g, &mut ords) };
     unsafe {
         with_reset_gcx(p_ptr, || {
@@ -377,7 +385,7 @@ unsafe extern "C" fn ent_scan_ring(
     let p_ptr = arg.cast::<CScopeParts>();
     let mut g = 0u32;
     let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let mut gone: *const u16 = ptr::null();
+    let mut gone = ptr::null();
     let ng = unsafe { sift_f2s_granule_excl(p_ptr, s, g, &mut gone) };
     unsafe {
         with_reset_gcx(p_ptr, || {

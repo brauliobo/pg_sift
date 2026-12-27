@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut dir: *mut c_void = ptr::null_mut();
+        let mut dir = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_read_full`.
         let meta: *const c_void = host_out(ptr::null(), |output, err| unsafe {
             sift_r3_dir_read_full(index, &mut dir, output, err)
@@ -249,7 +249,7 @@ pub(crate) fn with_switched_mcxt<T>(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(), SiftError> {
     with_switched_mcxt(c"sift_col scope floor", |cx| {
-        let mut dir: *mut c_void = ptr::null_mut();
+        let mut dir = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_read_full`.
         host_out(ptr::null(), |output, err| unsafe {
             sift_r3_dir_read_full(index, &mut dir, output, err)
@@ -349,13 +349,13 @@ pub unsafe fn sift_rs_scope_precheck(
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_switch`.
     let old = unsafe { sift_r3_mcxt_switch(cx) };
     let res = (|| -> Result<(), SiftError> {
-        let mut fill: *mut SiftScopeFillHeadC = ptr::null_mut();
+        let mut fill = ptr::null_mut();
         let sample_rows = (SCOPE_SAMPLE_RUNS as u64) * u64::from(SCOPE_SAMPLE_RUN_BLOCKS) * 200;
         {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_begin`.
             unsafe { sift_rs_scope_fill_begin(index, cx, sample_rows, &mut fill) }
         }?;
-        let mut snap: *mut c_void = ptr::null_mut();
+        let mut snap = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_open`.
         let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_r3_scope_sample_open(heap, &mut snap, output, err)

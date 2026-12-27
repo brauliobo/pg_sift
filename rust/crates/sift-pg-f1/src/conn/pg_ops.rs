@@ -19,7 +19,7 @@ use crate::core::SiftColBatchC;
 use crate::leaf::segment_callbacks::{maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range};
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
-use crate::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
+use crate::store::store_ops::dir_read_rs;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
@@ -175,8 +175,8 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
     unsafe { *n_out = n as c_int };
     for i in 0..n {
         // SAFETY: caller provides space for `n * 3` ScopeSrcC and `n * SIFT_SCOPE_JOURNALS` stamps.
-        let src0 = unsafe { srcs_out.add(i * 3) };
-        let stamp0 = unsafe { stamps_out.add(i * SIFT_SCOPE_JOURNALS) };
+        let (src0, stamp0) =
+            unsafe { (srcs_out.add(i * 3), stamps_out.add(i * SIFT_SCOPE_JOURNALS)) };
         let (st, s0) = unsafe {
             pg::raw::scope_relation(
                 index,
@@ -324,7 +324,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_begin(
 ) -> SiftStatus {
     // SAFETY: valid `ScopeSrcC` pointer.
     let s = unsafe { &*src };
-    let mut p: *mut SiftConnProbeC = ptr::null_mut();
+    let mut p = ptr::null_mut();
     crate::try_status!(unsafe {
         conn_probe_begin_on_rs(cx, s.rel.cast(), s.btree, by, snap, &mut p, err)
     });
@@ -492,7 +492,7 @@ pub(crate) unsafe fn sift_r3_dir_read_full(
     meta_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap: *mut CSiftDirSnapshot = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     let st = dir_read_rs(index, true, ptr::null(), &mut snap, err);
     if st == SiftStatus::Ok {
         // SAFETY: `meta` is at offset 0 of `CSiftDirSnapshot`.

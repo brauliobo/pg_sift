@@ -265,7 +265,7 @@ unsafe fn alloc_ppages_in_cx(
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut PPages), SiftStatus> {
     let parent_cx = sift_host_current_mcxt();
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     crate::check_status(unsafe {
         sift_pg_mcxt_create(parent_cx.cast(), name.as_ptr(), false, &mut cx, err)
     })?;
@@ -513,8 +513,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_attach_run(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let p = unsafe { &mut *p_ptr };
-    let r = unsafe { *ref_ptr };
+    let (p, r) = unsafe { (&mut *p_ptr, *ref_ptr) };
     Phase::PairAttach.visit();
     p.sref = r;
     if r.packed {
@@ -787,7 +786,7 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     crate::try_status!(unsafe {
         sift_pg_build_pairs_leads(heap, ix, sc.cast(), &mut leads, &mut _rt, err)
     });
-    let mut pm: *mut SiftScopePairMapC = ptr::null_mut();
+    let mut pm = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_v3_load_pairs(heap, ix.cast(), sc, snap, km, true, &mut pm, err)
     });

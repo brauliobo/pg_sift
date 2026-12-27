@@ -251,7 +251,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
             loop_res
         })();
         if !hits.hit.is_null() {
-            unsafe { sift_host_free(hits.hit.cast()) };
+            unsafe { sift_host_free(hits.hit) };
         }
         staged_res?;
         if c.found == 0 {

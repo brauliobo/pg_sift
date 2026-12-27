@@ -63,7 +63,7 @@ unsafe fn rs_cur_project(
             st.index,
             st.f.cast_mut(),
             st.rowcxt,
-            (tid as *const CItemPointerData).cast_mut(),
+            core::ptr::from_ref(tid).cast_mut(),
             st.values,
             st.isnull,
             st.cells.as_mut_ptr(),
@@ -303,8 +303,7 @@ unsafe extern "C" fn rs_cur_hit_cb(
     xmin: u32,
     cmin: u32,
 ) {
-    let st = unsafe { &mut *ctx.cast::<RsCurState>() };
-    let tid = unsafe { (*href).ctid };
+    let (st, tid) = unsafe { (&mut *ctx.cast::<RsCurState>(), (*href).ctid) };
     if let Err(e) = unsafe { rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) } {
         unsafe {
             crate::f2::storage::common::pg_rs_call(st.index, |eb| {

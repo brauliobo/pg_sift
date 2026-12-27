@@ -206,7 +206,7 @@ impl ProberState {
         F: FnMut(i64, i64, *mut SiftErrBuf) -> SiftStatus,
     {
         if self.cacheable {
-            let mut hit: *const i64 = ptr::null();
+            let mut hit = ptr::null();
             let mut nhit = 0u32;
             let mut pin: *mut SiftCachePin = ptr::null_mut();
             let mut got = false;
@@ -373,14 +373,14 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     out_io: &mut *mut ScopeSpool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ix: *mut HostRel = ptr::null_mut();
+    let mut ix = ptr::null_mut();
     let st = unsafe { sift_pg_w6b_index_open_share(btree, &mut ix, err) };
     if st != SiftStatus::Ok {
         return st;
     }
     let ta = unsafe { rel_attr_meta(rel, a_att) }.typid;
     let tb = unsafe { rel_attr_meta(rel, b_att) }.typid;
-    let mut ka_p1: *mut c_void = core::ptr::null_mut();
+    let mut ka_p1 = core::ptr::null_mut();
     let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(ix.cast(), &raw mut ka_p1) };
     let ind0 = unsafe { *ka_p1.cast::<i16>() };
     let indopt0 = unsafe { super::pg_reads::sift_f2s_pg_w5b_scan_pairs(0, ix.cast()) };
@@ -554,7 +554,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
             }
             let mut arr: *mut c_void = ptr::null_mut();
             if st == SiftStatus::Ok {
-                let mut aa_p2: *mut c_void = core::ptr::null_mut();
+                let mut aa_p2 = core::ptr::null_mut();
                 st = unsafe {
                     super::pg_storage::sift_f2s_pg_construct_array(
                         built as i64,

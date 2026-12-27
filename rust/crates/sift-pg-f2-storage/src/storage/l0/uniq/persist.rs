@@ -165,7 +165,7 @@ pub(crate) fn uniq_persist_load_impl(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
-        scope_free(copy.cast());
+        scope_free(copy);
     }
     Ok(false)
 }

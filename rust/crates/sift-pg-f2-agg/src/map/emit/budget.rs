@@ -126,7 +126,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
             }
             let mut need_live = false;
             let mut slot = 0u32;
-            let mut cubes_ptr: *const CSiftPreaggCubeDesc = ptr::null();
+            let mut cubes_ptr = ptr::null();
             let mut ncubes: c_int = 0;
             if !preopen_prep_rs(
                 m,

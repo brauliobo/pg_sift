@@ -10,8 +10,8 @@ use sift_f2_l0::scan_algo::{coalesce_prefetch_pages, sparse_pred_eval_order};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{
-    CColDef, CColPred, CGranuleDesc, CSecDirEntry, CVariantExcSummary, SEC_GRANULES, SEC_TID_INDEX,
-    SEC_VARIANT_EXC, SEC_ZONES, SIFT_PART_FLAG_INLINE_STREAM,
+    CGranuleDesc, CSecDirEntry, CVariantExcSummary, SEC_GRANULES, SEC_TID_INDEX, SEC_VARIANT_EXC,
+    SEC_ZONES, SIFT_PART_FLAG_INLINE_STREAM,
 };
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2Rel, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
@@ -85,7 +85,7 @@ unsafe fn point_zone(
             zs,
             off,
             size_of::<SiftZone>() as u64,
-            (out as *mut SiftZone).cast(),
+            core::ptr::from_mut(out).cast(),
             &mut eb,
         )
     };
@@ -494,8 +494,8 @@ pub(crate) unsafe fn sparse_part_scan_impl(
             let pset = unsafe { info.psets.cast::<crate::host::CSiftPredSet>().add(k) };
             let zv = unsafe {
                 sift_f2_zone_verdict(
-                    (col_def as *const CColDef).cast(),
-                    (p as *const CColPred).cast(),
+                    core::ptr::from_ref(col_def).cast(),
+                    core::ptr::from_ref(p).cast(),
                     &pred_z[i * np + k],
                     u32::from(gds[i].nrows),
                     false,
@@ -752,7 +752,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         let g = gids[i];
         let mask = unsafe { row_mask_for_granule(&info, s, g) };
         let tix_ptr = if has_tix[i] {
-            (&tix[i] as *const CTidIndexEntry).cast()
+            (&raw const tix[i]).cast()
         } else {
             ptr::null()
         };
@@ -813,7 +813,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
             };
             let mut gso = CScanOp {
                 s,
-                p0: (&offer as *const CSiftF2GranOffer).cast_mut().cast(),
+                p0: (&raw const offer).cast_mut().cast(),
                 ..Default::default()
             };
             pg_op(55, &mut gso)?;
@@ -860,7 +860,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                 rel,
                 part,
                 g,
-                p0: (&gds[i] as *const CGranuleDesc).cast_mut().cast(),
+                p0: (&raw const gds[i]).cast_mut().cast(),
                 lg: &raw mut lg,
                 ..Default::default()
             };

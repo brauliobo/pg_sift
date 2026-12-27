@@ -72,9 +72,8 @@ pub unsafe fn cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -> boo
         return false;
     }
     // SAFETY: caller guarantees valid `s` and `d`.
-    let sr = unsafe { &*s };
     // SAFETY: caller guarantees valid `d`.
-    let dr = unsafe { &*d };
+    let (sr, dr) = unsafe { (&*s, &*d) };
     if dr.kind != SIFT_COLK_SCALAR {
         return false;
     }

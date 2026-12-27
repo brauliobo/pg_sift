@@ -104,9 +104,13 @@ pub unsafe fn sift_rs_two_stream_build_rollup_dag(
     }
     let n = (narms as usize).min(32);
     // SAFETY: caller guarantees `key_masks` and `notnulls` hold `n` entries.
-    let km = unsafe { slice::from_raw_parts(key_masks, n) };
     // SAFETY: caller guarantees `notnulls` holds `n` entries.
-    let nn = unsafe { slice::from_raw_parts(notnulls, n) };
+    let (km, nn) = unsafe {
+        (
+            slice::from_raw_parts(key_masks, n),
+            slice::from_raw_parts(notnulls, n),
+        )
+    };
     let dag = build_rollup_dag(km, nn);
     // SAFETY: output buffers have at least `n` bytes and scalar pointers are writable.
     unsafe {
@@ -142,9 +146,13 @@ pub unsafe fn sift_rs_unnest_dict_scatter_keep(
         unsafe { slice::from_raw_parts(valid0, bwords) }
     });
     // SAFETY: caller guarantees `dict_keep` covers `dict_n + 1` bits.
-    let dk = unsafe { slice::from_raw_parts(dict_keep, dwords) };
     // SAFETY: caller guarantees `batch_keep` has `bwords` words.
-    let bk = unsafe { slice::from_raw_parts_mut(batch_keep, bwords) };
+    let (dk, bk) = unsafe {
+        (
+            slice::from_raw_parts(dict_keep, dwords),
+            slice::from_raw_parts_mut(batch_keep, bwords),
+        )
+    };
     dict_scatter_keep(cs, v0, dict_n, dk, elem_lo as usize, hi, bk);
 }
 
@@ -204,9 +212,13 @@ pub unsafe fn sift_rs_unnest_dict_resolve_todo(
         Some(unsafe { slice::from_raw_parts_mut(e0_valid, VEC_WORDS) })
     };
     // SAFETY: `seen` and `todo` have `dict_n + 1` entries.
-    let sn = unsafe { slice::from_raw_parts_mut(seen, dn) };
     // SAFETY: `todo` has at least `dict_n + 1` entries.
-    let td = unsafe { slice::from_raw_parts_mut(todo, dn) };
+    let (sn, td) = unsafe {
+        (
+            slice::from_raw_parts_mut(seen, dn),
+            slice::from_raw_parts_mut(todo, dn),
+        )
+    };
     let (ntodo, all_valid) = dict_resolve_todo(ei, cs, v0, dict_n, co, e0v, sn, td);
     *elem0_all_valid_out = all_valid;
     ntodo as u32
@@ -244,9 +256,13 @@ pub unsafe fn sift_rs_unnest_dict_gather_fixed(
         Some(unsafe { slice::from_raw_parts(dict_valid, dn.div_ceil(64)) })
     };
     // SAFETY: `codes_out` has `m` entries.
-    let co = unsafe { slice::from_raw_parts(codes_out, mu) };
     // SAFETY: `out_data` holds `m * width` bytes and `out_valid` holds `VEC_WORDS` words.
-    let od = unsafe { slice::from_raw_parts_mut(out_data, mu * width) };
+    let (co, od) = unsafe {
+        (
+            slice::from_raw_parts(codes_out, mu),
+            slice::from_raw_parts_mut(out_data, mu * width),
+        )
+    };
     // SAFETY: `out_valid` holds `VEC_WORDS` words.
     let ov = unsafe { &mut *out_valid.cast::<[u64; VEC_WORDS]>() };
     gather_dict_fixed(dd, dv, co, width, od, ov)

@@ -502,8 +502,7 @@ pub(crate) unsafe fn sift_agg_unnest_cardinality_input(
     c: *const crate::abi::src::SiftAggInColC,
 ) -> bool {
     use sift_abi::pg::INT4OID;
-    let er = unsafe { &*e };
-    let cr = unsafe { &*c };
+    let (er, cr) = unsafe { (&*e, &*c) };
     er.r#fn == ELEM_UNNEST
         && er.group_leaf >= 0
         && cr.typid == INT4OID

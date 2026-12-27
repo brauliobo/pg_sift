@@ -199,7 +199,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 };
                 (*so).src = am_scan_source(so, idx.cast(), snap, flags, kr_ptr)?;
                 if sat {
-                    let mut wt: *mut CItemPointerData = ptr::null_mut();
+                    let mut wt = ptr::null_mut();
                     let mut nw: u32 = 0;
                     if wl >= 0 {
                         sift_rs_col_wbuf_lookup(

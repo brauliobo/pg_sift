@@ -437,7 +437,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
             (*pb_ptr).usable = true;
             let mut len = 0u64;
             if record.is_null() {
-                let mut exc_p: *mut c_void = ptr::null_mut();
+                let mut exc_p = ptr::null_mut();
                 sift_r3_part_read_section(
                     or.rel,
                     or.part,
@@ -490,7 +490,7 @@ unsafe fn paths_exact(
         if (*pb).nexc == 0 {
             return true;
         }
-        let mut hdr: *const c_void = ptr::null();
+        let mut hdr = ptr::null();
         let par = &*pa;
         let sr = &*par.spec;
         for i in 0..(sr.nkeys.max(0) as usize) {

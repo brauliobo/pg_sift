@@ -469,7 +469,7 @@ pub(crate) unsafe fn ensure_part_cx_guard(
 }
 
 pub(crate) unsafe fn rel_key_sig(rel: *mut HostRel) -> u32 {
-    let mut f_ptr: *const crate::f2::storage::abi::structs::CSiftF2Rel = ptr::null();
+    let mut f_ptr = ptr::null();
     unsafe {
         crate::f2::storage::col_delta::sift_cd_pg_col_info(
             rel,
@@ -565,7 +565,7 @@ pub(crate) unsafe fn exc_blocks_pred_op(
         part,
         schema,
         k: p.col,
-        p0: (p as *const CColPred).cast_mut().cast(),
+        p0: core::ptr::from_ref(p).cast_mut().cast(),
         p1: exc.cast_mut().cast(),
         n: nexc,
         g,

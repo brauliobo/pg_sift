@@ -204,7 +204,7 @@ pub unsafe fn sift_rs_dist_fill_value(
     };
     let mut at = size_of::<CSiftAggDistRec>();
     // SAFETY: `rec` has at least `rlen >= at` bytes.
-    unsafe { ptr::copy_nonoverlapping((&h as *const CSiftAggDistRec).cast::<u8>(), rec, at) };
+    unsafe { ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), rec, at) };
     if plen >= PLEN_BIG {
         // SAFETY: `at + 4 <= rlen`.
         unsafe { ptr::copy_nonoverlapping(plen.to_ne_bytes().as_ptr(), rec.add(at), 4) };

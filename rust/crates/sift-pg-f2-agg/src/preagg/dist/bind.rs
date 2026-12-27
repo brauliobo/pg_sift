@@ -90,9 +90,8 @@ pub unsafe extern "C" fn sift_agg_preagg_cell_month(
 ) -> i32 {
     let d = dim as usize;
     // SAFETY: `cd` and `grp` are valid.
-    let key = unsafe { (*grp).keys[d] };
     // SAFETY: `cd` is valid.
-    let kind = unsafe { (*cd).dim_kind[d] };
+    let (key, kind) = unsafe { ((*grp).keys[d], (*cd).dim_kind[d]) };
     if kind == SIFT_PDIM_MONTH {
         key as i32
     } else if kind == SIFT_PDIM_INT64 {
@@ -189,9 +188,8 @@ pub(crate) unsafe fn cal_value_inner(
     }
     let d = dim as usize;
     // SAFETY: `cd` and `grp` are valid.
-    let kind = unsafe { (*cd).dim_kind[d] };
     // SAFETY: `grp` is valid.
-    let key = unsafe { (*grp).keys[d] };
+    let (kind, key) = unsafe { ((*cd).dim_kind[d], (*grp).keys[d]) };
     if stride == 0 {
         stride = SIFT_DATEBIN_MONTH;
     }
@@ -427,13 +425,10 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
         return;
     }
     // SAFETY: pointers are non-null.
-    let or = unsafe { &*o };
     // SAFETY: `cd` is valid.
-    let cdr = unsafe { &*cd };
     // SAFETY: `pbind` is valid.
-    let pbr = unsafe { &*pbind };
     // SAFETY: `eb` is valid.
-    let ebr = unsafe { &mut *eb };
+    let (or, cdr, pbr, ebr) = unsafe { (&*o, &*cd, &*pbind, &mut *eb) };
     // SAFETY: `score_io` is valid.
     let score = unsafe { &mut *score_io };
 
@@ -631,11 +626,9 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_cal_ok(
         return false;
     }
     // SAFETY: pointers are non-null.
-    let or = unsafe { &*o };
     // SAFETY: `pbind` is valid.
-    let pbr = unsafe { &*pbind };
     // SAFETY: `eb` is valid.
-    let ebr = unsafe { &mut *eb };
+    let (or, pbr, ebr) = unsafe { (&*o, &*pbind, &mut *eb) };
 
     if month_leaf < 0 || ebr.month_key_dim >= 0 {
         return true;

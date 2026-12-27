@@ -910,9 +910,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         241 => {
             let ptr = hyb_state_ptr(r.a[0])?;
             // SAFETY: short-lived read.
-            let vis = unsafe { (*ptr).vis_ptr };
             // SAFETY: `r.a[1]` points to `CSiftHybridBatch`.
-            let b = unsafe { &*(r.a[1] as usize as *const CSiftHybridBatch) };
+            let (vis, b) = unsafe {
+                (
+                    (*ptr).vis_ptr,
+                    &*(r.a[1] as usize as *const CSiftHybridBatch),
+                )
+            };
             // SAFETY: `b.tid` has `b.n` tids, `r.a[2]` is writable live mask.
             unsafe {
                 hybrid_visible_batch_impl(

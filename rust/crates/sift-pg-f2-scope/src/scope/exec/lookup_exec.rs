@@ -288,9 +288,8 @@ impl LookupAccum {
             return Ok(());
         }
         // SAFETY: `ls_ptr` points to a live `LookupState`.
-        let ls = unsafe { &*ls_ptr.cast::<LookupState>() };
         // SAFETY: `cube` is valid.
-        let c = unsafe { &*cube };
+        let (ls, c) = unsafe { (&*ls_ptr.cast::<LookupState>(), &*cube) };
         let member_seq = if is_member {
             self.member_seq += 1;
             self.member_seq

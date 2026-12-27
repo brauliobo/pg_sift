@@ -610,7 +610,7 @@ pub(super) fn run_col_read_or_counters(
                     let c_i2: i64;
                     let mut c_i3: i64 = 0;
                     let mut c_p2: *mut c_void = ptr::null_mut();
-                    let mut c_res: *mut c_void = ptr::null_mut();
+                    let mut c_res = ptr::null_mut();
                     let mut c_len0: u64 = 0;
                     if unsafe { (*def).store } == SIFT_COLS_STR {
                         let code = unsafe { *l0.codes.add(r) } as usize;

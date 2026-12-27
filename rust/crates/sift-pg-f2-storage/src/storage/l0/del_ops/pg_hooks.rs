@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_r3_del_mem_begin_try(
             )
         });
         if let Err(e) = st {
-            unsafe { sift_host_free(m.cast()) };
+            unsafe { sift_host_free(m) };
             return Err(e);
         }
         Ok((m.cast(), unsafe { (*m).root_cx }))

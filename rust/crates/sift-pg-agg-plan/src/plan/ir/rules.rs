@@ -301,9 +301,13 @@ pub unsafe extern "C" fn sift_rs_f6_step_runs_group(
     // SAFETY: caller guarantees `offsets` has `n` elements when non-null.
     let offsets_s = (!offsets.is_null()).then(|| unsafe { slice::from_raw_parts(offsets, n) });
     // SAFETY: caller guarantees `heads_mask` has `words` writable elements.
-    let heads_s = unsafe { slice::from_raw_parts_mut(heads_mask, words) };
     // SAFETY: caller guarantees `head_of` has `n` writable elements.
-    let head_of_s = unsafe { slice::from_raw_parts_mut(head_of, n) };
+    let (heads_s, head_of_s) = unsafe {
+        (
+            slice::from_raw_parts_mut(heads_mask, words),
+            slice::from_raw_parts_mut(head_of, n),
+        )
+    };
 
     step_runs_group(
         n_raw, us, data_s, valid_s, mask_s, offsets_s, heads_s, head_of_s,
@@ -501,9 +505,13 @@ pub unsafe extern "C" fn sift_rs_f6_fuse_finalize_spans(
     }
     let c = cap as usize;
     // SAFETY: caller guarantees `spans_lo` and `spans_hi` have `cap` writable elements.
-    let slo = unsafe { slice::from_raw_parts_mut(spans_lo, c) };
     // SAFETY: caller guarantees `spans_hi` has `cap` writable elements.
-    let shi = unsafe { slice::from_raw_parts_mut(spans_hi, c) };
+    let (slo, shi) = unsafe {
+        (
+            slice::from_raw_parts_mut(spans_lo, c),
+            slice::from_raw_parts_mut(spans_hi, c),
+        )
+    };
     fuse_finalize_spans(has_array, lo, hi, slo, shi, (n as usize).min(c)) as u32
 }
 
@@ -563,10 +571,14 @@ pub unsafe extern "C" fn sift_rs_f6_memo_ring_oldest_idx(
     }
     let len = n as usize;
     // SAFETY: caller guarantees all three slices have `n` readable elements.
-    let pop = unsafe { slice::from_raw_parts(populated, len) };
     // SAFETY: caller guarantees `in_xact` has `n` readable elements.
-    let xact = unsafe { slice::from_raw_parts(in_xact, len) };
     // SAFETY: caller guarantees `used_ticks` has `n` readable elements.
-    let ticks = unsafe { slice::from_raw_parts(used_ticks, len) };
+    let (pop, xact, ticks) = unsafe {
+        (
+            slice::from_raw_parts(populated, len),
+            slice::from_raw_parts(in_xact, len),
+            slice::from_raw_parts(used_ticks, len),
+        )
+    };
     memo_ring_oldest_idx(pop, xact, ticks).map_or(-1, |idx| idx as i32)
 }

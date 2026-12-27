@@ -341,12 +341,15 @@ pub(super) unsafe fn no_recorded_err(
     let sv = unsafe { read_spec(arg_spec, arg_hop) };
     let mut index_ref = ptr::null();
     crate::try_status!(unsafe { ffi::sift_sc_index_ref(arg_index.cast(), &mut index_ref, eb) });
-    let kn = unsafe { cstr_lossy(sv.key_name) };
-    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_index.cast())) };
-    let ra = unsafe { cstr_lossy(sv.a) };
-    let rb = unsafe { cstr_lossy(sv.b) };
-    let rn = unsafe { cstr_lossy(sv.name) };
-    let iref = unsafe { cstr_lossy(index_ref) };
+    let (kn, iname, ra, rb) = unsafe {
+        (
+            cstr_lossy(sv.key_name),
+            cstr_lossy(sift_cpg_rel_name(arg_index.cast())),
+            cstr_lossy(sv.a),
+            cstr_lossy(sv.b),
+        )
+    };
+    let (rn, iref) = unsafe { (cstr_lossy(sv.name), cstr_lossy(index_ref)) };
     unsafe {
         raise(
             6,

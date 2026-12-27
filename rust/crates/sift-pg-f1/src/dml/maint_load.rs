@@ -260,13 +260,17 @@ pub(crate) unsafe fn sift_rs_f1_vac_unit_collect_aborted(
         return 0;
     }
     // SAFETY: input arrays cover `nrows`, `out_runs` has `max_runs` slots.
-    let xms = unsafe { slice::from_raw_parts(xm, n) };
     // SAFETY: `live` is valid and readable for the slice length.
-    let bm = unsafe { slice::from_raw_parts(live, n.div_ceil(64)) };
     // SAFETY: `keys` is valid and readable for the slice length.
-    let ks = unsafe { slice::from_raw_parts(keys, n) };
     // SAFETY: `out_runs` is valid and writable for the slice length.
-    let out = unsafe { slice::from_raw_parts_mut(out_runs, max_runs) };
+    let (xms, bm, ks, out) = unsafe {
+        (
+            slice::from_raw_parts(xm, n),
+            slice::from_raw_parts(live, n.div_ceil(64)),
+            slice::from_raw_parts(keys, n),
+            slice::from_raw_parts_mut(out_runs, max_runs),
+        )
+    };
     let mut memo_xid = 0u32;
     let mut memo_aborted = false;
     let mut open = false;

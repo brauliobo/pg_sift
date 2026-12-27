@@ -358,7 +358,7 @@ pub(crate) unsafe fn sift_pg_over_slot_part(
         let sl = &mut *s;
         if sl.part.is_null() {
             let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p));
-            let mut pt: *mut c_void = ptr::null_mut();
+            let mut pt = ptr::null_mut();
             let st = sift_pg_part_open_desc(
                 (*p.cast::<CScopeParts>()).rel,
                 (&raw const sl.d).cast(),
@@ -422,7 +422,7 @@ pub(crate) unsafe fn sift_pg_over_slot_dv(
     s: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut dummy: *const CScopeDvGran = ptr::null();
+    let mut dummy = ptr::null();
     unsafe { sift_pg_slot_dv_gran(p, s, 0, &mut dummy, err) }
 }
 

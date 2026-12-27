@@ -238,9 +238,9 @@ pub(crate) unsafe fn dict_writer_begin_status(
         (*w).fmt64 = fmt64;
         (*w).pool = pool;
         if fmt64 {
-            let mut fsp: *mut c_void = ptr::null_mut();
+            let mut fsp = ptr::null_mut();
             crate::try_status!(alloc_dict_spool(pool, arena, &mut fsp, eb));
-            let mut fraw: *mut c_void = ptr::null_mut();
+            let mut fraw = ptr::null_mut();
             let ast = pg_alloc(
                 pg_mcxt_current(),
                 core::mem::size_of::<CSiftFstBuilder>(),
@@ -340,7 +340,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
     let mut nterms: u64 = 0;
     let mut dict_len: u64 = 0;
     let mut idx_len: u64 = 0;
-    let mut root_ptr: *const u64 = ptr::null();
+    let mut root_ptr = ptr::null();
     let mut root_n: u32 = 0;
     // SAFETY: finishes dict writer and streams dict/dictidx/dictroot/FST to `w->sw`.
     unsafe {
@@ -402,7 +402,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
                 let payload_len = crate::fst::sift_rs_fst_builder_written((*fb).rs);
                 if st4 != SiftStatus::Ok {
                     crate::fst::sift_rs_fst_builder_drop((*fb).rs);
-                    pg_pfree(fb.cast());
+                    pg_pfree(fb);
                     return st4;
                 }
                 let fhdr = CSiftFstHeader {
@@ -422,7 +422,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
                     st5
                 };
                 crate::fst::sift_rs_fst_builder_drop((*fb).rs);
-                pg_pfree(fb.cast());
+                pg_pfree(fb);
                 if st6 != SiftStatus::Ok {
                     return st6;
                 }

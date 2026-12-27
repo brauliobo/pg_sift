@@ -644,7 +644,7 @@ pub(crate) unsafe fn pg_segcache_get_sr(
 
 #[inline]
 pub(crate) unsafe fn pg_rel_locator(rel: *mut HostRel) -> *const CRelFileLocator {
-    unsafe { pg_leaf!(crate::host_ops::Bm25Cache; i0: 7, p0: rel.cast()).run() }
+    unsafe { pg_leaf!(crate::host_ops::Bm25Cache; i0: 7, p0: rel).run() }
         .p1
         .cast()
 }
@@ -691,7 +691,7 @@ pub(crate) unsafe fn pg_cache_register(
     bytes: unsafe extern "C" fn(*mut c_void) -> usize,
 ) {
     let _ = unsafe {
-        pg_leaf!(crate::host_ops::Bm25Cache; i0: 10, i1: i64::from(slot), p0: name.cast_mut().cast(), p1: oldest as *mut c_void, p2: evict_one as *mut c_void, p3: evict_all as *mut c_void, p4: bytes as *mut c_void)
+        pg_leaf!(crate::host_ops::Bm25Cache; i0: 10, i1: i64::from(slot), p0: name.cast_mut(), p1: oldest as *mut c_void, p2: evict_one as *mut c_void, p3: evict_all as *mut c_void, p4: bytes as *mut c_void)
         .run()
     };
 }

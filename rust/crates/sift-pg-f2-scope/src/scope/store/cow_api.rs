@@ -47,7 +47,7 @@ pub(crate) unsafe extern "C" fn sift_scope_cow_open(
     root: *const c_void,
     data: *const c_void,
 ) -> *const CScopeCowDir {
-    let mut d: *const CScopeCowDir = ptr::null();
+    let mut d = ptr::null();
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe { pg_rs_call(rel, |eb| sift_rs_f2b_cow_open(rel, root, data, &mut d, eb)) };
     d
@@ -193,7 +193,7 @@ pub(crate) unsafe extern "C" fn sift_ctree_read(
 /// # Safety
 /// `mem` must be valid.
 pub(crate) unsafe fn sift_scope_spool_new(mem: *mut c_void, kind: i32) -> *mut ScopeSpool {
-    let mut s: *mut ScopeSpool = ptr::null_mut();
+    let mut s = ptr::null_mut();
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_new(mem, kind, &mut s)) };
     s
@@ -213,7 +213,7 @@ pub(crate) unsafe extern "C" fn sift_scope_spool_put(s: *mut ScopeSpool, a: i64,
 /// # Safety
 /// `s` must be valid.
 pub(crate) unsafe fn sift_scope_spool_sort(s: *mut ScopeSpool) -> *mut ScopeSpool {
-    let mut k: *mut ScopeSpool = ptr::null_mut();
+    let mut k = ptr::null_mut();
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_sort(s, &mut k)) };
     k

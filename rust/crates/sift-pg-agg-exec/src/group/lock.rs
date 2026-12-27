@@ -83,11 +83,9 @@ pub unsafe extern "C" fn sift_lock_set_build(
         return;
     }
     // SAFETY: caller guarantees valid pointers.
-    let dst = unsafe { &mut *ls };
     // SAFETY: caller guarantees valid pointer.
-    let table = unsafe { &*ht };
     // SAFETY: `ps` is null or points to a valid `CSiftPackSpec`.
-    let pack_ref = unsafe { ps.as_ref() };
+    let (dst, table, pack_ref) = unsafe { (&mut *ls, &*ht, ps.as_ref()) };
 
     let mut lock_set = LockSet::new();
     let mut keys = Vec::new();
@@ -95,9 +93,13 @@ pub unsafe extern "C" fn sift_lock_set_build(
     if ok && !table.ctrl.is_null() && !table.slots.is_null() {
         let cap = table.capacity as usize;
         // SAFETY: `table.ctrl` has at least `cap` readable bytes.
-        let ctrl = unsafe { slice::from_raw_parts(table.ctrl, cap) };
         // SAFETY: `table.slots` has at least `cap` readable `CSiftAggSlot64` slots.
-        let slots = unsafe { slice::from_raw_parts(table.slots, cap) };
+        let (ctrl, slots) = unsafe {
+            (
+                slice::from_raw_parts(table.ctrl, cap),
+                slice::from_raw_parts(table.slots, cap),
+            )
+        };
         for i in 0..cap {
             if (ctrl[i] & 0x80) == 0 {
                 continue;
@@ -140,17 +142,20 @@ pub unsafe extern "C" fn sift_lock_set_rows(
         return 0;
     }
     // SAFETY: caller guarantees valid pointers.
-    let set = unsafe { &*ls };
     // SAFETY: caller guarantees valid pointer.
-    let vec = unsafe { &*k0 };
+    let (set, vec) = unsafe { (&*ls, &*k0) };
     let n = usize::from(n_raw).min(VEC_LEN);
     let nw = n.div_ceil(64);
     // SAFETY: `vec.data` holds `n` readable `i64`s.
-    let vals = unsafe { slice::from_raw_parts(vec.data.cast::<i64>(), n) };
     // SAFETY: `mask` holds `nw` readable u64 words.
-    let in_mask = unsafe { slice::from_raw_parts(mask, nw) };
     // SAFETY: `out` holds `nw` writable u64 words.
-    let out_mask = unsafe { slice::from_raw_parts_mut(out, nw) };
+    let (vals, in_mask, out_mask) = unsafe {
+        (
+            slice::from_raw_parts(vec.data.cast::<i64>(), n),
+            slice::from_raw_parts(mask, nw),
+            slice::from_raw_parts_mut(out, nw),
+        )
+    };
     let valid_opt = if !vec.all_valid && !vec.valid.is_null() {
         // SAFETY: `vec.valid` holds `nw` readable u64 words.
         Some(unsafe { slice::from_raw_parts(vec.valid, nw) })
@@ -194,9 +199,13 @@ pub unsafe extern "C" fn sift_lock_compact(
     }
     let len = usize::from(n);
     // SAFETY: caller guarantees `sel` has `len` writable elements.
-    let sel_slice = unsafe { slice::from_raw_parts_mut(sel, len) };
     // SAFETY: caller guarantees `slots` has `len` writable elements.
-    let slot_slice = unsafe { slice::from_raw_parts_mut(slots, len) };
+    let (sel_slice, slot_slice) = unsafe {
+        (
+            slice::from_raw_parts_mut(sel, len),
+            slice::from_raw_parts_mut(slots, len),
+        )
+    };
     let mut m = 0usize;
     for k in 0..len {
         if !slot_slice[k].is_null() {

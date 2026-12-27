@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
                 index.cast(),
                 over.as_ptr(),
                 over.len() as c_int,
-                (r as *const crate::maint::pick_orch::SiftColWindowFullC).cast(),
+                core::ptr::from_ref(r).cast(),
                 0,
                 1,
                 out.add(*nout as usize),

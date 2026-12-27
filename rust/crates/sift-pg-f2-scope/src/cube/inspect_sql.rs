@@ -25,7 +25,7 @@ unsafe fn inspect_row(
         &[3],
         &[
             rel.cast(),
-            (sref as *const SiftManifestScopeRef).cast_mut().cast(),
+            core::ptr::from_ref(sref).cast_mut().cast(),
             m.as_mut_ptr().cast(),
         ],
     );
@@ -57,7 +57,7 @@ unsafe fn inspect_row(
             rsi,
             rel.cast(),
             base,
-            (sref as *const SiftManifestScopeRef).cast_mut().cast(),
+            core::ptr::from_ref(sref).cast_mut().cast(),
             m.as_mut_ptr().cast(),
         ],
     )

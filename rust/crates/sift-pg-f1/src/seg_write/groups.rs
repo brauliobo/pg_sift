@@ -314,12 +314,12 @@ unsafe fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInf
                 blobs.as_ptr(),
                 lens.as_ptr(),
                 n,
-                (merged as *mut StringInfoDataC).cast(),
+                core::ptr::from_mut(merged).cast(),
             )
         };
     if !ok {
         // SAFETY: `merged` is initialized.
-        unsafe { si_reset((merged as *mut StringInfoDataC).cast()) };
+        unsafe { si_reset(core::ptr::from_mut(merged).cast()) };
     }
 }
 
@@ -369,7 +369,7 @@ unsafe fn kg_sets(
     part: &mut StringInfoDataC,
 ) -> Result<u32, SiftError> {
     // SAFETY: `part` is initialized.
-    unsafe { si_reset((part as *mut StringInfoDataC).cast()) };
+    unsafe { si_reset(core::ptr::from_mut(part).cast()) };
     let mut leaf = [0i32; SIFT_PAGG_MAX_DIMS];
     let mut n = 0usize;
     for d in 0..(g.spec.ndims as usize) {
@@ -406,8 +406,8 @@ unsafe fn kg_sets(
             cols.as_ptr(),
             g.rows,
             unit_bytes,
-            (&mut days as *mut StringInfoDataC).cast(),
-            (&mut none as *mut StringInfoDataC).cast(),
+            (&raw mut days).cast(),
+            (&raw mut none).cast(),
         );
     }
     let mut mask = 0u32;
@@ -430,7 +430,7 @@ unsafe fn kg_sets(
                     i32::from(g.calspec.dim[0].leaf),
                     leaf.as_ptr(),
                     n as i32,
-                    (&mut sets as *mut StringInfoDataC).cast(),
+                    (&raw mut sets).cast(),
                 );
             }
         }
@@ -455,7 +455,7 @@ unsafe fn kg_sets(
         let dlen = days.len as u64;
         // SAFETY: `part`, `days`, `sets` are valid initialized StringInfos.
         unsafe {
-            let p_ptr = (part as *mut StringInfoDataC).cast::<c_void>();
+            let p_ptr = core::ptr::from_mut(part).cast::<c_void>();
             let _ = si_append(p_ptr, &dlen.to_ne_bytes());
             let _ = si_append(
                 p_ptr,
@@ -474,9 +474,9 @@ unsafe fn kg_sets(
     }
     // SAFETY: frees temporary StringInfo buffers.
     unsafe {
-        host_free(days.data.cast());
-        host_free(none.data.cast());
-        host_free(sets.data.cast());
+        host_free(days.data);
+        host_free(none.data);
+        host_free(sets.data);
     }
     Ok(mask)
 }
@@ -528,8 +528,8 @@ unsafe fn kg_extra(
             cols.as_ptr(),
             g.rows,
             unit_bytes,
-            (extra as *mut StringInfoDataC).cast(),
-            (rollup as *mut StringInfoDataC).cast(),
+            core::ptr::from_mut(extra).cast(),
+            core::ptr::from_mut(rollup).cast(),
         );
     }
 }
@@ -561,7 +561,7 @@ unsafe fn kg_push(
         let append_si = |dst: &mut StringInfoDataC, src: &StringInfoDataC| {
             if src.len > 0 {
                 let _ = si_append(
-                    (dst as *mut StringInfoDataC).cast::<c_void>(),
+                    core::ptr::from_mut(dst).cast::<c_void>(),
                     core::slice::from_raw_parts(src.data.cast::<u8>(), src.len as usize),
                 );
             }
@@ -625,7 +625,7 @@ pub(crate) unsafe fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError
                 while g_nunits > fan && at + SIFT_SUPER_MIN_FAN <= g_nunits {
                     let n = fan.min(g_nunits - at);
                     // SAFETY: `merged` is initialized.
-                    unsafe { si_reset((&mut merged as *mut StringInfoDataC).cast()) };
+                    unsafe { si_reset((&raw mut merged).cast()) };
                     // SAFETY: `w` is valid.
                     unsafe { kg_merged(w, g_first + at, n, &mut merged) };
                     // SAFETY: pushes sub-group.

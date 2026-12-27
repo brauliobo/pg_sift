@@ -217,7 +217,7 @@ pub fn extract_expr_ir(
                 let id =
                     unsafe { sift_rs_query_ir_add_const_expr(ir, nid, typ, 4, 0, 0.0, sp, len) };
                 // SAFETY: `sp` was palloc'd.
-                unsafe { sift_host_free(sp.cast()) };
+                unsafe { sift_host_free(sp) };
                 return Ok(id);
             }
             // SAFETY: `ir` is valid.

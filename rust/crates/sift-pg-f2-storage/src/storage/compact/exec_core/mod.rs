@@ -46,7 +46,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CDvGran, CExtent, CGranuleDesc, CPartHeaderData, INVALID_BLOCK_NUMBER,
-    SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN, pg_alloc, pg_free, sift_f2d_part_section,
+    SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN, pg_alloc, sift_f2d_part_section,
     sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status, sift_f2d_xid_horizon_value,
 };
 use crate::f2::storage::abi::structs::{

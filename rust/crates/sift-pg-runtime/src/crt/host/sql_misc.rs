@@ -521,7 +521,7 @@ pub(crate) unsafe fn sift_crt_argext_trans(
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut cx, |result| {
             pg::sift_crt_pg_arg_init(fcinfo.cast(), result, err)
@@ -545,7 +545,7 @@ pub(crate) unsafe fn sift_crt_argext_trans(
         let cmp_type = unsafe { pg::sift_crt_pg_arg_type(fcinfo.cast(), 2) as u32 };
         let val_type = unsafe { pg::sift_crt_pg_arg_type(fcinfo.cast(), 1) as u32 };
         let coll = unsafe { pg::sift_crt_pg_collation(fcinfo.cast()) as u32 };
-        let mut meta: *mut c_void = ptr::null_mut();
+        let mut meta = ptr::null_mut();
         st_try!(unsafe {
             super::return_value(&mut meta, |result| {
                 pg::sift_crt_pg_arg_meta(
@@ -605,7 +605,7 @@ pub(crate) unsafe fn sift_crt_argext_combine(
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut cx, |result| {
             pg::sift_crt_pg_arg_init(fcinfo.cast(), result, err)

@@ -158,7 +158,7 @@ pub unsafe fn sift_rs_tid_hash_probe(
     match_fn: CTidHashMatchFn,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut hits: *mut CTidHashHit = ptr::null_mut();
+    let mut hits = ptr::null_mut();
     let mut n: c_int = 0;
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let pr = unsafe { &mut *probe };

@@ -77,7 +77,7 @@ unsafe fn memo_name_key(
             + 2 * size_of::<i32>()
             + nsegs * size_of::<MemoPart>()
             + klen;
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         crate::try_status!(pg_alloc(
             pg_mcxt_current(),
             total,
@@ -112,7 +112,7 @@ unsafe fn memo_name_key(
             let lst = sift_rs_r3_seg_live_totals(seg, &mut live_ndocs, &mut sum_dl, eb);
             seg_sr_release(&raw mut (*seg).sr);
             if lst != SiftStatus::Ok {
-                pg_pfree(b.cast());
+                pg_pfree(b);
                 return lst;
             }
             let mp = MemoPart {
@@ -151,12 +151,12 @@ pub(crate) unsafe fn sift_wide_memo_check(
             return false;
         }
         let mut len: usize = 0;
-        let mut name: *mut u8 = ptr::null_mut();
+        let mut name = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st = memo_name_key(p, key, keylen, &mut len, &mut name, &mut eb);
         check_r3(st, &eb);
         let hit = sift_rs_wmemo_check(name, len, lim as u64);
-        pg_pfree(name.cast());
+        pg_pfree(name);
         hit
     }
 }
@@ -172,7 +172,7 @@ unsafe fn with_memo_name(
             return;
         }
         let mut len: usize = 0;
-        let mut name: *mut u8 = ptr::null_mut();
+        let mut name = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st = memo_name_key(
             p,
@@ -184,7 +184,7 @@ unsafe fn with_memo_name(
         );
         check_r3(st, &eb);
         f(name, len);
-        pg_pfree(name.cast());
+        pg_pfree(name);
     }
 }
 
@@ -259,13 +259,13 @@ pub(crate) unsafe fn sift_wide_memo_warm(
             return false;
         }
         let nsegs = (*p).nsegs as usize;
-        let mut mb_raw: *mut c_void = ptr::null_mut();
+        let mut mb_raw = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st0 = pg_alloc(pg_mcxt_current(), nsegs, false, false, &mut mb_raw, &mut eb);
         check_r3(st0, &eb);
         let mb = mb_raw.cast::<u8>();
         let mut len: usize = 0;
-        let mut name: *mut u8 = ptr::null_mut();
+        let mut name = ptr::null_mut();
         let st1 = memo_name_key(
             p,
             (*l).wide_key,
@@ -282,8 +282,8 @@ pub(crate) unsafe fn sift_wide_memo_warm(
         let hit = sift_rs_wmemo_find(name, len, nsegs, &mut m, mb, pg_cache_tick())
             && m.theta > f32::NEG_INFINITY;
         if hit {
-            let mut t1: *mut c_void = ptr::null_mut();
-            let mut t2: *mut c_void = ptr::null_mut();
+            let mut t1 = ptr::null_mut();
+            let mut t2 = ptr::null_mut();
             let s1 = pg_alloc((*p).mcxt, nsegs, false, false, &mut t1, &mut eb);
             let s2 = if s1 == SiftStatus::Ok {
                 pg_alloc((*p).mcxt, nsegs, false, false, &mut t2, &mut eb)
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_wide_memo_warm(
                 s1
             };
             if s2 != SiftStatus::Ok {
-                pg_pfree(name.cast());
+                pg_pfree(name);
                 pg_pfree(mb_raw);
                 check_r3(s2, &eb);
             }
@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_wide_memo_warm(
             (*l).warm_k = m.k;
             *df_blend = m.df_blend;
         }
-        pg_pfree(name.cast());
+        pg_pfree(name);
         pg_pfree(mb_raw);
         hit
     }
@@ -441,7 +441,7 @@ pub(crate) unsafe fn prefix_union_status(
         if cached {
             let mut live_ndocs: u64 = 0;
             crate::try_status!(seg_live_ndocs_status(seg, &mut live_ndocs, eb));
-            let mut cached_blob: *const u8 = ptr::null();
+            let mut cached_blob = ptr::null();
             let probe = make_prefix_probe(
                 seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen,
             );
@@ -455,7 +455,7 @@ pub(crate) unsafe fn prefix_union_status(
         }
         let mut left: u8 = 0;
         let mut nterms: u64 = 0;
-        let mut blob: *const u8 = ptr::null();
+        let mut blob = ptr::null();
         crate::try_status!(sift_rs_r3_prefix_union_build(
             seg,
             m.cast(),

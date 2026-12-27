@@ -136,14 +136,14 @@ pub(super) unsafe fn prepare_scope(
     spec: &mut CScopeBuildSpec,
     pm_out: &mut *mut SiftScopePairMapC,
 ) -> bool {
-    unsafe { sift_f2s_cfg(index, store.cast(), ord, (cfg as *mut CScopeCfgFull).cast()) };
+    unsafe { sift_f2s_cfg(index, store.cast(), ord, core::ptr::from_mut(cfg).cast()) };
     cfg.nrings = i32::from(cfg.time_leaf >= 0);
     if !unsafe {
         sift_f2s_mem_open(
             heap,
             index,
             store.cast(),
-            (cfg as *const CScopeCfgFull).cast(),
+            core::ptr::from_ref(cfg).cast(),
             true,
         )
     }
@@ -154,8 +154,8 @@ pub(super) unsafe fn prepare_scope(
     let mut new_gen = 0u64;
     unsafe {
         let km = sift_f2s_key_map(heap, index, cfg.spec.cast(), true);
-        *pm_out = sift_f2s_build_pairs(heap, index, (cfg as *const CScopeCfgFull).cast(), snap, km)
-            .cast();
+        *pm_out =
+            sift_f2s_build_pairs(heap, index, core::ptr::from_ref(cfg).cast(), snap, km).cast();
         pg_rs_call(index, |eb| {
             sift_pg_w6b_manifest_new_gen(index, 1, &mut new_gen, eb)
         });
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
     nranges: i32,
     max_participants: i32,
 ) -> *mut CF2ScopeFuse {
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     unsafe { pg_rs_call(index, |eb| sift_pg_f2_store_open(index, &mut store, eb)) };
     if unsafe { sift_pg_store_is_table(store) }
         || nranges < 2
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
     {
         return ptr::null_mut();
     }
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     unsafe { pg_rs_call(index, |eb| sift_pg_w6b_latest_snapshot(&mut snap, eb)) };
     let max_p = max_participants.max(1);
     let nscope = unsafe { sift_f2s_nscopes(store) };
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
         };
         return ptr::null_mut();
     }
-    let mut h_raw: *mut c_void = ptr::null_mut();
+    let mut h_raw = ptr::null_mut();
     unsafe {
         pg_rs_call(index, |eb| {
             sift_pg_w6b_alloc_huge(size, true, &mut h_raw, eb)
@@ -351,7 +351,7 @@ pub(super) unsafe fn decide_one(
     if !unsafe {
         sift_f2s_maps_from_p1(
             store.cast(),
-            (codecs as *const CBuildSharedCodecs).cast(),
+            core::ptr::from_ref(codecs).cast(),
             (&raw mut cfg).cast(),
             (&raw mut fs.maps).cast(),
         )
@@ -393,11 +393,11 @@ pub(super) unsafe fn decide_one(
     if !unsafe {
         sift_f2s_dims_from_p1(
             store.cast(),
-            (codecs as *const CBuildSharedCodecs).cast(),
+            core::ptr::from_ref(codecs).cast(),
             (&raw mut cfg).cast(),
             fs.excl_leaf,
             (&raw mut fs.spec).cast(),
-            (dim_plan as *mut CScopeDimPlan).cast(),
+            core::ptr::from_mut(dim_plan).cast(),
         )
     } {
         return false;
@@ -425,9 +425,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
     codecs_ptr: *const CBuildSharedCodecs,
     nparticipants: i32,
 ) -> bool {
-    let fz = unsafe { &mut *fz_ptr };
-    let codecs = unsafe { &*codecs_ptr };
-    let mut store: *mut c_void = ptr::null_mut();
+    let (fz, codecs) = unsafe { (&mut *fz_ptr, &*codecs_ptr) };
+    let mut store = ptr::null_mut();
     unsafe {
         pg_rs_call(fz.index, |eb| {
             sift_pg_f2_store_open(fz.index, &mut store, eb)
@@ -517,7 +516,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
             false
         } else {
             if total != fz.size {
-                let mut nh: *mut c_void = ptr::null_mut();
+                let mut nh = ptr::null_mut();
                 unsafe {
                     pg_rs_call(fz.index, |eb| {
                         sift_pg_w6b_repalloc_huge(fz.h.cast(), total, &mut nh, eb)
@@ -584,7 +583,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_share(
     let fz = unsafe { &mut *fz_ptr };
     unsafe {
         ptr::copy_nonoverlapping(fz.h.cast::<u8>(), at.cast::<u8>(), fz.size);
-        sift_host_free(fz.h.cast());
+        sift_host_free(fz.h);
         fz.h = at.cast();
         fz.fs = fs;
         sift_pg_w6b_par_barrier_init((*fz.h).phase3.as_mut_ptr().cast());
@@ -619,7 +618,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
         crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true)
     }
     .cast::<CF2ScopeFuse>();
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     unsafe {
         pg_rs_call(index, |e| sift_pg_w6b_tx_snapshot(&mut snap, e));
         (*fz).heap = heap;
@@ -642,8 +641,7 @@ pub(crate) unsafe fn sift_f2s_fuse_cfg(
     maps: *const CScopeMapMeasures,
     cfg_ptr: *mut CScopeCfgFull,
 ) {
-    let fs = unsafe { &*fs_ptr };
-    let cfg = unsafe { &mut *cfg_ptr };
+    let (fs, cfg) = unsafe { (&*fs_ptr, &mut *cfg_ptr) };
     unsafe { sift_f2s_cfg(index, store.cast(), fs.ord, cfg_ptr.cast()) };
     cfg.nrings = fs.nrings;
     cfg.ring_leaf = fs.ring_leaf;
@@ -661,8 +659,7 @@ pub(crate) unsafe fn sift_f2s_fuse_cfg(
 }
 
 pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2Store) {
-    let nscopes = unsafe { (*fz.h).nscopes };
-    let budget = unsafe { (*fz.h).mem_budget };
+    let (nscopes, budget) = unsafe { ((*fz.h).nscopes, (*fz.h).mem_budget) };
     unsafe {
         pg_rs_call(fz.index, |eb| {
             sift_pg_mcxt_create(
@@ -686,8 +683,7 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
     fz.flush_order = unsafe { fz.wb.add(nscopes as usize).cast::<i32>() };
     let mut scope_nkeys = [0u32; SIFT_SCOPE_MAX];
     for s in 0..nscopes {
-        let fs = unsafe { &mut *fuse_scope_ptr(fz.h, s) };
-        let wb = unsafe { &mut *fz.wb.add(s as usize) };
+        let (fs, wb) = unsafe { (&mut *fuse_scope_ptr(fz.h, s), &mut *fz.wb.add(s as usize)) };
         let mut spec = fs.spec;
         wb.pm = unsafe { fuse_pm_view(fz.h, fs) };
         scope_nkeys[s as usize] = wb.pm.nkeys;

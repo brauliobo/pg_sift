@@ -12,7 +12,7 @@ use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_S
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
-    CDv, CDvGran, CPartHeaderData, CPendDelRec, INVALID_BLOCK_NUMBER, pg_alloc, pg_free,
+    CDv, CDvGran, CPartHeaderData, INVALID_BLOCK_NUMBER, pg_alloc, pg_free,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try, sift_f2d_xid_cache_init,
 };
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftPartitionEntry};
@@ -387,7 +387,7 @@ pub unsafe fn sift_rs_f2_part_key_sig(
     ffi_guard!(err, {
         // SAFETY: `sig_out` is writable.
         unsafe { *sig_out = 0 };
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         let mut len = 0u64;
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: reads `SEC_SCHEMA`.
@@ -403,11 +403,14 @@ pub unsafe fn sift_rs_f2_part_key_sig(
         let res = (|| -> Result<u32, sift_host::SiftError> {
             let schema = raw.cast::<u8>();
             // SAFETY: reads schema header `[ncols, flags_nsort]`.
-            let h0 = unsafe { ptr::read_unaligned(schema.cast::<u16>()) };
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let h1 = unsafe { ptr::read_unaligned(schema.add(2).cast::<u16>()) };
+            let (h0, h1) = unsafe {
+                (
+                    ptr::read_unaligned(schema.cast::<u16>()),
+                    ptr::read_unaligned(schema.add(2).cast::<u16>()),
+                )
+            };
             let mut nids: c_int = 0;
-            let mut ids_ptr: *const c_void = ptr::null();
+            let mut ids_ptr = ptr::null();
             // SAFETY: parses schema column identities (attnum array stride 8).
             unsafe {
                 crate::host::sift_rs_tbl_f2_schema_identities(
@@ -439,10 +442,12 @@ pub unsafe fn sift_rs_f2_part_key_sig(
                         "The schema section of a part sorts by a column it does not have.",
                     ));
                 }
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let attnum = unsafe { ptr::read_unaligned(ids.byte_add(c * 8)) };
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let flags = unsafe { *sort.add(nsort * 2 + k) };
+                let (attnum, flags) = unsafe {
+                    (
+                        ptr::read_unaligned(ids.byte_add(c * 8)),
+                        *sort.add(nsort * 2 + k),
+                    )
+                };
                 *slot = KeyCol {
                     attnum,
                     flags,
@@ -514,7 +519,7 @@ unsafe fn collect_unsorted_pending_dead(
         return Ok(None);
     }
     let mut nrecs: c_int = 0;
-    let recs: *mut CPendDelRec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let recs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: reads live pending delete records under SIFT_HOST_TRY.
         unsafe { sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, output, eb) }
     })?;

@@ -498,9 +498,8 @@ unsafe fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, ro
     // SAFETY: `cu + 1 <= dict.n`.
     let off = unsafe { *dict.off.add(cu) };
     // SAFETY: `cu + 1 <= dict.n`.
-    let end = unsafe { *dict.off.add(cu + 1) };
     // SAFETY: `dict.bytes + off` has `end - off` readable bytes.
-    let img = unsafe { dict.bytes.add(off as usize) };
+    let (end, img) = unsafe { (*dict.off.add(cu + 1), dict.bytes.add(off as usize)) };
     if v.r#type == SVEC_UUID {
         // SAFETY: UUID image is 16 bytes, `v.data` holds `[u8; 16]` lanes (same byte order as `SiftUuid16`).
         let bytes = unsafe { slice::from_raw_parts(img.cast::<u8>(), 16) };
@@ -555,9 +554,8 @@ pub unsafe fn sift_agg_preagg_fold_soa(
         return false;
     }
     // SAFETY: `soa` and `o` are non-null.
-    let soar = unsafe { &*soa };
     // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
+    let (soar, or) = unsafe { (&*soa, &*o) };
     if soar.ncells == 0 {
         return true;
     }
@@ -664,10 +662,14 @@ pub unsafe fn sift_agg_preagg_fold_soa(
         let mut used_dict32 = false;
 
         // SAFETY: prepare exposes nkeys entries in each key array and disjoint output buffers.
-        let dims = unsafe { opt_slice(fv.key_dim, nkeys) };
-        let types = unsafe { opt_slice(fv.key_type, nkeys) };
-        let scales = unsafe { opt_slice(fv.key_scale, nkeys) };
-        let data = unsafe { opt_slice(fv.kb_data, nkeys) };
+        let (dims, types, scales, data) = unsafe {
+            (
+                opt_slice(fv.key_dim, nkeys),
+                opt_slice(fv.key_type, nkeys),
+                opt_slice(fv.key_scale, nkeys),
+                opt_slice(fv.kb_data, nkeys),
+            )
+        };
         let vectors = unsafe { opt_slice_mut(fv.kb_vec.cast::<MaybeUninit<CSiftVec>>(), nkeys) };
         let pointers =
             unsafe { opt_slice_mut(fv.kb_vp.cast::<MaybeUninit<*mut CSiftVec>>(), nkeys) };

@@ -30,7 +30,7 @@ use crate::query_api::{check_r3, copy_c_field};
 #[cfg(not(feature = "host-embed"))]
 use crate::seg_abi::SIFT_SEGFMT_FIELDDL;
 use crate::seg_abi::{
-    CDocMap, CLive2, CSiftDocChunk, CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES,
+    CDocMap, CSiftDocChunk, CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES,
     SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS,
 };
 use crate::segment::{
@@ -199,7 +199,7 @@ unsafe extern "C" fn fdl_doc_rank(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let f = c.cast::<FdlCtx>();
-    let mut dm: *mut CDocMap = ptr::null_mut();
+    let mut dm = ptr::null_mut();
     // SAFETY: indexes SB and computes doc rank.
     unsafe {
         let st = sift_rs_r3_indexed((*f).seg, &raw const (*f).dc, &mut dm, eb);
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
         }
         if (*seg).fmt >= SIFT_SEGFMT_LIVEROWS {
             let l = seg_live_of(seg);
-            let mut l2: *mut CLive2 = ptr::null_mut();
+            let mut l2 = ptr::null_mut();
             check_r3(sift_rs_r3_live2(seg, &mut l2, &mut eb), &eb);
             let mut dead = [0u64; SIFT_MAX_FIELDS];
             let mut ok = false;
@@ -281,8 +281,8 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
             &eb,
         );
         if ndocs < (*(*seg).hdr).ndocs {
-            let mut obj: *mut c_void = ptr::null_mut();
-            let mut handle: *mut c_void = ptr::null_mut();
+            let mut obj = ptr::null_mut();
+            let mut handle = ptr::null_mut();
             let mut hit = false;
             check_r3(
                 segcache_get(
@@ -367,7 +367,7 @@ unsafe extern "C" fn legacy_term_cb(
                 drop(msg);
                 check_r3(SiftStatus::ErrInvariant, &eb);
             }
-            let mut dm: *mut CDocMap = ptr::null_mut();
+            let mut dm = ptr::null_mut();
             check_r3(sift_rs_r3_indexed((*lf).seg, &dc, &mut dm, &mut eb), &eb);
             for j in 0..(k as usize) {
                 let key = *(*lf).tids.add(j);
@@ -457,8 +457,8 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
             (&raw mut lf).cast(),
         );
         pg_mcxt_delete(cx);
-        pg_pfree(tids_ptr.cast());
-        pg_pfree(tf_ptr.cast());
+        pg_pfree(tids_ptr);
+        pg_pfree(tf_ptr);
         lf.dl
     }
 }
@@ -471,7 +471,7 @@ pub(crate) unsafe extern "C" fn sift_seg_field_avgdl_ref(
     seg: *mut CSiftSegment,
     field: c_int,
 ) -> f32 {
-    let mut dm: *mut CDocMap = ptr::null_mut();
+    let mut dm = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: reads `docmap(seg)->ft`.
     unsafe {
@@ -501,7 +501,7 @@ pub(crate) unsafe extern "C" fn sift_seg_doc_field_dl(
     // SAFETY: reads from `legacy` matrix or segment block field dl.
     unsafe {
         if !legacy.is_null() {
-            let mut dm: *mut CDocMap = ptr::null_mut();
+            let mut dm = ptr::null_mut();
             check_r3(sift_rs_r3_indexed(seg, dc, &mut dm, &mut eb), &eb);
             let rank = doc_rank_local(dc, dm, page, off) as usize;
             return *legacy.add(rank * (nf as usize) + (field as usize));
@@ -542,7 +542,7 @@ pub(crate) unsafe fn sift_seg_doc_fields(
     // SAFETY: reads from `legacy` or segment block field dl rows.
     unsafe {
         if !legacy.is_null() {
-            let mut dm: *mut CDocMap = ptr::null_mut();
+            let mut dm = ptr::null_mut();
             check_r3(sift_rs_r3_indexed(seg, dc, &mut dm, &mut eb), &eb);
             let rank = doc_rank_local(dc, dm, page, off) as usize;
             ptr::copy_nonoverlapping(legacy.add(rank * (nf as usize)), out, nf as usize);
@@ -585,7 +585,7 @@ pub(crate) unsafe extern "C" fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
             sift_rs_r3_seg_field_sums(seg, stored.as_mut_ptr(), &mut eb),
             &eb,
         );
-        let mut dm: *mut CDocMap = ptr::null_mut();
+        let mut dm = ptr::null_mut();
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         let mut fctx = FdlCtx::new(seg, nf);
         let st = sift_pg_base::guard::run_ffi(&mut eb, || {
@@ -601,7 +601,7 @@ pub(crate) unsafe extern "C" fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
                 (*(*dm).ft).ndocs_nz.as_ptr(),
             )
         });
-        pg_pfree(want.cast());
+        pg_pfree(want);
         check_r3(st, &eb);
     }
 }

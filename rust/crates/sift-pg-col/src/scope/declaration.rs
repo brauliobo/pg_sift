@@ -119,9 +119,13 @@ pub(super) unsafe fn relation_column(
 ) -> Result<i16, SiftStatus> {
     let rid = unsafe { sift_cpg_rel_oid(rel) };
     let att = unsafe { sift_cpg_get_attnum(rid, col_name) };
-    let kn = unsafe { cstr_lossy(sv.key_name) };
-    let rn = unsafe { cstr_lossy(sv.name) };
-    let cn = unsafe { cstr_lossy(col_name) };
+    let (kn, rn, cn) = unsafe {
+        (
+            cstr_lossy(sv.key_name),
+            cstr_lossy(sv.name),
+            cstr_lossy(col_name),
+        )
+    };
     if att == 0 {
         return Err(unsafe {
             raise(
@@ -216,8 +220,7 @@ pub(super) unsafe fn open_table_and_cols(
     let roid = unsafe {
         crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false, eb)
     }?;
-    let kn = unsafe { cstr_lossy(sv.key_name) };
-    let rn = unsafe { cstr_lossy(sv.name) };
+    let (kn, rn) = unsafe { (cstr_lossy(sv.key_name), cstr_lossy(sv.name)) };
     if roid == hoid {
         return Err(unsafe {
             raise(
@@ -314,12 +317,15 @@ pub(super) unsafe fn check_select(
             eb,
         )
     });
-    let kn = unsafe { cstr_lossy(sv.key_name) };
-    let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };
-    let cs = unsafe { cstr_lossy(col) };
-    let qcs = unsafe { cstr_lossy(qcol) };
-    let qts = unsafe { cstr_lossy(qtbl) };
-    let qrs = unsafe { cstr_lossy(qrole) };
+    let (kn, rname, cs, qcs) = unsafe {
+        (
+            cstr_lossy(sv.key_name),
+            cstr_lossy(sift_cpg_rel_name(rel)),
+            cstr_lossy(col),
+            cstr_lossy(qcol),
+        )
+    };
+    let (qts, qrs) = unsafe { (cstr_lossy(qtbl), cstr_lossy(qrole)) };
     unsafe {
         raise(
             17,
@@ -357,13 +363,21 @@ pub(super) unsafe fn check_same_type(
     crate::try_status!(unsafe {
         sift_cpg_get_attname(sift_cpg_rel_oid(y.cast()), ya, &mut yan, eb)
     });
-    let kn = unsafe { cstr_lossy(sv.key_name) };
-    let xs = unsafe { cstr_lossy(xan) };
-    let xn = unsafe { cstr_lossy(sift_cpg_rel_name(x.cast())) };
-    let xt = unsafe { cstr_lossy(xc.label) };
-    let ys = unsafe { cstr_lossy(yan) };
-    let yn = unsafe { cstr_lossy(sift_cpg_rel_name(y.cast())) };
-    let yt = unsafe { cstr_lossy(yc.label) };
+    let (kn, xs, xn, xt) = unsafe {
+        (
+            cstr_lossy(sv.key_name),
+            cstr_lossy(xan),
+            cstr_lossy(sift_cpg_rel_name(x.cast())),
+            cstr_lossy(xc.label),
+        )
+    };
+    let (ys, yn, yt) = unsafe {
+        (
+            cstr_lossy(yan),
+            cstr_lossy(sift_cpg_rel_name(y.cast())),
+            cstr_lossy(yc.label),
+        )
+    };
     unsafe {
         raise(
             14,
@@ -388,8 +402,7 @@ pub unsafe fn scope_relation_rs(
 ) -> SiftStatus {
     let sv = unsafe { read_spec(spec, 0) };
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
-    let kn = unsafe { cstr_lossy(sv.key_name) };
-    let fks = unsafe { cstr_lossy(sv.fk) };
+    let (kn, fks) = unsafe { (cstr_lossy(sv.key_name), cstr_lossy(sv.fk)) };
     let fk = unsafe { sift_cpg_get_attnum(hoid, sv.fk) };
     let mut fk_ix = 0i16;
     if fk != 0 {
@@ -530,10 +543,14 @@ pub unsafe fn scope_relation_rs(
     let mut mc = ffi::ScopeColumn::default();
     crate::try_status!(unsafe { ffi::sift_sc_column(rel, member, &mut mc, eb) });
     if !sift_keymap_same_kind(hc.typid, mc.typid) {
-        let ra = unsafe { cstr_lossy(sv.a) };
-        let rn = unsafe { cstr_lossy(sv.name) };
-        let mt = unsafe { cstr_lossy(mc.label) };
-        let ft = unsafe { cstr_lossy(hc.label) };
+        let (ra, rn, mt, ft) = unsafe {
+            (
+                cstr_lossy(sv.a),
+                cstr_lossy(sv.name),
+                cstr_lossy(mc.label),
+                cstr_lossy(hc.label),
+            )
+        };
         return unsafe {
             raise(
                 14,

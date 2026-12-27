@@ -5,7 +5,7 @@
 //! Backed by `#![forbid(unsafe_code)]` `sift-f2-derived::dir_codec` and
 //! ABI-verified `SiftPreaggSplitOut` / `SiftDerivedPartPlan`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
@@ -63,7 +63,7 @@ unsafe fn push_dirty_range(split: &mut SiftPreaggSplitOut, item: SiftPreaggDirty
                 .cast::<SiftPreaggDirtyRange>();
             if !split.dirty.is_null() && split.ndirty > 0 {
                 ptr::copy_nonoverlapping(split.dirty, p, split.ndirty as usize);
-                host_free_ptr(split.dirty.cast::<c_void>());
+                host_free_ptr(split.dirty);
             }
             p
         };

@@ -253,7 +253,7 @@ pub(crate) unsafe fn shard_apply_impl(
                 td += u32::from(slot_ndels(it.cast()));
             }
         }
-        let mut pg_ptr: *const c_char = ptr::null();
+        let mut pg_ptr = ptr::null();
         // SAFETY: read-locks slab tail page via `CL0PageIO`.
         let rc =
             unsafe { sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB, &mut pg_ptr, &mut eb) };
@@ -269,7 +269,7 @@ pub(crate) unsafe fn shard_apply_impl(
             if pdb == INVALID_BLOCK_NUMBER {
                 fits = false;
             } else {
-                let mut pd_ptr: *const c_char = ptr::null();
+                let mut pd_ptr = ptr::null();
                 // SAFETY: read-locks pending-delete tail page.
                 let rc2 = unsafe {
                     sift_r3_l0h_io_rdlock_try(c.io, pdb, SIFT_PT_PEND_DEL, &mut pd_ptr, &mut eb)
@@ -288,7 +288,7 @@ pub(crate) unsafe fn shard_apply_impl(
             let mut slab_cp = [0u8; SIFT_RS_BLCKSZ];
             let mut pd_cp = [0u8; SIFT_RS_BLCKSZ];
             let mut has_pd = pdb != INVALID_BLOCK_NUMBER;
-            let mut sp: *const c_char = ptr::null();
+            let mut sp = ptr::null();
             // SAFETY: copies tail slab page for dry-run rotation count.
             let rc_s =
                 unsafe { sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB, &mut sp, &mut eb) };
@@ -301,7 +301,7 @@ pub(crate) unsafe fn shard_apply_impl(
                 sift_r3_l0h_io_rdunlock(c.io, tail);
             }
             if has_pd {
-                let mut pp: *const c_char = ptr::null();
+                let mut pp = ptr::null();
                 // SAFETY: copies pending-delete tail page.
                 let rc_p = unsafe {
                     sift_r3_l0h_io_rdlock_try(c.io, pdb, SIFT_PT_PEND_DEL, &mut pp, &mut eb)
@@ -392,7 +392,7 @@ pub(crate) unsafe fn shard_apply_impl(
         if rc_b != SiftStatus::Ok {
             return Err(err_from_buf(rc_b, &eb));
         }
-        let mut slab_pg: *mut c_char = ptr::null_mut();
+        let mut slab_pg = ptr::null_mut();
         // SAFETY: registers slab tail page into WAL record.
         let rc_s = unsafe {
             sift_r3_l0h_io_rec_page_try(
@@ -407,7 +407,7 @@ pub(crate) unsafe fn shard_apply_impl(
         if rc_s != SiftStatus::Ok {
             return Err(err_from_buf(rc_s, &eb));
         }
-        let mut pd_pg: *mut c_char = ptr::null_mut();
+        let mut pd_pg = ptr::null_mut();
         if pdb != INVALID_BLOCK_NUMBER {
             // SAFETY: registers pending-delete tail page into WAL record.
             let rc_p = unsafe {

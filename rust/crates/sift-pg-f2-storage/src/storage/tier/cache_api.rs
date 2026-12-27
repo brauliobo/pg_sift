@@ -91,7 +91,7 @@ unsafe fn sift_tier_cache_free_host(c: *mut CSiftTierCache) {
             (*(*c).cleanup.cast::<TierCacheCleanup>()).cache = ptr::null_mut();
         }
         crate::f2::storage::tier::cache::tier_cache_destroy_rs(c);
-        crate::c_host::sift_host_free(c.cast());
+        crate::c_host::sift_host_free(c);
     }
 }
 
@@ -131,8 +131,8 @@ unsafe fn with_quota_slot<R>(
 ) -> R {
     // SAFETY: `c` is valid.
     let dir_hash = unsafe { (*c).dir_hash };
-    let mut lock: *mut c_void = ptr::null_mut();
-    let mut slots_raw: *mut c_void = ptr::null_mut();
+    let mut lock = ptr::null_mut();
+    let mut slots_raw = ptr::null_mut();
     // SAFETY: queries DSM or standalone static quota table.
     if !unsafe { sift_tier_quota_dsm_get(&mut lock, &mut slots_raw) } || slots_raw.is_null() {
         return default;

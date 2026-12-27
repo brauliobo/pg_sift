@@ -226,8 +226,8 @@ unsafe fn psub_find_or_load(
                 err,
             )
         })?;
-        let mut owned: *mut c_char = ptr::null_mut();
-        let mut bytes: *const c_char = ptr::null();
+        let mut owned = ptr::null_mut();
+        let mut bytes = ptr::null();
         // SAFETY: views contribution blob.
         let st = unsafe {
             sift_f2a_bytes_view(
@@ -274,7 +274,7 @@ unsafe fn psub_find_or_load(
             )
         };
         // SAFETY: frees view copy if allocated.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         if !st.is_ok() || !ok {
             // SAFETY: frees `entry.st`.
             unsafe { sift_scope_sub_state_free(&mut entry.st) };
@@ -491,7 +491,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
                 if !st.is_ok() {
                     for pc in &patched_vec {
                         // SAFETY: frees encoded bytes.
-                        unsafe { pfree(pc.bytes.cast::<c_void>()) };
+                        unsafe { pfree(pc.bytes) };
                     }
                     return st;
                 }
@@ -499,7 +499,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
             if psub_has_loss(e) {
                 for pc in &patched_vec {
                     // SAFETY: frees encoded bytes.
-                    unsafe { pfree(pc.bytes.cast::<c_void>()) };
+                    unsafe { pfree(pc.bytes) };
                 }
                 *ok_out = false;
                 return SiftStatus::Ok;
@@ -572,10 +572,10 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
         };
         if !st.is_ok() {
             // SAFETY: frees `buf.data` and previously encoded blobs.
-            unsafe { pfree(buf.data.cast::<c_void>()) };
+            unsafe { pfree(buf.data) };
             for pc in &patched_vec {
                 // SAFETY: frees encoded bytes.
-                unsafe { pfree(pc.bytes.cast::<c_void>()) };
+                unsafe { pfree(pc.bytes) };
             }
             return st;
         }

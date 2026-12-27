@@ -333,7 +333,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
                 mode: dref.mode,
                 count: dref.count,
             };
-            let mut ptr: *const u8 = core::ptr::null();
+            let mut ptr = core::ptr::null();
             let mut need_free = false;
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: `read_fn` is wrapped in `SIFT_HOST_TRY` on the C side.

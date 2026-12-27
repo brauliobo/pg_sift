@@ -22,7 +22,6 @@ use crate::seg_write::{
     segw_set_rows, tid_code,
 };
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
-use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::gorder_meta::sift_cgord_leaf_text;
 use crate::table::col::ktab::sift_ktab_add;
 use crate::table::col::runs::{SiftCPaggColC, sift_crun_build};
@@ -349,7 +348,7 @@ unsafe fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usi
             if w.pagg.pres[c]
                 // SAFETY: pointers and bounds validated by segment writer invariants.
                 && unsafe {
-                    sift_cset_build_pres(col, left, (&mut a.blobs as *mut StringInfoDataC).cast())
+                    sift_cset_build_pres(col, left, (&raw mut a.blobs).cast())
                 }
             {
                 let added = (a.blobs.len as usize) - had;
@@ -375,14 +374,7 @@ unsafe fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usi
                 let nd = unsafe { sift_cset_keys(col, keys.as_mut_ptr()) };
                 let lim = f1_limit(c"set_keys", SIFT_CSET_LIMIT) as u32;
                 // SAFETY: `sift_cset_build` is a Rust FFI helper.
-                if unsafe {
-                    sift_cset_build(
-                        keys.as_ptr(),
-                        nd,
-                        lim,
-                        (&mut a.blobs as *mut StringInfoDataC).cast(),
-                    )
-                } {
+                if unsafe { sift_cset_build(keys.as_ptr(), nd, lim, (&raw mut a.blobs).cast()) } {
                     a.any = true;
                     w.anysets = true;
                     // SAFETY: `had < a.blobs.len`.
@@ -412,14 +404,7 @@ unsafe fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usi
         // SAFETY: `keys` has `col.n` slots.
         let nd = unsafe { sift_cset_keys(col, keys.as_mut_ptr()) };
         // SAFETY: `sift_cset_build_filter` is a Rust FFI helper.
-        if unsafe {
-            sift_cset_build_filter(
-                keys.as_ptr(),
-                nd,
-                left,
-                (&mut a.blobs as *mut StringInfoDataC).cast(),
-            )
-        } {
+        if unsafe { sift_cset_build_filter(keys.as_ptr(), nd, left, (&raw mut a.blobs).cast()) } {
             left -= (a.blobs.len as usize) - had;
             a.any = true;
             w.anysets = true;
@@ -462,7 +447,7 @@ unsafe fn add_runs(
                 col,
                 addr,
                 heads,
-                (&mut a.blobs as *mut StringInfoDataC).cast(),
+                (&raw mut a.blobs).cast(),
             )
         } {
             let len = (a.blobs.len as usize) - had;
@@ -520,10 +505,7 @@ unsafe fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) {
         if n > 0 {
             // SAFETY: appends `tmp[..n]` to `a.blobs`.
             unsafe {
-                let _ = si_append(
-                    (&mut a.blobs as *mut StringInfoDataC).cast(),
-                    &tmp[..(n as usize)],
-                );
+                let _ = si_append((&raw mut a.blobs).cast(), &tmp[..(n as usize)]);
             }
             a.any = true;
             w.anyhll = true;
@@ -572,8 +554,8 @@ unsafe fn add_excepts(
                 ((w.cube.len as usize) - cubeat) as u32,
                 w.ecube.data.cast::<u8>().add(ecubeat),
                 ((w.ecube.len as usize) - ecubeat) as u32,
-                (&mut w.xcube as *mut StringInfoDataC).cast(),
-                (&mut w.xecube as *mut StringInfoDataC).cast(),
+                (&raw mut w.xcube).cast(),
+                (&raw mut w.xecube).cast(),
             )
         };
         if got {
@@ -611,9 +593,7 @@ pub(crate) unsafe fn segw_add_preagg(
         .enumerate()
     {
         // SAFETY: pointers and bounds validated by segment writer invariants.
-        let def = unsafe { &*(*w.schema).cols.add(c) };
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let is_inl = unsafe { *w.inl.add(c) };
+        let (def, is_inl) = unsafe { (&*(*w.schema).cols.add(c), *w.inl.add(c)) };
         let mut col = SiftCPaggColC {
             key: v.key,
             nulls: v.nulls,
@@ -677,7 +657,7 @@ pub(crate) unsafe fn segw_add_preagg(
         unit_bytes
     };
     let ecube_ptr = if w.format >= PAGG_ECUBE_MINOR as u8 {
-        (&mut w.ecube as *mut StringInfoDataC).cast()
+        (&raw mut w.ecube).cast()
     } else {
         ptr::null_mut()
     };
@@ -689,7 +669,7 @@ pub(crate) unsafe fn segw_add_preagg(
             cols.as_ptr(),
             b.nrows,
             scaled_bytes,
-            (&mut w.cube as *mut StringInfoDataC).cast(),
+            (&raw mut w.cube).cast(),
             ecube_ptr,
         );
         *w.cubeoff.add(nsb + 1) = w.cube.len as u64;
@@ -747,17 +727,9 @@ pub(crate) unsafe fn segw_add_vers(w: &mut ColSegWriter, b: &SiftColBatchC) {
     vu.off = w.vblob.len as u64;
     // SAFETY: `sift_cver_encode` is a Rust FFI helper.
     unsafe {
-        sift_cver_encode(
-            b.xmin,
-            b.nrows,
-            (&mut w.vblob as *mut StringInfoDataC).cast(),
-        );
+        sift_cver_encode(b.xmin, b.nrows, (&raw mut w.vblob).cast());
         vu.xlen = ((w.vblob.len as u64) - vu.off) as u32;
-        sift_cver_encode(
-            b.cmin,
-            b.nrows,
-            (&mut w.vblob as *mut StringInfoDataC).cast(),
-        );
+        sift_cver_encode(b.cmin, b.nrows, (&raw mut w.vblob).cast());
         vu.clen = ((w.vblob.len as u64) - vu.off - u64::from(vu.xlen)) as u32;
     }
     if !w.anyver || xid_precedes(vu.xmin_lo, w.vmin) {

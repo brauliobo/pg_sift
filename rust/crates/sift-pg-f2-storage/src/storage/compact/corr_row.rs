@@ -340,9 +340,8 @@ unsafe fn emit_row_from_rb(
         if !est_c.is_null() {
             hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
             // SAFETY: `est_c` holds `n + 1` offsets.
-            let cnt = unsafe { *est_c.add(r + 1) - *est_c.add(r) };
             // SAFETY: `nl[c]` may be null for group columns.
-            let nlc = unsafe { *nl.add(c) };
+            let (cnt, nlc) = unsafe { (*est_c.add(r + 1) - *est_c.add(r), *nl.add(c)) };
             // SAFETY: C-ABI pointers and verified offsets.
             let is_n = !nlc.is_null() && unsafe { *nlc.add(r) };
             vals.push(CCorrVal {
@@ -356,9 +355,8 @@ unsafe fn emit_row_from_rb(
             continue;
         }
         // SAFETY: `nl[c]` and `kinds[c]`.
-        let nlc = unsafe { *nl.add(c) };
         // SAFETY: `kinds[c]`.
-        let ck = unsafe { *kinds.add(c) };
+        let (nlc, ck) = unsafe { (*nl.add(c), *kinds.add(c)) };
         if nlc.is_null() || !corr_kind_ok(ck) {
             continue;
         }
@@ -645,9 +643,13 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
             f_cols[c] = fslice.iter().map(|x| x.to_bits()).collect();
         } else if kinds[c] == (SIFT_CELL_STR as i32) {
             // SAFETY: `sv[c]` and `slv[c]` hold `cnt` entries.
-            let sslice = unsafe { slice::from_raw_parts(*sv.add(c), cnt) };
             // SAFETY: `slv[c]` holds `cnt` u32s.
-            let lslice = unsafe { slice::from_raw_parts(*slv.add(c), cnt) };
+            let (sslice, lslice) = unsafe {
+                (
+                    slice::from_raw_parts(*sv.add(c), cnt),
+                    slice::from_raw_parts(*slv.add(c), cnt),
+                )
+            };
             let mut v = Vec::with_capacity(cnt);
             for r in 0..cnt {
                 if !nl_vec[r] && lslice[r] > 0 {
@@ -713,9 +715,7 @@ unsafe fn val_changed(
     }
     if ck == (SIFT_CELL_STR as i32) {
         // SAFETY: `c < ar.ncols`.
-        let asv = unsafe { *ar.s.add(c) };
-        // SAFETY: `c < ar.ncols`.
-        let aslv = unsafe { *ar.slen.add(c) };
+        let (asv, aslv) = unsafe { (*ar.s.add(c), *ar.slen.add(c)) };
         // SAFETY: `ib` in bounds.
         let alen = unsafe { *aslv.add(ib) } as usize;
         if snap.s_cols[c][ia].len() != alen {
@@ -880,15 +880,23 @@ pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
         return;
     }
     // SAFETY: reads draft counts and pointers.
-    let old_nc = unsafe { ptr::read_unaligned(d.add(48).cast::<u32>()) };
     // SAFETY: `corr_payload_bytes` @136.
-    let old_pb = unsafe { ptr::read_unaligned(d.add(136).cast::<u32>()) };
+    let (old_nc, old_pb) = unsafe {
+        (
+            ptr::read_unaligned(d.add(48).cast::<u32>()),
+            ptr::read_unaligned(d.add(136).cast::<u32>()),
+        )
+    };
     let new_nc = old_nc + br.ncorrs;
     let new_pb = old_pb + br.payload_len;
     // SAFETY: `corrs` @120, `corr_payload` @128.
-    let old_corrs = unsafe { ptr::read_unaligned(d.add(120).cast::<*mut CTransformCorrection>()) };
     // SAFETY: `corr_payload` @128.
-    let old_pay = unsafe { ptr::read_unaligned(d.add(128).cast::<*mut u8>()) };
+    let (old_corrs, old_pay) = unsafe {
+        (
+            ptr::read_unaligned(d.add(120).cast::<*mut CTransformCorrection>()),
+            ptr::read_unaligned(d.add(128).cast::<*mut u8>()),
+        )
+    };
 
     let mut eb = SiftErrBuf::zeroed();
     let corrs_bytes = (new_nc as usize) * core::mem::size_of::<CTransformCorrection>();

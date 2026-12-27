@@ -162,7 +162,7 @@ unsafe extern "C" fn c_ls_seek_try(
 }
 
 unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const SiftGrp {
-    let mut g: *const SiftGrp = ptr::null();
+    let mut g = ptr::null();
     // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
     unsafe {
         crate::query_api::checked_result(|| {
@@ -249,20 +249,20 @@ unsafe fn fill_uniform_bounds_free(c: *mut CSiftPostingCursor, gids: *mut u32, l
     // SAFETY: allocates `CGroupBounds` in `c->mcxt`, fills uniform bounds, and frees optional `gids`.
     unsafe {
         (*c).nbounds = cnt as c_int;
-        let mut braw: *mut c_void = ptr::null_mut();
+        let mut braw = ptr::null_mut();
         let bytes = (cnt.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
         let mut eb = SiftErrBuf::zeroed();
         let st = pg_alloc((*c).mcxt, bytes, false, true, &mut braw, &mut eb);
         if st != SiftStatus::Ok {
             if !gids.is_null() {
-                pg_pfree(gids.cast());
+                pg_pfree(gids);
             }
             check_r3(st, &eb);
         }
         (*c).bounds = braw.cast::<CGroupBounds>();
         sift_rs_post_fill_uniform_bounds((*c).bounds, gids, lo, cnt, (*c).info.max_bound);
         if !gids.is_null() {
-            pg_pfree(gids.cast());
+            pg_pfree(gids);
         }
     }
 }
@@ -297,14 +297,14 @@ pub unsafe extern "C" fn sift_post_bounds(
                 if ng == cap {
                     cap = 64u32.max(cap.saturating_mul(2));
                     let bytes = (cap as usize) * core::mem::size_of::<u32>();
-                    let mut nb: *mut c_void = ptr::null_mut();
+                    let mut nb = ptr::null_mut();
                     let st = if gids.is_null() {
                         pg_alloc(pg_mcxt_current(), bytes, false, true, &mut nb, &mut eb)
                     } else {
                         pg_repalloc(gids.cast(), bytes, true, &mut nb, &mut eb)
                     };
                     if st != SiftStatus::Ok {
-                        pg_pfree(gids.cast());
+                        pg_pfree(gids);
                         check_r3(st, &eb);
                     }
                     gids = nb.cast::<u32>();
@@ -318,8 +318,8 @@ pub unsafe extern "C" fn sift_post_bounds(
             return (*c).bounds;
         }
         if (*c).bounds.is_null() && !(*c).gs.is_null() {
-            let mut handle: *mut c_void = ptr::null_mut();
-            let mut obj: *mut c_void = ptr::null_mut();
+            let mut handle = ptr::null_mut();
+            let mut obj = ptr::null_mut();
             let bytes = ((*c).ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
             let kept = !(*c).sr.is_null() && !(*c).uncached && (*c).ng >= BOUNDS_CACHE_MIN_NG;
             if kept {
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_post_bounds(
                 }
                 (*c).bounds = obj.cast::<CGroupBounds>();
             } else {
-                let mut braw: *mut c_void = ptr::null_mut();
+                let mut braw = ptr::null_mut();
                 let st = pg_alloc((*c).mcxt, bytes, false, true, &mut braw, &mut eb);
                 check_r3(st, &eb);
                 (*c).bounds = braw.cast::<CGroupBounds>();
@@ -518,7 +518,7 @@ unsafe fn decode_tf_and_note(
             (*c).l1,
             (*c).nib,
             (*c).esc,
-            (pos as *mut CTfPos).cast(),
+            core::ptr::from_mut(pos).cast(),
             cnt,
         );
     }

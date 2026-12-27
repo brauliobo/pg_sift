@@ -93,16 +93,19 @@ fn pack_doc_into(d: &CSiftWbufDoc, seq: u32, with_terms: bool, out: &mut Vec<u8>
     let with_pos = with_terms && d.has_pos;
     let blk = (u32::from(d.tid.bi_hi) << 16) | u32::from(d.tid.bi_lo);
     let key = (u64::from(blk) << 16) | u64::from(d.tid.ip_posid);
-    let hs = unsafe { opt_slice(d.hash, nterms) };
-    let ts = unsafe { opt_slice(d.tf, nterms) };
-    let ls = unsafe { opt_slice(d.len, nterms) };
+    let (hs, ts, ls) = unsafe {
+        (
+            opt_slice(d.hash, nterms),
+            opt_slice(d.tf, nterms),
+            opt_slice(d.len, nterms),
+        )
+    };
     let tbytes: usize = ls.iter().map(|&l| usize::from(l)).sum();
     let pl_opt = with_pos.then(|| unsafe { opt_slice(d.poslen, nterms) });
     let pbytes: usize = pl_opt
         .map(|pl| pl.iter().map(|&p| usize::from(p)).sum())
         .unwrap_or(0);
-    let tb = unsafe { opt_slice(d.terms, tbytes) };
-    let pb = unsafe { opt_slice(d.pos, pbytes) };
+    let (tb, pb) = unsafe { (opt_slice(d.terms, tbytes), opt_slice(d.pos, pbytes)) };
     pack_sorted_doc_payload(key, seq, d.dl, hs, ts, ls, tb, pl_opt, pb, out);
 }
 
@@ -146,7 +149,7 @@ pub(crate) fn promote_one_cb(
     sealed: &SiftSegEntry,
 ) -> Result<(), SiftError> {
     let beg =
-        sql_workers::begin_promotion(index, wt, (sealed as *const SiftSegEntry).cast_mut().cast())?;
+        sql_workers::begin_promotion(index, wt, core::ptr::from_ref(sealed).cast_mut().cast())?;
     let cx = beg.context;
     let old = beg.previous;
     let mt = beg.tracker;
@@ -174,7 +177,7 @@ pub(crate) fn promote_one_cb(
             dt,
             mt,
             pages,
-            (sealed as *const SiftSegEntry).cast_mut().cast(),
+            core::ptr::from_ref(sealed).cast_mut().cast(),
             npages,
             start,
             wbuf_pos,
@@ -576,7 +579,7 @@ fn merge_once(
                     index,
                     propagate,
                     cb,
-                    (sel as *mut MergeSel).cast(),
+                    core::ptr::from_mut(sel).cast(),
                     &mut rethrow,
                 )?;
                 if !rethrow.is_null() {

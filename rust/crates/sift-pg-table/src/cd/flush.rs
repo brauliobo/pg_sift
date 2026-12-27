@@ -68,9 +68,9 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
     next: u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let mut ord: *mut c_int = ptr::null_mut();
+    let mut ord = ptr::null_mut();
     let mut nlive: c_int = 0;
-    let mut pages: *mut u32 = ptr::null_mut();
+    let mut pages = ptr::null_mut();
     let mut npages: c_int = 0;
     // SAFETY: `cd` is a valid stage pointer.
     unsafe { regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)? };
@@ -132,7 +132,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
         }
         unsafe { cdf_conflict_in_try(rel, pages, npages) }?;
         // SAFETY: frees old `ord` before re-grouping.
-        unsafe { crate::c_host::sift_host_free(ord.cast()) };
+        unsafe { crate::c_host::sift_host_free(ord) };
         ord = ptr::null_mut();
         // SAFETY: `cd` is a valid stage pointer.
         unsafe {

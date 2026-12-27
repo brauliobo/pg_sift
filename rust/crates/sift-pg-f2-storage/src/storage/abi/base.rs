@@ -188,7 +188,7 @@ pub unsafe fn pg_alloc(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8
 /// # Safety
 /// `p` must be null or allocated in a PG `MemoryContext`.
 #[inline]
-pub unsafe fn pg_free(p: *mut c_void) {
+pub unsafe fn pg_free<T>(p: *mut T) {
     if !p.is_null() {
         // SAFETY: caller guarantees `p` was allocated by PG.
         unsafe { sift_host_free(p) };

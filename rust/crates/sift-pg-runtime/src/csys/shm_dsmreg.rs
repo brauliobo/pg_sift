@@ -159,7 +159,7 @@ fn dir_segment_get(err: *mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
     if !cached.is_null() {
         return Ok(cached);
     }
-    let mut out_dir: *mut DsmDir = ptr::null_mut();
+    let mut out_dir = ptr::null_mut();
     let mut why_buf = [0u8; 256];
     let mut shortage = false;
     // SAFETY: host helper attaches/creates `pg_sift_dsm_dir` inside `SIFT_HOST_TRY`.
@@ -256,10 +256,7 @@ fn dsm_try_impl(
     };
     // SAFETY: `name` and host `code_id` are valid NUL-terminated C strings.
     let build_ptr = unsafe { sift_dsm_host_code_id() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let name_bytes = unsafe { cstr_bytes(name) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let build_bytes = unsafe { cstr_bytes(build_ptr) };
+    let (name_bytes, build_bytes) = unsafe { (cstr_bytes(name), cstr_bytes(build_ptr)) };
     if name_bytes.len() >= DSM_NAME_LEN || build_bytes.len() >= SIFT_DSM_CODE_ID_BYTES {
         const MSG: &[u8] = b"sift: the name or the build of the shared table %s is too long\0";
         // SAFETY: raises invariant error via `SIFT_HOST_TRY`.
@@ -293,7 +290,7 @@ fn dsm_try_impl(
         found_idx = unsafe { (*d).find_index(name_bytes, build_bytes, match_size, limit) };
     }
 
-    let mut seg: *mut c_void = ptr::null_mut();
+    let mut seg = ptr::null_mut();
     let mut ret_st: SiftStatus;
 
     if let Some(idx) = found_idx {
@@ -418,10 +415,7 @@ pub unsafe extern "C" fn sift_rs_dsm_unmap(
     };
     // SAFETY: `name` and host `code_id` are valid C strings.
     let build_ptr = unsafe { sift_dsm_host_code_id() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let name_bytes = unsafe { cstr_bytes(name) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let build_bytes = unsafe { cstr_bytes(build_ptr) };
+    let (name_bytes, build_bytes) = unsafe { (cstr_bytes(name), cstr_bytes(build_ptr)) };
     // SAFETY: reads PG shared tables limit.
     let limit = sift_dsm_host_shared_tables_limit().min(DSM_DIR_ENTRIES);
 
@@ -468,15 +462,13 @@ pub unsafe extern "C" fn sift_rs_dsm_find_build(
         Err(st) => return st,
     };
     // SAFETY: `name` and `build` are valid C strings.
-    let name_bytes = unsafe { cstr_bytes(name) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let build_bytes = unsafe { cstr_bytes(build) };
+    let (name_bytes, build_bytes) = unsafe { (cstr_bytes(name), cstr_bytes(build)) };
 
     // SAFETY: acquires shared `AddinShmemInitLock`.
     unsafe { sift_dsm_host_addin_lock(false) };
     // SAFETY: searches all `DSM_DIR_ENTRIES` under shared lock.
     let found = unsafe { (*d).find_index(name_bytes, build_bytes, 0, DSM_DIR_ENTRIES) };
-    let mut seg: *mut c_void = ptr::null_mut();
+    let mut seg = ptr::null_mut();
     let mut ret_st = SiftStatus::Ok;
     if let Some(idx) = found {
         // SAFETY: `idx < DSM_DIR_ENTRIES`.

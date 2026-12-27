@@ -590,7 +590,7 @@ pub(crate) unsafe fn sift_host_derived_bind_cleanup(
         sift_derived_base_close(base_buf, heap);
         let b = &*base_buf.cast::<CDerivedBase>();
         if !b.leaf.is_null() {
-            sift_host_free(b.leaf.cast());
+            sift_host_free(b.leaf);
         }
         bms_free(b.required);
     }

@@ -270,7 +270,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         // SAFETY: direct Rust `sift_granule_dict_materialize_range`.
         stats.dict_mat_elems += u64::from(unsafe {
             sift_granule_dict_materialize_range(
-                (v as *mut CSiftVec).cast(),
+                core::ptr::from_mut(v).cast(),
                 lo,
                 hi,
                 es.n_elems,
@@ -424,8 +424,8 @@ pub(crate) unsafe fn unnest_batch_inner(
     // SAFETY: direct Rust coverage mask check.
     if !unsafe {
         sift_f2_unnest_apply_two_cov_mask(
-            (u as *mut CUnRun).cast(),
-            (b as *const CSiftF2ExtBatch).cast(),
+            core::ptr::from_mut(u).cast(),
+            core::ptr::from_ref(b).cast(),
             words as i32,
         )
     } {
@@ -576,7 +576,7 @@ pub(crate) unsafe fn unnest_batch_inner(
             crate::try_status!(unsafe { emit_pairs_inner(u, u.fv, ptr::null(), m, err) });
         }
     } else {
-        let mut keep: *const u64 = ptr::null();
+        let mut keep = ptr::null();
         if !u.eev.is_null() {
             crate::try_status!(unsafe { dict_elem_keep(u, b, &ev, &mut keep, err) });
             if keep.is_null() {
@@ -678,7 +678,7 @@ pub(crate) unsafe fn unnest_pull_begin_inner(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !map.is_null() {
-        let mut plan: *const c_void = ptr::null();
+        let mut plan = ptr::null();
         // SAFETY: direct Rust `sift_rs_mc_cover`.
         crate::try_status!(unsafe {
             sift_rs_mc_cover(
@@ -830,7 +830,7 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
     if active {
         st = unsafe { sift_r3_rs_pull_begin(u.host.cast(), snap, &u.ps, &mut u.pull, err) };
         while st == SiftStatus::Ok {
-            let mut b: *const CSiftF2ExtBatch = ptr::null();
+            let mut b = ptr::null();
             st = unsafe { sift_r3_rs_pull_next(u.pull, &mut b, err) };
             if st != SiftStatus::Ok || b.is_null() {
                 break;
@@ -888,7 +888,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
     };
     let mut st = SiftStatus::Ok;
     if active {
-        let mut map: *mut c_void = ptr::null_mut();
+        let mut map = ptr::null_mut();
         st = unsafe { u_pg_map_begin(u, &mut map, err) };
         if st == SiftStatus::Ok {
             st = unsafe { unnest_pull_begin_inner(u, map, snap, err) };
@@ -897,8 +897,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
             st = unsafe { u_pg_star_attach(star, u.pipe, true, err) };
         }
         if st == SiftStatus::Ok {
-            let x = unsafe { &*u.x };
-            let spec = unsafe { &*u.spec };
+            let (x, spec) = unsafe { (&*u.x, &*u.spec) };
             let fn_id = x.elem.r#fn;
             let mut pp = !((fn_id != UN_E_UNNEST
                 && fn_id != UN_E_RECORDSET
@@ -937,7 +936,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
             }
             if st == SiftStatus::Ok && !ran_par {
                 loop {
-                    let mut b: *const CSiftF2ExtBatch = ptr::null();
+                    let mut b = ptr::null();
                     st = unsafe { sift_r3_rs_pull_next(u.pull, &mut b, err) };
                     if st != SiftStatus::Ok || b.is_null() {
                         break;

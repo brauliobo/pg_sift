@@ -343,9 +343,13 @@ pub unsafe fn sift_f2_pull_fill_jtype(
     // SAFETY: reads `p->vec[i]`, `p->valid[i]`, `p->spec.col[i]`.
     let vec_arr = unsafe { pull_field::<*mut CSiftVec>(p, OFF_VEC) };
     // SAFETY: `idx` indexes `vec_arr`.
-    let v = unsafe { &mut *vec_arr.add(idx) };
     // SAFETY: reads `p->valid[i]`.
-    let valid_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_VALID) };
+    let (v, valid_arr) = unsafe {
+        (
+            &mut *vec_arr.add(idx),
+            pull_field::<*mut *mut u64>(p, OFF_VALID),
+        )
+    };
     // SAFETY: `idx` indexes `valid_arr`.
     let p_valid = unsafe { *valid_arr.add(idx) };
     // SAFETY: reads `p->spec.col[i].jbase`.
@@ -466,9 +470,8 @@ pub(crate) unsafe fn granule_tags(p: *mut c_void, i: c_int, err: *mut SiftErrBuf
         // SAFETY: reads `p->spec.col[i].leaf`.
         let spec = unsafe { pull_spec(p) };
         // SAFETY: `idx` indexes `spec.col`.
-        let leaf = unsafe { (*spec.col.add(idx)).leaf };
         // SAFETY: guarded granule tag reader.
-        let gv = unsafe { p.byte_add(OFF_GV) };
+        let (leaf, gv) = unsafe { ((*spec.col.add(idx)).leaf, p.byte_add(OFF_GV)) };
         unsafe { sift_f2as_pg_gran_read(gv, leaf, 2, buf.cast(), ptr::null_mut(), 0, err) };
         return_on_error!(err, ptr::null());
         *slot = buf;
@@ -514,17 +517,25 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
     // SAFETY: reads `p->spec.col[i]`, `p->vec[i]`, `p->valid[i]`, `p->bools[i]`, `p->rb`.
     let spec = unsafe { pull_spec(p) };
     // SAFETY: `idx` indexes `spec.col`.
-    let col_spec = unsafe { *spec.col.add(idx) };
     // SAFETY: reads `p->vec[i]`.
-    let vec_arr = unsafe { pull_field::<*mut CSiftVec>(p, OFF_VEC) };
+    let (col_spec, vec_arr) =
+        unsafe { (*spec.col.add(idx), pull_field::<*mut CSiftVec>(p, OFF_VEC)) };
     // SAFETY: `idx` indexes `vec_arr`.
-    let v = unsafe { &mut *vec_arr.add(idx) };
     // SAFETY: reads `p->valid[i]`.
-    let valid_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_VALID) };
+    let (v, valid_arr) = unsafe {
+        (
+            &mut *vec_arr.add(idx),
+            pull_field::<*mut *mut u64>(p, OFF_VALID),
+        )
+    };
     // SAFETY: `idx` indexes `valid_arr`.
-    let p_valid = unsafe { *valid_arr.add(idx) };
     // SAFETY: reads `p->bools[i]`.
-    let bools_arr = unsafe { pull_field::<*mut *mut i64>(p, OFF_BOOLS) };
+    let (p_valid, bools_arr) = unsafe {
+        (
+            *valid_arr.add(idx),
+            pull_field::<*mut *mut i64>(p, OFF_BOOLS),
+        )
+    };
     // SAFETY: `idx` indexes `bools_arr`.
     let is_bools = unsafe { !(*bools_arr.add(idx)).is_null() };
     // SAFETY: reads `p->rb`.
@@ -584,20 +595,36 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
     err: *mut SiftErrBuf,
 ) {
     let spec = unsafe { pull_spec(p) };
-    let is_slab = unsafe { pull_field::<bool>(p, OFF_IS_SLAB) };
-    let vec_arr = unsafe { pull_field::<*mut CSiftVec>(p, OFF_VEC) };
-    let valid_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_VALID) };
-    let cur_arr = unsafe { pull_field::<*mut u8>(p, OFF_CUR) };
-    let cur_on = unsafe { pull_field::<*mut bool>(p, OFF_CUR_ON) };
-    let bools_arr = unsafe { pull_field::<*mut *mut i64>(p, OFF_BOOLS) };
-    let masks_arr = unsafe { pull_field::<*mut CSiftVexprMaskIn>(p, OFF_MASKS) };
-    let mbits_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_MBITS) };
-    let mcur_arr = unsafe { pull_field::<*mut u8>(p, OFF_MCUR) };
-    let mcur_on = unsafe { pull_field::<*mut bool>(p, OFF_MCUR_ON) };
-    let rb = unsafe { pull_field::<*const CSiftRowBuf>(p, OFF_RB) };
-    let gv = unsafe { p.byte_add(OFF_GV) };
-    let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
-    let gcx_gen = unsafe { pull_field::<u64>(p, OFF_GCX_GEN) };
+    let (is_slab, vec_arr, valid_arr, cur_arr) = unsafe {
+        (
+            pull_field::<bool>(p, OFF_IS_SLAB),
+            pull_field::<*mut CSiftVec>(p, OFF_VEC),
+            pull_field::<*mut *mut u64>(p, OFF_VALID),
+            pull_field::<*mut u8>(p, OFF_CUR),
+        )
+    };
+    let (cur_on, bools_arr, masks_arr, mbits_arr) = unsafe {
+        (
+            pull_field::<*mut bool>(p, OFF_CUR_ON),
+            pull_field::<*mut *mut i64>(p, OFF_BOOLS),
+            pull_field::<*mut CSiftVexprMaskIn>(p, OFF_MASKS),
+            pull_field::<*mut *mut u64>(p, OFF_MBITS),
+        )
+    };
+    let (mcur_arr, mcur_on, rb, gv) = unsafe {
+        (
+            pull_field::<*mut u8>(p, OFF_MCUR),
+            pull_field::<*mut bool>(p, OFF_MCUR_ON),
+            pull_field::<*const CSiftRowBuf>(p, OFF_RB),
+            p.byte_add(OFF_GV),
+        )
+    };
+    let (gcx, gcx_gen) = unsafe {
+        (
+            pull_field::<*mut HostMemCtx>(p, OFF_GCX),
+            pull_field::<u64>(p, OFF_GCX_GEN),
+        )
+    };
 
     for i in 0..spec.ncols.max(0) {
         if is_slab {
@@ -606,8 +633,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
             continue;
         }
         let idx = i as usize;
-        let col_spec = unsafe { *spec.col.add(idx) };
-        let v = unsafe { &mut *vec_arr.add(idx) };
+        let (col_spec, v) = unsafe { (*spec.col.add(idx), &mut *vec_arr.add(idx)) };
         v.valid = unsafe { *valid_arr.add(idx) };
         let bool_buf = unsafe { *bools_arr.add(idx) };
         let cur_ptr = unsafe {
@@ -706,8 +732,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
 
     for m in 0..spec.nmasks.max(0) {
         let midx = m as usize;
-        let mb = unsafe { *mbits_arr.add(midx) };
-        let leaf = unsafe { (*spec.mask.add(midx)).leaf };
+        let (mb, leaf) = unsafe { (*mbits_arr.add(midx), (*spec.mask.add(midx)).leaf) };
         if is_slab {
             unsafe { ptr::write_bytes(mb, 0, VEC_WORDS) };
             for j in 0..u32::from(cnt) {

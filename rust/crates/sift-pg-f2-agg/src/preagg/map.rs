@@ -13,7 +13,7 @@ use core::{ptr, slice};
 use crate::common::host_alloc_in;
 use crate::preagg::elem::CSiftPreaggGranPrefix;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
-use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::source::totals::CAggAcc;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{
@@ -48,9 +48,8 @@ unsafe fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> b
         return false;
     }
     // SAFETY: `o.schema` is valid.
-    let ncols = unsafe { (*o.schema).ncols };
     // SAFETY: `o.schema.cols` holds `ncols` entries.
-    let cols = unsafe { (*o.schema).cols };
+    let (ncols, cols) = unsafe { ((*o.schema).ncols, (*o.schema).cols) };
     for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) }
         .iter()
         .enumerate()
@@ -85,9 +84,8 @@ pub unsafe fn sift_agg_preagg_bind_map(
         return false;
     }
     // SAFETY: `cd` and `o` are valid.
-    let cdr = unsafe { &*cd };
     // SAFETY: `o` is valid.
-    let or = unsafe { &*o };
+    let (cdr, or) = unsafe { (&*cd, &*o) };
     if (cdr.flags & SIFT_PCUBE_LIST) != 0 || cdr.ndims < 1 || cdr.ndims > 2 {
         return false;
     }
@@ -126,8 +124,8 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
     if pa.is_null() || spec.is_null() || pb.is_null() || o.is_null() || gran.is_null() {
         return false;
     }
-    let mut cd: *const CSiftPreaggCubeDesc = ptr::null();
-    let mut dict_ptr: *const CSiftKeyDict = ptr::null();
+    let mut cd = ptr::null();
+    let mut dict_ptr = ptr::null();
     let mut dim = -1i32;
     let mut naggs = 0i32;
     // SAFETY: non-throwing accessor.
@@ -142,9 +140,8 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
     // SAFETY: `dict_ptr` is valid.
     let dict = unsafe { &(*dict_ptr).d };
     // SAFETY: `gran` is valid.
-    let gr = unsafe { &*gran };
     // SAFETY: `o` is valid.
-    let or = unsafe { &*o };
+    let (gr, or) = unsafe { (&*gran, &*o) };
     let na = naggs as usize;
     let cap = (gr.ncells as usize) + 1;
 

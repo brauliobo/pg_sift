@@ -569,7 +569,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     }
 
     let mut old_cnt = 0u32;
-    let mut old_ptr: *mut CScopeOptSubEntry = ptr::null_mut();
+    let mut old_ptr = ptr::null_mut();
     unsafe {
         sift_rs_f2b_opt_read_old_ents(
             old_ctree.cast(),
@@ -584,7 +584,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         // SAFETY: `old_ptr` holds `old_cnt` entries.
         old_ents.extend_from_slice(unsafe { slice::from_raw_parts(old_ptr, old_cnt as usize) });
         // SAFETY: `old_ptr` came from `host_palloc`.
-        unsafe { host_pfree(old_ptr.cast()) };
+        unsafe { host_pfree(old_ptr) };
     }
 
     // SAFETY: reads `out->len` and writes marker.
@@ -600,7 +600,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     let marker = SIFT_SCOPE_OPT_VAR_BIT;
     unsafe { super::write_scope_data(out.cast(), (&raw const marker).cast(), 4) }?;
 
-    let mut raw_buf: *mut u8 = ptr::null_mut();
+    let mut raw_buf = ptr::null_mut();
     let mut raw_cap = 0usize;
     let mut comp_buf: *mut u8 = ptr::null_mut();
     let mut comp_cap = 0usize;
@@ -689,8 +689,8 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     super::chunk_opt_pack::finish_opt_entries(out, &ents, cnt)?;
     // SAFETY: frees PG-allocated scratch buffers.
     unsafe {
-        host_pfree(raw_buf.cast());
-        host_pfree(comp_buf.cast());
+        host_pfree(raw_buf);
+        host_pfree(comp_buf);
     }
     let mut final_len = 0u64;
     // SAFETY: reads `out->len` and writes `bytes_out`.

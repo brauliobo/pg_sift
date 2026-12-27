@@ -264,8 +264,7 @@ fn decoded_section(
                     &mut eb,
                 )
             };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(stored.cast()) };
+            unsafe { scope_free(stored) };
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));
             }
@@ -714,8 +713,7 @@ pub unsafe fn sift_r3_part_read_section_prefix(
         let st = unsafe {
             sift_r3_part_decomp_prefix_try(rel.cast(), part, sec, stored, dst, len, &mut eb)
         };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(stored.cast()) };
+        unsafe { scope_free(stored) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }

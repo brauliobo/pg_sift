@@ -432,10 +432,10 @@ pub unsafe extern "C" fn sift_key_marks_finish(
                 *len = total;
             }
         }
-        host_pfree(br.bytes.cast());
-        host_pfree(br.sub_off.cast());
-        host_pfree(br.sub_bytes.cast());
-        host_pfree(b.cast());
+        host_pfree(br.bytes);
+        host_pfree(br.sub_off);
+        host_pfree(br.sub_bytes);
+        host_pfree(b);
         dst
     };
     out.cast()
@@ -563,9 +563,13 @@ pub(crate) unsafe fn sift_key_marks_check(km: *const SiftKeyMarksC) -> *const c_
             for f in 0..nf {
                 let off = ((s0 + f) as usize) * (k.sub_stride as usize);
                 // SAFETY: `k.sub_base` holds `k.total_sub * k.sub_stride` bytes.
-                let slo = unsafe { slice::from_raw_parts(k.sub_base.add(off), kb) };
                 // SAFETY: `shi` follows `slo`.
-                let shi = unsafe { slice::from_raw_parts(k.sub_base.add(off + kb), kb) };
+                let (slo, shi) = unsafe {
+                    (
+                        slice::from_raw_parts(k.sub_base.add(off), kb),
+                        slice::from_raw_parts(k.sub_base.add(off + kb), kb),
+                    )
+                };
                 if slo > shi {
                     return c"a sub-granule's first key is above its last".as_ptr();
                 }

@@ -188,7 +188,7 @@ pub unsafe extern "C" fn vx_ext_cast_to_datum(
             let mut have_nan = false;
             let mut text = [0u8; 64];
 
-            let mut host_err: *mut c_void = ptr::null_mut();
+            let mut host_err = ptr::null_mut();
             for (w, &mw) in chk_s.iter().enumerate() {
                 let nb = if nan_ptr.is_null() {
                     0
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
             let act_s = opt_slice(act, nw);
             let out_s = opt_slice_mut(true_out, nw);
 
-            let mut host_err: *mut c_void = ptr::null_mut();
+            let mut host_err = ptr::null_mut();
             for w in 0..nw {
                 out_s[w] = 0;
                 let mut rows = act_s[w]
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
             let act_s = opt_slice(act, nw);
             let out_s = opt_slice_mut(true_out, nw);
 
-            let mut host_err: *mut c_void = ptr::null_mut();
+            let mut host_err = ptr::null_mut();
             for w in 0..nw {
                 let mut rows = act_s[w]
                     & sift_rs_vx_vword(a, w as c_int, n)
@@ -459,7 +459,7 @@ unsafe fn like_pg_fb_row(
 ) -> Result<Option<bool>, SiftStatus> {
     let mut hit = false;
 
-    let mut host_err: *mut c_void = ptr::null_mut();
+    let mut host_err = ptr::null_mut();
     // SAFETY: executes PG `textlike`/`texticlike` under data-exception try.
     let st = unsafe {
         sift_row_like(
@@ -512,7 +512,7 @@ unsafe fn run_str_match(
     };
     mv_s.fill(0);
     mk_s.fill(0);
-    let mut re: *mut c_void = ptr::null_mut();
+    let mut re = ptr::null_mut();
     let mut host_err: *mut c_void;
     for w in 0..nw {
         let vw = unsafe { sift_rs_vx_vword(a, w as c_int, n) };

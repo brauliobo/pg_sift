@@ -200,8 +200,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_op(
         unsafe { wr_off(p, 88, ptr::null_mut::<c_void>()) };
     } else {
         let pin: *const CSiftF2PartPin = unsafe { rd_off(p, 48) };
-        let part = unsafe { (*pin).part };
-        let gdir = unsafe { (*pin).gdir };
+        let (part, gdir) = unsafe { ((*pin).part, (*pin).gdir) };
         let gs = unsafe { sift_part_section(part.cast(), 3) }; // SEC_GRANULES == 3
         let ngran = unsafe { (*part).hdr.ngranules };
         let off = if !gs.is_null() && cur_g < ngran {
@@ -225,8 +224,7 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
     let pin: *mut CSiftF2PartPin = unsafe { rd_off(p, 48) };
     let hcd: bool = unsafe { rd_off(p, 113) };
     let pr: *mut c_void = unsafe { rd_off(p, 104) };
-    let gd = unsafe { &*(*pin).gdir.add(g as usize) };
-    let filter = unsafe { (*o).row_mask };
+    let (gd, filter) = unsafe { (&*(*pin).gdir.add(g as usize), (*o).row_mask) };
     let mask = if !filter.is_null() {
         let fn_p: *mut c_void = unsafe { rd_off(filter, 0) };
         let arg: *mut c_void = unsafe { rd_off(filter, 8) };
@@ -308,8 +306,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
     let s: *const c_void = unsafe { rd_off(p, 0) };
     let o: *const CSiftStoreScanOpts = unsafe { rd_off(s, 0) };
     let pin: *const CSiftF2PartPin = unsafe { rd_off(p, 48) };
-    let part = unsafe { (*pin).part };
-    let dir = unsafe { (*pin).gdir };
+    let (part, dir) = unsafe { ((*pin).part, (*pin).gdir) };
     let gs = unsafe { sift_part_section(part.cast(), 3) };
     if gs.is_null() {
         return false;

@@ -208,11 +208,11 @@ pub unsafe fn sift_rdep_builder_free(b: *mut SiftRdepBuilder) {
     let builder = unsafe { &mut *b };
     if !builder.recs.is_null() {
         // SAFETY: `builder.recs` was allocated via `sift_host_alloc`.
-        unsafe { sift_host_free(builder.recs.cast()) };
+        unsafe { sift_host_free(builder.recs) };
     }
     if !builder.keys.is_null() {
         // SAFETY: `builder.keys` was allocated via `sift_host_alloc`.
-        unsafe { sift_host_free(builder.keys.cast()) };
+        unsafe { sift_host_free(builder.keys) };
     }
     *builder = SiftRdepBuilder {
         cx: ptr::null_mut(),

@@ -15,7 +15,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::host::sift_pin_cache_unpin;
 use crate::shared::CSiftPartTailView;
 use crate::shared::CSiftPartitionEntry;
-use crate::shared::SiftCachePin;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
@@ -176,7 +175,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
         pad4: 0,
     };
     *key_out = key;
-    let mut pin: *mut SiftCachePin = ptr::null_mut();
+    let mut pin = ptr::null_mut();
     let c =
         unsafe { sift_scope_slab_cache_get(&key, p.snap, sift_pg_vis_snap_xmin(p.snap), &mut pin) };
     if c.is_null() {
@@ -208,8 +207,7 @@ pub(crate) unsafe fn sift_f2s_cache_added_part(
     key: &CSiftSlabCacheKey,
     at: u32,
 ) {
-    let p = unsafe { &*p_ptr };
-    let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
+    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
     let xmin = unsafe { sift_pg_vis_snap_xmin(p.snap) };
     let dv_xid = s.dv_stamp.max_xid;
     let settled = unsafe { sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), xmin) }
@@ -246,8 +244,7 @@ pub(super) unsafe fn slab_exact(
     span: &CSiftScopeSpan,
 ) -> CSlabExact {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let rb = unsafe { &*rb_ptr };
+    let (sc, rb) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*rb_ptr) };
     let tl = sc.time_leaf;
     let mut x = CSlabExact {
         path: want.path,
@@ -518,10 +515,14 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
     max_rows: u64,
 ) -> bool {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let e = unsafe { &*e_ptr };
-    let tv = unsafe { &*tv_ptr };
-    let list_meas = unsafe { *parts_field::<CSiftMeasMask>(p_ptr, OFF_PARTS_LIST_MEAS) };
+    let (sc, e, tv, list_meas) = unsafe {
+        (
+            &*p.sc.cast::<CScopeCfgFull>(),
+            &*e_ptr,
+            &*tv_ptr,
+            *parts_field::<CSiftMeasMask>(p_ptr, OFF_PARTS_LIST_MEAS),
+        )
+    };
     let can_cache =
         unsafe { sift_f2s_snap_cacheable(p_ptr) } && !p.map_meas.any() && !list_meas.any();
     let snap_xmin = if can_cache {
@@ -588,7 +589,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             excl_leaf: p.excl_leaf,
             pad4: 0,
         };
-        let mut pin: *mut SiftCachePin = ptr::null_mut();
+        let mut pin = ptr::null_mut();
         let cached = unsafe { sift_scope_slab_cache_get(&key, p.snap, snap_xmin, &mut pin) };
         if !cached.is_null() {
             let c = unsafe { &*cached.cast::<CScopeSlabCacheEntry>() };
@@ -670,7 +671,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             }
         }
     }
-    let mut rb: *mut CRowBuf = ptr::null_mut();
+    let mut rb = ptr::null_mut();
     let mut href = false;
     unsafe {
         pg_rs_call(p.rel, |eb| {

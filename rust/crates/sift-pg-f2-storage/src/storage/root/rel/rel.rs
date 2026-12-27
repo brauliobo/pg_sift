@@ -406,12 +406,8 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                     _pad4: 0,
                     r#gen: 0,
                 };
-                if !defs_ptr.is_null() {
-                    pg_free(defs_ptr.cast());
-                }
-                if !is_json_ptr.is_null() {
-                    pg_free(is_json_ptr.cast());
-                }
+                pg_free(defs_ptr);
+                pg_free(is_json_ptr);
                 let st = sift_f2s3_rel_build_finish_try(index, f, &mut ceb);
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &ceb));
@@ -803,9 +799,7 @@ pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
                 let mut ceb = SiftErrBuf::zeroed();
                 let st = sift_f2s3_rel_holds_check_try(rel, ptr::null(), &mut holds, &mut ceb);
                 if st != SiftStatus::Ok {
-                    if !mr.entries.is_null() {
-                        pg_free(mr.entries.cast());
-                    }
+                    pg_free(mr.entries);
                     return Err(err_from_buf(st, &ceb));
                 }
                 let nmr = usize::try_from(mr.n).unwrap_or(0);
@@ -824,15 +818,11 @@ pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
                         &mut ceb,
                     );
                     if let Err(err) = check_eb(st, &ceb) {
-                        if !mr.entries.is_null() {
-                            pg_free(mr.entries.cast());
-                        }
+                        pg_free(mr.entries);
                         return Err(err);
                     }
                 }
-                if !mr.entries.is_null() {
-                    pg_free(mr.entries.cast());
-                }
+                pg_free(mr.entries);
                 *out = holds;
                 let _ = (INVALID_BLOCK_NUMBER, zeroed::<CRelColValue>);
                 Ok(())

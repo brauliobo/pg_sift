@@ -82,7 +82,7 @@ pub(super) unsafe fn read_col_meta_eb(
             ptr::null_mut(),
             0,
             &mut tlen,
-            (meta as *mut SiftColMetaPageData).cast(),
+            core::ptr::from_mut(meta).cast(),
             eb,
         )
     }
@@ -115,9 +115,9 @@ pub(super) unsafe fn cached_scope_root(
             meta.derived_link_blk,
             meta.nderived_links,
             meta.derived_link_gen,
-            (header as *mut CDerivedLinkHeader).cast(),
+            core::ptr::from_mut(header).cast(),
             size_of::<CDerivedLinkHeader>(),
-            (root as *mut CDerivedRecord).cast(),
+            core::ptr::from_mut(root).cast(),
             size_of::<CDerivedRecord>(),
             &mut found,
         )
@@ -134,9 +134,9 @@ pub(super) unsafe fn cached_scope_root(
             meta.nderived_links,
             meta.derived_link_gen,
             found,
-            (header as *const CDerivedLinkHeader).cast(),
+            core::ptr::from_ref(header).cast(),
             size_of::<CDerivedLinkHeader>(),
-            (root as *const CDerivedRecord).cast(),
+            core::ptr::from_ref(root).cast(),
             size_of::<CDerivedRecord>(),
         );
     }
@@ -315,7 +315,7 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
             return e.ok;
         }
     }
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     let mut identity: CDerivedLinkHeader = unsafe { core::mem::zeroed() };
     let mut meta: SiftColMetaPageData = unsafe { core::mem::zeroed() };
     let mut header: CDerivedLinkHeader = unsafe { core::mem::zeroed() };
@@ -445,7 +445,7 @@ pub unsafe extern "C" fn sift_scope_am_ref(
         unsafe { sift_scope_am_ref_header(storage_ptr, ref_out, &mut header, ptr::null_mut()) };
     if !ok {
         let st = unsafe { &*storage_ptr };
-        let mut store: *mut c_void = ptr::null_mut();
+        let mut store = ptr::null_mut();
         unsafe {
             pg_rs_call(st.base.cast(), |eb| {
                 sift_pg_f2_store_open(st.base.cast(), &mut store, eb)
@@ -583,7 +583,7 @@ pub unsafe extern "C" fn sift_scope_am_current(
     summary: *mut c_void,
     meta: *const SiftScopeMetaC,
 ) -> bool {
-    let mut plan: *const CPlanSnapshot = ptr::null();
+    let mut plan = ptr::null();
     let cm = unsafe { read_col_meta(summary.cast()) };
     let mut ledger: CDerivedLedger = unsafe { core::mem::zeroed() };
     unsafe {
@@ -815,7 +815,7 @@ pub(crate) unsafe fn sift_scope_am_pairs_changed_nowait(
     index: *mut sift_abi::HostRel,
     ledger: *const CDerivedLedger,
 ) -> bool {
-    let mut locks: *mut c_void = ptr::null_mut();
+    let mut locks = ptr::null_mut();
     let changed = unsafe {
         sift_f2s_scope_tables_lock_nowait(index, 0, &mut locks)
             && scope_pairs_refresh_needed(index, ledger, false, false)

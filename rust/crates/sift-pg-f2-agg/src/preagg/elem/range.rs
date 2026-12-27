@@ -211,9 +211,8 @@ pub unsafe extern "C" fn sift_agg_preagg_cell_range_matches(
     }
     let rd = range_dim as usize;
     // SAFETY: `cd` and `grp` are valid.
-    let cdr = unsafe { &*cd };
     // SAFETY: `grp` is valid.
-    let gr = unsafe { &*grp };
+    let (cdr, gr) = unsafe { (&*cd, &*grp) };
     if is_date_day_dim(cdr.dim_kind[rd]) {
         let key = gr.keys[rd];
         let day = if cdr.dim_kind[rd] == SIFT_PDIM_INT64 {
@@ -288,9 +287,8 @@ pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
         return false;
     }
     // SAFETY: `o` and `pb` are non-null.
-    let or = unsafe { &*o };
     // SAFETY: `pb` is non-null.
-    let pbr = unsafe { &mut *pb };
+    let (or, pbr) = unsafe { (&*o, &mut *pb) };
     if !pbr.range_zones_done {
         // SAFETY: PG_TRY-guarded C hook reads zones.
         pbr.range_zones = unsafe { crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys) };
@@ -459,7 +457,7 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
     }
 
     let mut part_z = SiftZone::default();
-    let mut z: *const SiftZone = ptr::null();
+    let mut z = ptr::null();
     let mut empty = false;
     // SAFETY: loads range zone.
     if !unsafe {

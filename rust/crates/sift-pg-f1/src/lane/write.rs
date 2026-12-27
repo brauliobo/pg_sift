@@ -90,7 +90,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
         let should_seal = if rotate {
             true
         } else if force || unsafe { sift_lane_npages(&hdr) } >= limit {
-            let mut a = pg_leaf!(StoreCallback; n0: 5, p0: has_records.cast_mut(), p1: index.cast(), p2: ptr::from_ref(&act).cast_mut().cast());
+            let mut a = pg_leaf!(StoreCallback; n0: 5, p0: has_records.cast_mut(), p1: index, p2: ptr::from_ref(&act).cast_mut());
             let st = unsafe { a.call(err) };
             if !st.is_ok() {
                 unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
@@ -257,7 +257,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
         // SAFETY: `s2` is valid.
         unsafe { sift_dir_free(s2) };
         if !room {
-            let mut ma = pg_leaf!(StoreCallback; n0: 6, p0: make_room.cast_mut(), p1: index.cast());
+            let mut ma = pg_leaf!(StoreCallback; n0: 6, p0: make_room.cast_mut(), p1: index);
             crate::try_status!(unsafe { ma.call(err) });
             if !ma.b0 {
                 let mut s3 = ptr::null_mut();
@@ -481,7 +481,7 @@ pub(crate) unsafe fn lane_grow_rs(
         }
         return st;
     }
-    let mut a = pg_leaf!(StoreWal; u1: 0, u0: hdrsize as u64, n2: limit, n1: lane as u32, n0: 8, i2: i64::from(hb), i1: i64::from(nb), i0: i64::from(cur), p2: arg, p1: fill.cast_mut(), p0: index.cast());
+    let mut a = pg_leaf!(StoreWal; u1: 0, u0: hdrsize as u64, n2: limit, n1: lane as u32, n0: 8, i2: i64::from(hb), i1: i64::from(nb), i0: i64::from(cur), p2: arg, p1: fill.cast_mut(), p0: index);
     let st = unsafe { a.call(err) };
     unsafe {
         UnlockReleaseBuffer(hb);
@@ -556,7 +556,7 @@ pub(crate) unsafe fn lane_link_rs(
         sift_lane_init_page(np, hdrsize);
     }
     if !fill.is_null() {
-        let mut fa = pg_leaf!(StoreCallback; n0: 7, p0: fill.cast_mut(), p1: cp.cast(), p2: np.cast(), p3: arg);
+        let mut fa = pg_leaf!(StoreCallback; n0: 7, p0: fill.cast_mut(), p1: cp, p2: np, p3: arg);
         let st = unsafe { fa.call(err) };
         if !st.is_ok() {
             unsafe {
@@ -766,7 +766,6 @@ pub(crate) unsafe fn f1lt_lane_verify_cb_rs(
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a =
-        pg_leaf!(StoreCallback; n0: 1, p0: check.cast_mut(), p1: arg, p2: page.cast(), n1: blk);
+    let mut a = pg_leaf!(StoreCallback; n0: 1, p0: check.cast_mut(), p1: arg, p2: page, n1: blk);
     unsafe { a.call(err) }
 }

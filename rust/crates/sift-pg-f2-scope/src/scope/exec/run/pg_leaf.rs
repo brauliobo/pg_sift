@@ -102,7 +102,7 @@ pub unsafe fn pg_mcxt_delete(cx: *mut c_void) {
 }
 
 #[inline]
-pub unsafe fn pg_pfree(p: *mut c_void) {
+pub unsafe fn pg_pfree<T>(p: *mut T) {
     if !p.is_null() {
         unsafe { crate::c_host::sift_host_free(p) };
     }

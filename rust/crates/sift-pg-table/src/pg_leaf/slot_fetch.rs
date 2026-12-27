@@ -262,8 +262,7 @@ fn fill_att(
     }
     if ph < 0 {
         let m = unsafe { &*map };
-        let mnull = unsafe { *m.missing_null.add(lfu) };
-        let mval = unsafe { *m.missing_val.add(lfu) };
+        let (mnull, mval) = unsafe { (*m.missing_null.add(lfu), *m.missing_val.add(lfu)) };
         unsafe { *nulls.add(au) = mnull };
         if copy_all && !mnull {
             let mut cio = CSiftF2PgIo {
@@ -302,8 +301,7 @@ fn fill_att(
                 got.cast()
             };
         }
-        let g = unsafe { &**src.gb };
-        let lazy_ptr = unsafe { *(*src.gb).byte_add(336).cast::<*mut c_void>() };
+        let (g, lazy_ptr) = unsafe { (&**src.gb, *(*src.gb).byte_add(336).cast::<*mut c_void>()) };
         let mut framed = false;
         if k != SIFT_CELL_INT && !lazy_ptr.is_null() && !unsafe { *g.col_decoded.add(ph as usize) }
         {

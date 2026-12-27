@@ -382,8 +382,8 @@ pub unsafe extern "C" fn sift_f2_kll_free(b: *mut CSiftF2KllBuild) {
         for i in 0..br.n.max(0) as usize {
             sift_kll_free(br.sk.add(i));
         }
-        sift_host_free(br.sk.cast());
-        sift_host_free(b.cast());
+        sift_host_free(br.sk);
+        sift_host_free(b);
     }
 }
 
@@ -566,7 +566,7 @@ pub unsafe fn kll_load_impl(
 
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: reads `SEC_KLL` section bytes from `part`.
-    let (data, len, part_gen): (*mut u8, _, _) = sift_pg_base::guard::host_out(
+    let (data, len, part_gen) = sift_pg_base::guard::host_out(
         (ptr::null_mut(), 0u64, 0u64),
         |(data, len, part_gen), eb| unsafe {
             sift_r3_kll_part_read_section(rel, part, data, len, part_gen, eb)
@@ -623,7 +623,7 @@ pub unsafe extern "C" fn sift_f2_kll_merge_col(
     col: u16,
     dst: *mut SiftKll,
 ) -> bool {
-    let mut blob: *const u8 = ptr::null();
+    let mut blob = ptr::null();
     let mut len = 0u32;
     let mut n = 0u64;
     // SAFETY: caller guarantees valid `sec` and `dst`.
@@ -672,7 +672,7 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
         // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
         let cols = unsafe { slice::from_raw_parts(br.col, n) };
         for &col in cols {
-            let mut blob: *const u8 = ptr::null();
+            let mut blob = ptr::null();
             let mut len = 0u32;
             let mut cnt = 0u64;
             // SAFETY: verifies every requested column exists before merging any.
@@ -697,7 +697,7 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
                 if !unsafe { sift_f2_kll_merge_col(&sec, col, br.sk.add(i)) } {
                     if !sec.data.is_null() {
                         // SAFETY: frees loaded section before returning error.
-                        unsafe { sift_host_free(sec.data.cast()) };
+                        unsafe { sift_host_free(sec.data) };
                     }
                     return Err(SiftError::Invariant {
                         msg: "sift: a quantile sketch checked is missing".to_owned(),
@@ -708,7 +708,7 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
     }
     if loaded && !sec.data.is_null() {
         // SAFETY: `sec.data` was allocated by `sift_part_read_section`.
-        unsafe { sift_host_free(sec.data.cast()) };
+        unsafe { sift_host_free(sec.data) };
     }
     *ok_out = ok;
     Ok(())

@@ -229,7 +229,8 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut a = pg_leaf!(StoreCallback; n0: 0, p0: skip_fn as *mut c_void, p1: skip_arg, p2: page.cast());
+        let mut a =
+            pg_leaf!(StoreCallback; n0: 0, p0: skip_fn as *mut c_void, p1: skip_arg, p2: page);
         let st = unsafe { a.call(err) };
         if !st.is_ok() {
             // SAFETY: `buf` is locked and pinned.
@@ -296,7 +297,7 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     removed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut c_void, p1: arg, p2: scratch.cast(), p3: offs.cast(), p4: tids.cast());
+    let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut c_void, p1: arg, p2: scratch, p3: offs, p4: tids);
     crate::try_status!(unsafe { a.call(err) });
     let n = a.i0 as usize;
     let mut ndead = 0usize;
@@ -337,7 +338,7 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
             return st;
         }
         for k in 0..ndead {
-            let mut fa = pg_leaf!(StoreCallback; n0: 4, p0: flag as *mut c_void, p1: wp.cast());
+            let mut fa = pg_leaf!(StoreCallback; n0: 4, p0: flag as *mut c_void, p1: wp);
             // SAFETY: `k < ndead`.
             fa.u0 = unsafe { *offs.add(k) } as u64;
             let st = unsafe { fa.call(err) };

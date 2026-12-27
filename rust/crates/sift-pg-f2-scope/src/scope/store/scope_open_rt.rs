@@ -108,7 +108,7 @@ unsafe fn sift_plan_scope_map_get(
 
 #[inline]
 pub(super) unsafe fn open_store(rel: *mut HostRel) -> *mut CF2Store {
-    let mut st: *mut c_void = ptr::null_mut();
+    let mut st = ptr::null_mut();
     unsafe { pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut st, eb)) };
     st.cast()
 }
@@ -153,8 +153,7 @@ pub(crate) unsafe fn sift_f2s_reads_leaf(
     layout: *const CScopeLayoutFull,
     leaf: i32,
 ) -> bool {
-    let store = unsafe { &*store_ptr };
-    let sc = unsafe { &*sc_ptr };
+    let (store, sc) = unsafe { (&*store_ptr, &*sc_ptr) };
     let d_ptr = unsafe { (*store.schema).cols.add(leaf as usize) };
     let d = unsafe { &*d_ptr };
     if leaf == sc.member_leaf
@@ -189,7 +188,7 @@ pub(crate) unsafe fn sift_f2s_reads_leaf(
 pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: i32) -> bool {
     let store = unsafe { open_store(rel) };
     let nsc = unsafe { sift_f2s_nscopes(store.cast()) };
-    let mut plan: *const c_void = ptr::null();
+    let mut plan = ptr::null();
     if nsc > 0 {
         unsafe { pg_rs_call(rel, |eb| sift_pg_w4_plan_cache_get(rel, &mut plan, eb)) };
     }
@@ -223,7 +222,7 @@ pub unsafe extern "C" fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
 
 /// Replaces `sift_f2_scope_keymap` (`src/col/f2/scope/scope.c`).
 pub unsafe fn sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut c_void {
-    let mut heap: *mut HostRel = ptr::null_mut();
+    let mut heap = ptr::null_mut();
     unsafe {
         pg_rs_call(rel, |eb| sift_pg_w4_table_open_fact(rel, &mut heap, eb));
         let spec = sift_pg_scope_spec_at(rel, ord);
@@ -256,9 +255,7 @@ pub(crate) unsafe fn sift_f2s_cfg_rings_of(
     store_ptr: *const CF2Store,
     m_ptr: *const SiftScopeMetaC,
 ) {
-    let cfg = unsafe { &mut *cfg_ptr };
-    let store = unsafe { &*store_ptr };
-    let m = unsafe { &*m_ptr };
+    let (cfg, store, m) = unsafe { (&mut *cfg_ptr, &*store_ptr, &*m_ptr) };
     let mut extra = [0i16; 3];
     cfg.topk = m.hdr.topk as i32;
     cfg.nrings = if cfg.time_leaf >= 0 {
@@ -289,8 +286,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_base_bins_match(
     base_ptr: *const CScopeCfgFull,
     meta_ptr: *const SiftScopeMetaC,
 ) -> bool {
-    let base = unsafe { &*base_ptr };
-    let meta = unsafe { &*meta_ptr };
+    let (base, meta) = unsafe { (&*base_ptr, &*meta_ptr) };
     let mbb = unsafe { &*(&raw const meta.base_bins).cast::<SiftScopeBaseBinsC>() };
     unsafe {
         sift_rs_f2b_base_bins_match(
@@ -336,8 +332,7 @@ pub(crate) unsafe fn sift_f2s_stored_measures(
     sc_ptr: *const CScopeCfgFull,
     meta_ptr: *const SiftScopeMetaC,
 ) -> u16 {
-    let sc = unsafe { &*sc_ptr };
-    let meta = unsafe { &*meta_ptr };
+    let (sc, meta) = unsafe { (&*sc_ptr, &*meta_ptr) };
     let lm = unsafe { &*(&raw const meta.list_meas).cast::<CSiftScopeListMeasures>() };
     if lm.n != 0 {
         return list_meas_end(lm);
@@ -424,7 +419,7 @@ pub(crate) unsafe fn sift_f2_scope_open(
         hi_open: false,
         pad: [0; 6],
     };
-    let mut out: *mut CScopeHandle = ptr::null_mut();
+    let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(rel, |eb| {
             sift_pg_w4_scope_open_raw(
@@ -492,7 +487,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
         unsafe { sift_pg_w4_xs_fallback(reason.as_ptr()) };
         return ptr::null_mut();
     }
-    let mut sc: *mut CScopeHandle = ptr::null_mut();
+    let mut sc = ptr::null_mut();
     if summary != rel {
         unsafe {
             pg_rs_call(rel.cast(), |eb| {

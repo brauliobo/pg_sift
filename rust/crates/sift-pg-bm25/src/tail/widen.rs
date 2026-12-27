@@ -1,7 +1,7 @@
 //! Wide-leaf naming/cache keys, conjunctive SB span narrowing, and adaptive widening.
 
 use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -64,7 +64,7 @@ pub(super) unsafe fn tail_wide_names_rs(
     unsafe {
         let n = &*l.node;
         let tlen = n.textlen.max(0) as usize;
-        let mut raw_k: *mut c_void = ptr::null_mut();
+        let mut raw_k = ptr::null_mut();
         status_ok(pg_alloc(
             p.mcxt,
             tlen + 4,
@@ -81,7 +81,7 @@ pub(super) unsafe fn tail_wide_names_rs(
             l.wide = raw_k.cast();
             l.widelen = l.wide_keylen;
         } else {
-            let mut raw_w: *mut c_void = ptr::null_mut();
+            let mut raw_w = ptr::null_mut();
             status_ok(pg_alloc(p.mcxt, 2, false, false, &raw mut raw_w, err))?;
             *raw_w.cast::<u8>() = 0xFF;
             *raw_w.cast::<u8>().add(1) = 0;
@@ -198,17 +198,17 @@ unsafe fn leaf_release(l: &mut CEvalLeaf, s: usize) {
         let ts = *l.terms.add(s);
         for t in sift_pg_base::guard::opt_slice(ts, nt) {
             if !t.blob.is_null() && !t.blob_pinned {
-                pg_pfree(t.blob.cast_mut().cast());
+                pg_pfree(t.blob.cast_mut());
             }
             if t.term != l.wide {
-                pg_pfree(t.term.cast());
+                pg_pfree(t.term);
             }
             if (t.info.flags & SIFT_TERM_INLINE) != 0 && t.info.pos_len > 0 {
-                pg_pfree(t.info.inline_pos.cast_mut().cast());
+                pg_pfree(t.info.inline_pos.cast_mut());
             }
         }
         if !ts.is_null() {
-            pg_pfree(ts.cast());
+            pg_pfree(ts);
         }
         *l.nterms.add(s) = 0;
         *l.terms.add(s) = ptr::null_mut();

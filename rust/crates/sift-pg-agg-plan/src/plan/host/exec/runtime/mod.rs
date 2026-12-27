@@ -164,7 +164,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                 getTypeInputInfo,
                 void_u32_ptr_ptr,
                 a.u64s[0],
-                p2u((&mut ti as *mut u32).cast()),
+                p2u((&raw mut ti).cast()),
                 p2u(unsafe { vio.add(a.i32s[1] as usize) }.cast())
             )?;
             invoke::call!(fmgr_info, void_u32_ptr, u64::from(ti), p2u(vin.cast()))?;

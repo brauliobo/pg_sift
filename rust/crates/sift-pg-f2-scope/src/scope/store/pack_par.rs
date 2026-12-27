@@ -233,7 +233,7 @@ pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), S
     w.stop.store(false, Ordering::Relaxed);
     if nthreads <= 1 {
         // SAFETY: runs single-threaded on leader (`thread = 0`).
-        unsafe { pack_loop_cb(0, (w as *mut PackWindow).cast()) };
+        unsafe { pack_loop_cb(0, core::ptr::from_mut(w).cast()) };
         return Ok(());
     }
     crate::guard::host_try(|eb| {
@@ -243,7 +243,7 @@ pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), S
                 nthreads,
                 pack_loop_cb,
                 pack_stop_cb,
-                (w as *mut PackWindow).cast(),
+                core::ptr::from_mut(w).cast(),
                 eb,
             )
         }
@@ -502,7 +502,7 @@ pub(crate) fn pack_subs_core(
             // SAFETY: `patch` is writable and `index_ptr` came from `host_palloc`.
             unsafe {
                 *patch = CScopeSubIndexPatch::default();
-                super::host_pfree(index_ptr.cast());
+                super::host_pfree(index_ptr);
             }
         }
         let (end_len, _, _, _) = super::scope_write_meta(wr_out);
@@ -517,7 +517,7 @@ pub(crate) fn pack_subs_core(
         v[(idx_off as usize)..(idx_off as usize) + ib].copy_from_slice(src);
     }
     // SAFETY: `index_ptr` came from `host_palloc`.
-    unsafe { super::host_pfree(index_ptr.cast()) };
+    unsafe { super::host_pfree(index_ptr) };
     Ok(si_len)
 }
 

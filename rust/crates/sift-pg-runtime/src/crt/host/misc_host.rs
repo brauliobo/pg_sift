@@ -785,7 +785,7 @@ pub(crate) unsafe fn sift_crt_test_limits(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rsi: *mut c_void = ptr::null_mut();
+    let mut rsi = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
@@ -801,9 +801,13 @@ pub(crate) unsafe fn sift_crt_test_limits(
     unsafe {
         super::leaf_q_rt::limit_info((&raw mut info).cast());
     }
-    let rows = unsafe { core::slice::from_raw_parts(info.rows, info.count) };
-    let defs = unsafe { core::slice::from_raw_parts(info.defs, info.count) };
-    let eff = unsafe { core::slice::from_raw_parts(info.eff, info.count) };
+    let (rows, defs, eff) = unsafe {
+        (
+            core::slice::from_raw_parts(info.rows, info.count),
+            core::slice::from_raw_parts(info.defs, info.count),
+            core::slice::from_raw_parts(info.eff, info.count),
+        )
+    };
     for i in 0..info.count {
         let mut d0 = 0u64;
         let mut d1 = 0u64;

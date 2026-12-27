@@ -185,7 +185,7 @@ impl CurHost for FfiCurHost {
         let (has_loc, has_read) =
             unsafe { ((*c).u.gr.locate.is_some(), (*c).group_read.is_some()) };
         if !has_loc && !has_read {
-            let mut err: *const c_char = ptr::null();
+            let mut err = ptr::null();
             // SAFETY: in-memory GROUPED cursor.
             let g = unsafe { sift_rs_gr_seek_mem(c, target, &mut err) };
             if !err.is_null() {
@@ -213,13 +213,13 @@ impl CurHost for FfiCurHost {
         }
         let mut lo = 0u64;
         let mut len = 0u32;
-        let mut err: *const c_char = ptr::null();
+        let mut err = ptr::null();
         // SAFETY: `c->gr.i < c->gr.ng`.
         if !unsafe { sift_rs_gr_prep_read(c, &mut lo, &mut len, &mut err) } {
             return Err(HostErr::Corrupt(cstr_to_static(err)));
         }
         let p = if has_read {
-            let mut ptr_out: *const u8 = ptr::null();
+            let mut ptr_out = ptr::null();
             let mut eb = SiftErrBuf::default();
             let cb = self
                 .ops
@@ -312,7 +312,7 @@ impl CurHost for FfiCurHost {
     fn leaf_seek(&mut self, id: usize, target: u32) -> Result<bool, HostErr> {
         let c = Self::cur_ptr(id);
         if self.kind(id) == CurKind::List {
-            let mut err: *const c_char = ptr::null();
+            let mut err = ptr::null();
             // SAFETY: `c` is a valid LIST cursor.
             let g = unsafe { sift_rs_ls_seek(c, target, &mut err) };
             if !err.is_null() {
@@ -320,7 +320,7 @@ impl CurHost for FfiCurHost {
             }
             return Ok(!g.is_null());
         }
-        let mut g: *const SiftGrp = ptr::null();
+        let mut g = ptr::null();
         let mut eb = SiftErrBuf::default();
         let cb = self
             .ops

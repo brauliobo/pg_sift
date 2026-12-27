@@ -252,7 +252,7 @@ pub unsafe fn sift_rs_col_validate_opt(
     if validator_id == 23 && (val_str.is_empty() || val_str == "off") {
         return Ok(());
     }
-    let syn_err: *const c_char = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+    let syn_err = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_opt_check_syntax_try(validator_id, value, output, eb) }
     })?;
@@ -275,7 +275,7 @@ fn parse_key_order_sub(
         flags: 0,
     }; SIFT_KEY_ORDER_MAX];
     let mut n: c_int = 0;
-    let mut syn_err: *const c_char = ptr::null();
+    let mut syn_err = ptr::null();
     unsafe {
         sift_r3_opt_key_order_parse_try(c_sub.as_ptr(), items.as_mut_ptr(), &mut n, &mut syn_err)
     }?;
@@ -322,7 +322,7 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
     if datum == 0 {
         return Ok(Vec::new());
     }
-    let mut pairs: *mut CDefPair = ptr::null_mut();
+    let mut pairs = ptr::null_mut();
     let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_opt_untransform_try(datum, &mut pairs, output, eb) }
@@ -410,15 +410,15 @@ pub unsafe fn sift_rs_col_amoptions(
     validate: bool,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut o: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let mut o = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_opt_build_reloptions_try(reloptions, validate, output, eb) }
     })?;
     let mut compact_l0: c_int = -1;
     let mut dead_sf: f64 = -1.0;
     let mut superunit: c_int = 0;
-    let mut ko_str: *const c_char = ptr::null();
-    let mut track_str: *mut c_char = ptr::null_mut();
+    let mut ko_str = ptr::null();
+    let mut track_str = ptr::null_mut();
     if !o.is_null() {
         // SAFETY: reads parsed `SiftColOptions` fields.
         unsafe {

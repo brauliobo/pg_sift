@@ -76,7 +76,7 @@ pub(crate) unsafe fn host_repalloc(ptr_arg: *mut c_void, new_bytes: usize) -> *m
 }
 
 /// Frees `ptr` previously allocated in the host context.
-pub(crate) unsafe fn host_pfree(ptr_arg: *mut c_void) {
+pub(crate) unsafe fn host_pfree<T>(ptr_arg: *mut T) {
     if !ptr_arg.is_null() {
         // SAFETY: `ptr_arg` is a non-null host allocation.
         unsafe { sift_host_free(ptr_arg) };
@@ -86,7 +86,7 @@ pub(crate) unsafe fn host_pfree(ptr_arg: *mut c_void) {
 /// Alias for `host_pfree` used by `SiftPartBuf` helpers.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn host_free_ptr(ptr_arg: *mut c_void) {
+pub unsafe fn host_free_ptr<T>(ptr_arg: *mut T) {
     // SAFETY: forwards to `host_pfree`.
     unsafe { host_pfree(ptr_arg) };
 }
@@ -216,7 +216,7 @@ pub unsafe fn part_buf_reserve(buf: &mut SiftPartBuf, extra: u64) -> bool {
             unsafe { ptr::copy_nonoverlapping(buf.data, new_data, buf.len as usize) };
         }
         // SAFETY: `buf.data` was allocated by the host allocator.
-        unsafe { host_free_ptr(buf.data.cast()) };
+        unsafe { host_free_ptr(buf.data) };
     }
     buf.data = new_data;
     buf.cap = new_cap;
@@ -252,7 +252,7 @@ pub unsafe fn part_buf_append(buf: &mut SiftPartBuf, bytes: &[u8]) -> bool {
 pub unsafe fn part_buf_free(buf: &mut SiftPartBuf) {
     if !buf.data.is_null() {
         // SAFETY: `buf.data` was allocated by the host allocator.
-        unsafe { host_free_ptr(buf.data.cast()) };
+        unsafe { host_free_ptr(buf.data) };
     }
     *buf = SiftPartBuf {
         data: ptr::null_mut(),
@@ -667,10 +667,10 @@ pub(crate) fn scope_alloc_huge(bytes: usize) -> Result<*mut c_void, SiftError> {
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn scope_free(ptr_arg: *mut c_void) {
+pub(crate) unsafe fn scope_free<T>(ptr_arg: *mut T) {
     if !ptr_arg.is_null() {
         // SAFETY: caller passes a pointer allocated by `scope_alloc` / `sift_alloc`.
-        unsafe { crate::f2::storage::abi::granule::sift_f2d_scope_free(ptr_arg) };
+        unsafe { crate::f2::storage::abi::granule::sift_f2d_scope_free(ptr_arg.cast()) };
     }
 }
 

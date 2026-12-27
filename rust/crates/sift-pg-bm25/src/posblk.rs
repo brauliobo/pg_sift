@@ -42,9 +42,8 @@ pub unsafe fn sift_posblk_open(bk: *mut SiftPosBlk, b: *const u8, len: u32, k: u
     let ku = k as usize;
     let nbits = u64::from(len) * 8;
     // SAFETY: caller guarantees `b` has `len` readable bytes.
-    let bytes = unsafe { slice::from_raw_parts(b, len as usize) };
     // SAFETY: caller guarantees `bk` is a valid writable `SiftPosBlk`.
-    let out = unsafe { &mut *bk };
+    let (bytes, out) = unsafe { (slice::from_raw_parts(b, len as usize), &mut *bk) };
 
     if (bytes[0] & BLK_RAW) != 0 {
         if bytes[0] != BLK_RAW {

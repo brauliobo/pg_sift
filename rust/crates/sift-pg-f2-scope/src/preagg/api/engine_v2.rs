@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_preagg_part_open_embedded(
     len: u64,
     nvirtual: c_int,
 ) -> *mut CPreaggPart {
-    let mut pp: *mut CPreaggPart = ptr::null_mut();
+    let mut pp = ptr::null_mut();
     // SAFETY: delegates directly to `sift_rs_preagg_part_open_embedded`.
     unsafe {
         pg_rs_seg_call(rel, part, |eb| {
@@ -408,7 +408,7 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
     off: u64,
     len: u64,
 ) -> *mut u8 {
-    let mut p: *mut u8 = ptr::null_mut();
+    let mut p = ptr::null_mut();
     // SAFETY: delegates directly to `sift_rs_preagg_dist_span_read`.
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn sift_preagg_v2_finish_ng(
     ng: u32,
     len: *mut u64,
 ) -> *mut c_void {
-    let mut sec: *mut c_void = ptr::null_mut();
+    let mut sec = ptr::null_mut();
     // SAFETY: delegates directly to `sift_rs_preagg_v2_finish_ng`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
@@ -636,7 +636,7 @@ pub unsafe extern "C" fn sift_preagg_v2_join(
     decl: *const SiftPreaggDecl,
     len: *mut u64,
 ) -> *mut c_void {
-    let mut sec: *mut c_void = ptr::null_mut();
+    let mut sec = ptr::null_mut();
     // SAFETY: delegates directly to `sift_rs_preagg_v2_join`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {

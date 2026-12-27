@@ -645,7 +645,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
         has_leaves.push(at.n > 0);
         is_array.push(at.array);
     }
-    let mut text: *const c_char = ptr::null();
+    let mut text = ptr::null();
     // SAFETY: runs PG jsonb/array shredding inside `PG_TRY` / `PG_FINALLY` and copies `doc.text` in `mcxt`.
     let ok = unsafe {
         sift_flip7_jsonb_shred_row_fill(

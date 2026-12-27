@@ -102,7 +102,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     a0,
                     1,
                     p2u((&mut col as *mut *const c_void).cast()),
-                    p2u((&mut loc as *mut bool).cast())
+                    p2u((&raw mut loc).cast())
                 )?);
             }
             let dst = if a2 != 0 {

@@ -46,7 +46,7 @@ pub(crate) unsafe fn enter_mcxt(
     small: bool,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let cur = sift_host_current_mcxt();
     crate::check_status(unsafe { sift_pg_mcxt_create(cur.cast(), name, small, &mut cx, err) })?;
     // SAFETY: switches into `cx`.
@@ -112,7 +112,7 @@ unsafe fn cow_span_part(
     if slot.is_null() {
         // SAFETY: switches into `r.cx` to open and cache `SiftPart`.
         let prev = unsafe { sift_pg_mcxt_switch(r.cx) };
-        let mut opened: *mut c_void = ptr::null_mut();
+        let mut opened = ptr::null_mut();
         let st = unsafe { sift_pg_part_open(r.rel, s.header_blk, s.part_gen, 0, &mut opened, err) };
         if st == SiftStatus::Ok && !r.verify && !r.cow_read_page.is_null() {
             // SAFETY: attaches read-page cache if unset.
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
         };
     }
     let mut bytes = 0u64;
-    let mut ptr_c: *mut c_char = ptr::null_mut();
+    let mut ptr_c = ptr::null_mut();
     // SAFETY: reads `SEC_SCOPE_COW_DIR` bytes.
     let st =
         unsafe { sift_pg_part_read_sec(rel, root, SEC_SCOPE_COW_DIR, &mut bytes, &mut ptr_c, err) };
@@ -297,8 +297,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
 ) -> SiftStatus {
     // SAFETY: `same_out` is writable.
     unsafe { *same_out = true };
-    let old = unsafe { &mut *old_ptr };
-    let s = unsafe { &*s_ptr };
+    let (old, s) = unsafe { (&mut *old_ptr, &*s_ptr) };
     let rel = old.rel;
     let part = match unsafe { cow_span_part(old, s, err) } {
         Ok(p) => p,
@@ -559,11 +558,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
         Ok(pair) => pair,
         Err(st) => return st,
     };
-    let mut old_part: *mut c_void = ptr::null_mut();
+    let mut old_part = ptr::null_mut();
     let mut status = unsafe { sift_pg_part_open_desc(rel, root, 0, &mut old_part, err) };
     if status == SiftStatus::Ok {
         let hdr_sec = unsafe { sift_pg_part_section(old_part, SEC_SCOPE_HDR) };
-        let mut old_dir: *const CScopeCowDir = ptr::null();
+        let mut old_dir = ptr::null();
         status = unsafe { sift_rs_f2b_cow_open(rel, old_part, hdr_sec.cast(), &mut old_dir, err) };
         if status == SiftStatus::Ok && !old_dir.is_null() && !hdr_sec.is_null() {
             let n = unsafe { (*old_dir).n };
@@ -615,7 +614,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                                 sift_rs_f2b_cow_write(rel, build, ptr::null(), dir)
                             })
                         };
-                        let mut enc_ptr: *mut c_void = ptr::null_mut();
+                        let mut enc_ptr = ptr::null_mut();
                         let mut enc_len = 0u64;
                         if status == SiftStatus::Ok {
                             status = unsafe {
@@ -693,7 +692,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     build: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut p1: *mut c_void = ptr::null_mut();
+    let mut p1 = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_part_open_desc(rel, root, 0, &mut p1, err) });
     let mut dj = CScopeDeltaJournalHdr::default();
     let mut is_dj = false;
@@ -722,7 +721,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
             sift_pg_part_open(rel, dj.base_header_blk, dj.base_part_gen, 0, &mut p1, err)
         });
     }
-    let mut d1: *const CScopeCowDir = ptr::null();
+    let mut d1 = ptr::null();
     crate::try_status!(unsafe {
         sift_rs_f2b_cow_open(
             rel,
@@ -732,9 +731,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
             err,
         )
     });
-    let mut d2: *const CScopeCowDir = ptr::null();
+    let mut d2 = ptr::null();
     if !staging.is_null() {
-        let mut p2: *mut c_void = ptr::null_mut();
+        let mut p2 = ptr::null_mut();
         crate::try_status!(unsafe { sift_pg_part_open_desc(rel, staging, 0, &mut p2, err) });
         crate::try_status!(unsafe {
             sift_rs_f2b_cow_open(
@@ -796,14 +795,14 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
         Ok(pair) => pair,
         Err(st) => return st,
     };
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
     let st = unsafe { sift_pg_part_open_desc(rel, root, 0, &mut part, err) };
     if st != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(prev) };
         let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast::<HostMemCtx>(), err) };
         return st;
     }
-    let mut dir: *const CScopeCowDir = ptr::null();
+    let mut dir = ptr::null();
     let st = unsafe {
         sift_rs_f2b_cow_open(
             rel,

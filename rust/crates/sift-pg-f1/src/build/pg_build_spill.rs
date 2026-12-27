@@ -230,7 +230,7 @@ pub(super) unsafe fn colb_spill_price(
         let rc = unsafe { spill_run_cap(share) } as f64;
         let nr = (((4.0 * total_rows as f64) / ((rc * f64::from(n) / alloc_bytes).max(1.0))).ceil())
             .clamp(3.0, 512.0) as c_int;
-        let mut plan: *mut c_void = ptr::null_mut();
+        let mut plan = ptr::null_mut();
         if n > 0 {
             unsafe { sift_rs_chunkplan_make(cr.schema, refs.as_ptr(), n, nr, share, &mut plan) }?;
         }
@@ -267,7 +267,7 @@ pub(super) unsafe fn colb_spill_price(
                 })
             };
             if !scr.data.is_null() {
-                unsafe { pfree(scr.data.cast()) };
+                unsafe { pfree(scr.data) };
             }
             check_host_st(st2, &eb)?;
         }
@@ -474,7 +474,7 @@ pub(super) unsafe fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError
         })
     };
     if s.plan.is_null() && !s.scratch.data.is_null() {
-        unsafe { pfree(s.scratch.data.cast()) };
+        unsafe { pfree(s.scratch.data) };
     }
     unsafe {
         mcxt_delete(s.cx);
@@ -610,7 +610,7 @@ unsafe fn sample_add(
         let root_b = unsafe { &*sm.b };
         let sl = unsafe { *root_b.r.scope_leaf.add(scope as usize) };
         let attno = unsafe { (*(*root_b.r.schema).cols.add(sl as usize)).attno };
-        let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: root_b.index.cast());
+        let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: root_b.index);
         unsafe { rtd.try_call()? };
         (attno, rtd.u32s_0, (100_000 * SCOPE_ROWS_FACTOR) as u32)
     } else {
@@ -832,7 +832,7 @@ pub(super) unsafe fn colb_writer_begin(
     b.wcxt = unsafe { mcxt_create(b.cxt, c"sift_col build segment", false)? };
     let gen_id = unsafe { next_gen(b)? };
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-    let mut w: *mut ColSegWriter = ptr::null_mut();
+    let mut w = ptr::null_mut();
     unsafe {
         sift_rs_colw_begin(
             b.wt,

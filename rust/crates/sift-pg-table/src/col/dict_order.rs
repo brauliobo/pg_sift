@@ -28,9 +28,13 @@ pub unsafe extern "C" fn sift_cstr_cmp(
     blen: u32,
 ) -> c_int {
     // SAFETY: `a` readable for `alen` bytes.
-    let sa = unsafe { opt_slice(a.cast::<u8>(), alen as usize) };
     // SAFETY: `b` readable for `blen` bytes.
-    let sb = unsafe { opt_slice(b.cast::<u8>(), blen as usize) };
+    let (sa, sb) = unsafe {
+        (
+            opt_slice(a.cast::<u8>(), alen as usize),
+            opt_slice(b.cast::<u8>(), blen as usize),
+        )
+    };
     match sa.cmp(sb) {
         Ordering::Less => -1,
         Ordering::Equal => 0,
@@ -51,9 +55,8 @@ pub unsafe extern "C" fn sift_cstr_matches(
         return false;
     }
     // SAFETY: caller guarantees valid `c`.
-    let cr = unsafe { &*c };
     // SAFETY: `s` readable for `len` bytes.
-    let sa = unsafe { opt_slice(s.cast::<u8>(), len as usize) };
+    let (cr, sa) = unsafe { (&*c, opt_slice(s.cast::<u8>(), len as usize)) };
     // SAFETY: `cr.v.s` readable for `cr.len` bytes.
     let sb = unsafe { opt_slice(cr.as_str_ptr(), cr.len as usize) };
     match op as u32 {
@@ -106,9 +109,8 @@ pub unsafe fn sift_csorted_bound(
         return 0;
     }
     // SAFETY: caller guarantees valid `s` and `c`.
-    let sr = unsafe { &*s };
     // SAFETY: caller guarantees valid `c`.
-    let cr = unsafe { &*c };
+    let (sr, cr) = unsafe { (&*s, &*c) };
     let mut lo = 0u32;
     let mut hi = sr.n;
     while lo < hi {

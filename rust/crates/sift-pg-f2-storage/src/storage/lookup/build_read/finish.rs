@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
             if sift_test_lookup_reverse_dims && (*b).explicit_plan {
                 sift_test_lookup_reverse_cubes((*b).pa, ng);
             }
-            let mut pa_ptr: *mut c_void = ptr::null_mut();
+            let mut pa_ptr = ptr::null_mut();
             let mut pa_len: u64 = 0;
             let pa = (*b).pa;
             sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
@@ -300,7 +300,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
             });
             for r in rank.iter().take(n_out) {
                 if !r.is_null() {
-                    sift_host_free(r.cast());
+                    sift_host_free(*r);
                 }
             }
             if !pa_ptr.is_null() {
@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
             }
             for d in dwire {
                 if !d.is_null() {
-                    sift_host_free(d.cast());
+                    sift_host_free(d);
                 }
             }
         }

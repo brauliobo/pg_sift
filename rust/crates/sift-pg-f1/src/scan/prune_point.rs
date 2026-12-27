@@ -340,7 +340,7 @@ unsafe fn prune_point_tids(
         // SAFETY: switches into `src->mcxt` for cached TIDs and always restores `old`.
         let old = unsafe { sift_r3_mcxt_switch(mcxt) };
         let res = (|| -> Result<Option<(*mut u64, u32)>, SiftError> {
-            let mut tids_out: *mut u64 = ptr::null_mut();
+            let mut tids_out = ptr::null_mut();
             let mut n_out: u32 = 0;
             // SAFETY: reads point TIDs via `SIFT_HOST_TRY`.
             let found = host_out(false, |output, err| unsafe {
@@ -361,9 +361,9 @@ unsafe fn prune_point_tids(
             }
             // SAFETY: replaces cached keys/keep/tids in `mcxt`.
             unsafe {
-                pg_free(c.pc_tids.cast());
-                pg_free(c.pc_keys.cast());
-                pg_free(c.pc_keep.cast());
+                pg_free(c.pc_tids);
+                pg_free(c.pc_keys);
+                pg_free(c.pc_keep);
                 c.pc_keys = pg_alloc(
                     ptr::null_mut(),
                     keys.len().max(1) * size_of::<i64>(),
@@ -535,7 +535,7 @@ pub(super) unsafe fn prune_gorder_tids_with(
     let Some(limit) = (unsafe { gorder_tids_ok(src, c, false) }) else {
         return Ok(false);
     };
-    let mut tids: *mut u64 = ptr::null_mut();
+    let mut tids = ptr::null_mut();
     let mut n: u32 = 0;
     let mut ok = host_out(false, |output, err| {
         primary(limit, &mut tids, &mut n, output, err)

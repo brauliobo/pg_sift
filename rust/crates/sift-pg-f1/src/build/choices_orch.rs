@@ -421,8 +421,7 @@ pub unsafe fn sift_rs_colb_scan_report_fmt(
     for kind in 0..(nkinds.max(0) as usize) {
         for leaf in 0..nl {
             let base = (kind * ml + leaf) * 2;
-            let lz4 = unsafe { &*sums.add(base) };
-            let kept = unsafe { &*sums.add(base + 1) };
+            let (lz4, kept) = unsafe { (&*sums.add(base), &*sums.add(base + 1)) };
             if lz4.n + kept.n == 0 {
                 continue;
             }

@@ -119,9 +119,13 @@ unsafe fn apply_pending_deletes(p: *mut c_void, any_tid: bool) {
     // SAFETY: reads `p->n`.
     let n = unsafe { pull_field::<u32>(p, OFF_N) } as usize;
     // SAFETY: reads `p->live`.
-    let p_live = unsafe { pull_field::<*mut u64>(p, OFF_LIVE) };
     // SAFETY: reads `p->tids`.
-    let tids = unsafe { pull_field::<*const u64>(p, OFF_TIDS) };
+    let (p_live, tids) = unsafe {
+        (
+            pull_field::<*mut u64>(p, OFF_LIVE),
+            pull_field::<*const u64>(p, OFF_TIDS),
+        )
+    };
     let words = n.div_ceil(64);
     for w in 0..words {
         // SAFETY: `w < words`.
@@ -451,9 +455,13 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
     if spec.ngroups > 0 {
         // `elem_rows(p)`: poison key rows + compute surviving element runs.
         // SAFETY: reads `p->key_leaf` and `p->poison`.
-        let key_leaf = unsafe { pull_field::<*const bool>(p, OFF_KEY_LEAF) };
         // SAFETY: reads `p->poison`.
-        let p_poison = unsafe { pull_field::<*mut u64>(p, OFF_POISON) };
+        let (key_leaf, p_poison) = unsafe {
+            (
+                pull_field::<*const bool>(p, OFF_KEY_LEAF),
+                pull_field::<*mut u64>(p, OFF_POISON),
+            )
+        };
         // SAFETY: allocates temporary tag buffer.
         let tag = unsafe { host_alloc_in(ptr::null_mut(), (nrows as usize).max(1), 1, false) }
             .cast::<u8>();
@@ -476,8 +484,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         let grp_arr = unsafe { pull_field::<*mut CPullGroup>(p, OFF_GRP) };
         for g in 0..spec.ngroups {
             let gu = g as usize;
-            let gr = unsafe { &mut *grp_arr.add(gu) };
-            let sg = unsafe { &*spec.group.add(gu) };
+            let (gr, sg) = unsafe { (&mut *grp_arr.add(gu), &*spec.group.add(gu)) };
             if gr.has_layout && sg.image == 0 {
                 gr.every_elem = unsafe {
                     sift_f2_pull_elem_runs(
@@ -575,8 +582,7 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
 
 /// Internal Rust helper replacing `index_host.advance` (`ext.c`).
 unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    let prune = unsafe { p.byte_add(OFF_PRUNE) };
-    let stats = unsafe { p.byte_add(OFF_STATS) };
+    let (prune, stats) = unsafe { (p.byte_add(OFF_PRUNE), p.byte_add(OFF_STATS)) };
     loop {
         let part = unsafe { pull_field::<*mut c_void>(p, OFF_PART) };
         let spec = unsafe { pull_spec(p) };
@@ -671,15 +677,23 @@ unsafe fn fill_elems(p: *mut c_void, g: usize, off: u16, cnt: u16) {
     // SAFETY: reads `p->grp[g]`, `p->es[g]`, `p->gcx_gen`, `p->spec.group[g]`, `p->poison`.
     let grp_arr = unsafe { pull_field::<*mut CPullGroup>(p, OFF_GRP) };
     // SAFETY: `g` indexes `grp_arr`.
-    let gr = unsafe { &*grp_arr.add(g) };
     // SAFETY: reads `p->es[g]`.
-    let es_arr = unsafe { pull_field::<*mut CSiftF2ElemStream>(p, OFF_ES) };
+    let (gr, es_arr) = unsafe {
+        (
+            &*grp_arr.add(g),
+            pull_field::<*mut CSiftF2ElemStream>(p, OFF_ES),
+        )
+    };
     // SAFETY: `g` indexes `es_arr`.
-    let es = unsafe { &mut *es_arr.add(g) };
     // SAFETY: reads `p->gcx_gen`, `p->poison`, `p->spec.group[g]`.
-    let gcx_gen = unsafe { pull_field::<u64>(p, OFF_GCX_GEN) };
     // SAFETY: reads `p->poison`.
-    let poison = unsafe { pull_field::<*const u64>(p, OFF_POISON) };
+    let (es, gcx_gen, poison) = unsafe {
+        (
+            &mut *es_arr.add(g),
+            pull_field::<u64>(p, OFF_GCX_GEN),
+            pull_field::<*const u64>(p, OFF_POISON),
+        )
+    };
     // SAFETY: reads `p->spec`.
     let spec = unsafe { pull_spec(p) };
     // SAFETY: `g` indexes `spec.group`.
@@ -783,9 +797,9 @@ pub unsafe fn sift_r3_rs_pull_next(
                 }
             }
             // SAFETY: reads `p->off`, `p->n`, `p->live`.
-            let cur_off = unsafe { pull_field::<u32>(p, OFF_OFF) };
             // SAFETY: reads `p->n`.
-            let cur_n = unsafe { pull_field::<u32>(p, OFF_N) };
+            let (cur_off, cur_n) =
+                unsafe { (pull_field::<u32>(p, OFF_OFF), pull_field::<u32>(p, OFF_N)) };
             let take = (cur_n - cur_off).min(VEC_LEN as u32) as u16;
             // SAFETY: advances `p->off`.
             unsafe { *pull_field_mut::<u32>(p, OFF_OFF) = cur_off + u32::from(take) };

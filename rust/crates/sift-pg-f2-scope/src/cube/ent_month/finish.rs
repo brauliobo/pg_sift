@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
         is_excl,
         pad: [0; 3],
     };
-    let mut slot: *mut c_char = ptr::null_mut();
+    let mut slot = ptr::null_mut();
     // SAFETY: gets or creates slot.
     let st = unsafe { sift_rs_f2a_em_get(a, k, false, &mut slot, err) };
     if !st.is_ok() || slot.is_null() {
@@ -405,7 +405,7 @@ unsafe fn fold_rows(
         return SiftStatus::Ok;
     }
     let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
-    let mut map: *const SiftScopeDictMapC = ptr::null();
+    let mut map = ptr::null();
     // SAFETY: reads granule rows.
     crate::try_status!(unsafe {
         sift_f2a_gran_source_rows_direct(src, gidx, rows.as_mut_ptr(), &mut map, err)
@@ -468,9 +468,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
         // SAFETY: `gcr.months` is non-null.
         let mt = unsafe { &*gcr.months };
         if mt.n > 0 {
-            for i in 0..mt.n {
-                // SAFETY: `i < mt.n`.
-                let me = unsafe { &*mt.e.add(i as usize) };
+            for me in unsafe { sift_pg_base::guard::opt_slice(mt.e, mt.n.max(0) as usize) } {
                 // SAFETY: folds month cube.
                 crate::try_status!(unsafe {
                     sift_rs_f2a_em_add_cube_map(

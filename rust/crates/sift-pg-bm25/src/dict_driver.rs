@@ -630,7 +630,7 @@ pub unsafe fn sift_rs_di_next(
             &mut host,
             hi_opt,
             Some(|t: &[u8]| {
-                let mut next_p: *const c_char = ptr::null();
+                let mut next_p = ptr::null();
                 let mut next_len: c_int = 0;
                 let mut did_skip = false;
                 let mut eb = SiftErrBuf::default();

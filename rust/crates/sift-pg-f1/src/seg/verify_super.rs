@@ -32,7 +32,6 @@ use crate::seg::{
     sift_r3_cunit_chunk,
 };
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
-use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::SiftCPaggColC;
 
 #[inline]
@@ -127,7 +126,7 @@ unsafe fn verify_merged_cube_matches(
                 ptrs.as_ptr(),
                 lens.as_ptr(),
                 n,
-                (&mut want as *mut StringInfoDataC).cast(),
+                (&raw mut want).cast(),
             )
         }
     {
@@ -424,7 +423,7 @@ unsafe fn verify_key_cube(
                 scal,
                 sleaf.as_ptr(),
                 ns,
-                (&mut built as *mut StringInfoDataC).cast(),
+                (&raw mut built).cast(),
             );
         }
         let same_ds = (built.len as usize) == ds.len()

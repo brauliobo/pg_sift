@@ -378,8 +378,8 @@ unsafe extern "C" fn h_job_metrics(
     // SAFETY: `a` points to live `ScanHostCtx` and `w < 3`.
     unsafe {
         let j = &(*a.cast::<ScanHostCtx>()).jobs[w as usize];
-        *tables = sift_vk_job_tables((j as *const CSiftVkJob).cast::<SiftVkJob>());
-        *fast = sift_vk_job_is_fast((j as *const CSiftVkJob).cast::<SiftVkJob>(), sb);
+        *tables = sift_vk_job_tables(core::ptr::from_ref(j).cast::<SiftVkJob>());
+        *fast = sift_vk_job_is_fast(core::ptr::from_ref(j).cast::<SiftVkJob>(), sb);
         *wire_oh = wire_job_overhead(j.nops, j.npool);
     }
 }
@@ -438,7 +438,7 @@ unsafe extern "C" fn h_open_conn(
 ) -> SiftStatus {
     // SAFETY: `a` points to live `ScanHostCtx`.
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    let mut wptr: *const c_char = ptr::null();
+    let mut wptr = ptr::null();
     // SAFETY: opens GPU connection directly in Rust.
     let conn = match unsafe { gpu_conn_open(allow_local, &mut wptr, err) } {
         Ok(c) => c,

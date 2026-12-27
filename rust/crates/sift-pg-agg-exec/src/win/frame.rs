@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_win_frame_reset(fb_ptr: *mut CSiftWinFrameBuf) {
         fb.mem_bytes = 0;
         fb.spilled = false;
         if !fb.peers.is_null() {
-            sift_host_free(fb.peers.cast());
+            sift_host_free(fb.peers);
         }
         fb.rows = ptr::null_mut();
         fb.peers = ptr::null_mut();
@@ -372,10 +372,10 @@ pub unsafe extern "C" fn sift_win_frame_free(fb_ptr: *mut CSiftWinFrameBuf) {
         let fb = &*fb_ptr;
         sift_r3_mcxt_delete(fb.emit_cx);
         sift_r3_mcxt_delete(fb.part_cx);
-        sift_host_free(fb.func.cast());
-        sift_host_free(fb.cur.cast());
-        sift_host_free(fb.scratch.cast());
-        sift_host_free(fb_ptr.cast());
+        sift_host_free(fb.func);
+        sift_host_free(fb.cur);
+        sift_host_free(fb.scratch);
+        sift_host_free(fb_ptr);
     }
 }
 
@@ -403,7 +403,7 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf, err: *mut SiftErrBuf) -> SiftSt
         }
         let st = sift_host_buffile_create_temp(false, &mut fb.row_spill, err);
         if !st.is_ok() {
-            sift_host_free(dlocs.cast());
+            sift_host_free(dlocs);
             return st;
         }
         for f in 0..nf {
@@ -412,7 +412,7 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf, err: *mut SiftErrBuf) -> SiftSt
                 if fb.var_spill.is_null() {
                     let st = sift_host_buffile_create_temp(false, &mut fb.var_spill, err);
                     if !st.is_ok() {
-                        sift_host_free(dlocs.cast());
+                        sift_host_free(dlocs);
                         return st;
                     }
                 }
@@ -425,7 +425,7 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf, err: *mut SiftErrBuf) -> SiftSt
                     err,
                 );
                 if !st.is_ok() {
-                    sift_host_free(dlocs.cast());
+                    sift_host_free(dlocs);
                     return st;
                 }
             }
@@ -455,26 +455,26 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf, err: *mut SiftErrBuf) -> SiftSt
                         err,
                     );
                     if !st.is_ok() {
-                        sift_host_free(dlocs.cast());
+                        sift_host_free(dlocs);
                         return st;
                     }
                     loc
                 };
                 ptr::copy_nonoverlapping(
-                    (&loc as *const CSiftWinVarLoc).cast::<u8>(),
-                    (&mut cell.arg as *mut CSiftWinVal).cast::<u8>(),
+                    (&raw const loc).cast::<u8>(),
+                    (&raw mut cell.arg).cast::<u8>(),
                     size_of::<CSiftWinVarLoc>(),
                 );
             }
             let st = sift_host_buffile_write(fb.row_spill, row, fb.row_size, err);
             if !st.is_ok() {
-                sift_host_free(dlocs.cast());
+                sift_host_free(dlocs);
                 return st;
             }
         }
-        sift_host_free(dlocs.cast());
+        sift_host_free(dlocs);
         if !fb.rows.is_null() {
-            sift_host_free(fb.rows.cast());
+            sift_host_free(fb.rows);
         }
         fb.rows = ptr::null_mut();
         fb.cap = 0;
@@ -748,8 +748,8 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
                     ));
                     cell.arg = CSiftWinVal::default();
                     ptr::copy_nonoverlapping(
-                        (&loc as *const CSiftWinVarLoc).cast::<u8>(),
-                        (&mut cell.arg as *mut CSiftWinVal).cast::<u8>(),
+                        (&raw const loc).cast::<u8>(),
+                        (&raw mut cell.arg).cast::<u8>(),
                         size_of::<CSiftWinVarLoc>(),
                     );
                 }
@@ -835,8 +835,8 @@ pub unsafe fn load_row(
             }
             let mut loc = CSiftWinVarLoc::default();
             ptr::copy_nonoverlapping(
-                (&cell.arg as *const CSiftWinVal).cast::<u8>(),
-                (&mut loc as *mut CSiftWinVarLoc).cast::<u8>(),
+                (&raw const cell.arg).cast::<u8>(),
+                (&raw mut loc).cast::<u8>(),
                 size_of::<CSiftWinVarLoc>(),
             );
             let mut d = 0u64;

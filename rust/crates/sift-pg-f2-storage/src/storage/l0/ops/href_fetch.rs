@@ -1,6 +1,6 @@
 //! Live C-ABI cutover replacing `src/col/f2/l0/href_fetch.c`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
@@ -322,7 +322,7 @@ fn read_chain_impl(
     unsafe { sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let io_ptr = unsafe { hbuf.as_ptr().byte_add(552).cast() };
-    let mut why: *const c_char = ptr::null();
+    let mut why = ptr::null();
     let mut bad = INVALID_BLOCK_NUMBER;
     let refs = href_chain_read_impl(io_ptr, tail, n, pages, npages, &mut why, &mut bad)?;
     if refs.is_null() {
@@ -430,8 +430,7 @@ pub unsafe fn sift_r3_l0_href_read(
     let rc = unsafe {
         sift_r3_l0h_href_rows_try(rel, snap, ptr::null(), refs, n, rb, want_cols, &mut eb)
     };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { scope_free(refs.cast()) };
+    unsafe { scope_free(refs) };
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }

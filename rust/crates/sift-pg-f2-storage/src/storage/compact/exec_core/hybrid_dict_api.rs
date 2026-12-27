@@ -300,7 +300,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
             let mut clen = 0u64;
             let cdata =
                 sift_f2c_hyb_put_cc_ints(codes, nn as c_int, (*hx.spec).compress_alg, &mut clen);
-            pg_free(codes.cast());
+            pg_free(codes);
             *codes_out = cdata;
             *codes_len_out = clen;
             *nnonnull_out = nn;

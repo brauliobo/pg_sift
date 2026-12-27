@@ -31,7 +31,7 @@ use crate::seg_write::{
 use crate::table::col::api::SIFT_COLT_NUMERIC;
 use crate::table::col::dict_ser::sift_cdict_blocks_extra;
 use crate::table::col::gorder::{
-    SiftBlobC, SiftCGOrdPlainC, StringInfoDataC, sift_cgord_build_grouped, sift_rs_cgord_build,
+    SiftBlobC, SiftCGOrdPlainC, sift_cgord_build_grouped, sift_rs_cgord_build,
     sift_rs_cgord_build_text,
 };
 use crate::table::col::gorder_meta::{
@@ -91,8 +91,8 @@ pub(crate) unsafe fn blob_free(b: &mut SiftBlobC) {
         if !b.file.is_null() {
             sift_host_buffile_close(b.file);
         }
-        host_free(b.head.data.cast());
-        host_free(b.tail.data.cast());
+        host_free(b.head.data);
+        host_free(b.tail.data);
         *b = core::mem::zeroed();
     }
 }
@@ -348,10 +348,10 @@ unsafe fn build_order(
             unsafe {
                 eset_seal(&mut *vals_ptr, rank);
                 eset_seal(&mut *nulls_ptr, ptr::null());
-                host_free(rank.cast());
+                host_free(rank);
                 sift_esrc_open(&mut src, vals_ptr, nulls_ptr);
                 sift_rs_cgord_build_text(
-                    (&mut src as *mut SiftEntSrcC).cast(),
+                    (&raw mut src).cast(),
                     sift_esrc_read_trampoline,
                     a.n,
                     a.nn,
@@ -392,7 +392,7 @@ unsafe fn build_order(
                 unsafe {
                     sift_esrc_open(&mut src, vals_ptr, nulls_ptr);
                     sift_rs_cgord_build_text(
-                        (&mut src as *mut SiftEntSrcC).cast(),
+                        (&raw mut src).cast(),
                         sift_esrc_read_trampoline,
                         a.n,
                         a.nn,
@@ -416,7 +416,7 @@ unsafe fn build_order(
                 }
             }
             // SAFETY: `order` came from host allocator.
-            unsafe { host_free(order.cast()) };
+            unsafe { host_free(order) };
             w.anytextperm |= a.tperm;
         } else {
             let layout = if a.ends || def.col_type == SIFT_COLT_NUMERIC {
@@ -430,7 +430,7 @@ unsafe fn build_order(
                 eset_seal(&mut *nulls_ptr, ptr::null());
                 sift_esrc_open(&mut src, vals_ptr, nulls_ptr);
                 sift_rs_cgord_build(
-                    (&mut src as *mut SiftEntSrcC).cast(),
+                    (&raw mut src).cast(),
                     sift_esrc_read_trampoline,
                     a.n,
                     a.nn,
@@ -587,7 +587,7 @@ pub(crate) unsafe fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftE
                         a.exact,
                         use_packed,
                         &mut a.par,
-                        (&mut a.tab as *mut StringInfoDataC).cast(),
+                        (&raw mut a.tab).cast(),
                         &mut a.nslots,
                         &mut a.nkeys,
                         &mut a.words,
@@ -612,7 +612,7 @@ pub(crate) unsafe fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftE
                         a.exact,
                         use_packed,
                         &mut a.par,
-                        (&mut a.tab as *mut StringInfoDataC).cast(),
+                        (&raw mut a.tab).cast(),
                         &mut a.nslots,
                         &mut a.nkeys,
                         &mut a.words,
@@ -627,9 +627,9 @@ pub(crate) unsafe fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftE
         // SAFETY: frees temporary build arrays owned by `a`.
         unsafe {
             if !a.key.is_null() {
-                host_free(a.key.cast());
-                host_free(a.row.cast());
-                host_free(a.tid.cast());
+                host_free(a.key);
+                host_free(a.row);
+                host_free(a.tid);
                 a.key = ptr::null_mut();
                 a.row = ptr::null_mut();
                 a.tid = ptr::null_mut();
@@ -637,7 +637,7 @@ pub(crate) unsafe fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftE
             unsafe fn free_null<T>(p: &mut *mut T) {
                 if !p.is_null() {
                     // SAFETY: frees non-null host allocation owned by writer.
-                    unsafe { host_free((*p).cast()) };
+                    unsafe { host_free(*p) };
                     *p = ptr::null_mut();
                 }
             }

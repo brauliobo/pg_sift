@@ -562,11 +562,15 @@ pub unsafe extern "C" fn ent_better(
     ctx: *const c_void,
 ) -> bool {
     // SAFETY: `ctx`, `a`, `b` are valid.
-    let sp = unsafe { &*ctx.cast::<CSiftParGroupSpec>() };
     // SAFETY: `a` and `b` are `SiftTopEnt *`.
-    let x = unsafe { &*a.cast::<SiftTopEnt>() };
     // SAFETY: `b` is `SiftTopEnt *`.
-    let y = unsafe { &*b.cast::<SiftTopEnt>() };
+    let (sp, x, y) = unsafe {
+        (
+            &*ctx.cast::<CSiftParGroupSpec>(),
+            &*a.cast::<SiftTopEnt>(),
+            &*b.cast::<SiftTopEnt>(),
+        )
+    };
     // SAFETY: reads metrics.
     let mx = unsafe { metric_of(sp, x) };
     // SAFETY: reads metric for `y`.
@@ -598,11 +602,15 @@ pub unsafe extern "C" fn ent_store(
     // SAFETY: `tk_ptr`, `dst`, `cand` are valid.
     let tk = unsafe { &mut *tk_ptr };
     // SAFETY: `tk.ctx` is `CSiftParGroupSpec *`.
-    let sp = unsafe { &*tk.ctx.cast::<CSiftParGroupSpec>() };
     // SAFETY: `cand` holds a valid candidate pointer.
-    let r = unsafe { &*(*cand.cast::<SiftTopEnt>()).candidate };
     // SAFETY: `dst` is writable `SiftTopEnt *`.
-    let e = unsafe { &mut *dst.cast::<SiftTopEnt>() };
+    let (sp, r, e) = unsafe {
+        (
+            &*tk.ctx.cast::<CSiftParGroupSpec>(),
+            &*(*cand.cast::<SiftTopEnt>()).candidate,
+            &mut *dst.cast::<SiftTopEnt>(),
+        )
+    };
     let nk = sp.nk as usize;
     let nsum = sp.nsum as usize;
     let words = e.words.as_mut_ptr();
@@ -618,9 +626,8 @@ pub unsafe extern "C" fn ent_store(
                 continue;
             }
             // SAFETY: accesses `str_arr[j]` and `cap_arr[j]`.
-            let sj = unsafe { &mut *str_arr.add(j) };
             // SAFETY: reads `cap_arr[j]`.
-            let cj = unsafe { &mut *cap_arr.add(j) };
+            let (sj, cj) = unsafe { (&mut *str_arr.add(j), &mut *cap_arr.add(j)) };
             sj.len = r.str_vals[j].len;
             if sj.len == SIFT_STR_NULL {
                 continue;

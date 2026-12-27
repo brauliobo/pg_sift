@@ -290,9 +290,8 @@ pub unsafe fn sift_compact_drop_dead_outputs(
     es: *mut c_void,
 ) {
     // SAFETY: `nout` and `es` are valid.
-    let n = unsafe { *nout };
     // SAFETY: `es` points to a valid `SiftEpochSink`.
-    let esr = unsafe { &*es.cast::<CSiftEpochSink>() };
+    let (n, esr) = unsafe { (*nout, &*es.cast::<CSiftEpochSink>()) };
     let nbuckets = esr.nbuckets;
     let mut live = from;
     let mut map = if nbuckets > 1 {
@@ -544,7 +543,6 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
         sift_host_check_interrupts,
         sift_f2_spec_key_sig,
         sift_rs_f2_part_key_sig,
-        pg_free,
         SIFT_PART_FLAG_UNFROZEN,
         SIFT_PART_FLAG_TIME_HOT,
         SIFT_PART_FLAG_TIME_COLD,

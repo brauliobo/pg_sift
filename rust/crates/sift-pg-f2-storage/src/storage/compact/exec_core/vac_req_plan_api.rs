@@ -449,7 +449,7 @@ unsafe fn pressure_target(
         if need_refresh {
             let mr = sift_plan_cache_directory(rel);
             let target = sift_compact_pressure_target(mr.entries.cast(), mr.n);
-            pg_free(mr.entries.cast());
+            pg_free(mr.entries);
             PRESSURE_CACHE.with(|c| {
                 let mut w = c.borrow_mut();
                 w.loc = loc;
@@ -584,7 +584,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 *settled.add(i) = part_settled(rel, parts.add(i), horizon);
             }
         }
-        let mut filtered: *mut CSiftPartDesc = ptr::null_mut();
+        let mut filtered = ptr::null_mut();
         let mut nfiltered: c_int = 0;
         let mut settled_crowded = false;
         let mut applied = false;
@@ -614,9 +614,9 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 &mut chain,
                 ngroups,
             );
-            pg_free(filtered.cast());
+            pg_free(filtered);
             if *ngroups == 0 {
-                pg_free(g1.cast());
+                pg_free(g1);
                 chain.l0_crowded = orig_crowded;
                 plan_with_ranges(
                     rel,
@@ -656,8 +656,8 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 sift_rs_vac_drop_hopeless_light(mode, compact, groups, ngroups, parts, settled, np)
             });
         }
-        pg_free(settled.cast());
-        pg_free(folds.cast());
+        pg_free(settled);
+        pg_free(folds);
         let _ = SIFT_COMPACT_FOREGROUND;
         groups
     }
@@ -722,10 +722,10 @@ pub unsafe fn sift_f2_vac_planned_groups(
             if sift_f2_vac_mode_runs_group(mode, parts, np, g) {
                 runs += 1;
             }
-            pg_free((*g).gens.cast());
+            pg_free((*g).gens);
         }
-        pg_free(groups.cast());
-        pg_free(parts.cast());
+        pg_free(groups);
+        pg_free(parts);
         if !settle.is_null() {
             *settle = settle_deltas;
         }

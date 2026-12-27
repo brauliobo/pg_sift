@@ -737,7 +737,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_end(
             unsafe { sift_proj_topk_free(scan.rest) };
         }
         // SAFETY: frees `s`.
-        unsafe { host_free_ptr(s.cast::<c_void>()) };
+        unsafe { host_free_ptr(s) };
     })();
     err_status(err)
 }

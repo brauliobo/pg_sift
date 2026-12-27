@@ -317,8 +317,8 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
     while i < cnt_n {
         let frame = islice[i] / GRANULE_FRAME_ROWS;
         let base = frame * GRANULE_FRAME_ROWS;
-        let mut off: *mut u32 = ptr::null_mut();
-        let mut bytes: *mut c_char = ptr::null_mut();
+        let mut off = ptr::null_mut();
+        let mut bytes = ptr::null_mut();
         let mut fcnt: c_int = 0;
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: decodes string frame `frame`.
@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_rs_frames_block_strs(
     if o.is_null() {
         return Err(oom_err());
     }
-    let mut all: *mut c_void = ptr::null_mut();
+    let mut all = ptr::null_mut();
     if nn > 0 {
         // SAFETY: decodes all frames `[0..nn)`.
         unsafe {
@@ -576,9 +576,7 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
         return Ok(());
     }
     // SAFETY: `c` and `idx` are valid.
-    let nn = unsafe { (*c).nnonnull };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let islice = unsafe { slice::from_raw_parts(idx, cnt_m) };
+    let (nn, islice) = unsafe { ((*c).nnonnull, slice::from_raw_parts(idx, cnt_m)) };
     let mut fbuf = [0.0f64; GRANULE_FRAME_ROWS as usize];
     let mut i = 0usize;
     while i < cnt_m {
@@ -641,9 +639,7 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
         return Ok(());
     }
     // SAFETY: `c` and `idx` are valid.
-    let cr = unsafe { &*c };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let islice = unsafe { slice::from_raw_parts(idx, cnt_m) };
+    let (cr, islice) = unsafe { (&*c, slice::from_raw_parts(idx, cnt_m)) };
     let mut fbuf = [0i64; GRANULE_FRAME_ROWS as usize];
     let mut i = 0usize;
     while i < cnt_m {
@@ -713,7 +709,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
             } else {
                 cntu
             };
-            let cc: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            let cc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: opens frame CC blob.
                 unsafe { sift_f2d_gran_cc_blob_open_try(p.cast::<c_char>(), len, cntu, output, eb) }
             })?;

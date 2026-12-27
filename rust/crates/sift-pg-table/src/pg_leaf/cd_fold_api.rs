@@ -116,7 +116,7 @@ pub unsafe fn cd_gc_replace_segment(
         let ptr_sr = unsafe { sift_rs_trail_copy_dir_blks(t_rs, &mut n_sr) };
         if !ptr_sr.is_null() && n_sr > 0 {
             sr_vec.extend_from_slice(unsafe { core::slice::from_raw_parts(ptr_sr, n_sr as usize) });
-            unsafe { sift_host_free(ptr_sr.cast()) };
+            unsafe { sift_host_free(ptr_sr) };
         }
     } else if t_ndir > 0 {
         sr_vec.push(unsafe { sift_rs_trail_dir_blk_at(t_rs, 0) });
@@ -159,7 +159,7 @@ pub unsafe fn cd_gc_replace_segment(
         sift_col_delta_disk_finish(cd_p);
         sift_col_delta_chain_out_free(co);
         if !rl.is_null() {
-            sift_host_free(rl.cast());
+            sift_host_free(rl);
         }
     }
     let _ = sift_col_delta_disk_abort;
@@ -262,7 +262,7 @@ pub unsafe fn cd_test_classify_bytes(
             core::ptr::read(ptr::from_ref(&(sift_col_delta_horizon_status as *const c_void)).cast())
         },
     };
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
         sift_f2s3_chk_mcxt_create_try(c"sift delta classification".as_ptr(), &mut cx, &mut eb)
@@ -287,7 +287,7 @@ pub unsafe fn cd_test_classify_bytes(
         let end = unsafe { pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + used) };
         let mut recs: CSiftColDeltaRecs = unsafe { zeroed() };
         let mut h: CSiftColDeltaEntryHdr = unsafe { zeroed() };
-        let mut rec: *const u8 = ptr::null();
+        let mut rec = ptr::null();
         unsafe { sift_col_delta_recs_init(&mut recs, first, end) };
         while left > 0
             && unsafe {
@@ -312,7 +312,7 @@ pub unsafe fn cd_test_classify_bytes(
         sift_r3_mcxt_switch(outer);
         pg_mcxt_delete(cx);
         if !live.is_null() {
-            sift_host_free(live.cast());
+            sift_host_free(live);
         }
     }
     mio.u0 as i64
@@ -654,7 +654,7 @@ pub unsafe extern "C" fn cd_walk_rev_visit_try(
 }
 
 pub fn cd_fold_idx_alloc_cx() -> *mut c_void {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
         sift_f2s3_chk_mcxt_create_try(c"sift column delta fold window".as_ptr(), &mut cx, &mut eb)
@@ -781,10 +781,14 @@ pub unsafe fn cd_foreign_emit_one(
     w: *mut c_void,
     h: *const ForeignEntryHdr,
 ) -> bool {
-    let hdr = unsafe { &*h };
-    let tgt = unsafe { &*t };
-    let wr = unsafe { &mut *w.cast::<CSiftColDeltaWriters>() };
-    let op = unsafe { &*ops.cast::<CSiftColDeltaOps>() };
+    let (hdr, tgt, wr, op) = unsafe {
+        (
+            &*h,
+            &*t,
+            &mut *w.cast::<CSiftColDeltaWriters>(),
+            &*ops.cast::<CSiftColDeltaOps>(),
+        )
+    };
     cd_rec_is_of_row(hdr, tgt) && unsafe { cd_writers_add(wr, hdr, op) }
 }
 

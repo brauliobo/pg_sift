@@ -249,9 +249,9 @@ pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut c_void, put: SiftStrea
             slice::from_raw_parts(st.key, st.n as usize).to_vec()
         };
         if !st.key.is_null() {
-            sift_host_free(st.key.cast());
+            sift_host_free(st.key);
         }
-        sift_host_free(st_p.cast());
+        sift_host_free(st_p);
         v
     };
     for k in keys {

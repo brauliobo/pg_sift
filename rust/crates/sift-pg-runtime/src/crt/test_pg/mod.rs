@@ -62,7 +62,7 @@ pub(crate) fn fc_arg(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(u64, bool, u32)> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 0);
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 0);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     Ok((a.u0, a.b0, a.n2))
 }
@@ -104,7 +104,7 @@ pub(crate) fn fc_fxid(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 5);
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 5);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
@@ -114,7 +114,7 @@ pub(crate) fn fc_text(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<String> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 1);
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 1);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     // SAFETY: PG `text_to_cstring` returns a valid NUL-terminated palloc'd C string.
     let s = unsafe { CStr::from_ptr(a.p1.cast::<c_char>()) }
@@ -128,7 +128,7 @@ pub(crate) fn fc_array_raw(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(*const u8, usize)> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 2);
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 2);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     Ok((a.p1.cast(), a.i0.max(0) as usize))
 }
@@ -138,7 +138,7 @@ pub(crate) fn fc_jsonb(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 4);
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 4);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     Ok(a.p1)
 }
@@ -152,14 +152,13 @@ pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
             .collect::<Vec<u8>>(),
     )
     .unwrap_or_default();
-    let mut a =
-        pg_leaf!(TestArgument; n0: 6, p1: c.as_ptr().cast_mut().cast(), p0: core::ptr::null_mut());
+    let mut a = pg_leaf!(TestArgument; n0: 6, p1: c.as_ptr().cast_mut());
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
 
 pub(crate) fn srf_init(fcinfo: *mut sift_abi::HostCallInfo, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n0: 8);
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n0: 8);
     crate::crt::test_pg::checked(unsafe { a.call(err) })
 }
 
@@ -169,7 +168,7 @@ pub(crate) fn srf_put(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<()> {
-    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut().cast(), p1: vals.as_ptr().cast_mut().cast(), p0: fcinfo.cast(), n0: 9);
+    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 9);
     crate::crt::test_pg::checked(unsafe { a.call(err) })
 }
 
@@ -179,7 +178,7 @@ pub(crate) fn res_row(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut().cast(), p1: vals.as_ptr().cast_mut().cast(), p0: fcinfo.cast(), n0: 10);
+    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 10);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
@@ -190,7 +189,7 @@ pub(crate) fn tuple_row(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut().cast(), p1: vals.as_ptr().cast_mut().cast(), p0: fcinfo.cast(), n0: 11);
+    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 11);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
@@ -202,7 +201,7 @@ pub(crate) fn make_array(
     typalign: u8,
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut().cast(), p0: core::ptr::null_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64);
+    let mut a = pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
@@ -221,7 +220,7 @@ pub(crate) fn srf_per_query_mcxt(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n0: 13);
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n0: 13);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     Ok(a.p1)
 }
@@ -231,7 +230,8 @@ pub(crate) fn deconstruct_i32_arr(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i32>>> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n2: INT4OID, n1: idx, n0: 3, i1: i64::from(b'i'), i0: 4);
+    let mut a =
+        pg_leaf!(TestArgument; p0: fcinfo, n2: INT4OID, n1: idx, n0: 3, i1: i64::from(b'i'), i0: 4);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     let n = a.i2.max(0) as usize;
     let mut out = Vec::with_capacity(n);
@@ -255,7 +255,8 @@ pub(crate) fn deconstruct_i64_arr(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i64>>> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n2: INT8OID, n1: idx, n0: 3, i1: i64::from(b'd'), i0: 8);
+    let mut a =
+        pg_leaf!(TestArgument; p0: fcinfo, n2: INT8OID, n1: idx, n0: 3, i1: i64::from(b'd'), i0: 8);
     crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     let n = a.i2.max(0) as usize;
     let mut out = Vec::with_capacity(n);

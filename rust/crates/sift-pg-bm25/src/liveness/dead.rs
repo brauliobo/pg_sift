@@ -79,7 +79,7 @@ unsafe extern "C" fn dead_term_cb(
         }
         let mut n = 0u32;
         if !ds.groups.is_empty() {
-            let mut pc: *mut c_void = ptr::null_mut();
+            let mut pc = ptr::null_mut();
             let st = seg_post_open(seg, info, ds.termcx, false, &raw mut pc, ds.err);
             if st != SiftStatus::Ok {
                 ds.status = st;
@@ -108,7 +108,7 @@ unsafe extern "C" fn dead_term_cb(
                     return false;
                 }
                 if pg == dsb {
-                    let mut g: *const SiftGrp = ptr::null();
+                    let mut g = ptr::null();
                     let st = seg_cur_seek(cur, pg, &raw mut g, ds.err);
                     if st != SiftStatus::Ok {
                         ds.status = st;
@@ -153,7 +153,7 @@ unsafe fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftSta
         let st = seg_dict_scan(
             seg.dict,
             dead_term_cb,
-            (ds as *mut DeadScanCtx).cast(),
+            core::ptr::from_mut(ds).cast(),
             ds.err,
         );
         if ds.status != SiftStatus::Ok {
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_delete_key(
                 return SiftStatus::Ok;
             }
             let mut present = [0u64; SIFT_OFFMASK_WORDS];
-            let mut dl: *const u16 = ptr::null();
+            let mut dl = ptr::null();
             if let Err(st) = seg_page_rs(s, &dc, page, present.as_mut_ptr(), &raw mut dl, err) {
                 return st;
             }
@@ -569,7 +569,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
                             continue;
                         }
                         let mut present = [0u64; SIFT_OFFMASK_WORDS];
-                        let mut dl: *const u16 = ptr::null();
+                        let mut dl = ptr::null();
                         seg_page_rs(s, &dc, p, present.as_mut_ptr(), &raw mut dl, err)?;
                         let live = rows.off.add(k * (rows.w as usize)).cast::<u64>();
                         let nw = (rows.w / 8) as usize;

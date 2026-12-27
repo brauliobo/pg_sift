@@ -188,12 +188,12 @@ unsafe fn write_to_spill(
             })?;
             sift_pg_base::c_host::buffile_write(
                 f.cast(),
-                (&prev as *const CStagePosition).cast(),
+                (&raw const prev).cast(),
                 core::mem::size_of::<CStagePosition>(),
             )?;
             sift_pg_base::c_host::buffile_write(
                 f.cast(),
-                (&s as *const CStageSlice).cast(),
+                (&raw const s).cast(),
                 core::mem::size_of::<CStageSlice>(),
             )?;
             Ok(())
@@ -566,13 +566,13 @@ pub(crate) unsafe fn stage_next_impl(
         let mut next_disk = CStagePosition::default();
         sift_pg_base::c_host::buffile_read_exact(
             it.file.cast(),
-            (&mut next_disk as *mut CStagePosition).cast(),
+            (&raw mut next_disk).cast(),
             core::mem::size_of::<CStagePosition>(),
         )?;
         it.head.disk = next_disk;
         sift_pg_base::c_host::buffile_read_exact(
             it.file.cast(),
-            (&mut it.slice as *mut CStageSlice).cast(),
+            (&raw mut it.slice).cast(),
             core::mem::size_of::<CStageSlice>(),
         )?;
         it.head.spilled -= 1;

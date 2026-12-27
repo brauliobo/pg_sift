@@ -385,7 +385,7 @@ impl ExprEvalHost for CExprHost<'_> {
         let v0_ptr = self.inputs[0];
         let v0 = self.vec_ref(0);
         let mut ikey = 0i64;
-        let mut sptr: *const u8 = ptr::null();
+        let mut sptr = ptr::null();
         let mut slen = 0u32;
         if vc_ref.is_text {
             // SAFETY: `v0_ptr` is valid for row `r`.
@@ -438,7 +438,7 @@ impl ExprEvalHost for CExprHost<'_> {
             unsafe { sift_rs_val_cache_note_frozen_miss(vc) };
             return self.eval_one_and_store(r);
         }
-        let mut kcopy: *const u8 = ptr::null();
+        let mut kcopy = ptr::null();
         let mut extra = 0usize;
         let mut can_ins = false;
         host_try_uninit(|eb| {

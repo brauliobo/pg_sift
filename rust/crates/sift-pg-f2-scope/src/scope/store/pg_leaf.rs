@@ -505,7 +505,7 @@ pub(crate) unsafe fn create_temp_mcxt(
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let cur = sift_host_current_mcxt();
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     crate::check_status(unsafe { sift_pg_mcxt_create(cur.cast(), name, false, &mut cx, err) })?;
     Ok(cx)
 }

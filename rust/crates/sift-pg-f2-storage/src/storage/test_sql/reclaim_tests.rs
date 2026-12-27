@@ -132,7 +132,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
     let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| unsafe { *mr.entries });
     if !mr.entries.is_null() {
         // SAFETY: free manifest buffer.
-        unsafe { pg_free(mr.entries.cast()) };
+        unsafe { pg_free(mr.entries) };
     }
     let Some(e) = entry.filter(|e| e.part_id == part_id) else {
         return SqlRet::text("none");
@@ -229,7 +229,7 @@ pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| unsafe { *mr.entries });
     if !mr.entries.is_null() {
         // SAFETY: free manifest buffer.
-        unsafe { pg_free(mr.entries.cast()) };
+        unsafe { pg_free(mr.entries) };
     }
     let mut nrecs: c_int = 0;
     let mut npages: c_int = 0;

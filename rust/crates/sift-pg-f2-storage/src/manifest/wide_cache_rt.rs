@@ -97,7 +97,7 @@ unsafe fn load_slice(
     loader: *const c_void,
     loader_arg: *mut c_void,
 ) -> Result<u32, SiftError> {
-    let mut a = pg_leaf!(Cf2LoadBlock; p2: raw.cast(), p1: loader_arg, p0: loader.cast_mut());
+    let mut a = pg_leaf!(Cf2LoadBlock; p2: raw, p1: loader_arg, p0: loader.cast_mut());
     unsafe { a.try_call() }?;
     let got = a.n0;
     wide_stat_add(5, 1);
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
         let use_cache = key.cacheable && crate::host::sift_cache_limit_bytes() > 0;
         if use_cache {
             let mut bytes = 0u32;
-            let mut data: *mut c_void = ptr::null_mut();
+            let mut data = ptr::null_mut();
             let e = sift_cf2_rt_wide_lru_op(
                 0,
                 (&raw const wk).cast(),

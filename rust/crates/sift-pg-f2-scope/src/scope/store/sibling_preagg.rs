@@ -118,9 +118,7 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
     let raw = unsafe { opt_slice(raw_cells, total_bytes) };
     let nd = (w.scope_ndims as usize).min(SCOPE_DIMS_CAP);
     // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let dc_ptrs = unsafe { opt_slice(dim_codes, nd) };
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let dc_lens = unsafe { opt_slice(dim_lens, nd) };
+    let (dc_ptrs, dc_lens) = unsafe { (opt_slice(dim_codes, nd), opt_slice(dim_lens, nd)) };
     let mut dc_slices: Vec<&[i64]> = Vec::with_capacity(nd);
     for d in 0..nd {
         // SAFETY: caller guarantees valid FFI pointers for their declared lengths.

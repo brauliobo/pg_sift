@@ -447,7 +447,7 @@ pub unsafe extern "C" fn sift_rs_r3_check_step(
         unsafe { *out_ok = false };
         return SiftStatus::Ok;
     }
-    let mut edata: *mut c_void = core::ptr::null_mut();
+    let mut edata = core::ptr::null_mut();
     let mut sqlerrcode: i32 = 0;
     // SAFETY: runs step inside internal subtransaction.
     st_try!(unsafe {

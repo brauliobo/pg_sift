@@ -234,7 +234,7 @@ impl SpillSet {
         st_try!(unsafe {
             sift_host_buffile_write(
                 self.file,
-                (&prev as *const SpillChunk).cast::<u8>(),
+                (&raw const prev).cast::<u8>(),
                 size_of::<SpillChunk>(),
                 err,
             )
@@ -513,14 +513,7 @@ unsafe fn flush_ht_into_spill(
     };
     // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
     st_try!(unsafe {
-        sift_r3_rec_flush_ht(
-            ht,
-            s.shape,
-            &mut s.rec,
-            put_cb,
-            (&mut pa as *mut PutArg).cast(),
-            err,
-        )
+        sift_r3_rec_flush_ht(ht, s.shape, &mut s.rec, put_cb, (&raw mut pa).cast(), err)
     });
     pa.status
 }

@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC, err: *mut SiftErrBu
     let st = unsafe { sift_f2a_scsort_close(ar.recs.as_mut_ptr().cast::<c_void>(), err) };
     // SAFETY: frees coarse array and zeroes `a`.
     unsafe {
-        pfree(ar.coarse.cast::<c_void>());
+        pfree(ar.coarse);
         ptr::write_bytes(a, 0, 1);
     }
     st

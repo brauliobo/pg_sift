@@ -289,7 +289,7 @@ fn pck2_reset_block(c: &mut CSiftScopePck2Cursor) {
 fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftError> {
     if !c.owned.is_null() {
         // SAFETY: `c.owned` came from PG `palloc`.
-        unsafe { host_pfree(c.owned.cast::<c_void>()) };
+        unsafe { host_pfree(c.owned) };
         c.owned = ptr::null_mut();
     }
     let nread = if bidx + 1 < c.h.nblocks { 2u64 } else { 1u64 };
@@ -306,8 +306,8 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
     c.has_next_first = nread == 2;
     c.next_first = if nread == 2 { pair[1].first_member } else { 0 };
     c.bidx = bidx;
-    let mut owned: *mut u8 = ptr::null_mut();
-    let view: *const u8 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+    let mut owned = ptr::null_mut();
+    let view = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: guarded `sift_scope_bytes_view` inside `SIFT_HOST_TRY`.
         unsafe {
             sift_f2b_hook_bytes_view(
@@ -538,7 +538,7 @@ pub(crate) unsafe fn sift_scope_pck2_cursor_close(c: *mut CSiftScopePck2Cursor) 
     // SAFETY: `c` is valid and `owned` came from PG `palloc`.
     unsafe {
         if !(*c).owned.is_null() {
-            host_pfree((*c).owned.cast::<c_void>());
+            host_pfree((*c).owned);
             (*c).owned = ptr::null_mut();
         }
     }
@@ -599,8 +599,8 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
     keyless_out: *mut *mut i64,
     nkeyless_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut s_ptr: *const CSiftScopeSection = ptr::null();
-    let mut pck2_ptr: *const CSiftScopeSection = ptr::null();
+    let mut s_ptr = ptr::null();
+    let mut pck2_ptr = ptr::null();
     // SAFETY: extracts `&m->member_keys` and `&m->pair_ckpt_v2`.
     unsafe { sift_f2b_hook_meta_route_secs(m.cast(), &mut s_ptr, &mut pck2_ptr) };
 
@@ -922,7 +922,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
                     Ok(km) => km,
                     Err(e) => {
                         // SAFETY: frees `tmp.want` before unwinding error.
-                        unsafe { host_pfree(tmp.want.cast::<c_void>()) };
+                        unsafe { host_pfree(tmp.want) };
                         return Err(e);
                     }
                 };
@@ -932,13 +932,13 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
                     tmp_w[w] &= km_w[w];
                 }
                 // SAFETY: frees PG-allocated `km.want`.
-                unsafe { host_pfree(km.want.cast::<c_void>()) };
+                unsafe { host_pfree(km.want) };
             }
             for w in 0..words {
                 want[w] |= tmp_w[w];
             }
             // SAFETY: frees PG-allocated `tmp.want`.
-            unsafe { host_pfree(tmp.want.cast::<c_void>()) };
+            unsafe { host_pfree(tmp.want) };
         }
         mask.kept = want.iter().map(|w| u64::from(w.count_ones())).sum();
         return Ok(());
@@ -952,7 +952,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
         let km_w = unsafe { slice::from_raw_parts(km.want, words) };
         kmasks[u * words..(u + 1) * words].copy_from_slice(km_w);
         // SAFETY: frees PG-allocated `km.want`.
-        unsafe { host_pfree(km.want.cast::<c_void>()) };
+        unsafe { host_pfree(km.want) };
     }
     let mut inter = vec![0u64; words];
     for &j in &uncov {

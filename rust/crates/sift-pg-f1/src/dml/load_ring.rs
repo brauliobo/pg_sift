@@ -307,8 +307,8 @@ pub(crate) fn load_write_group_rs(
                 sift_cbatch_reset(sw.batch.cast(), (vblock / u64::from(SIFT_SB_PAGES)) as u32)
             };
             for n in 0..r.urows[u] {
-                let rec = unsafe { &*p.cast::<CLoadRec>() };
-                let tup_hdr = unsafe { p.add(size_of::<CLoadRec>()) };
+                let (rec, tup_hdr) =
+                    unsafe { (&*p.cast::<CLoadRec>(), p.add(size_of::<CLoadRec>())) };
                 let tup_len = rec.len - size_of::<CLoadRec>() as u32;
                 #[repr(C)]
                 struct HeapTupleDataRs {
@@ -366,7 +366,7 @@ pub(crate) fn load_write_group_rs(
             }
             seal_flush_rs(&mut sw)?;
         }
-        crate::dml::stor_direct::colw_finish(sw.w, (seg_out as *mut CSiftSegEntry).cast())?;
+        crate::dml::stor_direct::colw_finish(sw.w, core::ptr::from_mut(seg_out).cast())?;
         crate::table::f2::pg::write_finish(sw.wt)?;
         Ok(())
     })();

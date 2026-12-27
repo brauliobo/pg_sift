@@ -135,7 +135,7 @@ impl Drop for PgDiskDirHost {
     fn drop(&mut self) {
         if !self.acov.is_null() {
             // SAFETY: `acov` was allocated by `sift_rs_cddir_cov_batches_extract` via `palloc`.
-            unsafe { host_free(self.acov.cast()) };
+            unsafe { host_free(self.acov) };
             self.acov = ptr::null_mut();
         }
     }
@@ -165,7 +165,7 @@ impl PgDiskDirHost {
         len: usize,
         first_ord: u32,
     ) -> Result<(*mut CSiftCdCoverage, u32), SiftError> {
-        let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
+        let mut cov = ptr::null_mut();
         let mut ncov = 0u32;
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `blks + at` and `parts + at` have `len` readable entries.
@@ -202,7 +202,7 @@ impl PgDiskDirHost {
         let res = f(cov, ncov);
         if !cov.is_null() {
             // SAFETY: frees temporary `palloc` coverage array.
-            unsafe { host_free(cov.cast()) };
+            unsafe { host_free(cov) };
         }
         res
     }
@@ -363,7 +363,7 @@ impl DiskDirHost for PgDiskDirHost {
         rem: usize,
         first_ord: u32,
     ) -> Result<usize, SiftError> {
-        let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
+        let mut cov = ptr::null_mut();
         let mut ncov = 0u32;
         let mut tk: c_int = 1;
         let mut eb = SiftErrBuf::zeroed();
@@ -382,7 +382,7 @@ impl DiskDirHost for PgDiskDirHost {
                 &mut eb,
             );
             if !cov.is_null() {
-                host_free(cov.cast());
+                host_free(cov);
             }
             s
         };

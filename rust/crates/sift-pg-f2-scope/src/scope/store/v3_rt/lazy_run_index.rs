@@ -37,8 +37,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     scap: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &mut *p_ptr };
-    let mr = unsafe { &*mr_ptr };
+    let (p, mr) = unsafe { (&mut *p_ptr, &*mr_ptr) };
     p.lazy_v3 = true;
     p.lazy_old = old;
     p.lazy_extra_rows = lr;
@@ -122,7 +121,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
         unsafe { (*diff_ptr).nadded }
     };
     let scap = (mr_parts + old.hdr.nparts + nadded) as i32;
-    let mut p_ptr: *mut c_void = ptr::null_mut();
+    let mut p_ptr = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_scan_parts_new(rel, st, h.cast(), cfg, sn, pm, scap, &mut p_ptr, err)
     });
@@ -134,7 +133,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
         _pad: 0,
     };
     let mut v3i: CV3RunIndex = unsafe { core::mem::zeroed() };
-    let mut md: *mut bool = ptr::null_mut();
+    let mut md = ptr::null_mut();
     let (mut lr, mut lp, mut zp) = (0u64, mr.n as u32, 0u32);
     if iv3 {
         let mut fp: Vec<u64> = Vec::new();
@@ -224,7 +223,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             continue;
         }
         let e = unsafe { &*mr.entries.add(k) };
-        let mut pts: *mut CSiftPartDesc = ptr::null_mut();
+        let mut pts = ptr::null_mut();
         let mut np = 0i32;
         crate::try_status!(unsafe { sift_pg_manifest_read_parts(rel, e, &mut pts, &mut np, err) });
         Phase::RefreshManifestPart.visit();
@@ -255,7 +254,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                     let mut r = at;
                     while r != u32::MAX {
                         let rn = unsafe { *v3i.runs.add(r as usize) };
-                        let mut sl_ptr: *mut c_void = ptr::null_mut();
+                        let mut sl_ptr = ptr::null_mut();
                         crate::try_status!(unsafe {
                             sift_pg_scan_parts_add(
                                 p_ptr,
@@ -275,7 +274,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                     crate::try_status!(unsafe {
                         sift_f2a_scope_part_at(old_ptr, at, &mut pe, err)
                     });
-                    let mut sl_ptr: *mut c_void = ptr::null_mut();
+                    let mut sl_ptr = ptr::null_mut();
                     crate::try_status!(unsafe {
                         sift_pg_scan_parts_add(
                             p_ptr,
@@ -296,7 +295,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 let mut i = at;
                 while i != u32::MAX {
                     let ad = unsafe { *df.added.cast::<CScopeNewPart>().add(i as usize) };
-                    let mut sl_ptr: *mut c_void = ptr::null_mut();
+                    let mut sl_ptr = ptr::null_mut();
                     crate::try_status!(unsafe {
                         sift_pg_scan_parts_add(
                             p_ptr,
@@ -314,7 +313,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             }
         }
         if !pts.is_null() {
-            unsafe { sift_host_free(pts.cast()) };
+            unsafe { sift_host_free(pts) };
         }
     }
     let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
@@ -346,14 +345,14 @@ pub(super) unsafe fn refresh_parts_in_cx(
     unsafe {
         if has_add {
             if !ahead.gen_arr.is_null() {
-                sift_host_free(ahead.gen_arr.cast());
+                sift_host_free(ahead.gen_arr);
             }
             if !ahead.val_arr.is_null() {
-                sift_host_free(ahead.val_arr.cast());
+                sift_host_free(ahead.val_arr);
             }
         }
         if !md.is_null() {
-            sift_host_free(md.cast());
+            sift_host_free(md);
         }
         if iv3 {
             sift_f2b_hook_v3_runs_free(&raw mut v3i);

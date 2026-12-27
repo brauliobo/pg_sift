@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_tomb_key_end(w: *mut CSiftTombKeyWalk) {
         && unsafe { (*wk.t).spilled.nruns > 0 }
     {
         // SAFETY: frees cursor block buffer.
-        unsafe { pg_free(wk.cur.blk.cast()) };
+        unsafe { pg_free(wk.cur.blk) };
     }
 }
 
@@ -499,13 +499,13 @@ pub unsafe extern "C" fn sift_tomb_walk_end(w: *mut CSiftTombWalk) {
         let nruns = unsafe { (*wk.t).spilled.nruns } as usize;
         for r in 0..nruns {
             // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            unsafe { pg_free((*wk.cur.add(r)).blk.cast()) };
+            unsafe { pg_free((*wk.cur.add(r)).blk) };
         }
     }
     // SAFETY: frees cursor and heap arrays.
     unsafe {
-        pg_free(wk.cur.cast());
-        pg_free(wk.heap.cast());
+        pg_free(wk.cur);
+        pg_free(wk.heap);
     }
 }
 
@@ -563,7 +563,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
                 unsafe { sift_f1lt_srun_cur_seek_try(&mut it.cur, &log.spilled, run_idx, 0, eb) }
             })?;
         }
-        let mut chunk: *const c_void = ptr::null();
+        let mut chunk = ptr::null();
         let n = host_out(0u32, |output, eb| {
             // SAFETY: reads next chunk from cursor.
             unsafe { sift_f1lt_srun_cur_chunk_try(&mut it.cur, output, &mut chunk, eb) }
@@ -598,7 +598,7 @@ pub unsafe extern "C" fn sift_tomb_each_end(e: *mut CSiftTombEach) {
         && unsafe { (*it.t).spilled.nruns > 0 }
     {
         // SAFETY: frees cursor block.
-        unsafe { pg_free(it.cur.blk.cast()) };
+        unsafe { pg_free(it.cur.blk) };
     }
 }
 

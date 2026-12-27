@@ -376,7 +376,7 @@ unsafe fn window_start(st: &mut WindowState, estate: *mut c_void) -> Result<(), 
             let src = st.src;
             let sp = st.spec;
             let ca = st.carry;
-            let st_ptr: *mut c_void = (st as *mut WindowState).cast();
+            let st_ptr: *mut c_void = core::ptr::from_mut(st).cast();
             st.parallel = c_try(|| {
                 sift_agg_par_win_open(
                     cx,
@@ -397,7 +397,7 @@ unsafe fn window_start(st: &mut WindowState, estate: *mut c_void) -> Result<(), 
             st.src = sift_win_partsort_open(cx, src, ps)?;
         }
         let src = st.src;
-        let st_ptr: *mut c_void = (st as *mut WindowState).cast();
+        let st_ptr: *mut c_void = core::ptr::from_mut(st).cast();
         if !(*st.spec).winx.is_null() {
             let wx = (*st.spec).winx;
             let pslot = (*st.spec).part_slot;

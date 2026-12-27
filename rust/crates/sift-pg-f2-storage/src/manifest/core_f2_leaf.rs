@@ -543,7 +543,7 @@ pub(crate) unsafe fn sift_pdel_idx_may_hit_granule(px: *const c_void, ix: *const
 
 #[inline]
 pub(crate) unsafe fn cf2_rel_flags(rel: *mut HostRel) -> PeekRelation {
-    let mut a = pg_leaf!(PeekRelation; p0: rel.cast());
+    let mut a = pg_leaf!(PeekRelation; p0: rel);
     unsafe { a.read() };
     a
 }

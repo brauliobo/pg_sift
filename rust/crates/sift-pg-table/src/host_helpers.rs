@@ -44,7 +44,7 @@ pub unsafe fn host_realloc(ptr_in: *mut c_void, new_bytes: usize) -> *mut c_void
 /// # Safety
 /// `ptr_in` must be null or allocated by `sift_host_alloc` / `palloc`.
 #[inline]
-pub unsafe fn host_free(ptr_in: *mut c_void) {
+pub unsafe fn host_free<T>(ptr_in: *mut T) {
     if !ptr_in.is_null() {
         // SAFETY: caller guarantees `ptr_in` came from host allocator.
         unsafe { sift_host_free(ptr_in) };

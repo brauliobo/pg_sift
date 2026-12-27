@@ -13,7 +13,7 @@ use crate::abi::pg_sys::sift_gpu_mode;
 use crate::abi::spec::CSiftAggSpec;
 use crate::gpu::dict::CSiftVkTopk;
 use crate::gpu::query_compile::GpuQueryBox;
-use crate::gpu::scan::{CSiftGpuCand, sift_rs_gpu_explain};
+use crate::gpu::scan::sift_rs_gpu_explain;
 use crate::gpu::scan_api::{
     CSiftAggGpu, CSiftAggTopNDevice, CSiftGpuQueryFull, CSiftScanRowMask, SIFT_GPU_OFF,
     gpu_agg_run, gpu_topn_run, pg_alloc_cx,
@@ -505,7 +505,7 @@ unsafe fn agg_gpu_topn_inner(
         }
         g.in_arr[i].col = sl;
     }
-    let mut cand: *mut CSiftGpuCand = ptr::null_mut();
+    let mut cand = ptr::null_mut();
     let mut ncand: u32 = 0;
     if !unsafe {
         gpu_topn_run(

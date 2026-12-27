@@ -478,8 +478,8 @@ unsafe fn same_cube_inline(
     }
     // SAFETY: frees temporary buffers.
     unsafe {
-        pfree(sa.data.cast::<c_void>());
-        pfree(sb.data.cast::<c_void>());
+        pfree(sa.data);
+        pfree(sb.data);
     }
     st
 }

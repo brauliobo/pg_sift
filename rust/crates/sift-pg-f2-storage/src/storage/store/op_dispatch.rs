@@ -414,7 +414,7 @@ pub(super) fn row_key(
 pub(super) fn has_top_key(def: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
-            let mut k: *const c_char = ptr::null();
+            let mut k = ptr::null();
             let mut kl: c_int = 0;
             let has_key: bool =
                 crate::f2::storage::root::rel::rel::sift_f2_def_top_key(def, &mut k, &mut kl);

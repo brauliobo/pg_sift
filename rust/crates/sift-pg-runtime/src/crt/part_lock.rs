@@ -70,7 +70,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_lock_conditional(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut base: *mut c_void = core::ptr::null_mut();
+    let mut base = core::ptr::null_mut();
     // SAFETY: host helper joins DSM stripe table inside `SIFT_HOST_TRY`.
     st_try!(unsafe { sift_r3_host_part_stripes(&mut base, err) });
     // SAFETY: stripe index is bounded and `out_ok` is writable.
@@ -91,7 +91,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_unlock(
     part_id: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut base: *mut c_void = core::ptr::null_mut();
+    let mut base = core::ptr::null_mut();
     // SAFETY: host helper joins DSM stripe table.
     st_try!(unsafe { sift_r3_host_part_stripes(&mut base, err) });
     // SAFETY: stripe index is bounded and lock is at offset 0 of `SiftPartStripe`.
@@ -109,7 +109,7 @@ unsafe fn resolve_stripe_pair(
     part_b: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, usize, usize), SiftStatus> {
-    let mut base: *mut c_void = core::ptr::null_mut();
+    let mut base = core::ptr::null_mut();
     // SAFETY: host helper joins DSM stripe table.
     check_status(unsafe { sift_r3_host_part_stripes(&mut base, err) })?;
     // SAFETY: computes stripe indices from caller-validated `locator`.
@@ -245,7 +245,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_append_counter(
     out_ptr: *mut *mut AtomicU64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut slots: *mut CAppendSlot = core::ptr::null_mut();
+    let mut slots = core::ptr::null_mut();
     // SAFETY: host helper joins DSM append counters table inside `SIFT_HOST_TRY`.
     st_try!(unsafe { sift_r3_host_part_append_slots(&mut slots, err) });
     // SAFETY: slot index is modulo `SIFT_PART_APPEND_SLOTS`.
@@ -273,7 +273,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_appends_read(
     out_val: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ctr: *mut AtomicU64 = core::ptr::null_mut();
+    let mut ctr = core::ptr::null_mut();
     // SAFETY: resolves counter pointer inside `SIFT_HOST_TRY`.
     st_try!(unsafe { sift_rs_r3_part_append_counter(locator, part_id, cd, &mut ctr, err) });
     fence(Ordering::SeqCst);

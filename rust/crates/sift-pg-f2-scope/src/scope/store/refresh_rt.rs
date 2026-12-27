@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
     if sref.nparts <= 1 {
         return SiftStatus::Ok;
     }
-    let mut inf: *mut c_void = ptr::null_mut();
+    let mut inf = ptr::null_mut();
     let mut nbs = Vec::with_capacity(sref.nparts as usize);
     for i in 0..sref.nparts {
         let p = match unsafe { read_input_part(sref, &mut inf, i, err) } {
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
     }
     let out = unsafe { &mut *out_raw.cast::<CScopeInput>() };
     let mut acc = InputSliceAccC::default();
-    let mut outf: *mut c_void = ptr::null_mut();
+    let mut outf = ptr::null_mut();
     out.has_l0 = sref.has_l0;
     out.frontier = src;
     for i in 0..take {
@@ -313,7 +313,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_f2_store_open(rel, &mut store, err) });
     let nscope = unsafe { sift_f2b_hook_cfg_nscopes(store) };
     unsafe { *ok_out = true };
@@ -324,7 +324,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     let rs = unsafe { sift_pg_register_latest_snap(&mut snap, err) };
     if rs != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(old) };
@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_f2b_hook_part_shape_run(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut pt: *mut c_void = ptr::null_mut();
+        let mut pt = ptr::null_mut();
         let rs = unsafe { sift_pg_part_open_desc(rel, d_ptr, part_id, &mut pt, err) };
         if rs == SiftStatus::Ok {
             let p = unsafe { &*pt.cast::<CSiftPart>() };
@@ -464,9 +464,13 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
     d_ptr: *mut CSiftF2PartDiff,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let old = unsafe { &*old_ptr.cast::<SiftScopeMetaC>() };
-    let mr = unsafe { &*mr_ptr.cast::<CManifestRead>() };
-    let d = unsafe { &mut *d_ptr };
+    let (old, mr, d) = unsafe {
+        (
+            &*old_ptr.cast::<SiftScopeMetaC>(),
+            &*mr_ptr.cast::<CManifestRead>(),
+            &mut *d_ptr,
+        )
+    };
     let mut v3p: CV3DiffPlan = unsafe { core::mem::zeroed() };
     let mut v3f = false;
     crate::try_status!(unsafe {
@@ -564,7 +568,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             let rs = unsafe {
                 sift_f2b_hook_part_shape_run(
                     rel,
-                    (pd as *const CSiftPartDesc).cast(),
+                    core::ptr::from_ref(pd).cast(),
                     pid as u32,
                     &mut ng,
                     &mut nr,
@@ -573,7 +577,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             };
             if rs != SiftStatus::Ok {
                 if !parts.is_null() {
-                    unsafe { sift_host_free(parts.cast()) };
+                    unsafe { sift_host_free(parts) };
                 }
                 return rs;
             }
@@ -623,7 +627,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             }
         }
         if !parts.is_null() {
-            unsafe { sift_host_free(parts.cast()) };
+            unsafe { sift_host_free(parts) };
         }
     }
     for e in 0..nold {

@@ -151,8 +151,7 @@ fn run_tablesample_walk(n: *mut c_void, w: &mut TablesampleWalk) -> Result<bool,
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `tablesample_walk_cb` uses `SIFT_HOST_TRY` leaves.
-    let res =
-        unsafe { tablesample_walk_cb(n, (w as *mut TablesampleWalk).cast(), &mut st, &mut eb) };
+    let res = unsafe { tablesample_walk_cb(n, core::ptr::from_mut(w).cast(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
@@ -319,7 +318,7 @@ fn run_strip_nulling(n: *mut c_void, c: &mut StripNullingCtx) -> Result<*mut c_v
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `strip_nulling_cb` uses `SIFT_HOST_TRY` leaves.
-    let out = unsafe { strip_nulling_cb(n, (c as *mut StripNullingCtx).cast(), &mut st, &mut eb) };
+    let out = unsafe { strip_nulling_cb(n, core::ptr::from_mut(c).cast(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }

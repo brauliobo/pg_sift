@@ -223,15 +223,15 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
 ) -> SiftStatus {
     // SAFETY: records phase visit.
     unsafe { crate::f2::cube::abi::sift_f2a_phase_visit_v3(3) };
-    let mut parts: *const SiftScopePartMapEntryC = ptr::null();
-    let mut owners: *const u64 = ptr::null();
-    let mut phys_first: *const u32 = ptr::null();
+    let mut parts = ptr::null();
+    let mut owners = ptr::null();
+    let mut phys_first = ptr::null();
     let mut nparts = 0u32;
     let mut max_part_gen = 0u64;
     let mut meta_epoch = 0u64;
-    let mut pcontrib_sec: *const c_void = ptr::null();
-    let mut owned_parts: *mut SiftScopePartMapEntryC = ptr::null_mut();
-    let mut owned_owners: *mut u64 = ptr::null_mut();
+    let mut pcontrib_sec = ptr::null();
+    let mut owned_parts = ptr::null_mut();
+    let mut owned_owners = ptr::null_mut();
     // SAFETY: collects part arrays (materializing `em->source` if present) via `SIFT_HOST_TRY`.
     crate::try_status!(unsafe {
         sift_f2a_emit_v3_part_dir_inputs(
@@ -260,8 +260,8 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
             Err(e) => {
                 // SAFETY: frees temporary buffers.
                 unsafe {
-                    pfree(owned_parts.cast::<c_void>());
-                    pfree(owned_owners.cast::<c_void>());
+                    pfree(owned_parts);
+                    pfree(owned_owners);
                 }
                 return e;
             }
@@ -301,8 +301,8 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
     };
     // SAFETY: frees temporary collector arrays.
     unsafe {
-        pfree(owned_parts.cast::<c_void>());
-        pfree(owned_owners.cast::<c_void>());
+        pfree(owned_parts);
+        pfree(owned_owners);
     }
     let mut s = 0u64;
     // SAFETY: begins section.
@@ -575,7 +575,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
         let crc = unsafe { sift_v3_part_dir_crc(bytes, pd_len) };
         if !owned.is_null() {
             // SAFETY: frees view buffer.
-            unsafe { pfree(owned.cast::<c_void>()) };
+            unsafe { pfree(owned) };
         }
         if crc != root.crc32c {
             // SAFETY: `ok_out` is valid.

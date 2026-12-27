@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_tomb_init(
             size_of::<CHotLink>() as u32,
         );
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = pg_leaf!(StoreTomb; n0: 3, p0: t.cast());
+            let mut a = pg_leaf!(StoreTomb; n0: 3, p0: t);
             a.call(eb)
         });
     }

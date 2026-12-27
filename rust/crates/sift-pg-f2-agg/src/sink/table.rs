@@ -112,18 +112,26 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
 ) {
     // SAFETY: reads `p->spec`, `p->vec`, `p->valid`, `p->bools`, and current table batch views.
     let spec = unsafe { pull_spec(p) };
-    let vec_arr = unsafe { pull_field::<*mut CSiftVec>(p, OFF_VEC) };
-    let valid_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_VALID) };
-    let bools_arr = unsafe { pull_field::<*mut *mut i64>(p, OFF_BOOLS) };
-    let tbl = unsafe { &*pull_field::<*const CPullTable>(p, OFF_TBL) };
+    let (vec_arr, valid_arr, bools_arr, tbl) = unsafe {
+        (
+            pull_field::<*mut CSiftVec>(p, OFF_VEC),
+            pull_field::<*mut *mut u64>(p, OFF_VALID),
+            pull_field::<*mut *mut i64>(p, OFF_BOOLS),
+            &*pull_field::<*const CPullTable>(p, OFF_TBL),
+        )
+    };
     let views = tbl.b.views;
 
     for i in 0..spec.ncols.max(0) {
         let idx = i as usize;
         let col_spec = unsafe { *spec.col.add(idx) };
-        let cv = unsafe { &*views.add(col_spec.leaf as usize) };
-        let v = unsafe { &mut *vec_arr.add(idx) };
-        let p_valid = unsafe { *valid_arr.add(idx) };
+        let (cv, v, p_valid) = unsafe {
+            (
+                &*views.add(col_spec.leaf as usize),
+                &mut *vec_arr.add(idx),
+                *valid_arr.add(idx),
+            )
+        };
         let is_bools = unsafe { !(*bools_arr.add(idx)).is_null() };
 
         unsafe {

@@ -197,7 +197,7 @@ pub(crate) fn bm25_stats_snap(
                 let mut hdr = ptr::null_mut();
                 host_status!(seg_read_header, index, e, &raw mut hdr)?;
                 let h = unsafe { *hdr };
-                unsafe { pg_pfree(hdr.cast()) };
+                unsafe { pg_pfree(hdr) };
                 let live = CSiftLive {
                     index,
                     seg_gen: e.seg_gen,

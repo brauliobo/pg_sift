@@ -145,10 +145,10 @@ pub unsafe fn resolve_identity(
             .collect()
     };
     if !atts_ptr.is_null() {
-        unsafe { pg_free(atts_ptr.cast()) };
+        unsafe { pg_free(atts_ptr) };
     }
     if !oids_ptr.is_null() {
-        unsafe { pg_free(oids_ptr.cast()) };
+        unsafe { pg_free(oids_ptr) };
     }
     let (st_enum, att, uoid) = resolve_sole_unique(&pairs);
     let mut status = st_enum as c_int;

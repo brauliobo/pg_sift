@@ -14,8 +14,8 @@ use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_MIN_SLICE_ROWS,
     SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PURE_GRANULE, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH,
     SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftDsetGoneC,
-    SiftKeyNodeRecC, SiftKeySubStateC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDictMapC,
-    SiftScopeDirtyC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeMetaC,
+    SiftKeyNodeRecC, SiftKeySubStateC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDirtyC,
+    SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeMetaC,
     SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsFullC, SiftScopeShapeC,
     SiftScopeSubLossC, SiftSliceSwapC, sift_f2a_allocset_exact_create, sift_f2a_gran_source_caps,
     sift_f2a_gran_source_rows, sift_f2a_mcxt_delete, sift_f2a_phase_visit_row_delta,
@@ -289,7 +289,7 @@ impl Delta {
         if !keep_outputs {
             for sl in &self.slices {
                 // SAFETY: frees slice byte buffers.
-                unsafe { pfree(sl.bytes.cast::<c_void>()) };
+                unsafe { pfree(sl.bytes) };
             }
             self.slices.clear();
             self.rows.clear();
@@ -383,7 +383,7 @@ unsafe fn fold_granule(
     let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
     // SAFETY: `rows` is zeroed.
     let rows = unsafe { rows.assume_init_mut() };
-    let mut map: *const SiftScopeDictMapC = ptr::null();
+    let mut map = ptr::null();
     // SAFETY: calls `src->rows` inside `gran_cx`.
     let st = unsafe {
         sift_f2a_gran_source_rows(src, gref.global_granule_idx, gran_cx, rows, &mut map, err)
@@ -478,7 +478,7 @@ unsafe fn put_slice_swap(
     let st = unsafe { sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast::<c_void>(), cube, err) };
     if !st.is_ok() {
         // SAFETY: frees `sb.data`.
-        unsafe { pfree(sb.data.cast::<c_void>()) };
+        unsafe { pfree(sb.data) };
         return st;
     }
     // SAFETY: `cube` is valid.

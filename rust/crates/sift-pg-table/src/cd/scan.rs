@@ -161,8 +161,8 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
         bytes: 0,
     });
     let raw = Box::into_raw(ds_box);
-    let mut par_h: *mut c_void = ptr::null_mut();
-    let mut pt_h: *mut c_void = ptr::null_mut();
+    let mut par_h = ptr::null_mut();
+    let mut pt_h = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates PG-side scratch structs in `cx` and registers `sift_rs_col_delta_scan_release`.
     let st = unsafe { cds_alloc_holders_try(cx, raw.cast(), &mut par_h, &mut pt_h, &mut eb) };
@@ -380,7 +380,7 @@ fn scan_granule_impl(
                 // SAFETY: releases previous map reference after detaching it from `s.parts`.
                 unsafe { sift_col_delta_part_map_unref(old_map) };
             }
-            let mut loaded: *mut c_void = ptr::null_mut();
+            let mut loaded = ptr::null_mut();
             let mut mbytes = 0usize;
             let mut settled = false;
             let mut from_cache = false;
@@ -542,7 +542,7 @@ pub unsafe fn sift_rs_col_delta_scan_attach(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `ds` is valid.
     let s = unsafe { &mut *ds };
-    let mut pin: *const c_void = ptr::null();
+    let mut pin = ptr::null();
     let mut gran = 0u32;
     // SAFETY: reads `gb->pin` and `gb->granule_id`.
     unsafe { cds_gb_pin_gran(gb, &mut pin, &mut gran) };

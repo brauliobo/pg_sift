@@ -138,7 +138,7 @@ pub fn bulk_end_inner(w: &mut CSiftPartBulkWriter) -> Result<(), SiftError> {
     }
     w.n = 0;
     if !w.page.is_null() {
-        unsafe { sift_r3_pfree(w.page.cast()) };
+        unsafe { sift_r3_pfree(w.page) };
         w.page = ptr::null_mut();
     }
     if n > 0 {
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_bulk_abort(w: *mut CSiftPartBulkWriter, holdoff: u
     }
     bw.n = 0;
     if !bw.page.is_null() {
-        unsafe { sift_r3_pfree(bw.page.cast()) };
+        unsafe { sift_r3_pfree(bw.page) };
         bw.page = ptr::null_mut();
     }
 }
@@ -470,8 +470,8 @@ pub unsafe extern "C" fn sift_bulk_run_abort(run: *mut CSiftBulkRun) {
         }
     }
     unsafe {
-        sift_r3_pfree(r.fresh.cast());
-        sift_r3_pfree(run.cast());
+        sift_r3_pfree(r.fresh);
+        sift_r3_pfree(run);
     }
 }
 
@@ -484,8 +484,8 @@ pub unsafe fn bulk_run_end_inner(run: *mut CSiftBulkRun) -> Result<(), SiftError
     let r = unsafe { &mut *run };
     host_try(|eb| unsafe { sift_f2r_pg_smgr_bulk_finish_try(r.state, false, eb) })?;
     unsafe {
-        sift_r3_pfree(r.fresh.cast());
-        sift_r3_pfree(run.cast());
+        sift_r3_pfree(r.fresh);
+        sift_r3_pfree(run);
     }
     Ok(())
 }

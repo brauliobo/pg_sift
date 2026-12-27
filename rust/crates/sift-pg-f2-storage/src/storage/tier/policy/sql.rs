@@ -12,7 +12,7 @@ use crate::f2::storage::col_delta::{run_pg, run_pg_out};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::tier::cache_api::{sift_tier_cache_forget, sift_tier_cache_stats};
 use crate::f2::storage::tier::core::{
-    SIFT_TIER_OK, SiftTierErrC, SiftTierPlanRangeC, SiftTierRawRangeC, sift_tier_plan_ranges,
+    SIFT_TIER_OK, SiftTierErrC, SiftTierRawRangeC, sift_tier_plan_ranges,
 };
 use crate::f2::storage::tier::io::{CTierOpen, sift_rs_tier_open, sift_tier_uri_check};
 use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_ref_key};
@@ -30,7 +30,6 @@ use crate::f2::storage::tier::remote_api::{
 };
 use crate::f2::storage::tier::step::ttl_unmark_all_impl;
 use crate::f2::storage::tier::step_run::tier_reclaim_impl;
-use crate::f2::storage::tier::upload::CTierRemote;
 use sift_abi::ffi::CByteRange;
 
 use crate::abi::consts::ACL_MAINTAIN;
@@ -712,7 +711,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
         };
         let mut key: [c_char; 160] = [0; 160];
         unsafe { sift_tier_ref_key(key.as_mut_ptr(), key.len(), policy.scope_id, r0) };
-        let mut remote: *mut CTierRemote = ptr::null_mut();
+        let mut remote = ptr::null_mut();
         let mut err = SiftTierErrC::default();
         if unsafe { sift_tier_remote_open(&via, key.as_ptr(), r0, &mut remote, &mut err) }
             != SIFT_TIER_OK
@@ -853,7 +852,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
                 len: l as u64,
             })
             .collect();
-        let mut plan: *mut SiftTierPlanRangeC = ptr::null_mut();
+        let mut plan = ptr::null_mut();
         let nplan = unsafe { sift_tier_plan_ranges(raw.as_ptr(), n, &mut plan) };
         let mut out = String::new();
         for i in 0..nplan.max(0) as usize {
@@ -867,7 +866,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
             ));
         }
         if !plan.is_null() {
-            unsafe { crate::c_host::sift_host_free(plan.cast()) };
+            unsafe { crate::c_host::sift_host_free(plan) };
         }
         let dst = pg_alloc_cur(out.len() + 1, true)?;
         unsafe { sift_pg_base::guard::write_slice(dst, out.as_ref()) };

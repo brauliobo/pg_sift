@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let st = unsafe { spm_key_ordinal_res(&*snap.sub, (*pl).key, &mut ord, err) };
         if !st.is_ok() {
             // SAFETY: frees `swap`.
-            unsafe { pfree(swap.cast::<c_void>()) };
+            unsafe { pfree(swap) };
             return st;
         }
         if ord >= 0 {
@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         total_mask += u64::from(nm);
         if total_mask > u64::from(u32::MAX) {
             // SAFETY: frees `swap`.
-            unsafe { pfree(swap.cast::<c_void>()) };
+            unsafe { pfree(swap) };
             let msg = format!("scope refresh granule mask exceeds {} entries", u32::MAX);
             return set_err_hint(
                 err,
@@ -182,16 +182,16 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         )
     };
     // SAFETY: frees `mgidx`.
-    unsafe { pfree(mgidx.cast::<c_void>()) };
+    unsafe { pfree(mgidx) };
     if !st.is_ok() {
         // SAFETY: frees `swap` and closes `scratch_pool` if owned.
         unsafe {
-            pfree(swap.cast::<c_void>());
+            pfree(swap);
             if own_scratch {
                 sift_scpool_close(scratch_pool.as_mut_ptr());
             }
             sift_f2a_rjob_set_base_order(job.cast(), ptr::null_mut());
-            pfree(base_order.cast::<c_void>());
+            pfree(base_order);
         }
         return st;
     }
@@ -205,12 +205,12 @@ pub unsafe fn sift_rs_f2a_refresh_run(
     if !st.is_ok() || !open_ok {
         // SAFETY: cleanup on failure.
         unsafe {
-            pfree(swap.cast::<c_void>());
+            pfree(swap);
             if own_scratch {
                 sift_scpool_close(scratch_pool.as_mut_ptr());
             }
             sift_f2a_rjob_set_base_order(job.cast(), ptr::null_mut());
-            pfree(base_order.cast::<c_void>());
+            pfree(base_order);
         }
         return if !st.is_ok() {
             st
@@ -313,7 +313,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         nentries += 1;
     }
     // SAFETY: frees `swap`.
-    unsafe { pfree(swap.cast::<c_void>()) };
+    unsafe { pfree(swap) };
 
     if snap.new_l0_slices > 0 {
         let mut added: Vec<*const SiftSliceSwapC> = vec![ptr::null(); snap.new_l0_slices as usize];
@@ -499,7 +499,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 sift_scpool_close(scratch_pool.as_mut_ptr());
             }
             sift_f2a_rjob_set_base_order(job.cast(), ptr::null_mut());
-            pfree(base_order.cast::<c_void>());
+            pfree(base_order);
         }
         return SiftStatus::Ok;
     }

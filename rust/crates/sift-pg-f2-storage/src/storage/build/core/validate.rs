@@ -283,7 +283,7 @@ unsafe fn scan_candidates(
             sift_r3_val_scan_ctx_begin_try(heap, snapshot, &mut slot, &mut moves, &mut eb),
             &eb,
         )?;
-        let mut scan: *mut c_void = ptr::null_mut();
+        let mut scan = ptr::null_mut();
         let mut scanned = 0u64;
         let mut completed = 0u32;
 
@@ -393,7 +393,7 @@ unsafe fn validate_parallel(
     // SAFETY: all pointers are valid.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
-        let mut ldr: *mut CParLeader = ptr::null_mut();
+        let mut ldr = ptr::null_mut();
         check_host(sift_r3_par_enter_try(false, &mut ldr, &mut eb), &eb)?;
         let offset = maxalign(core::mem::size_of::<CValidationShared>() + (*build).bytes);
         let mut setup_ok = false;
@@ -488,7 +488,7 @@ unsafe fn validate_parallel(
                 claims,
                 build_snap,
                 2,
-                (&mut c as *mut CCandidateRows).cast(),
+                (&raw mut c).cast(),
                 spill,
                 &(*sh_ptr).scanned,
             )?;
@@ -696,7 +696,7 @@ pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
             if spill >= 0 {
                 sift_r3_val_file_close(spill);
             }
-            scope_free(plan_ptr.cast());
+            scope_free(plan_ptr);
             sift_r3_val_ins_end(ins, info);
             return Err(SiftError::Limit {
                 msg: "sift: concurrent validation snapshots exceed the maintenance budget"
@@ -759,7 +759,7 @@ pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
         if spill >= 0 {
             sift_r3_val_file_close(spill);
         }
-        scope_free(plan_ptr.cast());
+        scope_free(plan_ptr);
         sift_r3_val_ins_end(ins, info);
         *out_blocks = worker_blocks;
         Ok(())

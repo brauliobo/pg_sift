@@ -263,7 +263,7 @@ pub(super) unsafe fn mpost_with_block_view<R>(
     };
     let res = run(raw);
     // SAFETY: frees view copy if allocated.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     res
 }
 
@@ -407,7 +407,7 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         // SAFETY: validates rdep blob.
         let valid = unsafe { sift_f2a_mpost_rdep_validate(raw, u64::from(h.reserved)) };
         // SAFETY: frees view copy.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         if !valid {
             return SiftStatus::Ok;
         }
@@ -534,6 +534,6 @@ unsafe fn mpost_lookup_in_part(
         status = LookupStatus::Corrupt;
     }
     // SAFETY: frees view copy if allocated.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     Ok(status)
 }

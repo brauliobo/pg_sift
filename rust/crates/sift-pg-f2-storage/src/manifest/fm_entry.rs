@@ -122,7 +122,7 @@ pub unsafe fn sift_col_delta_chain_read_pruned(
     prune: *const c_void,
     out: *mut CSiftColDeltaChain,
 ) -> *const c_char {
-    let mut why: *const c_char = ptr::null();
+    let mut why = ptr::null();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -196,7 +196,7 @@ pub unsafe fn sift_col_delta_stage_add(
     subxid: u32,
     rec: *const u8,
 ) -> *mut CSiftStageColDelta {
-    let mut it: *mut CSiftStageColDelta = ptr::null_mut();
+    let mut it = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn sift_col_delta_stage_compact(st: *mut CSiftColDeltaStag
 
 /// Direct C-ABI export replacing `sift_col_delta_collector_new`.
 pub extern "C" fn sift_col_delta_collector_new() -> *mut CSiftColDeltaCollector {
-    let mut c: *mut CSiftColDeltaCollector = ptr::null_mut();
+    let mut c = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_col_delta_part_map_merge(
     part_gen: u64,
     ngranules: u32,
 ) -> *mut CSiftColDeltaPartMap {
-    let mut m: *mut CSiftColDeltaPartMap = ptr::null_mut();
+    let mut m = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_col_delta_build_part_map(
     why: *mut *const c_char,
     observer: *const c_void,
 ) -> *mut CSiftColDeltaPartMap {
-    let mut m: *mut CSiftColDeltaPartMap = ptr::null_mut();
+    let mut m = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_col_delta_build_gran_map_at_cut(
     ops: *const c_void,
     why: *mut *const c_char,
 ) -> *mut CSiftColDeltaPartMap {
-    let mut m: *mut CSiftColDeltaPartMap = ptr::null_mut();
+    let mut m = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sift_col_delta_build_gran_map_at_cut(
 /// # Safety
 /// `cx` must be a valid PG `MemoryContext`.
 pub unsafe fn sift_col_delta_part_map_context(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut out: *mut HostMemCtx = ptr::null_mut();
+    let mut out = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -363,7 +363,7 @@ pub unsafe extern "C" fn sift_col_delta_part_map_share(
     map_cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
 ) -> *mut CSiftColDeltaPartMap {
-    let mut out: *mut CSiftColDeltaPartMap = ptr::null_mut();
+    let mut out = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -453,7 +453,7 @@ pub unsafe fn sift_cdi_resize_elem_arr(
     total: u32,
     cx: *mut HostMemCtx,
 ) -> *mut c_void {
-    let mut out: *mut c_void = ptr::null_mut();
+    let mut out = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -471,7 +471,7 @@ pub unsafe fn sift_cdi_schema_parent(
     schema: *const CSiftColSchema,
     cx: *mut HostMemCtx,
 ) -> *mut i16 {
-    let mut out: *mut i16 = ptr::null_mut();
+    let mut out = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -604,7 +604,7 @@ pub unsafe extern "C" fn sift_extlist_read(
     pages: *mut *mut u32,
     npages: *mut c_int,
 ) -> *mut CSiftExtent {
-    let mut out: *mut CSiftExtent = ptr::null_mut();
+    let mut out = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {

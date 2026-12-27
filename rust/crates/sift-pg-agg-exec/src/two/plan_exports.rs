@@ -367,11 +367,13 @@ pub unsafe fn sift_rs_two_join_dims_within_budget(
     hash_budget: f64,
 ) -> bool {
     // SAFETY: caller upholds pointer contracts.
-    let rs = unsafe { opt_slice(rows, ndims) };
-    // SAFETY: caller upholds pointer contracts.
-    let ws = unsafe { opt_slice(widths, ndims) };
-    // SAFETY: caller upholds pointer contracts.
-    let na = unsafe { opt_slice(nattrs, ndims) };
+    let (rs, ws, na) = unsafe {
+        (
+            opt_slice(rows, ndims),
+            opt_slice(widths, ndims),
+            opt_slice(nattrs, ndims),
+        )
+    };
     join_dims_within_budget(rs, ws, na, hash_budget)
 }
 
@@ -398,9 +400,13 @@ pub unsafe fn sift_rs_two_solve_disjoint_arms(
     let nk = nkeys as usize;
     let total = na.saturating_mul(nk);
     // SAFETY: caller guarantees `cells` covers `narms * nkeys`.
-    let raw_cells = unsafe { slice::from_raw_parts(cells, total) };
     // SAFETY: caller guarantees `text_bytes_eq` covers `nkeys`.
-    let tbe = unsafe { slice::from_raw_parts(text_bytes_eq, nk) };
+    let (raw_cells, tbe) = unsafe {
+        (
+            slice::from_raw_parts(cells, total),
+            slice::from_raw_parts(text_bytes_eq, nk),
+        )
+    };
     let mut rs_cells: Vec<DisjointCell<'_>> = Vec::with_capacity(total);
     let mut types: Vec<u32> = Vec::with_capacity(total);
     for c in raw_cells {
@@ -636,9 +642,12 @@ pub unsafe fn sift_rs_two_pair_rollup_meta_ok(
     p1_month_iv_pay: i32,
 ) -> bool {
     // SAFETY: caller upholds pointer contracts.
-    let g0 = unsafe { opt_slice(p0_lookup_group_pay, n_lookup_pay) };
-    // SAFETY: caller upholds pointer contracts.
-    let g1 = unsafe { opt_slice(p1_lookup_group_pay, n_lookup_pay) };
+    let (g0, g1) = unsafe {
+        (
+            opt_slice(p0_lookup_group_pay, n_lookup_pay),
+            opt_slice(p1_lookup_group_pay, n_lookup_pay),
+        )
+    };
     pair_rollup_meta_ok(
         sub_ecol,
         p0_mapped_raw_leaf,

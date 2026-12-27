@@ -169,9 +169,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
     gen_val: u64,
     spec_ptr: *mut CScopeBuildSpec,
 ) {
-    let store = unsafe { &*store_ptr };
-    let sc = unsafe { &*sc_ptr };
-    let spec = unsafe { &mut *spec_ptr };
+    let (store, sc, spec) = unsafe { (&*store_ptr, &*sc_ptr, &mut *spec_ptr) };
     *spec = unsafe { core::mem::zeroed() };
     let minor = unsafe { sift_pg_w6b_meta_resolve_minor(rel) };
     spec.map_meas = sc.map_meas;
@@ -258,8 +256,8 @@ pub(super) unsafe fn detect_dual_excl_leaf(
         if i == cfg.member_leaf
             || i == cfg.time_leaf
             || is_key_order_leaf(store, i)
-            || !unsafe { sift_f2s_kept((store as *const CF2Store).cast(), cfg.spec.cast(), i) }
-            || !unsafe { sift_f2s_plain_leaf((d as *const super::cfg_structs::CColDef).cast()) }
+            || !unsafe { sift_f2s_kept(core::ptr::from_ref(store).cast(), cfg.spec.cast(), i) }
+            || !unsafe { sift_f2s_plain_leaf(core::ptr::from_ref(d).cast()) }
             || d.store != SIFT_COLS_INT
             || (!is_ts && d.r#type != SIFT_COLT_BOOL)
             || !unsafe { direct_fn(shapes.arg, i) }
@@ -294,11 +292,11 @@ pub(super) unsafe fn pick_rings(
     let shape_fn = shapes.shape.unwrap();
     for i in 0..store.ncols.max(0) {
         let d = unsafe { &*cols.add(i as usize) };
-        let kind = unsafe { sift_f2s_ring_kind((d as *const super::cfg_structs::CColDef).cast()) };
+        let kind = unsafe { sift_f2s_ring_kind(core::ptr::from_ref(d).cast()) };
         if kind == 0
             || i == cfg.member_leaf
             || i == cfg.time_leaf
-            || !unsafe { sift_f2s_kept((store as *const CF2Store).cast(), cfg.spec.cast(), i) }
+            || !unsafe { sift_f2s_kept(core::ptr::from_ref(store).cast(), cfg.spec.cast(), i) }
             || !unsafe { direct_fn(shapes.arg, i) }
         {
             continue;
@@ -319,7 +317,7 @@ pub(super) unsafe fn pick_rings(
     }
     cfg.nrings = unsafe {
         sift_scope_rings_pick(
-            (spec as *mut CScopeBuildSpec).cast(),
+            core::ptr::from_mut(spec).cast(),
             cand.as_ptr(),
             cand.len() as u32,
         )
@@ -343,9 +341,7 @@ pub(crate) unsafe fn sift_f2s_decide(
     cluster: u32,
     spec: &mut CScopeBuildSpec,
 ) -> i16 {
-    let shapes = unsafe { &*shapes_ptr };
-    let cfg = unsafe { &mut *cfg_ptr };
-    let store = unsafe { &*store_ptr };
+    let (shapes, cfg, store) = unsafe { (&*shapes_ptr, &mut *cfg_ptr, &*store_ptr) };
     unsafe { pick_rings(shapes, cfg, store, spec) };
     spec.flags |= cluster;
     let excl_leaf = if spec.store_l0 || spec.row_filter {
@@ -378,7 +374,7 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
     let cfg = unsafe { &*scan.cfg.cast::<CScopeCfgFull>() };
     unsafe {
         Phase::InferShapes.visit();
-        sift_f2s_cursor_begin_pass((scan as *mut CScopeCursor).cast());
+        sift_f2s_cursor_begin_pass(core::ptr::from_mut(scan).cast());
         let mut eb = SiftErrBuf::zeroed();
         scan.stats = sift_host_alloc(
             ptr::null_mut(),
@@ -395,7 +391,7 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
         let d = unsafe { &*cols.add(l as usize) };
         let ring = cfg.time_leaf >= 0
             && !cfg.explicit_rings
-            && unsafe { sift_f2s_ring_kind((d as *const super::cfg_structs::CColDef).cast()) } != 0;
+            && unsafe { sift_f2s_ring_kind(core::ptr::from_ref(d).cast()) } != 0;
         let excl = !spec.store_l0
             && !spec.row_filter
             && (d.r#type == SIFT_COLT_TIMESTAMPTZ
@@ -408,11 +404,11 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
             || ((ring || excl)
                 && l != cfg.member_leaf
                 && l != cfg.time_leaf
-                && unsafe { sift_f2s_kept((store as *const CF2Store).cast(), cfg.spec.cast(), l) });
+                && unsafe { sift_f2s_kept(core::ptr::from_ref(store).cast(), cfg.spec.cast(), l) });
     }
     let nparts = unsafe { (*scan.input).nparts };
     for i in 0..nparts {
-        let p = unsafe { sift_f2s_cursor_part((scan as *mut CScopeCursor).cast(), i) };
+        let p = unsafe { sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), i) };
         let s = unsafe { (*p.cast::<CScopeParts>()).s.cast::<CScopeSlotFull>() };
         for l in 0..store.ncols.max(0) {
             unsafe {
@@ -470,7 +466,7 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
             }
         }
     }
-    unsafe { sift_f2s_cursor_close((scan as *mut CScopeCursor).cast()) };
+    unsafe { sift_f2s_cursor_close(core::ptr::from_mut(scan).cast()) };
 }
 
 pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScopePairMapC) -> u32 {
@@ -493,8 +489,8 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
     let mut homes = 0u64;
     let mut g = 0u32;
     while g < total {
-        let idx = unsafe { sift_f2s_cursor_find((scan as *mut CScopeCursor).cast(), g) };
-        let p = unsafe { sift_f2s_cursor_part((scan as *mut CScopeCursor).cast(), idx) };
+        let idx = unsafe { sift_f2s_cursor_find(core::ptr::from_mut(scan).cast(), g) };
+        let p = unsafe { sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), idx) };
         let src = unsafe { sift_f2s_source(p.cast()) };
         let n = unsafe { src_runs(src.arg, g, runs.as_mut_ptr()) };
         let h: Vec<i64> = runs[..n as usize].iter().map(|r| r.home).collect();
@@ -512,7 +508,7 @@ pub(crate) unsafe fn sift_f2s_prepare_table_build(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
 ) {
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     let storage = CScopeStorageFull {
         base: heap.cast(),
         summaries: index.cast(),
@@ -541,8 +537,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
     snap: *mut c_void,
     input: *mut c_void,
 ) -> bool {
-    let cfg = unsafe { &*cfg_ptr };
-    let mr = unsafe { &*mr_ptr };
+    let (cfg, mr) = unsafe { (&*cfg_ptr, &*mr_ptr) };
     Phase::InputBuildable.visit();
     if !unsafe { sift_pg_store_is_table(store) } {
         return true;
@@ -689,8 +684,7 @@ pub(crate) unsafe fn sift_f2s_granule_done(
     slot_ptr: *mut CScopeSlotFull,
     g: u32,
 ) {
-    let p = unsafe { &*p_ptr };
-    let slot = unsafe { &*slot_ptr };
+    let (p, slot) = unsafe { (&*p_ptr, &*slot_ptr) };
     let rows = u32::from(unsafe { (*sift_f2s_slot_gdesc(p_ptr, slot_ptr.cast(), g)).nrows });
     let report = unsafe { (*p.sc.cast::<CScopeCfgFull>()).report_progress };
     let blocks = if report {
@@ -721,12 +715,12 @@ pub(super) unsafe fn build_serial(
     let b = unsafe { sift_scope_build_begin(spec, scan.pm.cast()) };
     let granules = unsafe { (*scan.input).granules };
     unsafe {
-        sift_f2s_dims_seed(b, (dim_plan as *const CScopeDimPlan).cast());
+        sift_f2s_dims_seed(b, core::ptr::from_ref(dim_plan).cast());
         sift_f2s_scan(
-            (scan as *mut CScopeCursor).cast(),
+            core::ptr::from_mut(scan).cast(),
             b,
             excl_leaf,
-            (dim_plan as *const CScopeDimPlan).cast(),
+            core::ptr::from_ref(dim_plan).cast(),
             0,
             granules,
             (&raw mut mem).cast(),
@@ -738,7 +732,7 @@ pub(super) unsafe fn build_serial(
         } else {
             let mut lc_buf: StringInfoDataC = core::mem::zeroed();
             sift_f2s_list_cube_attach(
-                (scan as *mut CScopeCursor).cast(),
+                core::ptr::from_mut(scan).cast(),
                 b,
                 spec.legacy_f2,
                 excl_leaf,
@@ -753,7 +747,7 @@ pub(super) unsafe fn build_serial(
             }
             sift_scope_build_end(b, ptr::null_mut(), sift_pg_w6b_build_stats_ptr());
             if !lc_buf.data.is_null() {
-                sift_host_free(lc_buf.data.cast());
+                sift_host_free(lc_buf.data);
             }
         }
         sift_pg_w6b_mem_end(&mut mem);

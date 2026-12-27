@@ -422,7 +422,7 @@ fn drain_parts(
                     ng += 1;
                 }
             }
-            let mut ext: *mut CExtent = ptr::null_mut();
+            let mut ext = ptr::null_mut();
             let mut next: c_int = 0;
             // SAFETY: `sift_rs_tier_release_extents` returns `SiftStatus`.
             unsafe {
@@ -444,7 +444,7 @@ fn drain_parts(
                     .with_i([i64::from(next)]);
                 host_call(57, &mut rc2)?;
                 // SAFETY: `ext` was palloc'd by `sift_rs_tier_release_extents`.
-                unsafe { pg_free(ext.cast()) };
+                unsafe { pg_free(ext) };
             }
         }
         let mut cc = F2tCall::default().p(0, cur);

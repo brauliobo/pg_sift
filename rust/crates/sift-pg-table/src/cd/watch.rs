@@ -176,7 +176,7 @@ pub unsafe fn sift_col_delta_watch_release(r: *mut CSiftColDeltaWatchRead) {
             return;
         };
         if !read.last.is_null() {
-            host_free(read.last.cast::<c_void>());
+            host_free(read.last);
         }
         *read = CSiftColDeltaWatchRead {
             manifest_blk: 0,
@@ -222,7 +222,7 @@ struct PgWatchReadHost {
 
 impl WatchReadHost for PgWatchReadHost {
     fn read_and_check_page(&mut self, blk: u32) -> Result<bool, SiftError> {
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         // SAFETY: `read_page_try` wraps `reader->read` in `SIFT_HOST_TRY`; `last_buf` is 8192 bytes.
         host_call(|eb| unsafe {
             (self.read_page_try)(self.reader, blk, self.last_buf, &mut why, eb)
@@ -279,10 +279,10 @@ impl WatchReadHost for PgWatchReadHost {
         &mut self,
         start: i32,
     ) -> Result<Option<Vec<WatchDirEntry>>, SiftError> {
-        let mut dir_blks: *mut u32 = ptr::null_mut();
+        let mut dir_blks = ptr::null_mut();
         let mut ndir: c_int = 0;
-        let mut ents: *mut DirEntry = ptr::null_mut();
-        let mut why: *const c_char = ptr::null();
+        let mut ents = ptr::null_mut();
+        let mut why = ptr::null();
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: calls `sift_rs_cddir_read_dir_chain` directly.
         let st = unsafe {
@@ -304,19 +304,19 @@ impl WatchReadHost for PgWatchReadHost {
         };
         if !dir_blks.is_null() {
             // SAFETY: `dir_blks` was allocated via `palloc`.
-            unsafe { host_free(dir_blks.cast()) };
+            unsafe { host_free(dir_blks) };
         }
         if st != SiftStatus::Ok {
             if !ents.is_null() {
                 // SAFETY: `ents` was allocated via `palloc`.
-                unsafe { host_free(ents.cast()) };
+                unsafe { host_free(ents) };
             }
             return Err(host_err(st, &eb));
         }
         if !why.is_null() || ents.is_null() {
             if !ents.is_null() {
                 // SAFETY: `ents` was allocated via `palloc`.
-                unsafe { host_free(ents.cast()) };
+                unsafe { host_free(ents) };
             }
             return Ok(None);
         }
@@ -337,7 +337,7 @@ impl WatchReadHost for PgWatchReadHost {
                 .collect()
         };
         // SAFETY: frees `ents` allocated by `sift_rs_cddir_read_dir_chain`.
-        unsafe { host_free(ents.cast()) };
+        unsafe { host_free(ents) };
         Ok(Some(out))
     }
 }
@@ -503,7 +503,7 @@ impl WalkReverseHost for PgWalkReverseHost {
         newest: bool,
         dir_buf: &mut [u8],
     ) -> Result<Result<(i32, i32), &'static CStr>, SiftError> {
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         // SAFETY: `read_try` wraps `reader->read_dir` in `SIFT_HOST_TRY`; `dir_buf` is 8192 bytes.
         host_call(|eb| unsafe {
             (self.read_try)(
@@ -542,7 +542,7 @@ impl WalkReverseHost for PgWalkReverseHost {
         depth: i32,
         data_buf: &mut [u8],
     ) -> Result<Result<u32, &'static CStr>, SiftError> {
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         // SAFETY: `read_try` wraps `reader->read` in `SIFT_HOST_TRY`; `data_buf` is 8192 bytes.
         host_call(|eb| unsafe {
             (self.read_try)(

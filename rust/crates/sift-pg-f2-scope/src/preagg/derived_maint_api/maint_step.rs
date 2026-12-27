@@ -1,6 +1,6 @@
 //! Derived refresh check, restart check, step, and maintain orchestration (`refresh.c`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -129,7 +129,7 @@ unsafe fn derived_needs_refresh_impl(
                     &mut check,
                 );
                 if !check.epochs.is_null() {
-                    sift_host_free(check.epochs.cast());
+                    sift_host_free(check.epochs);
                 }
             }
             if !same && (epochs_ok || meta_snap.derived_links == 0) {
@@ -186,8 +186,8 @@ unsafe fn derived_needs_refresh_impl(
 pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut sift_abi::HostRel) -> bool {
     // SAFETY: acquires conditional heap+input locks via PG leaf and checks refresh need.
     unsafe {
-        let mut heap: *mut sift_abi::HostRel = ptr::null_mut();
-        let mut locks: *mut c_void = ptr::null_mut();
+        let mut heap = ptr::null_mut();
+        let mut locks = ptr::null_mut();
         let mut heapoid = 0u32;
         if !sift_host_derived_wants_restart_open(index, &mut heap, &mut locks, &mut heapoid) {
             return false;

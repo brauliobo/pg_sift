@@ -205,7 +205,7 @@ pub(crate) unsafe fn seg_point_list_count_impl(
     let mut cnt = 0u32;
     let at = pl.at + u64::from(pl.nslots) * 8 + u64::from(off) * 4;
     // SAFETY: reads 4-byte list count.
-    unsafe { seg_read_impl(seg, at, 4, (&mut cnt as *mut u32).cast())? };
+    unsafe { seg_read_impl(seg, at, 4, (&raw mut cnt).cast())? };
     if cnt < 2 || cnt > pl.count || u64::from(off) + 1 + u64::from(cnt) > u64::from(pl.words) {
         return Err(seg_corrupt(format!(
             "The point directory of leaf {col} has a list of {cnt} rows at word {off} of {}.",
@@ -535,7 +535,7 @@ pub(crate) unsafe fn point_tids_impl(
     if a.over {
         if !a.t.is_null() {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
-            unsafe { host_free(a.t.cast()) };
+            unsafe { host_free(a.t) };
         }
         return Ok(false);
     }
@@ -860,7 +860,7 @@ pub unsafe fn sift_rs_cseg_point_has(
                     seg,
                     base + u64::from(off + 1 + mid) * 4,
                     4,
-                    (&mut v as *mut u32).cast(),
+                    (&raw mut v).cast(),
                 )?;
                 if v < row {
                     lo = mid + 1;
@@ -874,7 +874,7 @@ pub unsafe fn sift_rs_cseg_point_has(
                     seg,
                     base + u64::from(off + 1 + lo) * 4,
                     4,
-                    (&mut v as *mut u32).cast(),
+                    (&raw mut v).cast(),
                 )?;
                 found |= v == row;
             }

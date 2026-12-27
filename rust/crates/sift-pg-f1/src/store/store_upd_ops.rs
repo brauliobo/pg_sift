@@ -164,18 +164,18 @@ pub fn store_update_rs(
                            echain: &CSiftDirChain| unsafe {
         sift_dirpart_leave(ptr::from_mut(parts).cast());
         if !edir.is_null() {
-            sift_host_free(edir.cast());
+            sift_host_free(edir);
         }
         if !eold.is_null() {
-            sift_host_free(eold.cast());
+            sift_host_free(eold);
         }
         if !erel.is_null() {
-            sift_host_free(erel.cast());
+            sift_host_free(erel);
         }
         if !echain.blocks.is_null() {
-            sift_host_free(echain.blocks.cast());
-            sift_host_free(echain.leaf.cast());
-            sift_host_free(echain.inner.cast());
+            sift_host_free(echain.blocks);
+            sift_host_free(echain.leaf);
+            sift_host_free(echain.inner);
         }
     };
 
@@ -258,11 +258,11 @@ pub fn store_update_rs(
                     ptr::from_ref(&echain).cast(),
                     eold.cast(),
                 );
-                sift_host_free(oldp.cast());
+                sift_host_free(oldp);
             }
         }
         if chg.fn_cb.is_some() {
-            let mut ma = pg_leaf!(StoreCallback; n0: 11, p0: ptr::from_mut(&mut parts).cast(), p1: ptr::from_ref(chg).cast_mut().cast());
+            let mut ma = pg_leaf!(StoreCallback; n0: 11, p0: ptr::from_mut(&mut parts), p1: ptr::from_ref(chg).cast_mut());
             ma.p2 = unsafe { meta_ptr(mp) }.cast();
             ma.p3 = edir.cast();
             ma.p4 = xp.cast();
@@ -294,7 +294,7 @@ pub fn store_update_rs(
             return raise_ereport(PG_ELEVEL_ERROR, 0, &msg, None, None, err);
         }
         let ver = u64::from(d_ver) + 1;
-        let mut dparts: *mut CSiftDirPart = ptr::null_mut();
+        let mut dparts = ptr::null_mut();
         let ndparts = if parts.n > 0 {
             let mut nd = 0i32;
             let st = unsafe {
@@ -335,7 +335,7 @@ pub fn store_update_rs(
                          echain: &CSiftDirChain,
                          flbuf: i32| {
             if !dparts.is_null() {
-                unsafe { sift_host_free(dparts.cast()) };
+                unsafe { sift_host_free(dparts) };
             }
             let _ = xlog_abort(xs, err);
             cleanup_scratch(parts, edir, eold, erel, echain);
@@ -546,7 +546,7 @@ pub fn store_update_rs(
                 4,
             );
             if !dparts.is_null() {
-                sift_host_free(dparts.cast());
+                sift_host_free(dparts);
             }
         }
         if plan.flbuf != INVALID_BUFFER {

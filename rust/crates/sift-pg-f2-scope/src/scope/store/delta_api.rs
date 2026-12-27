@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_f2s_slot_pending(
     s: *const c_void,
     pd: *const CSiftPendDelIndex,
 ) -> *const CSiftPendDelIndex {
-    let mut r: *const CSiftPendDelIndex = ptr::null();
+    let mut r = ptr::null();
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
         crate::pg_result(parts_rel(p.cast()).cast(), || {
@@ -145,7 +145,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_keys_mask(
     p: *mut c_void,
     sp: *const CSiftScopeSpan,
 ) -> *const c_void {
-    let mut r: *const c_void = ptr::null();
+    let mut r = ptr::null();
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(parts_rel(p.cast()).cast(), || {
@@ -160,7 +160,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_keys_mask(
 /// # Safety
 /// `p` must be valid.
 pub unsafe fn sift_f2s_map_strings(p: *mut c_void) -> *const CMapDispatch {
-    let mut r: *const CMapDispatch = ptr::null();
+    let mut r = ptr::null();
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
         crate::pg_result(parts_rel(p.cast()).cast(), || {

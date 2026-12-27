@@ -65,9 +65,8 @@ pub unsafe extern "C" fn sift_star_dim_init(
     // SAFETY: `d_ptr` is writable for `sizeof(CSiftStarDim)`.
     unsafe { ptr::write_bytes(d_ptr, 0, 1) };
     // SAFETY: `d_ptr` and `shape_ptr` are valid.
-    let d = unsafe { &mut *d_ptr };
     // SAFETY: `shape_ptr` is valid.
-    let shape = unsafe { *shape_ptr };
+    let (d, shape) = unsafe { (&mut *d_ptr, *shape_ptr) };
     d.shape = shape;
     d.dense = star_dense_shape(&shape);
     if d.dense {
@@ -439,9 +438,8 @@ pub unsafe extern "C" fn sift_star_dim_add(
     row_ptr: *const CSiftStarRow,
 ) -> bool {
     // SAFETY: `d_ptr` and `row_ptr` are valid.
-    let d = unsafe { &mut *d_ptr };
     // SAFETY: `row_ptr` is valid.
-    let row = unsafe { &*row_ptr };
+    let (d, row) = unsafe { (&mut *d_ptr, &*row_ptr) };
     // SAFETY: `d` and `row` are valid for dense reserve check.
     let dense_reserved = d.dense && unsafe { sift_star_dense_reserve(d, row) };
     if dense_reserved {
@@ -503,9 +501,8 @@ unsafe fn range_index(d: &mut CSiftStarDim) {
         // SAFETY: `period_ok`, `lo`, `hi` cover `i < nrows`.
         if unsafe { *d.period_ok.add(i as usize) != 0 } {
             // SAFETY: `lo` and `hi` cover `i`.
-            let lo = unsafe { *d.lo.add(i as usize) };
             // SAFETY: `hi` covers `i`.
-            let hi = unsafe { *d.hi.add(i as usize) };
+            let (lo, hi) = unsafe { (*d.lo.add(i as usize), *d.hi.add(i as usize)) };
             ps.push(PeriodEntry { lo, hi, row: i });
         }
     }
@@ -566,7 +563,7 @@ unsafe fn key_index_room(d: &mut CSiftStarDim) {
     }
     // SAFETY: frees old `head` and allocates new zeroed `head`.
     unsafe {
-        host_free_ptr(d.head.cast());
+        host_free_ptr(d.head);
         d.head = ptr::null_mut();
         d.ht_cap = cap as u32;
         d.head = host_alloc_in(ptr::null_mut(), (d.ht_cap as usize) * 4, true).cast();
@@ -626,9 +623,8 @@ pub unsafe extern "C" fn sift_star_dim_add_key(
     row_ptr: *const CSiftStarRow,
 ) -> bool {
     // SAFETY: `d_ptr` and `row_ptr` are valid.
-    let d = unsafe { &mut *d_ptr };
     // SAFETY: `row_ptr` is valid.
-    let row = unsafe { &*row_ptr };
+    let (d, row) = unsafe { (&mut *d_ptr, &*row_ptr) };
     let arena_used = d.arena_used;
     // SAFETY: `d` is valid dense dim when `d.dense`.
     let already_dense =
@@ -752,11 +748,9 @@ pub unsafe extern "C" fn sift_star_dim_view(
     pay_of: *const c_int,
 ) {
     // SAFETY: pointers are valid.
-    let view = unsafe { &mut *view_ptr };
     // SAFETY: `table_ptr` is valid.
-    let table = unsafe { &*table_ptr };
     // SAFETY: `sh_ptr` is valid.
-    let sh = unsafe { &*sh_ptr };
+    let (view, table, sh) = unsafe { (&mut *view_ptr, &*table_ptr, &*sh_ptr) };
     *view = *table;
     view.shape = *sh;
     let nkeys = sh.nkeys as usize;
@@ -784,24 +778,24 @@ pub unsafe fn sift_rs_star_dim_free_buffers(d_ptr: *mut CSiftStarDim) {
     // SAFETY: frees all host allocations owned by `d`.
     unsafe {
         for c in 0..ncols_of(&d.shape) {
-            host_free_ptr(d.col[c].cast());
-            host_free_ptr(d.null[c].cast());
-            host_free_ptr(d.len[c].cast());
+            host_free_ptr(d.col[c]);
+            host_free_ptr(d.null[c]);
+            host_free_ptr(d.len[c]);
         }
-        host_free_ptr(d.arena.cast());
-        host_free_ptr(d.lo.cast());
-        host_free_ptr(d.hi.cast());
-        host_free_ptr(d.period_ok.cast());
+        host_free_ptr(d.arena);
+        host_free_ptr(d.lo);
+        host_free_ptr(d.hi);
+        host_free_ptr(d.period_ok);
         if !d.rng_ord.is_null() {
-            host_free_ptr(d.rng_ord.cast());
-            host_free_ptr(d.rng_lo.cast());
-            host_free_ptr(d.rng_hi.cast());
-            host_free_ptr(d.rng_max.cast());
+            host_free_ptr(d.rng_ord);
+            host_free_ptr(d.rng_lo);
+            host_free_ptr(d.rng_hi);
+            host_free_ptr(d.rng_max);
         }
-        host_free_ptr(d.head.cast());
-        host_free_ptr(d.next.cast());
-        host_free_ptr(d.exact.cast());
-        host_free_ptr(d.matched.cast());
+        host_free_ptr(d.head);
+        host_free_ptr(d.next);
+        host_free_ptr(d.exact);
+        host_free_ptr(d.matched);
         sift_star_dense_free(d);
         ptr::write_bytes(d_ptr, 0, 1);
     }

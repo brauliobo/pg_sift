@@ -556,21 +556,21 @@ pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC, err: *mut SiftErr
             if pmr.scope_keys.is_null() {
                 st = sift_f2a_probe_close(pmr.probe, err);
             } else {
-                pfree(pmr.scope_keys.cast::<c_void>());
+                pfree(pmr.scope_keys);
             }
-            pfree(pm.cast::<c_void>());
+            pfree(pm);
             return st;
         }
-        pfree(pmr.member_ids.cast::<c_void>());
-        pfree(pmr.offsets.cast::<c_void>());
-        pfree(pmr.key_ordinals.cast::<c_void>());
+        pfree(pmr.member_ids);
+        pfree(pmr.offsets);
+        pfree(pmr.key_ordinals);
         if !pmr.base.is_null() {
-            pfree(pmr.tomb_members.cast::<c_void>());
-            pfree(pmr.extra_keys.cast::<c_void>());
+            pfree(pmr.tomb_members);
+            pfree(pmr.extra_keys);
         } else {
-            pfree(pmr.scope_keys.cast::<c_void>());
+            pfree(pmr.scope_keys);
         }
-        pfree(pm.cast::<c_void>());
+        pfree(pm);
     }
     SiftStatus::Ok
 }

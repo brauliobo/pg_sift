@@ -74,9 +74,13 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
     unsafe { *out_d = 0 };
     #[cfg(feature = "testing")]
     {
-        let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
-        let is_table = unsafe { sift_cpg_arg_bool(fcinfo, 1) };
-        let att = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
+        let (relid, is_table, att) = unsafe {
+            (
+                sift_cpg_arg_oid(fcinfo, 0),
+                sift_cpg_arg_bool(fcinfo, 1),
+                sift_cpg_arg_i32(fcinfo, 2),
+            )
+        };
         match which {
             0 => {
                 let mut info = TestF1OpsInfoC::default();
@@ -104,9 +108,13 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                 })?;
             }
             1 => {
-                let desc = unsafe { sift_cpg_arg_bool(fcinfo, 3) };
-                let nf = unsafe { sift_cpg_arg_bool(fcinfo, 4) };
-                let k = unsafe { sift_cpg_arg_i32(fcinfo, 5) };
+                let (desc, nf, k) = unsafe {
+                    (
+                        sift_cpg_arg_bool(fcinfo, 3),
+                        sift_cpg_arg_bool(fcinfo, 4),
+                        sift_cpg_arg_i32(fcinfo, 5),
+                    )
+                };
                 let has_gt = !unsafe { sift_cpg_arg_isnull(fcinfo, 6) };
                 let gt = if has_gt {
                     unsafe { sift_cpg_arg_i64(fcinfo, 6) }
@@ -120,9 +128,13 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                 }?;
             }
             2 => {
-                let group_att = unsafe { sift_cpg_arg_i32(fcinfo, 3) };
-                let left = unsafe { sift_cpg_arg_bool(fcinfo, 4) };
-                let recordset = unsafe { sift_cpg_arg_bool(fcinfo, 5) };
+                let (group_att, left, recordset) = unsafe {
+                    (
+                        sift_cpg_arg_i32(fcinfo, 3),
+                        sift_cpg_arg_bool(fcinfo, 4),
+                        sift_cpg_arg_bool(fcinfo, 5),
+                    )
+                };
                 unsafe {
                     sift_cpg_test_f1_unnest_exec(
                         fcinfo, relid, is_table, att, group_att, left, recordset,
@@ -133,10 +145,10 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                 let rsi: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
                     sift_cpg_srf_init(fcinfo, output, err)
                 })?;
-                let mut blks: *mut u32 = ptr::null_mut();
-                let mut offs: *mut u16 = ptr::null_mut();
+                let mut blks = ptr::null_mut();
+                let mut offs = ptr::null_mut();
                 let mut nt = 0i32;
-                let mut filter: *mut c_void = ptr::null_mut();
+                let mut filter = ptr::null_mut();
                 unsafe {
                     sift_cpg_test_f1_match_extract_tids(
                         fcinfo,
@@ -166,7 +178,7 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                         nt,
                         SIFT_OFFMASK_WORDS,
                         add_page_cb,
-                        (&mut actx as *mut AddPageCtx).cast(),
+                        (&raw mut actx).cast(),
                     );
                 }
                 if let Some(e) = actx.err {

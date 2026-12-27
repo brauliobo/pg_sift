@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_crt_parts(
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rsi: *mut c_void = ptr::null_mut();
+    let mut rsi = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_crt_space(
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rsi: *mut c_void = ptr::null_mut();
+    let mut rsi = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_crt_maintain(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     st_try!(unsafe { sift_sql_host_prevent_ro_or_recovery(c"sift.maintain()".as_ptr(), err) });
-    let mut rsi: *mut c_void = ptr::null_mut();
+    let mut rsi = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_crt_status(
     with_health: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rsi: *mut c_void = ptr::null_mut();
+    let mut rsi = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)

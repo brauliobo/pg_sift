@@ -316,7 +316,7 @@ fn call_pay_fn(pay_fn: PayFn, ev: *const c_void) -> Result<(*const c_char, u32),
     #[cfg(feature = "host-pg")]
     {
         let mut len = 0u32;
-        let bytes: *const c_char = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+        let bytes = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             // SAFETY: `sift_r3_shred_call_pay_fn` runs `pay_fn(ev, &len)` under `SIFT_HOST_TRY`.
             unsafe { sift_r3_shred_call_pay_fn(pay_fn, ev, &mut len, output, eb) }
         })?;
@@ -442,7 +442,7 @@ unsafe fn release_buf<T>(buf: &mut *mut T, cap: &mut u32, retain: u32) {
     }
     if !buf.is_null() {
         // SAFETY: buffer was allocated in `sh.mcxt` via `sift_host_alloc`/`realloc`.
-        unsafe { sift_host_free((*buf).cast()) };
+        unsafe { sift_host_free(*buf) };
     }
     *buf = ptr::null_mut();
     *cap = 0;
@@ -459,23 +459,23 @@ pub unsafe fn release_large(sh: &mut CSiftShred) {
                 for i in 0..(gd.ncols.max(0) as usize) {
                     let ci = *gd.cols.add(i) as usize;
                     let col = &mut *sh.doc.col.add(ci);
-                    sift_host_free(col.state.cast());
-                    sift_host_free(col.tag.cast());
-                    sift_host_free(col.val.cast());
+                    sift_host_free(col.state);
+                    sift_host_free(col.tag);
+                    sift_host_free(col.val);
                     col.state = ptr::null_mut();
                     col.tag = ptr::null_mut();
                     col.val = ptr::null_mut();
                 }
                 if !gr.keyid.is_null() {
-                    sift_host_free(gr.keyid.cast());
+                    sift_host_free(gr.keyid);
                 }
                 gr.keyid = ptr::null_mut();
                 gr.cap = 0;
             }
             if gr.pcap > SIFT_SHRED_RETAIN {
-                sift_host_free(gr.end.cast());
-                sift_host_free(gr.lstate.cast());
-                sift_host_free(gr.ltag.cast());
+                sift_host_free(gr.end);
+                sift_host_free(gr.lstate);
+                sift_host_free(gr.ltag);
                 gr.end = ptr::null_mut();
                 gr.lstate = ptr::null_mut();
                 gr.ltag = ptr::null_mut();
@@ -520,7 +520,7 @@ pub unsafe fn pay_ht_reset(doc: &mut CSiftShredDoc) {
     }
     if doc.pay_ht_cap > SIFT_SHRED_RETAIN {
         // SAFETY: `doc.pay_ht` was allocated via `regrow`.
-        unsafe { sift_host_free(doc.pay_ht.cast()) };
+        unsafe { sift_host_free(doc.pay_ht) };
         doc.pay_ht = ptr::null_mut();
         doc.pay_ht_cap = 0;
         return;
@@ -600,7 +600,7 @@ pub unsafe fn pay_keep(
         .saturating_add(u64::from(len));
     if total > PG_MAX_ALLOC_SIZE as u64 {
         // SAFETY: `bytes` was palloc'd by `pay_fn`.
-        unsafe { sift_host_free(bytes.cast_mut().cast()) };
+        unsafe { sift_host_free(bytes.cast_mut()) };
         return Err(pay_limit_err());
     }
     if sh.doc.npay == sh.doc.paycap {
@@ -616,7 +616,7 @@ pub unsafe fn pay_keep(
             Ok(q) => q,
             Err(e) => {
                 // SAFETY: free serialized bytes before propagating error.
-                unsafe { sift_host_free(bytes.cast_mut().cast()) };
+                unsafe { sift_host_free(bytes.cast_mut()) };
                 return Err(e);
             }
         };
@@ -628,14 +628,14 @@ pub unsafe fn pay_keep(
             Ok(p) => p.cast::<c_char>(),
             Err(e) => {
                 // SAFETY: free serialized bytes before propagating error.
-                unsafe { sift_host_free(bytes.cast_mut().cast()) };
+                unsafe { sift_host_free(bytes.cast_mut()) };
                 return Err(e);
             }
         };
         // SAFETY: `copy` and `bytes` are disjoint buffers of `len` bytes.
         unsafe {
             ptr::copy_nonoverlapping(bytes, copy, len as usize);
-            sift_host_free(bytes.cast_mut().cast());
+            sift_host_free(bytes.cast_mut());
             let idx = sh.doc.npay as usize;
             ptr::write(
                 sh.doc.pay.add(idx),
@@ -660,7 +660,7 @@ pub unsafe fn pay_keep(
                 Ok(q) => q,
                 Err(e) => {
                     // SAFETY: free serialized bytes before propagating error.
-                    unsafe { sift_host_free(bytes.cast_mut().cast()) };
+                    unsafe { sift_host_free(bytes.cast_mut()) };
                     return Err(e);
                 }
             };
@@ -676,7 +676,7 @@ pub unsafe fn pay_keep(
                     len as usize,
                 );
             }
-            sift_host_free(bytes.cast_mut().cast());
+            sift_host_free(bytes.cast_mut());
             let idx = sh.doc.npay as usize;
             ptr::write(
                 sh.doc.pay.add(idx),

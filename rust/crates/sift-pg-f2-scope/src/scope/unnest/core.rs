@@ -355,11 +355,15 @@ pub unsafe fn sift_rs_xtest_eval_item(
     let np = n_parents as usize;
     let pwords = np.div_ceil(64);
     // SAFETY: caller guarantees valid slices for `ev`, `offsets_in`, `held`, `yes_out`, `known_out`.
-    let evs = unsafe { slice::from_raw_parts(ev, nev as usize) };
     // SAFETY: `offsets_in` has `np + 1` elements.
-    let offs_in = unsafe { slice::from_raw_parts(offsets_in, np + 1) };
     // SAFETY: `held` has `VEC_WORDS` entries.
-    let held_sl = unsafe { slice::from_raw_parts(held, VEC_WORDS) };
+    let (evs, offs_in, held_sl) = unsafe {
+        (
+            slice::from_raw_parts(ev, nev as usize),
+            slice::from_raw_parts(offsets_in, np + 1),
+            slice::from_raw_parts(held, VEC_WORDS),
+        )
+    };
     let dv_sl = if doc_valid.is_null() {
         None
     } else {

@@ -156,14 +156,14 @@ unsafe fn share_directories(
             let count = *grans.add(i);
             let d = ins.add(i);
             let (dir, cx, ng) = pg_try(move || {
-                let mut cx_raw: *mut c_void = ptr::null_mut();
+                let mut cx_raw = ptr::null_mut();
                 let part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw)
                     .cast::<CSiftPart>();
                 let dir = sift_part_granule_dir(rel, part);
                 (dir, cx_raw.cast::<HostMemCtx>(), (*part).hdr.ngranules)
             })?;
             if count != ng {
-                pg_free(dir.cast());
+                pg_free(dir);
                 sift_f2d_mcxt_delete(cx);
                 return Err(SiftError::CorruptData {
                     msg: "sift: compaction input granule count changed".into(),
@@ -176,7 +176,7 @@ unsafe fn share_directories(
                 rows = rows.add(1);
             }
             dst = dst.add(count as usize);
-            pg_free(dir.cast());
+            pg_free(dir);
             sift_f2d_mcxt_delete(cx);
         }
         Ok(())
@@ -236,7 +236,7 @@ unsafe fn run_share(
                 _pad: 0,
             };
         }
-        pg_free(slices.cast());
+        pg_free(slices);
         let mut nout: c_int = 0;
         let mut wide = SiftExtVec {
             ext: ptr::null_mut(),
@@ -272,11 +272,11 @@ unsafe fn run_share(
                 wide.ext.cast(),
                 wide.n,
             );
-            pg_free(wide.ext.cast());
+            pg_free(wide.ext);
         }
         (*slot).nwide = wide.n as u32;
         (*slot).nout = nout as u32;
-        pg_free(sub.cast());
+        pg_free(sub);
     }
 }
 
@@ -522,7 +522,7 @@ pub unsafe fn sift_compact_par_write(
                     sift_par_end(ldr.cast());
                     sift_compact_release_outputs(rel, part_id, out_p.cast(), nout_v);
                 })?;
-                pg_free(out_p.cast());
+                pg_free(out_p);
                 *out = ptr::null_mut();
                 *nout = 0;
                 return Ok(SIFT_COMPACT_PAR_OFF);
@@ -546,7 +546,7 @@ pub unsafe fn sift_compact_par_write(
                         cap: nw as i32,
                     };
                     sift_ext_vec_drain(&mut v, rel_ext.cast(), nrel);
-                    pg_free(buf.cast());
+                    pg_free(buf);
                 }
             }
             pg_try_void(move || sift_par_end(ldr.cast()))?;
@@ -614,7 +614,7 @@ pub unsafe fn sift_compact_par_run(
         }
         if par == SIFT_COMPACT_PAR_DONE {
             for i in 0..ngens.max(0) as usize {
-                let mut icx: *mut c_void = ptr::null_mut();
+                let mut icx = ptr::null_mut();
                 let part =
                     sift_compact_open_input(rel, descs.add(i).cast(), part_id as u32, &mut icx);
                 sift_compact_release_part(part, rel_ext, nrel);

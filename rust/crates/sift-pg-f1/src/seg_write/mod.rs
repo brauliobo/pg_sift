@@ -160,9 +160,8 @@ pub(crate) unsafe fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
         return false;
     }
     // SAFETY: `p.path` and `d.path` are NUL-terminated C strings.
-    let ppath = unsafe { cstr_bytes(p.path) };
     // SAFETY: pointers and bounds validated by segment writer invariants.
-    let dpath = unsafe { cstr_bytes(d.path) };
+    let (ppath, dpath) = unsafe { (cstr_bytes(p.path), cstr_bytes(d.path)) };
     !ppath.windows(2).any(|w| w == b".*") && !dpath.windows(4).any(|w| w == b"#key")
 }
 
@@ -285,11 +284,7 @@ unsafe fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) {
             continue;
         }
         // SAFETY: pointers and bounds validated by segment writer invariants.
-        let v = unsafe { &*b.col.add(c) };
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let dptr = unsafe { *w.dict.add(c) };
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let is_inl = unsafe { *w.inl.add(c) };
+        let (v, dptr, is_inl) = unsafe { (&*b.col.add(c), *w.dict.add(c), *w.inl.add(c)) };
         if dptr.is_null() || is_inl || !v.ovf.is_null() || v.n != b.nrows {
             a.bad = true;
             continue;
@@ -406,7 +401,7 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
     unsafe {
         map_dicts(w, b)?;
         count_rows(w, b);
-        si_reset((&mut w.buf as *mut StringInfoDataC).cast());
+        si_reset((&raw mut w.buf).cast());
     }
     let start = sift_pg_base::guard::host_out(0usize, |output, eb| {
         // SAFETY: encodes unit into `w.buf` and writes zones into `w.zones[nsb * ncols..]`.
@@ -419,7 +414,7 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
                 w.format >= SIFT_COL_FORMAT_TAGS as u8,
                 w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8,
                 w.pagg.absent.as_ptr(),
-                (&mut w.buf as *mut StringInfoDataC).cast(),
+                (&raw mut w.buf).cast(),
                 output,
                 w.zones.add((w.nsb as usize) * ncols),
                 eb,
@@ -478,9 +473,8 @@ pub unsafe fn sift_rs_colw_set_preagg(
     spec: *const SiftCPaggSpecC,
 ) -> Result<(), SiftError> {
     // SAFETY: caller guarantees valid `w` and `spec`.
-    let w = unsafe { &mut *w };
     // SAFETY: pointers and bounds validated by segment writer invariants.
-    let spec = unsafe { &*spec };
+    let (w, spec) = unsafe { (&mut *w, &*spec) };
     // SAFETY: `w.schema` is valid.
     let s = unsafe { &*w.schema };
     let ncols = s.ncols as usize;

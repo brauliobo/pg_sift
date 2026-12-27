@@ -100,9 +100,9 @@ pub(super) unsafe fn tail_add(
                 ptr::copy_nonoverlapping(t.span, new_span, old_n);
                 ptr::copy_nonoverlapping(t.item, new_item, old_n);
                 ptr::copy_nonoverlapping(t.part, new_part, old_n);
-                pg_free(t.span.cast());
-                pg_free(t.item.cast());
-                pg_free(t.part.cast());
+                pg_free(t.span);
+                pg_free(t.item);
+                pg_free(t.part);
             }
         }
         t.span = new_span;
@@ -530,7 +530,7 @@ pub(super) unsafe fn tail_collect(
             })();
             if !leaf.entries.is_null() {
                 // SAFETY: frees PG-allocated leaf entries.
-                unsafe { pg_free(leaf.entries.cast()) };
+                unsafe { pg_free(leaf.entries) };
             }
             leaf_res?;
             if full {

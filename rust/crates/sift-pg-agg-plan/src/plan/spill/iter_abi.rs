@@ -204,7 +204,7 @@ pub unsafe fn gspill_iter_close_inner(it: *mut c_void) {
     iter.sort_end();
     if !iter.rec_c.p.is_null() {
         // SAFETY: `iter.rec_c.p` was PG-allocated by `sift_rec_flush_ht`.
-        unsafe { sift_host_free(iter.rec_c.p.cast()) };
+        unsafe { sift_host_free(iter.rec_c.p) };
         iter.rec_c.p = ptr::null_mut();
     }
 }

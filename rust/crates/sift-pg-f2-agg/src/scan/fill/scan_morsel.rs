@@ -380,8 +380,8 @@ pub unsafe extern "C" fn sift_rs_agg_scan_end(
             return_on_error!(err, Ok(()));
             scan_end_impl(s, err);
             return_on_error!(err, Ok(()));
-            host_free_ptr((*s).leaves.cast());
-            host_free_ptr(s.cast());
+            host_free_ptr((*s).leaves);
+            host_free_ptr(s);
         }
         Ok(())
     });

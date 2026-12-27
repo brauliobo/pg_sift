@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_maint_inputs(
     let mut release_vec: Vec<CSiftExtent> = Vec::new();
     let mut total_bytes = 0u64;
     for (i, seg) in sl.iter().enumerate() {
-        let mut ext_p: *const CSiftExtent = ptr::null();
+        let mut ext_p = ptr::null();
         let k: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: reads immutable segment extents.
             unsafe { sift_maint_host_imm_extents_try(index, seg, &mut ext_p, output, eb) }
@@ -542,7 +542,7 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
     }
     // SAFETY: pushes errctx.
     unsafe { sift_maint_host_errctx_push(errctx_buf, index) };
-    let mut why: *const c_char = ptr::null();
+    let mut why = ptr::null();
     let mut all = true;
     let due_res = host_try(|eb| {
         // SAFETY: checks `ops->rewrite_due` and `ops->rewrite_all`.

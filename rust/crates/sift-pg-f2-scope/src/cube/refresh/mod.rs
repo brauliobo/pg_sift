@@ -189,7 +189,7 @@ unsafe fn key_pairs(
     // SAFETY: builds pairmap and frees temporary pairs array.
     unsafe {
         *sub_out = sift_spm_build(pairs, n, multiset);
-        pfree(pairs.cast::<c_void>());
+        pfree(pairs);
     }
     SiftStatus::Ok
 }
@@ -425,7 +425,7 @@ unsafe fn granules_hit(
         }
     }
     // SAFETY: frees `order`.
-    unsafe { pfree(order.cast::<c_void>()) };
+    unsafe { pfree(order) };
     status
 }
 
@@ -490,7 +490,7 @@ unsafe fn resolve_old_key(
     // SAFETY: `old` is valid.
     let ov = unsafe { (*old).delta_overlay };
     if !ov.is_null() {
-        let mut found_p: *const SiftScopeL2RootC = ptr::null();
+        let mut found_p = ptr::null();
         // SAFETY: looks up key in delta overlay.
         crate::try_status!(unsafe {
             sift_rs_f2a_scope_l2_find_ord(ov, key, buf, ord, &mut found_p, err)
@@ -504,7 +504,7 @@ unsafe fn resolve_old_key(
     }
     // SAFETY: `from_ov` is valid.
     unsafe { *from_ov = false };
-    let mut found_p: *const SiftScopeL2RootC = ptr::null();
+    let mut found_p = ptr::null();
     // SAFETY: looks up key in `old`.
     crate::try_status!(unsafe {
         sift_rs_f2a_scope_l2_find_ord(old, key, buf, ord, &mut found_p, err)
@@ -533,7 +533,7 @@ unsafe fn plan_dirty_key(
     // SAFETY: `old`, `d`, `p` are valid.
     let (oldr, dr, pr) = unsafe { (&*old, &*d, &mut *p) };
     let meas_only = (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-    let mut key_old: *const SiftScopeMetaC = ptr::null();
+    let mut key_old = ptr::null();
     // SAFETY: resolves key root from overlay or base `old`.
     crate::try_status!(unsafe {
         resolve_old_key(

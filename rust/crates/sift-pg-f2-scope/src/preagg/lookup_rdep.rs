@@ -76,9 +76,8 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
         return false;
     }
     // SAFETY: `dlp` is valid.
-    let rdep_len = unsafe { dlp.byte_add(DLP_OFF_RDEP_LEN).cast::<u64>().read() };
     // SAFETY: `dirty` is valid.
-    let dv = unsafe { &*dirty };
+    let (rdep_len, dv) = unsafe { (dlp.byte_add(DLP_OFF_RDEP_LEN).cast::<u64>().read(), &*dirty) };
     if !dv.entity_unchanged && (!dv.entity_exact || dv.entity_unkeyed_add) {
         return false;
     }
@@ -265,7 +264,7 @@ unsafe fn eval_rdep_dirty_bm(
     unsafe {
         let dh = (&raw const (*src).hdr).cast::<crate::shared::CDerivedListHdr>();
         let dirty = sift_derived_list_dirty_view(cache, dh);
-        let mut dirty_bm: *mut u8 = ptr::null_mut();
+        let mut dirty_bm = ptr::null_mut();
         let mut nchanged: u32 = 0;
         let _ = sift_lookup_rdep_dirty_granules(src, ng, dirty, &mut dirty_bm, &mut nchanged);
         dirty_bm
@@ -388,7 +387,7 @@ pub(crate) unsafe fn sift_lookup_refs_current_rdep(
             }
         }
         if !dirty_bm.is_null() {
-            crate::c_host::sift_host_free(dirty_bm.cast());
+            crate::c_host::sift_host_free(dirty_bm);
         }
         current
     }
@@ -437,7 +436,7 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
         }
         let cache = sift_derived_list_view_cache(source, ncols, view);
         if cache.is_null() {
-            crate::c_host::sift_host_free(stale.cast());
+            crate::c_host::sift_host_free(stale);
             return ptr::null_mut();
         }
         let dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
@@ -447,7 +446,7 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
             }
         }
         if !dirty_bm.is_null() {
-            crate::c_host::sift_host_free(dirty_bm.cast());
+            crate::c_host::sift_host_free(dirty_bm);
         }
         stale
     }

@@ -400,7 +400,7 @@ pub(crate) unsafe fn where_preds_inner(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if u.table {
-        let mut store: *const c_void = ptr::null();
+        let mut store = ptr::null();
         crate::try_status!(unsafe {
             u_pg_rel_meta(
                 u.host,
@@ -414,8 +414,7 @@ pub(crate) unsafe fn where_preds_inner(
         });
         let cur_cx = unsafe { u_pg_mcxt_ctx(ptr::null_mut(), 1) };
         let mut q: CSiftStoreQuals = unsafe { core::mem::zeroed() };
-        let x_where = unsafe { (*u.x).r#where };
-        let jsonqual = unsafe { (*u.spec).jsonqual };
+        let (x_where, jsonqual) = unsafe { ((*u.x).r#where, (*u.spec).jsonqual) };
         crate::try_status!(unsafe {
             sift_r3_rs_f2_store_compile_quals(
                 u.host.cast(),
@@ -445,12 +444,11 @@ pub(crate) unsafe fn where_preds_inner(
     }
     let es = unsafe { u_pg_where_estate(u) };
     let host = u.host;
-    let x_where = unsafe { (*u.x).r#where };
-    let vqual = unsafe { (*u.spec).vqual };
-    let vqp = unsafe { (*u.spec).vqual_prune_n };
-    let mut pred_p: *const SiftColPred = ptr::null();
+    let (x_where, vqual, vqp) =
+        unsafe { ((*u.x).r#where, (*u.spec).vqual, (*u.spec).vqual_prune_n) };
+    let mut pred_p = ptr::null();
     let mut npred = 0i32;
-    let mut vqe: *mut c_void = ptr::null_mut();
+    let mut vqe = ptr::null_mut();
     crate::try_status!(unsafe {
         parse_quals_ctx(
             host,
@@ -489,7 +487,7 @@ pub(crate) unsafe fn elem_preds_inner(
     let mut dim: [*const CSiftStarDim; MAX_P] = [ptr::null(); MAX_P];
     let mut key = [0i32; MAX_P];
     let mut push: [CSiftStarPush; MAX_P] = unsafe { core::mem::zeroed() };
-    let mut eqs: *const c_void = ptr::null();
+    let mut eqs = ptr::null();
     let mut npush = 0i32;
     crate::try_status!(unsafe {
         u_pg_elem_pushes(
@@ -550,8 +548,7 @@ pub(crate) unsafe fn elem_preds_inner(
         });
         m += add.max(0) as usize;
     }
-    let x = unsafe { &*u.x };
-    let sch = unsafe { &*r.schema };
+    let (x, sch) = unsafe { (&*u.x, &*r.schema) };
     let pv_lim = unsafe {
         crate::c_host::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
     } as u32;

@@ -49,11 +49,10 @@ unsafe fn ordered_pair_mode(indexoid: u32, tuples: f64) -> Result<bool, SiftErro
     let irel = unsafe { index_open(indexoid, ACCESS_SHARE_LOCK)? };
     let res = (|| -> Result<bool, SiftError> {
         let (ls, _, _, _) = leaf_cache_entry(irel, ptr::null())?;
-        let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.cast());
+        let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel);
         unsafe { rcr.try_call()? };
         let first = rcr.p7.cast::<c_int>();
-        let f1 = unsafe { *first.add(1) };
-        let f2 = unsafe { *first.add(2) };
+        let (f1, f2) = unsafe { (*first.add(1), *first.add(2)) };
         let ok = if !ls.is_null() && f1 >= 0 && f2 >= 0 {
             // SAFETY: `f2` is a valid leaf index in `ls`.
             let s2 = unsafe { &*ls.add(f2 as usize) };
@@ -87,8 +86,7 @@ unsafe fn group_equality(
         if unsafe { list_len(ci.3) } != 2 || ci.1 != eq_op {
             continue;
         }
-        let a0 = unsafe { list_nth_ptr(ci.3, 0) };
-        let a1 = unsafe { list_nth_ptr(ci.3, 1) };
+        let (a0, a1) = unsafe { (list_nth_ptr(ci.3, 0), list_nth_ptr(ci.3, 1)) };
         if !unsafe { pg::scan_equal(a0, gvar) }? {
             continue;
         }

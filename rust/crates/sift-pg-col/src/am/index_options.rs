@@ -262,7 +262,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
         18 | 19 => e = unsafe { sift_cpoint_syntax(v) },
         21 => e = unsafe { sift_skip_index_syntax(v) },
         22 => {
-            let mut ce: *const c_char = ptr::null();
+            let mut ce = ptr::null();
             let sp = unsafe { sift_conn_parse(v, &mut ce) };
             if sp.is_null() {
                 e = ce;
@@ -322,8 +322,7 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
         *out_status = 1;
         return SiftStatus::Ok;
     }
-    let nleaves = unsafe { *rel.nleaves.add(a as usize) };
-    let is_json = unsafe { *rel.json.add(a as usize) };
+    let (nleaves, is_json) = unsafe { (*rel.nleaves.add(a as usize), *rel.json.add(a as usize)) };
     if unsafe { sift_col_returns_str(desc, a, nleaves, is_json) } {
         unsafe {
             *rel.ret.add(a as usize) = true;
@@ -381,7 +380,7 @@ pub unsafe fn sift_r3_opt_untransform_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i1: i64 = 0;
-    let mut c_p0: *mut c_void = ptr::null_mut();
+    let mut c_p0 = ptr::null_mut();
     let st = unsafe { access::sift_cm_option_pairs(datum as u64, &mut c_p0, &mut c_i1, err) };
     if st == SiftStatus::Ok {
         *out_pairs = c_p0.cast();

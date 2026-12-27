@@ -29,7 +29,6 @@ use super::plan_lookup::{
 };
 use crate::common::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_table::col::api::SiftColSchema;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
@@ -406,7 +405,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                         pc.lookup_relid[1],
                                         err,
                                     ));
-                            let mut sc: *const SiftColSchema = ptr::null();
+                            let mut sc = ptr::null();
                             if rels_ok && !has_err(err) {
                                 sift_pg_pp_rel_schema(
                                     heap.cast(),

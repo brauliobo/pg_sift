@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_posbuf_grow(out: *mut SiftPosBuf, n: u32) {
     let st = unsafe {
         let cap = n.max(64).max((*out).cap.saturating_mul(2));
         let bytes = (cap as usize) * core::mem::size_of::<u32>();
-        let mut nb: *mut c_void = ptr::null_mut();
+        let mut nb = ptr::null_mut();
         let ast = if (*out).v.is_null() {
             let cx = if (*out).mcxt.is_null() {
                 pg_mcxt_current()
@@ -67,7 +67,7 @@ unsafe fn posbytes_grow(b: *mut SiftPosBytes, need: usize, eb: *mut SiftErrBuf) 
         } else {
             need.max(1024).max((*b).cap * 2)
         };
-        let mut nb: *mut c_void = ptr::null_mut();
+        let mut nb = ptr::null_mut();
         let st = if (*b).data.is_null() {
             let cx = if (*b).mcxt.is_null() {
                 pg_mcxt_current()
@@ -114,7 +114,7 @@ unsafe fn append_vec_to_posbytes(
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_posblk_put(p: *const u8, len: usize, k: u32, out: *mut SiftPosBytes) {
-    let mut vec: *mut u8 = ptr::null_mut();
+    let mut vec = ptr::null_mut();
     let mut vlen: usize = 0;
     let mut vcap: usize = 0;
     let mut eb = SiftErrBuf::zeroed();
@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_posblk_put(p: *const u8, len: usize, k: u32, out: *mut
 /// # Safety
 /// `bk` and `out` must be valid.
 pub unsafe fn sift_posblk_record(bk: *mut SiftPosBlk, i: u32, out: *mut SiftPosBytes) -> bool {
-    let mut vec: *mut u8 = ptr::null_mut();
+    let mut vec = ptr::null_mut();
     let mut vlen: usize = 0;
     let mut vcap: usize = 0;
     // SAFETY: decodes one record into a temporary Rust `Vec<u8>`.
@@ -188,7 +188,7 @@ unsafe fn pos_bits_flush(
     flushed: &mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut vec: *mut u8 = ptr::null_mut();
+    let mut vec = ptr::null_mut();
     let mut vlen: usize = 0;
     let mut vcap: usize = 0;
     // SAFETY: drains bitwriter chunk and writes to spool.
@@ -300,7 +300,7 @@ pub(crate) unsafe fn posblk_stream_status(
     // SAFETY: seeks `src` to start.
     crate::try_status!(unsafe { sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb) });
     if len <= 1024 * 1024 {
-        let mut raw_ptr: *mut c_void = ptr::null_mut();
+        let mut raw_ptr = ptr::null_mut();
         // SAFETY: allocates temporary buffer in `CurrentMemoryContext`.
         crate::try_status!(unsafe {
             pg_alloc(
@@ -322,7 +322,7 @@ pub(crate) unsafe fn posblk_stream_status(
                 return rst;
             }
         }
-        let mut vec: *mut u8 = ptr::null_mut();
+        let mut vec = ptr::null_mut();
         let mut vlen: usize = 0;
         let mut vcap: usize = 0;
         // SAFETY: encodes raw block in Rust.

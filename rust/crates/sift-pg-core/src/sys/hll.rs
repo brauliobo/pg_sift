@@ -132,7 +132,7 @@ unsafe fn densify(h: &mut SiftHll) {
     }
     if !h.e.is_null() {
         // SAFETY: `h.e` was allocated via `sift_host_alloc`.
-        unsafe { sift_host_free(h.e.cast()) };
+        unsafe { sift_host_free(h.e) };
     }
     h.r = r;
     h.e = ptr::null_mut();
@@ -188,7 +188,7 @@ unsafe fn put(h: &mut SiftHll, reg: u32, rank: u32) {
             }
             if !h.e.is_null() {
                 // SAFETY: `h.e` was allocated via `sift_host_alloc`.
-                unsafe { sift_host_free(h.e.cast()) };
+                unsafe { sift_host_free(h.e) };
             }
             h.e = new_e;
             h.cap = new_cap;

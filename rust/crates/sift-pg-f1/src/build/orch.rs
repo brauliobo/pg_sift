@@ -78,8 +78,7 @@ fn range_of_row(g: &ColRangesC, b: *const SiftColBatchC, r: u32) -> usize {
     if bit(kv.nulls) || bit(kv.ovf) {
         (g.n - 1).max(0) as usize
     } else {
-        let def = unsafe { &*g.def.cast::<SiftColDef>() };
-        let k = unsafe { *kv.key.add(r as usize) };
+        let (def, k) = unsafe { (&*g.def.cast::<SiftColDef>(), *kv.key.add(r as usize)) };
         unsafe { sift_rs_colb_range_of_key(g, crun_key(def, k)) }.max(0) as usize
     }
 }
@@ -336,8 +335,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                     unsafe { sift_rs_chunkspool_close(c) }?;
                 }
             } else {
-                let f = unsafe { *files.add(k) };
-                let rk = unsafe { *rows_cnt.add(k) };
+                let (f, rk) = unsafe { (*files.add(k), *rows_cnt.add(k)) };
                 for _ in 0..rk {
                     let old = unsafe { switch_rcx_cb(rcx) };
                     let (mut xmin, mut cmin, mut more) = (0u32, 0u32, false);

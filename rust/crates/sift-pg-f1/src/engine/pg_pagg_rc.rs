@@ -55,7 +55,7 @@ fn oid_is_int(t: u32) -> bool {
 pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut HostRel, spec: *mut SiftCPaggSpecC) {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast());
+            let mut r = pg_leaf!(RootOptions; i32s_0: 2, p0: index);
             r.try_call()?;
             let pagg = &*r.p4.cast::<SiftCPaggSpecC>();
             let schema = r.p3.cast::<SiftColSchema>();
@@ -72,12 +72,12 @@ pub(crate) unsafe fn sift_cpg_pagg_index_info(
     schema_out: &mut *const SiftColSchema,
     desc_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut rfm = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index.cast());
+    let mut rfm = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index);
     unsafe { rfm.try_call()? };
     let major = rfm.u32s_0 as u16;
     *major_out = major;
     if major != 2 {
-        let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast());
+        let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: index);
         unsafe { rcr.try_call()? };
         *schema_out = rcr.p3.cast();
         // Pass `index` itself as opaque `desc` handle; `sift_cpg_pagg_attname` reads via `op 4`.
@@ -115,7 +115,7 @@ unsafe fn key_text_impl(
         }?;
         return Ok(rt as usize);
     }
-    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(def.attno), p0: index.cast());
+    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(def.attno), p0: index);
     unsafe { rtd.try_call()? };
     let mut typid = rtd.u32s_0;
     if def.col_type == SIFT_COLT_BOOL {
@@ -281,10 +281,9 @@ pub(crate) unsafe fn rc_offer_impl(
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
 ) -> Result<bool, SiftError> {
-    let c = unsafe { &mut *arg.cast::<RangeCount>() };
-    let u = unsafe { &*unit };
+    let (c, u) = unsafe { (&mut *arg.cast::<RangeCount>(), &*unit) };
     let seg: *const c_void = if u.nsu == 0 {
-        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut().cast());
+        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut());
         unsafe { r.try_call()? };
         r.p3
     } else {
@@ -294,7 +293,7 @@ pub(crate) unsafe fn rc_offer_impl(
         if c.next.is_null() {
             return Ok(false);
         }
-        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 3, p0: c.next.cast_mut().cast(), p1: rd.cast_mut(), p2: src, p3: unit.cast_mut().cast());
+        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 3, p0: c.next.cast_mut(), p1: rd.cast_mut(), p2: src, p3: unit.cast_mut());
         unsafe { r.try_call()? };
         Ok(r.b0)
     };
@@ -315,7 +314,7 @@ pub(crate) unsafe fn rc_offer_impl(
             return next_call(c);
         }
         let old = unsafe { mcxt_switch(c.cx) };
-        let mut rrc = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 11, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut().cast(), i32s_3: c.leaf, p3: ptr::from_ref(&c.range).cast_mut().cast(), p4: c.cx.cast());
+        let mut rrc = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 11, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: c.leaf, p3: ptr::from_ref(&c.range).cast_mut(), p4: c.cx);
         let rc_res = unsafe { rrc.try_call() };
         unsafe { mcxt_switch(old) };
         rc_res?;
@@ -326,7 +325,7 @@ pub(crate) unsafe fn rc_offer_impl(
         if counted {
             let mut acc: AggAccC = unsafe { core::mem::zeroed() };
             acc.n = rows as i64;
-            let mut rm = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: c.group, p2: ptr::from_ref(&acc).cast_mut().cast(), u32s_0: 1);
+            let mut rm = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: c.group, p2: ptr::from_ref(&acc).cast_mut(), u32s_0: 1);
             unsafe { rm.try_call()? };
         }
         c.segs.len() - 1
@@ -380,8 +379,7 @@ unsafe fn rc_bind(
         return Ok(false);
     }
     let opno = rni.1;
-    let a0 = unsafe { list_nth_ptr(rni.3, 0) };
-    let a1 = unsafe { list_nth_ptr(rni.3, 1) };
+    let (a0, a1) = unsafe { (list_nth_ptr(rni.3, 0), list_nth_ptr(rni.3, 1)) };
     let rki = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
     if rki.0 != TAG_CONST || rki.4 {
         return Ok(false);

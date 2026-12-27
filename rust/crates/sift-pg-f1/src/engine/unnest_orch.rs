@@ -111,8 +111,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
         if !flag_needed[k] {
             continue;
         }
-        let fd = unsafe { *flag_data.add(k) };
-        let fv = unsafe { *flag_valid.add(k) };
+        let (fd, fv) = unsafe { (*flag_data.add(k), *flag_valid.add(k)) };
         // SAFETY: materialized flags have n data slots and one validity word per 64 rows.
         let (data, valid, yes, held) = unsafe {
             (
@@ -527,8 +526,7 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_run_tuples(
         }
         for j in 0..naggs_u {
             let kind = unsafe { *agg_kind.add(j) } as u32;
-            let m = unsafe { *meas.add(j) };
-            let flt = unsafe { *agg_is_f64.add(j) };
+            let (m, flt) = unsafe { (*meas.add(j), *agg_is_f64.add(j)) };
             let out = unsafe { acc.add((n as usize) * naggs_u + j) };
             unsafe { *out = AggAccC::default() };
             if m == UN_ROWS_ONLY {

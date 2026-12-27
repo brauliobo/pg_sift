@@ -95,11 +95,10 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
     flags: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let sref: *const CSiftManifestScopeRef =
-        sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            // SAFETY: resolves scope ref.
-            unsafe { sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output, eb) }
-        })?;
+    let sref = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+        // SAFETY: resolves scope ref.
+        unsafe { sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output, eb) }
+    })?;
     if sref.is_null() {
         *ok_out = false;
         return Ok(());
@@ -147,7 +146,7 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
     nscope: i32,
     out: &mut *mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
-    let mut old: *mut CSiftManifestScopeRef = ptr::null_mut();
+    let mut old = ptr::null_mut();
     let n = sift_pg_base::guard::host_out(0i32, |output, eb| {
         // SAFETY: reads current manifest scope refs.
         unsafe { sift_f2b_hook_read_manifest_scopes(rel, &mut old, output, eb) }

@@ -556,8 +556,7 @@ pub unsafe fn sift_r3_val_log_done(
     spill: c_int,
     state_ptr: *const CValidateIndexState,
 ) {
-    let plan = unsafe { &*plan_ptr };
-    let state = unsafe { &*state_ptr };
+    let (plan, state) = unsafe { (&*plan_ptr, &*state_ptr) };
     let mut cur_buf = [0u8; 256];
     let mut cur_wal = [0u8; 64];
     unsafe { sift_r3_val_snapshot_usage(cur_buf.as_mut_ptr(), cur_wal.as_mut_ptr()) };

@@ -167,7 +167,7 @@ fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
             // SAFETY: `b.first[k]` holds `old_n` entries.
             unsafe {
                 ptr::copy_nonoverlapping(b.first[k], nf, old_n);
-                sift_host_free(b.first[k].cast());
+                sift_host_free(b.first[k]);
             }
         }
         for g in old_n..new_n {
@@ -180,7 +180,7 @@ fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
             // SAFETY: `b.staged_at[k]` holds `old_n` entries.
             unsafe {
                 ptr::copy_nonoverlapping(b.staged_at[k], ns, old_n);
-                sift_host_free(b.staged_at[k].cast());
+                sift_host_free(b.staged_at[k]);
             }
             b.staged_at[k] = ns;
         }
@@ -608,7 +608,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
             // SAFETY: replaces staged buffers.
             unsafe {
                 part_buf_free(&mut bld.staged[k]);
-                sift_host_free(bld.staged_at[k].cast());
+                sift_host_free(bld.staged_at[k]);
             }
             bld.staged[k] = staged;
             bld.staged_at[k] = at;

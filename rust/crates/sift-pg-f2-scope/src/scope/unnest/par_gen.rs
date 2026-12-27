@@ -46,9 +46,7 @@ fn is_int_cls(typid: u32) -> bool {
 }
 
 unsafe fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
-    let p = unsafe { &*u.pipe };
-    let x = unsafe { &*u.x };
-    let spec = unsafe { &*u.spec };
+    let (p, x, spec) = unsafe { (&*u.pipe, &*u.x, &*u.spec) };
     let cls = agg_class_of_oid(typid);
     if ps < 0 {
         return None;
@@ -120,9 +118,7 @@ pub(super) fn build_par_plan(
     if u.pipe.is_null() {
         return None;
     }
-    let sp = unsafe { &*u.spec };
-    let p = unsafe { &*u.pipe };
-    let x = unsafe { &*u.x };
+    let (sp, p, x) = unsafe { (&*u.spec, &*u.pipe, &*u.x) };
     let max_keys = unsafe {
         crate::c_host::sift_host_limit_get(
             c"par_group_keys".as_ptr(),

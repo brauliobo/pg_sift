@@ -219,7 +219,7 @@ pub(super) unsafe fn runs_segw_begin_term(
 ) -> SiftStatus {
     // SAFETY: direct Rust-to-Rust call.
     unsafe {
-        let mut pw: *mut c_void = core::ptr::null_mut();
+        let mut pw = core::ptr::null_mut();
         let st = crate::writer::sift_rs_r3_segw_begin_term(sw.cast(), term, len, &mut pw, err);
         if st == SiftStatus::Ok {
             crate::postw_api::sift_postw_expect(pw.cast(), df);

@@ -1,6 +1,5 @@
 //! C-ABI FFI cutover for `src/core/f1/tomb/dv.c` (`sift_dv_*`), backed by `sift-f1-store::tomb`.
 
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 
@@ -145,11 +144,11 @@ pub unsafe fn sift_dv_encode(
             // SAFETY: old `buf` holds `cur_n` initialized `CSiftTomb` elements; `new_ptr` is disjoint.
             unsafe {
                 ptr::copy_nonoverlapping(buf, new_ptr, cur_n);
-                sift_host_free(buf.cast::<c_void>());
+                sift_host_free(buf);
             }
         } else if !buf.is_null() {
             // SAFETY: `buf` was allocated in the host allocator.
-            unsafe { sift_host_free(buf.cast::<c_void>()) };
+            unsafe { sift_host_free(buf) };
         }
         buf = new_ptr;
         // SAFETY: `out` and `cap` are valid writable pointers.

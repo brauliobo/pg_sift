@@ -367,8 +367,7 @@ unsafe extern "C" fn vc_dir_old_cb(ctx: *mut c_void, _b: u32, pg: *const c_char)
     let p = pg.cast::<u8>();
     let pt = sift_f2_wire::page::SiftPageOpaque::decode(unsafe { &*p.cast() }).page_type;
     let data = unsafe { p.add(SIFT_PAGE_HDR_SIZE) };
-    let flags = unsafe { *data.add(4).cast::<u16>() };
-    let lo = unsafe { &mut *ctx.cast::<u64>() };
+    let (flags, lo) = unsafe { (*data.add(4).cast::<u16>(), &mut *ctx.cast::<u64>()) };
     if (pt == SIFT_PT_L0_SLAB && (flags & (1 << 1)) == 0) || pt == SIFT_PT_PEND_DEL {
         let min_x = unsafe { chain_min_xid(data, pt) };
         *lo = fx_older(*lo, min_x);
@@ -428,9 +427,13 @@ fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Resul
                     return Err(err);
                 }
                 let data = unsafe { page.add(SIFT_PAGE_HDR_SIZE) };
-                let magic = unsafe { *data.cast::<u32>() };
-                let flags = unsafe { *data.add(6).cast::<u16>() };
-                let xid_min = unsafe { *data.add(16).cast::<u64>() };
+                let (magic, flags, xid_min) = unsafe {
+                    (
+                        *data.cast::<u32>(),
+                        *data.add(6).cast::<u16>(),
+                        *data.add(16).cast::<u64>(),
+                    )
+                };
                 unsafe { sift_f2_pg_buf_unlock_release(buf) };
                 if magic == SIFT_DV_MAGIC && (flags & SIFT_DV_FLAG_ALL_SETTLED) == 0 {
                     lo = fx_older(lo, xid_min);

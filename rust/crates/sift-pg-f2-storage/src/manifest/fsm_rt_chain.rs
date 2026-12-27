@@ -343,19 +343,19 @@ pub(crate) unsafe fn sift_fsm_dir_free(d: *mut CSiftFsmSlabDir) {
         // SAFETY: frees owned BLCKSZ page copies.
         unsafe {
             if *dir.own.add(p) {
-                sift_host_free((*dir.page.add(p)).cast());
+                sift_host_free(*dir.page.add(p));
             }
         }
     }
     // SAFETY: frees directory arrays allocated via `sift_host_alloc`.
     unsafe {
-        sift_host_free(dir.blk.cast());
-        sift_host_free(dir.page.cast());
-        sift_host_free(dir.own.cast());
-        sift_host_free(dir.slab.cast());
-        sift_host_free(dir.on.cast());
-        sift_host_free(dir.has_free_bits.cast());
-        sift_host_free(dir.has_partial_bits.cast());
+        sift_host_free(dir.blk);
+        sift_host_free(dir.page);
+        sift_host_free(dir.own);
+        sift_host_free(dir.slab);
+        sift_host_free(dir.on);
+        sift_host_free(dir.has_free_bits);
+        sift_host_free(dir.has_partial_bits);
     }
     dir.blk = ptr::null_mut();
 }
@@ -391,7 +391,7 @@ unsafe fn dir_writable(
                     *d.slab.add(k) = new_slabs.add(off);
                 }
             }
-            sift_host_free(old_page.cast());
+            sift_host_free(old_page);
         }
     }
     // SAFETY: returns table pointer for page `p`.

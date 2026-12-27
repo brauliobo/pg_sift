@@ -213,9 +213,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
 
     if ht && !gcr.months.is_null() {
         // SAFETY: records month-map entries from `gc.months`.
-        let ms_tab = unsafe { &*gcr.months };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let arr = unsafe { (*k).narrivals };
+        let (ms_tab, arr) = unsafe { (&*gcr.months, (*k).narrivals) };
         for i in 0..(ms_tab.n as usize) {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let mo = unsafe { (*ms_tab.e.add(i)).month_id };
@@ -224,9 +222,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
         }
     } else if ht && !gcr.days.is_null() {
         // SAFETY: records month-map entries from `gc.days`.
-        let ds_tab = unsafe { &*gcr.days };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let arr = unsafe { (*k).narrivals };
+        let (ds_tab, arr) = unsafe { (&*gcr.days, (*k).narrivals) };
         for i in 0..(ds_tab.n as usize) {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let day_id = unsafe { (*ds_tab.e.add(i)).day_id };
@@ -756,7 +752,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
     if (kr.l1_rows.maxlen as usize) > keep_cap {
         // SAFETY: releases oversized row buffer.
         unsafe {
-            pfree(kr.l1_rows.data.cast::<c_void>());
+            pfree(kr.l1_rows.data);
             kr.l1_rows = StringInfoDataC::default();
         }
     } else {

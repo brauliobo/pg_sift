@@ -81,7 +81,7 @@ pub(super) unsafe fn window_grow(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let bytes = need.saturating_mul(elem_size).saturating_add(pad);
-    let mut nb: *mut c_void = ptr::null_mut();
+    let mut nb = ptr::null_mut();
     // SAFETY: allocates aligned buffer in `mcxt` and frees old one.
     unsafe {
         status_ok(pg_alloc_aligned(
@@ -93,7 +93,7 @@ pub(super) unsafe fn window_grow(
             err,
         ))?;
         if !(*buf).is_null() {
-            pg_pfree((*buf).cast());
+            pg_pfree(*buf);
         }
         *buf = nb.cast();
         *cap = need;
@@ -104,7 +104,7 @@ pub(super) unsafe fn window_grow(
 unsafe fn drop_ptr<T>(p: &mut *mut T) {
     if !(*p).is_null() {
         // SAFETY: `*p` is a valid host allocation.
-        unsafe { pg_pfree((*p).cast()) };
+        unsafe { pg_pfree(*p) };
         *p = ptr::null_mut();
     }
 }

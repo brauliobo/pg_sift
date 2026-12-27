@@ -202,9 +202,9 @@ pub unsafe extern "C" fn sift_dir_free(snap: *mut CSiftDirSnapshot) {
     if !snap.is_null() {
         unsafe {
             if !(*snap).chain.is_null() {
-                sift_host_free((*snap).chain.cast());
+                sift_host_free((*snap).chain);
             }
-            sift_host_free(snap.cast());
+            sift_host_free(snap);
         }
     }
 }

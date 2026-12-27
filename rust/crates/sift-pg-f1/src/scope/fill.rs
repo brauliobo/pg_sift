@@ -112,16 +112,7 @@ unsafe fn list_load(
     let mut n = 0u64;
     crate::guard::host_try(|eb| {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_scan_pairs`.
-        unsafe {
-            sift_r3_scope_scan_pairs(
-                src,
-                snap,
-                count_pair_cb,
-                (&mut n as *mut u64).cast(),
-                true,
-                eb,
-            )
-        }
+        unsafe { sift_r3_scope_scan_pairs(src, snap, count_pair_cb, (&raw mut n).cast(), true, eb) }
     })?;
     let pair_sz = size_of::<SiftScopePairC>();
     if n > (*budget / pair_sz) as u64 {
@@ -429,11 +420,10 @@ pub unsafe fn sift_rs_scope_fill_begin(
     out: *mut *mut SiftScopeFillHeadC,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let (snap, is_par): (*mut c_void, _) =
-        host_out((ptr::null_mut(), false), |(snap, is_par), eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
-            unsafe { sift_r3_scope_snap_begin(snap, is_par, eb) }
-        })?;
+    let (snap, is_par) = host_out((ptr::null_mut(), false), |(snap, is_par), eb| {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
+        unsafe { sift_r3_scope_snap_begin(snap, is_par, eb) }
+    })?;
     let mut n: c_int = 0;
     let mut nsrc = [0; SIFT_SCOPE_MAX];
     let mut srcs = [ScopeSrcC::default(); SIFT_SCOPE_MAX * 3];
@@ -522,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut snap: *mut c_void = ptr::null_mut();
+        let mut snap = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
         let is_par = host_out(false, |output, err| unsafe {
             sift_r3_scope_snap_begin(&mut snap, output, err)

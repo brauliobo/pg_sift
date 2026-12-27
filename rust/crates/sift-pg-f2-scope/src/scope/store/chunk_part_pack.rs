@@ -12,7 +12,7 @@ use sift_f2_scope_store::chunk_wire::{
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 
-use super::chunk_cow::{CScopeCowDir, sift_scope_cow_has_range};
+use super::chunk_cow::sift_scope_cow_has_range;
 use super::chunk_part::sift_rs_f2b_chunk_key_bound;
 use super::chunk_part_plan::{CScopeKeyLayout, CScopeStreamSeg, sift_f2b_hook_preserve_check};
 use super::chunk_planes_io::{le_u32, le_u64, sift_f2b_hook_write_meta};
@@ -231,13 +231,13 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
     key_first_out: *mut u32,
     key_count_out: *mut u32,
 ) -> bool {
-    let mut refs_raw: *const u8 = ptr::null();
+    let mut refs_raw = ptr::null();
     let mut nrefs = 0u32;
-    let mut start_ptr: *const u64 = ptr::null();
+    let mut start_ptr = ptr::null();
     let mut nchunks = 0u16;
     let mut base = 0u64;
-    let mut chunks_ptr: *const CScopeKeyRangeChunk = ptr::null();
-    let mut cow_ptr: *const CScopeCowDir = ptr::null();
+    let mut chunks_ptr = ptr::null();
+    let mut cow_ptr = ptr::null();
     // SAFETY: reads `SiftScopePool` and `ScopeChunkReader` fields cleanly.
     unsafe {
         sift_f2b_hook_pool_refs(obj, &mut refs_raw, &mut nrefs);
@@ -622,11 +622,11 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
     let chunks = unsafe { slice::from_raw_parts_mut(chunks_ptr, usize::from(nchunks)) };
 
     let old_chunks: &[CScopeKeyRangeChunk] = if !old_ctree.is_null() {
-        let mut sp: *const u64 = ptr::null();
+        let mut sp = ptr::null();
         let mut onc = 0u16;
         let mut base = 0u64;
-        let mut ocp: *const CScopeKeyRangeChunk = ptr::null();
-        let mut cow: *const CScopeCowDir = ptr::null();
+        let mut ocp = ptr::null();
+        let mut cow = ptr::null();
         // SAFETY: reads `old_ctree` chunks pointer.
         unsafe {
             sift_f2b_hook_ctree_reuse_meta(

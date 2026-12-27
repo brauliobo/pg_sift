@@ -348,7 +348,7 @@ impl RustTierPrefetch {
                 len: q_len,
                 dst: slot.buf.as_mut_ptr().cast(),
             };
-            let mut req: *mut c_void = ptr::null_mut();
+            let mut req = ptr::null_mut();
             let mut err = SiftTierErrC::default();
             let ud = (slot_idx + 1) as *mut c_void;
             // SAFETY: `submit_fn` is the backend's non-throwing async submit callback.
@@ -623,9 +623,13 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
     // SAFETY: `state.remote` is valid.
     let ranges_ptr = unsafe { remote_ranges(state.remote) };
     // SAFETY: `ranges_ptr` holds `nranges` entries.
-    let ranges = unsafe { slice::from_raw_parts(ranges_ptr, nranges as usize) };
     // SAFETY: `raw` holds `nraw` entries.
-    let raw_s = unsafe { slice::from_raw_parts(raw, nraw as usize) };
+    let (ranges, raw_s) = unsafe {
+        (
+            slice::from_raw_parts(ranges_ptr, nranges as usize),
+            slice::from_raw_parts(raw, nraw as usize),
+        )
+    };
 
     let mut desired: Vec<RawRange> = Vec::new();
     for item in raw_s {
@@ -818,7 +822,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     }
     // SAFETY: `pf_slot` is writable.
     if unsafe { *pf_slot }.is_null() {
-        let opened: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+        let opened = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: opens host prefetch pipeline under `SIFT_HOST_TRY`.
             unsafe { sift_r3_tier_host_pf_open_try(rel, remote, output, eb) }
         })?;

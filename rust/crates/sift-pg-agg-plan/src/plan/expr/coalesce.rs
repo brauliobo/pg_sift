@@ -382,7 +382,7 @@ pub unsafe extern "C" fn sift_rs_val_cache_prepare_insert(
             new_slots[idx] = old;
         }
         // SAFETY: `c.slots` was allocated in `c.cache_cx`.
-        unsafe { sift_host_free(c.slots.cast()) };
+        unsafe { sift_host_free(c.slots) };
         c.slots = new_slots_ptr;
         c.cap = new_cap;
         c.mem_bytes += new_bytes - old_bytes;

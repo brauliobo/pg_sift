@@ -178,8 +178,8 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
     sink: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut batch_cx: *mut HostMemCtx = ptr::null_mut();
-    let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |cx, heb| unsafe {
+    let mut batch_cx = ptr::null_mut();
+    let cx = host_out(ptr::null_mut(), |cx, heb| unsafe {
         sift_cpg_mcxt_create(
             ptr::null_mut(),
             c"sift f1 hybrid scan".as_ptr(),
@@ -230,9 +230,9 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
         let loop_res = (|| -> Result<(), SiftError> {
             loop {
                 let mut n = 0i32;
-                let mut mask: *const u64 = ptr::null();
-                let mut tag: *const u64 = ptr::null();
-                let mut cols: *const SiftVecC = ptr::null();
+                let mut mask = ptr::null();
+                let mut tag = ptr::null();
+                let mut cols = ptr::null();
                 let has_next = host_out(false, |output, err| unsafe {
                     sift_cpg_hyb_next(
                         setup.src, &mut n, &mut mask, &mut tag, &mut cols, output, err,
@@ -614,7 +614,7 @@ pub unsafe fn sift_rs_f1_scope_key_members(
     }
     let groups = if by_key { nk } else { 1 };
     for g in 0..groups {
-        let mut pairs: *const SiftScopePairC = ptr::null();
+        let mut pairs = ptr::null();
         let mut n = 0u32;
         let cptr = if nk > 0 {
             unsafe { codes.as_ptr().add(g) }
@@ -623,8 +623,8 @@ pub unsafe fn sift_rs_f1_scope_key_members(
         };
         let cn = if by_key { 1 } else { nkeys };
         unsafe { sift_cpg_scope_key_pairs(heap, rel, ord, snap, cptr, cn, &mut pairs, &mut n) }?;
-        let mut mem_ptr: *mut usize = ptr::null_mut();
-        let mut nk_ptr: *mut u32 = ptr::null_mut();
+        let mut mem_ptr = ptr::null_mut();
+        let mut nk_ptr = ptr::null_mut();
         unsafe { sift_cpg_scope_alloc_members(n, &mut mem_ptr, &mut nk_ptr) }?;
         let mut out_n = 0u32;
         for i in 0..(n as usize) {

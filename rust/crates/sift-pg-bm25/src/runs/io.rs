@@ -1,7 +1,7 @@
 //! Buffered and LZ4-framed sorted run I/O, varint/zigzag codecs, and fan-in sizing.
 
 use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_rs_r3_io_init_write(
         if !run_ref.fileset.is_null() {
             run_ref.resident_limit = runs_limit_resident(run_ref.resident_limit);
         }
-        let mut sp: *mut c_void = ptr::null_mut();
+        let mut sp = ptr::null_mut();
         crate::try_status!(crate::runs::runs_api::run_open_write_status(
             run,
             &raw mut sp,
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_rs_r3_io_init_write(
         io_ref.spool = sp;
         let cap = IO_BUF.min(BLCKSZ.max(budget / 16));
         io_ref.cap = cap as c_int;
-        let mut buf: *mut c_void = ptr::null_mut();
+        let mut buf = ptr::null_mut();
         crate::try_status!(pg_alloc(
             ptr::null_mut(),
             cap,
@@ -366,7 +366,7 @@ pub unsafe extern "C" fn sift_rs_r3_io_init_write(
             let hdr: [u32; 2] = [RUN_LZ4_MAGIC, io_ref.cap as u32];
             io_ref.lz4 = true;
             let bound = pg_lz4_bound(io_ref.cap).max(1) as usize;
-            let mut cbuf: *mut c_void = ptr::null_mut();
+            let mut cbuf = ptr::null_mut();
             let st = pg_alloc(ptr::null_mut(), bound, false, false, &raw mut cbuf, err);
             crate::try_status!(st);
             io_ref.cbuf = cbuf.cast();

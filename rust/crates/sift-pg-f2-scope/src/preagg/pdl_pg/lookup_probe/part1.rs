@@ -22,9 +22,13 @@ pub(super) fn lookup_btree_key(
     if key < 0 {
         return Ok(-1);
     }
-    let opfamily = unsafe { *(sift_pdl_opfamily(idx.cast())).add(col) };
-    let coll = unsafe { *(sift_pdl_indcollation(idx.cast())).add(col) };
-    let opcintype = unsafe { *(sift_pdl_opcintype(idx.cast())).add(col) };
+    let (opfamily, coll, opcintype) = unsafe {
+        (
+            *(sift_pdl_opfamily(idx.cast())).add(col),
+            *(sift_pdl_indcollation(idx.cast())).add(col),
+            *(sift_pdl_opcintype(idx.cast())).add(col),
+        )
+    };
     let om = sift_pdl_pg_get_opfamily_member(
         PDL_BTEQUAL_STRAT,
         u64::from(opfamily),
@@ -384,15 +388,18 @@ pub(crate) fn owner_probe_scan_cb(raw: *mut c_void) {
         let arg = unsafe { &mut *raw.cast::<ProbeLoopArg>() };
         let c = arg.c;
         let ptrs = cache_ptrs(c.cast());
-        let bf = unsafe { &*ptrs[5].cast::<BtreeFields>() };
-        let ef = unsafe { &*ptrs[9].cast::<ExecFields>() };
-        let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
+        let (bf, ef, r) = unsafe {
+            (
+                &*ptrs[5].cast::<BtreeFields>(),
+                &*ptrs[9].cast::<ExecFields>(),
+                &*(&raw const (*c).r).cast::<CPdlListLookupResolved>(),
+            )
+        };
         let lscan_p = ptrs[8].cast::<*mut c_void>();
         let old = mcxt_switch(unsafe { (*c).scan_cx })?;
         sift_pdl_pg_index_rescan(i64::from(bf.nprobe), unsafe { *lscan_p }, ptrs[7])?;
         let atts = [r.lk_attr, r.key[0], r.key[1]];
-        let key = unsafe { &*arg.key };
-        let out_e = unsafe { &mut *arg.e };
+        let (key, out_e) = unsafe { (&*arg.key, &mut *arg.e) };
         loop {
             let nx = sift_pdl_pg_index_getnext_slot(unsafe { *lscan_p }, ef.slot)?;
             if nx == 0 {

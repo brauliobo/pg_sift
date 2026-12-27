@@ -170,7 +170,7 @@ unsafe fn monthmap_implicit_months(
     if !st.is_ok() {
         return Err(st);
     }
-    let mut excl: *mut i32 = ptr::null_mut();
+    let mut excl = ptr::null_mut();
     let mut ne = 0u32;
     if ord != u32::MAX {
         // SAFETY: reads excluded months.
@@ -195,7 +195,7 @@ unsafe fn monthmap_implicit_months(
                 Ok(v) => v,
                 Err(st) => {
                     // SAFETY: frees `excl`.
-                    unsafe { pfree(excl.cast::<c_void>()) };
+                    unsafe { pfree(excl) };
                     return Err(st);
                 }
             };
@@ -221,7 +221,7 @@ unsafe fn monthmap_implicit_months(
         mo.push(next);
     }
     // SAFETY: frees `excl`.
-    unsafe { pfree(excl.cast::<c_void>()) };
+    unsafe { pfree(excl) };
     Ok(mo)
 }
 
@@ -407,7 +407,7 @@ unsafe fn bucket_granules(
             pos += 8;
         }
         // SAFETY: frees view buffer.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         return Ok(n);
     }
     let n = u32::from(b.count).min(max);
@@ -427,7 +427,7 @@ unsafe fn bucket_granules(
             unsafe { *out.add(j) = u32::from(v) };
         }
         // SAFETY: frees view buffer.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         return Ok(n);
     }
     if n > 0 {

@@ -145,7 +145,7 @@ fn corrupt_chunk_byte(
         )
     };
     // SAFETY: free granule record buffer.
-    unsafe { pg_free(rec.cast()) };
+    unsafe { pg_free(rec) };
     if off >= cref.len {
         return Err(err_msg(format!("the chunk holds {} bytes", cref.len)));
     }

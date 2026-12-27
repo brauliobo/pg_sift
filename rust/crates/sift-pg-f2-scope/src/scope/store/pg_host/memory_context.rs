@@ -21,7 +21,7 @@ pub(crate) unsafe fn sift_pg_mcxt_create(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     unsafe {
         *out = ptr::null_mut();
         let st = super::pg_access::sift_f2s_pg_alloc_set_context_create_internal(
@@ -41,7 +41,7 @@ pub(crate) unsafe fn sift_pg_mcxt_create_exact(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     unsafe {
         *out = ptr::null_mut();
         let st = super::pg_access::sift_f2s_pg_mem_allocset_exact_create(
@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_pg_cache_create_cx<T>(
     cx_out: &mut *mut T,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     let st = unsafe {
         super::pg_access::sift_f2s_pg_cache_create_context_in(
             name.cast_mut().cast(),
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_pg_w6b_alloc_huge(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     let st = unsafe {
         super::pg_access::sift_f2s_pg_memory_context_alloc_huge(
             sz as u64,
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_pg_w6b_repalloc_huge(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     let st =
         unsafe { super::pg_access::sift_f2s_pg_repalloc_huge(p, sz as u64, &raw mut a_p0, err) };
     *out = a_p0;
@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
             };
         }
     }
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     let st =
         unsafe { super::pg_access::sift_f2s_pg_mem_alloc(bm, cx, size as u64, &raw mut a_p2, err) };
     *out = a_p2.cast();
@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_pg_spool_new_file(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let rcx = unsafe { (*(mem.cast::<super::super::pg_leaf::MemTrackerPrefix>())).root_cx };
-    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_p3 = core::ptr::null_mut();
     let st = unsafe { super::pg_access::sift_f2s_pg_spool_new_file(rcx, mem, &raw mut a_p3, err) };
     unsafe { *file_out = a_p3.cast() };
     st
@@ -266,7 +266,7 @@ pub(crate) unsafe fn sift_pg_buffile_create_temp(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_p3 = core::ptr::null_mut();
     unsafe {
         *out = ptr::null_mut();
         let st = super::pg_access::sift_f2s_pg_spool_new_file(
@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_pg_fs_create(
     file_out: *mut *mut HostBufFile,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_p3 = core::ptr::null_mut();
     let st = unsafe {
         super::pg_access::sift_f2s_pg_fs_create(
             mcxt,
@@ -421,7 +421,7 @@ pub(crate) unsafe fn sift_pg_fileset_open_parts_rd(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_p3 = core::ptr::null_mut();
     unsafe {
         *out = ptr::null_mut();
         let st = super::pg_access::sift_f2s_pg_fs_open(
@@ -602,7 +602,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_set_read_page(
     saved_mask: &mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p1: *mut c_void = core::ptr::null_mut();
+    let mut a_p1 = core::ptr::null_mut();
     let mut a_u2: u64 = 0;
     let st = unsafe {
         super::pg_access::sift_f2s_pg_part_set_read_page_w5a_part_set_read_page(
@@ -650,7 +650,7 @@ pub(crate) unsafe fn sift_pg_manifest_read_parts(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_i0: i64 = 0;
-    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_p2 = core::ptr::null_mut();
     unsafe {
         *parts_out = ptr::null_mut();
         *np_out = 0;
@@ -775,7 +775,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_shm(
     payload_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p0: *mut c_void = core::ptr::null_mut();
+    let mut a_p0 = core::ptr::null_mut();
     let st = unsafe {
         super::pg_access::sift_f2s_pg_maxalign(
             u64::from(create),

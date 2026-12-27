@@ -35,7 +35,7 @@ use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 /// `spec` must be a valid `SiftScopeBuildSpec` pointer.
 pub unsafe fn sift_refresh_pool_inline(spec: *const c_void) -> u64 {
     let mut pool_limit = 0u64;
-    let mut pool_budget: *mut c_void = ptr::null_mut();
+    let mut pool_budget = ptr::null_mut();
     // SAFETY: reads `pool_limit` and `pool_budget` from `spec`.
     unsafe { sift_f2a_spec_pool_info(spec.cast(), &mut pool_limit, &mut pool_budget) };
     if pool_limit != 0 {
@@ -57,7 +57,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pool_limit = 0u64;
-    let mut pool_budget: *mut c_void = ptr::null_mut();
+    let mut pool_budget = ptr::null_mut();
     // SAFETY: reads `pool_limit` and `pool_budget`.
     unsafe { sift_f2a_spec_pool_info(spec.cast(), &mut pool_limit, &mut pool_budget) };
     let job = job.cast::<RustRefreshJob>();
@@ -81,7 +81,7 @@ pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe extern "C" f
         // SAFETY: frees inner resources and PG-allocated container.
         unsafe {
             free_inner(p);
-            pfree(p.cast::<c_void>());
+            pfree(p);
         }
     }
 }
@@ -106,7 +106,7 @@ pub unsafe fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
             sift_scube_free(&mut ex.all);
             sift_smonth_free(&mut ex.months);
             sift_sday_free(&mut ex.days);
-            pfree(pr.kept_excl.cast::<c_void>());
+            pfree(pr.kept_excl);
         }
     }
     pr.kept_cube = ptr::null_mut();
@@ -165,7 +165,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     let st = unsafe { si_append(ptr::from_mut(&mut buf).cast::<c_void>(), &[flags], err) };
     if !st.is_ok() {
         // SAFETY: frees buffer.
-        unsafe { pfree(buf.data.cast::<c_void>()) };
+        unsafe { pfree(buf.data) };
         return st;
     }
     let mp = if !pr.kept_months.is_null() {
@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     let st = unsafe { sift_f2a_key_tables_put(&mut buf, pr.kept_cube, mp, dp, err) };
     if !st.is_ok() {
         // SAFETY: frees buffer.
-        unsafe { pfree(buf.data.cast::<c_void>()) };
+        unsafe { pfree(buf.data) };
         return st;
     }
     if !pr.kept_excl.is_null() {
@@ -193,7 +193,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         };
         if !st.is_ok() {
             // SAFETY: frees buffer.
-            unsafe { pfree(buf.data.cast::<c_void>()) };
+            unsafe { pfree(buf.data) };
             return st;
         }
     }
@@ -208,7 +208,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         sift_f2a_scpool_append(kept_pool, buf.data.cast::<c_void>(), buf.len as u64, err)
     };
     // SAFETY: frees StringInfo buffer.
-    unsafe { pfree(buf.data.cast::<c_void>()) };
+    unsafe { pfree(buf.data) };
     crate::try_status!(st);
     // SAFETY: releases in-memory kept tables now spooled.
     unsafe { sift_plan_free_kept(p) };
@@ -249,7 +249,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
     };
     if !st.is_ok() {
         // SAFETY: frees read buffer.
-        unsafe { pfree(buf.cast::<c_void>()) };
+        unsafe { pfree(buf) };
         return st;
     }
     // SAFETY: `klen >= 1`.
@@ -262,7 +262,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
     let st = unsafe { scube_init_inner(pr.kept_cube, shape, err) };
     if !st.is_ok() {
         // SAFETY: frees read buffer.
-        unsafe { pfree(buf.cast::<c_void>()) };
+        unsafe { pfree(buf) };
         return st;
     }
 
@@ -294,14 +294,14 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
 
     // SAFETY: pointer arithmetic within `buf[0..klen]`.
     let end = unsafe { buf.add(klen) };
-    let mut at: *const c_char = ptr::null();
+    let mut at = ptr::null();
     // SAFETY: folds primary kept tables.
     let st = unsafe {
         sift_f2a_key_tables_fold(buf.add(1), end, shape, pr.kept_cube, mp, dp, &mut at, err)
     };
     if !st.is_ok() {
         // SAFETY: frees read buffer.
-        unsafe { pfree(buf.cast::<c_void>()) };
+        unsafe { pfree(buf) };
         return st;
     }
 
@@ -320,10 +320,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         };
         if !st.is_ok() {
             // SAFETY: frees read buffer.
-            unsafe { pfree(buf.cast::<c_void>()) };
+            unsafe { pfree(buf) };
             return st;
         }
-        let mut at2: *const c_char = ptr::null();
+        let mut at2 = ptr::null();
         // SAFETY: folds excl kept tables.
         let st = unsafe {
             let ex = &mut *pr.kept_excl;
@@ -340,14 +340,14 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         };
         if !st.is_ok() {
             // SAFETY: frees read buffer.
-            unsafe { pfree(buf.cast::<c_void>()) };
+            unsafe { pfree(buf) };
             return st;
         }
         at = at2;
     }
 
     // SAFETY: frees read buffer.
-    unsafe { pfree(buf.cast::<c_void>()) };
+    unsafe { pfree(buf) };
     if at != end {
         return set_err(
             err,
@@ -383,12 +383,12 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(job: *mut c_void, err: &mut SiftErr
                         let blk = unsafe { (*pr.patched_nodes.add(j)).block };
                         if !blk.is_null() {
                             // SAFETY: frees patched node block.
-                            unsafe { pfree(blk.cast_mut().cast::<c_void>()) };
+                            unsafe { pfree(blk.cast_mut()) };
                         }
                     }
                 }
                 // SAFETY: frees patched_nodes array.
-                unsafe { pfree(pr.patched_nodes.cast::<c_void>()) };
+                unsafe { pfree(pr.patched_nodes) };
             }
             let ptrs: [*mut c_void; 6] = [
                 pr.dirty_refs.cast::<c_void>(),
@@ -412,15 +412,15 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(job: *mut c_void, err: &mut SiftErr
                     let b = unsafe { (*pr.patched_pcontrib.add(j)).bytes };
                     if !b.is_null() {
                         // SAFETY: frees patched pcontrib bytes.
-                        unsafe { pfree(b.cast::<c_void>()) };
+                        unsafe { pfree(b) };
                     }
                 }
                 // SAFETY: frees patched_pcontrib array.
-                unsafe { pfree(pr.patched_pcontrib.cast::<c_void>()) };
+                unsafe { pfree(pr.patched_pcontrib) };
             }
         }
         // SAFETY: frees plans array.
-        unsafe { pfree(plans.cast::<c_void>()) };
+        unsafe { pfree(plans) };
     }
     // SAFETY: closes kept pool.
     unsafe { sift_f2a_scpool_close(kept_pool, false, err) }

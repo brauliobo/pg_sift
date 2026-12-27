@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_asof_probe(
 
 pub unsafe extern "C" fn sift_asof_close(s: *mut CSiftAsofStream) {
     // SAFETY: `s` was allocated in PG MemoryContext.
-    unsafe { sift_host_free(s.cast()) };
+    unsafe { sift_host_free(s) };
 }
 
 /* ---- Star join engine shells ---- */

@@ -183,7 +183,7 @@ pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftE
 /// # Safety
 /// `p` must be null or a valid PG-allocated pointer.
 #[inline]
-pub(crate) unsafe fn host_pfree(p: *mut c_void) {
+pub(crate) unsafe fn host_pfree<T>(p: *mut T) {
     if !p.is_null() {
         // SAFETY: forwarded to PG `pfree` via `sift_host_free`.
         unsafe { sift_host_free(p) };
@@ -462,7 +462,7 @@ pub(crate) unsafe fn mcxt_create_child(
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let parent = super::pg_leaf::sift_host_current_mcxt();
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let rs = unsafe {
         super::pg_host::sift_pg_mcxt_create(parent.cast(), name.as_ptr(), exact, &mut cx, err)
     };
@@ -484,7 +484,7 @@ pub(crate) unsafe fn mcxt_create_switch(
     name: &core::ffi::CStr,
     exact: bool,
 ) -> (*mut c_void, *mut c_void) {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     // SAFETY: creates child memory context and switches to it.
     let old = unsafe {
         let cur = super::pg_leaf::sift_host_current_mcxt();

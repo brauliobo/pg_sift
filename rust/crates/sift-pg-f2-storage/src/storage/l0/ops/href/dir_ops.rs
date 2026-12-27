@@ -5,9 +5,13 @@ use sift_pg_base::pg::frame::pg_result;
 
 pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let r = unsafe { &mut *ctx.cast::<DirReadCtx>() };
     // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-    let sl = unsafe { core::slice::from_raw_parts(refs, n as usize) };
+    let (r, sl) = unsafe {
+        (
+            &mut *ctx.cast::<DirReadCtx>(),
+            core::slice::from_raw_parts(refs, n as usize),
+        )
+    };
     r.refs.extend_from_slice(sl);
 }
 
@@ -100,10 +104,12 @@ pub(crate) fn href_chain_read_impl(
             let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>() };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let prows = unsafe { *sl.add(16).cast::<u16>() } as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let prev = unsafe { *sl.add(12).cast::<u32>() };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rptr = unsafe { sl.add(SIZEOF_L0_SLAB_HDR as usize).cast::<CL0HeapRef>() };
+            let (prev, rptr) = unsafe {
+                (
+                    *sl.add(12).cast::<u32>(),
+                    sl.add(SIZEOF_L0_SLAB_HDR as usize).cast::<CL0HeapRef>(),
+                )
+            };
             // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
             let slice = unsafe { core::slice::from_raw_parts(rptr, prows) };
             segs.push((cur, slice.to_vec()));

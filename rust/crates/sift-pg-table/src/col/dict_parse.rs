@@ -42,8 +42,8 @@ unsafe fn adopt_dict(
     let d = unsafe { &mut *d_ptr };
     // SAFETY: free placeholder allocations from `sift_cdict_create`.
     unsafe {
-        host_free(d.off.cast());
-        host_free(d.bytes.cast());
+        host_free(d.off);
+        host_free(d.bytes);
     }
     d.n = n;
     d.cap = n.max(DICT_MINCAP);
@@ -57,7 +57,7 @@ unsafe fn adopt_dict(
         d.off = ptr::null_mut();
         d.bytes = ptr::null_mut();
         // SAFETY: `d_ptr` allocated in `mcxt`.
-        unsafe { host_free(d_ptr.cast()) };
+        unsafe { host_free(d_ptr) };
         return ptr::null_mut();
     }
     d_ptr
@@ -142,8 +142,8 @@ unsafe fn parse_blocks(
     if off.is_null() || bytes.is_null() {
         // SAFETY: cleanup on allocation failure.
         unsafe {
-            host_free(off.cast());
-            host_free(bytes.cast());
+            host_free(off);
+            host_free(bytes);
         }
         return ptr::null_mut();
     }
@@ -179,8 +179,8 @@ unsafe fn parse_blocks(
                 };
                 // SAFETY: `err` is null or writable; frees temporary allocations.
                 unsafe {
-                    host_free(off.cast());
-                    host_free(bytes.cast());
+                    host_free(off);
+                    host_free(bytes);
                     write_err(
                         err,
                         SiftStatus::ErrUnsupported,
@@ -272,8 +272,8 @@ unsafe fn parse_blocks(
     if d_ptr.is_null() {
         // SAFETY: `off` and `bytes` not adopted.
         unsafe {
-            host_free(off.cast());
-            host_free(bytes.cast());
+            host_free(off);
+            host_free(bytes);
         }
         return ptr::null_mut();
     }
@@ -339,8 +339,8 @@ unsafe fn alloc_dict_arrays(
     if off.is_null() || bytes.is_null() {
         // SAFETY: cleanup on OOM.
         unsafe {
-            host_free(off.cast());
-            host_free(bytes.cast());
+            host_free(off);
+            host_free(bytes);
         }
         return None;
     }

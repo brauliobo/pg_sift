@@ -451,7 +451,7 @@ pub fn aggregate_kind(name: *mut c_void, type_id: u64) -> Result<AggregateKindRe
         bool_ptr_u32_ptr,
         p2u(name),
         type_id,
-        p2u((&mut k as *mut u32).cast())
+        p2u((&raw mut k).cast())
     )?;
     let kind = u64::from(k);
     Ok(AggregateKindResult { matched, kind })

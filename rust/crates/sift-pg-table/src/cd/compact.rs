@@ -261,9 +261,13 @@ pub unsafe fn sift_col_delta_pass_class(
     fxid: &mut u64,
 ) -> c_int {
     // SAFETY: `p`, `rec`, `settled`, `fxid` are valid.
-    let pass = unsafe { &mut *p };
     // SAFETY: `rec` starts with 32-byte `SiftColDeltaEntryHdr`.
-    let h = unsafe { ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>()) };
+    let (pass, h) = unsafe {
+        (
+            &mut *p,
+            ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>()),
+        )
+    };
     *settled = false;
     if !in_sorted(&pass.live, h.part_gen) {
         return SIFT_CDC_DROP;
@@ -353,8 +357,8 @@ fn stream_records_impl(
 
     for i in 0..src.npages {
         sift_pg_base::pg::check_interrupts()?;
-        let mut recs: *mut u8 = ptr::null_mut();
-        let mut offs: *mut u32 = ptr::null_mut();
+        let mut recs = ptr::null_mut();
+        let mut offs = ptr::null_mut();
         let n: u32 = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
             unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, output, eb) }
@@ -397,8 +401,8 @@ fn stream_records_impl(
         }
         // SAFETY: frees temporary buffers allocated by host callback.
         unsafe {
-            crate::c_host::sift_host_free(recs.cast());
-            crate::c_host::sift_host_free(offs.cast());
+            crate::c_host::sift_host_free(recs);
+            crate::c_host::sift_host_free(offs);
         }
     }
     plan.nrecords = seq as c_int;
@@ -412,8 +416,8 @@ fn stream_records_impl(
 
     for i in (0..src.npages).rev() {
         sift_pg_base::pg::check_interrupts()?;
-        let mut recs: *mut u8 = ptr::null_mut();
-        let mut offs: *mut u32 = ptr::null_mut();
+        let mut recs = ptr::null_mut();
+        let mut offs = ptr::null_mut();
         let n: u32 = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
             unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, output, eb) }
@@ -458,8 +462,8 @@ fn stream_records_impl(
         }
         // SAFETY: frees temporary buffers.
         unsafe {
-            crate::c_host::sift_host_free(recs.cast());
-            crate::c_host::sift_host_free(offs.cast());
+            crate::c_host::sift_host_free(recs);
+            crate::c_host::sift_host_free(offs);
         }
     }
 
@@ -607,8 +611,8 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
 
     for i in 0..src.npages {
         sift_pg_base::pg::check_interrupts()?;
-        let mut recs: *mut u8 = ptr::null_mut();
-        let mut offs: *mut u32 = ptr::null_mut();
+        let mut recs = ptr::null_mut();
+        let mut offs = ptr::null_mut();
         let n: u32 = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
             unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, output, eb) }
@@ -678,8 +682,8 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
         }
         // SAFETY: frees temporary buffers.
         unsafe {
-            crate::c_host::sift_host_free(recs.cast());
-            crate::c_host::sift_host_free(offs.cast());
+            crate::c_host::sift_host_free(recs);
+            crate::c_host::sift_host_free(offs);
         }
     }
     Ok(())

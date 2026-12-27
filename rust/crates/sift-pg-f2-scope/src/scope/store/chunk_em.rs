@@ -461,7 +461,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
 ) -> Result<(), sift_host::SiftError> {
     let mut old_em_start = 0u64;
     let mut old_em_off = 0u64;
-    let mut old_spans_ptr: *const CScopeEmSpan = ptr::null();
+    let mut old_spans_ptr = ptr::null();
     let mut old_nspans = 0u32;
     let old_has_cow = if !old_ctree.is_null() {
         // SAFETY: `old_ctree` is a valid `ScopeChunkReader *`.

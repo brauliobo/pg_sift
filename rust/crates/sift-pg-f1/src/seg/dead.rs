@@ -152,7 +152,7 @@ unsafe fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), Sif
     if !unsafe { sift_cache_room(need_bytes) } {
         return Ok(());
     }
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     // SAFETY: allocates entry context and buffer under `parent_cx`.
     let dst: *mut u64 = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_r3_dead_entry_alloc(parent_cx, dead.len() as u32, &mut cx, output, err)
@@ -275,9 +275,8 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
     };
 
     // SAFETY: `ndead`, `room`, `dead` are valid pointers.
-    let cur_ndead = unsafe { *ndead };
     // SAFETY: `room` is valid and within bounds per caller contract.
-    let cur_room = unsafe { *room };
+    let (cur_ndead, cur_room) = unsafe { (*ndead, *room) };
     if cur_ndead + nd > cur_room {
         let new_room = cur_room.saturating_mul(2).max(cur_ndead + nd).max(1);
         // SAFETY: grows `*dead` in `mcxt`.

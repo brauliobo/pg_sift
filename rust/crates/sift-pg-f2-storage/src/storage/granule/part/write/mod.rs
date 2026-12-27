@@ -143,10 +143,7 @@ fn row_string_bytes(rows: &CRows, r: c_int) -> u64 {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let eoff = unsafe { (*cols.add(col.group1 as usize - 1)).eoff };
             if !eoff.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let e0 = unsafe { *eoff.add(r as usize) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let e1 = unsafe { *eoff.add(r as usize + 1) };
+                let (e0, e1) = unsafe { (*eoff.add(r as usize), *eoff.add(r as usize + 1)) };
                 for e in e0..e1 {
                     bytes += value_string_bytes(col, e);
                 }
@@ -302,8 +299,7 @@ fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
         }
     }
     if nd == 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(dicts.cast()) };
+        unsafe { scope_free(dicts) };
         return Ok(ptr::null_mut());
     }
     Ok(dicts)
@@ -366,8 +362,7 @@ fn put_dicts(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let st = unsafe { sift_r3_gpw_buf_append_try(sec, hdr.as_ptr().cast(), 8, &mut eb) };
     if st != SiftStatus::Ok {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(ent.cast()) };
+        unsafe { scope_free(ent) };
         return Err(err_from_buf(st, &eb));
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -379,8 +374,7 @@ fn put_dicts(
         )
     };
     if st != SiftStatus::Ok {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(ent.cast()) };
+        unsafe { scope_free(ent) };
         return Err(err_from_buf(st, &eb));
     }
     let mut k = 0usize;
@@ -425,15 +419,13 @@ fn put_dicts(
                 sift_r3_gpw_buf_append_try(sec, (*(*pc).raw.add(c)).cast(), rawlen as u64, &mut eb)
             };
             if st != SiftStatus::Ok {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { scope_free(ent.cast()) };
+                unsafe { scope_free(ent) };
                 return Err(err_from_buf(st, &eb));
             }
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let st = unsafe { sift_r3_gpw_buf_pad8_try(sec, &mut eb) };
             if st != SiftStatus::Ok {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { scope_free(ent.cast()) };
+                unsafe { scope_free(ent) };
                 return Err(err_from_buf(st, &eb));
             }
         }
@@ -445,16 +437,13 @@ fn put_dicts(
             (*sec).data.add(8),
             nd * core::mem::size_of::<CDictsEntry>(),
         );
-        scope_free(ent.cast());
+        scope_free(ent);
     }
     Ok(())
 }
 
 fn single_xact(xmin: *const u32, cmin: *const u32, cnt: c_int) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let x0 = unsafe { *xmin };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let c0 = unsafe { *cmin };
+    let (x0, c0) = unsafe { (*xmin, *cmin) };
     for (r, &xr) in unsafe { sift_pg_base::guard::opt_slice(xmin, cnt as usize) }
         .iter()
         .enumerate()
@@ -488,10 +477,7 @@ pub(crate) fn granule_summarize_impl(
     dicts: *const *const c_void,
     st: *mut CGranuleSummaryState,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let gi_ref = unsafe { &*gi };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let st_ref = unsafe { &mut *st };
+    let (gi_ref, st_ref) = unsafe { (&*gi, &mut *st) };
     if st_ref.pmin == 0 || gi_ref.min_xid < st_ref.pmin {
         st_ref.pmin = gi_ref.min_xid;
     }
@@ -510,17 +496,16 @@ pub(crate) fn granule_summarize_impl(
     }
     let mut eb = SiftErrBuf::zeroed();
     for c in 0..nc as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let z = unsafe { &mut *zones_out.add(c * zone_stride) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let col = unsafe { &*gcols.add(c) };
+        let (z, col) = unsafe { (&mut *zones_out.add(c * zone_stride), &*gcols.add(c)) };
         let nv = slice_len(gcols, c, cnt);
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let cref_ptr = unsafe { rec.cast::<u8>().add(16 + (c + 1) * 16) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let enc = unsafe { *cref_ptr.add(8).cast::<u16>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cref_len = unsafe { *cref_ptr.add(4).cast::<u32>() };
+        let (enc, cref_len) = unsafe {
+            (
+                *cref_ptr.add(8).cast::<u16>(),
+                *cref_ptr.add(4).cast::<u32>(),
+            )
+        };
 
         zone_of_values(z, col, nv);
         let promo = col_promo(col);
@@ -680,7 +665,7 @@ fn append_pod_buf<T>(buf: *mut CPartBuf, val: &T) -> Result<(), SiftError> {
         unsafe {
             sift_r3_gpw_buf_append_try(
                 buf,
-                (val as *const T).cast(),
+                core::ptr::from_ref(val).cast(),
                 core::mem::size_of::<T>() as u64,
                 eb,
             )

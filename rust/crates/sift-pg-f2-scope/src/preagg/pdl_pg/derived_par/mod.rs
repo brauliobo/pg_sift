@@ -103,9 +103,13 @@ pub(crate) unsafe fn sift_host_par_write_links(
     pg_call(|| {
         let wn = sift_pdl_worker_number();
         let nm = CString::new(format!("links-{wn}")).unwrap_or_default();
-        let rows = unsafe { (*build).base_rows_rescanned };
-        let n = unsafe { (*build).ledger.n };
-        let recs = unsafe { (*build).ledger.records };
+        let (rows, n, recs) = unsafe {
+            (
+                (*build).base_rows_rescanned,
+                (*build).ledger.n,
+                (*build).ledger.records,
+            )
+        };
 
         sift_pdl_pg_buf_file_create_file_set(
             files,

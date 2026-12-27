@@ -336,7 +336,8 @@ pub(crate) unsafe fn tomb_append_seg_rs(
             count: 0,
         };
         crate::try_status!(unsafe { tomb_prep_rs(rel, log, e, tail, ents, n, &mut ap, err) });
-        let mut a = pg_leaf!(StoreWal; p0: rel.cast(), p1: ptr::from_mut(&mut ap).cast(), p2: ents.cast_mut().cast(), n0: 10);
+        let mut a =
+            pg_leaf!(StoreWal; p0: rel, p1: ptr::from_mut(&mut ap), p2: ents.cast_mut(), n0: 10);
         let st = unsafe { a.call(err) };
         tail = buf_page_info(ap.tail).blk;
         unsafe {
@@ -396,7 +397,7 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     out_keep: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(StoreCallback; n0: 8, n1: nrec, p0: keep as *mut c_void, p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void), p2: ent.cast(), p3: arg);
+    let mut a = pg_leaf!(StoreCallback; n0: 8, n1: nrec, p0: keep as *mut c_void, p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void), p2: ent, p3: arg);
     let st = unsafe { a.call(err) };
     if st.is_ok() {
         unsafe { *out_keep = a.b0 };

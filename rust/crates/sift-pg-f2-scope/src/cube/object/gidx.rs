@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
         }
     }
     // SAFETY: frees view buffer if allocated.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     if c.bad {
         return set_err(
             err,
@@ -148,7 +148,7 @@ pub(super) unsafe fn find_overlay_root(
     if mr.delta_overlay.is_null() {
         return Ok(None);
     }
-    let mut ov: *const SiftScopeL2RootC = ptr::null();
+    let mut ov = ptr::null();
     // SAFETY: checks delta overlay for `scope_key`.
     crate::check_status(unsafe {
         sift_rs_f2a_scope_l2_find_ord(
@@ -675,8 +675,8 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
         unsafe { sift_sday_init(days.as_mut_ptr()) };
         // SAFETY: day table initialized.
         let mut days = unsafe { days.assume_init() };
-        let mut owned: *mut c_char = ptr::null_mut();
-        let mut dbytes: *const c_char = ptr::null();
+        let mut owned = ptr::null_mut();
+        let mut dbytes = ptr::null();
         // SAFETY: views L1 day block.
         let st = unsafe {
             sift_f2a_bytes_view(
@@ -697,7 +697,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
         // SAFETY: decodes L1 day table.
         let st = unsafe { sift_rs_f2a_l1_days_read(dbytes, nr.day_len, &mut days, &mut ok, err) };
         // SAFETY: frees view copy if allocated.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         if !st.is_ok() || !ok {
             // SAFETY: frees day table.
             unsafe { sift_sday_free(&mut days) };

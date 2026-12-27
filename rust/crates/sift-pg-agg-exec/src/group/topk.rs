@@ -254,10 +254,10 @@ unsafe fn row_free(t: &mut CSiftGTopK, r: &TopRow) {
     // SAFETY: frees PG allocations owned by `r`.
     unsafe {
         if !r.vbuf.is_null() {
-            sift_host_free(r.vbuf.cast());
+            sift_host_free(r.vbuf);
         }
-        sift_host_free(r.values.cast());
-        sift_host_free(r.isnull.cast());
+        sift_host_free(r.values);
+        sift_host_free(r.isnull);
     }
 }
 
@@ -363,7 +363,7 @@ unsafe fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
                 row_free(t, &r);
             }
         }
-        sift_host_free(t.rows.cast());
+        sift_host_free(t.rows);
         t.rows = ptr::null_mut();
         t.n = 0;
         t.vbytes = 0;

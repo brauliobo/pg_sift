@@ -27,7 +27,7 @@ pub(super) unsafe fn check_unique(
             b.heap().cast(),
             b.index().cast(),
             1,
-            (sort as *mut CSortCoordinateData).cast(),
+            core::ptr::from_mut(sort).cast(),
             &mut u,
         )?;
         sift_r3_bld_unique_end_try(u, false)
@@ -117,7 +117,7 @@ pub unsafe fn sift_r3_f2_build_par(
         if staged {
             crate::guard::host_try(|eb| sift_r3_f2_build_fuse_begin(leader, eb))?;
         }
-        let ldr: *mut CParLeader = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+        let ldr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_par_enter_try(is_conc, output, eb)
         })?;
         let mut sort = CSortCoordinateData {
@@ -187,7 +187,7 @@ pub unsafe fn sift_r3_f2_build_par(
                             dsa,
                             sh.fileset.as_mut_ptr().cast(),
                             (*ldr).parts,
-                            (&mut sh.pool_used as *mut AtomicU64).cast(),
+                            (&raw mut sh.pool_used).cast(),
                             sh.stage_stats.as_mut_ptr().cast(),
                             eb,
                         )
@@ -213,7 +213,7 @@ pub unsafe fn sift_r3_f2_build_par(
                 sift_r3_par_beginscan_parallel_try(heap, scan_of(sh_ptr), &mut pscan)?;
                 let mut reltuples = 0.0f64;
                 let sort_arg = if !sort.sharedsort.is_null() {
-                    (&mut sort as *mut CSortCoordinateData).cast()
+                    (&raw mut sort).cast()
                 } else {
                     ptr::null_mut()
                 };
@@ -317,7 +317,7 @@ unsafe fn stage_check_unique_step(
         sift_r3_bld_stage_check_unique_try(
             *b.stage(),
             bs,
-            (&mut sh.unique_next as *mut AtomicU32).cast(),
+            (&raw mut sh.unique_next).cast(),
             &mut uchecked,
         )?;
         Ok(uchecked)
@@ -331,7 +331,7 @@ unsafe fn stage_merge_and_note_tiny(
     // SAFETY: `bs` and `sh` are valid per caller contract.
     unsafe {
         crate::guard::host_try(|eb| {
-            sift_r3_f2_build_stage_merge(bs, (&mut sh.claims as *mut CStageClaims).cast(), eb)
+            sift_r3_f2_build_stage_merge(bs, (&raw mut sh.claims).cast(), eb)
         })?;
         if sift_r3_f2_build_tiny(bs) {
             sift_r3_par_spin_acquire(&mut sh.mutex);
@@ -441,7 +441,7 @@ pub unsafe fn sift_r3_f2_build_worker(
             n_participants: -1,
             sharedsort: ptr::null_mut(),
         };
-        let mut dsa: *mut c_void = ptr::null_mut();
+        let mut dsa = ptr::null_mut();
         let mut phase = EMPTY_MEMBER;
 
         let body = (|| -> Result<(), SiftError> {
@@ -468,7 +468,7 @@ pub unsafe fn sift_r3_f2_build_worker(
                         dsa,
                         sh.fileset.as_mut_ptr().cast(),
                         w.parts,
-                        (&mut sh.pool_used as *mut AtomicU64).cast(),
+                        (&raw mut sh.pool_used).cast(),
                         sh.stage_stats.as_mut_ptr().cast(),
                         eb,
                     )
@@ -493,7 +493,7 @@ pub unsafe fn sift_r3_f2_build_worker(
             let mut pscan = ptr::null_mut();
             sift_r3_par_beginscan_parallel_try(w.heap, scan_of(sh_ptr), &mut pscan)?;
             let sort_arg = if !sort.sharedsort.is_null() {
-                (&mut sort as *mut CSortCoordinateData).cast()
+                (&raw mut sort).cast()
             } else {
                 ptr::null_mut()
             };

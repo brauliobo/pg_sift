@@ -110,10 +110,13 @@ unsafe fn leaf_add_arr(leaves: *mut c_int, nleaves: *mut c_int, leaf: c_int) {
 pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err: *mut SiftErrBuf) {
     let c = arg;
     let os = unsafe { rd_off::<*mut c_void>(c, OFF_C_OS) };
-    let s = unsafe { rd_off::<*mut c_void>(os, OFF_OS_S) };
-    let b = unsafe { &*b_ptr };
-    let sort_ptr = unsafe { rd_off::<*mut c_void>(s, OFF_S_SORT) };
-    let slab_sorting = unsafe { rd_off::<bool>(c, OFF_C_SLAB_SORTING) };
+    let (s, b) = unsafe { (rd_off::<*mut c_void>(os, OFF_OS_S), &*b_ptr) };
+    let (sort_ptr, slab_sorting) = unsafe {
+        (
+            rd_off::<*mut c_void>(s, OFF_S_SORT),
+            rd_off::<bool>(c, OFF_C_SLAB_SORTING),
+        )
+    };
     let to_sort = !sort_ptr.is_null() || slab_sorting;
     let cur_nrows = unsafe { rd_off::<c_int>(c, OFF_C_NROWS) };
     let nlive = if to_sort {
@@ -143,10 +146,14 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
     let key_leaf = unsafe { os.byte_add(OFF_OS_KEY_LEAF).cast::<c_int>() };
     let nrowcmp = unsafe { rd_off::<c_int>(s, OFF_S_NROWCMP) }.max(0) as usize;
     let nret = unsafe { rd_off::<c_int>(s, OFF_S_NRET) }.max(0) as usize;
-    let ret_leaf = unsafe { s.byte_add(OFF_S_RET_LEAF).cast::<c_int>() };
-    let ret_att = unsafe { s.byte_add(OFF_S_RET_ATT).cast::<c_int>() };
-    let ret_slot = unsafe { os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>() };
-    let schema = unsafe { &*rd_off::<*const CSiftColSchema>(os, OFF_OS_SCHEMA) };
+    let (ret_leaf, ret_att, ret_slot, schema) = unsafe {
+        (
+            s.byte_add(OFF_S_RET_LEAF).cast::<c_int>(),
+            s.byte_add(OFF_S_RET_ATT).cast::<c_int>(),
+            os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>(),
+            &*rd_off::<*const CSiftColSchema>(os, OFF_OS_SCHEMA),
+        )
+    };
     let itupdesc = unsafe { rd_off::<*const c_void>(s, OFF_S_ITUPDESC) };
     let words = (b.n.max(0) as usize).div_ceil(64);
     for w in 0..words {
@@ -300,17 +307,29 @@ pub(crate) unsafe fn ord_cur_load_impl(
         wr_off(s, OFF_S_SINK_ARG, c);
         wr_off(s, OFF_S_PART, rd_off::<*const c_void>(c, OFF_C_D));
     }
-    let pin = unsafe { rd_off::<*mut c_void>(c, OFF_C_PIN) };
-    let rel = unsafe { rd_off::<*mut c_void>(os, OFF_OS_REL) };
-    let f = unsafe { rd_off::<*const CSiftF2Rel>(os, OFF_OS_F) };
-    let schema = unsafe { rd_off::<*const CSiftColSchema>(os, OFF_OS_SCHEMA) };
-    let snap = unsafe { rd_off::<*mut c_void>(os, OFF_OS_SNAP) };
-    let e = unsafe { rd_off::<*const CSiftPartitionEntry>(c, OFF_C_E) };
-    let px = unsafe { rd_off::<*const c_void>(c, OFF_C_PX) };
+    let (pin, rel, f, schema) = unsafe {
+        (
+            rd_off::<*mut c_void>(c, OFF_C_PIN),
+            rd_off::<*mut c_void>(os, OFF_OS_REL),
+            rd_off::<*const CSiftF2Rel>(os, OFF_OS_F),
+            rd_off::<*const CSiftColSchema>(os, OFF_OS_SCHEMA),
+        )
+    };
+    let (snap, e, px) = unsafe {
+        (
+            rd_off::<*mut c_void>(os, OFF_OS_SNAP),
+            rd_off::<*const CSiftPartitionEntry>(c, OFF_C_E),
+            rd_off::<*const c_void>(c, OFF_C_PX),
+        )
+    };
     if pin.is_null() {
-        let sort_ptr = unsafe { rd_off::<*mut c_void>(s, OFF_S_SORT) };
-        let itup_ok = unsafe { rd_off::<bool>(os, OFF_OS_ITUP_OK) };
-        let tv = unsafe { rd_off::<*const CSiftPartTailView>(c, OFF_C_TV) };
+        let (sort_ptr, itup_ok, tv) = unsafe {
+            (
+                rd_off::<*mut c_void>(s, OFF_S_SORT),
+                rd_off::<bool>(os, OFF_OS_ITUP_OK),
+                rd_off::<*const CSiftPartTailView>(c, OFF_C_TV),
+            )
+        };
         let win_rows = unsafe { rd_off::<c_int>(os, OFF_OS_WINDOW_ROWS) } as u64;
         let l0_head = unsafe { rd_off::<u32>(c, OFF_C_L0_HEAD) };
         let use_slab_sort = sort_ptr.is_null()
@@ -364,9 +383,13 @@ pub(crate) unsafe fn ord_cur_load_impl(
             }
         }
     } else if unsafe { rd_off::<bool>(c, OFF_C_CACHED) } {
-        let rc = unsafe { rd_off::<*mut crate::scan::rescan::SiftRescanScan>(os, OFF_OS_RC) };
-        let tv = unsafe { rd_off::<*const c_void>(c, OFF_C_TV) };
-        let mver = unsafe { rd_off::<u64>(c, OFF_C_MANIFEST_VER) };
+        let (rc, tv, mver) = unsafe {
+            (
+                rd_off::<*mut crate::scan::rescan::SiftRescanScan>(os, OFF_OS_RC),
+                rd_off::<*const c_void>(c, OFF_C_TV),
+                rd_off::<u64>(c, OFF_C_MANIFEST_VER),
+            )
+        };
         let g = unsafe { ord_cur_granule(c, gi) };
         unsafe {
             rescan_granule_impl(
@@ -504,11 +527,19 @@ pub(crate) unsafe fn ord_part_cursors_impl(
     let s = unsafe { rd_off::<*mut c_void>(os, OFF_OS_S) };
     let plan = unsafe { rd_off::<*const c_void>(os, OFF_OS_PLAN) };
     let iu = idx as usize;
-    let e = unsafe { rd_off::<*const CSiftPartitionEntry>(plan, OFF_PLAN_PARTITIONS).add(iu) };
-    let list = unsafe { &*rd_off::<*const CSiftPlanPartList>(plan, OFF_PLAN_PARTLISTS).add(iu) };
-    let tv = unsafe { rd_off::<*const CSiftPartTailView>(plan, OFF_PLAN_TAILS).add(iu) };
-    let mver = unsafe { rd_off::<u64>(plan, OFF_PLAN_MVER) };
-    let keys = unsafe { s.byte_add(OFF_S_KEYS) };
+    let (e, list) = unsafe {
+        (
+            rd_off::<*const CSiftPartitionEntry>(plan, OFF_PLAN_PARTITIONS).add(iu),
+            &*rd_off::<*const CSiftPlanPartList>(plan, OFF_PLAN_PARTLISTS).add(iu),
+        )
+    };
+    let (tv, mver, keys) = unsafe {
+        (
+            rd_off::<*const CSiftPartTailView>(plan, OFF_PLAN_TAILS).add(iu),
+            rd_off::<u64>(plan, OFF_PLAN_MVER),
+            s.byte_add(OFF_S_KEYS),
+        )
+    };
     if !unsafe { sift_f2_entry_overlaps(e.cast(), keys.cast()) } {
         return;
     }
@@ -523,10 +554,14 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         sift_pg_f2_storage::storage::part::prune::sift_f2_entry_meets_time(e.cast(), &win)
     };
     let old = unsafe { sift_r3_pg_mcxt_switch(pcx) };
-    let rel = unsafe { rd_off::<*mut c_void>(os, OFF_OS_REL) };
-    let snap = unsafe { rd_off::<*mut c_void>(os, OFF_OS_SNAP) };
-    let staged_px = unsafe { rd_off::<*const c_void>(os, OFF_OS_STAGED_PX) };
-    let rc = unsafe { rd_off::<*mut c_void>(os, OFF_OS_RC) };
+    let (rel, snap, staged_px, rc) = unsafe {
+        (
+            rd_off::<*mut c_void>(os, OFF_OS_REL),
+            rd_off::<*mut c_void>(os, OFF_OS_SNAP),
+            rd_off::<*const c_void>(os, OFF_OS_STAGED_PX),
+            rd_off::<*mut c_void>(os, OFF_OS_RC),
+        )
+    };
     let win_rows = unsafe { rd_off::<c_int>(os, OFF_OS_WINDOW_ROWS) } as u64;
     let cap = ((end - first + 1).max(1)) as usize;
     unsafe {
@@ -735,14 +770,22 @@ pub(crate) unsafe fn ord_begin_init_impl(
         wr_off(os, OFF_OS_PCX, pcx);
         wr_off(os, OFF_OS_ROWCX, rowcx);
     }
-    let leaves = unsafe { os.byte_add(OFF_OS_LEAVES).cast::<c_int>() };
-    let nleaves = unsafe { os.byte_add(OFF_OS_NLEAVES).cast::<c_int>() };
-    let all_leaves = unsafe { os.byte_add(OFF_OS_ALL_LEAVES).cast::<c_int>() };
-    let nall_leaves = unsafe { os.byte_add(OFF_OS_NALL_LEAVES).cast::<c_int>() };
-    let byref_leaves = unsafe { os.byte_add(OFF_OS_BYREF_LEAVES).cast::<c_int>() };
-    let nbyref_leaves = unsafe { os.byte_add(OFF_OS_NBYREF_LEAVES).cast::<c_int>() };
-    let kl_arr = unsafe { os.byte_add(OFF_OS_KEY_LEAF).cast::<c_int>() };
-    let desc_arr = unsafe { os.byte_add(OFF_OS_DESC).cast::<bool>() };
+    let (leaves, nleaves, all_leaves, nall_leaves) = unsafe {
+        (
+            os.byte_add(OFF_OS_LEAVES).cast::<c_int>(),
+            os.byte_add(OFF_OS_NLEAVES).cast::<c_int>(),
+            os.byte_add(OFF_OS_ALL_LEAVES).cast::<c_int>(),
+            os.byte_add(OFF_OS_NALL_LEAVES).cast::<c_int>(),
+        )
+    };
+    let (byref_leaves, nbyref_leaves, kl_arr, desc_arr) = unsafe {
+        (
+            os.byte_add(OFF_OS_BYREF_LEAVES).cast::<c_int>(),
+            os.byte_add(OFF_OS_NBYREF_LEAVES).cast::<c_int>(),
+            os.byte_add(OFF_OS_KEY_LEAF).cast::<c_int>(),
+            os.byte_add(OFF_OS_DESC).cast::<bool>(),
+        )
+    };
     let nf_arr = unsafe { os.byte_add(OFF_OS_NULLS_FIRST).cast::<bool>() };
     for k in 0..nkey.max(0) as usize {
         let kl = c_int::from(unsafe { (*f).key_cols[k] });
@@ -756,10 +799,14 @@ pub(crate) unsafe fn ord_begin_init_impl(
         }
     }
     let nret = unsafe { rd_off::<c_int>(s, OFF_S_NRET) }.max(0) as usize;
-    let itupdesc = unsafe { rd_off::<*const c_void>(s, OFF_S_ITUPDESC) };
-    let ret_att = unsafe { s.byte_add(OFF_S_RET_ATT).cast::<c_int>() };
-    let ret_leaf = unsafe { s.byte_add(OFF_S_RET_LEAF).cast::<c_int>() };
-    let ret_slot = unsafe { os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>() };
+    let (itupdesc, ret_att, ret_leaf, ret_slot) = unsafe {
+        (
+            rd_off::<*const c_void>(s, OFF_S_ITUPDESC),
+            s.byte_add(OFF_S_RET_ATT).cast::<c_int>(),
+            s.byte_add(OFF_S_RET_LEAF).cast::<c_int>(),
+            os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>(),
+        )
+    };
     let mut itup_ok = true;
     let mut nret_byval = 0i32;
     for (j, &att) in unsafe { sift_pg_base::guard::opt_slice(ret_att, nret) }

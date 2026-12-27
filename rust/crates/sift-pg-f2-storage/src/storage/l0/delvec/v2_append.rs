@@ -72,10 +72,12 @@ fn dv_read_coverage_impl(
             *stream_len_out = 0;
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dv_blk = unsafe { *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dv_gen = unsafe { *desc_u64_mut(d.cast_mut(), DESC_DV_GEN_OFF) };
+    let (dv_blk, dv_gen) = unsafe {
+        (
+            *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
+            *desc_u64_mut(d.cast_mut(), DESC_DV_GEN_OFF),
+        )
+    };
     if dv_blk == INVALID_BLOCK_NUMBER {
         return Ok(false);
     }
@@ -172,8 +174,7 @@ fn dv_read_coverage_impl(
         || cov.nwords as u64 != expect_nwords
         || cov.entries_off as u64 != need_bytes
     {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(bits.cast()) };
+        unsafe { scope_free(bits) };
         return Err(corrupt_err(format!(
             "Block {data_blk}: v2 deletion vector coverage header mismatch."
         )));
@@ -185,8 +186,7 @@ fn dv_read_coverage_impl(
         0
     };
     if crc != cov.bitmap_crc {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(bits.cast()) };
+        unsafe { scope_free(bits) };
         return Err(corrupt_err(format!(
             "Block {data_blk}: v2 deletion vector coverage bitmap checksum mismatch."
         )));
@@ -211,7 +211,7 @@ pub(crate) fn dv_v2_dirty_granules_impl(
 ) -> Result<bool, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_dv_phase_visit(2) };
-    let mut cov_bits: *mut u64 = ptr::null_mut();
+    let mut cov_bits = ptr::null_mut();
     let mut cov_nwords = 0u32;
     if !dv_read_coverage_impl(rel, d, &mut cov_bits, &mut cov_nwords, ptr::null_mut())? {
         return Ok(false);
@@ -236,7 +236,7 @@ pub(crate) fn dv_v2_dirty_granules_impl(
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        scope_free(cov_bits.cast());
+        scope_free(cov_bits);
         *ndirty_out = res;
     }
     Ok(true)
@@ -315,7 +315,10 @@ fn encode_chunks(
         fn push_pod<T>(out: &mut Vec<u8>, v: &T) {
             // SAFETY: `v` is a repr(C) POD header struct with no padding reads past its size.
             let sl = unsafe {
-                core::slice::from_raw_parts((v as *const T).cast::<u8>(), core::mem::size_of::<T>())
+                core::slice::from_raw_parts(
+                    core::ptr::from_ref(v).cast::<u8>(),
+                    core::mem::size_of::<T>(),
+                )
             };
             out.extend_from_slice(sl);
         }
@@ -361,10 +364,12 @@ fn dv_prepare_delta_impl(
 ) -> Result<*mut CDvAppend, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_dv_phase_visit(3) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dv_blk = unsafe { *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dv_nblocks = unsafe { *desc_u32_mut(d.cast_mut(), DESC_DV_NBLOCKS_OFF) };
+    let (dv_blk, dv_nblocks) = unsafe {
+        (
+            *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
+            *desc_u32_mut(d.cast_mut(), DESC_DV_NBLOCKS_OFF),
+        )
+    };
     if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
         return Ok(ptr::null_mut());
     }
@@ -387,11 +392,7 @@ fn dv_prepare_delta_impl(
     if is_v2 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            ptr::copy_nonoverlapping(
-                base.cast::<u8>().add(hsz),
-                (&mut cov as *mut CDvCoverage).cast::<u8>(),
-                csz,
-            );
+            ptr::copy_nonoverlapping(base.cast::<u8>().add(hsz), (&raw mut cov).cast::<u8>(), csz);
         }
         cov_bytes = (cov.nwords as usize) * 8;
         if (hsz + csz + cov_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
@@ -471,11 +472,7 @@ fn dv_prepare_delta_impl(
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        ptr::copy_nonoverlapping(
-            (&app_hdr as *const CDvAppend).cast::<u8>(),
-            app.cast::<u8>(),
-            hdr_off,
-        );
+        ptr::copy_nonoverlapping((&raw const app_hdr).cast::<u8>(), app.cast::<u8>(), hdr_off);
         let data = app.cast::<u8>().add(hdr_off);
         if cov_bytes > 0 {
             ptr::copy_nonoverlapping(dirty.as_ptr(), data, cov_bytes);

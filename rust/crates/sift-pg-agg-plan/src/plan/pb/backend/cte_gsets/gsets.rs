@@ -559,7 +559,7 @@ pub(crate) fn score_column(plan: Ptr, expr: Ptr, column: Ptr) -> Result<u64, Sif
             bool_ptr_u32_ptr,
             p2u(expr),
             read::relopt_relid(rl),
-            p2u((&mut mx as *mut bool).cast())
+            p2u((&raw mut mx).cast())
         )? != 0
         && !mx;
 

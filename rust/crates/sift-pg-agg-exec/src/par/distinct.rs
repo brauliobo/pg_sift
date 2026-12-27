@@ -247,9 +247,13 @@ pub unsafe fn dist_mm_offer(
     let s1 = unsafe { *s.add(1) };
     if s1 != 0 {
         // SAFETY: `s[0]` points to `(s1 - 1)` readable bytes; `p` covers `len`.
-        let cur = unsafe { slice::from_raw_parts((*s as usize) as *const u8, (s1 - 1) as usize) };
         // SAFETY: `p` covers `len`.
-        let cand = unsafe { slice::from_raw_parts(p, len as usize) };
+        let (cur, cand) = unsafe {
+            (
+                slice::from_raw_parts((*s as usize) as *const u8, (s1 - 1) as usize),
+                slice::from_raw_parts(p, len as usize),
+            )
+        };
         let c = cand.cmp(cur);
         let better = if is_max {
             c == core::cmp::Ordering::Greater
@@ -622,9 +626,8 @@ unsafe fn rows_in(
             continue;
         }
         // SAFETY: `b.val` and `kids` cover `i`.
-        let v = unsafe { *b.val.add(i) };
         // SAFETY: `kids` covers `i`.
-        let kid = unsafe { *kids.add(i) };
+        let (v, kid) = unsafe { (*b.val.add(i), *kids.add(i)) };
         // SAFETY: writes pair record.
         if !unsafe { put_du_pair(d, w, hs, i, v, kid, du64_pair_hash(v, kid), d.direct) } {
             return false;

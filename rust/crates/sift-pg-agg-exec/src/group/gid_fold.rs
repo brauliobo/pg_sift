@@ -278,18 +278,20 @@ pub unsafe fn gid_map_ptrs_raw(
     let mask = (ht_cap - 1) as u32;
     let mut ht_ptr_buf = [MaybeUninit::<*mut c_void>::uninit(); 2 * VEC_LEN];
     let mut ht_id_buf = [MaybeUninit::<u16>::uninit(); 2 * VEC_LEN];
-    // SAFETY: zero-initializes only `ht_cap` entries (<= 2 * VEC_LEN).
-    unsafe {
-        ptr::write_bytes(ht_ptr_buf.as_mut_ptr(), 0, ht_cap);
-    }
+    ht_ptr_buf[..ht_cap].fill(MaybeUninit::new(ptr::null_mut()));
     let ht_ptr = ht_ptr_buf.as_mut_ptr().cast::<*mut c_void>();
     let ht_id = ht_id_buf.as_mut_ptr().cast::<u16>();
     let mut ng = 0u32;
 
-    for k in 0..usize::from(n) {
-        // SAFETY: `ptrs` covers `n`; `h < ht_cap`; `ht_id[h]` is written whenever `ht_ptr[h]` becomes non-null.
+    let (pointers, rows) = unsafe {
+        use sift_pg_base::guard::opt_slice;
+        (
+            opt_slice(ptrs, usize::from(n)),
+            opt_slice(sel, usize::from(n)),
+        )
+    };
+    for (&p, &row) in pointers.iter().zip(rows) {
         unsafe {
-            let p = *ptrs.add(k);
             let mut h = ((((p as usize) >> 4) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
                 >> (64 - bits)) as u32;
             while !(*ht_ptr.add(h as usize)).is_null() && *ht_ptr.add(h as usize) != p {
@@ -303,7 +305,7 @@ pub unsafe fn gid_map_ptrs_raw(
                 ng += 1;
             }
             let bg = u32::from(*ht_id.add(h as usize));
-            let r = usize::from(*sel.add(k));
+            let r = usize::from(row);
             *gid_by_row.add(r) = bg;
             *all_cnt.add(bg as usize) += 1;
         }
@@ -319,12 +321,8 @@ pub unsafe fn gid_compact_sel(
     m1: *const u64,
     out: &mut [u16; VEC_LEN + SEL_SLACK],
 ) -> u16 {
-    if n > 0
-        // SAFETY: `sel` covers `n`.
-        && unsafe { *sel } == 0
-        // SAFETY: `sel` covers `n - 1`.
-        && unsafe { *sel.add(usize::from(n) - 1) } == n - 1
-    {
+    let rows = unsafe { sift_pg_base::guard::opt_slice(sel, usize::from(n)) };
+    if rows.first() == Some(&0) && rows.last() == Some(&(n - 1)) {
         // SAFETY: invokes SIMD bitmap kernels from `sift_aggk`.
         let to_sel = unsafe { crate::common::aggk().mask_to_sel16 };
         if !m0.is_null() && !m1.is_null() {
@@ -340,8 +338,7 @@ pub unsafe fn gid_compact_sel(
         return unsafe { to_sel(out.as_mut_ptr(), m, n) };
     }
     let mut nv = 0usize;
-    // SAFETY: `sel` covers the input range.
-    for &r in unsafe { sift_pg_base::guard::opt_slice(sel, usize::from(n)) } {
+    for &r in rows {
         let ru = usize::from(r);
         let ok0 = m0.is_null()
             // SAFETY: `m0` covers word `ru >> 6`.

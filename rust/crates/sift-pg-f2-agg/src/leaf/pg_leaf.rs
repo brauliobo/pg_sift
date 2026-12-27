@@ -124,9 +124,8 @@ pub const fn dvd_part_takes(d: &CSiftPartDesc) -> bool {
 #[inline]
 pub unsafe fn pdel_may_hit(px: *const c_void, ix: *const CSiftTidIndexEntry) -> bool {
     // SAFETY: caller guarantees valid `px` and `ix`.
-    let p = unsafe { &*px.cast::<CSiftPendDelIndexPrefix>() };
     // SAFETY: caller guarantees valid `ix`.
-    let e = unsafe { &*ix };
+    let (p, e) = unsafe { (&*px.cast::<CSiftPendDelIndexPrefix>(), &*ix) };
     e.tid_max >= p.tid_min && e.tid_min <= p.tid_max && (e.blk_bloom & p.blk_bloom) != 0
 }
 

@@ -45,7 +45,7 @@ impl FusedBucket {
         let old = core::mem::take(self);
         if !old.p.is_null() {
             // SAFETY: This bucket owns the allocation until it is released.
-            unsafe { sift_host_free(old.p.cast()) };
+            unsafe { sift_host_free(old.p) };
         }
         u64::from(old.cap) * size_of::<FusedSlot>() as u64
     }
@@ -165,7 +165,7 @@ unsafe fn grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> 
             return false;
         }
         if !f.scratch.is_null() {
-            sift_host_free(f.scratch.cast());
+            sift_host_free(f.scratch);
         }
         f.scratch = slots;
         f.scratch_cap = cap;
@@ -245,7 +245,7 @@ unsafe fn bucket_put(f: &mut CSiftFusedDistinct, mut entry: FusedSlot, h: u64) -
                     if b.n > 0 {
                         ptr::copy_nonoverlapping(b.p, new_p, b.n as usize);
                     }
-                    sift_host_free(b.p.cast());
+                    sift_host_free(b.p);
                 }
                 let add_bytes = (new_cap - u64::from(b.cap)) * (size_of::<FusedSlot>() as u64);
                 b.p = new_p;
@@ -306,7 +306,7 @@ unsafe fn convert_to_buckets(f: &mut CSiftFusedDistinct) -> bool {
                 bj.release();
             }
             // SAFETY: freeing `bk` on OOM rollback.
-            unsafe { sift_host_free(bk.cast()) };
+            unsafe { sift_host_free(bk) };
             return false;
         }
         bk_slice[i] = FusedBucket {
@@ -324,7 +324,7 @@ unsafe fn convert_to_buckets(f: &mut CSiftFusedDistinct) -> bool {
     }
     if !f.tab.is_null() {
         // SAFETY: `f.tab` was allocated via `sift_host_alloc`.
-        unsafe { sift_host_free(f.tab.cast()) };
+        unsafe { sift_host_free(f.tab) };
     }
     let old_count = f.count as u64;
     f.bk = bk;
@@ -358,7 +358,7 @@ unsafe fn table_grow(f: &mut CSiftFusedDistinct) -> bool {
     // SAFETY: `f.tab[..f.cap]` and `dst[..new_cap]` are valid disjoint slices; frees old `f.tab`.
     unsafe {
         fused_flat_rehash(opt_slice(f.tab, f.cap), opt_slice_mut(dst, new_cap));
-        sift_host_free(f.tab.cast());
+        sift_host_free(f.tab);
     }
     f.tab = dst;
     f.cap = new_cap;
@@ -523,7 +523,7 @@ pub unsafe extern "C" fn sift_fused_create_ex(
         .cast::<FusedSlot>();
     if tab.is_null() {
         // SAFETY: freeing freshly allocated `f`.
-        unsafe { sift_host_free(f.cast()) };
+        unsafe { sift_host_free(f) };
         return ptr::null_mut();
     }
     fd.cx = cx;
@@ -708,7 +708,7 @@ pub unsafe extern "C" fn sift_fused_iter_init_ex(
     if drain {
         if !fd.scratch.is_null() {
             // SAFETY: `fd.scratch` was allocated via `sift_host_alloc`.
-            unsafe { sift_host_free(fd.scratch.cast()) };
+            unsafe { sift_host_free(fd.scratch) };
             fd.scratch = ptr::null_mut();
             fd.scratch_cap = 0;
         }
@@ -832,7 +832,7 @@ pub unsafe extern "C" fn sift_fused_free(f: *mut CSiftFusedDistinct) {
             for b in opt_slice_mut(fd.bk, FUSED_BUCKETS) {
                 b.release();
             }
-            sift_host_free(fd.bk.cast());
+            sift_host_free(fd.bk);
             fd.bk = ptr::null_mut();
         }
         for p in [

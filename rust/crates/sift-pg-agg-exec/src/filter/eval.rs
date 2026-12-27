@@ -220,9 +220,13 @@ unsafe fn value_cmp(kind: u32, x: &CSiftPredValue, y: &CSiftPredValue) -> i32 {
                 return 0;
             }
             // SAFETY: `xs.bytes` has `xs.len` readable bytes.
-            let xb = unsafe { slice::from_raw_parts(xs.bytes, xs.len as usize) };
             // SAFETY: `ys.bytes` has `ys.len` readable bytes.
-            let yb = unsafe { slice::from_raw_parts(ys.bytes, ys.len as usize) };
+            let (xb, yb) = unsafe {
+                (
+                    slice::from_raw_parts(xs.bytes, xs.len as usize),
+                    slice::from_raw_parts(ys.bytes, ys.len as usize),
+                )
+            };
             match xb.cmp(yb) {
                 Ordering::Less => -1,
                 Ordering::Equal => 0,
@@ -383,9 +387,8 @@ pub unsafe extern "C" fn sift_in_set_has_row(
     r: u32,
 ) -> bool {
     // SAFETY: `set` is valid.
-    let s = unsafe { &*set };
     // SAFETY: `v` is valid.
-    let vec = unsafe { &*v };
+    let (s, vec) = unsafe { (&*set, &*v) };
     // SAFETY: reads row `r` value of `vec`.
     let val = unsafe { pred_value(vec, r as usize, s.kind) };
     // SAFETY: probes `s`.
@@ -732,9 +735,13 @@ pub unsafe extern "C" fn sift_clause_union_rows(
     out: *mut u64,
 ) {
     // SAFETY: `active` has `VEC_WORDS` readable `u64`s.
-    let act = unsafe { slice::from_raw_parts(active, VEC_WORDS) };
     // SAFETY: `out` has `VEC_WORDS` writable `u64`s.
-    let dst = unsafe { slice::from_raw_parts_mut(out, VEC_WORDS) };
+    let (act, dst) = unsafe {
+        (
+            slice::from_raw_parts(active, VEC_WORDS),
+            slice::from_raw_parts_mut(out, VEC_WORDS),
+        )
+    };
     if (gates & all_true) != 0 {
         dst.copy_from_slice(act);
         return;

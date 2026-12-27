@@ -71,9 +71,8 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
     // SAFETY: `arg` is `FoldCtx *`.
     let f = unsafe { &*arg.cast::<FoldCtx>() };
     // SAFETY: `f.sp` and `f.tab` are valid.
-    let sp = unsafe { &*f.sp };
     // SAFETY: `f.tab` is valid.
-    let c = unsafe { &mut *f.tab };
+    let (sp, c) = unsafe { (&*f.sp, &mut *f.tab) };
     if sp.strs == 0 && sp.float_sums == 0 && minmax_mask(sp) == 0 {
         let nk = sp.nk as usize;
         let nsum = sp.nsum as usize;
@@ -436,7 +435,7 @@ pub unsafe fn merge_worker_topk(
         sift_par_topk_merge(
             heap.as_ptr().cast(),
             nw,
-            (merge as *mut CSiftArena).cast(),
+            core::ptr::from_mut(merge).cast(),
             &mut sorted,
             &mut n,
         )
@@ -524,9 +523,8 @@ pub unsafe extern "C" fn sift_par_group_create(
         return ptr::null_mut();
     };
     // SAFETY: `boot_ptr` points to worker 0's boot arena.
-    let boot = unsafe { &mut *boot_ptr };
     // SAFETY: `g_ptr` and `hooks` are valid.
-    let g = unsafe { &mut *g_ptr };
+    let (boot, g) = unsafe { (&mut *boot_ptr, &mut *g_ptr) };
     g.sp = *sp;
     // SAFETY: `hooks` is valid.
     g.hooks = unsafe { *hooks };

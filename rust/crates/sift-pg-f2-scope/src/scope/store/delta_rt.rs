@@ -206,7 +206,7 @@ unsafe fn alloc_cache_blob(
     if !unsafe { sift_pg_cache_room(sz) } {
         return Ok(None);
     }
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     crate::check_status(unsafe { sift_pg_cache_create_cx(name, &mut cx, err) })?;
     let raw = unsafe { crate::f2::scope::store::common::host_alloc_in(cx, sz, true, err) };
     if raw.is_null() {
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
     if !unsafe { sift_pg_cache_room(sz) } {
         return SiftStatus::Ok;
     }
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let st =
         unsafe { sift_pg_cache_create_cx(c"sift cache scope live cube".as_ptr(), &mut cx, err) };
     if st != SiftStatus::Ok {
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
     copy_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let st = unsafe { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
         *hits_gran_out = ptr::null_mut();
         *nhits_out = 0;
     }
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) });
     let (p, s) = unsafe { (&*p_ptr.cast::<CScopeParts>(), &*s_ptr.cast::<CScopeSlot>()) };
     if unsafe { sift_pg_part_section(part, SEC_TID_HASH).is_null() }

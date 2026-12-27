@@ -336,8 +336,7 @@ pub(super) fn p1_summary_serialize_impl(
         Ok(())
     })();
     if let Err(e) = res {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(buf.data.cast()) };
+        unsafe { scope_free(buf.data) };
         return Err(e);
     }
     Ok((buf.data.cast(), buf.len as usize))

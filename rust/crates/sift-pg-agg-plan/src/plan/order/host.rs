@@ -214,7 +214,7 @@ pub unsafe fn sift_apc_rank_cxt_alloc(
     out: *mut *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     // SAFETY: delegates to `sift_host_alloc`.
     let st = unsafe { mcxt_alloc(cxt, bytes, false, &mut raw, err) };
     if st == SiftStatus::Ok {

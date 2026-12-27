@@ -121,7 +121,7 @@ pub unsafe fn tbl_rowlock_acquire_impl(
                         prev_mode: mode,
                         ..Default::default()
                     };
-                    let mut tag: *mut u8 = ptr::null_mut();
+                    let mut tag = ptr::null_mut();
                     let mut e = sift_rowlock_find_tagged(rows, si, &k, &mut tag);
                     let mut bail = false;
                     if !e.is_null()
@@ -652,7 +652,7 @@ pub unsafe fn sift_tbl_rowlock_clear_overflow(k: *const RowLockKey, mx: u32) {
     // SAFETY: locks stripe, clears overflow mxid, removes if idle.
     unsafe {
         let si = sift_r3_t1_stripe_of(k);
-        let mut tag: *mut u8 = ptr::null_mut();
+        let mut tag = ptr::null_mut();
         sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
         let e = sift_rowlock_find_tagged(rows, si, k, &mut tag);
         if !e.is_null() && (*e).overflow_mxid == mx {
@@ -744,7 +744,7 @@ pub unsafe extern "C" fn sift_rowlock_release_tier1(
     }
     if !at.is_null() {
         // SAFETY: frees palloc'd index array.
-        unsafe { sift_host_free(at.cast()) };
+        unsafe { sift_host_free(at) };
     }
     // SAFETY: checks spilled runs and consumes matching batches.
     unsafe {

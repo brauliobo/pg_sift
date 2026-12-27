@@ -327,8 +327,7 @@ struct F2AsHybridArg {
 }
 
 pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, b_p: *mut c_void) {
-    let a = unsafe { &mut *arg.cast::<F2AsHybridArg>() };
-    let b = unsafe { &*b_p.cast::<CF2Batch>() };
+    let (a, b) = unsafe { (&mut *arg.cast::<F2AsHybridArg>(), &*b_p.cast::<CF2Batch>()) };
     let mut hb = [0u8; 80]; // SiftHybridBatch == 80 bytes
     let hbp = hb.as_mut_ptr().cast::<c_void>();
     if a.table {

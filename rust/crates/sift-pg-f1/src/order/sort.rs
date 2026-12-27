@@ -183,9 +183,9 @@ pub(crate) unsafe fn colsort_begin_impl(
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
     let cur = unsafe { sift_r3_mcxt_current() };
 
-    let mut rcx: *mut HostMemCtx = ptr::null_mut();
+    let mut rcx = ptr::null_mut();
     let mut pg_ts: *mut c_void = ptr::null_mut();
-    let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |cx, eb| {
+    let cx = host_out(ptr::null_mut(), |cx, eb| {
         // SAFETY: creates child AllocSet under `cur`.
         unsafe { crate::abi::ws::allocset_create(cur, c"sift_col merge sort".as_ptr(), cx, eb) }
     })?;

@@ -312,11 +312,9 @@ pub unsafe extern "C" fn pgk_slot_row(
     // SAFETY: zeroes `r`.
     unsafe { ptr::write_bytes(r, 0, 1) };
     // SAFETY: `c` is valid.
-    let t = unsafe { &*c };
     // SAFETY: `sp` is valid.
-    let spec = unsafe { &*sp };
     // SAFETY: `r` is valid.
-    let row = unsafe { &mut *r };
+    let (t, spec, row) = unsafe { (&*c, &*sp, &mut *r) };
     if t.strm && ptr::eq(s, t.null_group.as_ptr()) {
         row.str_vals[0].len = SIFT_STR_NULL;
     } else if t.strm {
@@ -374,11 +372,9 @@ pub unsafe extern "C" fn pgk_add(
     h32: *const u32,
 ) -> bool {
     // SAFETY: `c` is valid.
-    let t = unsafe { &mut *c };
     // SAFETY: `sp` is valid.
-    let spec = unsafe { &*sp };
     // SAFETY: `r` is valid.
-    let row = unsafe { &*r };
+    let (t, spec, row) = unsafe { (&mut *c, &*sp, &*r) };
 
     let slot = if t.strm && row.str_vals[0].len == SIFT_STR_NULL {
         t.null_group.as_mut_ptr()

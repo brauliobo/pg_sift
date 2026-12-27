@@ -87,7 +87,7 @@ where
     }
 
     let f_ptr = (&raw mut f).cast::<c_void>();
-    let out: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+    let out = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
         // SAFETY: `sift_ile_tree_mutate` runs under `SIFT_HOST_TRY`; `f` stays live for the call.
         unsafe { sift_ile_tree_mutate(node, is_query, flags, tramp::<F>, f_ptr, out, eb) }
     })?;

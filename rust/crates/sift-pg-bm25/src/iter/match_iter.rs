@@ -106,29 +106,26 @@ pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter) {
     // SAFETY: caller provides valid `it` and `plan`.
     unsafe {
         let p = &*(*it).plan;
-        for s in 0..(p.nsegs as usize) {
-            seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+        for &segment in sift_pg_base::guard::opt_slice(p.seg, p.nsegs as usize) {
+            seg_sr_release(&raw mut (*segment).sr);
         }
     }
 }
 
 unsafe fn mask_or(
-    pages: *mut u64,
+    pages: &mut [u64; SIFT_PAGEMASK_WORDS],
     om: *mut [u64; SIFT_OFFMASK_WORDS],
     page: usize,
     mask: &[u64; SIFT_OFFMASK_WORDS],
 ) {
-    // SAFETY: `pages` and `om` cover `SIFT_SB_PAGES`.
-    unsafe {
-        let wd = page / 64;
-        let bit = 1u64 << (page & 63);
-        let dst = (*om.add(page)).as_mut_ptr();
-        if (*pages.add(wd) & bit) == 0 {
-            ptr::write_bytes(dst, 0, SIFT_OFFMASK_WORDS);
-            *pages.add(wd) |= bit;
-        }
-        for (k, &v) in mask.iter().enumerate() {
-            *dst.add(k) |= v;
+    let bit = 1u64 << (page & 63);
+    let (word, dst) = unsafe { (pages.get_unchecked_mut(page / 64), om.add(page)) };
+    if *word & bit == 0 {
+        unsafe { dst.write(*mask) };
+        *word |= bit;
+    } else {
+        for (slot, &bits) in unsafe { &mut *dst }.iter_mut().zip(mask) {
+            *slot |= bits;
         }
     }
 }
@@ -294,20 +291,20 @@ unsafe fn iter_merge(
                 }
                 if mask.iter().any(|&v| v != 0) {
                     if sure {
-                        mask_or(it.spages.as_mut_ptr(), it.som, page, &mask);
+                        mask_or(&mut it.spages, it.som, page, &mask);
                     } else {
                         if p.nphr > 0 && *p.segheap.add(s) {
                             it.heap[wd] |= 1u64 << (page & 63);
                         }
-                        mask_or(it.pages.as_mut_ptr(), it.om, page, &mask);
+                        mask_or(&mut it.pages, it.om, page, &mask);
                         if decided {
-                            mask_or(it.spages.as_mut_ptr(), it.som, page, &mask);
+                            mask_or(&mut it.spages, it.som, page, &mask);
                         }
                         if !it.aom.is_null() {
                             for k in 0..SIFT_OFFMASK_WORDS {
                                 mask[k] &= !unknown[k];
                             }
-                            mask_or(it.apages.as_mut_ptr(), it.aom, page, &mask);
+                            mask_or(&mut it.apages, it.aom, page, &mask);
                         }
                     }
                 }
@@ -420,7 +417,7 @@ pub(crate) unsafe fn iter_find_sb_rs(
                 let g = if r.is_null() {
                     ptr::null()
                 } else {
-                    let mut gp: *const SiftGrp = ptr::null();
+                    let mut gp = ptr::null();
                     status_ok(seg_cur_seek(r, it.next_sb, &raw mut gp, err))?;
                     gp
                 };
@@ -537,7 +534,7 @@ pub(crate) unsafe fn iter_begin_rs(
         status_ok(crate::eval::sift_rs_r3_plan_prefetch_blobs(plan, err))?;
         for s in 0..(p.nsegs as usize) {
             let ic = if !it.curs.is_null() {
-                let mut lpc: *mut c_void = ptr::null_mut();
+                let mut lpc = ptr::null_mut();
                 status_ok(pg_alloc(
                     cx,
                     (p.nleaves.max(1) as usize) * size_of::<*mut *mut c_void>(),
@@ -557,7 +554,7 @@ pub(crate) unsafe fn iter_begin_rs(
                 let scored =
                     seg_cursor_rs(p, s, p.score_root, ptr::null_mut(), ptr::null(), cx, err)?;
                 if !scored.is_null() {
-                    let mut an: *mut c_void = ptr::null_mut();
+                    let mut an = ptr::null_mut();
                     status_ok(eval_andnot_cursor(
                         ptr::null_mut(),
                         cx,
@@ -613,7 +610,7 @@ pub(crate) unsafe fn iter_next_rs(
                 {
                     if !g.is_null() && (*g).gid == sb {
                         let sg = if !it.sure.is_null() && !(*it.sure.add(s)).is_null() {
-                            let mut sgp: *const SiftGrp = ptr::null();
+                            let mut sgp = ptr::null();
                             status_ok(eval_cur_seek_eq(*it.sure.add(s), sb, &raw mut sgp, err))?;
                             sgp
                         } else {
@@ -644,7 +641,7 @@ pub(crate) unsafe fn iter_next_rs(
                     let wd = pg / 64;
                     let pbit = 1u64 << (pg & 63);
                     if (it.pages[wd] & pbit) == 0 {
-                        ptr::write_bytes((*it.om.add(pg)).as_mut_ptr(), 0, SIFT_OFFMASK_WORDS);
+                        it.om.add(pg).write([0; SIFT_OFFMASK_WORDS]);
                         it.pages[wd] |= pbit;
                     }
                     (*it.om.add(pg))[off / 64] |= 1u64 << (off & 63);

@@ -50,11 +50,15 @@ fn unit_parse_chunks(
     }
     dirend = (dirend + 7) & !7u64;
     // SAFETY: `v.chunk_off` and `v.chunk_len` each have `ncols` entries.
-    let coff = unsafe { slice::from_raw_parts(v.chunk_off, ncols) };
     // SAFETY: `v.chunk_len` has `ncols` entries.
-    let clen = unsafe { slice::from_raw_parts(v.chunk_len, ncols) };
     // SAFETY: `schema.cols` has `ncols` entries.
-    let cols = unsafe { slice::from_raw_parts(schema.cols, ncols) };
+    let (coff, clen, cols) = unsafe {
+        (
+            slice::from_raw_parts(v.chunk_off, ncols),
+            slice::from_raw_parts(v.chunk_len, ncols),
+            slice::from_raw_parts(schema.cols, ncols),
+        )
+    };
     for col in 0..ncols {
         if clen[col] == 0 {
             continue;
@@ -90,9 +94,8 @@ fn unit_parse_inner(
         return false;
     }
     // SAFETY: caller guarantees valid `schema` and `rec[0..avail]`.
-    let sr = unsafe { &*schema };
     // SAFETY: `rec` holds `avail` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(rec, avail as usize) };
+    let (sr, raw) = unsafe { (&*schema, slice::from_raw_parts(rec, avail as usize)) };
     if avail >= 24 {
         let mut head = [0u32; 6];
         for (i, h) in head.iter_mut().enumerate() {
@@ -207,9 +210,13 @@ fn unit_parse_inner(
     // SAFETY: `pos <= avail`.
     vr.sparse = unsafe { rec.add(pos as usize) };
     // SAFETY: `vr.rowstart` has `np + 1` entries.
-    let rs = unsafe { slice::from_raw_parts(vr.rowstart, (np as usize) + 1) };
     // SAFETY: `vr.maxoff` has `np` entries.
-    let mo = unsafe { slice::from_raw_parts(vr.maxoff, np as usize) };
+    let (rs, mo) = unsafe {
+        (
+            slice::from_raw_parts(vr.rowstart, (np as usize) + 1),
+            slice::from_raw_parts(vr.maxoff, np as usize),
+        )
+    };
     if rs[0] != 0 || rs[np as usize] != nrows {
         return false;
     }
@@ -632,11 +639,15 @@ pub unsafe fn sift_cunit_find_rows(
         return 0;
     }
     // SAFETY: caller guarantees valid `v`, `keys[0..n]`, `rows[0..n]`.
-    let vr = unsafe { &*v };
     // SAFETY: `keys` has `n` readable entries.
-    let ks = unsafe { slice::from_raw_parts(keys, n as usize) };
     // SAFETY: `rows` has `n` writable entries.
-    let rs = unsafe { slice::from_raw_parts_mut(rows, n as usize) };
+    let (vr, ks, rs) = unsafe {
+        (
+            &*v,
+            slice::from_raw_parts(keys, n as usize),
+            slice::from_raw_parts_mut(rows, n as usize),
+        )
+    };
     find_rows_plain(vr, sb, ks, rs, None)
 }
 
@@ -661,13 +672,17 @@ pub unsafe fn sift_rs_cunit_find_hits(
         return Ok(());
     }
     // SAFETY: caller guarantees valid `v`, `keys[0..n]`, `rows[0..n]`, `at[0..n]`.
-    let vr = unsafe { &*v };
     // SAFETY: `keys` has `n` readable entries.
-    let ks = unsafe { slice::from_raw_parts(keys, n as usize) };
     // SAFETY: `rows` has `n` writable entries.
-    let rs = unsafe { slice::from_raw_parts_mut(rows, n as usize) };
     // SAFETY: `at` has `n` writable entries.
-    let ats = unsafe { slice::from_raw_parts_mut(at, n as usize) };
+    let (vr, ks, rs, ats) = unsafe {
+        (
+            &*v,
+            slice::from_raw_parts(keys, n as usize),
+            slice::from_raw_parts_mut(rows, n as usize),
+            slice::from_raw_parts_mut(at, n as usize),
+        )
+    };
     let found = if vr.keyed {
         // SAFETY: `v` is valid.
         unsafe { find_keyed_inner(v.cast_mut(), ks, rs, ats)? }
@@ -715,11 +730,15 @@ pub unsafe fn sift_rs_cunit_row_keys(
             return Ok(());
         }
         // SAFETY: caller guarantees valid `v`, `ords[0..n]`, `out[0..n]`.
-        let vr = unsafe { &*v };
         // SAFETY: `ords` has `n` readable entries.
-        let oslice = unsafe { slice::from_raw_parts(ords, n as usize) };
         // SAFETY: `out` has `n` writable entries.
-        let dst = unsafe { slice::from_raw_parts_mut(out, n as usize) };
+        let (vr, oslice, dst) = unsafe {
+            (
+                &*v,
+                slice::from_raw_parts(ords, n as usize),
+                slice::from_raw_parts_mut(out, n as usize),
+            )
+        };
         if vr.keyed {
             // SAFETY: `v` is valid.
             unsafe { keyed_load_inner(v.cast_mut())? };
@@ -780,9 +799,12 @@ pub unsafe fn sift_rs_cunit_row_keys(
             }
             let sl = page_sparse_len_inner(vr, p);
             // SAFETY: `p + 1 <= vr.npages`.
-            let r0 = unsafe { *vr.rowstart.add(p as usize) };
-            // SAFETY: `p + 1 <= vr.npages`.
-            let r1 = unsafe { *vr.rowstart.add(p as usize + 1) };
+            let (r0, r1) = unsafe {
+                (
+                    *vr.rowstart.add(p as usize),
+                    *vr.rowstart.add(p as usize + 1),
+                )
+            };
             if oslice[k] < r1 {
                 let blk =
                     u64::from(sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize])) << 16;

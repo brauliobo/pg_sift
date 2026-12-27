@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
     cmp: Option<super::bsort::SiftBsRawCmp>,
     cmp_arg: *mut c_void,
 ) -> *mut CSiftBlockSort {
-    let mut out: *mut CSiftBlockSort = ptr::null_mut();
+    let mut out = ptr::null_mut();
     // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
     bound: i64,
     random_access: bool,
 ) -> *mut CSiftBlockSort {
-    let mut out: *mut CSiftBlockSort = ptr::null_mut();
+    let mut out = ptr::null_mut();
     // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {

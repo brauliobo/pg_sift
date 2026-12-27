@@ -154,7 +154,7 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
         // SAFETY: `s` is a valid C string returned by `numeric_out`.
         let ok = unsafe { sift_rs_tb_parse_year_numeric(s, &mut y, &mut frac) };
         // SAFETY: `s` was palloc'd by `numeric_out`.
-        unsafe { sift_host_free(s.cast()) };
+        unsafe { sift_host_free(s) };
         return Ok(ok.then_some((y, frac)));
     }
     Ok(None)
@@ -195,7 +195,7 @@ pub fn tb_extract_year_init(
     };
     let is_yr = pg_str_eq_ci(uname, "year") || pg_str_eq_ci(uname, "years");
     // SAFETY: `uname` was palloc'd by `TextDatumGetCString`.
-    unsafe { sift_host_free(uname.cast()) };
+    unsafe { sift_host_free(uname) };
     if !is_yr {
         return Ok(None);
     }
@@ -344,7 +344,7 @@ pub fn tb_peel_trunc(
     // SAFETY: `us` is a valid C string.
     let ok = unsafe { sift_rs_tb_trunc_unit(us, &mut month, &mut day, &mut time, &mut margin_lo) };
     // SAFETY: `us` was palloc'd.
-    unsafe { sift_host_free(us.cast()) };
+    unsafe { sift_host_free(us) };
     if !ok {
         return Ok(None);
     }

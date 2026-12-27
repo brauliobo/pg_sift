@@ -21,7 +21,6 @@ use sift_shm::RelFileLocator;
 
 use crate::cd::api_io::CSiftColDeltaDiskReader;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
-use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry;
 use crate::cd::watch::{
     CSiftColDeltaWatchRead, sift_col_delta_watch_release, sift_rs_col_delta_watch_matches_fields,
     sift_rs_col_delta_watch_set, sift_rs_walk_reverse_run, sift_rs_watch_read_run,
@@ -135,8 +134,7 @@ unsafe fn page_used(page: *const u8) -> u16 {
 
 #[inline]
 unsafe fn stamp_of_page(page: *const u8, blk: u32) -> CPageStamp {
-    let lsn_hi = unsafe { *page.cast::<u32>() };
-    let lsn_lo = unsafe { *page.add(4).cast::<u32>() };
+    let (lsn_hi, lsn_lo) = unsafe { (*page.cast::<u32>(), *page.add(4).cast::<u32>()) };
     let lsn = (u64::from(lsn_hi) << 32) | u64::from(lsn_lo);
     let pd_special = unsafe { *page.add(16).cast::<u16>() } as usize;
     let opaque = unsafe { &*page.add(pd_special).cast::<SiftPageOpaquePrefix>() };
@@ -685,9 +683,9 @@ pub unsafe fn cc_pd_load_try(
             for tr in 1..=4 {
                 crate::pg_leaf::check_interrupts()?;
                 let mut n: c_int = 0;
-                let mut pgs: *mut u32 = ptr::null_mut();
+                let mut pgs = ptr::null_mut();
                 let mut np: c_int = 0;
-                let mut recs: *mut CPendDelRec = ptr::null_mut();
+                let mut recs = ptr::null_mut();
                 unsafe {
                     sift_r3_pend_del_read_chain(
                         rel,
@@ -776,9 +774,13 @@ pub unsafe fn cc_cd_watch_matches(
     entry: *const c_void,
     tv: *const c_void,
 ) -> bool {
-    let l = unsafe { &*log.cast::<ColDeltaLogRs>() };
-    let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-    let t = unsafe { &*tv.cast::<CSiftPartTailView>() };
+    let (l, e, t) = unsafe {
+        (
+            &*log.cast::<ColDeltaLogRs>(),
+            &*entry.cast::<CSiftPartitionEntry>(),
+            &*tv.cast::<CSiftPartTailView>(),
+        )
+    };
     let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&t.col_delta).cast()) };
     let m = unsafe {
         sift_rs_col_delta_watch_matches_fields(
@@ -814,7 +816,7 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(
     };
     let end = unsafe { p_bytes.add(SIFT_PAGE_HDR_SIZE + used) };
     let mut recs: CSiftColDeltaRecs = unsafe { zeroed() };
-    let mut rec_ptr: *const u8 = ptr::null();
+    let mut rec_ptr = ptr::null();
     let mut h: CSiftColDeltaEntryHdr = unsafe { zeroed() };
     unsafe { sift_col_delta_recs_init_hdrs(&mut recs, start, end) };
     if l.ix_rs.is_null() {
@@ -846,9 +848,13 @@ pub unsafe fn cc_cd_follow_try(
     log: *mut c_void,
     ext_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let l = unsafe { &mut *log.cast::<ColDeltaLogRs>() };
-    let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-    let t = unsafe { &*tv.cast::<CSiftPartTailView>() };
+    let (l, e, t) = unsafe {
+        (
+            &mut *log.cast::<ColDeltaLogRs>(),
+            &*entry.cast::<CSiftPartitionEntry>(),
+            &*tv.cast::<CSiftPartTailView>(),
+        )
+    };
     let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&t.col_delta).cast()) };
     let mut dr = CSiftColDeltaDiskReader {
         rel,

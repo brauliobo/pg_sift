@@ -415,7 +415,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
         return Ok(());
     }
 
-    let mut c_entry: *mut c_void = ptr::null_mut();
+    let mut c_entry = ptr::null_mut();
     unsafe { gc_g_adopt_and_attach_try(&raw_key, gb, &mut c_entry) }?;
 
     let displaced = GC.with(|c| {

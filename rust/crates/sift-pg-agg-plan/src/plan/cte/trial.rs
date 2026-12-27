@@ -260,9 +260,13 @@ pub unsafe extern "C" fn sift_rs_cte_copy_cap(
     let mut limit = (cap / copies.max(1)).max(1);
     if !body_copies.is_null() && !body_expanded.is_null() && n_body > 0 {
         // SAFETY: caller guarantees `body_copies` and `body_expanded` have `n_body` elements.
-        let bc = unsafe { slice::from_raw_parts(body_copies, n_body as usize) };
         // SAFETY: caller guarantees `body_expanded` has `n_body` elements.
-        let be = unsafe { slice::from_raw_parts(body_expanded, n_body as usize) };
+        let (bc, be) = unsafe {
+            (
+                slice::from_raw_parts(body_copies, n_body as usize),
+                slice::from_raw_parts(body_expanded, n_body as usize),
+            )
+        };
         for (&c, &exp) in bc.iter().zip(be.iter()) {
             if c > 0 {
                 let bound = 1 + (max_copies - exp) / c;

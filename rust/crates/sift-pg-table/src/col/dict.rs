@@ -148,7 +148,7 @@ unsafe fn cdict_ready(d: &mut SiftCDictC) {
             }
         }
         // SAFETY: `old` was allocated via host allocator.
-        unsafe { host_free(old.cast()) };
+        unsafe { host_free(old) };
     } else {
         for c in 0..d.n {
             // SAFETY: `c < d.n`.
@@ -215,11 +215,9 @@ pub unsafe fn cdict_release(d: *mut SiftCDictC) {
     let dr = unsafe { &mut *d };
     // SAFETY: pointers were allocated via host allocator.
     unsafe {
-        host_free(dr.slots.cast());
-        host_free(dr.sorted.cast());
+        host_free(core::mem::take(&mut dr.slots));
+        host_free(core::mem::take(&mut dr.sorted));
     }
-    dr.slots = ptr::null_mut();
-    dr.sorted = ptr::null_mut();
     dr.nslots = 0;
     dr.finds = 0;
     dr.tests = 0;
@@ -332,7 +330,7 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
     }
     if !dr.sorted.is_null() {
         // SAFETY: `dr.sorted` was allocated via host allocator.
-        unsafe { host_free(dr.sorted.cast()) };
+        unsafe { host_free(dr.sorted) };
         dr.sorted = ptr::null_mut();
     }
     if !slice.is_empty() {
@@ -403,7 +401,7 @@ pub unsafe extern "C" fn sift_cdict_plain_begin(mcxt: *mut HostMemCtx, n: u32) -
     // SAFETY: `d_ptr` was just allocated.
     let d = unsafe { &mut *d_ptr };
     // SAFETY: `d.off` was allocated by `sift_cdict_create`.
-    unsafe { host_free(d.off.cast()) };
+    unsafe { host_free(d.off) };
     d.n = n;
     d.cap = n.max(DICT_MINCAP);
     // SAFETY: allocates `(d.cap + 1) * 4` bytes in `mcxt`.
@@ -424,16 +422,15 @@ pub unsafe extern "C" fn sift_cdict_plain_bytes(
     // SAFETY: caller guarantees valid `d` with `d.off` populated.
     let dr = unsafe { &mut *d };
     // SAFETY: `d.off` has `d.n + 1` entries.
-    let o0 = unsafe { *dr.off };
     // SAFETY: `d.n` is valid index in `d.off`.
-    let on = unsafe { *dr.off.add(dr.n as usize) };
+    let (o0, on) = unsafe { (*dr.off, *dr.off.add(dr.n as usize)) };
     if o0 != 0 || u64::from(on) > room {
         return false;
     }
     dr.nbytes = on as usize;
     dr.bytescap = dr.nbytes.max(256);
     // SAFETY: `dr.bytes` was allocated by `sift_cdict_create`.
-    unsafe { host_free(dr.bytes.cast()) };
+    unsafe { host_free(dr.bytes) };
     // SAFETY: allocates `dr.bytescap` bytes in `mcxt`.
     dr.bytes = unsafe { host_alloc(mcxt, dr.bytescap, 1, false) }.cast::<u8>();
     !dr.bytes.is_null()

@@ -788,9 +788,13 @@ pub unsafe extern "C" fn sift_scope_router_intersect(
         return ptr::null();
     }
     // SAFETY: allocated arrays have lengths `nwords` and `nruns`.
-    let dst_words = unsafe { slice::from_raw_parts_mut(want_ptr, nwords) };
     // SAFETY: `parts_ptr` holds `nparts_alloc >= nruns` entries.
-    let dst_parts = unsafe { slice::from_raw_parts_mut(parts_ptr, nruns) };
+    let (dst_words, dst_parts) = unsafe {
+        (
+            slice::from_raw_parts_mut(want_ptr, nwords),
+            slice::from_raw_parts_mut(parts_ptr, nruns),
+        )
+    };
     let mut kept = 0u64;
     let _ = intersect_pass(
         (ar.mask.n, wa),

@@ -238,9 +238,13 @@ fn zone_tree(
     let kids_ptr = unsafe { host_alloc(cxt, nk * size_of::<SiftColPruneC>(), 8, true) }
         .cast::<SiftColPruneC>();
     // SAFETY: `z.kids` holds `nk` entries; `kids_ptr` holds `nk` writable entries.
-    let src_kids = unsafe { slice::from_raw_parts(z.kids, nk) };
     // SAFETY: `kids_ptr` holds `nk` writable entries.
-    let dst_kids = unsafe { slice::from_raw_parts_mut(kids_ptr, nk) };
+    let (src_kids, dst_kids) = unsafe {
+        (
+            slice::from_raw_parts(z.kids, nk),
+            slice::from_raw_parts_mut(kids_ptr, nk),
+        )
+    };
     for sk in src_kids {
         let mut child = SiftColPruneC::default();
         match zone_tree(cxt, col, absent, sk, &mut child) {

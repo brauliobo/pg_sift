@@ -61,7 +61,7 @@ unsafe fn merge_mostly_dead(
             *out = false;
             return SiftStatus::Ok;
         }
-        let mut segcx: *mut c_void = ptr::null_mut();
+        let mut segcx = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
             pg_mcxt_current(),
             c"sift merge dead check".as_ptr(),
@@ -69,7 +69,7 @@ unsafe fn merge_mostly_dead(
             &mut segcx,
             eb,
         ));
-        let mut seg: *mut CSiftSegment = ptr::null_mut();
+        let mut seg = ptr::null_mut();
         let st2 = sift_rs_r3_seg_open(index, e, segcx, false, &mut seg, eb);
         let st3 = if st2 == SiftStatus::Ok {
             let mut live: u64 = 0;
@@ -113,7 +113,7 @@ unsafe fn merge_immutables(
         let segs = pg_dir_segs(snap, &mut nsegs);
         pg_merge_phase(0);
         let bytes = (nsegs.max(1) as usize) * size_of::<*const SiftSegEntry>();
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         crate::try_status!(pg_alloc(
             pg_mcxt_current(),
             bytes,
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
             st1
         } else {
             let st2 = merge_pick_dead_inner(index, pol, qp, sel, &mut picked, &mut eb);
-            pg_pfree((*qp).order.cast());
+            pg_pfree((*qp).order);
             st2
         }
     };
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_merge_pick(
             }
         }
         if (*pol).queue.is_null() && !(*q).order.is_null() {
-            pg_pfree((*q).order.cast());
+            pg_pfree((*q).order);
         }
         st
     };

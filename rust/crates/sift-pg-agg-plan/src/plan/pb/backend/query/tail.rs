@@ -182,7 +182,7 @@ pub fn path_info(p0: *mut c_void) -> PathInfo {
     );
     // Note: `pt` is a NodeTag enum value; decode via node_tags on a dummy Node { type: pt }? No — map_pb_tag on stack NodeTag!
     let fake_tag: u32 = pt as u32;
-    let mapped = map_pb_tag((&fake_tag as *const u32).cast());
+    let mapped = map_pb_tag((&raw const fake_tag).cast());
     PathInfo {
         parent: u2p(par),
         params: u2p(pi),

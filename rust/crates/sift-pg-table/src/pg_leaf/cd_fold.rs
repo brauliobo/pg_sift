@@ -440,7 +440,7 @@ pub unsafe fn cd_fo_apply_gran(
                     sift_tbl_blob_release_ref(rel, old, oldlen, (&raw mut wide).cast());
                     sift_ext_vec_drain(&mut wide, rel_ext.cast(), nrel);
                     if !wide.ext.is_null() {
-                        sift_host_free(wide.ext.cast());
+                        sift_host_free(wide.ext);
                     }
                 }
             }

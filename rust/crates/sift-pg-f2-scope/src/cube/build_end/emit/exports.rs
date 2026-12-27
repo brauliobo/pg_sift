@@ -18,7 +18,7 @@ pub unsafe fn sift_rs_f2a_sbld_emit(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { crate::f2::cube::palloc_in(v.run_cx, size_of::<SiftScopePoolC>(), true) }
             .cast::<SiftScopePoolC>();
-    let mut st: *mut SiftEmitStreamState = ptr::null_mut();
+    let mut st = ptr::null_mut();
     let mut em_pool_inited = false;
     // SAFETY: runs full streaming emit; aborts cleanly on any error.
     let status =

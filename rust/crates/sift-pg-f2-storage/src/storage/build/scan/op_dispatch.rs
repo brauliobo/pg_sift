@@ -605,8 +605,7 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     let ios_p = &raw mut ios;
     let reqs_p = reqs.as_ptr();
     let rel = a.rel;
-    let pgen = unsafe { (*a.part).hdr.part_gen };
-    let pid = unsafe { (*a.part).hdr.part_id };
+    let (pgen, pid) = unsafe { ((*a.part).hdr.part_gen, (*a.part).hdr.part_id) };
     unsafe {
         pg_try(move || {
             crate::f2::manifest::rt_io_meta::sift_ios_begin_reqs(

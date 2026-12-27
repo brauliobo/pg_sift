@@ -205,10 +205,10 @@ pub(crate) fn sql_test_posblk(
         }
         unsafe {
             if !blk.data.is_null() {
-                pg_pfree(blk.data.cast());
+                pg_pfree(blk.data);
             }
             if !back.data.is_null() {
-                pg_pfree(back.data.cast());
+                pg_pfree(back.data);
             }
         }
         host_status!(pg_check_interrupts)?;
@@ -406,8 +406,7 @@ unsafe extern "C" fn bridge_vis_cb(
     _want_doc: bool,
     _doc: *mut *mut c_void,
 ) -> bool {
-    let keys = unsafe { &*arg.cast::<Vec<u64>>() };
-    let t = unsafe { *tid };
+    let (keys, t) = unsafe { (&*arg.cast::<Vec<u64>>(), *tid) };
     let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
     let key = (u64::from(blk) << 16) | u64::from(t.ip_posid);
     keys.binary_search(&key).is_ok()

@@ -119,7 +119,7 @@ pub(super) unsafe fn rc_index_info(
     index: *mut HostRel,
 ) -> Result<(u32, u32, c_int, u32), SiftError> {
     let meta = unsafe { rel_meta_info(index)? };
-    let mut r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index.cast());
+    let mut r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index);
     unsafe { r_df.try_call()? };
     let ph = unsafe { relops_pagg_hash_rs(index)? };
     Ok((meta.oid, meta.relnum, r_df.i32s_2, ph))
@@ -230,7 +230,7 @@ pub(super) unsafe fn rc_fold_begin_ctx(
     init_limit: c_int,
 ) -> Result<RcFoldCtx, SiftError> {
     let cx = unsafe { mcxt_create(ptr::null_mut(), c"sift_col leaf statistics", true)? };
-    let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast(), p1: cx.cast(), b0: true);
+    let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: cx, b0: true);
     if let Err(e) = unsafe { r_rel.try_call() } {
         unsafe { mcxt_delete(cx) };
         return Err(e);
@@ -418,7 +418,7 @@ pub(crate) fn leaf_cache_entry(
 
     unsafe { crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1) };
     let (own, sdir, dirver, segs0, n0, segs1, n1) = if snap.is_null() {
-        let mut r_f = pg_leaf!(RootDirectory; i32s_0: 2, p0: index.cast());
+        let mut r_f = pg_leaf!(RootDirectory; i32s_0: 2, p0: index);
         unsafe { r_f.try_call()? };
         (
             r_f.p1,

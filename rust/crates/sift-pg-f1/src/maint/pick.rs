@@ -111,9 +111,13 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_share_superblock(
     // SAFETY: `a` and `b` are valid non-null pointers.
     let (ar, br) = unsafe { (&*a, &*b) };
     // SAFETY: `ar.r` and `br.r` cover `ar.n` and `br.n` elements when non-null.
-    let sa = unsafe { crate::guard::opt_slice(ar.r, ar.n as usize) };
     // SAFETY: `br.r` covers `br.n` elements when non-null.
-    let sb = unsafe { crate::guard::opt_slice(br.r, br.n as usize) };
+    let (sa, sb) = unsafe {
+        (
+            crate::guard::opt_slice(ar.r, ar.n as usize),
+            crate::guard::opt_slice(br.r, br.n as usize),
+        )
+    };
     let va: Vec<(u32, u32)> = sa.iter().map(|s| (s.lo, s.hi)).collect();
     let vb: Vec<(u32, u32)> = sb.iter().map(|s| (s.lo, s.hi)).collect();
     share_superblock(&va, &vb, allowed.max(0) as u64)

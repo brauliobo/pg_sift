@@ -326,7 +326,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
     }
     // SAFETY: records phase visit.
     unsafe { crate::f2::cube::abi::sift_f2a_phase_visit_pcontrib(14) };
-    let mut blob_sec: *const c_void = ptr::null();
+    let mut blob_sec = ptr::null();
     let mut dir_off = 0u64;
     let mut is_v3 = false;
     let mut lo = 0u32;
@@ -410,7 +410,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
             buf_data = si.data;
             if !st.is_ok() {
                 // SAFETY: frees temporary buffer.
-                unsafe { pfree(buf_data.cast::<c_void>()) };
+                unsafe { pfree(buf_data) };
                 return Err(st);
             }
             if ok {
@@ -420,7 +420,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                 };
                 if !st.is_ok() {
                     // SAFETY: frees temporary buffer.
-                    unsafe { pfree(buf_data.cast::<c_void>()) };
+                    unsafe { pfree(buf_data) };
                     return Err(st);
                 }
                 // SAFETY: folds encoded L2 blob.
@@ -439,11 +439,11 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                     )
                 };
                 // SAFETY: frees temporary buffer.
-                unsafe { pfree(buf_data.cast::<c_void>()) };
+                unsafe { pfree(buf_data) };
                 ok = fres?;
             } else {
                 // SAFETY: frees temporary buffer.
-                unsafe { pfree(buf_data.cast::<c_void>()) };
+                unsafe { pfree(buf_data) };
             }
             if ok && has_time {
                 // SAFETY: folds cold L1 days.
@@ -534,7 +534,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
             };
             if !owned.is_null() {
                 // SAFETY: frees view buffer.
-                unsafe { pfree(owned.cast::<c_void>()) };
+                unsafe { pfree(owned) };
             }
             if !fres? {
                 return Ok(false);

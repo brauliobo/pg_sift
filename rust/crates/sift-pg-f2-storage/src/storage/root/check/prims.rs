@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
                 )
             })
         } else {
-            let mut p: *const c_char = ptr::null();
+            let mut p = ptr::null();
             let mut valid = false;
             let st = sift_pg_base::guard::run_ffi(err, || {
                 crate::f2::storage::granule::codes::sift_rs_granule_point_str(

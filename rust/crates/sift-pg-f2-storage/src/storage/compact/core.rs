@@ -270,9 +270,13 @@ pub unsafe fn sift_compact_merge_begin(
     }
     if cnt > 0 && !at.is_null() {
         // SAFETY: `at` holds `cnt` valid pointers; `bound` holds `alloc_n >= cnt` entries.
-        let at_s = unsafe { slice::from_raw_parts(at, cnt) };
         // SAFETY: `bound` is valid for `cnt` writable entries.
-        let bound_s = unsafe { slice::from_raw_parts_mut(bound, cnt) };
+        let (at_s, bound_s) = unsafe {
+            (
+                slice::from_raw_parts(at, cnt),
+                slice::from_raw_parts_mut(bound, cnt),
+            )
+        };
         for i in 0..cnt {
             // SAFETY: caller guarantees `at[i]` points to a valid `SiftPartDesc`.
             bound_s[i] = unsafe { (*at_s[i]).key_lo };
@@ -302,9 +306,13 @@ pub unsafe fn sift_compact_merge_next(m: *const SiftCompactMerge) -> c_int {
         return -1;
     }
     // SAFETY: `done` and `bound` hold `cnt` elements.
-    let done = unsafe { slice::from_raw_parts(mr.done, cnt) };
     // SAFETY: `bound` holds `cnt` elements.
-    let bound = unsafe { slice::from_raw_parts(mr.bound, cnt) };
+    let (done, bound) = unsafe {
+        (
+            slice::from_raw_parts(mr.done, cnt),
+            slice::from_raw_parts(mr.bound, cnt),
+        )
+    };
     let mut least: Option<usize> = None;
     for i in 0..cnt {
         if done[i] {
@@ -336,9 +344,13 @@ pub(crate) unsafe fn sift_compact_merge_read(
         return;
     }
     // SAFETY: `i < mr.n` and `rbr.keys` holds `rbr.n` keys.
-    let b = unsafe { &mut *mr.bound.add(i as usize) };
     // SAFETY: `rbr.keys` holds `rbr.n` readable keys.
-    let keys = unsafe { slice::from_raw_parts(rbr.keys, rbr.n as usize) };
+    let (b, keys) = unsafe {
+        (
+            &mut *mr.bound.add(i as usize),
+            slice::from_raw_parts(rbr.keys, rbr.n as usize),
+        )
+    };
     for k in keys {
         if *k > *b {
             *b = *k;
@@ -365,9 +377,13 @@ pub(crate) unsafe fn sift_compact_merge_under(
         return false;
     }
     // SAFETY: `0 <= next < mr.n`.
-    let b = unsafe { &*mr.bound.add(next as usize) };
     // SAFETY: `rbr.keys` holds `rbr.n` keys.
-    let keys = unsafe { slice::from_raw_parts(rbr.keys, rbr.n as usize) };
+    let (b, keys) = unsafe {
+        (
+            &*mr.bound.add(next as usize),
+            slice::from_raw_parts(rbr.keys, rbr.n as usize),
+        )
+    };
     keys.iter().any(|k| *k > *b)
 }
 
@@ -384,9 +400,13 @@ pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -
     }
     if cnt > 0 && !at.is_null() {
         // SAFETY: `at` holds `cnt` valid pointers; `out` holds `alloc_n >= cnt` ints.
-        let at_s = unsafe { slice::from_raw_parts(at, cnt) };
         // SAFETY: `out` is valid for `cnt` writable ints.
-        let ord = unsafe { slice::from_raw_parts_mut(out, cnt) };
+        let (at_s, ord) = unsafe {
+            (
+                slice::from_raw_parts(at, cnt),
+                slice::from_raw_parts_mut(out, cnt),
+            )
+        };
         for (i, slot) in ord.iter_mut().enumerate() {
             *slot = i as c_int;
         }
@@ -503,9 +523,13 @@ pub unsafe fn sift_compact_group_l0(
         return true;
     }
     // SAFETY: `gr.gens` holds `gn` elements and `parts` holds `pn` elements.
-    let gens = unsafe { slice::from_raw_parts(gr.gens, gn) };
     // SAFETY: `parts` holds `pn` elements.
-    let parts_s = unsafe { slice::from_raw_parts(parts, pn) };
+    let (gens, parts_s) = unsafe {
+        (
+            slice::from_raw_parts(gr.gens, gn),
+            slice::from_raw_parts(parts, pn),
+        )
+    };
     for &g in gens {
         for p in parts_s {
             if p.part_gen == g

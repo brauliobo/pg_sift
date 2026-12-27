@@ -244,7 +244,7 @@ pub unsafe fn sift_transform_has_preagg(rel: *mut HostRel) -> bool {
             }
         }
         if !oids_p.is_null() {
-            crate::c_host::sift_host_free(oids_p.cast());
+            crate::c_host::sift_host_free(oids_p);
         }
         found
     }
@@ -296,7 +296,7 @@ pub unsafe fn sift_transform_preagg_caps(
             crate::f2::storage::store::types::sift_store_close_rel(idx.cast(), true);
         }
         if !oids_p.is_null() {
-            crate::c_host::sift_host_free(oids_p.cast());
+            crate::c_host::sift_host_free(oids_p);
         }
         if is_index {
             crate::f2::storage::store::types::sift_store_close_table(heap.cast());
@@ -507,7 +507,7 @@ unsafe fn l0_bytes_rs(rel: *mut sift_abi::HostRel, e: *const CSiftPartitionEntry
         }
     }
     if !parts.is_null() {
-        unsafe { crate::c_host::sift_host_free(parts.cast()) };
+        unsafe { crate::c_host::sift_host_free(parts) };
     }
     bytes
 }

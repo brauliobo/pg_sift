@@ -267,7 +267,7 @@ pub fn exc_payload_one(
     // SAFETY: zero-initialized `SiftExcReader` (128 bytes).
     let mut er: CExcReader = unsafe { core::mem::zeroed() };
     let mut len = 0u32;
-    let mut p: *const c_char = ptr::null();
+    let mut p = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     let st =
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -472,7 +472,7 @@ pub unsafe fn sift_rs_granule_visit_wide(
             for r in r0..r1 {
                 if tag[r as usize] == SIFT_COLTAG_WIDE_BLOB {
                     let mut plen = 0u32;
-                    let mut pay: *const c_char = ptr::null();
+                    let mut pay = ptr::null();
                     // SAFETY: reads wide-blob exception payload for `(c, r)`.
                     unsafe {
                         sift_rs_granule_exc_payload_in(v, c, r, er_ref, &mut plen, &mut pay)

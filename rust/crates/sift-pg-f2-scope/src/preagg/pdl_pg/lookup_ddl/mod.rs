@@ -75,8 +75,8 @@ pub(crate) fn list_lookup_parse_rs(
     unnest: *const c_char,
 ) -> Result<*mut c_void, SiftError> {
     let d = palloc_pg(size_of::<CListLookupDecl>(), true)?.cast::<CListLookupDecl>();
-    let mut where_tail: *mut c_char = ptr::null_mut();
-    let mut expected: *const c_char = ptr::null();
+    let mut where_tail = ptr::null_mut();
+    let mut expected = ptr::null();
     let mut rc = 0i32;
     unsafe {
         crate::host::sift_rs_lookup_decl_parse(

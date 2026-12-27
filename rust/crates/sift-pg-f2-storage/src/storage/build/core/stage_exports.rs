@@ -331,7 +331,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
                 Ok(())
             })();
             if !dh.slots.is_null() {
-                scope_free(dh.slots.cast());
+                scope_free(dh.slots);
             }
             flush_res
         })();
@@ -349,12 +349,12 @@ pub unsafe fn sift_r3_f2_stage_scan_done(
         crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(2);
         let st = &mut *st_ptr;
         if !st.perm.is_null() {
-            scope_free(st.perm.cast());
+            scope_free(st.perm);
             st.perm = ptr::null_mut();
             st.perm_cap = 0;
         }
         if !st.slice_buf.data.is_null() {
-            scope_free(st.slice_buf.data.cast());
+            scope_free(st.slice_buf.data);
             st.slice_buf = CStringInfoData {
                 data: ptr::null_mut(),
                 len: 0,
@@ -364,7 +364,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(
             };
         }
         if !st.dels_tmp.is_null() {
-            scope_free(st.dels_tmp.cast());
+            scope_free(st.dels_tmp);
             st.dels_tmp = ptr::null_mut();
             st.dels_cap = 0;
         }

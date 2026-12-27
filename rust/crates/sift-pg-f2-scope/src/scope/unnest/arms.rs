@@ -22,7 +22,6 @@ use crate::host::sift_rs_map_preagg_cover as sift_rs_mc_cover;
 use crate::host::sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;
 use crate::shared::CSiftColSchema;
 use crate::shared::CSiftF2ElemStream;
-use crate::shared::CSiftF2ExtBatch;
 use crate::shared::CSiftF2GranOffer;
 use crate::shared::CSiftF2PullCol;
 use crate::shared::CSiftF2PullGroup;
@@ -401,7 +400,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
     }
     let mut first_shared: c_int = -1;
     for i in 0..n {
-        let mut keys: *mut c_void = ptr::null_mut();
+        let mut keys = ptr::null_mut();
         let mut nkeys = 0i32;
         if !arms_sl[i].star.is_null() && !index.is_null() {
             crate::try_status!(unsafe {
@@ -466,9 +465,9 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             continue;
         }
         if !maps[i].is_null() {
-            let mut gens_ptr: *const u64 = ptr::null();
+            let mut gens_ptr = ptr::null();
             let mut ngens = 0i32;
-            let mut plan_ptr: *const c_void = ptr::null();
+            let mut plan_ptr = ptr::null();
             crate::try_status!(unsafe {
                 sift_rs_mc_cover(
                     maps[i].cast(),
@@ -538,7 +537,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             sh.ps.gran_arg = (&raw mut ctx).cast();
         }
         sh.ps.router = unsafe { sift_agg_scope_router(arms_sl[first_shared as usize].spec) };
-        let mut pull: *mut c_void = ptr::null_mut();
+        let mut pull = ptr::null_mut();
         crate::try_status!(unsafe { sift_r3_rs_pull_begin(index, snap, &sh.ps, &mut pull, err) });
         if ctx.cb_status != SiftStatus::Ok {
             return ctx.cb_status;
@@ -549,7 +548,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             }
         }
         loop {
-            let mut b_ptr: *const CSiftF2ExtBatch = ptr::null();
+            let mut b_ptr = ptr::null();
             crate::try_status!(unsafe { sift_r3_rs_pull_next(pull, &mut b_ptr, err) });
             if ctx.cb_status != SiftStatus::Ok {
                 return ctx.cb_status;
@@ -617,7 +616,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
         if unsafe { *alone.add(i) } && !ui.where_empty {
             crate::try_status!(unsafe { unnest_pull_begin_inner(ui, maps[i], snap, err) });
             loop {
-                let mut b_ptr: *const CSiftF2ExtBatch = ptr::null();
+                let mut b_ptr = ptr::null();
                 crate::try_status!(unsafe { sift_r3_rs_pull_next(ui.pull, &mut b_ptr, err) });
                 if b_ptr.is_null() {
                     break;
@@ -632,7 +631,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
         if !maps[i].is_null() {
             crate::try_status!(unsafe { u_pg_map_end(maps[i], err) });
         }
-        unsafe { sift_f2_unnest_close((ui as *mut CUnRun).cast()) };
+        unsafe { sift_f2_unnest_close(core::ptr::from_mut(ui).cast()) };
     }
     SiftStatus::Ok
 }

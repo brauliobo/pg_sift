@@ -122,7 +122,7 @@ unsafe extern "C" fn pw_spool_init(
     unsafe {
         let w = c.cast::<CSiftPostingWriter>();
         let old = pg_mcxt_switch((*w).mcxt);
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         let st = pg_alloc(
             (*w).mcxt,
             size_of::<TermSpoolHost>(),
@@ -285,7 +285,7 @@ unsafe fn pw_raw_io(
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Spool; i0: sub, p0: (*w).rawfile, p1: d.cast_mut().cast(), u0: n as u64)
+        pg_leaf!(crate::host_ops::Bm25Spool; i0: sub, p0: (*w).rawfile, p1: d.cast_mut(), u0: n as u64)
         .with_status(e)
         .0
     }
@@ -357,7 +357,7 @@ unsafe extern "C" fn pw_on_header(
             return SiftStatus::Ok;
         };
         *handled = true;
-        pg_leaf!(crate::host_ops::Bm25Spool; i0: 6, p0: cb as *mut c_void, p1: (*w).hdr_arg, p2: info.cast())
+        pg_leaf!(crate::host_ops::Bm25Spool; i0: 6, p0: cb as *mut c_void, p1: (*w).hdr_arg, p2: info)
         .with_status(e)
         .0
     }
@@ -376,7 +376,7 @@ unsafe extern "C" fn pw_read_pos_src(
             *got = 0;
             return SiftStatus::Ok;
         };
-        let (st, res) = pg_leaf!(crate::host_ops::Bm25Spool; i0: 7, p0: cb as *mut c_void, p1: (*w).pos_arg, p2: dst.cast(), u0: cap as u64)
+        let (st, res) = pg_leaf!(crate::host_ops::Bm25Spool; i0: 7, p0: cb as *mut c_void, p1: (*w).pos_arg, p2: dst, u0: cap as u64)
         .with_status(e);
         if st == SiftStatus::Ok {
             *got = res.u1 as usize;
@@ -414,7 +414,7 @@ static POSTW_HOST_OPS: SiftPostwHostOps = SiftPostwHostOps {
 use crate::consts::{SIFT_KERN_PAD, SIFT_SIMD_ALIGN};
 
 unsafe extern "C" fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8 {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates SIMD-aligned padded blob in `arg` (`MemoryContext`).
     let st = unsafe {
@@ -715,7 +715,7 @@ pub unsafe extern "C" fn sift_postw_end_term_mem(
     info: *mut SiftTermInfo,
     mcxt: *mut c_void,
 ) -> *const u8 {
-    let mut blob: *const u8 = ptr::null();
+    let mut blob = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
     let st = unsafe { postw_end_term_mem_status(w, info, mcxt, &mut blob, &mut eb) };

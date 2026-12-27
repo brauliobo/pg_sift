@@ -249,13 +249,11 @@ pub(super) fn read_zstd_dict(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let st = unsafe { sift_r3_gp_zstd_create_ddict_try(dst, zbytes, e.len, &mut ddict, &mut eb) };
     if st != SiftStatus::Ok {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(zbytes.cast()) };
+        unsafe { scope_free(zbytes) };
         return Err(err_from_buf(st, &eb));
     }
     if ddict.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(zbytes.cast()) };
+        unsafe { scope_free(zbytes) };
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         if unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) } {
             return Err(corrupt_err(
@@ -367,10 +365,7 @@ pub(super) fn part_dict_load_impl(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let dsr = unsafe { &*ds };
     for i in 0..dsr.n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let d = unsafe { &mut *dsr.d.add(i) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let e = unsafe { &*dsr.dir.add(i) };
+        let (d, e) = unsafe { (&mut *dsr.d.add(i), &*dsr.dir.add(i)) };
         if d.col as c_int != col || u16::from(d.kind) != kind {
             continue;
         }
@@ -542,7 +537,7 @@ pub(super) fn part_read_gdesc_impl(
             ds.cast(),
             (g as u64) * 64,
             64,
-            (&mut d as *mut CGranuleDesc).cast(),
+            (&raw mut d).cast(),
         )
     }?;
     Ok(d)
@@ -770,11 +765,12 @@ pub unsafe fn sift_part_granule_head_ok(
     rec: *const c_char,
     gd: *const CGranuleDesc,
 ) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let magic = unsafe { *rec.cast::<u32>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let nrows = unsafe { *rec.add(4).cast::<u16>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let nchunks = unsafe { *rec.add(6).cast::<u16>() };
+    let (magic, nrows, nchunks) = unsafe {
+        (
+            *rec.cast::<u32>(),
+            *rec.add(4).cast::<u16>(),
+            *rec.add(6).cast::<u16>(),
+        )
+    };
     magic == SIFT_GRANULE_MAGIC && nchunks == part_ncols(part) + 1 && nrows == gd_nrows(gd)
 }

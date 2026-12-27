@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/col/f1/store_ops_zone.c`.
 
 use crate::common::host_out;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::TEXTOID;
 
@@ -139,7 +139,7 @@ unsafe fn str_key(
     }
     let mut one = sk_arg;
     let mut vals: *mut usize = &mut one;
-    let mut nulls: *mut bool = ptr::null_mut();
+    let mut nulls = ptr::null_mut();
     let mut n: c_int = 1;
     if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
         // SAFETY: deconstructs text[] datum via `SIFT_HOST_TRY`.
@@ -164,7 +164,7 @@ unsafe fn str_key(
         if !nulls.is_null() && unsafe { *nulls.add(i) } {
             continue;
         }
-        let mut sptr: *const c_char = ptr::null();
+        let mut sptr = ptr::null();
         // SAFETY: `vals[i]` is a valid text datum.
         let slen: u32 = host_out(0, |output, err| unsafe {
             text_datum_slice_try(*vals.add(i), &mut sptr, output, err)
@@ -397,8 +397,8 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
             "Format 1 has no device parts to leave out of the scan of table {relid}"
         )));
     }
-    let mut clauses: *mut c_void = ptr::null_mut();
-    let mut estate: *mut c_void = ptr::null_mut();
+    let mut clauses = ptr::null_mut();
+    let mut estate = ptr::null_mut();
     // SAFETY: extracts table quals clauses and estate.
     unsafe { zone_table_quals(quals, &mut clauses, &mut estate) };
     crate::guard::host_try(|eb| {

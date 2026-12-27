@@ -310,7 +310,7 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_free(pa: *mut c_void) {
         let p = pa.cast::<PlanPreaggHdr>();
         unsafe {
             if !(*p).phys.is_null() {
-                pg_free((*p).phys.cast());
+                pg_free((*p).phys);
             }
             pg_free(pa);
         }

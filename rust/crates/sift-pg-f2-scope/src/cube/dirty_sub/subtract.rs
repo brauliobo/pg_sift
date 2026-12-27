@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     let l2 = unsafe { l2.assume_init_mut() };
 
     let mut spec_shape = SiftScopeShapeC::default();
-    let mut old_src: *const c_void = ptr::null();
+    let mut old_src = ptr::null();
     let mut bin_cut: *const [f64; 2] = ptr::null();
     let mut retired_lossless = false;
     if !spec.is_null() {
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         &[]
     };
 
-    let mut psub: *mut c_void = ptr::null_mut();
+    let mut psub = ptr::null_mut();
     // SAFETY: initializes partition subtract context.
     let st = unsafe { sift_rs_f2a_psub_begin(old, p, ord, l2, &mut psub, err) };
     if !st.is_ok() {
@@ -539,7 +539,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             // SAFETY: frees patched block and clears slot `i`.
             let mask = unsafe {
                 let pi = &mut *patched.add(i as usize);
-                pfree(pi.block.cast_mut().cast::<c_void>());
+                pfree(pi.block.cast_mut());
                 ptr::write_bytes(pi, 0, 1);
                 *pr.dirty_refs.add(i as usize)
             };
@@ -685,7 +685,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             pr.patched_nodes = patched;
         } else if !patched.is_null() {
             // SAFETY: frees unused `patched` array.
-            unsafe { pfree(patched.cast::<c_void>()) };
+            unsafe { pfree(patched) };
         }
     } else {
         // SAFETY: frees `l2` and any patched node blocks.
@@ -696,11 +696,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 let blk = unsafe { (*patched.add(i)).block };
                 if !blk.is_null() {
                     // SAFETY: frees patched block.
-                    unsafe { pfree(blk.cast_mut().cast::<c_void>()) };
+                    unsafe { pfree(blk.cast_mut()) };
                 }
             }
             // SAFETY: frees `patched` array.
-            unsafe { pfree(patched.cast::<c_void>()) };
+            unsafe { pfree(patched) };
         }
     }
     crate::try_status!(status);

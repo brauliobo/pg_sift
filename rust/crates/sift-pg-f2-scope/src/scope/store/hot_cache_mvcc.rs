@@ -184,7 +184,7 @@ trait MvccPutSlot: Sized {
         f: impl FnOnce(*const c_void) -> R,
     ) -> R {
         let _ = mv;
-        f((key as *const Self::Key).cast())
+        f(core::ptr::from_ref(key).cast())
     }
 }
 

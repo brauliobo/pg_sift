@@ -21,10 +21,10 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     let mut nsrc = 0u32;
     let mut srcs: *const *const c_void = ptr::null();
     let mut metas: *const *const SiftScopeMetaC = ptr::null();
-    let mut part_source: *const c_void = ptr::null();
+    let mut part_source = ptr::null();
     let mut has_part_source = false;
-    let mut parts: *const SiftScopePartMapEntryC = ptr::null();
-    let mut part_ids: *const u64 = ptr::null();
+    let mut parts = ptr::null();
+    let mut part_ids = ptr::null();
     let mut nparts = 0u32;
     // SAFETY: reads merge job mpost metadata.
     crate::try_status!(unsafe {
@@ -44,8 +44,8 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     let free_job_tmp = |srcs: *const *const c_void, metas: *const *const SiftScopeMetaC| {
         // SAFETY: frees temporary pointer arrays.
         unsafe {
-            pfree(srcs.cast_mut().cast::<c_void>());
-            pfree(metas.cast_mut().cast::<c_void>());
+            pfree(srcs.cast_mut());
+            pfree(metas.cast_mut());
         }
     };
     if nparts == 0 && !has_part_source {
@@ -179,7 +179,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                 Err(st) => status = st,
             }
             // SAFETY: frees layout spans.
-            unsafe { pfree(spl.spans.cast::<c_void>()) };
+            unsafe { pfree(spl.spans) };
         }
     }
 
@@ -247,7 +247,7 @@ unsafe fn decode_meta_part(
     // SAFETY: decodes part into `acc`.
     let res = unsafe { decode_part_to_acc(&mr.member_postings, h, p, &pl, ptr::null(), acc, err) };
     // SAFETY: frees layout spans.
-    unsafe { pfree(pl.spans.cast::<c_void>()) };
+    unsafe { pfree(pl.spans) };
     res
 }
 
@@ -300,8 +300,8 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             Err(st) => return st,
         }
     }
-    let mut parts: *const SiftScopePartMapEntryC = ptr::null();
-    let mut part_ids: *const u64 = ptr::null();
+    let mut parts = ptr::null();
+    let mut part_ids = ptr::null();
     let mut nparts = 0u32;
     // SAFETY: reads refresh job parts.
     unsafe { sift_f2a_refresh_job_mpost_info(job.cast(), &mut parts, &mut part_ids, &mut nparts) };
@@ -319,7 +319,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     }
 
     let mut out_limit = 0u64;
-    let mut out_shared: *mut SiftScopePoolBudgetC = ptr::null_mut();
+    let mut out_shared = ptr::null_mut();
     // SAFETY: reads `out_pool` metadata.
     unsafe { sift_f2a_scpool_meta(out_pool.cast(), &mut out_limit, &mut out_shared) };
     let mut w = MaybeUninit::<SiftMpostWriterC>::zeroed();
@@ -536,7 +536,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             }
         }
         // SAFETY: frees layout spans.
-        unsafe { pfree(new_pl.spans.cast::<c_void>()) };
+        unsafe { pfree(new_pl.spans) };
     }
 
     if status.is_ok() && ok && w.nparts > 0 {

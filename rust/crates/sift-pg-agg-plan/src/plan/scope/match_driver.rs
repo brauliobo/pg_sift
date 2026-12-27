@@ -287,8 +287,8 @@ pub unsafe fn sift_agg_scope_match_two_paths(
             return Ok(());
         }
         if dec.nested {
-            let mut kb_ptr: *mut c_void = ptr::null_mut();
-            let mut nw: *const c_char = ptr::null();
+            let mut kb_ptr = ptr::null_mut();
+            let mut nw = ptr::null();
             if !nested_arm(u2p(bq), &legs_arr[1], &mut kb_ptr, &mut nw)? {
                 if let Some(wslot) = unsafe { why.as_mut() } {
                     *wslot = sift_rs_scope_match_why(2);

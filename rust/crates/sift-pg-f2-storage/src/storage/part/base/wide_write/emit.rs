@@ -339,7 +339,7 @@ pub(crate) fn wide_write_impl(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         meta_out.crc32c = unsafe {
             sift_r3_part_crc32c(
-                (meta_out as *const CWideMeta).cast(),
+                core::ptr::from_ref(meta_out).cast(),
                 core::mem::size_of::<CWideMeta>(),
             )
         };

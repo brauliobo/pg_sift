@@ -3,7 +3,6 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::ffi::CSiftExtent;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
 
@@ -86,7 +85,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_end_term(
             return seg_postw_emit_term(
                 w.pw,
                 emit_term_trampoline,
-                (w as *mut CSiftSegmentWriter).cast(),
+                core::ptr::from_mut(w).cast(),
                 err,
             );
         }
@@ -394,7 +393,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_finish(
         if let Err(st) = report_write(w, err) {
             return st;
         }
-        let mut ext: *mut CSiftExtent = ptr::null_mut();
+        let mut ext = ptr::null_mut();
         let mut n = 0;
         crate::try_status!(seg_sw_finish(w.sw, &raw mut ext, &raw mut n, err));
         let nsb = w.hdr.sb_hi - w.hdr.sb_lo + 1;

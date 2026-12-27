@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
         let mut r: SiftDerivedRecord = unsafe { core::mem::zeroed() };
         crate::try_status!(unsafe { sift_pg_derived_get(prev, i, &mut r, err) });
         if r.link.derived_gen != 0 {
-            let mut pt: *mut c_void = ptr::null_mut();
+            let mut pt = ptr::null_mut();
             let st = unsafe {
                 sift_pg_part_open_desc(ix.cast(), (&raw const r.part).cast(), 0, &mut pt, err)
             };
@@ -193,7 +193,7 @@ unsafe fn relocate_tail_in_cx(
         if rec.link.derived_gen == 0 {
             continue;
         }
-        let mut rt_ptr: *mut c_void = ptr::null_mut();
+        let mut rt_ptr = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_pg_part_open_desc(ix.cast(), (&raw const rec.part).cast(), 0, &mut rt_ptr, err)
         });
@@ -206,7 +206,7 @@ unsafe fn relocate_tail_in_cx(
             ok_cut = raise_cut(rt_ptr, hw, &mut cut);
         } else {
             let hdr_sec = unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR) };
-            let mut dir_ptr: *const CScopeCowDir = ptr::null();
+            let mut dir_ptr = ptr::null();
             crate::try_status!(unsafe {
                 sift_rs_f2b_cow_open(ix.cast(), rt_ptr, hdr_sec.cast(), &mut dir_ptr, err)
             });
@@ -218,7 +218,7 @@ unsafe fn relocate_tail_in_cx(
                     break;
                 }
                 if sp.header_blk != INVALID_BLOCK_NUMBER && seen.insert(sp.part_gen) {
-                    let mut cp: *mut c_void = ptr::null_mut();
+                    let mut cp = ptr::null_mut();
                     crate::try_status!(unsafe {
                         sift_pg_part_open(ix.cast(), sp.header_blk, sp.part_gen, 0, &mut cp, err)
                     });
@@ -290,7 +290,7 @@ unsafe fn relocate_tail_exec(
         if rec.link.derived_gen == 0 {
             continue;
         }
-        let mut rt_ptr: *mut c_void = ptr::null_mut();
+        let mut rt_ptr = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_pg_part_open_desc(ix.cast(), (&raw const rec.part).cast(), 0, &mut rt_ptr, err)
         });
@@ -302,7 +302,7 @@ unsafe fn relocate_tail_exec(
         }
         any = true;
         let hdr_sec = unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR) };
-        let mut dir_ptr: *const CScopeCowDir = ptr::null();
+        let mut dir_ptr = ptr::null();
         crate::try_status!(unsafe {
             sift_rs_f2b_cow_open(ix.cast(), rt_ptr, hdr_sec.cast(), &mut dir_ptr, err)
         });
@@ -372,7 +372,7 @@ unsafe fn relocate_tail_exec(
     for c in ch.iter_mut() {
         let part = unsafe { &*c.p.cast::<CSiftPart>() };
         let pw = unsafe { sift_pg_tail_blocks_from(part.extents, part.hdr.total_extents, cut) };
-        let mut pt: *mut CSiftExtent = ptr::null_mut();
+        let mut pt = ptr::null_mut();
         let mut pn = 0i32;
         crate::try_status!(unsafe {
             sift_pg_derived_tail_take_extents(
@@ -410,7 +410,7 @@ unsafe fn relocate_tail_exec(
                 mvg.len() as u32,
             )
         };
-        let mut rt_ptr: *mut c_void = ptr::null_mut();
+        let mut rt_ptr = ptr::null_mut();
         let st = unsafe {
             sift_pg_part_open_desc(ix.cast(), (&raw const r.part).cast(), 0, &mut rt_ptr, err)
         };
@@ -421,7 +421,7 @@ unsafe fn relocate_tail_exec(
             continue;
         }
         let hdr_sec = unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR) };
-        let mut od_ptr: *const CScopeCowDir = ptr::null();
+        let mut od_ptr = ptr::null();
         crate::try_status!(unsafe {
             sift_rs_f2b_cow_open(ix.cast(), rt_ptr, hdr_sec.cast(), &mut od_ptr, err)
         });
@@ -454,12 +454,12 @@ unsafe fn relocate_tail_exec(
         }
         if chg || unsafe { sift_pg_derived_part_touches_tail(rt_ptr, cut, ptr::null_mut()) } {
             let mut hl = 0u64;
-            let mut hdata: *mut core::ffi::c_char = ptr::null_mut();
+            let mut hdata = ptr::null_mut();
             crate::try_status!(unsafe {
                 sift_pg_part_read_sec(ix.cast(), rt_ptr, SEC_SCOPE_HDR, &mut hl, &mut hdata, err)
             });
             let mut enc_len = 0u64;
-            let mut enc_data: *mut c_void = ptr::null_mut();
+            let mut enc_data = ptr::null_mut();
             crate::try_status!(unsafe {
                 sift_rs_f2b_cow_encode(nd, &mut enc_len, &mut enc_data, err)
             });

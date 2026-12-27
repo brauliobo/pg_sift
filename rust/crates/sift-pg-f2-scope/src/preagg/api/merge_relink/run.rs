@@ -165,7 +165,7 @@ unsafe fn rewrite_granule_run(
                         && ((*run).rec.link.flags & SIFT_DERIVED_BATCH_CD) != 0,
                     _pad0: 0,
                 };
-                let mut corr_pa: *mut c_void = ptr::null_mut();
+                let mut corr_pa = ptr::null_mut();
                 let mut corr_len = 0u64;
                 if !dlp.is_null()
                     || !sift_preagg_apply_corrections(

@@ -272,7 +272,7 @@ pub(crate) unsafe fn preagg_begin_inner(
                     err,
                 ) || has_err(err)
                 {
-                    host_free_ptr(quals.cast());
+                    host_free_ptr(quals);
                     quals = ptr::null_mut();
                     if has_err(err) || sr.derived_preagg == 0 {
                         return ptr::null_mut();

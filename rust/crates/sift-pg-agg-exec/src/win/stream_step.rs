@@ -700,19 +700,19 @@ pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
         for f in 0..(w.spec.n_funcs as usize) {
             let s = &*w.fs.add(f);
             if !s.hist.is_null() {
-                sift_host_free(s.hist.cast());
+                sift_host_free(s.hist);
             }
             if !s.hist_null.is_null() {
-                sift_host_free(s.hist_null.cast());
+                sift_host_free(s.hist_null);
             }
             if !s.roll.rb_val.is_null() {
-                sift_host_free(s.roll.rb_val.cast());
+                sift_host_free(s.roll.rb_val);
             }
             if !s.roll.rb_null.is_null() {
-                sift_host_free(s.roll.rb_null.cast());
+                sift_host_free(s.roll.rb_null);
             }
             if !s.roll.dq_idx.is_null() {
-                sift_host_free(s.roll.dq_idx.cast());
+                sift_host_free(s.roll.dq_idx);
             }
         }
         if !w.fb.is_null() {
@@ -737,15 +737,15 @@ pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
                 sift_host_free(p);
             }
         }
-        sift_host_free(w.fs.cast());
-        sift_host_free(w.batch.part.cast());
-        sift_host_free(w.batch.ord.cast());
-        sift_host_free(w.batch.arg.cast());
-        sift_host_free(w.batch.arg2.cast());
-        sift_host_free(w.col.cast());
-        sift_host_free(w.colv.cast());
-        sift_host_free(w.sel.cast());
-        sift_host_free(w_ptr.cast());
+        sift_host_free(w.fs);
+        sift_host_free(w.batch.part);
+        sift_host_free(w.batch.ord);
+        sift_host_free(w.batch.arg);
+        sift_host_free(w.batch.arg2);
+        sift_host_free(w.col);
+        sift_host_free(w.colv);
+        sift_host_free(w.sel);
+        sift_host_free(w_ptr);
     }
 }
 

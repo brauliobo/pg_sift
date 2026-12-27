@@ -244,7 +244,7 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
                     continue;
                 }
             }
-            let mut vars: *mut c_void = ptr::null_mut();
+            let mut vars = ptr::null_mut();
             if mr.dim_ctx.njexpr >= SIFT_AGG_MAX_KEYS as c_int
                 || !sift_pg_map_pgexpr_vars(je, &mut vars, err)
                 || err_failed(err)

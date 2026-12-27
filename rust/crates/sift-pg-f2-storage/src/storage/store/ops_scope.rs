@@ -156,10 +156,8 @@ fn load_fresh_scope_synopsis(
         return Ok(false);
     }
     let res = (|| -> Result<bool, SiftError> {
-        let rd_present = super::op_dispatch_meta::read_synopsis(
-            summary,
-            (syn as *mut CSiftScopePlanSynopsis).cast(),
-        )?;
+        let rd_present =
+            super::op_dispatch_meta::read_synopsis(summary, core::ptr::from_mut(syn).cast())?;
         if !rd_present
             || (syn.flags & SIFT_SSYN_HAS_SUMMARY) == 0
             || syn.derived_state != SIFT_DERIVED_READY
@@ -172,7 +170,7 @@ fn load_fresh_scope_synopsis(
         }
         let r = super::op_dispatch_meta::stamps_unchanged(
             summary,
-            (syn as *mut CSiftScopePlanSynopsis).cast(),
+            core::ptr::from_mut(syn).cast(),
             snap,
             ord,
         );

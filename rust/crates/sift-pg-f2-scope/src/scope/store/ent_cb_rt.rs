@@ -14,9 +14,7 @@ pub(super) use sift_abi::SiftStatus;
 pub(super) use sift_abi::format::SIFT_ZONE_NONE;
 
 pub(super) use crate::c_host::sift_host_alloc;
-pub(super) use crate::f2::cube::abi::{
-    SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeRowsFullC, SiftScopeShapeC,
-};
+pub(super) use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeShapeC};
 pub(super) use crate::f2::cube::cube::{
     sift_scube_clear, sift_scube_free, sift_smonth_clear, sift_smonth_init,
 };
@@ -252,9 +250,13 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
             unsafe { super::slot_abi::sift_pg_w5a_proj_em_inc(3) };
         }
     }
-    let all_p = unsafe { parts_field::<SiftScopeCubeAccC>(p_ptr, OFF_PARTS_ALL) };
-    let months_p = unsafe { parts_field::<c_void>(p_ptr, OFF_PARTS_MONTHS) };
-    let days_p = unsafe { parts_field::<c_void>(p_ptr, OFF_PARTS_DAYS) };
+    let (all_p, months_p, days_p) = unsafe {
+        (
+            parts_field::<SiftScopeCubeAccC>(p_ptr, OFF_PARTS_ALL),
+            parts_field::<c_void>(p_ptr, OFF_PARTS_MONTHS),
+            parts_field::<c_void>(p_ptr, OFF_PARTS_DAYS),
+        )
+    };
     let live = unsafe { parts_field::<bool>(p_ptr, OFF_PARTS_CUBE_LIVE) };
     if unsafe { *live } {
         unsafe {
@@ -276,9 +278,13 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
             && sift_f2s_preagg_single_day(p_ptr, s, g, all_p, months_p, days_p)
     };
     if !used_preagg {
-        let has_last = unsafe { parts_field::<bool>(p_ptr, OFF_PARTS_HAS_LAST_GIDX) };
-        let last_g = unsafe { parts_field::<u32>(p_ptr, OFF_PARTS_LAST_GIDX) };
-        let last_v = unsafe { parts_field::<i32>(p_ptr, OFF_PARTS_LAST_VIEW) };
+        let (has_last, last_g, last_v) = unsafe {
+            (
+                parts_field::<bool>(p_ptr, OFF_PARTS_HAS_LAST_GIDX),
+                parts_field::<u32>(p_ptr, OFF_PARTS_LAST_GIDX),
+                parts_field::<i32>(p_ptr, OFF_PARTS_LAST_VIEW),
+            )
+        };
         let last_r = unsafe { parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_LAST_ROWS) };
         if unsafe { !*has_last || *last_g != gidx || *last_v != p.view } {
             unsafe {
@@ -515,7 +521,7 @@ unsafe extern "C" fn ent_live(arg: *mut c_void, gidx: u32, row: u32) -> bool {
     let p_ptr = arg.cast::<CScopeParts>();
     let mut g = 0u32;
     let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let mut rows: *const u16 = ptr::null();
+    let mut rows = ptr::null();
     let n = unsafe { sift_f2s_granule_gone(p_ptr, s, g, &mut rows) };
     !unsafe { sift_f2s_has_row(rows, n, row) }
 }

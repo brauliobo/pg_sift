@@ -345,13 +345,7 @@ unsafe fn radix_merge_parts(
                 sh.ext_dist_off,
             );
             ht.inline_ext = sh.inline_ext;
-            sift_radix_scan_part(
-                c,
-                part,
-                false,
-                radix_merge_block_cb,
-                (&mut m as *mut CRecMerge).cast(),
-            );
+            sift_radix_scan_part(c, part, false, radix_merge_block_cb, (&raw mut m).cast());
         }
         if p.mode == MODE_UNGROUPED {
             let o = CRadixOutRec {
@@ -367,7 +361,7 @@ unsafe fn radix_merge_parts(
             unsafe {
                 sift_radix_sink_put(
                     sink,
-                    (&o as *const CRadixOutRec).cast(),
+                    (&raw const o).cast(),
                     size_of::<CRadixOutRec>() as u32,
                 );
             }
@@ -436,7 +430,7 @@ unsafe fn radix_merge_parts(
                 unsafe {
                     sift_radix_sink_put(
                         sink,
-                        (&o as *const CRadixOutRec).cast(),
+                        (&raw const o).cast(),
                         size_of::<CRadixOutRec>() as u32,
                     );
                 }
@@ -540,7 +534,7 @@ pub fn run_radix_par(
     let coord_sz = sift_par_coord_size(max_chunks, workers);
 
     let mut la = SiftTestPgArgs {
-        p0: (&mut p as *mut RadixParams).cast(),
+        p0: (&raw mut p).cast(),
         u0: coord_sz as u64,
         u1: size_of::<RadixParams>() as u64,
         u2: u64::from(max_chunks),

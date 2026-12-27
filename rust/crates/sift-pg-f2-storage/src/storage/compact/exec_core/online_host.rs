@@ -165,7 +165,7 @@ impl OnlineHost for PgCompact<'_> {
                     run.horizon,
                 );
                 s.slack = sift_compact_preagg_slack(parts.cast(), nparts, run.gens, s.ngens);
-                pg_free(parts.cast());
+                pg_free(parts);
                 let dv = sift_derived_list_prepare(rel);
                 ptr::copy_nonoverlapping(
                     (&raw const dv).cast::<u8>(),
@@ -260,7 +260,7 @@ impl OnlineHost for PgCompact<'_> {
                         run.nout,
                     );
                 if is_unsettled && !(*del).recs.is_null() {
-                    pg_free((*del).recs.cast());
+                    pg_free((*del).recs);
                 }
                 ok
             })

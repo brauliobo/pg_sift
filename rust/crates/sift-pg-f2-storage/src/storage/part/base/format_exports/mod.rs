@@ -50,10 +50,7 @@ pub unsafe fn sift_part_inline_sections(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_part_secdir_init(dir: *mut CSecDirEntry, sec: *const CSecInput) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let d = unsafe { &mut *dir };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let s = unsafe { &*sec };
+    let (d, s) = unsafe { (&mut *dir, &*sec) };
     d.tag = s.tag;
     d.flags = s.flags
         | if s.inline_in_header {

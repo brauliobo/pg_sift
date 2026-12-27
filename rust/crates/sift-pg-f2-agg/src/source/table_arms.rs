@@ -191,7 +191,7 @@ unsafe fn table_merge_ext(
     o: &mut CSiftStoreScanOpts,
     err: *mut SiftErrBuf,
 ) {
-    let mut ext: *mut CColPred = ptr::null_mut();
+    let mut ext = ptr::null_mut();
     let mut next = 0i32;
     unsafe {
         sift_f2as_pg_agg_ext_preds(
@@ -242,10 +242,14 @@ unsafe fn scope_table_unit_quals(
     if !unsafe { sift_f2_agg_unit_weights(w) } {
         return false;
     }
-    let byval = unsafe { rd_off::<bool>(w, OFF_SW_BYVAL) };
-    let attno = unsafe { rd_off::<c_int>(w, OFF_SW_COL_ATTNO) };
-    let typid = unsafe { rd_off::<u32>(w, OFF_SW_COL_TYPID) };
-    let scale = unsafe { rd_off::<c_int>(w, OFF_SW_COL_SCALE) };
+    let (byval, attno, typid, scale) = unsafe {
+        (
+            rd_off::<bool>(w, OFF_SW_BYVAL),
+            rd_off::<c_int>(w, OFF_SW_COL_ATTNO),
+            rd_off::<u32>(w, OFF_SW_COL_TYPID),
+            rd_off::<c_int>(w, OFF_SW_COL_SCALE),
+        )
+    };
     let jleaf = unsafe { rd_off::<c_int>(w, OFF_SW_COL_JLEAF) };
     if !byval || jleaf != 0 || scale != 0 || attno <= 0 {
         return false;
@@ -531,9 +535,13 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
         if next_chunk.is_null() && unsafe { sift_f2_agg_can_part_dict(s) } {
             o.part_dict_sink = unsafe { sift_f2as_pg_part_dict_offer_fn().cast_mut() };
         }
-        let rows = unsafe { rd_off::<*mut c_void>(s, OFF_AS_ROWS) };
-        let group = unsafe { rd_off::<*mut c_void>(s, OFF_AS_GROUP) };
-        let scope_member = unsafe { rd_off::<*mut c_void>(s, OFF_AS_SCOPE_MEMBER) };
+        let (rows, group, scope_member) = unsafe {
+            (
+                rd_off::<*mut c_void>(s, OFF_AS_ROWS),
+                rd_off::<*mut c_void>(s, OFF_AS_GROUP),
+                rd_off::<*mut c_void>(s, OFF_AS_SCOPE_MEMBER),
+            )
+        };
         o.tids_unneeded =
             rows.is_null() && !unsafe { rd_off::<bool>(s, OFF_AS_MEMBERS) } && !tid_range;
         o.deferred_leaves = true;
@@ -759,10 +767,14 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
     (|| {
         unsafe { sift_f2as_pg_agg_fold_batch_begin(s, vm_trusted, vm_arg, err) };
         return_on_error!(err);
-        let stats = unsafe { rd_off::<*mut u8>(s, OFF_AS_STATS) };
-        let recheck = unsafe { rd_off::<*const c_void>(s, OFF_AS_RECHECK) };
-        let recheck_arg = unsafe { rd_off::<*mut c_void>(s, OFF_AS_RECHECK_ARG) };
-        let bs = unsafe { s.byte_add(OFF_AS_BS) };
+        let (stats, recheck, recheck_arg, bs) = unsafe {
+            (
+                rd_off::<*mut u8>(s, OFF_AS_STATS),
+                rd_off::<*const c_void>(s, OFF_AS_RECHECK),
+                rd_off::<*mut c_void>(s, OFF_AS_RECHECK_ARG),
+                s.byte_add(OFF_AS_BS),
+            )
+        };
         let bs_mask = unsafe { bs.byte_add(OFF_BS_MASK).cast::<u64>() };
         let mut off = 0i32;
         while off < total {

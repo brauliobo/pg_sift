@@ -496,7 +496,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
         // SAFETY: `blks_ptr` holds `nb` block numbers.
         let blks = unsafe { opt_slice(blks_ptr, nb.max(0) as usize) }.to_vec();
         // SAFETY: frees `blks_ptr`.
-        unsafe { pg_free(blks_ptr.cast()) };
+        unsafe { pg_free(blks_ptr) };
         for blk in blks {
             host_try(|eb| {
                 sift_f1lt_copy_data_page_try(index, blk, seg.generation, hdrsize, scratch, eb)

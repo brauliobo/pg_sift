@@ -507,7 +507,7 @@ impl SortPlanCtx {
             return_on_error!(err, false);
             let owner_td = rel_descr(self.owner.cast(), err);
             return_on_error!(err, false);
-            let mut preds: *mut CSiftProjPred = ptr::null_mut();
+            let mut preds = ptr::null_mut();
             let mut pok = false;
             sift_r3_rs_proj_preds_of_keys(
                 self.store,
@@ -617,7 +617,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
     // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
-            let mut indexes: *mut c_void = ptr::null_mut();
+            let mut indexes = ptr::null_mut();
             if has_proj {
                 sift_r3_rs_proj_am_indexes(rel, &mut indexes, err);
                 return_on_error!(err);

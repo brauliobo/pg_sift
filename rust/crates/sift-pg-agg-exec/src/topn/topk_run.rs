@@ -287,7 +287,7 @@ impl GroupOffer {
                 let n = (*(*self.g).spec).naggs.max(1) as usize;
                 let acc = allocate((*self.g).cx, n * size_of::<CAggAcc>(), 8, false)?.cast();
                 let result = self.compact(r, acc);
-                sift_host_free(acc.cast());
+                sift_host_free(acc);
                 result?;
             } else {
                 let ht = &(*set).ht;

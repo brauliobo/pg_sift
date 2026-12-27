@@ -313,7 +313,7 @@ pub(crate) unsafe fn combine_submit_try(
             }
             return st;
         }
-        let mut a = pg_leaf!(Cf2Combine; b0: false, p4: ctx, p3: (publish as usize) as *mut c_void, p2: d.cast_mut().cast(), p1: (&raw const loc).cast_mut().cast(), p0: base.add(MC_MC_OFF).cast());
+        let mut a = pg_leaf!(Cf2Combine; b0: false, p4: ctx, p3: (publish as usize) as *mut c_void, p2: d.cast_mut(), p1: (&raw const loc).cast_mut(), p0: base.add(MC_MC_OFF));
         let st = a.call(err);
         if st == SiftStatus::Ok {
             *out_ver = a.u0;

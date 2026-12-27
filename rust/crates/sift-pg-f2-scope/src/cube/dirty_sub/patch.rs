@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     };
     if !st.is_ok() {
         // SAFETY: frees view copy.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         return st;
     }
     let mut lok = false;
@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     if !st.is_ok() || !lok {
         // SAFETY: frees view copy and `nd_ex`.
         unsafe {
-            pfree(owned.cast::<c_void>());
+            pfree(owned);
             sift_scope_sub_state_free(nd_ex.as_mut_ptr());
         }
         return st;
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
                    nd_ex: *mut SiftKeySubStateC| {
         // SAFETY: frees all local resources.
         unsafe {
-            pfree(owned.cast::<c_void>());
+            pfree(owned);
             sift_scube_free(nd_all);
             sift_smonth_free(nd_mo);
             sift_sday_free(nd_day);
@@ -538,7 +538,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     };
     if !st.is_ok() {
         // SAFETY: frees `new_blk.data`.
-        unsafe { pfree(new_blk.data.cast::<c_void>()) };
+        unsafe { pfree(new_blk.data) };
         cleanup(owned, nd_all, nd_mo, nd_day, nd_ex);
         return st;
     }

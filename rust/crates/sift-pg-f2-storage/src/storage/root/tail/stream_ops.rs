@@ -123,7 +123,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
                         pg_alloc_cur(new_cap * size_of::<CSiftPartDesc>(), false)?.cast();
                     if !parts.is_null() && n > 0 {
                         ptr::copy_nonoverlapping(parts, new_buf, n);
-                        pg_free(parts.cast());
+                        pg_free(parts);
                     }
                     parts = new_buf;
                     cap = new_cap;

@@ -438,9 +438,9 @@ unsafe fn hf_blocks_make(sp: *mut SiftColSourceC, cap: u32) -> Result<(), SiftEr
             }
         }
         if !old.is_null() {
-            pg_free((*old).seen.cast());
-            pg_free((*old).e.cast());
-            pg_free(old.cast());
+            pg_free((*old).seen);
+            pg_free((*old).e);
+            pg_free(old);
         }
         (*sp).hfblocks = c.cast();
     }
@@ -474,7 +474,7 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
             // SAFETY: copies old seen words and frees old buffer.
             unsafe {
                 ptr::copy_nonoverlapping(cr.seen, s, cr.nseen as usize);
-                pg_free(cr.seen.cast());
+                pg_free(cr.seen);
             }
         }
         cr.seen = s;

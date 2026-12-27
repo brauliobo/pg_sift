@@ -456,7 +456,7 @@ impl InlineCte {
                     r_rzb,
                     w_sq,
                     p2u((&mut es as *mut *mut c_void).cast()),
-                    p2u((&mut fwr as *mut bool).cast())
+                    p2u((&raw mut fwr).cast())
                 )? != 0
             {
                 let ub = w_uc != 0
@@ -476,10 +476,10 @@ impl InlineCte {
                     fc,
                     if ub { 2 } else { 1 },
                     mc as u64,
-                    p2u((&mut copies as *mut c_int).cast()),
+                    p2u((&raw mut copies).cast()),
                     p2u(es),
                     u64::from(fwr),
-                    p2u((&mut ns as *mut bool).cast()),
+                    p2u((&raw mut ns).cast()),
                     fj_ptr,
                     p2u((&mut bar as *mut *mut c_void).cast()),
                     p2u((&mut fn_ as *mut *mut c_void).cast()),

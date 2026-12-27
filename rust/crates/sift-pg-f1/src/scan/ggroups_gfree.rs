@@ -457,7 +457,7 @@ unsafe fn gfree_open(
                 all = false;
             }
         }
-        let mut tmp: *mut HostMemCtx = ptr::null_mut();
+        let mut tmp = ptr::null_mut();
         let mut f = GOrdFree {
             leaf,
             gleaf,

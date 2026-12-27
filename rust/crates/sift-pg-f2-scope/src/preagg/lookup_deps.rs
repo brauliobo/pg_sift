@@ -466,9 +466,13 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
             }
         }
         // SAFETY: `p.deps_v2_data` holds `p.deps_v2_len` readable bytes.
-        let sec_slice = unsafe { slice::from_raw_parts(p.deps_v2_data, p.deps_v2_len as usize) };
         // SAFETY: `g < dh.ngranules` lies within `deps_v2_slots`.
-        let s = unsafe { &*p.deps_v2_slots.add(g as usize) };
+        let (sec_slice, s) = unsafe {
+            (
+                slice::from_raw_parts(p.deps_v2_data, p.deps_v2_len as usize),
+                &*p.deps_v2_slots.add(g as usize),
+            )
+        };
         if deps_slot_validate(sec_slice, s, dh.version, dh.flags, dir_end, payload_end).is_some() {
             // SAFETY: `corrupt` is writable.
             unsafe { *corrupt = true };
@@ -642,7 +646,7 @@ unsafe fn deps_vec_push(arr: &mut *mut i64, n: &mut u32, cap: &mut u32, val: i64
             // SAFETY: copying `*n` elements and freeing old buffer.
             unsafe {
                 ptr::copy_nonoverlapping(*arr, dst, *n as usize);
-                host_free_ptr((*arr).cast::<c_void>());
+                host_free_ptr(*arr);
             }
         }
         *arr = dst;
@@ -704,9 +708,8 @@ pub unsafe extern "C" fn sift_gran_deps_finish(
 ) -> u64 {
     f2c_phase_visit(F2C_PV_LDEP_GRAN_FINISH);
     // SAFETY: `buf` and `hdr` are valid and writable.
-    let b = unsafe { &mut *buf };
     // SAFETY: `hdr` is writable.
-    let h = unsafe { &mut *hdr };
+    let (b, h) = unsafe { (&mut *buf, &mut *hdr) };
     *h = SiftDerivedGranDeps::default();
 
     if b.n_fks > 1 && !b.fks.is_null() {

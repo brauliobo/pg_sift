@@ -366,7 +366,7 @@ impl WidePageEmitter {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         self.write(unsafe {
             core::slice::from_raw_parts(
-                (hdr as *const CWideStreamHdr).cast::<u8>(),
+                core::ptr::from_ref(hdr).cast::<u8>(),
                 core::mem::size_of::<CWideStreamHdr>(),
             )
         })?;
@@ -374,7 +374,7 @@ impl WidePageEmitter {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             self.write(unsafe {
                 core::slice::from_raw_parts(
-                    (&b.bd as *const CWideBlockDesc).cast::<u8>(),
+                    (&raw const b.bd).cast::<u8>(),
                     core::mem::size_of::<CWideBlockDesc>(),
                 )
             })?;

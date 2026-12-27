@@ -238,10 +238,10 @@ pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
     // SAFETY: `set` is non-null and owned by the caller; sub-arrays came from `host_alloc_in`.
     unsafe {
         let s = &*set;
-        host_free_ptr(s.ptr.cast::<c_void>());
-        host_free_ptr(s.len.cast::<c_void>());
-        host_free_ptr(s.slots.cast::<c_void>());
-        host_free_ptr(set.cast::<c_void>());
+        host_free_ptr(s.ptr);
+        host_free_ptr(s.len);
+        host_free_ptr(s.slots);
+        host_free_ptr(set);
     }
 }
 
@@ -437,7 +437,7 @@ unsafe fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
             return false;
         }
         // SAFETY: `q.slot` was host-allocated (or null).
-        unsafe { host_free_ptr(q.slot.cast::<c_void>()) };
+        unsafe { host_free_ptr(q.slot) };
         q.slot = table;
         q.nslots = plan.slots;
         for i in 0..q.n as usize {
@@ -534,7 +534,7 @@ pub unsafe extern "C" fn sift_f2_arr_match(
     let gen_id = arr_match_next_gen(&mut qr.gen_id, seen);
     let mut hits = 0u32;
     let mut elen = 0u32;
-    let mut ep: *const u8 = ptr::null();
+    let mut ep = ptr::null();
     let mut ev = 0i64;
     let step = loop {
         // SAFETY: `a` was opened by `sift_arr_img_open`.

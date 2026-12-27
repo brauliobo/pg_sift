@@ -244,8 +244,7 @@ pub(super) fn part_promos(
         }
     }
     if *npromo == 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(pm.cast()) };
+        unsafe { scope_free(pm) };
         return Ok(ptr::null_mut());
     }
     Ok(pm)

@@ -259,7 +259,7 @@ unsafe fn sift_r3_derived_dv_read_try(
                 *grows.add(g) = (*dir.add(g)).nrows;
             }
             *out_dv = sift_dv_read(base_rel.cast(), desc, part_id, grows);
-            sift_host_free(grows.cast());
+            sift_host_free(grows);
         })
     }
 }
@@ -342,7 +342,7 @@ unsafe fn push_bytes(
                 unsafe { ptr::copy_nonoverlapping(*arr, raw, (*n as usize) * elem_sz) };
             }
             // SAFETY: frees old PG array.
-            unsafe { sift_host_free((*arr).cast()) };
+            unsafe { sift_host_free(*arr) };
         }
         *arr = raw;
         *cap = new_cap;
@@ -447,7 +447,7 @@ fn split_lineage_clean_rec(
             sp.add(OFF_LSRC_NDEAD).cast::<u32>().read(),
         )
     };
-    let rec: *const u8 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+    let rec = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: wraps `sift_derived_granule_record` in `SIFT_HOST_TRY`.
         unsafe { sift_r3_derived_gran_rec_try(previous, src_gen, src_gran, output, eb) }
     })?;
@@ -519,8 +519,8 @@ fn split_lineage_part(
     if prev_n == 0 || patched || desc.col_delta_nblocks != 0 {
         return Ok(false);
     }
-    let mut part: *const c_void = ptr::null();
-    let dir: *const CGranuleDesc = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+    let mut part = ptr::null();
+    let dir = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: wraps `sift_part_open_desc` + `sift_part_granule_dir` in `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_derived_open_part_dir_try(base_rel, &desc, part_id, &mut part, output, eb)
@@ -550,7 +550,7 @@ fn split_lineage_part(
     if grans_ptr.is_null() || lin_ng < desc.ngranules {
         return Ok(false);
     }
-    let mut cur_dv: *mut c_void = ptr::null_mut();
+    let mut cur_dv = ptr::null_mut();
     if desc.dv_blk != INVALID_BLOCK_NUMBER && dirty_bits.is_null() {
         crate::guard::host_try(|eb| {
             // SAFETY: wraps `sift_dv_read` in `SIFT_HOST_TRY`.
@@ -781,7 +781,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
             && desc.ngranules <= u32::from(u16::MAX)
         {
             if dir.is_null() {
-                let _: *const c_void = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                let _ = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                     // SAFETY: wraps `sift_part_open_desc` + `sift_part_granule_dir` in `SIFT_HOST_TRY`.
                     unsafe {
                         sift_r3_derived_open_part_dir_try(
@@ -926,7 +926,7 @@ pub unsafe fn sift_rs_derived_split_add_part(
     };
     let mut prior_idx = -1;
     if has_old && !previous.is_null() {
-        let old_rec: *const u8 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+        let old_rec = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             // SAFETY: wraps `sift_derived_record` in `SIFT_HOST_TRY`.
             unsafe { sift_r3_derived_rec_try(previous, part_gen, output, eb) }
         })?;

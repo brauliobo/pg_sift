@@ -169,7 +169,7 @@ pub unsafe fn pg_realloc(ptr_in: *mut c_void, new_bytes: usize) -> Result<*mut c
 /// `ptr` must be null or a valid pointer allocated by PG `palloc`/`MemoryContextAlloc`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn pg_free(ptr: *mut c_void) {
+pub unsafe fn pg_free<T>(ptr: *mut T) {
     if !ptr.is_null() {
         // SAFETY: forwarded to `pfree`.
         unsafe { crate::c_host::sift_host_free(ptr) };

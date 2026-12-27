@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(
     ord: i32,
     version: u64,
 ) -> bool {
-    let mut plan: *const c_void = ptr::null();
+    let mut plan = ptr::null();
     unsafe { pg_rs_call(rel, |eb| sift_pg_w4_plan_cache_get(rel, &mut plan, eb)) };
     let mut l: CScopeLayoutFull = unsafe { core::mem::zeroed() };
     let layout = if !unsafe { sift_pg_w4_scope_ref(plan, ord) }.is_null()
@@ -406,8 +406,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_delta_only(
     mut plan: *const CPlanSnapshot,
 ) -> bool {
     Phase::ScopeDeltaOnly.visit();
-    let mut store_raw: *mut c_void = ptr::null_mut();
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut store_raw = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     unsafe {
         pg_rs_call(base.cast(), |eb| {
             crate::try_status!(sift_pg_f2_store_open(base.cast(), &mut store_raw, eb));
@@ -772,7 +772,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
         }
         if !all_stored {
             if !codes.is_null() {
-                unsafe { sift_host_free(codes.cast()) };
+                unsafe { sift_host_free(codes) };
             }
             return unsafe { set_fb(fb, c"coded_member_unmapped") };
         }
@@ -786,16 +786,16 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
     let edits = unsafe { sift_f2s_probe_edited(&mut p) };
     if edits.is_null() {
         if !codes.is_null() {
-            unsafe { sift_host_free(codes.cast()) };
+            unsafe { sift_host_free(codes) };
         }
         return unsafe { set_fb(fb, c"no_probe_index") };
     }
     if !codes.is_null() {
-        unsafe { sift_host_free(ch.keys.cast()) };
+        unsafe { sift_host_free(ch.keys) };
         ch.keys = codes;
         ch.n = ncodes;
     }
-    let mut dirty: *mut c_void = ptr::null_mut();
+    let mut dirty = ptr::null_mut();
     if unsafe { sift_scope_dirty_fast(old_ptr, edits, ch.keys, ch.n, &mut dirty) } == 0 {
         ch.n = 0;
     }

@@ -15,11 +15,10 @@ use crate::f2::cube::object::sift_rs_f2a_scope_meta_open_range;
 use crate::host::sift_scope_spans_valid;
 
 use super::SEC_SCOPE_HDR;
-use super::chunk_cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_open};
+use super::chunk_cow::{CScopeCowSpan, sift_rs_f2b_cow_open};
 use super::chunk_tree_opt::{sift_rs_f2b_ctree_read_em_dir, sift_scope_ctree_opt_blob_valid};
 use super::chunk_tree_types::{
-    CScopeChunkExtent, CScopeChunkReader, CScopeChunkTreeHdr, CScopeSubLruSlot,
-    SIFT_SCOPE_SUB_LRU_SLOTS,
+    CScopeChunkReader, CScopeChunkTreeHdr, CScopeSubLruSlot, SIFT_SCOPE_SUB_LRU_SLOTS,
 };
 use super::cow_api::sift_ctree_read;
 use super::cow_root::sift_rs_f2b_scope_root_read;
@@ -48,7 +47,7 @@ unsafe extern "C" fn ctree_trim_cb(arg: *mut c_void) {
     }
     for slot in &mut r.lru {
         if !slot.bytes.is_null() && slot.used <= r.trim_clock {
-            unsafe { sift_host_free(slot.bytes.cast()) };
+            unsafe { sift_host_free(slot.bytes) };
             *slot = CScopeSubLruSlot {
                 stream_id: 0,
                 sub_idx: 0,
@@ -118,7 +117,7 @@ pub(crate) unsafe fn open_part_then(
     err: *mut SiftErrBuf,
     opener: impl FnOnce(*const c_void) -> SiftStatus,
 ) -> SiftStatus {
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
     // SAFETY: opens part at `(blk, gen_id)`.
     crate::try_status!(unsafe { sift_pg_part_open(rel, blk, gen_id, 0, &mut part, err) });
     opener(part)
@@ -156,13 +155,13 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
 ) -> SiftStatus {
     *ok_out = false;
     let mut sec = unsafe { sift_pg_part_section(part, SEC_SCOPE_HDR) };
-    let mut cow: *const CScopeCowDir = ptr::null();
+    let mut cow = ptr::null();
     if unsafe { !sift_pg_part_section(part, SEC_SCOPE_COW_DIR).is_null() } {
         crate::try_status!(unsafe { sift_rs_f2b_cow_open(rel, part, sec.cast(), &mut cow, err) });
     }
     let mut root_prefix = 0u32;
     let mut nextents = 0u32;
-    let mut extents: *mut CScopeChunkExtent = ptr::null_mut();
+    let mut extents = ptr::null_mut();
     let root = unsafe { sift_pg_part_section(part, SEC_SCOPE_ROOT) };
     if !root.is_null() {
         sec = root;

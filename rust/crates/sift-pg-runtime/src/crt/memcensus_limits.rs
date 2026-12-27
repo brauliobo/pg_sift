@@ -278,7 +278,7 @@ fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
     let mut kept = 0usize;
     let mut cache = 0usize;
     let mut pid = 0i32;
-    let mut db_ptr: *const c_char = core::ptr::null();
+    let mut db_ptr = core::ptr::null();
     // SAFETY: reads PG MemoryContext sizes, getrusage, PID, and optional DB name.
     unsafe {
         sift_r3_host_census_sample(

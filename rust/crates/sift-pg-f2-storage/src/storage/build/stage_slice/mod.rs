@@ -540,7 +540,7 @@ fn append_slice_perm_impl(
     };
     sb_append_raw(
         out,
-        (&shdr as *const CStageSliceHdr).cast::<u8>(),
+        (&raw const shdr).cast::<u8>(),
         core::mem::size_of::<CStageSliceHdr>(),
     )?;
     sb_append_raw(

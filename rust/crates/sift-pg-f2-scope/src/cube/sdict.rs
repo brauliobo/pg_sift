@@ -52,7 +52,7 @@ unsafe fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
             sift_host_hash_bytes(strs[c as usize].cast::<u8>(), lens[c as usize] as usize)
         });
         if !d.slot.is_null() {
-            pfree(d.slot.cast::<c_void>());
+            pfree(d.slot);
         }
         d.slot = slot;
         d.nslot = nslot;
@@ -144,7 +144,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
     out_ptr: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut sec: *const c_void = ptr::null();
+    let mut sec = ptr::null();
     let mut wide = false;
     let mut n: u32 = 0;
     // SAFETY: queries dict metadata and reads 4-byte entry count via `SIFT_HOST_TRY`.
@@ -209,7 +209,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_count(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut sec: *const c_void = ptr::null();
+    let mut sec = ptr::null();
     let mut wide = false;
     // SAFETY: queries dict section and reads count via `SIFT_HOST_TRY`.
     unsafe {
@@ -250,21 +250,21 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
         }
     };
     for code in 0..n {
-        let mut owned: *mut c_char = ptr::null_mut();
+        let mut owned = ptr::null_mut();
         let mut clen = 0u32;
-        let mut p: *const c_char = ptr::null();
+        let mut p = ptr::null();
         // SAFETY: looks up entry `code` and compares bytes.
         let matched = unsafe {
             let st2 = sift_rs_f2a_scope_dict_get(m, code, &mut clen, &mut owned, &mut p, err);
             if !st2.is_ok() {
-                pfree(owned.cast::<c_void>());
+                pfree(owned);
                 return st2;
             }
             let eq = !p.is_null()
                 && clen == len
                 && (len == 0 || slice::from_raw_parts(p.cast::<u8>(), len as usize) == target);
             if !owned.is_null() {
-                pfree(owned.cast::<c_void>());
+                pfree(owned);
             }
             eq
         };

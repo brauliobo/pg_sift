@@ -383,7 +383,7 @@ pub unsafe fn register_box_drop<T>(
     raw: *mut T,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let mut slot: *mut c_void = core::ptr::null_mut();
+    let mut slot = core::ptr::null_mut();
     let res = crate::guard::host_try(|eb| unsafe {
         sift_cpg_mcxt_register_drop(cx, raw.cast(), drop_fn, &mut slot, eb)
     });

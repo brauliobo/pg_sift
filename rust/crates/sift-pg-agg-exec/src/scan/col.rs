@@ -403,7 +403,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                 atts,
                 &mut slots,
             )?;
-            sift_host_free(atts_ptr.cast::<c_void>());
+            sift_host_free(atts_ptr);
 
             let mut costs = [0.0f64; 15];
             c_try(|| {
@@ -579,7 +579,7 @@ unsafe fn col_scan_run_rs(ss: *mut c_void, st: &mut ColScanStateRs) -> Result<()
         p1: (&raw mut st.in_data).cast::<c_void>(),
         p2: vexpr_ptr,
         p3: bq_clauses,
-        p4: (st as *mut ColScanStateRs).cast::<c_void>(),
+        p4: core::ptr::from_mut(st).cast::<c_void>(),
         u0: col_scan_held_col_rs as *const () as usize as u64,
         u1: st.cx as usize as u64,
         b0: true,

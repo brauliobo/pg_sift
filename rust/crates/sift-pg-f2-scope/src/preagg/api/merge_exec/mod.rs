@@ -321,7 +321,7 @@ unsafe fn extend_dicts_with_corrs(
                 &mut ok,
             )
         });
-        sift_host_free(is_dict.cast());
+        sift_host_free(is_dict);
         if !ok {
             return false;
         }
@@ -513,7 +513,7 @@ pub(super) unsafe fn merge_opened_parts(
         // SiftPreaggSecHdr.ngranules is u32 at offset 12
         pin.ngranules = sec[0].data.byte_add(8).cast::<u32>().read();
         if ncorr_filters > 0 && !corrs.is_null() {
-            let mut corr_pa: *mut c_void = ptr::null_mut();
+            let mut corr_pa = ptr::null_mut();
             let mut corr_len = 0u64;
             if !sift_preagg_apply_corrections(
                 index.cast(),
@@ -570,7 +570,7 @@ pub(super) unsafe fn merge_opened_parts(
                 return false;
             }
             if ncorr_filters > 0 && !corrs.is_null() {
-                let mut cr: *mut c_void = ptr::null_mut();
+                let mut cr = ptr::null_mut();
                 let mut cl = 0u64;
                 let rng = rdata.byte_add(8).cast::<u32>().read();
                 if !sift_preagg_apply_corrections(

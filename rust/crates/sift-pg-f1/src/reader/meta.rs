@@ -83,9 +83,13 @@ unsafe fn path_below(
     att_ptr: *const c_char,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `path_ptr` and `att_ptr` are NUL-terminated C strings.
-    let path = unsafe { CStr::from_ptr(path_ptr).to_bytes() };
     // SAFETY: `att_ptr` is NUL-terminated.
-    let att = unsafe { CStr::from_ptr(att_ptr).to_bytes() };
+    let (path, att) = unsafe {
+        (
+            CStr::from_ptr(path_ptr).to_bytes(),
+            CStr::from_ptr(att_ptr).to_bytes(),
+        )
+    };
     if path.is_empty() {
         return Ok(ptr::null_mut());
     }
@@ -294,7 +298,7 @@ unsafe fn idx_layout_build(
     index: *mut sift_abi::HostRel,
 ) -> Result<*mut SiftSrcLayoutC, SiftError> {
     let (mut heapoid, mut natts, mut ncols): (u32, c_int, c_int) = (0, 0, 0);
-    let mut cols: *const SiftColDef = ptr::null();
+    let mut cols = ptr::null();
     // SAFETY: `index` is a valid PG Relation.
     let tupdesc: *const c_void = host_out(ptr::null(), |output, err| unsafe {
         index_meta_copy_try(
@@ -561,17 +565,16 @@ unsafe fn fetch_col_index_meta(
 
     let mut stats = SiftColIndexStatsC::default();
     // SAFETY: `index` is valid; `stats` is 80-byte aligned `SiftColIndexStatsC`.
-    let (ncols, cols): (c_int, *const SiftColDef) =
-        host_out((0, ptr::null()), |(ncols, cols), eb| unsafe {
-            col_index_meta_try(
-                index,
-                &mut memo,
-                ncols,
-                cols,
-                (&mut stats as *mut SiftColIndexStatsC).cast::<[u8; 80]>(),
-                eb,
-            )
-        })?;
+    let (ncols, cols) = host_out((0, ptr::null()), |(ncols, cols), eb| unsafe {
+        col_index_meta_try(
+            index,
+            &mut memo,
+            ncols,
+            cols,
+            (&raw mut stats).cast::<[u8; 80]>(),
+            eb,
+        )
+    })?;
     Ok((memo, ncols, cols, stats))
 }
 

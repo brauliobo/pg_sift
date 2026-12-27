@@ -1,7 +1,6 @@
 //! Live C-ABI FFI stage coalescing exports replacing
 //! `src/core/f2/col_delta/coalesce.c`.
 
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
@@ -88,9 +87,13 @@ pub unsafe extern "C" fn sift_col_delta_merge_records(
         return 0;
     }
     // SAFETY: `first` and `second` point to valid records.
-    let a = unsafe { ptr::read_unaligned(first.cast::<SiftColDeltaEntryHdr>()) };
     // SAFETY: `second` points to a valid record.
-    let b = unsafe { ptr::read_unaligned(second.cast::<SiftColDeltaEntryHdr>()) };
+    let (a, b) = unsafe {
+        (
+            ptr::read_unaligned(first.cast::<SiftColDeltaEntryHdr>()),
+            ptr::read_unaligned(second.cast::<SiftColDeltaEntryHdr>()),
+        )
+    };
     let mut x = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
     let mut y = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
     // SAFETY: `first` and `second` are valid encoded records.
@@ -243,7 +246,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
                     i64::from(n) - i64::from(was.rec_bytes),
                     0,
                 );
-                sift_host_free(rec_i.cast::<c_void>());
+                sift_host_free(rec_i);
                 let pi = &mut *stage.items.add(prev.at);
                 pi.rec = copy;
                 if mg_j > pi.manifest_gen {
@@ -255,7 +258,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
                     -i64::from(gone.rec_bytes),
                     -1,
                 );
-                sift_host_free(rec_j.cast::<c_void>());
+                sift_host_free(rec_j);
                 (*stage.items.add(cur.at)).rec = ptr::null_mut();
             }
             ord[k].at = prev.at;

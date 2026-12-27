@@ -183,7 +183,7 @@ fn part_buf_reserve_cur(buf: &mut SiftPartBuf, need: u64) -> Result<(), SiftErro
             unsafe { ptr::copy_nonoverlapping(buf.data, raw, buf.len as usize) };
         }
         // SAFETY: `buf.data` was allocated in PG memory context.
-        unsafe { sift_host_free(buf.data.cast()) };
+        unsafe { sift_host_free(buf.data) };
     }
     buf.data = raw;
     buf.cap = ncap;
@@ -604,7 +604,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
         unsafe { part_buf_free(&mut bld.staged[k]) };
         if !bld.first[k].is_null() && ((bld.ng as usize) + 1) * size_of::<u32>() > (1usize << 20) {
             // SAFETY: frees large granule directory.
-            unsafe { sift_host_free(bld.first[k].cast()) };
+            unsafe { sift_host_free(bld.first[k]) };
         }
     }
     if bld.dist.cap > (1u64 << 20) {

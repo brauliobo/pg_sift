@@ -232,9 +232,7 @@ unsafe fn dict_dim_keys(u: &CUnRun, d: usize) -> Option<(c_int, c_int)> {
 /// `u` and `err` must be valid.
 pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `u.x`, `u.spec`, `u.pipe` are valid.
-    let x = unsafe { &*u.x };
-    let spec = unsafe { &*u.spec };
-    let p = unsafe { &*u.pipe };
+    let (x, spec, p) = unsafe { (&*u.x, &*u.spec, &*u.pipe) };
     let fn_id = x.elem.r#fn;
     if fn_id != UN_E_EACH && fn_id != UN_E_EACH_TEXT && fn_id != UN_E_OBJECT_KEYS {
         return SiftStatus::Ok;
@@ -491,8 +489,7 @@ pub(crate) unsafe fn use_dict_inner(
         return SiftStatus::Ok;
     }
     // SAFETY: `dict` and `u.spec` are valid.
-    let dref = unsafe { &*dict };
-    let nd = unsafe { (*u.spec).nderive.max(0) as usize };
+    let (dref, nd) = unsafe { (&*dict, (*u.spec).nderive.max(0) as usize) };
     let cap = (dref.n + 1) as usize;
     let words = cap.div_ceil(64) + 1;
     let mut drv_w = [0u64; SIFT_AGG_MAX_DERIVE];
@@ -756,8 +753,7 @@ pub(crate) unsafe fn probe_1key_todo(
     ntodo: u32,
 ) {
     let dim_p = unsafe { (*u.pipe).dim[d] };
-    let dim = unsafe { &*dim_p };
-    let dref = unsafe { &*dm.dict };
+    let (dim, dref) = unsafe { (&*dim_p, &*dm.dict) };
     let dd = &mut dm.dims[d];
     let mut off = 0u32;
     while off < ntodo {
@@ -838,8 +834,7 @@ pub(crate) unsafe fn resolve_todo_all(
     ntodo: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let nd = unsafe { (*u.spec).nderive.max(0) as usize };
-    let dn = unsafe { (*dm.dict).n };
+    let (nd, dn) = unsafe { ((*u.spec).nderive.max(0) as usize, (*dm.dict).n) };
     for k in 0..nd {
         if dm.drv[k].active {
             let dr = dm.drv[k];

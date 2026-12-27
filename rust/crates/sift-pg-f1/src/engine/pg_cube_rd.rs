@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_cpg_f1_agg_merge_cells(
     n: u16,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: g, p1: keys.cast_mut().cast(), p2: acc.cast_mut().cast(), u32s_0: u32::from(n));
+    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: g, p1: keys.cast_mut(), p2: acc.cast_mut(), u32s_0: u32::from(n));
     status_from_res(unsafe { r.try_call() }, eb)
 }
 
@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_cpg_f1_agg_merge_dist(
     n: u16,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: g, p1: v.cast(), i32s_3: agg, u32s_0: u32::from(n));
+    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: g, p1: v, i32s_3: agg, u32s_0: u32::from(n));
     status_from_res(unsafe { r.try_call() }, eb)
 }
 
@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_cpg_f1_agg_sketch_acc(
     out: *mut AggAccC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: blob.cast_mut().cast(), p1: ucx.cast(), p2: out.cast());
+    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: blob.cast_mut(), p1: ucx, p2: out);
     status_from_res(unsafe { r.try_call() }, eb)
 }
 
@@ -82,7 +82,7 @@ fn unit_req(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> ParallelPlanner {
-    let unit = u.cast_mut().cast();
+    let unit = u.cast_mut();
     pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: op, p0: rd.cast_mut(), p1: src, p2: unit)
 }
 
@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_cpg_f1_sink_offer(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 3, p0: s.cast_mut().cast(), p1: rd.cast_mut(), p2: src, p3: u.cast_mut().cast());
+    let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 3, p0: s.cast_mut(), p1: rd.cast_mut(), p2: src, p3: u.cast_mut());
     unsafe { run_rd(r, eb, |r| *out = r.b0) }
 }
 

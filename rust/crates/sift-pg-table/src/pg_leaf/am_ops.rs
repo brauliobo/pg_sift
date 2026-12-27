@@ -403,8 +403,7 @@ enum StrayTreeBuf {
 }
 
 pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSourcePage) {
-    let runs = unsafe { &mut *runs_p };
-    let page = unsafe { &mut *page_p };
+    let (runs, page) = unsafe { (&mut *runs_p, &mut *page_p) };
     let slice = if page.n > 0 {
         unsafe {
             core::slice::from_raw_parts_mut(

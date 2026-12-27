@@ -40,7 +40,7 @@ use crate::f2::storage::l0::ops::{
 };
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
-use crate::f2::storage::l0::uniq::{CChainStamp, CL0HeapRef};
+use crate::f2::storage::l0::uniq::CChainStamp;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::f2::consts::PART_LOCK_FLUSH;
@@ -109,7 +109,7 @@ fn collect_slab_tids(
     unsafe { sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href) }?;
     let mut tids = if is_href {
         let mut n = 0u32;
-        let mut refs_ptr: *mut CL0HeapRef = ptr::null_mut();
+        let mut refs_ptr = ptr::null_mut();
         // SAFETY: reads href references via Rust `sift_r3_l0_href_refs`.
         unsafe { sift_r3_l0_href_refs(rel, part_id, head, &mut n, &mut refs_ptr) }?;
         let _rg = ScopePtrGuard(refs_ptr.cast());
@@ -119,7 +119,7 @@ fn collect_slab_tids(
             .map(|r| r.ctid.to_u64())
             .collect::<Vec<u64>>()
     } else {
-        let mut rb_ptr: *mut CRowBuf = ptr::null_mut();
+        let mut rb_ptr = ptr::null_mut();
         // SAFETY: creates temporary `SiftRowBuf` via Rust `sift_r3_rowbuf_new_named`.
         let st2 = unsafe {
             sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr, &mut eb)
@@ -170,7 +170,7 @@ fn build_settled_deletes(
     }
     let nsettled = tids.len() as c_int;
     let px = if nsettled > 0 {
-        let mut px_ptr: *mut CPendDelIndex = ptr::null_mut();
+        let mut px_ptr = ptr::null_mut();
         // SAFETY: builds `SiftPendDelIndex` via Rust `sift_r3_pdel_idx_build`.
         unsafe { sift_r3_pdel_idx_build(tids.as_ptr(), nsettled, &mut px_ptr) }?;
         PdelIdxGuard(px_ptr)
@@ -283,7 +283,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
 
     let mut settled = vec![false; nu];
     let (px_guard, nsettled) = build_settled_deletes(recs, &hit, &mut settled)?;
-    let mut rb_ptr: *mut CRowBuf = ptr::null_mut();
+    let mut rb_ptr = ptr::null_mut();
     // SAFETY: allocates `SiftRowBuf` for the flushed slab.
     let st_rb = unsafe {
         sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr, &mut eb)

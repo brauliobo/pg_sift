@@ -555,10 +555,10 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
             unsafe { sift_fsm_release_blocks_quiet(rel, &hdr_blk, 1) };
         }
     } else {
-        let mut pages: *mut u32 = ptr::null_mut();
+        let mut pages = ptr::null_mut();
         let mut npages: c_int = 0;
         let mut eb = SiftErrBuf::zeroed();
-        let mut exts_unused: *mut CExtent = ptr::null_mut();
+        let mut exts_unused = ptr::null_mut();
         let st = unsafe {
             sift_pg_base::guard::run_ffi(&mut eb, || {
                 sift_rs_extlist_read(
@@ -592,10 +592,10 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
                 unsafe { sift_fsm_release_quiet(rel, back.as_ptr(), back.len() as c_int, 0) };
             }
             if !pages.is_null() {
-                unsafe { sift_host_free(pages.cast()) };
+                unsafe { sift_host_free(pages) };
             }
             if !exts_unused.is_null() {
-                unsafe { sift_host_free(exts_unused.cast()) };
+                unsafe { sift_host_free(exts_unused) };
             }
         } else {
             unsafe { sift_fsm_note_orphans((&raw const loc)) };

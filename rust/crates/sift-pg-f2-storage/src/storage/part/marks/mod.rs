@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_f2_rel_key_spec(f: *const c_void, spec: *mut CKeyS
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
     let mut out: CSiftF2Rel = unsafe { core::mem::zeroed() };
-    unsafe { sift_rs_f2_store_rel(s, (&mut out as *mut CSiftF2Rel).cast()) };
+    unsafe { sift_rs_f2_store_rel(s, (&raw mut out).cast()) };
     out
 }
 

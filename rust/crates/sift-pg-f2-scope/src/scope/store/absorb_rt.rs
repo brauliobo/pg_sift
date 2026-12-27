@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
         }
         for g in s.phys_first..(s.phys_first + s.ng) {
             Phase::FreshRows.visit();
-            let mut dg_ptr: *const CScopeDvGran = ptr::null();
+            let mut dg_ptr = ptr::null();
             crate::try_status!(unsafe {
                 sift_pg_slot_dv_gran(p_ptr, s_ptr.cast(), g, &mut dg_ptr, err)
             });
@@ -499,9 +499,13 @@ pub(crate) unsafe fn sift_f2b_hook_moved_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     Phase::Moved.visit();
-    let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
-    let s = unsafe { &*s_ptr.cast::<CScopeSlot>() };
-    let hits = unsafe { &mut *hits_ptr };
+    let (p, s, hits) = unsafe {
+        (
+            &mut *p_ptr.cast::<CScopeParts>(),
+            &*s_ptr.cast::<CScopeSlot>(),
+            &mut *hits_ptr,
+        )
+    };
     let mut sorted = if n_in > 0 && !rows_ptr.is_null() {
         unsafe { slice::from_raw_parts(rows_ptr, n_in as usize) }.to_vec()
     } else {

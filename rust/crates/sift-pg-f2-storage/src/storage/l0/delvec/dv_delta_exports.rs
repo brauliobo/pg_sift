@@ -263,12 +263,13 @@ pub unsafe fn sift_r3_dv_dirty_granules(
         unsafe { *out = cov_ndirty };
         return Ok(());
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dv_gen = unsafe { *desc_u64_mut(d.cast_mut(), DESC_DV_GEN_OFF) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dv_nblocks = unsafe { *desc_u32_mut(d.cast_mut(), DESC_DV_NBLOCKS_OFF) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let part_gen = unsafe { *desc_u64_mut(d.cast_mut(), DESC_PART_GEN_OFF) };
+    let (dv_gen, dv_nblocks, part_gen) = unsafe {
+        (
+            *desc_u64_mut(d.cast_mut(), DESC_DV_GEN_OFF),
+            *desc_u32_mut(d.cast_mut(), DESC_DV_NBLOCKS_OFF),
+            *desc_u64_mut(d.cast_mut(), DESC_PART_GEN_OFF),
+        )
+    };
     let mut page = [0u8; SIFT_PAGE_PAYLOAD];
     let mut lsn = 0u64;
     let h = dv_head_page(rel, dv_blk, dv_gen, &mut page, &mut lsn)?;
@@ -301,15 +302,11 @@ pub unsafe fn sift_r3_dv_dirty_granules(
                     *dirty_bits.add((g.granule_id >> 6) as usize) |= 1u64 << (g.granule_id & 63);
                 }
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(g.rows.cast()) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(g.xmax.cast()) };
+            unsafe { scope_free(g.rows) };
+            unsafe { scope_free(g.xmax) };
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free((*dv).gran.cast()) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(dv.cast()) };
+        unsafe { scope_free((*dv).gran) };
+        unsafe { scope_free(dv) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = nd as u32 };
         return Ok(());

@@ -145,7 +145,7 @@ impl Drop for RustSealHost<'_> {
     fn drop(&mut self) {
         if !self.release.is_null() {
             // SAFETY: `self.release` was PG-allocated by `sift_r3_dv_settle_part`.
-            unsafe { pg_free(self.release.cast()) };
+            unsafe { pg_free(self.release) };
             self.release = ptr::null_mut();
         }
     }
@@ -557,11 +557,15 @@ pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
         return Ok(());
     }
     // SAFETY: `groups` holds `ng` entries.
-    let gs = unsafe { opt_slice_mut(groups, ng) };
     // SAFETY: `parts` and `settled` hold `np` entries.
-    let ps = unsafe { opt_slice(parts, np.max(0) as usize) };
     // SAFETY: `settled` holds `np` entries.
-    let ss = unsafe { opt_slice(settled, np.max(0) as usize) };
+    let (gs, ps, ss) = unsafe {
+        (
+            opt_slice_mut(groups, ng),
+            opt_slice(parts, np.max(0) as usize),
+            opt_slice(settled, np.max(0) as usize),
+        )
+    };
     let g_sums: Vec<(bool, usize, u64)> = gs
         .iter()
         .map(|g| {
@@ -587,7 +591,7 @@ pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
             out_idx += 1;
         } else if !gs[k].gens.is_null() {
             // SAFETY: frees PG-allocated `gens` array of dropped group.
-            unsafe { pg_free(gs[k].gens.cast()) };
+            unsafe { pg_free(gs[k].gens) };
         }
     }
     // SAFETY: `ngroups_inout` is non-null.

@@ -344,9 +344,13 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
     let alt = if dict_n > 0 && !dict_p.is_null() && !dict_len.is_null() {
         let dn = dict_n as usize;
         // SAFETY: caller guarantees `dict_p` and `dict_len` hold `dn` entries.
-        let dp = unsafe { slice::from_raw_parts(dict_p, dn) };
         // SAFETY: caller guarantees `dict_len` holds `dn` entries.
-        let dl = unsafe { slice::from_raw_parts(dict_len, dn) };
+        let (dp, dl) = unsafe {
+            (
+                slice::from_raw_parts(dict_p, dn),
+                slice::from_raw_parts(dict_len, dn),
+            )
+        };
         let mut codes: Vec<i64> = Vec::with_capacity(ns);
         for i in 0..nrows {
             if codes.len() >= ns {

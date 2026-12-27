@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_curl_multi_pop(
     status_out: &mut c_int,
     err: &mut SiftTierErrC,
 ) -> bool {
-    let mut held: *mut c_void = ptr::null_mut();
+    let mut held = ptr::null_mut();
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     let found = unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |f_out| {
@@ -314,7 +314,7 @@ pub(crate) unsafe fn curl_perform_batch_status(
     rc_out: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut held: *mut c_void = ptr::null_mut();
+    let mut held = ptr::null_mut();
     // SAFETY: runs batch transfer in Rust without PG longjmp.
     let st = unsafe {
         sift_pg_base::guard::run_ffi(err, || {
@@ -345,7 +345,7 @@ pub(crate) unsafe fn curl_perform_status(
         let mut again = false;
         let mut aborted = false;
         let mut retry_after_s: c_long = 0;
-        let mut held: *mut c_void = ptr::null_mut();
+        let mut held = ptr::null_mut();
         let mut tier_rc = SIFT_TIER_OK;
         // SAFETY: runs single transfer attempt in Rust.
         let st = unsafe {
@@ -406,7 +406,7 @@ pub unsafe extern "C" fn sift_curl_perform(
         let mut again = false;
         let mut aborted = false;
         let mut retry_after_s: c_long = 0;
-        let mut held: *mut c_void = ptr::null_mut();
+        let mut held = ptr::null_mut();
         let rc = unsafe {
             sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |st_out| {
                 sift_rs_curl_perform_once(

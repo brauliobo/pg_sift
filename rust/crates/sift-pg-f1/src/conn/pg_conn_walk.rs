@@ -47,7 +47,6 @@ use crate::tomb::iter::{sift_rs_f1_tomb_key_begin, sift_rs_f1_tomb_key_next, sif
 use crate::tomb::journal::{CSiftJournalWalk, sift_rs_f1_journal_begin, sift_rs_f1_journal_next};
 use crate::track::track::sift_rs_col_track_ok_log;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
-use sift_abi::ffi::CSiftTomb;
 
 use crate::conn::pg_conn_ops::{SIFT_TOMB_KEYS_KEY, SIFT_TOMB_KEYS_TAGATT_SHIFT};
 use crate::track::SIFT_XID_ABORTED;
@@ -229,7 +228,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
     let h = unsafe { &mut *walk.cast::<ConnWalkHandle>() };
     let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
     unsafe { sift_errctx_push(&mut ctx, h.relid) };
-    let mut rec_p: *const CSiftTomb = ptr::null();
+    let mut rec_p = ptr::null();
     let mut eb2 = SiftErrBuf::zeroed();
     let st = if !h.pages.is_null() {
         unsafe { sift_rs_f1_journal_next(h.pages, &mut rec_p, &mut eb2) }
@@ -283,7 +282,7 @@ pub(crate) unsafe fn sift_r3_conn_tags_fill_cb(
     _index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: tags.cast());
+    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: tags);
     status_from_res(unsafe { r.try_call() }, err)
 }
 
@@ -309,7 +308,7 @@ pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
     is_wbuf_out: &mut bool,
     rows_out: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut rwb = pg_leaf!(RootPredicate; i32s_0: 10, p1: e.cast_mut().cast());
+    let mut rwb = pg_leaf!(RootPredicate; i32s_0: 10, p1: e.cast_mut());
     unsafe {
         let _ = rwb.try_call();
     };
@@ -329,7 +328,7 @@ pub(crate) unsafe fn sift_r3_conn_stamp_inserted_since(
     horizon: u32,
     inserted_out: &mut u64,
 ) -> bool {
-    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: st.cast_mut().cast(), u32s_0: horizon);
+    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: st.cast_mut(), u32s_0: horizon);
     if unsafe { r.try_call() }.is_err() {
         return false;
     }

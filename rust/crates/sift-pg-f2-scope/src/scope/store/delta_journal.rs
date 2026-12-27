@@ -51,7 +51,7 @@ fn read_dj_hdr_inner(
                 part,
                 0,
                 size_of::<CScopeDeltaJournalHdr>() as u64,
-                (out as *mut CScopeDeltaJournalHdr).cast::<c_void>(),
+                core::ptr::from_mut(out).cast::<c_void>(),
                 eb,
             )
         }
@@ -98,7 +98,7 @@ fn decode_dj_payload_palloc(
         };
         if let Err(e) = status_to_err(st, &eb) {
             // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr.cast::<c_void>()) };
+            unsafe { host_pfree(raw_ptr) };
             return Err(e);
         }
         // SAFETY: guarded codec requirement check in `SIFT_HOST_TRY`.
@@ -111,7 +111,7 @@ fn decode_dj_payload_palloc(
         };
         if let Err(e) = status_to_err(rst, &eb) {
             // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr.cast::<c_void>()) };
+            unsafe { host_pfree(raw_ptr) };
             return Err(e);
         }
         let dst_st = if is_zstd {
@@ -139,13 +139,13 @@ fn decode_dj_payload_palloc(
         };
         if dst_st != SiftStatus::Ok {
             // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr.cast::<c_void>()) };
+            unsafe { host_pfree(raw_ptr) };
             return Ok(ptr::null_mut());
         }
     } else {
         if hdr.comp_len != hdr.raw_len {
             // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr.cast::<c_void>()) };
+            unsafe { host_pfree(raw_ptr) };
             return Ok(ptr::null_mut());
         }
         // SAFETY: guarded section read in `SIFT_HOST_TRY`.
@@ -161,7 +161,7 @@ fn decode_dj_payload_palloc(
         };
         if let Err(e) = status_to_err(st, &eb) {
             // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr.cast::<c_void>()) };
+            unsafe { host_pfree(raw_ptr) };
             return Err(e);
         }
     }
@@ -169,7 +169,7 @@ fn decode_dj_payload_palloc(
     let raw_slice = unsafe { slice::from_raw_parts(raw_ptr, raw_len) };
     if crc32c(raw_slice) != hdr.crc32c {
         // SAFETY: `raw_ptr` came from `host_palloc`.
-        unsafe { host_pfree(raw_ptr.cast::<c_void>()) };
+        unsafe { host_pfree(raw_ptr) };
         return Ok(ptr::null_mut());
     }
     Ok(raw_ptr)

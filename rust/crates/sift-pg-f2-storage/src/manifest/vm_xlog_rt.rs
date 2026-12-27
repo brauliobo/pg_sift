@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_vm_apply_clear_words(
 }
 
 unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
-    let mut data: *const c_void = ptr::null();
+    let mut data = ptr::null();
     let mut len = 0u32;
     let mut buf = INVALID_BUFFER;
     let has_blk = unsafe { sift_cf2_redo_record(r, &mut data, &mut len) };
@@ -462,7 +462,7 @@ unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
         let bdata = if legacy {
             unsafe { data.cast::<u8>().add(hdr_sz) }
         } else {
-            let mut bd: *const c_void = ptr::null();
+            let mut bd = ptr::null();
             let mut blen = 0u32;
             let _ = unsafe { sift_cf2_redo_block(r, &mut bd, &mut blen) };
             if bd.is_null() || (blen as usize) != plen {
@@ -633,7 +633,7 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
         let res = match which {
             0 => {
                 let mut meta = SiftColMetaPageData::default();
-                let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta).cast(), p0: rel);
+                let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta), p0: rel);
                 let st_m = ma.call(err);
                 if st_m != SiftStatus::Ok {
                     st_m

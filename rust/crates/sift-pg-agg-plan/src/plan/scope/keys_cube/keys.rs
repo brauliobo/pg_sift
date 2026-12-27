@@ -499,7 +499,7 @@ pub fn rm_ext(
     match op {
         101 | 102 | 104 | 105 | 106 => {
             let mut k = 0u64;
-            let mut why: *const c_char = ptr::null();
+            let mut why = ptr::null();
             out[0] = match op {
                 101 => u64::from(is_int_eq_op(a)?),
                 102 => u64::from(plain_rel_rte(a, c, b as u32)?),

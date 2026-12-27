@@ -289,7 +289,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     sift_agg_two_const_double,
                     bool_ptr_ptr,
                     p2u(a.p[0]),
-                    p2u((&mut d as *mut f64).cast())
+                    p2u((&raw mut d).cast())
                 )?;
                 a.d[0] = d;
             }
@@ -609,7 +609,7 @@ pub fn cte_columns(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ptr_ptr_ptr_ptr,
                 p,
                 e,
-                p2u((&mut at as *mut c_int).cast())
+                p2u((&raw mut at).cast())
             )?
         }
         10 => invoke::call!(sift_agg_unnest_column, bool_ptr_ptr_ptr, p, e, co)?,

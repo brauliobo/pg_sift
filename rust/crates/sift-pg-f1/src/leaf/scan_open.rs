@@ -592,7 +592,7 @@ pub(crate) unsafe fn open_table_pg_try(
             && (e.flags & SIFT_SEG_SCOPE) == 0
             && unsafe { (*lay).hash } == shash
         {
-            let mut seg_p: *mut SiftColSegmentC = ptr::null_mut();
+            let mut seg_p = ptr::null_mut();
             let st = unsafe { sift_rs_cseg_open(rel, e, mcxt, &mut seg_p, err) };
             if st != SiftStatus::Ok {
                 unsafe { sift_cpg_mcxt_switch(old) };
@@ -704,7 +704,7 @@ pub(crate) unsafe fn open_pg_try(
         src.seg = seg_raw.cast();
         for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let mut seg_p: *mut SiftColSegmentC = ptr::null_mut();
+                let mut seg_p = ptr::null_mut();
                 crate::try_status!(unsafe { sift_rs_cseg_open(index, e, mcxt, &mut seg_p, err) });
                 unsafe { (*src.seg.add(src.nseg as usize)).seg = seg_p.cast() };
                 src.nseg += 1;

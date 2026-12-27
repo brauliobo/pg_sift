@@ -215,11 +215,9 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
     }
     let du = d as usize;
     // SAFETY: pointers are valid.
-    let cdr = unsafe { &*cd };
     // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
     // SAFETY: `spec` is valid.
-    let spr = unsafe { &mut *spec };
+    let (cdr, pr, spr) = unsafe { (&*cd, &*p, &mut *spec) };
     let kind = cdr.dim_kind[du];
     let uns = pag_dim_unsigned(kind);
     let b = &mut spr.dim_bound[du];
@@ -485,12 +483,12 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
     }
     // SAFETY: zeroes `spec`.
     unsafe { ptr::write_bytes(spec, 0, 1) };
-    let mut cd: *const CSiftPreaggCubeDesc = ptr::null();
-    let mut dict: *const CSiftKeyDict = ptr::null();
-    let mut pred_dim: *const c_int = ptr::null();
-    let mut quals: *const CSiftPreaggQual = ptr::null();
+    let mut cd = ptr::null();
+    let mut dict = ptr::null();
+    let mut pred_dim = ptr::null();
+    let mut quals = ptr::null();
     let mut nquals = 0i32;
-    let mut qual_dim: *const c_int = ptr::null();
+    let mut qual_dim = ptr::null();
     // SAFETY: non-throwing C helper fills dim/meas/dist/sketch masks & extracts pointers.
     unsafe {
         sift_f2e_pg_soa_build_read_spec_masks(

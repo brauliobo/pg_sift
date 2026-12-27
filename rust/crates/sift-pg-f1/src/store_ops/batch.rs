@@ -284,9 +284,8 @@ unsafe fn code_datum(
     image: bool,
 ) -> Result<usize, SiftError> {
     // SAFETY: `v.data` holds `u32` codes and `v.dict` is valid.
-    let code = unsafe { *(v.data as *const u32).add(r as usize) };
     // SAFETY: `v.dict` is valid.
-    let dict = unsafe { &*v.dict };
+    let (code, dict) = unsafe { (*(v.data as *const u32).add(r as usize), &*v.dict) };
     let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
     // SAFETY: `dict` and `code` are valid.
     let (p, len) = unsafe { srcdict_lookup(dict, code, &mut buf)? };

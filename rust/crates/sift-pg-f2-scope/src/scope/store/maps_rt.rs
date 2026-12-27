@@ -152,8 +152,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_parent_phys(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
-    let st = unsafe { &*p.store.cast::<CF2Store>() };
-    let m = unsafe { &*m_ptr };
+    let (st, m) = unsafe { (&*p.store.cast::<CF2Store>(), &*m_ptr) };
     let par = i32::from(unsafe { (*(*st.schema).cols.add(usize::from(m.val_leaf))).parent });
     *par_out = par;
     match unsafe { map_phys_of(p_ptr, s_ptr, m, err) } {
@@ -313,11 +312,15 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_check_exact(
     span_ptr: *const CSiftScopeSpan,
 ) -> bool {
     let p = unsafe { &*p_ptr };
-    let st = unsafe { &*p.store.cast::<CF2Store>() };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let rb = unsafe { &*rb_ptr.cast::<CRowBuf>() };
-    let m = unsafe { &*m_ptr };
-    let span = unsafe { &*span_ptr };
+    let (st, sc, rb, m, span) = unsafe {
+        (
+            &*p.store.cast::<CF2Store>(),
+            &*p.sc.cast::<CScopeCfgFull>(),
+            &*rb_ptr.cast::<CRowBuf>(),
+            &*m_ptr,
+            &*span_ptr,
+        )
+    };
     let par = i32::from(unsafe { (*(*st.schema).cols.add(usize::from(m.val_leaf))).parent });
     let tl = sc.time_leaf;
     if !unsafe { sift_pg_rowbuf_is_group(rb_ptr, par) } {
@@ -356,10 +359,14 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_check_complete(
     span_ptr: *const CSiftScopeSpan,
 ) -> bool {
     let p = unsafe { &*p_ptr };
-    let st = unsafe { &*p.store.cast::<CF2Store>() };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let rb = unsafe { &*rb_ptr.cast::<CRowBuf>() };
-    let span = unsafe { &*span_ptr };
+    let (st, sc, rb, span) = unsafe {
+        (
+            &*p.store.cast::<CF2Store>(),
+            &*p.sc.cast::<CScopeCfgFull>(),
+            &*rb_ptr.cast::<CRowBuf>(),
+            &*span_ptr,
+        )
+    };
     if sc.map_meas.is_null() {
         return true;
     }
@@ -427,9 +434,13 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
     isnull: *mut u8,
 ) {
     let p = unsafe { &*p_ptr };
-    let st = unsafe { &*p.store.cast::<CF2Store>() };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let rb = unsafe { &*rb_ptr };
+    let (st, sc, rb) = unsafe {
+        (
+            &*p.store.cast::<CF2Store>(),
+            &*p.sc.cast::<CScopeCfgFull>(),
+            &*rb_ptr,
+        )
+    };
     let idx = (m_slot - unsafe { base_measures_of(sc) }) as usize;
     let map = unsafe { &(*sc.map_meas).entry[idx] };
     let par =
@@ -487,7 +498,7 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
-    let mut s_ptr: *mut c_void = ptr::null_mut();
+    let mut s_ptr = ptr::null_mut();
     let mut local = 0u32;
     crate::try_status!(unsafe { sift_pg_over_slot_of(p_ptr, first, &mut s_ptr, &mut local, err) });
     let member_leaf = unsafe { (*p.sc).member_leaf };
@@ -508,7 +519,7 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
             Ok(v) => v,
             Err(st) => return st,
         };
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
     let mut rs = unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) };
     if rs == SiftStatus::Ok {
         rs = unsafe {
@@ -608,7 +619,7 @@ unsafe fn route_want_slots(
         let mut refs = [unsafe { core::mem::zeroed::<SiftScopeGranRefC>() }; SIFT_SCOPE_L1_CAP];
         for &hk in &all {
             let mut sc_buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
-            let mut r_ptr: *const SiftScopeL2RootC = ptr::null();
+            let mut r_ptr = ptr::null();
             crate::check_status(unsafe {
                 sift_rs_f2a_scope_l2_find_ord(
                     p.meta,
@@ -648,7 +659,7 @@ unsafe fn route_want_slots(
                     sift_rs_f2a_scope_node_refs(p.meta, nd_ptr, refs.as_mut_ptr(), &mut nr, err)
                 })?;
                 for rf in refs.iter().take(nr as usize) {
-                    let mut sl_ptr: *mut c_void = ptr::null_mut();
+                    let mut sl_ptr = ptr::null_mut();
                     let mut lg = 0u32;
                     crate::check_status(unsafe {
                         sift_pg_over_slot_of(

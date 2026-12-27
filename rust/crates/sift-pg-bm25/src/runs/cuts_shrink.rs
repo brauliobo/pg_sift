@@ -69,7 +69,7 @@ pub unsafe fn sift_rs_r3_runs_shrink(
         for idx in step.inputs {
             selected.push(slots[idx]);
         }
-        let mut merged: *mut CSiftRun = core::ptr::null_mut();
+        let mut merged = core::ptr::null_mut();
         // SAFETY: `merge_cb` is a `BM25_TRY_RET` wrapper around `sift_merge_to_run`.
         try_cb(|eb| unsafe {
             merge_cb(
@@ -345,13 +345,14 @@ pub unsafe fn sift_rs_r3_dump_postings(
 ) -> Result<(), sift_host::SiftError> {
     let count = n.max(0) as usize;
     // SAFETY: caller provides valid arrays and mutable `prev_io`.
-    let prev = unsafe { &mut *prev_io };
-    // SAFETY: caller provides `count` readable keys, tfs, and dls.
-    let ks = unsafe { opt_slice(keys, count) };
-    // SAFETY: caller provides `count` readable tfs.
-    let tfs = unsafe { opt_slice(tf, count) };
-    // SAFETY: caller provides `count` readable dls.
-    let dls = unsafe { opt_slice(dl, count) };
+    let (prev, ks, tfs, dls) = unsafe {
+        (
+            &mut *prev_io,
+            opt_slice(keys, count),
+            opt_slice(tf, count),
+            opt_slice(dl, count),
+        )
+    };
     let (pos_opt, plens) = if !pos.is_null() {
         // SAFETY: `poslen[..count]` is readable when `pos` is non-null.
         let pl = unsafe { opt_slice(poslen, count) };

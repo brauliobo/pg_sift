@@ -135,9 +135,8 @@ unsafe fn source_desc_and_ng<'a>(
         (&hin.d, hin.ngranules)
     } else {
         // SAFETY: `i < ngens`, `at[i]` non-null, `src_ng` holds `ngens`.
-        let d = unsafe { &**at.add(i) };
         // SAFETY: `i < ngens`.
-        let ng = unsafe { *src_ng.add(i) };
+        let (d, ng) = unsafe { (&**at.add(i), *src_ng.add(i)) };
         (d, ng)
     }
 }
@@ -369,7 +368,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
                     // SAFETY: `cptr` holds `cn` `CTransformColDigest` entries.
                     cols_buf.extend_from_slice(unsafe { opt_slice(cptr, cn as usize) });
                     // SAFETY: frees PG-allocated digest array returned by fold callback.
-                    unsafe { pg_free(cptr.cast()) };
+                    unsafe { pg_free(cptr) };
                 }
                 entries.push(CGranuleStateRec {
                     slot: slot_base + g,
@@ -402,7 +401,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    let mut sec: *mut c_void = ptr::null_mut();
+    let mut sec = ptr::null_mut();
     // SAFETY: serializes granule state section via existing C trampoline.
     let st = unsafe {
         sift_f2d_granule_state_serialize_cols_try(
@@ -536,7 +535,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
                         });
                     }
                     // SAFETY: frees PG-allocated digest array.
-                    unsafe { pg_free(cptr.cast()) };
+                    unsafe { pg_free(cptr) };
                 }
                 gran_folds.push(DraftGranFoldInput {
                     src_idx: i as u32,
@@ -661,7 +660,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
             continue;
         }
         // SAFETY: opens part, reads inline event, and clones into draft in Rust.
-        let mut part: *mut c_void = ptr::null_mut();
+        let mut part = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         // SAFETY: opens part under `ffi_guard!`.
         let st = unsafe { sift_r3_part_open(rel, d.header_blk, d.part_gen, 0, &mut part, &mut eb) };

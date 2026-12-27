@@ -510,10 +510,9 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
             let old_x = crate::pg_leaf::vm_oldest_xid(rel)?;
             let horizon = xid_fxid_at(unsafe { sift_r3_host_read_next_fxid() }, old_x as u32);
             let outer = unsafe { sift_r3_mcxt_current() };
-            let work: *mut c_void =
-                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                    sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
-                })?;
+            let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
+            })?;
             let meta = crate::pg_leaf::read_col_meta(rel)?;
             let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
                 (Vec::new(), 0)

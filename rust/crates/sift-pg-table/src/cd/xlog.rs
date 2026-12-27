@@ -196,7 +196,7 @@ pub unsafe fn sift_rs_col_delta_xlog_append(
 /// `r` and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_delta_append_redo(r: *mut c_void) -> Result<(), sift_host::SiftError> {
     let mut single = false;
-    let mut data: *const u8 = ptr::null();
+    let mut data = ptr::null();
     let mut len = 0u32;
     // SAFETY: extracts WAL record info from `XLogReaderState`.
     unsafe { sift_r3_cdxl_rec_info(r, &mut single, &mut data, &mut len) };
@@ -208,9 +208,13 @@ pub unsafe fn sift_rs_col_delta_append_redo(r: *mut c_void) -> Result<(), sift_h
             )));
         }
         // SAFETY: `len >= 8 + 32`.
-        let xid = unsafe { ptr::read_unaligned(data.cast::<u64>()) };
         // SAFETY: `data + 8` has `len - 8` bytes.
-        let rec_ptr = unsafe { data.add(size_of::<u64>()) };
+        let (xid, rec_ptr) = unsafe {
+            (
+                ptr::read_unaligned(data.cast::<u64>()),
+                data.add(size_of::<u64>()),
+            )
+        };
         // SAFETY: reads 32-byte entry header.
         let h = unsafe { ptr::read_unaligned(rec_ptr.cast::<CSiftColDeltaEntryHdr>()) };
         let payload_ok = u32::from(h.rec_bytes) == len - (size_of::<u64>() as u32) && {
@@ -271,7 +275,7 @@ pub unsafe fn sift_rs_col_delta_append_redo(r: *mut c_void) -> Result<(), sift_h
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_append_desc(buf: *mut c_void, r: *mut c_void) {
     let mut single = false;
-    let mut data: *const u8 = ptr::null();
+    let mut data = ptr::null();
     let mut len = 0u32;
     // SAFETY: extracts WAL record info from `XLogReaderState`.
     unsafe { sift_r3_cdxl_rec_info(r, &mut single, &mut data, &mut len) };
@@ -378,7 +382,7 @@ pub unsafe fn sift_rs_cddir_xlog_append(
 /// `r` and `err` must be valid pointers.
 pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_host::SiftError> {
     let mut dummy = false;
-    let mut data: *const u8 = ptr::null();
+    let mut data = ptr::null();
     let mut len = 0u32;
     // SAFETY: reads WAL record data and length.
     unsafe { sift_r3_cdxl_rec_info(r, &mut dummy, &mut data, &mut len) };
@@ -462,7 +466,7 @@ pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_xlog_append_desc(buf: *mut c_void, r: *mut c_void) {
     let mut dummy = false;
-    let mut data: *const u8 = ptr::null();
+    let mut data = ptr::null();
     let mut len = 0u32;
     // SAFETY: extracts WAL record info.
     unsafe { sift_r3_cdxl_rec_info(r, &mut dummy, &mut data, &mut len) };

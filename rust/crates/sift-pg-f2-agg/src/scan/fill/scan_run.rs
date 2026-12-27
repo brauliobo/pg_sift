@@ -344,8 +344,8 @@ pub(super) unsafe fn scan_run(
                 err,
             )
             .is_null();
-        let mut prefetched_plan: *const c_void = ptr::null();
-        let mut preopened: *mut c_void = ptr::null_mut();
+        let mut prefetched_plan = ptr::null();
+        let mut preopened = ptr::null_mut();
 
         sift_pg_scan_exec_op(
             1,

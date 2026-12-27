@@ -362,7 +362,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
         return SiftStatus::Ok;
     }
     let cx = sift_host_current_mcxt();
-    let mut repair_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut repair_cx = ptr::null_mut();
     // SAFETY: creates `repair_cx`.
     crate::try_status!(unsafe {
         sift_f2a_allocset_create(

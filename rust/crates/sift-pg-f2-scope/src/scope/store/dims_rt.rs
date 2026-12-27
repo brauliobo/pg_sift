@@ -25,7 +25,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::cfg_maps::{sift_f2s_kept, sift_f2s_plain_leaf};
 use super::cfg_structs::{
-    CColDef, CF2Store, CGranuleView, CPartDict, CScopeCfgFull, CScopeDimDesc, sift_pg_def_map_key,
+    CColDef, CF2Store, CGranuleView, CScopeCfgFull, CScopeDimDesc, sift_pg_def_map_key,
     sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_list_has_int, sift_pg_list_len,
     sift_pg_list_nth_int, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
     sift_pg_slot_phys_direct, sift_pg_store_is_table,
@@ -157,10 +157,10 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
         } else {
             unsafe { (*scan.input).nparts - 1 }
         };
-        let mut p_ptr: *mut CScopeParts = ptr::null_mut();
+        let mut p_ptr = ptr::null_mut();
         crate::try_status!(unsafe { sift_pg_w4_cursor_part(r.scan, pidx, &mut p_ptr, err) });
         let s_ptr = unsafe { (*p_ptr).s };
-        let mut part: *mut c_void = ptr::null_mut();
+        let mut part = ptr::null_mut();
         crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr.cast(), s_ptr, &mut part, err) });
         let mut phys = -1i32;
         let rs = unsafe {
@@ -185,7 +185,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
         }
         let g = unsafe { (*s_ptr).phys_first + if sample == 0 { 0 } else { (*s_ptr).ng - 1 } };
         let mut gd: CSiftGranuleDesc = unsafe { core::mem::zeroed() };
-        let mut rec: *mut c_char = ptr::null_mut();
+        let mut rec = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_pg_w4_slot_granule_cols(p_ptr, s_ptr, g, want.as_ptr(), &mut gd, &mut rec, err)
         });
@@ -266,7 +266,7 @@ pub(crate) unsafe fn sift_f2b_dim_part(
     if !r.resident.is_null() {
         Phase::StrDimScan.visit();
     }
-    let mut dict: *const CPartDict = ptr::null();
+    let mut dict = ptr::null();
     crate::try_status!(unsafe {
         sift_pg_part_dict_load((*r.p).rel, r.part, r.phys, &mut dict, err)
     });
@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
         }
         let g = unsafe { (*r.s).phys_first + off };
         let mut gd: CSiftGranuleDesc = unsafe { core::mem::zeroed() };
-        let mut rec: *mut c_char = ptr::null_mut();
+        let mut rec = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_pg_w4_slot_granule_cols(r.p, r.s, g, want.as_ptr(), &mut gd, &mut rec, err)
         });
@@ -467,7 +467,7 @@ pub(crate) unsafe fn sift_f2s_dim_key_exists_selective(p_ptr: *mut CScopeParts, 
         pg_rs_call(p.rel, |eb| {
             for i in 0..p.n.max(0) as usize {
                 let s = p.s.add(i);
-                let mut gd_arr: *const CSiftGranuleDesc = ptr::null();
+                let mut gd_arr = ptr::null();
                 crate::try_status!(sift_pg_over_slot_gdir(
                     p_ptr.cast(),
                     s.cast(),
@@ -540,7 +540,7 @@ unsafe fn dim_col_meta_one(
         has_path,
         is_jkey,
         is_key_order: key_order_leaf(store, leaf),
-        kept: unsafe { sift_f2s_kept((store as *const CF2Store).cast(), cfg.spec.cast(), leaf) },
+        kept: unsafe { sift_f2s_kept(core::ptr::from_ref(store).cast(), cfg.spec.cast(), leaf) },
         plain_leaf: unsafe { sift_f2s_plain_leaf(d_ptr.cast()) },
         inexact: st.is_some_and(|x| x.inexact),
         present: st.is_some_and(|x| x.present),
@@ -575,8 +575,7 @@ pub(crate) unsafe fn sift_f2s_dims_reset(
     plan_ptr: *mut CSiftScopeDimPlan,
 ) {
     unsafe { ptr::write_bytes(plan_ptr, 0, 1) };
-    let cfg = unsafe { &mut *cfg_ptr };
-    let spec = unsafe { &mut *spec_ptr };
+    let (cfg, spec) = unsafe { (&mut *cfg_ptr, &mut *spec_ptr) };
     cfg.shape.ndims = 0;
     cfg.shape.nrollups = 0;
     cfg.shape.rollup = [SiftScopeRollupDefC::default(); SIFT_SCOPE_ROLLUPS_CAP];
@@ -586,7 +585,7 @@ pub(crate) unsafe fn sift_f2s_dims_reset(
 
 #[inline]
 unsafe fn create_dim_scratch() -> *mut c_void {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     unsafe {
         let parent = sift_host_current_mcxt();
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -610,9 +609,13 @@ pub(crate) unsafe extern "C" fn sift_f2s_dims_infer(
     plan_ptr: *mut CSiftScopeDimPlan,
 ) {
     let scan = unsafe { &*scan_ptr };
-    let store = unsafe { &*scan.store.cast::<CF2Store>() };
-    let cfg = unsafe { &mut *cfg_ptr };
-    let spec = unsafe { &mut *spec_ptr };
+    let (store, cfg, spec) = unsafe {
+        (
+            &*scan.store.cast::<CF2Store>(),
+            &mut *cfg_ptr,
+            &mut *spec_ptr,
+        )
+    };
     unsafe { sift_f2s_dims_reset(cfg_ptr, spec_ptr, plan_ptr) };
     let ncols = store.ncols.max(0) as usize;
     let cols: Vec<DimColMetaFfi> = (0..ncols)
@@ -695,8 +698,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
     spec_ptr: *mut CScopeBuildSpec,
     plan_ptr: *mut CSiftScopeDimPlan,
 ) -> bool {
-    let p = unsafe { &mut *p_ptr };
-    let spec = unsafe { &mut *spec_ptr };
+    let (p, spec) = unsafe { (&mut *p_ptr, &mut *spec_ptr) };
     Phase::DimsAppend.visit();
     let mut leaves = [0u32; SIFT_SCOPE_DIMS_CAP];
     let mut nleaves = 0usize;
@@ -794,7 +796,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
             let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb);
         }
         if !vec.items.is_null() {
-            sift_host_free(vec.items.cast());
+            sift_host_free(vec.items);
         }
     }
     ok
@@ -824,9 +826,7 @@ pub unsafe extern "C" fn sift_f2s_dims_of(
     store_ptr: *const CF2Store,
     meta_ptr: *const SiftScopeMetaC,
 ) {
-    let cfg = unsafe { &mut *cfg_ptr };
-    let store = unsafe { &*store_ptr };
-    let meta = unsafe { &*meta_ptr };
+    let (cfg, store, meta) = unsafe { (&mut *cfg_ptr, &*store_ptr, &*meta_ptr) };
     cfg.shape.ndims = 0;
     cfg.shape.nrollups = 0;
     cfg.dim_desc = [CScopeDimDesc::default(); SIFT_SCOPE_DIMS_CAP];

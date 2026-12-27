@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_f2a_em_rehash(
     let sz = (cap as usize) * size_of::<u32>();
     // SAFETY: frees old hash table and allocates new zeroed table in `ar.mcxt`.
     unsafe {
-        pfree(ar.ht.cast::<c_void>());
+        pfree(ar.ht);
         ar.ht_cap = cap;
         let old = sift_f2a_mcxt_switch(ar.mcxt);
         ar.ht = if sz > PG_MAX_ALLOC_SIZE {
@@ -250,12 +250,12 @@ unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
         em_close_runs(ar, unwind);
         sift_f2a_em_close_parts_mode(a, unwind);
         if !ar.slots.is_null() {
-            pfree(ar.slots.cast::<c_void>());
+            pfree(ar.slots);
             ar.slots = ptr::null_mut();
             ar.cap = 0;
         }
         if !ar.ht.is_null() {
-            pfree(ar.ht.cast::<c_void>());
+            pfree(ar.ht);
             ar.ht = ptr::null_mut();
             ar.ht_cap = 0;
         }
@@ -462,7 +462,7 @@ pub(super) struct EmRunWriter {
 
 impl EmRunWriter {
     pub(super) unsafe fn begin(frame_blk: u32, err: *mut SiftErrBuf) -> Result<Self, SiftStatus> {
-        let mut f: *mut HostBufFile = ptr::null_mut();
+        let mut f = ptr::null_mut();
         // SAFETY: creates temp BufFile.
         crate::check_status(unsafe { sift_host_buffile_create_temp(false, &mut f, err) })?;
         // SAFETY: allocates StringInfo buffers.
@@ -573,8 +573,8 @@ impl EmRunWriter {
     pub(super) unsafe fn cleanup_buffers(&mut self) {
         // SAFETY: frees temporary buffers.
         unsafe {
-            pfree(self.fbuf.data.cast::<c_void>());
-            pfree(self.cb.data.cast::<c_void>());
+            pfree(self.fbuf.data);
+            pfree(self.cb.data);
         }
         self.fbuf.data = ptr::null_mut();
         self.cb.data = ptr::null_mut();

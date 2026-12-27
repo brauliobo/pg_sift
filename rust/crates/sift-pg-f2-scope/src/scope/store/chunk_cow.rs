@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
                 return cow_corrupt(rel, root_gen, c"Invalid compressed scope chunk directory.");
             }
             // SAFETY: `raw_ptr` came from PG `sift_part_read_section`.
-            unsafe { host_pfree(raw_ptr.cast()) };
+            unsafe { host_pfree(raw_ptr) };
             dir = unpacked.cast::<CScopeCowDir>();
         }
         // SAFETY: `dir` holds `n` valid `ScopeCowSpan` entries.

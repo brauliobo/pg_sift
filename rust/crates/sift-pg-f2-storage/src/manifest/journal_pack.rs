@@ -149,9 +149,13 @@ pub unsafe extern "C" fn sift_rs_pack_assign_bins(
     }
     let count = n as usize;
     // SAFETY: caller guarantees `lens` holds `count` readable u16s.
-    let len_slice = unsafe { slice::from_raw_parts(lens, count) };
     // SAFETY: caller guarantees `out_bins` holds `count` writable i32s.
-    let bin_slice = unsafe { slice::from_raw_parts_mut(out_bins, count) };
+    let (len_slice, bin_slice) = unsafe {
+        (
+            slice::from_raw_parts(lens, count),
+            slice::from_raw_parts_mut(out_bins, count),
+        )
+    };
 
     let leaves = count.next_power_of_two();
     let mut room = vec![0u32; 2 * leaves];

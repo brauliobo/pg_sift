@@ -418,8 +418,7 @@ pub(crate) fn extract_key_text(
     let mut info = Bm25aIndexInfo::default();
     unsafe { bm25a_index_info(bs.index, &mut info) };
     let n = info.nkeyatts.max(0) as usize;
-    let vals = unsafe { opt_slice(values, n) };
-    let nulls = unsafe { opt_slice(isnull, n) };
+    let (vals, nulls) = unsafe { (opt_slice(values, n), opt_slice(isnull, n)) };
     let mut parked = build_key_room(bs, bs.key_space)?;
     let res = (|| {
         for i in 0..n {
@@ -662,7 +661,7 @@ fn analyze_reader(
             source_read_cb,
             (&raw mut reader).cast::<c_void>(),
             doc_sort_emit_cb,
-            (ds as *mut DocSortState).cast::<c_void>(),
+            core::ptr::from_mut(ds).cast::<c_void>(),
             &mut dl,
         )
     }?;
@@ -689,8 +688,7 @@ fn analyze_build_text(
     let mut info = Bm25aIndexInfo::default();
     unsafe { bm25a_index_info(bs.index, &mut info) };
     let n = info.nkeyatts.max(0) as usize;
-    let vals = unsafe { opt_slice(values, n) };
-    let nulls = unsafe { opt_slice(isnull, n) };
+    let (vals, nulls) = unsafe { (opt_slice(values, n), opt_slice(isnull, n)) };
     if n == 1 && !nulls[0] {
         let mut vinfo = Bm25aVarlenaInfo::default();
         unsafe { bm25a_extract_inspect_datum(vals[0], &mut vinfo) };

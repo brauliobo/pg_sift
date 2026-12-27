@@ -160,7 +160,7 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
     if o.keyed {
         unsafe { sift_rs_colw_set_keyed(w, o.aim_rows, o.cut.as_ptr(), o.ncut) }?;
         o.first_ok = false;
-        unsafe { sift_colw_on_first_unit(w, Some(out_first_cb), (o as *mut MergeOutRs).cast()) };
+        unsafe { sift_colw_on_first_unit(w, Some(out_first_cb), core::ptr::from_mut(o).cast()) };
     }
     o.w = w;
     Ok(())

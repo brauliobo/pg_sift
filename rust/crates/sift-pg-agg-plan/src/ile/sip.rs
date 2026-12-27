@@ -525,13 +525,12 @@ fn sip_run(st: &mut RsSipState, css: *mut c_void, estate: *mut c_void) -> Result
         )
     }
     .cast::<CSiftAggSource>();
-    let wrapped: *mut CSiftAggSource =
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: `st.cx`, `inner`, `st.sip`, `st.stats` are valid.
-            unsafe {
-                sift_rs_agg_sip_wrap(st.cx.cast(), inner, st.sip, slot, &mut st.stats, output, eb)
-            }
-        })?;
+    let wrapped = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+        // SAFETY: `st.cx`, `inner`, `st.sip`, `st.stats` are valid.
+        unsafe {
+            sift_rs_agg_sip_wrap(st.cx.cast(), inner, st.sip, slot, &mut st.stats, output, eb)
+        }
+    })?;
     st.src = wrapped;
     Ok(())
 }

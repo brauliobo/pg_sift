@@ -613,7 +613,7 @@ pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
         if !col_has_kinds(d) || !sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, phys) {
             return true;
         }
-        let mut rec: *mut c_void = ptr::null_mut();
+        let mut rec = ptr::null_mut();
         let no_ovf = sift_f2e_pg_gran_hdr_chunk_no_overflow(o, phys, hdr, &mut rec, err);
         !has_err(err) && no_ovf
     }

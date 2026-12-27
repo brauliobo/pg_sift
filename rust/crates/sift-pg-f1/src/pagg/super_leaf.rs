@@ -108,11 +108,15 @@ pub unsafe extern "C" fn sift_cpagg_super_cube(
         return false;
     }
     // SAFETY: caller guarantees valid `s`, `blob[0..n]`, `len[0..n]`.
-    let sr = unsafe { &*s };
     // SAFETY: `blob` holds `n` pointers.
-    let blobs = unsafe { slice::from_raw_parts(blob, n as usize) };
     // SAFETY: `len` holds `n` lengths.
-    let lens = unsafe { slice::from_raw_parts(len, n as usize) };
+    let (sr, blobs, lens) = unsafe {
+        (
+            &*s,
+            slice::from_raw_parts(blob, n as usize),
+            slice::from_raw_parts(len, n as usize),
+        )
+    };
 
     let mut units = Vec::with_capacity(n as usize);
     for i in 0..(n as usize) {

@@ -258,7 +258,7 @@ fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
         *sl.add(24).cast::<u64>() = floor;
         *pg.byte_add(12).cast::<u16>() += core::mem::size_of::<CL0ShardDirData>() as u16;
         ptr::copy_nonoverlapping(
-            (d as *const CL0ShardDirData).cast::<u8>(),
+            core::ptr::from_ref(d).cast::<u8>(),
             sl.add(SIZEOF_L0_SLAB_HDR as usize),
             core::mem::size_of::<CL0ShardDirData>(),
         );
@@ -297,13 +297,9 @@ fn dir_write(
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
-    let mut pg = ptr::null_mut();
-    let rc =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0h_io_rec_page_try(io, blk, SIFT_PT_L0_SLAB, true, &mut pg, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    let pg = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| unsafe {
+        sift_r3_l0h_io_rec_page_try(io, blk, SIFT_PT_L0_SLAB, true, out, err)
+    })?;
     dir_format(pg, d, floor);
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_l0h_io_rec_done_try(io, &mut eb) };
@@ -321,7 +317,7 @@ fn alloc_shards(
     href: bool,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let dp = (d as *mut CL0ShardDirData).cast::<u8>();
+    let dp = core::ptr::from_mut(d).cast::<u8>();
     for s in from..nshards {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let rc = unsafe { sift_r3_l0h_io_alloc_try(io, &mut d.slab_tail[s], &mut eb) };
@@ -401,7 +397,7 @@ fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, Sift
 }
 
 fn shm_install(shm: &CL0ShardShm, dir_blk: u32, d: &CL0ShardDirData) {
-    let dp = (d as *const CL0ShardDirData).cast::<u8>();
+    let dp = core::ptr::from_ref(d).cast::<u8>();
     for s in 0..8usize {
         shm.tail[s].store(d.slab_tail[s], Ordering::Relaxed);
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -559,10 +555,7 @@ fn scan_slab_chain(
         };
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let flags = unsafe { *sl.add(4).cast::<u16>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let prev = unsafe { *sl.add(12).cast::<u32>() };
+        let (flags, prev) = unsafe { (*sl.add(4).cast::<u16>(), *sl.add(12).cast::<u32>()) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let prows = unsafe { *sl.add(16).cast::<u16>() } as u32;
         if v.page.is_some() {

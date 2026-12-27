@@ -120,8 +120,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_range_of_row(
     if bit(kv.nulls) || bit(kv.ovf) {
         gr.n - 1
     } else {
-        let d = unsafe { &*gr.def.cast::<SiftColDef>() };
-        let k = unsafe { *kv.key.add(r as usize) };
+        let (d, k) = unsafe { (&*gr.def.cast::<SiftColDef>(), *kv.key.add(r as usize)) };
         unsafe { sift_rs_colb_range_of_key(g, crun_key(d, k)) }
     }
 }

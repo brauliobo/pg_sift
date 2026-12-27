@@ -15,13 +15,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopeMetaC;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use super::absorb_rt::sift_pg_manifest_read_parts;
 use super::dims_lin_rt::sift_pg_gen_map_find;
-use super::hooks_exec2::{
-    CScopePartitionV3, V3ManifestItemC, V3ReadBatchC, sift_rs_f2b_v3_scan_plan,
-};
+use super::hooks_exec2::{CScopePartitionV3, V3ManifestItemC, sift_rs_f2b_v3_scan_plan};
 use super::lineage_remap::CScopeGenerationRunV3;
 use super::pg_leaf::{sift_f2b_hook_bytes_read, sift_pg_invariant_fail};
 use super::query_rt::sift_pg_over_slot_of;
@@ -170,7 +167,7 @@ pub(super) unsafe fn v3_scan(
     if md.is_null() {
         return Err(SiftStatus::ErrOom);
     }
-    let mut batches: *mut V3ReadBatchC = ptr::null_mut();
+    let mut batches = ptr::null_mut();
     let (mut nb, mut nruns, mut dp, mut sp, mut dn) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let (mut sr, mut snp) = (0u64, 0u64);
     crate::check_status(unsafe {
@@ -202,7 +199,7 @@ pub(super) unsafe fn v3_scan(
             .cast::<CScopeGenerationRunV3>();
         if p.is_null() {
             if !batches.is_null() {
-                unsafe { sift_host_free(batches.cast()) };
+                unsafe { sift_host_free(batches) };
             }
             return Err(SiftStatus::ErrOom);
         }
@@ -228,7 +225,7 @@ pub(super) unsafe fn v3_scan(
         off += bt.runs_cnt as usize;
     }
     if !batches.is_null() {
-        unsafe { sift_host_free(batches.cast()) };
+        unsafe { sift_host_free(batches) };
     }
     if status != SiftStatus::Ok {
         return Err(status);
@@ -255,8 +252,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { ptr::write_bytes(pl_ptr, 0, 1) };
-    let old = unsafe { &*old_ptr };
-    let mr = unsafe { &*mr_ptr };
+    let (old, mr) = unsafe { (&*old_ptr, &*mr_ptr) };
     let ok = match unsafe { v3_can_skip(old, mr, ask, err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -269,8 +265,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let d = unsafe { &mut *d_ptr };
-    let pl = unsafe { &mut *pl_ptr };
+    let (d, pl) = unsafe { (&mut *d_ptr, &mut *pl_ptr) };
     d.kept_rows += sc.sr;
     d.nkept += sc.snp as u32;
     pl.mr_dirty = sc.md;
@@ -335,8 +330,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
 ) -> SiftStatus {
     let idx = unsafe { &mut *idx_ptr };
     unsafe { ptr::write_bytes(idx, 0, 1) };
-    let old = unsafe { &*old_ptr };
-    let mr = unsafe { &*mr_ptr };
+    let (old, mr) = unsafe { (&*old_ptr, &*mr_ptr) };
     let can = match unsafe { v3_can_skip(old, mr, al, err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -404,7 +398,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
         if !mdo.is_null() {
             *mdo = md;
         } else if !md.is_null() {
-            sift_host_free(md.cast());
+            sift_host_free(md);
         }
         if !lro.is_null() {
             *lro = lr;
@@ -517,7 +511,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
         };
     }
     unsafe { *p.lazy_loaded.add(mri as usize) = true };
-    let mut pts: *mut CSiftPartDesc = ptr::null_mut();
+    let mut pts = ptr::null_mut();
     let mut np = 0i32;
     let entry = unsafe {
         p.mr_entries
@@ -560,7 +554,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             }
             let idx = p.n;
             let mut pos = idx as usize;
-            let mut sl_ptr: *mut c_void = ptr::null_mut();
+            let mut sl_ptr = ptr::null_mut();
             crate::try_status!(unsafe {
                 sift_pg_scan_parts_add(
                     p_ptr,
@@ -585,13 +579,13 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
     }
     unsafe {
         if !pdm.gen_arr.is_null() {
-            sift_host_free(pdm.gen_arr.cast());
+            sift_host_free(pdm.gen_arr);
         }
         if !pdm.val_arr.is_null() {
-            sift_host_free(pdm.val_arr.cast());
+            sift_host_free(pdm.val_arr);
         }
         if !pts.is_null() {
-            sift_host_free(pts.cast());
+            sift_host_free(pts);
         }
     }
     if rs != SiftStatus::Ok {

@@ -586,7 +586,7 @@ unsafe fn lookup_raw_remap_inner(
                 }
             } else {
                 any_dep = true;
-                let mut attr_ptr: *const c_void = ptr::null();
+                let mut attr_ptr = ptr::null();
                 if !fk_null {
                     let ent_ok = sift_pg_base::guard::host_out(false, |output, eb| {
                         // SAFETY: wraps `sift_derived_cache_entity` in `SIFT_HOST_TRY`.
@@ -735,7 +735,7 @@ unsafe fn lookup_raw_remap_inner(
                 };
                 if (out_cd.flags & SIFT_PCUBE_PER_FACT) != 0
                         // SAFETY: pure merge helper on aligned cells.
-                        || !unsafe { sift_preagg_cell_merge(&out_cd, dst.cast(), (in_cell as *const SiftPreaggGroupHdr).cast()) }
+                        || !unsafe { sift_preagg_cell_merge(&out_cd, dst.cast(), core::ptr::from_ref(in_cell).cast()) }
                 {
                     ok = false;
                     break;

@@ -140,8 +140,8 @@ fn rdr_wide_read_rs(
             unsafe { *b_data.add(i) = code };
         }
         let mut nd = 0u32;
-        let mut roff: *const u32 = ptr::null();
-        let mut rbytes: *const u8 = ptr::null();
+        let mut roff = ptr::null();
+        let mut rbytes = ptr::null();
         let mut nbytes = 0usize;
         unsafe { sift_rs_f1_wide_dict_view(wd.0, &mut nd, &mut roff, &mut rbytes, &mut nbytes) };
         let off = pg_alloc_in(

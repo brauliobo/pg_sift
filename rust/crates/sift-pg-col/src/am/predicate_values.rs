@@ -41,7 +41,7 @@ pub unsafe fn sift_r3_pred_key_value_try(
         FLOAT8OID => v.v.f = f64::from_bits(d as u64),
         TEXTOID | VARCHAROID | BYTEAOID => {
             let mut c_i1: i64 = 0;
-            let mut c_p0: *mut c_void = ptr::null_mut();
+            let mut c_p0 = ptr::null_mut();
             crate::try_status!(unsafe {
                 access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err)
             });
@@ -50,7 +50,7 @@ pub unsafe fn sift_r3_pred_key_value_try(
         }
         BPCHAROID => {
             let mut c_i1: i64 = 0;
-            let mut c_p0: *mut c_void = ptr::null_mut();
+            let mut c_p0 = ptr::null_mut();
             crate::try_status!(unsafe {
                 access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err)
             });
@@ -188,7 +188,7 @@ pub unsafe fn sift_r3_pred_text_datum_bytes_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i1: i64 = 0;
-    let mut c_p0: *mut c_void = ptr::null_mut();
+    let mut c_p0 = ptr::null_mut();
     let st = unsafe { access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -208,7 +208,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_b0: bool = false;
-    let mut c_p2: *mut c_void = ptr::null_mut();
+    let mut c_p2 = ptr::null_mut();
     let mut c_u0: u64 = 0;
     let mut c_u1: u64 = 0;
     crate::try_status!(unsafe {

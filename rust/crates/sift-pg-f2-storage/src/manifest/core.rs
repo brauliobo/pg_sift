@@ -36,11 +36,15 @@ pub unsafe fn sift_manifest_contains(lo: *const u8, hi: *const u8, key: *const u
         return false;
     }
     // SAFETY: caller guarantees each bound pointer holds `SIFT_BOUND_BYTES` readable bytes.
-    let lo_b = unsafe { &*lo.cast::<BoundBytes>() };
     // SAFETY: caller guarantees `hi` holds `SIFT_BOUND_BYTES` readable bytes.
-    let hi_b = unsafe { &*hi.cast::<BoundBytes>() };
     // SAFETY: caller guarantees `key` holds `SIFT_BOUND_BYTES` readable bytes.
-    let key_b = unsafe { &*key.cast::<BoundBytes>() };
+    let (lo_b, hi_b, key_b) = unsafe {
+        (
+            &*lo.cast::<BoundBytes>(),
+            &*hi.cast::<BoundBytes>(),
+            &*key.cast::<BoundBytes>(),
+        )
+    };
     bound_contains(lo_b, hi_b, key_b)
 }
 
@@ -59,9 +63,8 @@ pub unsafe extern "C" fn sift_manifest_overlaps(
         return false;
     }
     // SAFETY: caller guarantees `lo` and `hi` point to `SIFT_BOUND_BYTES` readable bytes.
-    let lo_b = unsafe { &*lo.cast::<BoundBytes>() };
     // SAFETY: caller guarantees `hi` points to `SIFT_BOUND_BYTES` readable bytes.
-    let hi_b = unsafe { &*hi.cast::<BoundBytes>() };
+    let (lo_b, hi_b) = unsafe { (&*lo.cast::<BoundBytes>(), &*hi.cast::<BoundBytes>()) };
     // SAFETY: `qlo` is optional; when non-null it points to `SIFT_BOUND_BYTES` readable bytes.
     let qlo_b = unsafe { qlo.cast::<BoundBytes>().as_ref() };
     // SAFETY: `qhi` is optional; when non-null it points to `SIFT_BOUND_BYTES` readable bytes.

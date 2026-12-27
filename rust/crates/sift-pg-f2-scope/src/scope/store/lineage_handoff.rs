@@ -397,12 +397,12 @@ impl V3HandoffHost for PgV3Host {
         // Free the temporary run buffers from remap now that Rust owns copies.
         if !rm.emit_runs.is_null() {
             // SAFETY: host-allocated by remap.
-            unsafe { sift_host_free(rm.emit_runs.cast()) };
+            unsafe { sift_host_free(rm.emit_runs) };
             rm.emit_runs = ptr::null_mut();
         }
         if !rm.emit_cnts.is_null() {
             // SAFETY: host-allocated by remap.
-            unsafe { sift_host_free(rm.emit_cnts.cast()) };
+            unsafe { sift_host_free(rm.emit_cnts) };
             rm.emit_cnts = ptr::null_mut();
         }
         self.remap_out = Some(rm);
@@ -456,9 +456,13 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
     // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let events = unsafe { build_event_inputs(l_in, absorbed, read_bloom, map_holds_cb) }?;
     // SAFETY: `diff.retired` / `diff.added` cover their lengths.
-    let retired = unsafe { opt_slice(d_in.retired, d_in.nretired as usize) };
     // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let added = unsafe { opt_slice(d_in.added, d_in.nadded as usize) };
+    let (retired, added) = unsafe {
+        (
+            opt_slice(d_in.retired, d_in.nretired as usize),
+            opt_slice(d_in.added, d_in.nadded as usize),
+        )
+    };
     let added_gens: Vec<u64> = added.iter().map(|a| a.part_gen).collect();
 
     let old_root = V3RootHeader {
@@ -645,9 +649,13 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
     // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let events = unsafe { build_event_inputs(l_in, absorbed, read_bloom, map_holds_cb) }?;
     // SAFETY: `diff.retired` / `diff.added` cover their lengths.
-    let retired = unsafe { opt_slice(d_in.retired, d_in.nretired as usize) };
     // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let added = unsafe { opt_slice(d_in.added, d_in.nadded as usize) };
+    let (retired, added) = unsafe {
+        (
+            opt_slice(d_in.retired, d_in.nretired as usize),
+            opt_slice(d_in.added, d_in.nadded as usize),
+        )
+    };
     let added_gens: Vec<u64> = added.iter().map(|a| a.part_gen).collect();
 
     let Some(plan) = execute_plan_handoff_map(

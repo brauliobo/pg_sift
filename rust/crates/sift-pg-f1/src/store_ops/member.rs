@@ -262,9 +262,13 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
         }
         if key >= 0 && value >= 0 {
             // SAFETY: `key` and `value` index `lay_ref.leaf`.
-            let kl = unsafe { &*lay_ref.leaf.add(key as usize) };
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            let vl = unsafe { &*lay_ref.leaf.add(value as usize) };
+            let (kl, vl) = unsafe {
+                (
+                    &*lay_ref.leaf.add(key as usize),
+                    &*lay_ref.leaf.add(value as usize),
+                )
+            };
             if kl.vtype == SCV_CODE && vl.kind == SCL_SCALAR && !vl.wide && is_value_leaf(vl) {
                 // SAFETY: `out` is valid.
                 unsafe { *out = value };
@@ -430,9 +434,12 @@ pub(crate) unsafe fn f1_member_put_impl(
     }
     if m.text && el >= 0 {
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        let code = unsafe { *(val.data as *const u32).add(el as usize) };
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        let sv = unsafe { &mut *(data as *mut SiftStrViewC).add(n as usize) };
+        let (code, sv) = unsafe {
+            (
+                *(val.data as *const u32).add(el as usize),
+                &mut *(data as *mut SiftStrViewC).add(n as usize),
+            )
+        };
         // SAFETY: `cx`, `sv`, `val.dict` are valid.
         unsafe { f1_strview_impl(cx, sv, &*val.dict, code)? };
     } else if m.text {
@@ -490,7 +497,7 @@ unsafe fn fetch_member_payload(
     path: *const c_void,
     cx: *mut HostMemCtx,
 ) -> Result<Option<(*const c_char, u32)>, SiftError> {
-    let mut pay: *const c_char = ptr::null();
+    let mut pay = ptr::null();
     let mut plen: u32 = 0;
     // SAFETY: `doc`, `path`, `cx` are valid.
     let found = unsafe { member_payload_try(doc, path, cx, &mut pay, &mut plen) }?;

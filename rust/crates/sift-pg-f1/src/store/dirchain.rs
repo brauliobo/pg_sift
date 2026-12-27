@@ -612,8 +612,8 @@ pub unsafe fn sift_dirchain_entries_release(ent: &mut CSiftDirEntries) {
     if !ent.kept {
         // SAFETY: frees non-memoized PG-allocated arrays.
         unsafe {
-            pg_free(ent.segs.cast_mut().cast::<c_void>());
-            pg_free(ent.blocks.cast_mut().cast::<c_void>());
+            pg_free(ent.segs.cast_mut());
+            pg_free(ent.blocks.cast_mut());
         }
     }
 }

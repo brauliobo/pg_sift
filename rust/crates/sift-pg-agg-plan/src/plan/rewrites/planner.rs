@@ -93,9 +93,13 @@ pub unsafe fn derive_pack_rs(s: *const CSiftAggSpec) -> Result<Vec<i32>, SiftErr
     let nout = usize::try_from(sp.nout).unwrap_or(0);
     let nord = usize::try_from(sp.nord).unwrap_or(0).min(sp.ord.len());
     // SAFETY: `sp.key`, `sp.agg`, `sp.out` cover their respective counts when non-null.
-    let keys = unsafe { opt_slice(sp.key, nkeys) };
-    let aggs = unsafe { opt_slice(sp.agg, naggs) };
-    let outs_c = unsafe { opt_slice(sp.out, nout) };
+    let (keys, aggs, outs_c) = unsafe {
+        (
+            opt_slice(sp.key, nkeys),
+            opt_slice(sp.agg, naggs),
+            opt_slice(sp.out, nout),
+        )
+    };
     let mut dps = DerivePackSpec {
         affine: i32::from(sp.affine),
         aff_type: sp.aff_type,
@@ -289,13 +293,17 @@ pub unsafe fn remap_parent_schema_rs(
     let n = usize::try_from(natts).unwrap_or(0);
     let own_n = usize::try_from(own_natts).unwrap_or(0);
     // SAFETY: caller guarantees `tab_att` covers `n` entries.
-    let map = unsafe { opt_slice(tab_att, n) };
     // SAFETY: caller guarantees `own_first` covers `own_n + 1` entries.
-    let src_f = unsafe { opt_slice(own_first, own_n + 1) };
     // SAFETY: caller guarantees `own_nleaves` covers `own_n + 1` entries.
-    let src_nl = unsafe { opt_slice(own_nleaves, own_n + 1) };
     // SAFETY: caller guarantees `own_opfamily` covers `own_n + 1` entries.
-    let src_of = unsafe { opt_slice(own_opfamily, own_n + 1) };
+    let (map, src_f, src_nl, src_of) = unsafe {
+        (
+            opt_slice(tab_att, n),
+            opt_slice(own_first, own_n + 1),
+            opt_slice(own_nleaves, own_n + 1),
+            opt_slice(own_opfamily, own_n + 1),
+        )
+    };
     // SAFETY: allocates in CurrentMemoryContext via PG_TRY-guarded `sift_host_alloc`.
     let pf = unsafe {
         host_alloc_in(
@@ -317,11 +325,15 @@ pub unsafe fn remap_parent_schema_rs(
         as *mut u32;
     if !pf.is_null() && !pnl.is_null() && !pof.is_null() {
         // SAFETY: `pf` has `n + 1` writable elements.
-        let dst_f = unsafe { opt_slice_mut(pf, n + 1) };
         // SAFETY: `pnl` has `n + 1` writable elements.
-        let dst_nl = unsafe { opt_slice_mut(pnl, n + 1) };
         // SAFETY: `pof` has `n + 1` writable elements.
-        let dst_of = unsafe { opt_slice_mut(pof, n + 1) };
+        let (dst_f, dst_nl, dst_of) = unsafe {
+            (
+                opt_slice_mut(pf, n + 1),
+                opt_slice_mut(pnl, n + 1),
+                opt_slice_mut(pof, n + 1),
+            )
+        };
         dst_f[0] = -1;
         for a in 1..=n {
             let s = i32::from(map[a - 1]);

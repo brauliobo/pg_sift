@@ -89,7 +89,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
         let mut v = unsafe { core::mem::zeroed::<CGranuleView>() };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            let vp = (&mut v as *mut CGranuleView).cast::<u8>();
+            let vp = (&raw mut v).cast::<u8>();
             *vp.cast::<*const c_char>() = rec;
             *vp.add(8).cast::<u32>() = data_len;
             *vp.add(16).cast::<*const c_void>() = rec.cast();
@@ -370,7 +370,7 @@ pub unsafe fn sift_r3_part_read_tstride(
                 sec.cast(),
                 0,
                 8,
-                (&mut h as *mut CTStrideHeader).cast(),
+                (&raw mut h).cast(),
             )
         }?;
         let off_len = (h.ngranules as usize + 1) * 4;
@@ -428,10 +428,12 @@ pub unsafe fn sift_r3_part_read_tstride(
             "The time stride index of the part does not hold granule {g}."
         )));
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let o0 = unsafe { *a.tstride_off.add(g as usize) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let o1 = unsafe { *a.tstride_off.add(g as usize + 1) };
+    let (o0, o1) = unsafe {
+        (
+            *a.tstride_off.add(g as usize),
+            *a.tstride_off.add(g as usize + 1),
+        )
+    };
     let cnt = (o1 - o0) as usize;
     let res = scope_alloc(cnt.max(1) * 16, false)?.cast::<CTimeStride>();
     if !a.tstride_vals.is_null() {

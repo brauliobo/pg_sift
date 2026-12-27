@@ -1,7 +1,7 @@
 //! Live C-ABI cutover replacing granule decoding/lookup/cell/tids/tidx in
 //! `src/col/f2/gbuf/gbuf.c`, backed by safe `sift_f2_l0::gbuf_algo`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
@@ -228,7 +228,7 @@ fn cell_alone(
         }?;
     } else {
         let mut present = false;
-        let mut p: *const c_char = ptr::null();
+        let mut p = ptr::null();
         let mut len = 0u32;
         unsafe { sift_rs_granule_point_str(gb.view(), phys, row, &mut p, &mut len, &mut present) }?;
         c.isnull = !present;

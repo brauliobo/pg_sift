@@ -111,7 +111,7 @@ pub unsafe fn sift_r3_lock_collect_auto_parents_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i1: i64 = 0;
-    let mut c_p1: *mut c_void = ptr::null_mut();
+    let mut c_p1 = ptr::null_mut();
     let st = unsafe { access::sift_cm_auto_parents(child as u64, stmt, &mut c_p1, &mut c_i1, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -156,7 +156,7 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
     out_n: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut perr: *const c_char = ptr::null();
+    let mut perr = ptr::null();
     let specs: *mut SiftConnSpecsC = unsafe { sift_conn_parse(text, &mut perr) };
     if specs.is_null() {
         *out_keys = ptr::null_mut();
@@ -213,7 +213,7 @@ pub(super) unsafe fn parent_held_strong(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut c_i2: i64 = 0;
-    let mut c_p0: *mut c_void = ptr::null_mut();
+    let mut c_p0 = ptr::null_mut();
     let st = unsafe {
         access::sift_cm_lock_conflicts(relid as u64, ROW_EXCLUSIVE_LOCK, &mut c_p0, &mut c_i2, err)
     };
@@ -320,7 +320,7 @@ pub unsafe fn sift_r3_lock_get_conflicts_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i2: i64 = 0;
-    let mut c_p0: *mut c_void = ptr::null_mut();
+    let mut c_p0 = ptr::null_mut();
     let st = unsafe {
         access::sift_cm_lock_conflicts(relid as u64, mode as i64, &mut c_p0, &mut c_i2, err)
     };

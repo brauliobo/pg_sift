@@ -149,7 +149,7 @@ pub(crate) fn sweep_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> C
         return Err(st);
     }
     let mut n = 0i32;
-    let mut ext: *mut crate::crt::verify::CExtent = ptr::null_mut();
+    let mut ext = ptr::null_mut();
     let st = unsafe { sift_rs_r3_store_block_extents(orphans, &mut n, &mut ext, err) };
     let blocks = if st.is_ok() {
         let mut s = 0i64;
@@ -174,7 +174,7 @@ pub(crate) fn sweep_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> C
     unsafe {
         bms_free(orphans);
         if !ext.is_null() {
-            sift_host_free(ext.cast());
+            sift_host_free(ext);
         }
     }
     maint_unlock(index, true);

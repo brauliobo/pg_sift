@@ -33,7 +33,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_free(mut r: *mut CSiftAggScopeRout
         // SAFETY: `r` is a valid `SiftAggScopeRoute*`.
         let next = unsafe { (*r).next };
         // SAFETY: `r` was allocated via `palloc` / `sift_host_alloc`.
-        unsafe { host_free_ptr(r.cast()) };
+        unsafe { host_free_ptr(r) };
         r = next;
     }
 }

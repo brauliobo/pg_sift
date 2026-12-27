@@ -260,8 +260,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
     if heap.is_null() || base.is_null() || store_ptr.is_null() || sc_ptr.is_null() {
         return ptr::null_mut();
     }
-    let store = unsafe { &*store_ptr };
-    let sc = unsafe { &*sc_ptr };
+    let (store, sc) = unsafe { (&*store_ptr, &*sc_ptr) };
     let nmaps = if !sc.map_meas.is_null() {
         unsafe { (*sc.map_meas).n }
     } else {
@@ -340,7 +339,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
     unsafe {
         let parent_cx = sift_host_current_mcxt();
         pg_rs_call(base.cast(), |eb| {
-            let mut cx: *mut c_void = ptr::null_mut();
+            let mut cx = ptr::null_mut();
             let rs = sift_pg_mcxt_create(
                 parent_cx.cast(),
                 c"sift scope sibling preagg".as_ptr(),
@@ -349,7 +348,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 eb,
             );
             if rs != SiftStatus::Ok {
-                sift_host_free(oids.cast());
+                sift_host_free(oids);
                 return rs;
             }
             let old = sift_pg_mcxt_switch(cx);
@@ -365,7 +364,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
             );
             if sp_raw.is_null() || cands_raw.is_null() {
                 let _ = sift_pg_mcxt_switch(old);
-                sift_host_free(oids.cast());
+                sift_host_free(oids);
                 let _ = sift_host_pg_mcxt_delete(cx.cast(), eb);
                 return SiftStatus::ErrOom;
             }
@@ -459,7 +458,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 }
                 SiftStatus::Ok
             })();
-            sift_host_free(oids.cast());
+            sift_host_free(oids);
             if status != SiftStatus::Ok {
                 let _ = sift_pg_mcxt_switch(old);
                 sift_f2s_sibling_preagg_close(sp_raw.cast());

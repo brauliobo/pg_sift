@@ -34,7 +34,6 @@ use crate::host::agg_class_of_oid;
 use crate::shared::CScopeSpec;
 use crate::shared::ExecCSiftAggCall as CSiftAggCall;
 use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeDimC;
 
 use super::abi::{
     CSiftScopeDerivedDim, CSiftScopeDimExec, CSiftScopeDimExt, CSiftScopeDimGroupExec,
@@ -468,7 +467,7 @@ pub unsafe fn collect_active_fks(
             if cube.row_count == 0 {
                 continue;
             }
-            let mut sd: *const SiftScopeDimC = ptr::null();
+            let mut sd = ptr::null();
             let mut nk = 0u32;
             let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
             let mut slot = -1i32;

@@ -345,7 +345,7 @@ fn check_stored(
         };
         if !ranges.is_null() {
             // SAFETY: frees parsed ranges.
-            unsafe { sift_host_free(ranges.cast()) };
+            unsafe { sift_host_free(ranges) };
         }
         if rc4 != SIFT_TIER_OK {
             return Ok(rc4);
@@ -629,7 +629,7 @@ pub unsafe fn sift_rs_tier_check_object(
                 )
             }
         })?;
-        let mut image: *mut u8 = ptr::null_mut();
+        let mut image = ptr::null_mut();
         let mut rmeta = CRemoteRootMeta::default();
         let mut iranges: *mut CRemoteRange = ptr::null_mut();
         let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();

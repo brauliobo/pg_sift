@@ -29,7 +29,7 @@ use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
 
 const NC_FINITE: c_int = 0;
@@ -440,7 +440,7 @@ unsafe fn colw_prune_impl(
     if (p.op as u32) == SIFT_COLOP_NE || (p.op as u32) == SIFT_COLOP_NOTIN {
         return Ok(());
     }
-    let mut schema: *const SiftColSchema = ptr::null();
+    let mut schema = ptr::null();
     let mut nsb: u32 = 0;
     // SAFETY: `seg` is a valid `SiftColSegment`.
     unsafe { cseg_meta(seg, &mut schema, &mut nsb) };

@@ -119,7 +119,7 @@ unsafe fn plan_set_full_part(
     // SAFETY: `pp` and `source` are valid.
     unsafe {
         if !dirty_bits.is_null() {
-            sift_host_free(dirty_bits.cast());
+            sift_host_free(dirty_bits);
         }
         (*pp).dirty_granules = ng;
         let old_ndead = if !old.is_null() {
@@ -275,7 +275,7 @@ unsafe fn plan_one_part(
             (*pp).reuse = true;
             (*pp).source.reuse = true;
             if !dirty_bits.is_null() {
-                sift_host_free(dirty_bits.cast());
+                sift_host_free(dirty_bits);
             }
             return;
         }
@@ -291,7 +291,7 @@ unsafe fn plan_one_part(
             (*pp).unsettled_carry = true;
             (*pp).defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY;
             if !dirty_bits.is_null() {
-                sift_host_free(dirty_bits.cast());
+                sift_host_free(dirty_bits);
             }
             return;
         }
@@ -310,7 +310,7 @@ unsafe fn plan_one_part(
             (*pp).dirty_granules = 0;
             (*pp).est_rewrite_bytes = sr.part.nbytes;
             if !dirty_bits.is_null() {
-                sift_host_free(dirty_bits.cast());
+                sift_host_free(dirty_bits);
             }
             return;
         }
@@ -368,7 +368,7 @@ unsafe fn plan_one_part(
                 if !base_current && lookup_current && (*pp).rebuild_reasons == 0 {
                     (*pp).reuse = true;
                     (*pp).source.reuse = true;
-                    sift_host_free(dirty_bits.cast());
+                    sift_host_free(dirty_bits);
                     return;
                 }
                 mark_range(dirty_bits, 0, ng);

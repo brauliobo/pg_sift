@@ -278,10 +278,10 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             ok = rctx.ok;
         }
         // SAFETY: frees rdep view and layout spans.
-        unsafe { pfree(rdep_owned.cast::<c_void>()) };
+        unsafe { pfree(rdep_owned) };
         for l in &layouts {
             // SAFETY: frees layout spans.
-            unsafe { pfree(l.spans.cast::<c_void>()) };
+            unsafe { pfree(l.spans) };
         }
         crate::try_status!(status);
     } else {
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             unsafe { sift_mpost_build_layout(p.part_id, parts, part_ids, nparts, &mut pl) };
             if pl.ngranules != p.ngranules || pl.gen_hash != p.part_gen_hash {
                 // SAFETY: frees layout spans.
-                unsafe { pfree(pl.spans.cast::<c_void>()) };
+                unsafe { pfree(pl.spans) };
                 continue;
             }
             let mut mi = members.partition_point(|&m| m < p.member_lo);
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     Ok(v) => v,
                     Err(st) => {
                         // SAFETY: frees layout spans.
-                        unsafe { pfree(pl.spans.cast::<c_void>()) };
+                        unsafe { pfree(pl.spans) };
                         return st;
                     }
                 };
@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
             }
             // SAFETY: frees layout spans.
-            unsafe { pfree(pl.spans.cast::<c_void>()) };
+            unsafe { pfree(pl.spans) };
         }
     }
 
@@ -548,7 +548,7 @@ pub(super) unsafe fn decode_part_to_acc(
             ok = false;
         }
         // SAFETY: frees view copy if allocated.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
         if !status.is_ok() {
             return Err(status);
         }

@@ -223,8 +223,8 @@ pub unsafe fn sift_rs_cseg_net_build(
         // SAFETY: cleans up scratch context and StringInfos on failure.
         unsafe {
             let _ = sift_r3_mcxt_delete(cx, &mut eb2);
-            host_free(cube.data.cast());
-            host_free(ecube.data.cast());
+            host_free(cube.data);
+            host_free(ecube.data);
         }
         return Err(e);
     }
@@ -242,8 +242,8 @@ pub unsafe fn sift_rs_cseg_net_build(
             }
             // SAFETY: resets `cube` and `ecube` and switches to scratch context `cx`.
             let old = unsafe {
-                si_reset((&mut cube as *mut StringInfoDataC).cast());
-                si_reset((&mut ecube as *mut StringInfoDataC).cast());
+                si_reset((&raw mut cube).cast());
+                si_reset((&raw mut ecube).cast());
                 sift_r3_mcxt_switch(cx)
             };
             // SAFETY: computes net aggregates for unit `u`.
@@ -294,8 +294,8 @@ pub unsafe fn sift_rs_cseg_net_build(
     // SAFETY: frees scratch context and StringInfos.
     unsafe {
         let _ = sift_r3_mcxt_delete(cx, &mut eb2);
-        host_free(cube.data.cast());
-        host_free(ecube.data.cast());
+        host_free(cube.data);
+        host_free(ecube.data);
     }
     loop_res?;
 
@@ -324,10 +324,7 @@ pub unsafe fn sift_rs_cseg_net_build(
         let sp = res_si.cast::<c_void>();
         let _ = si_append(
             sp,
-            core::slice::from_raw_parts(
-                (&h as *const NetHeaderC).cast::<u8>(),
-                size_of::<NetHeaderC>(),
-            ),
+            core::slice::from_raw_parts((&raw const h).cast::<u8>(), size_of::<NetHeaderC>()),
         );
         let _ = si_append(
             sp,
@@ -426,7 +423,7 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
     // SAFETY: initializes `ecube`.
     if let Err(error) = unsafe { sift_r3_si_init(cur, &mut ecube) } {
         // SAFETY: frees `cube.data`.
-        unsafe { host_free(cube.data.cast()) };
+        unsafe { host_free(cube.data) };
         return Err(error);
     }
     let res = (|| -> Result<(), SiftError> {
@@ -439,8 +436,8 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
             }
             // SAFETY: resets buffers and recomputes net unit.
             unsafe {
-                si_reset((&mut cube as *mut StringInfoDataC).cast());
-                si_reset((&mut ecube as *mut StringInfoDataC).cast());
+                si_reset((&raw mut cube).cast());
+                si_reset((&raw mut ecube).cast());
             }
             // SAFETY: recomputes net aggregates.
             if !unsafe { net_unit(seg, u, live.as_ptr(), ndead, &mut cube, &mut ecube, &mut ua)? } {
@@ -503,8 +500,8 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
     })();
     // SAFETY: frees temporary buffers.
     unsafe {
-        host_free(cube.data.cast());
-        host_free(ecube.data.cast());
+        host_free(cube.data);
+        host_free(ecube.data);
     }
     res
 }

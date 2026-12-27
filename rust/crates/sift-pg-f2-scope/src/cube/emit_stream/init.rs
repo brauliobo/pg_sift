@@ -12,7 +12,7 @@ unsafe fn emit_stream_alloc_init(
     pool_limit: u64,
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftEmitStreamState, SiftStatus> {
-    let mut mcxt: *mut HostMemCtx = ptr::null_mut();
+    let mut mcxt = ptr::null_mut();
     // SAFETY: creates exact allocset under `parent`.
     crate::check_status(unsafe {
         sift_f2a_allocset_exact_create(parent, c"scope emit stream".as_ptr(), &mut mcxt, err)

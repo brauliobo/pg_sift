@@ -366,7 +366,7 @@ pub unsafe fn sift_rs_fold_idx_gran_collect(
             // SAFETY: `pg` points to a valid 8192-byte column-delta page.
             let (page_bytes, mut recs) = unsafe { init_page_recs(pg, false) };
             let mut left = nrec;
-            let mut rec_ptr: *const u8 = ptr::null();
+            let mut rec_ptr = ptr::null();
             let mut h = SiftColDeltaEntryHdr::default();
             // SAFETY: iterates validated page records via `sift_col_delta_recs_next`.
             while left > 0 && unsafe { sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut h) } {
@@ -462,7 +462,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_state_from_gm(
             end: [ptr::null(); 4],
         };
         sift_col_delta_patches_all(&mut it, gm);
-        let mut cols: *mut GranuleColDigest = ptr::null_mut();
+        let mut cols = ptr::null_mut();
         let mut ncols = 0u32;
         let mut cap = 0u32;
         let mut any = false;
@@ -480,7 +480,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_state_from_gm(
         }
         if !any {
             if !cols.is_null() {
-                host_free(cols.cast());
+                host_free(cols);
             }
             return false;
         }
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_state_from_gm(
             *cols_out = cols;
             *ncols_out = ncols;
         } else if !cols.is_null() {
-            host_free(cols.cast());
+            host_free(cols);
         }
         true
     }
@@ -554,7 +554,6 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_build(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::host::{sift_col_delta_collector_free, sift_rs_col_delta_collector_new};
-    use crate::types::CSiftColDeltaPartMap;
 
     ffi_guard!(err, {
         // SAFETY: `x` is valid; `CurrentMemoryContext` is already switched to `wcx`.
@@ -564,7 +563,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_build(
                 return Ok(());
             };
             let part_gen = idx.inner.part_gen(gen_idx as usize);
-            let mut c: *mut CSiftColDeltaCollector = ptr::null_mut();
+            let mut c = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
             host_call(|eb| {
                 sift_pg_base::guard::run_ffi(eb, || sift_rs_col_delta_collector_new(&mut c))
@@ -588,7 +587,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_build(
                 sift_col_delta_collector_free(c);
                 return Err(host_err(st2, &eb));
             }
-            let mut win_map: *mut CSiftColDeltaPartMap = ptr::null_mut();
+            let mut win_map = ptr::null_mut();
             let st3 = sift_pg_base::guard::run_ffi(&mut eb, || {
                 sift_rs_col_delta_part_map_take(c, part_gen, win_hi, &mut win_map)
             });

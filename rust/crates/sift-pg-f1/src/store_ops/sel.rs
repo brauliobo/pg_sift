@@ -143,7 +143,7 @@ unsafe fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
     let need = a.sel.count + (SIFT_COL_IDXPAD as u32);
     if a.idxcap < need {
         // SAFETY: `a.idx` is null or a valid PG allocation.
-        unsafe { pg_free(a.idx.cast()) };
+        unsafe { pg_free(a.idx) };
         a.idxcap = need.max(1024);
         // SAFETY: `a.mcxt` is a valid PG MemoryContext.
         a.idx =
@@ -397,8 +397,8 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
     // SAFETY: `b.data`, `b.isnull`, `b.ovf` are null or valid PG allocations.
     unsafe {
         pg_free(b.data);
-        pg_free(b.isnull.cast());
-        pg_free(b.ovf.cast());
+        pg_free(b.isnull);
+        pg_free(b.ovf);
     }
     b.cap = need.max(4096);
     // SAFETY: `cxt` is a valid PG MemoryContext.

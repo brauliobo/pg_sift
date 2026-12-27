@@ -94,7 +94,7 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
     ngens: c_int,
     out_ngens: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut rank: *mut CFoldDensity = core::ptr::null_mut();
+    let mut rank = core::ptr::null_mut();
     let mut nrank: c_int = 0;
     // SAFETY: collects per-part fold densities directly in Rust.
     unsafe {
@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
             }
         }
         // SAFETY: frees temporary PG array.
-        unsafe { crate::c_host::sift_host_free(rank.cast()) };
+        unsafe { crate::c_host::sift_host_free(rank) };
     }
     // SAFETY: caller provides writable `out_ngens`.
     unsafe { *out_ngens = cur_n };

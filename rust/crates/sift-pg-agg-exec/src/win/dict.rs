@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
                 };
                 win_dict_rehash(hashes, slice::from_raw_parts_mut(nht, nht_cap as usize));
                 if !d.ht.is_null() {
-                    sift_host_free(d.ht.cast());
+                    sift_host_free(d.ht);
                 }
                 d.ht = nht;
                 true

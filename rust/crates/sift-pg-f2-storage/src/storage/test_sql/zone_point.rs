@@ -18,9 +18,7 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::abi::structs::CSiftColIn;
 use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
-use crate::f2::storage::part::point_dir::{
-    CPointDir, sift_rs_point_dir_build, sift_rs_point_dir_open,
-};
+use crate::f2::storage::part::point_dir::{sift_rs_point_dir_build, sift_rs_point_dir_open};
 use crate::f2::storage::part::tid::sift_rs_tid_hash_stats;
 use crate::f2::storage::test_sql::common::{
     col_def_label, for_each_part_rs, open_idx_share_nolock, part_granule_dir_rs, part_open_desc_rs,
@@ -690,7 +688,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     )?);
     if !out.data.is_null() {
         // SAFETY: `out.data` was allocated by `sift_rs_point_dir_build`.
-        unsafe { pg_free(out.data.cast()) };
+        unsafe { pg_free(out.data) };
     }
     let _ = offset_of!(PointHdr, ncols);
     Ok(SqlRet::i32(failures))
@@ -703,7 +701,7 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let mut out = String::new();
     for_each_part_rs(rel.raw(), |e, pd| {
         let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
-        let mut dir: *mut CPointDir = ptr::null_mut();
+        let mut dir = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `sift_rs_point_dir_open` returns `SiftStatus`.
         let st = unsafe {

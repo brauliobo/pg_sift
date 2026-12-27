@@ -15,9 +15,9 @@ use crate::col::pg_prim::{
 };
 use crate::conn::keys_probe::sift_conn_keys_sort_unique;
 use crate::conn::pg_ops::{
-    SiftConnProbeC, SiftConnProbeScanC, conn_probe_begin_on_rs, conn_probe_close_rs,
-    conn_probe_codec_rs, conn_probe_key_rs, conn_probe_open_rs, conn_probe_reads_rs,
-    conn_scan_pairs_rs, conn_slot_code_rs, sift_conn_rows_of,
+    SiftConnProbeScanC, conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs,
+    conn_probe_key_rs, conn_probe_open_rs, conn_probe_reads_rs, conn_scan_pairs_rs,
+    conn_slot_code_rs, sift_conn_rows_of,
 };
 
 use crate::scan::point_scope::sift_scope_pairs_distinct;
@@ -139,7 +139,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
     };
     if use_probe {
         let cur_cx = unsafe { sift_cpg_mcxt_current() };
-        let mut p: *mut SiftConnProbeC = ptr::null_mut();
+        let mut p = ptr::null_mut();
         crate::try_status!(unsafe {
             conn_probe_begin_on_rs(
                 cur_cx,
@@ -176,7 +176,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
                     &mut scan,
                     ps.cur,
                     sc_probe_key_cb,
-                    (ps as *mut PairScanRs).cast(),
+                    core::ptr::from_mut(ps).cast(),
                     err,
                 )
             };
@@ -205,7 +205,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
                 ps.km,
                 ps.snap,
                 sc_scan_pair_cb,
-                (ps as *mut PairScanRs).cast(),
+                core::ptr::from_mut(ps).cast(),
                 err,
             )
         });
@@ -410,8 +410,7 @@ pub(crate) unsafe fn scope_columns_try(
     });
     let schema = rc.2.cast::<SiftColSchema>();
     let scope_cols = rc.0 as usize as *const [bool; SIFT_COL_MAX_COLS];
-    let ncols = unsafe { (*schema).ncols.max(0) as usize };
-    let cols = unsafe { (*schema).cols };
+    let (ncols, cols) = unsafe { ((*schema).ncols.max(0) as usize, (*schema).cols) };
     let mut k = 0;
     if scope >= 0 {
         let row = unsafe { &*scope_cols.add(scope as usize) };

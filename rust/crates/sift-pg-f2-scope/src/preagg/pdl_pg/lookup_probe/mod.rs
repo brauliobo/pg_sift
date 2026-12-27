@@ -358,9 +358,13 @@ pub(super) fn match_const_scankey(
     clen: &mut i16,
     cbyval: &mut bool,
 ) -> Result<bool, SiftError> {
-    let opfamily = unsafe { *(sift_pdl_opfamily(idx.cast())).add(col) };
-    let opcintype = unsafe { *(sift_pdl_opcintype(idx.cast())).add(col) };
-    let coll = unsafe { *(sift_pdl_indcollation(idx.cast())).add(col) };
+    let (opfamily, opcintype, coll) = unsafe {
+        (
+            *(sift_pdl_opfamily(idx.cast())).add(col),
+            *(sift_pdl_opcintype(idx.cast())).add(col),
+            *(sift_pdl_indcollation(idx.cast())).add(col),
+        )
+    };
     for ci in 0..list_len(qual) {
         let clause = list_nth_ptr(qual, ci);
         let tag = sift_pdl_node_tag(clause);

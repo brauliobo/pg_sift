@@ -218,7 +218,7 @@ unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
     l.cap = new_cap;
     if !l.hg.is_null() {
         // SAFETY: `l.hg` was allocated via `host_alloc`.
-        unsafe { host_free(l.hg.cast()) };
+        unsafe { host_free(l.hg) };
     }
     l.hsize = 2 * new_cap;
     // SAFETY: allocates `l.hsize` u32s in `cx`.
@@ -373,9 +373,8 @@ pub unsafe extern "C" fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut Sift
         return;
     }
     // SAFETY: caller guarantees valid `s` and `spec`.
-    let sr = unsafe { &*s };
     // SAFETY: caller guarantees valid writable `spec`.
-    let sp = unsafe { &mut *spec };
+    let (sr, sp) = unsafe { (&*s, &mut *spec) };
     let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
     for (c, col) in unsafe { sift_pg_base::guard::opt_slice(sr.cols, ncols) }
         .iter()
@@ -428,9 +427,8 @@ pub unsafe extern "C" fn sift_ktab_begin(
     for c in 0..ncols.min(SIFT_COL_MAX_COLS) {
         t.meas_ok[c] = true;
         // SAFETY: `key` has `ncols` entries and `sr.cols` has `ncols` entries.
-        let is_key = unsafe { *key.add(c) };
         // SAFETY: `c < ncols`.
-        let col = unsafe { &*sr.cols.add(c) };
+        let (is_key, col) = unsafe { (*key.add(c), &*sr.cols.add(c)) };
         if !is_key || !meas_leaf(col) {
             continue;
         }
@@ -563,9 +561,8 @@ pub unsafe extern "C" fn sift_ktab_decode(
         return 0;
     }
     // SAFETY: caller guarantees valid `s` and `p[..len]`.
-    let sr = unsafe { &*s };
     // SAFETY: `p` has `len` readable bytes.
-    let bytes = unsafe { core::slice::from_raw_parts(p, len as usize) };
+    let (sr, bytes) = unsafe { (&*s, core::slice::from_raw_parts(p, len as usize)) };
     let h = KtHdr {
         leaf: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
         ng: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
@@ -700,9 +697,8 @@ pub unsafe extern "C" fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHis
         return false;
     }
     // SAFETY: caller guarantees valid `t` and `d`.
-    let tr = unsafe { &*t };
     // SAFETY: caller guarantees valid `d`.
-    let dr = unsafe { &*d };
+    let (tr, dr) = unsafe { (&*t, &*d) };
     let mut found: Option<&KtLeaf> = None;
     for l in unsafe { sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) } {
         if l.leaf == dr.leaf {

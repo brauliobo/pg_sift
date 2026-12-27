@@ -45,7 +45,7 @@ unsafe fn append_str(si: &mut CStringInfoData, s: &[u8]) {
     // SAFETY: appends `s` bytes to PG `StringInfo`.
     unsafe {
         appendBinaryStringInfo(
-            (si as *mut CStringInfoData).cast(),
+            core::ptr::from_mut(si).cast(),
             s.as_ptr().cast(),
             s.len() as c_int,
         );
@@ -76,7 +76,7 @@ unsafe fn json_categorize(
 /// # Safety
 /// Caller must populate `a` according to `op`'s contract and provide valid `err`.
 unsafe fn jb_escape(out: &mut CStringInfoData, s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let esc_p0: *mut c_void = (out as *mut CStringInfoData).cast();
+    let esc_p0: *mut c_void = core::ptr::from_mut(out).cast();
     let esc_p1: *mut c_void = s;
     unsafe { pg::sift_crt_pg_escape_json(esc_p0, esc_p1, err) }
 }
@@ -88,7 +88,7 @@ unsafe fn jb_datum_json(
     out_oid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let va_p0: *mut c_void = (out as *mut CStringInfoData).cast();
+    let va_p0: *mut c_void = core::ptr::from_mut(out).cast();
     let va_u0: u64 = val;
     let va_u1: u64 = cat as u64;
     let va_u2: u64 = u64::from(out_oid);

@@ -648,10 +648,10 @@ pub fn run_vexpr(
         known_bits: ptr::null(),
     };
     let mut ea = SiftTestPgArgs {
-        p0: (&prog as *const CSiftVexprProg).cast_mut().cast(),
-        p1: (&vin as *const CSiftVexprIn).cast_mut().cast(),
+        p0: (&raw const prog).cast_mut().cast(),
+        p1: (&raw const vin).cast_mut().cast(),
         p2: active.as_mut_ptr().cast(),
-        p3: (&mut vout as *mut CSiftVexprOut).cast(),
+        p3: (&raw mut vout).cast(),
         n0: 2,
         n1: n as i32,
         ..Default::default()

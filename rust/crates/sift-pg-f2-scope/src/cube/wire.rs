@@ -708,9 +708,13 @@ fn dim_ext_nonconst(a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32, fill_const
         // SAFETY: `g < d.ngroups`.
         let rec = unsafe { dim_rec(&a.shape, d, g) };
         // SAFETY: `m < nmeas`.
-        let nn = unsafe { (*rec_m_mut(rec, nk).add(m as usize)).nn };
         // SAFETY: `a.shape.minmax` is true.
-        let ext = unsafe { &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize) };
+        let (nn, ext) = unsafe {
+            (
+                (*rec_m_mut(rec, nk).add(m as usize)).nn,
+                &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize),
+            )
+        };
         if nn == 0 {
             continue;
         }
@@ -795,9 +799,13 @@ pub fn get_dim_ext_counts(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScope
         // SAFETY: `g < d.ngroups`.
         let rec = unsafe { dim_rec(&a.shape, d, g) };
         // SAFETY: `m < nmeas`.
-        let nn = unsafe { (*rec_m_mut(rec, nk).add(m as usize)).nn };
         // SAFETY: `a.shape.minmax` is true.
-        let ext = unsafe { &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize) };
+        let (nn, ext) = unsafe {
+            (
+                (*rec_m_mut(rec, nk).add(m as usize)).nn,
+                &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize),
+            )
+        };
         if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
             continue;
         }
@@ -914,9 +922,13 @@ pub fn get_dim_ext_top2(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDi
         // SAFETY: `g < d.ngroups`.
         let rec = unsafe { dim_rec(&a.shape, d, g as u32) };
         // SAFETY: `m < nmeas`.
-        let nn = unsafe { (*rec_m_mut(rec, nk).add(m as usize)).nn };
         // SAFETY: `a.shape.minmax` is true.
-        let ext = unsafe { &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize) };
+        let (nn, ext) = unsafe {
+            (
+                (*rec_m_mut(rec, nk).add(m as usize)).nn,
+                &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize),
+            )
+        };
         if (sb & 1) != 0 {
             get_top2_pack(
                 c,

@@ -294,9 +294,8 @@ pub(crate) unsafe fn zone_arrays_impl(
     // SAFETY: reads zone arrays if still null.
     if unsafe { (*zslot).is_null() } {
         // SAFETY: `s.schema` and `s.hdr` are valid.
-        let ncols = unsafe { (*s.schema).ncols as usize };
         // SAFETY: `s.schema` is valid and non-null per caller contract.
-        let def = unsafe { &*(*s.schema).cols.add(c) };
+        let (ncols, def) = unsafe { ((*s.schema).ncols as usize, &*(*s.schema).cols.add(c)) };
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
         let sec = unsafe { seg_sec_ref(s, SIFT_SEC_DICTIDX) };
         let sz = zone_block_size(def, s.nsb);
@@ -428,7 +427,7 @@ unsafe fn dict_count(seg: *mut SiftColSegmentC, col: c_int) -> Result<u32, SiftE
     }
     let mut n = 0u32;
     // SAFETY: reads dictionary entry count `n`.
-    unsafe { seg_read_impl(seg, sec.off + off + 4, 4, (&mut n as *mut u32).cast()) }?;
+    unsafe { seg_read_impl(seg, sec.off + off + 4, 4, (&raw mut n).cast()) }?;
     Ok(n)
 }
 
@@ -628,9 +627,13 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
     // SAFETY: `seg.schema` and `blk` are valid.
     let s = unsafe { &*seg };
     // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
     // SAFETY: `blk.cast` is valid and within bounds per caller contract.
-    let ns = unsafe { (*blk.cast::<LstHeaderC>()).nsample as usize };
+    let (ncols, ns) = unsafe {
+        (
+            (*s.schema).ncols as usize,
+            (*blk.cast::<LstHeaderC>()).nsample as usize,
+        )
+    };
     for c in 0..ncols {
         // SAFETY: `c < ncols`.
         let def = unsafe { (*s.schema).cols.add(c) };
@@ -670,13 +673,11 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
         want.sample_off = have.sample_off;
         // SAFETY: compares exact bytes of `LstLeafC` and samples.
         let same_leaf = unsafe {
-            core::slice::from_raw_parts(
-                (&want as *const LstLeafC).cast::<u8>(),
-                size_of::<LstLeafC>(),
-            ) == core::slice::from_raw_parts(
-                (have as *const LstLeafC).cast::<u8>(),
-                size_of::<LstLeafC>(),
-            )
+            core::slice::from_raw_parts((&raw const want).cast::<u8>(), size_of::<LstLeafC>())
+                == core::slice::from_raw_parts(
+                    (have as *const LstLeafC).cast::<u8>(),
+                    size_of::<LstLeafC>(),
+                )
         };
         let same_smp = buf.is_empty()
                 // SAFETY: `smp` has `2 * ns` elements.
@@ -838,7 +839,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                 let mut n = 0u32;
                 // SAFETY: `blob` has at least `SIFT_CSET_HDR` (16) bytes.
                 unsafe {
-                    ptr::copy_nonoverlapping(blob.add(4), (&mut n as *mut u32).cast::<u8>(), 4);
+                    ptr::copy_nonoverlapping(blob.add(4), (&raw mut n).cast::<u8>(), 4);
                 }
                 acc.set_units += 1.0;
                 acc.set_keys += f64::from(n);

@@ -612,8 +612,7 @@ unsafe fn run_one_cohort(
 
     for (i, &arm) in cohort.iter().enumerate() {
         // SAFETY: `arm` is valid.
-        let ist_a = unsafe { *ctx.ists.add(arm as usize) };
-        let css_a = unsafe { *ctx.csss.add(arm as usize) };
+        let (ist_a, css_a) = unsafe { (*ctx.ists.add(arm as usize), *ctx.csss.add(arm as usize)) };
         let tail = unsafe { state_tail(ctx.st) };
         let disj = !cohort_stream_ok && unsafe { bms_is_member(arm, tail.disjoint_arms) };
         any_stored |= unsafe { bms_is_member(arm, tail.stored_arms) };

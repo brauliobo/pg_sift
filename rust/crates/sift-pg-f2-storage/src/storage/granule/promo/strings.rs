@@ -14,9 +14,13 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
 ) -> Result<(), sift_host::SiftError> {
     *ok_out = false;
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let cr = unsafe { &*col };
     // SAFETY: `col.promo` is at offset 112 in `CColIn` (`_tail` bytes 7..15).
-    let pm_ptr = unsafe { ptr::read_unaligned(col.byte_add(112).cast::<*const CPromoSpec>()) };
+    let (cr, pm_ptr) = unsafe {
+        (
+            &*col,
+            ptr::read_unaligned(col.byte_add(112).cast::<*const CPromoSpec>()),
+        )
+    };
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let pm = unsafe { *pm_ptr };
     let prefixed = pm.kind == SIFT_PROMO_PREFIX_INT;
@@ -216,13 +220,15 @@ pub unsafe fn sift_rs_promo_strs(
         }
         let body = cr.body.cast::<u8>();
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let end = unsafe { body.add(cr.body_len as usize) };
         // SAFETY: `body_len >= 16`.
-        let pm = unsafe { ptr::read_unaligned(body.cast::<CPromoSpec>()) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let nx = unsafe { ptr::read_unaligned(body.add(8).cast::<u32>()) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let enc_u32 = unsafe { ptr::read_unaligned(body.add(12).cast::<u32>()) };
+        let (end, pm, nx, enc_u32) = unsafe {
+            (
+                body.add(cr.body_len as usize),
+                ptr::read_unaligned(body.cast::<CPromoSpec>()),
+                ptr::read_unaligned(body.add(8).cast::<u32>()),
+                ptr::read_unaligned(body.add(12).cast::<u32>()),
+            )
+        };
         if !promo_valid(pm) {
             return Err(corrupt_data(format!(
                 "sift: a promoted chunk has type {} ({})",
@@ -278,9 +284,12 @@ pub unsafe fn sift_rs_promo_strs(
         b = unsafe { b.add(xoff_off) };
         let rem_bytes = (end as usize) - (b as usize);
         // SAFETY: `xrank` and `xoff` are within `[body..end)`.
-        let xrank = unsafe { slice::from_raw_parts(xrank_ptr, nxu) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let xoff = unsafe { slice::from_raw_parts(xoff_ptr, nxu + 1) };
+        let (xrank, xoff) = unsafe {
+            (
+                slice::from_raw_parts(xrank_ptr, nxu),
+                slice::from_raw_parts(xoff_ptr, nxu + 1),
+            )
+        };
         for i in 0..nxu {
             if c_int::from(xrank[i]) >= cr.nnonnull
                 || (i > 0 && xrank[i] <= xrank[i - 1])

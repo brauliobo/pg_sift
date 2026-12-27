@@ -4,7 +4,7 @@
 //! Spilled month/day time runs for huge keys, streaming time-cell merge and
 //! year/dayblock emission, and build/run/key BufFile close/abort callbacks.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
@@ -180,7 +180,7 @@ unsafe fn save_time(
     }
     // SAFETY: frees StringInfo buffer and month/day tables.
     unsafe {
-        pfree(buf.data.cast::<c_void>());
+        pfree(buf.data);
         sift_smonth_free(months);
         sift_sday_free(days);
     }
@@ -274,14 +274,14 @@ unsafe fn write_cube(
         unsafe { sift_rs_f2a_scube_write(ptr::from_mut(&mut buf).cast::<c_void>(), cube, err) };
     if !st.is_ok() {
         // SAFETY: frees buffer.
-        unsafe { pfree(buf.data.cast::<c_void>()) };
+        unsafe { pfree(buf.data) };
         return st;
     }
     let len = buf.len as u32;
     // SAFETY: streams cube bytes to writer.
     let st = unsafe { sift_f2a_scope_write(out, buf.data.cast::<c_void>(), u64::from(len), err) };
     // SAFETY: frees buffer.
-    unsafe { pfree(buf.data.cast::<c_void>()) };
+    unsafe { pfree(buf.data) };
     crate::try_status!(st);
     *len_out = len;
     SiftStatus::Ok
@@ -516,8 +516,8 @@ unsafe fn merge_time(
             if !status.is_ok() {
                 break;
             }
-            let mut owned: *mut c_char = ptr::null_mut();
-            let mut bytes: *const c_char = ptr::null();
+            let mut owned = ptr::null_mut();
+            let mut bytes = ptr::null();
             // SAFETY: views serialized cube.
             status = unsafe {
                 sift_f2a_bytes_view(
@@ -547,7 +547,7 @@ unsafe fn merge_time(
                 )
             };
             // SAFETY: frees view copy if allocated.
-            unsafe { pfree(owned.cast::<c_void>()) };
+            unsafe { pfree(owned) };
             if !status.is_ok() {
                 break;
             }

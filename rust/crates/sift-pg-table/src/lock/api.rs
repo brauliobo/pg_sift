@@ -283,7 +283,7 @@ use crate::common::{LW_EXCLUSIVE, LW_SHARED};
 /// `rel` must be a valid PostgreSQL `Relation`.
 pub unsafe fn sift_tbl_rowlock_spec_done(rel: *mut HostRel, tid: u64, succeeded: bool) -> bool {
     let mut si: c_int = 0;
-    let mut tag: *mut u8 = ptr::null_mut();
+    let mut tag = ptr::null_mut();
     // SAFETY: acquires stripe lock exclusively, updates entry, and unlocks.
     unsafe {
         let e = sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, &mut tag);
@@ -413,7 +413,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
                         pad: 0,
                         tid,
                     };
-                    let mut tag: *mut u8 = ptr::null_mut();
+                    let mut tag = ptr::null_mut();
                     let e = sift_rowlock_find_tagged(table, si as c_int, &k, &mut tag);
                     if !e.is_null()
                         && ((*e).flags & (SIFT_ROWLOCK_STAGED_INSERT | SIFT_ROWLOCK_SPECULATIVE))

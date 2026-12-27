@@ -325,9 +325,8 @@ pub(super) unsafe fn look_contains(
     passed_out: &mut u32,
 ) -> Result<u32, SiftError> {
     // SAFETY: `l` and `c` are valid.
-    let lr = unsafe { &mut *l };
     // SAFETY: `c` is valid and properly aligned per caller contract.
-    let cr = unsafe { &*c };
+    let (lr, cr) = unsafe { (&mut *l, &*c) };
     let nbits = if lr.sig_at != 0 && (op as u32) == SIFT_COLOP_CONTAINS && cr.len >= 3 {
         (cr.len - 2) as usize
     } else {
@@ -523,7 +522,7 @@ pub(super) unsafe fn look_cum(l: &DictLookC, pos: u32) -> Result<u32, SiftError>
                 l.seg,
                 l.cum_at + u64::from(b) * 8,
                 4,
-                (&mut base as *mut u32).cast(),
+                (&raw mut base).cast(),
             )?
         };
         return Ok(base);

@@ -446,7 +446,7 @@ fn part_preagg_cov(
     let (get_found, get_count, get_descs, get_physical, get_coverage, get_loaded) =
         super::op_dispatch_meta::cached_preagg(
             plan.cast_mut().cast(),
-            (st as *const CSiftF2Store).cast_mut().cast(),
+            core::ptr::from_ref(st).cast_mut().cast(),
             d.cast_mut().cast(),
         )?;
     let mut cov = 0.0f64;
@@ -455,7 +455,7 @@ fn part_preagg_cov(
         let pp = preagg_part_open(rel, part)?;
         let phys = if !part.is_null() && is_table {
             let cm_map = super::op_dispatch::build_map(
-                (st as *const CSiftF2Store).cast_mut().cast(),
+                core::ptr::from_ref(st).cast_mut().cast(),
                 rel,
                 part.cast(),
                 cx,
@@ -493,7 +493,7 @@ fn part_preagg_cov(
             };
             super::op_dispatch_meta::cache_preagg(
                 plan.cast_mut().cast(),
-                (st as *const CSiftF2Store).cast_mut().cast(),
+                core::ptr::from_ref(st).cast_mut().cast(),
                 d.cast_mut().cast(),
                 ncubes as c_int,
                 cubes_p,
@@ -528,7 +528,7 @@ fn part_preagg_cov(
                     };
                     super::op_dispatch_meta::set_coverage(
                         plan.cast_mut().cast(),
-                        (st as *const CSiftF2Store).cast_mut().cast(),
+                        core::ptr::from_ref(st).cast_mut().cast(),
                         d.cast_mut().cast(),
                         k as c_int,
                         cv,

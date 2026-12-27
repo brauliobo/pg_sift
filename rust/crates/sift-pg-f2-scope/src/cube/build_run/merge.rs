@@ -411,7 +411,7 @@ unsafe fn emit_merged_key(
         status = unsafe { append_raw_rec(next, (*k).ord, &rec, err) };
     }
     // SAFETY: frees `rec.data`.
-    unsafe { pfree(rec.data.cast::<c_void>()) };
+    unsafe { pfree(rec.data) };
     status
 }
 
@@ -487,8 +487,8 @@ unsafe fn runs_merge_level(
                     while status.is_ok() && c.head[j].ord == ord {
                         let h = c.head[j];
                         let off = c.off[j];
-                        let mut owned: *mut c_char = ptr::null_mut();
-                        let mut p: *const c_char = ptr::null();
+                        let mut owned = ptr::null_mut();
+                        let mut p = ptr::null();
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         status = unsafe { cursor_take(&mut c, j, &mut owned, &mut p, err) };
                         if status.is_ok() {
@@ -541,8 +541,7 @@ unsafe fn runs_merge_level(
                             }
                         }
                         if !owned.is_null() {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe { pfree(owned.cast::<c_void>()) };
+                            unsafe { pfree(owned) };
                         }
                         if status.is_ok() {
                             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -720,8 +719,8 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
     for i in first_i..itr.c.head.len() {
         while itr.c.head[i].ord == ord {
             let len = itr.c.head[i].len;
-            let mut owned: *mut c_char = ptr::null_mut();
-            let mut p: *const c_char = ptr::null();
+            let mut owned = ptr::null_mut();
+            let mut p = ptr::null();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             crate::try_status!(unsafe { cursor_take(&mut itr.c, i, &mut owned, &mut p, err) });
             let mut r = RawRd {
@@ -738,8 +737,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
                 st
             };
             if !owned.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { pfree(owned.cast::<c_void>()) };
+                unsafe { pfree(owned) };
             }
             crate::try_status!(st2);
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

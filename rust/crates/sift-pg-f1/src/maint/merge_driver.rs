@@ -382,8 +382,7 @@ pub(crate) fn pick_merge_impl(
             unsafe { sift_rs_maint_keep_overlays(ov_segs, ov_nsegs_p) };
         } else {
             let mut k: c_int = 0;
-            for i in 0..nh {
-                let e = unsafe { *ents.add(i as usize) };
+            for &e in unsafe { sift_pg_base::guard::opt_slice(ents, nh.max(0) as usize) } {
                 if is_ov_entry(&e) {
                     unsafe { *ov_segs.add(k as usize) = e };
                     k += 1;
@@ -711,8 +710,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
         let vc = merge::open_view(index, snap, cx.cast())?;
         let v = vc.view.cast::<RewriteViewC>();
         let v_n = unsafe { (*v).n }.max(1) as usize;
-        let conn_stale = unsafe { (*v).conn_stale };
-        let ko = unsafe { (*v).nkover };
+        let (conn_stale, ko) = unsafe { ((*v).conn_stale, (*v).nkover) };
         let mut take = vec![false; v_n];
         let mut ev = OverlayEvC::default();
         let mut ov_ok = false;

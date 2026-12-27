@@ -311,10 +311,14 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
         };
         let km = unsafe { rd_off::<*const c_void>(pp, OFF_PP_SUB_KM) };
         let has_sub = !km.is_null() && unsafe { rd_off::<bool>(km, OFF_KM_HAS_SUB) };
-        let sub_plan = unsafe { rd_off::<*const c_void>(pp, OFF_PP_SUB_PLAN) };
-        let exc = unsafe { rd_off::<*const c_void>(pp, OFF_PP_EXC) };
-        let nexc = unsafe { rd_off::<c_int>(pp, OFF_PP_NEXC) };
-        let patch = unsafe { rd_off::<*const c_void>(pp, OFF_PP_PATCH) };
+        let (sub_plan, exc, nexc, patch) = unsafe {
+            (
+                rd_off::<*const c_void>(pp, OFF_PP_SUB_PLAN),
+                rd_off::<*const c_void>(pp, OFF_PP_EXC),
+                rd_off::<c_int>(pp, OFF_PP_NEXC),
+                rd_off::<*const c_void>(pp, OFF_PP_PATCH),
+            )
+        };
         let npatch = unsafe { rd_off::<c_int>(pp, OFF_PP_NPATCH) };
         let mut key_ok_init = has_sub && !sub_plan.is_null();
         if key_ok_init {
@@ -436,7 +440,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
             }
         }
         // SAFETY: frees host-allocated `strides`.
-        unsafe { host_free_ptr(strides.cast::<c_void>()) };
+        unsafe { host_free_ptr(strides) };
     };
     err_status(err)
 }
@@ -461,8 +465,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_point(
             return ptr::null_mut();
         }
         let pin_p = pin.cast::<CSiftF2PartPin>();
-        let router = unsafe { rd_off::<*const c_void>(s, OFF_S_ROUTER) };
-        let part = unsafe { (*pin_p).part };
+        let (router, part) = unsafe { (rd_off::<*const c_void>(s, OFF_S_ROUTER), (*pin_p).part) };
         if !router.is_null()
             && unsafe {
                 sift_scope_router_sparse(
@@ -612,7 +615,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
             if err_failed(err) || status < 0 {
                 if !pinfo.is_null() {
                     // SAFETY: frees temporary array.
-                    unsafe { host_free_ptr(pinfo.cast::<c_void>()) };
+                    unsafe { host_free_ptr(pinfo) };
                 }
                 if err_failed(err) {
                     break 'body;
@@ -659,7 +662,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
             }
             if !pinfo.is_null() {
                 // SAFETY: frees temporary partition part info array.
-                unsafe { host_free_ptr(pinfo.cast::<c_void>()) };
+                unsafe { host_free_ptr(pinfo) };
             }
         }
 
@@ -698,8 +701,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
                         } else {
                             ptr::null()
                         };
-                        let ng = unsafe { (*(*pin).part).hdr.ngranules };
-                        let b_ref = unsafe { &*wv.bound };
+                        let (ng, b_ref) = unsafe { ((*(*pin).part).hdr.ngranules, &*wv.bound) };
                         let mut good = !err_failed(err) && !zones.is_null() && ng > 0;
                         let mut best = if b_ref.desc { i64::MIN } else { i64::MAX };
                         for g in 0..ng {

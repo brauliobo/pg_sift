@@ -1,7 +1,7 @@
 //! Server-side index column delta scan hooks & chain loading
 //! (first half of former `src/host_pg/f2_coldelta_pg_srv.c`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
@@ -16,7 +16,7 @@ use crate::f2::manifest::col_delta_idx::patch::exports::{
 };
 use crate::f2::manifest::col_delta_idx::patch::sift_rs_cdi_remap_tids;
 use crate::f2::manifest::col_delta_idx::remap::sift_rs_cd_remap_build;
-use crate::f2::manifest::col_delta_idx::{CColView, CSiftCdRemapMap, CSiftVariantExcSummary};
+use crate::f2::manifest::col_delta_idx::{CColView, CSiftCdRemapMap};
 use crate::f2::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free;
 use crate::f2::manifest::col_delta_overlay::map::{
     sift_rs_col_delta_build_part_map, sift_rs_col_delta_part_map_take,
@@ -28,7 +28,7 @@ use crate::f2::manifest::col_delta_overlay::{
 use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
 use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc, CVariantExcSummary};
 use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
+    CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::col_delta::remap::committed_or_current_cb;
 use crate::f2::storage::col_delta::{
@@ -87,7 +87,7 @@ unsafe fn load_chain_checked(
 ) -> Result<bool, SiftError> {
     let mut loaded = false;
     let mut recycled = false;
-    let mut why: *const c_char = ptr::null();
+    let mut why = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: loads chain pages under `SIFT_HOST_TRY`.
     let st = unsafe {
@@ -251,13 +251,13 @@ pub unsafe fn sift_cdi_part_map(
             }
             let mut ops: CCdOps = zeroed();
             sift_col_delta_ops_make(&mut ops, xc, snapshot_sees_cb);
-            let mut why: *const c_char = ptr::null();
+            let mut why = ptr::null();
             let mut map = ptr::null_mut();
             sift_rs_col_delta_build_part_map(
                 &mut chain,
                 part_gen,
                 p.hdr.ngranules,
-                (&ops as *const CCdOps).cast(),
+                (&raw const ops).cast(),
                 &mut why,
                 observer,
                 &mut map,
@@ -381,8 +381,8 @@ fn is_integer_leaf(d: &CColDef) -> bool {
 pub(crate) unsafe fn sift_cdi_point_pred(rel: *mut HostRel, s: *const c_void) -> *const CColPred {
     // SAFETY: records phase visit.
     unsafe { sift_cd_pg_misc_hook(0, 2, ptr::null()) };
-    let mut f_ptr: *const CSiftF2Rel = ptr::null();
-    let mut schema: *const CSiftColSchema = ptr::null();
+    let mut f_ptr = ptr::null();
+    let mut schema = ptr::null();
     // SAFETY: reads relation `SiftF2Rel` and `SiftColSchema`.
     unsafe {
         sift_cd_pg_col_info(
@@ -421,7 +421,7 @@ pub(crate) unsafe fn sift_cdi_point_pred(rel: *mut HostRel, s: *const c_void) ->
             if !v0.is_null()
                 && !overflow
                 // SAFETY: non-throwing Rust predicate check.
-                && !unsafe { sift_f2_undecided((col_def as *const CColDef).cast(), (p as *const CColPred).cast()) }
+                && !unsafe { sift_f2_undecided(core::ptr::from_ref(col_def).cast(), core::ptr::from_ref(p).cast()) }
             {
                 return p;
             }
@@ -572,7 +572,7 @@ unsafe fn scan_begin_part_impl(
     sl.part_id = pid;
     sl.part_gen = pgen;
     let _g = unsafe { McxtRestoreGuard::switch_to(sl.cx) };
-    let mut map_out: *const c_void = ptr::null();
+    let mut map_out = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: opens snapshot map under `SIFT_HOST_TRY`.
     let st = unsafe {
@@ -629,7 +629,7 @@ unsafe fn map_exceptions_impl(
     let mut info: CCdScanInfo = unsafe { zeroed() };
     unsafe { sift_cd_pg_scan_info(s, &mut info) };
     let _g = unsafe { McxtRestoreGuard::switch_to(info.cx) };
-    let mut out: *const CSiftVariantExcSummary = ptr::null();
+    let mut out = ptr::null();
     // SAFETY: calls Rust exceptions merger directly.
     unsafe {
         sift_rs_cdi_exceptions(
@@ -682,7 +682,7 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
     run_pg_out(rel, exc, || {
         // SAFETY: caller upholds valid pointers.
         unsafe {
-            let mut map: *const CSiftColDeltaPartMap = ptr::null();
+            let mut map = ptr::null();
             if !tv.is_null()
                 && (*tv).has_col_delta
                 && only_g != u32::MAX
@@ -723,7 +723,7 @@ pub(crate) unsafe fn sift_cdi_part_patches(
                 return Ok(ptr::null());
             }
             let _g = McxtRestoreGuard::switch_to(info.cx);
-            let mut res: *const CSiftVariantExcSummary = ptr::null();
+            let mut res = ptr::null();
             sift_rs_cdi_exceptions(
                 map,
                 ptr::null(),

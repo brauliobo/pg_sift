@@ -214,7 +214,7 @@ pub(super) fn encode_and_open_one(
     let raw = unsafe {
         let v = slice::from_raw_parts(out.data.cast::<u8>(), out.len as usize).to_vec();
         if !out.data.is_null() {
-            pg_free(out.data.cast());
+            pg_free(out.data);
         }
         v
     };

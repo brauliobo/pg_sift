@@ -536,7 +536,7 @@ pub unsafe fn sift_rs_conn_fill_one(
         };
         unsafe { sh.execute() }?;
     }
-    let mut ks: *mut c_void = ptr::null_mut();
+    let mut ks = ptr::null_mut();
     if !sift_conn_probe_cheaper(rows, parent_rows) {
         let lim = sift_fill_list_limit();
         unsafe { sift_rs_conn_keyset_load(mcxt, parent, key_att, snap, lim, &mut ks) }?;

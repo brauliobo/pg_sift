@@ -221,7 +221,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
                         }
                     }
                 } else {
-                    let mut ptr: *const u8 = core::ptr::null();
+                    let mut ptr = core::ptr::null();
                     let mut out_len = 0u32;
                     host_try(|eb| {
                         // SAFETY: `slow_cb` is `SIFT_HOST_TRY`-guarded and populates `(ptr, out_len)`.

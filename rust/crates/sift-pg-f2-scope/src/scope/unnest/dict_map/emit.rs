@@ -191,9 +191,13 @@ pub(crate) unsafe fn dict_elem_keep(
 
 unsafe fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
     let slot0 = u.ncols as usize;
-    let n = unsafe { (*dm.dict).n };
-    let dst = unsafe { (*u.em.out_data.add(slot0)).cast::<CSiftStrView>() };
-    let valid = unsafe { *u.em.out_valid.add(slot0) };
+    let (n, dst, valid) = unsafe {
+        (
+            (*dm.dict).n,
+            (*u.em.out_data.add(slot0)).cast::<CSiftStrView>(),
+            *u.em.out_valid.add(slot0),
+        )
+    };
     unsafe { ptr::write_bytes(valid, 0, VEC_WORDS) };
     let mut all_valid = true;
     for i in 0..(m as usize) {
@@ -253,8 +257,7 @@ unsafe fn resolve_2key_matches(
     m: u32,
 ) -> bool {
     let dim_p = unsafe { (*u.pipe).dim[d] };
-    let dim = unsafe { &*dim_p };
-    let dn = unsafe { (*dm.dict).n };
+    let (dim, dn) = unsafe { (&*dim_p, (*dm.dict).n) };
     let dd = &mut dm.dims[d];
     let av = unsafe { &*fact.add(dd.attr_slot as usize) };
     let mut miss_row = [0u16; VEC_LEN];
@@ -403,8 +406,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
     if u.dict_map.is_null() || elems.is_null() {
         return SiftStatus::Ok;
     }
-    let dm = unsafe { &mut *u.dict_map.cast::<UnDictMapState>() };
-    let elem0 = unsafe { &*elems };
+    let (dm, elem0) = unsafe { (&mut *u.dict_map.cast::<UnDictMapState>(), &*elems) };
     if !dm.batch_active || elem0.r#type != SVEC_DICT32 {
         return SiftStatus::Ok;
     }
@@ -500,8 +502,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         if dm.drv[k].active {
             let dr = dm.drv[k];
             let slot = dr.slot;
-            let odata = unsafe { *u.em.out_data.add(slot) };
-            let ovalid = unsafe { *u.em.out_valid.add(slot) };
+            let (odata, ovalid) = unsafe { (*u.em.out_data.add(slot), *u.em.out_valid.add(slot)) };
             let av = unsafe {
                 sift_rs_unnest_dict_gather_fixed(
                     dr.data.cast::<u8>(),

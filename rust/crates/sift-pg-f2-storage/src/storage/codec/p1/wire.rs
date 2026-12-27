@@ -148,8 +148,7 @@ fn shared_codecs_serialize_impl(
         Ok(())
     })();
     if let Err(e) = res {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(buf.data.cast()) };
+        unsafe { scope_free(buf.data) };
         return Err(e);
     }
     Ok((buf.data.cast(), buf.len as usize))
@@ -310,14 +309,11 @@ fn shared_codecs_deserialize_impl(
                 let rl = rd_u32(&mut p, end)?;
                 let raw = scope_alloc(rl as usize, false)?.cast::<u8>();
                 rd_bytes(&mut p, end, raw, rl as usize)?;
-                let mut cb: *mut c_void = ptr::null_mut();
-                let cdict: *mut c_void =
-                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe {
-                            sift_r3_p1_cdict_in(cx, raw.cast(), rl as usize, &mut cb, output, eb)
-                        }
-                    })?;
+                let mut cb = ptr::null_mut();
+                let cdict = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    unsafe { sift_r3_p1_cdict_in(cx, raw.cast(), rl as usize, &mut cb, output, eb) }
+                })?;
                 if !cdict.is_null() {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     unsafe {
@@ -442,7 +438,7 @@ fn encode_str_dict_sec(
             }
             off[i + 1] = bytes.len() as u32;
         }
-        let mut ptr_out: *mut u8 = ptr::null_mut();
+        let mut ptr_out = ptr::null_mut();
         let mut len_out = 0usize;
         let mut cap_out = 0usize;
         let mut used_dict = false;

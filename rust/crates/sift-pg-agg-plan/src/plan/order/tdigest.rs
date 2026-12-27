@@ -280,10 +280,10 @@ pub unsafe extern "C" fn sift_tdigest_free(td: *mut SiftTDigest) {
     // SAFETY: `t.cents` and `t.buf` were allocated via `sift_host_alloc` when non-null.
     unsafe {
         if !t.cents.is_null() {
-            sift_host_free(t.cents.cast());
+            sift_host_free(t.cents);
         }
         if !t.buf.is_null() {
-            sift_host_free(t.buf.cast());
+            sift_host_free(t.buf);
         }
     }
     t.cents = ptr::null_mut();

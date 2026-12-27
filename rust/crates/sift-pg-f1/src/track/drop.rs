@@ -67,14 +67,14 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
     if !oid_is_valid(funcoid) {
         return Ok(true);
     }
-    let mut arr: *mut TrackTriggerC = ptr::null_mut();
+    let mut arr = ptr::null_mut();
     // SAFETY: lists orphaned triggers for `heapoid`.
     let n: c_int = host_out(0, |output, err| unsafe {
         sift_r3_drop_list_orphans(funcoid, heapoid, &mut arr, output, err)
     })?;
     if n <= 0 || arr.is_null() {
         // SAFETY: safe to free null or empty array.
-        unsafe { crate::c_host::sift_host_free(arr.cast()) };
+        unsafe { crate::c_host::sift_host_free(arr) };
         return Ok(true);
     }
     // SAFETY: `arr` has `n` valid `TrackTriggerC` elements.
@@ -83,7 +83,7 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
         .map(|t| t.oid)
         .collect();
     // SAFETY: frees list returned by `sift_r3_drop_list_orphans`.
-    unsafe { crate::c_host::sift_host_free(arr.cast()) };
+    unsafe { crate::c_host::sift_host_free(arr) };
 
     // SAFETY: attempts conditional lock + orphan trigger drop.
     let clean = host_out(false, |output, err| unsafe {
@@ -109,12 +109,12 @@ unsafe fn take_triggers(arr: *mut TrackTriggerC, n: c_int) -> Vec<TrackTriggerC>
     // SAFETY: `arr` holds `n` valid entries when non-null and `n > 0`.
     let out = unsafe { crate::guard::opt_slice(arr, n.max(0) as usize) }.to_vec();
     // SAFETY: frees host-allocated trigger list.
-    unsafe { crate::c_host::sift_host_free(arr.cast()) };
+    unsafe { crate::c_host::sift_host_free(arr) };
     out
 }
 
 fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
-    let mut arr: *mut TrackTriggerC = ptr::null_mut();
+    let mut arr = ptr::null_mut();
     // SAFETY: lists all orphaned triggers in database.
     let n: c_int = host_out(0, |output, err| unsafe {
         sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, output, err)
@@ -258,13 +258,13 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
             return Ok(());
         }
         if !deleted {
-            let mut arr: *mut TrackTriggerC = ptr::null_mut();
+            let mut arr = ptr::null_mut();
             // SAFETY: checks if any orphan triggers exist.
             let n: c_int = host_out(0, |output, err| unsafe {
                 sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, output, err)
             })?;
             // SAFETY: frees list.
-            unsafe { crate::c_host::sift_host_free(arr.cast()) };
+            unsafe { crate::c_host::sift_host_free(arr) };
             if n == 0 {
                 return Ok(());
             }
@@ -362,7 +362,7 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> 
             }
 
             // One pass over orphan triggers.
-            let mut arr: *mut TrackTriggerC = ptr::null_mut();
+            let mut arr = ptr::null_mut();
             // SAFETY: lists orphans in its own transaction.
             let n: c_int = host_out(0, |output, err| unsafe {
                 sift_r3_drop_worker_list_orphans_tx(funcoid, &mut arr, output, err)

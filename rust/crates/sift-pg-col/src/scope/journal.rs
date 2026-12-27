@@ -611,9 +611,9 @@ pub(super) fn journals_changed(
         let gbuf_m = gm_members;
         let gbuf_n = gm_count;
         let mut overflow = false;
-        let mut m_keys: *mut i64 = ptr::null_mut();
-        let mut m_kept: *mut bool = ptr::null_mut();
-        let mut m_added: *mut bool = ptr::null_mut();
+        let mut m_keys = ptr::null_mut();
+        let mut m_kept = ptr::null_mut();
+        let mut m_added = ptr::null_mut();
         let mut m_n: u32 = 0;
         let merge_res = unsafe {
             sift_rs_f2b_journal_merge_two_path(

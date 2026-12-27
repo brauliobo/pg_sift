@@ -158,7 +158,7 @@ pub(super) unsafe fn delta_park(
     if mg == 0 {
         return ptr::null_mut();
     }
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let mut d_ptr: *mut PairDelta = ptr::null_mut();
     let (xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip) =
         unsafe { read_snap_fields(snap) };
@@ -646,7 +646,7 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
                 return s1;
             }
             if sift_f2s_supported(rel.cast(), store_raw, ord) {
-                let mut plan_raw: *const c_void = ptr::null();
+                let mut plan_raw = ptr::null();
                 let s2 = sift_pg_w4_plan_cache_get(rel, &mut plan_raw, eb);
                 if s2 != SiftStatus::Ok {
                     sift_pg_w5b_unreg_snap(snap);

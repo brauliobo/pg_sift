@@ -465,9 +465,13 @@ pub(crate) unsafe fn sift_pg_src_store_op(
             if unsafe { call_b(108, &mut a, err) } != SiftStatus::Ok || !a.b[0] {
                 return ptr::null_mut();
             }
-            let atts = unsafe { (*args.add(1)).cast::<i16>() };
-            let vals = unsafe { (*args.add(2)).cast_mut().cast::<usize>() };
-            let nulls = unsafe { (*args.add(3)).cast_mut().cast::<bool>() };
+            let (atts, vals, nulls) = unsafe {
+                (
+                    (*args.add(1)).cast::<i16>(),
+                    (*args.add(2)).cast_mut().cast::<usize>(),
+                    (*args.add(3)).cast_mut().cast::<bool>(),
+                )
+            };
             for i in 0..n as usize {
                 let mut ga = leaf::custom_scan_pg::SlotGetattr::new(
                     i32::from(unsafe { *atts.add(i) }),

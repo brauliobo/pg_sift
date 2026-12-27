@@ -73,7 +73,7 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
 ) -> Result<(), sift_host::SiftError> {
     let mut ndirty = 0i32;
     let mut prefix_nsel = 0u32;
-    let mut prefix_sel: *const u64 = ptr::null();
+    let mut prefix_sel = ptr::null();
     // SAFETY: reads DV dirty count and prefix selected array.
     unsafe {
         sift_f2b_hook_dv_info(
@@ -98,7 +98,7 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
     for d in 0..ndirty {
         // SAFETY: `d < ndirty`.
         let g = unsafe { sift_f2b_hook_dv_gran_id(dv.cast(), d) };
-        let mut rows_ptr: *const u16 = ptr::null();
+        let mut rows_ptr = ptr::null();
         let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
             // SAFETY: fetches gone row ordinals for granule `g`.
             unsafe { sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, output, eb) }
@@ -157,7 +157,7 @@ fn span_covers(outer: CSiftScopeSpan, inner: CSiftScopeSpan) -> bool {
 }
 
 fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let (nparts, max_rows, mask): (_, _, *const c_void) = sift_pg_base::guard::host_out(
+    let (nparts, max_rows, mask) = sift_pg_base::guard::host_out(
         (0i32, 0u64, ptr::null()),
         |(nparts, max_rows, mask), eb| {
             // SAFETY: resets `gone_cx` and obtains read mask + row cap.
@@ -178,7 +178,7 @@ fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
                 unsafe { sift_f2b_hook_gone_prime_batch(p, i, end, mask, eb) }
             })?;
         }
-        let mut g_arr: *mut u32 = ptr::null_mut();
+        let mut g_arr = ptr::null_mut();
         let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
             // SAFETY: collects candidate dirty granules for slot `i`.
             unsafe { sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, output, eb) }
@@ -191,7 +191,7 @@ fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
         for k in 0..(ng as usize) {
             // SAFETY: `k < ng`.
             let g = unsafe { *g_arr.add(k) };
-            let mut rows_ptr: *const u16 = ptr::null();
+            let mut rows_ptr = ptr::null();
             let mut n = 0u32;
             let r_str = crate::guard::host_try(|eb| {
                 // SAFETY: reads gone rows in granule `g`.
@@ -221,9 +221,9 @@ fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
         // SAFETY: frees `g_arr`.
         unsafe { host_pfree(g_arr as *mut c_void) };
     }
-    let mut rowset: *mut c_void = ptr::null_mut();
-    let mut page: *mut c_void = ptr::null_mut();
-    let mut old_cx: *mut c_void = ptr::null_mut();
+    let mut rowset = ptr::null_mut();
+    let mut page = ptr::null_mut();
+    let mut old_cx = ptr::null_mut();
     if ok && !grans.is_empty() {
         crate::guard::host_try(|eb| {
             // SAFETY: switches into `gone_cx` and allocates rowset + read page.
@@ -403,7 +403,7 @@ fn cache_covers_exclusions(
         return Ok(true);
     }
     let mut nkeys = 0u32;
-    let mut keys: *mut i64 = ptr::null_mut();
+    let mut keys = ptr::null_mut();
     let ok_list = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: collects target keys.
         unsafe { sift_f2b_hook_gone_excl_keys(p.cast(), &mut nkeys, &mut keys, output, eb) }

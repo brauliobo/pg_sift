@@ -414,7 +414,7 @@ pub unsafe fn sift_r3_saux_part_buf_reserve(
 pub unsafe fn sift_r3_saux_part_buf_free(b: *mut CPartBuf) {
     unsafe {
         if !(*b).data.is_null() {
-            crate::c_host::sift_host_free((*b).data.cast());
+            crate::c_host::sift_host_free((*b).data);
         }
         *b = CPartBuf {
             data: core::ptr::null_mut(),
@@ -647,10 +647,8 @@ fn stream_km_add_impl(
                 return Ok(());
             }
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        first[k] = unsafe { sift_f2_marks_cell_val((c as *const CColIn).cast(), 0) };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        last[k] = unsafe { sift_f2_marks_cell_val((c as *const CColIn).cast(), cnt - 1) };
+        first[k] = unsafe { sift_f2_marks_cell_val(core::ptr::from_ref(c).cast(), 0) };
+        last[k] = unsafe { sift_f2_marks_cell_val(core::ptr::from_ref(c).cast(), cnt - 1) };
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let spec_p = unsafe { w.km_spec_ptr().cast() };

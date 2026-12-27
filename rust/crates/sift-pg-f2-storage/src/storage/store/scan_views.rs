@@ -101,9 +101,13 @@ fn constant_view(
     // SAFETY: `p`, `p.r`, `p.r.gb`, `p.s`, `map` are valid.
     let (gb, gcx, store) = unsafe { (&*(*(*p).r).gb, (*(*p).r).gcx, &*(*(*p).s).store) };
     let n = usize::from(gb.nrows);
-    let attno = unsafe { *store.leaf_attno.add(leaf) };
-    let kind = unsafe { *store.kinds.add(leaf) };
-    let missing = unsafe { *(*map).missing_cell.add(leaf) };
+    let (attno, kind, missing) = unsafe {
+        (
+            *store.leaf_attno.add(leaf),
+            *store.kinds.add(leaf),
+            *(*map).missing_cell.add(leaf),
+        )
+    };
     let isnull = pg_alloc0(gcx, n.max(1))?.cast::<bool>();
     let tags = alloc_typed::<u8>(missing.tag != 0 || leaf_has_col_delta(p, leaf), gcx, n)?;
     let ints = alloc_typed::<i64>(kind as u32 == SIFT_CELL_INT, gcx, n)?;
@@ -325,8 +329,7 @@ fn decoded_view(
         } else {
             unsafe { *gb.col_isnull.add(pu) }
         };
-        let attno = unsafe { *(*s.store).leaf_attno.add(leaf) };
-        let col_s = unsafe { *gb.col_s.add(pu) };
+        let (attno, col_s) = unsafe { (*(*s.store).leaf_attno.add(leaf), *gb.col_s.add(pu)) };
         for r in 0..n {
             let wide = !tags.is_null()
                 && unsafe { *tags.add(r) } == SIFT_COLTAG_WIDE_BLOB
@@ -467,9 +470,13 @@ unsafe extern "C" fn load_group_leaves_cb(ctx: *mut c_void, leaves: *const c_int
     let p = ctx.cast::<CSiftStorePart>();
     run_store(ptr::null_mut(), (), || {
         let (s, o, r) = unsafe { (&*(*p).s, &*(*(*p).s).o, &*(*p).r) };
-        let map = unsafe { (*(*r.gb).pin).col_map.cast::<CSiftF2ColMap>() };
-        let ncols = unsafe { (*s.store).ncols };
-        let ls = unsafe { crate::guard::opt_slice(leaves, nleaves.max(0) as usize) };
+        let (map, ncols, ls) = unsafe {
+            (
+                (*(*r.gb).pin).col_map.cast::<CSiftF2ColMap>(),
+                (*s.store).ncols,
+                crate::guard::opt_slice(leaves, nleaves.max(0) as usize),
+            )
+        };
         let mut chunks = Vec::with_capacity(ls.len());
         for &leaf in ls {
             let phys = resolve_phys_leaf(map, ncols, leaf);

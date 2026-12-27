@@ -49,12 +49,9 @@ pub(crate) unsafe fn pg_scope_join_filter_match(
     idx: i32,
     v: i64,
 ) -> bool {
-    let sp = unsafe { &*sp_p };
-    let dx = unsafe { &*dx_p };
-    let ext = unsafe { &*ext_p };
+    let (sp, dx, ext) = unsafe { (&*sp_p, &*dx_p, &*ext_p) };
     let (jk, slot) = unsafe { list_int_pair(sp.join_filter_refs, idx) };
-    let djk = unsafe { &*dx.joins.add(jk as usize) };
-    let eje = unsafe { &*ext.joins.add(jk as usize) };
+    let (djk, eje) = unsafe { (&*dx.joins.add(jk as usize), &*ext.joins.add(jk as usize)) };
     if v == i64::MIN || !sorted_has_i64(djk.keys, djk.nkeys, v) {
         return unsafe { (*sp.dim_joins.add(jk as usize)).left }
             && !eje.filter_nulls.is_null()

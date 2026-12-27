@@ -75,7 +75,7 @@ pub unsafe fn sift_r3_pg_sort_ios_fill_slot(
                 .i(1, leaf)
                 .p(0, store.cast_mut())
                 .p(1, ar.p[2])
-                .p(2, (cell as *const CSiftCell).cast_mut())
+                .p(2, core::ptr::from_ref(cell).cast_mut())
                 .p(3, cx);
             if unsafe { sift_f2as_scalar_datum(&mut dr, err) } != SiftStatus::Ok {
                 return false;
@@ -512,8 +512,7 @@ pub unsafe fn sift_r3_pg_sort_part_dead_new(
         &*ptr_off_mut(ctx.cast_mut(), 32).cast::<crate::proj::ctx_key::CSiftAggBaseParts>()
     };
     let seg = unsafe { *base.part_seg.add(i as usize) } as usize;
-    let px = unsafe { *base.seg_pdel.add(seg) };
-    let part_i = unsafe { base.part.add(i as usize) };
+    let (px, part_i) = unsafe { (*base.seg_pdel.add(seg), base.part.add(i as usize)) };
     unsafe {
         let mver: u64 = rd_off(plan, 16);
         sift_vis_f2_begin((*d).guard.as_mut_ptr().cast(), (*h).rel, mver);
@@ -554,7 +553,7 @@ pub unsafe fn sift_r3_pg_sort_open_read(
     proj_gen: u64,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut part: *const sift_pg_agg_exec::f2_proj::CSiftPartDesc = ptr::null();
+    let mut part = ptr::null();
     if unsafe {
         crate::proj::ctx_key::sift_r3_rs_proj_part_of(src.cast(), proj_gen, &mut part, err)
     } != SiftStatus::Ok

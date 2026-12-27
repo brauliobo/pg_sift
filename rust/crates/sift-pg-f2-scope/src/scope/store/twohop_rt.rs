@@ -92,7 +92,7 @@ pub(crate) fn sift_f2s_join_via_step(emit_keys: bool) {
 
 /// Replaces `sift_f2s_pairs_array` (`src/col/f2/scope/twohop.c`).
 pub(crate) unsafe fn sift_f2s_pairs_array(n: u64, width: usize) -> *mut c_void {
-    let mut out: *mut c_void = ptr::null_mut();
+    let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_pg_w5a_mcxt_alloc_huge((n.max(1) as usize) * width, &mut out, eb)
@@ -317,10 +317,10 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
             });
         }
         if !mc.is_null() {
-            sift_host_free(mc.cast());
+            sift_host_free(mc);
         }
         if !kc.is_null() {
-            sift_host_free(kc.cast());
+            sift_host_free(kc);
         }
         spool_map(c"scope pair map", pairs, mem.as_mut_ptr().cast(), multiset)
     }

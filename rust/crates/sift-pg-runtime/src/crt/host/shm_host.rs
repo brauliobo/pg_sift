@@ -591,7 +591,7 @@ pub unsafe extern "C" fn sift_comb_submit(
     }
     let mut force_lead = false;
     loop {
-        let mut err_ptr: *mut c_void = ptr::null_mut();
+        let mut err_ptr = ptr::null_mut();
         let rc =
             unsafe { sift_rs_comb_submit(a, q, ops, ctx, req, used, force_lead, &mut err_ptr) };
         if rc == 0 {
@@ -714,7 +714,7 @@ pub unsafe extern "C" fn sift_lease_take(
         let mut first = 0u64;
         let mut g = 0u64;
         let mut seq = 0u64;
-        let mut slot: *mut c_void = ptr::null_mut();
+        let mut slot = ptr::null_mut();
         let rc = unsafe {
             sift_rs_lease_take_step(kind, loc, n, min, &mut first, &mut g, &mut slot, &mut seq)
         };

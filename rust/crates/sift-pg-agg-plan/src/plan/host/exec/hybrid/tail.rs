@@ -84,7 +84,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let idx_txt = s1_cb(26);
                 if a.u[2] == 1 {
                     let old = pg_leaf::switch(a.p[2]);
-                    let mut d: *mut c_void = ptr::null_mut();
+                    let mut d = ptr::null_mut();
                     let ok = crate::plan::host::inlines::sift_rank_verify_doc(
                         hp.vis,
                         hs,
@@ -118,7 +118,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         sift_par_get_bind,
                         ptr_ptr_ptr,
                         p2u(hp.par),
-                        p2u((&mut bl as *mut usize).cast())
+                        p2u((&raw mut bl).cast())
                     )?;
                     let sd = invoke::call!(sift_shared_dir, ptr_ptr, bind)?;
                     u2p(invoke::call!(
@@ -300,7 +300,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         let cols = u2p(invoke::ptr_ptr_ptr(
                             u2p(fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_COLS)),
                             p2u(f),
-                            p2u((&mut nc as *mut c_int).cast()),
+                            p2u((&raw mut nc).cast()),
                         )?);
                         *a = SiftApArgs::default()
                             .ptrs((f, cols))
@@ -459,7 +459,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                                 bool_ptr_ptr_ptr,
                                 p1,
                                 p2u(t.as_mut_ptr().cast()),
-                                p2u((&mut sc as *mut f32).cast())
+                                p2u((&raw mut sc).cast())
                             )?;
                             a.u[0] = ok;
                             a.u[1] = key_of_tid(t);
@@ -551,7 +551,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             sift_index_dir_export,
                             ptr_ptr_ptr,
                             p1,
-                            p2u((&mut len as *mut usize).cast())
+                            p2u((&raw mut len).cast())
                         )?);
                         a.u[0] = len as u64;
                     }

@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<LinVisitCtx>() };
-    let mut ix: *mut HostRel = ptr::null_mut();
+    let mut ix = ptr::null_mut();
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(c.base.cast(), |eb| {
             super::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_pg_visit_derived_summary(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<PreaggFloorCtx>() };
-    let mut ix: *mut HostRel = ptr::null_mut();
+    let mut ix = ptr::null_mut();
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             super::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
     out: *mut CScopeMemberArrays,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_f2_store_open(index, &mut store, err) });
     let owner = if summary.is_null() {
         index
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         publication_cost: 0,
     };
     let cur_cx = unsafe { super::pg_reads::sift_f2s_pg_current_memory_context() };
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let st2 =
         unsafe { sift_pg_mcxt_create_exact(cur_cx, c"sift scope members".as_ptr(), &mut cx, err) };
     if st2 != SiftStatus::Ok {
@@ -305,7 +305,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         let _ = unsafe { sift_pg_mcxt_switch(old) };
         return st3;
     }
-    let mut sa_p0: *mut c_void = core::ptr::null_mut();
+    let mut sa_p0 = core::ptr::null_mut();
     let st4 = unsafe {
         super::pg_access::sift_f2s_pg_spool_budget((share / 16) as u64, &raw mut sa_p0, err)
     };
@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         return st5;
     }
     if nkeys > 0 {
-        let mut scratch: *mut c_void = ptr::null_mut();
+        let mut scratch = ptr::null_mut();
         let st6 = unsafe {
             sift_pg_mcxt_create_exact(cx, c"sift member cursor".as_ptr(), &mut scratch, err)
         };
@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
     *keys_out = ptr::null_mut();
     *nkeys_out = 0;
     *edits_out = ptr::null_mut();
-    let mut locks: *mut c_void = ptr::null_mut();
+    let mut locks = ptr::null_mut();
     let mut locked = false;
     crate::try_status!(unsafe {
         super::probe_ops::sift_pg_w5b_scope_tables_lock_nowait(
@@ -582,7 +582,7 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let spec = unsafe { super::phase_stats::sift_pg_scope_spec_at(rel, ord) };
-    let mut pairs: *mut HostRel = ptr::null_mut();
+    let mut pairs = ptr::null_mut();
     let mut a = 0i16;
     let mut b = 0i16;
     let mut btree = 0u32;

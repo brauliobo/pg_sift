@@ -20,10 +20,8 @@ pub(super) unsafe fn build_summary_parts(
     let mut dim_plan: CScopeDimPlan = unsafe { core::mem::zeroed() };
     let mut out = [0u64; 185];
     let started = sift_pg_w6a_maint_step_bytes();
-    if !unsafe {
-        sift_f2s_reserve_publication((storage as *const CScopeStorageFull).cast(), started)
-    } {
-        unsafe { sift_f2s_cursor_close((scan as *mut CScopeCursor).cast()) };
+    if !unsafe { sift_f2s_reserve_publication(core::ptr::from_ref(storage).cast(), started) } {
+        unsafe { sift_f2s_cursor_close(core::ptr::from_mut(scan).cast()) };
         return unsafe { core::mem::zeroed() };
     }
     let frontier_in = unsafe { (*scan.input).frontier };
@@ -33,7 +31,7 @@ pub(super) unsafe fn build_summary_parts(
         fscan.rel = scan.rel;
         fscan.heap = scan.heap;
         fscan.store = scan.store;
-        fscan.cfg = (cfg as *mut CScopeCfgFull).cast();
+        fscan.cfg = core::ptr::from_mut(cfg).cast();
         fscan.snap = scan.snap;
         fscan.pm = scan.pm;
         unsafe {
@@ -49,7 +47,7 @@ pub(super) unsafe fn build_summary_parts(
             });
             sift_f2s_maps_infer(
                 (&raw mut fscan).cast(),
-                (cfg as *mut CScopeCfgFull).cast(),
+                core::ptr::from_mut(cfg).cast(),
                 (&raw mut maps).cast(),
             );
             sift_f2s_cursor_close((&raw mut fscan).cast());
@@ -58,19 +56,19 @@ pub(super) unsafe fn build_summary_parts(
             });
         }
     } else if par.is_null()
-        || !unsafe { sift_f2s_maps_possible(store.cast(), (cfg as *const CScopeCfgFull).cast()) }
+        || !unsafe { sift_f2s_maps_possible(store.cast(), core::ptr::from_ref(cfg).cast()) }
         || !unsafe { sift_f2s_par_maps(par, store, cfg, &mut maps) }
     {
         unsafe {
             sift_f2s_maps_infer(
-                (scan as *mut CScopeCursor).cast(),
-                (cfg as *mut CScopeCfgFull).cast(),
+                core::ptr::from_mut(scan).cast(),
+                core::ptr::from_mut(cfg).cast(),
                 (&raw mut maps).cast(),
             )
         };
     }
     if sift_pg_w6a_maint_step_lock_waiter() {
-        unsafe { sift_f2s_cursor_close((scan as *mut CScopeCursor).cast()) };
+        unsafe { sift_f2s_cursor_close(core::ptr::from_mut(scan).cast()) };
         return unsafe { core::mem::zeroed() };
     }
     unsafe {
@@ -93,7 +91,7 @@ pub(super) unsafe fn build_summary_parts(
     spec.envelope = envelope.cast();
     unsafe { infer_shapes(scan, &spec) };
     let shapes = CF2sShapes {
-        arg: (scan as *mut CScopeCursor).cast(),
+        arg: core::ptr::from_mut(scan).cast(),
         direct: Some(parts_direct),
         shape: Some(parts_shape),
     };
@@ -114,7 +112,7 @@ pub(super) unsafe fn build_summary_parts(
     if unsafe { use_l1_meas_only(rel.cast(), &spec.shape) } {
         spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
     }
-    unsafe { sift_f2s_cursor_close((scan as *mut CScopeCursor).cast()) };
+    unsafe { sift_f2s_cursor_close(core::ptr::from_mut(scan).cast()) };
     spec.nrows = unsafe { (*scan.input).rows };
     spec.source = (&raw const scan.source).cast();
     unsafe {
@@ -173,7 +171,7 @@ pub(super) unsafe fn build_summary_parts(
     unsafe { sift_pg_w6b_progress_build_phase(c"write".as_ptr(), 1) };
     let built_ref = unsafe {
         sift_f2s_write_object(
-            (storage as *const CScopeStorageFull).cast(),
+            core::ptr::from_ref(storage).cast(),
             cfg.ord,
             out.as_mut_ptr().cast(),
             0,
@@ -212,7 +210,7 @@ pub(super) unsafe fn build_storage_summary(
     scan.rel = storage.base.cast();
     scan.heap = heap;
     scan.store = store.cast();
-    scan.cfg = (cfg as *mut CScopeCfgFull).cast();
+    scan.cfg = core::ptr::from_mut(cfg).cast();
     scan.snap = snap;
     let mut envelope: CMemTracker = unsafe { core::mem::zeroed() };
     let load_pairs = pairs.is_null();
@@ -243,7 +241,7 @@ pub(super) unsafe fn build_storage_summary(
                 heap,
                 owner.cast(),
                 store.cast(),
-                (cfg as *const CScopeCfgFull).cast(),
+                core::ptr::from_ref(cfg).cast(),
                 true,
             )
             .cast();
@@ -251,7 +249,7 @@ pub(super) unsafe fn build_storage_summary(
             pairs = sift_f2s_build_pairs(
                 heap,
                 owner.cast(),
-                (cfg as *const CScopeCfgFull).cast(),
+                core::ptr::from_ref(cfg).cast(),
                 snap,
                 km,
             )
@@ -261,7 +259,7 @@ pub(super) unsafe fn build_storage_summary(
                 heap,
                 owner.cast(),
                 store.cast(),
-                (cfg as *const CScopeCfgFull).cast(),
+                core::ptr::from_ref(cfg).cast(),
                 false,
             )
             .cast();
@@ -275,7 +273,7 @@ pub(super) unsafe fn build_storage_summary(
     }
     unsafe { sift_f2s_cursor_source((&raw mut scan).cast()) };
     let sort_bytes =
-        if unsafe { sift_f2s_maps_possible(store.cast(), (cfg as *const CScopeCfgFull).cast()) } {
+        if unsafe { sift_f2s_maps_possible(store.cast(), core::ptr::from_ref(cfg).cast()) } {
             (unsafe { sift_f2s_build_mem(cfg) } / 8) as usize
         } else {
             0
@@ -444,7 +442,7 @@ pub(super) unsafe fn load_live_ref(
 ) -> bool {
     let mut meta: SiftColMetaPageData = unsafe { core::mem::zeroed() };
     let mut tlen = 0usize;
-    let mut refs: *mut CSiftManifestScopeRef = ptr::null_mut();
+    let mut refs = ptr::null_mut();
     let mut n = 0i32;
     unsafe {
         pg_rs_call(rel, |eb| {
@@ -470,7 +468,7 @@ pub(super) unsafe fn load_live_ref(
         }
     }
     if !refs.is_null() {
-        unsafe { sift_host_free(refs.cast()) };
+        unsafe { sift_host_free(refs) };
     }
     found
 }
@@ -478,7 +476,7 @@ pub(super) unsafe fn load_live_ref(
 /// Replaces `sift_f2_scope_pending` (`src/col/f2/scope/build.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done: u32) -> bool {
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     unsafe { pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb)) };
     let nscope = unsafe { sift_f2s_nscopes(store) };
     for s in 0..nscope {
@@ -497,9 +495,9 @@ pub(super) unsafe fn build_all(
     run: &CF2ScopeRun,
     done: u32,
 ) -> bool {
-    let mut store: *mut c_void = ptr::null_mut();
+    let mut store = ptr::null_mut();
     let mut mr: CManifestRead = unsafe { core::mem::zeroed() };
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     unsafe {
         pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb));
         pg_rs_call(rel, |eb| {
@@ -516,7 +514,7 @@ pub(super) unsafe fn build_all(
         }
         let mut sc: CScopeCfgFull = unsafe { core::mem::zeroed() };
         unsafe { sift_f2s_cfg(rel, store, s, (&raw mut sc).cast()) };
-        sc.run = (run as *const CF2ScopeRun).cast();
+        sc.run = core::ptr::from_ref(run).cast();
         let mut r = unsafe { sift_f2s_build_scratch(one, heap, rel, store.cast(), &sc, &mr, snap) };
         r.flags = flags;
         refs.push(r);
@@ -633,7 +631,7 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
     let mut moved = false;
     unsafe { pg_rs_call(rel, |eb| sift_pg_w4_horizon_begin(rel, eb)) };
     if unsafe { load_live_ref(rel, ord, &mut expect) } {
-        let mut part: *mut c_void = ptr::null_mut();
+        let mut part = ptr::null_mut();
         unsafe {
             pg_rs_call(rel, |eb| {
                 sift_pg_w5b_part_open(rel, expect.header_blk, expect.meta_gen, &mut part, eb)
@@ -668,7 +666,7 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             fill_arg: ptr::null_mut(),
         };
         if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            let mut data: *mut c_char = ptr::null_mut();
+            let mut data = ptr::null_mut();
             unsafe {
                 pg_rs_call(rel, |eb| {
                     sift_pg_w6b_part_read_sec_alloc(rel, part, s.tag, &mut input.len, &mut data, eb)
@@ -725,7 +723,7 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
         && cur.meta_gen == gen_val
         && cur.header_blk == header
     {
-        let mut part: *mut c_void = ptr::null_mut();
+        let mut part = ptr::null_mut();
         unsafe {
             pg_rs_call(rel, |eb| {
                 sift_pg_w5b_part_open(rel, cur.header_blk, cur.meta_gen, &mut part, eb)

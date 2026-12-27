@@ -475,7 +475,7 @@ pub unsafe extern "C" fn sift_wt_release(wt: *mut c_void, ext: *mut CExtent, n: 
             let target = wt.cast::<super::pg_syms::CSiftWriteTarget>();
             let taken_p = (*target).taken;
             let mut ntaken = (*target).ntaken;
-            let mut out_taken: *mut CExtent = ptr::null_mut();
+            let mut out_taken = ptr::null_mut();
             st_try!(sift_rs_r3_extents_subtract(
                 wt,
                 taken_p,

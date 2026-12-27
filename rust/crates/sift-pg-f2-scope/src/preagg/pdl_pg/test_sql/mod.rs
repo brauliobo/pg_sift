@@ -189,7 +189,7 @@ pub(super) fn read_derived_state(
                     sift_derived_cursor_open(index.cast(), (&raw const meta).cast(), ledger_p);
                 *lv_p = (*cursor).shape.levels;
                 *nl_p = (*cursor).shape.count[0];
-                crate::c_host::sift_host_free(cursor.cast());
+                crate::c_host::sift_host_free(cursor);
             } else {
                 sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), ledger_p, true);
             }

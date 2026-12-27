@@ -157,9 +157,9 @@ impl SiftColDeadRs {
     }
 
     fn dir_read(&self) -> Result<(*mut c_void, bool, *mut TrackSegInfoC, usize), SiftError> {
-        let mut snap: *mut c_void = ptr::null_mut();
+        let mut snap = ptr::null_mut();
         let mut partial = false;
-        let mut segs: *mut TrackSegInfoC = ptr::null_mut();
+        let mut segs = ptr::null_mut();
         // SAFETY: `self.index` is a valid Relation for the lifetime of `SiftColDeadRs`.
         let nsegs: c_int = host_out(0, |output, err| unsafe {
             sift_r3_dv_dir_read(
@@ -408,7 +408,7 @@ pub unsafe fn sift_rs_col_dead_begin(
     let init = host_out(DvCutInitC::default(), |output, err| unsafe {
         sift_r3_dv_init(index, old_rel, output, err)
     })?;
-    let cxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, heb| {
+    let cxt = host_out(ptr::null_mut(), |output, heb| {
         // SAFETY: creates PG MemoryContext for `col_dead_keys` tracking.
         unsafe {
             let cur = sift_pg_agg_exec::sift_host_current_mcxt();

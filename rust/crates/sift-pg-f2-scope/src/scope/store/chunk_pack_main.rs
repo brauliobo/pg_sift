@@ -82,7 +82,8 @@ fn scope_write_bytes(out: *mut c_void, data: &[u8]) -> Result<(), SiftError> {
 
 fn scope_write_val<T: Copy>(out: *mut c_void, v: &T) -> Result<(), SiftError> {
     // SAFETY: `T` is `#[repr(C)]` plain data.
-    let bytes = unsafe { slice::from_raw_parts((v as *const T).cast::<u8>(), size_of::<T>()) };
+    let bytes =
+        unsafe { slice::from_raw_parts(core::ptr::from_ref(v).cast::<u8>(), size_of::<T>()) };
     scope_write_bytes(out, bytes)
 }
 

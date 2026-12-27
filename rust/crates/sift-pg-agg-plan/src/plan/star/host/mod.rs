@@ -257,7 +257,7 @@ pub unsafe fn shared_lookup_host(
     ivals: &[i64; SIFT_STAR_MAX_KEYS],
     svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
 ) -> Result<Option<u32>, SiftError> {
-    let mut ent: *mut CLazySharedEnt = ptr::null_mut();
+    let mut ent = ptr::null_mut();
     // SAFETY: zero-init `CSiftStarRow`.
     let mut row: CSiftStarRow = unsafe { core::mem::zeroed() };
     // SAFETY: `v` and arrays are valid.

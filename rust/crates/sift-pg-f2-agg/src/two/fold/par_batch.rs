@@ -268,7 +268,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
                 w.reset();
             }
             batch.nworkers_prepared = nw;
-            let raw = (batch as *mut TwoPreaggBatchBox).cast::<c_void>();
+            let raw = core::ptr::from_mut(batch).cast::<c_void>();
             (crate::host().sift_par_pool_start)(nw, batch_worker, batch_stop, raw);
             sift_f2pg_two_par_pool_wait(err);
             return_on_error!(err);
@@ -330,7 +330,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
             return;
         }
         if batch.n > 1 {
-            let raw = (batch as *mut TwoPreaggBatchBox).cast::<c_void>();
+            let raw = core::ptr::from_mut(batch).cast::<c_void>();
             (crate::host().sift_par_pool_start)(nw, batch_worker, batch_stop, raw);
         }
         let ctx = &mut *batch.ctx;
@@ -377,7 +377,7 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx, err: *mu
         run_batch(batch, err);
         // Equivalent to PG_FINALLY: always drain worker pool and release any remaining granules.
         if (crate::host().sift_par_pool_busy)() {
-            batch_stop((batch as *mut TwoPreaggBatchBox).cast::<c_void>());
+            batch_stop(core::ptr::from_mut(batch).cast::<c_void>());
             (crate::host().sift_par_pool_drain)();
         }
         let mut cleanup_eb = SiftErrBuf::uninit_header();

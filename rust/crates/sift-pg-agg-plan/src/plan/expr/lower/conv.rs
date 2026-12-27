@@ -614,7 +614,7 @@ fn start_ctx(
 ) -> Result<ConvCtx, SiftError> {
     // SAFETY: zero-initializes `SiftAggVexpr` output buffer.
     unsafe { ptr::write_bytes(out.cast::<CSiftAggVexprFull>(), 0, 1) };
-    let cxt: *mut HostMemCtx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let cxt = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: creates small AllocSet child of `CurrentMemoryContext` under `SIFT_HOST_TRY`.
         unsafe {
             sift_host_pg_mcxt_create_small(

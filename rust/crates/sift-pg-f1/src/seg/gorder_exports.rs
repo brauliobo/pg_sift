@@ -380,9 +380,8 @@ pub unsafe fn sift_rs_seg_gord_seek_fill(
     buf: *mut SiftCGOrdBufC,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `g`, `d`, and `buf` are valid.
-    let gr = unsafe { &*g };
     // SAFETY: `buf` is valid and properly aligned per caller contract.
-    let br = unsafe { &mut *buf };
+    let (gr, br) = unsafe { (&*g, &mut *buf) };
     let pe = p - c * gr.hdr.crows;
     if br.at == c * gr.hdr.crows
         && !br.compact
@@ -458,9 +457,8 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `g`, `d`, and `memo` are valid.
-    let gr = unsafe { &*g };
     // SAFETY: `memo` is valid and properly aligned per caller contract.
-    let mr = unsafe { &mut *memo };
+    let (gr, mr) = unsafe { (&*g, &mut *memo) };
     let base = c * gr.hdr.crows;
     // SAFETY: zero-init `SiftCGOrdSeekC` and load chunk.
     let mut s: SiftCGOrdSeekC = unsafe { core::mem::zeroed() };
@@ -533,9 +531,8 @@ pub unsafe fn sift_rs_seg_gord_seek_before(
     // SAFETY: reads directory entry `c`.
     let d = unsafe { seg_gord_dirent_impl(seg, g, col, c)? };
     // SAFETY: `g` and `memo` are valid.
-    let gr = unsafe { &*g };
     // SAFETY: `memo` is valid and properly aligned per caller contract.
-    let mr = unsafe { &mut *memo };
+    let (gr, mr) = unsafe { (&*g, &mut *memo) };
     // SAFETY: zero-init `SiftCGOrdSeekC` and load chunk.
     let mut s: SiftCGOrdSeekC = unsafe { core::mem::zeroed() };
     // SAFETY: loads chunk.
@@ -598,9 +595,8 @@ pub unsafe fn sift_rs_seg_gord_plain_addrs(
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `g`, `d`, and `buf` are valid.
-    let gr = unsafe { &*g };
     // SAFETY: `buf` is valid and properly aligned per caller contract.
-    let br = unsafe { &mut *buf };
+    let (gr, br) = unsafe { (&*g, &mut *buf) };
     let m = cgord_chunk_rows(&gr.hdr, c);
     if (dr.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0
         || br.at != c * gr.hdr.crows

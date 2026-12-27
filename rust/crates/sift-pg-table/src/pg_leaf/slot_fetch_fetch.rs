@@ -248,7 +248,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                 ptr::null_mut()
             };
             let inner = (|| -> Result<(), SiftError> {
-                let mut gm: *const c_void = ptr::null();
+                let mut gm = ptr::null();
                 let ok_cd = if gb.is_null() {
                     true
                 } else {
@@ -445,7 +445,7 @@ fn ft_attempt(
         f.gb_version = lver;
         row = c_int::from(loc.row);
     }
-    let mut gm: *const c_void = ptr::null();
+    let mut gm = ptr::null();
     let mut ok_cd = false;
     unsafe {
         sift_rs_col_delta_scan_point(

@@ -97,7 +97,7 @@ unsafe fn ht_build(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, want: u32) {
     }
     if !d.ht.is_null() {
         // SAFETY: frees old hash table.
-        unsafe { pfree(d.ht.cast::<c_void>()) };
+        unsafe { pfree(d.ht) };
     }
     // SAFETY: allocates zeroed `u16` hash table.
     d.ht = unsafe { palloc((cap as usize) * size_of::<u16>(), true) }.cast::<u16>();
@@ -140,8 +140,8 @@ pub unsafe fn sift_sdim_release(d: *mut SiftScopeDimC) {
     let dr = unsafe { &mut *d };
     // SAFETY: frees PG allocations.
     unsafe {
-        pfree(dr.groups.cast::<c_void>());
-        pfree(dr.ht.cast::<c_void>());
+        pfree(dr.groups);
+        pfree(dr.ht);
     }
     dr.groups = ptr::null_mut();
     dr.ht = ptr::null_mut();
@@ -166,9 +166,8 @@ pub unsafe fn sift_sdim_sort(s: *const SiftScopeShapeC, d: *mut SiftScopeDimC) {
         let mut order: Vec<usize> = (0..ng).collect();
         order.sort_unstable_by(|&a, &b| {
             // SAFETY: `a, b < ng`.
-            let ra = unsafe { dr.groups.add(a * gs) };
             // SAFETY: `b < ng`.
-            let rb = unsafe { dr.groups.add(b * gs) };
+            let (ra, rb) = unsafe { (dr.groups.add(a * gs), dr.groups.add(b * gs)) };
             // SAFETY: compares `nk` keys.
             unsafe { record_key(ra, nk).cmp(record_key(rb, nk)) }
         });
@@ -178,7 +177,7 @@ pub unsafe fn sift_sdim_sort(s: *const SiftScopeShapeC, d: *mut SiftScopeDimC) {
         }
     }
     // SAFETY: frees hash table.
-    unsafe { pfree(dr.ht.cast::<c_void>()) };
+    unsafe { pfree(dr.ht) };
     dr.ht = ptr::null_mut();
     dr.ht_cap = 0;
     dr.unsorted = false;
@@ -340,7 +339,7 @@ pub unsafe fn sift_sdim_merge(
         if n >= limit {
             // SAFETY: frees temporary buffer and marks overflow.
             unsafe {
-                pfree(out.cast::<c_void>());
+                pfree(out);
                 sift_sdim_overflow(dd);
             }
             return;
@@ -363,7 +362,7 @@ pub unsafe fn sift_sdim_merge(
         n += 1;
     }
     // SAFETY: replaces `ddr.groups`.
-    unsafe { pfree(ddr.groups.cast::<c_void>()) };
+    unsafe { pfree(ddr.groups) };
     ddr.groups = out;
     ddr.cap = ddr.ngroups + sdr.ngroups;
     ddr.ngroups = n;

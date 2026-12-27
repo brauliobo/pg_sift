@@ -1,7 +1,7 @@
 //! Sorted run sampling, trailer emission, and streaming doc/term/posting readers.
 
 use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
@@ -37,7 +37,7 @@ pub(super) unsafe fn run_sample_rs(
             io_flush_rs(io, err)?;
         }
         if io.samples.is_null() {
-            let mut sp: *mut c_void = ptr::null_mut();
+            let mut sp = ptr::null_mut();
             status_ok(pg_spool_budget(io.cap as usize, &raw mut sp, err))?;
             io.samples = sp;
         }
@@ -145,7 +145,7 @@ pub(super) unsafe fn reader_next_term_rs(
     // SAFETY: `rd` is a valid initialized `RunReader`.
     unsafe {
         if !rd.sc.is_null() {
-            let mut term: *const u8 = ptr::null();
+            let mut term = ptr::null();
             let mut len: c_int = 0;
             let mut df: u64 = 0;
             let mut haspos = false;
@@ -219,7 +219,7 @@ pub(super) unsafe fn reader_next_doc_rs(
     // SAFETY: `rd` is valid.
     unsafe {
         if !rd.sc.is_null() {
-            let mut fdl: *const u16 = ptr::null();
+            let mut fdl = ptr::null();
             let mut ok = false;
             status_ok(crate::livestream::sift_rs_r3_seg_cursor_doc(
                 rd.sc.cast(),
@@ -351,7 +351,7 @@ pub(super) unsafe fn post_next_rs(
     // SAFETY: `rd` is valid.
     unsafe {
         if !rd.sc.is_null() {
-            let mut rec: *const u8 = ptr::null();
+            let mut rec = ptr::null();
             let mut ok = false;
             status_ok(crate::livestream::sift_rs_r3_seg_cursor_posting(
                 rd.sc.cast(),
@@ -425,7 +425,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
     // SAFETY: caller guarantees valid `runs[0..nruns]` and output pointers.
     unsafe {
         let nr = nruns.max(0) as usize;
-        let mut raw_rd: *mut c_void = ptr::null_mut();
+        let mut raw_rd = ptr::null_mut();
         crate::try_status!(pg_alloc(
             ptr::null_mut(),
             nr.max(1) * size_of::<CRunReader>(),
@@ -445,7 +445,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
             let r = &mut *rd.add(i);
             r.idx = i as c_int;
             r.khi = u64::MAX;
-            let mut sp: *mut c_void = ptr::null_mut();
+            let mut sp = ptr::null_mut();
             let st = crate::runs::runs_api::run_open_read_status(*runs.add(i), &raw mut sp, err);
             crate::try_status!(st);
             r.io.spool = sp;
@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
                     }
                     r.io.lz4 = true;
                     r.io.cap = frame as c_int;
-                    let mut b: *mut c_void = ptr::null_mut();
+                    let mut b = ptr::null_mut();
                     crate::try_status!(pg_alloc(
                         ptr::null_mut(),
                         frame as usize,
@@ -489,7 +489,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
                     if frame > frame_max {
                         frame_max = frame;
                         let bound = pg_lz4_bound(frame_max as c_int).max(1) as usize;
-                        let mut nb: *mut c_void = ptr::null_mut();
+                        let mut nb = ptr::null_mut();
                         crate::try_status!(if compressed.is_null() {
                             pg_alloc(pg_mcxt_current(), bound, false, false, &raw mut nb, err)
                         } else {
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
             }
             if !used_lz4 {
                 r.io.cap = reader_buf(budget, nruns);
-                let mut b: *mut c_void = ptr::null_mut();
+                let mut b = ptr::null_mut();
                 crate::try_status!(pg_alloc(
                     ptr::null_mut(),
                     r.io.cap as usize,

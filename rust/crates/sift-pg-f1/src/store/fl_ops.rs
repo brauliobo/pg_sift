@@ -295,7 +295,7 @@ pub unsafe fn f1c_extend_rs(
         )
     };
     unsafe { *first_out = first };
-    let mut ea = pg_leaf!(StoreWal; p0: index.cast(), n0: 6, n1: first + n);
+    let mut ea = pg_leaf!(StoreWal; p0: index, n0: 6, n1: first + n);
     crate::try_status!(unsafe { ea.call(err) });
     let buf = ea.i0 as i32;
     let mut xs = CSiftXlog::default();

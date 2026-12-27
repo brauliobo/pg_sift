@@ -184,7 +184,7 @@ pub(crate) unsafe fn hitspill_begin_st(
     out: *mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     unsafe {
         let old = pg_mcxt_switch(mcxt);
         let st1 = pg_alloc(mcxt, size_of::<CSiftHitSpill>(), true, false, &mut raw, eb);
@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_hitspill_begin(
     work_mem_kb: c_int,
     ordered: bool,
 ) -> *mut CSiftHitSpill {
-    let mut out: *mut c_void = ptr::null_mut();
+    let mut out = ptr::null_mut();
     unsafe { checked_call(|eb| hitspill_begin_st(mcxt, work_mem_kb, ordered, &mut out, eb)) };
     out.cast()
 }
@@ -347,7 +347,7 @@ pub(crate) unsafe fn sift_hitspill_end(s: *mut CSiftHitSpill) {
         } else {
             crate::index_access::host_ranges::bm25a_extract_tsort_end((*s).sort);
         }
-        pg_pfree(s.cast());
+        pg_pfree(s);
     }
 }
 
@@ -383,7 +383,7 @@ pub unsafe fn sift_semi_cache_get(
     nset: &mut c_int,
 ) -> bool {
     let mut xmax: u64 = 0;
-    let mut src: *const i64 = ptr::null();
+    let mut src = ptr::null();
     let mut n: c_int = 0;
     // SAFETY: checks snapshot eligibility and probes Rust semi-set cache.
     unsafe {
@@ -406,7 +406,7 @@ pub unsafe fn sift_semi_cache_get(
         *nset = n;
         *set = ptr::null_mut();
         if n > 0 {
-            let mut raw: *mut c_void = ptr::null_mut();
+            let mut raw = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
             let bytes = (n as usize) * size_of::<i64>();
             check_r3(pg_alloc(into, bytes, false, false, &mut raw, &mut eb), &eb);
@@ -469,7 +469,7 @@ pub unsafe fn sift_semi_cache_put(
         let vis = pg_semi_vis_copy(snapshot, cx, xbytes);
         let mut copy: *mut i64 = ptr::null_mut();
         if nset > 0 {
-            let mut raw: *mut c_void = ptr::null_mut();
+            let mut raw = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
             let bytes = (nset as usize) * size_of::<i64>();
             check_r3(pg_alloc(cx, bytes, false, false, &mut raw, &mut eb), &eb);
@@ -576,7 +576,7 @@ pub unsafe extern "C" fn sift_segcache_get(
             }
             let loc = pg_rel_locator((*sr).index).cast();
             let mut ready = false;
-            let mut o: *mut c_void = ptr::null_mut();
+            let mut o = ptr::null_mut();
             let mut h = sift_rs_segcache_lookup_pin(
                 loc,
                 (*sr).seg_gen,
@@ -616,7 +616,7 @@ pub unsafe extern "C" fn sift_segcache_get(
             }
         }
         pg_misc_stat_inc(2);
-        let mut raw: *mut c_void = ptr::null_mut();
+        let mut raw = ptr::null_mut();
         check_r3(
             pg_alloc_aligned(mcxt, size, SIFT_SIMD_ALIGN, false, &mut raw, &mut eb),
             &eb,
@@ -681,8 +681,8 @@ pub unsafe extern "C" fn sift_docdir_get(
     unsafe {
         *handle = ptr::null_mut();
         if (*seg).uncached || (nsb as c_int) < sift_docdir_min_sb {
-            let mut d_raw: *mut c_void = ptr::null_mut();
-            let mut r_raw: *mut c_void = ptr::null_mut();
+            let mut d_raw = ptr::null_mut();
+            let mut r_raw = ptr::null_mut();
             check_r3(
                 pg_alloc(
                     (*seg).mcxt,
@@ -709,7 +709,7 @@ pub unsafe extern "C" fn sift_docdir_get(
             *rank_base = r_raw.cast();
             return false;
         }
-        let mut obj: *mut c_void = ptr::null_mut();
+        let mut obj = ptr::null_mut();
         let bytes =
             (nsb as usize) * (size_of::<CSiftDocSBRef>() + size_of::<u64>()) + size_of::<u64>();
         let ready = sift_segcache_get(

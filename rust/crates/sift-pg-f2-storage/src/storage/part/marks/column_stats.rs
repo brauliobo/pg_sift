@@ -397,7 +397,7 @@ pub unsafe fn sift_rs_part_col_stats(
     if unsafe { sift_f2d_part_section(part, SEC_COL_STATS) }.is_null() {
         return Ok(());
     }
-    let mut blob: *mut c_void = ptr::null_mut();
+    let mut blob = ptr::null_mut();
     let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: reads `SEC_COL_STATS` under SIFT_HOST_TRY.
         unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, output, &mut blob, eb) }
@@ -432,7 +432,7 @@ pub unsafe fn sift_rs_f2_marks_join(
             let mut lens: Vec<u64> = vec![0; nu];
             let mut have = 0usize;
             for i in 0..nu {
-                let mut b: *mut c_void = ptr::null_mut();
+                let mut b = ptr::null_mut();
                 let mut l = 0u64;
                 if let Err(e) = crate::guard::host_try(|eb| {
                     // SAFETY: reads section `tag` under SIFT_HOST_TRY.

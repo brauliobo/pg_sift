@@ -8,7 +8,7 @@ use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
@@ -34,8 +34,7 @@ use crate::f2::cube::emit::{
     sift_rs_f2a_scope_stream_range,
 };
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, sift_emit_stream_set_opt, sift_rs_f2a_emit_stream_begin,
-    sift_rs_f2a_emit_stream_finish,
+    sift_emit_stream_set_opt, sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish,
 };
 use crate::f2::cube::ent_month::{
     sift_em_drop, sift_em_set_part, sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_begin,
@@ -371,7 +370,7 @@ unsafe fn em_collect_affected_ents(
                     out.clear();
                     return SiftStatus::Ok;
                 }
-                let mut pg_ents: *mut i64 = ptr::null_mut();
+                let mut pg_ents = ptr::null_mut();
                 let mut pg_n = 0u32;
                 let mut pg_cap = 0u32;
                 // SAFETY: collects candidate members from `snap.sub` matching node Bloom.
@@ -393,7 +392,7 @@ unsafe fn em_collect_affected_ents(
                     });
                 }
                 // SAFETY: frees temporary PG array.
-                unsafe { pfree(pg_ents.cast::<c_void>()) };
+                unsafe { pfree(pg_ents) };
                 crate::try_status!(st);
             }
         }
@@ -440,7 +439,7 @@ unsafe fn em_mark_affected_granules(
     for &k in &keys {
         let mut rbuf = SiftScopeL2RootC::default();
         let mut _ord = 0u32;
-        let mut found_p: *const SiftScopeL2RootC = ptr::null();
+        let mut found_p = ptr::null();
         // SAFETY: looks up key in `snap.old`.
         crate::try_status!(unsafe {
             sift_rs_f2a_scope_l2_find_ord(snap.old, k, &mut rbuf, &mut _ord, &mut found_p, err)

@@ -112,9 +112,8 @@ unsafe fn cmp_key_hash(c: &CSiftCompact, k: *const u64) -> u64 {
     }
     if c.kw == 2 && c.strk < 0 {
         // SAFETY: `k` has 2 words.
-        let k0 = unsafe { *k };
         // SAFETY: `k[1]` is readable.
-        let raw1 = unsafe { *k.add(1) };
+        let (k0, raw1) = unsafe { (*k, *k.add(1)) };
         let k1 = if c.cnt_hi {
             u64::from(raw1 as u32)
         } else {
@@ -288,7 +287,7 @@ unsafe fn compact_new(
     // SAFETY: plans compact layout.
     if !unsafe { compact_plan(g, set, c) } {
         // SAFETY: frees `c_ptr`.
-        unsafe { sift_host_free(c_ptr.cast()) };
+        unsafe { sift_host_free(c_ptr) };
         return Ok(ptr::null_mut());
     }
     let naggs = spec.naggs as usize;
@@ -344,10 +343,10 @@ unsafe fn codes_of_part(
         // SAFETY: frees old maps.
         unsafe {
             if !c.code_id.is_null() {
-                sift_host_free(c.code_id.cast());
+                sift_host_free(c.code_id);
             }
             if !c.code_ent.is_null() {
-                sift_host_free(c.code_ent.cast());
+                sift_host_free(c.code_ent);
             }
         }
         if c.strm {

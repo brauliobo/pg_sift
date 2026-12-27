@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
             }
         }
     }
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     let mut nbytes: usize = 0;
     let mut ver: u32 = 0;
     // SAFETY: reads full directory snapshot under SIFT_HOST_TRY.
@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
     seg_bytes_out: *mut u64,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut snap = ptr::null_mut();
     unsafe { sift_rs_f1_dir_read_memo(index, &mut snap) }?;
     if snap.is_null() {
         // SAFETY: `ok_out` is writable.
@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
     let mut ndocs = 0u64;
     let mut sum_dl = 0u64;
     let mut nsegs = 0i32;
-    let mut segs_ptr: *const CSiftSegEntry = ptr::null();
+    let mut segs_ptr = ptr::null();
     // SAFETY: reads snapshot header and segment slice.
     unsafe { sift_f1c_dir_snap_info(snap, &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs_ptr) };
     if ndocs == 0 || sum_dl == 0 {

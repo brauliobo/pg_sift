@@ -134,17 +134,15 @@ unsafe fn proj_order_cmp(
     b: *const CSiftCell,
 ) -> i32 {
     // SAFETY: `spec` and `cols` are valid for the lifetime of merge/topk.
-    let sp = unsafe { &*spec };
     // SAFETY: `cols` is valid.
-    let cl = unsafe { &*cols };
+    let (sp, cl) = unsafe { (&*spec, &*cols) };
     let nkeys = sp.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
     for k in 0..nkeys {
         let key = &sp.key[k];
         let leaf = key.leaf as usize;
         // SAFETY: `a` and `b` hold cells for every leaf of the relation.
-        let x = unsafe { &*a.add(leaf) };
         // SAFETY: `b` holds cells for every leaf of the relation.
-        let y = unsafe { &*b.add(leaf) };
+        let (x, y) = unsafe { (&*a.add(leaf), &*b.add(leaf)) };
         if x.isnull || y.isnull {
             if x.isnull == y.isnull {
                 continue;
@@ -397,8 +395,8 @@ pub unsafe fn sift_proj_merge_free(m: *mut SiftProjMerge) {
     let head = unsafe { (*m).head };
     // SAFETY: both `head` and `m` were host-allocated.
     unsafe {
-        host_free_ptr(head.cast::<c_void>());
-        host_free_ptr(m.cast::<c_void>());
+        host_free_ptr(head);
+        host_free_ptr(m);
     }
 }
 
@@ -513,9 +511,7 @@ unsafe fn kept_copy(
     let mut next = unsafe { cell.add(ncols) }.cast::<u8>();
     for c in 0..ncols {
         // SAFETY: `c < ncols`.
-        let dst = unsafe { &mut *cell.add(c) };
-        // SAFETY: `c < ncols`.
-        let src = unsafe { &*row.add(c) };
+        let (dst, src) = unsafe { (&mut *cell.add(c), &*row.add(c)) };
         dst.xp = ptr::null();
         dst.xplen = 0;
         if !src.isnull && !src.s.is_null() {
@@ -649,7 +645,7 @@ pub(crate) unsafe fn sift_proj_topk_add(
                 unsafe { ptr::copy_nonoverlapping(tr.kept, next, tr.n as usize) };
             }
             // SAFETY: frees old `tr.kept`.
-            unsafe { host_free_ptr(tr.kept.cast::<c_void>()) };
+            unsafe { host_free_ptr(tr.kept) };
         }
         tr.kept = next;
         tr.cap = cap as c_int;
@@ -818,5 +814,5 @@ pub unsafe fn sift_proj_topk_free(t: *mut SiftProjTopK) {
         unsafe { sift_f2e_pg_topk_mem_end(mem_handle) };
     }
     // SAFETY: frees `t`.
-    unsafe { host_free_ptr(t.cast::<c_void>()) };
+    unsafe { host_free_ptr(t) };
 }

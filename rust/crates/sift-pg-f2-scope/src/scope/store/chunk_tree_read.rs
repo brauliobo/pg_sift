@@ -54,7 +54,7 @@ pub(crate) fn packed_read(
     }
     unsafe {
         crate::scope::store::pg_leaf::ctree_packed_read(
-            (r as *mut CScopeChunkReader).cast(),
+            core::ptr::from_mut(r).cast(),
             off,
             dst.len() as u64,
             dst.as_mut_ptr().cast(),
@@ -175,7 +175,7 @@ pub(crate) fn reader_hot_hdr_read(
             return Ok(());
         }
         // SAFETY: `buf` came from `cx_alloc`.
-        unsafe { host_pfree(buf.cast()) };
+        unsafe { host_pfree(buf) };
     }
     let mut raw = vec![0u8; (raw_len as usize).max(1)];
     if r.hdr.hot_hdr_len == raw_len {
@@ -317,7 +317,7 @@ fn lru_keep(
     let mut dst_ptr = slot_bytes;
     if !dst_ptr.is_null() && slot_len != len {
         // SAFETY: previously allocated in `r.cx`.
-        unsafe { host_pfree(dst_ptr.cast()) };
+        unsafe { host_pfree(dst_ptr) };
         dst_ptr = ptr::null_mut();
     }
     if dst_ptr.is_null() {

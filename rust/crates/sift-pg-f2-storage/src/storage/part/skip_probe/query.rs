@@ -197,10 +197,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
             continue;
         }
         let eu = e as usize;
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let d = unsafe { *rr.desc.add(eu) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let m = unsafe { &mut *rr.meta.add(eu) };
+        let (d, m) = unsafe { (*rr.desc.add(eu), &mut *rr.meta.add(eu)) };
         if m.off.is_null() {
             let bytes = ((ng as usize) + 1) * 4 + (ng as usize);
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -236,10 +233,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
         if fl != SKIP_GRAN_PRESENT {
             continue;
         }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let g_from = unsafe { *m.off.add(g as usize) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let g_to = unsafe { *m.off.add((g + 1) as usize) };
+        let (g_from, g_to) = unsafe { (*m.off.add(g as usize), *m.off.add((g + 1) as usize)) };
         let data_off = u64::from(d.data_off);
         let from = data_off + u64::from(g_from);
         let to = data_off + u64::from(g_to);

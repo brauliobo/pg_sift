@@ -341,9 +341,8 @@ pub unsafe fn plain_batch_inner(
         }
         if a.kind == SAGG_ARG_MAX || a.kind == SAGG_ARG_MIN {
             // SAFETY: `argvec[naggs + j]` is the comparison vector for arg_max/arg_min.
-            let v2_ptr = unsafe { *argvec.add(naggs + j) };
             // SAFETY: `mk` covers `nw` words.
-            let mks = unsafe { opt_slice(mk, nw) };
+            let (v2_ptr, mks) = unsafe { (*argvec.add(naggs + j), opt_slice(mk, nw)) };
             for_each_set_row(mks, n_raw, |r| {
                 // SAFETY: caller upholds C-ABI pointer and bounds invariants.
                 unsafe { fold_row_inner(g, a_ptr, acc_ptr, v_ptr, v2_ptr, r as u16) }

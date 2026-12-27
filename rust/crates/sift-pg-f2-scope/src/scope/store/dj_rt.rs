@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         )
     });
     if !ctree_ok {
-        unsafe { sift_host_free(raw.cast()) };
+        unsafe { sift_host_free(raw) };
         return SiftStatus::Ok;
     }
     let dm_raw = unsafe {
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         let _ = unsafe { sift_rs_f2a_scope_meta_close(m, err) };
         unsafe {
             sift_host_free(dm_raw);
-            sift_host_free(raw.cast());
+            sift_host_free(raw);
         }
         return SiftStatus::Ok;
     }
@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         let _ = unsafe { sift_rs_f2a_scope_meta_close(m, err) };
         unsafe {
             sift_host_free(dm_raw);
-            sift_host_free(raw.cast());
+            sift_host_free(raw);
         }
         return SiftStatus::Ok;
     }
@@ -224,11 +224,11 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
         };
     }
     let st = unsafe { sift_rs_f2a_scope_meta_close(&mut dm, err) };
-    unsafe { sift_host_free(raw.cast()) };
+    unsafe { sift_host_free(raw) };
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut base_part: *mut c_void = ptr::null_mut();
+    let mut base_part = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_part_open(
             rel,

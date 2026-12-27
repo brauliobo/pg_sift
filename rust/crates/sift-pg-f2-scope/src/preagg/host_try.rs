@@ -47,7 +47,7 @@ pub(crate) unsafe extern "C" fn sift_derived_bsort_next_try(
     unsafe {
         *found = false;
         host_try_unit(err, || {
-            let mut raw: *const u8 = core::ptr::null();
+            let mut raw = core::ptr::null();
             let mut len = 0u32;
             if sift_bsort_next_raw(arg, &mut raw, &mut len) {
                 core::ptr::copy_nonoverlapping(raw, out, len as usize);

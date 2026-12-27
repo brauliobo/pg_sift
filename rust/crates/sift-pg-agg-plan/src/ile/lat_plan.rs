@@ -206,7 +206,7 @@ pub fn dimension_query(
     } else {
         tl = list_concat(tl, junk)?;
         fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
-        let mut order: *mut c_void = ptr::null_mut();
+        let mut order = ptr::null_mut();
         if ix.is_null() {
             let tid = make_tid_te()?;
             tl = list_append(tl, tid)?;
@@ -305,7 +305,7 @@ pub fn ranked_query(
     let mut in_tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(inn), 0, 1)?);
     in_tl = list_append(list_concat(list_append(in_tl, r_te)?, junk)?, tid)?;
     fd_set(inn, FD_QUERY_TARGETLIST, ptr_u64(in_tl));
-    let mut part: *mut c_void = ptr::null_mut();
+    let mut part = ptr::null_mut();
     for i in 0..list_len(keys)? {
         if !add_sort_clause(inn, list_nth(keys, i)?, &mut part)? {
             return Ok(ptr::null_mut());

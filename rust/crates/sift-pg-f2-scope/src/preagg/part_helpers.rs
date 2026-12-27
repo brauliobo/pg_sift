@@ -463,8 +463,8 @@ unsafe fn u64set_free_table(s: &mut CSiftU64Set, key: *mut u64, used: *mut u64) 
     if key != s.stack_key.as_mut_ptr() {
         // SAFETY: a table outside the set was allocated by `u64set_alloc`.
         unsafe {
-            sift_host_free(key.cast());
-            sift_host_free(used.cast());
+            sift_host_free(key);
+            sift_host_free(used);
         }
     }
 }

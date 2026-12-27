@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
 pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            let mut oc_res: *mut c_void = ptr::null_mut();
+            let mut oc_res = ptr::null_mut();
             let st =
                 access::sift_cm_try_open(oid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, eb);
             if st != SiftStatus::Ok || oc_res.is_null() {

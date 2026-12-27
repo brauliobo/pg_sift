@@ -156,7 +156,7 @@ pub(crate) unsafe fn pg_lz4_compress(
     dst_cap: c_int,
 ) -> c_int {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Lz4; i0: 2, p0: src.cast_mut().cast(), p1: dst.cast(), i1: i64::from(src_len), i2: i64::from(dst_cap))
+        pg_leaf!(crate::host_ops::Bm25Lz4; i0: 2, p0: src.cast_mut(), p1: dst, i1: i64::from(src_len), i2: i64::from(dst_cap))
         .run()
     }
     .i3 as c_int
@@ -170,7 +170,7 @@ pub(crate) unsafe fn pg_lz4_decompress(
     raw_len: c_int,
 ) -> c_int {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Lz4; i0: 3, p0: src.cast_mut().cast(), p1: dst.cast(), i1: i64::from(comp_len), i2: i64::from(raw_len))
+        pg_leaf!(crate::host_ops::Bm25Lz4; i0: 3, p0: src.cast_mut(), p1: dst, i1: i64::from(comp_len), i2: i64::from(raw_len))
         .run()
     }
     .i3 as c_int

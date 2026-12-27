@@ -180,7 +180,7 @@ pub unsafe fn grow_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftSt
         unsafe { ptr::copy_nonoverlapping(slot_of(w, i), nr.add(dst), w.row_size) };
     }
     // SAFETY: frees old ring allocation.
-    unsafe { sift_host_free(w.ring.cast()) };
+    unsafe { sift_host_free(w.ring) };
     w.ring = nr;
     w.cap = ncap as u32;
     SiftStatus::Ok

@@ -101,13 +101,7 @@ fn wide_load_stream_dir(
         )));
     }
     let mut hdr = CWideStreamHdr::default();
-    part_read_phys_bytes_impl(
-        rel,
-        part,
-        loc.phys_off,
-        hsz,
-        (&mut hdr as *mut CWideStreamHdr).cast(),
-    )?;
+    part_read_phys_bytes_impl(rel, part, loc.phys_off, hsz, (&raw mut hdr).cast())?;
     if hdr.magic != SIFT_WIDE_STREAM_MAGIC
         || hdr.version != wp.meta.version
         || hdr.stream_id != stream_id
@@ -135,15 +129,14 @@ fn wide_load_stream_dir(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_r3_part_crc32c_pair(
-                (&check as *const CWideStreamHdr).cast(),
+                (&raw const check).cast(),
                 hsz as usize,
                 sd.blocks.cast(),
                 dir_bytes as usize,
             )
         }
     } else {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_part_crc32c((&check as *const CWideStreamHdr).cast(), hsz as usize) }
+        unsafe { sift_r3_part_crc32c((&raw const check).cast(), hsz as usize) }
     };
     if scrc != hdr.crc32c {
         return Err(corrupt_err(format!(
@@ -341,7 +334,7 @@ fn read_stream_span(
                 dst,
                 cache_put,
                 wide_block_loader_cb,
-                (&mut ctx as *mut WideBlockLoadCtx).cast(),
+                (&raw mut ctx).cast(),
                 &mut eb,
             )
         };

@@ -263,8 +263,7 @@ pub unsafe fn upg_left_as_is_try(
     rel: *mut HostRel,
     why: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-    let w = unsafe { cstr_str(why) };
+    let (rname, w) = unsafe { (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(why)) };
     if let Ok(msg) = CString::new(format!("sift_table \"{rname}\" {w}")) {
         unsafe { sift_tbl_f2_pg_log(18, msg.as_ptr()) };
     }
@@ -470,7 +469,7 @@ pub unsafe fn def_attach_scan_try(
         }
         let dr = unsafe { &*d };
         if *bad_st == SIFT_DEFAULTS_OK && (dr.n > 0 || dr.ndropped > 0) {
-            let mut bytes: *mut u8 = ptr::null_mut();
+            let mut bytes = ptr::null_mut();
             let mut len = 0u64;
             if unsafe { sift_defaults_encode(d, &mut bytes, &mut len) } != SIFT_DEFAULTS_OK {
                 unsafe {
@@ -504,7 +503,7 @@ pub unsafe fn def_build_col_remap_try(
     cx: *mut c_void,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let m_raw: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+    let m_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_rs_tbl_f2_build_col_map(store_p, rel, part, cx, output, eb)
     })?;
     if m_raw.is_null() {
@@ -514,10 +513,10 @@ pub unsafe fn def_build_col_remap_try(
     let store = unsafe { &*store_p.cast::<CSiftF2Store>() };
     let m = unsafe { &*m_raw.cast::<CSiftF2ColMap>() };
     let mut slen = 0u64;
-    let mut bytes: *mut c_void = ptr::null_mut();
+    let mut bytes = ptr::null_mut();
     unsafe { sift_r3_part_read_section(rel, part, SEC_SCHEMA_DEFAULTS, &mut slen, &mut bytes) }?;
     if !bytes.is_null() {
-        let mut pd: *mut CSiftSchemaDefaults = ptr::null_mut();
+        let mut pd = ptr::null_mut();
         let ds = unsafe { sift_defaults_decode(bytes.cast(), slen, &mut pd) };
         unsafe { sift_host_free(bytes) };
         if ds != SIFT_DEFAULTS_OK {
@@ -571,7 +570,7 @@ pub unsafe fn def_build_col_remap_try(
                 },
             )?;
             if !e.s.is_null() {
-                unsafe { sift_host_free(e.s.cast_mut().cast()) };
+                unsafe { sift_host_free(e.s.cast_mut()) };
             }
             let mut eb = SiftErrBuf::zeroed();
             let cur_cx = unsafe { sift_r3_mcxt_current() };
@@ -605,7 +604,7 @@ pub unsafe fn def_build_col_remap_try(
                 _pad1: 0,
             };
             if cell.s.cast::<c_void>() != num_ptr && !cell.s.is_null() {
-                unsafe { sift_host_free(cell.s.cast_mut().cast()) };
+                unsafe { sift_host_free(cell.s.cast_mut()) };
             }
             if !num_ptr.is_null() {
                 unsafe { sift_host_free(num_ptr) };

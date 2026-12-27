@@ -248,7 +248,7 @@ pub unsafe fn sift_rs_part_check_blocked_section(
             )));
         }
     }
-    let mut dir: *mut CSecBlockDir = ptr::null_mut();
+    let mut dir = ptr::null_mut();
     unsafe { sift_rs_part_blocked_dir_open(rel, part, sec, ptr::null_mut(), &mut dir) }?;
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let dr = unsafe { &*dir };

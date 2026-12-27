@@ -215,7 +215,7 @@ pub(crate) fn with_f1_rel<T>(
         rel: ptr::null_mut(),
         heap: ptr::null_mut(),
     };
-    let mut request = pg_leaf!(crate::abi::pg_req::ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: ptr::from_mut(&mut rel).cast(), b0: true, u32s_0: relid, b1: is_table);
+    let mut request = pg_leaf!(crate::abi::pg_req::ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: ptr::from_mut(&mut rel), b0: true, u32s_0: relid, b1: is_table);
     host_try(|err| unsafe { request.call(err) })?;
     let res = body(&rel);
     // SAFETY: closes what was opened above.

@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
         let step = (|| -> Result<(), SiftError> {
             let seg = unsafe { cseg_open_impl(index, e, scx) }?;
             let mut due = false;
-            let mut net: *mut StringInfoDataC = ptr::null_mut();
+            let mut net = ptr::null_mut();
             let inner = (|| -> Result<(), SiftError> {
                 unsafe { sift_rs_cseg_net_due(seg, &mut due) }?;
                 if due {

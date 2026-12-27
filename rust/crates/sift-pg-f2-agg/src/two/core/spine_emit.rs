@@ -128,14 +128,7 @@ pub(crate) unsafe fn sift_two_put_payload(
         let mut nn = [0u64; TWO_VEC_WORDS];
         if vr.r#type == TWO_SVEC_STRVIEW {
             let mut sv = CTwoKeyValue::default();
-            sift_star_gather_str(
-                dim,
-                pay,
-                &row1,
-                1,
-                (&mut sv as *mut CTwoKeyValue).cast(),
-                nn.as_mut_ptr(),
-            );
+            sift_star_gather_str(dim, pay, &row1, 1, (&raw mut sv).cast(), nn.as_mut_ptr());
             if (nn[0] & 1) == 0 {
                 return;
             }
@@ -542,7 +535,7 @@ unsafe fn extract_spine_key(
     unsafe {
         let kp = (*ctx.ext).spine_keys[s];
         let mut tmp: CSiftVec = core::mem::zeroed();
-        tmp.data = (val as *mut CTwoKeyValue).cast::<c_void>();
+        tmp.data = core::ptr::from_mut(val).cast::<c_void>();
         tmp.valid = ok as *mut u64;
         tmp.dense = true;
         tmp.r#type = vtype;
@@ -558,7 +551,7 @@ unsafe fn extract_spine_key(
                         kp.idx,
                         &dr,
                         1,
-                        (val as *mut CTwoKeyValue).cast(),
+                        core::ptr::from_mut(val).cast(),
                         nn.as_mut_ptr(),
                     );
                 } else {
@@ -637,7 +630,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
 ) {
     // SAFETY: `ctx.ext`, `ctx.sp.probe_slot`, `ctx.sp.hash` are valid.
     unsafe {
-        let mut old: *mut HostMemCtx = ptr::null_mut();
+        let mut old = ptr::null_mut();
         sift_f2pg_two_slot_op(ctx, 0, 0, 0, false, ptr::null(), 0, &mut old, err);
         return_on_error!(err);
         let n_sk = (*ctx.ext).n_spine_keys.max(0) as usize;

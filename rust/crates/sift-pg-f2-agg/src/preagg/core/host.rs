@@ -865,7 +865,7 @@ pub(crate) unsafe fn rel_base_ok(
     unsafe {
         let bi = pg_rel_info(base.cast(), false, err);
         return_on_error!(err, false);
-        let mut sc: *const SiftColSchema = ptr::null();
+        let mut sc = ptr::null();
         let mut stale = false;
         sift_pg_pp_rel_schema(
             heap,

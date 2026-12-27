@@ -139,11 +139,11 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
         // SAFETY: streams raw range directly.
         return unsafe { sift_rs_f2a_scope_stream_range(out, section, lo, u64::from(len), err) };
     }
-    let mut owned: *mut c_char = ptr::null_mut();
+    let mut owned = ptr::null_mut();
     let bytes = if !p.is_null() {
         p
     } else {
-        let mut raw: *const c_char = ptr::null();
+        let mut raw = ptr::null();
         // SAFETY: views block bytes.
         crate::try_status!(unsafe {
             sift_f2a_bytes_view(
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
         }
     };
     // SAFETY: frees temporary view copy if any.
-    unsafe { pfree(owned.cast::<c_void>()) };
+    unsafe { pfree(owned) };
     status
 }
 

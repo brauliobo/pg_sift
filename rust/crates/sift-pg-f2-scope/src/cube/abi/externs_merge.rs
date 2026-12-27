@@ -188,9 +188,9 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
             res = sift_f2a_scope_write(out.cast(), wbuf, u64::from(wlen), err);
         }
         if !compressed.is_null() {
-            pfree(compressed.cast());
+            pfree(compressed);
         }
-        pfree(raw.cast());
+        pfree(raw);
         res
     }
 }

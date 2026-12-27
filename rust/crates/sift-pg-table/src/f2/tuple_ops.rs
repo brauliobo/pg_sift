@@ -62,7 +62,7 @@ pub fn parse_order(spec: *mut c_void, items: *mut c_void) -> Result<ParseOrder, 
         let mut output: ParseOrder = Default::default();
         {
             let mut n: c_int = 0;
-            let mut syn: *const c_char = ptr::null();
+            let mut syn = ptr::null();
             let r = sift_rs_key_order_parse(spec.cast(), items.cast(), &mut n, true, &mut syn);
             output.syntax = syn.cast_mut().cast();
             output.count = i64::from(n);

@@ -347,7 +347,7 @@ unsafe fn parse_filter_ast(
             lreq.i32s[0] = 9;
             lreq.arg0 = buf.as_mut_ptr().cast();
             lreq.arg1 = vars.cast_mut();
-            lreq.arg2 = (out as *mut CLit).cast();
+            lreq.arg2 = core::ptr::from_mut(out).cast();
             Ok(lreq.execute()?.u64s[0] != 0)
         };
     let lk = get_key(&mut l_buf)?;

@@ -396,7 +396,7 @@ pub(crate) unsafe fn spill_get(
         let old_buf = unsafe { *buf_io };
         if !old_buf.is_null() {
             // SAFETY: `old_buf` is a PG allocation owned by caller.
-            unsafe { sift_host_free(old_buf.cast()) };
+            unsafe { sift_host_free(old_buf) };
         }
         // SAFETY: resets caller buffer pointers before allocating.
         unsafe {

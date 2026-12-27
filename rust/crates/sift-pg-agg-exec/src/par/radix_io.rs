@@ -716,7 +716,7 @@ pub unsafe extern "C" fn sift_radix_drain(
                         continue;
                     }
                     let mut nb = 0usize;
-                    let mut d: *mut c_void = ptr::null_mut();
+                    let mut d = ptr::null_mut();
                     let h = *mqh.add(w);
                     let r = c_try(|| shm_mq_receive(h, &raw mut nb, &raw mut d, true))?;
                     if r == PG_SHM_MQ_DETACHED {

@@ -487,7 +487,7 @@ impl VmSweepHost for PgVmHost {
                     p1: self.stats.cast(),
                     p2: self.bstrategy,
                     cp0: reap_check_trampoline as *const () as *const c_void,
-                    cp1: (sweep as *const VmOrphanSweepState).cast(),
+                    cp1: core::ptr::from_ref(sweep).cast(),
                     ..Default::default()
                 },
             )?

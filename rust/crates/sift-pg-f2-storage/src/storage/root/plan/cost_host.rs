@@ -82,7 +82,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut 
                 }
             }
             if !list_ptr.is_null() {
-                pg_free(list_ptr.cast());
+                pg_free(list_ptr);
             }
             crate::f2::storage::meta::plan::sift_meta_plan_cache_end_glob(true);
             out_st
@@ -156,10 +156,10 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut c_void, rel: *mut 
                 }
             }
             if !paths.is_null() {
-                pg_free(paths.cast());
+                pg_free(paths);
             }
             if !rinfos.is_null() {
-                pg_free(rinfos.cast());
+                pg_free(rinfos);
             }
             if out_st == SiftStatus::Ok {
                 for np in added {
@@ -263,7 +263,7 @@ pub(super) unsafe fn cost_gather_rust(
                 let mut rc = leaf::RootFilterClause::default();
                 let st = leaf::f2r_filter_clause(root, ri, fam, &mut rc, err);
                 if st != SiftStatus::Ok {
-                    pg_free(rinfos.cast());
+                    pg_free(rinfos);
                     return st;
                 }
                 let kind = rc.kind;
@@ -284,7 +284,7 @@ pub(super) unsafe fn cost_gather_rust(
                     ops = 2.0;
                 }
             }
-            pg_free(rinfos.cast());
+            pg_free(rinfos);
             if single {
                 ops = ops.max(1.0);
             } else {
@@ -416,7 +416,7 @@ pub(super) unsafe fn cost_gather_rust(
                 let st = leaf::f2r_filter_clause(root, ri, fam, &mut rc, err);
                 if st != SiftStatus::Ok {
                     if !rinfos.is_null() {
-                        pg_free(rinfos.cast());
+                        pg_free(rinfos);
                     }
                     return st;
                 }
@@ -441,7 +441,7 @@ pub(super) unsafe fn cost_gather_rust(
                                 let st = leaf::f2r_card_range(path, irel, &mut vc, err);
                                 if st != SiftStatus::Ok {
                                     if !rinfos.is_null() {
-                                        pg_free(rinfos.cast());
+                                        pg_free(rinfos);
                                     }
                                     return st;
                                 }
@@ -467,7 +467,7 @@ pub(super) unsafe fn cost_gather_rust(
                 }
             }
             if !rinfos.is_null() {
-                pg_free(rinfos.cast());
+                pg_free(rinfos);
             }
             (*sin).max_nonconst_runs = mnc;
             let mut val_off: c_int = 0;

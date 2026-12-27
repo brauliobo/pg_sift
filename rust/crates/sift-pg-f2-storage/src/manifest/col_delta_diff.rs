@@ -6,8 +6,8 @@
 
 use crate::f2::manifest::col_delta_idx::sift_cdi_encode_group;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::guard::{opt_slice, write_slice};
 
 use sift_abi::HostMemCtx;
 
@@ -38,7 +38,7 @@ pub struct CSiftF2AttDesc {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2LeafDiff {
     pub nchanged: c_int,
     pub rejected: bool,
@@ -58,42 +58,31 @@ pub struct CSiftF2DiffResult {
 
 use crate::f2::storage::root::stor_pg::{sift_r3_diff_update_try, sift_r3_diff_varlena_fast_equal};
 
-/// Direct C-ABI export replacing `sift_f2_att_diff`.
-///
-/// # Safety
-/// All arrays must have at least `natts` valid elements (`natts <= 64`).
-pub(crate) unsafe extern "C" fn sift_f2_att_diff(
-    atts: *const CSiftF2AttDesc,
-    natts: c_int,
-    oldv: *const usize,
-    oldnull: *const bool,
-    newv: *const usize,
-    newnull: *const bool,
+pub(crate) unsafe fn sift_f2_att_diff(
+    atts: &[CSiftF2AttDesc],
+    oldv: &[usize],
+    oldnull: &[bool],
+    newv: &[usize],
+    newnull: &[bool],
 ) -> u64 {
     let mut mask = 0u64;
-    for (a, &on) in unsafe { sift_pg_base::guard::opt_slice(oldnull, natts.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let nn = unsafe { *newnull.add(a) };
+    let old = oldv.iter().zip(oldnull);
+    let new = newv.iter().zip(newnull);
+    for (a, ((att, (&ov, &on)), (&nv, &nn))) in atts.iter().zip(old).zip(new).enumerate() {
         let eq = if on || nn {
             on && nn
         } else {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let att = unsafe { &*atts.add(a) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let ov = unsafe { *oldv.add(a) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let nv = unsafe { *newv.add(a) };
             if att.attbyval {
                 ov == nv
             } else if att.attlen > 0 {
                 let len = att.attlen as usize;
                 // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-                let oa = unsafe { slice::from_raw_parts(ov as *const u8, len) };
-                // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-                let na = unsafe { slice::from_raw_parts(nv as *const u8, len) };
+                let (oa, na) = unsafe {
+                    (
+                        slice::from_raw_parts(ov as *const u8, len),
+                        slice::from_raw_parts(nv as *const u8, len),
+                    )
+                };
                 oa == na
             } else if att.attlen == -1 {
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -160,75 +149,64 @@ unsafe fn cell_same(kind: u32, a: &CSiftCell, b: &CSiftCell) -> bool {
     unsafe { slice::from_raw_parts(a.s, len) == slice::from_raw_parts(b.s, len) }
 }
 
-/// Direct C-ABI export replacing `sift_f2_leaf_diff`.
-///
-/// # Safety
-/// All arrays must be valid for `ncols` entries; `out` writable.
-pub(crate) unsafe fn sift_f2_leaf_diff(
-    kinds: *const u32,
-    parent: *const i16,
-    want: *const bool,
-    ncols: c_int,
-    oldc: *const CSiftCell,
-    olde: *const *mut CSiftCell,
-    newc: *const CSiftCell,
-    newe: *const *mut CSiftCell,
-    out: &mut CSiftF2LeafDiff,
-) {
-    // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-    unsafe { ptr::write_bytes(out, 0, 1) };
-    let res = &mut *out;
-    let nc = ncols.max(0) as usize;
-    let mut is_len = vec![false; nc.max(1)];
-    for &p in unsafe { sift_pg_base::guard::opt_slice(parent, nc) } {
+unsafe fn sift_f2_leaf_diff(
+    kinds: &[u32],
+    parent: &[i16],
+    want: &[bool],
+    oldc: &[CSiftCell],
+    olde: &[*mut CSiftCell],
+    newc: &[CSiftCell],
+    newe: &[*mut CSiftCell],
+) -> CSiftF2LeafDiff {
+    let mut res = CSiftF2LeafDiff::default();
+    let mut is_len = vec![false; parent.len()];
+    for &p in parent {
         if p >= 0 {
             is_len[p as usize] = true;
         }
     }
-    for (c, &is_len_c) in is_len.iter().enumerate().take(nc) {
+    let columns = kinds.iter().zip(parent).zip(want).zip(&is_len);
+    let cells = oldc.iter().zip(newc);
+    let elements = olde.iter().zip(newe);
+    for (c, (((((&kind, &p), &wanted), &is_len_c), (oc, nc_cell)), (&oe, &ne))) in
+        columns.zip(cells).zip(elements).enumerate()
+    {
         if res.rejected {
             break;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if !unsafe { *want.add(c) } {
+        if !wanted {
             continue;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { *parent.add(c) };
         if p >= 0 {
             let g = p as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let ng = unsafe { &*newc.add(g) };
+            let (ng, og, group_kind) = unsafe {
+                (
+                    newc.get_unchecked(g),
+                    oldc.get_unchecked(g),
+                    *kinds.get_unchecked(g),
+                )
+            };
             let n = if ng.isnull { 0 } else { ng.i };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let same_len = unsafe { cell_same(*kinds.add(g), &*oldc.add(g), ng) };
+            let same_len = unsafe { cell_same(group_kind, og, ng) };
             let mut same_elems = true;
             if same_len && n > 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let kind = unsafe { *kinds.add(c) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let oe = unsafe { *olde.add(c) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let ne = unsafe { *newe.add(c) };
-                for j in 0..n as usize {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    if !unsafe { cell_same(kind, &*oe.add(j), &*ne.add(j)) } {
-                        same_elems = false;
-                        break;
-                    }
-                }
+                let (old, new) = unsafe {
+                    (
+                        slice::from_raw_parts(oe, n as usize),
+                        slice::from_raw_parts(ne, n as usize),
+                    )
+                };
+                same_elems = old
+                    .iter()
+                    .zip(new)
+                    .all(|(a, b)| unsafe { cell_same(kind, a, b) });
             }
             if !same_len || !same_elems {
                 res.rejected = true;
             }
             continue;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let oc = unsafe { &*oldc.add(c) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let nc_cell = unsafe { &*newc.add(c) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { cell_same(*kinds.add(c), oc, nc_cell) } {
+        if unsafe { cell_same(kind, oc, nc_cell) } {
             continue;
         }
         if is_len_c
@@ -244,6 +222,7 @@ pub(crate) unsafe fn sift_f2_leaf_diff(
             res.nchanged += 1;
         }
     }
+    res
 }
 
 /// Direct C-ABI export replacing `sift_f2_col_delta_admit_index`.
@@ -279,37 +258,24 @@ pub(crate) fn sift_f2_col_delta_admit_index(
 /// All pointers must be valid for the duration of the diff call.
 pub(crate) unsafe fn sift_rs_diff_finish_shred(
     schema: *const CSiftColSchema,
-    kinds: *const u32,
-    parent: *const i16,
-    ncols: c_int,
-    natts: c_int,
-    att_is_jsonb: *const bool,
-    nkey: c_int,
-    key_cols: *const u16,
+    kinds: &[u32],
+    parent: &[i16],
+    att_is_jsonb: &[bool],
+    key_cols: &[u16],
     changed: u64,
-    want: *const bool,
-    oc: *const CSiftCell,
-    oe: *const *mut CSiftCell,
-    nc: *const CSiftCell,
-    ne: *const *mut CSiftCell,
+    want: &[bool],
+    oc: &[CSiftCell],
+    oe: &[*mut CSiftCell],
+    nc: &[CSiftCell],
+    ne: &[*mut CSiftCell],
     out_cx: *mut HostMemCtx,
-    res: *mut CSiftF2DiffResult,
+    out: &mut CSiftF2DiffResult,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let out = unsafe { &mut *res };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2_leaf_diff(kinds, parent, want, ncols, oc, oe, nc, ne, &mut out.leaves) };
+    out.leaves = unsafe { sift_f2_leaf_diff(kinds, parent, want, oc, oe, nc, ne) };
     if out.leaves.rejected {
-        let mut gr = CSiftF2LeafDiff {
-            nchanged: 0,
-            rejected: false,
-            leaf: [0; SIFT_F2_DIFF_MAX_LEAVES],
-            cell: [CSiftCell::default(); SIFT_F2_DIFF_MAX_LEAVES],
-            group_replace: [false; SIFT_F2_DIFF_MAX_LEAVES],
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cols = unsafe { (*schema).cols };
-        for a in 0..natts.max(0) as usize {
+        let mut gr = CSiftF2LeafDiff::default();
+        let cols = unsafe { opt_slice((*schema).cols, kinds.len()) };
+        for (a, &jsonb) in att_is_jsonb.iter().enumerate() {
             if gr.rejected {
                 break;
             }
@@ -317,149 +283,83 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                 continue;
             }
             let attno = (a + 1) as c_int;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let has_group = unsafe { *att_is_jsonb.add(a) } && {
-                let mut found = false;
-                for c in 0..ncols.max(0) as usize {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    if c_int::from(unsafe { (*cols.add(c)).attno }) == attno
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            && unsafe { *parent.add(c) } >= 0
-                    {
-                        found = true;
-                        break;
-                    }
-                }
-                found
-            };
+            let has_group = jsonb
+                && cols
+                    .iter()
+                    .zip(parent)
+                    .any(|(col, &p)| c_int::from(col.attno) == attno && p >= 0);
             if has_group {
                 let mut tmp = vec![0u8; SIFT_COL_DELTA_MAX_PAYLOAD];
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let len = unsafe {
-                    sift_cdi_encode_group(
-                        tmp.as_mut_ptr(),
-                        SIFT_COL_DELTA_MAX_PAYLOAD as u32,
-                        schema,
-                        kinds,
-                        parent,
-                        ncols,
-                        attno,
-                        nc,
-                        ne,
-                    )
+                let encode = |buf: &mut [u8], cells: &[CSiftCell], elems: &[*mut CSiftCell]| unsafe {
+                    sift_cdi_encode_group(buf, cols, kinds, parent, attno, cells, elems)
                 };
-                let mut first: c_int = -1;
-                for c in 0..ncols.max(0) as usize {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    if c_int::from(unsafe { (*cols.add(c)).attno }) == attno {
-                        first = c as c_int;
-                        break;
-                    }
-                }
-                if len == 0 || first < 0 {
+                let Some(len) = encode(&mut tmp, nc, ne) else {
                     gr.rejected = true;
                     break;
-                }
-                let mut otmp = vec![0u8; SIFT_COL_DELTA_MAX_PAYLOAD];
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let olen = unsafe {
-                    sift_cdi_encode_group(
-                        otmp.as_mut_ptr(),
-                        SIFT_COL_DELTA_MAX_PAYLOAD as u32,
-                        schema,
-                        kinds,
-                        parent,
-                        ncols,
-                        attno,
-                        oc,
-                        oe,
-                    )
                 };
-                if olen == len && otmp[..len as usize] == tmp[..len as usize] {
+                let Some(first) = cols.iter().position(|col| c_int::from(col.attno) == attno)
+                else {
+                    gr.rejected = true;
+                    break;
+                };
+                let mut otmp = vec![0u8; SIFT_COL_DELTA_MAX_PAYLOAD];
+                if encode(&mut otmp, oc, oe) == Some(len) && otmp[..len] == tmp[..len] {
                     continue;
                 }
                 if (gr.nchanged as usize) == SIFT_F2_DIFF_MAX_LEAVES {
                     gr.rejected = true;
                     break;
                 }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let buf = unsafe { try_alloc(out_cx, len as usize, false, false)? };
+                let buf = unsafe { try_alloc(out_cx, len, false, false)? };
                 // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                unsafe { ptr::copy_nonoverlapping(tmp.as_ptr(), buf, len as usize) };
+                unsafe { write_slice(buf, &tmp[..len]) };
                 let idx = gr.nchanged as usize;
                 gr.leaf[idx] = first as i16;
                 gr.cell[idx] = CSiftCell {
                     s: buf.cast(),
-                    slen: len,
+                    slen: len as u32,
                     isnull: false,
                     ..CSiftCell::default()
                 };
                 gr.group_replace[idx] = true;
                 gr.nchanged += 1;
             } else {
-                let mut want_att = vec![false; ncols.max(1) as usize];
-                for (c, want_c) in want_att.iter_mut().enumerate().take(ncols.max(0) as usize) {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    *want_c = c_int::from(unsafe { (*cols.add(c)).attno }) == attno;
-                }
-                let mut sub = CSiftF2LeafDiff {
-                    nchanged: 0,
-                    rejected: false,
-                    leaf: [0; SIFT_F2_DIFF_MAX_LEAVES],
-                    cell: [CSiftCell::default(); SIFT_F2_DIFF_MAX_LEAVES],
-                    group_replace: [false; SIFT_F2_DIFF_MAX_LEAVES],
-                };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_f2_leaf_diff(
-                        kinds,
-                        parent,
-                        want_att.as_ptr(),
-                        ncols,
-                        oc,
-                        oe,
-                        nc,
-                        ne,
-                        &mut sub,
-                    );
-                }
+                let want_att: Vec<_> = cols
+                    .iter()
+                    .map(|col| c_int::from(col.attno) == attno)
+                    .collect();
+                let sub = unsafe { sift_f2_leaf_diff(kinds, parent, &want_att, oc, oe, nc, ne) };
                 if sub.rejected || (gr.nchanged + sub.nchanged) as usize > SIFT_F2_DIFF_MAX_LEAVES {
                     gr.rejected = true;
                     break;
                 }
-                for i in 0..sub.nchanged as usize {
-                    let idx = gr.nchanged as usize;
-                    gr.leaf[idx] = sub.leaf[i];
-                    gr.cell[idx] = sub.cell[i];
-                    gr.group_replace[idx] = false;
-                    gr.nchanged += 1;
-                }
+                let start = gr.nchanged as usize;
+                let n = sub.nchanged as usize;
+                gr.leaf[start..start + n].copy_from_slice(&sub.leaf[..n]);
+                gr.cell[start..start + n].copy_from_slice(&sub.cell[..n]);
+                gr.nchanged += sub.nchanged;
             }
         }
         if !gr.rejected {
             out.leaves = gr;
         }
     }
-    let mut key_changed = false;
-    for k in 0..nkey.max(0) as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let c = unsafe { *key_cols.add(k) } as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { *want.add(c) }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                && !unsafe { cell_same(*kinds.add(c), &*oc.add(c), &*nc.add(c)) }
-        {
-            key_changed = true;
-            break;
+    out.key_changed = key_cols.iter().any(|&key| {
+        let c = usize::from(key);
+        unsafe {
+            *want.get_unchecked(c)
+                && !cell_same(
+                    *kinds.get_unchecked(c),
+                    oc.get_unchecked(c),
+                    nc.get_unchecked(c),
+                )
         }
-    }
-    out.key_changed = key_changed;
+    });
     for i in 0..out.leaves.nchanged as usize {
         let lf = out.leaves.leaf[i] as usize;
         if !out.leaves.group_replace[i]
-                && !out.leaves.cell[i].isnull
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                && unsafe { *kinds.add(lf) } == SIFT_CELL_STR
+            && !out.leaves.cell[i].isnull
+            && unsafe { *kinds.get_unchecked(lf) } == SIFT_CELL_STR
         {
             let slen = out.leaves.cell[i].slen as usize;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -471,7 +371,6 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
             out.leaves.cell[i].s = dst.cast();
         }
     }
-    let _ = size_of::<CSiftF2AttDesc>();
     Ok(())
 }
 

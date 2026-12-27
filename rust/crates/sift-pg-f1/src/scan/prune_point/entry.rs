@@ -18,7 +18,7 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
     let Some(limit) = (unsafe { gorder_tids_ok(src, c, true) }) else {
         return Ok(false);
     };
-    let mut tids: *mut u64 = ptr::null_mut();
+    let mut tids = ptr::null_mut();
     let mut n: u32 = 0;
     // SAFETY: queries grouped gorder TIDs via `SIFT_HOST_TRY`.
     let ok = host_out(false, |output, err| unsafe {
@@ -77,7 +77,7 @@ unsafe fn prune_keys(
         // SAFETY: prunes by TID directory.
         return unsafe { prune_point_tids(src, c, i, col, keys, keep) };
     }
-    let mut rows: *mut u32 = ptr::null_mut();
+    let mut rows = ptr::null_mut();
     let mut nrows: u32 = 0;
     // SAFETY: reads row-rank point directory via `SIFT_HOST_TRY`.
     let found = host_out(false, |output, err| unsafe {
@@ -326,7 +326,7 @@ pub(crate) unsafe fn scan_point_count_impl(
     if keys.len() != 1 {
         return Ok(false);
     }
-    let mut list: *mut u32 = ptr::null_mut();
+    let mut list = ptr::null_mut();
     let mut n: u32 = 0;
     // SAFETY: reads point rows for single key via `SIFT_HOST_TRY`.
     let found = host_out(false, |output, err| unsafe {
@@ -336,7 +336,7 @@ pub(crate) unsafe fn scan_point_count_impl(
         // SAFETY: `rows` is valid and `list` is PG-allocated.
         unsafe {
             *rows = u64::from(n);
-            pg_free(list.cast());
+            pg_free(list);
         }
     }
     Ok(found)

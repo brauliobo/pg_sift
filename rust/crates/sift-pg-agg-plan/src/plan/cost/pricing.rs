@@ -203,9 +203,13 @@ pub unsafe extern "C" fn sift_rs_f6_lookups_guess(
         return 1.0;
     }
     // SAFETY: caller guarantees `atts` and `per_dim` have `n` elements.
-    let a = unsafe { slice::from_raw_parts(atts, n as usize) };
     // SAFETY: caller guarantees `per_dim` has `n` elements.
-    let g = unsafe { slice::from_raw_parts(per_dim, n as usize) };
+    let (a, g) = unsafe {
+        (
+            slice::from_raw_parts(atts, n as usize),
+            slice::from_raw_parts(per_dim, n as usize),
+        )
+    };
     lookups_guess(a, g, fact_rows, input_rows)
 }
 
@@ -286,9 +290,13 @@ pub unsafe extern "C" fn sift_rs_f6_tid_share(
         return -1.0;
     }
     // SAFETY: caller guarantees `tid_mins` and `tid_maxs` have `n` elements.
-    let mins = unsafe { slice::from_raw_parts(tid_mins, n as usize) };
     // SAFETY: caller guarantees `tid_maxs` has `n` elements.
-    let maxs = unsafe { slice::from_raw_parts(tid_maxs, n as usize) };
+    let (mins, maxs) = unsafe {
+        (
+            slice::from_raw_parts(tid_mins, n as usize),
+            slice::from_raw_parts(tid_maxs, n as usize),
+        )
+    };
     tid_share_exact(mins, maxs, lo, hi)
 }
 
@@ -650,8 +658,12 @@ pub unsafe extern "C" fn sift_rs_f6_card_mstats_pg_fresh(
         return false;
     }
     // SAFETY: caller guarantees `d_est` has `n` elements.
-    let d = unsafe { slice::from_raw_parts(d_est, n as usize) };
     // SAFETY: caller guarantees `pg_est` has `n` elements.
-    let p = unsafe { slice::from_raw_parts(pg_est, n as usize) };
+    let (d, p) = unsafe {
+        (
+            slice::from_raw_parts(d_est, n as usize),
+            slice::from_raw_parts(pg_est, n as usize),
+        )
+    };
     card_mstats_pg_fresh(rel_tuples, total_live_rows, d, p)
 }

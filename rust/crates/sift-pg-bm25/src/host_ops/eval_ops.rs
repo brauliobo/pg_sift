@@ -197,7 +197,7 @@ pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32
 
 #[inline]
 pub(crate) unsafe fn eval_index_k1_b(index: *mut HostRel, k1: *mut f32, b: *mut f32) {
-    let c = unsafe { pg_leaf!(crate::host_ops::Bm25Directory; i0: 2, p0: index.cast()).run() };
+    let c = unsafe { pg_leaf!(crate::host_ops::Bm25Directory; i0: 2, p0: index).run() };
     unsafe {
         *k1 = c.f0 as f32;
         *b = c.f1 as f32;
@@ -217,7 +217,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut raw_s: *mut c_void = ptr::null_mut();
+        let mut raw_s = ptr::null_mut();
         crate::try_status!(pg_alloc(
             mcxt,
             size_of::<CSiftIndexState>(),
@@ -230,7 +230,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
         let s = raw_s.cast::<CSiftIndexState>();
         (*s).index = index;
         (*s).mcxt = mcxt;
-        let mut dir_ptr: *mut c_void = ptr::null_mut();
+        let mut dir_ptr = ptr::null_mut();
         let st = host_try_out(&raw mut dir_ptr, err, || {
             #[cfg(feature = "host-pg")]
             if !dir.is_null() {
@@ -256,7 +256,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             pg_mcxt_switch(old);
             return st;
         }
-        let (st, _) = pg_leaf!(crate::host_ops::Bm25Directory; i0: 6, p0: index.cast(), p1: (*s).dir, u0: u64::from(cfg.hash))
+        let (st, _) = pg_leaf!(crate::host_ops::Bm25Directory; i0: 6, p0: index, p1: (*s).dir, u0: u64::from(cfg.hash))
         .with_status(err);
         if st != SiftStatus::Ok {
             pg_mcxt_switch(old);
@@ -265,7 +265,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
         (*s).nfields = c_int::from(cfg.nfields);
         (*s).analyzer = sift_analyzer_create(&raw const cfg, mcxt).cast();
         let nsegs = eval_dir_nsegs((*s).dir).max(1) as usize;
-        let mut raw_priv: *mut c_void = ptr::null_mut();
+        let mut raw_priv = ptr::null_mut();
         let st = pg_alloc(
             mcxt,
             nsegs * size_of::<*mut CSiftSegment>(),
@@ -333,7 +333,7 @@ pub(crate) unsafe fn eval_cs_append(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Query; i0: 1, p0: list_ptr.cast(), p1: item, p2: cx)
+        pg_leaf!(crate::host_ops::Bm25Query; i0: 1, p0: list_ptr, p1: item, p2: cx)
             .with_status(err)
             .0
     }
@@ -645,7 +645,7 @@ pub(crate) unsafe fn rank_bridge_intersect_pages(
     out: *mut u64,
 ) -> bool {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Query; i0: 3, p0: bsb.cast_mut().cast(), p1: fs_pages.cast_mut().cast(), p2: out.cast())
+        pg_leaf!(crate::host_ops::Bm25Query; i0: 3, p0: bsb.cast_mut(), p1: fs_pages.cast_mut(), p2: out)
         .run()
     }
     .b0

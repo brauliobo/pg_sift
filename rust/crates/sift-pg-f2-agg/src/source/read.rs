@@ -580,9 +580,13 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_end(
     c: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let dirty = unsafe { rd_off::<u64>(c, OFF_CTX_DIRTY_ROWS) };
-    let idx = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
-    let heap = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_HEAP) };
+    let (dirty, idx, heap) = unsafe {
+        (
+            rd_off::<u64>(c, OFF_CTX_DIRTY_ROWS),
+            rd_off::<*mut c_void>(c, OFF_CTX_INDEX),
+            rd_off::<*mut c_void>(c, OFF_CTX_HEAP),
+        )
+    };
     unsafe {
         sift_f2as_pg_vet_end(c.byte_add(OFF_CTX_VET), err);
         if !err_failed(err) {
@@ -601,9 +605,13 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_pending(
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let index = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
-    let snap = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_SNAP) };
-    let staged_px = unsafe { rd_off::<*const c_void>(c, OFF_CTX_STAGED_PX) };
+    let (index, snap, staged_px) = unsafe {
+        (
+            rd_off::<*mut c_void>(c, OFF_CTX_INDEX),
+            rd_off::<*mut c_void>(c, OFF_CTX_SNAP),
+            rd_off::<*const c_void>(c, OFF_CTX_STAGED_PX),
+        )
+    };
     let res =
         unsafe { sift_f2as_pg_pending_head(index.cast(), part_id, pd_head, snap, staged_px, err) };
     unsafe { finish_out(out, err, res.cast_const()) }
@@ -691,8 +699,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_open(
             unsafe { sift_r3_pg_mcxt_switch(old) };
             return ptr::null_mut();
         }
-        let part = unsafe { (*pin).part };
-        let dir = unsafe { (*pin).gdir };
+        let (part, dir) = unsafe { ((*pin).part, (*pin).gdir) };
         let ngranules = unsafe { (*part).hdr.ngranules };
         let tv = unsafe { sift_f2as_pg_cd_view_tail(plan, e) };
         let mver = unsafe { rd_off::<u64>(plan, crate::leaf::pg_leaf::OFF_PLAN_MVER) };

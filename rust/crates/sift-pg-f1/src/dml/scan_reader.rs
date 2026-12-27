@@ -103,9 +103,8 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
         return false;
     }
     // SAFETY: `segs` has `nseg` valid entries and `cursor` is writable.
-    let seg_slice = unsafe { slice::from_raw_parts(segs, nseg as usize) };
     // SAFETY: `cursor` is valid and properly aligned per caller contract.
-    let c = unsafe { &mut *cursor };
+    let (seg_slice, c) = unsafe { (slice::from_raw_parts(segs, nseg as usize), &mut *cursor) };
     c.comparisons += 2;
     while ordinal < c.first && c.index > 0 {
         c.index -= 1;
@@ -316,9 +315,13 @@ pub(crate) unsafe fn sift_rs_f1_offmask_andnot_count(
     deleted: *const u64,
 ) -> i32 {
     // SAFETY: both slices have 4 words.
-    let m = unsafe { slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS) };
     // SAFETY: `deleted` is valid and readable for the slice length.
-    let d = unsafe { slice::from_raw_parts(deleted, SIFT_OFFMASK_WORDS) };
+    let (m, d) = unsafe {
+        (
+            slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS),
+            slice::from_raw_parts(deleted, SIFT_OFFMASK_WORDS),
+        )
+    };
     let mut left = 0u32;
     for i in 0..SIFT_OFFMASK_WORDS {
         m[i] &= !d[i];

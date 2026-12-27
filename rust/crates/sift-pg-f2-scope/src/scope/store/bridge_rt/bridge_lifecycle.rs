@@ -175,9 +175,8 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
     covered: *mut CGenMap,
     unnamed_rows: *mut u64,
 ) -> bool {
-    let live = unsafe { &*live_ptr };
-    let named = unsafe { &*named_ptr };
-    let mut cov_gens: *mut u64 = ptr::null_mut();
+    let (live, named) = unsafe { (&*live_ptr, &*named_ptr) };
+    let mut cov_gens = ptr::null_mut();
     let mut ncov = 0u32;
     let mut added_unnamed = 0u64;
     let mut ok = false;
@@ -206,7 +205,7 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
             *unnamed_rows += added_unnamed;
         }
         if !cov_gens.is_null() {
-            sift_host_free(cov_gens.cast());
+            sift_host_free(cov_gens);
         }
     }
     ok
@@ -239,7 +238,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
     let mut ok = true;
     let mut eb = SiftErrBuf::zeroed();
     let st = (|| -> SiftStatus {
-        let mut part: *mut c_void = ptr::null_mut();
+        let mut part = ptr::null_mut();
         crate::try_status!(unsafe {
             super::super::pg_leaf::sift_pg_part_open_desc(
                 rel,
@@ -258,7 +257,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                 &mut eb,
             )
         });
-        let mut dv: *mut super::super::structs::CScopeDv = ptr::null_mut();
+        let mut dv = ptr::null_mut();
         let rs = unsafe {
             super::super::absorb_rt::sift_pg_dv_read_for_part(
                 rel.cast(),
@@ -295,7 +294,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                 ok = false;
                 break;
             }
-            let mut tids: *mut u64 = ptr::null_mut();
+            let mut tids = ptr::null_mut();
             crate::try_status!(unsafe {
                 sift_pg_w6a_part_read_tids(
                     rel,
@@ -333,7 +332,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                 };
                 if np.is_null() {
                     if !tids.is_null() {
-                        unsafe { crate::c_host::sift_host_free(tids.cast()) };
+                        unsafe { crate::c_host::sift_host_free(tids) };
                     }
                     return SiftStatus::ErrOom;
                 }
@@ -345,7 +344,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                 d.n += 1;
             }
             if !tids.is_null() {
-                unsafe { crate::c_host::sift_host_free(tids.cast()) };
+                unsafe { crate::c_host::sift_host_free(tids) };
             }
         }
         SiftStatus::Ok

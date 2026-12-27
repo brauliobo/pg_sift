@@ -143,14 +143,7 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                 )));
             }
             // SAFETY: reads `NetHeaderC`.
-            unsafe {
-                seg_read_impl(
-                    seg,
-                    nr.at,
-                    size_of::<NetHeaderC>(),
-                    (&mut nr.h as *mut NetHeaderC).cast(),
-                )
-            }?;
+            unsafe { seg_read_impl(seg, nr.at, size_of::<NetHeaderC>(), (&raw mut nr.h).cast()) }?;
             // SAFETY: `s.schema` is valid.
             let ncols = unsafe { (*s.schema).ncols as u32 };
             if nr.h.magic != NET_MAGIC
@@ -284,9 +277,8 @@ pub(crate) unsafe fn net_agg_impl(
     let n = unsafe { seg_net(seg) }?;
     let c = col as usize;
     // SAFETY: `n` is valid and `seg.nsb` matches `n.h.nsb`.
-    let nsb = unsafe { (*seg).nsb as usize };
     // SAFETY: reads leaf agg array on first use.
-    let slot = unsafe { (*n).agg.add(c) };
+    let (nsb, slot) = unsafe { ((*seg).nsb as usize, (*n).agg.add(c)) };
     // SAFETY: `slot` is valid.
     if unsafe { (*slot).is_null() } {
         let bytes = nsb * size_of::<NetAggC>();
@@ -352,9 +344,8 @@ pub(crate) unsafe fn net_unit(
     // SAFETY: `seg`, `seg.sbdir[u]`, and `seg.schema` are valid.
     let s = unsafe { &*seg };
     // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-    let r = unsafe { *s.sbdir.add(u as usize) };
     // SAFETY: `s.schema` is valid and properly aligned per caller contract.
-    let sc = unsafe { &*s.schema };
+    let (r, sc) = unsafe { (*s.sbdir.add(u as usize), &*s.schema) };
     let ncols = sc.ncols as usize;
     let nl = r.nrows - ndead;
     let (mut len, mut clen, mut elen, mut xlen) = (0u32, 0u32, 0u32, 0u32);

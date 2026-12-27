@@ -627,7 +627,7 @@ impl ParPlanAcc {
             Ok(())
         })();
         if !items.is_null() {
-            unsafe { pg_free(items.cast_mut().cast()) };
+            unsafe { pg_free(items.cast_mut()) };
         }
         res
     }
@@ -697,7 +697,7 @@ pub(super) unsafe fn par_plan_build_rs(
             sift_r3_stage_flush(irel.cast())?;
         }
         let mut ns: c_int = 0;
-        let mut staged: *mut u64 = ptr::null_mut();
+        let mut staged = ptr::null_mut();
         sift_r3_stage_dead(irel.cast(), snap, &mut ns, &mut staged)?;
         let mut units: Vec<CollectedUnit> = Vec::new();
         let mut shared_si = ptr::null_mut();
@@ -716,7 +716,7 @@ pub(super) unsafe fn par_plan_build_rs(
             )
         });
         if !staged.is_null() {
-            pg_free(staged.cast());
+            pg_free(staged);
         }
         wr?;
 

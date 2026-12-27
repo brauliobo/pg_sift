@@ -228,7 +228,7 @@ pub(crate) fn track_install_impl(
     index: *mut HostRel,
     concurrent: bool,
 ) -> Result<(), SiftError> {
-    let mut log: *mut c_void = ptr::null_mut();
+    let mut log = ptr::null_mut();
     // SAFETY: `index` is valid.
     let mut cur_chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
         sift_r3_trk_log_get(index, false, &mut log, output, err)
@@ -350,7 +350,7 @@ pub unsafe fn sift_rs_col_track_rebaseline(
         if !basic_ok || !trackable_impl(heap, index)? {
             return Ok(());
         }
-        let mut log: *mut c_void = ptr::null_mut();
+        let mut log = ptr::null_mut();
         // SAFETY: `index` is valid.
         let cur_chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
             sift_r3_trk_log_get(index, false, &mut log, output, err)
@@ -469,7 +469,7 @@ pub unsafe fn sift_rs_col_track_ask(
         g.asked = relid;
         g.asked_at = now;
 
-        let mut log: *mut c_void = ptr::null_mut();
+        let mut log = ptr::null_mut();
         // SAFETY: `index` is valid.
         let cur_chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
             sift_r3_trk_log_get(index, false, &mut log, output, err)
@@ -541,7 +541,7 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut HostRel) -> Result<(), 
             ACCESS_SHARE_LOCK,
             c"read its track_changes triggers",
             |heap| {
-                let mut log: *mut c_void = ptr::null_mut();
+                let mut log = ptr::null_mut();
                 // SAFETY: `index` is valid.
                 let chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
                     sift_r3_trk_log_get(index, false, &mut log, output, err)
@@ -665,7 +665,7 @@ pub unsafe fn sift_rs_col_track_ok(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut log: *mut c_void = ptr::null_mut();
+        let mut log = ptr::null_mut();
         // SAFETY: `index` is valid.
         host_out(SiftTombChanC::default(), |output, err| unsafe {
             sift_r3_trk_log_get(index, true, &mut log, output, err)
@@ -689,7 +689,7 @@ pub unsafe fn sift_rs_col_track_incomplete(
     if !unsafe { sift_col_track_on(index) } {
         return Ok(());
     }
-    let mut log: *mut c_void = ptr::null_mut();
+    let mut log = ptr::null_mut();
     // SAFETY: `index` is valid.
     let chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
         sift_r3_trk_log_get(index, true, &mut log, output, err)
@@ -708,7 +708,7 @@ pub unsafe fn sift_rs_col_f1_tracking(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `index` is valid.
     let track_on = unsafe { sift_col_track_on(index) };
-    let mut log: *mut c_void = ptr::null_mut();
+    let mut log = ptr::null_mut();
     let mut chan = SiftTombChanC::default();
     if track_on {
         crate::guard::host_try(|heb| {

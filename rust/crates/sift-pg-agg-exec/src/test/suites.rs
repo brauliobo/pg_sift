@@ -426,7 +426,7 @@ pub fn run_agg_cost(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResu
         qual_row: 0.0,
     };
     let mut a = SiftTestPgArgs {
-        p0: (&mut inp as *mut SiftCostInputs).cast(),
+        p0: (&raw mut inp).cast(),
         n0: 0,
         n1: workers,
         f0: sel,
@@ -822,7 +822,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
     spec.agg = aggs.as_mut_ptr();
 
     let mut a = SiftTestPgArgs {
-        p0: (&mut spec as *mut CSiftAggSpec).cast(),
+        p0: (&raw mut spec).cast(),
         n0: 1,
         ..Default::default()
     };

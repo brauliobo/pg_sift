@@ -369,9 +369,13 @@ pub unsafe fn pr_rows_try(
     sel: *mut u64,
     o: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    let p = unsafe { &*p_raw.cast::<PruneStateRs>() };
-    let gb = unsafe { &mut *gb_raw.cast::<CSiftF2GranuleBuf>() };
-    let st = unsafe { &*(*gb_raw.byte_add(24).cast::<*const CSiftF2Store>()) };
+    let (p, gb, st) = unsafe {
+        (
+            &*p_raw.cast::<PruneStateRs>(),
+            &mut *gb_raw.cast::<CSiftF2GranuleBuf>(),
+            &*(*gb_raw.byte_add(24).cast::<*const CSiftF2Store>()),
+        )
+    };
     let map = unsafe { (*gb.pin).col_map.cast::<CSiftF2ColMapPrefix>() };
     let nrows = usize::from(gb.nrows);
     for k in 0..p.npreds.max(0) as usize {
@@ -547,8 +551,7 @@ unsafe extern "C" fn sp_flush_slab_cb(
 ) -> bool {
     let tv = unsafe { &*t };
     if tv.l0_head != INVALID_BLOCK_NUMBER {
-        let ent = unsafe { &*e };
-        let st = unsafe { &*a.cast::<CSiftF2Store>() };
+        let (ent, st) = unsafe { (&*e, &*a.cast::<CSiftF2Store>()) };
         unsafe {
             sift_l0_slab_flush(
                 r.cast(),
@@ -599,8 +602,7 @@ pub unsafe fn sp_freeze_parts(par_raw: *mut c_void, view_raw: *const c_void, mut
             }
             tv.cd_entries = ptr::null_mut();
         }
-        let pl = unsafe { &*v.partlists.add(i) };
-        let ent = unsafe { *v.partitions.add(i) };
+        let (pl, ent) = unsafe { (&*v.partlists.add(i), *v.partitions.add(i)) };
         for j in 0..pl.nparts.max(0) as usize {
             let idx = par.nfrozen as usize;
             par.nfrozen += 1;

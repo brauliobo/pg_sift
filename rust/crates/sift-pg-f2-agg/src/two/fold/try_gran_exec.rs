@@ -234,7 +234,7 @@ unsafe fn two_preagg_try_cube(
             ptr::null()
         } else {
             two_preagg_star_read_spec(
-                (ctx as *mut CTwoPreaggCtx).cast::<c_void>(),
+                core::ptr::from_mut(ctx).cast::<c_void>(),
                 o,
                 cd,
                 &mut spec,

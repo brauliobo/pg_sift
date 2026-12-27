@@ -92,7 +92,7 @@ pub(crate) unsafe fn seg_live_cursor_new_rs(
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn live2_rows(seg: *mut CSiftSegment, sb: u32) -> *const SiftGrp {
-    let mut g: *const SiftGrp = ptr::null();
+    let mut g = ptr::null();
     // SAFETY: delegates to Rust live2 rows loader.
     unsafe { checked_call(|eb| sift_rs_r3_live2_rows(seg, sb, &mut g, eb)) };
     g
@@ -105,7 +105,7 @@ pub unsafe fn sift_seg_live_rows(
     sb: u32,
     legacy: &mut SiftGrp,
 ) -> *const SiftGrp {
-    let mut g: *const SiftGrp = ptr::null();
+    let mut g = ptr::null();
     // SAFETY: delegates to Rust live rows.
     unsafe { checked_call(|eb| sift_rs_r3_seg_live_rows(seg, sb, legacy, &mut g, eb)) };
     g

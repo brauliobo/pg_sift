@@ -57,9 +57,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
     };
     // SAFETY: `days` is valid.
     let dr = unsafe { &*days };
-    for i in 0..dr.n {
-        // SAFETY: `i < dr.n`.
-        let de = unsafe { &*dr.e.add(i as usize) };
+    for de in unsafe { sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize) } {
         let mut leaf = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
         // SAFETY: builds cube view of day entry `de`.
         let acc = unsafe { day_entry_as_cube(dr, de, cshape, &mut leaf) };
@@ -89,9 +87,7 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
     }
     // SAFETY: `y` and `months` are valid.
     let (yr_tbl, mr) = unsafe { (&mut *y, &*months) };
-    for i in 0..mr.n {
-        // SAFETY: `i < mr.n`.
-        let me = unsafe { &*mr.e.add(i as usize) };
+    for me in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) } {
         let yr = sift_scope_year_of(me.month_id);
         let need_new = yr_tbl.n == 0 || {
             // SAFETY: `yr_tbl.n > 0`.
@@ -135,7 +131,7 @@ pub unsafe fn sift_syear_free(y: *mut SiftScopeYearTableC) {
     }
     // SAFETY: frees year array and zeroes `*y`.
     unsafe {
-        pfree(yr.e.cast::<c_void>());
+        pfree(yr.e);
         ptr::write_bytes(y, 0, 1);
     }
 }

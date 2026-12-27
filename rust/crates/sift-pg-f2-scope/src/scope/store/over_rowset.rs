@@ -692,13 +692,13 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(
         maybe_free(v.tid.cast());
         maybe_free(v.raw_row.cast());
         if !v.columns.time.is_null() {
-            host_pfree(v.columns.time.cast());
-            host_pfree(v.columns.time_null.cast());
+            host_pfree(v.columns.time);
+            host_pfree(v.columns.time_null);
         }
         for q in 1..(nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1) {
             if !v.ring[q - 1].is_null() {
-                host_pfree(v.ring[q - 1].cast());
-                host_pfree(v.ring_null[q - 1].cast());
+                host_pfree(v.ring[q - 1]);
+                host_pfree(v.ring_null[q - 1]);
             }
         }
         for d in 0..usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP) {
@@ -706,8 +706,8 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(
         }
         for m in 0..usize::from(nbase).min(SIFT_SCOPE_MEAS_CAP as usize) {
             if !v.columns.meas[m].is_null() {
-                host_pfree(v.columns.meas[m].cast());
-                host_pfree(v.columns.meas_null[m].cast());
+                host_pfree(v.columns.meas[m]);
+                host_pfree(v.columns.meas_null[m]);
             }
         }
     }

@@ -392,8 +392,7 @@ pub(super) unsafe extern "C" fn dd_op_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let x = unsafe { &mut *ctx.cast::<DiskDirCtx>() };
-    let d = unsafe { &mut *x.d };
-    let a = unsafe { &mut *a_p };
+    let (d, a) = unsafe { (&mut *x.d, &mut *a_p) };
     if op == 2 {
         unlock_buf_opt(&mut x.hbuf);
         return SiftStatus::Ok;

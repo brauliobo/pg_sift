@@ -18,7 +18,7 @@ use crate::stats::colstat::sift_agg_vis_part_settled;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPartMap;
 use sift_pg_f2_storage::storage::abi::granule::CZone;
 use sift_pg_f2_storage::storage::abi::structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartitionEntry, CSiftRowBuf,
+    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartitionEntry,
 };
 
 use crate::consts::{
@@ -65,7 +65,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_slab(
             }
         }
     }
-    let mut rb: *mut CSiftRowBuf = ptr::null_mut();
+    let mut rb = ptr::null_mut();
     let _ = unsafe {
         sift_f2as_pg_l0_slab_read(
             index.cast(),

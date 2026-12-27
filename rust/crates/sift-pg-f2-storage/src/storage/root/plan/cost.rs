@@ -131,7 +131,7 @@ unsafe fn cost_part_count(
             }
         }
         if !ents.is_null() {
-            unsafe { pg_free(ents.cast()) };
+            unsafe { pg_free(ents) };
         }
     }
     let stats = CostPartStats {

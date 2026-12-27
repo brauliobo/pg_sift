@@ -72,9 +72,7 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
         return false;
     }
     // SAFETY: caller upholds pointer contracts.
-    let rnodes = unsafe { opt_slice(nodes, nnodes) };
-    // SAFETY: caller upholds pointer contracts.
-    let ratoms = unsafe { opt_slice(atoms, natoms) };
+    let (rnodes, ratoms) = unsafe { (opt_slice(nodes, nnodes), opt_slice(atoms, natoms)) };
     let Some(clauses) = compile_path_filter_cnf(rnodes, ratoms, root_idx as usize, strict) else {
         return false;
     };
@@ -83,9 +81,13 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
         return false;
     }
     // SAFETY: caller guarantees `clause_offs_out` has `max_clauses + 1` slots.
-    let offs = unsafe { slice::from_raw_parts_mut(clause_offs_out, clauses.len() + 1) };
     // SAFETY: caller guarantees `terms_out` has `max_terms` slots.
-    let dst = unsafe { slice::from_raw_parts_mut(terms_out, total_terms) };
+    let (offs, dst) = unsafe {
+        (
+            slice::from_raw_parts_mut(clause_offs_out, clauses.len() + 1),
+            slice::from_raw_parts_mut(terms_out, total_terms),
+        )
+    };
     let mut pos = 0usize;
     for (ci, cl) in clauses.iter().enumerate() {
         offs[ci] = pos as i32;
@@ -243,13 +245,15 @@ pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
     map_out: *mut i32,
 ) -> bool {
     // SAFETY: caller upholds pointer contracts for all arrays.
-    let own_ptrs = unsafe { opt_slice(own_names, n_own) };
     // SAFETY: caller upholds pointer contracts.
-    let own_t = unsafe { opt_slice(own_types, n_own) };
-    // SAFETY: caller upholds pointer contracts.
-    let one_ptrs = unsafe { opt_slice(one_names, n_one) };
-    // SAFETY: caller upholds pointer contracts.
-    let one_t = unsafe { opt_slice(one_types, n_one) };
+    let (own_ptrs, own_t, one_ptrs, one_t) = unsafe {
+        (
+            opt_slice(own_names, n_own),
+            opt_slice(own_types, n_own),
+            opt_slice(one_names, n_one),
+            opt_slice(one_types, n_one),
+        )
+    };
     // SAFETY: caller upholds pointer contracts.
     let dst = unsafe { opt_slice_mut(map_out, n_one) };
 

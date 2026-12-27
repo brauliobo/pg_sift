@@ -285,7 +285,7 @@ pub(crate) unsafe fn collect_held(
         Ok(())
     })();
     if !pages.v.is_null() {
-        unsafe { sift_r3_pfree(pages.v.cast()) };
+        unsafe { sift_r3_pfree(pages.v) };
     }
     res
 }

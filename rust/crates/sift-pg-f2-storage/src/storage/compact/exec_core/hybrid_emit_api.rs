@@ -1,7 +1,7 @@
 //! Subpart emission and side-split orchestration split from `hybrid_write_api.rs`.
 
 use crate::host::sift_maint_objects;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
@@ -146,9 +146,9 @@ unsafe fn emit_subpart(
                 e,
             )
         });
-        pg_free(in_ng.cast());
-        let mut zones: *mut c_void = ptr::null_mut();
-        let mut tstride_off: *mut u32 = ptr::null_mut();
+        pg_free(in_ng);
+        let mut zones = ptr::null_mut();
+        let mut tstride_off = ptr::null_mut();
         let mut excs: CPartBuf = zeroed();
         let mut rz: CPartBuf = zeroed();
         let mut tstrides: CPartBuf = zeroed();

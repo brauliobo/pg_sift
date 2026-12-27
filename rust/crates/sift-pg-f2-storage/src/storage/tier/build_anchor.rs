@@ -70,9 +70,13 @@ unsafe fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_
         return if a.key_lo < b.key_lo { -1 } else { 1 };
     }
     // SAFETY: `a.cursor_idx` and `b.cursor_idx` are valid cursor indices.
-    let ca = unsafe { *lt.cursors.add(a.cursor_idx as usize) };
     // SAFETY: `b.cursor_idx` is valid.
-    let cb = unsafe { *lt.cursors.add(b.cursor_idx as usize) };
+    let (ca, cb) = unsafe {
+        (
+            *lt.cursors.add(a.cursor_idx as usize),
+            *lt.cursors.add(b.cursor_idx as usize),
+        )
+    };
     // SAFETY: compares cursor tail keys.
     unsafe { sift_f2d_stage_cursor_cmp_tail(ca.cast(), cb.cast(), lt.keys_cover_order) }
 }
@@ -325,7 +329,7 @@ pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut sift_abi::HostRel) {
 
 pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     let mut nents: c_int = 0;
-    let mut ents: *mut c_void = ptr::null_mut();
+    let mut ents = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: reads all manifest entries under SIFT_HOST_TRY.
     let st = unsafe { sift_f2d_mf_read_all_entries_try(rel, &mut nents, &mut ents, &mut eb) };
@@ -333,7 +337,7 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
         return Err(err_from_buf(st, &eb));
     }
     let mut nrefs: c_int = 0;
-    let mut refs: *const u8 = ptr::null();
+    let mut refs = ptr::null();
     // SAFETY: reads tier refs under SIFT_HOST_TRY.
     unsafe { sift_f2d_tier_refs_try(rel, &mut nrefs, &mut refs) }?;
     let mut msg: [c_char; 256] = [0; 256];
@@ -341,7 +345,7 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
         // SAFETY: `i < nents`.
         let entry = unsafe { ents.cast::<u8>().add(i * PART_ENTRY_SIZE) }.cast::<c_void>();
         let mut np: c_int = 0;
-        let mut parts: *mut c_void = ptr::null_mut();
+        let mut parts = ptr::null_mut();
         let mut peb = SiftErrBuf::zeroed();
         // SAFETY: reads parts for entry under SIFT_HOST_TRY.
         let pst = unsafe { sift_f2d_mf_read_parts_try(rel, entry, &mut np, &mut parts, &mut peb) };
@@ -611,7 +615,7 @@ pub unsafe fn sift_rs_tier_release_extents(
         // SAFETY: `gens` holds `ngens` entries.
         unsafe { slice::from_raw_parts(gens, ngens as usize) }
     };
-    let mut v: *mut CExtent = ptr::null_mut();
+    let mut v = ptr::null_mut();
     let mut n: c_int = 0;
     let mut checked = false;
     for &g in gslice {

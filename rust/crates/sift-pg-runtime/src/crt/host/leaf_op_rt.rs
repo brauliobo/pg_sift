@@ -103,7 +103,7 @@ pub(super) unsafe fn fsm_reuse_log(
 
 pub(super) unsafe fn fsm_reuse_redo(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let mut ra_p1: *mut c_void = core::ptr::null_mut();
+        let mut ra_p1 = core::ptr::null_mut();
         let mut ra_u0: u64 = 0;
         let mut ra_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_reuse_data(
@@ -392,7 +392,7 @@ pub(super) unsafe fn check_one_exec(
         let scratch = ma_ret as usize as *mut c_void;
         let old = pg::sift_crt_pg_switch_context(scratch) as usize as *mut c_void;
         let st = crate::crt::errctx_extlock::sift_rs_r3_check_relation(
-            (ck as *mut CSiftCheck).cast(),
+            core::ptr::from_mut(ck).cast(),
             relid,
             heapall,
             err,

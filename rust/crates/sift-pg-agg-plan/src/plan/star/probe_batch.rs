@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_star_cursor_free(cur_ptr: *mut CSiftStarCursor) {
     // SAFETY: `cur_ptr` is valid.
     let cur = unsafe { &mut *cur_ptr };
     // SAFETY: frees `cur.hit` if non-null.
-    unsafe { host_free_ptr(cur.hit.cast()) };
+    unsafe { host_free_ptr(cur.hit) };
     cur.hit = ptr::null_mut();
 }
 
@@ -486,9 +486,8 @@ pub unsafe fn sift_rs_star_probe(
     match_out: *mut u32,
 ) -> u32 {
     // SAFETY: `d_ptr` and `p_ptr` are valid.
-    let d = unsafe { &*d_ptr };
     // SAFETY: `p_ptr` is valid.
-    let p = unsafe { &*p_ptr };
+    let (d, p) = unsafe { (&*d_ptr, &*p_ptr) };
 
     if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
         // SAFETY: the single key vector covers all rows of the batch.
@@ -597,11 +596,9 @@ pub unsafe extern "C" fn sift_star_expand(
     cap: u32,
 ) -> u32 {
     // SAFETY: `d_ptr`, `p_ptr`, and `cur_ptr` are valid.
-    let d = unsafe { &*d_ptr };
     // SAFETY: `p_ptr` is valid.
-    let p = unsafe { &*p_ptr };
     // SAFETY: `cur_ptr` is uniquely borrowed.
-    let cur = unsafe { &mut *cur_ptr };
+    let (d, p, cur) = unsafe { (&*d_ptr, &*p_ptr, &mut *cur_ptr) };
     let n = u32::from(p.n);
     let mut out = 0u32;
 

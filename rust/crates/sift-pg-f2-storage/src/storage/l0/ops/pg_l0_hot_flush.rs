@@ -141,7 +141,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
         let budgeted = !started.is_null();
         let mut loc = CRelFileLocator::default();
         unsafe { stor_rel_info(rel, (&raw mut loc).cast()) };
-        let mut rb: *mut CRowBuf = ptr::null_mut();
+        let mut rb = ptr::null_mut();
         if shm.is_null() && !budgeted {
             let run = (|| -> Result<(), SiftError> {
                 let adm = unsafe {

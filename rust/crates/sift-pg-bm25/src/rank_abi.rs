@@ -409,7 +409,7 @@ pub(crate) unsafe fn rank_group_bound(
         // SAFETY: `i < t.ngb`.
         return Ok(unsafe { t.gb.add(i as usize) });
     }
-    let mut b: *const CSiftGroupBounds = core::ptr::null();
+    let mut b = core::ptr::null();
     // SAFETY: `t.pc` is valid.
     status_ok(unsafe { rank_post_window_bound(t.pc, i as u32, &raw mut b, err) })?;
     Ok(b)

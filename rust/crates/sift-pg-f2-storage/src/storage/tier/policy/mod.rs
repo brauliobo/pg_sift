@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_rs_tier_policies_evict_one_cb(_ctx: *mut c_void) -
     if let Some(h) = victim {
         let ptr = h as *mut Opened;
         opened_close(ptr);
-        unsafe { sift_host_free(ptr.cast()) };
+        unsafe { sift_host_free(ptr) };
         true
     } else {
         false
@@ -305,7 +305,7 @@ pub(crate) fn policy_row_by_relid(
     out: &mut CSiftTierPolicy,
 ) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
-        p0: (out as *mut CSiftTierPolicy).cast(),
+        p0: core::ptr::from_mut(out).cast(),
         u0: u64::from(relid),
         b0: false,
         ..Default::default()
@@ -316,7 +316,7 @@ pub(crate) fn policy_row_by_relid(
 
 fn policy_row_by_id(policy_id: u32, out: &mut CSiftTierPolicy) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
-        p0: (out as *mut CSiftTierPolicy).cast(),
+        p0: core::ptr::from_mut(out).cast(),
         u0: u64::from(policy_id),
         b0: true,
         ..Default::default()
@@ -349,10 +349,10 @@ pub(crate) fn revalidate_policies() -> Result<(), SiftError> {
         if found {
             unsafe {
                 if !now.uri.is_null() {
-                    sift_host_free(now.uri.cast());
+                    sift_host_free(now.uri);
                 }
                 if !now.endpoint.is_null() {
-                    sift_host_free(now.endpoint.cast());
+                    sift_host_free(now.endpoint);
                 }
             }
         }
@@ -382,7 +382,7 @@ fn opened_for(policy_id: u32) -> Result<*mut Opened, SiftError> {
     for h in retired {
         let ptr = h as *mut Opened;
         opened_close(ptr);
-        unsafe { sift_host_free(ptr.cast()) };
+        unsafe { sift_host_free(ptr) };
     }
     if let Some(h) = found {
         return Ok(h as *mut Opened);

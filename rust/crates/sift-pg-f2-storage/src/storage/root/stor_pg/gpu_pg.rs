@@ -580,8 +580,7 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
     skip_out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let w = unsafe { &*walk_p.cast::<PlanWalk>() };
-    let kp = unsafe { &*kp_p.cast::<KeyPrune>() };
+    let (w, kp) = unsafe { (&*walk_p.cast::<PlanWalk>(), &*kp_p.cast::<KeyPrune>()) };
     let d = unsafe {
         (*plan_partlists(w.view).add(part_idx as usize))
             .parts
@@ -683,8 +682,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
         let s0 = unsafe { stor_store_info(w.store, 0) };
         let kinds = s0.p[3].cast::<i32>();
         let hints = s0.p[4].cast::<u8>();
-        let map = unsafe { *pin.byte_add(512).cast::<*const u8>() };
-        let o = unsafe { &mut *out };
+        let (map, o) = unsafe { (*pin.byte_add(512).cast::<*const u8>(), &mut *out) };
         let ncols = unsafe { q_ncols(q) } as usize;
         for c in 0..ncols {
             if !ok {
@@ -696,9 +694,13 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             });
             o.phys[c] = l as u32;
             if !map.is_null() {
-                let cur_nc = unsafe { *map.cast::<c_int>() };
-                let phys_arr = unsafe { *map.add(16).cast::<*const i16>() };
-                let mode_arr = unsafe { *map.add(24).cast::<*const u8>() };
+                let (cur_nc, phys_arr, mode_arr) = unsafe {
+                    (
+                        *map.cast::<c_int>(),
+                        *map.add(16).cast::<*const i16>(),
+                        *map.add(24).cast::<*const u8>(),
+                    )
+                };
                 if l >= cur_nc
                     || unsafe { *mode_arr.add(l as usize) } != SIFT_CMAP_DIRECT
                     || unsafe { *phys_arr.add(l as usize) } < 0
@@ -802,9 +804,9 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     if unsafe { sift_gpu_dead_count(mask) } > 0 {
                         unsafe { *masks.add(g as usize) = mask };
                     } else {
-                        unsafe { sift_host_free(mask.cast()) };
+                        unsafe { sift_host_free(mask) };
                     }
-                    unsafe { sift_host_free(tids.cast()) };
+                    unsafe { sift_host_free(tids) };
                 }
                 o.pend = masks;
             }

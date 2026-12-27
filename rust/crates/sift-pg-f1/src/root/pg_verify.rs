@@ -155,7 +155,7 @@ unsafe fn sort_rows(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
 }
 
 unsafe fn next_row_raw(cv: &ColVerifyRs, rh: *mut RowHashC) -> Result<bool, SiftError> {
-    let mut r = pg_leaf!(RootOwner; i32s_0: 6, p0: cv.owner, p1: cv.rows, p2: cv.get, p3: rh.cast(), u64s_0: size_of::<RowHashC>() as u64);
+    let mut r = pg_leaf!(RootOwner; i32s_0: 6, p0: cv.owner, p1: cv.rows, p2: cv.get, p3: rh, u64s_0: size_of::<RowHashC>() as u64);
     // SAFETY: reads next `RowHashC` tuple from sorted `cv.rows`.
     unsafe { r.try_call()? };
     Ok(r.b0)
@@ -351,8 +351,7 @@ pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: `info.cv` is valid.
     let cv = unsafe { &mut *info.cv };
     cv.owner = info.owner;
-    let mut r_rel =
-        pg_leaf!(RootOptions; i32s_0: 2, p0: cv.index.cast(), p1: info.cxt.cast(), b0: true);
+    let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: cv.index, p1: info.cxt, b0: true);
     // SAFETY: opens private `SiftColRel` in `info.cxt`.
     unsafe { r_rel.try_call()? };
     cv.rel = r_rel.p2.cast();
@@ -363,7 +362,7 @@ pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
     cv.scope_cols = r_rel.p10.cast();
     // SAFETY: `sift_cbatch_create` is a direct Rust function in `f1::batch`.
     cv.batch = unsafe { crate::core::batch::sift_cbatch_create(info.cxt, cv.schema) };
-    let mut r_v = pg_leaf!(RootStats; i32s_0: 2, p0: cv.index.cast(), b0: true);
+    let mut r_v = pg_leaf!(RootStats; i32s_0: 2, p0: cv.index, b0: true);
     // SAFETY: runs `sift_store_verify`.
     unsafe { r_v.try_call()? };
     let (snap, _, _, ver, flags, _, nchain, chain0, _) =
@@ -390,8 +389,7 @@ pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
         };
     }
     if nchain > 0 {
-        let mut r_dc =
-            pg_leaf!(RootStats; i32s_0: 4, p0: cv.index.cast(), u32s_0: chain0, u32s_1: ver);
+        let mut r_dc = pg_leaf!(RootStats; i32s_0: 4, p0: cv.index, u32s_0: chain0, u32s_1: ver);
         // SAFETY: reads dirchain parts.
         unsafe { r_dc.try_call()? };
         cv.parts = r_dc.p1.cast();
@@ -405,7 +403,7 @@ pub(super) unsafe fn vfy_after_store(sh: *mut c_void) -> Result<(), SiftError> {
     let info = unsafe { read_shell(sh)? };
     // SAFETY: `info.cv` is valid.
     let cv = unsafe { &mut *info.cv };
-    let mut r_scx = pg_leaf!(RootMemory; i32s_0: 0, p0: info.cxt.cast(), p1: c"sift_col verify segment".as_ptr().cast_mut().cast(), b1: true);
+    let mut r_scx = pg_leaf!(RootMemory; i32s_0: 0, p0: info.cxt, p1: c"sift_col verify segment".as_ptr().cast_mut(), b1: true);
     unsafe { r_scx.try_call()? };
     cv.segcx = r_scx.p2.cast();
     // SAFETY: reads snapshot segments.
@@ -440,7 +438,7 @@ pub(super) unsafe fn vfy_step_segment(sh: *mut c_void) -> Result<(), SiftError> 
     // SAFETY: delegates to Rust segment verification orchestration.
     unsafe {
         vfy_step_segment_impl(
-            (cv as *mut ColVerifyRs).cast(),
+            core::ptr::from_mut(cv).cast(),
             cv.index,
             cv.schema,
             cv.nscope,
@@ -498,7 +496,7 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
         keys_end(cv);
         keys_begin(cv)?;
     }
-    let mut r_lk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index.cast(), b0: true);
+    let mut r_lk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index, b0: true);
     // SAFETY: acquires `SIFT_MAINT_LOCK_BLKNO` ShareLock.
     unsafe { r_lk.try_call()? };
     let res = (|| -> Result<(), SiftError> {
@@ -507,7 +505,7 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
             unsafe { dir_read_snap(cv.index, 0, false, false)? };
         let col_res = unsafe {
             vfy_collect_all_keys_impl(
-                (cv as *mut ColVerifyRs).cast(),
+                core::ptr::from_mut(cv).cast(),
                 cv.index,
                 cv.schema,
                 cv.segcx,
@@ -521,7 +519,7 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
         unsafe { crate::execution_kernels::sift_dir_free(view) };
         col_res
     })();
-    let mut r_unlk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index.cast(), b0: false);
+    let mut r_unlk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index, b0: false);
     // SAFETY: always releases page lock.
     unsafe {
         let _ = r_unlk.try_call();
@@ -552,7 +550,7 @@ pub(super) unsafe fn vfy_step_scope(sh: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: calls direct Rust scope verification.
     unsafe {
         vfy_step_scope_impl(
-            (cv as *mut ColVerifyRs).cast(),
+            core::ptr::from_mut(cv).cast(),
             cv.schema,
             cv.nscope,
             cv.scope_leaf,
@@ -652,7 +650,7 @@ pub(super) unsafe fn vfy_heap_cb(
         }
     };
     let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-    let mut r_mr = pg_leaf!(RootVerify; i32s_0: 6, p0: cv.index.cast(), p1: cv.rel.cast(), p2: tid_p, p3: values, p4: isnull, p5: row.as_mut_ptr().cast(), p6: hc.tmp.cast());
+    let mut r_mr = pg_leaf!(RootVerify; i32s_0: 6, p0: cv.index, p1: cv.rel, p2: tid_p, p3: values, p4: isnull, p5: row.as_mut_ptr(), p6: hc.tmp);
     // SAFETY: materializes `SiftColRowC` via `sift_col_make_row`.
     unsafe { r_mr.try_call()? };
     let mut heap_rh = RowHashC::default();
@@ -718,7 +716,7 @@ pub(super) unsafe fn vfy_step_heap(sh: *mut c_void) -> Result<(), SiftError> {
             eof: false,
             checked: 0,
         };
-        let mut r_sc = pg_leaf!(RootVerify; i32s_0: 3, p0: heap, p1: cv.index.cast(), p2: info.snapshot, p3: (&raw mut hc).cast());
+        let mut r_sc = pg_leaf!(RootVerify; i32s_0: 3, p0: heap, p1: cv.index, p2: info.snapshot, p3: (&raw mut hc));
         // SAFETY: scans heap calling `f1a3_vfy_heap_cb`.
         unsafe { r_sc.try_call() }
     })();
@@ -778,7 +776,8 @@ pub(crate) unsafe fn run_col_f1_verify(
         heapallindexed,
         sorted: false,
     };
-    let mut r = pg_leaf!(RootVerify; i32s_0: 0, p0: ck, p1: index.cast(), p2: (&raw mut cv).cast(), b0: heapallindexed);
+    let mut r =
+        pg_leaf!(RootVerify; i32s_0: 0, p0: ck, p1: index, p2: (&raw mut cv), b0: heapallindexed);
     // SAFETY: drives `sift_f1_verify_run` under `SIFT_HOST_TRY`.
     unsafe { r.try_call() }
 }
@@ -816,7 +815,7 @@ pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut sift_abi::HostCallInfo)
     // SAFETY: `pg_rs_call` runs inner closure and raises only after dropping all Rust locals.
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.cast(), b0: true, b3: true);
+            let mut r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b3: true);
             r.try_call()?;
             verify_open_and_run(ptr::null_mut(), r.u32s_0, r.b4)
         });

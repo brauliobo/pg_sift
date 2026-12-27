@@ -287,7 +287,7 @@ pub unsafe fn sift_rs_proj_cursor_seek(
         cur.state.spans.set(spans, ng);
         if !spans_ptr.is_null() {
             // SAFETY: `spans_ptr` was `palloc`'d by `sift_r3_proj_seek_try`.
-            unsafe { scope_free(spans_ptr.cast()) };
+            unsafe { scope_free(spans_ptr) };
         }
     }
     // SAFETY: `found_out` is null-checked by `write_opt`.

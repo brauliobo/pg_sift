@@ -10,8 +10,7 @@ unsafe extern "C" fn pth_row_cb(
     col_name: *const c_char,
     path_str: *const c_char,
 ) {
-    let c = unsafe { &mut *ctx.cast::<PthCollectCtx>() };
-    let nm = unsafe { cstr_str(col_name) };
+    let (c, nm) = unsafe { (&mut *ctx.cast::<PthCollectCtx>(), cstr_str(col_name)) };
     if c.allowed.iter().any(|a| a == nm) {
         c.out.push(unsafe { cstr_str(path_str) }.to_owned());
     }
@@ -299,8 +298,7 @@ pub unsafe fn pth_ready_try(
         if !all_ok {
             break;
         }
-        let pl = unsafe { &*s.partlists.add(i) };
-        let pid = unsafe { (*s.partitions.add(i)).part_id as u32 };
+        let (pl, pid) = unsafe { (&*s.partlists.add(i), (*s.partitions.add(i)).part_id as u32) };
         for k in 0..pl.nparts.max(0) as usize {
             if !all_ok {
                 break;

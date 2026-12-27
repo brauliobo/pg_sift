@@ -37,7 +37,6 @@ use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
 use sift_abi::pg::{BYTEAOID, NUMERICOID, UUIDOID};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 
 use crate::consts::SAGG_SRC_DIM;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
@@ -245,7 +244,7 @@ unsafe fn bind_one_fcol(
         // SAFETY: `fc.attno` indexes `first`.
         unsafe { *first.offset(fc.attno as isize) }
     };
-    let mut defs: *const SiftColDef = ptr::null();
+    let mut defs = ptr::null();
     let mut ndefs: c_int = 0;
     // SAFETY: `o.schema` is valid.
     unsafe { sift_f2e_pg_schema_defs(o.schema.cast::<c_void>(), &mut defs, &mut ndefs) };
@@ -316,12 +315,11 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
     let mut bound = [0i32; SIFT_CLAUSE_MAX_PREDS];
     let mut vecs = [0i32; SIFT_CLAUSE_MAX_PREDS];
     // SAFETY: `o` and `cd` are valid.
-    let oref = unsafe { &*o };
     // SAFETY: `cd` is valid.
-    let cdref = unsafe { &*cd };
+    let (oref, cdref) = unsafe { (&*o, &*cd) };
 
     for p in 0..npred {
-        let mut pred_ptr: *const c_void = ptr::null();
+        let mut pred_ptr = ptr::null();
         let mut _grp: c_int = 0;
         let mut c: c_int = -1;
         // SAFETY: `p < npred`.

@@ -169,8 +169,7 @@ pub unsafe extern "C" fn sift_rs_f1_pred_passes(
     r: u32,
     cbs: *const PredHostCbs,
 ) -> bool {
-    let pr = unsafe { &*p };
-    let cb = unsafe { &*cbs };
+    let (pr, cb) = unsafe { (&*p, &*cbs) };
     if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
         let want_or = pr.kind == SF1P_OR;
         for i in 0..(pr.n.max(0) as usize) {
@@ -191,8 +190,7 @@ pub unsafe extern "C" fn sift_rs_f1_pred_passes(
     if !pr.str_arr.is_null() {
         let d = unsafe { &*hr.dict };
         let code = key_r as usize;
-        let off0 = unsafe { *d.off.add(code) };
-        let off1 = unsafe { *d.off.add(code + 1) };
+        let (off0, off1) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
         let val_p = unsafe { d.bytes.cast::<u8>().add(off0 as usize) };
         let val_len = off1 - off0;
         if pr.kind == SF1P_ANY || pr.op == SF1O_EQ || pr.op == SF1O_NE {
@@ -238,8 +236,7 @@ pub unsafe fn sift_rs_f1_pred_cell(
     r: u32,
     cbs: *const PredHostCbs,
 ) -> c_int {
-    let pr = unsafe { &*p };
-    let cb = unsafe { &*cbs };
+    let (pr, cb) = unsafe { (&*p, &*cbs) };
     if pr.kind == SF1P_CAL {
         return unsafe { (cb.cal_cell)(pr.cal, h, r) };
     }
@@ -336,8 +333,7 @@ pub unsafe extern "C" fn sift_rs_f1_hist_merge_dist(
         let k = unsafe { *hr.key.add(r as usize) };
         if text {
             let d = unsafe { &*hr.dict };
-            let off0 = unsafe { *d.off.add(k as usize) };
-            let off1 = unsafe { *d.off.add((k as usize) + 1) };
+            let (off0, off1) = unsafe { (*d.off.add(k as usize), *d.off.add((k as usize) + 1)) };
             unsafe { put_str_cb(ctx, n, d.bytes.cast::<u8>().add(off0 as usize), off1 - off0) };
         } else {
             unsafe { put_i64_cb(ctx, n, k) };
@@ -393,9 +389,13 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
         } else if g.linear {
             let m = g.slot as usize;
             let nn = i64::from(unsafe { *hr.nn[m].add(ru) });
-            let sum = unsafe { *hr.sum[m].cast::<i128>().add(ru) };
-            let lo = unsafe { *hr.min[m].add(ru) };
-            let hi = unsafe { *hr.max[m].add(ru) };
+            let (sum, lo, hi) = unsafe {
+                (
+                    *hr.sum[m].cast::<i128>().add(ru),
+                    *hr.min[m].add(ru),
+                    *hr.max[m].add(ru),
+                )
+            };
             if !unsafe { sift_f1_line_acc(g.lin, nn, sum, lo, hi, o) } {
                 return false;
             }
@@ -407,8 +407,7 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
             if gkind == SAGG_COUNT {
                 unsafe { (*o).n = nn };
             } else if gkind == SAGG_MIN || gkind == SAGG_MAX {
-                let imin = unsafe { *hr.min[m].add(ru) };
-                let imax = unsafe { *hr.max[m].add(ru) };
+                let (imin, imax) = unsafe { (*hr.min[m].add(ru), *hr.max[m].add(ru)) };
                 extreme_acc(
                     g.is_float,
                     gkind == SAGG_MIN,
@@ -447,8 +446,7 @@ pub unsafe extern "C" fn sift_rs_eng_cube_global_acc(
     nrow: i64,
     out: *mut AggAccC,
 ) -> bool {
-    let gr = unsafe { &*g };
-    let zr = unsafe { &*z };
+    let (gr, zr) = unsafe { (&*g, &*z) };
     if zr.nvals != nrow || zr.loose {
         return false;
     }
@@ -614,8 +612,7 @@ pub unsafe extern "C" fn sift_rs_eng_rollup_put(
         if unsafe { *key_text.add(k) } {
             let d = unsafe { &*rr.dict[j] };
             let vu = v as usize;
-            let off0 = unsafe { *d.off.add(vu) };
-            let off1 = unsafe { *d.off.add(vu + 1) };
+            let (off0, off1) = unsafe { (*d.off.add(vu), *d.off.add(vu + 1)) };
             let sv =
                 unsafe { SiftStrViewC::make(d.bytes.cast::<u8>().add(off0 as usize), off1 - off0) };
             let dst = unsafe { (*kdata.add(k)).cast::<SiftStrViewC>() };

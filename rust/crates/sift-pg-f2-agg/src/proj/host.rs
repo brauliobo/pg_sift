@@ -220,9 +220,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
         }
         let b_ref = unsafe { &mut *bp };
         for i in 0..nseg_u {
-            let e = unsafe { parts_arr.add(i) };
-            let tv = unsafe { tails.add(i) };
-            let plist = unsafe { plists.add(i * 32) };
+            let (e, tv, plist) = unsafe { (parts_arr.add(i), tails.add(i), plists.add(i * 32)) };
             let nparts: c_int = unsafe { rd_off(plist, 16) };
             let lparts: *const CSiftPartDesc = unsafe { rd_off(plist, 24) };
             let mut win = [0u8; 40];
@@ -355,10 +353,13 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
     i: c_int,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let h = unsafe { &*h_p.cast::<CSiftAggProjHost>() };
-    let b = unsafe { &*b_p.cast::<CSiftAggBaseParts>() };
-    let d = unsafe { b.part.add(i as usize) };
-    let pid = unsafe { *b.part_id.add(i as usize) };
+    let (h, b) = unsafe {
+        (
+            &*h_p.cast::<CSiftAggProjHost>(),
+            &*b_p.cast::<CSiftAggBaseParts>(),
+        )
+    };
+    let (d, pid) = unsafe { (b.part.add(i as usize), *b.part_id.add(i as usize)) };
     let rel = if !h.heap.is_null() { h.heap } else { h.rel };
     let mut snr = SiftF2AsPgReq::default().p(0, h.snap).p(2, rel);
     if unsafe { sift_f2as_snapshot(&mut snr, err) } != SiftStatus::Ok {
@@ -478,8 +479,7 @@ struct F2AsRestScan {
 
 pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut c_void, b_p: *mut c_void) {
     let s = unsafe { &mut *arg.cast::<F2AsRestScan>() };
-    let h = unsafe { &*s.h };
-    let b = unsafe { &*b_p.cast::<CF2Batch>() };
+    let (h, b) = unsafe { (&*s.h, &*b_p.cast::<CF2Batch>()) };
     if !h.heap.is_null() {
         let g_pgen: u64 = unsafe { rd_off(s.guard.as_ptr(), 72) };
         if b.part.is_null() || g_pgen != unsafe { (*b.part).part_gen } {

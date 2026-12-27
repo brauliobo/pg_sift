@@ -84,10 +84,10 @@ unsafe fn memo_keep(
     }
     // SAFETY: `offs`, `bytes`, and optional `live` were allocated by `scope_alloc`.
     unsafe {
-        scope_free(offs.cast());
-        scope_free(bytes.cast());
+        scope_free(offs);
+        scope_free(bytes);
         if !live.is_null() {
-            scope_free(live.cast_mut().cast());
+            scope_free(live.cast_mut());
         }
     }
 }
@@ -212,9 +212,13 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
             return Ok(false);
         }
         // SAFETY: `s` and `o.lit` have `len` readable bytes.
-        let a = unsafe { slice::from_raw_parts(s.cast::<u8>(), len as usize) };
         // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-        let b = unsafe { slice::from_raw_parts(o.lit.cast::<u8>(), len as usize) };
+        let (a, b) = unsafe {
+            (
+                slice::from_raw_parts(s.cast::<u8>(), len as usize),
+                slice::from_raw_parts(o.lit.cast::<u8>(), len as usize),
+            )
+        };
         return Ok(a != b);
     }
     if o.utf8_ic {
@@ -363,7 +367,7 @@ fn fsst_live(
         Ok(p) => p,
         Err(e) => {
             // SAFETY: `outoff` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(outoff.cast()) };
+            unsafe { scope_free(outoff) };
             return Err(e);
         }
     };
@@ -379,8 +383,8 @@ fn fsst_live(
     if cap > MAX_ALLOC_SIZE as u64 {
         // SAFETY: `outoff` and `kept` were allocated by `scope_alloc_t`.
         unsafe {
-            scope_free(outoff.cast());
-            scope_free(kept.cast());
+            scope_free(outoff);
+            scope_free(kept);
         }
         return Err(corrupt_err(format!(
             "sift: the live strings of a chunk decode past {MAX_ALLOC_SIZE} bytes"
@@ -391,8 +395,8 @@ fn fsst_live(
         Err(e) => {
             // SAFETY: `outoff` and `kept` were allocated by `scope_alloc_t`.
             unsafe {
-                scope_free(outoff.cast());
-                scope_free(kept.cast());
+                scope_free(outoff);
+                scope_free(kept);
             }
             return Err(e);
         }
@@ -452,9 +456,9 @@ fn fsst_live(
     if let Err(e) = res {
         // SAFETY: allocated above.
         unsafe {
-            scope_free(outoff.cast());
-            scope_free(kept.cast());
-            scope_free(out.cast());
+            scope_free(outoff);
+            scope_free(kept);
+            scope_free(out);
         }
         return Err(e);
     }
@@ -503,7 +507,7 @@ fn fsst_bits(
                 Ok(p) => p.cast::<u8>(),
                 Err(e) => {
                     // SAFETY: `outoff` was allocated by `scope_alloc_t`.
-                    unsafe { scope_free(outoff.cast()) };
+                    unsafe { scope_free(outoff) };
                     return Err(e);
                 }
             };
@@ -513,8 +517,8 @@ fn fsst_bits(
             if !dec_ok {
                 // SAFETY: buffers allocated above.
                 unsafe {
-                    scope_free(outoff.cast());
-                    scope_free(out.cast());
+                    scope_free(outoff);
+                    scope_free(out);
                 }
                 return Err(corrupt_err("sift: a coded string does not decode"));
             }
@@ -528,8 +532,8 @@ fn fsst_bits(
             if let Err(e) = sb_res {
                 // SAFETY: buffers allocated above.
                 unsafe {
-                    scope_free(outoff.cast());
-                    scope_free(out.cast());
+                    scope_free(outoff);
+                    scope_free(out);
                 }
                 return Err(e);
             }
@@ -563,8 +567,8 @@ fn framed_live(
             }
         }
         if any != 0 {
-            let mut offs: *mut u32 = ptr::null_mut();
-            let mut bytes: *mut c_char = ptr::null_mut();
+            let mut offs = ptr::null_mut();
+            let mut bytes = ptr::null_mut();
             let mut cnt: c_int = 0;
             {
                 // SAFETY: `sift_rs_frame_strs` is a pure Rust FFI function.
@@ -584,8 +588,8 @@ fn framed_live(
             });
             // SAFETY: `offs` and `bytes` were allocated by `sift_rs_frame_strs`.
             unsafe {
-                scope_free(offs.cast());
-                scope_free(bytes.cast());
+                scope_free(offs);
+                scope_free(bytes);
             }
             r?;
         }
@@ -670,8 +674,8 @@ pub(crate) fn cfstr_bits_live_in_impl(
             if !live.is_null() && chunk_framed(c) {
                 framed_live(&mut o, c, live, dense)?;
             } else {
-                let mut offs: *mut u32 = ptr::null_mut();
-                let mut bytes: *mut c_char = ptr::null_mut();
+                let mut offs = ptr::null_mut();
+                let mut bytes = ptr::null_mut();
                 chunk_block_strs_own_impl(c, &mut offs, &mut bytes)?;
                 let src = StrSrc {
                     offs: offs.cast_const(),
@@ -683,8 +687,8 @@ pub(crate) fn cfstr_bits_live_in_impl(
                 if let Err(e) = r {
                     // SAFETY: `offs` and `bytes` were allocated by `chunk_block_strs_own_impl`.
                     unsafe {
-                        scope_free(offs.cast());
-                        scope_free(bytes.cast());
+                        scope_free(offs);
+                        scope_free(bytes);
                     }
                     return Err(e);
                 }

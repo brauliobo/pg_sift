@@ -225,7 +225,7 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_put(
                     retired_hash64(&l),
                     true,
                     Some(retired_ovf_put_cb),
-                    (&mut ctx as *mut CRetiredOvfPutCtx).cast::<c_void>(),
+                    (&raw mut ctx).cast::<c_void>(),
                     ptr::null_mut(),
                 ) {
                     if ctx.discarded_self {
@@ -372,7 +372,7 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_forget_db(pools: *mut c_void, 
                 let removed = sift_shm_dhash_delete_if(
                     ovf_loc,
                     retired_ovf_match_db,
-                    (&mut db_copy as *mut u32).cast::<c_void>(),
+                    (&raw mut db_copy).cast::<c_void>(),
                 );
                 if removed > 0 {
                     (*v.overflow_count).fetch_sub(removed as u32, Ordering::Relaxed);

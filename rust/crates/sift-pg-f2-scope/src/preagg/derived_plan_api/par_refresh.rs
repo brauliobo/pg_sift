@@ -75,7 +75,7 @@ pub(crate) unsafe fn derived_plan_from_sorted(
     // SAFETY: zero live `Drop` locals across PG bsort / allocations.
     unsafe {
         let mut raw: *mut SiftDerivedSourcePart = ptr::null_mut();
-        let mut data: *const u8 = ptr::null();
+        let mut data = ptr::null();
         let mut len: u32 = 0;
         let mut n: c_int = 0;
         let mut cap: c_int = 0;
@@ -113,7 +113,7 @@ pub(crate) unsafe fn derived_plan_from_sorted(
             out,
         );
         if !raw.is_null() {
-            sift_host_free(raw.cast());
+            sift_host_free(raw);
         }
     }
 }
@@ -462,19 +462,19 @@ pub(crate) unsafe fn derived_parallel_refresh(
             }
         }
         if !split.carried.is_null() {
-            sift_host_free(split.carried.cast());
+            sift_host_free(split.carried);
         }
         if !split.dirty.is_null() {
-            sift_host_free(split.dirty.cast());
+            sift_host_free(split.dirty);
         }
         if !split.priors.is_null() {
-            sift_host_free(split.priors.cast());
+            sift_host_free(split.priors);
         }
         if !dirty_parts.is_null() {
-            sift_host_free(dirty_parts.cast());
+            sift_host_free(dirty_parts);
         }
-        sift_host_free(state.cast());
-        sift_host_free(parts.cast());
+        sift_host_free(state);
+        sift_host_free(parts);
         ran
     }
 }

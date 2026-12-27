@@ -34,7 +34,7 @@ fn finish_typed_alloc<T>(
     count: usize,
     alloc: impl FnOnce(usize, *mut *mut c_void) -> SiftStatus,
 ) -> Result<*mut T, SiftStatus> {
-    let mut raw: *mut c_void = core::ptr::null_mut();
+    let mut raw = core::ptr::null_mut();
     let st = alloc(count * core::mem::size_of::<T>(), &raw mut raw);
     if st == SiftStatus::Ok {
         Ok(raw.cast::<T>())
@@ -92,7 +92,7 @@ pub(crate) unsafe fn host_grow_typed<T>(
 ) -> Result<(), SiftStatus> {
     let ncap = (*cap * 2).max(min_cap);
     let bytes = (ncap as usize) * core::mem::size_of::<T>();
-    let mut nb: *mut c_void = core::ptr::null_mut();
+    let mut nb = core::ptr::null_mut();
     // SAFETY: allocates or reallocates in `cx`.
     status_ok(unsafe {
         if ptr.is_null() {
@@ -128,7 +128,7 @@ pub(crate) unsafe fn host_ensure_aligned_buf(
     unsafe {
         let nb = host_alloc_aligned_typed::<u8>(cx, new_cap, align, false, err)?;
         if !buf.is_null() {
-            pg_pfree((*buf).cast());
+            pg_pfree(*buf);
         }
         *buf = nb;
         *cap = new_cap;
@@ -147,7 +147,7 @@ pub(crate) unsafe fn host_mcxt_create(
     small: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut cx: *mut c_void = core::ptr::null_mut();
+    let mut cx = core::ptr::null_mut();
     // SAFETY: delegates to `pg_mcxt_create`.
     let st = unsafe { pg_mcxt_create(parent, name.as_ptr(), small, &raw mut cx, err) };
     if st == SiftStatus::Ok {
@@ -167,7 +167,7 @@ pub(crate) unsafe fn host_mcxt_create_checked(
     name: &'static core::ffi::CStr,
     small: bool,
 ) -> *mut c_void {
-    let mut cx: *mut c_void = core::ptr::null_mut();
+    let mut cx = core::ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to `pg_mcxt_create`.
     let st = unsafe { pg_mcxt_create(parent, name.as_ptr(), small, &mut cx, &mut eb) };
@@ -189,7 +189,7 @@ pub(crate) unsafe fn host_alloc_arr_checked<T>(
     zero: bool,
     huge: bool,
 ) -> *mut T {
-    let mut raw: *mut c_void = core::ptr::null_mut();
+    let mut raw = core::ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let bytes = count.max(1) * core::mem::size_of::<T>();
     // SAFETY: allocates array in `mcxt`.
@@ -207,7 +207,7 @@ pub(crate) unsafe fn host_alloc_arr_checked<T>(
 /// `mcxt` must be valid; caller must hold zero live `Drop` locals.
 #[inline]
 pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut c_void) -> *mut T {
-    let mut raw: *mut c_void = core::ptr::null_mut();
+    let mut raw = core::ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed `T` in `mcxt`.
     let st = unsafe {
@@ -238,13 +238,13 @@ pub(crate) unsafe fn host_alloc_cur_pair<T>(
     align: usize,
     eb: *mut SiftErrBuf,
 ) -> Result<(*mut T, *mut u8), SiftStatus> {
-    let mut raw: *mut c_void = core::ptr::null_mut();
+    let mut raw = core::ptr::null_mut();
     // SAFETY: allocates zeroed `T` and aligned buffer in `cx`.
     let st1 = unsafe { pg_alloc(cx, core::mem::size_of::<T>(), true, false, &mut raw, eb) };
     if st1 != SiftStatus::Ok {
         return Err(st1);
     }
-    let mut buf: *mut c_void = core::ptr::null_mut();
+    let mut buf = core::ptr::null_mut();
     // SAFETY: allocates aligned decode buffer in `cx`.
     let st2 = unsafe { pg_alloc_aligned(cx, buf_bytes, align, false, &mut buf, eb) };
     if st2 != SiftStatus::Ok {
@@ -265,7 +265,7 @@ pub(crate) unsafe fn host_in_temp_mcxt<R>(
     f: impl FnOnce(*mut c_void, *mut SiftErrBuf) -> R,
 ) -> R {
     let mut eb = SiftErrBuf::zeroed();
-    let mut cxt: *mut c_void = core::ptr::null_mut();
+    let mut cxt = core::ptr::null_mut();
     // SAFETY: creates temporary context under `CurrentMemoryContext`.
     let st = unsafe { pg_mcxt_create(pg_mcxt_current(), name.as_ptr(), small, &mut cxt, &mut eb) };
     if st != SiftStatus::Ok {

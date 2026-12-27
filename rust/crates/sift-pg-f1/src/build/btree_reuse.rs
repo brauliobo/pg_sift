@@ -165,7 +165,7 @@ unsafe fn colb_old_open(
             let (snap, segs, nsegs, _, _, _, _, _, _) =
                 unsafe { dir_read_snap(view.cast(), 1, false, false)? };
             let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col from-index check", true)? };
-            let mut rscx = pg_leaf!(RootMemory; i32s_0: 0, p0: cx.cast(), p1: c"sift_col from-index check segment" .as_ptr() .cast_mut() .cast(), b1: true);
+            let mut rscx = pg_leaf!(RootMemory; i32s_0: 0, p0: cx, p1: c"sift_col from-index check segment" .as_ptr() .cast_mut() , b1: true);
             let chk_res = (|| -> Result<(), SiftError> {
                 unsafe { rscx.try_call()? };
                 let seg_cx: *mut HostMemCtx = rscx.p2.cast();
@@ -174,7 +174,7 @@ unsafe fn colb_old_open(
                 let mut bf_buf: Vec<SiftSegEntry> = vec![unsafe { core::mem::zeroed() }; cap];
                 let mut nin = 0;
                 let mut nbuf = 0;
-                let mut why: *const c_char = ptr::null();
+                let mut why = ptr::null();
                 let next_xid = unsafe { xid_op(3)? };
                 let env = unsafe { build_env_info() };
                 let same_leaves_cb: unsafe extern "C" fn(
@@ -233,7 +233,7 @@ unsafe extern "C" fn rs_old_same_leaves(
     b: *const SiftColSchema,
     vp: *mut c_void,
 ) -> bool {
-    let mut r = pg_leaf!(RootPredicate; i32s_0: 5, p0: a.cast_mut().cast(), p1: b.cast_mut().cast(), p2: vp);
+    let mut r = pg_leaf!(RootPredicate; i32s_0: 5, p0: a.cast_mut(), p1: b.cast_mut(), p2: vp);
     // SAFETY: calls `sift_cschema_same_leaves(a, b, RelationGetDescr(vp))`.
     unsafe {
         let _ = r.try_call();
@@ -321,7 +321,7 @@ unsafe fn colb_old_build(
         }
         let mut nin = n_base as c_int;
         let mut wt: *mut c_void = ptr::null_mut();
-        let mut rel: *mut sift_pg_core::sys::root::extent::SiftExtent = ptr::null_mut();
+        let mut rel = ptr::null_mut();
         let mut nrel = 0;
         unsafe { sift_rs_colb_init_meta(index, false) }?;
         if n_bufs > 0 {

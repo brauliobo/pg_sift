@@ -251,9 +251,8 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
     {
         debug_assert!(is_space_exclusive());
         // SAFETY: `entry_ptr` and `old_ptr[..n]` are valid.
-        let entry = unsafe { &*entry_ptr };
         // SAFETY: caller guarantees `old_ptr` holds `n as usize` readable elements when non-null.
-        let old = unsafe { crate::guard::opt_slice(old_ptr, n as usize) };
+        let (entry, old) = unsafe { (&*entry_ptr, crate::guard::opt_slice(old_ptr, n as usize)) };
         let blocks: u64 = old.iter().map(|e| u64::from(e.nblocks)).sum();
         if blocks > budget / (SIFT_BLCKSZ as u64) {
             // SAFETY: `written_out` is writable.
@@ -318,7 +317,7 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
                             data_ext.as_ptr()
                         },
                         data_ext.len() as i32,
-                        (&plan.map as *const CSiftRelocMap).cast::<c_void>(),
+                        (&raw const plan.map).cast::<c_void>(),
                         relocate_page,
                         call_cb,
                         eb,

@@ -43,7 +43,7 @@ impl TrailHost for PgTrailHost {
         blk: u32,
         dst: &mut [u8],
     ) -> Result<Option<&'static CStr>, SiftError> {
-        let mut why: *const c_char = ptr::null();
+        let mut why = ptr::null();
         // SAFETY: `read_fn` wraps `reader.read` in `SIFT_HOST_TRY`; `dst` is 8192 bytes.
         host_call(|eb| unsafe {
             (self.read_fn)(

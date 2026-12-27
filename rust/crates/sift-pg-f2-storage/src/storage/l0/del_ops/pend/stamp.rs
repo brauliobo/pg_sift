@@ -57,11 +57,9 @@ pub unsafe fn sift_pdel_idx_free(px: *mut CPendDelIndex) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let htab = unsafe { (*px).htab };
     if !htab.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(htab.cast()) };
+        unsafe { scope_free(htab) };
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { scope_free(px.cast()) };
+    unsafe { scope_free(px) };
 }
 
 /// # Safety

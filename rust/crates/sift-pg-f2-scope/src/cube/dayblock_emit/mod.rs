@@ -10,12 +10,11 @@ use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
-    SIFT_L2_PART_LOCAL, SiftKeyRecC, SiftOptStreamCacheC, SiftOptWritersC, SiftScopeCubeAccC,
-    SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeExclFooterC, SiftScopeExclKeyC,
-    SiftScopeExclMonthCellC, SiftScopeSectionC, SiftScopeYearCellC, StringInfoDataC,
-    sift_f2a_bytes_read, sift_f2a_meta_dayblock_emit_secs, sift_f2a_meta_opt_info,
-    sift_f2a_scope_stream_range, sift_f2a_scope_write, sift_f2a_scope_write_pad,
-    sift_f2a_section_len, sift_f2a_write_len,
+    SIFT_L2_PART_LOCAL, SiftKeyRecC, SiftOptWritersC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC,
+    SiftScopeDayTableC, SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC,
+    SiftScopeYearCellC, StringInfoDataC, sift_f2a_bytes_read, sift_f2a_meta_dayblock_emit_secs,
+    sift_f2a_meta_opt_info, sift_f2a_scope_stream_range, sift_f2a_scope_write,
+    sift_f2a_scope_write_pad, sift_f2a_section_len, sift_f2a_write_len,
 };
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_sort};
 use crate::f2::cube::cubewire::scube_write_ex_vec;
@@ -98,11 +97,11 @@ unsafe fn copy_or_rebind_cube(
         return Ok(0);
     }
     let can_stream = if opt.is_null() {
-        let mut ds: *const SiftScopeSectionC = ptr::null();
-        let mut gs: *const SiftScopeSectionC = ptr::null();
-        let mut od: *const SiftScopeSectionC = ptr::null();
-        let mut c0: *mut SiftOptStreamCacheC = ptr::null_mut();
-        let mut c1: *mut SiftOptStreamCacheC = ptr::null_mut();
+        let mut ds = ptr::null();
+        let mut gs = ptr::null();
+        let mut od = ptr::null();
+        let mut c0 = ptr::null_mut();
+        let mut c1 = ptr::null_mut();
         // SAFETY: queries optional stream lengths.
         unsafe {
             sift_f2a_meta_opt_info(m.cast(), &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
@@ -131,7 +130,7 @@ unsafe fn copy_or_rebind_cube(
             unsafe { slice::from_raw_parts(prev.cast::<u8>(), len as usize) } == cb.as_slice();
         if !owned.is_null() {
             // SAFETY: frees view buffer.
-            unsafe { pfree(owned.cast::<c_void>()) };
+            unsafe { pfree(owned) };
         }
         if same {
             // SAFETY: streams verbatim.
@@ -274,9 +273,9 @@ unsafe fn copy_year_from_meta(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut l2_year: *const c_void = ptr::null();
-    let mut dayblocks: *const c_void = ptr::null();
-    let mut excl: *const c_void = ptr::null();
+    let mut l2_year = ptr::null();
+    let mut dayblocks = ptr::null();
+    let mut excl = ptr::null();
     // SAFETY: queries sections from `m`.
     unsafe { sift_f2a_meta_dayblock_emit_secs(m.cast(), &mut l2_year, &mut dayblocks, &mut excl) };
     // SAFETY: `l2_year` is valid.
@@ -394,7 +393,7 @@ unsafe fn write_dir_tail<T>(
     let st = unsafe { sift_f2a_scope_write_pad(out, err) };
     if !st.is_ok() {
         // SAFETY: frees `dir`.
-        unsafe { pfree(dir.cast::<c_void>()) };
+        unsafe { pfree(dir) };
         return st;
     }
     // SAFETY: reads pool length.
@@ -420,7 +419,7 @@ unsafe fn write_dir_tail<T>(
         st = unsafe { sift_f2a_scope_write(out, ptr::from_ref(&pool).cast::<c_void>(), 8, err) };
     }
     // SAFETY: frees `dir`.
-    unsafe { pfree(dir.cast::<c_void>()) };
+    unsafe { pfree(dir) };
     st
 }
 
@@ -433,14 +432,14 @@ unsafe fn emit_dir_section<T>(
     // SAFETY: reads starting offset and current MemoryContext.
     let base = unsafe { sift_f2a_write_len(out.cast()) };
     let mcxt = sift_host_current_mcxt();
-    let mut dir: *mut T = ptr::null_mut();
+    let mut dir = ptr::null_mut();
     let mut n = 0u32;
     let mut cap = 0u32;
     for i in 0..nrecs {
         let st = emit_one(i, base, &mut dir, &mut n, &mut cap, mcxt);
         if !st.is_ok() {
             // SAFETY: frees `dir` on error.
-            unsafe { pfree(dir.cast::<c_void>()) };
+            unsafe { pfree(dir) };
             return st;
         }
     }

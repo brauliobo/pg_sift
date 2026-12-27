@@ -60,7 +60,7 @@ pub(super) unsafe fn state_segment(
         let slot = st.priv_segs.add(i);
         if (*slot).is_null() {
             let entry = eval_dir_seg(st.dir, i as c_int);
-            let mut seg: *mut CSiftSegment = ptr::null_mut();
+            let mut seg = ptr::null_mut();
             status_ok(sift_rs_r3_seg_open(
                 st.index,
                 entry,
@@ -87,7 +87,7 @@ pub(super) unsafe fn en_make(
         // SAFETY: `child` holds at least 1 pointer.
         return Ok(unsafe { *child });
     }
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     // SAFETY: allocates in `p.mcxt`.
     unsafe {
         status_ok(pg_alloc(
@@ -167,7 +167,7 @@ unsafe fn indexed_leaf(
     err: *mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
     let cap = ((n.textlen as usize) + 2).max(SIFT_MAX_TERM_BYTES + 1);
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     // SAFETY: allocates in `p.mcxt`.
     unsafe {
         status_ok(pg_alloc(p.mcxt, cap, false, false, &raw mut raw, err))?;
@@ -227,7 +227,7 @@ unsafe fn relax_phrase(
             }
             seen.insert(bytes, i);
             let k = if n.field != 0 {
-                let mut fbuf: *mut c_void = ptr::null_mut();
+                let mut fbuf = ptr::null_mut();
                 status_ok(pg_alloc(
                     p.mcxt,
                     (tlen as usize) + 1,
@@ -464,7 +464,7 @@ unsafe fn expand_add(
         if e.n == e.cap {
             let ncap = (e.cap * 2).max(4);
             let bytes = (ncap as usize) * size_of::<CLeafTerm>();
-            let mut nb: *mut c_void = ptr::null_mut();
+            let mut nb = ptr::null_mut();
             status_ok(if e.terms.is_null() {
                 pg_alloc(mcxt, bytes, false, false, &raw mut nb, e.err)
             } else {
@@ -478,7 +478,7 @@ unsafe fn expand_add(
         ptr::write_bytes(slot, 0, 1);
         (*slot).len = len;
         (*slot).info = *info;
-        let mut tbuf: *mut c_void = ptr::null_mut();
+        let mut tbuf = ptr::null_mut();
         status_ok(pg_alloc(
             mcxt,
             (len.max(0) as usize).max(1),
@@ -492,7 +492,7 @@ unsafe fn expand_add(
         }
         (*slot).term = tbuf.cast();
         if (info.flags & SIFT_TERM_INLINE) != 0 && info.pos_len > 0 {
-            let mut pbuf: *mut c_void = ptr::null_mut();
+            let mut pbuf = ptr::null_mut();
             status_ok(pg_alloc(
                 mcxt,
                 info.pos_len as usize,

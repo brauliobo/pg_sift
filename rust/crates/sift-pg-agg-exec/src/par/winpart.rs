@@ -759,7 +759,7 @@ unsafe fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut boo
                         hi: sum.hi,
                     },
                     s.count,
-                    (v as *mut CSiftWinVal).cast(),
+                    core::ptr::from_mut(v).cast(),
                 )
             };
         }
@@ -780,9 +780,8 @@ pub unsafe extern "C" fn sift_par_win_run(
     err: *mut c_void,
 ) -> bool {
     // SAFETY: `sp` and `it` are valid.
-    let spec = unsafe { &*sp };
     // SAFETY: `it` is valid.
-    let item = unsafe { &*it };
+    let (spec, item) = unsafe { (&*sp, &*it) };
     for i in 0..(item.nparts as usize) {
         // SAFETY: `item.pstart` covers `nparts + 1`.
         let lo = unsafe { *item.pstart.add(i) } as usize;

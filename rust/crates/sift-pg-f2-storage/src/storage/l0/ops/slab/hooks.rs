@@ -122,7 +122,7 @@ pub unsafe fn sift_r3_l0c_free_batches(sbufs: *mut c_void, nrecs: c_int) {
             let data =
                 unsafe { (*si_p.cast::<crate::f2::storage::abi::granule::CStringInfoData>()).data };
             if !data.is_null() {
-                unsafe { crate::c_host::sift_host_free(data.cast()) };
+                unsafe { crate::c_host::sift_host_free(data) };
             }
             unsafe { crate::c_host::sift_host_free(si_p) };
         }
@@ -201,7 +201,7 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
                     crate::f2::storage::build::compact_hooks::sift_f2d_compact_release_outputs_quiet(
                         rel,
                         part_id,
-                        (&mut d as *mut CPartDesc).cast(),
+                        (&raw mut d).cast(),
                         1,
                     );
                 }

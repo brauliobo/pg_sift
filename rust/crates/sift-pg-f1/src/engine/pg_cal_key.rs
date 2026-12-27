@@ -169,7 +169,7 @@ unsafe fn cal_key_open_impl(
             return Ok(ptr::null_mut());
         }
         let mut it: SiftAggPgItemC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut ri = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 0, p0: spec_p.cast_mut().cast(), p1: d.cast_mut().cast(), p2: ptr::from_mut(&mut it).cast());
+        let mut ri = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 0, p0: spec_p.cast_mut(), p1: d.cast_mut(), p2: ptr::from_mut(&mut it));
         unsafe { ri.try_call()? };
         let lp = if it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR {
             unsafe { sift_f1_att_leaf(lay, it.col[0].attno) }
@@ -186,7 +186,7 @@ unsafe fn cal_key_open_impl(
         if cells == 0 {
             return Ok(ptr::null_mut());
         }
-        let mut rx = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 2, p0: cx.cast(), p1: spec_p.cast_mut().cast(), p2: d.cast_mut().cast(), p3: ptr::from_mut(&mut it).cast(), u32s_0: it.col[0].typid, i32s_3: it.col[0].scale);
+        let mut rx = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 2, p0: cx, p1: spec_p.cast_mut(), p2: d.cast_mut(), p3: ptr::from_mut(&mut it), u32s_0: it.col[0].typid, i32s_3: it.col[0].scale);
         unsafe { rx.try_call()? };
         x = rx.p4;
         lp
@@ -202,13 +202,13 @@ unsafe fn cal_key_open_impl(
         unsafe {
             (*k).x = x;
             if !bin.is_null() {
-                let mut rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: bin.cast_mut().cast(), p1: (*k).bin.as_mut_ptr().cast(), b0: true);
+                let mut rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: bin.cast_mut(), p1: (*k).bin.as_mut_ptr(), b0: true);
                 rdb.try_call()?;
             }
             (*k).typid = (*l).typid;
             (*k).cells = cells;
             (*k).in_buf = in_buf;
-            let mut rvo = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::addr_of_mut!((*k).out).cast(), p1: cx.cast());
+            let mut rvo = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::addr_of_mut!((*k).out), p1: cx);
             rvo.try_call()?;
             *leaf_out = (*l).id;
         }
@@ -245,8 +245,7 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_put(
     r: u32,
     row: c_int,
 ) {
-    let k = unsafe { &mut *ck.cast::<SiftF1CalKeyC>() };
-    let hr = unsafe { &*h };
+    let (k, hr) = unsafe { (&mut *ck.cast::<SiftF1CalKeyC>(), &*h) };
     if cal_null_group(hr, r) {
         return;
     }
@@ -271,10 +270,10 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
     let in_v = calendar_input(k.in_buf.cast(), k.valid.as_mut_ptr(), n as u16);
     let inp: [*const SiftVecC; 1] = [&in_v];
     if !k.x.is_null() {
-        let mut rd = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: k.x, p1: inp.as_ptr().cast_mut().cast(), p2: ptr::from_ref(&bs).cast_mut().cast(), p3: ptr::addr_of_mut!(k.out).cast(), b0: true);
+        let mut rd = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: k.x, p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), p3: ptr::addr_of_mut!(k.out), b0: true);
         unsafe { rd.try_call()? };
     } else {
-        let mut rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: k.bin.as_mut_ptr().cast(), p1: ptr::from_ref(&bs).cast_mut().cast(), p2: ptr::from_ref(&in_v).cast_mut().cast(), p3: k.out.data, b1: true);
+        let mut rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: k.bin.as_mut_ptr(), p1: ptr::from_ref(&bs).cast_mut(), p2: ptr::from_ref(&in_v).cast_mut(), p3: k.out.data, b1: true);
         unsafe { rdb.try_call()? };
         k.out.valid = k.valid;
         k.out.vec = SiftVecC {
@@ -307,7 +306,7 @@ unsafe fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, 
     let mut valid = u64::from(!isnull);
     let in_v = calendar_input(ptr::from_ref(&v).cast_mut().cast(), &mut valid, 1);
     let inp: [*const SiftVecC; 1] = [&in_v];
-    let mut re = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: t.x, p1: inp.as_ptr().cast_mut().cast(), p2: ptr::from_ref(&bs).cast_mut().cast(), b0: false);
+    let mut re = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: t.x, p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), b0: false);
     unsafe { re.try_call()? };
     let mut rb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: t.x);
     unsafe { rb.try_call()? };
@@ -373,7 +372,7 @@ unsafe extern "C" fn ph_varstr_cmp(
     bl: c_int,
     coll: u32,
 ) -> c_int {
-    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 6, p0: a.cast_mut().cast(), p1: b.cast_mut().cast(), i32s_2: al, i32s_3: bl, u32s_0: coll);
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 6, p0: a.cast_mut(), p1: b.cast_mut(), i32s_2: al, i32s_3: bl, u32s_0: coll);
     let _ = unsafe { r.try_call() };
     r.i32s_2
 }

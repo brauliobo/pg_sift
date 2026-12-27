@@ -1,7 +1,7 @@
 //! Two-level preagg companion filter cubes, entity/cluster lookup expansion,
 //! `TwoGranSet`, and shifted-month verification (`two_preagg_comp.c`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::format::{
@@ -406,7 +406,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             let phys = offer_leaf(offer, raw);
             let sc = &*offer.schema;
             let col = sc.cols.add(raw as usize);
-            let mut kname: *const c_char = ptr::null();
+            let mut kname = ptr::null();
             let mut klen: c_int = 0;
             if phys < 0
                 || (*col).parent >= 0

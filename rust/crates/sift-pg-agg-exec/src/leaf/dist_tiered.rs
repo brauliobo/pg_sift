@@ -590,7 +590,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
                 }
                 Err(st) => {
                     if !by_gid.is_null() {
-                        sift_host_free(by_gid.cast());
+                        sift_host_free(by_gid);
                     }
                     sift_dkey_free(&raw mut k);
                     return Err(st);
@@ -600,7 +600,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
         let a = SiftAggLeafArgs::new(&[fd, cb, (&raw mut ctx).cast()], &[3], &[]);
         let st = a.dispatch(LOP_FUSED_OP).map(|_| ());
         if !by_gid.is_null() {
-            sift_host_free(by_gid.cast());
+            sift_host_free(by_gid);
         }
         sift_dkey_free(&raw mut k);
         group_dist_note_peak(g.cast());

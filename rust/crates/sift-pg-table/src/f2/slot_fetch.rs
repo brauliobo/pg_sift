@@ -48,7 +48,7 @@ pub unsafe fn sift_rs_f2_slot_store(
     rowcx: *mut c_void,
     frames: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut pin: *mut c_void = ptr::null_mut();
+    let mut pin = ptr::null_mut();
     let mut gran = 0u32;
     let mut tid = 0u64;
     // SAFETY: reads `gb->pin`, `gb->granule_id`, and `tids[row]`.
@@ -125,7 +125,7 @@ fn fetch_one_rs(
     snap: *mut c_void,
     slot: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut rel: *mut HostRel = ptr::null_mut();
+    let mut rel = ptr::null_mut();
     unsafe { ft_prepare_one_try(f, tid, snap, slot, &mut rel) }?;
     for _ in 0..SIFT_POINT_FETCH_MAX_RETRIES {
         let mut res: c_int = -1;
@@ -174,7 +174,7 @@ pub unsafe fn sift_rs_tbl_f2_tuple_fetch_row_version(
     slot: *mut c_void,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut f: *mut c_void = ptr::null_mut();
+    let mut f = ptr::null_mut();
     unsafe { ft_tx_for_try(rel, &mut f) }?;
     let found = fetch_one_rs(f, packed, snap, slot)?;
     if found {
@@ -196,7 +196,7 @@ pub unsafe fn sift_rs_tbl_f2_store_locked_row(
     slot: *mut c_void,
     stored_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut f: *mut c_void = ptr::null_mut();
+    let mut f = ptr::null_mut();
     unsafe { ft_tx_for_try(rel, &mut f) }?;
     // state_out: 1 = stored, 0 = absent, -1 = retry
     for _ in 0..SIFT_POINT_FETCH_MAX_RETRIES {

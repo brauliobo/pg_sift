@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             )
         });
         if !root_branches.is_null() {
-            sift_host_free(root_branches.cast::<c_void>());
+            sift_host_free(root_branches);
         }
         #[cfg(feature = "testing")]
         {

@@ -351,9 +351,8 @@ pub unsafe extern "C" fn sift_col_delta_encode(
         return 0;
     }
     // SAFETY: `t` is valid; `dst` has at least `rec_bytes <= cap` writable bytes.
-    let target = unsafe { &*t };
     // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-    let buf = unsafe { slice::from_raw_parts_mut(dst, rec_bytes as usize) };
+    let (target, buf) = unsafe { (&*t, slice::from_raw_parts_mut(dst, rec_bytes as usize)) };
     buf.fill(0);
     let h = SiftColDeltaEntryHdr {
         part_gen: target.part_gen,

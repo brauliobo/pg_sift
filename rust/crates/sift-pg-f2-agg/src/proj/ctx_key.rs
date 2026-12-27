@@ -288,9 +288,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
 ) -> SiftStatus {
     {
         // SAFETY: `c` and `s` are valid.
-        let ctx = unsafe { &*c };
         // SAFETY: `s` is valid.
-        let src = unsafe { &*s };
+        let (ctx, src) = unsafe { (&*c, &*s) };
         let mut r = 0.0f64;
         let mut b = 0.0f64;
         for i in 0..ctx.base.n.max(0) as usize {
@@ -378,9 +377,8 @@ pub unsafe extern "C" fn sift_agg_proj_served_gens(
     n_out: *mut c_int,
 ) -> *mut u64 {
     // SAFETY: `c` and `s` are valid.
-    let ctx = unsafe { &*c };
     // SAFETY: `s` is valid.
-    let src = unsafe { &*s };
+    let (ctx, src) = unsafe { (&*c, &*s) };
     let nb = ctx.base.n.max(0) as usize;
     // SAFETY: allocates `u64[max(nb, 1)]` in current context.
     let gens = unsafe { host_alloc_in(ptr::null_mut(), nb.max(1) * size_of::<u64>(), 8, false) }

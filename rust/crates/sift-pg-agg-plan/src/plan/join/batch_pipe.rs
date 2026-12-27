@@ -703,8 +703,8 @@ pub unsafe fn pipe_batch_free(b: *mut CSiftPipeBatch) -> Result<(), SiftError> {
     }
     // SAFETY: `valid` and `sel` are host allocations or null.
     unsafe {
-        host_free_ptr(batch.valid.cast());
-        host_free_ptr(batch.sel.cast());
+        host_free_ptr(batch.valid);
+        host_free_ptr(batch.sel);
         ptr::write_bytes(b, 0, 1);
     }
     Ok(())
@@ -750,10 +750,10 @@ pub unsafe fn batch_puller_free(p: *mut CSiftBatchPuller) {
             for &arm in sift_pg_base::guard::opt_slice(puller.arm_pullers, puller.narms as usize) {
                 if !arm.is_null() {
                     batch_puller_free(arm);
-                    host_free_ptr(arm.cast());
+                    host_free_ptr(arm);
                 }
             }
-            host_free_ptr(puller.arm_pullers.cast());
+            host_free_ptr(puller.arm_pullers);
         }
         ptr::write_bytes(p, 0, 1);
     }

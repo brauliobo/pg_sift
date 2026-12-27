@@ -874,9 +874,7 @@ pub unsafe extern "C" fn sift_part_tail_widen_l0_bounds(
     add: *const SiftL0Bounds,
 ) {
     pg_call_res(rel, || {
-        let ent = unsafe { &*entry };
-        let view = unsafe { &mut *tv };
-        let add_b = unsafe { &*add };
+        let (ent, view, add_b) = unsafe { (&*entry, &mut *tv, &*add) };
         let fmt_minor =
             if view.tail_blk != INVALID_BLOCK_NUMBER && view.tail_ver < SIFT_PART_TAIL_VER {
                 let m = sift_pg_base::guard::host_out(

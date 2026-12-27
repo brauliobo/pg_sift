@@ -430,7 +430,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                             // SAFETY: `a.t` has `a.n` entries.
                             if unsafe { *a.t.add(i) <= *a.t.add(i - 1) } {
                                 // SAFETY: frees `a.t`.
-                                unsafe { host_free(a.t.cast()) };
+                                unsafe { host_free(a.t) };
                                 return Err(seg_corrupt(format!(
                                     "The point directory of leaf {c} lists an address twice or out of order."
                                 )));
@@ -439,7 +439,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                         cnt = a.n;
                         words += u64::from(a.words);
                         // SAFETY: frees `a.t`.
-                        unsafe { host_free(a.t.cast()) };
+                        unsafe { host_free(a.t) };
                     } else if (payload & SIFT_CPOINT_LIST as u32) != 0 && p.zrows {
                         let mut nw = 0u32;
                         let mut list_ptr = ptr::null_mut();
@@ -458,7 +458,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                             )
                         }?;
                         // SAFETY: frees `list_ptr`.
-                        unsafe { host_free(list_ptr.cast()) };
+                        unsafe { host_free(list_ptr) };
                         words += u64::from(nw);
                     } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
                         let off = payload & !SIFT_CPOINT_LIST as u32;
@@ -527,7 +527,7 @@ unsafe fn mirror_hdr(pv: &SegPrivC) -> MirrorHeaderC {
     unsafe {
         ptr::copy_nonoverlapping(
             pv.mirror,
-            (&mut h as *mut MirrorHeaderC).cast::<u8>(),
+            (&raw mut h).cast::<u8>(),
             size_of::<MirrorHeaderC>(),
         );
     }
@@ -542,7 +542,7 @@ unsafe fn mirror_rng(pv: &SegPrivC, i: u32) -> MirrorRangeC {
         ptr::copy_nonoverlapping(
             pv.mirror
                 .add(size_of::<MirrorHeaderC>() + (i as usize) * size_of::<MirrorRangeC>()),
-            (&mut r as *mut MirrorRangeC).cast::<u8>(),
+            (&raw mut r).cast::<u8>(),
             size_of::<MirrorRangeC>(),
         );
     }

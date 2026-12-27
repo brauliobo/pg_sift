@@ -158,7 +158,7 @@ pub unsafe fn sift_r3_alloc_aligned(
     align: usize,
     err: &mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_res = ptr::null_mut();
     if unsafe { granules::sift_cm_alloc_aligned(bytes as u64, align as u64, &mut c_res, err) }
         == SiftStatus::Ok
     {

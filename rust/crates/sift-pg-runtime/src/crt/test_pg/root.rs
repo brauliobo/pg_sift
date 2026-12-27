@@ -242,7 +242,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let (lossy, nlossy) = fc_array_raw(fc.cast(), 1, err)?;
             let maxbytes = fc_i64(fc.cast(), 2, err)?;
             let (probes, nprobe) = fc_array_raw(fc.cast(), 3, err)?;
-            let mut a = pg_leaf!(TestRoot; n0: 2, p1: lossy.cast_mut().cast(), p0: tids.cast_mut().cast(), i2: maxbytes, i1: nlossy as i64, i0: ntid as i64);
+            let mut a = pg_leaf!(TestRoot; n0: 2, p1: lossy.cast_mut(), p0: tids.cast_mut(), i2: maxbytes, i1: nlossy as i64, i0: ntid as i64);
             crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             let f = a.p2;
             let mut has = Vec::with_capacity(nprobe);
@@ -258,9 +258,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }
             let fp = f.cast::<u8>();
             let nsb = unsafe { ptr::read_unaligned(fp.add(8).cast::<u32>()) } as u64;
-            let ep = unsafe { ptr::read_unaligned(fp.add(32).cast::<u64>()) };
-            let lp = unsafe { ptr::read_unaligned(fp.add(40).cast::<u64>()) };
-            let tups = unsafe { ptr::read_unaligned(fp.add(48).cast::<u64>()) };
+            let (ep, lp, tups) = unsafe {
+                (
+                    ptr::read_unaligned(fp.add(32).cast::<u64>()),
+                    ptr::read_unaligned(fp.add(40).cast::<u64>()),
+                    ptr::read_unaligned(fp.add(48).cast::<u64>()),
+                )
+            };
             let arr = make_bool_array(&has, err)?;
             res_row(
                 fc.cast(),

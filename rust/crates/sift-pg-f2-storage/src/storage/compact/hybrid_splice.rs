@@ -84,9 +84,8 @@ pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
         Some(unsafe { opt_slice(col.isnull.cast::<u8>(), n) })
     };
     // SAFETY: `s` and `slen` hold `n` entries.
-    let ptrs = unsafe { opt_slice(col.s, n) };
     // SAFETY: `slen` holds `n` entries.
-    let lens = unsafe { opt_slice(col.slen, n) };
+    let (ptrs, lens) = unsafe { (opt_slice(col.s, n), opt_slice(col.slen, n)) };
     let mut codes = vec![0u32; n.max(1)];
     for r in 0..n {
         if nulls.is_some_and(|m| m[r] != 0) {
@@ -219,9 +218,13 @@ fn splice_one_gran_cells(
     {
         let base = part_idx * ncols;
         // SAFETY: dict plan arrays hold `nparts * ncols` entries.
-        let ptrs = unsafe { opt_slice(dplan.code_map.add(base), ncols) };
         // SAFETY: `map_n` holds `nparts * ncols` entries.
-        let lens = unsafe { opt_slice(dplan.map_n.add(base), ncols) };
+        let (ptrs, lens) = unsafe {
+            (
+                opt_slice(dplan.code_map.add(base), ncols),
+                opt_slice(dplan.map_n.add(base), ncols),
+            )
+        };
         // SAFETY: `map_identity` holds `nparts * ncols` entries.
         idents = unsafe { opt_slice(dplan.map_identity.add(base), ncols) };
         map_opts.reserve(ncols);
@@ -303,12 +306,12 @@ fn free_preagg_bufs(cells: &mut [SiftPartBuf], dist: &mut SiftPartBuf) {
     for c in cells {
         if !c.data.is_null() {
             // SAFETY: frees PG-allocated `SiftPartBuf` data.
-            unsafe { pg_free(c.data.cast()) };
+            unsafe { pg_free(c.data) };
         }
     }
     if !dist.data.is_null() {
         // SAFETY: frees PG-allocated `SiftPartBuf` data.
-        unsafe { pg_free(dist.data.cast()) };
+        unsafe { pg_free(dist.data) };
     }
 }
 
@@ -357,11 +360,15 @@ pub unsafe fn sift_hybrid_splice_preagg(
             let nc = (plan.ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
             let ng_u = ng as usize;
             // SAFETY: input arrays match declared counts.
-            let cins = unsafe { opt_slice(h.in_parts, h.ngens.max(0) as usize) };
             // SAFETY: `grans` and `dir` hold `ng_u` entries.
-            let cgrs = unsafe { opt_slice(grans, ng_u) };
             // SAFETY: `dir` holds `ng_u` mutable entries.
-            let dirs = unsafe { opt_slice_mut(dir, ng_u) };
+            let (cins, cgrs, dirs) = unsafe {
+                (
+                    opt_slice(h.in_parts, h.ngens.max(0) as usize),
+                    opt_slice(grans, ng_u),
+                    opt_slice_mut(dir, ng_u),
+                )
+            };
             let dplan = &h.dp;
             let mut cubes = plan.cube[..nc].to_vec();
             let mut flags = 0u32;
@@ -551,11 +558,10 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_lookup_splice_full(
         let ng_u = ng as usize;
         let nc = (ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
         // SAFETY: input arrays match declared counts.
-        let cins = unsafe { opt_slice(in_parts, np) };
         // SAFETY: `grans` holds `ng_u` entries.
-        let cgrs = unsafe { opt_slice(grans, ng_u) };
         // SAFETY: `dp` is non-null.
-        let dplan = unsafe { &*dp };
+        let (cins, cgrs, dplan) =
+            unsafe { (opt_slice(in_parts, np), opt_slice(grans, ng_u), &*dp) };
         let ncols = dplan.ncols.max(0) as usize;
 
         struct SrcEntry {

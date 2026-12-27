@@ -28,7 +28,7 @@ use crate::posting_api::{
 use crate::posting_tf_api::{sift_post_block_tf, sift_post_bounds, sift_post_group_all_tf1};
 use crate::query_api::check_r3;
 use crate::seg_abi::{
-    CDocMap, CLive2, CSiftDocChunk, CSiftDocSBRef, CSiftLive, CSiftLive2HeaderData, CSiftScoreRef,
+    CDocMap, CSiftDocChunk, CSiftDocSBRef, CSiftLive, CSiftLive2HeaderData, CSiftScoreRef,
     CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
     SIFT_SEGFMT_LIVEROWS,
 };
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
         if (*seg).fmt < SIFT_SEGFMT_LIVEROWS || ((*seg).entry.flags & SIFT_SEG_DIRTY) == 0 {
             return false;
         }
-        let mut l2: *mut CLive2 = ptr::null_mut();
+        let mut l2 = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_rs_r3_live2(seg, &mut l2, &mut eb);
         check_r3(st, &eb);
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_seg_apply_live_bounds(
         if !sift_seg_has_live_bounds(seg) {
             return false;
         }
-        let mut l2: *mut CLive2 = ptr::null_mut();
+        let mut l2 = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_rs_r3_live2(seg, &mut l2, &mut eb);
         check_r3(st, &eb);
@@ -225,7 +225,7 @@ unsafe fn sb_dirty_blocks_status(
         let sb = r.sb;
         crate::try_status!(sift_rs_r3_load_sb(seg, dm, i, eb));
         crate::try_status!(sift_rs_r3_index_sb(seg, dm, eb));
-        let mut rows: *const SiftGrp = ptr::null();
+        let mut rows = ptr::null();
         crate::try_status!(sift_rs_r3_live2_rows(seg, sb, &mut rows, eb));
         let pages_match = if rows.is_null() {
             false
@@ -446,7 +446,7 @@ unsafe extern "C" fn lb_read_tf(
             } else {
                 1024
             });
-            let mut nb: *mut c_void = ptr::null_mut();
+            let mut nb = ptr::null_mut();
             let st = if (*b).blk_tf.is_null() {
                 pg_alloc((*b).cx, ncap as usize, false, false, &mut nb, eb)
             } else {
@@ -624,7 +624,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             return;
         }
         let cx = host_mcxt_create_checked(pg_mcxt_current(), c"sift live bounds refresh", false);
-        let mut termcx: *mut c_void = ptr::null_mut();
+        let mut termcx = ptr::null_mut();
         let st_tcx = pg_mcxt_create(
             cx,
             c"sift live bounds term".as_ptr(),
@@ -636,11 +636,11 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             pg_mcxt_delete(cx);
             check_r3(st_tcx, &eb);
         }
-        let mut dm: *mut CDocMap = ptr::null_mut();
+        let mut dm = ptr::null_mut();
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         let mut nf: c_int = 0;
         check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
-        let mut l2: *mut CLive2 = ptr::null_mut();
+        let mut l2 = ptr::null_mut();
         check_r3(sift_rs_r3_live2(seg, &mut l2, &mut eb), &eb);
         (*l2).rok = false;
         let ref_s = if !ref_p.is_null() {
@@ -706,7 +706,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         let nout = sift_rs_lb_len(bs.sess);
         let mut entries: *mut SiftLive2BoundEntryC = ptr::null_mut();
         if nout > 0 {
-            let mut eraw: *mut c_void = ptr::null_mut();
+            let mut eraw = ptr::null_mut();
             let st_e = pg_alloc(
                 cx,
                 (nout as usize) * size_of::<SiftLive2BoundEntryC>(),

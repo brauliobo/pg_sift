@@ -389,7 +389,7 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
                         .iter()
                         .any(|e| blk >= e.start && blk - e.start < e.nblocks);
                 }
-                sift_host_free(hdr_ptr.cast());
+                sift_host_free(hdr_ptr);
             }
         }
         if found {

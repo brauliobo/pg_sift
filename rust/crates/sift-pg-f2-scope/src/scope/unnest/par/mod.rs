@@ -570,8 +570,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
     let ncols = u.ncols.max(0) as usize;
     let nel = u.nel.max(0) as usize;
     let avail = sift_par_pool_threads();
-    let pipe = unsafe { &*u.pipe };
-    let x = unsafe { &*u.x };
+    let (pipe, x) = unsafe { (&*u.pipe, &*u.x) };
     let mut has_lazy = false;
     for d in 0..(x.ndims.max(0) as usize) {
         if !pipe.dim[d].is_null() && !unsafe { (*pipe.dim[d]).lazy }.is_null() {
@@ -648,9 +647,9 @@ pub(crate) unsafe fn agg_unnest_par_inner(
     }
     let left = x.elem.left;
     let plan_active = plan.is_some();
-    let mut un_ptr: *mut c_void = ptr::null_mut();
-    let mut sink_ptr: *mut c_void = ptr::null_mut();
-    let mut ar_ptr: *mut c_void = ptr::null_mut();
+    let mut un_ptr = ptr::null_mut();
+    let mut sink_ptr = ptr::null_mut();
+    let mut ar_ptr = ptr::null_mut();
     let st = unsafe {
         u_pg_par_setup(
             pg_cx,

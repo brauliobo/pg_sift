@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         });
     }
     // SAFETY: frees temporary buffer.
-    unsafe { pfree(buf.data.cast::<c_void>()) };
+    unsafe { pfree(buf.data) };
     crate::try_status!(st_meta);
 
     // 4. DICT64 flag check

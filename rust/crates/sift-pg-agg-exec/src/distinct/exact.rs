@@ -23,7 +23,6 @@ use sift_abi::HostMemCtx;
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::c_host::sift_host_hash_bytes_ext;
 use crate::host::{sift_rs_bsort_begin_raw, sift_rs_bsort_finish, sift_rs_bsort_put_raw};
-use crate::shared::plan_order_bsort::CSiftBlockSort;
 
 use crate::abi::agg::CSiftDistinctStats;
 use crate::distinct::exports::dist_packed_cmp;
@@ -599,7 +598,7 @@ impl RsDistinct {
         child_budget: u64,
         buf: &mut crate::distinct::exports::SpillReadBuf,
     ) -> Result<(), sift_host::SiftError> {
-        let mut sort_raw: *mut CSiftBlockSort = ptr::null_mut();
+        let mut sort_raw = ptr::null_mut();
         // SAFETY: initializes bounded external sort over `self.cx`.
         unsafe {
             crate::guard::host_try(|err| {

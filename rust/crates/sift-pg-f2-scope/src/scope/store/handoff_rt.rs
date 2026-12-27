@@ -601,12 +601,7 @@ unsafe fn rewrite_l1_section(
     for k in 0..nn {
         let mut nd: SiftScopeL1NodeC = unsafe { core::mem::zeroed() };
         status = unsafe {
-            sift_f2a_scope_node_at(
-                (old as *const SiftScopeMetaC).cast(),
-                k as u32,
-                &mut nd,
-                err,
-            )
+            sift_f2a_scope_node_at(core::ptr::from_ref(old).cast(), k as u32, &mut nd, err)
         };
         if status != SiftStatus::Ok {
             break;
@@ -693,7 +688,7 @@ unsafe fn rewrite_l1_section(
         ds.push(nd);
     }
     if !blk.data.is_null() {
-        unsafe { sift_host_free(blk.data.cast()) };
+        unsafe { sift_host_free(blk.data) };
     }
     if status != SiftStatus::Ok {
         return status;
@@ -749,7 +744,7 @@ unsafe fn rewrite_topk_section(
             let mut ne = 0u32;
             status = unsafe {
                 sift_rs_f2a_scope_topk_get_ring(
-                    (old as *const SiftScopeMetaC).cast(),
+                    core::ptr::from_ref(old).cast(),
                     &roots[k],
                     r,
                     e.as_mut_ptr(),
@@ -786,7 +781,7 @@ unsafe fn rewrite_topk_section(
         owned_bufs.push(copy);
     }
     if !rb.data.is_null() {
-        unsafe { sift_host_free(rb.data.cast()) };
+        unsafe { sift_host_free(rb.data) };
     }
     if status != SiftStatus::Ok {
         return status;

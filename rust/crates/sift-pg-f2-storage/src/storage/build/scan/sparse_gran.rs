@@ -126,7 +126,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let mut lop = CScanOp {
             rel,
             lg,
-            p0: (&chunk as *const c_int).cast_mut().cast(),
+            p0: (&raw const chunk).cast_mut().cast(),
             n: 1,
             b0: false,
             ..Default::default()

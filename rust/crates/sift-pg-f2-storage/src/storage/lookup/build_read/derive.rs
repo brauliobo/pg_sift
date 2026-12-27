@@ -34,9 +34,8 @@ pub(super) unsafe fn dict_intern(
     code_out: &mut u32,
 ) -> bool {
     // SAFETY: `b` and `b.dict[i]` are live; `p` covers `len` readable bytes.
-    let db = unsafe { &mut *(*b).dict[i] };
     // SAFETY: `p` covers `len` readable bytes.
-    let sl = unsafe { opt_slice(p.cast::<u8>(), len as usize) };
+    let (db, sl) = unsafe { (&mut *(*b).dict[i], opt_slice(p.cast::<u8>(), len as usize)) };
     match db.intern(sl) {
         Some(c) => {
             *code_out = c;

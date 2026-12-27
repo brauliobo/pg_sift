@@ -172,7 +172,7 @@ unsafe fn build_point_rew_dicts(
         }
         if n == 0 {
             sift_f2d_mcxt_switch(old);
-            pg_free(seen.cast());
+            pg_free(seen);
             return ptr::null_mut();
         }
         let ds =
@@ -212,7 +212,7 @@ unsafe fn build_point_rew_dicts(
             }
         }
         sift_f2d_mcxt_switch(old);
-        pg_free(seen.cast());
+        pg_free(seen);
         if (*ds).n > 0 { ds } else { ptr::null_mut() }
     }
 }
@@ -435,10 +435,10 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
                 ok_out,
             )
         });
-        pg_free(body.data.cast());
+        pg_free(body.data);
         sift_f2d_mcxt_delete(pcx);
         sift_f2d_mcxt_delete(dcx);
-        pg_free(pd.cast());
+        pg_free(pd);
         ok
     }
 }

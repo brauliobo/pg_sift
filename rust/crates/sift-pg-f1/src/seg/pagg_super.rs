@@ -270,9 +270,8 @@ pub(crate) unsafe fn super_blob(
         return Ok(ptr::null());
     }
     // SAFETY: `h` and `seg.priv_ptr` are valid.
-    let hr = unsafe { &*h };
     // SAFETY: `seg` is valid and non-null per caller contract.
-    let pv = unsafe { &mut *(*seg).priv_ptr };
+    let (hr, pv) = unsafe { (&*h, &mut *(*seg).priv_ptr) };
     if hr.cubedir_off == 0 || k >= hr.nsu {
         return Ok(ptr::null());
     }
@@ -386,9 +385,13 @@ pub(crate) unsafe fn super_sets_part(
             return Ok(ptr::null());
         }
         // SAFETY: `pv.super_hdr` and `pv.pagg` are valid once `super_dset_mask_impl > 0`.
-        let nsu = unsafe { (*pv.super_hdr).nsu };
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
-        let sdir = unsafe { (*pv.pagg).lagg_off(((*pv.pagg).ncols as usize) + 4) };
+        let (nsu, sdir) = unsafe {
+            (
+                (*pv.super_hdr).nsu,
+                (*pv.pagg).lagg_off(((*pv.pagg).ncols as usize) + 4),
+            )
+        };
         // SAFETY: reads group `k` sets part.
         let b = unsafe {
             seg_unit_blob_part(
@@ -442,7 +445,7 @@ pub(crate) unsafe fn super_sets_part(
         // SAFETY: caches group `k` sets blob in `seg.mcxt`.
         unsafe {
             if !pv.setsblob.is_null() {
-                host_free(pv.setsblob.cast());
+                host_free(pv.setsblob);
             }
             pv.setsblob = host_alloc((*seg).mcxt, blen as usize, 8, false).cast();
             ptr::copy_nonoverlapping(b, pv.setsblob, blen as usize);
@@ -474,9 +477,8 @@ pub(crate) unsafe fn unit_pagemasks_impl(
         )));
     }
     // SAFETY: `h` and `s.priv_ptr` are valid.
-    let hr = unsafe { &*h };
     // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let pv = unsafe { &*s.priv_ptr };
+    let (hr, pv) = unsafe { (&*h, &*s.priv_ptr) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
     let sdir = unsafe { (*pv.pagg).lagg_off(((*pv.pagg).ncols as usize) + 4) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.

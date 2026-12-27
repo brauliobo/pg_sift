@@ -466,9 +466,7 @@ pub unsafe extern "C" fn sift_rowbuf_rows(
     spec: *const CPartSpec,
 ) -> CRows {
     // SAFETY: caller passes valid rowbuf, `cols[ncols]`, and spec.
-    let rb = unsafe { &*rb };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let spec = unsafe { &*spec };
+    let (rb, spec) = unsafe { (&*rb, &*spec) };
     for c in 0..rb.ncols as usize {
         let raw_h = if !spec.hints.is_null() {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -661,10 +659,7 @@ pub unsafe fn sift_r3_rowbuf_copy_row(
     cmin: u32,
     subxid: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dst = unsafe { &mut *dst };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let src = unsafe { &*src };
+    let (dst, src) = unsafe { (&mut *dst, &*src) };
     let ru = r as usize;
     row_begin(
         dst,

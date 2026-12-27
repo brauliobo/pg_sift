@@ -160,10 +160,7 @@ fn merge_from_local(
                 }
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let p = unsafe { cs.dict_bytes.data.add(*cs.dict_off.add(i) as usize) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let len = unsafe { *cs.dict_len.add(i) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let freq = unsafe { *cs.dict_freq.add(i) };
+                let (len, freq) = unsafe { (*cs.dict_len.add(i), *cs.dict_freq.add(i)) };
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 let h = unsafe { sift_host_hash_bytes(p.cast::<u8>(), len as usize) };
                 let _ = dict_set_insert_id(&mut m.dict_acc, p, len, h, freq, None)?;
@@ -428,8 +425,7 @@ fn build_shared_dict(
         }
     }
     if !use_part_dict {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(d_ptr.cast()) };
+        unsafe { scope_free(d_ptr) };
         return Ok(ptr::null_mut());
     }
     Ok(d_ptr)

@@ -115,7 +115,8 @@ pub(super) unsafe fn col_rel_info(
     index: *mut HostRel,
     private_cx: *mut HostMemCtx,
 ) -> Result<ColRelInfo, SiftError> {
-    let mut r = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast(), p1: private_cx.cast(), b0: !private_cx.is_null());
+    let mut r =
+        pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: private_cx, b0: !private_cx.is_null());
     // SAFETY: calls `sift_col_rel` / `sift_col_rel_private` under `SIFT_HOST_TRY`.
     unsafe { r.try_call()? };
     Ok(ColRelInfo {
@@ -144,7 +145,7 @@ pub(super) unsafe fn pg_make_row(
     row: *mut SiftColRowC,
     mcxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: tid.cast_mut().cast(), p3: values.cast_mut().cast(), p4: isnull.cast_mut().cast(), p5: row.cast(), p6: mcxt.cast());
+    let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: tid.cast_mut(), p3: values.cast_mut(), p4: isnull.cast_mut(), p5: row, p6: mcxt);
     // SAFETY: invokes `sift_col_make_row` under `SIFT_HOST_TRY` in `f1_pg_root_hooks.c`.
     unsafe { r.try_call() }
 }
@@ -231,7 +232,7 @@ pub(crate) unsafe fn pg_mem_assert_within(mt: *mut SiftMemTrackerC) -> Result<()
 }
 
 pub(super) unsafe fn pg_rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 14, p0: rel.cast());
+    let mut r = pg_leaf!(RootFormat; i32s_0: 14, p0: rel);
     // SAFETY: calls `RelationGetNumberOfBlocks`.
     unsafe { r.try_call()? };
     Ok(r.u32s_1)
@@ -458,7 +459,7 @@ pub(super) unsafe fn colb_scan_report(
     acc: *mut c_void,
 ) -> Result<(), SiftError> {
     let env = unsafe { build_env_info() };
-    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index.cast());
+    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index);
     unsafe { rtd.try_call()? };
     let natts = rtd.i32s_2;
     unsafe extern "C" fn rs_scan_leaf_name(ctx: *mut c_void, leaf: c_int) -> *const c_char {
@@ -496,7 +497,7 @@ pub(super) unsafe fn colb_scan_report(
     let sum_ptr = unsafe { acc.byte_add(env.scan_sum_off).cast() };
     let mut nlz4 = 0;
     let mut nkept = 0;
-    let mut detail: *mut c_char = ptr::null_mut();
+    let mut detail = ptr::null_mut();
     let ok = unsafe {
         sift_rs_colb_scan_report_fmt(
             cur_mcxt(),
@@ -657,7 +658,7 @@ pub unsafe extern "C" fn sift_col_ambuild(
     // SAFETY: saves/restores `sift_col_building` around `sift_rs_col_ambuild` before `pg_rs_call` raises.
     unsafe {
         let outer = build_env_info().col_building;
-        let mut rmeta = pg_leaf!(RootRelation; p0: index.cast());
+        let mut rmeta = pg_leaf!(RootRelation; p0: index);
         let _ = rmeta.try_call();
 
         {

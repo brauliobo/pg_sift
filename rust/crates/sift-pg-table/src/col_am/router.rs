@@ -147,7 +147,7 @@ pub unsafe fn sift_rs_col_route_ambuild(
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_col_ops_check_build_try(ops, heap, index, eb) }
     })?;
-    let res: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let res = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_col_ambuild_run_try(ops, heap, index, info, output, eb) }
     })?;
@@ -235,7 +235,7 @@ unsafe fn route_vacuum_common(
     let mut skip = false;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_VACUUM, &mut skip) };
-    let mut res: *mut c_void = ptr::null_mut();
+    let mut res = ptr::null_mut();
     crate::guard::host_try(|eb| {
         if skip {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
@@ -333,10 +333,9 @@ pub unsafe fn sift_rs_col_route_ambuildphasename(
         // SAFETY: `ops` points to a static `SiftColFormatOps` table.
         if phase >= unsafe { sift_r3_col_ops_first_build_phase(ops) } {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            let name: *mut c_char =
-                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                    sift_r3_col_ops_buildphasename_try(ops, phase, output, eb)
-                })?;
+            let name = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_col_ops_buildphasename_try(ops, phase, output, eb)
+            })?;
             // SAFETY: caller provides writable `out`.
             unsafe { *out = name };
             return Ok(());
@@ -357,7 +356,7 @@ pub unsafe fn sift_rs_col_route_ambeginscan(
     norderbys: c_int,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let scan: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let scan = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_col_ambeginscan_run_try(

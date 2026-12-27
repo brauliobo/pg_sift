@@ -109,7 +109,7 @@ pub fn run_agg_explain(
         }
     }
     let mut a = SiftTestPgArgs {
-        p0: (&st as *const CSiftAggExplainStats).cast_mut().cast(),
+        p0: (&raw const st).cast_mut().cast(),
         n0: workers,
         b0: fmt == "json",
         b1: verbose,

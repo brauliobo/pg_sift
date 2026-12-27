@@ -48,7 +48,7 @@ pub(super) unsafe fn pack_day_table(
         };
         if !st.is_ok() {
             // SAFETY: frees temporary buffer.
-            unsafe { pfree(kp_si.data.cast::<c_void>()) };
+            unsafe { pfree(kp_si.data) };
             return st;
         }
         if kp_ok {
@@ -73,7 +73,7 @@ pub(super) unsafe fn pack_day_table(
                 );
                 if !st.is_ok() {
                     // SAFETY: frees temporary buffer.
-                    unsafe { pfree(kp_si.data.cast::<c_void>()) };
+                    unsafe { pfree(kp_si.data) };
                     return st;
                 }
                 pm_entries.push(e);
@@ -116,11 +116,11 @@ pub(super) unsafe fn pack_day_table(
                 wst
             };
             // SAFETY: frees temporary key-pack buffer.
-            unsafe { pfree(kp_si.data.cast::<c_void>()) };
+            unsafe { pfree(kp_si.data) };
             return st;
         }
         // SAFETY: frees temporary key-pack buffer.
-        unsafe { pfree(kp_si.data.cast::<c_void>()) };
+        unsafe { pfree(kp_si.data) };
     }
     let mut i = 0u32;
     while i < dtr.n {
@@ -196,9 +196,9 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
         };
     }
     if !rr.from.is_null() {
-        let mut l2_year: *const c_void = ptr::null();
-        let mut dayblocks: *const c_void = ptr::null();
-        let mut excl: *const c_void = ptr::null();
+        let mut l2_year = ptr::null();
+        let mut dayblocks = ptr::null();
+        let mut excl = ptr::null();
         // SAFETY: queries sections from `rr.from`.
         unsafe {
             sift_f2a_meta_dayblock_emit_secs(

@@ -392,8 +392,7 @@ fn cover(
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_rb_alloc(f.cx, tag_bytes, false, false, &mut eb) }.cast::<u32>();
         if tbuf.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(bloom.cast()) };
+            unsafe { scope_free(bloom) };
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
         }
         if ntags > 0 {
@@ -424,8 +423,7 @@ fn cover(
 fn union_reset(f: &mut PartsFilter, blocks: u32, keep: &[Covered]) -> Result<usize, SiftError> {
     let bytes = (blocks as usize) * UNION_BLOCK_WORDS * 8;
     if !f.ubits.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(f.ubits.cast()) };
+        unsafe { scope_free(f.ubits) };
         f.ubits = ptr::null_mut();
     }
     f.count = 0;

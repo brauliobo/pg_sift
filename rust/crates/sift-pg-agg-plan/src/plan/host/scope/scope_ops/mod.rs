@@ -434,9 +434,9 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 hash_search,
                 ptr_ptr_ptr_int_ptr,
                 rels,
-                p2u((&rid as *const u32).cast()),
+                p2u((&raw const rid).cast()),
                 1,
-                p2u((&mut ex as *mut bool).cast())
+                p2u((&raw mut ex).cast())
             )?)
             .cast::<RelRead>();
             if ex {
@@ -456,7 +456,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     hash_search,
                     ptr_ptr_ptr_int_ptr,
                     names,
-                    p2u((&k as *const CteName).cast()),
+                    p2u((&raw const k).cast()),
                     1,
                     0
                 )?)
@@ -468,7 +468,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     hash_search,
                     ptr_ptr_ptr_int_ptr,
                     names,
-                    p2u((&nm as *const CteName).cast()),
+                    p2u((&raw const nm).cast()),
                     0,
                     0
                 )?)
@@ -485,7 +485,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             hash_search,
                             ptr_ptr_ptr_int_ptr,
                             ctes,
-                            p2u((&ck as *const CteKey).cast()),
+                            p2u((&raw const ck).cast()),
                             0,
                             0
                         )?)
@@ -522,7 +522,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 bci,
                 p2u((&tg as *const *mut c_void).cast()),
                 1,
-                p2u((&mut ex as *mut bool).cast())
+                p2u((&raw mut ex).cast())
             )?)
             .cast::<CteCopies>();
             if !ex {
@@ -569,11 +569,11 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::call!(
                     sift_agg_derive_of,
                     bool_ptr_ptr_bool_ptr_ptr,
-                    p2u((&rs as *const SiftAggResolver).cast()),
+                    p2u((&raw const rs).cast()),
                     p2u(a.p[2]),
                     u64::from(a.u[2] != 0),
                     p2u(a.p[1]),
-                    p2u((&mut rtype as *mut u32).cast())
+                    p2u((&raw mut rtype).cast())
                 )? != 0
                     && (xs == 0
                         || un
@@ -585,12 +585,12 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     sift_agg_pgexpr_derive_of,
                     bool_ptr_ptr_u32_ptr_bool_ptr_ptr_ptr,
                     rt_p,
-                    p2u((&rs as *const SiftAggResolver).cast()),
+                    p2u((&raw const rs).cast()),
                     read::relopt_relid(rl),
                     p2u(a.p[2]),
                     u64::from(a.u[2] != 0),
                     p2u(a.p[1]),
-                    p2u((&mut rtype as *mut u32).cast()),
+                    p2u((&raw mut rtype).cast()),
                     p2u(pgx)
                 )? != 0
             };

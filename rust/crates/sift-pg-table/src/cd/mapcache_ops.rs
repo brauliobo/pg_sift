@@ -98,13 +98,13 @@ fn advance_slot(
         last_settled: false,
         own: false,
     };
-    let mut out_gens: *mut CMapGenResult = ptr::null_mut();
+    let mut out_gens = ptr::null_mut();
     let mut out_ngens: c_int = 0;
     let mut skipped_bloom = 0u64;
     let mut cut = false;
     let mut settled_through = base_st;
     let mut own = false;
-    let mut stmt_map: *mut c_void = ptr::null_mut();
+    let mut stmt_map = ptr::null_mut();
     // SAFETY: runs watch read and collector merge directly in Rust.
     let advanced = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         mc_build_slot_rs(
@@ -146,7 +146,7 @@ fn advance_slot(
         // SAFETY: `out_gens` holds `out_ngens` results from host callback.
         let v = unsafe { core::slice::from_raw_parts(out_gens, out_ngens as usize) }.to_vec();
         // SAFETY: frees temporary PG array.
-        unsafe { crate::c_host::sift_host_free(out_gens.cast()) };
+        unsafe { crate::c_host::sift_host_free(out_gens) };
         v
     } else {
         Vec::new()
@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             && (want & s.skipped_bloom) == 0
             && slot_settled_for(s, &info, vis)
         {
-            let mut pm_ref: *mut c_void = ptr::null_mut();
+            let mut pm_ref = ptr::null_mut();
             // SAFETY: checks `ngranules` and takes map ref.
             if !unsafe { sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut pm_ref) } {
                 return Some(None);
@@ -442,7 +442,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             .get(&key)
             .is_some_and(|s| slot_hit(s, entry, &info, Some(&tail_info)))
     });
-    let mut result_map: *mut c_void = ptr::null_mut();
+    let mut result_map = ptr::null_mut();
     let mut advanced = true;
     if hit_now {
         let ok = MC.with(|c| {

@@ -1,6 +1,6 @@
 //! Atomic column-delta group folding.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use std::collections::BTreeMap;
@@ -304,7 +304,7 @@ unsafe fn ensure_elem_buf<T>(
     }
     if !old.is_null() {
         // SAFETY: `old` was allocated in `cx` by rowbuf/fold.
-        unsafe { sift_host_free(old.cast::<c_void>()) };
+        unsafe { sift_host_free(old) };
     }
     // SAFETY: caller guarantees `slot` is writable.
     unsafe { *slot = dst };
@@ -390,9 +390,8 @@ unsafe fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStora
 
     let xpay = if !rb.xpay.is_null() && !rb.xplen.is_null() {
         // SAFETY: `rb.xpay` has `rb.ncols` pointers.
-        let xp_arr = unsafe { *rb.xpay.add(c) };
         // SAFETY: `rb.xplen` has `rb.ncols` pointers.
-        let xl_arr = unsafe { *rb.xplen.add(c) };
+        let (xp_arr, xl_arr) = unsafe { (*rb.xpay.add(c), *rb.xplen.add(c)) };
         if !xp_arr.is_null() && !xl_arr.is_null() {
             // SAFETY: both arrays hold total entries and each non-null pointer spans its length.
             let ptrs = unsafe { slice::from_raw_parts(xp_arr, total) };
@@ -746,9 +745,8 @@ unsafe fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell:
         CellKind::Str => {
             if !rb.s.is_null() && !rb.slen.is_null() {
                 // SAFETY: `rb.s` and `rb.slen` have `rb.ncols` entries.
-                let sp = unsafe { *rb.s.add(leaf) };
                 // SAFETY: `rb.slen` has `rb.ncols` entries.
-                let lp = unsafe { *rb.slen.add(leaf) };
+                let (sp, lp) = unsafe { (*rb.s.add(leaf), *rb.slen.add(leaf)) };
                 if !sp.is_null() && !lp.is_null() {
                     match cell {
                         TypedCell::Bytes { val, .. } => {
@@ -794,9 +792,7 @@ unsafe fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell:
                 }
             }
             // SAFETY: `leaf < rb.ncols`.
-            let xp_col = unsafe { *rb.xpay.add(leaf) };
-            // SAFETY: `leaf < rb.ncols`.
-            let xl_col = unsafe { *rb.xplen.add(leaf) };
+            let (xp_col, xl_col) = unsafe { (*rb.xpay.add(leaf), *rb.xplen.add(leaf)) };
             if !xp_col.is_null() && !xl_col.is_null() {
                 // SAFETY: copies xpay bytes into `rb.cx`.
                 let cp = unsafe { copy_bytes_in_cx(rb.cx, xp, false) };
@@ -809,9 +805,7 @@ unsafe fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell:
         }
     } else if !rb.xpay.is_null() && !rb.xplen.is_null() {
         // SAFETY: `leaf < rb.ncols`.
-        let xp_col = unsafe { *rb.xpay.add(leaf) };
-        // SAFETY: `leaf < rb.ncols`.
-        let xl_col = unsafe { *rb.xplen.add(leaf) };
+        let (xp_col, xl_col) = unsafe { (*rb.xpay.add(leaf), *rb.xplen.add(leaf)) };
         if !xp_col.is_null() && !xl_col.is_null() {
             // SAFETY: `r < rb.n`.
             unsafe {
@@ -833,9 +827,8 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
         return;
     }
     // SAFETY: caller guarantees `rb` and `p` are valid.
-    let rb_ref = unsafe { &mut *rb };
     // SAFETY: caller guarantees `p` is valid.
-    let patch = unsafe { &*p };
+    let (rb_ref, patch) = unsafe { (&mut *rb, &*p) };
     if rb_ref.n <= 0 || rb_ref.ncols <= 0 || (patch.row_ordinal as i32) >= rb_ref.n {
         return;
     }

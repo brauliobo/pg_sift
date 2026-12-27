@@ -21,6 +21,14 @@ struct CAbiXlogTx {
     len: usize,
 }
 
+#[inline]
+pub unsafe fn sift_host_free<T>(ptr: *mut T) {
+    unsafe extern "C" {
+        fn sift_host_free(ptr: *mut c_void);
+    }
+    unsafe { sift_host_free(ptr.cast()) }
+}
+
 unsafe extern "C" {
     pub fn sift_host_interrupt_pending() -> bool;
     pub fn sift_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
@@ -39,7 +47,6 @@ unsafe extern "C" {
         new_bytes: usize,
         err: *mut SiftErrBuf,
     ) -> *mut c_void;
-    pub fn sift_host_free(ptr: *mut c_void);
     pub fn sift_host_mem_pressure(tracker: *mut HostMemTracker, exact: bool) -> u8;
     pub fn sift_host_mem_budget_bytes(budget_class: u8, npart: i32, nops: i32) -> usize;
     pub fn sift_host_pin_heap();

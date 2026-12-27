@@ -652,7 +652,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 );
             }
 
-            let d_bytes = (&mut d as *mut CPartDesc).cast::<u8>();
+            let d_bytes = (&raw mut d).cast::<u8>();
             *d_bytes.add(9) = (if !marks.is_null() {
                 SIFT_PART_EXT_KEY_MARKS
             } else {

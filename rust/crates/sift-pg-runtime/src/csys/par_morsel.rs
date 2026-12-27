@@ -708,9 +708,7 @@ pub unsafe extern "C" fn sift_rs_par_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller passes valid non-null pointers.
-    let cfg_ref = unsafe { &*cfg };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ops_val = unsafe { *ops };
+    let (cfg_ref, ops_val) = unsafe { (&*cfg, *ops) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *out_ok = true;
@@ -748,7 +746,7 @@ pub unsafe extern "C" fn sift_rs_par_run(
         };
         run.ring = Some(Box::new(MorselRing::new(slots)));
     } else {
-        let mut q_ptr: *mut CMorselQueue = ptr::null_mut();
+        let mut q_ptr = ptr::null_mut();
         // SAFETY: allocates aligned morsel queue in PG `CurrentMemoryContext` inside `SIFT_HOST_TRY`.
         try_status!(unsafe {
             sift_par_host_alloc_morsel_queue(sift_morsel_size(1), &mut q_ptr, err)

@@ -60,7 +60,7 @@ unsafe fn put_elems(
         nullmap: ptr::null(),
         kind: 0,
     };
-    let mut ep: *const u8 = ptr::null();
+    let mut ep = ptr::null();
     let mut elen = 0u32;
     let mut v = 0i64;
     // SAFETY: opens array image.
@@ -143,9 +143,13 @@ pub unsafe fn sift_f2_pull_image_elems(
     }
 
     // SAFETY: caller guarantees `img` holds `n as usize` readable elements when non-null.
-    let imgs = unsafe { sift_pg_base::guard::opt_slice(img, n as usize) };
     // SAFETY: caller guarantees `tag` holds `n as usize` readable elements when non-null.
-    let tags = unsafe { sift_pg_base::guard::opt_slice(tag, n as usize) };
+    let (imgs, tags) = unsafe {
+        (
+            sift_pg_base::guard::opt_slice(img, n as usize),
+            sift_pg_base::guard::opt_slice(tag, n as usize),
+        )
+    };
 
     let mut total = 0u32;
     for r in 0..n as usize {

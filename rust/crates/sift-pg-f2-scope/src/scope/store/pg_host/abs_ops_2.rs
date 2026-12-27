@@ -15,7 +15,6 @@ use crate::f2::cube::abi::{SiftScopeLeafAggC, SiftScopeShapeC};
 use crate::shared::CColPred;
 use crate::shared::CColView;
 use crate::shared::CTidHashHdr;
-use crate::shared::CTidHashHit;
 
 use super::super::cfg_structs::{CChunkRef, CF2Store, CGranuleView, CRowBuf};
 use super::super::map_cells::CSiftStrCell;
@@ -55,7 +54,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut rb_ptr: *mut CRowBuf = ptr::null_mut();
+    let mut rb_ptr = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_w5a_rowbuf_new((*p).store.cast(), &mut rb_ptr, err) });
     let rb = unsafe { &mut *rb_ptr.cast::<RowBufWritable>() };
     let store = unsafe { &*(*p).store.cast::<CF2Store>() };
@@ -190,9 +189,8 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
     let mut ht = Vec::<u64>::with_capacity(nmiss as usize + 16);
     let mut hg = Vec::<u32>::with_capacity(nmiss as usize + 16);
     let mut hdr: CTidHashHdr = unsafe { core::mem::zeroed() };
-    for i in 0..nmiss as usize {
-        let tid = unsafe { *miss.add(i) };
-        let mut hits: *mut CTidHashHit = ptr::null_mut();
+    for &tid in unsafe { sift_pg_base::guard::opt_slice(miss, nmiss as usize) } {
+        let mut hits = ptr::null_mut();
         let mut nh = 0i32;
         crate::try_status!(unsafe {
             host_try_copy(err, || {
@@ -211,7 +209,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
             hg.push(unsafe { (*hits.add(h)).granule_id });
         }
         if !hits.is_null() {
-            unsafe { sift_host_free(hits.cast()) };
+            unsafe { sift_host_free(hits) };
         }
     }
     unsafe { super::pg_alloc_pair_copy(&ht, &hg, ht_out, hg_out, n_out, err) }
@@ -371,7 +369,7 @@ pub(crate) unsafe fn sift_pg_granule_read_open(
     gv_out: *mut CGranuleView,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p4: *mut c_void = core::ptr::null_mut();
+    let mut a_p4 = core::ptr::null_mut();
     crate::try_status!(unsafe {
         super::pg_storage::sift_f2s_pg_part_read_granule_cols(
             rel.cast(),

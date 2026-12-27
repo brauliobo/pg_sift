@@ -148,7 +148,7 @@ pub(crate) fn drop_dead_groups_rs(
             if unf || dirty_nonscope {
                 let seg = crate::dml::stor_direct::cseg_open(
                     rel.cast(),
-                    (e as *const CSiftSegEntry).cast_mut().cast(),
+                    core::ptr::from_ref(e).cast_mut().cast(),
                     segcx,
                 )?;
                 let live = crate::dml::stor_direct::cseg_live_rows(seg);
@@ -195,7 +195,7 @@ fn with_cseg_in<T>(
 ) -> Result<T, SiftError> {
     let seg = crate::dml::stor_direct::cseg_open(
         rel.cast(),
-        (e as *const CSiftSegEntry).cast_mut().cast(),
+        core::ptr::from_ref(e).cast_mut().cast(),
         cx,
     )?;
     let r = f(seg);
@@ -263,7 +263,7 @@ pub(crate) fn freeze_groups_rs(
         let fin_res = (|| -> Result<bool, SiftError> {
             let seg = crate::dml::stor_direct::cseg_open(
                 rel.cast(),
-                (e as *const CSiftSegEntry).cast_mut().cast(),
+                core::ptr::from_ref(e).cast_mut().cast(),
                 cx,
             )?;
             let step = (|| -> Result<bool, SiftError> {
@@ -370,7 +370,7 @@ pub(crate) fn aborted_runs_rs(
             ) {
                 let seg = crate::dml::stor_direct::cseg_open(
                     rel.cast(),
-                    (e as *const CSiftSegEntry).cast_mut().cast(),
+                    core::ptr::from_ref(e).cast_mut().cast(),
                     cx,
                 )?;
                 let nsb: u32 = unsafe { rd_at(seg, col_off::SEG_NSB) };
@@ -489,7 +489,7 @@ pub(crate) fn group_live_rows_rs(
                 let step = (|| -> Result<(), SiftError> {
                     let seg = crate::dml::stor_direct::cseg_open(
                         rel.cast(),
-                        (e as *const CSiftSegEntry).cast_mut().cast(),
+                        core::ptr::from_ref(e).cast_mut().cast(),
                         cx,
                     )?;
                     let inner = (|| -> Result<(), SiftError> {
@@ -538,7 +538,7 @@ pub(crate) fn group_live_rows_rs(
             } else {
                 let seg = crate::dml::stor_direct::cseg_open(
                     rel.cast(),
-                    (e as *const CSiftSegEntry).cast_mut().cast(),
+                    core::ptr::from_ref(e).cast_mut().cast(),
                     segcx,
                 )?;
                 let lr = crate::dml::stor_direct::cseg_live_rows(seg);

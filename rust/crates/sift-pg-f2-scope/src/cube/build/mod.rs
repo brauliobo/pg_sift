@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
     } else {
         SIFT_SCOPE_BUILD_MEM_DEF as u64
     };
-    let mut b: *mut c_void = ptr::null_mut();
+    let mut b = ptr::null_mut();
     // SAFETY: allocates `SiftScopeBuild` and its PG contexts/tracker.
     crate::try_status!(unsafe { sift_f2a_bld_alloc_build(spec.cast(), pm, budget, &mut b, err) });
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -388,7 +388,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
         (v, sp, &*old)
     };
     let mut flat = *oldr;
-    let mut owned: *mut c_char = ptr::null_mut();
+    let mut owned = ptr::null_mut();
     let mut src: *const SiftScopeMetaC = old;
     if oldr.dict.p.is_null() && oldr.dict.len <= SIFT_SCOPE_POOL_INLINE {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -407,9 +407,9 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
     let mut status;
     let mut code = 0u32;
     loop {
-        let mut str_owned: *mut c_char = ptr::null_mut();
+        let mut str_owned = ptr::null_mut();
         let mut len = 0u32;
-        let mut sptr: *const c_char = ptr::null();
+        let mut sptr = ptr::null();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         status = unsafe {
             sift_rs_f2a_scope_dict_get(
@@ -430,8 +430,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let got = unsafe { sift_sdict_intern(v.dict, sptr, len) };
         if !str_owned.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { pfree(str_owned.cast::<c_void>()) };
+            unsafe { pfree(str_owned) };
         }
         if got != code {
             status = set_err(
@@ -444,8 +443,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
         code += 1;
     }
     if !owned.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
     }
     if status.is_ok() && sp.append_dict_n > 0 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -550,8 +548,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_note(
                 }
                 kr.nmembers = w as u32;
                 if kr.nmembers > (L1_MEMBERS_CAP * 3) / 4 {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { pfree(kr.members.cast::<c_void>()) };
+                    unsafe { pfree(kr.members) };
                     kr.members = ptr::null_mut();
                     kr.nmembers = 0;
                     kr.capmembers = 0;
@@ -605,7 +602,7 @@ pub(super) unsafe fn sbld_prepare_key(
 ) -> Result<*mut KeyAccC, SiftStatus> {
     // SAFETY: cuts if full, ensures key acc, and switches partition if needed.
     crate::check_status(unsafe { sift_rs_f2a_sbld_cut_if_full(b, err) })?;
-    let mut k: *mut KeyAccC = ptr::null_mut();
+    let mut k = ptr::null_mut();
     // SAFETY: resolves or creates `KeyAccC` for `ord`.
     crate::check_status(unsafe { sift_rs_f2a_sbld_key_acc(b, ord, &mut k, err) })?;
     // SAFETY: switches partition on `k` if needed.

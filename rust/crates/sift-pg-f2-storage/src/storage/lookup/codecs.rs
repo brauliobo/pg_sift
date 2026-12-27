@@ -251,9 +251,8 @@ unsafe fn raw_dict_intern(
     code_out: &mut u32,
 ) -> bool {
     // SAFETY: `rc` and `rc.dict[i]` are live; `p` covers `len` readable bytes.
-    let dict = unsafe { &mut *(*rc).dict[i] };
     // SAFETY: `p` covers `len` readable bytes when `len > 0`.
-    let bytes = unsafe { opt_slice(p.cast::<u8>(), len as usize) };
+    let (dict, bytes) = unsafe { (&mut *(*rc).dict[i], opt_slice(p.cast::<u8>(), len as usize)) };
     match dict.intern(bytes) {
         Some(c) => {
             *code_out = c;
@@ -501,7 +500,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
                 *dicts.add(rleaf)
             };
             for e in 0..n {
-                let mut p: *const c_char = ptr::null();
+                let mut p = ptr::null();
                 let mut plen: u32 = 0;
                 if !sift_lookup_elem_str(cols.add(rleaf), rdict, e, &mut p, &mut plen) {
                     null_arr.add(e as usize).write(true);
@@ -784,14 +783,14 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
             rank.as_mut_ptr(),
             nrank.as_ptr(),
         );
-        let mut pa_ptr: *mut c_void = ptr::null_mut();
+        let mut pa_ptr = ptr::null_mut();
         let mut pa_len: u64 = 0;
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr)
         });
         for r in rank {
             if !r.is_null() {
-                sift_host_free(r.cast());
+                sift_host_free(r);
             }
         }
         let mut sec_ptr: *mut u8 = ptr::null_mut();
@@ -819,7 +818,7 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
         }
         for d in dwire {
             if !d.is_null() {
-                sift_host_free(d.cast());
+                sift_host_free(d);
             }
         }
         sec_ptr.cast()
@@ -903,7 +902,7 @@ pub unsafe fn sift_lookup_raw_open(
             pg_memctx_switch(old);
             return ptr::null_mut();
         }
-        let mut preagg_out: *mut CPreaggPart = ptr::null_mut();
+        let mut preagg_out = ptr::null_mut();
         let pa_off = u64::from((*rcp).hdr.preagg_off);
         let pa_len = u64::from((*rcp).hdr.preagg_len);
         let n_raw = c_int::from((*rcp).hdr.n_raw);

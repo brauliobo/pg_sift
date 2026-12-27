@@ -249,7 +249,7 @@ pub(crate) fn slab_drain_pool_inner(c: &CFsmCtx) -> Result<(), SiftError> {
 }
 
 pub(crate) fn grow_meta_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
-    unsafe { sift_rs_fsm_grow_meta((c as *mut CFsmCtx).cast()) }
+    unsafe { sift_rs_fsm_grow_meta(core::ptr::from_mut(c).cast()) }
 }
 
 pub(crate) fn slab_meta_take_inner(c: &CFsmCtx) -> Result<u32, SiftError> {
@@ -383,6 +383,6 @@ pub(crate) fn free_meta_batch_inner(
 
 pub(crate) fn alloc_meta_page_inner(c: &mut CFsmCtx, grew: &mut bool) -> Result<u32, SiftError> {
     let mut blk = INVALID_BLOCK_NUMBER;
-    unsafe { sift_rs_fsm_alloc_meta_page((c as *mut CFsmCtx).cast(), &mut blk, grew) }?;
+    unsafe { sift_rs_fsm_alloc_meta_page(core::ptr::from_mut(c).cast(), &mut blk, grew) }?;
     Ok(blk)
 }

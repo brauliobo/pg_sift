@@ -152,7 +152,7 @@ unsafe fn spool_write_vec(spool: *mut c_void, bytes: Vec<u8>) {
     // SAFETY: zero live Rust `Drop` locals; `sift_spool_write` may raise via PG.
     unsafe {
         sift_spool_write(spool, tmp.cast(), len);
-        host_free_ptr(tmp.cast());
+        host_free_ptr(tmp);
     }
 }
 
@@ -396,11 +396,15 @@ unsafe fn deps_writer_add_impl(
         // SAFETY: `rs`, `gd`, `fks`, `maps`, `refs_data`, and `src_pool_*` are valid per contract.
         let (eng, gdc) = unsafe { (&mut *rs, &*gd) };
         // SAFETY: slice lengths match `gdc.n_fks`, `gdc.n_maps`, `refs_len`.
-        let fks_sl = unsafe { opt_slice(fks, gdc.n_fks as usize) };
         // SAFETY: `maps` covers `gdc.n_maps` entries.
-        let maps_sl = unsafe { opt_slice(maps, gdc.n_maps as usize) };
         // SAFETY: `refs_data` covers `refs_len` bytes.
-        let refs_sl = unsafe { opt_slice(refs_data.cast::<u8>(), refs_len as usize) };
+        let (fks_sl, maps_sl, refs_sl) = unsafe {
+            (
+                opt_slice(fks, gdc.n_fks as usize),
+                opt_slice(maps, gdc.n_maps as usize),
+                opt_slice(refs_data.cast::<u8>(), refs_len as usize),
+            )
+        };
         // SAFETY: source pool pointers match `src_pool_nstrings`.
         let src_pool =
             unsafe { read_src_pool(src_pooled, src_pool_nstrings, src_pool_offs, src_pool_bytes) };
@@ -525,9 +529,13 @@ pub unsafe fn sift_deps_writer_copy_slot(
             let sp_len = unsafe { sift_spool_len(spool) };
             let app = {
                 // SAFETY: `rs`, `sr.deps_v2_data`, and source pool are valid.
-                let eng = unsafe { &mut *rs };
                 // SAFETY: `deps_v2_data` covers `deps_v2_len` bytes.
-                let data_sl = unsafe { opt_slice(sr.deps_v2_data, sr.deps_v2_len as usize) };
+                let (eng, data_sl) = unsafe {
+                    (
+                        &mut *rs,
+                        opt_slice(sr.deps_v2_data, sr.deps_v2_len as usize),
+                    )
+                };
                 // SAFETY: source pool pointers match `deps_pool_nstrings`.
                 let src_pool = unsafe {
                     read_src_pool(
@@ -584,9 +592,8 @@ pub unsafe fn sift_deps_writer_copy_slot(
             let sp_len = unsafe { sift_spool_len(spool) };
             let app = {
                 // SAFETY: `rs` and `base[..span.len]` are valid.
-                let eng = unsafe { &mut *rs };
                 // SAFETY: `base` covers `span.len` bytes.
-                let span_sl = unsafe { opt_slice(base, span.len as usize) };
+                let (eng, span_sl) = unsafe { (&mut *rs, opt_slice(base, span.len as usize)) };
                 let app = eng.copy_v1_slot(dst_g, sp_len, span_sl, src_n_out, !rdep.is_null());
                 visit_varint_puts(eng);
                 app
@@ -666,10 +673,10 @@ pub unsafe fn sift_deps_writer_copy_slot(
             (*rs).mark_candidate(dst_g);
         }
         if !gbuf.fks.is_null() {
-            sift_host_free(gbuf.fks.cast());
+            sift_host_free(gbuf.fks);
         }
         if !gbuf.maps.is_null() {
-            sift_host_free(gbuf.maps.cast());
+            sift_host_free(gbuf.maps);
         }
     }
     true

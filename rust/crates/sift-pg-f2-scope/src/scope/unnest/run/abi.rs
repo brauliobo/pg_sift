@@ -786,7 +786,7 @@ pub unsafe fn pg_rel_meta_query(
     open_store: bool,
     err: *mut SiftErrBuf,
 ) -> Result<(*const c_void, *mut c_void, bool, c_int), SiftStatus> {
-    let mut td: *mut c_void = core::ptr::null_mut();
+    let mut td = core::ptr::null_mut();
     let mut hdrless = false;
     let mut natts = 0i32;
     crate::check_status(unsafe {

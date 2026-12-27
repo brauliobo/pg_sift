@@ -89,7 +89,7 @@ unsafe fn put_ring_as(
             };
             if !st.is_ok() {
                 // SAFETY: frees temp StringInfo.
-                unsafe { pfree(si.data.cast::<c_void>()) };
+                unsafe { pfree(si.data) };
                 return st;
             }
         } else {
@@ -107,7 +107,7 @@ unsafe fn put_ring_as(
             };
             if !st.is_ok() {
                 // SAFETY: frees temp StringInfo.
-                unsafe { pfree(si.data.cast::<c_void>()) };
+                unsafe { pfree(si.data) };
                 return st;
             }
         }
@@ -135,7 +135,7 @@ unsafe fn put_ring_as(
         };
         if !st.is_ok() {
             // SAFETY: frees temp StringInfo.
-            unsafe { pfree(si.data.cast::<c_void>()) };
+            unsafe { pfree(si.data) };
             return st;
         }
         if si.len > 0 {
@@ -146,7 +146,7 @@ unsafe fn put_ring_as(
         }
     }
     // SAFETY: frees temp StringInfo.
-    unsafe { pfree(si.data.cast::<c_void>()) };
+    unsafe { pfree(si.data) };
     SiftStatus::Ok
 }
 
@@ -331,8 +331,8 @@ unsafe fn unpack_block(
             victim = s;
         }
     }
-    let mut owned: *mut c_char = ptr::null_mut();
-    let mut packed: *const c_char = ptr::null();
+    let mut owned = ptr::null_mut();
+    let mut packed = ptr::null();
     // SAFETY: `i < b.count`.
     let stored_off = unsafe { (*b.fences.add(i as usize)).stored_off };
     // SAFETY: views compressed block bytes.
@@ -350,7 +350,7 @@ unsafe fn unpack_block(
     if !st.is_ok() {
         if !owned.is_null() {
             // SAFETY: frees view buffer.
-            unsafe { pfree(owned.cast::<c_void>()) };
+            unsafe { pfree(owned) };
         }
         return Err(st);
     }
@@ -361,13 +361,17 @@ unsafe fn unpack_block(
         b.cache[victim].cap = raw as usize;
     }
     // SAFETY: `packed` spans `stored` bytes and `victim.raw` spans `raw` bytes.
-    let src = unsafe { slice::from_raw_parts(packed.cast::<u8>(), stored as usize) };
     // SAFETY: `victim.raw` has capacity `raw`.
-    let dst = unsafe { slice::from_raw_parts_mut(b.cache[victim].raw, raw as usize) };
+    let (src, dst) = unsafe {
+        (
+            slice::from_raw_parts(packed.cast::<u8>(), stored as usize),
+            slice::from_raw_parts_mut(b.cache[victim].raw, raw as usize),
+        )
+    };
     let ok = lz4_decompress_exact(src, dst);
     if !owned.is_null() {
         // SAFETY: frees view buffer.
-        unsafe { pfree(owned.cast::<c_void>()) };
+        unsafe { pfree(owned) };
     }
     if !ok {
         return Err(set_err(

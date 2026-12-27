@@ -215,8 +215,7 @@ pub(super) unsafe fn cmp_clause(
     if ni.0 != TAG_OP_EXPR || unsafe { list_len(ni.3) } != 2 {
         return Ok(0);
     }
-    let a0 = unsafe { list_nth_ptr(ni.3, 0) };
-    let a1 = unsafe { list_nth_ptr(ni.3, 1) };
+    let (a0, a1) = unsafe { (list_nth_ptr(ni.3, 0), list_nth_ptr(ni.3, 1)) };
     let i0 = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
     let i1 = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
     let swap = i0.0 == TAG_CONST;
@@ -252,8 +251,7 @@ pub(super) unsafe fn pin_values(
     if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }
-    let a0 = unsafe { list_nth_ptr(ni.3, 0) };
-    let a1 = unsafe { list_nth_ptr(ni.3, 1) };
+    let (a0, a1) = unsafe { (list_nth_ptr(ni.3, 0), list_nth_ptr(ni.3, 1)) };
     let vi = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
     let ci = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
     if !ni.4
@@ -295,7 +293,7 @@ pub(super) unsafe fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftEr
     if leaf < 0 {
         return Ok(false);
     }
-    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap.cast());
+    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap);
     unsafe { rtd.try_call()? };
     p.ucol.push(UCol {
         att,
@@ -333,8 +331,7 @@ pub(super) unsafe fn walk_shape_init(
             return Ok(None);
         }
     }
-    let mut rlay =
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index.cast(), b0: false);
+    let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index, b0: false);
     unsafe { rlay.try_call()? };
     let lay = rlay.p3.cast::<SiftSrcLayoutC>();
     let lp = unsafe { sift_f1_att_leaf(lay, lead.attno) };
@@ -460,8 +457,7 @@ unsafe extern "C" fn gw_fetch_exact(
 ) -> SiftStatus {
     status_from_res(
         (|| -> Result<(), SiftError> {
-            let p = unsafe { &mut *hp.cast::<WalkHost>() };
-            let t = unsafe { &*entry };
+            let (p, t) = unsafe { (&mut *hp.cast::<WalkHost>(), &*entry) };
             let found = unsafe { p.fetch_entry(t, p.xslot)? };
             unsafe { *fetched = found };
             if !found {

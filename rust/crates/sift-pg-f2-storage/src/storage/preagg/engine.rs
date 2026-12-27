@@ -105,9 +105,12 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
     }
     if !is_byte_dir(p.wire_layout) {
         // SAFETY: `r.dir` holds `p.hdr.ngranules + 1` entries.
-        let ncells = unsafe { *r.dir.add((g + 1) as usize) - *r.dir.add(g as usize) };
-        // SAFETY: `spec` is valid.
-        let cell_work = unsafe { spec.byte_add(OFF_RSPEC_CELL_WORK).cast::<f64>().read() };
+        let (ncells, cell_work) = unsafe {
+            (
+                *r.dir.add((g + 1) as usize) - *r.dir.add(g as usize),
+                spec.byte_add(OFF_RSPEC_CELL_WORK).cast::<f64>().read(),
+            )
+        };
         let work = (ncells as f64) * cell_work;
         if ncells >= 64 && work >= max_work {
             // SAFETY: `spec` is valid.

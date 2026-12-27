@@ -658,8 +658,8 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
 ) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let mut outer_spec: *mut c_void = ptr::null_mut();
-        let mut outer_aggs: *mut c_void = ptr::null_mut();
+        let mut outer_spec = ptr::null_mut();
+        let mut outer_aggs = ptr::null_mut();
         crate::try_status!(sift_r3_tf_alloc_outer_spec(
             spec,
             cx,
@@ -698,7 +698,7 @@ pub unsafe fn sift_rs_two_fold_arm(
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         loop {
-            let mut cell: *mut c_void = ptr::null_mut();
+            let mut cell = ptr::null_mut();
             crate::try_status!(sift_r3_tf_exec_arm_next(arm, &mut cell, err));
             if cell.is_null() {
                 return SiftStatus::Ok;
@@ -708,7 +708,7 @@ pub unsafe fn sift_rs_two_fold_arm(
             } else {
                 crate::try_status!(sift_r3_tf_hash_probe(hash, cell, err));
                 loop {
-                    let mut spine: *mut c_void = ptr::null_mut();
+                    let mut spine = ptr::null_mut();
                     crate::try_status!(sift_r3_tf_hash_next(hash, &mut spine, err));
                     if spine.is_null() {
                         break;

@@ -221,9 +221,8 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `scan` and `plan` are valid.
-    let s = unsafe { &*(scan as *const F1ParScanC) };
     // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    let pl = unsafe { &*plan };
+    let (s, pl) = unsafe { (&*(scan as *const F1ParScanC), &*plan) };
     // SAFETY: static reader pointer.
     let rd = unsafe {
         if s.index.is_null() {

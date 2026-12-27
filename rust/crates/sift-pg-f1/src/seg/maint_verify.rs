@@ -328,8 +328,8 @@ unsafe fn verify_unit(
     if fmt >= SIFT_COL_FORMAT_EXCEPT {
         let mut xlen = 0u32;
         let mut xelen = 0u32;
-        let mut xcube: *const u8 = ptr::null();
-        let mut xecube: *const u8 = ptr::null();
+        let mut xcube = ptr::null();
+        let mut xecube = ptr::null();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_xcube`.
         unsafe { sift_rs_cseg_xcube(seg, u, &mut xlen, &mut xcube) }?;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_xecube`.

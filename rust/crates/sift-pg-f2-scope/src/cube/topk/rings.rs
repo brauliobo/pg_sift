@@ -228,7 +228,7 @@ unsafe fn scan_granule_strides<C>(
     mut want_stride: impl FnMut(&C, &SiftTimeStrideC) -> bool,
     mut on_row: impl FnMut(&mut C, SiftScopeNewestC),
 ) -> SiftStatus {
-    let mut st_ptr: *const SiftTimeStrideC = ptr::null();
+    let mut st_ptr = ptr::null();
     let mut nst = 0u32;
     // SAFETY: reads time strides.
     crate::try_status!(unsafe {
@@ -687,9 +687,7 @@ pub(crate) unsafe fn sift_scope_rings_pick(
     // SAFETY: reads `member_leaf` and `time_leaf` from `spec`.
     unsafe { sift_f2a_spec_rings_info(spec.cast(), &mut member_leaf, &mut time_leaf) };
     let mut ok: Vec<SiftScopeRingCandC> = Vec::with_capacity(ncand as usize);
-    for i in 0..ncand {
-        // SAFETY: `i < ncand`.
-        let c = unsafe { *cand.add(i as usize) };
+    for &c in unsafe { sift_pg_base::guard::opt_slice(cand, ncand.max(0) as usize) } {
         if c.leaf >= 0
             && c.leaf != member_leaf
             && c.leaf != time_leaf

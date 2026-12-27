@@ -14,7 +14,7 @@ pub(super) unsafe fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, Sif
         if cur.streaming {
             cursor_read_spill(
                 cur,
-                (&mut hdr as *mut CStageChunkHdr).cast(),
+                (&raw mut hdr).cast(),
                 core::mem::size_of::<CStageChunkHdr>(),
             )?;
             if hdr.nrows == 0 {
@@ -65,7 +65,7 @@ pub(super) unsafe fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, Sif
                 return Err(corrupt_err("sift: staged build chunk decompression failed"));
             }
             if !cur.streaming && cur.chunk_idx >= cur.nchunks && !cur.comp_buf.is_null() {
-                scope_free(cur.comp_buf.cast());
+                scope_free(cur.comp_buf);
                 cur.comp_buf = ptr::null_mut();
                 cur.comp_cap = 0;
             }
@@ -82,9 +82,7 @@ pub(super) unsafe fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, Sif
         if need_scratch > cur.scratch_cap {
             let new_cap = need_scratch.max(cur.scratch_cap.saturating_mul(2));
             let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(sift_r3_st_chunk_cx(
-                (cur as *const CStageSliceCursor).cast(),
-            ));
+            sift_r3_mcxt_switch(sift_r3_st_chunk_cx(core::ptr::from_ref(cur).cast()));
             let res = if !cur.scratch_buf.is_null() {
                 let mut eb = SiftErrBuf::zeroed();
                 let q = sift_r3_rb_repalloc_huge(cur.scratch_buf.cast(), new_cap, &mut eb);
@@ -182,7 +180,7 @@ pub(super) unsafe fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, Sif
         }
         cur.keys = keys;
 
-        read_bytes(&mut p, end, (&mut cur.ndels as *mut u32).cast(), 4)?;
+        read_bytes(&mut p, end, (&raw mut cur.ndels).cast(), 4)?;
         cur.del_at = 0;
         if cur.ndels > 0 {
             let dbytes = (cur.ndels as usize) * core::mem::size_of::<CSliceStageDel>();
@@ -238,7 +236,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
             if !mem_base.is_null() {
                 ptr::copy_nonoverlapping(
                     cur.mem_base.cast::<u8>(),
-                    (&mut shdr as *mut CStageSliceHdr).cast(),
+                    (&raw mut shdr).cast(),
                     core::mem::size_of::<CStageSliceHdr>(),
                 );
                 cur.mem_off = core::mem::size_of::<CStageSliceHdr>();
@@ -277,7 +275,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
                 }
                 cursor_read_spill(
                     cur,
-                    (&mut shdr as *mut CStageSliceHdr).cast(),
+                    (&raw mut shdr).cast(),
                     core::mem::size_of::<CStageSliceHdr>(),
                 )?;
                 if shdr.magic != STAGE_SLICE_MAGIC {
@@ -320,22 +318,22 @@ pub(crate) unsafe fn stage_cursor_close_impl(
             let mut eb = SiftErrBuf::zeroed();
             check_host(sift_r3_st_buffile_close_try(cur.spill_file, &mut eb), &eb)?;
         }
-        scope_free(cur.io_buf.cast());
-        scope_free(cur.comp_buf.cast());
-        scope_free(cur.raw_buf.cast());
+        scope_free(cur.io_buf);
+        scope_free(cur.comp_buf);
+        scope_free(cur.raw_buf);
         cursor_free_ovf(cur);
-        scope_free(cur.scratch_buf.cast());
+        scope_free(cur.scratch_buf);
         scope_free(cur.chunk_hdrs);
         if !ext.emit_elem_buf.is_null() {
             for c in 0..ext.emit_ncols as usize {
-                scope_free((*ext.emit_elem_buf.add(c)).cast());
+                scope_free(*ext.emit_elem_buf.add(c));
             }
-            scope_free(ext.emit_elem_buf.cast());
+            scope_free(ext.emit_elem_buf);
         }
-        scope_free(ext.emit_elem_cap.cast());
-        scope_free(ext.emit_elem.cast());
-        scope_free(ext.emit_cells.cast());
-        scope_free(cur_ptr.cast());
+        scope_free(ext.emit_elem_cap);
+        scope_free(ext.emit_elem);
+        scope_free(ext.emit_cells);
+        scope_free(cur_ptr);
         Ok(())
     }
 }

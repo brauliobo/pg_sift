@@ -101,7 +101,7 @@ pub unsafe fn bsort_alloc_in_cx(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
-    let mut out: *mut c_void = ptr::null_mut();
+    let mut out = ptr::null_mut();
     // SAFETY: `s.cx` is valid; C wrapper catches PG OOM inside `SIFT_HOST_TRY`.
     check_status(unsafe { sift_apc_bsort_alloc(s.cx, bytes, zero, &mut out, err) })?;
     // SAFETY: update peak bytes after allocation.
@@ -305,11 +305,11 @@ unsafe fn bsort_alloc_common(
     parallel_safe: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSiftBlockSort, SiftStatus> {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx = ptr::null_mut();
     let mut run_rows: u32 = u32::MAX;
     // SAFETY: creates PG memory context inside `SIFT_HOST_TRY`.
     check_status(unsafe { sift_apc_bsort_ctx_new(parent, &mut cx, &mut run_rows, err) })?;
-    let mut raw: *mut c_void = ptr::null_mut();
+    let mut raw = ptr::null_mut();
     // SAFETY: allocates zeroed `CSiftBlockSort` in `cx`.
     let st2 = unsafe { sift_apc_bsort_alloc(cx, size_of::<CSiftBlockSort>(), true, &mut raw, err) };
     if st2 != SiftStatus::Ok {
@@ -343,9 +343,13 @@ pub unsafe extern "C" fn sift_bsort_bytes_cmp(
     _arg: *mut c_void,
 ) -> c_int {
     // SAFETY: caller guarantees `a` holds `alen as usize` readable elements when non-null.
-    let sa = unsafe { crate::guard::opt_slice(a, alen as usize) };
     // SAFETY: caller guarantees `b` holds `blen as usize` readable elements when non-null.
-    let sb = unsafe { crate::guard::opt_slice(b, blen as usize) };
+    let (sa, sb) = unsafe {
+        (
+            crate::guard::opt_slice(a, alen as usize),
+            crate::guard::opt_slice(b, blen as usize),
+        )
+    };
     bsort_bytes_cmp_slices(sa, ak0, sb, bk0)
 }
 
@@ -495,7 +499,7 @@ pub unsafe fn sift_rs_bsort_put_slot(
     }
     let mut k0 = 0u64;
     let mut flags = 0u32;
-    let mut mt: *mut u8 = ptr::null_mut();
+    let mut mt = ptr::null_mut();
     let mut len = 0u32;
     // SAFETY: extracts `k0`/`flags` and copies MinimalTuple in `SIFT_HOST_TRY`.
     st_try!(unsafe {

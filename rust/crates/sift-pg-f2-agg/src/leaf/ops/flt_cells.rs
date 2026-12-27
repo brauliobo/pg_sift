@@ -401,8 +401,8 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
             if sampled >= 64 || failed {
                 break;
             }
-            let pl = unsafe { &*plan.partlists.add(p) };
-            let part_id = unsafe { (*plan.partitions.add(p)).part_id };
+            let (pl, part_id) =
+                unsafe { (&*plan.partlists.add(p), (*plan.partitions.add(p)).part_id) };
             for j in 0..pl.nparts as usize {
                 if sampled >= 64 || failed {
                     break;

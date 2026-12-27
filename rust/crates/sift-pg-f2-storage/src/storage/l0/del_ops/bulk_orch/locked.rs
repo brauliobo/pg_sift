@@ -352,7 +352,7 @@ pub(super) unsafe fn del_bulk_locked(
         }
         sift_r3_del_mem_used(mem);
         if !parts.is_null() {
-            sift_host_free(parts.cast());
+            sift_host_free(parts);
         }
     }
     Ok(resolved)

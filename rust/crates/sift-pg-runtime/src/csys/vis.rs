@@ -150,7 +150,7 @@ pub unsafe extern "C" fn sift_rs_vis_count(
     let mut mapblk = 0u32;
     while gw < nw {
         let mut buf = INVALID_BUFFER;
-        let mut raw_ptr: *const u8 = ptr::null();
+        let mut raw_ptr = ptr::null();
         let n = (VM_MAP_WORDS as u64).min(nw - gw) as usize;
         if mapblk < vm_nblocks {
             // SAFETY: reads VM page inside `SIFT_HOST_TRY`.
@@ -223,8 +223,8 @@ pub unsafe extern "C" fn sift_rs_vis_begin(
     // SAFETY: zeroes `SiftVis` before initializing fields.
     unsafe { ptr::write_bytes(v, 0, 1) };
     let mut use_vm = false;
-    let mut mcxt: *mut c_void = ptr::null_mut();
-    let mut fetch: *mut c_void = ptr::null_mut();
+    let mut mcxt = ptr::null_mut();
+    let mut fetch = ptr::null_mut();
     let mut heap_nblocks = 0u32;
     let mut vm_nblocks = 0u32;
     // SAFETY: initializes PG fetch handle, snapshot MVCC flag, and relation block counts inside `SIFT_HOST_TRY`.
@@ -305,7 +305,7 @@ fn vm_map_slice<'a>(
             v.vmbuf = INVALID_BUFFER;
         }
         let mut buf = INVALID_BUFFER;
-        let mut contents: *const u8 = ptr::null();
+        let mut contents = ptr::null();
         // SAFETY: pins requested VM page inside `SIFT_HOST_TRY`.
         status_ok(unsafe {
             sift_vis_host_read_vm_buf(v.heap, mapblk, &mut buf, &mut contents, err)
@@ -347,9 +347,13 @@ pub unsafe extern "C" fn sift_rs_vis_sb_mask(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides valid pointers.
-    let vis = unsafe { &mut *v };
     // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-    let out = unsafe { core::slice::from_raw_parts_mut(pagemask, SIFT_PAGEMASK_WORDS) };
+    let (vis, out) = unsafe {
+        (
+            &mut *v,
+            core::slice::from_raw_parts_mut(pagemask, SIFT_PAGEMASK_WORDS),
+        )
+    };
     if !vis.use_vm {
         out.fill(0);
         return SiftStatus::Ok;
@@ -613,7 +617,7 @@ pub unsafe extern "C" fn sift_rs_vis_stream_begin(
     vis.stream_offered = 0;
     vis.stream_consumed = 0;
     vis.stream_eof = false;
-    let mut stream: *mut c_void = ptr::null_mut();
+    let mut stream = ptr::null_mut();
     // SAFETY: starts PG `read_stream_begin_relation` inside `SIFT_HOST_TRY`.
     let st = unsafe { sift_vis_host_stream_begin(v, &mut stream, err) };
     if st == SiftStatus::Ok {
@@ -702,9 +706,13 @@ pub unsafe extern "C" fn sift_rs_vis_filter_page(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides valid pointers.
-    let vis = unsafe { &mut *v };
     // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-    let words = unsafe { core::slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS) };
+    let (vis, words) = unsafe {
+        (
+            &mut *v,
+            core::slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS),
+        )
+    };
     let mut buf = INVALID_BUFFER;
     if !vis.stream.is_null() {
         match stream_take(vis, err) {

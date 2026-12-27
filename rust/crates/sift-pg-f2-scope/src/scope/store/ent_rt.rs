@@ -143,7 +143,7 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
         } else {
             p.rel.cast()
         };
-        let mut out_pm: *mut SiftScopePairMapC = ptr::null_mut();
+        let mut out_pm = ptr::null_mut();
         unsafe {
             pg_rs_call(p.rel, |eb| {
                 let mut snap = p.snap;
@@ -394,8 +394,7 @@ pub(crate) unsafe fn decode_sel(
     r_ptr: *mut CScopeRowsFull,
 ) {
     Phase::DecodeSel.visit();
-    let p = unsafe { &*p_ptr };
-    let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
+    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
     let ph = unsafe { phys_cfg(p_ptr, s_ptr) };
     let part = unsafe { slot_part_open(p_ptr, s_ptr) };
     let ncols = unsafe { (*part.cast::<CSiftPart>()).hdr.ncols } as usize;
@@ -480,7 +479,7 @@ pub(crate) unsafe fn decode_sel(
         r.member_null = unsafe { *parts_field::<*const u8>(p_ptr, OFF_PARTS_MEM_NULLS) };
     }
     if excl_phys >= 0 {
-        let mut enl: *const u8 = ptr::null();
+        let mut enl = ptr::null();
         let _ = unsafe { col_ints(&gv.v, excl_phys, sel, &mut enl) };
         let mut ex: *mut u8 = ptr::null_mut();
         unsafe {

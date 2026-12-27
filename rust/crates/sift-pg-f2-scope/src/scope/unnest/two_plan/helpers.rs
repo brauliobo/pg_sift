@@ -494,8 +494,7 @@ pub(crate) unsafe fn two_cov_batch_view(
     out: &mut CTwoCovBatchView,
 ) {
     *out = CTwoCovBatchView::default();
-    let u = unsafe { &mut *u_raw };
-    let b = unsafe { &*b_raw };
+    let (u, b) = unsafe { (&mut *u_raw, &*b_raw) };
     if u.two_cov.is_null() || b.part.is_null() || u.cov_date_col < 0 {
         return;
     }
@@ -510,8 +509,7 @@ pub(crate) unsafe fn two_cov_batch_view(
     if e_p.is_null() {
         return;
     }
-    let e = unsafe { &*e_p };
-    let all_mask = unsafe { (*u.two_cov).all_arms_mask };
+    let (e, all_mask) = unsafe { (&*e_p, (*u.two_cov).all_arms_mask) };
     if e.whole_granule || e.nmonths == 0 {
         out.whole_skip = e.whole_granule && (e.arm_mask & all_mask) == all_mask;
         return;
@@ -653,8 +651,7 @@ pub(crate) unsafe fn two_par_eval_filters(
     n_out: &mut u16,
     nf_out: &mut u16,
 ) {
-    let plan = unsafe { &*plan_raw };
-    let bs = unsafe { &*bs_raw };
+    let (plan, bs) = unsafe { (&*plan_raw, &*bs_raw) };
     let spec = plan.base_spec();
     let fvec_off = (2 * spec.naggs) as usize;
     for j in 0..(spec.naggs.max(0) as usize) {

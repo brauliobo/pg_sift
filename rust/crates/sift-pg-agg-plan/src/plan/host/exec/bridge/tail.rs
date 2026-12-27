@@ -68,7 +68,7 @@ pub fn bind_marker(spec: *mut c_void, estate: *mut c_void, flags: i64) -> Result
         0,
         qcx,
         0,
-        p2u((&mut mm as *mut SiftScopeMembers).cast()),
+        p2u((&raw mut mm).cast()),
         p2u(fd_addr(m, FD_SIFTAGGMARKER_ROUTER)),
     )?;
     let g0 = crate::plan::host::snapshot::planner_settings();
@@ -115,8 +115,8 @@ pub fn bind_marker(spec: *mut c_void, estate: *mut c_void, flags: i64) -> Result
         invoke::void_ptr_ptr_ptr(
             u2p(fd_get(sc, FD_SIFTSCOPEOPS_ROUTER_COUNTS)),
             rtr,
-            p2u((&mut kp as *mut i64).cast()),
-            p2u((&mut tt as *mut i64).cast()),
+            p2u((&raw mut kp).cast()),
+            p2u((&raw mut tt).cast()),
         )?;
         fd_set(m, FD_SIFTAGGMARKER_UNITS_SKIPPED, (tt - kp) as u64);
     }
@@ -135,8 +135,7 @@ pub fn set_key_spans(
     fd_set(ar, FD_SIFTAGGFUSEARM_KEY_SET_N, count as u64);
     let sp = fd_addr(ar, FD_SIFTAGGFUSEARM_KEY_SET_SPAN).cast::<[i64; 2]>();
     for i in 0..count as usize {
-        let lo = unsafe { *lower.cast::<i64>().add(i) };
-        let hi = unsafe { *upper.cast::<i64>().add(i) };
+        let (lo, hi) = unsafe { (*lower.cast::<i64>().add(i), *upper.cast::<i64>().add(i)) };
         unsafe { *sp.add(i) = [lo, hi] };
     }
 

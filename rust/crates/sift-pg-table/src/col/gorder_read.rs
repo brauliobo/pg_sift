@@ -216,9 +216,8 @@ pub unsafe extern "C" fn sift_cgord_str_get(
         return false;
     }
     // SAFETY: caller guarantees `b` has `len` readable bytes and `st`/`out` are valid.
-    let bytes = unsafe { core::slice::from_raw_parts(b, len as usize) };
     // SAFETY: `st` is writable.
-    let sr = unsafe { &mut *st };
+    let (bytes, sr) = unsafe { (core::slice::from_raw_parts(b, len as usize), &mut *st) };
     if idx + 1 < sr.next {
         *sr = SiftCStrPosC::default();
     }
@@ -393,9 +392,8 @@ pub unsafe extern "C" fn sift_cgord_groups_check(
         return false;
     }
     // SAFETY: caller guarantees valid `h`, `st`, and `e[..n]`.
-    let hr = unsafe { &*h };
     // SAFETY: `st` is writable.
-    let sr = unsafe { &mut *st };
+    let (hr, sr) = unsafe { (&*h, &mut *st) };
     let gs = if n == 0 {
         &[][..]
     } else {

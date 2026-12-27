@@ -2,7 +2,6 @@
 //! - `src/col/f2/preagg/distinct.c`
 //! - `src/col/f2/preagg/distinct_read.c` (`sift_preagg_dist_values` throws via C trampoline)
 
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
@@ -157,7 +156,7 @@ pub(crate) unsafe fn dist_grow(a: &mut SiftPreaggDistinct) {
             let old_mult = dist_mult_ptr(a);
             let new_mult = vals.add(usize::from(cap)).cast::<u32>();
             ptr::copy_nonoverlapping(old_mult, new_mult, n);
-            host_free_ptr(a.vals.cast::<c_void>());
+            host_free_ptr(a.vals);
         }
     }
     a.vals = vals;
