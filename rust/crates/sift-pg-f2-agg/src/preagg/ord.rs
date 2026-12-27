@@ -14,8 +14,9 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_leaf::CF2Batch;
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, cbs_main, f2_cur_mcxt, f2_ext_err, f2_mcxt_switch, f2_op_err, f2_palloc_in,
-    rd_off, wr_off,
+    SiftF2AsPgReq, cbs_main, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_palloc_in, rd_off,
+    sift_f2as_bare_datum, sift_f2as_invariant, sift_f2as_jsonb_datum, sift_f2as_key_numeric,
+    sift_f2as_numeric_exception, sift_f2as_values_datum, wr_off,
 };
 use crate::leaf::trampolines::{
     sift_f2_scan_sink_maybe, sift_f2_scan_survey, sift_f2_store_bind_quals,
@@ -94,8 +95,8 @@ unsafe fn f2_num_exc_datum_err(
         return false;
     }
     let old = unsafe { f2_mcxt_switch(cx.cast()) };
-    let mut req = SiftF2AsPgReq::sub(1).i(1, r).p(0, cv.cast_mut().cast());
-    let st = unsafe { f2_ext_err(4, &mut req, err) };
+    let mut req = SiftF2AsPgReq::default().i(1, r).p(0, cv.cast_mut().cast());
+    let st = unsafe { sift_f2as_numeric_exception(&mut req, err) };
     let _ = unsafe { f2_mcxt_switch(old) };
     if st != SiftStatus::Ok {
         return false;
@@ -126,14 +127,14 @@ unsafe fn f2_index_datum_err(
     if v0_null {
         return unsafe { f2_num_exc_datum_err(def, head, r, cx, d, err) };
     }
-    let mut req = SiftF2AsPgReq::sub(0)
+    let mut req = SiftF2AsPgReq::default()
         .u(0, typid)
         .i(1, i32::from(typlen))
         .b(0, typbyval)
         .p(0, def.cast_mut().cast())
         .p(1, vals.as_mut_ptr().cast())
         .p(2, cx.cast());
-    if unsafe { f2_ext_err(4, &mut req, err) } != SiftStatus::Ok {
+    if unsafe { sift_f2as_values_datum(&mut req, err) } != SiftStatus::Ok {
         return false;
     }
     unsafe { *d = req.u64s[0] as usize };
@@ -162,10 +163,10 @@ unsafe fn f2_table_datum_err(
         let iv = unsafe { *c.i.add(ru) };
         if unsafe { (*def).r#type } == SIFT_COLT_NUMERIC {
             let old = unsafe { f2_mcxt_switch(cx.cast()) };
-            let mut req = SiftF2AsPgReq::sub(2)
+            let mut req = SiftF2AsPgReq::default()
                 .i(1, i32::from(unsafe { (*def).scale }))
                 .i64v(0, iv);
-            let st = unsafe { f2_ext_err(4, &mut req, err) };
+            let st = unsafe { sift_f2as_key_numeric(&mut req, err) };
             let _ = unsafe { f2_mcxt_switch(old) };
             if st != SiftStatus::Ok {
                 return false;
@@ -191,12 +192,12 @@ unsafe fn f2_table_datum_err(
             };
         }
     } else if bare && (c.tag.is_null() || unsafe { *c.tag.add(ru) } != SIFT_COLTAG_WIDE_BLOB) {
-        let mut req = SiftF2AsPgReq::sub(5)
+        let mut req = SiftF2AsPgReq::default()
             .u(0, typid)
             .p(0, unsafe { *c.s.add(ru) }.cast_mut().cast())
             .u(1, unsafe { *c.slen.add(ru) })
             .p(1, cx.cast());
-        if unsafe { f2_ext_err(4, &mut req, err) } != SiftStatus::Ok {
+        if unsafe { sift_f2as_bare_datum(&mut req, err) } != SiftStatus::Ok {
             return false;
         }
         unsafe { *d = req.u64s[0] as usize };
@@ -282,11 +283,11 @@ pub unsafe fn sift_f2as_pg_datum_one(
     let c = unsafe { &*cv };
     let ru = r as usize;
     if !unsafe { *c.isnull.add(ru) } {
-        let mut req = SiftF2AsPgReq::sub(6)
+        let mut req = SiftF2AsPgReq::default()
             .b(0, true)
             .p(0, cv.cast_mut().cast())
             .i(1, r);
-        if unsafe { f2_ext_err(4, &mut req, err) } != SiftStatus::Ok {
+        if unsafe { sift_f2as_jsonb_datum(&mut req, err) } != SiftStatus::Ok {
             return false;
         }
         unsafe { *d = req.u64s[0] as usize };
@@ -303,8 +304,8 @@ pub unsafe fn sift_f2as_pg_datum_one(
         }
         true
     } else if !c.tag.is_null() && unsafe { *c.tag.add(ru) } == SIFT_COLTAG_JNULL {
-        let mut req = SiftF2AsPgReq::sub(6).b(0, false);
-        if unsafe { f2_ext_err(4, &mut req, err) } != SiftStatus::Ok {
+        let mut req = SiftF2AsPgReq::default().b(0, false);
+        if unsafe { sift_f2as_jsonb_datum(&mut req, err) } != SiftStatus::Ok {
             return false;
         }
         unsafe { *d = req.u64s[0] as usize };
@@ -415,12 +416,12 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
         }
         let recheck: bool = unsafe { rd_off(q, 29) };
         if recheck {
-            let mut er = SiftF2AsPgReq::sub(2);
+            let mut er = SiftF2AsPgReq::default();
             er.p[0] = c"sift: hybrid scan of table with undecidable qual"
                 .as_ptr()
                 .cast_mut()
                 .cast();
-            unsafe { pg_rs_call(ptr::null_mut(), |eb| f2_ext_err(10, &mut er, eb)) };
+            unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_f2as_invariant(&mut er, eb)) };
             return;
         }
         let possible: bool = unsafe { rd_off(q, 28) };

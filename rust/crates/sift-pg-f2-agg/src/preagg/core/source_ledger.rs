@@ -227,7 +227,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             return false;
         }
         sr.binding = full;
-        let mut gr = crate::leaf::pg_req::SiftF2AsPgReq::sub(19)
+        let mut gr = crate::leaf::pg_req::SiftF2AsPgReq::default()
             .p(0, sr.index)
             .p(1, (ensure_ledger_cb as *const ()).cast_mut().cast())
             .p(2, stored.cast())
@@ -239,7 +239,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
                     .cast(),
             );
         let old_g = pg_mcxt_switch(sr.open_cx);
-        let gst = crate::leaf::pg_req::f2_ext_err(9, &mut gr, err);
+        let gst = crate::leaf::pg_req::sift_f2as_quarantine_guard(&mut gr, err);
         pg_mcxt_switch(old_g);
         if gst != sift_abi::SiftStatus::Ok || !gr.b[0] {
             sr.cursor = ptr::null_mut();

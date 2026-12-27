@@ -7,8 +7,9 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::common::{bms_next_member, pfree};
 use crate::leaf::pg_leaf::{CF2Batch, CSiftLazyGranule, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, cbs_ext, cbs_main, f2_cur_mcxt, f2_ext_err, f2_mcxt_switch, f2_op_err, f2_op1,
-    ptr_off_mut, rd_off, wr_off,
+    SiftF2AsPgReq, cbs_ext, cbs_main, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_op1, ptr_off_mut,
+    rd_off, sift_f2as_corrupt, sift_f2as_filter_action, sift_f2as_invariant, sift_f2as_invoke,
+    sift_f2as_raise_error, wr_off,
 };
 pub use crate::leaf::scan_planning::*;
 pub use crate::leaf::scan_setup::*;
@@ -197,7 +198,7 @@ pub unsafe fn sift_f2as_pg_err_raise(
     hint: *const c_char,
     err: *mut SiftErrBuf,
 ) {
-    let mut r = SiftF2AsPgReq::sub(kind).i(1, 1088);
+    let mut r = SiftF2AsPgReq::default().i(1, 1088);
     if kind == 0 {
         r.p[0] = msg.cast_mut().cast();
         r.p[1] = hint.cast_mut().cast();
@@ -208,7 +209,13 @@ pub unsafe fn sift_f2as_pg_err_raise(
     } else {
         r.p[0] = msg.cast_mut().cast();
     }
-    let _ = unsafe { f2_ext_err(10, &mut r, err) };
+    let _ = unsafe {
+        match kind {
+            0 => sift_f2as_raise_error(&mut r, err),
+            1 => sift_f2as_corrupt(&mut r, err),
+            _ => sift_f2as_invariant(&mut r, err),
+        }
+    };
 }
 pub unsafe fn sift_f2as_pg_stage_plan_init(
     rel: *mut c_void,
@@ -656,11 +663,11 @@ pub unsafe fn sift_f2as_pg_call_gran_sink(
     err: *mut SiftErrBuf,
 ) -> bool {
     let Some(f) = fn_ptr else { return false };
-    let mut r = SiftF2AsPgReq::sub(3)
+    let mut r = SiftF2AsPgReq::default()
         .p(0, (f as *const ()).cast_mut().cast())
         .p(1, arg)
         .p(2, offer.cast_mut().cast());
-    unsafe { f2_ext_err(10, &mut r, err) == SiftStatus::Ok && r.b[0] }
+    unsafe { sift_f2as_filter_action(&mut r, err) == SiftStatus::Ok && r.b[0] }
 }
 pub unsafe fn sift_f2as_pg_call_void_cb(
     fn_ptr: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -668,10 +675,10 @@ pub unsafe fn sift_f2as_pg_call_void_cb(
     err: *mut SiftErrBuf,
 ) {
     let Some(f) = fn_ptr else { return };
-    let mut r = SiftF2AsPgReq::sub(4)
+    let mut r = SiftF2AsPgReq::default()
         .p(0, (f as *const ()).cast_mut().cast())
         .p(1, arg);
-    let _ = unsafe { f2_ext_err(10, &mut r, err) };
+    let _ = unsafe { sift_f2as_invoke(&mut r, err) };
 }
 pub unsafe fn sift_f2as_pg_cache_stats_push(st: *mut c_void) -> *mut c_void {
     unsafe {

@@ -10,9 +10,10 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, f2_cur_mcxt, f2_ext_err, f2_ext1, f2_mcxt_create, f2_mcxt_switch, f2_op_err,
+    SiftF2AsPgReq, f2_cur_mcxt, f2_ext1, f2_mcxt_create, f2_mcxt_switch, f2_op_err,
     f2_palloc_aligned, f2_palloc_in, f2_rel_close, f2_rel_fields, f2_rel_open, ptr_off_mut, rd_off,
-    wr_off,
+    sift_f2as_filter_action, sift_f2as_index_info, sift_f2as_rel_info, sift_f2as_slot_action,
+    sift_f2as_slot_info, sift_f2as_snapshot, sift_f2as_sort_put, wr_off,
 };
 use crate::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
 use crate::two::core::spine::{two_preagg_find_month_leaf, two_preagg_joins_ok};
@@ -69,8 +70,8 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
     if stored.is_null() {
         return ptr::null();
     }
-    let mut snr = SiftF2AsPgReq::sub(2).p(0, snap);
-    if unsafe { f2_ext_err(2, &mut snr, err) } != SiftStatus::Ok || snr.b[1] || !snr.b[0] {
+    let mut snr = SiftF2AsPgReq::default().p(0, snap);
+    if unsafe { sift_f2as_snapshot(&mut snr, err) } != SiftStatus::Ok || snr.b[1] || !snr.b[0] {
         return ptr::null();
     }
     let nstored = unsafe { sift_r3_pg_list_len(stored) };
@@ -225,11 +226,11 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             wr_off(op, 56, snap);
             wr_off(op, 144, SIFT_GVIS_SETTLED);
         }
-        let mut fr = SiftF2AsPgReq::sub(3)
+        let mut fr = SiftF2AsPgReq::default()
             .p(0, fold_fn.cast_mut())
             .p(1, arg)
             .p(2, op);
-        if unsafe { f2_ext_err(10, &mut fr, err) } != SiftStatus::Ok {
+        if unsafe { sift_f2as_filter_action(&mut fr, err) } != SiftStatus::Ok {
             unsafe { sift_f2as_pg_mcxt_delete(scratch.cast(), err) };
             return ptr::null();
         }
@@ -282,16 +283,16 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut c_void) -> 
     let mut found = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut rr = SiftF2AsPgReq::sub(1).p(0, rel);
-            if f2_ext_err(6, &mut rr, eb) != SiftStatus::Ok {
+            let mut rr = SiftF2AsPgReq::default().p(0, rel);
+            if sift_f2as_rel_info(&mut rr, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
             let idxlist = rr.p[1];
             let n = sift_r3_pg_list_len(idxlist);
             for i in 0..n {
                 let ix = sift_r3_pg_list_nth(idxlist, i);
-                let mut ir = SiftF2AsPgReq::sub(2).p(0, ix);
-                if f2_ext_err(6, &mut ir, eb) != SiftStatus::Ok {
+                let mut ir = SiftF2AsPgReq::default().p(0, ix);
+                if sift_f2as_index_info(&mut ir, eb) != SiftStatus::Ok {
                     return crate::common::err_status(eb);
                 }
                 if ir.u32s[1] != am {
@@ -759,25 +760,25 @@ pub(crate) unsafe fn f2as_sort_put_key_rs(s: *mut c_void, key: u64) {
     let sort: *mut c_void = unsafe { rd_off(s, 2352) };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut r = SiftF2AsPgReq::sub(5).i(1, 0).p(0, put);
-            if f2_ext_err(0, &mut r, eb) != SiftStatus::Ok {
+            let mut r = SiftF2AsPgReq::default().i(1, 0).p(0, put);
+            if sift_f2as_slot_action(&mut r, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
-            let (_, sr) = f2_ext1(0, 10, put, eb);
+            let (_, sr) = f2_ext1(sift_f2as_slot_info, put, eb);
             let vals = sr.p[2].cast::<usize>();
             let nulls = sr.p[3].cast::<bool>();
             *vals = key as usize;
             *nulls = false;
             r.i32s[1] = 1; // ExecStoreVirtualTuple
-            if f2_ext_err(0, &mut r, eb) != SiftStatus::Ok {
+            if sift_f2as_slot_action(&mut r, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
-            let mut tr = SiftF2AsPgReq::sub(1).p(0, sort).p(1, put);
-            if f2_ext_err(1, &mut tr, eb) != SiftStatus::Ok {
+            let mut tr = SiftF2AsPgReq::default().p(0, sort).p(1, put);
+            if sift_f2as_sort_put(&mut tr, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
             r.i32s[1] = 0; // ExecClearTuple
-            f2_ext_err(0, &mut r, eb)
+            sift_f2as_slot_action(&mut r, eb)
         });
     }
 }

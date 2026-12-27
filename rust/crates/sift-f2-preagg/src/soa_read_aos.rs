@@ -65,11 +65,11 @@ impl DecodeScratch {
             flags: Vec::with_capacity(max_n),
             tmp: Vec::with_capacity(max_n),
             tmp2: Vec::with_capacity(max_n),
-            tmp3: Vec::with_capacity(max_n),
-            tmp4: Vec::with_capacity(max_n),
-            fcnt: Vec::with_capacity(max_n),
+            tmp3: Vec::new(),
+            tmp4: Vec::new(),
+            fcnt: Vec::new(),
             bm: Vec::with_capacity(max_n),
-            bm2: Vec::with_capacity(max_n),
+            bm2: Vec::new(),
             meas: Vec::with_capacity(max_n),
             float_sc: FloatDecodeScratch::default(),
         }
@@ -232,7 +232,6 @@ fn write_five_bins_checked(
     tot: u64,
 ) -> bool {
     if let Some(eb) = elide_b {
-        vals[eb] = 0;
         let sum = u64::from(vals[0])
             + u64::from(vals[1])
             + u64::from(vals[2])
@@ -268,28 +267,30 @@ pub(crate) fn decode_five_bins_flat(
     if let Some(eb) = elide_b {
         assert!(eb < SIFT_PAG_NBINS);
     }
-    bv.resize(SIFT_PAG_NBINS * np, 0);
-    for b in 0..SIFT_PAG_NBINS {
-        if elide_b == Some(b) {
-            continue;
-        }
-        if !get_sub_vec(sp, np, false, &mut bv[b * np..(b + 1) * np]) {
+    let len = (SIFT_PAG_NBINS - usize::from(elide_b.is_some())) * np;
+    if bv.len() < len {
+        bv.resize(len, 0);
+    }
+    for stream in bv[..len].chunks_exact_mut(np) {
+        if !get_sub_vec(sp, np, false, stream) {
             return false;
         }
     }
     assert!(aos_blk.len() == n * csize && csize >= bins_off + 20 && totals.len() >= n);
-    let (a, rest) = bv.split_at(np);
+    let (a, rest) = bv[..len].split_at(np);
     let (b, rest) = rest.split_at(np);
     let (c, rest) = rest.split_at(np);
     let (d, e) = rest.split_at(np);
     let mut bins = (0..np).map(|i| {
-        [
-            a[i] as u32,
-            b[i] as u32,
-            c[i] as u32,
-            d[i] as u32,
-            e[i] as u32,
-        ]
+        let (a, b, c, d) = (a[i] as u32, b[i] as u32, c[i] as u32, d[i] as u32);
+        match elide_b {
+            Some(0) => [0, a, b, c, d],
+            Some(1) => [a, 0, b, c, d],
+            Some(2) => [a, b, 0, c, d],
+            Some(3) => [a, b, c, 0, d],
+            Some(_) => [a, b, c, d, 0],
+            None => [a, b, c, d, e[i] as u32],
+        }
     });
     let cells = aos_blk.chunks_exact_mut(csize).zip(totals);
     if let Some(pres) = present
@@ -594,7 +595,6 @@ fn decode_block_aos(
         "invalid soa flags stream",
     )?;
 
-    aos_blk.fill(0);
     let csize = layout.cell_size;
     assert!(aos_blk.len() == n * csize && csize >= PreaggGroupHdr::WIRE_SIZE);
     let proj_meas_mask = spec.map_or(u16::MAX, |s| s.meas_mask);
@@ -615,40 +615,24 @@ fn decode_block_aos(
     let mut flags_or = 0u64;
     let rows_sl = &scratch.rows[..n];
     let flags_sl = &scratch.flags[..n];
-    if n_unproj_def == 0 && !layout.per_fact {
-        for (cell, (&rv, &fv)) in aos_blk
-            .chunks_exact_mut(csize)
-            .zip(rows_sl.iter().zip(flags_sl.iter()))
-        {
-            put_u64_le(cell, 0, rv);
-            flags_or |= fv;
-            if fv != 0 {
-                put_u16_le(cell, 8, (fv & 0xFFFF) as u16);
-                cell[10] = ((fv >> 16) & 0xFF) as u8;
-            }
+    for (cell, (&rv, &fv)) in aos_blk
+        .chunks_exact_mut(csize)
+        .zip(rows_sl.iter().zip(flags_sl))
+    {
+        put_u64_le(cell, 0, rv);
+        put_u64_le(cell, 8, fv & 0x00ff_ffff);
+        cell[16..].fill(0);
+        flags_or |= fv;
+        for &(off, df) in &unproj_default_flags[..n_unproj_def] {
+            put_u32_le(cell, off, df);
         }
-    } else {
-        for (cell, (&rv, &fv)) in aos_blk
-            .chunks_exact_mut(csize)
-            .zip(rows_sl.iter().zip(flags_sl.iter()))
-        {
-            put_u64_le(cell, 0, rv);
-            flags_or |= fv;
-            if fv != 0 {
-                put_u16_le(cell, 8, (fv & 0xFFFF) as u16);
-                cell[10] = ((fv >> 16) & 0xFF) as u8;
-            }
-            for &(off, df) in &unproj_default_flags[..n_unproj_def] {
-                put_u32_le(cell, off, df);
-            }
-            if layout.per_fact {
-                for m in 0..layout.nmeas {
-                    put_u32_le(
-                        cell,
-                        layout.fact_meas_off + m * PreaggMeasure::WIRE_SIZE + 8,
-                        SIFT_PM_IS_FLOAT,
-                    );
-                }
+        if layout.per_fact {
+            for m in 0..layout.nmeas {
+                put_u32_le(
+                    cell,
+                    layout.fact_meas_off + m * PreaggMeasure::WIRE_SIZE + 8,
+                    SIFT_PM_IS_FLOAT,
+                );
             }
         }
     }

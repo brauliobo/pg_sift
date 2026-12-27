@@ -5,8 +5,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_leaf::{CF2Batch, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, cbs_main, cbs_main2, f2_cur_mcxt, f2_ext_err, f2_op_err, f2_rel_close,
-    f2_rel_fields, ptr_off_mut, rd_off, wr_off,
+    SiftF2AsPgReq, cbs_main, cbs_main2, f2_cur_mcxt, f2_op_err, f2_rel_close, f2_rel_fields,
+    ptr_off_mut, rd_off, sift_f2as_consume, sift_f2as_filter_action, sift_f2as_recheck,
+    sift_f2as_slot_attr, sift_f2as_stat_add, wr_off,
 };
 use crate::preagg::filter::zone::sift_agg_filter_pred_zone_leaf;
 use crate::scan::fetch_part::sift_f2_scan_set_bound;
@@ -69,8 +70,8 @@ pub unsafe fn sift_f2as_pg_rel_close_pair(
     err: *mut SiftErrBuf,
 ) {
     if dirty_rows > 0 {
-        let mut sr = SiftF2AsPgReq::sub(6).i(1, 11).i64v(0, dirty_rows as i64);
-        let _ = unsafe { f2_ext_err(2, &mut sr, err) };
+        let mut sr = SiftF2AsPgReq::default().i(1, 11).i64v(0, dirty_rows as i64);
+        let _ = unsafe { sift_f2as_stat_add(&mut sr, err) };
     }
     let _ = unsafe { f2_rel_close(2, heap, 1, err) };
     let _ = unsafe { f2_rel_close(1, idx, 1, err) };
@@ -136,10 +137,10 @@ pub unsafe fn sift_f2as_pg_vet_fetch(
     }
     let slot: *mut c_void = unsafe { rd_off(vet, 24) }; // SiftAggVet.slot
     for i in 0..n.max(0) as usize {
-        let mut sr = SiftF2AsPgReq::sub(7)
+        let mut sr = SiftF2AsPgReq::default()
             .p(0, slot)
             .i(1, i32::from(unsafe { *attnos.add(i) }));
-        if unsafe { f2_ext_err(0, &mut sr, err) } != SiftStatus::Ok {
+        if unsafe { sift_f2as_slot_attr(&mut sr, err) } != SiftStatus::Ok {
             return false;
         }
         unsafe {
@@ -384,11 +385,11 @@ pub unsafe fn sift_f2as_pg_call_chunk_fn(
     if fn_ptr.is_null() {
         return false;
     }
-    let mut r = SiftF2AsPgReq::sub(3)
+    let mut r = SiftF2AsPgReq::default()
         .p(0, fn_ptr.cast_mut())
         .p(1, arg)
         .p(2, bridge_out.cast());
-    unsafe { f2_ext_err(10, &mut r, err) == SiftStatus::Ok && r.b[0] }
+    unsafe { sift_f2as_filter_action(&mut r, err) == SiftStatus::Ok && r.b[0] }
 }
 pub unsafe fn sift_f2as_pg_filter_pred_zone_leaf(
     spec: *const c_void,
@@ -451,11 +452,11 @@ pub unsafe fn sift_f2as_pg_agg_recheck_row(
     if fn_ptr.is_null() {
         return false;
     }
-    let mut r = SiftF2AsPgReq::sub(5)
+    let mut r = SiftF2AsPgReq::default()
         .p(0, fn_ptr.cast_mut())
         .p(1, arg)
         .u64v(0, tid);
-    unsafe { f2_ext_err(10, &mut r, err) == SiftStatus::Ok && r.b[0] }
+    unsafe { sift_f2as_recheck(&mut r, err) == SiftStatus::Ok && r.b[0] }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_agg_fold_slice(
@@ -712,11 +713,11 @@ pub unsafe fn sift_f2as_pg_part_tail_read_ver(
 pub unsafe fn sift_f2as_pg_call_f2_sink(s: *mut c_void, b: *const CF2Batch, err: *mut SiftErrBuf) {
     let sink: *mut c_void = unsafe { rd_off(s, 8) };
     let arg: *mut c_void = unsafe { rd_off(s, 16) };
-    let mut r = SiftF2AsPgReq::sub(7)
+    let mut r = SiftF2AsPgReq::default()
         .p(0, sink)
         .p(1, arg)
         .p(2, b.cast_mut().cast());
-    let _ = unsafe { f2_ext_err(10, &mut r, err) };
+    let _ = unsafe { sift_f2as_consume(&mut r, err) };
 }
 pub unsafe fn sift_f2as_pg_part_key_marks(
     rel: *mut c_void,

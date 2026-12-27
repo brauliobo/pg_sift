@@ -223,15 +223,7 @@ impl KmapInjectiveSet {
     }
 }
 
-/// SplitMix64 mixer matching `sift_star_mix64` (`src/agg/star/int.h`).
-#[inline]
-#[must_use]
-pub fn star_mix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
-}
+pub use super::fold_cover::star_mix64;
 
 /// FNV-1a + SplitMix64 byte-slice hash matching `sift_star_hash_bytes64` (`src/agg/star/int.h`).
 #[inline]

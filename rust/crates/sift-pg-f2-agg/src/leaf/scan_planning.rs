@@ -8,8 +8,10 @@ use crate::leaf::pg_context::{
 };
 use crate::leaf::pg_leaf::CSiftStoreScanOpts;
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, cbs_ext, cbs_main, f2_ext_err, f2_mcxt_switch, f2_op_err, f2_palloc_in,
-    f2_rel_close, f2_rel_open, ptr_off_mut, rd_off, wr_off,
+    SiftF2AsPgReq, cbs_ext, cbs_main, f2_mcxt_switch, f2_op_err, f2_palloc_in, f2_rel_close,
+    f2_rel_open, ptr_off_mut, rd_off, sift_f2as_answered, sift_f2as_lookup, sift_f2as_node_info,
+    sift_f2as_prune, sift_f2as_rel_info, sift_f2as_scan_span, sift_f2as_scan_stat, sift_f2as_unit,
+    wr_off,
 };
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::f2_bridge_stream::sift_f2_tid_range_excludes;
@@ -41,10 +43,10 @@ pub(crate) unsafe fn scan_mask_empty_rs(mask: *const u64, nrows: c_int) -> bool 
 pub unsafe fn sift_f2as_pg_stat_add(kind: c_int, n: u64) {
     let mut r = SiftF2AsPgReq::default();
     let mut eb = SiftErrBuf::zeroed();
-    r.i32s[0] = 7;
+
     r.i32s[1] = kind;
     r.u64s[0] = n;
-    let _ = unsafe { f2_ext_err(2, &mut r, &mut eb) };
+    let _ = unsafe { sift_f2as_scan_stat(&mut r, &mut eb) };
 }
 pub unsafe fn sift_f2as_pg_stride_sub_count(km: *const c_void, g: u32) -> u32 {
     unsafe {
@@ -138,7 +140,7 @@ pub unsafe fn sift_f2as_pg_frontier_unit_call(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    let mut r = SiftF2AsPgReq::sub(11)
+    let mut r = SiftF2AsPgReq::default()
         .p(0, fn_cb.cast_mut())
         .p(1, s)
         .p(2, rel)
@@ -148,7 +150,7 @@ pub unsafe fn sift_f2as_pg_frontier_unit_call(
         .p(6, tv.cast_mut().cast())
         .p(7, arg)
         .u64v(0, mver);
-    let _ = unsafe { f2_ext_err(10, &mut r, err) };
+    let _ = unsafe { sift_f2as_unit(&mut r, err) };
 }
 pub unsafe fn sift_f2as_pg_frontier_scan_span(
     rel: *mut c_void,
@@ -162,7 +164,7 @@ pub unsafe fn sift_f2as_pg_frontier_scan_span(
     snap: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    let mut r = SiftF2AsPgReq::sub(24)
+    let mut r = SiftF2AsPgReq::default()
         .p(0, rel)
         .p(1, s)
         .p(2, schema.cast_mut().cast())
@@ -172,7 +174,7 @@ pub unsafe fn sift_f2as_pg_frontier_scan_span(
         .p(6, snap)
         .u(0, lo)
         .u(1, hi);
-    let _ = unsafe { f2_ext_err(3, &mut r, err) };
+    let _ = unsafe { sift_f2as_scan_span(&mut r, err) };
 }
 pub unsafe fn sift_f2as_pg_store_pf_sel_info(
     p: *const c_void,
@@ -231,12 +233,12 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
     let mask = if !filter.is_null() {
         let fn_p: *mut c_void = unsafe { rd_off(filter, 0) };
         let arg: *mut c_void = unsafe { rd_off(filter, 8) };
-        let mut mr = SiftF2AsPgReq::sub(10)
+        let mut mr = SiftF2AsPgReq::default()
             .p(0, fn_p)
             .p(1, arg)
             .u64v(0, unsafe { (*d).part_gen })
             .u(0, g);
-        if unsafe { f2_ext_err(10, &mut mr, err) } != SiftStatus::Ok {
+        if unsafe { sift_f2as_lookup(&mut mr, err) } != SiftStatus::Ok {
             return false;
         }
         mr.p[2].cast::<u64>()
@@ -271,12 +273,12 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
     }
     let decided: *mut u8 = unsafe { rd_off(pr, 480) };
     let exc: *mut u8 = unsafe { rd_off(pr, 488) };
-    let mut prr = SiftF2AsPgReq::sub(27)
+    let mut prr = SiftF2AsPgReq::default()
         .p(0, p)
         .u(0, g)
         .p(1, decided.cast())
         .p(2, exc.cast());
-    if unsafe { f2_ext_err(9, &mut prr, err) } != SiftStatus::Ok || prr.i32s[1] != 0 {
+    if unsafe { sift_f2as_prune(&mut prr, err) } != SiftStatus::Ok || prr.i32s[1] != 0 {
         return false;
     }
     if mask.is_null() && unsafe { (*o).bound.is_null() && !(*o).gran_sink.is_null() } {
@@ -285,8 +287,8 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
             let offer_dec: *mut u8 = unsafe { rd_off(s, 4472) };
             unsafe { ptr::copy_nonoverlapping(decided, offer_dec, npreds as usize) };
         }
-        let mut ar = SiftF2AsPgReq::sub(28).p(0, p).u(0, g);
-        if unsafe { f2_ext_err(9, &mut ar, err) } != SiftStatus::Ok {
+        let mut ar = SiftF2AsPgReq::default().p(0, p).u(0, g);
+        if unsafe { sift_f2as_answered(&mut ar, err) } != SiftStatus::Ok {
             return false;
         }
         let ans = ar.b[0];
@@ -673,16 +675,16 @@ pub unsafe fn sift_f2as_pg_store_from_oid(
 pub unsafe fn sift_f2as_pg_proj_sort_offered(rel: *const c_void) -> bool {
     let mut rr = SiftF2AsPgReq::default();
     let mut eb = SiftErrBuf::zeroed();
-    rr.i32s[0] = 1;
+
     rr.p[0] = rel.cast_mut();
-    let _ = unsafe { f2_ext_err(6, &mut rr, &mut eb) };
+    let _ = unsafe { sift_f2as_rel_info(&mut rr, &mut eb) };
     let paths = rr.p[2];
     let target = unsafe { cbs_ext().p[4] };
     let n = unsafe { sift_r3_pg_list_len(paths) };
     for i in 0..n {
         let p = unsafe { sift_r3_pg_list_nth(paths, i) };
-        let mut nr = SiftF2AsPgReq::sub(0).p(0, p);
-        let _ = unsafe { f2_ext_err(6, &mut nr, &mut eb) };
+        let mut nr = SiftF2AsPgReq::default().p(0, p);
+        let _ = unsafe { sift_f2as_node_info(&mut nr, &mut eb) };
         if nr.i32s[1] == 11 && nr.p[1] == target {
             return true;
         }

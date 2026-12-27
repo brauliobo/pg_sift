@@ -1,6 +1,6 @@
 //! Rust port of `f2_agg_pg_f2as_qual.c` (`range_qual.c`, `zones_dyn.c`,
 //! `map_preagg_dim_cell.c`, `preagg_source_pred.c`, `preagg_pred_dpred.c`)
-//! backed by `sift_f2as_pg_op` and `sift_f2as_pg_ext_op`.
+//! backed by `sift_f2as_pg_op` and the PostgreSQL leaves.
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -14,7 +14,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_context::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, f2_ext_err, f2_op_strat, f2_palloc_in, f2_rel_close, ptr_off_mut, rd_off, wr_off,
+    SiftF2AsPgReq, f2_op_strat, f2_palloc_in, f2_rel_close, ptr_off_mut, rd_off,
+    sift_f2as_card_view, sift_f2as_init_input, sift_f2as_node_info, sift_f2as_shape_test,
+    sift_f2as_time_bound, sift_f2as_type_cache, sift_f2as_type_oid, sift_f2as_zone_empty, wr_off,
 };
 use crate::source::qual_dim::sift_r3_rs_range_bound_limits;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
@@ -66,8 +68,8 @@ unsafe fn f2as_range_col(
     n: *const c_void,
     err: *mut SiftErrBuf,
 ) -> *const CColDef {
-    let mut nr = SiftF2AsPgReq::sub(0).p(0, n.cast_mut());
-    if unsafe { f2_ext_err(6, &mut nr, err) } != SiftStatus::Ok || nr.i32s[1] != 3 {
+    let mut nr = SiftF2AsPgReq::default().p(0, n.cast_mut());
+    if unsafe { sift_f2as_node_info(&mut nr, err) } != SiftStatus::Ok || nr.i32s[1] != 3 {
         return ptr::null();
     }
     if nr.u32s[0] != SIFT_AGG_BQ_RELID
@@ -105,8 +107,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut qr = SiftF2AsPgReq::sub(0).p(0, q.cast_mut());
-    if unsafe { f2_ext_err(6, &mut qr, err) } != SiftStatus::Ok {
+    let mut qr = SiftF2AsPgReq::default().p(0, q.cast_mut());
+    if unsafe { sift_f2as_node_info(&mut qr, err) } != SiftStatus::Ok {
         return false;
     }
     if qr.i32s[1] == 1 {
@@ -117,27 +119,30 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         let mut opno = qr.u32s[0];
         let mut arg = unsafe { sift_r3_pg_list_nth(args, 0) };
         let mut c = unsafe { sift_r3_pg_list_nth(args, 1) };
-        let mut ar = SiftF2AsPgReq::sub(0).p(0, arg);
-        if unsafe { f2_ext_err(6, &mut ar, err) } != SiftStatus::Ok {
+        let mut ar = SiftF2AsPgReq::default().p(0, arg);
+        if unsafe { sift_f2as_node_info(&mut ar, err) } != SiftStatus::Ok {
             return false;
         }
         if ar.i32s[1] == 4 {
             let tmp = arg;
             arg = c;
             c = tmp;
-            let mut cr = SiftF2AsPgReq::sub(0).i(1, 2).u(0, opno);
-            let _ = unsafe { f2_ext_err(5, &mut cr, err) };
+            let mut cr = SiftF2AsPgReq::default().i(1, 2).u(0, opno);
+            let _ = unsafe { sift_f2as_type_oid(&mut cr, err) };
             opno = cr.u32s[1];
         }
         if opno == 0 {
             return false;
         }
-        let mut cr = SiftF2AsPgReq::sub(0).p(0, c);
-        if unsafe { f2_ext_err(6, &mut cr, err) } != SiftStatus::Ok || cr.i32s[1] != 4 || cr.b[0] {
+        let mut cr = SiftF2AsPgReq::default().p(0, c);
+        if unsafe { sift_f2as_node_info(&mut cr, err) } != SiftStatus::Ok
+            || cr.i32s[1] != 4
+            || cr.b[0]
+        {
             return false;
         }
         ar.p[0] = arg;
-        if unsafe { f2_ext_err(6, &mut ar, err) } != SiftStatus::Ok {
+        if unsafe { sift_f2as_node_info(&mut ar, err) } != SiftStatus::Ok {
             return false;
         }
         let is_table: bool = unsafe { rd_off(in_p, 4) };
@@ -153,8 +158,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 return false;
             }
             let upper = ar.u32s[0] == F_UPPER_ANYRANGE;
-            let mut tcr = SiftF2AsPgReq::sub(4).u(0, cr.u32s[0]);
-            let _ = unsafe { f2_ext_err(5, &mut tcr, err) };
+            let mut tcr = SiftF2AsPgReq::default().u(0, cr.u32s[0]);
+            let _ = unsafe { sift_f2as_type_cache(&mut tcr, err) };
             let sr_st = unsafe { f2_op_strat(opno, tcr.u32s[1], err) };
             let mut sr = SiftF2AsPgReq::default();
             sr.i32s[1] = sr_st;
@@ -177,8 +182,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 return false;
             }
             let lane = i32::from(unsafe { (*d).id }) + if upper { 2 } else { 1 };
-            let mut etr = SiftF2AsPgReq::sub(0).i(1, 1).p(0, farg0);
-            let _ = unsafe { f2_ext_err(5, &mut etr, err) };
+            let mut etr = SiftF2AsPgReq::default().i(1, 1).p(0, farg0);
+            let _ = unsafe { sift_f2as_type_oid(&mut etr, err) };
             unsafe {
                 wr_off(values.cast(), 0, lv);
                 wr_off(values.add(48).cast(), 0, hv);
@@ -206,8 +211,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         if d.is_null() {
             return false;
         }
-        let mut fnr = SiftF2AsPgReq::sub(0).i(1, 4).u(0, opno);
-        let _ = unsafe { f2_ext_err(5, &mut fnr, err) };
+        let mut fnr = SiftF2AsPgReq::default().i(1, 4).u(0, opno);
+        let _ = unsafe { sift_f2as_type_oid(&mut fnr, err) };
         let kind = match fnr.u32s[1] {
             F_RANGE_OVERLAPS => SIFT_COLW_R_OVERLAPS,
             RANGE_CONTAINS_ELEM_OID => SIFT_COLW_R_ELEM,
@@ -216,14 +221,14 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             _ => 0,
         };
         if kind != 0 {
-            let mut etr = SiftF2AsPgReq::sub(0).i(1, 1).p(0, arg);
-            let _ = unsafe { f2_ext_err(5, &mut etr, err) };
-            let mut str_r = SiftF2AsPgReq::sub(0)
+            let mut etr = SiftF2AsPgReq::default().i(1, 1).p(0, arg);
+            let _ = unsafe { sift_f2as_type_oid(&mut etr, err) };
+            let mut str_r = SiftF2AsPgReq::default()
                 .p(0, d.cast_mut().cast())
                 .u(0, etr.u32s[1])
                 .i(1, kind)
                 .u64v(0, cr.u64s[0]);
-            if unsafe { f2_ext_err(8, &mut str_r, err) } == SiftStatus::Ok
+            if unsafe { sift_f2as_shape_test(&mut str_r, err) } == SiftStatus::Ok
                 && str_r.i32s[2] == 1
                 && str_r.i32s[3] > 0
             {
@@ -292,14 +297,14 @@ unsafe fn f2as_sample_admits(
         let p = unsafe { preds.add(k * 32) };
         let col: c_int = unsafe { rd_off(p.cast(), 0) };
         let d = unsafe { (*schema).cols.add(col as usize) };
-        let mut r = SiftF2AsPgReq::sub(1)
+        let mut r = SiftF2AsPgReq::default()
             .i(1, col)
             .i(2, col - i32::from(unsafe { (*d).lane }))
             .u(0, g)
             .p(0, view.cast_mut())
             .p(1, d.cast())
             .p(2, p.cast_mut().cast());
-        if unsafe { f2_ext_err(8, &mut r, err) } != SiftStatus::Ok || r.b[0] {
+        if unsafe { sift_f2as_zone_empty(&mut r, err) } != SiftStatus::Ok || r.b[0] {
             return false;
         }
     }
@@ -328,8 +333,8 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const c_
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
-            let mut ir = SiftF2AsPgReq::sub(3).p(0, in_buf).p(1, rel);
-            let _ = f2_ext_err(8, &mut ir, eb);
+            let mut ir = SiftF2AsPgReq::default().p(0, in_buf).p(1, rel);
+            let _ = sift_f2as_init_input(&mut ir, eb);
             let mut tests = [0u8; 4 * 104];
             let mut n = 0;
             let nq = sift_r3_pg_list_len(quals);
@@ -350,8 +355,8 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const c_
                 }
             }
             if n > 0 && !crate::common::err_failed(eb) {
-                let mut cv = SiftF2AsPgReq::sub(2).u(0, indexoid).b(0, false);
-                if f2_ext_err(8, &mut cv, eb) == SiftStatus::Ok && !cv.p[0].is_null() {
+                let mut cv = SiftF2AsPgReq::default().u(0, indexoid).b(0, false);
+                if sift_f2as_card_view(&mut cv, eb) == SiftStatus::Ok && !cv.p[0].is_null() {
                     let ns: u32 = rd_off(cv.p[0], 36);
                     if ns > 0 {
                         let mut keep = 0u32;
@@ -409,11 +414,11 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
             break;
         }
         let mut tb = [0u8; 56];
-        let mut tr = SiftF2AsPgReq::sub(4)
+        let mut tr = SiftF2AsPgReq::default()
             .p(0, unsafe { sift_r3_pg_list_nth(vqual, i) })
             .p(1, params)
             .p(2, tb.as_mut_ptr().cast());
-        if unsafe { f2_ext_err(8, &mut tr, err) } != SiftStatus::Ok {
+        if unsafe { sift_f2as_time_bound(&mut tr, err) } != SiftStatus::Ok {
             return;
         }
         if !tr.b[0] {

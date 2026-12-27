@@ -401,6 +401,12 @@ pub(crate) fn unpack_float_payload_scratch(
         }
     }
 
+    if all_present && !has_ext && !has_lo {
+        for (pm, &hi) in dst.iter_mut().zip(&sc.sum_hi[..np]) {
+            pm.set_float_parts(hi, 0.0, hi, hi);
+        }
+        return true;
+    }
     let present_sl = if all_present {
         &[][..]
     } else {

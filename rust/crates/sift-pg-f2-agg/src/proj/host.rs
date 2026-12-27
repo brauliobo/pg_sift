@@ -1,6 +1,6 @@
 //! Rust port of `excl_host.c` + `excl_proj.c` (`proj/host.c`, `store/scan_plan.c`,
 //! `store/quals.c`, `proj/ctx.c`, `proj/key.c`) backed by `sift_f2as_pg_op` and
-//! `sift_f2as_pg_ext_op`.
+//! the PostgreSQL leaves.
 
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -12,7 +12,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_leaf::CF2Batch;
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, cbs_ext, f2_cur_mcxt, f2_ext_err, f2_op_err, f2_palloc_in, rd_off, wr_off,
+    SiftF2AsPgReq, cbs_ext, f2_cur_mcxt, f2_op_err, f2_palloc_in, rd_off, sift_f2as_entry_time,
+    sift_f2as_interrupts, sift_f2as_invariant, sift_f2as_key_set, sift_f2as_part_overlap,
+    sift_f2as_part_time, sift_f2as_row, sift_f2as_select_entry, sift_f2as_snapshot,
+    sift_f2as_time_window, wr_off,
 };
 use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::proj::ctx_key::CSiftAggBaseParts;
@@ -157,19 +160,19 @@ pub unsafe fn sift_r3_pg_host_base_build(
         }
         let preds: *mut c_void = unsafe { rd_off(h.filter, 64) };
         let npreds: c_int = unsafe { rd_off(h.filter, 80) };
-        let mut kr = SiftF2AsPgReq::sub(13)
+        let mut kr = SiftF2AsPgReq::default()
             .i(1, npreds)
             .p(0, h.rel)
             .p(1, f_buf.as_mut_ptr().cast())
             .p(2, preds)
             .p(3, keys.as_mut_ptr().cast());
-        let mut tr = SiftF2AsPgReq::sub(15)
+        let mut tr = SiftF2AsPgReq::default()
             .i(1, npreds)
             .p(0, f_buf.as_mut_ptr().cast())
             .p(1, preds)
             .p(2, time.as_mut_ptr().cast());
-        if unsafe { f2_ext_err(3, &mut kr, err) } != SiftStatus::Ok
-            || unsafe { f2_ext_err(3, &mut tr, err) } != SiftStatus::Ok
+        if unsafe { sift_f2as_key_set(&mut kr, err) } != SiftStatus::Ok
+            || unsafe { sift_f2as_time_window(&mut tr, err) } != SiftStatus::Ok
         {
             return;
         }
@@ -249,7 +252,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
                 *b_ref.seg_pdel.add(i) = ptr::null();
             }
             if !h.filter.is_null() {
-                let mut sel = SiftF2AsPgReq::sub(6).ps(&[
+                let mut sel = SiftF2AsPgReq::default().ps(&[
                     e.cast_mut().cast(),
                     tv.cast_mut().cast(),
                     keys.as_mut_ptr().cast(),
@@ -257,8 +260,16 @@ pub unsafe fn sift_r3_pg_host_base_build(
                     win.as_mut_ptr().cast(),
                 ]);
                 let mut etr =
-                    SiftF2AsPgReq::sub(7).ps(&[e.cast_mut().cast(), win.as_mut_ptr().cast()]);
-                match unsafe { check_filter_pair(&mut sel, &mut etr, err) } {
+                    SiftF2AsPgReq::default().ps(&[e.cast_mut().cast(), win.as_mut_ptr().cast()]);
+                match unsafe {
+                    check_filter_pair(
+                        sift_f2as_select_entry,
+                        &mut sel,
+                        sift_f2as_entry_time,
+                        &mut etr,
+                        err,
+                    )
+                } {
                     Err(()) => return,
                     Ok(false) => continue,
                     Ok(true) => {}
@@ -267,11 +278,19 @@ pub unsafe fn sift_r3_pg_host_base_build(
             for k in 0..nparts.max(0) as usize {
                 let lp = unsafe { lparts.add(k) };
                 if !h.filter.is_null() {
-                    let mut ovr =
-                        SiftF2AsPgReq::sub(9).ps(&[lp.cast_mut().cast(), keys.as_mut_ptr().cast()]);
-                    let mut mtr =
-                        SiftF2AsPgReq::sub(8).ps(&[lp.cast_mut().cast(), win.as_mut_ptr().cast()]);
-                    match unsafe { check_filter_pair(&mut ovr, &mut mtr, err) } {
+                    let mut ovr = SiftF2AsPgReq::default()
+                        .ps(&[lp.cast_mut().cast(), keys.as_mut_ptr().cast()]);
+                    let mut mtr = SiftF2AsPgReq::default()
+                        .ps(&[lp.cast_mut().cast(), win.as_mut_ptr().cast()]);
+                    match unsafe {
+                        check_filter_pair(
+                            sift_f2as_part_overlap,
+                            &mut ovr,
+                            sift_f2as_part_time,
+                            &mut mtr,
+                            err,
+                        )
+                    } {
                         Err(()) => return,
                         Ok(false) => continue,
                         Ok(true) => {}
@@ -367,8 +386,8 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
     let d = unsafe { b.part.add(i as usize) };
     let pid = unsafe { *b.part_id.add(i as usize) };
     let rel = if !h.heap.is_null() { h.heap } else { h.rel };
-    let mut snr = SiftF2AsPgReq::sub(2).p(0, h.snap).p(2, rel);
-    if unsafe { f2_ext_err(2, &mut snr, err) } != SiftStatus::Ok {
+    let mut snr = SiftF2AsPgReq::default().p(0, h.snap).p(2, rel);
+    if unsafe { sift_f2as_snapshot(&mut snr, err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
     let ssi = if snr.b[3] { rel } else { ptr::null_mut() };
@@ -448,8 +467,8 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         } else {
             ptr::null_mut()
         };
-        let mut cf = SiftF2AsPgReq::sub(3);
-        if unsafe { f2_ext_err(2, &mut cf, err) } != SiftStatus::Ok {
+        let mut cf = SiftF2AsPgReq::default();
+        if unsafe { sift_f2as_interrupts(&mut cf, err) } != SiftStatus::Ok {
             if !tids.is_null() {
                 unsafe { pfree(tids.cast()) };
             }
@@ -534,24 +553,24 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut c_void, b_p: *mut c_void) 
                 || !sift_proj_preds_decidable(h.preds.cast(), h.npreds, s.row.cast())
         };
         if pass {
-            let mut cr = SiftF2AsPgReq::sub(12)
+            let mut cr = SiftF2AsPgReq::default()
                 .p(0, s.fn_cb.cast_mut())
                 .p(1, s.arg)
                 .u64v(0, tid)
                 .p(2, s.row.cast());
-            unsafe { pg_rs_call(ptr::null_mut(), |eb| f2_ext_err(10, &mut cr, eb)) };
+            unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_f2as_row(&mut cr, eb)) };
         }
     }
 }
 
 pub unsafe fn sift_r3_pg_host_assert_plan_hydrated(plan: *const c_void, err: *mut SiftErrBuf) {
     if plan.is_null() || unsafe { rd_off::<*const c_void>(plan, 104) }.is_null() {
-        let mut er = SiftF2AsPgReq::sub(2);
+        let mut er = SiftF2AsPgReq::default();
         er.p[0] = c"projection remainder scan requires a hydrated manifest snapshot"
             .as_ptr()
             .cast_mut()
             .cast();
-        let _ = unsafe { f2_ext_err(10, &mut er, err) };
+        let _ = unsafe { sift_f2as_invariant(&mut er, err) };
     }
 }
 
@@ -724,14 +743,16 @@ pub unsafe fn sift_r3_pg_host_scan_rest_table(
 }
 
 unsafe fn check_filter_pair(
+    first_fn: unsafe extern "C" fn(*mut SiftF2AsPgReq, *mut SiftErrBuf) -> SiftStatus,
     first: &mut SiftF2AsPgReq,
+    second_fn: unsafe extern "C" fn(*mut SiftF2AsPgReq, *mut SiftErrBuf) -> SiftStatus,
     second: &mut SiftF2AsPgReq,
     err: *mut SiftErrBuf,
 ) -> Result<bool, ()> {
-    // SAFETY: delegates to `f2_ext_err` with valid request frames and `err`.
-    let pass = unsafe { f2_ext_err(3, first, err) } == SiftStatus::Ok
+    // SAFETY: delegates to the PostgreSQL leaves with valid request frames and `err`.
+    let pass = unsafe { first_fn(first, err) } == SiftStatus::Ok
         && first.b[0]
-        && unsafe { f2_ext_err(3, second, err) } == SiftStatus::Ok
+        && unsafe { second_fn(second, err) } == SiftStatus::Ok
         && second.b[0];
     if !pass && crate::common::err_failed(err) {
         return Err(());

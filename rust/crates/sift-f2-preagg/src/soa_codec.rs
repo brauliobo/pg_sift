@@ -2,7 +2,6 @@
 //! presence bitmaps, and measure heads) accelerated via `sift-simd`.
 
 use sift_simd::bits::{bits_count, bits_to_flags, bytes_to_bits};
-use sift_simd::codec::prefix64;
 
 use crate::wire::{
     PreaggMeasure, SIFT_PM_COUNT_MASK, SIFT_PM_COUNT_SHIFT_MAX, SIFT_PM_COUNT_SHIFT_MIN,
@@ -137,7 +136,14 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
     let (blocks, rem) = out.as_chunks_mut::<8>();
     let mask = (1 << WIDTH) - 1;
     for (chunk, block) in bytes.iter().zip(blocks.iter_mut()) {
-        if WIDTH <= 16 {
+        if WIDTH < 8 {
+            let mut word = [0; 8];
+            word[..WIDTH].copy_from_slice(chunk);
+            let packed = u64::from_le_bytes(word);
+            for (i, v) in block.iter_mut().enumerate() {
+                *v = base.wrapping_add((packed >> (i * WIDTH)) & mask);
+            }
+        } else if WIDTH <= 16 {
             let mut word = [0; 16];
             word[..WIDTH].copy_from_slice(chunk);
             let packed = u128::from_le_bytes(word);
@@ -213,7 +219,6 @@ fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]
     true
 }
 
-/// Vectorized `DELTA_FOR` decoder using `sift_simd::codec::prefix64` for `bw <= 32`.
 fn bp_decode_delta_for(
     sp: &mut Span<'_>,
     n: usize,
@@ -229,91 +234,14 @@ fn bp_decode_delta_for(
     if n == 1 {
         return true;
     }
-    if bw <= 32 {
-        let m = n - 1;
-        let nbytes = (m * usize::from(bw)).div_ceil(8);
-        let Some(src) = sp.take(nbytes) else {
-            return false;
-        };
-        let mask = if bw == 32 {
-            u64::from(u32::MAX)
-        } else {
-            (1u64 << bw) - 1
-        };
-        let bw_u = usize::from(bw);
-        let mut tmp = [0u32; 257];
-        let mut i64_chunk = [0i64; 257];
-        let mut pos = 0usize;
-        let mut bitpos = 0usize;
-        while pos < m {
-            let chunk = (m - pos).min(256);
-            tmp[0] = 0;
-            match bw {
-                0 => tmp[1..=chunk].fill(0),
-                8 => {
-                    for k in 0..chunk {
-                        tmp[k + 1] = u32::from(src[pos + k]);
-                    }
-                }
-                16 => {
-                    for k in 0..chunk {
-                        let p = (pos + k) * 2;
-                        tmp[k + 1] = u32::from(u16::from_le_bytes([src[p], src[p + 1]]));
-                    }
-                }
-                32 => {
-                    for k in 0..chunk {
-                        let p = (pos + k) * 4;
-                        tmp[k + 1] =
-                            u32::from_le_bytes([src[p], src[p + 1], src[p + 2], src[p + 3]]);
-                    }
-                }
-                _ => {
-                    let safe_bytes = nbytes.saturating_sub(8);
-                    let mut k = 0usize;
-                    if nbytes >= 8 {
-                        while k < chunk && (bitpos >> 3) <= safe_bytes {
-                            let b = bitpos >> 3;
-                            let w = u64::from_le_bytes([
-                                src[b],
-                                src[b + 1],
-                                src[b + 2],
-                                src[b + 3],
-                                src[b + 4],
-                                src[b + 5],
-                                src[b + 6],
-                                src[b + 7],
-                            ]);
-                            tmp[k + 1] = ((w >> (bitpos & 7)) & mask) as u32;
-                            k += 1;
-                            bitpos += bw_u;
-                        }
-                    }
-                    while k < chunk {
-                        tmp[k + 1] = unpack_bits_tail(src, bitpos, u32::from(bw)) as u32;
-                        k += 1;
-                        bitpos += bw_u;
-                    }
-                }
-            }
-            prefix64(
-                &tmp[..=chunk],
-                &mut i64_chunk[..=chunk],
-                out[pos] as i64,
-                dmin_u as i64,
-            );
-            for k in 0..=chunk {
-                out[pos + k] = i64_chunk[k] as u64;
-            }
-            pos += chunk;
-        }
-        return true;
-    }
-    if !bp_decode_for(sp, n - 1, bw, 0, &mut out[1..n]) {
+    let deltas = &mut out[1..n];
+    if !bp_decode_for(sp, n - 1, bw, dmin_u, deltas) {
         return false;
     }
-    for i in 1..n {
-        out[i] = out[i - 1].wrapping_add(dmin_u).wrapping_add(out[i]);
+    let mut value = first;
+    for delta in deltas {
+        value = value.wrapping_add(*delta);
+        *delta = value;
     }
     true
 }

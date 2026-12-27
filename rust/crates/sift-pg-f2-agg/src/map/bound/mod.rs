@@ -384,10 +384,11 @@ unsafe fn verify_and_plan_rs(
             }
         }
         mr.has_period_row = false;
-        let mut plan_ok = false;
-        let _ = map_build_cell_plan_rs(m, o, cd, gran, plan_out, &mut plan_ok, err);
-        return_on_error!(err, 0);
-        if !plan_ok { 3 } else { 0 }
+        if map_build_cell_plan_rs(m, o, cd, gran, plan_out) {
+            0
+        } else {
+            3
+        }
     }
 }
 
@@ -412,9 +413,9 @@ unsafe fn fold_with_ctx_rs(
             ptr::null_mut()
         };
         if mr.range_dim < 0 || mr.use_month_cells {
-            let _ = crate::map::fold::map_fold_cells_rs(m, cd, gran, plan, err);
+            crate::map::fold::map_fold_cells_rs(m, cd, gran, plan, err);
             if !err_failed(err) && mr.pb.has_dist {
-                let _ = crate::map::fold::sift_rs_map_fold_dist_cells(m, o, cd, gran, plan, err);
+                crate::map::fold::sift_rs_map_fold_dist_cells(m, o, cd, gran, plan, err);
             }
         } else {
             let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
@@ -430,13 +431,12 @@ unsafe fn fold_with_ctx_rs(
                     mr.rvec.as_mut_ptr(),
                     mr.rvalid.as_mut_ptr(),
                 );
-                let _ = crate::map::fold::map_fold_cells_rs(m, cd, gran, plan, err);
+                crate::map::fold::map_fold_cells_rs(m, cd, gran, plan, err);
                 if err_failed(err) {
                     break;
                 }
                 if mr.pb.has_dist {
-                    let _ =
-                        crate::map::fold::sift_rs_map_fold_dist_cells(m, o, cd, gran, plan, err);
+                    crate::map::fold::sift_rs_map_fold_dist_cells(m, o, cd, gran, plan, err);
                     if err_failed(err) {
                         break;
                     }
