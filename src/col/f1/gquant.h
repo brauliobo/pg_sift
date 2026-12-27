@@ -18,7 +18,6 @@
 #include "core/cpu.h"
 
 #define SIFT_GQ_MB		32			/* entries of a mini-block */
-#define SIFT_GQ_Q		4			/* buckets per mean gap of the keys of a chunk: the writer's choice, nothing reads it */
 
 /* Appends the blob of key[0..m) (ascending) to out and returns its bytes; q buckets per mean gap */
 extern uint32 sift_gq_encode(const int64 *key, uint32 m, uint32 q, StringInfo out);

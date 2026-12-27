@@ -95,52 +95,6 @@ typedef struct StageSliceCursor
 	uint64		key_lo;
 } StageSliceCursor;
 
-typedef struct SiftLoserNode
-{
-	int32		cursor_idx;
-	int64		epoch;
-	uint64		key_hi;
-	uint64		key_lo;
-} SiftLoserNode;
-
-typedef struct SiftLoserTree
-{
-	int			k;
-	int			k_pow2;
-	SiftLoserNode *tree;
-	StageSliceCursor **cursors;
-	const SiftCompactCut *cut;
-	bool		keys_cover_order;
-} SiftLoserTree;
-
-#define STAGE_SLICE_MAGIC		0x53544732U /* "STG2" */
-
-#define STAGE_CHUNK_ALL_FROZEN	(UINT8_C(1) << 0)
-
-#define STAGE_COL_EMPTY			(UINT8_C(1) << 0)
-#define STAGE_COL_ALL_NULL		(UINT8_C(1) << 1)
-#define STAGE_COL_ALL_VALID		(UINT8_C(1) << 2)
-#define STAGE_COL_HAS_TAG		(UINT8_C(1) << 3)
-#define STAGE_COL_HAS_XPAY		(UINT8_C(1) << 4)
-#define STAGE_COL_EMPTY_GROUP	(UINT8_C(1) << 5)
-
-#define STAGE_ENC_CONST			0
-#define STAGE_ENC_U8			1
-#define STAGE_ENC_U16			2
-#define STAGE_ENC_U32			3
-#define STAGE_ENC_RAW			4
-
-typedef struct StageDelHash
-{
-	const SiftPendDelRec *ended;
-	uint32	   *slots;
-	size_t		mask;
-} StageDelHash;
-
-extern int	sift_stage_find_split_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, const uint8 *bound);
-extern StageDelHash sift_stage_del_hash_build(const SiftPendDelRec *ended, int nended);
-extern const SiftPendDelRec *sift_stage_del_hash_find(const StageDelHash *dh, uint64 tid);
-
 extern StageSliceCursor *sift_f2_stage_cursor_open(MemoryContext merge_cx, const SiftF2StageSlice *slice,
 												   const SiftPartSpec *spec, const bool *is_group_parent,
 												   uint32 io_cap, const void *mem_base, BufFile *spill_file, bool owns_file,
@@ -161,13 +115,6 @@ typedef union StageLink
 	dsa_pointer shared;
 	void	   *local;
 } StageLink;
-
-typedef struct StageNode
-{
-	SiftF2StageSlice slice;
-	StageLink	next;
-	char		data[FLEXIBLE_ARRAY_MEMBER];
-} StageNode;
 
 typedef struct StagePosition
 {
@@ -244,9 +191,7 @@ typedef struct StageSliceIter
 	SiftF2StageSlice slice;
 } StageSliceIter;
 
-extern bool sift_stage_spilled(const SiftF2Stage *st, int part);
 extern const SiftF2StageSlice *sift_stage_next(const SiftF2Stage *st, StageSliceIter *it);
-extern int sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out);
 extern int	sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSlice *slices, int k, bool any_spilled);
 extern int	sift_f2_stage_own_fds(Size budget, int k);
 extern int	sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *slices, int k, int fanin, const bool *is_group_parent,

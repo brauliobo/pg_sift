@@ -497,7 +497,7 @@ unsafe fn try_fact(
 /// Exported C-ABI replacement for `sift_agg_unnest_apply_rel`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/plan/unnest.h`.
+/// Pointers must be valid per `agg/plan/ffi.h`.
 pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
     root: *mut c_void,
     rel: *mut c_void,
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
 /// Exported C-ABI replacement for `sift_agg_unnest_upper_paths`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/plan/unnest.h`.
+/// Pointers must be valid per `agg/plan/ffi.h`.
 pub unsafe extern "C" fn sift_agg_unnest_upper_paths(
     root: *mut c_void,
     input_rel: *mut c_void,

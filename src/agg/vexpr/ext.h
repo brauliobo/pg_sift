@@ -14,21 +14,6 @@
 
 #pragma GCC visibility push(hidden)
 
-typedef struct SiftVexprPat
-{
-	Oid			collid;
-	int			cflags;			/* REG_ADVANCED [| REG_ICASE] when regex */
-	bool		is_regex;
-	bool		icase;
-	bool		ascii_fast;		/* LIKE/ILIKE pure ASCII literal under ASCII-lowering collation */
-	bool		c_ctype;
-	SiftLikeShape shape;
-	SiftLikeNeedle nd;
-	uint8	   *lit;			/* lowercased literal for LIKE/ILIKE */
-	uint32		litlen;
-	text	   *pat_text;		/* original PG text pattern (regex or LIKE fallback) */
-} SiftVexprPat;
-
 extern void vx_ext_num_arith(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);
 extern void vx_ext_cast_to_datum(MemoryContext bcx, SiftVec *d, const SiftVec *a, SiftVecType from, int scale_from, const uint64 *chk, uint16 n);
 extern void vx_ext_cmp_str(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool bk, SiftCmpOp cmp, Oid collid, const uint64 *act, uint16 n, uint64 *true_out);

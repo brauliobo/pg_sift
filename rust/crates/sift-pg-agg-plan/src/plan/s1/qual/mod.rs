@@ -20,7 +20,7 @@ use crate::plan::host::client::{
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
 
-/// Mirrors `Lit` (`src/agg/jsonpath.h`).
+/// Mirrors `Lit` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ApLit {

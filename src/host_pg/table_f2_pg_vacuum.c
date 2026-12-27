@@ -14,7 +14,6 @@
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"
 #if PG_VERSION_NUM >= 190000
-#include "commands/repack.h"
 #else
 #include "commands/cluster.h"
 #endif
@@ -38,19 +37,18 @@
 #include "utils/tuplesort.h"
 #include "utils/typcache.h"
 #include "col/f2/derived/derived.h"
-#include "col/f2/plan_stream.h"
+#include "col/f2/ffi.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/store/schema.h"
 #include "col/granule/filter.h"
-#include "col/shred/pg.h"
+#include "col/shred/ffi.h"
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/crash_point.h"
 #include "core/f2/gate.h"
 #include "core/f2/progress.h"
-#include "core/inspect.h"
+#include "core/ffi.h"
 #include "core/page_io.h"
-#include "core/restrict.h"
 #include "core/shm/dsmreg.h"
 #include "core/shm/lease.h"
 #include "core/sql/sql.h"
@@ -58,9 +56,8 @@
 #include "core/f2/vm_xlog.h"
 #include "table/f2/vm/vm.h"
 #include "table/f2/scan_window.h"
-#include "table/f2/slot.h"
-#include "table/f2/vacuum_index.h"
-#include "table/options_int.h"
+#include "table/f2/ffi.h"
+#include "table/ffi.h"
 #define F2_LEAF(ret, name, params) extern ret name params; ret name params
 
 typedef struct SiftF2PgIo {

@@ -40,17 +40,9 @@ extern const SiftKeyMarks *sift_part_key_marks(Relation rel, const SiftPart *par
 /* The key ranges the predicates of a scan leave (SIFT_KEY_PLAN_FULL when the key has no byte order or no predicate is on it) */
 extern void sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *preds, int npreds, SiftF2KeySet *keys, SiftKeyPlan *plan);
 
-/* The statistics of a part in the making (sift_col_stats_begin): a granule of column c at a time, then the section (palloc'd) */
-extern void sift_f2_col_stats_codes(SiftColStatsBuilder *b, int c, const SiftDictEnc *dict, const uint64 *seen);
 extern void sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref, const SiftDictEnc *dict);
 extern void sift_f2_mstats_granule(SiftMStatsBuilder *mb, const SiftColIn *cols, int nc, int nrows);
 extern void *sift_f2_col_stats_finish(SiftColStatsBuilder *b, int nc, SiftDictEnc *const *dicts, uint32 ng, uint64 *len);
-
-/*
- * The filter of a scan set for the part it is about to read: a cold part (level 2 or in the object storage of the tier) is read with the weight of a byte from disk, a warm one with that of a byte
- * from shared buffers; and the predicates ranked from what the part says of their columns before a granule has taught the filter anything: that is not redone once the filter has seen a granule.
- */
-extern void sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftColPred *preds, int npreds, SiftAdaptiveFilter *af);
 
 /* Column-projected read ahead: prefetches only the pages of wanted chunks (want[c] for column c, plus _tid when want_tids; want == NULL delegates to sift_f2_prefetch_spans). */
 extern uint64 sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans, const bool *want, bool want_tids);

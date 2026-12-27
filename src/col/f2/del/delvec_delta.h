@@ -15,16 +15,9 @@
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/part/format.h"
-#include "core/f2/fsm/release_guard.h"
+#include "core/f2/fsm/ffi.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/xid_cache.h"
-
-#define SIFT_DV_DELTA_MAGIC			UINT16_C(0x4443)	/* "DC" */
-#define SIFT_DV_DELTA_MAGIC32		UINT16_C(0x4434)	/* "D4": 32-bit granule_id for parts > 65,536 granules */
-#define SIFT_DV_DELTA_MAX_MARKS		2048
-#define SIFT_DV_DELTA_SETTLED		UINT16_C(1)			/* chunk_flags: the rows are plain dead rows (xmax and cmax are 0) */
-#define SIFT_DVG_RLE_MAX_UNIQ		32
-#define SIFT_DV_MAX_EXTENTS			((SIFT_PAGE_PAYLOAD - sizeof(SiftDvHeaderData)) / sizeof(SiftExtent))
 
 typedef struct SiftDvDeltaChunkHdr
 {
@@ -106,15 +99,7 @@ typedef struct SiftDvHorizon
 
 extern void sift_dvd_horizon_open(SiftDvHorizon *h);
 
-static inline bool
-sift_dvd_part_takes(const SiftPartDesc *d)
-{
-	return d->dv_blk != InvalidBlockNumber && (d->flags & SIFT_PART_FLAG_DV_SETTLED) == 0 && d->ndead > 0;
-}
-
 typedef struct SiftDvAppend SiftDvAppend;
-extern SiftDvAppend *sift_dv_prepare_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img,
-									  const SiftDvMark *marks, int n, MemoryContext cx);
 #ifdef SIFT_TESTING
 extern uint64 sift_test_dv_appended;
 #endif

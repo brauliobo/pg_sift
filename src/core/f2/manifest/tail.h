@@ -17,18 +17,7 @@
 #include "core/range.h"
 #include "core/xlog.h"
 
-#define SIFT_PART_TAIL_MAGIC		0x5054414CU		/* "PTAL" */
-#define SIFT_PART_TAIL_VER_LEGACY		1
-#define SIFT_PART_TAIL_VER			2
-
 #define SIFT_PARTENTRY_TAIL_BACKED	(UINT32_C(1) << 8)
-
-/* SiftL0Bounds.flags: coverage of the partition's L0 slab chain (active + draining) */
-#define SIFT_L0B_NONEMPTY			(UINT32_C(1) << 0)	/* at least one row covered */
-#define SIFT_L0B_HAS_KEYS			(UINT32_C(1) << 1)	/* key_lo..key_hi cover every L0 row (under key_sig) */
-#define SIFT_L0B_HAS_TIME0			(UINT32_C(1) << 2)	/* time_min[0]..time_max[0] cover every L0 row (PG_INT64_MAX..PG_INT64_MIN if all-null) */
-#define SIFT_L0B_HAS_TIME1			(UINT32_C(1) << 3)	/* time_min[1]..time_max[1] cover every L0 row (PG_INT64_MAX..PG_INT64_MIN if all-null) */
-#define SIFT_L0B_FLAGS_KNOWN		(SIFT_L0B_NONEMPTY | SIFT_L0B_HAS_KEYS | SIFT_L0B_HAS_TIME0 | SIFT_L0B_HAS_TIME1)
 
 typedef struct SiftL0Bounds
 {
@@ -130,9 +119,6 @@ typedef struct SiftPartTailView
 	uint32				cd_mask;
 } SiftPartTailView;
 
-extern const char *sift_part_tail_page_check(Relation rel, const char *page, BlockNumber blk, uint32 part_id, uint64 snap_manifest_ver);
-extern void sift_part_tail_decode_page(const char *page, BlockNumber blk, SiftPartTailView *out);
-
 extern void sift_part_tail_read(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *out);
 extern bool sift_part_tail_read_ver(Relation rel, const struct SiftPartitionEntry *entry, uint64 snap_manifest_ver, SiftPartTailView *out);
 struct SiftStructRead;
@@ -141,7 +127,6 @@ struct SiftStructRead;
 typedef bool (*SiftPlanPartMatch) (const struct SiftPartitionEntry *entry, void *arg);
 extern SiftPartTailView *sift_plan_hydrate_tails(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
 extern const struct SiftPlanSnapshot *sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg);
-extern void sift_plan_ensure_inputs(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt, uint64 inputs);
 extern void sift_plan_ensure_hydrated(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
 #ifdef SIFT_TESTING
 extern void sift_f2_note_plan_tail_hydration(const SiftPartTailView *tv);

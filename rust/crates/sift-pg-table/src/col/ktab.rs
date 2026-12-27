@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 segment key tables (`src/col/f1/ktab.h`),
+//! C-ABI FFI exports for Format 1 segment key tables (`src/col/f1/ffi.h`),
 //! replacing `src/col/f1/ktab.c`.
 
 use crate::col::setsum::bit_test;

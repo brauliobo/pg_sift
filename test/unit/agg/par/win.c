@@ -9,7 +9,7 @@
 #include <float.h>
 #include <math.h>
 
-#include "agg/par/winpart.h"
+#include "agg/par/ffi.h"
 #include "core/hash.h"
 #include "core/testrng.h"
 #include "test/common/pgshim.h"

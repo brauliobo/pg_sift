@@ -1,5 +1,5 @@
 //! Pure-Rust 3-tier adaptive per-group `COUNT(DISTINCT)` engine
-//! (`src/agg/distinct/tiered.h`).
+//! (`src/agg/distinct/ffi.h`).
 
 use core::mem::size_of;
 

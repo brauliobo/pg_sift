@@ -64,9 +64,6 @@ extern const uint64 *sift_srcfold_tags(const SiftSrcFold *f);
 /* The arms of a cohort (agg/fuse/fuse.h) read the same relation with the same keys: each arm folds its rows into its groups, those its gate takes; args gives the relation, quals and estate */
 extern void sift_srcfold_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, const SiftSrcFoldArgs *common, SiftSrcOpen open, void *open_arg);
 
-/* A conjunct of the quals that bounds an integer column of the input (its slot) to a closed range: a source may leave unread a unit that lies wholly outside it */
-#define SIFT_SRC_MAX_BOUNDS	12
-
 /* ... or, with nvals, to the values of a list (ascending, within lo and hi): a source with a point directory of the column reads the units that list them */
 typedef struct SiftSrcBound
 {
@@ -81,8 +78,6 @@ typedef struct SiftSrcBound
 } SiftSrcBound;
 
 extern int	sift_srcfold_bounds(const SiftAggVexpr *quals, SiftSrcBound *out);
-
-#define SIFT_SRC_MAX_SETS	4
 
 extern int	sift_srcfold_range(const SiftAggVexpr *quals, int set, int range, SiftSrcBound *out);
 

@@ -20,7 +20,7 @@ const _: () = assert!(offset_of!(CSiftCdCoverage, page_ordinal) == 12);
 const _: () = assert!(offset_of!(CSiftCdCoverage, flags) == 14);
 const _: () = assert!(offset_of!(CSiftCdCoverage, granules) == 16);
 
-/// C-ABI `SiftColDeltaHeadSeen` matching `src/table/f2/col_delta/col_delta.h` (24 bytes).
+/// C-ABI `SiftColDeltaHeadSeen` matching `src/table/f2/col_delta/ffi.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftColDeltaHeadSeen {
@@ -36,7 +36,7 @@ const _: () = assert!(size_of::<CSiftColDeltaHeadSeen>() == 24);
 const _: () = assert!(offset_of!(CSiftColDeltaHeadSeen, chain_pages) == 16);
 const _: () = assert!(offset_of!(CSiftColDeltaHeadSeen, prev_blk) == 20);
 
-/// C-ABI `SiftColDeltaWatch` matching `src/table/f2/col_delta/col_delta.h` (56 bytes).
+/// C-ABI `SiftColDeltaWatch` matching `src/table/f2/col_delta/ffi.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftColDeltaWatch {

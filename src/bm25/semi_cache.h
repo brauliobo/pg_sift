@@ -9,9 +9,6 @@
 #include "access/attnum.h"
 #include "utils/snapshot.h"
 
-/* the nset of an entry for a table that holds more keys than a scan tests (SIFT_SEMI_MAX_SET): there is no set to test */
-#define SIFT_SEMI_OVER	(-1)
-
 #ifdef SIFT_TESTING
 extern uint64 sift_semi_cache_hits;
 #endif

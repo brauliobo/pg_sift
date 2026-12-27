@@ -336,7 +336,7 @@ pub struct CSiftTidIndexEntry {
 }
 no_padding!(CSiftTidIndexEntry, 24, align 8: u64, u64, u64);
 
-/// C-ABI mirror of `SiftGranuleState` (`col/f2/part/granule_state.h`).
+/// C-ABI mirror of `SiftGranuleState` (`col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
 pub struct CSiftGranuleState {

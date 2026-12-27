@@ -133,7 +133,7 @@ typedef struct SiftF2KeySet
 	const struct SiftKeyPlan *bound_plan;
 	uint8		nbound_keys;
 	uint8		bound_flags[SIFT_BOUND_COMPS];
-	uint64		trusted_gen;		/* a part of a smaller generation is in another key (col/f2/key_sig.h): its bounds, zones and marks are not of this key */
+	uint64		trusted_gen;		/* a part of a smaller generation is in another key (col/f2/ffi.h): its bounds, zones and marks are not of this key */
 } SiftF2KeySet;
 
 /* A fusion cohort's lead-key spans, in ascending order, before a store encodes the bounds. */
@@ -179,22 +179,5 @@ typedef struct SiftScanRowMask
 	const uint64 *(*rows) (const void *arg, uint64 generation, uint32 granule);
 	const void *arg;
 } SiftScanRowMask;
-
-static inline bool
-sift_scan_mask_empty(const uint64 *mask, uint32 rows)
-{
-	for (uint32 w = 0; w < (rows + 63) / 64; w++)
-		if (mask[w])
-			return false;
-	return true;
-}
-
-static inline void
-sift_scan_mask_intersect(const uint64 *mask, uint64 *active, uint32 rows)
-{
-	if (mask != NULL)
-		for (uint32 w = 0; w < (rows + 63) / 64; w++)
-			active[w] &= mask[w];
-}
 
 #endif							/* SIFT_CORE_SCAN_TYPES_H */

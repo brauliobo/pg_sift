@@ -18,7 +18,6 @@
 #include "core/f2/col_delta/col_delta.h"
 
 #define SIFT_CDENT_FLAG_BATCH			(UINT8_C(1) << 7)	/* the record holds the rows of a run, see above */
-#define SIFT_CDENT_BATCH_FLAGS			(SIFT_CDENT_FLAG_SUBXID | SIFT_CDENT_FLAG_HAS_TIME0 | SIFT_CDENT_FLAG_HAS_TIME1 | SIFT_CDENT_FLAG_LEAF_ADDR | SIFT_CDENT_FLAG_DIRTY_SCOPE)	/* the flags the rows of a batch may have */
 
 /* ---- reading: the rows of a stretch of a page, as the records they were ---- */
 
@@ -48,20 +47,6 @@ extern void sift_col_delta_recs_init(SiftColDeltaRecs *it, const uint8 *p, const
 
 /* A batch row has a header (rec_bytes of its batch) and a NULL record. Decode its columns with sift_col_delta_recs_patch. */
 extern void sift_col_delta_recs_init_hdrs(SiftColDeltaRecs *it, const uint8 *p, const uint8 *end);
-
-/* Whether a record is left */
-static inline bool
-sift_col_delta_recs_more(const SiftColDeltaRecs *it)
-{
-	return it->left > 0 || it->p < it->end;
-}
-
-/* The rows left of the batch just read are passed over: every row of a batch has its part and granule */
-static inline void
-sift_col_delta_recs_skip_batch(SiftColDeltaRecs *it)
-{
-	it->left = 0;
-}
 
 typedef struct SiftColDeltaMove
 {

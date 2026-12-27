@@ -1,5 +1,4 @@
 //! Safe open-addressed datum interner table (`GenKeyTable`) backing `r3_apv_ffi::ht_generic`
-//! (`src/agg/ht/generic.h`).
 
 use core::mem::size_of;
 

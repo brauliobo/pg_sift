@@ -65,20 +65,6 @@ typedef struct SiftPreaggStored
 	uint64		cd_part_gen;
 } SiftPreaggStored;
 
-typedef struct LivePart
-{
-	const SiftPartDesc *desc;
-	const SiftDerivedRecord *record;
-	const SiftPartitionEntry *entry;
-	const SiftPartTailView *tail;
-	const struct SiftPendDelIndex *pending;
-	uint64 version;
-} LivePart;
-
-extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, SiftF2Store *store,
-										const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
-										int *count, SiftDeltaStats *coverage);
-
 static inline List *
 sift_preagg_veto_append(List *veto, Oid oid, const char *reason)
 {
@@ -139,30 +125,6 @@ sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc
 		record->link.src_dv_gen == (desc->dv_blk == InvalidBlockNumber ? 0 : desc->dv_gen) &&
 		record->link.src_ndead == desc->ndead;
 }
-
-typedef enum SiftPreaggFallbackReason
-{
-	SIFT_PREAGG_FB_NONE = 0,
-	SIFT_PREAGG_FB_PENDING_DELETE,
-	SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE,
-	SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED,
-	SIFT_PREAGG_FB_PART_NOT_STORED,
-	SIFT_PREAGG_FB_RECORD_UNCOVERED,
-	SIFT_PREAGG_FB_GRANULE_NOT_STORED,
-	SIFT_PREAGG_FB_COL_DELTA_MISMATCH,
-	SIFT_PREAGG_FB_DV_MISMATCH,
-	SIFT_PREAGG_FB_DV_UNSETTLED,
-	SIFT_PREAGG_FB_PART_BIND_FAILED,
-	SIFT_PREAGG_FB_PREDS_UNANSWERABLE,
-	SIFT_PREAGG_FB_EMPTY_CELLS,
-	SIFT_PREAGG_FB_LIVE_PREPARE_FAILED,
-	SIFT_PREAGG_FB_FOLD_FAILED,
-	SIFT_PREAGG_FB_PER_ROW_VIS,
-	SIFT_PREAGG_FB_GRANULE_NOT_VISIBLE,
-	SIFT_PREAGG_FB_PART_MULTI_GRANULE,
-	SIFT_PREAGG_FB_OPEN_FAILED,
-	SIFT_PREAGG_FB_QUALS_UNUSABLE
-} SiftPreaggFallbackReason;
 
 extern const SiftDerivedRecord *sift_preagg_stored_part(SiftPreaggStored *stored, const SiftPartDesc *desc);
 extern SiftPreaggPart *sift_preagg_record_open(const SiftPreaggStored *stored, Relation rel, const SiftPart *part,
@@ -262,14 +224,6 @@ extern const SiftPlanSnapshot *sift_preagg_cover_parts(Relation heap, Relation b
 													   const uint64 **skip_out, int *nskip_out,
 													   SiftPreaggPartFoldFn fold_fn, void *arg);
 
-static inline uint32
-sift_preagg_stored_slot(const SiftDerivedRecord *record, uint32 g)
-{
-	return record != NULL ? sift_derived_payload_slot(record, g) : g;
-}
-
-extern const SiftDv *sift_preagg_part_baseline(const SiftPreaggStored *stored, const SiftDerivedRecord *record,
-											 const SiftGranuleDesc *dir, uint32 ng);
 extern bool sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record,
 										const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs);
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);
@@ -301,21 +255,5 @@ sift_preagg_note_elem_hit(SiftPreaggStored *stored, const SiftF2GranOffer *o, in
 }
 
 struct SiftPredSet;
-typedef bool (*SiftPreaggCubeFilterFn) (const SiftPreaggCubeDesc *cd, void *arg);
-
-typedef struct SiftPreaggPlanPredQuery
-{
-	const SiftPreaggBindLayout *layout;
-	const SiftF2GranOffer *offer;		/* NULL for static open-time check */
-	const SiftColSchema *schema;		/* required when offer == NULL */
-	const SiftColPred *preds;
-	int			npred;
-	const Bitmapset *implied;			/* optional precomputed implied bitmap */
-	struct SiftPredSet *psets;			/* optional precompiled IN sets [npred] */
-	int			want_kind;				/* -1 = any, else SIFT_PCUBE_* mask match */
-	bool		reject_all_uncovered_without_zones;
-	SiftPreaggCubeFilterFn cube_ok;		/* optional calendar check callback */
-	void	   *cube_arg;
-} SiftPreaggPlanPredQuery;
 
 #endif

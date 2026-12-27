@@ -4,24 +4,18 @@
 #ifndef SIFT_COL_F2_AGG_MAP_PREAGG_INT_H
 #define SIFT_COL_F2_AGG_MAP_PREAGG_INT_H
 
-#include "agg/filter/pg.h"
+#include "agg/filter/ffi.h"
 #include "agg/group/int.h"
 #include "agg/scope/scope.h"
 #include "agg/unnest/cells.h"
-#include "col/f2/agg/map_preagg.h"
+#include "col/f2/agg/ffi.h"
 #include "col/f2/agg/preagg_internal.h"
-#include "col/f2/agg/preagg_scope.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/unnest/int.h"
-#include "col/f2/preagg/cell_counts.h"
-#include "col/f2/pred/pred.h"
-
-#define MAP_ROWS_ONLY	(-1)
-#define MAP_DIST_ONLY	(-100)	/* COUNT(DISTINCT): folded separately via SiftPreaggDistRef */
-#define MAP_ROWS_COUNT	(-101)	/* SAGG_COUNT_ROWS: COUNT(DISTINCT pk) on injective map keys */
-#define MAP_BIN_COUNT	SIFT_PREAGG_MAX_MEAS	/* the count of the elements whose value of the bin measure is not NULL */
+#include "col/f2/preagg/ffi.h"
+#include "col/f2/pred/ffi.h"
 
 typedef struct MapReqLeaf
 {
@@ -42,14 +36,6 @@ typedef struct MapAttrKey
 	int			req_idx;
 	int			slot;			/* u->pipe->key_slot[key_idx] (< u->ncols) */
 } MapAttrKey;
-
-typedef enum MapJExprSrc
-{
-	MJ_SRC_ATTR = 0,			/* em->out[pay[c]] */
-	MJ_SRC_LDIM,				/* &dc->lvec[pay[c]] */
-	MJ_SRC_KDIM,				/* &dc->kvec[pay[c]] */
-	MJ_SRC_ELEM0				/* &m->ev[0] */
-} MapJExprSrc;
 
 typedef struct MapJExpr
 {
@@ -292,41 +278,11 @@ struct SiftAggMapPreagg
 	SiftPreaggMisses misses;
 };
 
-typedef struct MapCellPlan
-{
-	uint32	   *cells, *mult, *ldim_first, *moff, *mrows;
-	uint32		ncells;
-	uint64		reserved;
-} MapCellPlan;
-
-typedef struct MapCombineSpan
-{
-	MapBind		pb;
-	SiftDerivedRecord record;
-	SiftPreaggGran gran;
-	MapCellPlan	plan;
-	uint32	   *match_rows;
-	uint32		nmatch;
-	bool		has_record;
-	bool		pruned;
-	bool		need_live;
-	bool		whole;
-	bool		done;
-	bool		has_plan;
-	bool		use_vq_cells;
-	bool		use_month_cells;
-	bool		has_const_month;
-	int64		const_month;
-} MapCombineSpan;
-
 /* map_preagg_dim.c */
 extern SiftAggPgExpr *sift_agg_map_dim_open_rcol_expr(SiftAggMapPreagg *m, Expr *e, List *vars,
 													  uint8 *src_kind, int *pay, int *nin_out,
 													  bool *uses_elem0, SiftAggPgExpr ***cache_slot,
 													  int ncache, int idx, bool *owned_out);
-
-typedef uint32 (*MapFoldCellFn) (SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
-								 uint32 cmatch, uint32 n);
 
 extern bool sift_agg_map_month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out);
 

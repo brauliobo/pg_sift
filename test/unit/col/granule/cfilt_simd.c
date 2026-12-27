@@ -10,7 +10,7 @@
 
 #include "col/codec/codec.h"
 #include "col/granule/cfilt/kern.h"
-#include "col/granule/cfilt/simd.h"
+#include "col/granule/cfilt/ffi.h"
 #include "core/cpu.h"
 #include "core/testrng.h"
 #include "test/common/check.h"

@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/par/derive.h`, replacing `src/agg/par/derive.c` (185 LOC).
+//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/derive.c` (185 LOC).
 //!
 //! Thin FFI boundary delegating integer/timestamp derivation loops and varlena decoding
 //! to `#![forbid(unsafe_code)]` `sift_agg_exec::par::derive` and `sift_agg_exec::win::carry`.
@@ -24,7 +24,7 @@ use crate::abi::agg::{CSiftAggDerive, SIFT_AGG_MAX_CASE};
 use crate::consts::SVD_STRLEN;
 pub use crate::consts::SVD_URL_HOST;
 
-/// C-ABI mirror of `ParSrc` (`src/agg/par/derive.h`, size 32).
+/// C-ABI mirror of `ParSrc` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParSrc {

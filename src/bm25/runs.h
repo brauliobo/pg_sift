@@ -158,7 +158,4 @@ typedef struct SiftRunPlan
 #endif
 } SiftRunPlan;
 
-/* Writes one row of physical run offsets per range, starting with the first terms. */
-extern int	sift_runs_cuts(SiftRun **runs, int nruns, uint64 min_bytes, int target, SiftRunPlan *plan, const char *name);
-
 #endif							/* SIFT_RUNS_H */

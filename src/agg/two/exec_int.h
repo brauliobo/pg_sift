@@ -3,9 +3,7 @@
 
 #include "postgres.h"
 
-#include "agg/two/fold.h"
-#include "agg/two/hash.h"
-#include "agg/two/int.h"
+#include "agg/two/ffi.h"
 #include "utils/tuplesort.h"
 
 typedef struct TwoState

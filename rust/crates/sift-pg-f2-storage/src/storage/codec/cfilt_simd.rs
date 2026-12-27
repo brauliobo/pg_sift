@@ -22,7 +22,7 @@ use sift_pg_core::sys::simd::cfilt_kern::{
     sift_cf_set_hpack_neon, sift_cf_vblock_bitmap_neon, sift_cf_vblock_set_neon,
 };
 
-/// C-ABI mirror of `SiftCfSimdOps` in `src/col/granule/cfilt/simd.h`.
+/// C-ABI mirror of `SiftCfSimdOps` in `src/col/granule/cfilt/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCfSimdOps {

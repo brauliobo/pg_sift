@@ -21,7 +21,6 @@ pub const SIFT_PT_FSM_PAGE: u16 = SiftPageType::FsmPage as u16;
 
 pub use crate::f2::consts::SIFT_PT_FSM_SLABS;
 
-/// Exact C-ABI mirror of `SiftReleaseBatch` (`core/f2/fsm/retire.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CReleaseBatch {
@@ -48,7 +47,6 @@ impl Default for CReleaseBatch {
     }
 }
 
-/// Exact C-ABI mirror of `SiftRetire` (`core/f2/fsm/retire.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRetire {
@@ -72,7 +70,7 @@ impl Default for CSiftRetire {
 /// Exact C-ABI mirror of `SiftXlog` (`core/xlog.h`, 72 bytes).
 pub use crate::f2::storage::l0::ops::pg_href_io::CSiftXlog;
 
-/// Exact C-ABI mirror of `FsmCtx` (`core/f2/fsm/int.h`, 56 bytes).
+/// Exact C-ABI mirror of `FsmCtx` (`core/f2/fsm/ffi.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFsmCtx {

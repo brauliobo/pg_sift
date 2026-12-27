@@ -84,7 +84,7 @@ pub struct CPreaggPartInput {
 
 const _: () = assert!(size_of::<CPreaggPartInput>() == 56);
 
-/// C-ABI mirror of `SiftPreaggRange` (`src/col/f2/preagg/index_range.h`, 48 bytes).
+/// C-ABI layout of `SiftPreaggRange` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPreaggRange {
@@ -101,7 +101,7 @@ pub struct CPreaggRange {
 
 const _: () = assert!(size_of::<CPreaggRange>() == 48);
 
-/// C-ABI mirror of `SiftPreaggRangeSink` (`src/col/f2/preagg/index_range.h`, 16 bytes).
+/// C-ABI layout of `SiftPreaggRangeSink` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggRangeSink {

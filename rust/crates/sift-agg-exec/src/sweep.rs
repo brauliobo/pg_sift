@@ -1,6 +1,6 @@
 //! Zone-ordered band sweep aggregation (`SiftSweepEngine`).
 //!
-//! Mirrors `src/agg/sweep.h`, `src/agg/sweep.c`, and `src/agg/sweep_dist.c`:
+//! Mirrors `src/agg/ffi.h`, `src/agg/sweep.c`, and `src/agg/sweep_dist.c`:
 //! - Storage units are scheduled in order of their lead-column zone minimum (`zmin`).
 //! - Each incoming row is routed to a band keyed by its lead-column value (or bucket).
 //! - Once all units with `zmin <= band_upper` have been scanned, every band strictly below

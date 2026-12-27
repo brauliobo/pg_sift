@@ -1,4 +1,4 @@
-//! C-ABI entrypoints for `SiftGroupSpillIter` (`src/agg/ht/spill.h`).
+//! C-ABI entrypoints for `SiftGroupSpillIter` (`src/agg/ht/ffi.h`).
 
 use core::ffi::c_void;
 use core::mem::zeroed;

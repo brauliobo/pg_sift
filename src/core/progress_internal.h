@@ -7,7 +7,6 @@
 
 #define PROGRESS_PARTICIPANTS 5
 #define PROGRESS_CELLS 5
-#define PROGRESS_HISTORY 31
 
 #define PROGRESS_BUFFERS(X) \
 	X(shared_blks_hit) X(shared_blks_read) X(shared_blks_dirtied) X(shared_blks_written) \
@@ -118,20 +117,6 @@ typedef struct ProgressRow
 	ProgressSample participants[PROGRESS_PARTICIPANTS];
 } ProgressRow;
 
-typedef struct ProgressHistory
-{
-	SubTransactionId sub;
-	int			count;
-	bool		truncated;
-	ProgressRow rows[PROGRESS_HISTORY];
-} ProgressHistory;
-
-extern ProgressSample sift_progress_sum(const ProgressRow *row);
-extern void sift_progress_legacy(const ProgressRow *row, void *arg);
-extern const ProgressHistory *sift_progress_last(void);
 extern void sift_progress_visit(void (*visit) (const ProgressRow *, void *), void *arg, uint64 *loss, TimestampTz *epoch);
-#ifdef SIFT_TESTING
-extern void sift_progress_test_state(bool *idle, SiftProgressHandle *handle, int *ordinal, uint64 *seq);
-#endif
 
 #endif

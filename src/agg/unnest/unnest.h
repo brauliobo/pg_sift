@@ -23,8 +23,6 @@
 
 #include "agg/vec.h"
 
-#define SIFT_UNNEST_NONE	UINT32_MAX
-
 typedef struct SiftUnnestIn
 {
 	const SiftArrayLayout *lay;
@@ -34,13 +32,5 @@ typedef struct SiftUnnestIn
 	const uint64 *doc_valid;	/* the parents whose document is not NULL; NULL: all. A NULL document has no elements */
 	bool		left;			/* LEFT JOIN LATERAL ... ON true: a parent with no element is one pair with SIFT_UNNEST_NONE */
 } SiftUnnestIn;
-
-typedef struct SiftUnnestCursor
-{
-	uint32		parent;
-	uint32		elem;			/* the next element to look at of the parent, once in_parent */
-	bool		in_parent;
-	bool		emitted;		/* the parent has given a pair already */
-} SiftUnnestCursor;
 
 #endif							/* SIFT_AGG_UNNEST_UNNEST_H */

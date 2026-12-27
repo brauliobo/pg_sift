@@ -29,7 +29,7 @@ use crate::f2::storage::abi::{
     SIFT_TIER_ETAG_LEN, SIFT_TIER_FETCH_BATCH, sift_r3_tier_single_put_max,
 };
 
-/// C-ABI mirror of `SiftCurlReq` in `src/col/f2/tier/int.h` (200 bytes).
+/// C-ABI mirror of `SiftCurlReq` in `src/col/f2/tier/ffi.h` (200 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCurlReq {

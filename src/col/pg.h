@@ -14,19 +14,6 @@
 #include "core/range.h"
 
 /*
- * The prices of the scans of sift are written in microseconds of a warm run, and the planner's unit is not one length of time: a unit is 1.75 us in the joins over the heap
- * (a hash join of 100k to 1M rows costs 493 to 553 units a millisecond) and 3.2 us in its scans that aggregate (median of 106 plans of test/plan, 250,000 rows, TIMING OFF,
- * p25 2.2, p75 4.2). Each model of sift has its own factor, fitted from records (planner-pl15-arms-*, planner-pl16-units-*):
- * the scan of a sift_col index is divided by the microseconds per unit of the joins it is nested in (the nested loop of probes crossed the hash join at 0.44 to 0.63 of the
- * probes it was measured at before, 0.65 to 0.95 after); SiftAgg keeps the share of its price against the native plan of the same statement. That share fitted over 102 plans is
- * 0.66 (p25 0.49, p75 1.23), but three plans of a sift_table, priced too low already, are slower than the native plan they lose to (top_rows_per_kind_unindexed_column 27.0 against
- * 22.5 ms, spine_range_join 30.6 against 22.6 ms, spine_expression_key 107 against 17 ms) and change to the scan below 0.9, 0.8 and 0.7: the share stays at 0.93 until the price of the
- * scan of a sift_table is raised, and the fitted 0.66 follows. At 0.98 and above the nested loop of agg_topn_plan_keys (885) is priced below SiftAgg's top-N (907) again.
- * The prices of BM25 are made of PostgreSQL's own costs (pages, cpu_operator_cost): factor 1.
- */
-#define SIFT_COST_COL_US_PER_UNIT	1.75
-
-/*
  * Per leaf (ncols entries, memoized per backend, valid until the index changes or the memo of 8192 indexes is dropped): what the zones and dictionaries of the immutable segments say, no chunk read.
  * The statistics are of the segments a read reads: the entity segments, or, with scope, the scope segments of an index that has a scope (NULL for an index that has none): their units are
  * cut by the scope key and the time, so their zones and sections are not those of the entity units.
@@ -35,23 +22,6 @@ extern const SiftColLeafStats *sift_col_leaf_stats(Relation index, bool scope);
 /* The sample of the unit zones of the integer leaves (same memo and validity as sift_col_leaf_stats) */
 extern const SiftColZones *sift_col_zones(Relation index, bool scope);
 
-/*
- * How many units of the immutable segments hold the sections the options ask now (same memo as the leaf statistics, which a change of the options
- * also renews): dim[leaf] the histogram of the leaf, mm[leaf] with min and max, roll[list] the rollup of the list, rows the rollup of the rows. A unit over a cap or a budget has none.
- */
-typedef struct SiftColPreStats
-{
-	double		units;
-	double		dim[SIFT_COL_MAX_COLS];
-	double		mm[SIFT_COL_MAX_COLS];
-	double		roll[SIFT_COL_MAX_COLS];
-	double		rows;			/* the rollup of the rows */
-	double		gunits;			/* the units of a scope segment that a group with the rollup of the rows covers (counted in rows too), and the groups: the units answer by group */
-	double		rgroups;
-	double		sunits;			/* the same for the groups that keep the id sets by calendar month (counted in dim of the calendar leaf too) */
-	double		sgroups;
-} SiftColPreStats;
-extern const SiftColPreStats *sift_col_pre_stats(Relation index, bool scope);
 /* What the planner takes of an index with its meta (sift_col_index_meta): the memos of the two functions above for the directory it read */
 typedef struct SiftColLeafMemo
 {
@@ -105,24 +75,8 @@ extern PGDLLIMPORT int sift_col_format_minor;	/* the minor of the segments writt
 
 typedef struct SiftColShredAdapter SiftColShredAdapter;
 
-/* Parses the "paths" reloption against the index; NULL when it has none. ERROR for a specification the engine cannot hold (deeper nesting than one list level, ...) */
-/* The presence leaf of a jsonb document ("<column>#present", true, NULL where the document is SQL NULL): which columns have one is the layout of the index (col/am/rel.c) */
-typedef enum SiftColPresent
-{
-	SIFT_COL_PRESENT_NULLABLE,	/* the jsonb columns whose column of the table may be NULL: what a build writes */
-	SIFT_COL_PRESENT_NONE,		/* an index built before the leaf */
-	SIFT_COL_PRESENT_ALL		/* every jsonb column of the index */
-} SiftColPresent;
-
-extern uint32 sift_col_present_attrs(Relation index, SiftColPresent which);
-extern bool sift_col_shred_drop_present(SiftColShredAdapter *a, int attno);
 /* The same for a paths specification over the first natts attributes of a tuple descriptor (a sift_table's declared paths) */
 extern SiftColShredAdapter *sift_col_shred_create_for(MemoryContext mcxt, TupleDesc desc, int natts, const char *paths);
-/* Leaves the specification declares for index attribute attno, in the order sift_col_shred_row fills them (0: not shredded); parent is relative to the first */
-extern int	sift_col_shred_nleaves(const SiftColShredAdapter *a, int attno);
-extern void sift_col_shred_leaf(const SiftColShredAdapter *a, int attno, int i, SiftColDef *def);
-extern void sift_col_shred_set_base(SiftColShredAdapter *a, int attno, int base);
-extern bool sift_col_shred_keeps_image(const SiftColShredAdapter *a, int attno);
 extern void sift_col_shred_reset_keys(SiftColShredAdapter *a);
 extern void sift_col_shred_keep_payloads(SiftColShredAdapter *a);
 /* All the shredded attributes of one tuple (values/isnull as the index build gives them, indexed by attribute) into row->val / row->elem, whose leaf ids start at first[attno]; the values own their bytes in mcxt, past the next row */
@@ -209,17 +163,9 @@ typedef struct SiftColOptions
 
 /* dead_rewrite_pct 0, the default: a lone segment is rewritten once the scans of the rows of its dirty units cost more than the rewrite (rewrite_pays in col/f1/maint/maint.c) */
 #define SIFT_COL_DEAD_AUTO	0
-/* Instructions a scan pays for each dead row of a unit (the unit answers net of them), for each row of a unit more than a tenth dead, and the scans expected between two VACUUMs */
-#define SIFT_COL_DEAD_ROW	700
-#define SIFT_COL_DEAD_SCAN_ROW	58
-#define SIFT_COL_DEAD_SCANS	100
-/* Instructions the rewrite takes a live row, and for each byte of it: measured on 6 to 17 bytes a row, with and without order arrays, 300,000 and 1,000,000 rows */
-#define SIFT_COL_REWRITE_ROW	800
-#define SIFT_COL_REWRITE_BYTE	230
 
 extern const SiftColOptions *sift_col_options(Relation index);
 extern const char *sift_col_options_paths(Relation index);	/* "" when none; the shredder parses it */
-extern char *sift_col_shred_strip_image_marks(const char *paths);
 extern const char *sift_col_options_preagg(Relation index);	/* "" when none (default) */
 extern const char *sift_col_options_buckets(Relation index);	/* "" when none */
 extern const char *sift_col_options_rollup_leaves(Relation index);	/* "" when none (automatic) */

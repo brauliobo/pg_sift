@@ -11,7 +11,7 @@
 #include "col/f2/cube/mask.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/scope/scope.h"
-#include "col/f2/scope/xstats.h"
+#include "col/f2/scope/ffi.h"
 #include "col/f2/store/store.h"
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"
@@ -20,13 +20,6 @@
 
 #define SLOT_BATCH_MAX_GRANS 64
 #define SLOT_BATCH_MAX_BYTES (128U << 10)
-
-typedef struct SiftScopeMeasureOption
-{
-	int			leaf;
-	bool		has_bins;
-	double		cut[2];
-} SiftScopeMeasureOption;
 
 /* What the leaves of the relation make of one declared scope: the member, the time, and the cube of the other leaves (measures: the numbers; dimensions: the booleans) */
 typedef struct SiftF2ScopeCfg
@@ -283,9 +276,6 @@ typedef struct SiftF2ScopeParts
 	uint64		lazy_extra_rows;
 } SiftF2ScopeParts;
 
-#define SIFT_F2S_SRC_PART 0x80000000U
-#define SIFT_F2S_SRC_CACHED_SLAB 0x40000000U
-
 typedef struct SiftF2CachedSlabRef
 {
 	uint64		part_id;
@@ -335,7 +325,6 @@ sift_f2s_is_table(const SiftF2Store *store)
 	return store->host->host_kind == SIFT_F2_HOST_TABLE;
 }
 
-extern const SiftScopeMeasureOption *sift_f2s_measure_option(const SiftF2ScopeCfg *cfg, int leaf);
 extern void sift_scope_validate_dims(const char *value);
 extern void sift_scope_validate_measures(const char *value);
 extern void sift_scope_validate_ring_cols(const char *value);
@@ -351,48 +340,15 @@ typedef struct SiftF2LeafShape
 
 /* Is the leaf one the summary of the scope may be made of: every leaf of an index, the ones cols(..) names of a table (the ones a column delta never patches, f2_col_delta_io.c) */
 extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2Store *store, int ord, SiftF2ScopeCfg *cfg);
-extern bool sift_f2s_delta_only(Relation base, Relation index, const SiftScopeMeta *meta, const SiftPlanSnapshot *plan);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
 extern bool sift_f2s_int_type(Oid type);
-extern SiftScopePairMap *sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, const SiftConnKeys *changed, bool multiset);
 /* The map of the codes of the key of the scope: NULL for an integer key */
 struct SiftColDeltaGranMap;
 struct SiftF2PartDiff;
 
-extern SiftF2ScopeParts *sift_f2s_refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap,
-												SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old, const struct SiftF2PartDiff *diff);
-
-/* Does every part read as the cubes need: each leaf of the cubes in a chunk of its own form (leaf_direct), and no value the column could not hold; of an index always */
-extern const SiftGranuleDesc *sift_f2s_slot_gdesc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g);
-
-/* The part's exceptions of leaves (SEC_VARIANT_EXC), read once; NULL: none */
-extern SiftGranuleView sift_f2s_build_view(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleDesc *gd);
-extern void sift_f2s_project(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleView *v, bool *want);
-typedef struct SiftF2sGranView
-{
-	SiftF2ScopeParts *p;
-	SiftF2ScopeSlot *s;
-	uint32		g;
-	SiftGranuleDesc gd;
-	SiftGranuleView v;
-	bool	   *want;
-	bool		batch;
-	bool		projected_all;
-} SiftF2sGranView;
-extern char *sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const bool *want, SiftGranuleDesc *gd);
 /* What a decode of a granule reads: the leaves of the member, the time, the dimensions, the measures (the rings the row asks for in want_extra) */
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
-/* The rows of granule g, or only the ascending rows at[0..nat) when at is given; member_only: their members and nothing else */
-extern void sift_f2s_parts_meta(SiftF2ScopeParts *p, const SiftScopeMeta *meta);
-extern void sift_f2s_patch_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, SiftMeasMask meas_mask, SiftScopeRows *r);
-/* rows (ascending, n of them) less the deleted rows the summary no longer counts: those are not in its cubes to be taken out */
-extern uint32 sift_f2s_without_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);
-/* The deleted rows of the selection (at[0..n), all rows when NULL) that the summary leaves out belong to no cube */
-extern void sift_f2s_exclude_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, SiftScopeRows *r);
 
-/* The pending deletes of the partition of the slot that the snapshot sees (built on the first ask), NULL: none */
-/* What the column delta chain says of granule g of the slot for the snapshot, NULL: none (f2_scope_slot.c) */
-extern bool sift_f2s_gran_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const struct SiftColDeltaGranMap *gm);
 /* The member belongs to the scope key under the pairs of the read */
 extern uint32 *sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, uint32 *n);
 /* The registered snapshot a refresh, or the check that one is due, counts the rows of the parts by: a parallel operation (the index cleanup of a parallel VACUUM) takes no new one, it shares the statement's of its leader */
@@ -417,16 +373,7 @@ typedef struct SiftF2sSink
 extern void sift_f2s_rowset_member_sink(const struct SiftF2ScopeRowSet *a, int64 member, SiftScopeSpan span, SiftF2sSink *k);
 /* The rows the snapshot does not see that the key owns in span, into k: SIFT_GONE_ABORT when they are too many to read */
 extern uint64 sift_f2s_overlay_rows(uint64 object_rows);
-/* The rows the summary covers, each physical granule once */
-extern uint64 sift_f2s_parts_rows(SiftF2ScopeParts *p);
 
-/* over_delta.c: MVCC-safe per-L0-slab, per-dirty-part DV, and rebuilt live-cube mini-delta caching */
-/* An entry of the snapshot of p can be kept for later reads: they match it by its SiftSnapVisKey, which keeps the subxids a standby snapshot lists, or by xids before its xmin */
-extern void sift_f2s_project_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2ScopeCfg *sc, SiftScopeNeedMask mask,
-					  uint32 need, uint8 want_extra, int excl_phys, bool *want);
-extern bool sift_f2s_replacements(SiftF2ScopeParts *p, uint64 cap, uint64 eligible);
-extern void sift_f2s_added_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const struct SiftRowBuf *rb,
-								const SiftPendDelIndex *px, uint32 buf, uint32 g, const uint16 *rows, uint32 n);
 /* The lead keys the rows the read adds may have (the time span, or the members of its keys, the pairs loaded first when it has parts, slabs or pending deletes to prune):
  * false with no set to prune by; *empty: none can be */
 
@@ -465,11 +412,5 @@ typedef struct SiftScopePck2Cursor
 	bool		have_prev_query;
 	int64		prev_query_mem;
 } SiftScopePck2Cursor;
-
-extern void sift_scope_route_members_keys(const SiftScopeMeta *m, const int64 *members, uint32 nmembers,
-										  int64 **keys, uint32 *nkeys, SiftScopeMultiKeyList *multi,
-										  int64 **keyless, uint32 *nkeyless);
-extern void sift_scope_member_mask_multi(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys,
-										 const SiftScopeMultiKeyList *multi, SiftScopeReadMask *mask);
 
 #endif							/* SIFT_F2_SCOPE_INT_H */

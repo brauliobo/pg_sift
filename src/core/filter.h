@@ -51,11 +51,6 @@ extern void sift_filter_add_page(SiftFilter *f, BlockNumber blk, const uint64 *o
 /* The masks of superblock sb, NULL when the filter keeps none of its pages */
 extern const SiftFilterSB *sift_filter_sb(const SiftFilter *f, uint32 sb);
 
-/* Does the superblock keep a page of scoring block b (SIFT_BLK_PAGES pages) */
-
-/* Does the filter keep the tuple */
-extern bool sift_filter_has(const SiftFilter *f, SiftKey key);
-
 /* The offset masks of the SIFT_BLK_PAGES pages of block b, zero for the pages not kept */
 extern void sift_filter_block(const SiftFilter *f, const SiftFilterSB *fs, int b, uint64 (*out)[SIFT_OFFMASK_WORDS]);
 

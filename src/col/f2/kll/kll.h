@@ -17,9 +17,6 @@ struct SiftColRel;
 
 #define SIFT_F2_KLL_MAX_COLS	SIFT_KLL_COLUMNS_PER_PART
 
-/* The share of the rows of a query that may be dead, pending or without a sketch for the answer to stay a sketch's: 1%, not a setting */
-#define SIFT_F2_KLL_DIRTY_PPM	10000
-
 typedef struct SiftF2KllCols
 {
 	int			n;
@@ -36,12 +33,6 @@ typedef struct SiftF2KllBuild
 	const Oid  *typid;
 	SiftKll    *sk;
 } SiftF2KllBuild;
-
-typedef struct SiftF2KllSec
-{
-	uint8	   *data;
-	uint32		len;
-} SiftF2KllSec;
 
 /* The validator of the sketches option of sift_col (the hll groups are checked by the HLL one) */
 extern void sift_f2_kll_validate(const char *value);

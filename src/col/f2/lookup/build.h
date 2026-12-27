@@ -38,7 +38,6 @@ extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, 
 extern bool sift_derived_list_matches_view(const SiftDerivedListPart *part, const SiftDerivedListBuildView *view);
 extern bool sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected);
 extern void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *const *images, uint64 *len);
-extern void sift_derived_list_abort(SiftDerivedListBuild *b);
 
 #ifdef SIFT_TESTING
 extern int sift_test_derived_entity_batches;

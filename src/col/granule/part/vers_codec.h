@@ -15,10 +15,6 @@
 #include "core/host.h"
 #include "col/granule/granule.h"
 
-#define SIFT_VERS_V2_MAGIC			UINT32_C(0x43565232)	/* "CVR2" */
-#define SIFT_VERS_V2_VERSION		1
-#define SIFT_VERS_V2_PALETTE_MAX	65536U
-
 typedef struct SiftVersV2Hdr
 {
 	uint32		magic;
@@ -30,7 +26,6 @@ typedef struct SiftVersV2Hdr
 } SiftVersV2Hdr;
 
 StaticAssertDecl(sizeof(SiftVersV2Hdr) == 16, "SiftVersV2Hdr must be 16 bytes");
-
 
 static inline uint64
 sift_vers_v2_indices_off(uint32 palette_n)

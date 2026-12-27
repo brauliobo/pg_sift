@@ -10,7 +10,7 @@ use sift_host::SiftError;
 
 use crate::common::opt_slice;
 
-/// C-ABI mirror of `SiftParWinItem` (`src/agg/par/winpart.h`).
+/// C-ABI mirror of `SiftParWinItem` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParWinItem {

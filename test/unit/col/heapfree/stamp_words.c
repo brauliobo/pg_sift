@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "col/f1/xstamp.h"
+#include "col/f1/ffi.h"
 #include "test/common/check.h"
 
 bool

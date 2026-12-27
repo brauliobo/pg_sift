@@ -25,7 +25,7 @@ typedef struct SiftColRel
 	SiftColRelHeader hdr;		/* first: sift_col_ops reads the format of the relcache entry from it */
 	SiftColSchema *schema;
 	SiftColIndexMeta meta;		/* cols point into schema->cols; stats zero */
-	bool		out;			/* the metapage said the index is out of service when this state was made (core/quarantine/quarantine.h); the invalidation of the worker that sets the flag makes it again */
+	bool		out;			/* the metapage said the index is out of service when this state was made (core/quarantine/ffi.h); the invalidation of the worker that sets the flag makes it again */
 	int			natts;			/* the attributes of the index, the INCLUDE columns after the key ones */
 	int			nkeyatts;		/* the key attributes: the ones the scan keys, the unique check and key_order's automatic choice read */
 	int16	   *attlen;			/* [natts + 1] typlen and typbyval of each attribute: the image of an opaque leaf is cut by them */
@@ -70,7 +70,6 @@ extern void sift_list_lookup_check_type(Oid heap, const char *col);
 /* The option track_changes (col/f1/track/track.c): why the table is one a statement trigger cannot hear, the triggers and the baseline, their removal, the reconcile after ALTER INDEX, and whether the log may be taken for complete */
 extern const char *sift_col_track_deaf(Relation heap);
 extern bool sift_col_track_awaits_update(void);
-extern void sift_col_track_dropping(Oid indexoid, Oid heapoid, bool concurrent);
 typedef struct SiftColTrackEntry
 {
 	Oid			trigger;
@@ -127,21 +126,13 @@ extern PGDLLIMPORT int64 sift_col_segments_opened;
 /* The addresses of dead rows the probes of compact order blocks listed (tests) */
 extern PGDLLIMPORT int64 sift_col_probe_dead;
 
-/* A NOTICE for each cap of the options (cube(...) groups per unit, key_columns) that leaves 10% of the units or more without a histogram or the keys of a leaf; after a build and a refresh */
-/* What the build says about an index, in one NOTICE (col/f1/build/choices.c): the kinds of rows it derives, as bits */
-#define SIFT_CHOICE_AUTO	1
-#define SIFT_CHOICE_ADVICE	2
 #define SIFT_CHOICE_CAP	4
-#define SIFT_CHOICE_ACTION	8
-#define SIFT_CHOICE_ALL		15
 typedef void (*SiftChoiceFn) (void *ctx, const char *id, const char *value);
 extern void sift_col_choices_say(Relation heap, Relation index, int kinds, bool build);
 extern void sift_col_option_error(const char *option, const char *value, const char *err) __attribute__((noreturn));
 extern const char *sift_col_final_name(Relation index);
 extern const char *sift_col_index_ref(Relation index);	/* quoted where it needs it, for a statement in a hint */
 extern void sift_col_caps(Relation index, SiftChoiceFn add, void *ctx);
-/* The default of key_columns (col/f1/keycols/keycols.c): before a build, the columns chosen and written to the option (true: the build keeps the choice and says so); after it, those that hold a key list or bitmap in half of the units, and a NOTICE */
-#define SIFT_COL_AUTO_KEEP_PCT	50		/* a column that holds no key list or bitmap in this share of the units, or more, is not kept; the cube answers a column it holds in as many */
 extern bool sift_col_options_key_order_auto(Relation index);
 /* The column is the key of a foreign key of the table, or alone unique (not a partial index) */
 extern bool sift_attr_is_fk(Relation heap, AttrNumber attno);
@@ -173,10 +164,6 @@ extern void sift_col_sample_collect(Relation heap, SiftColSample *sample, Size b
 /* Writes the key_order a bare 'auto' stands for from the rows; true when the table has too few of them to choose and the index stays unkeyed */
 extern uint32 sift_f2_resolve_auto(Relation heap, Relation index, const SiftColSample *sample);
 extern bool sift_col_options_key_cut_auto(Relation index);
-/* a column name that looks rewritten often (a timestamp of the last change, a counter, a version): an UPDATE of it is not a HOT update while the index covers it (col/f1/build/build.c) */
-#define SIFT_COL_AUTO_ADD_PCT	40		/* a merge of every segment adds a key list to a column the cube holds in fewer of the units than this; the report drops one it holds in SIFT_COL_AUTO_KEEP_PCT or more, so a column that sits between is not added and dropped in turn */
-/* paths = 'auto' (col/f1/keycols/keycols.c, col/suggest.c): before a build, the paths read from a sample of the jsonb documents and written to the option as 'auto: spec' */
-#define SIFT_COL_AUTO_PATHS_SAMPLE	2000
 extern void sift_col_auto_paths(Relation heap, Relation index, const SiftColSample *sample);
 extern bool sift_col_list_has(const char *list, const char *name);	/* an option list of column names ('a, b' or 'auto: a, b') names the column */
 extern void sift_col_set_option(Relation index, const char *name, const char *value);
@@ -210,8 +197,6 @@ typedef struct SiftKeyOrderItem
 
 /* Raises ERRCODE_INVALID_PARAMETER_VALUE unless value is a compression option ("policy" or "policy; column=policy; ...") */
 extern void sift_col_validate_compression(const char *value);
-/* The storage class of a type the table AM holds as one leaf (false: not natively); the scale of a numeric(p, s) leaf that is one INT leaf, p <= 18 and 0 <= s <= 18 (false: it is not) */
-extern bool sift_col_leaf_store(Oid typid, SiftColStore *store);
 extern bool sift_col_numeric_scale(Form_pg_attribute att, uint8 *scale);
 /*
  * The leaves of one attribute of a sift_col index (col/types.c): defs[0 .. result) with the type, storage class, scale, lanes, lane and path set;
@@ -219,7 +204,6 @@ extern bool sift_col_numeric_scale(Form_pg_attribute att, uint8 *scale);
  */
 /* An array type proper (not int2vector, oidvector, a range or a domain): only its image has lengths */
 extern bool sift_col_is_array_type(Oid typid);
-extern int	sift_col_att_leaves(Form_pg_attribute att, SiftColDef *defs, int arr);
 /* The values of one datum for the leaf def and the leaves after it (its lanes): v[0 .. max(def->lanes, 1)); strings are palloc'd or point into the datum */
 extern void sift_col_datum_values(const SiftColDef *def, Datum d, bool name, SiftColValue *v);
 extern void sift_col_datum_values_att(const SiftColDef *def, int16 attlen, bool attbyval, Datum d, bool name, SiftColValue *v);
@@ -264,7 +248,6 @@ typedef enum SiftColRound
 	SIFT_COL_ROUND_DOWN,
 	SIFT_COL_ROUND_UP
 } SiftColRound;
-extern bool sift_col_numeric_key_exact(int scale, Datum value, int64 *key);
 extern int64 sift_col_numeric_key(int scale, Datum value, SiftColRound round);
 /* A finite constant whose scaled value is below 10^18, which every numeric(p <= 18, s) leaf stays under (so sift_col_numeric_key cannot overflow) */
 extern bool sift_col_numeric_key_fits(int scale, Datum value);
@@ -413,12 +396,10 @@ extern int64 sift_col_key_sorts;	/* the sorts of an IN list by the cost estimate
 extern int64 sift_col_vet_offsets;	/* the row offsets decoded to check rows against the heap (sift_col_vet) */
 #endif
 
-/* The strategies past those of a b-tree, 30 and 31 the last of the operator classes of sift_col (col/am/preds.h has the others): 30 ? (jsonb_exists) of sift.col_jsonb_ops, answered by an index of format major 2 from the rows each granule keeps of a key (SIFT_ENC_KEY_*); 31 && of sift.col_array_ops, of which the index gives the rows whose array is not NULL and the executor tests the rest */
+/* The strategies past those of a b-tree, 30 and 31 the last of the operator classes of sift_col (col/am/ffi.h has the others): 30 ? (jsonb_exists) of sift.col_jsonb_ops, answered by an index of format major 2 from the rows each granule keeps of a key (SIFT_ENC_KEY_*); 31 && of sift.col_array_ops, of which the index gives the rows whose array is not NULL and the executor tests the rest */
 #define COL_STRAT_JSONB_EXISTS	30
 #define COL_STRAT_ARRAY_OVERLAP	31
 /* Not an operator of a class: the key of the aggregate scan of format major 2 (agg/) for jsonb_typeof(document -> key) = type, whose argument is an int8 made by COL_JSON_TYPE_ARG */
 #define COL_STRAT_JSONB_TYPE	32
-/* Not an operator of a class either: the key of the aggregate scan of format major 2 for jsonb_array_length(document [-> key]) <op> n, an int8 made by COL_JSON_LENGTH_ARG of the group leaf of the list, the b-tree strategy (COL_STRAT_NE for <>) and the int4 n */
-#define COL_STRAT_JSONB_LENGTH	33
 
 #endif							/* SIFT_COL_REL_H */

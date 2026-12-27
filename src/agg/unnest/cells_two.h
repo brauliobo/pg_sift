@@ -13,8 +13,6 @@
 
 struct TwoHash;
 
-#define SIFT_TWO_EXT_MAGIC UINT32_C(0x54574F32)
-
 struct SiftAggGroup;
 struct SiftAggPgExpr;
 struct SiftAggScanSrc;
@@ -47,19 +45,6 @@ typedef struct SiftTwoCoverage
 	uint32	   *ht;
 	uint32		hmask;
 } SiftTwoCoverage;
-
-static inline uint32
-sift_two_cov_hash(uint64 part_gen, uint32 granule)
-{
-	uint64		x = part_gen ^ ((uint64) granule * UINT64CONST(0x9e3779b97f4a7c15));
-
-	x ^= x >> 30;
-	x *= UINT64CONST(0xbf58476d1ce4e5b9);
-	x ^= x >> 27;
-	x *= UINT64CONST(0x94d049bb133111eb);
-	x ^= x >> 31;
-	return (uint32) x;
-}
 
 typedef enum SiftTwoKeyKind
 {

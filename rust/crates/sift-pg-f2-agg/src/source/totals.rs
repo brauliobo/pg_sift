@@ -38,7 +38,7 @@ use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
 /// C-ABI mirror of `AggAcc` (`src/agg/acc_type.h`, 32 bytes).
 pub use sift_pg_base::abi::sift_types::CAggAcc;
 
-/// C-ABI mirror of `SiftAggTotalsCol` (`src/col/f2/part/agg_totals.h`, 64 bytes).
+/// C-ABI mirror of `SiftAggTotalsCol` (`src/col/f2/part/ffi.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggTotalsCol {
@@ -56,7 +56,7 @@ pub struct CSiftAggTotalsCol {
     pub reserved: u32,
 }
 
-/// C-ABI mirror of `SiftGranSum` (`src/col/f2/part/agg_totals.h`, 16 bytes).
+/// C-ABI mirror of `SiftGranSum` (`src/col/f2/part/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGranSum {

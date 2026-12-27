@@ -87,7 +87,6 @@ extern void sift_ios_end(SiftExtentReadStream *ios);
 extern void sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen,
 								 uint32 expect_part_id, SiftIoMode mode);
 
-#define SIFT_WIDE_STREAM_HDR	UINT32_MAX	/* stream_id for non-column metadata / granule headers */
 #define SIFT_WIDE_BLOCK_SIZE	65536U		/* 64 KB compressed block unit */
 
 typedef struct SiftBlockCacheKey
@@ -105,22 +104,11 @@ typedef struct SiftBlockCacheKey
 /* Populates out_buf (up to out_cap bytes) with the uncompressed block payload; returns raw bytes loaded */
 typedef uint32 (*SiftBlockLoadFn) (void *arg, char *out_buf, uint32 out_cap);
 
-typedef struct SiftWideIoStats
-{
-	uint64		blocks_read;		/* 64 KB wide blocks serviced */
-	uint64		disk_bytes_read;	/* compressed bytes read from WAL-logged extents */
-	uint64		raw_bytes_served;	/* uncompressed bytes delivered to callers */
-	uint64		streams_opened;		/* column streams opened on demand */
-	uint64		cache_hits;			/* hits in shared block cache */
-	uint64		cache_misses;		/* misses loaded via loader */
-} SiftWideIoStats;
-
 extern void sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 slice_len, char *dst,
 									 SiftBlockLoadFn loader, void *loader_arg);
 extern void sift_ios_wide_note_stream(void);
 extern void sift_ios_wide_note_disk(uint64 bytes);
 
-extern const SiftWideIoStats *sift_ios_wide_stats(void);
 #ifdef SIFT_TESTING
 /* sift.test_io_read_stream: off, every block is read with ReadBuffer in the order a stream would ask for it (the answers are the same) */
 extern PGDLLIMPORT bool sift_test_io_read_stream;

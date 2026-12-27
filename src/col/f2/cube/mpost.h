@@ -10,14 +10,6 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/part_contrib.h"
 
-typedef struct SiftMpostRec
-{
-	uint64		part_id;
-	int64		member;
-	uint32		gidx;
-	uint32		pad;
-} SiftMpostRec;
-
 typedef struct SiftMpostCoarse
 {
 	uint64		part_id;
@@ -42,7 +34,6 @@ typedef void (*SiftMpostHitCb) (void *arg, int64 member, uint32 gidx);
 extern void sift_mpost_init(SiftMpostAcc *a, MemoryContext mcxt, SiftScopePoolBudget *budget);
 extern void sift_mpost_close(SiftMpostAcc *a);
 extern void sift_mpost_note(SiftMpostAcc *a, uint64 part_id, int64 member, uint32 gidx);
-extern void sift_mpost_note_coarse(SiftMpostAcc *a, uint64 part_id, int64 lo, int64 hi);
 
 extern void sift_mpost_finish_ver(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
 								  const uint64 *part_ids, uint32 nparts, bool use_v2,
@@ -66,64 +57,5 @@ extern bool sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePar
 									const uint64 *part_ids, uint32 nparts,
 									const int64 *sorted_members, uint32 nmembers,
 									bool *covered, SiftMpostHitCb cb, void *cb_arg);
-
-typedef struct SiftMpostSpan
-{
-	uint32		global_base;
-	uint32		local_base;
-	uint32		ngranules;
-} SiftMpostSpan;
-
-typedef struct SiftMpostLayout
-{
-	uint64		part_id;
-	uint64		gen_hash;
-	uint32		ngranules;
-	SiftMpostSpan *spans;
-	uint32		nspans;
-} SiftMpostLayout;
-
-typedef struct SiftMpostWriter
-{
-	SiftMemberPostPart *parts;
-	uint32		nparts;
-	uint32		pcap;
-	SiftMemberPostBlock *blocks;
-	uint32		nblocks;
-	uint32		bcap;
-	SiftScopePool data;
-	bool		use_v2;
-} SiftMpostWriter;
-
-extern void sift_mpost_build_layout(uint64 part_id, const SiftScopePartMapEntry *parts, const uint64 *part_ids,
-									uint32 nparts, SiftMpostLayout *pl);
-extern bool sift_mpost_local_to_global(const SiftMpostLayout *pl, uint32 lg, uint32 *global_out);
-
-static inline void
-sift_mpost_mw_push_block(SiftMpostWriter *w, int64 first_member, const char *bytes, uint32 len, uint16 nmem)
-{
-	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_mw_push_block_visits, count));
-	SiftMemberPostBlock blk = {first_member, w->data.len, len, nmem, 0};
-
-	if (len > 0)
-		sift_scpool_append(&w->data, bytes, len);
-	if (w->nblocks == w->bcap)
-		w->blocks = sift_scope_grow_array(w->blocks, &w->bcap, sizeof(*w->blocks), "member posting blocks");
-	w->blocks[w->nblocks++] = blk;
-}
-
-static inline uint32
-sift_mpost_collect_pids(const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, uint64 **out)
-{
-	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_collect_pids_visits, count));
-	uint64	   *ids = palloc(sizeof(uint64) * Max(nparts, 1));
-	uint32		n = 0;
-
-	for (uint32 e = 0; e < nparts; e++)
-		if (parts[e].part_gen != 0 && parts[e].ngranules > 0)
-			ids[n++] = part_ids != NULL ? part_ids[e] : 0;
-	*out = ids;
-	return sift_u64_sort_dedup(ids, n);
-}
 
 #endif							/* SIFT_COL_CUBE_MPOST_H */

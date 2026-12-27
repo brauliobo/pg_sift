@@ -1,4 +1,4 @@
-//! Live C-ABI cutover for `src/agg/first/node.h` and `src/agg/order/latest.c`
+//! Live C-ABI cutover for `src/agg/first/ffi.h` and `src/agg/order/latest.c`
 //! (replaces `src/host_pg/agg_exec_first_latest.c`).
 
 use core::ffi::{c_int, c_void};
@@ -18,7 +18,7 @@ use crate::plan::node::{
 const FIRST_ENTRY_OVERHEAD: f64 = 48.0;
 const UPPERREL_DISTINCT: u32 = 5;
 
-/// C-ABI mirror of `SiftAggDistinctOn` (`src/agg/first/node.h`).
+/// C-ABI mirror of `SiftAggDistinctOn` (`src/agg/first/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggDistinctOn {

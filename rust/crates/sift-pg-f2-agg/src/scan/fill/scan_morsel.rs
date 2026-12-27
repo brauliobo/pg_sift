@@ -391,7 +391,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_end(
 /// Direct C-ABI export of `sift_agg_scan_rows` (called by `col/f2/store/ops_ext.c`).
 ///
 /// # Safety
-/// All pointers must match `sift_agg_scan_rows` in `col/f2/agg/scan.h`.
+/// All pointers must match `sift_agg_scan_rows` in `col/f2/agg/ffi.h`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_rows(

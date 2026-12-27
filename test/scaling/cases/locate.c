@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "core/retry.h"
+#include "core/ffi.h"
 #include "fast.h"
 
 volatile sig_atomic_t InterruptPending;

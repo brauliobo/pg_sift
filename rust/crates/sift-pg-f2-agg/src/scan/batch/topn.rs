@@ -736,7 +736,7 @@ pub(super) unsafe fn expand_partition(
 /// Direct C-ABI export of `sift_f2_agg_topn_open` (called by `col/f2/store/ops_ext.c`).
 ///
 /// # Safety
-/// All pointers must match `sift_f2_agg_topn_open` in `col/f2/agg/bridge.h`.
+/// All pointers must match `sift_f2_agg_topn_open` in `col/f2/agg/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_topn_open(
     estate: *mut c_void,

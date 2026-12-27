@@ -20,13 +20,7 @@
 #include "storage/block.h"
 
 #define SIFT_LEASE_SLOTS			4096
-#define SIFT_LEASE_PROBES			32
-#define SIFT_LEASE_GEN_CHUNK		1024
-#define SIFT_LEASE_VBLOCK_CHUNK		4096
 #define SIFT_LEASE_PAGES			32
-
-/* Scalable metadata lease slot count (power of two >= SIFT_LEASE_SLOTS, scaled for large MaxBackends) */
-extern uint32 sift_lease_slot_count(int max_backends);
 
 typedef enum SiftLeaseKind
 {
@@ -45,27 +39,8 @@ extern uint64 sift_lease_take(SiftLeaseKind kind, const RelFileLocator *loc, uin
 /* n numbers of the kind from the chunk the slot of the file holds, all of them or none (false): the owner is never asked for a chunk */
 extern bool sift_lease_take_try(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 *first);
 
-/* The next virtual block the slot of the file hands out (every row of the file is below it); UINT64_MAX where the slot has no chunk: the next_vblock of the owner is then the bound */
-extern uint64 sift_lease_vblock_cursor(const RelFileLocator *loc);
-extern uint64 sift_lease_gen_cursor(const RelFileLocator *loc);
-
 /* n pages of the pool of the file, all of them or none (false): one compare-and-swap, no lock */
 extern bool sift_lease_page_take(const RelFileLocator *loc, BlockNumber *blks, int n);
-/*
- * True when the pool is empty and this backend is to fill it (false: it holds pages, someone else is filling it, or there is no slot); a call that returns true is followed by sift_lease_page_fill. *lost is
- * true when the pool was never filled since its slot was claimed: what an earlier pool of the file held (a restart, a crash or another file's use of the slot took it from the shared memory) is not known to it.
- */
-extern bool sift_lease_page_room(const RelFileLocator *loc, bool *lost);
-extern void sift_lease_page_recovered(void);
-/* Puts the pages taken for the pool in it and ends the filling (n may be 0: it is given up); the pages that did not fit are not kept, the number that were is returned */
-extern int	sift_lease_page_fill(const BlockNumber *blks, int n);
-/* Takes every page of the pool of the file out (blks holds SIFT_LEASE_PAGES); how many */
-extern int	sift_lease_page_drain(const RelFileLocator *loc, BlockNumber *blks);
-/* One batch of retired pages, with -1 when there is no lease left to recover. */
-extern int	sift_lease_retired_drain(const RelFileLocator *loc, BlockNumber *pages);
-
-/* The file is gone (DROP, TRUNCATE, a rewrite), or every file of the database is: their slots are given up with what is left of their chunks and pools, for the next file to take */
-extern void sift_fsm_note_orphans(const RelFileLocator *loc);
 
 /* Where a writer locks Block 0 exclusively (counted by the testing library: sift._test_lease_block0_x) */
 typedef enum SiftBlock0Site
@@ -79,9 +54,6 @@ typedef enum SiftBlock0Site
 
 #ifdef SIFT_TESTING
 extern uint64 sift_lease_block0_x_locks[SIFT_B0_SITES];
-/* Gives up what is left of the chunk of vblocks of the file, so that the next run is asked of Block 0 (the caller holds the relation in AccessExclusiveLock: no writer takes from the chunk meanwhile) */
-extern void sift_lease_vblock_forget(const RelFileLocator *loc);
-extern int	sift_lease_test_evict(const RelFileLocator *loc);
 #define SIFT_NOTE_BLOCK0_X(site)	(sift_lease_block0_x_locks[site]++)
 #else
 #define SIFT_NOTE_BLOCK0_X(site)	((void) 0)

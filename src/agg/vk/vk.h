@@ -30,13 +30,6 @@
 #define SIFT_VK_MAXKEYS			8
 #define SIFT_VK_GRANULE_ROWS	8192
 #define SIFT_VK_RETRY_WORDS		(SIFT_VK_GRANULE_ROWS / 64)
-#define SIFT_VK_MAX_DENSE_WORDS	(1u << 20)
-#define SIFT_VK_DENSE_GROUPS(naggs)	(SIFT_VK_MAX_DENSE_WORDS / (1 + 3 * (naggs)))	/* the groups of a dense job of naggs aggregates */
-#define SIFT_VK_SLAB_BYTES		((uint64_t) 4 << 20)
-/* the device memory the shared worker holds at its peak: the cache, what it holds besides (its context, the work buffers of the slots, the result buffers: 100 MiB measured) and the table of a job */
-#define SIFT_VK_VRAM_FIXED		((uint64_t) 100 << 20)
-#define SIFT_VK_CACHE_MIN		((uint64_t) 28 << 20)	/* the cache a job with the largest table leaves: the sizes the cache is asked for are a ceiling it gives back down to this */
-#define SIFT_VK_HOST_MIN_BYTES	(8ULL << 20)
 #define SIFT_VK_HOST_MAX_BYTES	(64ULL << 20)
 
 typedef struct SiftVk SiftVk;
@@ -246,21 +239,6 @@ extern int	sift_vk_list_devices(SiftVkDevInfo *out, int max, int *chosen, const 
 extern SiftVk *sift_vk_open(const char *device, bool allow_software, uint64_t cache_bytes, char *err, size_t errlen);
 extern void sift_vk_close(SiftVk *vk);
 
-/* How long an open that failed is not tried again */
-#define SIFT_VK_RETRY_MS		30000
-
-/* The device a process holds: vk is NULL before the first open, after sift_vk_seat_close and after an open that failed (device and software are then the settings it failed for, err why) */
-typedef struct SiftVkSeat
-{
-	SiftVk	   *vk;
-	char		device[64];
-	bool		software;
-	uint64_t	cache_bytes;
-	uint32_t	opens;			/* the devices opened so far: a change tells the caller to set the new one up */
-	double		failed_ms;		/* the clock of the last open that failed (0: it did not) */
-	char		err[200];
-} SiftVkSeat;
-
 /* Gives back the buffers of a device that is idle, and with cache its cache too (the next job makes them again); false when a submission cannot be waited for */
 extern const SiftVkCaps *sift_vk_caps(const SiftVk *vk);
 extern const char *sift_vk_error(const SiftVk *vk);
@@ -276,8 +254,6 @@ extern double sift_vk_resident_share(SiftVk *vk, const SiftVkKey *keys, uint32_t
 extern void sift_vk_test_inject(SiftVk *vk, SiftVkStatus status);
 /* True when the job runs on a fast kernel (agg/vk/fast.c): a program of columns and comparisons with constants, aggregates without a FILTER; job->gran may be NULL. The router's cost differs. */
 extern bool sift_vk_job_is_fast(const SiftVkJob *job, uint32_t shared_bytes);
-/* The shared_bytes of a device not chosen yet: a job is priced as the device with the most shared memory runs it */
-#define SIFT_VK_SHARED_ANY		UINT32_MAX
 /* With true every job runs the kernels that interpret the program, never the fast kernels (agg/vk/fast.c); tests compare the two */
 extern void sift_vk_test_nofast(SiftVk *vk, bool on);
 /* With true every job that hits a descriptor table also builds it again from its chunks and compares (tests of the keys); a difference fails the job */

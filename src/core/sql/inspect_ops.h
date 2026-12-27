@@ -201,9 +201,7 @@ extern const SiftInspectOps sift_f1_table_inspect_ops;
 extern const SiftInspectOps sift_f2_inspect_ops;
 
 extern bool sift_inspect_lock_busy(const LOCKTAG *tag, LOCKMODE mode);
-extern void sift_inspect_set_busy(SiftApiSpace *space, bool busy);
 extern void sift_inspect_maintain_table_acl(Relation rel);
-extern bool sift_meta_inspect_compatible(SiftMetaPeek peek, SiftApiAm am);
 extern const SiftInspectOps *sift_meta_inspect_ops(SiftMetaPeek peek, bool table);
 extern const SiftInspectOps *sift_meta_quarantine_ops(SiftMetaPeek peek);
 

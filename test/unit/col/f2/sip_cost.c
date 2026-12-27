@@ -6,8 +6,7 @@
 
 #include "agg/sip.h"
 #include "agg/cost/card.h"
-#include "agg/cost/cost.h"
-#include "agg/cost/model.h"
+#include "agg/cost/ffi.h"
 #include "test/common/check.h"
 
 /* Stubs for agg/cost/price.c & agg/cost/cost.c symbols not exercised directly */

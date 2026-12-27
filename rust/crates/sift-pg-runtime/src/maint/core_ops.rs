@@ -71,7 +71,7 @@ pub struct CDirectoryHead {
     pub segs: [CSiftSegEntry; 1],
 }
 
-/// Mirror of `SiftMaintSwitch` (`src/core/maint/dir_maint.h`).
+/// Mirror of `SiftMaintSwitch` (`src/core/maint/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintSwitch {

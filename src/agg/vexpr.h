@@ -1,5 +1,5 @@
 /*
- * agg/vexpr.h - what the operators of Sift Aggregate (agg/topn/topn.h, agg/win/window.h, agg/stream.h, agg/sip_scan.h, agg/cost/card.h) share: the format they run over, the columns of the index a query reads,
+ * agg/vexpr.h - what the operators of Sift Aggregate (agg/topn/topn.h, agg/win/ffi.h, agg/stream.h, agg/ffi.h, agg/cost/card.h) share: the format they run over, the columns of the index a query reads,
  * the batches a scan hands them, and the compiler of the expressions of the query (agg/vexpr/vexpr.h) from the Expr trees PostgreSQL planned.
  *
  * The format of a relation is the SiftStoreOps the registry finds for it (core/store/ops.h): whether it owns an index, holds a leaf in a column, is sorted by columns, and the source of batches
@@ -34,7 +34,6 @@ extern bool sift_agg_rel_owned(Oid relid, bool is_table);
 extern bool sift_agg_input_holds(const SiftAggInput *in, int att, SiftAggClass cls);
 /* the statistics the index or the sift_table folded when its parts were written (agg/cost/card_est.h), NULL when it has none, and the leaf of them that holds column col (0-based) of an index, -1 when it has none */
 extern const SiftCardStatsView *sift_agg_rel_card_view(Oid reloid, bool is_table);
-extern int	sift_agg_rel_card_leaf(Oid indexoid, int col);
 /* the batches of the input over the snapshot of the estate: only the rows that pass quals (NULL: all), in the order of the index columns (ascending, NULLs last) when sorted is set */
 extern SiftAggSource *sift_agg_rel_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
 
@@ -60,7 +59,6 @@ typedef struct SiftAggRange
 	SiftAggBound bound[SIFT_AGG_MAX_BOUNDS];
 } SiftAggRange;
 
-#define SIFT_AGG_MAX_RANGES	64
 #define SIFT_AGG_MAX_SETS	4
 
 /* An OR conjunct as the ranges of its disjuncts: a row passes it only inside one of them, so a source may leave unread what lies outside all of them (none: no row passes) */

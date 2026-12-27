@@ -97,13 +97,13 @@ pub const MAX_XTESTS: usize = 16;
 pub const SERIES_DIM: i32 = MAX_STAR_DIMS as i32 + 1;
 pub const PIPE_MAX_COLS: usize = 64;
 
-/// `SiftJoinType` (`agg/join/grace.h`).
+/// `SiftJoinType` (`agg/join/ffi.h`).
 pub const GJ_INNER: u32 = 0;
 pub const GJ_LEFT: u32 = 1;
 pub const GJ_SEMI: u32 = 2;
 pub const GJ_ANTI: u32 = 3;
 
-/// `SiftShapeJoinType` (`agg/plan/shape.h`).
+/// `SiftShapeJoinType` (`agg/plan/ffi.h`).
 pub const SSJ_INNER: u32 = 0;
 pub const SSJ_LEFT: u32 = 1;
 pub const SSJ_RIGHT: u32 = 2;

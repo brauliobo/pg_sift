@@ -79,7 +79,7 @@ pub use sift_pg_core::sys::root::col::abi::SiftColValue;
 
 pub use sift_pg_col::host::types::SiftColPred;
 
-/// Partial C-ABI prefix of `SiftPredSet` in `src/col/f2/pred/pred.h`.
+/// Partial C-ABI prefix of `SiftPredSet` in `src/col/f2/pred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPredSetPrefix {

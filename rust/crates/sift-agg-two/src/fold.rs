@@ -1,4 +1,4 @@
-//! Outer `TwoFold` batch accumulator (`src/agg/two/fold.h`, `src/agg/two/fold.c`).
+//! Outer `TwoFold` batch accumulator (`src/agg/two/ffi.h`, `src/agg/two/fold.c`).
 //!
 //! Buffers projected `(cell, dim_rows)` tuples up to `VEC_LEN`, converts them into
 //! flat deformed [`TupleBatch`]es, and folds them into an outer [`AggGroup`].

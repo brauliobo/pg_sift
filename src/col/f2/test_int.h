@@ -27,11 +27,11 @@
 #include "col/pg.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
-#include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/ffi.h"
 #include "core/catname.h"
 #include "core/extlock.h"
 #include "core/f2/fsm/fsm.h"
-#include "core/quarantine/set.h"
+#include "core/quarantine/ffi.h"
 #include "core/page_io.h"
 
 #define F2_NCOLS 4

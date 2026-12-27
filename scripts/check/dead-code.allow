@@ -2,7 +2,7 @@
 main	the C runtime starts a unit test or a tool there
 _PG_init	the server calls it when it loads the library
 # Post-Rust-cutover C header ABI definitions, ABI reference headers, and in-flight host_pg symbols
-CTE_SPINE_NONCONSTANT	post-Rust-cutover C ABI / in-flight symbol (src/agg/plan/cte_read_int.h)
+CTE_SPINE_NONCONSTANT	post-Rust-cutover C ABI / in-flight symbol (src/agg/plan/ffi.h)
 SCOPE_GRAIN_QUARTER	post-Rust-cutover C ABI / in-flight symbol (src/agg/scope/ext.h)
 SCOPE_GRAIN_WEEK	post-Rust-cutover C ABI / in-flight symbol (src/agg/scope/ext.h)
 SCOPE_GRAIN_YEAR	post-Rust-cutover C ABI / in-flight symbol (src/agg/scope/ext.h)
@@ -15,7 +15,7 @@ SIFT_LOOKUP_CACHE	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/lookup/
 SIFT_PLAN_WALK_STOP	post-Rust-cutover C ABI / in-flight symbol (src/agg/plan/ast.h)
 SIFT_ROUTE_SPILL	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/cube/meta.h)
 SIFT_SHRINK_BELOW_THRESHOLD	post-Rust-cutover C ABI / in-flight symbol (src/core/ops.h)
-SIFT_SKIP_SCAN	post-Rust-cutover C ABI / in-flight symbol (src/core/quarantine/quarantine.h)
+SIFT_SKIP_SCAN	post-Rust-cutover C ABI / in-flight symbol (src/core/quarantine/ffi.h)
 SIFT_STORE_PRUNE_BLOOM	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/store/scan.h)
 SIFT_UNNEST_QUALS_EMPTY	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/agg/unnest/int.h)
 sift_col_misc_pg_test_empty_tu	post-Rust-cutover C ABI / in-flight symbol (src/host_pg/col_misc_pg_test.c)

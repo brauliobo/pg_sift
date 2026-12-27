@@ -18,16 +18,7 @@
 
 #define SIFT_XL_CDDIR_NEW_PAGE	(UINT16_C(1) << 0)	/* buf 0 is newly initialized with SiftXlCddirNewHdr */
 #define SIFT_XL_CDDIR_HAS_TAIL	(UINT16_C(1) << 1)	/* buf 1 is SIFT_PT_PART_TAIL updated atomically */
-#define SIFT_XL_CDDIR_DIRTY_T0	(UINT16_C(1) << 2)
-#define SIFT_XL_CDDIR_DIRTY_T1	(UINT16_C(1) << 3)
-#define SIFT_XL_CDDIR_DIRTY_SC	(UINT16_C(1) << 4)
-#define SIFT_XL_CDDIR_LEAVES	(UINT16_C(1) << 5)
-#define SIFT_XL_CDDIR_TID_ONLY	(UINT16_C(1) << 6)
-#define SIFT_XL_CDDIR_PREFIX    (UINT16_C(1) << 7)
 #define SIFT_XL_CDDIR_V2_COV	(UINT16_C(1) << 8)	/* CDDIR v2 coverage records follow entries (uint32 ncov + SiftCdCoverage[ncov]) */
-#define SIFT_XL_CDDIR_KNOWN \
-	(SIFT_XL_CDDIR_NEW_PAGE | SIFT_XL_CDDIR_HAS_TAIL | SIFT_XL_CDDIR_DIRTY_T0 | \
-	 SIFT_XL_CDDIR_DIRTY_T1 | SIFT_XL_CDDIR_DIRTY_SC | SIFT_XL_CDDIR_LEAVES | SIFT_XL_CDDIR_TID_ONLY | SIFT_XL_CDDIR_PREFIX | SIFT_XL_CDDIR_V2_COV)
 
 typedef struct SiftXlCddirAppend
 {
@@ -49,8 +40,5 @@ typedef struct SiftXlCddirNewHdr
 } SiftXlCddirNewHdr;
 
 StaticAssertDecl(offsetof(SiftXlCddirNewHdr, prefix) == 16, "legacy directory WAL header must be 16 bytes");
-
-extern void sift_cddir_xlog_append_redo(XLogReaderState *r);
-extern void sift_cddir_xlog_append_desc(StringInfo buf, XLogReaderState *r);
 
 #endif							/* SIFT_TABLE_F2_COL_DELTA_CDDIR_XLOG_H */

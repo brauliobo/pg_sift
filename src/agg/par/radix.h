@@ -21,7 +21,7 @@
 #define SIFT_AGG_PAR_RADIX_H
 
 #include "access/parallel.h"
-#include "agg/ht/rec.h"
+#include "agg/ht/ffi.h"
 #include "core/par/morsel.h"
 #include "agg/ht/ht.h"
 #include "port/atomics.h"
@@ -33,26 +33,15 @@
 #include "storage/sharedfileset.h"
 #include "storage/spin.h"
 
-#define SIFT_MIN_RADIX_PARTS	4
 #define SIFT_MAX_RADIX_PARTS	256
 #define SIFT_RADIX_MAX_WORKERS	256
 #define SIFT_RADIX_CHUNK_SIZE	(64 * 1024)
-#define SIFT_RADIX_NO_CHUNK		UINT32_MAX
 /* Hard cap on the upfront DSM chunk pool: /dev/shm is finite and shared across backends; excess blocks spill to single per-worker BufFile */
 #define SIFT_RADIX_DSM_POOL_MAX_BYTES	((Size) 64 << 20)
 #define SIFT_RADIX_DSM_POOL_MAX_CHUNKS	((uint32) (SIFT_RADIX_DSM_POOL_MAX_BYTES / SIFT_RADIX_CHUNK_SIZE))
 /* a participant stages up to this much per partition before it appends a block to the partition (dynamically scaled down for 256 buckets / tight work_mem) */
 #define SIFT_RADIX_STAGE		8192
 #define SIFT_RADIX_STAGE_MIN	512
-#define SIFT_RADIX_MQ_SIZE		(64 * 1024)
-/* the queue of a worker when there are this many workers: the leader reads them in turn, and a full queue stalls its worker */
-#define SIFT_RADIX_MQ_WIDE_WORKERS	8
-#define SIFT_RADIX_MQ_WIDE_SIZE	(256 * 1024)
-/* a participant takes this many chunks of the pool at a time when the pool is at least this many times its participants, and one otherwise */
-#define SIFT_RADIX_CHUNK_BATCH	4
-#define SIFT_RADIX_BATCH_POOL	32
-/* the local table is also emptied when its count(DISTINCT) sets hold this many values */
-#define SIFT_PAR_LOCAL_DIST_MAX	65536
 /* A partition head packs the current chunk index and its reserved bytes. Chunks link to older heads. */
 typedef struct SiftRadixPart
 {
@@ -69,8 +58,6 @@ typedef struct SiftRadixChunk
 	pg_atomic_uint32 committed;	/* payload bytes committed */
 	/* the records follow */
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRadixChunk;
-
-#define SIFT_RADIX_PAYLOAD		(SIFT_RADIX_CHUNK_SIZE - sizeof(SiftRadixChunk))
 
 StaticAssertDecl(sizeof(SiftRadixPart) == PG_CACHE_LINE_SIZE, "a radix partition is one cache line");
 StaticAssertDecl(sizeof(SiftRadixChunk) == PG_CACHE_LINE_SIZE, "the header of a radix chunk is one cache line");
@@ -133,13 +120,7 @@ extern shm_mq_handle **sift_par_leader_queues(SiftParCoord *c, dsm_segment *seg,
 /* The local table of a participant in Phase 1 */
 typedef struct SiftRadixLocal SiftRadixLocal;
 
-extern void sift_radix_put(SiftRadixLocal *l, uint64 hash, const void *rec, uint32 len);
-
 typedef struct SiftRadixSpillReader SiftRadixSpillReader;
-
-/* Calls fn for each block of whole records of the partition (the chunks, then the files of the participants, each deleted once read unless keep, for a partition scanned more than once): the records of a
- * block are at its offsets of their lengths */
-typedef void (*SiftRadixBlockFn) (void *arg, const uint8 *block, uint32 len);
 
 /* The output of a participant: a record at a time, to the consumer (the leader) or to its queue (a worker) */
 typedef void (*SiftRadixConsume) (void *arg, const void *rec, uint32 len);

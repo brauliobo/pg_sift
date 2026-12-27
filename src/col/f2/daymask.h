@@ -10,17 +10,6 @@
 #include "core/host.h"
 #include "col/granule/granule.h"
 
-#define SIFT_DAYMASK_MAGIC			0x444D534BU	/* "DMSK" */
-#define SIFT_DAYMASK_VERSION		1
-#define SIFT_DAYMASK_FLAG_USEC		1U			/* values are microseconds (timestamp/timestamptz), else PG DateADT days */
-#define SIFT_DAYMASK_SPAN_CAP		4096		/* max (max_day - min_day + 1) represented as bitset */
-#define SIFT_DAYMASK_SPARSE_CAP		32			/* max distinct days stored as sorted uint16 offsets */
-
-typedef enum SiftDaymaskMode
-{
-	SIFT_DM_EMPTY = 0			/* 0=empty, 1=inline, 2=sparse, 3=bitset, 4=full (encoded in Rust) */
-} SiftDaymaskMode;
-
 typedef struct SiftDaymaskHdr
 {
 	uint32		magic;

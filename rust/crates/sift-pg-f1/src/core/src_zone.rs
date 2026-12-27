@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 scan prune-to-zone-predicate conversion (`src/col/f1/src_zone.h`),
+//! C-ABI FFI exports for Format 1 scan prune-to-zone-predicate conversion (`src/col/f1/ffi.h`),
 //! replacing `src/col/f1/src_zone.c`.
 
 use crate::guard::opt_slice;
@@ -35,7 +35,7 @@ pub struct SiftSrcPruneC {
     pub strs: *mut SiftColValueC,
 }
 
-/// C-ABI mirror of `SiftSrcConst` in `src/col/f1/src_zone.h`.
+/// C-ABI mirror of `SiftSrcConst` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcConstC {
@@ -44,7 +44,7 @@ pub struct SiftSrcConstC {
     pub v: i64,
 }
 
-/// C-ABI mirror of `SiftSrcZoneTests` in `src/col/f1/src_zone.h`.
+/// C-ABI mirror of `SiftSrcZoneTests` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcZoneTestsC {
@@ -274,7 +274,7 @@ fn zone_tree(
 /// (`sift_srczone_preds`).
 ///
 /// # Safety
-/// All pointers must be valid per `src/col/f1/src_zone.h`.
+/// All pointers must be valid per `src/col/f1/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srczone_preds(
     z: *mut SiftSrcZoneTestsC,

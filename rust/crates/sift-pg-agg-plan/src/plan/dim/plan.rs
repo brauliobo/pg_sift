@@ -1,4 +1,4 @@
-//! Multi-table dimension plan walker and cache lifecycle (`src/agg/dim_cache.h`).
+//! Multi-table dimension plan walker and cache lifecycle (`src/agg/ffi.h`).
 
 use core::cell::Cell;
 use core::ffi::c_void;

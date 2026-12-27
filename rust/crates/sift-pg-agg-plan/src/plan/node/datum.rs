@@ -1,4 +1,4 @@
-//! Live C-ABI cutover for `src/agg/datum.h` (replaces `src/host_pg/agg_exec_datum.c`).
+//! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_datum.c`).
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

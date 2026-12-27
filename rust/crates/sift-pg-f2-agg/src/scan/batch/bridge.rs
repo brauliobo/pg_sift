@@ -94,7 +94,7 @@ pub struct F2ScanQuals {
     pub _set: [u8; 96],
 }
 
-/// C-ABI mirror of `F2AggCtx` (`src/col/f2/agg/read.h`, 1336 bytes).
+/// C-ABI mirror of `F2AggCtx` (`src/col/f2/agg/ffi.h`, 1336 bytes).
 #[repr(C)]
 pub(crate) struct CF2AggCtx {
     pub cx: *mut HostMemCtx,
@@ -118,7 +118,7 @@ pub struct CSiftColRelPrefix {
     pub first: *const c_int,
 }
 
-/// C-ABI mirror of `F2AggPart` (`src/col/f2/agg/read.h`, 128 bytes).
+/// C-ABI mirror of `F2AggPart` (`src/col/f2/agg/ffi.h`, 128 bytes).
 #[repr(C)]
 pub(crate) struct CF2AggPart {
     pub _head: [u8; 88],
@@ -129,7 +129,7 @@ pub(crate) struct CF2AggPart {
     pub _tail: [u8; 4],
 }
 
-/// C-ABI mirror of `F2AggGran` (`src/col/f2/agg/read.h`, 32 bytes).
+/// C-ABI mirror of `F2AggGran` (`src/col/f2/agg/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2AggGran {
@@ -757,7 +757,7 @@ pub(crate) unsafe fn eval_rows_impl(
 /// Direct C-ABI export of `sift_f2_agg_index_open` (called by `f2as_store_hooks.c`).
 ///
 /// # Safety
-/// All pointers must match `sift_f2_agg_index_open` in `col/f2/agg/bridge.h`.
+/// All pointers must match `sift_f2_agg_index_open` in `col/f2/agg/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_index_open(
     estate: *mut c_void,

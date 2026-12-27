@@ -17,8 +17,6 @@
 #include "agg/filter_adapt.h"
 #include "col/f2/stats.h"
 
-#define SIFT_LF_SPARSE_DIV		8		/* a granule with fewer rows left than a row in this many is decoded for those rows */
-
 typedef struct SiftLfOps
 {
 	/* The chunks of the columns that are not yet loaded for granule g; the bytes read (0: they were there) */
@@ -73,9 +71,6 @@ typedef struct SiftLazyFilter
 } SiftLazyFilter;
 
 extern void sift_lf_init(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConjunctInit *init, int n, bool io_cold);
-
-#define SIFT_LF_COLD_LEVEL		2		/* parts of level 2 and up (the cold tier) are read rarely and from disk */
-#define SIFT_LF_EXT_REMOTE		1		/* bit 0 of SiftPartDesc.ext_flags (SIFT_PART_EXT_REMOTE): the part is an object of the tier directory */
 
 /*
  * Runs the conjuncts on granule g of nrows rows. active holds the rows that are alive (not deleted, visible) and is cut to those that pass the conjuncts the stored form could test; the result

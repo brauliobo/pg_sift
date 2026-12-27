@@ -44,7 +44,7 @@ pub use sift_pg_f2_storage::host::SiftDerivedSourcePart;
 
 const _: () = assert!(size_of::<SiftDerivedSourcePart>() == 320);
 
-/// C-ABI mirror of `SiftDerivedPartPlan` in `src/col/f2/derived/dirty_plan.h`.
+/// C-ABI layout of `SiftDerivedPartPlan`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDerivedPartPlan {
@@ -74,7 +74,7 @@ pub struct SiftDerivedPartPlan {
 const _: () = assert!(size_of::<SiftDerivedPartPlan>() == 400);
 const _: () = assert!(offset_of!(SiftDerivedPartPlan, dirty_bits) == 352);
 
-/// C-ABI mirror of `SiftPreaggSplitOut` in `src/col/f2/preagg/index_range.h`.
+/// C-ABI layout of `SiftPreaggSplitOut`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggSplitOut {

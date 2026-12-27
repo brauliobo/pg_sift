@@ -264,7 +264,7 @@ pub(crate) unsafe fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
     CSiftStrView::empty()
 }
 
-/// Pure Rust equivalent of `sift_agg_budget_try_reserve` (`src/agg/budget.h`).
+/// Pure Rust equivalent of `sift_agg_budget_try_reserve` (`src/agg/ffi.h`).
 ///
 /// # Safety
 /// `b` is null or points to a valid mutable `CSiftAggBudget`.
@@ -289,7 +289,7 @@ pub(crate) unsafe fn budget_try_reserve(b: *mut c_void, comp: usize, bytes: u64)
     true
 }
 
-/// Pure Rust equivalent of `sift_agg_budget_release` (`src/agg/budget.h`).
+/// Pure Rust equivalent of `sift_agg_budget_release` (`src/agg/ffi.h`).
 ///
 /// # Safety
 /// `b` is null or points to a valid mutable `CSiftAggBudget`.
@@ -305,7 +305,7 @@ pub(crate) unsafe fn budget_release(b: *mut c_void, comp: usize, bytes: u64) {
     br.reserved = br.reserved.saturating_sub(drop);
 }
 
-/// Pure Rust equivalent of `sift_agg_preagg_zone_const` (`src/col/f2/agg/preagg_dist.h`).
+/// Pure Rust equivalent of `sift_agg_preagg_zone_const`.
 #[inline]
 pub(crate) const fn zone_const(z: &SiftZone, nrows: u32) -> Option<i64> {
     if z.nnull == nrows {

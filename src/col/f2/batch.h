@@ -10,19 +10,6 @@
 
 #include "core/host.h"
 
-#define SIFT_BATCH_MIN_SLOTS		64
-#define SIFT_BATCH_RESET_ROWS		1024
-#define SIFT_BATCH_VBLOCK_ROWS		291							/* rows of a virtual block of a sift_table */
-#define SIFT_BATCH_STR_CHUNK		(256 * 1024)
-
-typedef enum SiftBatchRoute
-{
-	SIFT_BATCH_DIRECT = 0,
-	SIFT_BATCH_STAGED_SMALL,
-	SIFT_BATCH_STAGED_PUBLISHED,
-	SIFT_BATCH_STAGED_TRIGGERS
-} SiftBatchRoute;
-
 /* Strings copied into 256 KiB chunks: one allocation per chunk, not per string; a string over a quarter of a chunk gets a chunk of its own */
 typedef struct SiftStrChunk SiftStrChunk;
 

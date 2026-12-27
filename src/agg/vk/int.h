@@ -30,29 +30,9 @@
 	X(vkResetFences) X(vkCreateSemaphore) X(vkDestroySemaphore) X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkCmdResetQueryPool) \
 	X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults) X(vkDeviceWaitIdle)
 
-#define SLAB_BYTES		SIFT_VK_SLAB_BYTES
-#define SLAB_WORDS		((uint32_t) (SLAB_BYTES / 4))
-#define MIN_SLABS		4
-/* MEM[MEM-VK-10]: slot staging stage (UP_CAP=4MiB pinned host per slot, 8MiB for both; was 16MiB per slot) */
-#define UP_CAP			((uint64_t) 4 << 20)		/* a slot: chunk bytes copied to the device */
-#define UNW_CAP			((uint64_t) 16 << 20)		/* ... and the bytes the LZ4 chunks of the batch unwrap to */
-#define SLACK			64
-#define CTL_CAP			((uint64_t) 4 << 20)		/* a slot: the control words of a batch */
-#define DJ_MAX			8192						/* decode jobs of a batch */
-#define BATCH_GRAN_MAX	2048
-#define RES_MIN_WORDS	((uint64_t) SIFT_VK_RES_ACC_OFF + 8192)	/* the result buffers at open: the words of the decoder and room for a scalar or small grouped result */
-/* MEM[MEM-VK-04]: slot work buffer (UP_CAP + UNW_CAP + DEC_WGS * 896KiB = 48MiB per slot, made at its first batch; was 104MiB per slot at open) */
-#define DEC_WGS			32							/* the workgroups of the decoder: each takes jobs one after the other */
-#define HT_RETAIN_MAX	((uint64_t) 16 << 20)		/* the hash table, the result and its read back kept between jobs: more is freed when the job ends */
-#define OUT_RETAIN_MAX	((uint64_t) 8 << 20)
-#define HOUT_CHUNK		((uint64_t) 8 << 20)		/* the pinned bytes of the read back of a result: a larger one is gathered chunk by chunk */
-#define AGG_WGS_MAX		512
-#define WAIT_SLICE_NS	5000000ull
-#define WAIT_TOTAL_MS	10000
 #define NSLOT			2
 #define FAST_CACHE		32							/* pipelines of fast kernels kept */
 #define TAB_MAX			64							/* descriptor tables kept */
-#define TAB_BYTES_MAX	((uint64_t) 64 << 20)		/* ... in all */
 
 typedef struct Buf
 {
@@ -62,8 +42,6 @@ typedef struct Buf
 	uint64_t	size;
 	bool		host;			/* pinned host memory: counted in vk->accounted */
 } Buf;
-
-#define VK_ENT_NONE		UINT32_MAX
 
 typedef struct Slab
 {
@@ -128,7 +106,6 @@ typedef struct Slot
 } Slot;
 
 enum { PL_LZ4, PL_DECODE, PL_UNGROUPED, PL_DENSE, PL_HASH, PL_COMPACT, PL_HT_TOPK, PL_TOPN, PL_FAST_UNGROUPED, PL_FAST_DENSE, PL_FAST_HASH, PL_N };
-#define PL_FIXED		PL_FAST_UNGROUPED		/* the pipelines before it are built at open; the fast ones per shape */
 enum { K_DEVICE, K_REBAR, K_HOST, K_READBACK };
 
 struct SiftVk
@@ -192,8 +169,6 @@ struct SiftVk
 	uint32_t	used;			/* the entries the cache holds */
 	SiftVkResult last;
 };
-
-#define CK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) return fail(vk, #x, r_); } while (0)
 
 /* mem.c */
 bool fail(SiftVk *vk, const char *what, VkResult r);

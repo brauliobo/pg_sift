@@ -8,14 +8,8 @@
 
 #include "core/host.h"
 
-#define SIFT_SLC_MAGIC			0x534C4331U
-#define SIFT_SLC_VER			1U
-#define SIFT_SLC_MAX_GROUPS		4
 #define SIFT_SLC_MAX_STR		3
 #define SIFT_SLC_MAX_VAL		2
-#define SIFT_SLC_MAX_STRINGS	65536U
-#define SIFT_SLC_MAX_CELLS		262144U
-#define SIFT_SLC_KEY_LZ4		1U
 
 typedef struct SiftScopeListCubeGroup
 {
@@ -45,16 +39,6 @@ typedef struct SiftScopeListCubeHdr
 	uint64		key_dir_off;
 	uint64		payload_off;
 } SiftScopeListCubeHdr;
-
-typedef struct SiftScopeListCubeKeyEntry
-{
-	int64		scope_key;
-	uint64		off;
-	uint32		comp_len;
-	uint32		raw_len;
-	uint32		ncells;
-	uint32		flags;
-} SiftScopeListCubeKeyEntry;
 
 typedef struct SiftScopeListCubeCell
 {

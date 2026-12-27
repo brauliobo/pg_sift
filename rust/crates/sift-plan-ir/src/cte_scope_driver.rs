@@ -12,7 +12,7 @@ use crate::pg_ast::{
     list_ptrs, rte_at,
 };
 
-/// Dimension classification matching `CteDimension` in `src/agg/plan/cte_scope.h`.
+/// Dimension classification matching `CteDimension`.
 pub const CTE_DIMENSION_NONE: u8 = 0;
 pub const CTE_DIMENSION_PLAIN: u8 = 1;
 pub const CTE_DIMENSION_UNION: u8 = 2;

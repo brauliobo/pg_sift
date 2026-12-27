@@ -103,8 +103,6 @@ extern PGDLLIMPORT int sift_backend_cache_kb;
 extern PGDLLIMPORT bool sift_cache_stress;
 #endif
 
-extern void sift_cache_budget_define_gucs(void);
-extern MemoryContext sift_cache_root_context(void);
 extern MemoryContext sift_cache_create_context(const char *name);
 
 /*
@@ -112,7 +110,6 @@ extern MemoryContext sift_cache_create_context(const char *name);
  * the budget, whole, together with the table slot that names it. An entry that is in the table is complete.
  */
 extern MemoryContext sift_cache_create_context_in(MemoryContext parent, const char *name);
-extern void sift_cache_adopt(MemoryContext cx);
 extern void sift_cache_adopt_in(MemoryContext cx, MemoryContext parent);
 extern void sift_cache_resync_context(MemoryContext cx);
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
@@ -124,18 +121,9 @@ extern void sift_cache_retire_context(MemoryContext cx);
 extern void sift_cache_free(void *ptr);
 #endif
 struct HTAB;
-extern void sift_cache_destroy_hash(struct HTAB *hash);
 extern uint64 sift_cache_tick(void);
 
-/* whether an entry last used at tick was used since the last transaction ended: a statement of this transaction may hold it, so a cache that keeps no count of its users does not evict it before the transaction does */
-extern bool sift_cache_used_in_xact(uint64 tick);
 extern void sift_cache_register(const SiftCacheKind *kind);
-
-/* the registered cache i of the backend and the entries the budget evicted from it; NULL past the last */
-extern const SiftCacheKind *sift_cache_kind_at(int i, uint64 *evictions);
-
-/* MemoryContextMemAllocated of an entry's context, 0 for none */
-extern Size sift_cache_cx_bytes(MemoryContext cx);
 
 /* drops the oldest unpinned entries of any cache until need more bytes fit the limit; false when need alone passes it or what is left is pinned */
 extern bool sift_cache_room(Size need);
@@ -146,15 +134,8 @@ extern bool sift_cache_commit(void);
 /* drops every entry nobody pins, from every cache, and gives the freed memory back to the system: what DISCARD ALL asks of a backend that goes to another client */
 extern void sift_cache_discard_all(void);
 
-/*
- * A context of the transaction whose bytes the backend keeps beside its statements and no eviction can drop (the rows a transaction locks one by one, table/f2/lock/touched.c):
- * they count in the budget until the context is reset or deleted, and the caches give up the room they take
- */
-extern void sift_cache_charge(MemoryContext cx);
-
 /* the bytes of the caches and of the charged context */
 extern Size sift_cache_total_bytes(void);
-extern bool sift_cache_budget_explicit(void);
 
 /* Effective per-backend cache limit in bytes (auto-capped on tight RAM / high max_connections when at default). */
 extern Size sift_cache_limit_bytes(void);

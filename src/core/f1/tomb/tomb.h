@@ -15,28 +15,13 @@
 
 #include "core/f1/lane.h"
 #include "core/ring.h"
-#include "core/sortruns.h"
+#include "core/ffi.h"
 #include "core/f1/store/store.h"
-
-#define SIFT_TOMB_MAGIC			0x544F4D42	/* "TOMB" */
 
 #define SIFT_TOMB_LOCK_BLKNO	4	/* LockPage target: appenders share, the tombstone rewrite of VACUUM excludes them. Not SIFT_WORKER_LOCK_BLKNO: a worker holds that one for a whole pass, and every delete would wait for it */
 StaticAssertDecl(SIFT_TOMB_LOCK_BLKNO != SIFT_WORKER_LOCK_BLKNO && SIFT_TOMB_LOCK_BLKNO != SIFT_ACTIVE_LOCK_BLKNO &&
 				 SIFT_TOMB_LOCK_BLKNO != SIFT_MAINT_LOCK_BLKNO && SIFT_TOMB_LOCK_BLKNO != SIFT_DIRECTORY_BLKNO,
 				 "the lock targets of a relation are distinct");
-
-/*
- * What an index log says of its own completeness (a heap sift_col index with track_changes; zero for a table, whose log is complete by construction): flags, the
- * transaction from which the log is complete, and the identity (the xmin of the catalog row) of the two statement triggers that feed it.
- */
-#define SIFT_TOMB_COMPLETE		0x0001
-/*
- * Set by a library that has the fix of the command-id bugs of 4.0.0 to 4.1.1 (a row version ended by a statement whose command id moved got no tombstone): the log of an index written
- * by an earlier one has COMPLETE alone, is checked against the heap and given the flag (sift_col_track_rebaseline), and no read takes it for complete before. An earlier library
- * compares the flags with COMPLETE alone, so it takes a log with both for incomplete and checks the heap, which is right.
- */
-#define SIFT_TOMB_FIXED			0x0002
-#define SIFT_TOMB_CURRENT		(SIFT_TOMB_COMPLETE | SIFT_TOMB_FIXED)
 
 typedef struct SiftTombChan
 {
@@ -67,9 +52,6 @@ typedef struct SiftTombHdr
 	SiftTombKeys keys;
 } SiftTombHdr;
 
-/* The bytes of the header page a log of 4.2.1 and earlier wrote: the header up to the key journal */
-#define SIFT_TOMB_HDR_NOKEYS	offsetof(SiftTombHdr, keys)
-
 typedef struct SiftTombPage
 {
 	BlockNumber next;
@@ -96,20 +78,7 @@ typedef enum SiftTombKind
 /* The key of every KEYCHG record: above the largest heap address (block * 65536 + offset), so the range lookups of the tombstones never reach it and the records sort together at the end */
 #define SIFT_TOMB_KEYS_KEY		(UINT64CONST(1) << 48)
 
-/* UPDATE entries: the new version is a member of the chain of this one, no index has an entry for it */
-#define SIFT_TOMB_HOT		0x0001
-/* KEYCHG entries: the update that ended the entry wrote a new version with the same key, so the key is held by a row either way (col/f1/conn/conn.h) */
-#define SIFT_TOMB_KEPT		0x0002
-/* KEYCHG entries: the key stayed and any replacement entry is accounted for by its own KEPT record */
-#define SIFT_TOMB_KEY_WITNESS	0x0001
-/*
- * Journal records of a scope relation (col/scope/scope.h) carry the tag of the scope key of their pair in the bits above KEPT (0: none, the record is of every key), so that a read of some keys leaves out the
- * records of the pairs of the others: the column the tags are of is named by the header of the log (SIFT_TOMB_KEYS_TAGATT), and a reader of another column takes every record.
- */
-#define SIFT_TOMB_TAG_SHIFT		2
 #define SIFT_TOMB_TAG_MAX		0x3FFF
-/* the attribute number of the column the tags of the journal are of, in the flags of its header (0: no tags) */
-#define SIFT_TOMB_KEYS_TAGATT_SHIFT	16
 
 typedef struct SiftTomb
 {
@@ -129,14 +98,6 @@ StaticAssertDecl(offsetof(SiftTomb, key) == 0, "SiftTomb.key at offset 0");
 StaticAssertDecl(offsetof(SiftTomb, xid) == 8, "SiftTomb.xid at offset 8");
 StaticAssertDecl(offsetof(SiftTomb, succ) == 16, "SiftTomb.succ at offset 16");
 StaticAssertDecl(offsetof(SiftTomb, kind) == 24, "SiftTomb.kind at offset 24");
-
-/*
- * What a backend keeps in memory of the log of a relation is held to sift.backend_cache_kb (a cache of core/cachebudget.h): each entry costs it 64 bytes (the entry, the
- * sort and merge scratch of a first look, and the hash entry of a chain member). The entries past it are kept in sorted runs on temp files (core/sortruns.h): a log of any
- * length is read, a statement of any number of rows appends to it, and the memory of a backend follows the setting, not the log. VACUUM reads and rewrites the log through
- * the same runs, in chunks of maintenance_work_mem. The log of a column index is kept the same way.
- */
-#define SIFT_TOMB_ENTRY_BYTES	64
 
 /* What a backend keeps of a relation's log; dir is the directory copy the owner of the relation keeps (the log reads and refreshes it) */
 typedef struct SiftTombLog
@@ -185,14 +146,11 @@ typedef struct SiftTombLog
 	MemoryContextCallback cleanup;	/* closes the temp files of the runs when the context of the log is deleted */
 } SiftTombLog;
 
-#define SIFT_TOMB_DIR_LANE		1
 #define SIFT_PJDIR_MAGIC		0x504A4431U	/* "PJD1" */
 #define SIFT_PJDIR_VERSION		1
 #define SIFT_PJDIR_V2_MAGIC		0x504A4432U	/* "PJD2" */
 #define SIFT_PJDIR_V2_VERSION	2
 #define SIFT_PJ_TAG_WORDS		4
-#define SIFT_PJ_SUM_UNTAGGED	0x0001U
-#define SIFT_PJ_SUM_WIDE_XID	0x0002U
 
 typedef struct PairJournalPageSummaryV1
 {
@@ -298,11 +256,6 @@ sift_pjdir_crc_ok(const Page page)
 
 StaticAssertDecl(offsetof(SiftPairJrnlDirPage, magic) == 8, "SiftPairJrnlDirPage.magic at offset 8");
 StaticAssertDecl(offsetof(SiftPairJrnlDirPage, version) == 12, "SiftPairJrnlDirPage.version at offset 12");
-
-typedef struct SiftJournalWalk SiftJournalWalk;
-
-extern SiftJournalWalk *sift_journal_begin(Relation rel, SiftTombLog *log, TransactionId xmin, const uint64 *tag_bits, MemoryContext cx);
-extern const SiftTomb *sift_journal_next(SiftJournalWalk *walk);
 
 /* The log of a relation that has none yet: cxt holds what it caches, dir is the owner's directory copy */
 extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **dir);

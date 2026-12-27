@@ -8,22 +8,6 @@
 
 #include "col/f2/part/tags.h"
 
-#define SEC_SCOPE_DAYBLOCKS		0x040C
-#define SEC_SCOPE_L2_YEAR		0x040D
-#define SEC_SCOPE_EXCL			0x040E
-#define SEC_SCOPE_ENTITY_MONTH	0x040F
-#define SEC_SCOPE_DIMS_META		0x0410
-#define SEC_SCOPE_BASE_BINS		0x0411
-#define SEC_SCOPE_LIST_MEAS		0x0412
-
-#define SIFT_PART_CONTRIB_MAGIC	0x53504331U
-#define SIFT_SCOPE_ROOT_V3_MAGIC	0x53525633U		/* "SRV3" */
-#define SIFT_SCOPE_ROOT_V3_VER		3
-#define SIFT_SCOPE_KEY_ROUTE_MAGIC	0x534B5233U		/* "SKR3" */
-#define SIFT_SRV3_NO_GLOBAL_L2		(UINT16_C(1) << 0)
-#define SIFT_SSTREAM_PART_CUBES		1
-#define SIFT_SSTREAM_KEY_ROUTE		2
-
 typedef struct ScopeRootV3
 {
 	uint32		magic;
@@ -101,8 +85,6 @@ typedef struct SiftScopePartContribEntry
 	uint64		cube_off;
 } SiftScopePartContribEntry;
 
-#define SIFT_PCONTRIB_FLAG_BOUNDS	(UINT32_C(1) << 0)
-
 typedef struct SiftScopePartContribBlobHdr
 {
 	uint32		all_len;
@@ -122,14 +104,6 @@ typedef struct SiftScopePartContribBounds
 	uint32		sub_blocks;
 	uint32		sub_span_bytes;
 } SiftScopePartContribBounds;
-
-#define SIFT_PAIR_CKPT_V2_MAGIC		0x50434B32U
-#define SIFT_PAIR_CKPT_V2_VER		2
-#define SIFT_PAIR_CKPT_V2_BLOCK		256
-#define SIFT_PCK2_EXACT				(UINT16_C(1) << 0)
-#define SIFT_PCK2_MULT				(UINT16_C(1) << 1)
-#define SIFT_PCK2_BLK_SINGLETON		(UINT16_C(1) << 0)
-#define SIFT_PCK2_BLK_HAS_MULT		(UINT16_C(1) << 1)
 
 typedef struct SiftPairCkptV2Hdr
 {
@@ -152,14 +126,7 @@ typedef struct SiftPairBlockV2
 	uint16		flags;
 } SiftPairBlockV2;
 
-#define SIFT_MPOST_MAGIC			0x534D5031U	/* "SMP1" */
-#define SIFT_MPOST_VER				1
-#define SIFT_MPOST_V2_MAGIC			0x534D5032U	/* "SMP2" */
-#define SIFT_MPOST_V2_VER			2
-#define SIFT_MPOST_BLOCK			256
-#define SIFT_MPOST_HDR_RDEP			(UINT16_C(1) << 0)
 #define SIFT_MPOST_PART_COARSE		(UINT16_C(1) << 0)
-#define SIFT_MPOST_PART_BITMAP		(UINT16_C(1) << 1)
 
 typedef struct SiftMemberPostHdr
 {
@@ -198,16 +165,7 @@ typedef struct SiftMemberPostBlock
 } SiftMemberPostBlock;
 
 #define SIFT_DAYBLOCK_LZ4		(UINT8_C(1) << 0)
-#define SIFT_DAYBLOCK_SPARSE	(UINT8_C(1) << 1)	/* single-month block with compact singleton/mixed day encoding */
-#define SIFT_DAYBLOCK_KEY_PACK	(UINT8_C(1) << 2)	/* multi-month key-packed block: month_id=first_mo, day_mask=last_mo-first_mo */
-#define SIFT_DAYBLOCK_KNOWN		(SIFT_DAYBLOCK_LZ4 | SIFT_DAYBLOCK_SPARSE | SIFT_DAYBLOCK_KEY_PACK)
 
-/* Section footer f[1] & per-node/root offset layout flags (backwards-compatible with 32-bit legacy objects) */
-#define SIFT_SEC_FOOTER_OFF64	(UINT32_C(1) << 0)	/* uint32 hi[count] precedes 16-byte section footer */
-#define SIFT_L1_REL_OFF			(UINT32_C(1) << 5)	/* L1 offsets relative to ((uint64) hi[node_id] << 32) | ref_off */
-#define SIFT_L1_CELL_REL		(UINT32_C(1) << 6)	/* L1 SiftScopeMonthCell.cube_off is block-relative (0-based) */
-#define SIFT_L2_REL_OFF			(UINT32_C(1) << 8)	/* L2 offsets relative to ((reserved1[1] >> 32) << 32) | all_cube_off */
-#define SIFT_L2_CELL_REL		(UINT32_C(1) << 9)	/* L2 SiftScopeMonthCell.cube_off is block-relative (0-based) */
 #define SIFT_L2_PART_LOCAL		(UINT32_C(1) << 10)	/* Format 2.3: key cubes live once in SEC_SCOPE_PART_CUBES via SEC_SCOPE_KEY_PART_ROUTE */
 
 typedef struct SiftScopeDayBlockEntry
@@ -294,14 +252,6 @@ typedef struct SiftEmDayMaskHdr
 	uint32		skip_mask;		/* bit m: measure m saw SIFT_MEAS_ASIDE/skip */
 } SiftEmDayMaskHdr;
 
-#define SIFT_ENT_MONTH_MAGIC	0x454D4E32U
-#define SIFT_ENT_MONTH_FENCE	256
-#define SIFT_ENT_MONTH_MIN_ROWS	64		/* the rows of a full build each entry of the summary must stand for on average, or reading them costs less */
-
-#define SIFT_SCOPE_DIM_NULL		PG_INT64_MIN
-#define SIFT_SCOPE_DIM_DICT_NULL	(-1)
-#define SIFT_SCOPE_DIM_DICT_UNSEEN	(-2)
-
 typedef struct SiftScopeDimsMetaHdr
 {
 	uint16		ndims;
@@ -318,26 +268,6 @@ typedef struct SiftScopeDimDesc
 	uint32		flag_codes[3];
 	uint32		pad2;
 } SiftScopeDimDesc;
-
-#define SIFT_ENT_ROUTE_HAS_PARTS (UINT16_C(1) << 0)
-#define SIFT_ENT_ROUTE_MULT      (UINT16_C(1) << 1)
-#define SIFT_ENT_ROUTE_EXACT     (UINT16_C(1) << 2)
-#define SIFT_ENT_ROUTE_PARTS_MAGIC 0x45525032U
-
-typedef struct SiftEntRoutePartsHdr
-{
-	uint32		magic;
-	uint32		nparts;			/* unique part_gens in table */
-	uint32		nentries;		/* (entity_idx, home_idx, part_idx) triples */
-	uint32		pad;
-} SiftEntRoutePartsHdr;
-
-typedef struct SiftEntRoutePartTriple
-{
-	uint32		entity_idx;
-	uint32		home_idx;
-	uint32		part_idx;
-} SiftEntRoutePartTriple;
 
 typedef struct SiftScopeStampImage
 {
@@ -494,11 +424,6 @@ typedef struct SiftScopeL2ExtraTopK
 	uint16		extra_flags;	/* SIFT_L2X_* */
 } SiftScopeL2ExtraTopK;
 
-#define SIFT_ENT_ROUTE_MAGIC		0x45525436U
-#define SIFT_ENT_ROUTE_VER			1
-#define SIFT_ENT_ROUTE_MULTI		(UINT32_C(1) << 31)		/* part_ref: an index into the overflow pool, the entity has several keys */
-#define SIFT_ENT_ROUTE_FENCE		256
-
 /* SEC_SCOPE_ENT_ROUTE: for each entity with rows in the entity parts up to max_part_gen, the key its rows are stored under; sorted by entity with a fence every SIFT_ENT_ROUTE_FENCE; an entity stored under several keys points into the overflow pool */
 typedef struct SiftEntRouteHeader
 {
@@ -527,8 +452,6 @@ typedef struct SiftScopeMonthBucket
 	uint32		data_off;
 } SiftScopeMonthBucket;
 
-#define SIFT_GRANULE_STRIDES	((1U << SIFT_GRANULE_ROW_BITS) / SIFT_TSTRIDE_ROWS)
-
 typedef struct SiftScopeSecEntry
 {
 	uint16		tag;
@@ -538,11 +461,6 @@ typedef struct SiftScopeSecEntry
 	uint64		len;
 } SiftScopeSecEntry;
 
-#define SIFT_OPT_STREAM_MAGIC_DSET	0x53445331U /* "SDS1" */
-#define SIFT_OPT_STREAM_MAGIC_GROUP	0x534C4731U /* "SLG1" */
-#define SIFT_OPT_DIR_MAGIC			0x534F4432U /* "SOD2" */
-#define SIFT_OPT_STREAM_VER			1
-#define SIFT_OPT_STREAM_VER_V2		2
 #define SIFT_OPT_STREAM_RESTART		256U
 
 typedef struct SiftScopeOptStreamFooter
@@ -565,11 +483,6 @@ typedef struct SiftScopeOptDirHdr
 	SiftScopeOptStreamFooter dset;
 	SiftScopeOptStreamFooter group;
 } SiftScopeOptDirHdr;
-
-#define SIFT_SCOPE_DELTA_MAGIC		0x53444A31U /* "SDJ1" */
-#define SIFT_SCOPE_DELTA_VER		1
-#define SIFT_SCOPE_DJ_LZ4			(UINT16_C(1) << 0)
-#define SIFT_SCOPE_DJ_ZSTD			(UINT16_C(1) << 1)
 
 /* Format 2.5 persistent O(delta) journal header (SEC_SCOPE_DELTA_JOURNAL, 0x0426) */
 typedef struct ScopeDeltaJournalHdr

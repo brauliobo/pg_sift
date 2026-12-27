@@ -1,6 +1,6 @@
 /*
  * agg/par/par.h - the parallel Sift Aggregate: two strategies over one scan and one transport, chosen by the planner from the estimated number of groups (no GUC: the constants below are those
- * of the cost model of agg/cost/model.h and of PostgreSQL's own settings).
+ * of the cost model of agg/cost/ffi.h and of PostgreSQL's own settings).
  *
  *   SAGG_P_TWO_STAGE            few groups: every participant aggregates its morsels into a table of its own; the first to finish keeps its table and the others hand it their groups as records; after one
  *                             barrier it merges them and emits the result. Workers return no tuple.
@@ -34,18 +34,9 @@
 #include "agg/engine.h"
 
 #define SIFT_AGG_PAR_DSM_MAGIC		0x53365041U
-#define SIFT_PAR_TWO_STAGE_MAX_GROUPS	65536U		/* SIFT_DIRECT_MAX of agg/cost/model.h */
-#define SIFT_PAR_TWO_STAGE_MERGE_RATIO	0.05		/* est_groups * workers at most this share of the rows: the merge is not the scan's tail */
-#define SIFT_PAR_MIN_GRANULES_PER_W	2U
-#define SIFT_PAR_RADIX_PARTS		64U
-#define SIFT_PAR_RADIX_PARTS_WIDE	256U			/* 256 buckets from SIFT_PAR_WIDE_WORKERS workers */
-#define SIFT_PAR_WIDE_WORKERS		4
 #define SIFT_PAR_LOCAL_GROUPS		65536U			/* the slots the coordinator of the partitions is told for a local table (agg/par/radix.h): a participant of this node makes its own */
-#define SIFT_PAR_LOCAL_BYTES		((uint64) 32 << 20)	/* the table of a participant: it is handed over at this many bytes, or at its share of the hash memory when that is less; the groups of a query that fit it are exported once, at the end of the scan */
 #define SIFT_PAR_MIN_SHARE_BYTES	SIFT_PAR_BUDGET_MIN_SLICE
-#define SIFT_PAR_SCAN_BYTES			(3 * SIFT_PAR_MIN_SHARE_BYTES + 4 * BLCKSZ)
 #define SIFT_PAR_MAX_DIST			PG_UINT16_MAX
-#define SIFT_PAR_DIST_FLAT_SHARE	0.3			/* the share of the rows whose values a participant of a query of no keys hands over: it dedups them first */
 
 typedef enum SiftAggParStrategy
 {
@@ -55,33 +46,6 @@ typedef enum SiftAggParStrategy
 	SAGG_P_RADIX_UNGROUPED_DIST = 3,
 	SAGG_P_ROWS = 4
 } SiftAggParStrategy;
-
-typedef struct SiftAggParInput
-{
-	bool		parallel_scan;		/* sift.parallel_scan */
-	bool		has_rls;			/* row security or a security barrier applies */
-	const char *hazard;		/* why a target, qual, having or group expression or an aggregate does not run in a worker (NULL: all do) */
-	bool		exact_float;		/* sift.agg_exact_float */
-	bool		float_sum_avg;		/* a sum or avg of a float */
-	bool		has_distinct;		/* a count(DISTINCT) */
-	bool		force;				/* sift.test_agg_par_min_rows = 0: takes the workers the settings allow, whatever the rows, the granules and the cost say */
-	int			max_workers;		/* max_parallel_workers_per_gather */
-	int			nkeys;
-	int			nsets;
-	int			naggs;
-	double		est_rows;			/* rows the scan accepts */
-	double		granule_workers;	/* the worker budget after accounting for scan granules */
-	double		est_groups;			/* output groups of all the sets of keys, >= 1 */
-	double		state_bytes;		/* of one group: its key and accumulators */
-	double		hash_limit;			/* get_hash_memory_limit() */
-	/* the workers the cost model of agg/cost/model.h picks (0: the serial plan is cheaper) given the most the granules allow */
-	int			(*cost_workers) (void *arg, int max_by_granules);
-	void	   *cost_arg;
-} SiftAggParInput;
-
-#define AGGREC_WIDE		0x0001		/* the key is the bytes after the accumulators */
-#define AGGREC_PLAIN		0x0002		/* the state of a set of no keys */
-#define AGGREC_DIST		0x0004		/* a distinct value of a group (or of the query): the payload is the engine's */
 
 /*
  * The header of every record, whatever the engine puts after it: the transport reads len (a multiple of 8) and hash64 (at offset 8, where agg/par/radix.h partitions by it); set_idx is the grouping set,
@@ -98,11 +62,7 @@ typedef struct SiftAggRecHdr
 
 StaticAssertDecl(offsetof(SiftAggRecHdr, hash64) == 8 && sizeof(SiftAggRecHdr) == 32, "the hash is where the partitions read it");
 
-#define AGGREC_DIST_INT		0x0008		/* a value of an integer COUNT(DISTINCT), see SiftAggDistRec */
-#define AGGREC_DATUM_KEYS	0x0010
-#define AGGREC_DIST_FUSED	0x0020		/* AGGREC_DIST_INT carrying uint64 arm_mask for fused group slot */
-
-/* A value of an integer COUNT(DISTINCT) (agg/par/dist.h): slot is the aggregate index, the plen bytes of its group (its nulls and its key) follow it */
+/* A value of an integer COUNT(DISTINCT) (agg/par/ffi.h): slot is the aggregate index, the plen bytes of its group (its nulls and its key) follow it */
 typedef struct SiftAggDistRec
 {
 	uint32		len;
@@ -191,12 +151,6 @@ StaticAssertDecl(sizeof(SiftAggParWorkerStats) % PG_CACHE_LINE_SIZE == 0, "a par
 
 typedef struct SiftAggTopKRun SiftAggTopKRun;
 
-static inline uint32
-sift_agg_par_two_stage_cap(uint32 workers)
-{
-	return Min(SIFT_PAR_TWO_STAGE_MAX_GROUPS, 262144U / workers);
-}
-
 typedef struct SiftAggParEngine
 {
 	void	   *env;
@@ -277,7 +231,7 @@ typedef struct SiftAggParDsmHdr
 	Size		plain_off;
 	Size		dist_off;
 	Size		stats_off;
-	Size		lookup_off;			/* the lookup tables of the joins, which the leader read (agg/star/run.h: sift_agg_star_flat_write) */
+	Size		lookup_off;			/* the lookup tables of the joins, which the leader read (agg/star/ffi.h: sift_agg_star_flat_write) */
 	Size		lookup_bytes;
 	Size		total_bytes;
 

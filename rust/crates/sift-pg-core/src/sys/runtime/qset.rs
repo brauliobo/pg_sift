@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format-2 `QuarSet` hash table and per-backend generation mirror
-//! (`src/core/quarantine/set.h` -> `sift-quarantine`).
+//! (`src/core/quarantine/ffi.h` -> `sift-quarantine`).
 
 use core::cell::RefCell;
 use core::slice;

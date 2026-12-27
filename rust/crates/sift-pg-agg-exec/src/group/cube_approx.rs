@@ -34,7 +34,7 @@ use sift_pg_base::abi::consts::{
 use sift_pg_core::sys::hll::SiftHll;
 use sift_pg_core::sys::hll::sift_hll_add;
 
-/// C-ABI mirror of `SiftAggLinear` (`src/agg/cube.h`).
+/// C-ABI mirror of `SiftAggLinear` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggLinear {

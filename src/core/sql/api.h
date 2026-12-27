@@ -36,7 +36,7 @@ typedef struct SiftApiRel
 	const struct SiftInspectOps *inspect;
 } SiftApiRel;
 
-/* The relation, locked, after the checks of every inspector (a sift access method, not a partitioned index, the right to look: core/inspect.h); a block 0 of a newer format or damaged is an error */
+/* The relation, locked, after the checks of every inspector (a sift access method, not a partitioned index, the right to look: core/ffi.h); a block 0 of a newer format or damaged is an error */
 extern SiftApiRel sift_api_open(Oid relid, LOCKMODE lock);
 extern void sift_api_close(SiftApiRel *r, LOCKMODE lock);
 extern const char *sift_api_am_name(SiftApiAm am);

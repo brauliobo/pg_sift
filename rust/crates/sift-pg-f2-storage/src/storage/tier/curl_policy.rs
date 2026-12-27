@@ -15,7 +15,7 @@ use crate::f2::storage::tier::core::{SIFT_TIER_E_IO, SIFT_TIER_OK, SiftTierErrC,
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-/// C-ABI mirror of `SiftCurlReq` (`src/col/f2/tier/int.h`, 200 bytes).
+/// C-ABI mirror of `SiftCurlReq` (`src/col/f2/tier/ffi.h`, 200 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftCurlReq {

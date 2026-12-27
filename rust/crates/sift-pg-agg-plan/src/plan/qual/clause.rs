@@ -1,4 +1,4 @@
-//! Full Rust implementation of `src/agg/filter/pg.h` (`sift_agg_clause_make*`,
+//! Full Rust implementation of `src/agg/filter/ffi.h` (`sift_agg_clause_make*`,
 //! `sift_agg_clause_bind`, `sift_agg_filter_fold`), replacing `agg_plan_filter.c` (424 LOC).
 
 use core::ffi::c_int;

@@ -67,14 +67,6 @@ typedef struct SiftCfFor
 	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfFor;
 
-typedef struct SiftCfRle
-{
-	uint32		nruns;
-	uint32		n;				/* the values: the lengths add up to it */
-	const int64 *vals;
-	const uint32 *lens;
-} SiftCfRle;
-
 typedef struct SiftCfDict
 {
 	uint32		dict_n;
@@ -84,17 +76,6 @@ typedef struct SiftCfDict
 	const uint64 *match;		/* a bit for each code of 0 .. dict_n - 1 that passes: ceil(dict_n / 64) words */
 	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfDict;
-
-/* The frame of reference of the codec: base + offsets of `bits` bits (1 .. 32) in the vertical layout, rows of 32 values, 32 rows (1024 values) a block of 32 * bits words */
-typedef struct SiftCfForVert
-{
-	int64		base;
-	uint8		bits;
-	uint32		n;
-	const uint8 *words;			/* ceil(n / 32) rows as the codec lays them: a full block of 32 rows takes 32 * bits words, the last block 32 * ceil(rows * bits / 32) */
-	SiftCfBounds range;
-	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
-} SiftCfForVert;
 
 /* The delta of the codec: the value each block of 1024 starts from (first, then check[b - 1] for block b, 8 bytes each), the differences minus `step` in the vertical layout */
 typedef struct SiftCfDeltaVert

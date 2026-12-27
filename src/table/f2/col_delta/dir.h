@@ -13,20 +13,11 @@
 #ifndef SIFT_TBL_F2_COL_DELTA_DIR_H
 #define SIFT_TBL_F2_COL_DELTA_DIR_H
 
-#include "table/f2/col_delta/col_delta.h"
+#include "table/f2/col_delta/ffi.h"
 #include "core/bounds.h"
 
-#define SIFT_CDDIR_MAGIC				0x43444452U		/* "CDDR" */
 #define SIFT_CDDIR_CHAIN_MASK           UINT16_C(1)
-#define SIFT_CDDIR_VER					1
 #define SIFT_CDDIR_MAX_ENTRIES			250
-#define SIFT_CDDIR_FLAT_PAGES			4		/* a chain of this many pages or fewer has no directory */
-#define SIFT_CDDIR_SOFT_FOLD_PAGES		256		/* this many pages force an index fold regardless of the part sizes */
-
-#define SIFT_CDD_FLAG_TID_ONLY			(UINT16_C(1) << 0)	/* the page holds address changes only (SIFT_CD_ATT_TID_REMAP) */
-#define SIFT_CDD_FLAG_HAS_BATCH			(UINT16_C(1) << 1)	/* the page holds SIFT_CDENT_FLAG_BATCH records */
-#define SIFT_CDD_FLAG_HAS_BLOB			(UINT16_C(1) << 2)	/* the page holds SIFT_CDENT_FLAG_BLOB_REF columns */
-#define SIFT_CDD_FLAGS_KNOWN			(SIFT_CDD_FLAG_TID_ONLY | SIFT_CDD_FLAG_HAS_BATCH | SIFT_CDD_FLAG_HAS_BLOB)
 
 typedef struct SiftColDeltaDirHdr
 {
@@ -63,12 +54,6 @@ StaticAssertDecl(offsetof(SiftColDeltaDirEntry, part_gen) == 8, "SiftColDeltaDir
 StaticAssertDecl(offsetof(SiftColDeltaDirEntry, attnum_bloom) == 24, "SiftColDeltaDirEntry.attnum_bloom must sit at byte 24");
 StaticAssertDecl(sizeof(SiftColDeltaDirHdr) + SIFT_CDDIR_MAX_ENTRIES * sizeof(SiftColDeltaDirEntry) <= SIFT_PAGE_PAYLOAD, "a full directory page must fit a page");
 
-static inline const SiftColDeltaDirEntry *
-sift_cddir_page_entries(const char *page)
-{
-	return (const SiftColDeltaDirEntry *) (SiftPageGetData(page) + sizeof(SiftColDeltaDirHdr));
-}
-
 static inline const SiftColDeltaDirHdr *
 sift_cddir_page_hdr(const char *page)
 {
@@ -90,45 +75,13 @@ sift_cddir_set_prefix(Page page, uint32 prefix)
 	h->chain_mask = prefix;
 }
 
-static inline uint32
-sift_cddir_widen(uint32 mask, const SiftColDeltaDirEntry *entries, int n)
-{
-	sift_phase_visit(sift_resource_id(col_derived_inputs, directory_widen_visits, count));
-	for (int i = 0; i < n; i++)
-		mask |= sift_cd_chain_mask(entries[i].attnum_bloom);
-	return mask;
-}
-
-static inline void
-sift_cddir_upgrade(Page page)
-{
-	SiftColDeltaDirHdr *h = (SiftColDeltaDirHdr *) SiftPageGetData(page);
-
-	if ((h->flags & SIFT_CDDIR_CHAIN_MASK) == 0)
-		sift_cddir_set_prefix(page, h->next_dir_blk == InvalidBlockNumber ?
-							  sift_cddir_widen(0, sift_cddir_page_entries(page), h->nentries) : PG_UINT32_MAX);
-}
-
-/* The entry of a page of the chain the batch is for (blk) or that is on disk (the records read back) */
-extern SiftColDeltaDirEntry sift_cddir_entry_of_page(BlockNumber blk, const char *page);
 extern void sift_cddir_page_widen_last(Page page, const SiftColDeltaBatch *b);
 extern void sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before);
 extern void sift_cddir_page_append_batch(Page page, const SiftColDeltaDirEntry *ents, int n, uint32 expect_prev_total, FullTransactionId min_xid, FullTransactionId max_xid);
 extern const char *sift_cddir_page_check(const char *page);
 extern const char *sift_cddir_page_span(const char *page, int npages, bool newest, int *lo, int *hi);
 
-/* The chain of an anchor with a directory: the pages its entries name that the prune (NULL: none) does not leave out */
-extern const char *sift_cddir_read_selected(const SiftColDeltaDirEntry *ent, int n, const uint8 *wanted, int keep,
-											const SiftColDeltaPageReader *reader, SiftColDeltaChain *out);
-extern const char *sift_cddir_read_entries(const SiftColDeltaDirEntry *ent, int n, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
 extern const char *sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
-
-/* The blocks of the directory pages of the chain, newest first, down to the one that holds entry start (zero-based, oldest first) */
-
-/* Each entry i of the chain from start through the anchor's head, oldest first, one directory page in memory at a time; a why of the visit ends the walk with it */
-typedef const char *(*SiftCddirEntryVisit) (void *arg, int i, const SiftColDeltaDirEntry *e);
-extern const char *sift_cddir_chain_walk(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, const BlockNumber *dir_blks, int ndir, SiftCddirEntryVisit visit,
-										 void *arg);
 
 /* Every directory entry of the chain, oldest first, with the directory blocks read */
 extern const char *sift_cddir_chain_entries(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir);
@@ -150,8 +103,5 @@ extern SiftColDeltaPageReader sift_col_delta_disk_reader(SiftColDeltaDiskReader 
 /* The directory pages on disk (generic WAL, the partition lock held) */
 
 extern BlockNumber sift_col_delta_data_head(SiftColDeltaDiskReader *disk, const SiftPartTailView *tv);
-extern void sift_col_delta_index_pages(Relation rel, uint32 part_id, BlockNumber head, int added);
-extern void sift_col_delta_point(Relation rel, uint32 part_id, const struct SiftPartTailView *tv, uint64 ver,
-								 SiftColDeltaTarget *target, const SiftColDeltaOps *ops, SiftColDeltaCollector *collector);
 
 #endif							/* SIFT_TBL_F2_COL_DELTA_DIR_H */

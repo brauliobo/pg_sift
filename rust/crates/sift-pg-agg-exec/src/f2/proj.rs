@@ -75,7 +75,7 @@ pub const SPW_COUNT: usize = 6;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftCell;
 
-/// C-ABI mirror of `SiftProjConst` (`src/col/f2/agg/proj/pred.h`).
+/// C-ABI mirror of `SiftProjConst` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftProjConst {
@@ -85,7 +85,7 @@ pub struct CSiftProjConst {
     pub len: u32,
 }
 
-/// C-ABI mirror of `SiftProjPred` (`src/col/f2/agg/proj/pred.h`).
+/// C-ABI mirror of `SiftProjPred` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftProjPred {
@@ -137,7 +137,7 @@ pub struct CSiftProjColumns {
     pub col: *const CSiftProjColumn,
 }
 
-/// C-ABI mirror of `SiftAggProjPred` (`src/col/f2/agg/proj/proj.h`).
+/// C-ABI mirror of `SiftAggProjPred` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggProjPred {
@@ -147,7 +147,7 @@ pub struct CSiftAggProjPred {
     pub sel: f64,
 }
 
-/// C-ABI mirror of `SiftAggProjQuery` (`src/col/f2/agg/proj/proj.h`).
+/// C-ABI mirror of `SiftAggProjQuery` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggProjQuery {
@@ -160,7 +160,7 @@ pub struct CSiftAggProjQuery {
     pub read: [i16; SIFT_PROJ_MAX_COLS * 2],
 }
 
-/// C-ABI mirror of `SiftAggProjCost` (`src/col/f2/agg/proj/proj.h`).
+/// C-ABI mirror of `SiftAggProjCost` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggProjCost {
@@ -205,7 +205,7 @@ pub struct CSiftProjPartServe {
     pub proj_gen: u64,
 }
 
-/// C-ABI mirror of `SiftAggProjCand` (`src/col/f2/agg/proj/proj.h`).
+/// C-ABI mirror of `SiftAggProjCand` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggProjCand {
@@ -214,7 +214,7 @@ pub struct CSiftAggProjCand {
     pub serve: *const CSiftProjPartServe,
 }
 
-/// C-ABI mirror of `SiftAggProjInput` (`src/col/f2/agg/proj/proj.h`).
+/// C-ABI mirror of `SiftAggProjInput` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggProjInput {
@@ -228,7 +228,7 @@ pub struct CSiftAggProjInput {
     pub cand: *const CSiftAggProjCand,
 }
 
-/// C-ABI mirror of `SiftAggProjChoice` (`src/col/f2/agg/proj/proj.h`).
+/// C-ABI mirror of `SiftAggProjChoice` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggProjChoice {
@@ -239,7 +239,7 @@ pub struct CSiftAggProjChoice {
     pub fallback: [c_int; SPW_COUNT],
 }
 
-/// C-ABI mirror of `SiftAggSortUse` (`src/col/f2/agg/proj/proj.h`).
+/// C-ABI mirror of `SiftAggSortUse` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggSortUse {
@@ -338,7 +338,7 @@ const _: () = {
 };
 
 // ============================================================================
-// 3. `proj.c` (`src/col/f2/agg/proj/proj.h`)
+// 3. `proj.c` (`src/col/f2/agg/proj/ffi.h`)
 // ============================================================================
 
 #[inline]

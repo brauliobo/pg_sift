@@ -11,11 +11,7 @@
 
 #include "core/host.h"
 
-#define SIFT_PF_MIN_PAGES			2		/* multi-granule/routed scans below this are not prefetched */
-#define SIFT_PF_SINGLE_MIN_PAGES	16		/* a 1-granule window below this skips ReadStream overhead */
-#define SIFT_PF_MAX_GAP_PAGES	2		/* the pages between two runs that are read through */
 #define SIFT_PF_BUDGET_PAGES	8192	/* 64 MB of the stream */
-#define SIFT_PF_BATCH_PAGES		256		/* the blocks one stream asks for at a time: 2 MB */
 
 typedef struct SiftPfRun
 {
@@ -33,8 +29,6 @@ typedef struct SiftPfPlan
 } SiftPfPlan;
 
 #define SIFT_PF_WINDOW_GRANULES	8		/* the granules a scan asks of the storage ahead of itself when it has no key range to read whole spans of: a window, so that a selective scan reads little more than it uses */
-#define SIFT_PF_FIRST_GRANULES	4
-#define SIFT_PF_WINDOW_SPANS	(SIFT_PF_WINDOW_GRANULES / 2 + 1)
 
 /* Where granule g's record lies in the section that holds the granules: false for a granule that has none */
 typedef bool (*SiftPfRange) (void *ctx, uint32 g, uint64 *off, uint32 *len);

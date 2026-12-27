@@ -1,7 +1,7 @@
 //! Fixed-width inline key packing (`PackSpec`, up to 12 bytes into `InlineKey16`)
 //! and canonical wide-key encoding/decoding for arbitrary multi-column keys.
 //!
-//! Mirrors `src/agg/group/fast.h` and `src/agg/group/fast.c`.
+//! Mirrors `src/agg/group/ffi.h` and `src/agg/group/fast.c`.
 
 use sift_abi::bytes::i32_at;
 use sift_abi::bytes::i64_at;

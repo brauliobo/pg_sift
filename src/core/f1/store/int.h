@@ -13,11 +13,7 @@
 #include "core/maint/pacer.h"
 #include "core/f1/store/store.h"
 
-#define FIRST_DATA_BLKNO	(SIFT_DIRECTORY_BLKNO + 1)
-
 #define META(page)	((SiftMetaPageData *) SiftPageGetData(page))
-#define DIR(page)	((SiftDirectoryData *) SiftPageGetData(page))
-#define ULL(x)		((unsigned long long) (x))
 
 #define corrupt SIFT_CORRUPT
 
@@ -60,9 +56,6 @@ new_locked(Relation index, BlockNumber blkno)
 {
 	return ReadBufferExtended(index, MAIN_FORKNUM, blkno, RBM_ZERO_AND_LOCK, sift_maint_ring);
 }
-
-/* space mode (freelist.c) */
-extern uint64 space_written;
 
 /* store.c */
 extern Buffer lock_meta(Relation index, int mode);

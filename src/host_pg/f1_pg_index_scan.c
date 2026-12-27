@@ -31,12 +31,11 @@
 #include "col/f1/amscan/ord_merge_int.h"
 #include "col/f1/build/int.h"
 #include "col/f1/conn/conn.h"
-#include "col/f1/xstamp.h"
+#include "col/f1/ffi.h"
 #include "core/bounds.h"
 #include "core/build_progress.h"
 #include "core/cachebudget.h"
-#include "core/int_key.h"
-#include "core/opclass.h"
+#include "core/ffi.h"
 #include "core/test_phase.h"
 bool		sift_enable_col_scan = true;
 #ifdef SIFT_TESTING

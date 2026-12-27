@@ -61,7 +61,7 @@ pub const SIFT_SCUBE_KNOWN: u16 = SIFT_SCUBE_LZ4
     | SIFT_SCUBE_EXTREMA_TOP2;
 pub const SIFT_SCUBE_LZ4_MIN: usize = 256;
 
-/// C-ABI mirror of `WireCur` (`src/col/f2/cube/wire.h`).
+/// C-ABI layout of `WireCur`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct WireCurC {

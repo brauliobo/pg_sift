@@ -29,7 +29,7 @@ use crate::group::dist_tiered::{
 
 pub use GroupDictSrc as CSiftDictSrc;
 
-/// C-ABI mirror of `SiftDictSrc` (`src/agg/dictseen.h`, size 32).
+/// C-ABI mirror of `SiftDictSrc` (`src/agg/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct GroupDictSrc {

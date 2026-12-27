@@ -17,7 +17,7 @@
 
 #include "agg/batch_source.h"
 #include "col/pg.h"
-#include "col/f1/pagg.h"
+#include "col/f1/ffi.h"
 #include "col/f1/preagg/preagg.h"
 #include "col/f1/src_exec.h"
 #include "core/filter.h"
@@ -94,7 +94,7 @@ typedef struct SiftF1ReaderOps
 	/* count(*) of the rows of that segment whose key of leaf lies in r, from the global order of the leaf: the entries of its exact units, and the superblocks of the others in *read (in cx),
 	 * which are read (sift_col_unit_seg_range); false: the segment is read */
 	bool		(*seg_range_count) (void *impl, const SiftSrcUnit *unit, int leaf, const SiftColRange *r, MemoryContext cx, uint64 *rows, Bitmapset **read);
-	/* GROUP BY dim over every row of that segment, from its key table of dim (col/f1/ktab.h), when every unit of it is exact; false: the segment is read */
+	/* GROUP BY dim over every row of that segment, from its key table of dim (col/f1/ffi.h), when every unit of it is exact; false: the segment is read */
 	bool		(*seg_hist) (void *impl, const SiftSrcUnit *unit, int dim, SiftSrcHist *h);
 } SiftF1ReaderOps;
 

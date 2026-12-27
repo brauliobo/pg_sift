@@ -1,4 +1,4 @@
-//! Live C-ABI cutover for `src/agg/dim_cache.h` (replaces `src/host_pg/agg_exec_dim_cache.c`).
+//! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_dim_cache.c`).
 
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};

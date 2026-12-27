@@ -477,30 +477,11 @@ sift_plain_index_scans_restore(RelOptInfo *rel pg_attribute_unused(), uint64 sav
 
 #define sift_pathkey_descending(pk)	((pk)->pk_cmptype == COMPARE_GT)
 
-/*
- * A zone name in date_trunc(unit, timestamptz, name) and AT TIME ZONE is read as an abbreviation of the session's zone first (the POSIX zone UTC+3 has the abbreviation
- * UTC, at -03), so UTC or GMT is the UTC clock only where the session zone does not define it with another meaning. PostgreSQL 17 reads the abbreviations table alone.
- */
-static inline bool
-sift_session_abbrev_not_utc(const char *name)
-{
-	char		up[TZ_STRLEN_MAX + 1];
-	bool		fixed;
-	long int	gmtoff;
-	int			isdst;
-
-	strlcpy(up, name, sizeof(up));
-	for (char *p = up; *p; p++)
-		*p = pg_toupper((unsigned char) *p);
-	return session_timezone != NULL && pg_timezone_abbrev_is_known(up, &fixed, &gmtoff, &isdst, session_timezone) && !(fixed && gmtoff == 0);
-}
-
 /* The operator that orders values of type typ as the pathkey does (make_sort_from_pathkeys) */
 #define sift_pathkey_sortop(pk, typ)	get_opfamily_member_for_cmptype((pk)->pk_opfamily, (typ), (typ), (pk)->pk_cmptype)
 
 /* The strategy get_ordering_op_properties returns, and the two of it that decide min/max and descending */
 typedef CompareType SiftCmpStrategy;
-#define SIFT_CMP_LT		COMPARE_LT
 #define SIFT_CMP_GT		COMPARE_GT
 
 /* The columns of a range table entry as names and Vars (expandRTE of the entry's own level), with a NULL constant for each dropped column, so that the list is indexed by attribute number */
@@ -531,12 +512,10 @@ sift_tbm_next(SiftTbmIter *it, BlockNumber *blockno, bool *lossy, OffsetNumber *
 #define PG_MODULE_MAGIC_EXT(...)	PG_MODULE_MAGIC
 
 #define sift_count_search(scan)		((void) 0)
-#define sift_session_abbrev_not_utc(name)	false
 #define sift_pathkey_descending(pk)	((pk)->pk_strategy == BTGreaterStrategyNumber)
 #define sift_pathkey_sortop(pk, typ)	get_opfamily_member((pk)->pk_opfamily, (typ), (typ), (pk)->pk_strategy)
 
 typedef int16 SiftCmpStrategy;
-#define SIFT_CMP_LT		BTLessStrategyNumber
 #define SIFT_CMP_GT		BTGreaterStrategyNumber
 
 #define sift_expand_rte_dropped(rte, rti, names, vars) \

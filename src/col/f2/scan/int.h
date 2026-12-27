@@ -11,15 +11,15 @@
 #include "nodes/tidbitmap.h"
 #include "utils/tuplesort.h"
 
-#include "col/am/preds.h"
+#include "col/am/ffi.h"
 #include "col/f2/f2.h"
 #include "agg/filter_adapt.h"
 #include "col/f2/lazy.h"
 #include "col/f2/marks.h"
-#include "col/f2/pred/pred.h"
+#include "col/f2/pred/ffi.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/sink/sink.h"
-#include "col/f2/part/pin_scan.h"
+#include "col/f2/part/ffi.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/prefetch/prefetch.h"
 #include "col/granule/filter.h"
@@ -159,7 +159,7 @@ typedef struct F2Scan
 	int			ndyn_preds;
 	SiftF2GranCounts *grans;	/* not NULL: the granules the scan read and those it ruled out are counted here (sift_f2_scan_count_granules) */
 	uint64		dirty_rows;		/* rows of dirty granules read when grans == NULL */
-	struct SiftPinWin *pinwin;	/* the granules the compute threads of the backend filter and decode: the scan hands them over instead of reading them (col/f2/pin_win.h) */
+	struct SiftPinWin *pinwin;	/* the granules the compute threads of the backend filter and decode: the scan hands them over instead of reading them (col/f2/ffi.h) */
 	const SiftPinReplayGranule *preloaded;
 } F2Scan;
 
@@ -196,8 +196,6 @@ extern void load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema
 /* The rows of the granule that pass every predicate the chunks could tell, and the predicates they decided */
 extern uint32 sift_f2_filter_chunks(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const PartPreds *pp, const bool *exceptions, bool *decided, uint64 *active);
 
-#define SIFT_F2_HEAP_DECIDE_ROWS	64
-
 extern void sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *maybe, int r);
 
 extern int	sift_f2_scan_append_ext(F2Scan *s, int kept);
@@ -205,9 +203,6 @@ extern int	sift_f2_scan_append_ext(F2Scan *s, int kept);
 /* The predicates that run on a chunk as it is stored, for the dictionaries of one part: cf (the compiled predicates of the scan, copied) gets the caches of the part; false when a predicate rules out every row of the part */
 extern bool sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int nexc, const SiftColPred *preds, int npreds, const bool *cf_ok,
 							   SiftCfiltPred *cf);
-extern void sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftColPred *preds, int npreds, SiftAdaptiveFilter *af);
-extern bool sift_f2_cfilt_apply_res(SiftCfiltResult res, uint64 *mask, const uint64 *recheck, bool has_recheck,
-									uint32 nrows, uint64 *active, uint32 *nactive, bool *decided);
 
 /* col/f2/scan/sparse_part.c */
 extern bool sift_f2_select_entry(const SiftPartitionEntry *e, const SiftPartTailView *tv,
@@ -216,19 +211,11 @@ extern bool sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartiti
 
 extern void sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s);
 extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded);
-typedef struct GranuleWindow
-{
-	bool		skipped[SIFT_PF_WINDOW_GRANULES];
-	bool	   *decided;		/* SIFT_PF_WINDOW_GRANULES rows of npreds */
-	bool	   *exceptions;		/* SIFT_PF_WINDOW_GRANULES rows of npreds */
-	uint32		base, end;
-} GranuleWindow;
 extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);
 extern const struct SiftPlanSnapshot *sift_f2_scan_plan_get(Relation rel, const F2Scan *s);
 extern void sift_f2_scan_count(IndexScanDesc scan);
 extern void sift_f2_scan_sort_put(F2Scan *s, const SiftColSchema *schema, uint64 tid, bool maybe, const ColView *views, int r);
 extern HeapTuple sift_f2_returned_tuple(IndexScanDesc scan, F2Scan *s);
-extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int r, Datum *value, const FormData_pg_attribute *att);
 
 static inline void
 sift_f2_scan_emit_tid(IndexScanDesc scan, F2Scan *s, uint64 t)

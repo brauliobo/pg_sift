@@ -8,8 +8,6 @@
 
 #include "col/granule/int.h"
 
-#define SIFT_DICTS_CHUNK	16384
-
 /* The kind of an entry (SiftDictKind) is in the top 4 bits of nchunks, the chunks of a STR dictionary in the low 12: a part written before the kinds has kind 0 */
 #define SIFT_DICT_KIND_SHIFT		12
 #define SIFT_DICT_NCHUNKS_MASK		0x0FFFu
@@ -49,8 +47,6 @@ sift_part_granule_hdrlen(const SiftPart *part)
 {
 	return offsetof(SiftGranuleHeader, chunks) + (part->hdr.ncols + 1) * sizeof(SiftChunkRef);
 }
-/* The record of a granule starts with a header of the part and of the rows of its directory entry */
-extern bool sift_part_granule_head_ok(const SiftPart *part, const char *rec, const SiftGranuleDesc *gd);
 
 extern void sift_part_add_section(SiftSecInput *secs, int *n, uint16 tag, uint16 flags, const void *data, uint64 len, bool inl);
 

@@ -30,7 +30,7 @@ const PROVOLATILE_IMMUTABLE: i8 = b'i' as i8;
 const BUILTIN_NEVER_RAISES: u8 = 1;
 const BUILTIN_ALWAYS_RAISES: u8 = 2;
 
-/* ---- 1. Tuplestore FIFO (agg/fifo.h) ---- */
+/* ---- 1. Tuplestore FIFO (agg/ffi.h) ---- */
 
 pub use sift_pg_agg_abi::stream_exec::CSiftAggFifo;
 
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
     });
 }
 
-/* ---- 2. Lateral RTE registration (agg/lateral_plan.h) ---- */
+/* ---- 2. Lateral RTE registration (agg/ffi.h) ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_lateral_register(
@@ -137,7 +137,7 @@ pub unsafe extern "C" fn sift_agg_lateral_register(
     });
 }
 
-/* ---- 3. Window EXPLAIN tlist rewrite (agg/win/window.h) ---- */
+/* ---- 3. Window EXPLAIN tlist rewrite (agg/win/ffi.h) ---- */
 
 pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
     rs_void(|| {
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
     });
 }
 
-/* ---- 4. Spec PG ExprState lifecycle (agg/pg_exec.h) ---- */
+/* ---- 4. Spec PG ExprState lifecycle (agg/ffi.h) ---- */
 
 pub use sift_pg_agg_exec::shared::plan_node_misc::CSiftAggExec;
 
@@ -370,7 +370,7 @@ pub unsafe fn sift_agg_exec_rebind_vqual(spec: *mut CSiftAggSpec, cx: *mut c_voi
     rs_void(|| exec_rebind_vqual_res(spec, cx));
 }
 
-/* ---- 5. Builtin proc syscache leaf (agg/call_raises.h) ---- */
+/* ---- 5. Builtin proc syscache leaf (agg/ffi.h) ---- */
 
 fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
     let ga = super::ca_call(11, 7, 0, ptr::null_mut(), ptr::null_mut())?;
@@ -496,7 +496,7 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
     })
 }
 
-/* ---- 6. Cube / Linear / Numeric Paths (agg/cube.h) ---- */
+/* ---- 6. Cube / Linear / Numeric Paths (agg/ffi.h) ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_star_ok(spec: *const CSiftAggSpec) -> bool {

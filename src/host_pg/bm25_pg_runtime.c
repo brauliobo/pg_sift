@@ -3,7 +3,8 @@
  * MemoryContext/drop handles, R3_TRY guard, and header/macro host ops).
  * Shared with SQLite/MariaDB via sqlite/host/bm25_host.c.
  */
-#include "bm25/bridge/postw_int.h"
+#include "bm25/bridge/host_try.h"
+#include "core/spill_gate.h"
 #include <math.h>
 #include <stdio.h>
 #ifdef PG_VERSION_NUM

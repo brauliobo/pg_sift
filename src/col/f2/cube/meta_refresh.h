@@ -26,11 +26,6 @@ typedef struct SiftScopeDeltaStats
 	bool		clean;			/* no part has a deletion vector: the cube of the key was returned as it is */
 } SiftScopeDeltaStats;
 
-typedef enum SiftScopePatch { SIFT_PATCH_OK, SIFT_PATCH_RESCAN } SiftScopePatch;
 typedef struct SiftScopeNewPart { uint64 part_gen; uint32 ngranules; uint64 part_id; uint32 phys_first; } SiftScopeNewPart;
-typedef struct SiftScopePartSwap { const uint64 *old_gens; uint32 nold; const SiftScopeNewPart *added; uint32 nadded; } SiftScopePartSwap;
-
-/* The refresh of the keys whose pairs changed (dirty, ascending; pm is the new pair map): a key with no changed member is copied in bytes; of a dirty key only the level-1 nodes holding changed members are built again; unused level-0 slices are dropped or renumbered */
-extern void sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 
 #endif							/* SIFT_COL_SCOPE_META_REFRESH_H */

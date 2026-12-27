@@ -15,8 +15,6 @@
 #include "core/host.h"
 #include "core/tidbridge.h"
 
-typedef bool (*SiftBridgeDeadFn) (void *arg, uint64 tid);
-
 /* The part carries a TID index that the scan needs: a pending delete names rows of it, or a bridge asks which granules hold its TIDs */
 static inline bool
 sift_f2_bridge_needs_tix(bool pending_deletes, const SiftTidBridge *br, bool tid_range)

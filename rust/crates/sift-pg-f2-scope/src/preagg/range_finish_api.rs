@@ -103,7 +103,7 @@ struct SiftDerivedBaseC {
     required: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/derived/ledger_dir.h`, prefix).
+/// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/derived/ffi.h`, prefix).
 #[repr(C)]
 struct SiftDerivedOutputPrefix {
     records: *mut c_void,

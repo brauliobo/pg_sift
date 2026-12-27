@@ -9,8 +9,6 @@
 #include "bm25/bitmap/kern.h"
 #include "bm25/kernels/int.h"
 
-extern const SiftColKernels sift_col_kernels_scalar;
-
 /* bits_to_idx: a word with at most this many bits is walked bit by bit, the vector expansion costs more */
 
 /* Words that hold n bits, and the mask of the bits of word w that are below n */

@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_agg_in_seek_order(q: *const CSiftAggProjQuery) -> 
 }
 
 // ============================================================================
-// 2. `pred.c` (`src/col/f2/agg/proj/pred.h`)
+// 2. `pred.c` (`src/col/f2/agg/proj/ffi.h`)
 // ============================================================================
 
 #[inline]
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_proj_row_verdict(
 }
 
 // ============================================================================
-// 4. `seek.c` (`src/col/f2/agg/proj/seek.h`)
+// 4. `seek.c` (`src/col/f2/agg/proj/ffi.h`)
 // ============================================================================
 
 #[inline]
@@ -506,11 +506,11 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
 }
 
 // ============================================================================
-// 5. `lead.c` (`src/col/f2/agg/bridge.h`)
+// 5. `lead.c` (`src/col/f2/agg/ffi.h`)
 // ============================================================================
 
 /// Extracts the leading integer key range `[min, max]` from packed partition bounds
-/// (`sift_f2_agg_lead_range` in `src/col/f2/agg/bridge.h`).
+/// (`sift_f2_agg_lead_range` in `src/col/f2/agg/ffi.h`).
 ///
 /// # Safety
 /// `lo` and `hi` must point to at least `40` readable bytes; `min` and `max` must be valid.

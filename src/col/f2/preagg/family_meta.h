@@ -14,31 +14,11 @@
 
 /* Per-cube semantic state capability flags */
 #define SIFT_CFAM_CAP_ROW_COUNT			(UINT32_C(1) << 0)
-#define SIFT_CFAM_CAP_MEASURES			(UINT32_C(1) << 1)
-#define SIFT_CFAM_CAP_DISTINCT			(UINT32_C(1) << 2)
-#define SIFT_CFAM_CAP_SKETCHES			(UINT32_C(1) << 3)
 #define SIFT_CFAM_CAP_ELEMENTS			(UINT32_C(1) << 4)
-#define SIFT_CFAM_CAP_LIST				(UINT32_C(1) << 5)
-#define SIFT_CFAM_CAP_PER_FACT			(UINT32_C(1) << 6)
-#define SIFT_CFAM_CAP_COND_STREAMS		(UINT32_C(1) << 7)
-#define SIFT_CFAM_CAP_EXTREMA			(UINT32_C(1) << 8)
-#define SIFT_CFAM_CAP_PACKED_DIST		(UINT32_C(1) << 9)
 
-/* Per-cube calendar transform capability bitmask */
-#define SIFT_CFAM_CAL_DAY				(UINT16_C(1) << 0)
-#define SIFT_CFAM_CAL_WEEK				(UINT16_C(1) << 1)
 #define SIFT_CFAM_CAL_MONTH				(UINT16_C(1) << 2)
-#define SIFT_CFAM_CAL_QUARTER			(UINT16_C(1) << 3)
-#define SIFT_CFAM_CAL_YEAR				(UINT16_C(1) << 4)
-#define SIFT_CFAM_CAL_MINUTE			(UINT16_C(1) << 5)
-#define SIFT_CFAM_CAL_HOUR				(UINT16_C(1) << 6)
-#define SIFT_CFAM_CAL_DATE_SRC			(UINT16_C(1) << 7)
-#define SIFT_CFAM_CAL_TS_SRC			(UINT16_C(1) << 8)
 
-/* Per-cube dictionary domain flags */
-#define SIFT_CFAM_DICT_BASE_REF			(UINT16_C(1) << 0)
 #define SIFT_CFAM_DICT_OWN				(UINT16_C(1) << 1)
-#define SIFT_CFAM_DICT_IMAGE32			(UINT16_C(1) << 2)
 
 typedef struct SiftPreaggFamilyMetaHdr
 {
@@ -94,17 +74,6 @@ typedef struct SiftPreaggFamilyMeta
 	SiftPreaggFamilyMetaHdr hdr;
 	SiftPreaggCubeMeta cube[SIFT_PREAGG_MAX_CUBES];
 } SiftPreaggFamilyMeta;
-
-typedef struct SiftPreaggRouteInput
-{
-	double		selectivity;		/* estimated fraction of granules/cells scanned (0..1] */
-	double		groups;				/* estimated output groups */
-	double		uncovered_rows;		/* uncovered source rows + hybrid boundary rows */
-	bool		granule_grain;		/* true for granule granularity */
-	bool		has_scope;			/* true when scope weights / membership lookup applies */
-	bool		has_lookup;			/* true when star/lookup dimension join applies */
-	int			uncovered_preds;	/* predicates not bound to cube dims */
-} SiftPreaggRouteInput;
 
 extern bool sift_preagg_family_meta_decode(const void *raw, uint64 len, SiftPreaggFamilyMeta *out);
 extern bool sift_preagg_family_meta_read(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out);

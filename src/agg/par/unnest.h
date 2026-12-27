@@ -18,8 +18,6 @@
 #include "agg/vexpr/vexpr.h"
 
 #define SIFT_UN_COLS_MAX	SIFT_VEXPR_MAX_REGS
-#define SIFT_UN_CHUNK_ELEMS	(4 * SIFT_VEC_LEN)
-#define SIFT_UN_PAIRS_MAX	(SIFT_UN_CHUNK_ELEMS + SIFT_VEC_LEN)
 
 /* One batch of rows with their arrays, immutable from the leader's feed until the release of its slot */
 typedef struct SiftUnSlot

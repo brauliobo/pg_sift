@@ -15,7 +15,6 @@
 #include "storage/relfilelocator.h"
 
 #define SIFT_SHM_MANIFEST_SLOTS		8192
-#define SIFT_SHM_SLOT_PRIVATE		(1U << 3)
 
 /* In-memory snapshot of Block 0 metapage fields returned by sift_f2_manifest_meta(). */
 typedef struct SiftShmIndexMeta
@@ -47,8 +46,6 @@ typedef struct SiftShmIndexMeta
  */
 #define SIFT_SHM_TID_LEASES			4096
 #define SIFT_SHM_TID_UNLEASED		4096
-#define SIFT_TID_LEASE_CLAIMING		UINT32_MAX
-#define SIFT_TID_LEASE_IDLE			(1U << 30)
 
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftShmTidLease
 {
@@ -63,20 +60,6 @@ StaticAssertDecl(offsetof(SiftShmTidLease, lo) == 16, "lo of a vblock lease sits
 
 /* Invalidation dispatch on DROP / REINDEX / abort / DROP DATABASE / quarantine. */
 extern void sift_shm_manifest_invalidate(const RelFileLocator *locator);
-extern void sift_shm_manifest_drop_rel(const RelFileLocator *locator);
-extern void sift_shm_manifest_invalidate_db(Oid db);
-
-/* Invalidation listener hooks (non-cache registries such as row locks, vm recycle, commit combiner). */
-typedef void (*SiftShmInvalidateRelFn) (const RelFileLocator *locator);
-typedef void (*SiftShmInvalidateDbFn) (Oid db);
-extern void sift_shm_manifest_register_invalidator(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db);
-extern void sift_shm_manifest_register_drop(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db);
-
-/* sift_table vblock lease API (implemented in core/shm/lease.c). */
-extern int	sift_shm_tid_lease_acquire(const RelFileLocator *locator, uint64 *seq);
-extern void sift_shm_tid_lease_release(int slot, uint64 seq);
-extern uint64 sift_shm_tid_vm_changes(const RelFileLocator *locator, uint32 stripe, bool record);
-extern bool sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint64 *floor);
 
 #ifdef SIFT_TESTING
 /* Post-WAL commit fault-injection hook (sift.test_dsm_fail = 'manifest_drop_snap') for write-path unwind tests. */

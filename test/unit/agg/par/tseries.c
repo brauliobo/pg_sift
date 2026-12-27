@@ -5,7 +5,7 @@
  */
 #include "postgres.h"
 
-#include "agg/par/tseries.h"
+#include "agg/par/ffi.h"
 #include "core/host.h"
 #include "agg/vec.h"
 #include "agg/batch.h"

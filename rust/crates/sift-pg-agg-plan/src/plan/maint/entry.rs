@@ -1,4 +1,4 @@
-//! Direct C-ABI entrypoints for `core/maint/maint.h` and `core/quarantine/quarantine.h`
+//! Direct C-ABI entrypoints for `core/maint/maint.h` and `core/quarantine/ffi.h`
 //! via `pg_rs_call`, eliminating 23 `SIFT_RS_CALL` trampolines from `maint_core_pg.c`
 //! and `core_quarantine_pg.c`.
 

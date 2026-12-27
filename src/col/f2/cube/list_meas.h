@@ -3,7 +3,7 @@
 
 #include "core/host.h"
 
-#include "col/f2/cube/map_meas.h"
+#include "col/f2/cube/ffi.h"
 
 #define SIFT_SCOPE_LIST_MAX			4
 #define SIFT_SCOPE_LIST_ENUM_MAX	12

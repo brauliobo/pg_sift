@@ -77,7 +77,7 @@ pub(crate) const STORE_MAINTENANCE_REQUESTS: u32 = 7;
 pub(crate) use crate::abi::consts::SIFT_WRITE_SHARED;
 pub(crate) use crate::consts::{COL_TEST_IS_NULL, COL_TEST_RANGE, COL_TEST_SET};
 
-/// C-ABI `SiftXWait` (264 bytes, `src/col/f1/xstamp.h`).
+/// C-ABI `SiftXWait` (264 bytes, `src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftXWait {
@@ -158,7 +158,7 @@ pub(crate) fn seg_xstamp_of(e: &CSiftSegEntry) -> SiftXStampC {
     seg_xstamp_from_fields(e.flags, e.reserved, e.pad, e.sum_dl)
 }
 
-/* ---- 1. XStamp (`col/f1/xstamp.h`) ---- */
+/* ---- 1. XStamp (`col/f1/ffi.h`) ---- */
 
 pub unsafe fn sift_xstamp_make(w_ptr: *mut CSiftXWait) -> SiftXStampC {
     let w = unsafe { &mut *w_ptr };

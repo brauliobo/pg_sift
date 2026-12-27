@@ -15,7 +15,7 @@
 #include "col/f1/store_ops.h"
 #include "core/tidbridge.h"
 #include "core/f1/tomb/tomb.h"
-#include "table/f1/rel.h"
+#include "table/f1/ffi.h"
 
 /* A text qual of the fold over a dictionary leaf: pass holds, for the strings of dictionary dict, whether each passes it */
 typedef struct SiftF1TextTest
@@ -125,12 +125,6 @@ typedef struct SiftF1Src
 
 extern const SiftDeltaOps sift_f1_delta_ops;
 extern void *sift_f1_open_reader(SiftF1Src *s, const SiftF1Range *range);
-
-#define SIFT_F1_JSON_VALUE	1
-#define SIFT_F1_JSON_TYPE	2
-#define SIFT_F1_JSON_PRESENT	3
-#define SIFT_F1_JSON_HELD	4
-#define SIFT_F1_JSON_NUM_MATCH	5
 
 /* The heap row of a tag the source gave: false when the snapshot does not see it */
 extern bool sift_f1_src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);

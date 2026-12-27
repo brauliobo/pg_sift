@@ -13,7 +13,7 @@
 #include "utils/tuplesort.h"
 #include "varatt.h"
 
-#include "agg/group/topk.h"
+#include "agg/group/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

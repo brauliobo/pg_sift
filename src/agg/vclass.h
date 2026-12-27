@@ -31,9 +31,6 @@ sift_agg_attno_found(int attno)
 	return attno <= SIFT_AGG_FOUND_ATTNO(0) ? SIFT_AGG_FOUND_ATTNO(0) - attno : -1;
 }
 
-/* the virtual attribute of a column of the index that an expression of the query is (its indexprs entry): SIFT_AGG_IXPR_VATT + the column, below SIFT_AGG_JLEAF_VATT */
-#define SIFT_AGG_IXPR_VATT		(1 << 13)
-
 /* SiftAggInCol.attno of a column that is a leaf of the layout of the index, not an attribute: SIFT_AGG_JLEAF_VATT + the leaf (a typed path of a document, `doc ->> 'k'`) */
 #define SIFT_AGG_JLEAF_VATT		(1 << 14)
 
@@ -55,7 +52,6 @@ sift_agg_attno_found(int attno)
 
 /* the virtual attribute of a member of a document a statement reads by a path (SiftAggCol.jmember): SIFT_AGG_JMEMBER_VATT + 2 * (jmember - 1), + 1 for the cast of its jsonb */
 #define SIFT_AGG_JMEMBER_VATT	(SIFT_AGG_JVIRT_VATT + 7 * SIFT_AGG_JVIRT_SPAN)
-#define SIFT_AGG_MAX_JMEMBERS	((PG_INT16_MAX - SIFT_AGG_JMEMBER_VATT) / 2)
 
 static inline bool
 sift_agg_vatt_is_json(int attno)
@@ -86,13 +82,6 @@ static inline bool
 sift_agg_vatt_is_presence(int attno)
 {
 	return attno >= SIFT_AGG_JPRES_VATT && attno < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN;
-}
-
-/* the integer the leaf of the key holds, NULL for a value it could not hold */
-static inline bool
-sift_agg_vatt_is_held(int attno)
-{
-	return attno >= SIFT_AGG_JHELD_VATT && attno < SIFT_AGG_JHELD_VATT + SIFT_AGG_JVIRT_SPAN;
 }
 
 static inline bool

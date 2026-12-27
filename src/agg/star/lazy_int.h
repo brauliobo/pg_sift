@@ -10,10 +10,7 @@
 #include "executor/executor.h"
 #include "utils/sortsupport.h"
 
-#include "agg/star/lazy.h"
-#include "agg/star/row.h"
-
-#define LAZY_MEMO_INIT 64
+#include "agg/star/ffi.h"
 
 typedef struct LazyMemoKey
 {

@@ -16,11 +16,6 @@
 
 #define SIFT_KEY_COLS_MAX		8		/* SIFT_KEY_ORDER_MAX of core/range.h */
 #define SIFT_KEY_BYTES_MAX		40
-#define SIFT_KEY_BYTES_MIN		8
-
-/* The flags of a key column: those of SIFT_KEY_DESC and SIFT_KEY_NULLS_FIRST of core/range.h */
-#define SIFT_KEYCOL_DESC		1
-#define SIFT_KEYCOL_NULLS_FIRST	2
 
 typedef enum SiftKeyKind
 {
@@ -58,13 +53,7 @@ typedef struct SiftKeyVal
 	uint32		len;
 } SiftKeyVal;
 
-/* A spec the marks can be made with: false for a column count, a stride or a kind that is none */
-extern bool sift_key_spec_valid(const SiftKeySpec *s);
-
 /* The order of two tuples of the key columns of spec, each column ascending or descending, its NULLs first or last as the column says */
 extern int	sift_key_tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b);
-
-/* The tag bytes: a NULL of the column and a value of it */
-#define SIFT_KEY_VALUE_TAG		0x01
 
 #endif							/* SIFT_KEY_ENC_H */

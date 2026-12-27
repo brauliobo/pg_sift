@@ -29,60 +29,14 @@
 typedef __int128 SiftCI128 __attribute__((aligned(8)));
 
 #define SIFT_PAGG_MAX_DIMS		16			/* dimensions of the top level's cube */
-#define SIFT_PAGG_SPEC_DIMS		32			/* planner side: dimensions of the cube and of all rollups together (SIFT_SRC_MAX_DIMS) */
 #define SIFT_PAGG_MAX_RDIMS		6			/* dimensions of one rollup */
 #define SIFT_PAGG_MAX_ROLLUPS	8			/* rollups of an option: one per list */
 #define SIFT_PAGG_ROLLUP_TUPLES	4096		/* the most tuples of a rollup in a unit (explicit rollup(...)); the default takes at most a 32nd of the unit's elements, at least 64 */
-#define SIFT_PAGG_ROLLUP_MIN	64
-#define SIFT_PAGG_ROWS_CELLS	4096		/* the most cells (tuples) of the rollup of a unit's rows ... */
-#define SIFT_PAGG_ROWS_RATIO	10			/* ... and at most a 10th of the unit's rows (at least SIFT_PAGG_ROLLUP_MIN): a tuple costs about 15 rows to read, so past a 16th the unit scans anyway; a unit with more has none and scans */
 #define SIFT_PAGG_MAX_MEAS		8
-#define SIFT_KTAB_MEAS			2			/* measures a key table keeps besides the rows (col/f1/ktab.h) */
-#define SIFT_PAGG_CAL			128			/* a calendar dim (the cells of a date or timestamp leaf) has the directory leaf grain * this + the leaf (SIFT_COL_MAX_COLS leaves precede it); asked of a reader, this + the leaf is the dim at the grain the unit has */
-#define SIFT_CAL_DAY			1			/* the grains of a cell, finest first: a day, a month, a year; the key of a cell is its first day, as days since 2000-01-01 (a date) */
-#define SIFT_CAL_MONTH			2
-#define SIFT_CAL_YEAR			3
-#define SIFT_PAGG_DEF_MEAS		8			/* measures of a default dim */
+#define SIFT_KTAB_MEAS			2			/* measures a key table keeps besides the rows (col/f1/ffi.h) */
 #define SIFT_PAGG_DEF_GROUPS	256			/* default: a dim with more groups in a unit has no histogram in that unit */
 #define SIFT_PAGG_CAL_GROUPS	1024		/* the cells of a calendar dim in a unit: 2.8 years of days, 85 of months */
-#define SIFT_PAGG_KEYGROUP_CAL_GROUPS	8192	/* ... in a key group, whose rows span years: 22 years of days */
-#define SIFT_PAGG_CAL_ROWS		8			/* a cell stands for this many rows or more on average, else the unit goes on to the next grain: answering from cells has to read far fewer than the rows */
-#define SIFT_PAGG_SCOPE_DIM_ROWS	8			/* the units of a scope segment are small (a scope key holds a few of them): a histogram of groups of fewer rows costs as much as the rows it stands for */
 #define SIFT_PAGG_CUBE_GROUPS	4096		/* explicit cube(...): the same bound */
-#define SIFT_PAGG_DEF_PERMILLE	400			/* default: the dims of a unit's cube take at most this share of its encoded bytes, counted as built (on disk the index holds about a quarter of that for dims of few groups, more for many) */
-#define SIFT_PAGG_ROLLUP_PERMILLE	20			/* the rollups of one list of elements take at most this share of the unit's bytes */
-#define SIFT_PAGG_EXC_DIV		100			/* a leaf with at most 1/100 of a unit's rows not NULL has exceptions (docs/COL-PREAGG.md 11) */
-#define SIFT_PAGG_EXC_SHARE		2			/* ... kept when they take at most 1/2 of the bytes of the unit's own cube and element blob */
-#define SIFT_PAGG_EXC_ROWS		32			/* ... or at most one byte for each 32 rows of the unit: a unit with few groups has a cube as small as its exceptions */
-#define SIFT_PAGG_MIN_BUDGET	2048		/* a unit's rollups of a list always may take this many bytes */
-#define SIFT_PAGG_CUBE_MIN_BUDGET	8192		/* ... and its cube's dims (and calendar cells) this many, or the tail of a table would keep none under the share */
-#define SIFT_PAGG_CAL_PERMILLE	100		/* the calendar dims of a unit together may take this much of its bytes, counted as built (at least the cube's minimum budget) */
-
-/* flags of SiftCLeafAgg / SiftCAgg */
-#define SIFT_CAGG_SUMSQ_OVF		0x1			/* the sum of squares left int128 (never: the sum cannot) */
-#define SIFT_CAGG_LOOSE			0x4			/* a unit net of its dead rows (col/f1/delta.c): min and max bound its live rows, they are not their minimum and maximum */
-
-typedef struct SiftCLeafAgg
-{
-	SiftCI128	sum;					/* exact sum of the non-NULL values (INT leaves) */
-	SiftCI128	sumsq;					/* exact sum of their squares unless SIFT_CAGG_SUMSQ_OVF */
-	uint32		flags;
-} SiftCLeafAgg;
-
-/* Everything a unit knows about a leaf without reading it: the zone and the exact sums. INT leaves only: sum and sumsq valid then */
-typedef struct SiftCAgg
-{
-	uint32		nvals;
-	uint32		nnull;
-	int64		min;					/* key domain; meaningless when nnull == nvals */
-	int64		max;
-	double		sum_f;					/* F4, F8: in row order of the unit */
-	SiftCI128	sum;
-	SiftCI128	sumsq;
-	uint32		zflags;					/* SIFT_COLZ_* of the zone */
-	uint32		flags;					/* SIFT_CAGG_* */
-	bool		has_sums;				/* INT leaf: sum and sumsq are set */
-} SiftCAgg;
 
 typedef struct SiftCPaggDim
 {
@@ -116,9 +70,9 @@ typedef struct SiftCPaggSpec
 	bool		measlen;				/* the rollups are written with the length of each measure (column format minor 36) */
 	bool		cal_all;				/* every date and timestamp leaf was asked for (calendar_columns = 'all', or its default): the ones past the dimension cap have no calendar dim (sift_cpagg_cal_missing) */
 	bool		table;					/* the default of a sift_table (table/seg.c): no exception cubes, which its source does not read, and runs only where they fit the share of the unit that key lists take */
-	bool		key_table;				/* the segments keep a key table of each leaf of set (option key_table, column format minor 22; col/f1/ktab.h) */
+	bool		key_table;				/* the segments keep a key table of each leaf of set (option key_table, column format minor 22; col/f1/ffi.h) */
 	bool		minmax;					/* every group of the cube also holds the minimum and maximum of each integer measure (column format minor 7) */
-	bool		set[SIFT_COL_MAX_COLS];	/* the leaves that keep their keys in every unit (option key_columns, column format minors 10 and 15; col/f1/setsum.h) */
+	bool		set[SIFT_COL_MAX_COLS];	/* the leaves that keep their keys in every unit (option key_columns, column format minors 10 and 15; col/f1/ffi.h) */
 	uint8		ktn[SIFT_COL_MAX_COLS];		/* the key leaves that get a key table and their measures: how many, which (sift_ktab_spec, for the planner; the writer chooses the same) */
 	int16		ktm[SIFT_COL_MAX_COLS][SIFT_KTAB_MEAS];
 	bool		keyauto;				/* key_columns is the choice of the build ('auto: a, b'): a leaf keeps only a key list or a bitmap, within the share of the unit, never a filter */
@@ -128,7 +82,7 @@ typedef struct SiftCPaggSpec
 	bool		lookup[SIFT_COL_MAX_COLS];	/* the leaves whose dictionary of many strings is written to be searched in place (option dict_lookup, column format minor 14); the others have the compact form */
 	bool		dict_hash;				/* a sift_col index: a dictionary of many strings written in blocks also keeps the hash of its strings (option dict_lookup other than off, column format minor 25) */
 	uint8		lookup_pct;				/* a sift_table: the orders of the dictionaries together take at most this percent of the segment's chunks (the leaves of lookup); 0: no cap */
-	bool		pres[SIFT_COL_MAX_COLS];	/* the leaves of set that can keep every distinct key of a unit as a bitmap or a list (column format minor 15; col/f1/setsum.h) */
+	bool		pres[SIFT_COL_MAX_COLS];	/* the leaves of set that can keep every distinct key of a unit as a bitmap or a list (column format minor 15; col/f1/ffi.h) */
 	bool		run[SIFT_COL_MAX_COLS];	/* the leaves that get a sorted run in every unit (option order_columns, column format minor 13; col/f1/runs.h) */
 	bool		hll[SIFT_COL_MAX_COLS];	/* the leaves that keep a HyperLogLog sketch of their values in every unit (option hll_columns, column format minor 20; col/hll.h) */
 	bool		gorder[SIFT_COL_MAX_COLS];	/* the leaves that get a global order block in the segment (column format minor 21; col/f1/gorder/gorder.h) */
@@ -153,23 +107,8 @@ typedef struct SiftCPaggSpec
 	uint8		dim_rows;				/* a dim has a histogram in a unit only when each of its groups stands for this many rows or more on average; 0: any number of groups up to the cap */
 } SiftCPaggSpec;
 
-/*
- * The spec that builds, over other rows of a unit, the dims and rollups the unit's cube blob and element blob hold (same leaves, measures and calendar grains, no
- * byte budget, no minimum and maximum): the exceptions of a unit (docs/COL-PREAGG.md 11). false when a blob does not decode.
- */
-
-/*
- * Superunits (column format minor 12, docs/COL-PREAGG.md section 10): the units of a segment in groups of `fan` consecutive ones, each group with the
- * merged exact sums of every INT leaf and the merged cube of the dims all its units hold. A float measure is left out of the merged cube (its sum
- * depends on the order of the additions, which the units fix).
- */
-#define SIFT_SUPER_MIN_FAN		2
 #define SIFT_SUPER_MAX_FAN		256
-#define SIFT_PAGG_KEYGROUP_PERMILLE	100		/* the dims a key group of a scope segment adds to the merge of the cubes of its units take at most this share of the bytes of the units (at least SIFT_PAGG_CUBE_MIN_BUDGET) */
-#define SIFT_PAGG_KEYGROUP_MINMAX_GROUPS	16	/* ... and a dim of more groups than this holds no minimum and maximum: ten bytes less a group and measure for a table of the members */
-#define SIFT_SUPER_KEY_ROWS		131072	/* the most rows of a key group of a scope segment (SUPER_KMAGIC): its cube is built from them in memory */
 #define SIFT_SUPER_DEFAULT_FAN	16			/* the default of the reloption superunit: +1.0% of the index, a whole-table aggregate 4 to 7 times faster, and the groups stay small enough for a range to cut few of them */
-#define SIFT_SUPER_LEAF_OK		0x2			/* in SiftCSuperLeaf.flags, above SIFT_CAGG_SUMSQ_OVF: the leaf is summarised for this group */
 
 /* One INT or text leaf of one group of units, 64 bytes as stored (a text leaf has no sums, and its min and max are bounds of the codes) */
 typedef struct SiftCSuperLeaf
@@ -205,77 +144,5 @@ typedef struct SiftCHistDim
 	int64	   *min[SIFT_PAGG_MAX_MEAS];	/* INT measure of a cube with minmax: the smallest and the largest value of each group (key domain; 0 where nn is 0), else NULL */
 	int64	   *max[SIFT_PAGG_MAX_MEAS];
 } SiftCHistDim;
-
-typedef struct SiftCHist
-{
-	int			ndims;
-	SiftCHistDim dim[SIFT_PAGG_MAX_DIMS];
-} SiftCHist;
-
-/*
- * A decoded rollup: ntuples distinct tuples of the dims' values in ascending order (the first dim first, the NULL of a dim last), with the number of
- * elements of each and per measure the non-NULL count, the sum (INT measure: exact; float: in the order of the elements), the smallest and the largest value
- * (key domain for an INT measure) of the tuples that have one.
- */
-typedef struct SiftCRollup
-{
-	int			list;
-	uint32		ntuples;
-	int			ndims;
-	int16		dim[SIFT_PAGG_MAX_RDIMS];
-	int64	   *key[SIFT_PAGG_MAX_RDIMS];		/* [ntuples] (a NULL's is 0) */
-	uint8	   *isnull[SIFT_PAGG_MAX_RDIMS];	/* [ntuples], NULL when no tuple has a NULL there */
-	uint32	   *count;
-	int			nmeas;
-	bool		measlen;		/* the blob had the length of each measure (column format minor 36) */
-	int16		meas[SIFT_PAGG_MAX_MEAS];
-	uint32	   *nn[SIFT_PAGG_MAX_MEAS];
-	SiftCI128  *sum[SIFT_PAGG_MAX_MEAS];		/* INT measure, else NULL */
-	double	   *sumf[SIFT_PAGG_MAX_MEAS];		/* float measure, else NULL */
-	int64	   *min[SIFT_PAGG_MAX_MEAS];		/* INT measure: (key domain; 0 where nn is 0) */
-	int64	   *max[SIFT_PAGG_MAX_MEAS];
-	double	   *minf[SIFT_PAGG_MAX_MEAS];		/* float measure */
-	double	   *maxf[SIFT_PAGG_MAX_MEAS];
-} SiftCRollup;
-
-/*
- * The columns of a rollup a reader uses; the others are skipped without being stored (their arrays are NULL in the result). A dim or measure not listed is skipped,
- * a measure listed without sums or minmax has no sums or no minima and maxima. The counts of the tuples and the non-NULL counts of a listed measure are always read.
- */
-typedef struct SiftCRollupNeed
-{
-	int			ndims;
-	int16		dim[SIFT_PAGG_MAX_RDIMS + SIFT_PAGG_MAX_MEAS];
-	int			nmeas;
-	struct
-	{
-		int16		leaf;
-		bool		sums;
-		bool		minmax;
-	}			meas[SIFT_PAGG_MAX_MEAS];
-} SiftCRollupNeed;
-
-/*
- * What the stored sidecar of the units of a segment holds, against what the spec of the index writes now (sift_col_refresh, the planner's share of the
- * units that have a section). Read from the headers of the blobs only. dim[i], mm[i] and roll[i] count the units that hold the dim of spec dim i (with
- * min and max), and the rollup of spec rollup i; odd counts the units that hold something the spec no longer asks: a dim or a list it does not
- * name, other measures (exactly its own with cube(...)), other rollup dims (exactly its own with rollup(...)), min and max it does not ask, or
- * bytes that do not parse. minmax: whether the spec's min and max are written at all (the setting and the kinds of the segment allow minor 7).
- */
-typedef struct SiftCPaggCensus
-{
-	uint32		units;
-	uint32		odd;
-	uint32		dim[SIFT_PAGG_MAX_DIMS];
-	uint32		mm[SIFT_PAGG_MAX_DIMS];
-	uint32		roll[SIFT_PAGG_MAX_ROLLUPS];
-} SiftCPaggCensus;
-
-/*
- * The id sets by calendar month of a key group (col/f1/preagg/dsets.c): the bitmaps of the values of the 32-bit integer leaves leaf[nleaf] in each month of the date or timestamp leaf cal, from
- * the rows of the group, in out (empty when there is none)
- */
-/* The order of the leaf among those of the schema the id sets can hold (SIFT_CDSETS_LEAVES at most), -1 when it is not one of them */
-#define SIFT_CDSETS_LEAVES	7			/* the bits of the word of a key group */
 
 #endif							/* SIFT_COL_PREAGG_H */

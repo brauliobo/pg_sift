@@ -26,10 +26,10 @@ pub use sift_pg_f2_storage::host::CF2Batch;
 /// Verified C-ABI mirror of `SiftPlanPartList` (`col/f2/cache.h`, 32 bytes).
 pub use sift_pg_base::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;
 
-/// Verified C-ABI mirror of `F2AggGran` (`col/f2/agg/read.h`, 32 bytes).
+/// Verified C-ABI mirror of `F2AggGran` (`col/f2/agg/ffi.h`, 32 bytes).
 pub use crate::scan::batch::bridge::CF2AggGran;
 
-/// Verified C-ABI mirror of `F2AggGranState` (`col/f2/agg/read.h`, 224 bytes).
+/// Verified C-ABI mirror of `F2AggGranState` (`col/f2/agg/ffi.h`, 224 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2AggGranState {

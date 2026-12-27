@@ -19,7 +19,7 @@ use super::soa_pack::SiftPreaggSketchSpec;
 
 use crate::f2::consts::SIFT_PSK_KLL;
 
-/// C-ABI mirror of `SiftPreaggSketch` union in `src/col/f2/preagg/sketch.h`.
+/// C-ABI mirror of `SiftPreaggSketch` union in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggSketch {

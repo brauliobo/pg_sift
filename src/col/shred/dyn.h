@@ -18,10 +18,6 @@
 #include "core/host.h"
 #include "utils/jsonb.h"
 
-#define SIFT_DYN_MAGIC				UINT32_C(0x5346444A)	/* "SFDJ" */
-#define SIFT_DYN_VERSION			1
-#define SIFT_DYN_SUBCOL_DEFAULT		256
-#define SIFT_DYN_DEFAULT_GRAN_ROWS	1024
 #define SIFT_DYN_BLOB_THRESHOLD		4096
 
 /* Inline Dynamic/Variant type tags stored per row per dynamic subcolumn */
@@ -38,12 +34,6 @@ typedef enum SiftDynTypeTag
 } SiftDynTypeTag;
 
 #define SIFT_DYN_TAG_BIT(t)			(UINT16_C(1) << (uint32) (t))
-
-#define SIFT_DYN_Z_HAS_INT			(UINT16_C(1) << 0)
-#define SIFT_DYN_Z_HAS_FLOAT		(UINT16_C(1) << 1)
-#define SIFT_DYN_Z_HAS_STR			(UINT16_C(1) << 2)
-#define SIFT_DYN_Z_HAS_BLOB			(UINT16_C(1) << 3)
-#define SIFT_DYN_Z_HAS_MIXED		(UINT16_C(1) << 4)
 
 /* Per-granule zone map + 64-bit bloom skip filter for one dynamic subcolumn */
 typedef struct SiftDynZone

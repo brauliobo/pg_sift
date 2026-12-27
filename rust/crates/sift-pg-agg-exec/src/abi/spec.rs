@@ -123,7 +123,7 @@ pub struct CSiftAggScanStats {
     pub dim_probes: u64,
 }
 
-/// C-ABI mirror of `SiftAggExplainStats` (`src/agg/explain.h`).
+/// C-ABI mirror of `SiftAggExplainStats` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggExplainStats {

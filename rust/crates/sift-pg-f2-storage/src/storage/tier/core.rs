@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_tier_crc32c_extend(crc: u32, data: *const c_void, 
 
 /* ---- Pure range coalescer (`sift_tier_plan_ranges`) ---- */
 
-/// C-ABI mirror of `SiftTierRawRange` in `src/col/f2/tier/prefetch.h`.
+/// C-ABI mirror of `SiftTierRawRange` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTierRawRangeC {
@@ -87,7 +87,7 @@ pub struct SiftTierRawRangeC {
     pub len: u64,
 }
 
-/// C-ABI mirror of `SiftTierPlanRange` in `src/col/f2/tier/prefetch.h`.
+/// C-ABI mirror of `SiftTierPlanRange` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTierPlanRangeC {

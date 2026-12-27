@@ -166,7 +166,7 @@ impl CSiftDirSnapshot {
     }
 }
 
-/// C-ABI `SiftMaintInputs` matching `core/maint/dir_maint.h`.
+/// C-ABI `SiftMaintInputs` matching `core/maint/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftMaintInputs {

@@ -537,7 +537,7 @@ unsafe fn test_flag(p: *const c_void, node: *const c_void) -> Result<c_int, Sift
 /// Exported C-ABI replacement for `sift_agg_unnest_test_qual`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/plan/unnest.h`.
+/// Pointers must be valid per `agg/plan/ffi.h`.
 pub unsafe extern "C" fn sift_agg_unnest_test_qual(
     p: *const c_void,
     conjunct: *const c_void,
@@ -574,7 +574,7 @@ pub unsafe extern "C" fn sift_agg_unnest_test_qual(
 /// Exported C-ABI replacement for `sift_agg_unnest_test_vatt`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/plan/unnest.h`.
+/// Pointers must be valid per `agg/plan/ffi.h`.
 pub unsafe extern "C" fn sift_agg_unnest_test_vatt(p: *const c_void, e: *const c_void) -> c_int {
     pg_call_ret(0, || {
         let pv = agg_plan_view(p.cast_mut())?;
@@ -637,7 +637,7 @@ pub unsafe fn unnest_test_ri_inner(p: *const c_void, ri: *const c_void) -> Resul
 /// Exported C-ABI replacement for `sift_agg_unnest_test_ri`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/plan/unnest.h`.
+/// Pointers must be valid per `agg/plan/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_test_ri(p: *const c_void, ri: *const c_void) -> bool {
     pg_call_ret(false, || {

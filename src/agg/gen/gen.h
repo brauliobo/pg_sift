@@ -25,10 +25,6 @@
 
 #define AGGGEN_INIT		1		/* the group's state is made */
 #define AGGGEN_NULL		2		/* transValueIsNull */
-#define AGGGEN_NOVAL		4		/* noTransValue: a strict transition function without an initial value takes its first input as the state */
-#define AGGGEN_DONE		8		/* v0 is the result */
-#define AGGGEN_RNULL		16		/* ... and it is NULL */
-#define AGGGEN_FILE		32		/* ... and v0 is where it is in the results file */
 
 /* the columns one aggregate reads: arg, arg2 and the xcols of SiftAggCall */
 #define AGGGEN_MAX_COLS	(SIFT_AGG_MAX_DCOLS + 1)
@@ -107,7 +103,7 @@ typedef struct AggGenAgg
 	struct AggGenSort *sort;
 	struct AggMode *mode;		/* mode() that counts its values instead of sorting them (agg/osa/mode.h); NULL once they went to the sort */
 	uint32		nsid;			/* the groups numbered in the sort, as their first input arrives */
-	struct AggOsaHeld *held;		/* a participant of a parallel run: the inputs of its groups, between their hold and their records (agg/osa/ship.h) */
+	struct AggOsaHeld *held;		/* a participant of a parallel run: the inputs of its groups, between their hold and their records (agg/osa/ffi.h) */
 } AggGenAgg;
 
 typedef struct AggGen

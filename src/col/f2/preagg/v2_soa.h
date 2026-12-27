@@ -7,68 +7,11 @@
 
 #include "col/f2/preagg/v2.h"
 
-/* Minimum granule cell count to emit SoA blocks; smaller granules stay compact row. */
-#define SIFT_PAG_SOA_MIN_CELLS			32u
-/* Adaptive SoA block size bounds (cells per block). */
-#define SIFT_PAG_SOA_BLK_MIN			512u
-#define SIFT_PAG_SOA_BLK_MAX			2048u
-#define SIFT_PAG_SOA_BLK_TARGET_BYTES	4096u
-/* Format 2.5 (PAG2 v9) adaptive micro-block bounds for sorted leading dims. */
-#define SIFT_PAG_SOA_MICRO_MIN			64u
-#define SIFT_PAG_SOA_MICRO_MAX			(SIFT_PAG_SOA_MICRO_MIN + SIFT_PAG_SOA_MICRO_MIN / 2u)
-#define SIFT_PAG_SOA_SEEK_MIN_KEYS		64u
-
-/* Granule slice framing tag in PAG2 v8/v9. */
-#define SIFT_SOA_SLICE_ROW				UINT8_C(1)
 #define SIFT_SOA_SLICE_BLOCKS			UINT8_C(2)
-#define SIFT_SOA_SLICE_SEEK_BLOCKS		UINT8_C(3)
 
-static inline uint64
-sift_soa_lead_bloom_bits(int64 key)
-{
-	const uint64 h = sift_fmix64((uint64) key);
-
-	return (UINT64_C(1) << (h & 63u)) | (UINT64_C(1) << ((h >> 32) & 63u));
-}
-
-/* Measure sub-stream flags shared between v2_soa_pack.c and v2_soa.c. */
-#define SIFT_SOA_MEAS_CNT_ALIAS_ROWS	(UINT8_C(1) << 0)
 #define SIFT_SOA_MEAS_SINGLETON			(UINT8_C(1) << 1)
-#define SIFT_SOA_MEAS_HAS_SUM_HI		(UINT8_C(1) << 2)
 #define SIFT_SOA_MEAS_IS_FLOAT			(UINT8_C(1) << 3)
-#define SIFT_SOA_MEAS_HAS_SCALE			(UINT8_C(1) << 4)
 #define SIFT_SOA_MEAS_HAS_SPECIAL		(UINT8_C(1) << 5)
-#define SIFT_SOA_MEAS_FLOAT_SOA			(UINT8_C(1) << 6)
-#define SIFT_SOA_MEAS_SPLIT_EXTREMA		(UINT8_C(1) << 7)
-
-/* Columnar float measure sub-stream flags (when SIFT_SOA_MEAS_FLOAT_SOA is set). */
-#define SIFT_SOA_FMEAS_ALL_PRESENT		(UINT8_C(1) << 0)
-#define SIFT_SOA_FMEAS_HAS_SUM_LO		(UINT8_C(1) << 1)
-#define SIFT_SOA_FMEAS_HAS_EXTREMA		(UINT8_C(1) << 2)
-#define SIFT_SOA_FMEAS_ALL_NON_SING		(UINT8_C(1) << 3)
-#define SIFT_SOA_FMEAS_MIN_IS_MAX		(UINT8_C(1) << 4)
-#define SIFT_SOA_FMEAS_VALID_MASK		UINT8_C(0x1F)
-
-/* Columnar float8 vector sub-codecs. */
-#define SIFT_SOA_F8_OMIT				UINT8_C(0)
-#define SIFT_SOA_F8_CONST				UINT8_C(1)
-#define SIFT_SOA_F8_INT64				UINT8_C(2)
-#define SIFT_SOA_F8_RAW					UINT8_C(3)
-#define SIFT_SOA_F8_SCALED_I64			UINT8_C(4)
-#define SIFT_SOA_F8_SCALE_SHIFTS		10
-
-/* Columnar FACT stream flags (when SIFT_SOA_CODEC_FACT_SOA is used). */
-#define SIFT_SOA_FACT_CNT_ALIAS_ROWS	(UINT8_C(1) << 0)
-#define SIFT_SOA_FACT_HAS_MEAS			(UINT8_C(1) << 1)
-#define SIFT_SOA_FACT_HAS_BINS			(UINT8_C(1) << 2)
-#define SIFT_SOA_FACT_HAS_ENUM			(UINT8_C(1) << 3)
-#define SIFT_SOA_FACT_VALID_MASK		UINT8_C(0x0F)
-
-/* Per-measure / per-bins mode inside SIFT_SOA_CODEC_FACT_SOA. */
-#define SIFT_SOA_FACT_MODE_OMIT			UINT8_C(0)
-#define SIFT_SOA_FACT_MODE_ALIAS_ELEM	UINT8_C(1)
-#define SIFT_SOA_FACT_MODE_MIXED		UINT8_C(2)
-#define SIFT_SOA_FACT_MODE_FULL			UINT8_C(3)
 
 /* Per-stream codecs for SoA vectors. */
 typedef enum SiftSoaCodec
@@ -87,16 +30,12 @@ typedef enum SiftSoaCodec
 
 /* Logical stream identifiers within a single SoA block. */
 #define SIFT_SOA_STR_ROWS			0u
-#define SIFT_SOA_STR_FLAGS			1u
 #define SIFT_SOA_STR_DIM_BASE		2u
 #define SIFT_SOA_STR_DIM(d)			(SIFT_SOA_STR_DIM_BASE + (uint32) (d))
 #define SIFT_SOA_STR_MEAS_BASE		(SIFT_SOA_STR_DIM_BASE + SIFT_PREAGG_MAX_DIMS)
 #define SIFT_SOA_STR_MEAS(m)		(SIFT_SOA_STR_MEAS_BASE + (uint32) (m))
 #define SIFT_SOA_STR_BINS			(SIFT_SOA_STR_MEAS_BASE + SIFT_PREAGG_MAX_MEAS)
 #define SIFT_SOA_STR_FACT			(SIFT_SOA_STR_BINS + 1u)
-#define SIFT_SOA_STR_SKETCH			(SIFT_SOA_STR_FACT + 1u)
-#define SIFT_SOA_STR_DIST_BASE		(SIFT_SOA_STR_SKETCH + 1u)
-#define SIFT_SOA_MAX_STREAMS		(SIFT_SOA_STR_DIST_BASE + SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1))
 
 typedef struct SiftPreaggDimBound
 {
@@ -129,22 +68,6 @@ typedef struct SiftPreaggReadSpec
 	double	   *budget_work;		/* optional output: rejected kept_cells * cell_work */
 	bool	   *budget_all_blocks;	/* optional output: true if all SoA blocks survived pruning */
 } SiftPreaggReadSpec;
-
-typedef struct SiftPreaggSoaBlockMeta
-{
-	uint32		ncells;
-	uint32		block_off;
-	uint32		block_len;
-	uint16		has_null_mask;
-	uint16		all_null_mask;
-	uint64		lead_bloom;
-	uint32		nlead_keys;
-	uint32		seek_off;
-	uint32		seek_len;
-	bool		has_lead_bloom;
-	int64		min_key[SIFT_PREAGG_MAX_DIMS];
-	int64		max_key[SIFT_PREAGG_MAX_DIMS];
-} SiftPreaggSoaBlockMeta;
 
 typedef struct SiftPreaggSoaGran
 {

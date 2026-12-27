@@ -9,14 +9,8 @@
 #include "col/f2/del/pend.h"
 #include "col/f2/f2.h"
 #include "col/f2/lookup/build.h"
-#include "col/f2/uniq/unique.h"
+#include "col/f2/uniq/ffi.h"
 #include "core/f2/progress.h"
-
-#define SIFT_BUILD_MAX_PARTS		65536
-#define SIFT_BUILD_SAMPLE_ROWS		8192
-#define SIFT_BUILD_SAMPLE_RANGES	32
-#define SIFT_BUILD_TARGET_PART_BYTES ((double) (128u << 20))
-#define SIFT_BUILD_PART_FLOOR_BYTES	((double) (1u << 20))
 
 struct SiftF2Build
 {
@@ -61,8 +55,6 @@ struct SiftF2Build
 	SiftF2StageStats stage_stats;
 #endif
 };
-typedef struct SiftF2Build BuildState;
-
 
 static inline bool
 sift_f2_build_needs_unique_sort(const SiftF2Build *bs)

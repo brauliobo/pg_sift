@@ -480,7 +480,7 @@ pub struct SiftAggLateProbe {
 /// Exported C-ABI replacement for `sift_agg_late_probe_open`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/late.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_late_probe_open(
     items: *const c_void,
@@ -624,7 +624,7 @@ pub unsafe fn late_probe_check_inner(
 /// Exported C-ABI replacement for `sift_agg_late_keep`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/late.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_late_keep(
     lp_ptr: *mut c_void,

@@ -8,26 +8,6 @@
 
 #include "col/f2/compact/compact.h"
 
-typedef enum SiftCompactParResult
-{
-	SIFT_COMPACT_PAR_OFF,		/* write serially */
-	SIFT_COMPACT_PAR_DONE,		/* the outputs are written, none committed */
-	SIFT_COMPACT_PAR_UNSETTLED	/* a deletion of an input is not settled: the outputs are to be given back */
-} SiftCompactParResult;
-
-typedef struct SiftCompactSlice
-{
-	const SiftPartDesc *part;
-	const SiftGranuleDesc *dir;
-	const uint16 *rows;
-	uint32		count;
-	uint32		lo;
-	uint32		hi;
-} SiftCompactSlice;
-
-extern SiftCompactParResult sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftCompactSlice *in, int nin, const SiftCompactCut *cut, bool bounds_hold,
-									 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftExtVec *wide, SiftPartDesc *out, int out_cap, int *nout);
-
 #ifdef SIFT_TESTING
 extern int sift_test_compact_parallel_workers;
 #endif

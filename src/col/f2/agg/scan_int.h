@@ -9,17 +9,17 @@
 
 #include "agg/engine.h"
 #include "agg/group/int.h"
-#include "col/f2/agg/scan.h"
+#include "col/f2/agg/ffi.h"
 #include "agg/qual/bqual.h"
 #include "col/f2/agg/colstat.h"
-#include "agg/win/datebin_pg.h"
+#include "agg/win/ffi.h"
 #include "agg/expr/str.h"
 #include "agg/expr/pg.h"
 #include "agg/pipe.h"
 #include "col/f2/agg/preagg.h"
-#include "agg/topn/rows.h"
+#include "agg/topn/ffi.h"
 #include "agg/vet.h"
-#include "col/f2/scope/route.h"
+#include "col/f2/scope/ffi.h"
 #include "col/f2/store/scan.h"
 #include "core/f2/par_part.h"
 
@@ -36,22 +36,6 @@ typedef struct AggMember
 	AttrNumber	doc_att;		/* the attribute of the row read again (AggScan.reread) that holds the document */
 	bool		length;			/* the column is jsonb_array_length of the list whose group is the column's own leaf (no key leaf) */
 } AggMember;
-
-/* Per-consumer dictionary-domain capabilities of a text AggCol */
-#define AGG_DCAP_GROUP	(1u << 0)	/* GROUP BY key (or eligible row Top-N sort key) */
-#define AGG_DCAP_DIST	(1u << 1)	/* COUNT(DISTINCT ...) or multi-column DISTINCT */
-#define AGG_DCAP_FILTER	(1u << 2)	/* FILTER (WHERE ...) or batch WHERE qual (bq) */
-#define AGG_DCAP_COUNT	(1u << 3)	/* COUNT(col): validity-only consumer */
-#define AGG_DCAP_BLOCK	(1u << 7)	/* consumer requires materialized SVEC_STRVIEW */
-
-typedef enum AggStage
-{
-	SAGG_STAGE_UNCAST_WHERE = 0,
-	SAGG_STAGE_WHERE = 1,
-	SAGG_STAGE_JOIN = 2,
-	SAGG_STAGE_GROUP_FILTER = 3,
-	SAGG_STAGE_ARG = 4
-} AggStage;
 
 #include "col/f2/agg/late_stats.h"
 typedef SiftAggDocCacheEntry AggDocCacheEntry;
@@ -104,23 +88,6 @@ typedef struct AggCol
 	uint64		fclause_reads;	/* bit f: FILTER clause f reads this column directly */
 	bool		non_filter_use;	/* true when a non-FILTER consumer (WHERE/JOIN/GROUP/agg/derived) reads this column */
 } AggCol;
-
-static inline bool
-col_dict_ok(const AggCol *c)
-{
-	return c->cls == SAGG_C_TEXT && !c->json &&
-		(c->dict_caps & (AGG_DCAP_GROUP | AGG_DCAP_DIST | AGG_DCAP_FILTER | AGG_DCAP_COUNT)) != 0 &&
-		!(c->dict_caps & AGG_DCAP_BLOCK);
-}
-
-static inline AggCol *
-col_gate(AggCol *c, int gate)
-{
-	c->gates |= gate > 0 ? UINT64CONST(1) << (gate - 1) : 0;
-	c->fcol_used |= gate < 0;
-	c->ungated |= gate == 0;
-	return c;
-}
 
 /* a key that is date_bin() of a column, or its date_trunc('month'): the batch of the column binned into out, as the vector of the key */
 typedef struct AggBin
@@ -207,7 +174,7 @@ struct SiftAggScan
 	int			map_lay_n;
 	AggMapLayout map_lay[SIFT_AGG_MAX_MAP_LAYOUTS];
 	MemoryContext map_lay_cx;
-	struct SiftAggParScan *par;	/* the granules of the scan that the compute threads of the backend fold (agg/par/run.h) */
+	struct SiftAggParScan *par;	/* the granules of the scan that the compute threads of the backend fold (agg/par/ffi.h) */
 	struct SiftAggPinRun *pin;	/* the same for the statements of par/pinrun.h */
 	SiftF2GranCounts grans;		/* the granules of the index scan, added to stats after each pass and morsel */
 	uint64		grans0;			/* stats->grans when scan began, to count scanned units without preagg */
@@ -215,26 +182,7 @@ struct SiftAggScan
 
 typedef struct SiftAggScan AggScan;
 
-typedef struct AggSliceFill
-{
-	AggScan	   *s;
-	const ColView *views;
-	const float4 *score;
-	const uint64 *tid;
-	uint64		part_gen;
-	int			off;
-	int			n;
-	MemoryContext cx;
-} AggSliceFill;
-
 extern void sift_f2_agg_batch_prove_filters(AggScan *s, const SiftF2Batch *b);
-
-static inline bool
-sift_f2_agg_col_elided(const AggScan *s, const AggCol *c)
-{
-	return !c->non_filter_use && c->fclause_reads != 0 &&
-		(c->fclause_reads & ~s->batch_filter_all_true) == 0;
-}
 
 static inline void
 sift_f2_agg_batch_begin(AggScan *s, const SiftF2Batch *b)
@@ -246,29 +194,10 @@ sift_f2_agg_batch_begin(AggScan *s, const SiftF2Batch *b)
 	sift_f2_agg_batch_prove_filters(s, b);
 }
 
-/* the rows of a batch whose casts raise (sift_f2_agg_raise_kept): of each column the rows whose cast raises, the rows PostgreSQL casts them for, and the rows it meets an error in */
-typedef struct AggRaises
-{
-	uint64	   *const *cols;	/* NULL: no cast raises */
-	SiftBatchSel kept;			/* the rows the batch quals keep */
-	SiftBatchSel uncast;		/* the rows the quals PostgreSQL tests before a cast keep */
-	uint64		rows[SIFT_VEC_WORDS];
-	uint64		where[SIFT_VEC_WORDS];	/* of those, the rows whose first error is the cast of a batch qual */
-} AggRaises;
-
 /* col/f2/agg/scan.c: what the scan of a sift_table (col/f2/agg/scan_table.c) shares with the scan of an index */
 extern void sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, struct SiftAggStarRun *star);
 /* the end of a scan: the rows it read again for their members, and what its setup allocated */
 extern void sift_f2_agg_scan_end(AggScan *s);
-
-/* Where a participant of a parallel scan is in the refs of its plan: the ref of the unit it took last, and the units of the refs before it */
-typedef struct F2MorselCursor
-{
-	uint32		ref;
-	uint64		base;
-} F2MorselCursor;
-
-#define SC_DICT_COLS	(SIFT_AGG_MAX_KEYS + 16)
 
 /* Per column of the scan: a text the sink takes as the codes of a granule's dictionary when the chunk has one */
 extern bool *sift_f2_agg_dict_leaves(const AggScan *s);
@@ -287,11 +216,6 @@ extern void sift_f2_agg_bin_keys(AggScan *s, const SiftBatchSel *bs);
 extern uint16 sift_f2_agg_vet_slice(AggScan *s, const SiftPartDesc *part, const uint64 *live, const uint64 *tid, SiftVetWhy why, int off, int n);
 extern void sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);
 extern bool sift_f2_agg_batch_visible(const AggScan *s, const SiftF2Batch *b);
-/* col/f2/agg/scan_table.c */
-
-/* col/f2/agg/scan_fill.c: the vectors of the columns of a batch from the decoded views of its leaves */
-/* The view of the text of row of the column: the bytes stay where the view of the store holds them */
-extern SiftStrView sift_f2_agg_text_view(const ColView *cv, int row, bool table);
 extern void sift_f2_agg_ensure_col_leaves(AggScan *s, int i, const uint64 *mask, bool count_payload);
 extern void sift_f2_agg_fill_one_col(AggScan *s, int i, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n, const uint64 *mask, int active, uint64 ***raises);
 extern bool sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);

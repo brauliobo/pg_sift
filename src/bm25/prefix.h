@@ -6,17 +6,6 @@
 
 #include "bm25/segment/segment.h"
 
-/*
- * The term a wide leaf reads as in one segment: the documents that have a word matched by m, tf the most
- * occurrences of one of those words. Returns the term blob
- * (see sift_postw_end_term_mem; NULL for an inline term or no document) and fills info; info->df is 0 when
- * no live or dead document has such a word. key names the leaf (kind, field and text) for the cache, NULL
- * when it is not to be cached (a key over SIFT_PREFIX_KEY_MAX bytes never is). With scoring false, tf and bounds are not computed
- * (every tf is 1), which is all a match or a count needs. Pins a cached blob until mcxt resets. A new blob is allocated in mcxt.
- * The terms with a bound below min_bound are left out (such a union is not cached); left_out is the largest bound of those, when it is not NULL.
- */
-#define SIFT_PREFIX_KEY_MAX	(SIFT_MAX_TERM_BYTES + 2)
-
 /* kB of postings one pass of a wide prefix gathers: past it the superblocks are built in windows that fit (a test GUC) */
 extern PGDLLIMPORT int sift_prefix_gather_kb;
 

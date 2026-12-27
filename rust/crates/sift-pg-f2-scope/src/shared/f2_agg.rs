@@ -649,7 +649,7 @@ pub use sift_pg_f2_storage::host::CSiftPartDescHead;
 
 pub use sift_pg_f2_storage::host::CSiftF2GranOffer;
 
-/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/fast.h`).
+/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggKeyDict {
@@ -673,7 +673,7 @@ impl CPreaggKeyDict {
     }
 }
 
-/// C-ABI mirror of `SiftPreaggScopeBind` (`src/col/f2/agg/preagg_scope.h`).
+/// C-ABI mirror of `SiftPreaggScopeBind` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggScopeBind {

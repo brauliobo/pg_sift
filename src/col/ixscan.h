@@ -13,8 +13,6 @@
 #include "utils/snapshot.h"
 
 #define SIFT_IXSCAN_ATTS 2
-/* natts of a reader of the whole row: the heap row always */
-#define SIFT_IXSCAN_ROW (-1)
 
 typedef struct SiftIxScan
 {

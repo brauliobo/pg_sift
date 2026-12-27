@@ -16,7 +16,7 @@ use sift_pg_agg_exec::f2_proj::CSiftCell;
 /// Maximum attributes in `SortIosCols` (`SORT_IOS_MAX` in `sort_ios.h`).
 pub const SORT_IOS_MAX: usize = 8;
 
-/// C-ABI mirror of `SortIosCols` (`src/col/f2/agg/proj/sort_ios.h`).
+/// C-ABI layout of `SortIosCols`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSortIosCols {
@@ -25,7 +25,7 @@ pub struct CSortIosCols {
     pub leaf: [i16; SORT_IOS_MAX],
 }
 
-/// C-ABI mirror of `SiftProjVetEnt` (`src/col/f2/agg/proj/sort_ios.h`).
+/// C-ABI layout of `SiftProjVetEnt`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftProjVetEnt {
@@ -34,7 +34,7 @@ pub struct CSiftProjVetEnt {
     pub valid: bool,
 }
 
-/// C-ABI mirror of `SiftProjVetCache` (`src/col/f2/agg/proj/sort_ios.h`).
+/// C-ABI layout of `SiftProjVetCache`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftProjVetCache {

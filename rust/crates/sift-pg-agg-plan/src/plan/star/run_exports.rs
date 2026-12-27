@@ -1,5 +1,5 @@
 //! Direct `#[unsafe(no_mangle)] extern "C"` exports for `star_run`
-//! (`src/agg/star/run.h`).
+//! (`src/agg/star/ffi.h`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;

@@ -1,4 +1,4 @@
-//! Keyed dimension shape check, open, next, and close (`src/agg/dim_cache.h`).
+//! Keyed dimension shape check, open, next, and close (`src/agg/ffi.h`).
 
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;

@@ -436,7 +436,7 @@ pub struct CSiftTwoExtPlan {
     pub jexpr_cache: *mut *mut c_void,
 }
 
-/// C-ABI mirror of `SiftAggPathBound` (`src/agg/unnest/path.h`).
+/// C-ABI mirror of `SiftAggPathBound` (`src/agg/unnest/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPathBound {
@@ -448,7 +448,7 @@ pub struct CSiftAggPathBound {
 pub use crate::abi::sift_types::CSiftAggKey;
 
 pub use sift_pg_agg_abi::input::CSiftAggInCol;
-/// C-ABI mirror of `Lit` (`src/agg/jsonpath.h`).
+/// C-ABI mirror of `Lit` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLit {
@@ -459,7 +459,7 @@ pub struct CLit {
     pub b: bool,
 }
 
-/// C-ABI mirror of `SiftAggExistsSplit` (`src/agg/exists_plan.h`).
+/// C-ABI layout of `SiftAggExistsSplit`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggExistsSplit {

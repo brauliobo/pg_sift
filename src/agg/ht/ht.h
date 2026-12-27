@@ -26,9 +26,6 @@
 #endif
 
 #define SIFT_HT_GROUP_WIDTH		16
-#define SIFT_HT_MIN_SLOTS		64
-#define SIFT_HT_MAX_LOAD_NUM	7
-#define SIFT_HT_MAX_LOAD_DEN	8
 #define SIFT_HT_NO_EXT			UINT32_MAX
 
 /* The key of a group: up to 16 bytes at an 8 byte boundary of the slot (an int128, a uuid or a string view is copied in with memcpy: their 16 byte alignment would not fit the slot), or the reference to a wide key */
@@ -257,14 +254,6 @@ sift_ht_next_occupied(const SiftSaltedHT *ht, uint32 pos)
 	for (uint32 i_ = sift_ht_next_occupied(ht, 0); i_ < (ht)->capacity; i_ = sift_ht_next_occupied(ht, i_ + 1)) \
 		if ((s) = &(ht)->slots[i_], true)
 
-/* The bytes of the wide key of a slot */
-static inline const uint8 *
-sift_ht_wide_key(const SiftSaltedHT *ht, const SiftAggSlot64 *s, uint32 *len)
-{
-	*len = s->key.wide.ref->len;
-	return s->key.wide.ref->bytes;
-}
-
 /* The state block of group number idx (the ext_idx of its slot) of a table made with one */
 static inline uint8 *
 sift_ht_ext_idx(const SiftSaltedHT *ht, uint32 idx)
@@ -277,17 +266,6 @@ static inline uint8 *
 sift_ht_ext(const SiftSaltedHT *ht, const SiftAggSlot64 *s)
 {
 	return ht->inline_ext ? (uint8 *) s->agg.raw : sift_ht_ext_idx(ht, s->ext_idx);
-}
-
-/* The partitions of a parallel merge: a power of 2 in [16, 128], 4 per participant */
-static inline uint32
-sift_radix_parts(int participants)
-{
-	uint32		p = 16;
-
-	while (p < (uint32) participants * 4 && p < 128)
-		p <<= 1;
-	return p;
 }
 
 #endif							/* SIFT_AGG_GROUP_HT_H */

@@ -11,7 +11,7 @@
 
 #include "agg/engine.h"
 #include "agg/ext.h"
-#include "agg/plan/shape.h"
+#include "agg/plan/ffi.h"
 #include "agg/refuse.h"
 #include "col/am.h"
 #include "core/store/ops.h"
@@ -90,7 +90,7 @@ typedef struct AggPlan
 	bool		ext_on_keeps_fact;	/* a fact-preserving join has an ON filter on pairs (expand_on interleaves matched and unmatched pairs of a fact row) */
 	bool		ext_no_fanout;		/* every joined dim in xseed is proven to match at most one row per probe */
 	bool		rows_from_store;	/* the columns a row Top-N gives are those its scan decodes, which it carries beside the sort columns: no heap row is fetched (sift_agg_rows_store_path) */
-	List	   *cuts;			/* the aggregates the statement reads only as slices, carrying their cut (agg/order/cut.h) */
+	List	   *cuts;			/* the aggregates the statement reads only as slices, carrying their cut (agg/order/ffi.h) */
 	double		lift_rows;		/* the rows a join of lookups PostgreSQL only guesses passes (sift_agg_lookups_guess), whose groups the path reports to the plan above; 0: its own count */
 	const char *route_why;		/* EXPLAIN (SIFT): why the scope route the join names was not taken (NULL: none refused) */
 	bool		no_rewrite;		/* skip target/HAVING rewrites so outputs stay as written for Gather/hybrid */
@@ -106,7 +106,6 @@ extern bool sift_agg_index_owned(const IndexOptInfo *ix);
 
 /* Compiles the keys, aggregates and quals of the statement against p->index; false when the index does not hold what they read */
 extern bool sift_agg_compile_on(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
-extern SiftAggExt *sift_agg_spec_ext(AggPlan *p);
 
 extern bool sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 extern List *sift_agg_group_exprs_of(PlannerInfo *root);
@@ -120,16 +119,5 @@ extern void sift_agg_plan_index(AggPlan *p, Relation irel);
 extern SiftAggRel sift_agg_plan_rel(const AggPlan *p);
 
 extern bool sift_agg_resolve_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out);
-
-static inline bool
-agg_refused_at(AggPlan *p, AggRefusal why, Node *e)
-{
-	if (p->why == AGG_REFUSE_NONE)
-	{
-		p->why = why;
-		p->why_at = e;
-	}
-	return false;
-}
 
 #endif							/* SIFT_AGG_PLAN_INT_H */

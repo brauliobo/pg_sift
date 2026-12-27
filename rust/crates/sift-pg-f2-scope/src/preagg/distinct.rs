@@ -25,7 +25,7 @@ pub use sift_pg_f2_storage::host::SiftDictEnc;
 
 const _: () = assert!(size_of::<SiftDictEnc>() == 40);
 
-/// C-ABI mirror of `SiftPreaggDistinct` in `src/col/f2/preagg/distinct.h`.
+/// C-ABI mirror of `SiftPreaggDistinct` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggDistinct {
@@ -38,7 +38,7 @@ pub struct SiftPreaggDistinct {
     pub bm: *mut u8,
 }
 
-/// C-ABI mirror of `SiftPreaggSetWriter` in `src/col/f2/preagg/distinct.h`.
+/// C-ABI mirror of `SiftPreaggSetWriter` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggSetWriter {
@@ -79,7 +79,7 @@ impl SiftPreaggSetWriter {
     }
 }
 
-/// C-ABI mirror of `SiftPreaggDistIter` in `src/col/f2/preagg/distinct.h`.
+/// C-ABI mirror of `SiftPreaggDistIter` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggDistIter {

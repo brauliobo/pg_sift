@@ -20,17 +20,6 @@ typedef struct SiftUnPairs SiftUnPairs;
 /* Pairs for pipe, whose fact slots are the ncols columns of the row and then the nel columns of the element (their types are those of the pipe); the columns of the element in the bits of eused are the ones the pairs gather */
 extern SiftUnPairs *sift_un_pairs_new(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint32 eused);
 
-/* The inputs of the derivations of the pairs of a run: derivation k reads the nin[k] slots in[k], where the slots ncols .. ncols + nel are the columns of the element and ncols + nel + j derivation j */
-typedef struct SiftUnDeriveIns
-{
-	int			ncols;
-	int			nel;
-	int			nderive;
-	const SiftAggXElem *late_elem;
-	int			nin[SIFT_AGG_MAX_DERIVE];
-	const int  *in[SIFT_AGG_MAX_DERIVE];
-} SiftUnDeriveIns;
-
 /* Where PostgreSQL runs a function of the row whose error its pair holds */
 typedef enum SiftUnFnAt
 {

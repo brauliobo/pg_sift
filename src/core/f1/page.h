@@ -16,9 +16,7 @@
 #define SIFT_MAINT_LOCK_BLKNO	0	/* LockPage() target for maintenance */
 #define SIFT_ACTIVE_LOCK_BLKNO	2	/* LockPage() target serializing active segment changes */
 #define SIFT_WORKER_LOCK_BLKNO	3	/* LockPage() target held by the maintenance worker of the index */
-#define SIFT_LOAD_LOCK_BLKNO	5	/* LockPage() target: a load whose segments are written and not yet in the directory shares it, the orphan sweep tries for it exclusive */
 #define SIFT_KEYSTORE_MERGE_LOCK_BLKNO	6	/* LockPage() target of a shared value store: the one session that merges its runs, tried and skipped when held (the members of a lock group share it: page locks do not conflict inside a group) */
-#define SIFT_MERGE_WORKER_LOCK_BLKNO	7	/* LockPage() target held by the merge worker of a BM25 index, apart from SIFT_WORKER_LOCK_BLKNO of its promotion worker, so that a promotion never waits for a merge */
 
 /*
  * Metapage (block 0). The failure note and the analyzer configuration at its end need no format minor: a build that does not know it keeps the page as it is (pd_lower
@@ -40,9 +38,6 @@ typedef struct SiftMetaStamp
  * and the scans of a key-cut index, for the weighing of the merge of its overlays (generation 1: the count lasts as long as the index)
  */
 #define SIFT_META_READS			3
-#define SIFT_READ_WBUF			0
-#define SIFT_READ_MARKS			1
-#define SIFT_READ_SCANS			2
 
 typedef struct SiftMetaReads
 {
@@ -88,15 +83,11 @@ typedef struct SiftMetaPageData
 } SiftMetaPageData;
 
 #define SIFT_META_FAILURES_MASK	0xFF
-/* flags bit 8, set by sift_store_init_meta (the build of a sift index, BM25) from 5.0 on: a word over 255 bytes is stored as a prefix and a hash (3.3's rule). An earlier build leaves it clear, which does not say it cut a word */
-#define SIFT_META_LONG_WORDS	0x00000100
 /* flags bit 11 (matches SIFT_F21_BM25_64BIT = 1 << 11): Format 2.1 64-bit BM25 segments, 128-doc BMW, FST dict, inline wbuf positions; persisted on block 0 so legacy 1.9/2.0 indexes stay strictly 1.9 regardless of session GUC */
 #define SIFT_META_BM25_64BIT	0x00000800
 StaticAssertDecl(SIFT_META_BM25_64BIT == (UINT32_C(1) << 11), "SIFT_META_BM25_64BIT must match SIFT_F21_BM25_64BIT bit 11");
 /* The bytes of a metapage of a build without the note and the configuration */
 #define SIFT_META_BASE_SIZE		offsetof(SiftMetaPageData, maint_failed_at)
-/* The bytes of a metapage that name its format, which every format major starts with */
-#define SIFT_META_FORMAT_SIZE	(offsetof(SiftMetaPageData, format_minor) + sizeof(uint16))
 
 /* Segment directory (block 1) */
 typedef enum SiftSegKind
@@ -109,20 +100,13 @@ typedef enum SiftSegKind
 } SiftSegKind;
 
 #define SIFT_SEG_DIRTY	0x0001	/* some liveness bit cleared */
-#define SIFT_SEG_POSITIONS 0x0002	/* written with word positions (SIFT_TERM_POS terms) */
 #define SIFT_SEG_ROOTS	0x0004	/* a column segment whose documents were shredded with a string root stored as the overflow of every column below it, as an array root always was (shred.c): a column that tests doc ? 'k' is told a string document from an object without the key. No format minor: the bytes are the same, a reader that does not know the flag reads a string root as a missing key, and a merge by it drops the flag */
 #define SIFT_SEG_SCOPE	0x0008	/* a scope segment of a sift_col index with the reloption scope (col/scope/scope.h): a key-cut segment whose rows are the fact rows replicated once per scope key; the entity readers skip it. Column format minor 45, so that an older library refuses the index */
 extern PGDLLIMPORT bool sift_test_wbuf_narrow;	/* testing: BM25 write buffers are opened in format 0 */
 #define SIFT_SEG_ROOTS_NOW (sift_test_no_roots ? 0 : SIFT_SEG_ROOTS)
 #define SIFT_SEG_KEYED	0x0800	/* a column segment whose units are cut by the range of the declared key; a segment written as column format minor 17 has no flag and is keyed too (sift_cseg_keyed) */
-#define SIFT_SEG_BYTID	0x0010	/* a keyed column segment cut by TID range (the floor's units, sift.col_unit_floor): its units follow each other in the order of the TIDs. No format minor: a reader that does not know the flag reads it as keyed */
-#define SIFT_SEG_BYKEY	0x0020	/* a keyed column segment cut by the range of a key: its units follow each other in the order of that key and each spans the heap. Neither flag: a keyed segment written before them, whose cut is the index's as far as anyone knows. Without SIFT_SEG_CUTREC the leaves are not recorded */
-#define SIFT_SEG_CUTREC	0x0080	/* with SIFT_SEG_BYKEY: the segment records the leaves it is cut by after its schema, before its stamps (col/f1/seg/int.h SEG_CUT_MAGIC). No format minor: a reader that does not know the flag parses the schema from its start and the stamps from the end of the section, and never looks at the record */
-#define SIFT_SEG_LSTATS	0x1000	/* a column segment with the leaf statistics block after its last section; no format minor: a reader that does not know the flag does not look there */
-#define SIFT_SEG_NET	0x2000	/* a column segment with the pre-aggregates of its dirty units net of their dead rows after the leaf statistics, in whole pages at the end of the stream, the last 16 bytes of which say where they start (col/f1/seg/net.c); no format minor: a reader that does not know the flag does not look there */
 #define SIFT_SEG_XSTAMP	0x4000	/* a segment of a heap sift_col index with track_changes whose entries were all inserted by transactions that committed before the xid in reserved (sift_seg_xstamp): a snapshot whose xmin is not below it sees every inserter as committed and finished; not with SIFT_SEG_VERS */
-#define SIFT_SEG_XPENDING	0x0040	/* like SIFT_SEG_XSTAMP, but some of the transactions that inserted an entry had not finished when the segment was written: reserved = the xid before which all the others committed, pad = the latest of those that had not, sum_dl = a bit for each of them (col/f1/xstamp.h). Reads treat the segment as unstamped; maintenance turns it into a SIFT_SEG_XSTAMP segment once they have all committed. Never with SIFT_SEG_SCOPE (pad is its ordinal) */
-#define SIFT_SEG_UNIT	0x8000	/* a one-unit generation written by the unit_rewrite method of 4.1 and earlier, which is gone: merge, rewrite and the overlay still keep its allocation boundary */
+#define SIFT_SEG_XPENDING	0x0040	/* like SIFT_SEG_XSTAMP, but some of the transactions that inserted an entry had not finished when the segment was written: reserved = the xid before which all the others committed, pad = the latest of those that had not, sum_dl = a bit for each of them (col/f1/ffi.h). Reads treat the segment as unstamped; maintenance turns it into a SIFT_SEG_XSTAMP segment once they have all committed. Never with SIFT_SEG_SCOPE (pad is its ordinal) */
 #define SIFT_SEG_VERS	0x0400	/* a column segment with unfrozen rows: reserved = the smallest xid (docs/COL-TAM.md section 7); cleared when the rows are frozen */
 
 typedef struct SiftSegEntry
@@ -181,16 +165,6 @@ StaticAssertDecl(offsetof(SiftDirectoryData, segs) + SIFT_DIR_FLAT_MAX * sizeof(
 				 <= SIFT_PAGE_PAYLOAD, "directory must fit one page");
 
 /*
- * A chained directory (SIFT_DIR_CHAINED in block 1): block 1 keeps the version and the lock of the directory, no entry, and the block of the
- * SIFT_PT_DIRROOT page where its entries start; the entries are in SIFT_PT_DIRLEAF pages in directory order, listed by that root, directly or through interior SIFT_PT_DIRROOT pages (SiftChainRootData.level). Pages of a chain are
- * never changed once written: an update writes the leaves it changes and a new root, then one record flips the root and the version in block 1, and
- * the old root and the replaced leaves go through the free list like the extents of a segment. A leaf is reused as it is while its entries stay
- * together. The metapage is not changed by the shape of the directory (its struct is the one of 5.0, which an older library reads as before) but for
- * the format minor SIFT_FORMAT_MINOR_DIRCHAIN that makes an older library refuse the index.
- */
-#define SIFT_DIR_CHAINED	0x0001	/* SiftDirectoryData.reserved of block 1: the directory is never written back to block 1 once chained */
-
-/*
  * A reference to a page of the chain, 64 bytes. blk: the page; n: the entries below it; at: where they start in a leaf (a leaf holds the entries of several consecutive
  * partitions, each named by its own reference, so that a directory of a hundred partitions is a root and one leaf; 0 in a reference to an interior page); gen: the version
  * the page was written under, which the page must say too.
@@ -225,7 +199,6 @@ typedef struct SiftChainRootData
 	uint32		reserved;
 	SiftChainRef ref[FLEXIBLE_ARRAY_MEMBER];
 } SiftChainRootData;
-#define SIFT_CHAIN_LEVELS_MAX	2
 
 typedef struct SiftChainLeafData
 {
@@ -256,9 +229,6 @@ typedef struct SiftSectionRef
 	uint64		off;			/* logical byte offset in the segment stream */
 	uint64		len;
 } SiftSectionRef;
-
-#define SIFT_TBL_SEG_WBUF		0x0100		/* SiftSegEntry.flags of a write buffer */
-#define SIFT_TBL_SEG_TOMB		0x0200		/* ... of the tombstone segment */
 
 typedef struct SiftSegHeaderData
 {
@@ -317,13 +287,6 @@ typedef struct SiftLive2HeaderData
 StaticAssertDecl(sizeof(SiftLive2HeaderData) == 48, "SiftLive2HeaderData must be 48 bytes");
 StaticAssertDecl(offsetof(SiftLive2HeaderData, reg_off) == 24, "SiftLive2HeaderData.reg_off at offset 24");
 
-typedef struct SiftLive2RegionData
-{
-	uint32		w;				/* bytes of a row, a multiple of 8 */
-	uint32		np;				/* present pages */
-	uint64		pages[SIFT_PAGEMASK_WORDS];
-} SiftLive2RegionData;
-
 #define SIFT_LIVE2_BOUNDS_MAGIC	UINT32_C(0x424E4432)	/* "BND2" */
 #define SIFT_LIVE2_BOUNDS_MAX	2048
 
@@ -375,14 +338,7 @@ typedef struct SiftWbufHeaderData
 	SiftLaneData lanes[SIFT_LANES];
 } SiftWbufHeaderData;
 
-/*
- * Summary trailer appended after SiftWbufHeaderData on a BM25 write-buffer
- * header page, maintained during append and published atomically on seal so
- * sift_wbuf_summary() reads O(1) totals without walking data pages.
- */
-#define SIFT_WBUF_SUMMARY_MAGIC		0x53574253U
 #define SIFT_WBUF_SUMMARY_OFF		MAXALIGN(sizeof(SiftWbufHeaderData))
-#define SIFT_WBUF_SUMMARY_SEALED	1U
 
 typedef struct SiftWbufSummaryData
 {
@@ -425,19 +381,8 @@ typedef struct SiftWbufFieldHeaderData
 	uint32		nfdocs;
 } SiftWbufFieldHeaderData;
 
-#define SIFT_WBUFPAGE_SEALED	0x0001
 #define SIFT_WBUFPAGE_SPANS	0x0002
-#define SIFT_WBUFPAGE_WIDE	0x0004	/* the wide bloom of the page is filled (set when the page is full: the pages being appended to have the small one) */
-#define SIFT_WBUFPAGE_KEYS	0x0008	/* column buffer of format SIFT_COL_FORMAT_WBUFKEY: some row that starts on the page has a key, and kmin..kmax of the page head hold the range of the keys */
-#define SIFT_WBUFPAGE_DELETED	0x0020
 #define SIFT_WBUFPAGE_PJDIR	0x0040	/* sealed pair-journal directory page in lanes[SIFT_TOMB_DIR_LANE] */
-#define SIFT_WBUFPAGE_LEAF_SHIFT 8		/* the bits above hold the leaf the range is of, plus one (0: no row has started on the page) */
-#define SIFT_WBUFPAGE_LEAF_MASK	0xff00
-#define SIFT_WBUFPAGE_KEYUNK	0x0010	/* column buffer of format SIFT_COL_FORMAT_WBUFKEY: a row that starts on the page has a key the range cannot hold (an overflow value), so a read of a key range reads the page */
-
-#define SIFT_WBUF_DELETED	0x0001
-#define SIFT_WBUF_CONT		0x0002	/* more terms of the preceding doc: no dl, not counted */
-#define SIFT_WBUF_FIELDDL	0x0004	/* followed by uint16 field_dl[nfields] before hash[] */
 
 /*
  * Doc record, 4-byte aligned:
@@ -485,8 +430,5 @@ typedef struct SiftFreeListData
 	uint32		n;
 	SiftFreeExtent ext[FLEXIBLE_ARRAY_MEMBER];
 } SiftFreeListData;
-
-#define SIFT_FREELIST_CAP \
-	((SIFT_PAGE_PAYLOAD - offsetof(SiftFreeListData, ext)) / sizeof(SiftFreeExtent))
 
 #endif							/* SIFT_F1_PAGE_H */

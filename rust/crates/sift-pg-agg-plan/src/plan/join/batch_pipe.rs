@@ -24,7 +24,7 @@ use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSi
 
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
 
-/// C-ABI mirror of `SiftBatchProducer` (`src/agg/join/batch_pipe.h`).
+/// C-ABI mirror of `SiftBatchProducer` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBatchProducer {
@@ -35,7 +35,7 @@ pub struct CSiftBatchProducer {
     pub ctx: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftPipeBatch` (`src/agg/join/batch_pipe.h`).
+/// C-ABI mirror of `SiftPipeBatch` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPipeBatch {
@@ -53,7 +53,7 @@ pub struct CSiftPipeBatch {
     pub batch_cx: *mut HostMemCtx,
 }
 
-/// C-ABI mirror of `SiftBatchPuller` (`src/agg/join/batch_pipe.h`).
+/// C-ABI mirror of `SiftBatchPuller` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBatchPuller {
@@ -70,7 +70,7 @@ pub struct CSiftBatchPuller {
     pub batches_adapted: u64,
 }
 
-/// C-ABI mirror of `SiftBatchEmitter` (`src/agg/join/batch_pipe.h`).
+/// C-ABI mirror of `SiftBatchEmitter` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBatchEmitter {

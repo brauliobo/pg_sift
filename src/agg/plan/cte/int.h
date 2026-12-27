@@ -25,32 +25,22 @@
 #include "agg/cost/card.h"
 #include "agg/hybrid/hybrid.h"
 #include "agg/plan_id.h"
-#include "agg/plan/adaptive_keys.h"
+#include "agg/plan/ffi.h"
 #include "agg/plan/ast.h"
-#include "agg/plan/cte_join_order.h"
 #include "agg/plan/cte_policy.h"
-#include "agg/plan/cte_read.h"
-#include "agg/plan/cte_read_int.h"
 #include "nodes/plannodes.h"
 #include "agg/plan/cte_scan.h"
-#include "agg/plan/flat_rewrite.h"
-#include "agg/plan/lateral_union.h"
-#include "agg/join/batch_agg.h"
-#include "agg/order/order.h"
+#include "agg/join/ffi.h"
+#include "agg/order/ffi.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
-#include "agg/source_rel.h"
+#include "agg/ffi.h"
 #include "col/am.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
 #include "core/sql/sql.h"
-
-/* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): its planner takes plans this close as costing the same */
-#define CTE_COST_FUZZ	1.01
-#define CTE_PROPAGATE_SINGLE	1U
-#define CTE_PROPAGATE_SCOPE		2U
 
 extern planner_hook_type cte_prev_planner_hook;
 

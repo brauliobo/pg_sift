@@ -80,50 +80,8 @@ typedef struct SiftPreaggElemBind
 	int			fdim_cube[SIFT_STAR_MAX_DIMS];
 } SiftPreaggElemBind;
 
-static inline bool
-sift_agg_preagg_month_dim(uint8 kind)
-{
-	return kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH;
-}
-
-static inline bool
-sift_agg_preagg_date_day_dim(uint8 kind)
-{
-	return kind == SIFT_PDIM_INT64 || kind == SIFT_PDIM_DATE_DAY;
-}
-
-static inline bool
-sift_agg_preagg_any_month_dim(uint8 kind)
-{
-	return sift_preagg_is_month_dim((SiftPreaggDimKind) kind);
-}
-
 struct SiftPredSet;
 struct SiftStarDim;
-
-typedef enum SiftPreaggPredPass
-{
-	SIFT_PPASS_NONE = 0,
-	SIFT_PPASS_FULL,
-	SIFT_PPASS_PARTIAL_MONTH
-} SiftPreaggPredPass;
-
-typedef struct SiftPreaggDateSpan
-{
-	int32		lo;
-	int32		hi;
-} SiftPreaggDateSpan;
-
-typedef struct SiftPreaggMonthDaySplit
-{
-	bool		has_interior;
-	int32		first_month;
-	int32		last_month;
-	int32		interior_lo;
-	int32		interior_hi;
-	int			nboundary;
-	SiftPreaggDateSpan boundary[2];
-} SiftPreaggMonthDaySplit;
 
 typedef struct SiftPreaggMonthPlan
 {

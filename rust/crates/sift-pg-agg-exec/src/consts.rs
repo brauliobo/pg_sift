@@ -86,7 +86,7 @@ pub const SPEC_OFF_NSETS: usize = 136;
 
 // Measured byte offsets for `SiftAggGroup` (size 71224).
 
-// `SiftAggMemComp` discriminants (`src/agg/budget.h`).
+// `SiftAggMemComp` discriminants (`src/agg/ffi.h`).
 pub const SIFT_AMEM_GROUP: usize = 0;
 pub const SIFT_AMEM_DIST: usize = 1;
 

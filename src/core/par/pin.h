@@ -1,5 +1,5 @@
 /*
- * core/par/pin.h - the window of granules a scan hands to the compute threads of the backend (core/par/pool.h), as the aggregate engine that consumes them sees it (col/f2/pin_win.h makes it).
+ * core/par/pin.h - the window of granules a scan hands to the compute threads of the backend (core/par/pool.h), as the aggregate engine that consumes them sees it (col/f2/ffi.h makes it).
  *
  * The leader feeds the granules of the window to the threads one slot at a time (sift_pin_win_feed reads their chunks into the slab of a free slot, the only reads of the pages), the slot is
  * immutable until sift_pin_win_release, and a thread reads memory and calls nothing of the server (sift_pin_slot_filter_a, sift_pin_slot_view_a). What a thread cannot do with a granule is
@@ -15,11 +15,6 @@
 
 #include "core/par/arena.h"
 #include "core/scan_types.h"
-
-/* The rows of a granule, the words of the bitmap of the rows a filter leaves (and the two the filter keeps its count and its bound in), and the rows below which a granule is read by their places */
-#define SIFT_PIN_GRANULE_ROWS	8192
-#define SIFT_PIN_ACTIVE_WORDS	(SIFT_PIN_GRANULE_ROWS / 64 + 2)
-#define SIFT_PIN_POINT_ROWS_MAX	2048
 
 struct SiftPartDesc;
 struct SiftStrMemo;

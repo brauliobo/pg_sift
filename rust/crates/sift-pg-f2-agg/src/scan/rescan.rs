@@ -86,7 +86,7 @@ struct SiftRescanPart {
     slot: [RcGranule; RC_SLOTS],
 }
 
-/// Opaque C struct `SiftRescanScan` (`src/col/f2/scan/rescan_cache.h`).
+/// Opaque C struct `SiftRescanScan`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftRescanScan {

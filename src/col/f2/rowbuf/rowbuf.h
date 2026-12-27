@@ -160,36 +160,6 @@ extern void sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin
 /* Row r of src added to dst with the given inserter (elements and payloads included) */
 extern void sift_rowbuf_copy_row(SiftRowBuf *dst, const SiftRowBuf *src, int r, uint32 xmin, uint32 cmin, SubTransactionId subxid);
 
-/* The leading sort columns whose cells are integers: a row key, the bounds of the manifest and the key ranges of a scan are made of those alone (a text or a uuid column ends them) */
-static inline int
-sift_spec_int_keys(const SiftPartSpec *spec)
-{
-	int			n = 0;
-
-	while (n < spec->nsort && spec->kinds[spec->sort_cols[n]] == SIFT_CELL_INT)
-		n++;
-	return n;
-}
-
-/* The least and greatest key (sift_row_key) and sort cells (sift_row_key_prefix) of some rows */
-typedef struct SiftGranuleKeyRange
-{
-	uint8		lo[SIFT_BOUND_BYTES];
-	uint8		hi[SIFT_BOUND_BYTES];
-	uint8		plo[SIFT_BOUND_BYTES];
-	uint8		phi[SIFT_BOUND_BYTES];
-} SiftGranuleKeyRange;
-
-/*
- * A string column of the rows that is held as the integer codes of a dictionary (the kind of its column in the spec of the buffer is SIFT_CELL_INT): what the codes of the dictionary of
- * the part a granule is of are in that dictionary. to == NULL (or no map): the column is read as it is.
- */
-typedef struct SiftCodeMap
-{
-	const uint32 *to;
-	uint32		n;
-} SiftCodeMap;
-
 /*
  * A part written under another tuple descriptor than the table has now (ALTER TABLE ADD or DROP COLUMN): current column c is chunk phys[c] of the part, or, with phys[c] < 0, a column the
  * part was written before: every row gets the cell missing[c] (all null, or the fast default). The chunks of dropped columns are named by no column and are not read. A numeric column that
@@ -206,21 +176,10 @@ typedef struct SiftColRemap
 	bool		incomplete;
 } SiftColRemap;
 
-/* Removes the rows for which drop(rb, r, arg) says so (it may change the rows it keeps); returns the rows removed */
-typedef bool (*SiftRowDrop) (SiftRowBuf *rb, int r, void *arg);
-
 /* Row r as a cell of column c */
 extern SiftCell sift_rowbuf_cell(const SiftRowBuf *rb, int c, int r);
 
 extern bool sift_rowbuf_sort(SiftRowBuf *rb, const SiftPartSpec *spec);
-
-/*
- * Rows of a part at the level of warm and cold that tie on their sort columns (or all of them, with no sort column) put next to each other when they share a few low-cardinality columns
- * (at most 3, the fewest distinct values first, in a snake order so that a run of values ends where the next begins), or, with no sort column and no such column, in the order of a
- * Hilbert curve over two columns; kept only when the first granule gets at least half a byte a row smaller counting its row addresses. Call it right after sift_rowbuf_sort, before the
- * rows are written. Returns whether the rows moved.
- */
-extern bool sift_rowbuf_cluster(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier);
 
 /*
  * The trial of the order of a stream of granules of one part: the first two granules, then one in 128, measure it, and the granules between take the order the last trial kept, unmeasured
@@ -251,21 +210,6 @@ static inline uint32
 sift_rowbuf_elem_cap(void)
 {
 	return (uint32) sift_limit(rowbuf_elems, ROWBUF_MAX_ELEMS);
-}
-
-static inline bool
-sift_rowbuf_at_cap(const SiftRowBuf *rb, int extra_rows)
-{
-	int			max_rows = sift_rowbuf_row_cap();
-	uint32		max_elems = sift_rowbuf_elem_cap();
-	uint32		headroom = Min(max_elems / 16, (uint32) (1 << 20));
-
-	if ((int64) rb->n + extra_rows >= max_rows)
-		return true;
-	for (int gi = 0; gi < rb->ngroups; gi++)
-		if (rb->nelem[rb->groups[gi]] >= max_elems - headroom)
-			return true;
-	return false;
 }
 
 extern void sift_rowbuf_free(SiftRowBuf *rb);

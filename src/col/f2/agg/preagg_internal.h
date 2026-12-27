@@ -4,15 +4,15 @@
 #ifndef SIFT_COL_F2_AGG_PREAGG_INTERNAL_H
 #define SIFT_COL_F2_AGG_PREAGG_INTERNAL_H
 
-#include "agg/cube.h"
+#include "agg/ffi.h"
 #include "agg/group/int.h"
 #include "agg/scope/scope.h"
-#include "agg/star/run.h"
+#include "agg/star/ffi.h"
 #include "col/f2/agg/preagg.h"
-#include "col/f2/agg/preagg_scope.h"
+#include "col/f2/agg/ffi.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/preagg/cond_stream.h"
-#include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/ffi.h"
 #include "col/f2/preagg/family_meta.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/v2_soa.h"
@@ -167,10 +167,6 @@ struct SiftAggPreagg
 	SiftPreaggMisses misses;
 	struct SiftAggTotals *totals;
 };
-
-extern const char *sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGran *baseline,
-									 const SiftColDeltaGranMap *prior_patch, SiftPreaggGran *gran, uint32 base_cells,
-									 uint32 *work_cap, SiftDeltaStats *cost);
 
 /* n cells into the groups of g, using per-measure provenance from pb */
 extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, SiftVec *const *keys, const AggAcc *acc, uint16 n);

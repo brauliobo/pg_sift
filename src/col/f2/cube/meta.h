@@ -16,126 +16,35 @@
 #include "core/popcount.h"
 #include "col/f2/part/tags.h"
 #include "col/f2/cube/list_meas.h"
-#include "col/f2/cube/map_meas.h"
+#include "col/f2/cube/ffi.h"
 #include "col/codec/codec.h"
-#include "col/compress.h"
+#include "col/ffi.h"
 #include "col/granule/tstride.h"
 typedef __int128 SiftCI128 __attribute__((aligned(8)));
 typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SCOPE_META_MAGIC		0x53434D36U
 #define SIFT_SCOPE_META_VER			2
 #define SIFT_SCOPE_META_VER_V3		3
-/* bit 0 is retired and never written */
-#define SIFT_SMETA_CODED_MEM		(1U << 1)
-#define SIFT_SMETA_TWO_HOP			(1U << 2)
 #define SIFT_SMETA_CLUSTERED_11		(1U << 3)	/* rows stored by key, every member has one key */
-#define SIFT_SMETA_TOPK_WIDE		(1U << 4)
-#define SIFT_SMETA_MULTISET			(1U << 5)
-#define SIFT_SMETA_NULL_FILTERED	(1U << 6)	/* the cubes and rings hold only the rows whose null_filter leaf is NULL (the live rows of a soft-delete column); reserved[1] is that leaf */
 #define SIFT_SMETA_CLUSTERED_PP		(1U << 7)	/* rows stored by the first (smallest) key of their member; a member may have more keys */
-#define SIFT_SMETA_MULTI_TOPK		(1U << 8)	/* the ring of a key is followed by the rings of the extra order leaves */
 #define SIFT_SMETA_VAR_TOPK			(1U << 9)	/* a ring holds only its set entries: SEC_SCOPE_TOPK has no zero slots (every object this code writes) */
 #define SIFT_SMETA_TOPK_DELTA		(1U << 10)	/* a ring stores its first time raw and each next as the step down from the one before: the steps are small, the objects compress (every object this code writes) */
-#define SIFT_SMETA_MAP_MEAS		(1U << 11)
-#define SIFT_SMETA_OFF64		(1U << 12)	/* monthmap_off high 32 bits in SiftScopeL2Root.reserved1[1] */
-#define SIFT_SMETA_DICT64		(1U << 13)	/* SEC_SCOPE_DICT uses uint64 offsets */
-#define SIFT_SMETA_DUAL_EXCL	(1U << 14)	/* primary holds Live (excl IS NULL), SEC_SCOPE_EXCL holds sparse Excluded (excl IS NOT NULL) */
-#define SIFT_SMETA_ENTITY_MONTH	(1U << 15)	/* SEC_SCOPE_ENTITY_MONTH shared per-entity monthly summary is present */
-/* bit 16 is retired and never written */
-#define SIFT_SMETA_L0_OFF64		(1U << 17)	/* SEC_SCOPE_L0_SLICE footer carries uint32 hi[nl0_slices] */
-#define SIFT_SMETA_L1_OFF64		(1U << 18)	/* SEC_SCOPE_L1 footer carries uint32 hi[nl1_nodes] */
-#define SIFT_SMETA_DSETS		(1U << 19)	/* cubes carry SiftScopeDSet[0] */
-#define SIFT_SMETA_LIST_MEAS	(1U << 20)
-#define SIFT_SMETA_L1_MEAS_ONLY		(1U << 21)	/* Format 2.1: L1 node cubes omit dims, rollups, and dsets (measure-only) */
-#define SIFT_SMETA_L2_ONLY			(1U << 22)
-#define SIFT_SMETA_PART_ALIGNED		(1U << 23)	/* L1 nodes do not cross base partition boundaries; SEC_SCOPE_PART_OWNER present */
 #define SIFT_SMETA_NATIVE_V3		(1U << 24)	/* Format 2.3 native partition-local ScopeRootV3 (0x041C/0x041D/0x0422) */
-#define SIFT_SMETA_EM_DAY_MASKS		(1U << 25)	/* SEC_SCOPE_ENTITY_MONTH entries may carry per-day presence bitmasks */
-#define SIFT_SMETA_LIST_CUBE		(1U << 26)	/* Format 2.5 SEC_SCOPE_LIST_CUBE (0x0425) per-scope unnest/enum cube */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
 #define SIFT_SCOPE_TOPK_RINGS_CAP	4			/* ring 0 is the time leaf, rings 1..3 the extra order leaves */
-#define SIFT_SCOPE_RING_NONNULL_PCT	50			/* an order leaf is a ring candidate when at least this share of its rows is not NULL */
-#define SIFT_SCOPE_RING_RISING_PCT	80			/* an integer leaf is a ring candidate when at least this share of its granule zones start above the zone before */
 #define SIFT_SCOPE_SECTIONS_CAP		32
-/* SiftScopeGranRef.slice_id: a level-0 slice below SIFT_SCOPE_INLINE_SCAN; PURE_GRANULE: the key owns the whole granule; INLINE_SCAN: it owns fewer than SIFT_SCOPE_MIN_SLICE_ROWS rows, no slice is stored and a read of them decodes the rows */
-#define SIFT_SCOPE_PURE_GRANULE		UINT32_MAX
-#define SIFT_SCOPE_INLINE_SCAN		(UINT32_MAX - 1U)
-#define SIFT_SCOPE_MIN_SLICE_ROWS	32
 
-/* The rows a key must own in a granule of nrows for its slice to be stored: the floor on small granules (<= 512 rows), or a quarter of a large granule (at most 3 slices per 8192-row granule) */
-#define SIFT_SCOPE_UNASSIGNED_KEY	INT64_MIN
 #define SIFT_SCOPE_NO_MONTH			INT32_MIN
 
-#define SIFT_SCOPE_L1_MIN			16
-#define SIFT_SCOPE_L1_CAP			64
-#define SIFT_SCOPE_EXACT_MEMBERS	32
-#define SIFT_SCOPE_MEMBERS_BATCH	256
 #define SIFT_SCOPE_BUILD_MEM_MIN	(16 * 1024 * 1024)
-#define SIFT_SCOPE_BUILD_MEM_DEF	(64 * 1024 * 1024)
 #define SIFT_SCOPE_DIMS_CAP			8
-#define SIFT_SCOPE_DIM_GROUPS		4096
 #define SIFT_SCOPE_ROLLUPS_CAP		4
 #define SIFT_SCOPE_RDIMS_CAP		6
-#define SIFT_SCOPE_ROLLUP_TUPLES	4096
 #define SIFT_SCOPE_DSETS_CAP		4
-#define SIFT_SCOPE_DSET_CAP			65536
-
-#define SIFT_SCUBE_LZ4				(1U << 0)
-#define SIFT_SCUBE_HAS_DSETS		(1U << 1)
-#define SIFT_SCUBE_HAS_ROLLUP		(1U << 2)
-#define SIFT_SCUBE_MINMAX			(1U << 3)
-#define SIFT_SCUBE_SPARSE_DIM		(1U << 4)
-#define SIFT_SCUBE_DIM_BINS			(1U << 5)
-#define SIFT_SCUBE_NULL_LEAVES		(1U << 6)
-#define SIFT_SCUBE_COLUMNS			(1U << 7)
-#define SIFT_SCUBE_DSET_FRAME		(1U << 8)
-#define SIFT_SCUBE_EXTERNAL_DSETS	(1U << 9)
-#define SIFT_SCUBE_EXTERNAL_GROUPS	(1U << 10)
-#define SIFT_SCUBE_EXTREMA_COUNTS	(1U << 11)
-#define SIFT_SCUBE_FLOAT_BITS		(1U << 12)
-#define SIFT_SCUBE_COMPACT			(1U << 13)	/* varint cube header + compact day-aligned timestamps */
-#define SIFT_SCUBE_EXTREMA_TOP2		(1U << 14)	/* sparse runner-up extrema (min2/max2) for low-multiplicity bounds */
-#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES | SIFT_SCUBE_COLUMNS | SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS | SIFT_SCUBE_FLOAT_BITS | SIFT_SCUBE_EXTREMA_COUNTS | SIFT_SCUBE_COMPACT | SIFT_SCUBE_EXTREMA_TOP2)
-#define SIFT_SCUBE_LZ4_MIN			256
-/* what sift_scube_sub could not keep exact */
-#define SIFT_SUB_BOUNDS				1		/* a minimum, maximum or time bound may have been one of the subtracted rows' */
-#define SIFT_SUB_DSETS				2		/* a distinct set may still hold an id that only the subtracted rows had */
-#define SIFT_SUB_FLOAT				4		/* a float8 sum cancelled to a small share of what it was, or is not a number */
-
-#define SIFT_L1_HAS_BLOOM			(1U << 0)
-#define SIFT_L1_HAS_IMPURE			(1U << 1)
-#define SIFT_L1_ALL_PURE			(1U << 2)
-#define SIFT_L1_HAS_MONTHS			(1U << 3)
-/* bit 4 is retired and never written */
-#define SIFT_L1_MONTHS_FROM_DAYS	(1U << 7)	/* measure-only L1 months are derived from L1 days; month_dir_off/nmonths omitted */
-#define SIFT_L1_FULL_SHAPE			(1U << 8)	/* L1 node cubes carry full summary shape even under SIFT_SMETA_L1_MEAS_ONLY */
-
-#define SIFT_L2_SINGLE_L1			(1U << 0)
-#define SIFT_L2_HAS_TOPK			(1U << 1)
-#define SIFT_L2_HAS_MONTHMAP		(1U << 2)
-#define SIFT_L2_HAS_MONTHS			(1U << 3)
-/* bit 4 is retired and never written */
-#define SIFT_L2_NULL_TIME_KNOWN		(1U << 6)
-#define SIFT_L2_HAS_NULL_TIME		(1U << 7)
-#define SIFT_L2_TOPK_PARTIAL		(1U << 5)
 
 #define SIFT_SCOPE_TOPK_CAP			64
 #define SIFT_GRANULE_ROW_BITS	13
-#define SIFT_GRANULE_ROW_MASK		((1U << SIFT_GRANULE_ROW_BITS) - 1U)
-#define SIFT_TOPK_COMPACT_GRANS		(1U << 19)		/* granules a 4-byte ring location can name: past this the object uses the wide ring */
-
-#define SIFT_MMAP_BITSET			(1U << 0)
-#define SIFT_MMAP_LIST16			(1U << 1)
-#define SIFT_MMAP_LIST32			(1U << 2)
-
-#define SIFT_SCOPE_DELTA_GRAN_MAX	1024
-#define SIFT_SCOPE_DELTA_GRAN_PCT	5
-#define SIFT_SCOPE_DELTA_NODE_MAX	512
-#define SIFT_SCOPE_DELTA_ROOT_MAX	2048
-/* The rows a read decodes to answer for the snapshot what the object does not hold (added rows) or holds too many (inserters not settled): a tenth of the object's, at least 16,384, at most 2^22 (4,194,304); and the pending deletes it looks up */
-#define SIFT_SCOPE_OVERLAY_MAX_ROWS	(4 << 20)
-#define SIFT_SCOPE_PATCH_MEMBERS	64
 
 /* ---------------------------------------------------------------------------
  * 1. On-disk records
@@ -165,11 +74,6 @@ typedef struct SiftScopeShape
 	bool		dim_bins;		/* the groups of the dims and rollups also keep bin_n[5] for measures in bin_meas */
 	SiftScopeRollupDef rollup[SIFT_SCOPE_ROLLUPS_CAP];
 } SiftScopeShape;
-
-#define SIFT_SLA_FLOAT				1
-#define SIFT_SLA_SUMSQ_OVF			2
-#define SIFT_SLA_SKIP				4
-#define SIFT_SLA_BINS				8
 
 typedef struct SiftScopeNeedMask
 {
@@ -206,20 +110,6 @@ typedef struct SiftScopeGroupM
 		double		sum_f;
 	};
 } SiftScopeGroupM;
-
-/* Per-measure min/max stored right after SiftScopeGroupM[nmeas] when shape.minmax is true */
-typedef struct SiftScopeGroupExt
-{
-	int64		min, max;		/* meaningful when shape.minmax and nn > 0; float8 bits for float */
-	uint32		min_cnt, max_cnt;	/* exact multiplicities; 0 = unknown */
-	uint32		min2_pack, max2_pack;	/* [31:24] cnt (0=none/unknown, 255=sat), [23:0] int delta from min/max */
-} SiftScopeGroupExt;
-
-/* Per-binned-measure histogram bin counts stored right after SiftScopeGroupExt[nmeas] (or GroupM[nmeas]) when shape.dim_bins is true */
-typedef struct SiftScopeGroupBins
-{
-	uint64		bin_n[5];
-} SiftScopeGroupBins;
 
 typedef struct SiftScopeGroup
 {
@@ -272,14 +162,6 @@ typedef struct SiftScopeDictMap
 	const uint32 *map[SIFT_SCOPE_DIMS_CAP];
 	uint32		nmap[SIFT_SCOPE_DIMS_CAP];
 } SiftScopeDictMap;
-
-typedef enum SiftScopeDimKind
-{
-	SIFT_SDIM_INT = 0,
-	SIFT_SDIM_DICT = 1,
-	SIFT_SDIM_KEY_EXISTS = 2,
-	SIFT_SDIM_ARR_FLAGS = 3
-} SiftScopeDimKind;
 
 typedef struct SiftScopeDayEntry
 {
@@ -336,9 +218,6 @@ typedef struct SiftScopeMonthTable
 	SiftScopeMonthEntry *e;		/* ascending month_id unless unsorted: read it in order after sift_smonth_sort */
 } SiftScopeMonthTable;
 
-/* meas_null[m][row]: 0 non-NULL, 1 SQL NULL, 2 aside/exception value (NaN, Infinity, wide numeric) */
-#define SIFT_MEAS_ASIDE				2
-
 /* The rows of a granule (or of a part of it): the leaves the cubes and the ring read */
 typedef struct SiftScopeRows
 {
@@ -365,15 +244,6 @@ typedef struct SiftScopeRows
 	uint32		first_owned_row; bool has_first_owners; const void *first_owners_pm; uint64 first_owners_pos, first_owners_end;
 } SiftScopeRows;
 
-/* A value of a time leaf in microseconds: unit is a day for a date, whose infinities (and days no timestamp reaches) become DT_NOBEGIN and DT_NOEND */
-static inline int64
-sift_scope_scale_time(int64 v, int64 unit)
-{
-	return v < PG_INT64_MIN / unit ? PG_INT64_MIN : v > PG_INT64_MAX / unit ? PG_INT64_MAX : v * unit;
-}
-
-/* A month's start is its label (date_trunc's, the base of its days): +infinity for the month of +infinity, whose first instant is finite; its end holds +infinity (sift_scope_ends_by) */
-extern int64 sift_scope_month_first(int32 month_id);
 extern int64 sift_scope_month_start(int32 month_id);
 extern int32 sift_scope_day_of(int64 pg_timestamp);
 /* Month cells are UTC months: a read by local month of a timestamptz asks sift_scope_monthmap_tz_safe(zoned, tz_is_utc) first, and when it is false takes only the cells sift_scope_months_inside gives and scans the rest. The ring/month map of ORDER BY ts LIMIT needs no guard */
@@ -438,12 +308,9 @@ typedef struct SiftScopeOwners
 	uint64		end;
 } SiftScopeOwners;
 
-extern bool sift_spm_next(SiftScopeOwners *it, uint32 *ord);
-
 /* A patch of pm (borrowed, never copied) with the pairs of members (ascending, distinct) replaced by now (by member, then key), for the reads of one statement only, never for a build or refresh */
 extern int64 sift_spm_key_of(const SiftScopePairMap *pm, uint32 ord);
 extern bool sift_spm_range_hits(const SiftScopePairMap *pm, int64 lo, int64 hi);
-extern int32 sift_spm_key_ordinal(const SiftScopePairMap *pm, int64 scope_key);
 /* A key whose pairs changed and the members that were added to it or taken out (ascending, distinct) */
 typedef struct SiftScopeDirty
 {
@@ -560,9 +427,6 @@ typedef struct SiftScopePoolBudget
 	void	   *live_cx;		/* optional build MemoryContext whose total allocated bytes share limit */
 } SiftScopePoolBudget;
 
-#define EM_HLL_BITS 11
-#define EM_HLL_M (1U << EM_HLL_BITS)
-
 typedef struct SiftScopeBuildSpec
 {
 	SiftScopeShape shape;
@@ -622,18 +486,6 @@ typedef struct SiftScopeBuildSpec
 } SiftScopeBuildSpec;
 
 typedef struct SiftScopeBuild SiftScopeBuild;
-
-/* Registers the next entity part and returns the global index of its granule 0 */
-extern uint32 sift_scope_build_add_part_owned(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules, uint64 part_id);
-
-/* The granules a key takes in a rebuild of some of its nodes: for the key of ordinal k of the pair map, gidx[off[k]..off[k + 1]) ascending */
-typedef struct SiftScopeGranMask
-{
-	const uint32 *off;
-	const uint32 *gidx;
-	uint32		all_lo;			/* and every key takes the granules of [all_lo, all_hi) */
-	uint32		all_hi;
-} SiftScopeGranMask;
 
 typedef struct SiftScopeSection
 {
@@ -707,11 +559,9 @@ struct SiftScopeMeta
 typedef struct SiftScopeWrite SiftScopeWrite;
 extern bool sift_scope_meta_open(SiftScopeMeta *m, const char *base, uint64 len);
 #define SIFT_SMETA_OPEN_LAZY_TOPK	1
-#define SIFT_SMETA_OPEN_NO_CACHE_PUT	2
 extern void sift_scope_meta_close(SiftScopeMeta *m);
 /* Releases what the reader of m holds of the sub-chunks read before the last call and not since: a reader in key order keeps those of the key in hand */
 extern const SiftScopeL2Root *sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out);
-extern const SiftScopeL2Root *sift_scope_l2_find_ord(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out, uint32 *ord_out);
 extern bool sift_scope_gidx_part(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint32 *granule_id);
 extern uint32 sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScopeGranRef *out);
 extern uint32 sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeGranRef *out);
@@ -769,29 +619,6 @@ typedef struct SiftScopeEntity
 	bool		meta_excl_covered;
 } SiftScopeEntity;
 
-/* A leaf that can be a ring: its position among the leaves of the index, its kind and its rows */
-#define SIFT_RING_KIND_TIMESTAMP	1
-#define SIFT_RING_KIND_DATE			2
-#define SIFT_RING_KIND_ORDINAL		3
-typedef struct SiftScopeRingCand
-{
-	int16		leaf;
-	uint8		kind;			/* SIFT_RING_KIND_*: any other leaf is not offered */
-	uint64		nrows;
-	uint64		nnull;
-} SiftScopeRingCand;
-
-/* The route of an entity: where its rows are stored (SIFT_ROUTE_NONE: none known in the parts the object covers; PURE: under one key; SPILL: under several) */
-typedef enum SiftEntRouteKind
-{
-	SIFT_ROUTE_NONE,
-	SIFT_ROUTE_PURE,
-	SIFT_ROUTE_SPILL
-} SiftEntRouteKind;
-
-/* The pairs SEC_SCOPE_MEMBER_KEYS keeps, as a pair map (each pair once); NULL when the summary has no such section (its pairs were probed) */
-extern SiftScopePairMap *sift_scope_member_pairmap(const SiftScopeMeta *m);
-
 /* The strides of the granules as one section body: offsets (padded to 8), then each granule's strides delta coded and bit-packed */
 extern void sift_tstride_write(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides);
 /* The strides of granule gidx into out[SIFT_GRANULE_STRIDES]; false when the section is not what sift_tstride_write wrote */
@@ -799,6 +626,5 @@ extern bool sift_tstride_read(const char *p, uint64 len, uint32 gidx, SiftTimeSt
 
 /* 7. Deletes, pair edits and refresh */
 #include "col/f2/cube/meta_refresh.h"
-#include "col/f2/cube/dirty.h"
 #include "col/f2/cube/merge.h"
 #endif							/* SIFT_COL_SCOPE_META_H */

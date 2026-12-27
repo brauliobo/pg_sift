@@ -17,19 +17,12 @@
 #include "col/f1/enc/enc.h"
 #include "col/f1/seg/seg.h"
 
-#define SIFT_COL_PHASE_SCAN		2
-#define SIFT_COL_PHASE_WRITE	3
-
-/* The runs a key_cut build keeps before it merges some: they overlap in the key and the merge that ends the build opens them all, so this bounds its memory, not the directory */
-#define SIFT_COL_BUILD_RUNS		121
 #define SIFT_BUILD_SOURCE_AUTO	0
 #define SIFT_BUILD_SOURCE_HEAP	1
 extern PGDLLIMPORT int sift_col_build_source;
 extern void sift_col_build_define_gucs(void);
 /* The workers a build through a btree may have (the participants take ranges of the key; col/f1/build/btree_par.c) */
 #define SIFT_COL_BTREE_WORKERS	15
-
-typedef struct ColBuild ColBuild;
 
 /*
  * A segment is cut when its writer holds more than budget bytes. segs: NULL, the build keeps its segments in an array that grows; else the entries of a participant of a parallel build,
@@ -48,11 +41,6 @@ typedef struct ColScanAcc
 extern bool sift_colp_merge(Relation index, const SiftSegEntry *in, int n, int nworkers, int nslices, TimestampTz start, bool partitions);
 
 /* The peak of the memory the build holds is noted where it grows (a batch, a run, a unit); a release library does not look */
-#ifdef SIFT_TESTING
-extern void sift_colb_peak_note(void);
-#else
-#define sift_colb_peak_note() ((void) 0)
-#endif
 
 #ifdef SIFT_TESTING
 /*

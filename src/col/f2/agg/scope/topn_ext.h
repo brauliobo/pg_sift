@@ -10,29 +10,6 @@
 #include "utils/relcache.h"
 #include "utils/snapshot.h"
 
-/* Extended dim executor state: handles FILTER (WHERE dim ...), multi-col dim & LEFT JOIN, MIN/MAX, and F8/INT cast emit */
-#define SIFT_SCOPE_DIM_EXT_MAX_KEYS 4096
-
-static inline bool
-sift_f2_scope_sorted_has_i64(const int64 *a, int n, int64 key)
-{
-	int			lo = 0,
-				hi = n;
-
-	while (lo < hi)
-	{
-		const int	mid = lo + (hi - lo) / 2;
-
-		if (a[mid] == key)
-			return true;
-		if (a[mid] < key)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return false;
-}
-
 typedef struct SiftScopeJoinExt
 {
 	int64	   *active_fks;
@@ -90,10 +67,6 @@ typedef struct SiftScopeDimExt
 	struct SiftScopeLookupState *lookup;
 } SiftScopeDimExt;
 
-extern void sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
-									   const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
-									   Datum key, int32 bucket, ScopeTimeGrain grain,
-									   SiftScopeEmitRow emit, void *arg, bool *inexact);
 struct ScopeAggAcc;
 
 #endif							/* SIFT_COL_F2_AGG_SCOPE_TOPN_EXT_H */

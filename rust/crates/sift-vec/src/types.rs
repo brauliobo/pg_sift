@@ -525,7 +525,7 @@ pub struct ArrayLayout<'a> {
     pub offsets: &'a [u32],
 }
 
-/// Execution memory budget components (`SiftAggMemComp` in `src/agg/budget.h`).
+/// Execution memory budget components (`SiftAggMemComp` in `src/agg/ffi.h`).
 #[repr(usize)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum AggMemComp {
@@ -541,7 +541,7 @@ impl AggMemComp {
     pub const COUNT: usize = 6;
 }
 
-/// Unified execution memory budget mirroring `SiftAggBudget` (`src/agg/budget.h`).
+/// Unified execution memory budget mirroring `SiftAggBudget` (`src/agg/ffi.h`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AggBudget {
     pub total: u64,

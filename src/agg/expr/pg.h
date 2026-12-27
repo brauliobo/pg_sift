@@ -21,10 +21,6 @@
 #include "agg/plan/rewrite.h"
 
 #define SIFT_AGG_PGX_RELID		1
-#define SIFT_VAL_CACHE_MAX_ENTRIES	4096
-#define SIFT_VAL_CACHE_MAX_CAP		8192	/* <= 50% load at MAX_ENTRIES */
-#define SIFT_VAL_CACHE_MAX_KEY_LEN	256
-#define SIFT_VAL_CACHE_MAX_BYTES	(1024 * 1024)	/* 1 MB hard cap */
 
 typedef struct SiftValSlot
 {

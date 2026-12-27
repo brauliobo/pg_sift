@@ -11,10 +11,6 @@
 #include "col/col.h"
 #include "col/f1/src_meta.h"
 
-/* ---- executor side ---- */
-
-#define SIFT_SRC_DICT_ENTRY		255	/* the longest entry of a dictionary of a source (SIFT_COL_DICT_MAX_ENTRY) */
-
 /* A dictionary of a text leaf: value c is bytes[off[c] .. off[c + 1]). id is the same pointer for every unit that shares it and is never reused for another dictionary while the source is open */
 typedef struct SiftSrcDict
 {
@@ -89,7 +85,6 @@ typedef struct SiftSrcPrune
 	int			nulltest;		/* SSN_ISNULL: the entry tests the NULLs of the unit's zone (a unit with none, or with only NULLs, is skipped); lo and hi are unused */
 	SiftColValue *strs;			/* the nvals strings of an IN of a text leaf (vals, lo and hi unused): the dictionaries and the point directory of a segment answer it */
 } SiftSrcPrune;
-#define SSN_ISNULL		1
 
 /*
  * A test of a conjunct on a wide leaf: the ops are the comparison operators of SiftCmpOp (0..5) and the other SIFT_COLW_* (col/col.h: IN, NOT IN, the NULL tests, the operators of a range or a network). vals are the operands in
@@ -255,19 +250,5 @@ enum
 {
 	SSF_RANGES = SIFT_COLOP_SHAPE + 1	/* set holds nset / 2 pairs (lo, hi), inclusive, ascending and apart, PG_INT64_MIN / PG_INT64_MAX where a side is open */
 };
-
-#define SIFT_SRC_PAD			64	/* the values after the last of a vector that a read leaves zero */
-
-/* the only value a numeric(p <= 18, s) leaf cannot hold is NaN: the executor evaluates those rows as the numeric NaN they are */
-
-/*
- * A NaN of a numeric leaf is a value to the executor, the greatest of the leaf: PG_INT64_MAX (no scaled number reaches it), not NULL, and
- * its bit in vec->ovf for the code that evaluates it as PostgreSQL does. The engine stores it as NULL with the flag; a source calls this
- * after it filled data and isnull.
- */
-
-/* The JSON types of a value (jsonb_typeof), as the bits of the types a filter keeps; the bit t - 1 is the chunk tag t (SIFT_COLTAG_*) */
-#define SIFT_SRC_JT_NONE		0x20	/* the path has no value: jsonb_typeof is NULL */
-#define SIFT_SRC_JT_ALL			0x7F
 
 #endif							/* SIFT_COL_F1_SRC_EXEC_H */

@@ -38,7 +38,7 @@ pub struct CObjectAccessDrop {
     pub dropflags: c_int,
 }
 
-/// C-ABI dependency edge carrier shared across catalog hooks (`src/core/depend.h`).
+/// C-ABI dependency edge carrier shared across catalog hooks (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CDependEdge {

@@ -17,7 +17,7 @@ use sift_host::{BlockNo, ExtentRange};
 
 use super::{CSiftExtent, in_slice, page_mut, page_ref};
 
-/// Direct C-ABI export replacing `sift_fsm_root_seal` (`core/f2/fsm/int.h`).
+/// Direct C-ABI export replacing `sift_fsm_root_seal` (`core/f2/fsm/ffi.h`).
 ///
 /// # Safety
 /// `page` points to `BLCKSZ` writable bytes.
@@ -28,7 +28,7 @@ pub(crate) unsafe extern "C" fn sift_fsm_root_seal(page: *mut u8) {
     }
 }
 
-/// Direct C-ABI export replacing `sift_fsm_slab_page_seal` (`core/f2/fsm/int.h`).
+/// Direct C-ABI export replacing `sift_fsm_slab_page_seal` (`core/f2/fsm/ffi.h`).
 ///
 /// # Safety
 /// `page` points to `BLCKSZ` writable bytes.

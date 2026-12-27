@@ -20,25 +20,6 @@ typedef struct SiftVmDirtySet
 	bool		all_dirty;
 } SiftVmDirtySet;
 
-static inline bool
-sift_vm_dirty_contains(const SiftVmDirtySet *ds, BlockNumber blk)
-{
-	return ds->all_dirty || blk >= ds->nheap_blocks || (ds->blocks[blk / 64] & (UINT64CONST(1) << (blk % 64))) != 0;
-}
-
-/* 2 bits for each heap block in the map: bit 0 all-visible, bit 1 all-frozen; one 64-bit word is 32 blocks */
-#define SIFT_VM_BLOCKS_PER_WORD		32
-#define SIFT_VM_ALL_VISIBLE_BITS	UINT64CONST(0x5555555555555555)
-
-/* The bloom bit of a heap block, as SEC_TID_INDEX keeps it (sift_tid_block_bit of an address in the block) */
-static inline uint64
-sift_vm_blk_bit(BlockNumber blk)
-{
-	return UINT64CONST(1) << ((blk * UINT64CONST(0x9E3779B97F4A7C15)) >> 58);
-}
-
-/* The words of the map for the blocks [base, base + 32 * nwords): the blocks whose all-visible bit is clear are added; base is a multiple of 32 */
-extern void sift_vm_dirty_scan_words(SiftVmDirtySet *ds, BlockNumber base, const uint64 *words, int nwords);
 extern void sift_vm_dirty_free(SiftVmDirtySet *ds);
 
 /* Whether any block of [lo, hi] may hold a dead item: false is the proof that none does */
@@ -50,7 +31,6 @@ extern bool sift_vm_dirty_overlaps(const SiftVmDirtySet *ds, BlockNumber lo, Blo
 #include "utils/rel.h"
 
 #define SIFT_VM_MAPSIZE (BLCKSZ - MAXALIGN(SizeOfPageHeaderData))
-#define SIFT_VM_BLOCKS_PER_PAGE ((BlockNumber) (SIFT_VM_MAPSIZE * 8 / BITS_PER_HEAPBLOCK))
 
 /* The set of the heap the vacuum is of; the set that skips nothing for a relation of another access method */
 extern void sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap);

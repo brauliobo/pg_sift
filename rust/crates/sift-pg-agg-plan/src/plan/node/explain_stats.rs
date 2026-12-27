@@ -1,4 +1,4 @@
-//! Top-N, heap checks, and Format 2.0 EXPLAIN emission (`src/agg/explain.h`).
+//! Top-N, heap checks, and Format 2.0 EXPLAIN emission (`src/agg/ffi.h`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

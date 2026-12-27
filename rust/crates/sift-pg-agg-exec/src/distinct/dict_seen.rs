@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/dictseen.h`, replacing `src/agg/dictseen.c`.
+//! Live C-ABI exports for `src/agg/ffi.h`, replacing `src/agg/dictseen.c`.
 //!
 //! Backed by `sift_ht::distinct::DictSeen` with a pull-based emit queue so
 //! `SiftDictSeenEmit` callbacks run strictly in C (`src/host_pg/agg_exec_shells.c`)
@@ -15,7 +15,7 @@ use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 const DICTSEEN_MIN_CAP_PG: usize = 256 * 1024;
 const DICTSEEN_MAX_CAP_PG: usize = PG_MAX_ALLOC_SIZE / 4;
 
-/// C-ABI mirror of `SiftDictSrc` (`src/agg/dictseen.h`).
+/// C-ABI mirror of `SiftDictSrc` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDictSrc {

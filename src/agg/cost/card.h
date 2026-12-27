@@ -11,11 +11,9 @@
 
 #include "nodes/pathnodes.h"
 
-#include "agg/cost/model.h"
+#include "agg/cost/ffi.h"
 #include "agg/cost/card_est.h"
 #include "agg/engine.h"
-
-#define SIFT_AGG_CARD_TRUST	0.5
 
 /* The clauses of a relation as the estimator's query: preds and vals are its storage; rest holds the clauses no predicate describes */
 typedef struct SiftAggCardQuery
@@ -58,7 +56,7 @@ extern double sift_agg_off_key_sel(PlannerInfo *root, RelOptInfo *rel, AttrNumbe
 /* What the scan pays for the spill of the groups that do not fit the memory of a hash aggregate, priced as PostgreSQL prices its own; *need_bytes: the bytes of the groups */
 extern Cost sift_agg_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes);
 
-/* The inputs of that cost (agg/cost/model.h) for a scan that spreads over workers: the bytes decoded, the share of the decoded rows that pass the quals, and the open the workers do not share */
+/* The inputs of that cost (agg/cost/ffi.h) for a scan that spreads over workers: the bytes decoded, the share of the decoded rows that pass the quals, and the open the workers do not share */
 typedef struct SiftAggAggPrice
 {
 	SiftCostInputs in;

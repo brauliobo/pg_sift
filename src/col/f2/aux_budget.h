@@ -10,17 +10,7 @@
 
 #include "core/host.h"
 
-#define SIFT_AUX_CAP_PERMILLE		10		/* of the data of the part, all four sections together */
-#define SIFT_AUX_COMP_CAP_PERMILLE	15		/* ... and of the data that compresses (what is not a uuid or a raw blob) */
-#define SIFT_AUX_STATS_PERMYRIAD	15		/* of the data of the part, what the statistics may take */
-#define SIFT_AUX_SKIP_COMP_PERMILLE	5		/* of the data that compresses, what the skip index may take */
-#define SIFT_AUX_STATS_MIN_ROWS		4096
 #define SIFT_AUX_SKIP_MIN_ROWS		16384
-#define SIFT_AUX_KLL_MIN_ROWS		32768
-#define SIFT_AUX_KLL_FULL_ROWS		131072
-#define SIFT_AUX_KLL_SMALL_K		100
-#define SIFT_AUX_BLOOM_MIN_NDV		65		/* fewer distinct values are exact in the dictionary, the zones or a set */
-#define SIFT_AUX_TRIGRAM_MIN_AVG	12
 #define SIFT_AUX_EXPLICIT_SKIP_CAP	(UINT64_C(64) << 20)	/* safety cap for user-declared skip_index, exempt from auto 0.5-1% cap */
 #define SIFT_AUX_SKIP_AGG_CAP		(UINT64_C(64) << 20)	/* aggregate ceiling on total skip_index section/build footprint */
 
@@ -44,20 +34,8 @@ typedef struct SiftAuxBudget
 	uint32		level;
 } SiftAuxBudget;
 
-/*
- * d_total: bytes of the granules and the dictionaries of the part; d_comp: of those, the ones that compress (not the uuids, the raw blobs and the chunks stored as they were); fixed_inline: bytes
- * the part takes in its header page without any of the four sections. A part whose header page and data fit SIFT_PACKED_SLOT_MAX_BYTES with them gets a cap of 0.
- */
-extern void sift_aux_begin(SiftAuxBudget *b, uint64 d_total, uint64 d_comp, uint64 fixed_inline, uint32 nrows, uint32 ng, uint32 level);
-
-/* Whether the part gets the marks of its key (nbytes, charged without a cap when it does): the ordered scan seeks by them, so any part of more than one granule keeps them */
-extern bool sift_aux_marks(SiftAuxBudget *b, uint64 nbytes);
-/* Whether the part gets statistics of its columns (nbytes, charged when it does) */
-extern bool sift_aux_col_stats(SiftAuxBudget *b, uint64 nbytes);
 /* The bytes the skip index of the part may take: 0 for no skip index; the caller charges what it wrote with sift_aux_charge */
 extern uint64 sift_aux_skip_budget(const SiftAuxBudget *b);
-/* The k of the sketches of the part: 0 none, the smaller of spec_k and SIFT_AUX_KLL_SMALL_K below SIFT_AUX_KLL_FULL_ROWS, else spec_k */
-extern uint32 sift_aux_kll_k(const SiftAuxBudget *b, uint32 spec_k);
 /* User-declared sketches = 'kll(...)' are exempt from the auto row/size cap (L0 micro-parts still skip sketches). */
 static inline uint32
 sift_aux_kll_explicit_k(const SiftAuxBudget *b, uint32 spec_k)

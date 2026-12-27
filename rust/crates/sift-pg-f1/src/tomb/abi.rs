@@ -32,7 +32,7 @@ pub struct CSiftTombKeys {
 
 const _: () = assert!(size_of::<CSiftTombKeys>() == 16);
 
-/// C-ABI `SiftSortRunSet` matching `src/core/sortruns.h` (40 bytes).
+/// C-ABI `SiftSortRunSet` matching `src/core/ffi.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTombSortRunSet {
@@ -47,7 +47,7 @@ pub struct CTombSortRunSet {
 
 const _: () = assert!(size_of::<CTombSortRunSet>() == 40);
 
-/// C-ABI `SiftSortRunCur` matching `src/core/sortruns.h` (40 bytes).
+/// C-ABI `SiftSortRunCur` matching `src/core/ffi.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTombSortRunCur {

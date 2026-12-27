@@ -1,4 +1,4 @@
-//! Direct C-ABI entrypoints for `src/col/f2/check_aux.h`
+//! Direct C-ABI entrypoints for `src/col/f2/ffi.h`
 //! (replaces `src/col/f2/check_aux.c`).
 
 use sift_pg_f2_storage::storage::compact::hybrid_splice::sift_derived_list_decode;
@@ -75,7 +75,7 @@ pub use sift_pg_f2_storage::host::CSiftAuxPart;
 
 pub use sift_pg_f2_storage::host::CSiftAuxSchema;
 
-/// C-ABI mirror of `SiftLookupRawHdr` in `src/col/f2/lookup/raw_cube.h` (40 bytes).
+/// C-ABI mirror of `SiftLookupRawHdr` in `src/col/f2/lookup/ffi.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftLookupRawHdr {

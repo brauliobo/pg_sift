@@ -58,7 +58,7 @@ const SIFT_UN_COLS_MAX: usize = 16;
 const SIFT_UN_ELEMS_MAX: usize = 16;
 const SIFT_UN_BATCH_UINT: u32 = sift_abi::agg::UNNEST_BATCH_SIZE as u32;
 
-/// Full C-ABI mirror of `SiftTsShape` (`src/agg/par/tseries.h`).
+/// Full C-ABI mirror of `SiftTsShape` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTsShapeFull {
@@ -413,7 +413,7 @@ pub unsafe extern "C" fn sift_agg_tseries_wanted(sp: *const CSiftAggSpec) -> boo
     }
 }
 
-/// Direct C-ABI export of `sift_agg_pin_wanted` (`src/agg/par/pinrun.h`).
+/// Direct C-ABI export of `sift_agg_pin_wanted` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `sp` must be valid.
@@ -431,7 +431,7 @@ pub unsafe fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
     }
 }
 
-/// Direct C-ABI export of `sift_agg_pin_slot_cols` (`src/agg/par/pinrun.h`).
+/// Direct C-ABI export of `sift_agg_pin_slot_cols` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// All pointers must be valid for `nleaves` columns.

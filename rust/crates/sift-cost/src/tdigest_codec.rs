@@ -6,7 +6,7 @@ pub const TD_MAGIC: u32 = 0x5444_4731; // "TDG1"
 pub const TD_WIRE_HDR_BYTES: usize = 64;
 pub const TD_DEFAULT_COMPRESSION: f64 = 100.0;
 
-/// C-ABI mirror of `SiftTDigestCentroid` (`src/agg/osa/tdigest.h`).
+/// C-ABI mirror of `SiftTDigestCentroid` (`src/agg/osa/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SiftTDigestCentroid {

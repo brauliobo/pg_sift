@@ -25,13 +25,6 @@
 #include "col/granule/granule.h"
 #include "core/hash.h"
 
-#define SIFT_TID_HASH_MAGIC		0x48444954	/* "TIDH" */
-#define SIFT_TID_HASH_VER_V2	2
-#define SIFT_TID_HASH_VER_V3	3
-#define SIFT_TID_HASH_V2_LOAD	2
-#define SIFT_TID_HASH_MIN_ROWS	4096
-#define SIFT_TID_HASH_FLAG_RPACK	(UINT16_C(1) << 0)	/* the row of an entry is the row of the part's SEC_ROW_PACK */
-
 typedef struct SiftTidHashHdr
 {
 	uint32		magic;
@@ -73,26 +66,6 @@ typedef struct SiftTidHashHit
 	uint32		granule_id;
 } SiftTidHashHit;
 
-static inline uint32
-sift_tid_hash_log2(uint64 nrows, uint32 load)
-{
-	return (uint32) Max(1, pg_ceil_log2_64(nrows / load));
-}
-
-static inline uint32
-sift_tid_hash_bucket(uint64 tid, uint32 log2_buckets)
-{
-	return (uint32) (sift_fmix64(tid) >> (64 - log2_buckets));
-}
-
-static inline uint16
-sift_tid_hash_fp(uint64 tid)
-{
-	return (uint16) (sift_fmix64(tid) & 0xFFFF);
-}
-
-/* The bytes of the section of a part of level, whose rows are in key order or whose SEC_ROW_PACK is built (rpack), of a sift_table that has an index, or false when it has none */
-extern SiftTidHashHdr *sift_tid_hash_alloc(uint64 nrows, uint32 ng, bool rpack, uint64 *len);
 extern char *sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len);
 
 /* The section of a part whose addresses come granule after granule in the order of the rows (compaction, a join of parts): begin, add the addresses of each granule, end with the
@@ -108,12 +81,5 @@ typedef struct SiftTidHashBuild
 extern void sift_tid_hash_build_begin(SiftTidHashBuild *b, uint64 nrows, uint32 ng, uint64 *len);
 extern void sift_tid_hash_build_add(SiftTidHashBuild *b, const uint64 *tids, uint32 n);
 extern char *sift_tid_hash_build_end(SiftTidHashBuild *b, const SiftGranuleDesc *dir, uint32 ng);
-
-typedef struct SiftTidHashProbe
-{
-	SiftTidHashHdr hdr;
-	uint32		granule;
-	uint64	   *tids;
-} SiftTidHashProbe;
 
 #endif							/* SIFT_F2_TID_HASH_H */

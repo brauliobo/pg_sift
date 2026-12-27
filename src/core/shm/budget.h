@@ -11,8 +11,6 @@
 extern PGDLLIMPORT int sift_shared_cache_kb;
 extern PGDLLIMPORT int sift_max_server_memory_usage;
 
-extern void sift_shm_budget_define_gucs(void);
-
 /* Cluster-wide server memory admission tracker (sift.max_server_memory_usage, 0 = off). */
 typedef enum SiftMemAdmitState
 {
@@ -30,8 +28,6 @@ extern void sift_shm_mem_release(Size bytes);
 extern Size sift_shm_mem_admitted(void);
 extern Size sift_shm_backend_cache_reserved(void);
 #endif
-extern bool sift_shm_backend_cache_reserve(Size bytes);
-extern void sift_shm_register_cache_reclaim(void (*fn)(void));
 
 /*
  * Multiplexed SHM exit registration for all Sift subsystems.

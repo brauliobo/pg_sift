@@ -16,12 +16,8 @@
 
 #include "core/host.h"
 
-#define SIFT_MSTATS_MAGIC		0x3254534DU		/* "MST2" */
-#define SIFT_MSTATS_VERSION		1
-#define SIFT_MSTATS_NDV_REGS	256
 #define SIFT_MSTATS_MCV_MAX		16
 #define SIFT_MSTATS_HIST_BINS	16
-#define SIFT_MSTATS_JOINT_MAX	8
 
 typedef struct SiftMStatsHdr
 {
@@ -36,11 +32,6 @@ typedef struct SiftMStatsHdr
 
 StaticAssertDecl(sizeof(SiftMStatsHdr) == 24, "SiftMStatsHdr must be 24 bytes");
 
-#define SIFT_MCOL_HAS_NDV		(UINT16_C(1) << 0)
-#define SIFT_MCOL_HAS_MCV		(UINT16_C(1) << 1)
-#define SIFT_MCOL_HAS_HIST		(UINT16_C(1) << 2)
-#define SIFT_MCOL_IS_HASH		(UINT16_C(1) << 3)
-#define SIFT_MCOL_NDV_EXACT		(UINT16_C(1) << 4)
 #define SIFT_MCOL_HIST_REST		(UINT16_C(1) << 5)	/* the histogram describes the rows the common values do not count (without it, every non-null row) */
 
 typedef struct SiftMStatsCol
@@ -77,11 +68,6 @@ typedef struct SiftMStatsJoint
 
 StaticAssertDecl(sizeof(SiftMStatsJoint) == 16, "SiftMStatsJoint must be 16 bytes");
 
-typedef struct SiftMStatsNdv
-{
-	uint8		reg[SIFT_MSTATS_NDV_REGS];
-} SiftMStatsNdv;
-
 typedef struct SiftMStats
 {
 	const uint8 *base;
@@ -91,25 +77,11 @@ typedef struct SiftMStats
 	const uint8 *joints;		/* njoints * SiftMStatsJoint */
 } SiftMStats;
 
-/* Deterministic 64-bit hash for string/byte values (shared by writer and planner) */
-extern uint64 sift_mstats_hash_bytes(const void *p, uint32 len);
-
 /* Reader */
 extern const char *sift_mstats_open(const void *blob, uint64 len, uint16 ncols, uint32 ngranules, SiftMStats *ms);
 extern SiftMStatsCol sift_mstats_col_get(const SiftMStats *ms, int c);
 extern int	sift_mstats_col_mcvs(const SiftMStats *ms, int c, SiftMStatsMcv *out, int max_out);
 extern int	sift_mstats_col_hist(const SiftMStats *ms, int c, int64 *fences_out);
-
-typedef struct SiftMStatsHistSrc
-{
-	const int64 *fences;		/* nb + 1 */
-	uint8		nb;
-	bool		rest;			/* SIFT_MCOL_HIST_REST */
-	double		rows;			/* the rows the fences describe */
-	double		weight;			/* of each row and count of the source */
-	const SiftMStatsMcv *mcvs;
-	int			n_mcv;
-} SiftMStatsHistSrc;
 
 /* Merge n serialized SEC_MERGEABLE_STATS blobs into one palloc'd blob (NULL on schema mismatch) */
 extern void *sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *len);
@@ -120,6 +92,5 @@ typedef struct SiftMStatsBuilder SiftMStatsBuilder;
 extern SiftMStatsBuilder *sift_mstats_begin(uint16 ncols);
 extern void sift_mstats_add_int(SiftMStatsBuilder *b, int c, int64 v, uint64 repeat);
 extern void *sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, uint64 *len);
-extern void sift_mstats_free(SiftMStatsBuilder *b);
 
 #endif							/* SIFT_COL_MSTATS_H */

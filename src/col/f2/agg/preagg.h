@@ -15,7 +15,7 @@
 #include "agg/engine.h"
 #include "agg/acc.h"
 #include "agg/ext.h"
-#include "agg/group/fast.h"
+#include "agg/group/ffi.h"
 #include "agg/vet.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/preagg/v2.h"
@@ -70,14 +70,6 @@ extern void sift_agg_preagg_dict_str_vec(SiftVec *v, const SiftKeyDict *dict, in
 struct SiftUnEmit;
 struct SiftAggElemEval;
 struct SiftAggPipe;
-
-typedef enum SiftPreaggPredClass
-{
-	SIFT_PPRED_UNRESOLVED = 0,
-	SIFT_PPRED_IMPLIED,
-	SIFT_PPRED_CELL,
-	SIFT_PPRED_ZONE
-} SiftPreaggPredClass;
 
 typedef struct SiftPreaggPredBind
 {

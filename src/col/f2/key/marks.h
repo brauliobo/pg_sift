@@ -15,11 +15,7 @@
 
 #define SIFT_KEY_MARKS_MAGIC	0x4B4D524BU		/* "KMRK" */
 #define SIFT_KEY_MARKS_VERSION	1
-#define SIFT_KEY_MARKS_VERSION_V2 2
 #define SIFT_KEY_MARKS_HAS_HI	1U		/* the last key of every granule follows its first; else the marks are the first keys only */
-#define SIFT_KEY_MARKS_EXACT	2U		/* no tuple of the marks was cut to key_bytes */
-#define SIFT_KEY_MARKS_SUBGRAN	4U		/* v2: 256-row sub-granule marks follow the granule marks */
-#define SIFT_KEY_SUBGRAN_ROWS	256		/* matches SIFT_FRAME_ROWS */
 
 typedef struct SiftKeyMarksHdr
 {
@@ -60,25 +56,10 @@ typedef struct SiftKeyMarks
 	const uint8 *sub_base;
 } SiftKeyMarks;
 
-/* The size of the section of n granules */
-
-/* sift_key_marks_open and sift_key_marks_check of a section: NULL when it is sound, else what is wrong with it */
-extern const char *sift_key_marks_verify(const void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules);
-
-/* The section a writer made (palloc'd) when it is sound, else NULL, the section freed: a part keeps no marks it could not read back */
-extern void *sift_key_marks_sound(void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules);
-
 /* The writer: add the first and the last row of each granule, in the order of the granules (vals: spec->ncols values each); finish returns the section (palloc'd) and frees the builder */
 typedef struct SiftKeyMarksBuilder SiftKeyMarksBuilder;
 
-extern SiftKeyMarksBuilder *sift_key_marks_begin(const SiftKeySpec *spec, bool has_hi);
-extern void sift_key_marks_enable_subgran(SiftKeyMarksBuilder *b, uint16 time_col);
-extern void sift_key_marks_cap_subgran(SiftKeyMarksBuilder *b, uint64 max_sub_bytes);
 extern void sift_key_marks_add_sub(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last, int64 time_min, int64 time_max);
 extern void sift_key_marks_add(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last);
-extern void *sift_key_marks_finish(SiftKeyMarksBuilder *b, uint64 *len);
-
-/* Bytes of the v1 granule-mark portion charged against SiftAuxBudget (v2 sub-granule marks carry their own 10% cap). */
-extern uint64 sift_key_marks_aux_bytes(const void *buf, uint64 len);
 
 #endif							/* SIFT_KEY_MARKS_H */

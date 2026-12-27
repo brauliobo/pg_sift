@@ -225,7 +225,7 @@ impl KmapInjectiveSet {
 
 pub use super::fold_cover::star_mix64;
 
-/// FNV-1a + SplitMix64 byte-slice hash matching `sift_star_hash_bytes64` (`src/agg/star/int.h`).
+/// FNV-1a + SplitMix64 byte-slice hash matching `sift_star_hash_bytes64`.
 #[inline]
 #[must_use]
 pub fn star_hash_bytes64(bytes: &[u8]) -> u64 {

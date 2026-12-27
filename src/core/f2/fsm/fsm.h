@@ -21,15 +21,9 @@
 #include "core/f2/meta.h"
 #include "core/xlog.h"
 
-#define SIFT_FSM_MAGIC			0x46534D32U		/* "FSM2" */
-#define SIFT_FSM_VERSION		3
 #define SIFT_FSM_NCLASSES		11
-#define SIFT_FSM_POOL_SPAN		32				/* the blocks of the window of a batch of metadata pages: a bit of pool_mask for each */
-#define SIFT_FSM_CLASS_BLOCKS(c) (1U << (c))
-#define SIFT_FSM_MAX_EXTENT		SIFT_FSM_CLASS_BLOCKS(SIFT_FSM_NCLASSES - 1)
 #define SIFT_FSM_META_SLAB		256				/* the most blocks of a metadata slab, the first one included */
 #define SIFT_FSM_SPARSE_SCAN_MAX 64				/* list pages scanned per bounded sparse-repack invocation */
-#define SIFT_FSM_REHOME_SLACK	4	/* the free pages the slabs below keep over the pages they take down: the pages one commit writes before the ones it replaces are reclaimed (the list of its partition, the leaf and the two interior pages of the directory) */
 #define SIFT_FSM_SLAB_FIRST		8				/* the blocks of the first and of the second slab: each next one is twice as big, up to SIFT_FSM_META_SLAB, so that a small index reserves little */
 #define SIFT_FSM_SLAB_GROWTH	5				/* the slabs that double: SIFT_FSM_SLAB_FIRST << SIFT_FSM_SLAB_GROWTH == SIFT_FSM_META_SLAB */
 StaticAssertDecl((SIFT_FSM_SLAB_FIRST << SIFT_FSM_SLAB_GROWTH) == SIFT_FSM_META_SLAB, "the slabs grow to the largest");
@@ -111,19 +105,12 @@ StaticAssertDecl(sizeof(SiftFsmStructFence) == SIFT_FSM_STRUCT_FENCE_BYTES, "the
 #define SIFT_FSM_ROOT_V2_OFF	(SIFT_FSM_STAMP_OFF - sizeof(SiftFsmRootV2))
 #define SIFT_FSM_STRUCT_OFF		(SIFT_FSM_ROOT_V2_OFF - sizeof(SiftFsmStructQueue))
 #define SIFT_FSM_STRUCT_FENCE_OFF (SIFT_FSM_STRUCT_OFF - SIFT_FSM_STRUCT_FENCE_BYTES)
-#define SIFT_FSM_ROOT_SLABS_V3	((SIFT_FSM_STRUCT_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
 #define SIFT_FSM_ROOT_SLABS		((SIFT_FSM_STRUCT_FENCE_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
 
 StaticAssertDecl(BLCKSZ != 8192 || SIFT_FSM_STRUCT_OFF == 8088, "the structural queue starts at byte 8088 of the allocator root payload");
 StaticAssertDecl(BLCKSZ != 8192 || SIFT_FSM_ROOT_SLABS == 198, "the v3 root holds 198 slab descriptors");
 
 StaticAssertDecl(BLCKSZ != 8192 || SIFT_FSM_ROOT_V2_OFF == 8120, "the v2 summary starts at byte 8120 of the allocator root payload");
-
-/*
- * A page of the chain of the slabs that the root has no room for (core/f2/fsm/chain.c): it occupies a block of its first slab, claimed with it in one record, and leaves the chain with that
- * slab once the page holds nothing else. While the root names a chain, the metapage carries SIFT_ROCOMPAT_FSM_CHAIN.
- */
-#define SIFT_FSM_CHAIN_MAGIC	0x46534C42U		/* "FSLB" */
 
 typedef struct SiftFsmChainPageData
 {
@@ -138,37 +125,6 @@ typedef struct SiftFsmChainPageData
 StaticAssertDecl(offsetof(SiftFsmChainPageData, slabs) == 16, "SiftFsmChainPageData header is 16 bytes");
 
 #define SIFT_FSM_CHAIN_SLABS	((SIFT_PAGE_PAYLOAD - offsetof(SiftFsmChainPageData, slabs.slab)) / sizeof(SiftFsmSlab))
-
-/*
- * The slabs of the root and of its chain as one list sorted by ascending slab->start (base), read under the lock of the root that the caller holds (the pages of the chain only change under its
- * exclusive lock): slab[k] is on page on[k] (0 the root, which the caller holds, the others copies). has_free_bits and lowest_free maintain O(1) lowest-address free slab lookup alongside O(log S)
- * binary search in sift_fsm_dir_find. A writer gives the record its changes go to (core/f2/fsm/int.h), which registers a page of the chain the first time it changes it.
- */
-
-typedef struct SiftFsmSlabDir
-{
-	Relation	rel;
-	SiftXlog   *x;
-	uint32		n;
-	SiftFsmSlab **slab;			/* sorted in ascending slab->start order */
-	int		   *on;
-	uint64	   *has_free_bits;	/* 1 bit per slab k (0..n-1): set iff slab[k] has a free block */
-	uint64	   *has_partial_bits;	/* 1 bit per slab k: set iff slab[k] is a warm/partially-occupied slab with free space */
-	uint32		has_free_words;
-	int			lowest_free;	/* lowest k with has_free_bits[k] set, or -1 */
-	int			lowest_partial;	/* lowest k with has_partial_bits[k] set, or -1 */
-	int			npages;
-	int			maxpages;
-	BlockNumber *blk;			/* blk[0] is the root */
-	Page	   *page;
-	bool	   *own;			/* a copy of the page, not the root of the caller or a page of the record */
-} SiftFsmSlabDir;
-
-#define SIFT_FSM_PAGE_DEFERRED	(UINT16_C(1) << 0)
-#define SIFT_FSM_PAGE_STRUCT_BATCH (UINT16_C(1) << 1)
-#define SIFT_FSM_CLASS_QUEUE	SIFT_FSM_NCLASSES		/* size_class of a page of the queue of released extents */
-
-#define SIFT_FSM_CLASS_STRUCT_Q (SIFT_FSM_CLASS_QUEUE + 1)
 
 typedef struct SiftFsmExtent
 {
@@ -198,7 +154,6 @@ typedef struct SiftFsmPageData
 StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header is 24 bytes");
 
 #define SIFT_FSM_PAGE_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftFsmPageData, ext)) / sizeof(SiftFsmExtent))
-#define SIFT_FSM_QUEUE_CAP (SIFT_FSM_PAGE_CAP - 3)
 
 /*
  * One extent of exactly nblocks (at most 1024): cut off the front of a free extent that holds it, whose rest goes back to the lists, or cut from the end of the relation. Logged before the caller
@@ -290,35 +245,11 @@ extern const char *sift_fsm_reclaim_blocker(Relation rel, const SiftFsmQuarantin
 extern SiftShrinkBlock sift_fsm_tail_blocker(Relation rel);
 extern SiftShrinkBlock sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked);
 
-#define SIFT_FSM_PIN_BACKPRESSURE_PCT	30
-#define SIFT_FSM_PIN_MIN_BLOCKS			32
-
 /* O(1) counts from Block 1 (SIFT_FSM_BLKNO) without walking or sorting the free lists */
 extern uint64 sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks);
 
-typedef struct SiftFsmRecycleCounters
-{
-	uint64		slabs_recycled;
-	uint64		suffix_blocks_recycled;
-	uint64		pages_recycled;
-	uint64		sparse_pages_rehomed;
-	uint64		dir_scans;
-} SiftFsmRecycleCounters;
-
-/*
- * The free run at the end of the file given back: the matured extents are reclaimed (under the lock of the cut, the quarantined ones too: no reader of an older manifest can be there), and when at least SIFT_TAIL_SHRINK_FREE_PCT of the blocks are free (and at least
- * SIFT_TAIL_SHRINK_MIN_BLOCKS of them) the run that ends at the high-water mark is left out of the lists and the mark lowered to its start in one record, then the file is cut (P7). While a standby streams
- * nothing is cut under sift.standby_conflicts (standby_skipped): a standby replays the lock of the cut and cancels the queries that hold the relation there. With it off the file is cut as a
- * VACUUM of a heap cuts it, and the quarantined extents of the cut are only those released before the standby-safe horizon (core/maint/pace.h). The standby guard precedes the sweep and reclaim.
- * The cut tries AccessExclusiveLock on the index without ever queueing for it, every SIFT_TAIL_SHRINK_WAIT_MS ms: SIFT_TAIL_SHRINK_FOREGROUND_TRIES times in a VACUUM of a session,
- * SIFT_TAIL_SHRINK_BACKGROUND_TRIES times in autovacuum and in the workers of sift, where a worker stops at once while a job of a higher tier waits for a worker. Still busy, nothing is cut
- * and lock_skipped says so (a later pass tries again).
- */
-#define SIFT_TAIL_SHRINK_FREE_PCT	3
 #define SIFT_TAIL_SHRINK_MIN_BLOCKS	4
 #define SIFT_TAIL_SHRINK_WAIT_MS	5
-#define SIFT_TAIL_SHRINK_FOREGROUND_TRIES	50
-#define SIFT_TAIL_SHRINK_BACKGROUND_TRIES	10
 
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_tail_wait_gate;	/* sift.test_tail_wait_gate */
@@ -326,13 +257,6 @@ extern PGDLLIMPORT int sift_test_tail_wait_gate;	/* sift.test_tail_wait_gate */
 #else
 #define SIFT_TAIL_WAIT_GATE() ((void) 0)
 #endif
-
-typedef struct SiftTailShrinkResult
-{
-	uint64		blocks_truncated;
-	bool		lock_skipped;
-	bool		standby_skipped;
-} SiftTailShrinkResult;
 
 typedef struct SiftTailCoarse
 {
@@ -352,8 +276,5 @@ extern uint64 sift_fsm_tail_pending_meta_blocks(Relation rel, BlockNumber end);
 extern uint64 sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks, uint64 *matured);
 /* A scan or cursor of this backend has the relation open besides its caller: the AccessExclusiveLock of an exclusive cut, which never conflicts with the backend's own locks, keeps no reader of an older manifest out then */
 extern bool sift_fsm_scanned_here(Relation rel);
-
-/* The start of the highest metadata slab if it pins the tail or can be freed with room already below it. */
-extern BlockNumber sift_fsm_rehome_cut(Relation rel, BlockNumber top, BlockNumber end);
 
 #endif							/* SIFT_FSM_H */

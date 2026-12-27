@@ -11,7 +11,6 @@
 
 /* bm25/analyze/sql.c: requires an index OID, with no default selection */
 struct SiftAnalyzerConfig;
-extern void sift_analyzer_config_lookup_index(Oid indexoid, struct SiftAnalyzerConfig *cfg);
 
 /* core/handler.c */
 extern PGDLLEXPORT Datum sift_handler(PG_FUNCTION_ARGS);
@@ -51,7 +50,6 @@ extern PGDLLEXPORT Datum sift_worker_history(PG_FUNCTION_ARGS);	/* (regclass) re
 
 /* core/jsonbuild.c */
 extern PGDLLEXPORT Datum sift_json_build_object(PG_FUNCTION_ARGS);	/* (VARIADIC "any") json */
-extern bool sift_json_build_object_calls(Query *q);	/* does a query tree call json_build_object (a read-only walk) */
 extern void sift_json_build_object_swap(Query *q);	/* the calls of json_build_object in a query tree call sift.json_build_object */
 
 /* bm25/facet/facet.c */

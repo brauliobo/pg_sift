@@ -7,14 +7,6 @@
 #include "core/damage.h"
 #include "core/f1/tomb/tomb.h"
 
-extern void tomb_journal_dir_append(Relation rel, SiftTombLog *log, uint64 gen, BlockNumber header_blk, const PairJournalPageSummaryV1 *sum);
-typedef struct SiftTombPageRead
-{
-	BlockNumber next;
-	uint32		nent;
-	SiftTomb	entries[SIFT_TOMB_CAP];
-} SiftTombPageRead;
-
 /* The run of entries for key in the sorted array a: its first element and length */
 
 /* Sets the bit of the heap offset of key in the page mask; an offset no heap page holds is damage */

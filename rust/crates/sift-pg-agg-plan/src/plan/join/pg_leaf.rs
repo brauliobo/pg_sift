@@ -65,7 +65,7 @@ pub struct CSiftAggGuardDim {
 
 pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
 
-/// C-ABI mirror of `SiftBatchFilter` (`src/agg/join/batch_pipe.h`).
+/// C-ABI mirror of `SiftBatchFilter` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBatchFilter {
@@ -84,7 +84,7 @@ pub struct CSiftLookupReads {
     pub probes: f64,
 }
 
-/// C-ABI mirror of `SiftAggFoundFact` (`src/agg/join/found.h`).
+/// C-ABI mirror of `SiftAggFoundFact` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFoundFact {
@@ -94,7 +94,7 @@ pub struct CSiftAggFoundFact {
     pub snap: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftAggFoundStats` (`src/agg/join/found.h`).
+/// C-ABI mirror of `SiftAggFoundStats` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggFoundStats {

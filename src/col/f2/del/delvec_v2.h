@@ -9,10 +9,6 @@
 
 #ifndef SIFT_HREF_STANDALONE
 struct SiftPartDesc;
-extern bool sift_dv_read_coverage(Relation rel, const struct SiftPartDesc *d,
-								  uint64 **bits_out, uint32 *nwords_out, uint32 *stream_len_out);
-extern bool sift_dv_v2_dirty_granules(Relation rel, const struct SiftPartDesc *d,
-									  uint32 ngranules, uint64 *dirty_bits, uint32 *ndirty_out);
 #endif
 
 #ifdef SIFT_TESTING

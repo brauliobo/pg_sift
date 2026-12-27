@@ -3,7 +3,7 @@
 #include "port/pg_bitutils.h"
 #include "utils/datum.h"
 
-#include "agg/datum.h"
+#include "agg/ffi.h"
 #include "agg/expr/pg.h"
 #include "host_pg/ffi_pg.h"
 

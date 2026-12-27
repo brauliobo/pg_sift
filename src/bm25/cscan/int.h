@@ -27,7 +27,6 @@ typedef struct SiftCol
 
 /* Heap pages of an unordered scan read ahead, and the gap from the previous page that is worth a read of its own */
 #define PREFETCH_PAGES	16
-#define PREFETCH_GAP	8
 /*
  * A match of a keyed scan that is among the rows of the best leading keys: its index entry, its keys (those
  * of the boundary row for the rows tied with it) and the score the ranker gives it
@@ -39,8 +38,5 @@ typedef struct KeyRow
 	Datum	   *key;
 	bool	   *isnull;
 } KeyRow;
-
-/* A hint larger than this makes the ranker keep more hits than it is likely to hand out: it grows its search past it */
-#define LIMIT_HINT_MAX	(1 << 20)
 
 #endif

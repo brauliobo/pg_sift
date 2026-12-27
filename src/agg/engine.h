@@ -54,7 +54,7 @@ typedef enum SiftAggKind
 	SAGG_STRING_AGG
 } SiftAggKind;
 
-/* the aggregates whose values go through the exact set of agg/distinct/distinct.h */
+/* the aggregates whose values go through the exact set of agg/distinct/ffi.h */
 static inline bool
 sift_agg_kind_distinct(SiftAggKind kind)
 {
@@ -77,7 +77,7 @@ sift_agg_kind_base(SiftAggKind kind)
 
 #define SIFT_AGG_MAX_KEYS	32
 #define SIFT_AGG_MAX_DCOLS	8		/* the columns of a COUNT(DISTINCT (a, b, ..)) */
-#define SIFT_AGG_MAX_FILTERS	64		/* the distinct FILTER (WHERE ..) clauses of a statement: one bit of a row's mask each (agg/filter/pivot.h) */
+#define SIFT_AGG_MAX_FILTERS	64		/* the distinct FILTER (WHERE ..) clauses of a statement: one bit of a row's mask each (agg/filter/ffi.h) */
 #define SIFT_AGG_MAX_FCOLS	128		/* the columns they read */
 
 static inline bool
@@ -113,20 +113,6 @@ sift_agg_class(Oid typid)
 	}
 }
 
-/* The val and the cmp of sift.arg_max and sift.arg_min the groups fold as integers: a numeric is a scaled integer with its NaN apart, which PostgreSQL folds */
-static inline bool
-sift_agg_arg_val_type(Oid typid)
-{
-	return (sift_agg_class(typid) == SAGG_C_I32 || sift_agg_class(typid) == SAGG_C_I64) && typid != NUMERICOID;
-}
-
-/* the class of a column in the batches of an unnest: a char(n) is read as the strings of its dictionary */
-static inline SiftAggClass
-sift_agg_unnest_class(Oid typid)
-{
-	return typid == BPCHAROID ? SAGG_C_TEXT : sift_agg_class(typid);
-}
-
 /* SiftAggCol.scale of a column the scan reads as datums: a type the native vectors do not hold, or a numeric whose NaN, infinities and digit count are values of it instead of scaled integers */
 #define SIFT_AGG_SCALE_DATUM	(-1)
 
@@ -137,12 +123,6 @@ typedef enum SiftAggSrc
 	SAGG_SRC_DIM,					/* column slot of the dimension dim of a star join */
 	SAGG_SRC_ELEM					/* the element of the unnested array of the index */
 } SiftAggSrc;
-
-/* The virtual attribute of the boolean flag of test i of the elements of a row's array (SiftAggExt.test, agg/ext.h), which a FILTER reads */
-#define SIFT_AGG_XFLAG_VATT		(3 << 12)
-
-/* The ints each input of an SiftAggSpec.pgexpr item has after its result type: its attribute, type, scale, source and slot (agg/expr/pg.c) */
-#define SIFT_AGG_PGX_INTS		5
 
 typedef struct SiftAggCol
 {
@@ -158,7 +138,7 @@ typedef struct SiftAggCol
 	int			dim;			/* SAGG_SRC_DIM: the dimension */
 	int			slot;			/* SAGG_SRC_DIM: the payload column of the dimension */
 	int			derive;			/* 1 + the number of its entry in SiftAggSpec.derive when the key or argument is computed from the column (attno is then the source) */
-	Oid			collid;			/* a key: the collation its type is grouped under (the interner of a generic key, agg/datum.h) */
+	Oid			collid;			/* a key: the collation its type is grouped under (the interner of a generic key, agg/ffi.h) */
 } SiftAggCol;
 
 /* the two columns are one column of the scan: the same read of the same source */
@@ -169,7 +149,7 @@ sift_agg_col_same(const SiftAggCol *a, const SiftAggCol *b)
 		a->jint == b->jint && a->src == b->src && a->dim == b->dim && a->slot == b->slot && a->derive == b->derive;
 }
 
-/* How the scan decodes the column: SAGG_C_DATUM for a column the planner marked to be read as datums (agg/datum.h) and for a whole jsonb document */
+/* How the scan decodes the column: SAGG_C_DATUM for a column the planner marked to be read as datums (agg/ffi.h) and for a whole jsonb document */
 static inline SiftAggClass
 sift_agg_col_class(const SiftAggCol *c)
 {
@@ -212,14 +192,6 @@ static inline SiftNanOp
 sift_agg_nan_op(const SiftAggCall *a)
 {
 	return sift_nan_op(sift_agg_kind_base(a->kind) == SAGG_AVG, a->arg.typid == FLOAT4OID);
-}
-
-/* The merge of two states of the aggregate may raise whatever their values: the combine of a generic aggregate, the sum of the distinct floats of a group (its values are no state until
- * merged), a float sum or average under sift.agg_exact_float (float8pl of the two partial sums) */
-static inline bool
-sift_agg_merge_may_raise(const SiftAggCall *a)
-{
-	return group_is_gen(a) || (sift_agg_folds_overflow(a) && (sift_agg_kind_valued(a->kind) || sift_agg_exact_float));
 }
 
 /* A numeric NaN is not NULL: these aggregates fold it. It counts, and makes a sum or an average NaN, a maximum NaN and a minimum NaN when no other row has a value, and is one more distinct value */
@@ -304,9 +276,6 @@ typedef struct SiftAggRowOut
 	int			at;
 } SiftAggRowOut;
 
-/* the end of the keys of a TID range: no block is as large as this */
-#define SIFT_AGG_TID_END	(UINT64CONST(1) << 48)
-
 struct SiftScopeWeights;
 
 typedef struct SiftAggSpec
@@ -376,7 +345,7 @@ typedef struct SiftAggSpec
 	int			prune_share_ppm;	/* packed base/range granule prune share in ppm (1..999999; 0: unpruned / unset) */
 	int			nout;			/* a row Top-N: the columns the node gives, in the order of its scan tlist */
 	SiftAggRowOut *out;
-	bool		rows;			/* ORDER BY .. LIMIT of the rows of one table, not of groups: the keys are the sort columns (then the columns of the dimensions the rows carry), topk the K, and the node gives the rows it fetches from the heap (agg/topn/rows.h); the aggregates are those of the whole set the rows carry */
+	bool		rows;			/* ORDER BY .. LIMIT of the rows of one table, not of groups: the keys are the sort columns (then the columns of the dimensions the rows carry), topk the K, and the node gives the rows it fetches from the heap (agg/topn/ffi.h); the aggregates are those of the whole set the rows carry */
 	uint32		groups_est;		/* the groups the planner expects (0: unknown): the group table is sized for them at the start */
 	uint32		topk;			/* LIMIT + OFFSET of the query when the node gives the best groups in order (0: all groups, unordered) */
 	List	   *topk_count;		/* a row Top-N whose LIMIT and OFFSET an execution gives (expressions of parameters): the two, whose sum is its K (topk is the planner's guess); NIL: topk is the K */
@@ -402,7 +371,7 @@ typedef struct SiftAggSpec
 	uint32		lock_k;			/* LIMIT + OFFSET of a query with no ORDER BY, HAVING or DISTINCT: any K groups with their exact aggregates answer it, so the group table takes no group after the K-th (0: all groups) */
 	struct SiftAggMarker *marker;	/* the scope conjunct of the quals (agg/scope/marker.h); NULL: the quals hold none */
 	struct SiftAggScopeRoute *route;	/* the scope whose summary routes the scan by the keys of a join of its pairs (agg/scope/route.h); NULL: none */
-	struct SiftAggExec *exec;	/* what the node that runs the scan prepared of the expressions above that need the executor (agg/pg_exec.h); set when the node begins, never packed */
+	struct SiftAggExec *exec;	/* what the node that runs the scan prepared of the expressions above that need the executor (agg/ffi.h); set when the node begins, never packed */
 } SiftAggSpec;
 
 /* the binning of a key that is a date_bin or date_trunc of its column (the column alone does not tell it), NULL for any other key */
@@ -645,7 +614,7 @@ extern int	sift_agg_json_presence(const SiftAggRel *rel, const Expr *clause);
 extern PGDLLIMPORT const CustomScanMethods sift_agg_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_ordered_plan_methods;
 
-/* Prepares the expressions of spec that need the executor (agg/pg_exec.h) under the node ps, which begins: spec.exec */
+/* Prepares the expressions of spec that need the executor (agg/ffi.h) under the node ps, which begins: spec.exec */
 extern void sift_agg_exec_begin(SiftAggSpec *spec, struct PlanState *ps);
 extern void sift_agg_exec_reset(const SiftAggSpec *spec);
 
@@ -691,12 +660,6 @@ sift_agg_spec_free(SiftAggSpec *spec)
 		sift_agg_scope_route_free(spec->route);
 	pfree(spec);
 }
-/* The attribute of the parent that a column of the plan names, in the relation of partition source the node reads */
-static inline AttrNumber
-sift_agg_spec_source_attno(const SiftAggSpec *spec, int source, AttrNumber attno)
-{
-	return spec->nparts > 0 && attno > 0 && attno <= spec->part_ncols ? spec->part_attno[source * spec->part_ncols + attno - 1] : attno;
-}
 
 /* The plan as partition source of the node reads it: its batch quals name the attributes of the partition, which numbers its columns as it was made */
 extern const SiftAggSpec *sift_agg_spec_of_source(const SiftAggSpec *spec, int source);
@@ -723,7 +686,6 @@ extern bool sift_agg_group_next(SiftAggGroup *g, Datum *values, bool *isnull);
 extern void sift_agg_group_free(SiftAggGroup *g);
 /* A row of a COUNT(DISTINCT) of a participant of a parallel run: the bytes of its key (the group and the value, or the value of a set of no keys) */
 typedef void (*SiftAggDistPut) (void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len);
-extern void sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg);
 /* v * 10^-scale as the numeric PostgreSQL makes of the digits: the scale is its display scale */
 extern Datum sift_agg_scaled_numeric(SiftI128 v, int scale);
 
@@ -829,7 +791,7 @@ typedef struct SiftAggFoldCol
 typedef void (*SiftAggBatchFn) (void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
 typedef struct SiftAggScan SiftAggScan;
 
-/* The rows the scan keeps go to rows (agg/topn/rows.h) instead of the groups */
+/* The rows the scan keeps go to rows (agg/topn/ffi.h) instead of the groups */
 typedef struct SiftAggRows SiftAggRows;
 
 /*

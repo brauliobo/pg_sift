@@ -15,7 +15,4 @@ typedef struct SiftScopeReadMask
 	uint64		kept;			/* granules with want set */
 } SiftScopeReadMask;
 
-/* The granules of exactly keys (ascending, distinct; none when nkeys is 0) and every granule whose member zone holds one of members (ascending; src gives the zones, NULL when there are none) */
-extern void sift_scope_rmask_members(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *members, uint32 nmembers, const SiftScopeGranSource *src, SiftScopeReadMask *out);
-
 #endif							/* SIFT_COL_SCOPE_RMASK_H */

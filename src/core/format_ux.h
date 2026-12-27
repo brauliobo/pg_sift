@@ -14,10 +14,6 @@
 
 #define SIFT_UX_LINE		256		/* room for a summary line */
 
-#define SIFT_UX_QUICK_US	(1000 * INT64_C(1000))	/* an operation under this long and under SIFT_UX_SMALL_ROWS rows says nothing unless it chose something */
-#define SIFT_UX_SMALL_ROWS	10000
-#define SIFT_UX_RATIO_FLOOR	(64 * UINT64_C(1024))	/* a heap smaller than this makes no ratio worth printing */
-
 /* "84 ms", "3.42 s", "2m 14.5s": under a second whole milliseconds (1 at least), under a minute seconds, then minutes */
 extern const char *sift_fmt_duration(char *buf, size_t len, int64_t usecs);
 

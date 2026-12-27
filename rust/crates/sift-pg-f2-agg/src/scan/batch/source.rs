@@ -291,7 +291,7 @@ unsafe fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
 /// Direct C-ABI export of `sift_f2_agg_source_open` (called by `f2as_store_hooks.c`).
 ///
 /// # Safety
-/// All pointers must match `sift_f2_agg_source_open` in `col/f2/agg/format.h`.
+/// All pointers must match `sift_f2_agg_source_open` in `col/f2/agg/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_source_open(
     estate: *mut c_void,

@@ -45,7 +45,6 @@
 #define SIFT_PREAGG_V2_MAX_DIMS	4
 #define SIFT_PREAGG_V2_MAX_MEAS	8
 #define SIFT_PREAGG_V2_MAX_DIST	4
-#define SIFT_PREAGG_V2_MAX_SKETCHES SIFT_PREAGG_V2_MAX_MEAS
 #define SIFT_PREAGG_MAX_DIMS	16
 #define SIFT_PREAGG_MAX_MEAS	16
 #define SIFT_PREAGG_MAX_DIST	8
@@ -67,19 +66,10 @@ sift_preagg_version_is_legacy(uint16 version)
 #define SIFT_DERIVED_LEAF_BASE 0xFF00
 #define SIFT_DERIVED_LEAF(i) (SIFT_DERIVED_LEAF_BASE + (i))
 
-#define SIFT_PAG_HAS_FLOAT		(UINT32_C(1) << 0)
 #define SIFT_PAG_HAS_DISTINCT	(UINT32_C(1) << 1)
 #define SIFT_PAG_HAS_MULTIKEY	(UINT32_C(1) << 2)
 #define SIFT_PAG_HAS_PACKED_DIST	(UINT32_C(1) << 3)
-/* SiftPreaggGranNulls[ncubes][ngranules] follows the cube descriptors */
-#define SIFT_PAG_HAS_DIM_NULLS	(UINT32_C(1) << 4)
-/* High bit of SiftPreaggGranNulls.n records whether a group with dim_null_mask == 0 was seen */
-#define SIFT_PAG_HAS_DIM_NULLS_ZERO (UINT32_C(1) << 5)
-/* SiftPreaggGranNulls.pat[1] holds the bitwise OR of dim_null_mask across all non-empty cells */
-#define SIFT_PAG_HAS_DIM_NULLS_ANY	(UINT32_C(1) << 6)
 #define SIFT_PAG_NULL_PATTERNS	3
-#define SIFT_PAG_NULLS_HAS_ZERO	UINT16_C(0x8000)
-#define SIFT_PAG_NULLS_OVERFLOW	UINT16_C(0x7FFF)
 
 /* The distinct non-zero dim_null_mask values of a granule; low 15 bits = count (SIFT_PAG_NULLS_OVERFLOW: > 3) */
 typedef struct SiftPreaggGranNulls
@@ -129,12 +119,6 @@ typedef enum SiftPreaggDimKind
 
 #define SIFT_PAG_DAY_US SIFT_DATEBIN_DAY
 
-static inline bool
-sift_preagg_trunc_is_date(SiftPreaggDimKind kind)
-{
-	return kind >= SIFT_PDIM_DATE_DAY && kind <= SIFT_PDIM_DATE_YEAR;
-}
-
 static inline int64
 sift_preagg_trunc_stride(SiftPreaggDimKind kind)
 {
@@ -146,41 +130,11 @@ sift_preagg_trunc_stride(SiftPreaggDimKind kind)
 }
 
 static inline bool
-sift_preagg_trunc_refines(int64 source, int64 target)
-{
-	if (source == target)
-		return true;
-	if (source > 0 && target > 0)
-		return target % source == 0;
-	if (source > 0)
-		return SIFT_DATEBIN_DAY % source == 0;
-	return (source == SIFT_DATEBIN_MONTH && (target == SIFT_DATEBIN_QUARTER || target == SIFT_DATEBIN_YEAR)) ||
-		(source == SIFT_DATEBIN_QUARTER && target == SIFT_DATEBIN_YEAR);
-}
-
-static inline bool
 sift_preagg_trunc_value(SiftPreaggDimKind kind, int64 raw, int64 *out)
 {
 	return (kind < SIFT_PDIM_DATE_DAY || sift_calendar_date_timestamp(raw, &raw)) &&
 		sift_calendar_trunc(raw, sift_preagg_trunc_stride(kind), out);
 }
-
-static inline bool
-sift_preagg_trunc_aligned(SiftPreaggDimKind kind, int64 raw)
-{
-	int64		ts = raw,
-				trunc;
-
-	if (sift_preagg_trunc_is_date(kind))
-	{
-		if (!sift_calendar_date_timestamp(raw, &ts))
-			return false;
-	}
-	return sift_ts_finite(ts) && sift_calendar_trunc(ts, sift_preagg_trunc_stride(kind), &trunc) && trunc == ts;
-}
-
-#define SIFT_PAG_MONTH_DAY_MIN	(-2451000)
-#define SIFT_PAG_MONTH_DAY_MAX	106751000
 
 typedef enum SiftPreaggMeasKind
 {
@@ -208,11 +162,6 @@ typedef enum SiftPreaggMeasKind
 #define SIFT_PCUBE_PER_FACT		(UINT8_C(1) << 3)
 #define SIFT_PCUBE_ELEM_ENUM	(UINT8_C(1) << 4)	/* SIFT_PCUBE_PER_FACT cell also keeps SiftPreaggElemEnum for enum_leaf */
 #define SIFT_PCUBE_ELEM_ENUM_NN (UINT8_C(1) << 5)
-/*
- * A per_fact rollup of cube 0 (its dimensions but the last element ones) that does not store a cell whose group holds a
- * single cell of cube 0 in the granule: readers take that cell with the dropped dimensions cleared (rollup_elide.c)
- */
-#define SIFT_PCUBE_ROLLUP_ELIDED (UINT8_C(1) << 6)
 #define SIFT_PCUBE_KIND			(SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_LIST)	/* the flags that say what a cube groups, not what its cells hold */
 
 #define SIFT_PAG_ENUM_SLOTS		4
@@ -294,37 +243,6 @@ typedef enum SiftPreaggWireLayout
 	SIFT_PAG_WIRE_COMPACT,		/* v5..v7 Format 2.4: 152 B CubeDesc + compact cells + byte-offset gran_dir */
 	SIFT_PAG_WIRE_SOA			/* v8 Format 2.4: 152 B CubeDesc + SoA columnar blocks + byte-offset gran_dir */
 } SiftPreaggWireLayout;
-
-static inline void
-sift_preagg_cube_desc_unpack(uint16 version, const void *raw, SiftPreaggCubeDesc *out)
-{
-	SiftPreaggCubeDescV2 v2;
-
-	if (!sift_preagg_version_is_legacy(version))
-	{
-		memcpy(out, raw, sizeof(*out));
-		return;
-	}
-	memcpy(&v2, raw, sizeof(v2));
-	memset(out, 0, sizeof(*out));
-	out->ndims = v2.ndims;
-	out->nmeasures = v2.nmeasures;
-	out->ndistinct = v2.ndistinct;
-	out->flags = v2.flags;
-	out->gran_dir_off = v2.gran_dir_off;
-	out->cells_off = v2.cells_off;
-	memcpy(out->dim_leaf, v2.dim_leaf, sizeof(v2.dim_leaf));
-	memcpy(out->dim_kind, v2.dim_kind, sizeof(v2.dim_kind));
-	memcpy(out->meas_kind, v2.meas_kind, sizeof(v2.meas_kind));
-	memcpy(out->meas_leaf, v2.meas_leaf, sizeof(v2.meas_leaf));
-	memcpy(out->dist_leaf, v2.dist_leaf, sizeof(v2.dist_leaf));
-	out->max_groups_per_gran = v2.max_groups_per_gran;
-	out->bin_meas = v2.bin_meas;
-	out->nsketches = v2.nsketches;
-	out->enum_leaf = v2.enum_leaf;
-	out->bin_cut[0] = v2.bin_cut[0];
-	out->bin_cut[1] = v2.bin_cut[1];
-}
 
 typedef enum SiftPreaggSketchKind
 {
@@ -431,13 +349,11 @@ StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 144, "SiftPreaggGroupHdr must be 
 #define SIFT_PDIST_I64_LIST		3	/* the values, ascending, followed by 2-bit saturating multiplicities (1, 2, >= 3) */
 #define SIFT_PDIST_OVERFLOW		4	/* more than the granule's budget: the reader scans the granule */
 #define SIFT_PDIST_I64_DELTA		5
-#define SIFT_PDIST_I64_FIXED		6
 #define SIFT_PDIST_INLINE_I64		7	/* single int32 value inline in ref->off, len = 0, count = mult (1..3) */
 #define SIFT_PDIST_INLINE_U32		8	/* single dict code inline in ref->off, len = 0, count = 1 */
 #define SIFT_PDIST_I64_DELTA_C		9	/* compact small/packed integer set: 1-byte hdr + optional varint(n) + delta/fixed + optional 2-bit mult */
 #define SIFT_PDIST_I64_COUNTED		10	/* the header of SIFT_PDIST_I64_DELTA_C, then each value (delta/fixed) followed by its exact multiplicity (varint) */
 #define SIFT_PDIST_MODE_MASK	UINT8_C(0x0F)
-#define SIFT_PDIST_SAT_TOUCHED	UINT8_C(0x40)	/* in-memory flag on mode: a saturated (>= 3) entry was subtracted */
 #define SIFT_PDIST_PATCHED		UINT8_C(0x80)	/* in-memory flag on mode: bytes live in SiftPreaggGran.dist */
 
 /* The NaN min and max give of a float measure with SIFT_PM_HAS_NAN: the last one met, as it is (cells written before it held the sum of the other values: the quiet NaN) */
@@ -637,7 +553,6 @@ sift_pag_bin_dist(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, in
 #include "col/f2/preagg/v2_compact.h"
 
 #define SIFT_PREAGG_MAX_RLEAVES	16	/* the leaves of the elements a rollup declares, dimensions or measures */
-#define SIFT_PAG_DECLARED_GROUPS	4096	/* the most cells a declared cube has in a granule */
 
 /*
  * The cubes the user declared with preagg = 'cube(dimension: measure, ...; dimension ...)': the leaves of the dimensions and the measures (those of every entry together). A part that has a declaration
@@ -697,16 +612,6 @@ extern bool sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *
 
 typedef struct SiftPreaggBuild SiftPreaggBuild;
 
-/*
- * The cells and sets of all the granules may take SIFT_PAG_BUDGET_PERCENT of the bytes of the granules written so far and the slack more: a granule that would go over is left out of the cube it does not fit. The cubes of the members of the maps have a budget of their own; the declared cubes (sift_preagg_cube_declared) have none.
- * A part is granted SIFT_PAG_BUDGET_SLACK; the outputs of a compaction the share of it their live rows are of their partition's, so that a partition rewritten in pieces holds the slack once.
- */
-#define SIFT_PAG_BUDGET_PERCENT	4
-#define SIFT_PAG_BUDGET_SLACK	65536
-#define SIFT_PAG_EXPLICIT_PCT	50
-#define SIFT_PAG_EXPLICIT_SLACK	(UINT64_C(16) << 20)
-#define SIFT_PAG_AGG_CAP		(UINT64_C(64) << 20)
-
 typedef struct SiftPreaggBudget
 {
 	uint64		data;			/* the bytes of the granules */
@@ -717,13 +622,6 @@ typedef struct SiftPreaggBudget
 	uint64		slack;
 	uint64		cap;			/* 0: default explicit/global cap; otherwise upper bound on exempt bytes */
 } SiftPreaggBudget;
-
-static inline void
-sift_preagg_budget_add_granule(SiftPreaggBudget *b, uint64 bytes, uint32 nrows, int ncols)
-{
-	b->data += Max(bytes, (uint64) nrows * sizeof(int64));
-	b->elem_data += Max(bytes, (uint64) nrows * (uint64) Max(ncols, 1) * sizeof(int32));
-}
 
 /*
  * The parts a compaction cuts its output into where its memory filled share one plan and one budget, as the part they would be if written whole: their cubes stay the same, so a join of
@@ -755,18 +653,6 @@ extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 									 const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
 									 uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist,
 									 uint64 *len);
-/* The same from cubes already packed granule by granule (wdir[k][g + 1] the end of granule g in packed[k], SoA when use_soa); frees packed, wdir and nulls */
-extern void *sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc *cube,
-											const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
-											bool use_soa, uint32 *const *wdir, SiftPartBuf *packed, SiftPreaggGranNulls *nulls,
-											const SiftPartBuf *dist, uint64 *len);
-extern void sift_preagg_gran_nulls_add(SiftPreaggGranNulls *out, uint16 mask);
-
-extern bool sift_preagg_rollup_elide(const SiftPreaggCubeDesc *full, const uint32 *ffirst, const SiftPartBuf *fcells,
-									 const SiftPreaggCubeDesc *cd, const uint32 *first, const SiftPartBuf *cells, uint32 ng,
-									 const SiftPartBuf *dist, SiftPartBuf *out, uint32 *out_first);
-extern uint32 sift_preagg_rollup_fill(const SiftPreaggCubeDesc *cd, const char *full, uint32 nfull,
-									  const char *stored, uint32 nstored, char *out);
 
 struct SiftPart;
 /* The same from the bytes of the cells of each cube */

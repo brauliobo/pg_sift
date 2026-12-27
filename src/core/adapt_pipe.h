@@ -21,14 +21,7 @@
 #include "core/host.h"
 
 #define SIFT_APIPE_MAX_OPS		64
-#define SIFT_APIPE_WARMUP_GRAN	4		/* the first reorder, after 4 granules */
-#define SIFT_APIPE_EPOCH_GRAN	16		/* the reorders after it */
 #define SIFT_APIPE_EXPLORE_GRAN	64		/* a conjunct is run first, one at a time */
-#define SIFT_APIPE_HYSTERESIS	0.85	/* a rank must be 15% below its neighbour's to pass it */
-#define SIFT_APIPE_EWMA_ALPHA	0.25
-#define SIFT_APIPE_DENSE_SURVIVAL 0.5	/* the share of the granules with a row left from which a scan reads whole chunks */
-#define SIFT_APIPE_IO_WEIGHT_WARM 0.05
-#define SIFT_APIPE_IO_WEIGHT_COLD 0.8
 
 /* The stage of a conjunct: what it costs before it has been measured, and where it runs */
 typedef enum SiftPredStage

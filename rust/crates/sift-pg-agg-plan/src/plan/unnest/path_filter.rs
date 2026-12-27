@@ -793,7 +793,7 @@ pub unsafe extern "C" fn sift_agg_unnest_path_bounds(x_ptr: *const CSiftAggExt) 
 /// Exported C-ABI replacement for `sift_agg_unnest_path_recheck_rows`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/path.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 pub unsafe fn sift_agg_unnest_path_recheck_rows(
     held: *mut u64,
     nrows: u32,

@@ -6,7 +6,7 @@
 #include "commands/defrem.h"
 #include "commands/matview.h"
 #include "commands/tablecmds.h"
-#include "core/depend.h"
+#include "core/ffi.h"
 #include "core/maint/maint.h"
 #include "core/test_phase.h"
 #include "parser/analyze.h"

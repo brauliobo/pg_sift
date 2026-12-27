@@ -1,4 +1,4 @@
-//! Live Rust engine for `src/agg/join/grace.h` (part 1: hash table, build, probe, eviction,
+//! Live Rust engine for `src/agg/join/ffi.h` (part 1: hash table, build, probe, eviction,
 //! and lifecycle). Partitioned spill/chunking/next-step state machine lives in `join_grace_spill.rs`.
 
 use core::ffi::{c_int, c_void};
@@ -44,7 +44,7 @@ pub const GJ_ACT_EMIT: c_int = 1;
 pub const GJ_ACT_EVAL_MATCH: c_int = 2;
 pub const GJ_ACT_ERR: c_int = -1;
 
-/// C-ABI mirror of `SiftGraceStats` (`src/agg/join/grace.h`).
+/// C-ABI mirror of `SiftGraceStats` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftGraceStats {
@@ -57,7 +57,7 @@ pub struct CSiftGraceStats {
     pub peak_bytes: u64,
 }
 
-/// C-ABI mirror of `SiftJoinPair` (`src/agg/join/grace.h`).
+/// C-ABI mirror of `SiftJoinPair` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftJoinPair {

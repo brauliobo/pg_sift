@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_bsort_restore(s: *mut CSiftBlockSort) {
     sr.rpos = sr.rmark;
 }
 
-// ---- Direct C-ABI Public Entrypoints (`agg/order/bsort.h`) ----
+// ---- Direct C-ABI Public Entrypoints (`agg/order/ffi.h`) ----
 
 /// Begins a raw-byte `SiftBlockSort` (direct C-ABI export).
 ///

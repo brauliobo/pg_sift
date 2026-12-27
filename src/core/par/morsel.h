@@ -78,17 +78,6 @@ extern void sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *g
 /* Like sift_morsel_init, but partitions lanes by cumulative estimated work instead of raw granule count (work == NULL: uniform per granule) */
 extern void sift_morsel_init_weighted(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, const uint64 *work, uint32 n_participants);
 
-typedef struct SiftMorselLanePlan
-{
-	uint32		n_lanes;
-	uint32		total;
-	uint64		total_work;
-	uint32		cum_g;
-	uint64		cum_w;
-	uint32		next_lane;		/* next lane boundary to place: 1 .. n_lanes - 1 */
-	uint32		ends[SIFT_MORSEL_LANES];
-} SiftMorselLanePlan;
-
 /* The next run of granules for the participant (0 .. n_participants - 1), false when the list is consumed */
 extern bool sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel *m);
 

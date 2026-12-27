@@ -20,53 +20,9 @@
 #include "core/cmp.h"
 #include "core/store/ops.h"
 
-/* Nonnegative columns name aggregates. Negative columns select the other scan outputs. */
-#define SCOPE_COL_KEY		(-1)
-#define SCOPE_COL_MONTH		(-2)
-#define SCOPE_COL_KEYS		(-3)
-#define SCOPE_COL_HEAP		(-4)
-#define SCOPE_COL_MEMBER	(-5)
-
-typedef enum ScopeColKind
-{
-	SCOPE_COL_DIM,
-	SCOPE_COL_KEY_REL_GROUP,
-	SCOPE_COL_TOPK_DIM,
-	SCOPE_COL_MAP_KEY,
-	SCOPE_COL_PERIOD,
-	SCOPE_COL_LOOKUP,
-	SCOPE_COL_BIN_BAND,
-	SCOPE_COL_LC_STR,
-	SCOPE_COL_KIND_COUNT
-} ScopeColKind;
-
-static inline int
-scope_col_slot(ScopeColKind kind, int idx)
-{
-	Assert(idx >= 0 && idx <= (PG_INT32_MAX - 6 - kind) / SCOPE_COL_KIND_COUNT);
-	return -6 - (int) kind - idx * SCOPE_COL_KIND_COUNT;
-}
-
-static inline int
-scope_col_idx(int col, ScopeColKind kind)
-{
-	const int64	slot = -6 - (int64) col;
-
-	return slot >= 0 && slot % SCOPE_COL_KIND_COUNT == kind ? (int) (slot / SCOPE_COL_KIND_COUNT) : -1;
-}
-
-#define SCOPE_TOPK_MAX	1000
 #define SCOPE_MAX_BIN_BANDS 6
 #define SCOPE_MAX_LC_FILTERS 16
 #define SCOPE_MAX_LC_COLS 32
-
-typedef enum ScopeLcFilterOp
-{
-	SLC_FLT_EQ = 0,
-	SLC_FLT_NE = 1,
-	SLC_FLT_IS_NULL = 2,
-	SLC_FLT_IS_NOT_NULL = 3
-} ScopeLcFilterOp;
 
 typedef struct ScopeListCubeFilter
 {
@@ -75,9 +31,6 @@ typedef struct ScopeListCubeFilter
 	uint8		is_where;
 	int16		val_idx;
 } ScopeListCubeFilter;
-#define SCOPE_FCLAUSE_DIST_DIM 0x0400
-#define SCOPE_FCLAUSE_DIST_NOTNULL 0x0800
-#define SCOPE_FCLAUSE_ARR_FLAG 0x1000
 
 typedef enum ScopeDimFilterOp
 {
@@ -262,17 +215,6 @@ typedef struct SiftScopeWeights
 	const int64 *sorted;
 	uint32		nsorted;
 } SiftScopeWeights;
-
-static inline bool
-sift_agg_sorted_member(const int64 *v, uint32 n, int64 key)
-{
-	uint32		i;
-
-	if ((uint64) v[n - 1] - (uint64) v[0] == n - 1)
-		return (uint64) key - (uint64) v[0] < n;
-	i = sift_i64_lower_bound(v, n, key);
-	return i < n && v[i] == key;
-}
 
 #include "agg/acc.h"
 extern void sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs,

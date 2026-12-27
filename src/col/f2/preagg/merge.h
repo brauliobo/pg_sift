@@ -32,17 +32,6 @@ typedef struct SiftPreaggMergeDicts
 	int			nderived;
 } SiftPreaggMergeDicts;
 
-typedef SiftPreaggMergePart (*SiftPreaggMergeRead)(const void *arg, int at);
-
-/* How a section built in memory (granule partials, a spilled run) is opened as a part of the index for a merge */
-typedef struct SiftPreaggSectionOpener
-{
-	Relation	index;
-	int			ncols;
-	uint8		level;
-	uint32		granule_rows;
-} SiftPreaggSectionOpener;
-
 extern bool sift_preagg_merge_dictionary(const SiftPartDict *const *source, int n, SiftDictEnc **out);
 extern SiftStatus sift_preagg_dist_read_try(void *ctx, const SiftPreaggDistRef *dref,
 											const uint8 **out_ptr, bool *out_need_free, SiftErrBuf *err);
@@ -58,28 +47,9 @@ struct SiftDerivedRecord;
 struct SiftCompactLineageGran;
 struct SiftPreaggRange;
 
-typedef struct SiftWriteRangesPlanC
-{
-	uint32		whole_ngranules;
-	uint32		whole_flags;
-	bool		complete;
-	bool		part_partials;
-	bool		should_merge;
-} SiftWriteRangesPlanC;
-
 struct SiftTransformCorrection;
 struct SiftPreaggCorrFilter;
 struct SiftPreaggCostSynopsis;
 struct SiftPreaggFamilyMeta;
-
-typedef struct SiftContribPatchInputC
-{
-	const uint8 *sec_data;
-	uint64		sec_len;
-	const SiftPartDict *const *dicts;
-	int			ndicts;
-} SiftContribPatchInputC;
-
-typedef SiftStatus (*SiftCorrInternFn) (void *ctx, int leaf, const char *s, uint32 len, bool *ok, SiftErrBuf *err);
 
 #endif

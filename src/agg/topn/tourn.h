@@ -116,41 +116,4 @@ extern void sift_tourn_run(SiftTournament *t, const SiftTournOps *ops, void *src
 extern void sift_tourn_finish(SiftTournament *t);
 extern bool sift_tourn_next(SiftTournament *t, SiftTopNWinRow *row);
 
-typedef struct SiftTournStats
-{
-	uint64		frontier_pushes;
-	uint64		frontier_pops;
-	uint64		frontier_comparisons;
-	uint32		frontier_tokens;
-	uint32		frontier_capacity;
-	Size		frontier_bytes;
-	Size		source_bytes;
-	Size		source_live;
-	Size		tie_bytes;
-	uint64		unsorted_granules;
-	uint64		key_rows;
-	uint64		simd_pruned_rows;
-	uint64		secondary_rows_decoded;
-	uint64		partitions_pruned;
-	uint64		parts_pruned;
-	uint64		granules_pruned;
-	uint64		granules_scanned;
-	uint64		strides_skipped;	/* kept by the source */
-	bool		early_terminated;
-} SiftTournStats;
-
-/* float8 to int64 in the order of PostgreSQL: -Infinity < numbers < +Infinity < NaN, and -0 = 0 */
-static inline int64
-sift_f64_order_i64(double d)
-{
-	int64		s;
-
-	if (isnan(d))
-		return INT64_MAX;
-	if (d == 0.0)
-		d = 0.0;
-	memcpy(&s, &d, sizeof(s));
-	return s < 0 ? s ^ INT64_MAX : s;
-}
-
 #endif							/* SIFT_AGG_TOPN_TOURN_H */

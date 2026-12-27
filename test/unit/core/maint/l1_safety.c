@@ -14,7 +14,7 @@
 #include "test/common/bench.h"
 
 #include "core/maint/sched.h"
-#include "core/maint/sched_pick.h"
+#include "core/maint/ffi.h"
 
 static TimestampTz clock_now = 1000000;
 static SiftMaintShmem *m;

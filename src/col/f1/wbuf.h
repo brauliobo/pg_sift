@@ -9,7 +9,7 @@
 #include "core/host.h"
 
 #include "col/f1/enc/enc.h"
-#include "col/f1/xstamp.h"
+#include "col/f1/ffi.h"
 #include "core/reads.h"
 #include "core/f1/store/store.h"
 
@@ -85,15 +85,6 @@ extern uint64 sift_cwbuf_seal(Relation index, bool force);
 extern uint64 sift_cwbuf_seal_vacuum(Relation index);
 extern uint64 sift_cwbuf_rotate(Relation index);
 
-/* Reader: the records of a write buffer, deleted ones flagged */
-typedef struct SiftCWbufReader SiftCWbufReader;
-
-/*
- * The live rows of a sealed write buffer as the batches sift_cwbuf_batches makes, one at a time and in memory of maintenance_work_mem and not of the rows: the records are read and sorted once at the open
- * (stamp: who inserted them, as sift_cwbuf_batches), and next fills b with the rows of the next superblock, false at the end. A repeated address is written once (its first record).
- */
-typedef struct SiftCWbufStream SiftCWbufStream;
-
 /*
  * What a scan was given of a kept set: the set (a serial, never reused) and the rows added to it in place since it was made. A cache of the scan that
  * is keyed by it (the order of the buffer's rows, col/f1/scan/gorder.c) holds while both are the same; the rows of a set only grow, and a set that is dropped is
@@ -104,34 +95,6 @@ typedef struct SiftCWbufToken
 	uint64		serial;
 	uint32		fills;
 } SiftCWbufToken;
-
-#ifdef SIFT_TESTING
-typedef struct SiftWbufSetStats
-{
-	int64		rows,
-				allocated,
-				consumed,
-				recbytes,
-				kept,
-				batches;
-} SiftWbufSetStats;
-#endif
-
-/*
- * The switch contract of the deletion records (col/f1/maint/dvfold.c, REPORT "switch contract"). A step that gives a column index a segment generation in place of others (merge, rewrite, promotion,
- * relocation, the split of a partition, the fold of a tail) calls _rekey (or _switching, which is _rekey with no move) after it wrote the new segments and before it publishes the directory, and
- * _switched after the publish: _rekey takes the lock that the writers of records share. Units that the new segments hold as they were (same rows in the same positions) are named in moves, one
- * run of units of a generation to a run of units of another: their records are written again under the new names. Every other record that names a replaced generation is carried to marks, which
- * name rows by heap address. A step that keeps the generation of its segment (shift, shrink, net pre-aggregates) calls neither.
- */
-typedef struct SiftDvMove
-{
-	uint64		gen;			/* the replaced generation */
-	uint32		unit;			/* its first unit of the run */
-	uint32		nunits;			/* the units of the run (PG_UINT32_MAX: to the last unit of the segment) */
-	uint64		gen2;			/* the generation that holds the run */
-	uint32		unit2;			/* the unit of gen2 that the first unit of the run is */
-} SiftDvMove;
 
 extern void sift_cwbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *nrows, uint64 *npages);
 

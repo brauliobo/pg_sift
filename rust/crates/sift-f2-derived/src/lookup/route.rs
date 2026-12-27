@@ -20,7 +20,7 @@ pub const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
 pub const SIFT_LOOKUP_RAW_MAGIC: u32 = 0x4357_4152; // "RAWC"
 pub const SIFT_LOOKUP_RAW_VERSION: u16 = 1;
 
-/// 104-byte `SiftLookupRouteHdr` (`src/col/f2/lookup/route.h`).
+/// 104-byte `SiftLookupRouteHdr` (`src/col/f2/lookup/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct LookupRouteHdr {
@@ -230,7 +230,7 @@ impl<'a> LookupRouteReader<'a> {
     }
 }
 
-/// 40-byte `SiftLookupRawHdr` (`src/col/f2/lookup/raw_cube.h`).
+/// 40-byte `SiftLookupRawHdr` (`src/col/f2/lookup/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct LookupRawHdr {

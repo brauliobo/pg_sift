@@ -461,7 +461,7 @@ pub struct DerivedLeafInput {
     pub delta_bounded: bool,
 }
 
-/// Mirrors `sift_derived_classify_leaf()` in `src/col/f2/derived/coverage.h`.
+/// Mirrors `sift_derived_classify_leaf()`.
 pub const fn classify_leaf(input: &DerivedLeafInput) -> DerivedCoverage {
     if input.pruned {
         return DerivedCoverage::Excluded;

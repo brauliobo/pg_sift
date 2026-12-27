@@ -14,15 +14,6 @@
 #include "core/f2/meta.h"
 #include "core/page.h"
 
-#define SIFT_TIERDIR_MAGIC		0x54524452U		/* "TRDR" */
-#define SIFT_TIERDIR_VERSION	1
-
-/* SiftTierPartRef.flags */
-#define SIFT_TIER_REMOTE_ONLY		(UINT32_C(1) << 0)	/* the local blocks of the part are released: the object is the only copy */
-#define SIFT_TIER_LOCAL_CACHE		(UINT32_C(1) << 1)	/* the object is a verified copy of a part that still has its local blocks */
-#define SIFT_TIER_DELETE_PENDING	(UINT32_C(1) << 2)	/* the part left the part list (TTL): expires_at is when the object may be deleted, after every standby has replayed the drop */
-#define SIFT_TIER_OBJ_V2			(UINT32_C(1) << 3)	/* Format 2.4 Remote Object v2 (SIFT_F24_REMOTE_OBJECT_V2): tail union holds bounded metadata root locator */
-
 typedef struct SiftTierRefV2
 {
 	uint64		root_off;		/* byte offset of the bounded metadata root in the object */
@@ -75,28 +66,8 @@ StaticAssertDecl(offsetof(SiftTierDirPageData, crc32c) == SIFT_PAGE_CRC_OFF, "th
 
 StaticAssertDecl(SIFT_TIERDIR_CAP == 84, "a directory page holds 84 refs");
 
-/*
- * A part that leaves the part list while its object is live (a TTL drop, a compaction that rewrites it) keeps its ref in the same commit, flagged SIFT_TIER_DELETE_PENDING with expires_at set to
- * when the object may be deleted: grace_us after the commit, so that every standby has replayed the drop (a standby that still reads the part before that finds the object). The ref leaves the
- * directory in the commit that follows the deletion.
- */
-static inline SiftTierPartRef
-sift_tier_ref_expire(const SiftTierPartRef *ref, TimestampTz now, int64 grace_us)
-{
-	SiftTierPartRef out = *ref;
-
-	out.flags |= SIFT_TIER_DELETE_PENDING;
-	out.expires_at = now + grace_us;
-	return out;
-}
-
-#define SIFT_TIER_DELETE_GRACE_US	(INT64CONST(3600) * 1000000)
-
 /* How long the object of a part that left the relation stays in the store, and with it every object a rewrite of the relation left: a standby that replays the change, or a recovery, may read it */
 extern int64 sift_tier_grace_us(void);
-
-/* The most refs a chain holds: the metapage counts them in a uint32 and the manifest bounds the parts of a relation far below it */
-#define SIFT_TIER_MAX_REFS		UINT32_C(16777216)
 
 /* The refs in ascending part_gen without duplicates, every flag known and every byte_len and header_len set: NULL, else the first fault */
 #endif							/* SIFT_TIER_H */

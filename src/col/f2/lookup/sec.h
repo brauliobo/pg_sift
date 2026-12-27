@@ -6,12 +6,6 @@
 #include "col/f2/preagg/v2.h"
 #include "core/f2/meta.h"
 
-#define SIFT_DERIVED_MAGIC UINT32_C(0x54534c44)
-#define SIFT_DERIVED_VERSION 1
-#define SIFT_DERIVED_LIST_BYPASS_ONLY UINT16_C(1)
-#define SIFT_DERIVED_LIST_REFS UINT16_C(2)
-#define SIFT_DERIVED_LIST_DEPS UINT16_C(4)
-
 /*
  * DLST v1: offsets are relative to this header. The optional predicate is SQL
  * text without a terminator. A dictionary is a uint32 string count followed
@@ -92,19 +86,10 @@ typedef struct SiftDerivedListPart
 } SiftDerivedListPart;
 
 extern SiftDerivedListPart *sift_derived_list_open_query(Relation rel, const SiftPart *part);
-extern SiftDerivedListPart *sift_derived_list_open_plan(Relation rel, const SiftPart *part);
 extern void sift_derived_list_load_deps(SiftDerivedListPart *dlp);
 extern void sift_derived_list_close(SiftDerivedListPart *dlp);
 
-/* The link flags of a record whose payload is this section (NULL: none) */
-static inline uint32
-sift_derived_list_link_flags(const void *section)
-{
-	return section != NULL && (((const SiftDerivedListHdr *) section)->flags & SIFT_DERIVED_LIST_REFS) ? SIFT_DERIVED_LOOKUP_REFS : 0;
-}
-
 struct SiftDerivedListCache;
-extern bool sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, struct SiftDerivedListCache *cache, bool *route_changed);
 extern bool sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap);
 
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);
@@ -119,7 +104,5 @@ sift_derived_list_release(SiftDerivedListPart **slot)
 	sift_derived_list_close(*slot);
 	*slot = NULL;
 }
-extern const SiftPartDict *sift_derived_list_dict(const SiftDerivedListPart *dlp, int out_idx);
-extern const char *sift_derived_list_decode(const void *section, uint64 len, int ncols, SiftDerivedListHdr *h, SiftPartDict *dict);
 
 #endif

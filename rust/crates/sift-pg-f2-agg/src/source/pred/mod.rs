@@ -1,4 +1,4 @@
-//! C-ABI FFI cutover for `src/col/f2/pred/pred.c` (`col/f2/pred/pred.h`):
+//! C-ABI FFI cutover for `src/col/f2/pred/pred.c` (`col/f2/pred/ffi.h`):
 //! stored-value predicate evaluation (`sift_f2_pred_row`, `sift_f2_pred_refuse`,
 //! `sift_f2_pred_int_refuse`, `sift_f2_in_{i64,f8,str}`, `sift_f2_str_pred*`,
 //! `sift_f2_undecided`, `sift_f2_net_lane_preds`, etc.).
@@ -33,7 +33,7 @@ use sift_pg_core::shred::{
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 
-// Verdict (`src/col/f2/pred/pred.h`)
+// Verdict (`src/col/f2/pred/ffi.h`)
 
 pub use sift_pg_f2_storage::consts::V_NO;
 

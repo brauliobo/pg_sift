@@ -46,7 +46,7 @@ use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 
-// DistSrc (`src/col/f2/agg/preagg_dist.h`)
+// DistSrc
 pub use crate::consts::{DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST};
 
 use crate::consts::{SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_STAR_MAX_DIMS};

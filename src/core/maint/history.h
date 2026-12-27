@@ -5,9 +5,6 @@
 
 #define SIFT_MAINT_HISTORY_SLOTS 256
 
-#define SIFT_MHIST_MANUAL		(1U << 0)
-#define SIFT_MHIST_HAS_BLOCKS	(1U << 1)
-
 typedef struct SiftMaintHistoryEntry
 {
 	uint64		seq;

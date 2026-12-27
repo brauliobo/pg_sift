@@ -7,7 +7,7 @@ use core::slice;
 
 use sift_shred::dec::ShredDec;
 
-/// C-ABI mirror of `SiftShredDec` in `src/col/shred/int.h`.
+/// C-ABI mirror of `SiftShredDec` in `src/col/shred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftShredDec {

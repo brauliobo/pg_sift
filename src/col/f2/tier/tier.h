@@ -92,39 +92,6 @@ typedef struct SiftTierSrc
 	void	   *arg;
 } SiftTierSrc;
 
-/* What the host gives for one part: its header page image, its stream by offset and the ranges its columns have in the stream (ascending off) */
-typedef struct SiftTierPartSrc
-{
-	uint64		part_gen;
-	uint32		part_id;
-	const void *image;
-	uint32		image_len;
-	uint64		stream_len;
-	void		(*read_stream) (void *arg, uint64 off, uint64 n, void *dst);
-	void	   *arg;
-	const SiftRemoteRange *ranges;
-	uint32		nranges;
-} SiftTierPartSrc;
-
-/* The object of a part as bytes: a SiftTierSrc over the header, the image, the stream (through the callback) and the footer */
-typedef struct SiftTierObj
-{
-	SiftRemotePartHeader hdr;
-	const SiftTierPartSrc *part;
-	uint8	   *tail;			/* v1: range table and footer; v2: index blocks + metadata root + trailer */
-	uint64		tail_len;
-	SiftTierSrc src;
-	bool		is_v2;
-	bool		tail_ready;		/* true once range CRCs and tail bytes have been finalized */
-	SiftRemoteRange *work_ranges;
-	uint64		stream_hashed;
-	uint32		range_cursor;
-	uint64		root_off;
-	uint32		root_len;
-	uint32		root_crc32c;
-	uint64		root_digest;
-} SiftTierObj;
-
 /* The object name relative to the policy location: one directory per relation (scope_id), one object per part generation of one relfilenumber, which TRUNCATE, REINDEX and VACUUM FULL change */
 extern int	sift_tier_ref_key(char *out, size_t cap, uint64 scope_id, const SiftTierPartRef *ref);
 
@@ -192,14 +159,6 @@ struct SiftTierBackend
 	const SiftTierBackendOps *ops;
 	bool		is_local;		/* a directory of this host: an upload is read back whole to verify it, where a remote store checks the digest of the PUT itself */
 };
-
-typedef struct SiftTierOpen
-{
-	const char *uri;			/* file:///abs/dir, s3://bucket/prefix or r2://bucket/prefix: no user, password or query */
-	const char *endpoint;		/* http(s)://host[:port] of an S3 compatible store; required by r2:// */
-	const char *(*getenv_fn) (const char *name);	/* credentials and region; NULL: getenv */
-	const char *curl_soname;	/* NULL: the libcurl of the platform */
-} SiftTierOpen;
 
 /* ---- the bounded local cache (f2_tier_cache.c) ---- */
 
@@ -309,26 +268,5 @@ extern SiftTierStatus sift_tier_remote_read(const SiftTierVia *via, SiftTierRemo
 struct SiftByteRange;
 extern SiftTierStatus sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r,
 												  const struct SiftByteRange *reqs, int nreqs, char *dst, SiftTierErr *err);
-
-/* When the sweep may delete: clock, WAL position, standby grace, replication slot floor, physical standby replay floor, and active local readers */
-typedef struct SiftTierSweepGate
-{
-	int64		now_s;
-	int64		grace_s;
-	uint64		lsn;
-	uint64		slots_lsn;
-	uint64		replay_lsn;		/* sift_standby_replay_floor(): PG_UINT64_MAX when no standby is connected */
-	bool		readers_active; /* true when a local reader/snapshot may still read retired parts */
-} SiftTierSweepGate;
-
-typedef struct SiftTierSweepTally
-{
-	int			deleted;		/* objects (and the temporary files of a store that is a directory) that were deleted */
-	int			marked;			/* objects no commit names that got their mark now */
-	int			waiting;		/* objects with a mark whose grace is not over */
-	bool		busy;
-} SiftTierSweepTally;
-
-extern SiftTierStatus sift_tier_mark_exists(SiftTierBackend *be, uint64 scope, const char *key, SiftTierListing *probe, SiftTierErr *err);
 
 #endif

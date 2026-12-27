@@ -16,7 +16,7 @@ pub struct SiftGranuleDict {
     pub gcx_gen: u64,
 }
 
-/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/fast.h`, 48 bytes).
+/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftKeyDict {
@@ -148,7 +148,7 @@ pub struct CSiftCatalog {
     pub json_build_object_func: u32,
 }
 
-/// C-ABI mirror of `SiftMaintOptions` (`src/core/maint/options.h`, 16 bytes).
+/// C-ABI mirror of `SiftMaintOptions` (`src/core/maint/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftMaintOptions {
@@ -176,7 +176,7 @@ pub struct SiftColDef {
     pub name: *const c_char,
 }
 
-/// C-ABI mirror of `SiftAggKey` (`src/agg/unique_key.h`).
+/// C-ABI mirror of `SiftAggKey` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggKey {

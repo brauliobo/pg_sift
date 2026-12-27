@@ -2,12 +2,10 @@
 #define SIFT_PREAGG_CD_STAMP_H
 
 #include "col/f2/compact/lineage.h"
-#include "col/f2/part/granule_state.h"
+#include "col/f2/part/ffi.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/col_delta/col_delta.h"
-
-#define SIFT_PREAGG_CD_MAGIC UINT32_C(0x50434431)
 
 typedef struct SiftPreaggCdDigest
 {
@@ -35,44 +33,13 @@ sift_preagg_inputs_att_bloom(const Bitmapset *inputs, const SiftF2Store *store)
 	return bloom;
 }
 
-extern SiftPreaggCdDigest *sift_preagg_cd_begin(const SiftColDeltaPartMap *cd_map, uint32 ng);
 extern SiftPreaggCdDigest sift_preagg_cd_granule_digest(const SiftColDeltaGranMap *gm, uint64 att_bloom,
 														const Bitmapset *inputs, const SiftF2Store *store);
 extern SiftGranuleStateSec *sift_preagg_cd_read(Relation index, const SiftDerivedRecord *record, const SiftPart *part);
-extern SiftPreaggCdDigest sift_preagg_cd_slot(const SiftGranuleStateSec *sec, uint32 slot);
-extern void *sift_preagg_cd_serialize(const SiftPreaggCdDigest *digests, const struct SiftDv *dv, uint64 dv_gen,
-									  bool dv_settled, uint32 start, uint32 ng, bool *has_delta, uint64 *len);
-extern bool sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *s,
-										  uint32 src_gran_base, uint32 start_g, uint32 span,
-										  const SiftGranuleStateSec *folded_gs, uint64 att_bloom,
-										  bool relevant_fold, bool dv_aligned);
-extern SiftColDeltaPartMap *sift_preagg_cd_load_part(Relation base, const SiftPlanSnapshot *plan, uint32 part_id,
-													 uint64 part_gen, uint32 ngranules, uint64 att_bloom);
 extern SiftColDeltaPartMap *sift_preagg_cd_prior_granule(Relation base, const SiftPartitionEntry *entry,
 														 const SiftPartTailView *tail, uint64 version,
 														 uint64 part_gen, uint32 ngranules, uint32 g, Snapshot snap,
 														 uint64 att_bloom, const Bitmapset *inputs,
 														 const SiftF2Store *store, SiftPreaggCdDigest applied);
-extern bool sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const SiftColDeltaGranMap *gm,
-										const bool *want, uint32 nrows);
-extern bool sift_preagg_cd_record_current(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
-										  const SiftDerivedRecord *record, const SiftColDeltaPartMap *cd_map,
-										  uint32 start, uint32 ng);
-extern bool sift_preagg_cd_source_current(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
-										  const SiftPlanSnapshot *plan, const SiftDerivedLedger *ledger,
-										  const SiftDerivedSourcePart *source);
-extern uint32 sift_preagg_cd_dirty_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
-											const SiftPlanSnapshot *plan, const SiftDerivedLedger *ledger,
-											const SiftDerivedSourcePart *source, uint64 *dirty_bits);
-extern const struct SiftDv *sift_preagg_cd_part_dv(Relation index, const SiftDerivedRecord *old,
-												   const SiftGranuleDesc *dir, uint32 ng);
-extern bool sift_preagg_dicts_match(Relation index, const SiftDerivedRecord *old, const SiftPart *part,
-									const SiftPreaggIndexSpec *spec, const Bitmapset *local,
-									const SiftDictEnc *const *dicts);
-extern bool sift_preagg_image_deletes_preserved(Relation index, const SiftDerivedRecord *old_rec, const SiftPart *part,
-												const struct SiftDv *old, uint32 base_g, const struct SiftDv *dv,
-												const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
-												const SiftColDeltaPartMap *cd_map, const Bitmapset *local_dicts,
-												const Bitmapset *pred_attrs, uint32 start, uint32 stop);
 
 #endif

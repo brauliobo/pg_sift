@@ -6,9 +6,7 @@
 #include "col/f2/tail_plan.h"
 #include "core/f2/manifest/manifest.h"
 
-#define SIFT_TAIL_MOVE_HOLDERS	32
 #define SIFT_TAIL_MOVE_BLOCKS	((UINT64_C(64) << 20) / BLCKSZ)
-#define SIFT_TAIL_LIST_PAGES	(SIFT_TAIL_MOVE_BLOCKS / 64)
 
 typedef struct TailItem
 {
@@ -78,19 +76,8 @@ typedef struct Tail
 	int			cap;
 } Tail;
 
-extern bool sift_tail_relist(Relation rel, const SiftPartitionEntry *e, uint64 version);
-extern bool sift_tail_rehome_manifest(Relation rel, BlockNumber lo, const Tail *t);
 extern BlockNumber sift_tail_slab_run_start(Relation rel, BlockNumber high_water);
-#define HEADER_ONLY		MaxBlockNumber	/* a cut that no piece of a stream reaches: the move gives the part a new header and extent list and nothing else */
 
-typedef enum PiecesMove
-{
-	PIECES_MOVED,
-	PIECES_NO_ROOM,				/* the free space below the cut is not in extents that take the pieces */
-	PIECES_SKIPPED				/* the part is busy, gone or not one to move */
-} PiecesMove;
-
-extern bool sift_f2_tail_rehome_run(Relation rel, bool *lock_skipped);
 extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key, TailResume *resume);
 
 #endif

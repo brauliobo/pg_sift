@@ -4,16 +4,11 @@
 #ifndef SIFT_F2_AGG_CARD_INT_H
 #define SIFT_F2_AGG_CARD_INT_H
 
-#include "col/f2/agg/bridge.h"
-#include "col/f2/agg/card_mstats.h"
+#include "col/f2/agg/ffi.h"
 #include "col/f2/f2.h"
 #include "col/f2/store/store.h"
 
 #define SIFT_AGG_CARD_PARTS	16
-#define CARD_SHM_SLOTS		16
-#define CARD_SHM_MAX_COLS	64
-#define CARD_SHM_MAX_ZCOLS	16
-#define CARD_SHM_MAX_PARTS	128
 
 typedef struct CardShmKey
 {

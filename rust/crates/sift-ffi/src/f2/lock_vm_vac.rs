@@ -31,7 +31,7 @@ const _: () = assert!(offset_of!(CSiftPartDesc, nbytes) == 72);
 const _: () = assert!(offset_of!(CSiftPartDesc, key_lo) == 80);
 const _: () = assert!(offset_of!(CSiftPartDesc, key_hi) == 120);
 
-/// C-ABI `SiftVacHeld` matching `src/table/f2/vac_order.h` (16 bytes).
+/// C-ABI `SiftVacHeld` matching `src/table/f2/ffi.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftVacHeld {
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_vac_order_chunks(
 // 2. Visibility Map Planning, Orphan Sweep & Bitmap (`vm/pg.c`, `vm/orphan.c`)
 // ============================================================================
 
-/// C-ABI `Span` matching `src/table/f2/vm/int.h` (32 bytes).
+/// C-ABI `Span` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSpan {
@@ -146,7 +146,7 @@ pub struct CSpan {
 
 const _: () = assert!(size_of::<CSpan>() == 32);
 
-/// C-ABI `Spans` matching `src/table/f2/vm/int.h` (16 bytes).
+/// C-ABI `Spans` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSpans {
@@ -169,7 +169,7 @@ unsafe fn span_ranges(v: *const CSpan, n: c_int) -> Vec<(u64, u64)> {
         .collect()
 }
 
-/// C-ABI `VmPartial` matching `src/table/f2/vm/int.h` (12 bytes).
+/// C-ABI `VmPartial` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVmPartial {
@@ -192,7 +192,7 @@ pub struct CSiftVmClearRange {
 
 const _: () = assert!(size_of::<CSiftVmClearRange>() == 8);
 
-/// C-ABI `VmOrphanSweep` matching `src/table/f2/vm/int.h` (40 bytes).
+/// C-ABI `VmOrphanSweep` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVmOrphanSweep {

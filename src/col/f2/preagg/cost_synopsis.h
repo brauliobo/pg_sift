@@ -23,7 +23,6 @@
 
 #define SIFT_PSYN_HAS_CUBE_STATS		(UINT32_C(1) << 0)
 #define SIFT_PSYN_HAS_FAMILY_META		(UINT32_C(1) << 1)
-#define SIFT_PSYN_IS_GLOBAL				(UINT32_C(1) << 2)
 
 typedef struct SiftPreaggCostSynopsisHdr
 {
@@ -92,20 +91,6 @@ static inline bool
 sift_f24_cost_synopsis_write_allowed(void)
 {
 	return sift_f24_ext_write_allowed();
-}
-
-static inline bool
-sift_preagg_cost_synopsis_may_carry(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous)
-{
-	if (previous == NULL || ledger->n <= 64 || previous->header.total_derived_bytes == 0 ||
-		previous->header.base_relnumber != ledger->header.base_relnumber ||
-		previous->header.spec_hash != ledger->header.spec_hash)
-		return false;
-	const uint64 prev_b = previous->header.total_derived_bytes;
-	const uint64 cur_b = ledger->header.total_derived_bytes;
-	const uint64 diff_b = cur_b >= prev_b ? cur_b - prev_b : prev_b - cur_b;
-
-	return diff_b * 10 <= prev_b;
 }
 
 extern const SiftPreaggPart *sift_preagg_summary_open(Relation rel, const SiftPart *part);

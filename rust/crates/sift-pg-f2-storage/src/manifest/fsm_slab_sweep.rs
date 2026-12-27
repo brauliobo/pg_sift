@@ -533,7 +533,7 @@ pub unsafe fn sift_rs_fsm_alloc_touch_subxact(
     }
 }
 
-/// Direct C-ABI export replacing `sift_fsm_chain_memo_forget` (`core/f2/fsm/int.h`).
+/// Direct C-ABI export replacing `sift_fsm_chain_memo_forget` (`core/f2/fsm/ffi.h`).
 ///
 /// # Safety
 /// `loc` must be null or point to a valid `CRsRelLocator`.

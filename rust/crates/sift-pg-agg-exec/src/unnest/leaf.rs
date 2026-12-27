@@ -82,7 +82,7 @@ pub struct CSiftAggWinx {
     pub res_typid: *mut u32,
 }
 
-/// C-ABI mirror of `SiftAggWindowSpec` (`src/agg/win/window.h`).
+/// C-ABI mirror of `SiftAggWindowSpec` (`src/agg/win/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggWindowSpec {
@@ -608,7 +608,7 @@ pub unsafe fn sift_agg_unnest_cardinality(
 
 /* ---- 2. Direct exports for late.c, month_shift.c, elem_quals.c, cells_two_dead.c ---- */
 
-/// Direct C-ABI export of `sift_agg_late_col` (`src/agg/unnest/late.h`).
+/// Direct C-ABI export of `sift_agg_late_col` (`src/agg/unnest/ffi.h`).
 ///
 /// # Safety
 /// `x` must point to a valid `SiftAggExt`.
@@ -620,7 +620,7 @@ pub unsafe fn sift_agg_late_col(x: *const CSiftAggExt, src: u32, slot: c_int) ->
     unsafe { sift_agg_elem_late(ptr::addr_of!((*x).elem), slot) }
 }
 
-/// Direct C-ABI export of `sift_agg_late_key` (`src/agg/unnest/late.h`).
+/// Direct C-ABI export of `sift_agg_late_key` (`src/agg/unnest/ffi.h`).
 ///
 /// # Safety
 /// `x` and `d` must be valid pointers with `k` in bounds.
@@ -763,7 +763,7 @@ pub unsafe fn sift_agg_two_dim_deferred(spec: *const CSiftAggSpec, nsources: c_i
 
 /* ---- 3. Direct exports for win/runner.c and win/window.c ---- */
 
-/// Direct C-ABI export of `sift_agg_window_partsort` (`src/agg/win/window.h`).
+/// Direct C-ABI export of `sift_agg_window_partsort` (`src/agg/win/ffi.h`).
 ///
 /// # Safety
 /// `spec` and `in_spec` must be valid pointers.

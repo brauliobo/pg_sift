@@ -18,10 +18,6 @@
 #include "core/tidbridge.h"
 #include "agg/hybrid/sel.h"
 
-#define SIFT_HYB_WIN	0.9			/* a direction must cost this fraction of the standard plan */
-#define SIFT_HYB_HEAP_ROW	0.135	/* the heap row of a hit fetched from a warm cache, on the scale of agg/hybrid/hybrid.c: 450 ns */
-#define SIFT_HYB_TABLE_ROW	0.2		/* the row of a sift_table read by its TID and decoded from its store: 650 ns */
-
 typedef enum SiftHybridDir
 {
 	SIFT_HYB_NONE = 0,					/* the standard plan wins */
@@ -170,9 +166,6 @@ typedef struct SiftHybridRun
 extern SiftHybridRun *sift_hybrid_begin(MemoryContext parent, SiftHybridDir dir, const SiftHybridStore *store, Size budget_bytes,
 										SiftHybridHeapCheck heap_check, void *check_arg);
 extern void sift_hybrid_end(SiftHybridRun *run);
-/* B: limit rows are wanted (a chunk of the hits of 4 times as many rows, which grows while the rows fall short), batch_check judges the heap for a whole batch */
-extern void sift_hybrid_set_limit(SiftHybridRun *run, int64 limit);
-extern void sift_hybrid_set_batch_check(SiftHybridRun *run, SiftHybridBatchCheck check);
 
 /*
  * A: runs the structured scan and finalizes the bridge, which the ranked search takes (sift_plan_set_tidbridge); want_rowloc keeps the locators of the rows;

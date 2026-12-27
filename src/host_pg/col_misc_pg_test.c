@@ -11,13 +11,12 @@ typedef int sift_col_misc_pg_test_empty_tu;
 #include "col/f1/seg/int.h"
 #include "col/f1/wbuf/int.h"
 #include "core/f1/store/test_int.h"
-#include "core/subxact.h"
+#include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "storage/lock.h"
-#include "table/f1/reader.h"
+#include "table/f1/ffi.h"
 #include "utils/ruleutils.h"
 #include "utils/uuid.h"
-#undef SIFT_DV_BITMAP
 #include "core/f1/tomb/dv.h"
 
 #define KEY_SHARED UINT64CONST(0x5352504152)

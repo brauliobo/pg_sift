@@ -324,7 +324,7 @@ unsafe fn compile_two_path(
     unsafe { build_two_path(t, output_rel, having, groups, eb) }
 }
 
-/// Direct C-ABI export of `sift_agg_two_upper_paths` (`src/agg/two/two.h`).
+/// Direct C-ABI export of `sift_agg_two_upper_paths` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// All PostgreSQL planner pointers must be valid.

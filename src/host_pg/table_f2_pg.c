@@ -25,12 +25,9 @@
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/col_delta/dir_cov.h"
-#include "table/f2/cost_hook.h"
-#include "table/f2/lock/2pc.h"
+#include "table/f2/ffi.h"
+#include "table/f2/lock/ffi.h"
 #include "table/f2/lock/int.h"
-#include "table/f2/lock/mxid.h"
-#include "table/f2/scan_prune.h"
-#include "table/f2/slot.h"
 #include "table/f2/vm/vm.h"
 
 #define F2_LEAF(ret, name, params) extern ret name params; ret name params

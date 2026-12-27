@@ -61,21 +61,11 @@ sift_cdict_intern(SiftCDict *d, const char *s, uint32 len)
 }
 /* The code, or -1 */
 extern int64 sift_cdict_find(SiftCDict *d, const char *s, uint32 len);
-/* Whether a string passes a LT, LE, GT, GE (byte order) or PREFIX predicate on the string c */
-extern bool sift_cstr_matches(SiftColOp op, const char *s, uint32 len, const SiftColValue *c);
 /* Sets in lut the bit of every code whose string satisfies op (LT, LE, GT, GE in byte order, PREFIX) against c; returns how many */
 /* c: the nvals constants of the predicate (more than one only for ICONTAINS) */
 extern uint32 sift_cdict_match(SiftCDict *d, SiftColOp op, const SiftColValue *c, int nvals, uint64 *lut);
-extern void sift_cstrs_contains(uint64 *out, const char *bytes, const uint32 *off, uint32 n, SiftColOp op, const SiftColValue *c, int nvals);
 /* Bytewise order of strings */
 extern int	sift_cstr_cmp(const char *a, uint32 alen, const char *b, uint32 blen);
-/* The strings of a dictionary in byte order, by position: a search of them is the same whether they are in memory or in the stream */
-typedef struct SiftCSorted
-{
-	uint32		n;
-	const char *(*str) (const void *ctx, uint32 pos, uint32 *len);
-	const void *ctx;
-} SiftCSorted;
 
 /* The bytes and length of a code < d->n */
 extern const char *sift_cdict_str(const SiftCDict *d, uint32 code, uint32 *len);
@@ -108,12 +98,6 @@ typedef struct SiftCTest
 	const struct SiftCStrSet *strset;	/* STRS: the constants of an IN or NOT IN list longer than SIFT_CSTRSET_MIN, sorted */
 } SiftCTest;
 
-/*
- * The one matcher of an IN list over strings or bytes: the constants sorted once, a binary search for each value (a comparison with each constant up to
- * SIFT_CSTRSET_MIN). The chunks of strings and the records of a write buffer (sift_cwbuf_lookup) use it; for the keys of the integer leaves the same
- * sorted set is the SIFT_CT_SET of sift_ctest_make, probed with sift_ctest_key.
- */
-#define SIFT_CSTRSET_MIN	8
 typedef struct SiftCStrSet SiftCStrSet;
 
 /* dict: the segment's dictionary of the leaf (STR; may be NULL for the other stores). Allocates the LUT in CurrentMemoryContext. */

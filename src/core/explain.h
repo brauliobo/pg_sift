@@ -19,28 +19,6 @@
 #include "utils/relcache.h"
 #include "core/compat.h"
 
-#define SIFT_XI_KEEP	1		/* text shows the counter at zero too */
-#define SIFT_XI_SUB		2		/* text puts it in parentheses after the previous item (a part of it) */
-
-typedef struct SiftExplainLine
-{
-	ExplainState *es;
-	const char *label;
-	StringInfoData buf;
-	bool		open;			/* a parenthesis of sub items is open */
-} SiftExplainLine;
-
-extern void sift_explain_begin(SiftExplainLine *ln, ExplainState *es, const char *label);
-
-/* A counter: field prop (with unit, if any) in the structured formats, "v unit words" in text */
-extern void sift_explain_int(SiftExplainLine *ln, const char *prop, const char *unit, const char *words, int64 v, int flags);
-
-/* A percentage with one decimal */
-extern void sift_explain_pct(SiftExplainLine *ln, const char *prop, const char *words, double pct, int flags);
-
-/* Emits the text line; the other formats printed their fields at each call */
-extern void sift_explain_end(SiftExplainLine *ln);
-
 /*
  * EXPLAIN (SIFT) (PostgreSQL 18 and later; sift.explain_refusals is the way on 17): after the plan it says for each candidate path that was not used
  * why (the slug and sentence of sift.explain_why), and the node of a scan of a sift or sift_col index says what the index holds. Nothing changes
@@ -59,13 +37,10 @@ extern void sift_bm25_stats(Relation index, SiftIndexStats *st);
 extern void sift_col_stats(Relation index, SiftIndexStats *st);
 extern void sift_f2_index_stats(Relation index, SiftIndexStats *st);
 
-extern void sift_explain_init(void);
 #if PG_VERSION_NUM >= 180000
-extern void sift_explain_index(ExplainState *es, Oid indexoid);
 /* The statement is explained with EXPLAIN (SIFT): the lines of what the scans did that only it prints */
 extern bool sift_explain_wanted(ExplainState *es);
 #else
-#define sift_explain_index(es, indexoid) ((void) 0)
 #define sift_explain_wanted(es) false
 #endif
 

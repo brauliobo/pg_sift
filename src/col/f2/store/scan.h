@@ -80,7 +80,7 @@ typedef struct SiftStoreScanOpts
 	bool		deferred_leaves;	/* defer out_want chunk load & decode to SiftF2Batch.load_leaves */
 	bool		emit_maybe;		/* the sink takes the rows no predicate could decide on the stored values (SiftF2Batch.maybe) */
 	bool		ext_recheck;	/* SiftAgg keeps vqual in bq: V_MAYBE on SIFT_COLOP_IIN or an exc_pass predicate passes to bq instead of erroring */
-	struct SiftPinWin *pinwin;	/* a sift_table scan: the granules settled for the snapshot go to the window instead of the sink (col/f2/pin_win.h) */
+	struct SiftPinWin *pinwin;	/* a sift_table scan: the granules settled for the snapshot go to the window instead of the sink (col/f2/ffi.h) */
 	void		(*pinwin_done) (void *sink_arg);	/* after the last granule, with the scan still open: the owner of the window runs it and the scan replays what the threads left */
 	SiftF2GranSink gran_sink;	/* a sift_table: offered each granule before it is loaded, as sift_f2_scan_set_gran_sink offers those of an index; NULL: none */
 	void		(*gran_flush) (void *arg);	/* completes offered answers while their part is open */
@@ -119,13 +119,6 @@ extern bool sift_f2_store_part_next(SiftStorePart *p, SiftF2Batch *b);
 
 extern void sift_f2_store_scan_close(SiftStoreScan *s);
 
-/*
- * A parallel scan of a sift_table, as the one of a sift_col index (col/f2/sink/sink.h): the leader lists the units of the scan (the granules of a part the key ranges and the zone maps leave, each with
- * the descriptor of its part). The shared view begins with the count of staged deletes and their TIDs, followed by the captured column delta directories;
- * every participant reads runs of granules [first, first + n) of a unit with the table's own versions, and hands the rows each predicate accepted exactly to the sink (closing the scan gives back the part it holds open). A transaction's rows not
- * written yet are written by the listing, so the units hold them.
- */
-extern void sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out);
 extern void sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *view);
 extern void sift_f2_store_scan_morsel(SiftStoreScan *s, const SiftParPartRef *ref, uint32 first, uint32 n, SiftF2Sink sink, void *arg);
 
@@ -153,17 +146,5 @@ typedef struct SiftStoreQuals
 
 /* quals: comparisons, IN lists and null tests of INDEX_VAR attributes (the attributes of the table) against constants or parameters, as agg/plan/plan.c keeps them; allocated in cx */
 extern void sift_f2_store_compile_quals(Relation rel, const SiftF2Store *store, const List *quals, List *jsonqual, MemoryContext cx, SiftStoreQuals *out);
-
-/*
- * What decides, from the descriptors and the predicates alone, whether a partition or a part can hold a row the scan wants, on the time columns: window is the closed range the predicates leave a
- * time column (use false: none); dirty: the column deltas of the partition patched that time column, so the bounds of its parts do not hold for it and nothing is pruned by them. The key_order columns
- * are never patched by a column delta (they are protected), so the marks and the key ranges prune whatever the deltas are.
- */
-typedef struct SiftStoreTimeWindow
-{
-	bool		use;
-	int64		lo;
-	int64		hi;
-} SiftStoreTimeWindow;
 
 #endif							/* SIFT_F2_STORE_SCAN_H */

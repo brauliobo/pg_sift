@@ -37,13 +37,10 @@
 
 #include "core/popcount.h"
 
-#define SIFT_GROUP_SHIFT 8
 #define SIFT_GROUP_PAGES 256
 #define SIFT_MAX_OFF     512
-#define SIFT_LIST_OB_MAX 9    /* bits of an offset in a LIST blob: log2(SIFT_MAX_OFF) */
 #define SIFT_MAX_W       64
 #define SIFT_LIST_BLOCK  256
-#define SIFT_LIST_SLICE  16
 
 /* an Elias-Fano block of a LIST blob: keys x0 + [0, u), cnt postings with l low bits each */
 typedef struct { uint64_t x0, u; uint32_t cnt, l; const uint8_t *lows, *highs, *end; } ef_blk;
@@ -53,9 +50,6 @@ typedef struct { uint64_t x0, u; uint32_t cnt, l; const uint8_t *lows, *highs, *
 
 typedef uint64_t sift_tid;
 #define SIFT_TID(blk, off) ((uint64_t)(blk) << 16 | (off))
-#define SIFT_BLK(t)        ((uint32_t)((t) >> 16))
-#define SIFT_OFF(t)        ((uint32_t)((t) & 0xffff))
-#define SIFT_GID(t)        ((uint32_t)((t) >> (16 + SIFT_GROUP_SHIFT)))
 
 enum { SIFT_LIST = 1, SIFT_GROUPED = 2 };
 enum { SIFT_F_TF = 1, SIFT_F_POFF64 = 2 };
@@ -137,9 +131,6 @@ size_t sift_encode_bound(uint32_t n);
  * out == NULL returns the exact size.
  */
 size_t sift_encode(const sift_tid *tids, const uint8_t *tf, const uint8_t *ub, uint32_t n, const sift_enc_opts *o, uint8_t *out);
-/* A LIST blob without tf written a block at a time: the head for n tids whose largest offset is maxoff, then each SIFT_LIST_BLOCK tids
- * (the last block may be short); out == NULL returns the size */
-typedef struct sift_list_enc { uint32_t ob; uint64_t prev; } sift_list_enc;
 uint32_t sift_blob_n(const uint8_t *blob);
 /* NULL when every length, count and offset the cursors follow lies inside blob[0, len); else what is wrong */
 const char *sift_blob_check(const uint8_t *blob, size_t len);

@@ -33,7 +33,6 @@ use super::postw_driver::{
 /// C-ABI mirror of `SiftScoreRef` in `src/bm25/posting/posting.h`.
 pub use crate::seg_abi::CSiftScoreRef;
 
-/// C-ABI mirror of `struct SiftPostingWriter` in `src/bm25/bridge/postw_int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPostingWriter {

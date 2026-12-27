@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 `sift_table` planner cost formulas (`src/table/f1/cost.h`),
+//! C-ABI FFI exports for Format 1 `sift_table` planner cost formulas (`src/table/f1/ffi.h`),
 //! replacing the arithmetic core of `src/table/f1/cost.c`.
 
 use crate::consts::MAX_HEAP_TUPLES_PER_PAGE;

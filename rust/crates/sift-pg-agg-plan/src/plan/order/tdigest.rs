@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI bridge for `src/agg/osa/tdigest.h`, backed by
+//! Thin C-ABI FFI bridge for `src/agg/osa/ffi.h`, backed by
 //! `sift_agg_group::osa::tdigest::TDigest` and `#![forbid(unsafe_code)]`
 //! `sift_cost::tdigest_codec`.
 
@@ -19,7 +19,7 @@ use crate::c_host::sift_host_free;
 use crate::plan::common::host_regrow_in;
 use crate::plan::common::{c_slice, c_slice_mut};
 
-/// C-ABI mirror of `SiftTDigest` (`src/agg/osa/tdigest.h`).
+/// C-ABI mirror of `SiftTDigest` (`src/agg/osa/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftTDigest {

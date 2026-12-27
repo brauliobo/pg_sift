@@ -61,50 +61,12 @@
 #include "core/limits.h"
 #include "core/par/sbuf.h"
 
-#define SIFT_CGORD_MAGIC	0x44474F43		/* "COGD" */
-#define SIFT_CGORD_VERSION	1
-#define SIFT_CGORD_VERSION_GROUP	2
-#define SIFT_CGORD_VERSION_TEXT	3
-#define SIFT_CGORD_VERSION_COMPACT	4
-#define SIFT_CGORD_VERSION_TEXTPERM	5
-#define SIFT_CGORD_VERSION_GROUPQ	6		/* a grouped block (version 2) some of whose chunks are compact (column format minor 41) */
-#define SIFT_CGORD_COMPACT	2		/* SiftCGOrdDir.pad bit 1: the chunk keeps the bucket of every key (col/f1/gquant.h) */
-#define SIFT_CGORD_TIES	4		/* SiftCGOrdDir.pad bit 2, with SIFT_CGORD_COMPACT: the chunk has a run of SIFT_CGORD_TIE_RUN equal keys or more, which the buckets do not tell apart */
-#define SIFT_CGORD_TIE_RUN	8
-#define SIFT_CGORD_SEEK	8		/* SiftCGOrdDir.pad bit 3 (column format minor SIFT_COL_FORMAT_SEEKORD): the chunk is a seekable one, see "Seekable chunk" above; bits 8..11 are the bits of the offset in the address code */
-#define SIFT_CGORD_POS	16		/* SiftCGOrdDir.pad bit 4 (column format minor SIFT_COL_FORMAT_SEEKORD), a chunk of a block grouped beside a complete plain block of the leaf: see "Positional chunk" above */
-#define SIFT_CGORD_POS_MAX_GAP	1024	/* the mean distance between the positions of a group in a chunk the writer keeps positional (twice the entries of a chunk of the plain order) */
-#define SIFT_CGORD_POS_FIRST	4		/* the entries of the first window a scan reads of a positional chunk: each costs a read of the plain order */
-#define SIFT_CGORD_POS_MAX_PCT	75	/* the writer keeps the positional form of a chunk where it takes at most this many percent of the bytes of the other forms */
 #define SIFT_CGORD_SUB	32		/* the entries of a sub-block of a seekable chunk: its first key is a fence */
 #define SIFT_CGORD_SUBS	(SIFT_CGORD_ROWS_FINE / SIFT_CGORD_SUB)
-#define SIFT_CGORD_SEEK_MAX_PCT	115	/* the limit gord_seek_pct: the writer keeps the seekable form of a chunk where it takes at most this many percent of the bytes of the plain one */
-#define SIFT_CGORD_RUNS_SHIFT	16		/* SiftCGOrdDir.pad bits 16..23, in a compact chunk of a grouped block: the groups after the first that start in the chunk */
-/* what follows the addresses of such a chunk: n positions (u16, padded to 8) and n exact keys, the first key of each of those groups in it */
-#define SIFT_CGORD_L_WHOLE	0		/* the layouts of sift_cgord_build */
-#define SIFT_CGORD_L_COMPACT	1		/* every chunk of the middle of the order compact */
-#define SIFT_CGORD_L_AUTO	2		/* each chunk of the middle compact where that is at least a fifth smaller than the whole one */
-#define SIFT_CGORD_OL_AUTO	0		/* what the option order_layout asks of a column (SiftCPAgg.glayout) */
-#define SIFT_CGORD_OL_WHOLE	1
-#define SIFT_CGORD_OL_COMPACT	2
-#define SIFT_CGORD_STR_BLK	16
 #define SIFT_CGORD_STR_MAX	256		/* bytes of the buffer for a string of a text block (SIFT_COL_DICT_MAX_ENTRY + 1) */
-#define SIFT_CGORD_GRPENT	24
-#define SIFT_CGORD_GRP_PACKED	(1u << 16)	/* word 7 of a group block: its table of groups is packed (sift_cgord_grp_pack); bits 17..22 are the bits of a group's distance from the first group, 23..28 of its first entry */
-#define SIFT_CGORD_GRP_PACK_MIN	1024		/* the groups from which the table is packed: below it the table is a few pages and is read as it is */
-#define SIFT_CGORD_ENDS_LEAVES	8			/* the date, timestamp and integer columns the build chooses to keep the ends of (the text columns it chooses keep the whole order, at most 2) */
-#define SIFT_CGORD_PAY_BLOCK	65536		/* the bytes of index one avoided cold block of a query is worth (sift_cgord_pay): the one rule of the default formulas */
-#define SIFT_CGORD_ENDS		4096		/* the entries kept at each end of a block of the ends only, and of the NULL rows: a top-N of up to this many rows reads them */
 #define SIFT_CGORD_ROWS		1024		/* the entries of a chunk written below column format minor 30, and the most a chunk holds (the slots of the arrays) */
 #define SIFT_CGORD_ROWS_FINE	512		/* from minor 30: a seek and a cursor decode half of the entries */
-#define SIFT_CGORD_GAPS		1		/* SiftCGOrdDir.pad bit 0: the addresses of the chunk are the first of each run of equal keys and the gaps; bits 8..11 are the bits of the offset in the address code (0: 9, the code of the point directory) */
-#define SIFT_CGORD_HDR		32
-#define SIFT_CGORD_DIRENT	24
-#define SIFT_CGORD_GRP_EAGER	1048576	/* bytes of the group table read whole by the second probe of a segment (43,690 groups): a probe that starts over for each row of an enclosing query searches it in memory, not entry by entry through the buffers */
-#define SIFT_CGORD_DIR_EAGER	262144	/* bytes of a directory a cursor reads whole (about 5.4 million rows in a segment), not entry by entry */
 #define SIFT_GORD_PIN_MAX	16		/* the values of a group a scan reads at once: the elements of an IN list, or the equalities of a conjunction (a scan with more reads the plain order or the units) */
-#define SIFT_CORDER_MAX_ROWS 16384	/* a range of the keys with more rows is read from the units: the addresses of a range are sorted by position before the heap is read (col/f1/scan/scan.c, prune_range_tids) */
-#define SIFT_CORDER_MAX_KEYS 512		/* an IN list of more keys is read from the units: each key seeks a chunk of its own, which past this many costs more than the key columns of the units (col/f1/scan/prune_point.c, scan_prune_set_tids) */
 #define SIFT_CGORD_MEM_ROWS	16384		/* rows of the write buffers a scan sorts for the order of a text key under a locale, at least (sift_col_gorder_open) */
 #define SIFT_CGORD_MEM_MAX	2097152		/* rows the scan sorts in memory for an order, those of the write buffers and of the segments without an order block, past which it reads units: the memory of their order (about 64 bytes a row), not the time of it */
 #define SIFT_CGORD_FREE_MAX	65536		/* ... of which those of the segments without an order block, for a key of numbers or times: a backend makes their order once and keeps it while the segments are the same (160 to 320 instructions a row for the first scan, nothing for the next), and the cheapest read of the units a top-N falls back to is 6.9 M instructions of 1 and of 5 million rows (a top-N by key; an OFFSET, a range and an IN list cost 14 to 48 M), so more rows than this lose to the units in every class; a text key costs about 10 times as much a row (strings of a dictionary compared by the collation) */
@@ -167,16 +129,6 @@ typedef struct SiftCGOrdWant
 	bool		bygroup;		/* the scan has no condition at all: a leaf with no order of its own may be read through the second order of another leaf (gorder_by_group), which lists every row and tests nothing */
 } SiftCGOrdWant;
 
-/* A test of an integer leaf a unit's zone can rule out (sift_col_zone_rows): a value in [lo, hi] and, when nvals > 0, one of vals */
-typedef struct SiftColZoneTest
-{
-	int			col;
-	int64		lo;
-	int64		hi;
-	int			nvals;
-	int64		vals[SIFT_GORD_PIN_MAX];
-} SiftColZoneTest;
-
 /* Where the entries of a source that is an end of a block stop being the segment's (sift_col_gorder_cuts): the values [lo, hi) it offers, and which of the sides is not the segment's own end */
 typedef struct SiftCGOrdCuts
 {
@@ -195,33 +147,6 @@ typedef struct SiftCGOrdGrp
 	uint32		nstart;
 	uint32		ncount;
 } SiftCGOrdGrp;
-
-typedef struct SiftCGOrdDir
-{
-	int64		first;			/* the key of the chunk's first entry (0 for a chunk of NULL rows) */
-	uint32		off;
-	uint32		klen;
-	uint32		alen;
-	uint32		pad;
-} SiftCGOrdDir;
-
-/*
- * Writes to out the block of the entries src gives, in order: nvals rows with a value by (key, address) and then nnull without by address (the addresses are the
- * codes of heap addresses, block << 9 | offset, offsets below 512; the key of the rows without is 0), once. The chunks hold SIFT_CGORD_ROWS_FINE entries (a block of SIFT_CGORD_ROWS is read as well). The block is a multiple of 8 bytes.
- * ends: a segment of more than 2 * SIFT_CGORD_ENDS values keeps the ends only.
- * layout: SIFT_CGORD_L_COMPACT writes a block of version 4 when the segment has more than 8 * SIFT_CGORD_ENDS (32,768) values and dense is set, else the whole order;
- * SIFT_CGORD_L_AUTO the same with a compact chunk only where it is at least a fifth smaller than the whole one (a block with none is the whole order).
- */
-typedef uint32 (*SiftEntSrcReadFn) (SiftEntSrc *r, SiftEnt *out, uint32 m);
-/* The rows of the complete plain block of the leaf, which a grouped block may name its entries by position in (the rows with no group are among them) */
-typedef struct SiftCGOrdPlain
-{
-	const int64 *key;
-	const uint64 *tid;
-	uint32		nvals;
-	const uint64 *ntid;
-	uint32		nnull;
-} SiftCGOrdPlain;
 
 /*
  * The block of a text leaf (version 3): the key of an entry is the rank of its string, which the caller maps its segment codes to (sift_cgord_text_ranks over the order of d under collid
@@ -244,42 +169,6 @@ extern int64 sift_col_gorder_decoded;	/* the entries of order array chunks decod
 extern int64 sift_col_gorder_answered;	/* the ORDER BY .. LIMIT scans the order array answered (sift._test_gorder_answered) */
 extern bool sift_test_col_gorder_noskip;	/* sift.test_col_gorder_noskip: an OFFSET walks the entries it throws away (sift_gord_skip takes none) */
 #endif
-/*
- * Does a segment's order of a leaf have to hold every row, or the ends only? A scan with a bound in the middle of the values (ts >= x ORDER BY ts LIMIT n, a count of
- * a range, an OFFSET past the ends) reads from the units what a complete block hands the heap: the units whose zone holds the bound, whatever the key the units are cut by (a query
- * across the keys reads them all; one scoped by the key would read fewer, but the order cannot know which it will be asked). That is units * (SIFT_CGORD_PAY_UNIT_BLOCKS + the blocks of the leaf's bytes in a unit) cold blocks; a block is worth
- * SIFT_CGORD_PAY_BLOCK bytes of index, so the complete block pays when they exceed its bytes (about log2 of the mean gap of the keys plus log2 of the rows, bits an entry).
- * The zones are the units' (min, max, values) of the leaf; the bounds tried are the middles of SIFT_CGORD_PAY_PROBES units spread over the segment.
- */
-#define SIFT_CGORD_PAY_PROBES	16
-#define SIFT_CGORD_PAY_UNIT_BLOCKS	1		/* the blocks a unit read costs besides its leaf: its directory */
-#define SIFT_CGORD_PAY_UNIT_BITS	0.7		/* the share of the bits of its zone's width that a unit's values code in (random timestamps over 300 days, 9,000 values a unit: 4.5 blocks read of the 6.2 the width says) */
-typedef struct SiftCGOrdZones
-{
-	const int64 *min;
-	const int64 *max;
-	const uint32 *nvals;
-	uint32		nsb;
-	uint64		rows;			/* the rows of the segment, those with no value too */
-} SiftCGOrdZones;
-
-typedef struct SiftCGOrdPay
-{
-	double		units;			/* the units a bound in the middle must read */
-	double		blocks;			/* ... as cold blocks */
-	double		saved;			/* ... and the bytes of index they are worth */
-	double		bytes;			/* the bytes the complete block would take */
-	bool		complete;		/* saved > bytes */
-} SiftCGOrdPay;
-
-/* The groups of a version 2 block, checked as they are read in windows of any size, in order: the state between two windows */
-typedef struct SiftCGOrdGrpRun
-{
-	uint32		vnext;
-	uint32		nnext;
-	int64		prev;
-	bool		started;
-} SiftCGOrdGrpRun;
 
 /* A seekable chunk parsed: the fences (the first key of each sub-block) and where the sub-blocks are; the keys and addresses of a sub-block decode from here alone */
 typedef struct SiftCGOrdSeek

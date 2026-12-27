@@ -13,7 +13,7 @@
 #include "col/f2/sink/ext.h"
 #include "col/f2/key/plan.h"
 #include "col/granule/filter.h"
-#include "table/f2/col_delta/col_delta.h"
+#include "table/f2/col_delta/ffi.h"
 
 typedef struct SiftF2PullPrune
 {
@@ -57,18 +57,5 @@ typedef struct SiftF2PullPrune
 	int64		dm_lo;
 	int64		dm_hi;
 } SiftF2PullPrune;
-
-/*
- * The rows of granule g of the open part (rows: SIFT_CFILT_WORDS words) that pass the predicates of the rows, less those a predicate rules out on its chunk as stored (col/granule/filter.h):
- * loads eligible predicate chunks into lg on demand; a predicate with a value of the granule its leaf could not hold or a column delta patches rules out none.
- */
-extern void sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, SiftLazyGranule *lg, const SiftGranuleView *v, uint32 g, uint64 *rows);
-typedef enum SiftF2ElemVerdict
-{
-	SIFT_F2_ELEMS_MAYBE,
-	SIFT_F2_ELEMS_NONE_ZONE,	/* the zone of an element leaf of granule g rules every element out */
-	SIFT_F2_ELEMS_NONE_DICT		/* the dictionary of a string leaf of the part holds no string that passes, its chunk in the granule (v), coded by it, holds no value it could not code (a JSON null is
-								 * none), and no column delta patches it */
-} SiftF2ElemVerdict;
 
 #endif							/* SIFT_COL_F2_PULL_PRUNE_H */

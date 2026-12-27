@@ -22,22 +22,13 @@
 #define SIFT_RMGR_ID				142
 #define SIFT_RMGR_NAME				"pg_sift_table_vm"
 #define SIFT_XLOG_VM_SET			0x10	/* bits set on one page of the map, with the horizon the standby must not hold a snapshot below */
-#define SIFT_XLOG_VM_CLEAR			0x20	/* the bits of one vblock cleared, before the delete or the update that makes them untrue is logged */
-#define SIFT_XLOG_CD_APPEND			0x30	/* records of column deltas appended in place to the newest page of a chain (table/f2/col_delta/xlog.h) */
+#define SIFT_XLOG_CD_APPEND			0x30	/* records of column deltas appended in place to the newest page of a chain (table/f2/col_delta/ffi.h) */
 #define SIFT_XLOG_CD_APPEND_ONE		0x40
 #define SIFT_XLOG_L0_APPEND			0x50	/* logical L0 micro-slab batch append / new slab page (col/f2/l0/xlog.c) */
 #define SIFT_XLOG_PD_APPEND			0x60	/* logical pending-delete append / new pend_del page (col/f2/del/pend_xlog.c) */
-#define SIFT_XLOG_MF_INIT			0x70	/* compact logical Format 2.1 manifest page init (core/f2/manifest/log.c) */
 
 #define SIFT_XLOG_STRUCT_REUSE		0x80
-#define SIFT_XLOG_PART_TAIL_SET		0x90	/* in-place / init SIFT_PT_PART_TAIL update (core/f2/manifest/tail.h) */
 #define SIFT_XLOG_CDDIR_APPEND		0xA0	/* in-place append to active SIFT_PT_COL_DELTA_DIR + PartTail anchor (table/f2/col_delta/cddir_xlog.h) */
-
-#define SIFT_VM_MAPSIZE				(BLCKSZ - MAXALIGN(SizeOfPageHeaderData))
-#define SIFT_VM_BLOCKS_PER_BYTE		(BITS_PER_BYTE / BITS_PER_HEAPBLOCK)
-#define SIFT_VM_BLOCKS_PER_PAGE		(SIFT_VM_MAPSIZE * SIFT_VM_BLOCKS_PER_BYTE)
-#define SIFT_VM_WORDS_PER_PAGE		(SIFT_VM_MAPSIZE / sizeof(uint64))
-#define SIFT_VM_BLOCKS_PER_WORD		(SIFT_VM_BLOCKS_PER_BYTE * sizeof(uint64))
 
 typedef struct SiftXlVmSet
 {

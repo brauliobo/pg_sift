@@ -8,13 +8,12 @@
 
 #include "core/shm/lease.h"
 #ifndef SIFT_S49_STANDALONE
-#include "core/shm/dhash.h"
+#include "core/shm/ffi.h"
 #endif
 
 #define SIFT_RETIRED_SLOTS		1024
 #define SIFT_RETIRED_SHARDS		16
 #define SIFT_RETIRED_PER_SHARD	(SIFT_RETIRED_SLOTS / SIFT_RETIRED_SHARDS)
-#define SIFT_RETIRED_PROBES		32
 
 StaticAssertDecl(SIFT_RETIRED_SLOTS == SIFT_RETIRED_SHARDS * SIFT_RETIRED_PER_SHARD,
 				 "retired slots divide evenly into shards");
@@ -43,7 +42,5 @@ typedef struct SiftRetiredPools
 #endif
 	SiftRetiredPool slot[SIFT_RETIRED_SLOTS];
 } SiftRetiredPools;
-
-extern void sift_retired_pool_init(SiftRetiredPools *pools, int tranche);
 
 #endif

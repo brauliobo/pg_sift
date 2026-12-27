@@ -29,7 +29,7 @@ pub use crate::abi::sift_types::CSiftStrCell as SiftStrCellC;
 
 const _: () = assert!(size_of::<SiftStrCellC>() == 16);
 
-/// C-ABI mirror of `SiftPreaggReads` in `src/col/f2/preagg/delta.h` (48 bytes).
+/// C-ABI mirror of `SiftPreaggReads` in `src/col/f2/preagg/ffi.h` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggReadsC {

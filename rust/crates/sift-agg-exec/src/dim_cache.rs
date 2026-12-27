@@ -1,7 +1,7 @@
 //! Dimension tables (`StarDimTable`) and keyed/unkeyed dimension caches
 //! (`UnkeyedDimCache`, `KeyedDimCache`) fed via control-flow-inverted child batches.
 //!
-//! Mirrors `src/agg/dim_cache.h`, `src/agg/dim_cache.c`, and `src/agg/dim_cache_keyed.c`.
+//! Mirrors `src/agg/ffi.h`, `src/agg/dim_cache.c`, and `src/agg/dim_cache_keyed.c`.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;

@@ -31,7 +31,7 @@ pub struct SiftCompactLineageGranC {
 
 const _: () = assert!(size_of::<SiftCompactLineageGranC>() == 16);
 
-/// C-ABI mirror of `SiftPreaggRange` in `src/col/f2/preagg/index_range.h` (48 bytes).
+/// C-ABI layout of `SiftPreaggRange` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggRangeC {

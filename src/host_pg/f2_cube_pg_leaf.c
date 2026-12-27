@@ -20,7 +20,7 @@
 #include "col/f2/scope/spill_impl.h"
 #include "core/catname.h"
 #include "core/f2/gate.h"
-#include "core/horizon.h"
+#include "core/ffi.h"
 #include "core/sql/api.h"
 typedef struct SiftF2aPgArgs
 {

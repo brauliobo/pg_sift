@@ -58,7 +58,7 @@ pub struct CColView {
 pub use sift_pg_col::host::types::CSiftLikeNeedle;
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftPredSet` (`src/col/f2/pred/pred.h`).
+/// C-ABI mirror of `SiftPredSet` (`src/col/f2/pred/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPredSet {
@@ -77,7 +77,7 @@ pub struct CSiftPredSet {
 }
 
 #[cfg(feature = "host-pg")]
-/// Opaque C struct `SiftIinSet` (`src/col/f2/pred/ext.h`).
+/// Opaque C struct `SiftIinSet` (`src/col/f2/pred/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftIinSet {

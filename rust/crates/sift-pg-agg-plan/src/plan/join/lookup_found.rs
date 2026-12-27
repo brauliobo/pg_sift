@@ -48,7 +48,7 @@ pub struct CSiftConnKeys {
     pub nkept: u64,
 }
 
-/// C-ABI mirror of `SiftAggFound` (`src/agg/join/found.h`).
+/// C-ABI mirror of `SiftAggFound` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFound {

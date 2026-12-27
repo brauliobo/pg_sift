@@ -1,6 +1,6 @@
 use sift_cost::model::CostInputs;
 
-/// C-ABI mirror of `SiftCostInputs` (`src/agg/cost/model.h`).
+/// C-ABI mirror of `SiftCostInputs` (`src/agg/cost/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftCostInputs {

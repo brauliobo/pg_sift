@@ -15,16 +15,11 @@
 
 #define SIFT_LINEAGE_MAGIC			0x534C4E47U	/* "SLNG" */
 #define SIFT_LINEAGE_VERSION		1
-#define SIFT_LINEAGE_MAX_EVENTS		64
-#define SIFT_LINEAGE_MAX_OLD		32
-#define SIFT_LINEAGE_MAX_FOLDED		4096
 
 #define SIFT_LINEAGE_F_PURE			(UINT32_C(1) << 0)	/* granule-preserving, 0 folded deletes/deltas */
 #define SIFT_LINEAGE_F_GRANULE_MAP	(UINT32_C(1) << 1)	/* gran_map[] maps every old granule 1-to-1 */
 #define SIFT_LINEAGE_F_FOLDED_DEL	(UINT32_C(1) << 2)	/* dead/aborted rows dropped during compaction */
 #define SIFT_LINEAGE_F_FOLDED_DELTA	(UINT32_C(1) << 3)	/* column-delta updates folded during compaction */
-#define SIFT_LINEAGE_F_OVERFLOW		(UINT32_C(1) << 4)	/* folded row list exceeded SIFT_LINEAGE_MAX_FOLDED */
-#define SIFT_LINEAGE_F_PARTIAL_MAP	(UINT32_C(1) << 5)	/* gran_map[] holds exact pure pass-through runs (subset) */
 
 #define SIFT_LINEAGE_ROW_DEL		(UINT16_C(1) << 0)
 #define SIFT_LINEAGE_ROW_DELTA		(UINT16_C(1) << 1)
@@ -55,8 +50,6 @@ typedef struct SiftLineageGranMap
 	uint32		new_granule;
 	uint32		flags;
 } SiftLineageGranMap;
-
-#define SIFT_LINEAGE_GMAP_EXCISED	(UINT32_C(1) << 0)	/* the new granules lack the dead rows of the old ones */
 
 typedef struct SiftLineageFoldedRow
 {
@@ -112,109 +105,6 @@ typedef struct SiftLineageFoldBuf
 	bool		overflow;
 } SiftLineageFoldBuf;
 
-typedef struct SiftLineagePrepared
-{
-	bool		active;
-	SiftTransformPrepared xform;
-} SiftLineagePrepared;
-
-extern void sift_f2s_lineage_attach_run(Relation rel, uint64 part_id, SiftTransformDraft *draft,
-										const char *inputs, Size stride, int nold,
-										const SiftPartDesc *outputs, int nnew, bool pure_granule_order,
-										uint64 dead_dropped, uint64 aborted_dropped, bool folded_deltas,
-										const SiftLineageFoldBuf *fold_buf, SiftLineagePrepared *prep,
-										SiftManifestEdit *edit, SiftExtent **rel_ext, int *nrel);
 extern bool sift_f2s_lineage_parse_bytes(char *raw, uint64 len, SiftLineageLog *log);
-
-typedef struct SiftScopeGenSwap
-{
-	uint64		old_gen;
-	uint64		new_gen;
-} SiftScopeGenSwap;
-
-typedef struct SiftScopeHandoffPlan
-{
-	bool		is_v3;
-	bool		any_remapped;
-	uint32		new_nparts;
-	uint64		new_total_g;
-	uint64		new_max_gen;
-	uint32		nproduced_added;
-	uint32		nextra_added;
-	uint32		min_extra_added;
-	SiftScopeNewPart *extra_added;
-	uint64	   *extra_added_bytes;
-	uint64	   *rem_retired;
-	uint32		nrem_retired;
-	StringInfoData v3_part_dir;
-	SiftScopePartMapEntry *new_parts;
-	uint64	   *owners;
-	uint32	   *remap;
-	SiftScopeGenSwap *gen_swaps;
-	uint32		ngen_swaps;
-	SiftScopePool mpost_pool;
-	bool		has_mpost_pool;
-	SiftScopePool ent_route_pool;
-	bool		has_ent_route_pool;
-	SiftScopePool remap_pool;
-	bool		has_remap_pool;
-	bool		has_remapped_meta;
-	SiftScopePoolBudget *pool_budget;
-} SiftScopeHandoffPlan;
-
-typedef struct SiftHandoffExtra
-{
-	SiftScopeNewPart *parts;
-	uint64	   *bytes;
-	uint32		n;
-	uint32		min_added;
-	uint32		nprod;
-} SiftHandoffExtra;
-
-typedef struct SiftHandoffAffPart
-{
-	uint64		part_id;
-	uint64		pidx;
-	ScopePartitionV3 pdir;
-	uint32		r0;
-	uint32		rcnt;
-	uint32		local_off;
-	uint32		out_off;
-	uint32		out_cnt;
-} SiftHandoffAffPart;
-
-typedef struct SiftHandoffRemap
-{
-	SiftHandoffExtra ex;
-	SiftScopeGenSwap *gen_swaps;
-	uint32		ngen_swaps;
-	uint64		max_gen;
-	uint64	   *rem_retired;
-	uint32		nrem_retired;
-	ScopeGenerationRunV3 *runs;
-	uint32	   *run_counts;
-} SiftHandoffRemap;
-
-/*
- * Remap the generation runs of the affected partitions through the exact granule maps of the lineage events: unchanged granules move to
- * the compacted generation, stale intermediate hops revert to their retired one and the uncovered spans of the added parts become
- * mandatory added work. False when no granule could be remapped.
- */
-extern bool sift_f2s_lineage_map_holds(const SiftLineageEvent *ev, const SiftLineageGranMap *gm,
-									   const struct SiftScopeAbsorbed *absorbed, uint64 read_bloom);
-extern bool sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const SiftLineageLog *log,
-										SiftHandoffAffPart *aff, uint32 naff, uint32 naff_runs, ScopeGenerationRunV3 *runs,
-										const SiftGenMap *part_to_aff, const struct SiftU64Set *retired_set,
-										const struct SiftU64Set *added_set, uint64 read_bloom, SiftHandoffRemap *out);
-
-/*
- * Plan a pure compaction lineage handoff for retired parts in diff.
- * When allow_extra_added is true, newly flushed parts in diff->added that are not produced
- * by the lineage chain are returned in plan->extra_added so callers can compose zero-decode
- * compaction handoff with incremental flush and/or concurrent pair edits.
- */
-extern bool sift_f2s_lineage_plan_handoff(Relation rel, const SiftScopeMeta *old,
-										  const SiftF2PartDiff *diff, uint64 read_bloom,
-										  bool allow_extra_added, SiftScopeHandoffPlan *plan);
 
 #endif							/* SIFT_F2_SCOPE_LINEAGE_H */

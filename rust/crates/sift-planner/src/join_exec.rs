@@ -21,7 +21,7 @@ const SIFT_JPAR_MIN_WORKER_MEM: u64 = 64 * 1024;
 const SIFT_JPAR_MAX_DSM: u64 = 8 * 1024 * 1024;
 const JPAR_HDR_BYTES: usize = 12;
 
-/// C-ABI mirror of `SiftAsofSpec` (`src/agg/join/asof.h`).
+/// C-ABI mirror of `SiftAsofSpec` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftAsofSpec {
@@ -29,7 +29,7 @@ pub struct CSiftAsofSpec {
     pub strict: bool,
 }
 
-/// C-ABI mirror of `SiftAsofHit` (`src/agg/join/asof.h`).
+/// C-ABI mirror of `SiftAsofHit` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftAsofHit {
@@ -38,7 +38,7 @@ pub struct CSiftAsofHit {
     pub ts: i64,
 }
 
-/// C-ABI mirror of `SiftAsofStats` (`src/agg/join/asof.h`).
+/// C-ABI mirror of `SiftAsofStats` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftAsofStats {

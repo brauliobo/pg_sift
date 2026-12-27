@@ -17,7 +17,7 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/unnest/int.h"
-#include "col/f2/pred/pred.h"
+#include "col/f2/pred/ffi.h"
 #include "core/memtrack.h"
 
 typedef struct TwoReqAttr
@@ -114,35 +114,11 @@ typedef struct TwoCompIndex
 	int32	   *slots;
 } TwoCompIndex;
 
-#define TWO_DIST_BINS (SIFT_PAG_NBINS + 1)
-
-typedef struct TwoDistSet
-{
-	uint32		offset;
-	uint32		count;
-} TwoDistSet;
-
-typedef struct TwoDistInput
-{
-	uint32		cap;
-	uint8		dim;
-	uint8		bin;
-} TwoDistInput;
-
 typedef union TwoKeyValue
 {
 	SiftStrView str;
 	uint64		words[2];
 } TwoKeyValue;
-
-typedef struct TwoSharedSel
-{
-	uint32		refs;
-	uint32		ncells;
-	uint32		nsel;
-	bool	   *pass;
-	uint32	   *sel;
-} TwoSharedSel;
 
 typedef struct TwoSharedComp
 {
@@ -150,111 +126,6 @@ typedef struct TwoSharedComp
 	SiftPreaggGran gran;
 	TwoCompIndex ix;
 } TwoSharedComp;
-
-typedef struct TwoSharedDim
-{
-	uint32		refs;
-	uint32		ncells;
-	bool		ok;
-	TwoKeyValue *vals;
-	uint8	   *valid;
-} TwoSharedDim;
-
-typedef struct TwoSharedDist
-{
-	uint32		refs;
-	uint32		ncells;
-	TwoDistSet *sets;
-	int64	   *values;
-} TwoSharedDist;
-
-static inline void
-two_shared_sel_ref(TwoSharedSel *s)
-{
-	if (s != NULL)
-		s->refs++;
-}
-
-static inline void
-two_pfree_pair(void *a, void *b, void *obj)
-{
-	if (a != NULL)
-		pfree(a);
-	if (b != NULL)
-		pfree(b);
-	pfree(obj);
-}
-
-static inline uint64
-two_bin_count_sum(const SiftPreaggBins *bins, uint8 mask, uint64 fcnt)
-{
-	uint64		sum = 0,
-				tot = 0;
-
-	for (int b = 0; b < SIFT_PAG_NBINS; b++)
-	{
-		tot += bins->n[b];
-		if ((mask >> b) & 1)
-			sum += bins->n[b];
-	}
-	if (mask & 32)
-		sum += fcnt - tot;
-	return sum;
-}
-
-static inline void
-two_shared_sel_unref(TwoSharedSel *s)
-{
-	if (s != NULL && --s->refs == 0)
-		two_pfree_pair(s->pass, s->sel, s);
-}
-
-static inline void
-two_shared_comp_ref(TwoSharedComp *c)
-{
-	if (c != NULL)
-		c->refs++;
-}
-
-static inline void
-two_shared_comp_unref(TwoSharedComp *c)
-{
-	if (c != NULL && --c->refs == 0)
-	{
-		sift_preagg_span_unref(c->gran.span);
-		if (c->ix.slots != NULL)
-			pfree(c->ix.slots);
-		pfree(c);
-	}
-}
-
-static inline void
-two_shared_dim_ref(TwoSharedDim *d)
-{
-	if (d != NULL)
-		d->refs++;
-}
-
-static inline void
-two_shared_dim_unref(TwoSharedDim *d)
-{
-	if (d != NULL && --d->refs == 0)
-		two_pfree_pair(d->vals, d->valid, d);
-}
-
-static inline void
-two_shared_dist_ref(TwoSharedDist *d)
-{
-	if (d != NULL)
-		d->refs++;
-}
-
-static inline void
-two_shared_dist_unref(TwoSharedDist *d)
-{
-	if (d != NULL && --d->refs == 0)
-		two_pfree_pair(d->sets, d->values, d);
-}
 
 typedef struct TwoPreaggBatch TwoPreaggBatch;
 typedef struct TwoSharedScan TwoSharedScan;
@@ -401,17 +272,6 @@ typedef struct TwoPreaggCtx
 	TwoSpineState sp;
 } TwoPreaggCtx;
 
-static inline uint64
-two_preagg_cell_fcnt(const SiftPreaggCubeDesc *cd, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp)
-{
-	if (pb->nn_meas >= 0)
-		return (pb->is_list ? sift_pag_fact_meas(cd, grp, pb->nn_meas)
-							: sift_pag_measure(cd, grp, pb->nn_meas))->count_nonnull;
-	if (pb->is_list && !(cd->flags & SIFT_PCUBE_PER_FACT))
-		return grp->row_count;
-	return pb->is_list ? *sift_pag_fact_count(cd, grp) : grp->row_count;
-}
-
 extern SiftVec two_preagg_scratch_vec(SiftVecType type);
 extern void two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid);
 extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);
@@ -419,13 +279,6 @@ extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
 extern void two_preagg_batch_flush(void *arg);
 extern bool two_preagg_try_granule(void *arg, const SiftF2GranOffer *o);
 extern void two_preagg_const_keys(TwoPreaggCtx *ctx);
-extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);
-
-static inline bool
-two_part_bind_worse(const TwoPartBind *a, const TwoPartBind *b)
-{
-	return a->cov_miss > b->cov_miss || (a->cov_miss == b->cov_miss && a->score >= b->score);
-}
 
 static inline void
 two_preagg_sort_stored(TwoPreaggCtx *ctx)
@@ -472,13 +325,5 @@ two_preagg_sort_stored(TwoPreaggCtx *ctx)
 								ctx->month_leaf, ctx->cal_stride, ctx->cal_date_source
 							});
 }
-
-typedef struct TwoSlabArmMap
-{
-	int		   *col_idx;
-	int		   *mask_idx;
-	SiftVec	   *col;
-	SiftVexprMaskIn *masks;
-} TwoSlabArmMap;
 
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */

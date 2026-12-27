@@ -1,5 +1,5 @@
 //! Full Rust implementation of `src/agg/qual/{bqual,pg,qual}.h` and
-//! `src/agg/source_quals.h`, replacing `agg_plan_qual.c` (995 LOC).
+//! `src/agg/ffi.h`, replacing `agg_plan_qual.c` (995 LOC).
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

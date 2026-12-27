@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/ht/spill.h` (core spill set & write path).
+//! Live C-ABI exports for `src/agg/ht/ffi.h` (core spill set & write path).
 //!
 //! Paired with `ht_spill_iter.rs` (pull iterator, recursive re-partitioning, and bsort fallback).
 //! Replaces `src/agg/ht/spill.c` (876 LOC).

@@ -6,7 +6,7 @@
 
 #include "miscadmin.h"
 
-#include "agg/order/bsort.h"
+#include "agg/order/ffi.h"
 #include "core/memtrack.h"
 #include "test/common/pgshim.h"
 #include "test/common/trapshim.h"

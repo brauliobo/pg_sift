@@ -21,22 +21,6 @@
 
 #include "col/f2/gbuf/gbuf.h"
 
-#define SIFT_ROW_PACK_MAGIC			0x52504B32U	/* "RPK2" */
-#define SIFT_ROW_PACK_VER_1		1
-#define SIFT_ROW_PACK_VER			2
-#define SIFT_ROW_PACK_ROWS			64
-#define SIFT_ROW_PACK_INLINE_MAX	128
-#define SIFT_ROW_PACK_EXT_SENTINEL	UINT16_C(0xFFFF)
-#define SIFT_ROW_PACK_SHARE_PERCENT	40
-#define SIFT_ROW_PACK_SAMPLE_BLOCKS	4
-
-#define SIFT_RPACK_CODEC_RAW		0
-#define SIFT_RPACK_CODEC_LZ4		1
-#define SIFT_RPACK_CODEC_MASK		UINT16_C(0xF)
-
-#define SIFT_RPACK_FLAG_NONE		UINT16_C(0)
-#define SIFT_RPACK_FLAG_HAS_WIDE	(UINT16_C(1) << 0)
-
 typedef struct SiftRowPackHdr
 {
 	uint32		magic;
@@ -97,15 +81,5 @@ typedef struct SiftRowPackBlk
 } SiftRowPackBlk;
 
 extern SiftRowPackBlk *sift_row_pack_read_block(Relation rel, const SiftPart *part, uint32 blk);
-
-/* One row of a block, copied to the current memory context with its columns and the places of its values */
-typedef struct SiftRowPackRow SiftRowPackRow;
-
-typedef enum SiftRowPackCell
-{
-	SIFT_RPACK_NULL,
-	SIFT_RPACK_VALUE,
-	SIFT_RPACK_EXTERNAL			/* a cell of SEC_GRANULES */
-} SiftRowPackCell;
 
 #endif							/* SIFT_TBL_F2_ROW_PACK_H */

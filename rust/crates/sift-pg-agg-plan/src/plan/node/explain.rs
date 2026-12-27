@@ -1,4 +1,4 @@
-//! Live C-ABI cutover for `src/agg/explain.h` and WHERE bounds in `src/agg/vexpr.h`
+//! Live C-ABI cutover for `src/agg/ffi.h` and WHERE bounds in `src/agg/vexpr.h`
 //! (replaces `src/host_pg/agg_exec_explain.c`).
 
 use core::ffi::{CStr, c_char, c_void};

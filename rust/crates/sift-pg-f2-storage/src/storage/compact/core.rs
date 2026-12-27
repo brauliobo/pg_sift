@@ -50,7 +50,7 @@ pub struct SiftDropResult {
 
 const _: () = assert!(core::mem::size_of::<SiftDropResult>() == 32);
 
-/// C-ABI mirror of `SiftTtlPlan` in `src/col/f2/ttl.h` (56 bytes).
+/// C-ABI layout of `SiftTtlPlan` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTtlPlan {

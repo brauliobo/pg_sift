@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `src/col/f2/ttl.h` (TTL classification, cut selection,
+//! C-ABI FFI exports for TTL (classification, cut selection,
 //! commit planning, and delete-pending expiry), backed by `sift_f2_tier::policy`
 //! and replacing `src/col/f2/ttl.c`.
 
@@ -54,7 +54,7 @@ pub struct SiftPartDescC {
 
 const _: () = assert!(core::mem::size_of::<SiftPartDescC>() == 312);
 
-/// C-ABI mirror of `SiftTtlPlan` in `src/col/f2/ttl.h`.
+/// C-ABI layout of `SiftTtlPlan`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTtlPlanC {

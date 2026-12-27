@@ -22,25 +22,13 @@
 #include "core/f2/tier.h"
 #include "core/range.h"
 
-#define SIFT_PARTDIR_MAGIC		0x50444952U		/* "PDIR" */
-#define SIFT_PARTLIST_MAGIC		0x504C5354U		/* "PLST" */
 #define SIFT_PARTDIR_MAX_LEVEL	3
 
 /* The time columns of an index (the first two date or timestamp columns, the key's first): every part, partition and directory node keeps the exact least and greatest value of each */
 #define SIFT_MANIFEST_TIME_COLS		2
-#define SIFT_PARTITION_MERGE_BYTES	(UINT64_C(48) << 20)	/* neighbouring partitions merge while they hold less than this together */
 
-#define SIFT_PARTENTRY_SPLITTING	(UINT32_C(1) << 1)
-#define SIFT_PARTENTRY_HAS_TIME0	(UINT32_C(1) << 2)	/* time_min[0] and time_max[0] bound every part of the partition (an empty range when it has none) */
-#define SIFT_PARTENTRY_HAS_TIME1	(UINT32_C(1) << 3)
-#define SIFT_PARTENTRY_HOT_ACTIVE	(UINT32_C(1) << 4)	/* the partition has a hot part or a slab: rows newer than the bounds may be there */
-#define SIFT_PARTENTRY_PACK_SHIFT	6
-#define SIFT_PARTENTRY_PACK_MASK	(UINT32_C(3) << SIFT_PARTENTRY_PACK_SHIFT)
 #define SIFT_PARTENTRY_L1_SUMMARY	(UINT32_C(1) << 9)
-#define SIFT_PARTENTRY_HAS_HOT_PART	(UINT32_C(1) << 10)
-#define SIFT_PARTENTRY_SMALL_L1_SHIFT	11
 #define SIFT_PARTENTRY_SMALL_L1_MAX	UINT32_C(3)	/* the small L1 parts (sift_part_small) are counted up to this */
-#define SIFT_PARTENTRY_SMALL_L1_MASK	(SIFT_PARTENTRY_SMALL_L1_MAX << SIFT_PARTENTRY_SMALL_L1_SHIFT)
 #define SIFT_PARTENTRY_L1_HIGH_MASK	UINT32_C(0xffff0000)
 
 /*
@@ -58,16 +46,6 @@ typedef struct SiftManifestScopeRef
 
 StaticAssertDecl(sizeof(SiftManifestScopeRef) == 16, "SiftManifestScopeRef is 16 bytes");
 
-#define SIFT_SCOPEREF_ACTIVE	1
-#define SIFT_SCOPEREF_PREBUILT	2		/* built by the first pass of a concurrent build: no read opens it, the validation pass patches it into the active one */
-#define SIFT_SCOPEREF_LINEAGE	4		/* durable compaction lineage log part (scope_ord == SIFT_SCOPE_LINEAGE_ORD) */
-#define SIFT_SCOPEREF_LIVE		(SIFT_SCOPEREF_ACTIVE | SIFT_SCOPEREF_LINEAGE)	/* live extent in scope dir considered by tail relocation */
-#define SIFT_SCOPEREF_HELD		(SIFT_SCOPEREF_ACTIVE | SIFT_SCOPEREF_PREBUILT | SIFT_SCOPEREF_LINEAGE)	/* the ref owns the blocks of its part */
-#define SIFT_SCOPE_ORD_MAX		65534
-#define SIFT_SCOPE_LINEAGE_ORD	SIFT_SCOPE_ORD_MAX
-
-#define SIFT_SCOPEDIR_MAGIC		0x53435044U		/* "SCPD" */
-
 /* One page of the scope directory: the scope refs in ascending scope_ord, the next page of the chain after them */
 typedef struct SiftScopeDirPageData
 {
@@ -82,8 +60,6 @@ typedef struct SiftScopeDirPageData
 } SiftScopeDirPageData;
 
 StaticAssertDecl(offsetof(SiftScopeDirPageData, entries) == 32, "SiftScopeDirPageData header is 32 bytes");
-
-#define SIFT_SCOPEDIR_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftScopeDirPageData, entries)) / sizeof(SiftManifestScopeRef))
 
 /* What a chain of pages (a slab, pending deletes) holds, read from its page headers: it changes with every append or rewrite of a page */
 typedef struct SiftChainStamp
@@ -163,17 +139,6 @@ sift_part_l0_head(Relation rel, const SiftPartitionEntry *e)
 	return tv.l0_head;
 }
 
-static inline BlockNumber
-sift_part_pd_head(Relation rel, const SiftPartitionEntry *e)
-{
-	SiftPartTailView tv;
-
-	if (!sift_partentry_is_tail_backed(e))
-		return e->pend_del_blk;
-	sift_part_tail_read(rel, e, &tv);
-	return tv.pd_head;
-}
-
 static inline bool
 sift_part_has_col_delta(Relation rel, const SiftPartitionEntry *e)
 {
@@ -215,13 +180,8 @@ StaticAssertDecl(sizeof(SiftPartDirPageData) == 24, "SiftPartDirPageData header 
 #define SIFT_PARTDIR_INT_CAP	((SIFT_PAGE_PAYLOAD - sizeof(SiftPartDirPageData)) / sizeof(SiftPartDirKey))
 
 #define SIFT_PART_EXT_REMOTE		(UINT8_C(1) << 0)	/* the payload lives in remote storage (the directory of SIFT_PT_TIERDIR); header_blk is InvalidBlockNumber while it is evicted */
-#define SIFT_PART_EXT_KEY_MARKS		(UINT8_C(1) << 1)	/* the part carries SEC_KEY_MARKS (col/f2/part/format.h) */
-#define SIFT_PART_EXT_COL_STATS		(UINT8_C(1) << 2)	/* the part carries SEC_COL_STATS (col/f2/part/format.h) */
-#define SIFT_PART_EXT_EXPIRED		(UINT8_C(1) << 3)	/* the time to live of the part is over; a manifest commit drops it */
-#define SIFT_PART_EXT_SLAB			(UINT8_C(1) << 4)	/* of a descriptor made in memory, never stored: the micro-slab at header_blk of nrows rows, as a part a standby reads (col/f2/slab_view.h) */
+#define SIFT_PART_EXT_SLAB			(UINT8_C(1) << 4)	/* of a descriptor made in memory, never stored: the micro-slab at header_blk of nrows rows, as a part a standby reads (col/f2/ffi.h) */
 #define SIFT_PART_EXT_PREAGG		(UINT8_C(1) << 5)	/* the part carries SEC_PREAGG v2 cubes */
-#define SIFT_PART_EXT_TID_HASH		(UINT8_C(1) << 6)	/* the part carries SEC_TID_HASH for O(1) ctid locate on key-ordered parts */
-#define SIFT_PART_EXT_ROW_PACK		(UINT8_C(1) << 7)	/* the part carries SEC_ROW_PACK 64-row LZ4 micro-blocks */
 
 typedef struct SiftPartDesc
 {
@@ -267,27 +227,9 @@ typedef struct SiftPartDesc
 	uint64		member_bloom[4];
 } SiftPartDesc;
 
-#define SIFT_PART_DESC_KNOWN_SECTIONS (UINT32_C(1) << 0)
 #define SIFT_PART_DESC_VARIANT_EXC (UINT32_C(1) << 1)
 #define SIFT_PART_DESC_EXACT_MASK (UINT32_C(1) << 2)
-#define SIFT_PART_DESC_MEMBER_BLOOM (UINT32_C(1) << 3)
-#define SIFT_PART_DESC_DV_META (UINT32_C(1) << 4)
-#define SIFT_PART_DESC_DV_TAIL_KNOWN (UINT32_C(1) << 5)
-#define SIFT_PART_DESC_HAS_DELTA_TAIL (UINT32_C(1) << 6)
-/* Format 2.1 per-part descriptor capability bits (0 on Format 2.0 parts; mixed 2.0 + 2.1 parts coexist in one manifest) */
-#define SIFT_PART_DESC_F21_FORMAT21 (UINT32_C(1) << 8)
-#define SIFT_PART_DESC_F21_WIDE (UINT32_C(1) << 9)
-#define SIFT_PART_DESC_F21_DYN_JSONB (UINT32_C(1) << 10)
-#define SIFT_PART_DESC_F21_COPART_HYBRID (UINT32_C(1) << 11)
-/* Format 2.3 per-part descriptor capability bits */
-#define SIFT_PART_DESC_FORMAT23 (UINT32_C(1) << 12)
-#define SIFT_PART_DESC_AGG_TOTALS (UINT32_C(1) << 13)
-#define SIFT_PART_DESC_UNIQUE_FILTER (UINT32_C(1) << 14)
-/* Format 2.4 per-part descriptor capability bit */
-#define SIFT_PART_DESC_FORMAT24 (UINT32_C(1) << 15)
 
-#define SIFT_PARTLIST_FLAG_GRANULES (UINT16_C(1) << 1)
-#define SIFT_PARTLIST_FLAG_DELTA	(UINT16_C(1) << 2)	/* Format 2.1 append-only manifest delta page (SIFT_F21_LOG_MANIFEST) */
 #define SIFT_PARTLIST_DELTA_MAX_DEPTH 64
 
 typedef struct SiftPartListDeltaHdr
@@ -341,7 +283,7 @@ typedef struct SiftManifestEdit
 	int			ndrop;
 	const SiftPartDesc *add_parts;
 	int			nadd;
-	uint32		key_sig;		/* the key the added parts are in (col/f2/key_sig.h); 0 only for an index */
+	uint32		key_sig;		/* the key the added parts are in (col/f2/ffi.h); 0 only for an index */
 	const SiftPartDesc *update_parts;
 	int			nupdate;
 	const SiftPartDesc *expect_parts;	/* NULL, or nupdate descriptors as the caller read them under the partition lock: the commit fails when the manifest holds others */
@@ -416,13 +358,6 @@ extern bool sift_manifest_route_check(Relation rel, uint64 part_id, const uint8 
 /* Whether the key range [lo, hi) meets [qlo, qhi); NULL bounds are unbounded */
 extern bool sift_manifest_overlaps(const uint8 *lo, const uint8 *hi, const uint8 *qlo, const uint8 *qhi);
 
-/* Whether the closed range [lo, hi] meets the bounds [tmin, tmax] of time column slot (a range that is empty meets none) */
-static inline bool
-sift_time_meets(int64 tmin, int64 tmax, int64 lo, int64 hi)
-{
-	return tmin <= tmax && lo <= tmax && hi >= tmin;
-}
-
 typedef struct SiftManifestPublish
 {
 	LWLock	   *lock;
@@ -446,8 +381,6 @@ extern void sift_struct_read_lock(Relation rel, SiftStructRead *read);
 extern void sift_struct_read_end(SiftStructRead *read);
 /* Block 0 of rel when a struct read of this backend holds it share-locked, else InvalidBuffer: a reader nested in that read reads the held page */
 extern Buffer sift_struct_read_meta(Relation rel);
-/* True when this backend has an open SiftStructRead (either epoch-protected or Block 0 share-locked) */
-extern bool sift_struct_read_active(void);
 
 struct SiftColMetaPageData;
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);

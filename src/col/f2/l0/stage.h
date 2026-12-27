@@ -40,8 +40,6 @@ typedef struct SiftStageTidSlot
 	uint32		row_idx;
 } SiftStageTidSlot;
 
-#define SIFT_STG_TID_TOMB	(UINT32_MAX - 1)
-
 /* A row of the index the transaction deleted: the key its entry was made with (it routes the delete to its partition), its address and the delete's own transaction and command */
 typedef struct SiftStageDel
 {
@@ -141,9 +139,6 @@ typedef struct SiftTxnStage
 extern void sift_part_spec_stamp(SiftPartSpec *spec);
 /* The stage of the relation in this transaction (made when there is none); the spec is copied */
 extern SiftTxnStage *sift_stage_get(Relation rel, const SiftPartSpec *spec);
-
-/* The bytes the buffers of all partitions of a bulk stage may hold: a quarter of the maintenance memory, at least work_mem */
-extern uint64 sift_stage_bulk_budget(void);
 
 /*
  * Stages the delete of a row of the index (track_changes): held in memory until the transaction is about to commit, when the deletes are written for the partitions after the rows

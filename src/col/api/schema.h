@@ -41,7 +41,6 @@ sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
 	return s;
 }
 
-extern int	sift_cschema_nscope(const SiftColSchema *s);
 extern void sift_cschema_serialize(const SiftColSchema *s, StringInfo out);
 /* NULL if the bytes are not a schema (the caller raises ERRCODE_INDEX_CORRUPTED) */
 extern SiftColSchema *sift_cschema_parse(MemoryContext mcxt, const void *data, Size len);

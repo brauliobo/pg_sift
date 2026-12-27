@@ -45,21 +45,7 @@ typedef struct SiftDirPart
 
 /* The partitions of a chain as read, in directory order (palloc'd; the number) */
 extern int	sift_dirchain_parts(const SiftDirChain *chain, SiftDirPart **parts);
-/*
- * The entries and blocks of a whole chain at a version, from the backend's memo when it holds that version; valid until the next call that asks the backend's caches for room, so a caller
- * copies at once and releases
- */
-typedef struct SiftDirEntries
-{
-	const SiftSegEntry *segs;
-	int			nsegs;
-	const BlockNumber *blocks;
-	int			nblocks;
-	bool		kept;			/* in the memo: released by the budget, not by the caller */
-} SiftDirEntries;
 
-extern SiftDirEntries sift_dirchain_entries(Relation index, BlockNumber root, uint64 version);
-extern void sift_dirchain_entries_release(SiftDirEntries *e);
 extern int	sift_dirchain_read(Relation index, BlockNumber root, uint64 version, int room, SiftSegEntry **segs, SiftDirChain *chain);
 
 #ifdef SIFT_TESTING

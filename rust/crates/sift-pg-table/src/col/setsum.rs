@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 per-unit small-set / presence / runs summaries
-//! (`src/col/f1/setsum.h`), replacing `src/col/f1/setsum.c`.
+//! (`src/col/f1/ffi.h`), replacing `src/col/f1/setsum.c`.
 
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -30,7 +30,7 @@ pub const SIFT_CSET_PROBES: u64 = 8;
 pub const RUNS_OFF_CAP: u64 = 1u64 << 62;
 pub const RUNS_AUX: u8 = 0x40;
 
-/// C-ABI mirror of `SiftCSet` in `src/col/f1/setsum.h`.
+/// C-ABI mirror of `SiftCSet` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCSetC {

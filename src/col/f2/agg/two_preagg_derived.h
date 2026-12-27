@@ -26,7 +26,6 @@ extern bool sift_derived_list_gran_ok(const SiftDerivedListPart *derived, const 
 extern bool sift_derived_list_granule_current(SiftDerivedListBindCtx *lctx, SiftDerivedListPart *lookup,
 											  const SiftF2GranOffer *o, const SiftDerivedRecord *record);
 extern void sift_derived_list_close_validations(List *validations);
-extern bool sift_derived_list_mvcc_cached(List **cache, MemoryContext cache_cx, SiftDerivedListPart *dlp, Snapshot snap);
 
 extern void two_preagg_open_stored(TwoPreaggCtx *ctx);
 extern void two_preagg_close_stored(TwoPreaggCtx *ctx);

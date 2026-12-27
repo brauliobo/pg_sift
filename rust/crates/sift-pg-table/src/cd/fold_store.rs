@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI shim backing `src/table/f2/col_delta/fold_store.h` with
+//! Thin C-ABI FFI shim for fold storage with
 //! `#![forbid(unsafe_code)]` `sift_table_f2::col_delta::fold_btree::FoldBTree`
 //! and `c_host::sift_host_buffile_*`.
 

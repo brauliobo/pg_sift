@@ -16,7 +16,6 @@
 #include "utils/snapmgr.h"
 
 #define SIFT_XID_CACHE_SIZE		64
-#define SIFT_XID_CACHE_PROBES	4
 
 /*
  * The id as a full one, the epoch that of next, the next transaction id read once by the caller; an id that is not normal is the frozen one (epoch 0). A transaction that began after next

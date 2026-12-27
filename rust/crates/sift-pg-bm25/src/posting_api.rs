@@ -53,7 +53,6 @@ pub(super) const SIFT_GS_ALL_TF1: u8 = 0x01;
 const SIFT_SEGCACHE_BLOB: c_int = 1;
 pub(super) const SIFT_SEGCACHE_BOUNDS: c_int = 3;
 
-/// C-ABI mirror of `struct SiftPostingCursor` in `src/bm25/posting/int.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftPostingCursor {

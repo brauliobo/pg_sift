@@ -21,7 +21,7 @@
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 
-#include "col/compress.h"
+#include "col/ffi.h"
 #include "col/f2/cache.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/access.h"
@@ -31,18 +31,15 @@
 #include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/del/delvec_delta.h"
-#include "col/f2/scope/bridge.h"
+#include "col/f2/scope/ffi.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
 #include "col/f2/scope/chunk_tree.h"
-#include "col/f2/scope/storage.h"
 #include "col/f2/scope/impact.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/lineage.h"
-#include "col/f2/scope/members.h"
 #include "col/f2/scope/plan_synopsis.h"
 #include "col/f2/scope/scope.h"
-#include "col/f2/scope/xstats.h"
 #include "col/f2/store/store.h"
 #include "core/bounds.h"
 #include "core/catalog.h"
@@ -50,7 +47,7 @@
 #include "core/explain.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
-#include "core/horizon.h"
+#include "core/ffi.h"
 #include "core/maint/pace.h"
 #include "core/maint/sched.h"
 #include "core/page_io.h"
@@ -80,16 +77,6 @@ StaticAssertDecl(sizeof(SiftScopeDirty) == 40, "SiftScopeDirty Rust ABI parity")
 StaticAssertDecl(sizeof(SiftF2MemberRead) == 192, "SiftF2MemberRead Rust ABI parity");
 StaticAssertDecl(sizeof(SiftF2MemberRow) == 16, "SiftF2MemberRow Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeMembers) == 24, "SiftScopeMembers Rust ABI parity");
-
-typedef struct CPlanSynopsisKeyRow
-{
-	int64		scope_key;
-	uint64		row_count;
-	uint32		granule_count;
-	uint32		member_count;
-	int64		time_min;
-	int64		time_max;
-} CPlanSynopsisKeyRow;
 
 typedef struct CParBgPolicyEnv
 {
@@ -133,8 +120,8 @@ StaticAssertDecl(sizeof(SiftScopeChunkStats) == 232, "SiftScopeChunkStats Rust A
 
 /* Batch 2D ABI asserts + entrypoints + hooks (pack_par, spool, lz4file, handoff) */
 #include "col/f2/scope/handoff.h"
-#include "col/f2/scope/lz4file.h"
-#include "col/f2/scope/spool.h"
+#include "col/f2/cube/meta.h"
+#include "core/memtrack.h"
 StaticAssertDecl(sizeof(SiftScopeMemberKey) == 16, "SiftScopeMemberKey Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeSpill) == 1376, "SiftScopeSpill Rust ABI parity");
 StaticAssertDecl(sizeof(SiftHandoffLen) == 24, "SiftHandoffLen Rust ABI parity");

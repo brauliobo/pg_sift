@@ -88,7 +88,6 @@ typedef struct SiftJournalIdentity
 /* Binding-time Format 2 journal identity resolver (explicit -> referenced -> PK -> sole unique NOT NULL integer) */
 extern SiftJournalIdentity sift_f2_journal_resolve(Relation heap, Relation index, AttrNumber referenced_key, bool inspect_header);
 extern SiftJournalIdentity sift_f2_journal_bind_lock(Relation heap, Relation index, AttrNumber referenced_key, const char *context);
-extern void sift_f2_journal_check_drop_notnull(Oid heap, AttrNumber att);
 extern void sift_check_alter_table_deps(Node *parse, Oid named, LOCKMODE lock);
 /* The connections a child index declares (ERROR for text that does not parse), NULL when it declares none */
 extern SiftConnSpecs *sift_conn_specs(Relation child_index);

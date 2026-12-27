@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 #include "col/codec/codec.h"
-#include "col/compress.h"
+#include "col/ffi.h"
 #include "core/par/arena.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

@@ -21,7 +21,7 @@
 #include "storage/lmgr.h"
 
 #include "core/part_lock.h"
-#include "table/f2/lock/ovf.h"
+#include "table/f2/lock/ffi.h"
 #include "table/f2/lock/rowlock.h"
 
 #define SIFT_LOCK_REL_KEY_BLKNO		0xFFFFD000U		/* the key block of the whole relation (the row block is SIFT_LOCK_REL_BULK_BLKNO) */
@@ -30,17 +30,12 @@
 StaticAssertDecl(SIFT_LOCK_PART_KEY_BASE + SIFT_LOCK_PART_ESC_SLOTS <= SIFT_LOCK_REL_BULK_BLKNO, "the key blocks end before the row blocks of the escalation");
 StaticAssertDecl(SIFT_LOCK_REL_KEY_BLKNO >= 0xFFFF0000U, "the key blocks are above the blocks of a relation");
 
-#define SIFT_ROWLOCK_ESCALATE_AT	32768	/* rows of one partition a transaction locks one by one before it holds the partition */
 #define SIFT_ROWLOCK_REL_ROW_CAP	32768	/* rows of one relation, over all its partitions, before the heaviest partition is held, fewer where sift.backend_cache_kb is small */
 #define SIFT_ROWLOCK_PART_TO_REL_AT	16		/* partitions of one relation held before the relation is */
-#define SIFT_ROWLOCK_RETRY_ROWS		256		/* rows a NOWAIT or SKIP LOCKED request goes on one by one after the partition was refused before it asks again */
 
 #define SIFT_FAST_SHARDS 16
 #define SIFT_ESC_STRIPES			16
 #define SIFT_ESC_BUCKETS			256
-#define SIFT_ESC_PART_ALL			UINT64CONST(0)	/* the whole relation; a partition id is 1 or more */
-#define SIFT_ESC_FLAG_ACTIVE		(UINT8_C(1) << 0)
-#define SIFT_ESC_FLAG_PREPARED		(UINT8_C(1) << 1)	/* the holder is a prepared transaction: gone when it ends */
 
 typedef struct pg_attribute_aligned(64) SiftPartEscEntry
 {
@@ -86,17 +81,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRowLockShmLayout
 
 StaticAssertDecl(sizeof(SiftRowLockShmLayout) % PG_CACHE_LINE_SIZE == 0, "SiftRowLockShmLayout must end on a cache line");
 
-/* A transition of the locks of a (sub)transaction, to undo when it rolls back: what the relation or partition held before it */
-
-/*
- * The directory of the coarse holders (esc.c) as fast_intent.c reads it with no lock of a stripe held while it asks whether a transaction runs: sift_esc_in_the_way is a transaction of another
- * process, still running, that holds the key (or the relation of a partition) coarsely or records an intention that conflicts with the modes; sift_esc_dir_reap removes the holders that ended.
- */
-extern Size sift_fast_intent_bytes(void);
-extern void sift_fast_intent_init(SiftRowLockShmLayout *s);
 extern void sift_esc_init(void);
-extern uint32 sift_esc_buckets(const SiftRowLockShmLayout *s);
-extern SiftPartEscEntry *sift_esc_entries(SiftRowLockShmLayout *s, uint32 si);
 #ifdef SIFT_TESTING
 extern int	sift_test_esc_buckets;
 #endif

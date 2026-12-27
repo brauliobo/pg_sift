@@ -1,4 +1,4 @@
-//! Full Rust implementation of `src/agg/star/lazy.h`, replacing `agg_plan_star_lazy.c`
+//! Full Rust implementation of `src/agg/star/ffi.h`, replacing `agg_plan_star_lazy.c`
 //! (852 LOC) and backed by safe `sift_cost::star_lazy`.
 
 #[cfg(feature = "host-pg")]

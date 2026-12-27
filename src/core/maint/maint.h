@@ -49,9 +49,6 @@ extern void sift_maint_worker_failed(const char *kind, Oid indexoid, const char 
 /* Registers a dynamic background worker of this kind for this index */
 extern bool sift_maint_request_worker(Relation index, SiftWorkerKind kind);
 
-/* Are more than max_active client backends of this database running a statement (0: no limit, never busy)? A worker that finds them busy ends instead of waiting connected */
-extern bool sift_maint_busy(int max_active);
-
 /* The common start of the main of a worker of an index (the connection is sift_worker_main's): context of its errors; returns the index OID */
 
 /* The outcome of one maintenance step */
@@ -172,11 +169,8 @@ extern PGDLLIMPORT bool sift_test_cut_with_standby;
 #endif
 struct WalSnd;
 extern bool sift_standby_sender_active(const struct WalSnd *w);
-extern bool sift_maint_standby_info(uint64 *lag_bytes, XLogRecPtr *replay_floor);
 extern bool sift_maint_standby_streams(void);
 extern bool sift_maint_standby_blocks_tail(void);
-extern bool sift_maint_sync_standby_lag(uint64 *lag_bytes);
-#define SIFT_STANDBY_DEFER_LAG (UINT64CONST(64) << 20)
 extern bool sift_maint_file_is_new(Relation rel);
 
 extern uint64 sift_maint_shrink(Relation rel, int elevel);

@@ -104,7 +104,7 @@ pub struct CSiftAggJoinShape {
     pub test_dims: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftAggLateralDim` (`src/agg/lateral_plan.h`).
+/// C-ABI mirror of `SiftAggLateralDim` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggLateralDim {
@@ -119,7 +119,7 @@ pub struct CSiftAggLateralDim {
     pub ranked: bool,
 }
 
-/// C-ABI mirror of `SiftAggExistsTestDim` (`src/agg/exists_plan.h`).
+/// C-ABI layout of `SiftAggExistsTestDim`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggExistsTestDim {

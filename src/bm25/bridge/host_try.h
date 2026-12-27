@@ -14,11 +14,6 @@ extern void r3_raise_err(SiftStatus st, const SiftErrBuf *err) __attribute__((no
 
 extern SiftStatus r3_host_check_interrupts(SiftErrBuf *err);
 
-extern SiftStatus r3_cur_seek_ext_try(sift_cur *c, uint32_t target, const sift_grp **out, SiftErrBuf *err);
-extern SiftStatus r3_cur_locate_try(sift_cur *c, uint32_t start, uint32_t target, uint32_t *out, SiftErrBuf *err);
-extern SiftStatus r3_cur_group_read_try(sift_cur *c, uint64_t off, uint32_t len, const uint8_t **out, SiftErrBuf *err);
-extern SiftStatus r3_cur_group_peek_try(const sift_cur *c, uint64_t off, uint8_t *out, SiftErrBuf *err);
-
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 
 #define R3_TRY_BEGIN() \

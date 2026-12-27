@@ -39,14 +39,11 @@
 #include "utils/timestamp.h"
 
 #include "agg/agg.h"
-#include "agg/int_bounds.h"
-#include "agg/jsonb_check.h"
-#include "agg/jsonpath.h"
+#include "agg/ffi.h"
 #include "agg/stats.h"
 #include "core/catalog.h"
 #include "core/memtrack.h"
-#include "core/opclass.h"
-#include "core/subxact.h"
+#include "core/ffi.h"
 #include "host_pg/agg_plan_pg.h"
 
 typedef struct ApSubxactCx

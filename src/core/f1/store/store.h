@@ -100,7 +100,6 @@
 extern PGDLLIMPORT int sift_test_fail_pages;
 extern PGDLLIMPORT int sift_test_max_extents;
 extern PGDLLIMPORT bool sift_test_run_gap;
-extern void sift_store_test_init(void);
 #endif
 
 /*
@@ -299,12 +298,6 @@ typedef struct SiftRelocMap
 	int		   *by_start;
 } SiftRelocMap;
 
-typedef struct SiftSbRange
-{
-	uint32		lo, hi;
-} SiftSbRange;
-
-extern uint64 sift_dir_shared_sbs(const SiftDirSnapshot *snap, SiftSbRange **ranges_out, int *nranges_out, uint64 *listed_out);
 typedef struct SiftCheck SiftCheck;
 typedef struct SiftErrCtx SiftErrCtx;
 typedef struct SiftF1VerifyOps
@@ -351,9 +344,6 @@ typedef struct SiftFreeStats
 
 extern SiftFreeStats sift_store_free_stats(Relation index);
 
-/* The reusable runs of at least min_run blocks, read once: the bisection of the space step probes it for the blocks free below a limit without a walk of the list each time */
-typedef struct SiftFreeProfile SiftFreeProfile;
-
 /*
  * Initializes metapage + empty directory (ambuild, ambuildempty) via a BULK
  * or INIT write target; the pages are written by sift_wt_finish with the
@@ -363,18 +353,6 @@ typedef struct SiftFreeProfile SiftFreeProfile;
 extern void sift_store_init_meta(SiftWriteTarget *wt, const SiftOptions *opts, uint32 analyzer_hash, const char *analyzer_config);
 /* The same with the scoring constants and the metapage flags given (a column index: k1 = b = 0, schema hash, SIFT_COL_META_FLAG) */
 extern void sift_store_init_meta_ex(SiftWriteTarget *wt, float4 k1, float4 b, uint32 analyzer_hash, uint32 flags);
-
-/*
- * Allocation. Extents are runs of contiguous blocks; reused from the free
- * list when safexid is past the horizon (first fit), else by extending the
- * relation. With bufs, the nblocks (<= SIFT_ALLOC_MAX_LOCKED) returned
- * buffers are pinned, exclusively locked and initialized with type/gen, and
- * that initialization is already WAL-logged: callers log their own changes
- * as generic WAL deltas. With bufs = NULL (maintenance lock holders only) the
- * blocks are untouched; each must be initialized and logged in one critical
- * section before it is published.
- */
-#define SIFT_ALLOC_MAX_LOCKED	32
 
 extern Buffer sift_alloc_page(Relation index, SiftPageType type, uint64 gen);
 
@@ -407,7 +385,6 @@ typedef enum SiftWriteMode
 } SiftWriteMode;
 
 extern SiftWriteTarget *sift_wt_begin(Relation index, SiftWriteMode mode);
-extern void sift_wt_bulk_pages(SiftWriteTarget *wt, Size bytes);
 /* Whether a write target should emit Format 2.1 64-bit BM25 segments (persisted metapage flag, never session GUC) */
 extern bool sift_wt_bm25_f21(const SiftWriteTarget *wt);
 /* The index a target writes */
@@ -420,12 +397,6 @@ extern void sift_wt_finish(SiftWriteTarget *wt);	/* flush + WAL-log all pages */
  * rather than extending the file for long ones.
  */
 extern void sift_wt_expect(SiftWriteTarget *wt, uint64 bytes);
-
-/*
- * SHARED targets: makes the I/O charged to wt (a page written through it, and what sift_wt_charge adds for pages the caller reads)
- * sleep for every 16 pages as the pacer says for a step of tier (a SiftPacerTier, core/maint/pacer.h), like vacuum_cost_delay; a target that is not paced (the default) never sleeps.
- */
-extern void sift_wt_charge(SiftWriteTarget *wt, uint64 pages);
 
 /*
  * SHARED targets: the page that would take the WAL this backend wrote since this call past kb_per_sec kilobytes per second waits (interruptibly)
@@ -533,10 +504,7 @@ sift_extents_block(const SiftExtent *ext, const uint32 *pagestart, int n, uint32
 typedef struct SiftStreamWriter SiftStreamWriter;
 
 extern SiftStreamWriter *sift_sw_begin(SiftWriteTarget *wt, uint64 gen);
-/* PostgreSQL host only: a stream whose bytes go to file (offsets count from 0), for a range of a segment that another process appends (bm25/build/ranges.c) */
-extern SiftStreamWriter *sift_sw_begin_spool(SiftSpool *spool);
 typedef void (*SiftWriteBytes)(void *arg, const void *data, Size len);
-extern SiftStreamWriter *sift_sw_begin_emit(SiftWriteBytes emit, void *arg);
 extern uint64 sift_sw_tell(const SiftStreamWriter *sw);
 extern void sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len);
 /* The first len bytes of a temporary file (the spool of a section written out of order), from its start */
@@ -648,11 +616,6 @@ typedef struct SiftMultiRange
 	uint64		len;
 } SiftMultiRange;
 
-/*
- * Reads the pages of ranges of segments that share one relation as one plan: the blocks, sorted and once each, in waves of SIFT_PREFETCH_MAX_BLKS, the blocks that follow each other
- * one read. Returns the blocks it read (0: nothing is read ahead on this host).
- */
-#define SIFT_PREFETCH_MAX_BLKS	512
 extern uint64 sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n);
 
 /*
@@ -686,28 +649,13 @@ extern void sift_sr_point(SiftStreamReader *sr);
 extern SiftExtent *sift_store_immutable_extents(Relation index, const SiftSegEntry *s, int *nextents);
 
 /*
- * Orphans: blocks below the high-water mark that nothing references and no
- * writer owns. A page whose gen is in the directory (an unlinked write buffer
- * page) or >= next_gen (a segment being written) is in flight, never an
- * orphan. The caller holds the maintenance lock, so the only concurrent
- * writers are write buffer appenders of published segments. seen: where the directory snapshot the scan was made against is returned when there are orphans (the caller frees it), or NULL.
- */
-extern struct Bitmapset *sift_store_orphans(Relation index, SiftDirSnapshot **seen);
-/* The blocks of the segments snap lists that before does not (a segment created since before was read); ERROR as sift_store_referenced_blocks */
-extern struct Bitmapset *sift_store_segment_blocks_since(Relation index, const SiftDirSnapshot *snap, const SiftDirSnapshot *before);
-extern SiftExtent *sift_store_block_extents(const struct Bitmapset *set, int *n);
-
-/*
  * Checks metapage, directory, free list (bounds, overlap, chain, reference
  * conflicts) and that the relation covers high_water. ERRCODE_INDEX_CORRUPTED.
  */
 extern void sift_store_verify(Relation index);
 
 #ifdef SIFT_TESTING
-/* The index of a test function's argument, opened with mode; ERRCODE_WRONG_OBJECT_TYPE for another relation */
-extern Relation sift_test_open_index(Oid relid, LOCKMODE mode);
 extern Relation sift_test_open_index_am(Oid relid, LOCKMODE mode, const char *want);
-extern Relation sift_test_open_store(Oid relid, LOCKMODE mode);
 #endif
 
 #endif							/* SIFT_STORE_H */

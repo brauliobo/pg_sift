@@ -29,8 +29,6 @@ typedef enum SiftBudgetClass
 
 /* Minimum working sets for sizing decisions. */
 #define SIFT_MEM_MIN_QUERY_BYTES	((Size) 256 * 1024)
-#define SIFT_MEM_MIN_MAINT_BYTES	((Size) 1024 * 1024)
-#define SIFT_MEM_MIN_SORT_KB		64
 
 #define SIFT_MEM_INIT_BLOCK			(8 * 1024)
 #define SIFT_MEM_EXACT_BLOCK		(2 * 1024)	/* the blocks of sift_mem_allocset_exact_create */
@@ -99,8 +97,6 @@ extern Size sift_mem_used(SiftMemTracker *t);
 extern SiftMemPressure sift_mem_shared_pressure(const SiftMemTracker *t);
 extern SiftMemPressure sift_mem_pressure(SiftMemTracker *t, bool exact);
 extern bool sift_mem_would_exceed(SiftMemTracker *t, Size extra);
-/* the kB of a tuplesort that wants want_kb: all of it while sift.max_server_memory_usage has room, else the least a tuplesort takes, spilling to disk */
-extern int	sift_mem_sort_kb(int want_kb);
 extern void *sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes);
 
 extern MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name);
@@ -133,11 +129,6 @@ typedef struct SiftRssReleaseReport
 	bool		trimmed;
 } SiftRssReleaseReport;
 
-/* Current process anonymous resident memory in bytes (/proc/self/status RssAnon on Linux; 0 elsewhere). */
-extern uint64 sift_mem_rss_anon_bytes(void);
-/* Free chunks retained by the C heap allocator (glibc mallinfo2().fordblks; 0 elsewhere). */
-extern Size sift_mem_heap_free_bytes(void);
-
 /*
  * A structure that grows with the data of one statement (the values of a facet, the rows a search holds, a verification of a segment) and that no
  * algorithm here can spill: it takes the memory its setting (work_mem, maintenance_work_mem, in kB) gives, or the statement fails naming it.
@@ -165,16 +156,11 @@ sift_alloc_grow(Size cap, Size need, const char *what)
 #ifdef SIFT_TESTING
 extern void sift_mem_assert_within(SiftMemTracker *t);
 extern void sift_mem_assert_sample(SiftMemTracker *t);
-extern void sift_memtrack_define_test_gucs(void);
-extern void sift_memtrack_begin(SiftMemTracker *t);
-extern void sift_memtrack_note(SiftMemTracker *t, Size used);
 #define sift_mem_assert_sampled(t) \
 	do { if (((t)->sample_cnt++ & (t)->sample_mask) == 0) sift_mem_assert_sample(t); } while (0)
 #else
 #define sift_mem_assert_within(t) ((void) 0)
 #define sift_mem_assert_sampled(t) ((void) 0)
-#define sift_memtrack_begin(t) ((void) 0)
-#define sift_memtrack_note(t, used) ((void) 0)
 #endif
 
 #endif							/* SIFT_MEMTRACK_H */

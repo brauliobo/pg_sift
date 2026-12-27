@@ -19,7 +19,7 @@
 #include "utils/timestamp.h"
 #include "agg/stats.h"
 #include "bm25/merge/merge.h"
-#include "col/am/track.h"
+#include "col/am/ffi.h"
 #include "col/f1/maint/int.h"
 #include "col/f1/order/bound.h"
 #include "col/keystore/keystore.h"
@@ -27,14 +27,11 @@
 #include "core/bounds.h"
 #include "core/catmemo.h"
 #include "core/f1/dirpart.h"
-#include "core/maint/dir_maint.h"
+#include "core/maint/ffi.h"
 #include "core/maint/int.h"
-#include "core/maint/options.h"
-#include "core/maint/vacuum.h"
 #include "core/shm/dsmreg.h"
-#include "core/subxact.h"
+#include "core/ffi.h"
 #include "core/test_phase.h"
-#include "core/wal_conflict.h"
 #ifdef SIFT_TESTING
 bool		sift_test_no_track = false, sift_test_no_chain_root = false;
 int			sift_test_col_track_gate = 0, sift_test_col_track_decided_gate = 0;

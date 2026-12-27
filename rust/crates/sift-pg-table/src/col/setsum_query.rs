@@ -1,4 +1,4 @@
-//! Format 1 small-set / presence / runs decoding & querying (`src/col/f1/setsum.h`).
+//! Format 1 small-set / presence / runs decoding & querying (`src/col/f1/ffi.h`).
 
 use crate::col::setsum::{
     RUNS_AUX, RUNS_OFF_CAP, SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX,

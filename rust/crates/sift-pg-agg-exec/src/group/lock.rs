@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for `GROUP BY ... LIMIT K` lock-set pruning
-//! (`src/agg/group/lock.h`), replacing `src/agg/group/lock.c` and backed by
+//! (`src/agg/group/ffi.h`), replacing `src/agg/group/lock.c` and backed by
 //! `sift_agg_group::lock_k::LockSet`.
 
 use core::ptr;
@@ -11,7 +11,7 @@ use sift_vec::VEC_LEN;
 pub use crate::abi::vec::{CSiftAggSlot64, CSiftPackSpec, CSiftSaltedHT as CSiftSaltedHt};
 use crate::shared::exec_abi_vec::CSiftVec;
 
-/// C-ABI mirror of `SiftLockSet` in `src/agg/group/lock.h`.
+/// C-ABI mirror of `SiftLockSet` in `src/agg/group/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLockSet {

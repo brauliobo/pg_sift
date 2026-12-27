@@ -11,10 +11,8 @@
 
 #include "core/shm/lease.h"
 #include "core/shm/lease_retired.h"
-#include "core/shm/manifest_int.h"
+#include "core/shm/ffi.h"
 
-#define LEASE_EVICTING PG_UINT32_MAX
-#define SIFT_LEASE_SCALE_CAP	32768U
 #define SIFT_LEASE_CLAIM_SHARDS	64U
 #define SIFT_TID_SHARDS			128
 #define SIFT_TID_PER_SHARD		(SIFT_SHM_TID_LEASES / SIFT_TID_SHARDS)

@@ -25,12 +25,6 @@ StaticAssertDecl(sizeof(SiftParMemBudget) == PG_CACHE_LINE_SIZE,
 				 "SiftParMemBudget occupies exactly one cache line");
 
 static inline bool
-sift_mem_fits(uint64 budget, uint64 held, uint64 growth)
-{
-	return held <= budget && growth <= budget - held;
-}
-
-static inline bool
 sift_par_budget_init(SiftParMemBudget *b, uint64 total_budget, uint64 reserved_bytes)
 {
 	if (reserved_bytes > total_budget)

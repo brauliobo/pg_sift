@@ -40,25 +40,14 @@ typedef enum SiftSkipKind
 } SiftSkipKind;
 
 #define SIFT_SKIP_NKINDS		5
-#define SIFT_SKIP_DECL_BLOOM	UINT8_C(1)
-#define SIFT_SKIP_DECL_TRIGRAM	UINT8_C(2)
 /* The SIFT_SKIP_DECL_* kind of the item of a valid skip_index at *pp, after its column name (0 when it has none), and *pp past the item */
 extern uint8 sift_skip_decl_take(const char **pp);
-#define SIFT_SKIP_DESC_EXPLICIT	UINT8_C(1)	/* SiftSkipColDesc.flags: user-declared via skip_index DDL, exempt from auto-budget cap across joins */
-#define SIFT_SKIP_EXACT_MAX		16
-#define SIFT_SKIP_DICT_MAX		512
-#define SIFT_SKIP_SPAN			64
 #define SIFT_SKIP_FILTER_MIN_ROWS	2048
-#define SIFT_SKIP_SATURATED_PCT	85
-#define SIFT_TRIGRAM_MAX_BLOCKS	512
-#define SIFT_TRIGRAM_SATURATE	16384
 #define SIFT_SKIP_MAX_OFF		PG_UINT32_MAX
 
 #define SIFT_SKIP_GRAN_PRESENT	0
 #define SIFT_SKIP_GRAN_EMPTY	1	/* every row of the granule is null in the column: no value can match */
 #define SIFT_SKIP_GRAN_NONE		2	/* nothing is kept for the granule in this entry */
-
-#define SIFT_SKIP_EXACT_HASHES	1	/* param of EXACT_SET: 64 bit hashes of strings, not the integers themselves */
 
 typedef struct SiftSkipIndexHeader
 {
@@ -84,19 +73,6 @@ typedef struct SiftSkipColDesc
 } SiftSkipColDesc;
 
 StaticAssertDecl(sizeof(SiftSkipColDesc) == 16, "SiftSkipColDesc must be 16 bytes");
-
-/* Whether the payloads of an entry of one part read as those of another: a filter tells its blocks by its bytes, so its bits for each key may differ */
-static inline bool
-sift_skip_param_joins(uint8 kind, uint16 a, uint16 b)
-{
-	return a == b || kind == SIFT_SKIP_BLOOM_SB || kind == SIFT_SKIP_TRIGRAM_SB;
-}
-
-typedef struct SiftSkipIntBitset64
-{
-	int64		base;
-	uint64		bits;
-} SiftSkipIntBitset64;
 
 /* Writes the section of the rows of a part into out; false when no column has a summary (nothing is written). granule_bytes: the bytes of the granules, which bound the filters */
 extern bool sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out);

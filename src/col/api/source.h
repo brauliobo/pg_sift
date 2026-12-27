@@ -31,15 +31,12 @@ typedef enum SiftColOp
 	SIFT_COLOP_SHAPE,			/* the head of a range or a network: vals[0].v.s is the SiftColWTest of a containment operator (col/shape.c), made by the access method scan */
 	SIFT_COLOP_KEY_EXISTS,		/* format major 2: the leaf of a top-level key of a jsonb document; the rows where jsonb_exists(document, key) holds (col -1: no leaf keeps the key, the heap decides every row) */
 	SIFT_COLOP_JSON_TYPE,		/* format major 2: the leaf of a top-level key of a jsonb document; vals[0].v.i is a set of JSON types (bit t for SIFT_COLTAG_t): the rows where jsonb_typeof(document -> key) is one of them */
-	SIFT_COLOP_IPREFIX,			/* format major 2, STR: lower(value) starts with vals[0], ASCII in lower case (lower(col) LIKE 'abc%'); vals[1].v.i is 1 when the pattern has an i or a k (col/f2/pred/ext.h) */
+	SIFT_COLOP_IPREFIX,			/* format major 2, STR: lower(value) starts with vals[0], ASCII in lower case (lower(col) LIKE 'abc%'); vals[1].v.i is 1 when the pattern has an i or a k (col/f2/pred/ffi.h) */
 	SIFT_COLOP_IEQ,				/* format major 2, STR: lower(value) = vals[0], the same pattern (lower(col) = 'abc') */
 	SIFT_COLOP_IIN,				/* format major 2, STR: lower(value) is one of vals[0..nvals-1], ASCII in lower case (lower(col) IN ('a', 'b')); non-ASCII falls back cleanly */
-	SIFT_COLOP_ARR_OVERLAP,		/* format major 2, VARLENA image of int4[], int8[] or text[]: && the array of vals[0].v.s, a SiftArrQuery (col/f2/pred/ext.h) */
+	SIFT_COLOP_ARR_OVERLAP,		/* format major 2, VARLENA image of int4[], int8[] or text[]: && the array of vals[0].v.s, a SiftArrQuery (col/f2/pred/ffi.h) */
 	SIFT_COLOP_ARR_CONTAINS		/* format major 2, VARLENA image of an array: @> the same */
 } SiftColOp;
-
-/* The operators of the hybrid scan (agg/hybrid/hybrid.h) that no index qual makes: the scan is given them with sift_f2_scan_set_ext_preds */
-#define SIFT_COLOP_IS_EXT(op) ((op) >= SIFT_COLOP_IPREFIX)
 
 /*
  * A predicate on one leaf; the constants are SiftColValues of the leaf's store (INT: v.i, F4/F8: v.f, STR: v.s/len). Several
@@ -56,22 +53,6 @@ typedef struct SiftColPred
 	uint32		collid;			/* STR: the collation the constants are compared by; 0: the bytes */
 	bool		exc_pass;		/* a row the leaf holds as an exception passes: a qual of the batches decides it, the predicate only prunes (COL_STRAT_JSONB_LENGTH) */
 } SiftColPred;
-
-/* A bound of a range: the two of one leaf are tested together (a range found in a sorted run, scan_filter.c) */
-static inline bool
-sift_col_pred_is_bound(const SiftColPred *p)
-{
-	return p->op == SIFT_COLOP_LT || p->op == SIFT_COLOP_LE || p->op == SIFT_COLOP_GT || p->op == SIFT_COLOP_GE;
-}
-
-/* Same-element predicates: a row is selected when some element of the group satisfies every predicate (preds are on children of group); negate: when none does */
-typedef struct SiftColGroupPred
-{
-	int			group;			/* GROUP leaf id */
-	int			npreds;
-	const SiftColPred *preds;
-	bool		negate;
-} SiftColGroupPred;
 
 /* A STR leaf's dictionary for the unit's segment: code -> bytes. Valid for the life of the unit's segment in the source. */
 typedef struct SiftColDict
@@ -117,31 +98,7 @@ typedef struct SiftColVec
 	uint32		nrows;
 } SiftColVec;
 
-/* Zone of a leaf in a unit (the exact min/max/sum/count over all its rows, dead ones included) */
-typedef struct SiftColZone
-{
-	int64		min;			/* key domain; meaningless when nnull == nvals */
-	int64		max;
-	int64		sum_i;			/* INT; valid unless noSum */
-	double		sum_f;			/* F4, F8, in row order */
-	uint32		nvals;			/* rows (elements for a child) */
-	uint32		nnull;
-	bool		nosum;			/* the integer sum overflowed int64 */
-	bool		has_nan;
-	bool		is_const;		/* every non-NULL value equal (min == max) */
-	bool		has_ovf;		/* some value overflowed: min/max/sum/nnull do not describe it; no pruning or metadata answer from this leaf and unit */
-	bool		inline_vals;	/* the unit holds the leaf inline: it has no codes to bound, and min/max are 0 and the largest int64 */
-} SiftColZone;
-
-#define SIFT_COLO_NOWBUF		0x0001	/* skip the write buffers (verification, maintenance reading immutable data) */
-#define SIFT_COLO_NOCHECKS		0x0002	/* skip the privilege / RLS checks (internal callers that did them) */
 #define SIFT_COLO_NOACL		0x0008	/* skip the table privilege check only (the RLS check stays): the executor of the query checked the privileges of the role, or of the view owner, on the columns it reads */
-#define SIFT_COLO_POINT_TIDS	0x0020	/* ... and the heap addresses of a directory that lists them are returned as they are, without reading a unit (sift_col_point_tids): the caller wants no values of the rows, only the addresses, and has the heap check the condition again */
-#define SIFT_COLO_POINT_ROWS	0x0040	/* ... and a unit comes narrowed to the rows the directory lists (sift_col_point_narrow): the caller tests every predicate again on them, as it does on the rows of a unit */
-#define SIFT_COLO_POINT_LAZY	0x0080	/* ... and with SIFT_COLO_POINT_TIDS, the addresses of a lookup are handed over as the caller asks for them (sift_col_point_next), not all at the begin: a scan that stops after a few rows decodes a few */
-#define SIFT_COLO_SCOPE		0x0100	/* the source reads the scope segments of the index (col/scope/scope.h) and nothing else: no entity segment, no write buffer; without it the source never sees a scope segment */
-#define SIFT_COLO_POINTS		0x0010	/* the scan may answer an equality or a short IN list from the point directory of a segment, whose rows are the fingerprint's: the caller has the heap check the condition again (sift_col_filter_points) */
-#define SIFT_COLO_SNAP_HELD		0x0004	/* the caller keeps the snapshot registered while the source is open: one registration for the thousands of sources of a partitioned table's scan (a resource owner holding that many registrations of one snapshot takes quadratic time to add and forget them) */
 
 /* EXPLAIN and cost feedback of a source */
 typedef struct SiftColCounters
@@ -257,23 +214,6 @@ typedef struct SiftColPrune
 extern uint32 sift_col_sel_count(SiftColSel *sel);							/* recounts */
 extern uint32 sift_col_sel_idx(const SiftColSel *sel, uint32 *idx);		/* positions of the set bits (room for sel->count + SIFT_COL_IDXPAD) */
 
-/* An equality or IN predicate (at most SIFT_CWBUF_LOOKUP_MAX values, sorted for a binary search above 8) on a plain integer-like, text or uuid leaf finds the rows of the write buffers in their records: sift_col_wbuf_lookup, for a source opened with SIFT_COLO_NOWBUF; their heap addresses are for the heap to check */
-#define SIFT_CWBUF_LOOKUP_MAX	65536	/* the keys of an IN list the point directories answer (SIFT_CPOINT_MAX_KEYS) */
-/* The values of the leaf gcol over the rows of the scan, once each in the direction of the scan, when the second order of leaf kcol grouped by it is in every segment: a cursor, NULL if it is not (in cxt) */
-typedef struct SiftColGroups SiftColGroups;
-
-/*
- * The conjunct of a query on a wide leaf as what the engine tests:
- * the operands are Datums of the leaf's type. op is 0..5 for = <> < <= > >= (the order of SiftCmpOp), SIFT_COLW_IN, SIFT_COLW_NOTIN, SIFT_COLW_ISNULL,
- * SIFT_COLW_NOTNULL. The verdict of the constants is NONE (no row passes), ALL (every row), NONNULL (every non-NULL row), NONNULL_NONAN (the same but the NaNs of
- * a numeric), NAN (the NaNs only) or PRED: the engine predicate `pred`, whose result for the NaNs (rows stored as overflow, which the engine
- * keeps as candidates of every predicate) is replaced by nan_passes. sift_colw_apply narrows sel by it and says whether any row is left.
- */
-#define SIFT_COLW_IN		6
-#define SIFT_COLW_NOTIN		7
-#define SIFT_COLW_ISNULL	8
-#define SIFT_COLW_NOTNULL	9
-
 typedef enum SiftColWVerdict
 {
 	SIFT_COLW_NONE,
@@ -306,8 +246,6 @@ typedef enum SiftColWVerdict
 #define SIFT_COLW_N_OVERLAP		29		/* && */
 #define SIFT_COLW_R_EQ			30		/* = a range (only the access method scan asks for it) */
 #define SIFT_COLW_N_EQ			31		/* = a network: the node and the host bits of an IPv4 value, the rows of the node of an IPv6 one are decided by PostgreSQL's operator */
-/* tests of a range with no operand (isempty, lower_inf, upper_inf, lower_inc, upper_inc and the NOT of each), on the same lanes */
-#define SIFT_COLW_R_UNARY		32
 #define SIFT_COLW_R_EMPTY		32
 #define SIFT_COLW_R_NONEMPTY	33
 #define SIFT_COLW_R_LOWER_INF	34
@@ -318,7 +256,6 @@ typedef enum SiftColWVerdict
 #define SIFT_COLW_R_LOWER_EXC	39		/* NOT lower_inc: true of an empty range and of an infinite bound */
 #define SIFT_COLW_R_UPPER_INC	40
 #define SIFT_COLW_R_UPPER_EXC	41
-#define SIFT_COL_SHAPE_PREDS	4		/* the lane tests of one alternative of a shape test */
 
 typedef struct SiftColShape SiftColShape;
 
@@ -334,7 +271,6 @@ typedef struct SiftColWTest
 extern int sift_colw_alts(const SiftColWTest *t, const SiftColPred *alt[2], int npred[2]);
 
 extern void sift_col_shape_values(const SiftColDef *def, Datum d, SiftColValue *v);
-extern bool sift_col_range_span(Datum d, int64 *first, int64 *last);
 extern void sift_col_shape_test(const SiftColDef *def, Oid typid, int op, Datum operand, MemoryContext mcxt, SiftColWTest *t);
 extern bool sift_col_shape_apply(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel);
 
@@ -350,28 +286,6 @@ extern bool sift_col_unit_bridge_may(const SiftColUnit *unit, const struct SiftT
  * is NULL). The vectors live in the source's arena until the next read of the same leaf or sift_col_next.
  */
 extern void sift_col_read(const SiftColUnit *unit, int col, const SiftColSel *sel, SiftColVec *vec);
-
-/*
- * The whole leaf straight into the consumer's lane, with no intermediate int64 vector: I32 the int4/date/bool keys (and a group's element
- * counts per row), I64 the int8/timestamp/numeric keys, F64 the doubles of a float4 or float8 leaf, CODE the dictionary codes (info->dict is
- * their dictionary). The values are those of sift_col_read with NULL slots 0. dst has room for sift_col_lane_n() values of the lane's size
- * and SIFT_COL_PAD bytes more (decoders store whole vectors; what they write past the values is undefined); isnull, when given, receives n
- * 0/1 flags (and the same room), info->nulls says whether any is set (NULL isnull: not asked, the flags are not written). A leaf whose
- * chunk is absent reads as all NULL. info->ovf: some value overflowed the index, the lane holds filler there.
- */
-typedef enum SiftColLane
-{
-	SIFT_COLL_I32,
-	SIFT_COLL_I64,
-	SIFT_COLL_F64,
-	SIFT_COLL_CODE
-} SiftColLane;
-
-/*
- * Where the rows of a unit that is not key-cut sit, without their keys: a copy of the unit's page directory (some 20 bytes a page), kept after the
- * unit is left, in which a TID is bisected to the ordinal of its row. NULL for a key-cut unit (its rows have to be decoded).
- */
-typedef struct SiftColUnitIndex SiftColUnitIndex;
 
 /*
  * The sorted run of leaf col in the unit: false when the unit has none (a unit of a write buffer, a leaf without the option, a unit written
@@ -393,26 +307,15 @@ typedef struct SiftCHeadEnt
 struct SiftMetaPageData;
 extern const struct SiftMetaPageData *sift_col_source_meta(const SiftColSource *src);
 
-/* An unsigned value as a varint at the end of out */
-static inline void
-sift_col_put_varint(StringInfo out, uint64 v)
-{
-	enlargeStringInfo(out, 10);
-	out->len = (char *) sift_put_varint((uint8 *) out->data + out->len, v) - out->data;
-	out->data[out->len] = '\0';
-}
-
 /* The index-bound declarations (relcache, planner expressions, shredder adapter, options, SQL entry points): col/pg.h, PostgreSQL only */
 
-/* The right hand side of && and @> over an array leaf (SIFT_COLOP_ARR_OVERLAP, SIFT_COLOP_ARR_CONTAINS); the tests over a stored image are col/f2/pred/ext.h */
+/* The right hand side of && and @> over an array leaf (SIFT_COLOP_ARR_OVERLAP, SIFT_COLOP_ARR_CONTAINS); the tests over a stored image are col/f2/pred/ffi.h */
 typedef enum SiftArrKind
 {
 	SIFT_ARR_TEXT = 1,
 	SIFT_ARR_INT4,
 	SIFT_ARR_INT8
 } SiftArrKind;
-
-#define SIFT_ARRQ_LINEAR	16		/* at most this many distinct elements are searched one by one, more by a hash table */
 
 /* The right hand side of an array operator, deduplicated: its elements are borrowed (they stay the caller's while the query is used); a scan owns the scratch of the @> count */
 typedef struct SiftArrQuery

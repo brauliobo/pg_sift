@@ -17,66 +17,9 @@
 #include "agg/vk/vk.h"
 
 #define SIFT_GPU_SHM_NAME			"sift_gpu_shm"
-#define SIFT_GPU_SHM_VERSION		8
 #define SIFT_GPU_SLOTS				8
 /* MEM[MEM-VK-02]: SiftGpuShm staging DSM (SIFT_GPU_SLOTS * 4MiB = 32MiB of pinned shared memory, pages of idle slots dropped from the worker; was 4 * 16MiB) */
 #define SIFT_GPU_STAGE_BYTES		((Size) 4 << 20)
-#define SIFT_GPU_LOCAL_BATCH_BYTES	((uint64) 128 << 20)
-/* MEM[MEM-VK-01]: worker idle tiers (the device gives back its buffers and cache after SIFT_GPU_RELEASE_US without a job, the worker ends after SIFT_GPU_IDLE_US; was 300s with all of it held) */
-#define SIFT_GPU_RELEASE_US			(15 * USECS_PER_SEC)
-#define SIFT_GPU_IDLE_US			(60 * USECS_PER_SEC)
-#define SIFT_GPU_STALE_US			(10 * USECS_PER_SEC)
-#define SIFT_GPU_NOT_THERE			UINT64_MAX
-
-typedef enum SiftGpuWorkerState
-{
-	SIFT_GPU_W_STOPPED = 0,
-	SIFT_GPU_W_STARTING,
-	SIFT_GPU_W_READY,
-	SIFT_GPU_W_FAILED,			/* the device could not be opened: last_error says why, a backend tries again after a while */
-	SIFT_GPU_W_STOPPING			/* the worker ends and finishes its jobs: no other is started until it has */
-} SiftGpuWorkerState;
-
-typedef enum SiftGpuSlotState
-{
-	SIFT_GPU_S_FREE = 0,
-	SIFT_GPU_S_CLAIMED,			/* a backend fills it */
-	SIFT_GPU_S_SUBMITTED,
-	SIFT_GPU_S_RUNNING,
-	SIFT_GPU_S_REQ_PAGE,		/* a request page consumed; worker awaits the next */
-	SIFT_GPU_S_PAGE,			/* a result page awaiting its owner */
-	SIFT_GPU_S_DONE
-} SiftGpuSlotState;
-
-typedef enum SiftGpuReqKind
-{
-	SIFT_GPU_REQ_RUN = 0,
-	SIFT_GPU_REQ_RESIDENT		/* which of the keys in the staging area are on the device: a byte each, after the keys */
-} SiftGpuReqKind;
-
-/* The stored chunk of a (granule, column) in the staging area: data_off is SIFT_GPU_NOT_THERE for a chunk the device holds */
-typedef struct SiftGpuWireChunk
-{
-	SiftVkKey	key;
-	uint32		len;
-	uint32		enc;
-	uint32		flags;
-	uint32		nrows;
-	uint32		nnonnull;
-	uint32		vlen;
-	uint32		rawlen;
-	uint32		w;
-	int64		base;
-	uint64		data_off;
-} SiftGpuWireChunk;
-
-typedef struct SiftGpuWireGran
-{
-	uint32		id;
-	uint32		nrows;
-	uint64		dead_off;		/* 1024 bytes, or SIFT_GPU_NOT_THERE */
-	uint32		col[SIFT_VK_MAXCOLS];	/* the index of its chunk in the table of chunks, or UINT32_MAX */
-} SiftGpuWireGran;
 
 /* The SiftVkJob without its pointers; the arrays are at these offsets of the staging area */
 typedef struct SiftGpuWireJob
@@ -154,18 +97,5 @@ typedef struct SiftGpuShm
 } SiftGpuShm;
 
 #define SIFT_GPU_SHM_BYTES	(TYPEALIGN(64, sizeof(SiftGpuShm)) + (Size) SIFT_GPU_SLOTS * SIFT_GPU_STAGE_BYTES)
-
-/* The entry of the worker, as the postmaster finds it by name in the library */
-extern PGDLLEXPORT void sift_gpu_worker_main(Datum main_arg);
-
-typedef struct SiftGpuConn SiftGpuConn;
-
-/* resident[i] = 1 when the chunk of keys[i] is on the device now, once its cache is sized for jobs whose tables take `tables` bytes (SiftVkJob.tables) */
-typedef enum SiftGpuResPart
-{
-	SIFT_GPU_PART_ACC = 0,
-	SIFT_GPU_PART_CAND,
-	SIFT_GPU_PART_RETRY
-} SiftGpuResPart;
 
 #endif							/* SIFT_AGG_GPU_SHM_H */

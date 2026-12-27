@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/par/tseries.h`, replacing `src/agg/par/tseries.c` (202 LOC).
+//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/tseries.c` (202 LOC).
 //!
 //! Thin FFI boundary delegating window masking, validity bitmaps, selection extraction,
 //! and null-aware/non-null batch packing to `#![forbid(unsafe_code)]`
@@ -31,7 +31,7 @@ use sift_pg_base::abi::consts::SIFT_ERR_ARENA_FULL;
 use sift_pg_base::abi::consts::SIFT_ERR_SERIAL;
 use sift_pg_base::abi::consts::SIFT_VEC_PAD;
 
-/// C-ABI mirror of `SiftTsKey` (`src/agg/par/tseries.h`, size 32).
+/// C-ABI mirror of `SiftTsKey` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTsKey {
@@ -40,7 +40,7 @@ pub struct CSiftTsKey {
     pub bin: CSiftDateBin,
 }
 
-/// C-ABI mirror of `SiftTsShape` prefix (`src/agg/par/tseries.h`, `nk`/`key`/`nsum`/`sum_at`/`ncount`/`count_at`).
+/// C-ABI mirror of `SiftTsShape` prefix (`src/agg/par/ffi.h`, `nk`/`key`/`nsum`/`sum_at`/`ncount`/`count_at`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTsShape {
@@ -52,7 +52,7 @@ pub struct CSiftTsShape {
     pub count_at: [c_int; 64],
 }
 
-/// C-ABI mirror of `SiftParCol` (`src/agg/par/tseries.h`, size 16).
+/// C-ABI mirror of `SiftParCol` (`src/agg/par/ffi.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParCol {

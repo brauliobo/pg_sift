@@ -1,5 +1,5 @@
 //! Shredder schema descriptors, node tree, and column/group metadata matching
-//! `src/col/shred/shred.h`, `src/col/shred/int.h`, and `src/col/api/leaf.h`.
+//! `src/col/shred/shred.h`, `src/col/shred/ffi.h`, and `src/col/api/leaf.h`.
 
 use core::cmp::Ordering;
 
@@ -183,7 +183,7 @@ pub struct GroupDef {
     pub children: Vec<usize>,
 }
 
-/// Node kind in the compiled path tree (`NodeKind` in `src/col/shred/int.h`).
+/// Node kind in the compiled path tree (`NodeKind` in `src/col/shred/ffi.h`).
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum NodeKind {
@@ -212,7 +212,7 @@ pub struct Member {
     pub node: ShredNode,
 }
 
-/// Node in the compiled shredder schema tree (`SiftShredNode` in `src/col/shred/int.h`).
+/// Node in the compiled shredder schema tree (`SiftShredNode` in `src/col/shred/ffi.h`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShredNode {
     pub kind: NodeKind,

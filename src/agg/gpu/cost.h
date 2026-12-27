@@ -9,7 +9,6 @@
 
 #include "agg/vk/vk.h"
 
-#define SIFT_GPU_PCIE_DEFAULT_GBPS	12.3	/* PCIe 3.0 x16, when the device cannot say */
 #define SIFT_GPU_MARGIN				1.25	/* the device must be this much faster to be chosen */
 
 typedef struct SiftGpuCostIn

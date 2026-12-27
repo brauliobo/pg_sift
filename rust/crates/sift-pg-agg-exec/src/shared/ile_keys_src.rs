@@ -3,7 +3,7 @@
 use crate::shared::f1_abi_src::SiftAggInputC;
 use core::ffi::c_void;
 
-/// C-ABI mirror of `SiftAggRelSource` (`src/agg/source_rel.h`).
+/// C-ABI mirror of `SiftAggRelSource` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggRelSource {

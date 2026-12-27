@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "col/f1/setsum.h"
+#include "col/f1/ffi.h"
 #include "test/common/check.h"
 
 static int

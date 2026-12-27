@@ -10,8 +10,6 @@
 
 #include "core/host.h"
 
-#define SIFT_COST_GRANULE_ROWS	8192.0
-
 typedef struct SiftScanCostIn
 {
 	double		seq_page_cost;

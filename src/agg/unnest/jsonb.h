@@ -15,14 +15,12 @@
 #include "utils/jsonb.h"
 
 #include "agg/plan/int.h"
-#include "agg/plan/unnest.h"
+#include "agg/plan/ffi.h"
 #include "agg/ext.h"
-#include "agg/filter/pg.h"
+#include "agg/filter/ffi.h"
 
 /* The virtual attribute of the quals the scan evaluates on its batches (an INDEX_VAR varattno above every column of an index): column c of the element (the leaf of a jsonb key of the fact table is SIFT_AGG_JTEXT_VATT, agg/engine.h) */
 #define SIFT_AGG_ELEM_VATT	(1 << 13)
-/* The attribute of the relation of an unnest that is whether a pair has an element (not NULL) or is the row a LEFT JOIN keeps without one (NULL), a column of type int8 */
-#define SIFT_AGG_ELEM_PRESENT	(SIFT_AGG_ELEM_VATT - 1)
 
 /* The lateral function scan of the statement: its function, the column of the fact table it takes, and what it declares */
 typedef struct SiftAggElemRte
@@ -108,7 +106,7 @@ extern uint32 sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev
 /*
  * jsonb_each and jsonb_each_text: the value column of the n members of the last call or chunk, for the members of keep (NULL: all), which are those that reach the statement's expressions. The cast of a
  * member that raises is the error of the pair of that member, which a join may drop: it is not raised here but left in late[k] (n entries, zeroed by the caller; the member has no value), for the
- * caller to raise when the pair reaches an expression of the statement that reads the value (agg/unnest/late.h). Any other error (a cancel, out of memory) is raised.
+ * caller to raise when the pair reaches an expression of the statement that reads the value (agg/unnest/ffi.h). Any other error (a cancel, out of memory) is raised.
  */
 extern void sift_agg_recfn_values(SiftAggRecFn *f, const uint64 *keep, MemoryContext cx, SiftVec *ev, uint32 n, ErrorData **late);
 extern void sift_agg_recfn_free(SiftAggRecFn *f);

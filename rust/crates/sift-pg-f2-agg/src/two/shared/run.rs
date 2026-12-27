@@ -298,7 +298,7 @@ pub(super) unsafe fn two_preagg_pull(
 /// Solo-arm two-level preagg execution (`sift_agg_unnest_two_level`).
 ///
 /// # Safety
-/// All pointers follow the `col/f2/agg/two_preagg.h` contract.
+/// All pointers follow the `col/f2/agg/ffi.h` contract.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(

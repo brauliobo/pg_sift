@@ -39,40 +39,9 @@ sift_pair_iter_close(SiftPairIter *it)
 		it->close(it->arg);
 }
 
-extern bool sift_pck2_check(const SiftScopeSection *s);
-extern uint32 sift_pck2_lookup(const SiftScopeSection *s, int64 member, int64 *keys, uint32 max);
-extern void sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, uint64 pool_limit);
-
-extern SiftPairIter *sift_pck2_iter_open(const SiftScopeSection *s);
-extern SiftPairIter *sift_ent_route_iter_open(const SiftScopeSection *s);
-extern SiftPairIter *sift_spm_iter_open(const SiftScopePairMap *pm);
-
-extern SiftScopePairMap *sift_pck2_pairmap(const SiftScopeSection *s);
-
-extern void sift_pair_iter_diff(SiftPairIter *old_it, SiftPairIter *new_it,
-								SiftPairDiffCb cb, void *cb_arg,
-								uint64 *old_pairs, uint64 *new_pairs);
-
 struct SiftScopePool;
 struct StringInfoData;
 
-typedef struct SiftPck2Stage
-{
-	int64		members[SIFT_PAIR_CKPT_V2_BLOCK];
-	uint32		run_off[SIFT_PAIR_CKPT_V2_BLOCK + 1];
-	uint16		nmembers;
-	bool		all_single;
-	bool		has_mult;
-	int64	   *keys;
-	uint64	   *mults;
-	uint32		nruns;
-	uint32		rcap;
-} SiftPck2Stage;
-
-extern bool sift_pck2_find_block(const SiftScopeSection *s, const SiftPairCkptV2Hdr *h, int64 member,
-								 uint64 *bidx_out, SiftPairBlockV2 *blk_out);
-extern void sift_pck2_stage_flush(SiftPck2Stage *st, struct SiftScopePool *pool, struct StringInfoData *buf,
-								  SiftPairBlockV2 **blocks, uint64 *nblocks, uint64 *bcap, bool *any_mult);
 typedef struct SiftPck2WalkPreaggCtx
 {
 	const SiftScopePairMap *pm;

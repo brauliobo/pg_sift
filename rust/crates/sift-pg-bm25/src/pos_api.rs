@@ -27,7 +27,6 @@ use super::pos_phrase::sift_rs_pos_next;
 
 use crate::consts::SIFT_GRP_MAXTIDS;
 
-/// C-ABI mirror of `SiftKeySpool` in `src/bm25/posting/int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeySpool {
@@ -37,7 +36,6 @@ pub struct CSiftKeySpool {
     pub n: u32,
 }
 
-/// C-ABI mirror of `SiftKeyRead` in `src/bm25/posting/int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeyRead {

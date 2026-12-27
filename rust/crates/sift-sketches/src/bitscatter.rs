@@ -1,5 +1,5 @@
 //! Safe slice-based bit-scatter, bit-gather, and bit-compaction helpers with
-//! exact semantic parity with `src/core/f2/bitscatter.h` and `src/core/f2/bitscatter.c`.
+//! exact semantic parity with `src/core/f2/ffi.h` and `src/core/f2/bitscatter.c`.
 //!
 //! Given a validity bitmap `valid_bits` over `nrows` rows and a dense result bitmap
 //! `dense_bits` computed over only the valid rows, [`scatter_valid`] places bit

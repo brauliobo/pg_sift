@@ -25,9 +25,6 @@ typedef struct SiftScopeMonthWindow
 	int32		last;
 } SiftScopeMonthWindow;
 
-#define SIFT_SCOPE_DIM_JOIN_MAX_KEYS 4096
-#define SIFT_SCOPE_KEY_REL_MAX_KEYS 65536
-
 /* The values of an SDFLT_IN_SET array (dim_set.c): sorted, each once; missing: a text the dictionary does not hold; empty: the array has no element */
 typedef struct SiftScopeDimSet
 {
@@ -56,10 +53,6 @@ typedef struct SiftScopeDimExec
 	SiftScopeJoinKeys *joins;
 	SiftScopeFilterExec *filters;
 } SiftScopeDimExec;
-
-typedef void (*SiftScopeEmitRow) (void *arg, Datum *vals, bool *nulls);
-
-#define DIST_FALLBACK_MAX_MEMBERS	512
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;
 

@@ -119,13 +119,6 @@ sift_vec_int(const SiftVec *v, uint32 r)
 	}
 }
 
-/* The bytes of one value of a vector of the type */
-static inline size_t
-sift_vec_cell_size(SiftVecType t)
-{
-	return t == SVEC_BOOL ? 1 : t == SVEC_I32 || t == SVEC_DICT32 ? 4 : t == SVEC_I64 || t == SVEC_F64 || t == SVEC_NUM64 || t == SVEC_DATUM ? 8 : t == SVEC_NUM256 ? 32 : 16;
-}
-
 /* The active rows of a batch of n_raw <= SIFT_VEC_LEN rows: the bitmap always, the selection vector once an operator asks for it */
 typedef struct SiftBatchSel
 {
@@ -136,13 +129,6 @@ typedef struct SiftBatchSel
 	bool		all_active;
 	bool		has_sel;
 } SiftBatchSel;
-
-typedef enum SiftVariantKind
-{
-	SVAR_JSONB_SCALAR,			/* a scalar of another type than the path's: a string in an int64 path */
-	SVAR_NUM_SPECIAL,			/* NaN, +-Infinity or a numeric of more than 38 digits */
-	SVAR_JSONB_DOC				/* an object or array where a scalar was expected */
-} SiftVariantKind;
 
 /* One exception of a granule, sorted by row_idx; the payload of entry i is payload_buf[entries[i].payload_off, entries[i + 1].payload_off) */
 typedef struct SiftVariantExcEntry
@@ -178,9 +164,5 @@ typedef struct SiftArrayLayout
 	const uint32 *lengths;		/* [n_parents] */
 	const uint32 *offsets;		/* [n_parents + 1]: the prefix sums of lengths */
 } SiftArrayLayout;
-
-/* The kind of a member of an element of an array of objects, as the vector (SVEC_I64) of the members of a leaf gives it: it holds a value of the leaf's type, it is a JSON null, or it is missing; a member of another JSON type is no kind, the rows that have one are the consumer's to read from the heap */
-#define SIFT_ELEM_KIND_ABSENT	0
-#define SIFT_ELEM_KIND_JNULL	7
 
 #endif							/* SIFT_AGG_VEC_H */

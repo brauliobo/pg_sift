@@ -53,7 +53,7 @@ typedef struct SiftF2PullMask
 
 /*
  * An array column: the leaf of its lengths (SIFT_CENC_LIST_LEN) and its element leaves; or, with image, the head of an array the index keeps as its image alone (paths 'auto:'), whose one child
- * (the head again, SVEC_I64 or SVEC_STRVIEW) is the elements of its images of that kind, walked in place (col/f2/pred/ext.h), with a row whose image the walk does not take as poison
+ * (the head again, SVEC_I64 or SVEC_STRVIEW) is the elements of its images of that kind, walked in place (col/f2/pred/ffi.h), with a row whose image the walk does not take as poison
  */
 typedef struct SiftF2PullGroup
 {
@@ -88,7 +88,7 @@ typedef struct SiftF2PullSpec
 	void		(*gran_flush) (void *arg);	/* completes offered answers while their part is open */
 	void	   *gran_arg;
 	const bool *gran_bail;		/* set by gran_sink to stop the pull before prefetching/decoding raw granules */
-	/* The granules of a scope's keys that its summary names (col/f2/scope/route.h): the parts and granules it does not want are not read; NULL: every one */
+	/* The granules of a scope's keys that its summary names (col/f2/scope/ffi.h): the parts and granules it does not want are not read; NULL: every one */
 	const struct SiftScopeRouter *router;
 	/* Parts (by generation, ascending) already answered by whole-part summaries; plan is the snapshot they were taken from. */
 	const uint64 *skip_gens;

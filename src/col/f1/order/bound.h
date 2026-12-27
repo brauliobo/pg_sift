@@ -15,9 +15,6 @@ typedef struct OrderCtx
 	int			nleaf;
 } OrderCtx;
 
-/* How far from the exact point of a slice, in percent of the rows of a slice, a cut moves to fall between two values of the first key leaf */
-#define SIFT_SLICE_SLACK_PCT 12
-
 /*
  * A bound of the key range: the leaves of the order up to SIFT_BOUND_COMPS (a leaf it does not set is the lowest key) and, when has_tid, the address that splits one key. The bounds of the slices
  * of a merge and of the head of a unit are the first two leaves, from the zone of a unit (no row is decoded to take them); those of a window are the lower bound of a partition, exact

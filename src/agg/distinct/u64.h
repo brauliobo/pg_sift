@@ -1,28 +1,12 @@
 /*
  * agg/distinct/u64.h - the exact set of the 64-bit values of an ungrouped COUNT(DISTINCT integer column): one open-addressing table of 8 byte values (0 is an empty entry, and the value 0 a flag),
- * where the generic set of agg/distinct/distinct.h pays a record, a hash and a partition for each value. The set is held
+ * where the generic set of agg/distinct/ffi.h pays a record, a hash and a partition for each value. The set is held
  * to a budget: sift_du64_add stops at the value whose growth would pass it, and the caller moves the values to the generic set (sift_du64_each), which spills.
  */
 #ifndef SIFT_AGG_DISTINCT_U64_H
 #define SIFT_AGG_DISTINCT_U64_H
 
 #include "postgres.h"
-
-static inline uint64
-sift_du64_mix(uint64 x)
-{
-	x ^= x >> 32;
-	x *= UINT64CONST(0xd6e8feb86659fd93);
-	x ^= x >> 32;
-	x *= UINT64CONST(0xd6e8feb86659fd93);
-	return x ^ (x >> 32);
-}
-
-static inline uint64
-sift_du64_pair_hash(uint64 v, uint32 gid)
-{
-	return sift_du64_mix(v ^ ((uint64) gid + 1) * UINT64CONST(0x9e3779b97f4a7c15));
-}
 
 typedef struct SiftDistinctU64 SiftDistinctU64;
 

@@ -22,7 +22,7 @@ use crate::scan::gather::sift_vec_gather;
 use crate::shared::exec_abi_vec::CSiftVec;
 use sift_abi::ffi::CSiftArrayLayout;
 
-/// C-ABI mirror of `SiftAggStreamIn` (`src/agg/unnest/test.h`).
+/// C-ABI mirror of `SiftAggStreamIn` (`src/agg/unnest/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggStreamIn {

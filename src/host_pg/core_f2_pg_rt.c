@@ -13,13 +13,13 @@
 #include "access/xlogutils.h"
 #include "storage/buf_internals.h"
 #include "core/dispatch.h"
-#include "core/f2/inspect.h"
-#include "core/f2/manifest/owners.h"
+#include "core/f2/ffi.h"
+#include "core/f2/manifest/ffi.h"
 #include "core/f2/vm_xlog.h"
 #include "core/shm/dsmreg.h"
 #include "core/sql/inspect_ops.h"
 #include "host_pg/ffi_pg.h"
-#include "table/f2/col_delta/xlog.h"
+#include "table/f2/col_delta/ffi.h"
 SiftOwnerStats sift_owner_stats;
 SiftRouteStats sift_route_stats;
 #ifdef SIFT_TESTING

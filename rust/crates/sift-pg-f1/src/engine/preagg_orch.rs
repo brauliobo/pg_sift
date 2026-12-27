@@ -67,7 +67,7 @@ pub fn extreme_acc(
     };
 }
 
-/// C-ABI mirror of `SiftF1Pred` (`src/col/f1_engine/store_ops_preagg_pred.h`).
+/// C-ABI layout of `SiftF1Pred`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1PredC {

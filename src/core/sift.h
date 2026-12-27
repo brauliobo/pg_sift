@@ -10,21 +10,18 @@
 #include "core/host.h"
 
 #define SIFT_MAINT_ERRMSG_LEN	192
-/* The index found its own damage and is out of service until it is rebuilt (core/quarantine/quarantine.h); the other flag bits are col/api/format.h and table/table.h */
+/* The index found its own damage and is out of service until it is rebuilt (core/quarantine/ffi.h); the other flag bits are col/api/format.h and table/table.h */
 #define SIFT_META_QUARANTINED	0x00040000
 extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag (a string document is a missing key, no entry has it) */
 
 #define SIFT_MAGIC				0x53494654	/* "SIFT" */
 #define SIFT_FORMAT_MAJOR		1
 #define SIFT_FORMAT2_MAJOR		2
-#define SIFT_F2_FMT_2_0			0
 #define SIFT_F2_FMT_2_1			1
-#define SIFT_F2_FMT_2_2			2
 #define SIFT_F2_FMT_2_3			3
 #define SIFT_F2_FMT_2_4			4
 #define SIFT_F2_FMT_2_5			5
 #define SIFT_FORMAT2_MINOR		SIFT_F2_FMT_2_5
-#define SIFT_F24_COMPAT_BASE		0
 #define SIFT_F24_COMPAT_LATEST		1
 /*
  * 1.1: term blobs may end with a position stream; indexes of 1.0 are read as before
@@ -47,44 +44,13 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
  * read by the 3.0 library (a sift_col index is never raised: its segment formats are the column engine's own, col/col.h; only a chained directory or a write buffer with key ranges raises it)
  */
 #define SIFT_FORMAT_MINOR		11
-#define SIFT_FORMAT_MINOR_PJDIR_CRC 11	/* pair-journal directory pages with PJD2 CRC32C header */
-#define SIFT_FORMAT_MINOR_BM25_F21	10	/* minimum metapage minor for SIFT_META_BM25_64BIT / Format 2.1 BM25 */
-#define SIFT_FORMAT_MINOR_DIRCHAIN	7	/* what a metapage with a chained directory needs */
-#define SIFT_FORMAT_MINOR_WBUFKEY	7	/* what a metapage of a sift_col index whose write buffer has the range of a key in its pages needs */
-#define SIFT_FORMAT_MINOR_CONFIG	5	/* what a metapage that names the text search configuration of the stemmer needs */
-#define SIFT_FORMAT_MINOR_VERS	3	/* what a sift_table with unfrozen rows needs: unchanged by 1.4 */
-#define SIFT_FORMAT_MINOR_BASE	2
 
-/*
- * Segment formats (SiftSegEntry.format). 1: one liveness bit per doc in rank order, a segment's df, N and avgdl count
- * its vacuumed docs. 2: the liveness bits are rows of live offsets per superblock, and the header and a table of dead
- * postings per term keep the statistics of the live docs. The SQLite and MariaDB hosts delete one doc
- * at a time, which cannot keep that table, so they keep writing format 1 (and read both). 3: format 2 with the narrower parts of
- * (dictionary blocks, dl rows, packed containers), each announced where it
- * starts, so that a segment of format 3 is read by the code that reads 1 and 2 and the other way round. 4: the position stream of a term
- * is coded in blocks of SIFT_POS_EVERY postings (bm25/posblk.c). 5: the values of the INCLUDE columns of the index, a record per SB after the
- * docmap records (bm25/attr.c); a segment of an index without INCLUDE columns is written as 4.
- */
-/*
- * The format of the write buffer of a BM25 index (the format of its directory entry; the lane of the buffer is not a segment). 0: pages with the 256-bit bloom of term hashes in
- * their header (SiftWbufPageHeaderData), which a page of 900 terms and more fills, so that a term in no document of the buffer still reads every page. 6: the header is followed
- * by a bloom of 8,192 bits (SiftWbufWideHeaderData), 4% false positives at 900 terms. A buffer keeps the format it was opened with; the pages of a buffer of format 0 are read as before.
- */
-#define SIFT_WBUF_FORMAT_WIDE	6
 #define SIFT_WBUF_FORMAT_FIELDS	8
-#define SIFT_WBUF_FORMAT_POS	10
-#define SIFT_WBUF_POS			0x0008	/* SiftWbufDocData.flags: delta-varint positions follow term bytes */
 
 #define SIFT_SEGFMT_RANKBITS	1
-#define SIFT_SEGFMT_LIVEROWS	2
-#define SIFT_SEGFMT_PACKED		3
 #define SIFT_SEGFMT_POSBLK		4
-#define SIFT_SEGFMT_ATTR		5
-#define SIFT_SEGFMT_FIELDDL		6
-#define SIFT_SEGFMT_FIELDLIVE	9
 #define SIFT_SEGFMT_F21			10
 #define SIFT_SEGFMT_FMT11		11
-#define SIFT_BM25_SEGFMT_MAX	SIFT_SEGFMT_FMT11	/* BM25 segment format ceiling, decoupled from SIFT_FORMAT_MINOR */
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define SIFT_WRITE_SEGFMT		SIFT_SEGFMT_RANKBITS
 #else
@@ -222,8 +188,6 @@ extern PGDLLIMPORT bool sift_parallel_scan;
 extern PGDLLIMPORT bool sift_rls_scores;
 extern PGDLLIMPORT bool sift_async_maintenance;
 extern PGDLLIMPORT int sift_maintenance_naptime;
-/* Sleeps ms milliseconds on the process latch, interruptibly */
-extern void sift_nap(long ms);
 extern PGDLLIMPORT int sift_maintenance_cost_delay;
 extern PGDLLIMPORT int sift_maintenance_wal_rate;
 extern PGDLLIMPORT int sift_vacuum_rewrite_limit;
@@ -272,8 +236,6 @@ typedef struct SiftCatalog
 } SiftCatalog;
 
 extern const SiftCatalog *sift_catalog(void);
-/* The cache of the catalog is valid and says the database has no access method of the library; no catalog read, so a transaction that failed may ask */
-extern bool sift_catalog_absent(void);
 
 /*
  * A PG_TRY whose PG_CATCH swallows the error and goes on: errfinish() zeroed InterruptHoldoffCount and left the memory context where the error was raised, and the catch gives back
@@ -299,9 +261,6 @@ extern void sift_relopt_removed_notice(const char *name);
 
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_segfmt;
-extern void sift_leak_test_init(void);
-extern void sift_memcensus_init(void);
-extern void sift_handler_test_gucs(void);
 #endif
 
 #endif							/* SIFT_H */

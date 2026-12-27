@@ -9,9 +9,6 @@
 
 #include <float.h>
 
-#define SIFT_REFRESH_BUILDING_FAST	0x01	/* sift_preagg / sift_proj in state=building */
-#define SIFT_REFRESH_BUILDING_SCOPE	0x02	/* sift_scope in state=building */
-
 typedef struct SiftRefreshPolicy
 {
 	uint64		dirty;

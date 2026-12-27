@@ -34,9 +34,8 @@
 #define SIFT_PART_LOCK_STRIPES		4096U
 
 #define SIFT_F2_MAINT_LOCK_BLKNO	0xFFFFF800U		/* relation-wide maintenance, VACUUM, the orphan sweep, block-ownership check */
-#define SIFT_F2_LOAD_LOCK_BLKNO		0xFFFFF801U		/* shared by the loads in progress, exclusive for the orphan sweep */
 #define SIFT_F2_SPLIT_LOCK_BLKNO	0xFFFFF803U		/* the splits of partitions and the rewrites of the scope directory */
-#define SIFT_F2_VACUUM_READ_LOCK_BLKNO 0xFFFFF804U	/* shared by the VACUUM runs that read the manifest; the reclaim of the allocator only tries it, exclusive, and frees no extent while it is held (core/horizon.h) */
+#define SIFT_F2_VACUUM_READ_LOCK_BLKNO 0xFFFFF804U	/* shared by the VACUUM runs that read the manifest; the reclaim of the allocator only tries it, exclusive, and frees no extent while it is held (core/ffi.h) */
 #define SIFT_F2_LINEAGE_LOCK_BLKNO	0xFFFFF805U		/* serializes durable compaction lineage log updates before SIFT_PART_CHANGE */
 
 static inline bool
@@ -52,7 +51,6 @@ sift_f2_maint_lock_release(Relation rel)
 }
 
 #define SIFT_VM_LOCK_BASE		0xFFFFF820U
-#define SIFT_VM_LOCK_SLOTS		32U
 
 StaticAssertDecl(SIFT_UNIQUE_LOCK_BASE >= 0xFFFF0000U, "the unique key locks are above the blocks of a relation");
 StaticAssertDecl(SIFT_UNIQUE_LOCK_BASE + SIFT_UNIQUE_LOCK_SLOTS <= SIFT_LOCK_REL_BULK_BLKNO, "the unique key locks end before the row lock escalation blocks");
@@ -76,7 +74,6 @@ extern uint32 sift_part_shard_stripe(const RelFileLocator *locator, uint64 part_
 extern uint32 sift_part_lock_stripe(const RelFileLocator *locator, uint32 part_id);
 extern SiftPartStripe *sift_part_stripes(void);
 
-extern void sift_part_lock(const RelFileLocator *locator, uint32 part_id, LWLockMode mode);
 extern bool sift_part_lock_conditional(const RelFileLocator *locator, uint32 part_id, LWLockMode mode);
 extern void sift_part_unlock(const RelFileLocator *locator, uint32 part_id);
 
@@ -84,16 +81,9 @@ extern void sift_part_unlock(const RelFileLocator *locator, uint32 part_id);
 extern void sift_part_lock_pair(const RelFileLocator *locator, uint32 part_a, uint32 part_b);
 extern void sift_part_unlock_pair(const RelFileLocator *locator, uint32 part_a, uint32 part_b);
 
-/*
- * The writes in place of the newest page of a chain of column deltas, counted in one of SIFT_PART_APPEND_SLOTS counters by the hash of the partition (one count for the partitions that share it).
- * The writer counts while it still holds the page, so a reader that took the count before it read the page has the page as it is now while the count stays: it need not read the page again. The other changes of a chain move its anchor in the manifest.
- */
-#define SIFT_PART_APPEND_SLOTS		4096U
-
 extern pg_atomic_uint64 *sift_part_append_counter(const RelFileLocator *locator, uint32 part_id);
 extern uint64 sift_part_appends(const RelFileLocator *locator, uint32 part_id);
 extern pg_atomic_uint64 *sift_part_cd_append_counter(const RelFileLocator *locator, uint32 part_id);
-extern uint64 sift_part_cd_appends(const RelFileLocator *locator, uint32 part_id);
 
 typedef enum SiftPartLockKind
 {
@@ -112,7 +102,6 @@ sift_part_lock_tag(LockRelId rel, uint32 part_id, SiftPartLockKind kind)
 	return tag;
 }
 
-extern bool sift_part_lock_held(void);
 extern bool sift_part_lock_acquire(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode, bool nowait);
 extern void sift_part_lock_release(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode);
 extern bool sift_part_lock_mode_held(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode);

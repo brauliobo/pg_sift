@@ -7,8 +7,7 @@
 
 #include "miscadmin.h"
 
-#include "agg/ht/twolevel.h"
-#include "agg/ht/spill.h"
+#include "agg/ht/ffi.h"
 #include "core/memtrack.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

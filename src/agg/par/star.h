@@ -1,5 +1,5 @@
 /*
- * agg/par/star.h - the batches of a star or snowflake join through its dimensions, in pure C, for the compute threads of the backend (agg/par/pinrun.h).
+ * agg/par/star.h - the batches of a star or snowflake join through its dimensions, in pure C, for the compute threads of the backend (agg/par/ffi.h).
  *
  * The leader reads every dimension once into the flat tables of agg/star/star.h (a hash of the keys, the columns of the payload) and makes a pipe (agg/pipe.h) of its own for each thread over
  * the same, read-only tables: no thread builds a table, copies one, or writes to one. A thread takes the fact columns of a granule, probes the dimensions batch by batch of SIFT_VEC_LEN rows through its pipe

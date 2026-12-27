@@ -10,7 +10,7 @@ pub struct PendDelRecC {
     pub cmax: u32,
 }
 
-/// Mirror of `SiftProbeEntry` (`src/col/f2/heap_probe.h`).
+/// Mirror of `SiftProbeEntry` (`src/col/f2/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ProbeEntryC {
@@ -19,7 +19,7 @@ pub struct ProbeEntryC {
     pub pad: [u8; 6],
 }
 
-/// Mirror of `SiftProbeDeadHit` (`src/col/f2/heap_probe.h`).
+/// Mirror of `SiftProbeDeadHit` (`src/col/f2/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ProbeDeadHitC {

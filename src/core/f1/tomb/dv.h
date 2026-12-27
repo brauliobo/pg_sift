@@ -19,10 +19,6 @@
 /* Head flags */
 #define SIFT_DV_BITMAP			0x0001	/* the bytes are a bitmap of span rows from row_lo, else count 16-bit positions after row_lo */
 
-/* The key of every slot of the records of a part: above KEYS_KEY, ordered by generation and then unit, so that all the records of one segment lie in one range of the sorted log */
-#define SIFT_TOMB_DV_BASE		(UINT64CONST(1) << 49)
-#define SIFT_DV_UNIT_BITS		24
-
 typedef struct SiftDvDesc
 {
 	uint32		part;

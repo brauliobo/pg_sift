@@ -12,25 +12,7 @@
 #include "bm25/analyze/analyze.h"
 #include "bm25/query/query.h"
 
-#define FOLD_MAX_LEN	((PG_INT32_MAX - 1) / 3)
 #define WBUF_LEN		(SIFT_MAX_TERM_BYTES + 1)
-
-typedef struct SiftBm25Limits
-{
-	int32		fields;
-	int32		fold_bytes;
-	int32		doc_terms;
-	uint32		doc_length;
-	uint32		term_tf;
-	int32		term_bytes;
-	int64		query_bytes;
-	int64		query_any_bytes;
-	int32		query_leaves;
-	int32		query_depth;
-	int32		phrase_terms;
-	int32		regex_bytes;
-	double		boost;
-} SiftBm25Limits;
 
 extern void *sift_rs_analyzer_ts(const SiftAnalyzer *a);
 

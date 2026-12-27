@@ -14,10 +14,6 @@
 
 #define corrupt(...) SIFT_DAMAGE_INDEX(NULL, errmsg("sift_col unit is corrupted"), errdetail(__VA_ARGS__))
 
-#define COLO_TABLE		0x8000		/* internal flag: a source over a sift_table (sift_col_open_table) */
-#define MEM_ID_FLAG		(UINT64CONST(1) << 63)
-#define INL_ID_FLAG		(UINT64CONST(1) << 62)	/* the dictionary of an inline STR chunk: one per chunk read */
-
 /* What sift_col_gorder_exact knows of a unit: state 0 not asked, 1 usable, 2 not; the pages of its superblock that are all-visible and the addresses of its dead rows, ascending */
 typedef struct GExact
 {
@@ -72,16 +68,6 @@ typedef struct ColCursor
 	uint64	   *ppend;
 } ColCursor;
 
-/* Did every unit [first, first + n) pass the zone tests */
-static inline bool
-keep_all(const ColCursor *c, uint32 first, uint32 n)
-{
-	for (uint32 i = 0; i < n; i++)
-		if (!sift_col_bit_test(c->keep, first + i))
-			return false;
-	return true;
-}
-
 typedef struct ColMem
 {
 	SiftColBatch *b;
@@ -129,21 +115,6 @@ typedef struct ColInline
 	uint64		id;
 	uint64	   *have;			/* the positions that have a code, NULL: all of them */
 } ColInline;
-
-/*
- * What a mark of the tombstone log costs the reads of a unit it lies in the heap blocks of, in instructions, for the fold of the marks to be weighed against (sift_col_fold_due; range
- * scan of a key-cut index, 12,700 rows selected: 5.5 M instructions with the marks against 1.4 M after their fold, 320 a selected row; the group scan that lost the pre-aggregates of
- * 28 units of 7,400 rows: 9.5 M, 100 a row of the units read in their place).
- */
-#define COL_MARK_ROW_PRICE		320.0
-
-/*
- * What the deletion records of a unit cost a scan that reads it over the fold that clears them: the record found and its rows taken away from the unit, and the dead rows of the unit listed again
- * for each scan, where a unit whose bits are stored lists them once (col/f1/seg/dead.c). 150,000 rows in 125 units, a filtered scan and an aggregate over the table, records and then the fold: the
- * difference is 0.43 M instructions with 1,500 rows deleted (3,400 a unit), 1.9 M with 15,000 (15,000 a unit) and 4.6 to 5.8 M with 75,000 (37,000 to 46,000 a unit): 2,000 a unit and 80 a row come within a third of each.
- */
-#define COL_DV_UNIT_PRICE		2000.0
-#define COL_DV_ROW_PRICE		80.0
 
 typedef struct ColUnit
 {
@@ -302,43 +273,7 @@ struct SiftColSource
 	ColTest		tests[COL_TEST_CACHE];	/* in mcxt: a begin does not drop them, a segment stays open as long as the source */
 };
 
-static inline void
-set_ones(uint64 *bits, uint32 n)
-{
-	memset(bits, 0xFF, (n / 64) * sizeof(uint64));
-	if (n % 64)
-		bits[n / 64] = (UINT64CONST(1) << (n % 64)) - 1;
-}
-
-static inline void
-make_test(SiftColSource *src, const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t)
-{
-	src->cnt.tests_made++;
-	sift_ctest_make(def, dict, p, t);
-}
-
-static inline uint64
-dict_id(const ColUnit *cu, int col)
-{
-	if (cu->istr && cu->istr[col].dict)
-		return cu->istr[col].id;
-	return cu->seg ? (cu->seg->entry.gen << 8 | col) : (MEM_ID_FLAG | (uint64) cu->memid << 8 | col);
-}
-
 /* col/f1/delta.c */
 extern bool unit_pages_allvisible(ColUnit *cu);
-
-/* What the log says of a heap block, kept by the scan for the blocks it asks about again (scan_hfblocks.c) */
-#define HF_GONE		1
-#define HF_ANY		2
-
-/* The units a begin reads, [ulo, uhi), and the bits of those that a small-set summary cleared */
-typedef struct PruneRange
-{
-	uint32		ulo;
-	uint32		uhi;
-	uint64	   *setcut;
-	ColCursor  *top;			/* the cursor of the segment, for the predicates that all rows must pass (not those of an OR): a point directory may answer one */
-} PruneRange;
 
 #endif

@@ -37,7 +37,7 @@ pub struct SiftListLookupDecl {
     pub bypass: *mut c_char,
 }
 
-/// C-ABI mirror of `SiftPreaggPathMeasure` in `src/col/f2/preagg/path.h`.
+/// C-ABI mirror of `SiftPreaggPathMeasure` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggPathMeasure {
@@ -46,7 +46,7 @@ pub struct SiftPreaggPathMeasure {
     pub fact: bool,
 }
 
-/// C-ABI mirror of `SiftPreaggPathSpec` in `src/col/f2/preagg/path.h`.
+/// C-ABI mirror of `SiftPreaggPathSpec` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggPathSpec {
@@ -62,7 +62,7 @@ pub struct SiftPreaggPathSpec {
     pub list_lookup: *const SiftListLookupDecl,
 }
 
-/// C-ABI mirror of `SiftPreaggPaths` in `src/col/f2/preagg/path.h`.
+/// C-ABI mirror of `SiftPreaggPaths` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggPaths {

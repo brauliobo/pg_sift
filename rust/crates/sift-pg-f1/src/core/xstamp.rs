@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI shims for Format 1 XID stamp arithmetic (`src/col/f1/xstamp.h`),
+//! Thin C-ABI FFI shims for Format 1 XID stamp arithmetic (`src/col/f1/ffi.h`),
 //! delegating logic to `#![forbid(unsafe_code)]` `sift_f1_store::ver_xstamp`.
 
 use core::ffi::c_int;
@@ -7,7 +7,7 @@ use sift_f1_store::ver_xstamp::{
     SIFT_XSTAMP_OPEN_MAX, XStamp, xstamp_pack, xstamp_union, xwait_note,
 };
 
-/// C-ABI mirror of `SiftXStamp` in `src/col/f1/xstamp.h`.
+/// C-ABI mirror of `SiftXStamp` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftXStampC {
@@ -16,7 +16,7 @@ pub struct SiftXStampC {
     pub open: u64,
 }
 
-/// C-ABI mirror of `SiftXWait` in `src/col/f1/xstamp.h`.
+/// C-ABI mirror of `SiftXWait` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftXWaitC {

@@ -9,7 +9,7 @@ pub use crate::cd::xlog::CSiftColDeltaAnchor;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f2::col_delta::chain_ops::{self, McGenTracker};
 
-/// C-ABI layout matching `Placed` (`src/table/f2/col_delta/fold_store.h`, 24 bytes).
+/// C-ABI layout matching `Placed` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPlaced {

@@ -16,18 +16,6 @@
 typedef struct SiftAggBq SiftAggBq;
 struct SiftAggExec;
 
-/* Execution stages for WHERE batch quals; scan keys / table predicates run before all of them, heap_decides after */
-typedef enum SiftBqStage
-{
-	SIFT_BQ_SCAN = 0,
-	SIFT_BQ_VX = 1,
-	SIFT_BQ_STEP = 2,
-	SIFT_BQ_TEXT = 3,
-	SIFT_BQ_PG = 4,
-	SIFT_BQ_PGX = 5,
-	SIFT_BQ_HEAP = 6
-} SiftBqStage;
-
 /* The clause is one the machine runs over the columns of the input (a relation as the planner or the executor opened it): true */
 extern bool sift_agg_bq_plan_ok(PlannerInfo *root, const SiftAggInput *in, const Expr *clause);
 extern int	sift_agg_bq_plan_stage(PlannerInfo *root, const SiftAggInput *in, const Expr *clause);
@@ -37,13 +25,13 @@ extern bool sift_agg_bq_vx_stable(const SiftAggInput *in, const List *quals);
 /* The step of a clause of a calendar step of a timestamp column (agg/qual/step.h) that the batch quals evaluate once for each run of rows in one step; 0 for any other clause */
 extern int64 sift_agg_bq_step(const Expr *clause);
 
-/* The clause is one PostgreSQL's executor evaluates row by row (agg/qual/pg.h): neither a text qual of the bytes nor one the machine runs */
+/* The clause is one PostgreSQL's executor evaluates row by row (agg/qual/ffi.h): neither a text qual of the bytes nor one the machine runs */
 extern bool sift_agg_bq_runs_pg(const SiftAggInput *in, const Expr *clause);
 
 /* The vector of a column of the input for the batches of the scan, or NULL when the scan does not decode it */
 typedef const SiftVec *(*SiftAggBqCol) (void *arg, const SiftAggInCol *col);
 
-/* exec: what the node prepared of the clauses that need the executor (agg/pg_exec.h); NULL when it has none */
+/* exec: what the node prepared of the clauses that need the executor (agg/ffi.h); NULL when it has none */
 extern SiftAggBq *sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered);
 
 extern List *sift_agg_bq_uncast(const List *quals);

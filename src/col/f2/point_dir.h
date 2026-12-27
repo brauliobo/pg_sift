@@ -27,68 +27,10 @@
 #define SIFT_POINT_VERSION		2
 #define SIFT_POINT_MAX_COLS		8
 #define SIFT_POINT_MAX_COMP		4		/* columns of one key */
-#define SIFT_POINT_NO_LEAF		UINT16_MAX
-#define SIFT_POINT_MIN_ROWS		16384
-#define SIFT_POINT_SAMPLE		4096
-#define SIFT_POINT_LOAD			8		/* entries of a bucket, on average */
 #define SIFT_POINT_MAX_VALUES	4096
 #define SIFT_POINT_ROW_BITS		13
-#define SIFT_POINT_MAX_PCT		25		/* the section is at most this share of the bytes of the granules of its part: a narrow part is not made twice as large for lookups it serves quickly anyway */
 
 StaticAssertDecl(SIFT_GRANULE_ROWS <= (1 << SIFT_POINT_ROW_BITS), "a row of a granule is 13 bits");
-
-typedef enum SiftPointKeyKind
-{
-	SIFT_PK_INT64 = 1,			/* an integer column: int2, int4, int8, date, timestamp, a numeric of the scaled integer class */
-	SIFT_PK_UUID16 = 2,			/* a uuid column: its 16 bytes */
-	SIFT_PK_TEXT = 3,			/* a text column: its bytes, equal where the strings are equal (a deterministic collation) */
-	SIFT_PK_COMPOSITE = 4		/* two to four columns */
-} SiftPointKeyKind;
-
-#define SIFT_PCOL_UNIQUE		(UINT16_C(1) << 0)	/* no two rows of the part hold the same key */
-
-static inline uint64
-sift_point_hash_i64(int64 v)
-{
-	return sift_fmix64((uint64) v);
-}
-
-static inline uint64
-sift_point_hash_bytes(const void *p, uint32 len)
-{
-	const uint8 *b = p;
-	uint64		h = sift_fmix64(len);
-
-	for (; len >= 8; len -= 8, b += 8)
-	{
-		uint64		w;
-
-		memcpy(&w, b, 8);
-		h = sift_fmix64(h ^ w);
-	}
-	if (len > 0)
-	{
-		uint64		w = 0;
-
-		memcpy(&w, b, len);
-		h = sift_fmix64(h ^ w);
-	}
-	return h;
-}
-
-/* The hash of a key of several columns: the hash of the first, then each next folded in */
-static inline uint64
-sift_point_hash_combine(uint64 h, uint64 x)
-{
-	return sift_fmix64(h ^ (x + SIFT_FIB64 + (h << 6) + (h >> 2)));
-}
-
-/* The bucket of a hash in a table of 1 << log2_buckets */
-static inline uint32
-sift_point_bucket(uint64 hash, uint32 log2_buckets)
-{
-	return (uint32) (hash >> (64 - log2_buckets));
-}
 
 typedef struct SiftPointHdr
 {
@@ -113,15 +55,6 @@ typedef struct SiftPointCol
 StaticAssertDecl(sizeof(SiftPointHdr) == 8, "the point directory header is 8 bytes");
 StaticAssertDecl(sizeof(SiftPointCol) == 32, "a key of the point directory is 32 bytes");
 StaticAssertDecl(offsetof(SiftPointCol, key_kind) == 8 && offsetof(SiftPointCol, log2_buckets) == 12 && offsetof(SiftPointCol, off_entries) == 24, "the layout of a key of the point directory");
-
-/* The bytes of a key of n rows in the section, its SiftPointCol included */
-extern uint64 sift_point_col_bytes(uint32 n);
-
-/* Appends the buckets and entries of a key of n rows (their hashes and refs) to out, and sets the offsets, sizes and flags of col */
-extern void sift_point_col_put(const uint64 *hashes, const uint32 *refs, uint32 n, StringInfo out, SiftPointCol *col);
-
-/* Whether adding cost bytes to spent bytes stays within both SIFT_POINT_MAX_PCT of part_bytes and MaxAllocSize - 1024 */
-extern bool sift_point_dir_fits(uint64 spent, uint64 cost, uint64 part_bytes, int out_len);
 
 /* The header of the section of an opened part (copied into cx), or NULL when it has none, or one of another version */
 typedef struct SiftPointDir

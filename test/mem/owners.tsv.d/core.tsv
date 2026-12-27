@@ -4,7 +4,7 @@ core/bounds.h	loop	sift_bound_ceil_log
 core/cachebudget.h	loop	sift_cache_kind_evict_all
 core/catmemo.h	loop	sift_catmemo_gen
 core/cmp.h	loop	sift_i64_sort_unique
-core/compat.h	loop	eclass_member_iterator_next sift_session_abbrev_not_utc sift_strip_relabel sift_strip_relabel_const
+core/compat.h	loop	eclass_member_iterator_next sift_strip_relabel sift_strip_relabel_const
 core/compat.h	read	sift_read_stream_next_block
 core/compat_plan.h	loop	sift_nodes_disabled
 core/f1/page.h	loop	sift_segs_have_layout
@@ -13,9 +13,7 @@ core/f1/store/store.h	allocate	sift_extlist_add sift_extlist_init
 core/f1/store/store.h	loop	sift_extents_block sift_extents_pagestart
 core/f1/tomb/tomb.h	loop*2	sift_tomb_hot_roots
 core/f2/col_delta/col_delta.h	loop*2	sift_col_delta_patch_next
-core/f2/fsm/int.h	loop*2	sift_fsm_next_slab_blocks
-core/maint/pool.h	loop	sift_maint_worker_by_pid
-core/scan_types.h	loop	sift_scan_mask_empty sift_scan_mask_intersect
+core/maint/ffi.h	loop	sift_maint_worker_by_pid
 core/shm/port.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
 core/simd_kern.h	loop	sift_col_bits_any
 core/span.h	loop	sift_span_try_read_varint
@@ -24,7 +22,7 @@ core/testrng.h	loop	sift_rng_seed
 core/tidbridge.h	loop	sift_tidbridge_intersect_pages
 core/u64set.h	allocate*2	sift_u64set_alloc
 core/u64set.h	loop	sift_u64set_grow sift_u64set_init sift_u64set_probe
-core/varint.h	loop	sift_get_varint_upto sift_put_varint sift_varint_len
+core/varint.h	loop	sift_put_varint
 core/xlog.h	loop	sift_page_write_violation sift_xlog_finish sift_xlog_register sift_xlog_release
 host_pg/agg_exec_pg_expr.c	loop*3	sift_pgexpr_eval_mask
 host_pg/agg_plan_pg_ast.c	allocate*2	ap_make_or_copy

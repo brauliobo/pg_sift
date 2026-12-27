@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/par/rows.h`, replacing `src/agg/par/rows.c` (314 LOC).
+//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/rows.c` (314 LOC).
 //!
 //! 100% pure Rust parallel Top-N of rows on compute threads: zero PG allocations,
 //! zero `ereport`, zero C shell needed.
@@ -58,7 +58,7 @@ pub struct CSiftParTopK {
     pub ctx: *const c_void,
 }
 
-/// C-ABI mirror of `SiftParRowsSpec` (`src/agg/par/rows.h`, size 40).
+/// C-ABI mirror of `SiftParRowsSpec` (`src/agg/par/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParRowsSpec {
@@ -70,7 +70,7 @@ pub struct CSiftParRowsSpec {
     pub k: u16,
 }
 
-/// C-ABI mirror of `SiftParRowsHooks` (`src/agg/par/rows.h`, size 24).
+/// C-ABI mirror of `SiftParRowsHooks` (`src/agg/par/ffi.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParRowsHooks {
@@ -79,7 +79,7 @@ pub struct CSiftParRowsHooks {
     pub arg: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftParRowsBatch` (`src/agg/par/rows.h`, size 304).
+/// C-ABI mirror of `SiftParRowsBatch` (`src/agg/par/ffi.h`, size 304).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParRowsBatch {
@@ -91,7 +91,7 @@ pub struct CSiftParRowsBatch {
     pub str_vals: [*const CSiftStrRef; SIFT_PAR_ROWS_MAX_KEYS],
 }
 
-/// C-ABI mirror of `SiftParRowsRow` (`src/agg/par/rows.h`, size 312).
+/// C-ABI mirror of `SiftParRowsRow` (`src/agg/par/ffi.h`, size 312).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParRowsRow {

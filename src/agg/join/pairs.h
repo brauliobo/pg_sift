@@ -13,30 +13,6 @@
 #include "agg/plan/int.h"
 #include "core/compat.h"
 
-/* e over the columns of the pairs of p->xseed, which gets those it lacks; NULL when a Var of e is none of them, or e holds what the evaluator of the pipe cannot run (a sub-plan, a placeholder
- * that is not its expression) */
-extern Node *sift_agg_pair_expr(AggPlan *p, Node *e);
-
-/* The placeholder is its expression in every row: a strict expression of columns of the relations it is evaluated at, all NULL in a row an outer join nulls it in (PostgreSQL wraps the
- * outputs of a sub-select pulled up under grouping sets so) */
-extern bool sift_agg_placeholder_is_expr(PlannerInfo *root, PlaceHolderVar *phv);
-/*
- * The base relations PostgreSQL's own plan of the stage out (its cheapest path, and under a LIMIT or a fraction of its rows its cheapest to start and its cheapest for the
- * fraction, before a path of sift is added) may not test every row of before a join
- * drops it: one it scans parameterized or as the inner side of a nested loop, a side of a merge join it does not fill, or one below a node not known here; all of them when out has no such path
- */
-extern Relids sift_agg_join_cut_rels(PlannerInfo *root, RelOptInfo *out);
-/* Retained PG paths of out (cheapest total, plus sorted paths, plus startup/fractional under LIMIT/tuple_fraction) */
-extern List *sift_agg_join_own_paths(PlannerInfo *root, RelOptInfo *out);
-/* The conditions of the fact table, in the order PostgreSQL's scan of it tests them (SiftAggExt.first_quals; a pseudo-constant beside one that may raise keeps the normal plan) */
-extern List *sift_agg_join_first_quals(PlannerInfo *root, const RelOptInfo *fact);
-
-static inline Relids
-sift_agg_join_rels_of(const Path *p)
-{
-	return bms_copy(IS_OTHER_REL(p->parent) ? p->parent->top_parent_relids : p->parent->relids);
-}
-
 static inline int
 sift_agg_join_type_code(JoinType jt)
 {
@@ -87,16 +63,7 @@ typedef struct SiftAggGuardDim
 	const Node *keys[SIFT_STAR_MAX_KEYS];
 	uint32		null_safe;
 } SiftAggGuardDim;
-/* Every PG path of out executes dim_rels either first or guarded by the same bitmask of quiet emptying dimensions; sets *guards and *any_row_guards */
-extern bool sift_agg_join_dim_guards(PlannerInfo *root, RelOptInfo *out, Relids dim_rels, const SiftAggGuardDim *dims, int nd, int nmain, uint32 *guards, uint32 *any_row_guards);
 /* Helpers for path_always_read_first and dim_guard: whole-input unwrapping, nested CustomPath detection, whether a PathTarget or Path subtree may raise, whether root has post-join raising/limit, and whether a SubqueryScanPath is self-blocking */
 extern Path *sift_agg_join_whole_input(Path *p);
-extern bool sift_agg_join_scan_path(const Path *p);
-extern bool sift_agg_join_is_sip_path(const Path *p);
-extern bool sift_agg_join_has_custom_path(const Path *p);
-extern bool sift_agg_join_path_raises(PlannerInfo *root, const Path *p, const List *joinquals);
-extern bool sift_agg_join_need_block(PlannerInfo *root);
-extern bool sift_agg_join_whole_input_block(PlannerInfo *root, const Path *p, bool need_block);
-extern bool sift_agg_join_subquery_blocking(PlannerInfo *root, const Path *p);
 
 #endif							/* SIFT_AGG_JOIN_PAIRS_H */

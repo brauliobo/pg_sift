@@ -542,7 +542,7 @@ pub struct CSiftAggParRun {
     pub dict_stats0: CSiftExecDictStats,
 }
 
-/// C-ABI mirror of `SiftAggParOwner` (`src/agg/par/pg.h`, size 40).
+/// C-ABI mirror of `SiftAggParOwner` (`src/agg/par/ffi.h`, size 40).
 #[repr(C)]
 pub struct CSiftAggParOwner {
     pub grant: [u8; 32],
@@ -558,7 +558,7 @@ pub struct CMemoryContextCallback {
     pub next: *mut CMemoryContextCallback,
 }
 
-/// C-ABI mirror of `SiftAggParNode` (`src/agg/par/pg.h`, size 1064).
+/// C-ABI mirror of `SiftAggParNode` (`src/agg/par/ffi.h`, size 1064).
 #[repr(C)]
 pub struct CSiftAggParNode {
     pub owner: CSiftAggParOwner,

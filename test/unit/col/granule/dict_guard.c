@@ -5,7 +5,7 @@
  */
 #include "postgres.h"
 
-#include "col/compress.h"
+#include "col/ffi.h"
 #include "fixture.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

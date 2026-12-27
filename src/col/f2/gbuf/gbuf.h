@@ -198,22 +198,6 @@ extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *sto
  */
 extern SiftF2GranuleBuf *sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
 
-/* A cell of a column of the granule: the value of its kind (i, f, or s), whether it is NULL, and for a column that may hold exceptions the tag of the row */
-typedef struct SiftF2Cell
-{
-	bool		isnull;
-	uint8		tag;
-	int64		i;
-	double		f;
-	SiftStrCell s;
-} SiftF2Cell;
-
-/*
- * The cell of row of column phys, in the current memory context. A granule of the point cache (sift_f2_gbuf_load_lazy) that has not decoded the column gives it from the column's chunk alone, a
- * row at a time, until SIFT_F2_POINT_READS cells have been read this way, and decodes the column whole after that, as a granule that is not lazy does at once. True when it decoded the column whole.
- */
-#define SIFT_F2_POINT_READS	64
-
 /* The row at an address, if it is in the manifest read now: its granule (a reference the caller gives back with sift_f2_gbuf_unref), the row in it and its partition */
 typedef struct SiftF2Loc
 {

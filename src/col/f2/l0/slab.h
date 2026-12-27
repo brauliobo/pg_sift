@@ -16,21 +16,8 @@
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/xlog.h"
 
-#define SIFT_L0_SLAB_MAGIC		0x4C305342U		/* "L0SB" */
-#define SIFT_L0_SLAB_SEALED		(UINT16_C(1) << 0)	/* immutable; the flusher owns it */
-#define SIFT_L0_SLAB_SHARD_DIR	(UINT16_C(1) << 1)	/* the payload is a SiftL0ShardDirData (col/f2/l0/shard_dir.h) */
-#define SIFT_L0_SLAB_REV		(UINT16_C(1) << 2)	/* prev_blk links the tail to the older page; without it next_blk links the head to the newer */
-#define SIFT_L0_SLAB_HEAPREF	(UINT16_C(1) << 3)	/* the payload is SiftL0HeapRef[] (col/f2/l0/href.h) */
-#define SIFT_L0_SLAB_NOCRC_OPEN	(UINT16_C(1) << 4)	/* an open page keeps crc32c 0: the sum is made once, when the page is sealed */
-#define SIFT_L0_SLAB_MAX_PAGES	512				/* 4 MB base slab capacity */
 #define SIFT_L0_SLAB_ADAPT_MAX_PAGES 4096		/* 32 MB adaptive async headroom */
-#define SIFT_L0_SLAB_WATCHDOG_PAGES 128			/* 1 MB early async flush trigger */
 #define SIFT_L0_SLAB_FLUSH_ROWS	4096
-/* STOR[STOR-F2-01]: transactions under 256 rows share a micro-slab instead of one part and three metadata page copies each */
-#define SIFT_L0_MICRO_MIN		256
-#define SIFT_L0_FUSE_ROWS		16		/* fewer rows than this and the deletes of their partition are written in the record of the rows (sift_l0_slab_append_deleting) */
-#define SIFT_L0_COMPACT_ROWS	16
-#define SIFT_L0_BATCH_ROW_COMPACT UINT16_C(1)
 
 typedef struct SiftL0SlabPageData
 {
@@ -51,7 +38,6 @@ typedef struct SiftL0SlabPageData
 } SiftL0SlabPageData;
 
 StaticAssertDecl(sizeof(SiftL0SlabPageData) == 40, "SiftL0SlabPageData must be 40 bytes");
-#define SIFT_L0_SLAB_ROOM		(SIFT_PAGE_PAYLOAD - sizeof(SiftL0SlabPageData))
 
 typedef struct SiftL0BatchHeader
 {
@@ -66,17 +52,6 @@ typedef struct SiftL0BatchHeader
 
 StaticAssertDecl(sizeof(SiftL0BatchHeader) == 96, "SiftL0BatchHeader must be 96 bytes");
 
-/* A compact batch has the first 16 bytes of the header only: its rows have no key bounds, the reader makes the keys */
-#define SIFT_L0_COMPACT_HDR		offsetof(SiftL0BatchHeader, key_lo)
-
-/* What an append to the micro-slab of a partition did: wrote the rows, found no room (nothing written, the caller writes a part), or found the range [key_lo, key_hi) the rows were routed by split or merged (nothing written) */
-typedef enum SiftL0Append
-{
-	SIFT_L0_APPENDED,
-	SIFT_L0_NO_ROOM,
-	SIFT_L0_MOVED
-} SiftL0Append;
-
 /* The rows of the chain at head, from the headers of its pages: one page read for each page of the chain, no batch decoded */
 extern uint64 sift_l0_slab_rows(Relation rel, uint64 part_id, BlockNumber head);
 
@@ -89,6 +64,5 @@ extern bool sift_l0_slab_read_cols(Relation rel, uint64 part_id, BlockNumber hea
 
 /* Sorts the slab of the partition into an L0 part and commits it, the chain released; false when the partition has no slab (or, for _at, when its anchor is no longer expect_head) */
 extern bool sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec);
-extern bool sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber expect_head);
 
 #endif							/* SIFT_L0_SLAB_H */

@@ -13,12 +13,12 @@ use core::ptr;
 
 use sift_f2_manifest::plan_cache::{CtxAction, CtxId, PlanCardLifecycle, SnapId, SnapViewState};
 
-/// Action kind matching `SIFT_PLAN_ACT_ADOPT_IN` in `src/col/f2/cache_int.h`.
+/// Action kind matching `SIFT_PLAN_ACT_ADOPT_IN` in `src/col/f2/ffi.h`.
 pub const SIFT_PLAN_ACT_ADOPT_IN: u8 = 1;
-/// Action kind matching `SIFT_PLAN_ACT_DELETE_CX` in `src/col/f2/cache_int.h`.
+/// Action kind matching `SIFT_PLAN_ACT_DELETE_CX` in `src/col/f2/ffi.h`.
 pub const SIFT_PLAN_ACT_DELETE_CX: u8 = 2;
 
-/// C-ABI host allocator action mirroring `SiftPlanCtxAction` (`src/col/f2/cache_int.h`).
+/// C-ABI host allocator action mirroring `SiftPlanCtxAction` (`src/col/f2/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct CPlanCtxAction {
@@ -44,7 +44,7 @@ impl From<CtxAction> for CPlanCtxAction {
     }
 }
 
-/// C-ABI mirrored snapshot state matching `SiftPlanViewState` (`src/col/f2/cache_int.h`).
+/// C-ABI mirrored snapshot state matching `SiftPlanViewState` (`src/col/f2/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CPlanViewState {

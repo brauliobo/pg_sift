@@ -32,7 +32,7 @@ use crate::cd::bridge::CSiftColDeltaAnchor;
 use crate::common::{host_call, host_err, sift_col_delta_check_link, sift_col_delta_page_check};
 use sift_pg_base::guard::opt_slice;
 
-/// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/col_delta.h`).
+/// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaWatchRead {

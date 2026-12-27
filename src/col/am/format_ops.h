@@ -86,10 +86,10 @@ typedef struct SiftColFormatOps
 
 	Datum		(*sql) (SiftColSqlFn fn, FunctionCallInfo fcinfo);
 
-	/* The key journal of a parent index (col/am/conn_route.h) */
+	/* The key journal of a parent index (col/am/ffi.h) */
 	const struct SiftColJournalOps *journal;
 
-	/* sift.check: the steps of the verification of the index, reporting or raising by ck (core/check.h) */
+	/* sift.check: the steps of the verification of the index, reporting or raising by ck (core/ffi.h) */
 	void		(*check) (struct SiftCheck *ck, Oid indexoid, bool heapallindexed);
 } SiftColFormatOps;
 

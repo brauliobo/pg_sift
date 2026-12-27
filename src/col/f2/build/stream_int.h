@@ -19,8 +19,6 @@
 #include "core/f2/bulk_run.h"
 #include "core/f2/extent.h"
 
-#define STREAM_KEEP_BUF_BYTES	(UINT64CONST(8) << 20)
-
 typedef struct SkipStreamCol
 {
 	uint16		col;

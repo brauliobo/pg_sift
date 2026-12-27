@@ -16,32 +16,30 @@
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
-#include "agg/budget.h"
-#include "agg/filter/pg.h"
-#include "agg/datum.h"
+#include "agg/ffi.h"
+#include "agg/filter/ffi.h"
 #include "agg/expr/str.h"
 #include "agg/gather.h"
-#include "agg/group/fast.h"
+#include "agg/group/ffi.h"
 #include "agg/expr/pg.h"
 #include "agg/plan/rewrite.h"
 #include "agg/pipe.h"
 #include "agg/qual/bqual.h"
 #include "agg/unnest/cells.h"
 #include "agg/unnest/cells_two.h"
-#include "agg/unnest/late.h"
-#include "agg/star/run.h"
+#include "agg/unnest/ffi.h"
+#include "agg/star/ffi.h"
 #include "agg/unnest/unnest.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/pairs.h"
 #include "core/memtrack.h"
-#include "col/f2/agg/unnest/run.h"
+#include "col/f2/agg/unnest/ffi.h"
 #include "agg/vet.h"
 #include "col/f2/agg/colstat.h"
 #include "agg/vexpr/str.h"
 #include "col/am.h"
 #include "col/f2/sink/ext.h"
-#include "col/f2/agg/map_preagg.h"
-#include "agg/unnest/test.h"
+#include "col/f2/agg/ffi.h"
 #include "core/errctx.h"
 
 StaticAssertDecl(SIFT_AGG_XELEM_COLS <= SIFT_F2_PULL_MAX_CHILD, "an element column is a child leaf of the pull");
@@ -100,14 +98,6 @@ typedef struct UnStream
 	char		typalign;
 	SiftAggRecFn *rec;
 } UnStream;
-
-/* the leaves of the host of the pull, an index or a sift_table: their definitions, the first leaf of each attribute of the host and the leaves of the top-level keys of its documents */
-typedef struct UnLeaves
-{
-	const SiftColSchema *schema;
-	const int  *first;
-	const bool *key_leaf;
-} UnLeaves;
 
 typedef struct UnElemMat
 {
@@ -230,32 +220,11 @@ typedef struct UnRun
 	const struct SiftTwoGranCov *cov_cache_entry;
 } UnRun;
 
-/* the attribute of the heap a column of the host is: of the index, or the table's own */
-static inline AttrNumber
-heap_attno(const UnRun *u, int att)
-{
-	return u->table ? att : u->host->rd_index->indkey.values[att - 1];
-}
-
-/* the vector of the pipe the flag of test k is: after the derivations */
-static inline int
-flag_slot(const UnRun *u, int k)
-{
-	return u->ncols + u->nel + u->spec->nderive + k;
-}
-
 /* run.c: the run of spec over its own pull (ps the leaves it reads, pull not begun), one batch of the pull, its end */
 extern void sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
 								SiftAggStarRun *star);
 extern void sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_close(UnRun *u);
-/* PostgreSQL's error for the value of the key of a document of column i at row r of the batch that its leaf could not hold, when its cast raises (a row the quals of the statement keep) */
-typedef enum SiftUnnestQualsState
-{
-	SIFT_UNNEST_QUALS_PARTIAL = 0,	/* some quals not covered or need recheck */
-	SIFT_UNNEST_QUALS_EXACT,		/* every qual is an exact predicate of the pull */
-	SIFT_UNNEST_QUALS_EMPTY			/* proven impossible: no fact row can satisfy the quals and star keys */
-} SiftUnnestQualsState;
 
 /* xtest.c: scope member filter/sink and dict-bitmask SIMD row-test evaluation */
 extern void sift_f2_unnest_scope_sink(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args);

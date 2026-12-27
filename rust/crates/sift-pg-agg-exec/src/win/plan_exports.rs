@@ -206,7 +206,7 @@ pub fn sift_rs_topn_index_key_type_ok(typid: u32, vec_type: u32) -> bool {
     topn_index_key_type_ok(typid, vec_type)
 }
 
-/* ---- Window runner direct exports (`src/agg/win/window.h`) ---- */
+/* ---- Window runner direct exports (`src/agg/win/ffi.h`) ---- */
 
 /// Returns window execution statistics (`sift_agg_window_stats`).
 ///

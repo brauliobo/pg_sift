@@ -12,7 +12,6 @@
 
 #define SIFT_COL_STATS_MAGIC	0x41545343U		/* "CSTA" */
 #define SIFT_COL_STATS_VERSION	1
-#define SIFT_COLSTATS_HAS_NULLS	1U		/* the NULL counts follow the records */
 
 typedef struct SiftColStatsHdr
 {
@@ -24,9 +23,6 @@ typedef struct SiftColStatsHdr
 } SiftColStatsHdr;
 
 StaticAssertDecl(sizeof(SiftColStatsHdr) == 16, "SiftColStatsHdr must be 16 bytes");
-
-#define SIFT_COLSTAT_ALL_NULL	(UINT16_C(1) << 0)	/* no row has a value */
-#define SIFT_COLSTAT_NDV_EXACT	(UINT16_C(1) << 1)	/* est_ndv is a count, not an estimate (the column is held as a dictionary of that many entries) */
 
 typedef struct SiftPartColStat
 {
@@ -49,14 +45,6 @@ typedef struct SiftColStats
 } SiftColStats;
 
 extern uint64 sift_col_stats_size(uint16 ncols, bool with_nulls);
-extern const char *sift_col_stats_open(const void *blob, uint64 len, uint16 ncols, uint32 ngranules, SiftColStats *cs);
-
-#define SIFT_NDV_REGISTERS		1024
-
-typedef struct SiftNdvSketch
-{
-	uint8		reg[SIFT_NDV_REGISTERS];
-} SiftNdvSketch;
 
 typedef struct SiftColStatsBuilder SiftColStatsBuilder;
 

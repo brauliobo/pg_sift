@@ -1,4 +1,4 @@
-//! Spillable `TwoHash` spine/dimension hash table (`src/agg/two/hash.h`,
+//! Spillable `TwoHash` spine/dimension hash table (`src/agg/two/ffi.h`,
 //! `src/agg/two/hash.c`).
 //!
 //! Supports `INNER`, `SPINE_LEFT`, `DIM_LEFT`, `SEMI`, and `ANTI` joins,

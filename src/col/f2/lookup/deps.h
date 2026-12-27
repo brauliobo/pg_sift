@@ -8,11 +8,8 @@
 #include "col/f2/rdep.h"
 
 #define SIFT_LDEP_HDR_BYPASS_ONLY	UINT16_C(1)
-#define SIFT_LDEP_HDR_HAS_RDEP		UINT16_C(4)
 #define SIFT_LDEP_HDR_REFS_POOLED	UINT16_C(8)
 
-#define SIFT_LDEP_CODEC_NONE		UINT16_C(0)
-#define SIFT_LDEP_CODEC_FIXED64		UINT16_C(1)
 #define SIFT_LDEP_CODEC_PACKED_OFF	UINT16_C(2)
 
 #define SIFT_LDEP_SLOT_BYPASS		UINT32_C(1)
@@ -107,12 +104,6 @@ typedef struct SiftLookupDirtyView
 	uint64		map_bloom_union;
 } SiftLookupDirtyView;
 
-/* Deterministic 64-bit hash of a composite mapping probe key (attr, key0, [key1]). */
-extern uint64 sift_map_key_hash(uint32 spec_sig,
-								const char *p0, uint32 len0,
-								const char *p1, uint32 len1,
-								const char *p2, uint32 len2);
-
 /*
  * Check if a granule's compact dependency header + sorted sets can be pruned
  * against a dirty-key view. Returns true if the granule is provably unaffected
@@ -124,9 +115,6 @@ extern uint64 sift_map_key_hash(uint32 spec_sig,
 extern bool sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 									const SiftLookupDirtyView *dirty,
 									uint64 *refs_off, bool *corrupt);
-
-/* Check whether a sorted int64 array intersects a sorted SiftConnKeys set. */
-extern bool sift_i64_sets_intersect(const uint8 *a, uint32 na, const SiftConnKeys *b);
 
 /* Builder for compact per-granule dependency sets (entity IDs + composite mapping key hashes). */
 typedef struct SiftGranDepsBuf
@@ -145,15 +133,11 @@ extern uint64 sift_gran_deps_finish(SiftGranDepsBuf *buf, SiftDerivedGranDeps *h
 
 /* Check whether a base part's FK zone map or skip filter prunes all dirty entity IDs. */
 struct SiftPart;
-extern bool sift_deps_base_part_pruned(Relation base_rel, const struct SiftPart *base_part,
-									   int fk_phys_leaf, const SiftLookupDirtyView *dirty);
 
 /* Shared refresh-wide dirty-key view accessor (cached per stamp pair in cache->dirty_views). */
 struct SiftDerivedListCache;
 struct SiftDerivedListBuildView;
 struct SiftListLookupSource;
-extern const SiftLookupDirtyView *sift_derived_list_dirty_view(struct SiftDerivedListCache *cache,
-															   const SiftDerivedListHdr *h);
 
 /* SEC_LOOKUP_DEPS (0x021B) validation, serialization, lookup and route-safe slot copy. */
 extern const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules);
@@ -188,11 +172,7 @@ extern void sift_deps_ref_iter_init(SiftDepsRefIter *it, const char *refs_ptr, u
 									bool pooled, uint16 n_out, uint32 pool_nstrings,
 									const uint32 *pool_offs, const char *pool_bytes);
 extern bool sift_deps_ref_iter_next(SiftDepsRefIter *it, SiftDepsRefRec *rec, bool *corrupt);
-extern const char *sift_deps_pooled_refs_validate(const char *refs_ptr, uint32 refs_len, uint32 pool_nstrings);
 
-extern bool sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint32 refs_len,
-								  struct SiftDerivedListCache *cache, uint32 spec_sig,
-								  SiftRdepBuilder *rdep, uint32 dst_slot, SiftGranDepsBuf *gbuf);
 extern bool sift_lookup_granule_current_rdep(const SiftDerivedListPart *src, uint32 g,
 											 struct SiftDerivedListCache *cache);
 
@@ -201,10 +181,6 @@ typedef struct SiftLookupDepsWriter SiftLookupDepsWriter;
 extern SiftLookupDepsWriter *sift_deps_writer_begin(uint32 ng, const SiftDerivedListHdr *h, uint64 mem_budget);
 extern void sift_deps_writer_add(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDeps *gd,
 								 const int64 *fks, const int64 *maps, const char *refs_data, uint32 refs_len);
-extern bool sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
-									   const SiftDerivedListPart *src, uint32 src_g,
-									   struct SiftDerivedListCache *cache, uint32 spec_sig,
-									   struct SiftRdepBuilder *rdep, bool recompute_routes);
 extern void sift_deps_writer_finish(SiftLookupDepsWriter *w, uint32 ng,
 									struct SiftRdepBuilder *rdep,
 									SiftSecInput *sec_out, bool *has_refs_out);

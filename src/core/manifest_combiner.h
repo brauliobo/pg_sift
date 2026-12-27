@@ -17,7 +17,6 @@
 
 #define SIFT_MC_SLOTS			SIFT_COMB_MAX_SLOTS
 #define SIFT_MC_QUEUES			512
-#define SIFT_MC_GATHER_SPINS	8000
 #define SIFT_MC_MAX_BATCH		32
 #define SIFT_MC_ENTRY_BYTES		192
 #define SIFT_MC_MAX_RELEASE		16
@@ -29,7 +28,7 @@ typedef struct SiftManifestExtent
 } SiftManifestExtent;
 
 /*
- * The partition's new SiftPartitionEntry image (192 bytes), the oldest transaction of the parts it added (0: none), the key of the parts it added (col/f2/key_sig.h, 0: none of a sift_table), the
+ * The partition's new SiftPartitionEntry image (192 bytes), the oldest transaction of the parts it added (0: none), the key of the parts it added (col/f2/ffi.h, 0: none of a sift_table), the
  * least generation of a part of its list (0: the list is not written again) and the extents its commit frees
  */
 typedef struct SiftManifestEntryDelta
@@ -75,15 +74,6 @@ StaticAssertDecl(SIFT_MC_MAX_BATCH <= SIFT_COMB_BATCH_MAX, "a batch cannot excee
 /* Under the relation's queue lock, once per batch: reads the PARTDIR tree once, applies deltas[0..n), takes Block 0 exclusively once, logs one record, publishes to the registry once; returns the new manifest_version */
 typedef uint64 (*SiftMcPublishFn) (void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n);
 
-static inline uint32
-sift_mc_queue_index(const RelFileLocator *rel)
-{
-	uint64 key = ((uint64) rel->dbOid << 32) | rel->spcOid;
-
-	return sift_fmix64(sift_fold64(key, rel->relNumber)) & (SIFT_MC_QUEUES - 1);
-}
-
-extern void sift_mc_init(SiftManifestCommitCombiner *mc, int tranche_id);
 /* Returns the manifest_version the batch of this delta published */
 extern uint64 sift_mc_commit(SiftManifestCommitCombiner *mc, const RelFileLocator *rel, const SiftManifestEntryDelta *delta,
 							 SiftMcPublishFn publish, void *ctx);

@@ -96,21 +96,7 @@ sift_f2s_note_window(SiftScopeCursor *scan)
 }
 #endif
 
-extern SiftScopeInput *sift_f2s_snapshot(Relation rel, uint64 *version);
-extern void sift_f2s_capture(SiftScopeCursor *scan, const SiftManifestRead *mr, uint32 flags);
-extern uint32 sift_f2s_cursor_find(SiftScopeCursor *scan, uint32 g);
 struct SiftScopeDimPlan;
-extern void sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf,
-						  const struct SiftScopeDimPlan *dims, uint32 first, uint32 end, SiftMemTracker *mem);
-
-/* The bytes of a summary object: in memory up to limit, in an LZ4-compressed temp pool past it */
-typedef struct ScopeObjectOutput
-{
-	SiftScopePool pool;
-	uint64		limit;
-} ScopeObjectOutput;
-
-typedef SiftManifestScopeRef (*ScopeBuilder) (Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
 
 /* The parts of the manifest against those a summary names: the named ones that are gone, the ones added since, and their rows */
 typedef struct SiftF2PartDiff
@@ -135,44 +121,15 @@ typedef struct SiftF2PartDiff
 	bool		no_v3_skip;
 } SiftF2PartDiff;
 
-extern void sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, SiftF2PartDiff *d);
-extern void sift_f2s_diff_parts_with_mode(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_v3_skip,
-										  SiftF2PartDiff *d);
-extern bool sift_f2s_plan_deltas_unread(Relation base, Relation index, const struct SiftScopeMeta *meta,
-										const struct SiftPlanSnapshot *plan, uint64 min_absorb);
-extern void sift_f2s_diff_deltas(Relation rel, const SiftF2Store *store, const struct SiftF2ScopeCfg *sc, const struct SiftScopeMeta *old,
-								 const SiftManifestRead *mr, SiftF2PartDiff *d);
-extern struct SiftScopeAbsorbed *sift_f2s_absorb(struct SiftF2ScopeParts *p, Relation rel, const SiftF2PartDiff *diff, SiftScopeRowHits *hits);
-extern void sift_f2s_absorb_deltas(struct SiftF2ScopeParts *p, struct SiftScopeAbsorbed *a, FullTransactionId horizon, SiftScopeRowHits *hits);
-extern void sift_f2s_moved(struct SiftF2ScopeParts *p, struct SiftF2ScopeSlot *s, uint64 *rows, uint32 n, SiftScopeRowHits *hits);
-
 struct SiftDerivedLedger;
 struct SiftUncommittedGuard;
 extern bool sift_scope_relocate_tail(Relation index, const struct SiftDerivedLedger *previous,
 									 struct SiftUncommittedGuard *guard, uint64 skip_gen_from);
-/* The object packed into the part of a summary; old_ctree: the summary it replaces, whose chunks that did not change are copied as they are */
-extern bool sift_f2s_input_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap, SiftScopeInput *input);
-/* What the decisions of a build read of the leaves: whether each reads as the cubes need, and its rows, NULLs and zones; of the parts, or of the rows a build is about to write */
-typedef struct SiftF2sShapes
-{
-	void	   *arg;
-	bool		(*direct) (void *arg, int leaf);
-	void		(*shape) (void *arg, int leaf, SiftF2LeafShape *sh);
-} SiftF2sShapes;
 
-/* build_par.c: the build by the participants of a parallel index build; NULL from begin, or false from a step, when the leader builds alone */
-typedef struct SiftF2ScopePar SiftF2ScopePar;
 struct SiftScopeDimPlan;
-extern SiftF2ScopePar *sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, SiftScopeInput *input, Snapshot snap, Size sort_bytes);
 
 /* build_fused_par.c: Phase 3 parallel scope merge barrier inside parallel ranged index builds */
 struct SiftF2BuildRange;
 struct SiftF2BuildRangeOut;
-extern void sift_f2_scope_fuse_par_leader(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
-										  const struct SiftF2BuildRange *ranges,
-										  const struct SiftF2BuildRangeOut *range_out,
-										  int nranges, bool concurrent);
-extern void sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa);
-extern void sift_f2_scope_fuse_par_cleanup(void *fuse_shm, dsa_area *dsa);
 
 #endif							/* SIFT_F2_SCOPE_BUILD_INT_H */

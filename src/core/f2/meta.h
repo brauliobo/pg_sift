@@ -18,9 +18,6 @@
 
 #define SIFT_FSM_BLKNO			1
 
-/* The page locks of format 2 name no block: they sit above the last block an index may have (SIFT_F2_LOCK_FLOOR), below it are the locks of format 1 (0..6) */
-#define SIFT_F2_LOCK_FLOOR			0xFFFF6000U
-
 typedef enum SiftAmKind
 {
 	SIFT_AM_BM25 = 1,
@@ -69,15 +66,9 @@ typedef struct SiftDerivedLinkHeader
 	uint64      total_derived_bytes;
 } SiftDerivedLinkHeader;
 
-#define SIFT_DERIVED_HAS_WHERE_EXC (UINT32_C(1) << 1)
-#define SIFT_DERIVED_GLOBAL_MEMBER (UINT32_C(1) << 2)
-#define SIFT_DERIVED_BASE_DICT_REF (UINT32_C(1) << 3)
 #define SIFT_DERIVED_GRANULE_PAYLOAD (UINT32_C(1) << 4)
 #define SIFT_DERIVED_UNSETTLED_DV (UINT32_C(1) << 6)
-#define SIFT_DERIVED_LOOKUP_REFS (UINT32_C(1) << 7)	/* the payload is a derived list that keeps its granule lookup requests */
-#define SIFT_DERIVED_RETAINED (UINT32_C(1) << 10)
 #define SIFT_DERIVED_PAYLOAD_SLICE (UINT32_C(1) << 13)	/* logical granule sub-range of a shared immutable physical payload */
-#define SIFT_DERIVED_CONTRIB_NODE (UINT32_C(1) << 14)	/* persistent CoW contribution tree internal node */
 
 typedef struct SiftDerivedLinkEntry
 {
@@ -96,52 +87,16 @@ StaticAssertDecl(offsetof(SiftDerivedLinkEntry, src_gen) == 0, "SiftDerivedLinkE
 StaticAssertDecl(offsetof(SiftDerivedLinkEntry, derived_gen) == 8, "SiftDerivedLinkEntry.derived_gen at offset 8");
 StaticAssertDecl(offsetof(SiftDerivedLinkEntry, flags) == 28, "SiftDerivedLinkEntry.flags at offset 28");
 
-/* Required to read: a bit this build does not know refuses the open */
-#define SIFT_COMPAT_PARTITIONED		(UINT64CONST(1) << 0)
-#define SIFT_COMPAT_NATIVE_MVCC		(UINT64CONST(1) << 1)
-#define SIFT_COMPAT_TRACK_DELETES	(UINT64CONST(1) << 2)
-#define SIFT_COMPAT_SCOPES			(UINT64CONST(1) << 3)
-#define SIFT_COMPAT_TIME_BOUNDS		(UINT64CONST(1) << 4)	/* the 192-byte partition entries, the 312-byte part descriptors and the 64-byte directory keys carry two time bounds */
-#define SIFT_COMPAT_REMOTE_PARTS	(UINT64CONST(1) << 5)	/* a reader must know how to fetch the parts that live in remote storage (set only while the relation has one) */
-#define SIFT_COMPAT_NATIVE_STRINGS	(UINT64CONST(1) << 6)	/* sift_table stores headerless UTF-8/name/bytea/uuid matching sift_col */
-#define SIFT_COMPAT_COL_DELTA_DIR	(UINT64CONST(1) << 7)	/* partition delta anchor may reference SIFT_PT_COL_DELTA_DIR */
-/* Format 2.1 manifest/relation capability bits (required to read once enabled on a 2.1 relation) */
-#define SIFT_F21_WIDE_PARTS			(UINT64CONST(1) << 8)	/* wide per-column stream parts alongside 2.0 PAX parts */
-#define SIFT_F21_LOG_MANIFEST		(UINT64CONST(1) << 9)	/* append-only log-structured manifest deltas + checkpoints */
-#define SIFT_F21_DYN_JSONB			(UINT64CONST(1) << 10)	/* dynamic per-part JSONB subcolumn shredding */
-#define SIFT_F21_BM25_64BIT			(UINT64CONST(1) << 11)	/* 64-bit BM25 segments, 128-doc BMW, FST dict, wbuf positions */
-#define SIFT_F21_COPART_HYBRID		(UINT64CONST(1) << 12)	/* co-partitioned BM25 + f2 columnar parts sharing local uint32 rowids */
-#define SIFT_F21_L1_MEAS_ONLY		(UINT64CONST(1) << 13)	/* scope summaries keep L1 node cubes measure-only (dims/rollups/dsets on L2/L0) */
-#define SIFT_F21_DERIVED_INDEX		(UINT64CONST(1) << 16)
-#define SIFT_COMPAT_FSM_STRUCT_Q		(UINT64CONST(1) << 14)
 #ifdef SIFT_TESTING
 extern bool sift_test_legacy_part_tail;
 #endif
 
-#define SIFT_COMPAT_PART_TAIL			(UINT64CONST(1) << 15)	/* tail-backed partition entries + appendable CDDIR (core/f2/manifest/tail.h) */
 #define SIFT_F21_PREAGG_GRANULE_DIR	(UINT64CONST(1) << 17)
-#define SIFT_F21_SEC_COMP			(UINT64CONST(1) << 18)
-#define SIFT_F21_SCOPE_COW_V2		(UINT64CONST(1) << 19)
-#define SIFT_F21_PREAGG_GRANULE_RANGES	(UINT64CONST(1) << 20)
-#define SIFT_COMPAT_PART_L1_COUNT	(UINT64CONST(1) << 21)
-#define SIFT_F21_LOOKUP_REFS		(UINT64CONST(1) << 22)	/* a derived list payload keeps the lookup requests of its granules (SIFT_DERIVED_LOOKUP_REFS) */
-#define SIFT_F21_GRANULE_SOURCES	(UINT64CONST(1) << 24)
-#define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID | SIFT_F21_L1_MEAS_ONLY | SIFT_F21_DERIVED_INDEX | SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_SEC_COMP | SIFT_F21_SCOPE_COW_V2 | SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS | SIFT_F21_GRANULE_SOURCES)
 #define SIFT_COMPAT_PACK_OWNERS		(UINT64CONST(1) << 23)
-/* Format 2.3 required-to-read capability bits */
-#define SIFT_F23_PTAL_V2			(UINT64CONST(1) << 25)
-#define SIFT_F23_CDDIR_V2			(UINT64CONST(1) << 26)
 #define SIFT_F23_DV_V2				(UINT64CONST(1) << 27)
 #define SIFT_F23_EXC_CLASS			(UINT64CONST(1) << 28)	/* RESERVED: rc8 treats bit 28 as supported; never reuse */
-#define SIFT_F23_TRANSFORM_LOG		(UINT64CONST(1) << 29)
 #define SIFT_F23_DERIVED_DIR_V3		(UINT64CONST(1) << 30)
-#define SIFT_F23_GRANULE_STATE		(UINT64CONST(1) << 31)
-#define SIFT_F23_LOOKUP_DEPS_V2		(UINT64CONST(1) << 32)
-#define SIFT_F23_LOOKUP_JOURNAL_V2	(UINT64CONST(1) << 33)
-#define SIFT_F23_SCOPE_NATIVE		(UINT64CONST(1) << 34)
-#define SIFT_F23_PAIR_JOURNAL		(UINT64CONST(1) << 35)
 #define SIFT_F23_BLOCK_SECTIONS		(UINT64CONST(1) << 36)	/* RESERVED: rc8 treats bit 36 as supported; never reuse */
-#define SIFT_F23_COMPAT_MASK		(SIFT_F23_PTAL_V2 | SIFT_F23_CDDIR_V2 | SIFT_F23_DV_V2 | SIFT_F23_EXC_CLASS | SIFT_F23_TRANSFORM_LOG | SIFT_F23_DERIVED_DIR_V3 | SIFT_F23_GRANULE_STATE | SIFT_F23_LOOKUP_DEPS_V2 | SIFT_F23_LOOKUP_JOURNAL_V2 | SIFT_F23_SCOPE_NATIVE | SIFT_F23_PAIR_JOURNAL | SIFT_F23_BLOCK_SECTIONS)
 /*
  * Format 2.4 required-to-read capability bits MUST be allocated starting at
  * SIFT_F24_CAP_BASE_BIT (bit 37). Bits 28 and 36 remain permanently reserved
@@ -183,7 +138,6 @@ extern bool sift_test_legacy_part_tail;
 #define SIFT_META_TAIL_SYNOPSIS_MASK (SIFT_F24_PLANNER_COST_SYNOPSIS | SIFT_F25_COL_SYNOPSIS | SIFT_F25_SCOPE_SYNOPSIS)
 #define SIFT_COMPAT_EXT_WORD		(UINT64CONST(1) << 63)	/* RESERVED: extended capability word */
 #define SIFT_F25_COMPAT_MASK		(SIFT_F25_PAG2_SEEK | SIFT_F25_SCOPE_OPT_SPLIT | SIFT_F25_SUBGRAN_MARKS | SIFT_F25_COL_LINEAGE_DIGEST | SIFT_F25_DERIVED_EPOCH_TREE | SIFT_F25_COL_SYNOPSIS | SIFT_F25_SCOPE_SYNOPSIS)
-#define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PACK_OWNERS | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK | SIFT_F23_COMPAT_MASK | SIFT_F24_COMPAT_MASK | SIFT_F25_COMPAT_MASK | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_TAIL | SIFT_COMPAT_PART_L1_COUNT)
 
 StaticAssertDecl(SIFT_F23_EXC_CLASS == (UINT64CONST(1) << 28), "bit 28 is permanently reserved");
 StaticAssertDecl(SIFT_F23_BLOCK_SECTIONS == (UINT64CONST(1) << 36), "bit 36 is permanently reserved");
@@ -198,29 +152,11 @@ StaticAssertDecl((SIFT_F25_COMPAT_MASK & ((UINT64CONST(1) << SIFT_F25_CAP_BASE_B
 StaticAssertDecl((SIFT_F25_COMPAT_MASK & SIFT_COMPAT_EXT_WORD) == 0,
 				 "bit 63 is permanently reserved as SIFT_COMPAT_EXT_WORD");
 
-/* Required to write: a bit this build does not know leaves the index readable and refuses a write or maintenance step */
-#define SIFT_ROCOMPAT_PREAGG_V2		(UINT64CONST(1) << 0)
-/* bit 1 is retired for good (the group ordinals of format 1) */
-#define SIFT_ROCOMPAT_META_INLINE	(UINT64CONST(1) << 2)	/* block 0 holds the inline summary after the metapage struct (col/col_meta.h) */
 /* bit 3 is retired (Format 2.0 secondary projections) */
 #define SIFT_ROCOMPAT_TTL			(UINT64CONST(1) << 4)	/* writers and compaction must enforce the time to live (set only while the relation has one) */
-#define SIFT_ROCOMPAT_TABLE_VM		(UINT64CONST(1) << 5)	/* writers must clear VISIBILITYMAP_FORKNUM bits on sift_table DML */
-#define SIFT_ROCOMPAT_FSM_CHAIN		(UINT64CONST(1) << 6)	/* the allocator keeps metadata slabs on a chain of SIFT_PT_FSM_SLABS pages (set only while the root names one, core/f2/fsm/fsm.h) */
-#define SIFT_ROCOMPAT_PACK_COUNTS	(UINT64CONST(1) << 7)	/* the directory keeps packing candidate counts */
-#define SIFT_ROCOMPAT_FSM_ROOT_V2	(UINT64CONST(1) << 8)
-#define SIFT_ROCOMPAT_PREAGG_EXTREMA	(UINT64CONST(1) << 9)	/* pre-aggregate measures count the rows at their extremes, which a writer that merges or subtracts cells must keep (col/f2/preagg/measure.h) */
-#define SIFT_ROCOMPAT_SCOPE_BASE_ROWS	(UINT64CONST(1) << 10)	/* a scope ledger links the base rows its summary covers, not its keys, which a writer must keep (col/f2/scope/am.c) */
-#define SIFT_KNOWN_ROCOMPAT_MASK	(SIFT_ROCOMPAT_PREAGG_V2 | SIFT_ROCOMPAT_META_INLINE | SIFT_ROCOMPAT_TTL | SIFT_ROCOMPAT_TABLE_VM | SIFT_ROCOMPAT_FSM_CHAIN | SIFT_ROCOMPAT_PACK_COUNTS | SIFT_ROCOMPAT_FSM_ROOT_V2 | SIFT_ROCOMPAT_PREAGG_EXTREMA | SIFT_ROCOMPAT_SCOPE_BASE_ROWS)
 
 /* SiftColMetaPageData.state_flags: states, not format */
 #define SIFT_META_FLAG_QUARANTINED	(UINT32_C(1) << 0)
-#define SIFT_META_FLAG_UNKEYED		(UINT32_C(1) << 1)
-#define SIFT_META_FLAG_AUTO_PENDING	(UINT32_C(1) << 2)	/* format 2: built before the rows chose its jsonb paths: those leaves are not there and a qual on them is the heap's */
-#define SIFT_META_FLAG_DELETES_HEARD	(UINT32_C(1) << 3)	/* format 2: built under the lock that holds the writers out, with the track_changes trigger in place: track_witness and track_xid name it */
-#define SIFT_META_FLAG_VM_ORPHANS		(UINT32_C(1) << 4)	/* sift_table: an aborted insert or incomplete sweep may have left orphan index entries */
-#define SIFT_META_FLAG_TRACK_PROBED		(UINT32_C(1) << 5)	/* format 2: legacy validation marker, also set with DELETES_HEARD */
-#define SIFT_META_FLAG_QUARANTINE_INFO	(UINT32_C(1) << 6)	/* format 2: maint_errcode/maint_errmsg hold the persisted quarantine SQLSTATE and reason */
-#define SIFT_META_FLAG_L0_COUNT			(UINT32_C(1) << 7)	/* format 2: total_l0 holds the total L0 parts across all partitions */
 
 typedef struct SiftMetaCommon
 {
@@ -236,8 +172,6 @@ typedef struct SiftMetaCommon
 
 StaticAssertDecl(sizeof(SiftMetaCommon) == 32, "SiftMetaCommon must be 32 bytes");
 StaticAssertDecl(offsetof(SiftMetaCommon, format_major) == 4, "format_major stays where the metapage of major 1 has it");
-
-#define SIFT_META_CRC_FROM		offsetof(SiftMetaCommon, compat_flags)
 
 extern uint32 sift_crc32c(const void *data, Size len);
 
@@ -258,7 +192,6 @@ extern void sift_standby_recycled_attach(void);
  * to pd_lower. Sealed when the page is built or changed, checked when it is read.
  */
 #define SIFT_PAGE_CRC_OFF		8
-#define SIFT_PAGE_CRC_FROM		12
 extern void sift_page_seal(Page page);
 extern bool sift_page_sum_ok(const Page page);
 
@@ -298,8 +231,6 @@ typedef struct SiftNewPageLog
 	SiftXlog	x;
 } SiftNewPageLog;
 
-/* The working copy of the new page blk, to build; the record it is in is logged when it is full or at sift_newlog_end */
-extern Page sift_newlog_page(SiftNewPageLog *l, BlockNumber blk);
 extern void sift_newlog_end(SiftNewPageLog *l);
 
 /* Sets struct_size, pd_lower and the checksum of a metapage whose struct was changed in the working copy of a record */

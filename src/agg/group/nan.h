@@ -15,17 +15,6 @@ acc_nan_row(const SiftVec *v, uint16 r)
 	return sift_vec_nan_at(v, r);
 }
 
-/* the NaN rows among those a bitmap of n_raw rows takes */
-static inline uint64
-acc_nan_rows(const SiftVec *v, const uint64 *take, uint16 n_raw)
-{
-	uint64		n = 0;
-
-	for (int w = 0; w < (n_raw + 63) / 64; w++)
-		n += sift_pc64(take[w] & v->nan[w]);
-	return n;
-}
-
 /* the count COUNT and COUNT DISTINCT leave: the rows with a value, or the distinct ones, and the NaN rows */
 static inline int64
 acc_count(const SiftAggCall *a, const AggAcc *acc)

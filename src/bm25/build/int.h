@@ -24,7 +24,7 @@
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
 
-#include "bm25/am.h"
+#include "bm25/ffi.h"
 #include "bm25/doc.h"
 #include "bm25/build/build.h"
 #include "core/parbuild.h"
@@ -34,9 +34,6 @@
 #include "core/visibility/visibility.h"
 
 #define UNIQUE_PARTITIONS 8
-
-#define BATCH			1024
-#define ULL(x)			((unsigned long long) (x))
 
 typedef struct PageDoc
 {
@@ -197,15 +194,12 @@ typedef struct SiftBuildPart
 
 /* Ranges are cut from volumes of this many bytes up, as many as four to a participant, so that one that is slower does not hold the others */
 #define RANGE_QUEUE_BYTES (8 * 1024)
-#define RANGE_BYTES		(512 * 1024)
-#define RANGES_PER_PARTICIPANT	4
 
 /* Subphases of the build, named by sift_ambuildphasename */
 #define PHASE_SCAN		2
 #define PHASE_SPILL		3
 #define PHASE_MERGE		4
 #define PHASE_WRITE		5
-#define PROGRESS_DOCS	1024		/* docs analyzed between two reports of the scan */
 
 #ifdef SIFT_TESTING
 extern void mem_watch(MemoryContext cxt);
@@ -224,27 +218,7 @@ sift_test_merge_participant(void)
 
 /* build_ranges.c */
 extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
-extern bool sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 gen, SiftSegEntry *entry);
 
 extern void spill(BuildState *bs);
-extern void check_order(BuildState *bs, ItemPointer tid);
-
-#define BUILD_SMALL_SCAN	((Size) 1 << 20)
-
-/* The scan memory of the whole build: the participants together */
-static inline Size
-build_scan_total(const BuildState *bs)
-{
-	return bs->scan_budget * (bs->shared ? bs->shared->nparticipants : 1);
-}
-
-/* The docs of a segment the build writes within its scan memory: unlimited once that is past BUILD_SMALL_SCAN */
-static inline uint64
-build_group_docs(const BuildState *bs)
-{
-	Size scan = build_scan_total(bs);
-
-	return scan <= BUILD_SMALL_SCAN ? scan / 64 : PG_UINT64_MAX;
-}
 
 #endif

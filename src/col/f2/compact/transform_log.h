@@ -15,59 +15,6 @@
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
 
-#define SIFT_TRANSFORM_ROOT_MAGIC	UINT32_C(0x54524D52)	/* "TRMR" */
-#define SIFT_TRANSFORM_EVENT_MAGIC	UINT32_C(0x54524D45)	/* "TRME" */
-#define SIFT_TRANSFORM_CORR_MAGIC	UINT32_C(0x54524D43)	/* "TRMC" */
-#define SIFT_TRANSFORM_VERSION		1
-#define SIFT_TRANSFORM_VERSION_V2	2
-#define SIFT_TRANSFORM_DICT_CAP		(UINT64_C(2) << 20)
-
-/* Event flags (dr2.md section 3) */
-#define SIFT_XFORM_F_COMPLETE_SRC		(UINT16_C(1) << 0)
-#define SIFT_XFORM_F_COMPLETE_DST		(UINT16_C(1) << 1)
-#define SIFT_XFORM_F_WHOLE_UNION		(UINT16_C(1) << 2)
-#define SIFT_XFORM_F_EXACT_RUNS			(UINT16_C(1) << 3)
-#define SIFT_XFORM_F_DV_EXCISED			(UINT16_C(1) << 4)
-#define SIFT_XFORM_F_DELTA_FOLDED		(UINT16_C(1) << 5)
-#define SIFT_XFORM_F_COMPLETE_CORR		(UINT16_C(1) << 6)
-#define SIFT_XFORM_F_ABORTED_REMOVED	(UINT16_C(1) << 7)
-#define SIFT_XFORM_F_PARTIAL_RUNS		(UINT16_C(1) << 8)
-#define SIFT_XFORM_F_COL_LINEAGE		(UINT16_C(1) << 9)	/* v2: per-granule attnum_bloom + per-column content digests */
-
-/* Per-part flags */
-#define SIFT_XFORM_PART_FOLDED			(UINT32_C(1) << 0)
-#define SIFT_XFORM_PART_DICT_IDENTITY	(UINT32_C(1) << 1)
-#define SIFT_XFORM_PART_DV_SETTLED		(UINT32_C(1) << 2)
-#define SIFT_XFORM_PART_HAS_DV			(UINT32_C(1) << 3)
-
-/* Per-run flags */
-#define SIFT_XFORM_RUN_EXACT			(UINT32_C(1) << 0)
-#define SIFT_XFORM_RUN_DV_EXCISED		(UINT32_C(1) << 1)
-#define SIFT_XFORM_RUN_DELTA_FOLDED		(UINT32_C(1) << 2)
-#define SIFT_XFORM_RUN_COL_LINEAGE		(UINT32_C(1) << 3)	/* rewritten granule matched 1:1 to source via per-column content digests */
-
-/* Per-dict flags (explicitly distinguish identity, remapped, and unavailable) */
-#define SIFT_XFORM_DICT_IDENTITY		(UINT16_C(1) << 0)
-#define SIFT_XFORM_DICT_REMAPPED		(UINT16_C(1) << 1)
-#define SIFT_XFORM_DICT_UNAVAILABLE		(UINT16_C(1) << 2)
-
-/* Per-state flags */
-#define SIFT_XFORM_STATE_PART_FOLD		(UINT32_C(1) << 0)
-#define SIFT_XFORM_STATE_GRAN_FOLD		(UINT32_C(1) << 1)	/* v2: per-granule folded attnum_bloom (delta_hash_lo) + col_digests slice (delta_hash_hi) */
-#define SIFT_XFORM_STATE_OVERFLOW		(UINT32_C(1) << 2)
-#define SIFT_XFORM_STATE_COL_LINEAGE	(UINT32_C(1) << 3)	/* v2: rewritten granule attnum_bloom (delta_hash_lo) + per-column content digests (delta_hash_hi) */
-
-/* Correction kinds */
-#define SIFT_XFORM_CORR_SIGNED			1
-#define SIFT_XFORM_CORR_DELETE			3
-#define SIFT_XFORM_CORR_PREAGG_SUB		4
-#define SIFT_XFORM_CORR_PREAGG_ADD		5
-
-/* Correction flags for Format 2.4 row-delta contributions */
-#define SIFT_XFORM_CORR_F_DV			(UINT16_C(1) << 0)
-#define SIFT_XFORM_CORR_F_CD			(UINT16_C(1) << 1)
-#define SIFT_TRANSFORM_CORR_CAP			(UINT64_C(2) << 20)
-
 typedef struct SiftTransformRoot
 {
 	uint32		magic;
@@ -243,24 +190,6 @@ typedef struct SiftTransformOutEntry
 
 StaticAssertDecl(sizeof(SiftTransformOutEntry) == 16, "SiftTransformOutEntry must be 16 bytes");
 
-typedef struct SiftTransformEventView
-{
-	SiftTransformEvent hdr;
-	const SiftTransformPart *srcs;
-	const SiftTransformPart *outs;
-	const SiftTransformRun *runs;
-	const SiftTransformState *states;
-	const SiftTransformDict *dicts;
-	const uint32 *codes;
-	const SiftTransformColDigest *col_digests;
-	uint32		ncol_digests;
-	void	   *backing;
-	const SiftTransformCorrection *corrs;
-	const uint8 *corr_payload;
-	uint32		corr_payload_bytes;
-	void	   *corr_backing;
-} SiftTransformEventView;
-
 typedef struct SiftTransformRootView
 {
 	SiftTransformRoot root;
@@ -302,18 +231,6 @@ typedef struct SiftTransformDraft
 	uint32		corr_payload_bytes;
 } SiftTransformDraft;
 
-typedef struct SiftTransformPrepared
-{
-	bool		active;
-	SiftManifestScopeRef ref;
-	SiftManifestScopeRef *new_events;
-	int			nnew_events;
-	SiftExtent *old_ext;
-	int			nold_ext;
-	void	   *root_raw;
-	uint64		root_raw_len;
-} SiftTransformPrepared;
-
 struct SiftCompactLineageView;
 struct SiftDerivedLedger;
 struct SiftHybridCtx;
@@ -322,43 +239,14 @@ struct SiftLineageFoldBuf;
 struct SiftLineageLog;
 struct SiftU64Set;
 
-extern bool sift_transform_inline_ok(Relation rel, bool need_bridge, const char *inputs, Size stride, int nold);
-extern int	sift_transform_collect_inline_inputs(Relation rel, const char *inputs, Size stride, int nold, SiftTransformDraft **out_drafts);
 struct SiftColMetaPageData;
 extern bool sift_transform_find_lineage_ref(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out);
-extern uint64 sift_transform_folded_bloom_cut(Relation rel, void *fold, uint64 *delta_cut);
-extern bool sift_compact_code_map_is_identity(const uint32 *map, uint32 n);
-
-extern void sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const struct SiftHybridCtx *hx,
-												const struct SiftHybridOutGran *grans, uint32 ng, uint64 nrows,
-												bool concat, const SiftCompactResult *res, const SiftPartDesc *out_desc);
-extern void sift_transform_draft_capture_full(SiftTransformDraft *d, Relation rel, const SiftPartSpec *spec,
-											  const SiftPartDesc *const *at, const uint32 *src_ngranules, int ngens,
-											  const SiftDictMerge *dm, void *fold, bool whole_parts, bool concat,
-											  const SiftPartDesc *out_desc, uint64 out_nrows);
-extern void sift_transform_draft_capture_generic(SiftTransformDraft *d, Relation rel, uint64 part_id,
-												 const char *inputs, Size stride, int nold,
-												 const SiftPartDesc *outputs, int nnew,
-												 bool pure_granule_order, uint64 dead_dropped,
-												 uint64 aborted_dropped, bool folded_deltas,
-												 const struct SiftLineageFoldBuf *fold_buf);
-extern void sift_transform_draft_add_folds(SiftTransformDraft *d, const struct SiftLineageFoldBuf *fold_buf);
-extern SiftTransformDraft sift_transform_draft_clone(const SiftTransformDraft *src);
-
-extern SiftTransformPrepared sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int ndrafts);
 
 extern bool sift_transform_read_root(Relation rel, SiftTransformRootView *out);
 extern void sift_transform_root_free(SiftTransformRootView *v);
-extern bool sift_transform_root_cache_install(Relation rel, uint64 scope_dir_gen, BlockNumber scope_dir_blk,
-											  const SiftManifestScopeRef *ref, const void *raw, uint64 raw_len,
-											  const SiftExtent *root_ext, int nroot_ext, SiftTransformRootView *pin_out);
-extern int	sift_transform_find_output(const SiftTransformRootView *rv, uint64 out_gen, uint32 *dst_idx_out);
 
-extern bool sift_transform_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep,
-									   SiftExtent **out_ext, int *out_n);
 extern bool sift_transform_move_event(Relation rel, uint32 slot, uint64 gen, BlockNumber header,
 									  BlockNumber cut, const SiftExtent *to, int nto);
-extern void sift_transform_verify(Relation rel, const SiftPart *root_part);
 typedef struct SiftTransformPreaggCorrs
 {
 	bool		complete;
@@ -368,16 +256,5 @@ typedef struct SiftTransformPreaggCorrs
 	uint8	   *payload;
 	uint32		payload_bytes;
 } SiftTransformPreaggCorrs;
-
-extern void sift_transform_prune(Relation rel, struct SiftU64Set *named_gens, uint64 min_preagg_version, uint64 min_corr_ack_seq);
-extern uint64 sift_transform_max_seq_at_version(Relation rel, uint64 max_manifest_version);
-
-/* Consumer adapters (transform_resolve.c) */
-extern bool sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
-										  const struct SiftDerivedLedger *previous,
-										  struct SiftCompactLineageView *out);
-extern bool sift_transform_source_gens(Relation base_rel, const SiftPart *part, struct SiftU64Set *gens);
-extern bool sift_transform_to_scope_log(Relation rel, struct SiftLineageLog *log);
-extern bool sift_transform_has_folded(Relation rel, const uint64 *retired, uint32 nretired, bool deltas_only, uint64 *rows);
 
 #endif

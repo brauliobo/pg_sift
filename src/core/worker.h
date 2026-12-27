@@ -54,7 +54,6 @@ extern char *sift_worker_subject_db(void);
  * set by the area that owns the kind when the library loads
  */
 typedef void (*SiftWorkerMain) (Datum main_arg);
-extern void sift_worker_define(SiftWorkerKind kind, SiftWorkerMain main);
 
 /* The one entry point of every worker of sift */
 extern PGDLLEXPORT void sift_worker_main(Datum main_arg);
@@ -79,28 +78,14 @@ extern int sift_worker_legacy_active(void);
 extern int sift_worker_test_hold(int n);
 #endif
 
-/* Does the worker of this kind look for work again while it is up (the promotion and merge workers)? */
-extern bool sift_worker_stays(SiftWorkerKind kind);
-
-/* sift.max_maint_workers: the workers of sift that run at once in the server */
-extern void sift_worker_init(void);
-
 /* The job of this process when it is a worker of sift, else SIFT_JOB_NONE; and whether the writes of its steps are paced (every job but the rollup refresh) */
 extern bool sift_worker_paced(void);
 
-/* The worker of the queue (core/maint/sched.h) is paced like the others: it enters once, after it connected, and sets the tier of each claim before its step */
-extern void sift_worker_queue_enter(void);
 extern void sift_worker_queue_tier(SiftPacerTier tier);
 #ifdef SIFT_TESTING
 extern void sift_worker_queue_leave(void);
 #endif
 extern bool sift_worker_in_queue(void);
-
-/* The tier of the steps of this worker (core/maint/pacer.h: 0 is P0, the first to be served and the last to give way); 0 for a process that is no worker */
-extern int	sift_worker_tier(void);
-
-/* Does this worker give way, because a request of a tier before its own found no free worker: a request of db, or of any database for InvalidOid (the worker leaves after its step)? */
-extern bool sift_worker_should_yield(Oid db);
 
 /* The subject of this worker, as its name has it ("schema.index"; "database name" for a job of the database) */
 

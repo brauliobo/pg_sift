@@ -16,18 +16,9 @@
 #include "core/extent.h"
 #include "core/page.h"
 
-/* STOR[STOR-TBL-10]: wide blob spill threshold 16KiB + batched gen alloc (avoids 8KiB/row frag + 40B ref) */
-#define SIFT_TBL_WIDE_THRESHOLD		SIFT_F2_WIDE_THRESHOLD
-#define SIFT_TBL_BLOB_MAGIC			0x424C4F42U		/* "BLOB" */
-#define SIFT_TBL_BLOB_MAX			((Size) MaxAllocSize)
-
 #ifndef SIFT_COLTAG_WIDE_BLOB
 #define SIFT_COLTAG_WIDE_BLOB		0xFE
 #endif
-#define SIFT_COLTAG_WIDE_RAW		SIFT_F2_TAG_WIDE_RAW
-
-#define SIFT_BLOB_FLAG_LZ4			(UINT16_C(1) << 0)
-#define SIFT_BLOB_FLAG_INLINE		(UINT16_C(1) << 1)
 
 typedef struct SiftTblBlobRef
 {

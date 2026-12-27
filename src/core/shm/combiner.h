@@ -21,17 +21,7 @@
 #define SIFT_COMB_SHARDS		16
 #define SIFT_COMB_MAX_SLOTS		(SIFT_COMB_POOL_SLOTS * SIFT_COMB_SHARDS)
 #define SIFT_COMB_BATCH_MAX		32
-#define SIFT_COMB_HOT_EPOCHS	4
 #define SIFT_COMB_HOT_STREAK	2
-
-#define SIFT_COMB_WAITING		1U
-#define SIFT_COMB_DONE			2U
-#define SIFT_COMB_RETRY			3U	/* the leader failed or exited before it applied the request: its writer parks it again */
-#define SIFT_COMB_LEAD			4U	/* the request is at the bottom of the stack again: its writer leads it */
-#define SIFT_COMB_APPLYING		5U	/* the leader is applying this slot's batch: do not cancel until resolved */
-#define SIFT_COMB_CANCELLED		6U	/* a waiting follower was interrupted before apply started */
-#define SIFT_COMB_APPLIED		7U	/* apply() already committed this slot on disk; resolve() maps it to SIFT_COMB_DONE */
-#define SIFT_COMB_MAX_RETRIES	64
 
 /* First member of every request slot */
 typedef struct SiftCombHdr
@@ -87,10 +77,6 @@ typedef struct SiftCombOps
 	uint32		gather_spins;	/* where the queue is hot, the leader waits for this many pauses for the writers that find the lock busy to join its batch (0: it does not) */
 	bool		apply_unlocked;	/* apply() is safe beside another of the group (it retries where one moved what it read): the queue lock is let go before it, so a batch's I/O holds no queue, and the writers park until it ends */
 } SiftCombOps;
-
-/* A pool of SIFT_COMB_MAX_SLOTS slots (the arena holds that many) */
-extern void sift_comb_pool_init(SiftCombPool *pool);
-extern void sift_comb_queue_init(SiftCombQueue *q, int tranche_id);
 
 /* Runs req (a caller-local slot of arena->stride bytes whose first `used` bytes are the request) to completion: req->result and req->out are set */
 extern void sift_comb_submit(const SiftCombArena *arena, SiftCombQueue *q, const SiftCombOps *ops, void *ctx,

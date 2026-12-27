@@ -17,28 +17,10 @@
 #include "access/htup.h"
 #include "utils/rel.h"
 
-#include "col/am/conn_route.h"
+#include "col/am/ffi.h"
 #include "core/page.h"
 
-#define SIFT_KJ_MAGIC		0x4B4A524EU		/* "KJRN" */
-#define SIFT_KJ_VERSION_LEGACY	1
-#define SIFT_KJ_VERSION_V2	2
-#define SIFT_KJ_VER_MASK	0x3FFFU
 #define SIFT_KJ_SLOTS		16
-#define SIFT_KJ_AGE_MAX		(1U << 30)		/* a record of a transaction this many ids behind is dropped: ids compare modulo 2^32 */
-#define SIFT_KJ_HDR_EMPTY	UINT32_C(1)		/* no record has been appended for this lineage yet: all slots are logically empty */
-
-#define SIFT_KJ_OP_INSERT			1
-#define SIFT_KJ_OP_UPDATE			2
-#define SIFT_KJ_OP_DELETE			3
-
-#define SIFT_KJ_DOM_ENTITY			1
-#define SIFT_KJ_DOM_MAPPING			2
-#define SIFT_KJ_DOM_UNKEYED			3
-
-#define SIFT_KJ_FL_BEFORE			UINT16_C(1)
-#define SIFT_KJ_FL_AFTER			UINT16_C(2)
-#define SIFT_KJ_FL_COMPLETE			UINT16_C(4)
 
 #define SIFT_KJ_SPEC_ENC_TAG			UINT64CONST(1)
 
@@ -50,23 +32,6 @@ sift_kj_make_spec(AttrNumber lk_attr, AttrNumber key0, AttrNumber key1)
 		((uint64) (uint16) key0 << 16) |
 		(uint64) (uint16) key1;
 }
-
-#define SIFT_KJ_SPEC_MASK	0xFFFFFFU
-#define SIFT_KJ_MULTI_SPEC	0xFFFFFFU
-
-#define SIFT_KJ_CHG			1				/* a version of the row of the key was ended */
-#define SIFT_KJ_ADD			2				/* key is the number of rows inserted (unknown key) */
-#define SIFT_KJ_INS			3				/* a row with integer key was inserted */
-#define SIFT_KJ_MAP			4				/* key is a 64-bit composite mapping key hash */
-#define SIFT_KJ_MAP_COV		5				/* xid captured composite mapping keys for spec_sig */
-
-typedef struct SiftJournalMapSpec
-{
-	AttrNumber	lk_attr;
-	AttrNumber	key[2];
-	uint32		sig;
-	uint64		spec64;
-} SiftJournalMapSpec;
 
 typedef struct SiftJournalDirty
 {
@@ -128,12 +93,6 @@ typedef struct SiftKeyJrnlSummary
 	uint64		attrs;
 } SiftKeyJrnlSummary;
 
-#define SIFT_KJ_SUMMARY		0x4000
-#define SIFT_KJ_CLEAN		0x8000
-#define SIFT_KJ_LEGACY_CAP	((SIFT_PAGE_PAYLOAD - offsetof(SiftKeyJrnlPage, rec)) / sizeof(SiftKeyJrnlRec))
-#define SIFT_KJ_CAP			(SIFT_KJ_LEGACY_CAP - 1)
-#define SIFT_KJ_V2_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftKeyJrnlPage, rec) - sizeof(SiftKeyJrnlSummary)) / sizeof(SiftKeyJrnlEdit))
-
 StaticAssertDecl(sizeof(SiftKeyJrnlSummary) == sizeof(SiftKeyJrnlRec), "one journal record reserves the slot summary");
 StaticAssertDecl(sizeof(SiftKeyJrnlEdit) == 32, "a KJRN v2 LookupEdit record is 32 bytes");
 
@@ -158,14 +117,11 @@ extern bool sift_f2_journal_on(Relation index);
 extern bool sift_f2_journal_ready(Relation heap, Relation index);
 /* ... made for a connection when it is not ready: the caller locked the table in ShareLock before the index (col/f2/connect.c) */
 extern void sift_f2_journal_enable(Relation heap, Relation index, AttrNumber referenced_key);
-extern AttrNumber sift_f2_journal_consumer_key(Oid journal_oid, Relation heap);
 
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
 extern Oid sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key);
 extern void sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const bool *isnull, ItemPointer heap_tid);
 extern SiftConnWhy sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp);
-extern uint32 sift_f2_journal_capture_maps(Relation heap, Oid index, HeapTuple old, HeapTuple replacement, uint64 attrs,
-										   uint64 *spec64_out, bool *complete_out);
 extern SiftConnWhy sift_f2_journal_dirty(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint64 attrs,
 										 uint32 spec_sig, uint64 spec64, SiftJournalDirty *out);
 

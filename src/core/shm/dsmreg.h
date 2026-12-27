@@ -28,21 +28,14 @@ extern void *sift_dsm_try_warm(const char *name, Size size, SiftDsmInit init, bo
 extern const char *sift_dsm_why(void);
 /* The table as sift_dsm_try gives it, an ERROR where that gives NULL: for sift_dsm_attach, which catches it, and the tests */
 extern void *sift_dsm_join(const char *name, Size size, SiftDsmInit init);
-/* This backend lets go of a table it maps; the backend that lets go last gives the segment back to the system */
-extern void sift_dsm_unmap(const char *name, Size size);
 /* A table of this library that exists, mapped in this backend; NULL where there is none: nothing is made. *size: what the directory records (may be NULL) */
 extern void *sift_dsm_find(const char *name, Size *size);
 #define SIFT_DSM_CODE_ID_BYTES 16
 extern const char *sift_dsm_code_id(void);
 /* The identity of the code of this library (scripts/build/code-id.sh), whatever a test sets for its tables */
 extern const char *sift_library_build(void);
-/* Cross-build readers may interpret only stable shared memory layouts. */
-extern void *sift_dsm_find_build(const char *name, const char *build, Size *size);
 /* Entry i of the tables of this library, for sift.shared_memory(): false past the last, an empty name where the entry is free or another library's */
 #define SIFT_DSM_NAME_LEN	40
-extern bool sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size);
-/* Records dynamic DSA backing bytes for a named control table so sift.shared_memory() reflects real mapped bytes without altering DirEnt layout */
-extern void sift_dsm_note_mapped_bytes(const char *name, uint64 bytes);
 /*
  * Whether the postmaster has not been told yet why this table is not shared (or has been told another reason): the caller logs it then. The record is a table of the directory
  * (col/shmstatus.c) that sift.shared_memory() reads; where even that cannot be made, every backend says it.

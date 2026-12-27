@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/par/gsink.h`, replacing `src/agg/par/gsink.c` (101 LOC).
+//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/gsink.c` (101 LOC).
 
 use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
 use core::ffi::{c_int, c_void};

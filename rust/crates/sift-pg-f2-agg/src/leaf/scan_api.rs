@@ -11,7 +11,7 @@ pub use crate::preagg::ord::*;
 pub use crate::proj::host::*;
 pub use crate::proj::qual_store::*;
 
-/// Pure-Rust mirror of `sift_f2_pred_nleaves` (`col/f2/pred/pred.h`).
+/// Pure-Rust mirror of `sift_f2_pred_nleaves` (`col/f2/pred/ffi.h`).
 #[inline]
 pub unsafe fn sift_f2_pred_nleaves(defs: *const SiftColDef, p: *const SiftColPred) -> c_int {
     unsafe {

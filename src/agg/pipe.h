@@ -64,7 +64,7 @@ struct SiftAggPipe
 	int			nslots;
 	int			ndims;
 	const SiftStarDim *dim[SIFT_STAR_MAX_DIMS];
-	const struct SiftAggFound *found[SIFT_STAR_MAX_DIMS];	/* a dimension the found flag answers (agg/join/found.h): the fact rows are kept by the flag in found_slot, no table is probed */
+	const struct SiftAggFound *found[SIFT_STAR_MAX_DIMS];	/* a dimension the found flag answers (agg/join/ffi.h): the fact rows are kept by the flag in found_slot, no table is probed */
 	int			found_slot[SIFT_STAR_MAX_DIMS];
 	uint32		nparts[SIFT_STAR_MAX_DIMS];	/* a dimension too big for the memory of a join is read in this many parts of its keys, one after the other */
 	uint32		held;

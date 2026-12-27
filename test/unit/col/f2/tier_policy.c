@@ -15,8 +15,8 @@
 #include "test/common/pgshim.h"
 
 #include "col/f2/store/store.h"
-#include "col/f2/tier/host.h"
-#include "core/owner_sql.h"
+#include "col/f2/tier/ffi.h"
+#include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 
 extern bool sift_tier_test_revalidate_cycle(bool setup);

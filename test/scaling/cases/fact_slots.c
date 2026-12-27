@@ -9,7 +9,7 @@
 #include <string.h>
 
 #include "col/granule/granule.h"
-#include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/ffi.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/preagg/v2_soa.h"

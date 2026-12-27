@@ -5,7 +5,7 @@
  */
 #include "postgres.h"
 
-#include "col/compress.h"
+#include "col/ffi.h"
 #include "col/granule/filter.h"
 #include "col/granule/int.h"
 #include "fixture.h"

@@ -70,9 +70,6 @@ extern SiftPaceDecision sift_pacer_decide(const SiftPaceLoad *load);
 /* The sleep, in ms per 16 pages, of a step of tier under d; at least base_delay_ms (sift.maintenance_cost_delay) outside P0; -1: a step of this tier does not start under d */
 extern int	sift_pacer_delay_ms(const SiftPaceDecision *d, SiftPacerTier tier, int base_delay_ms);
 
-/* A scan of the foreground took usecs: one in 64 feeds the averages */
-extern void sift_pacer_note_foreground(int64 usecs);
-
 /*
  * The foreground of the engines feeds the averages with one operation in 16 of each backend, the first one always: a pooled session of a few statements reports too. The clock is read only for
  * the operations that count: if (sift_pacer_fg_sample_begin(&t0)) { ...the operation...; sift_pacer_record_foreground(GetCurrentTimestamp() - t0); }
@@ -93,7 +90,6 @@ extern void sift_pacer_record_foreground(int64 usecs);
 
 /* A step of a worker could not take a lock that the foreground holds and gave way */
 extern void sift_pacer_note_lock_yield(Oid rel);
-extern void sift_pacer_queue_relation(Oid rel);
 /* Foreground write bytes on rel: feeds per-table adaptive maintenance WAL budgets */
 extern void sift_pacer_note_rel_write(Oid rel, uint64 bytes);
 
@@ -107,22 +103,9 @@ extern bool sift_pacer_should_yield(SiftPacerTier tier, Oid db, TimestampTz now)
 
 /* May a step of this tier on rel start now? Read only: a probe of the launcher or the picker never takes the cold pass of a throttled spell */
 extern bool sift_pacer_cold_ready(Oid db, SiftPacerTier tier, Oid rel);
-/* Must a step of this tier on rel wait for a quieter moment? Asked once, as the step starts: a P2 or P3 step under THROTTLED waits unless it takes the pass of the spell */
-extern bool sift_pacer_defer(SiftPacerTier tier, Oid rel);
-extern bool sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel);
-extern bool sift_pacer_throttled(Oid db);
-
-/* A worker paid for 16 pages of I/O: sleeps what the load asks, under the wait event SiftMaintenancePace */
-extern void sift_pacer_reset_options(void);
-extern int	sift_pacer_pause_ms(SiftPacerTier tier, Oid rel);
 
 /* The writes of the steps of this worker are paced as its tier says and keep to sift.maintenance_wal_rate; a process that is no paced worker is left alone */
 extern void sift_wt_pace_worker(struct SiftWriteTarget *wt);
-
-/* The client backends that run a statement, in the database db or in all of them (InvalidOid) */
-extern int	sift_pacer_running_backends(Oid db);
-/* The pacing of a database that was dropped is forgotten: its slot goes to the next database (a database that finds every slot taken is paced by the counters of the cluster) */
-extern void sift_pacer_forget_db(Oid db);
 
 typedef struct SiftBackendActivity
 {
@@ -134,7 +117,6 @@ typedef struct SiftBackendActivity
 } SiftBackendActivity;
 
 typedef bool (*SiftBackendVisit) (const SiftBackendActivity *s, void *arg);
-extern int	sift_backends_visit(SiftBackendVisit visit, void *arg);
 
 /* What a maintenance worker last saw (sift_internal.maint_pacer): the running backends it counted, the mode it decided and the delay of a P1 step under it; FULL, 0 and 0 before the first look */
 typedef struct SiftPacerSnapshot

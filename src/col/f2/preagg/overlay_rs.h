@@ -28,12 +28,4 @@ typedef struct SiftCondLiteral
 	size_t		len;
 } SiftCondLiteral;
 
-typedef enum SiftGlobalStep
-{
-	SIFT_GLOBAL_DROP = 0,
-	SIFT_GLOBAL_REUSE,
-	SIFT_GLOBAL_SUBTRACT_MEMBERS,
-	SIFT_GLOBAL_SUBTRACT_ROWS
-} SiftGlobalStep;
-
 #endif							/* SIFT_PREAGG_OVERLAY_RS_H */

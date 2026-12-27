@@ -27,9 +27,6 @@
 #define SIFT_WFACT_HAS_BINS		(UINT8_C(1) << 1)
 #define SIFT_WFACT_HAS_ENUM		(UINT8_C(1) << 2)
 
-#define SIFT_PDIST_C_ALL_ONE	UINT8_C(0x01)
-#define SIFT_PDIST_C_FIXED		UINT8_C(0x02)
-
 static inline void
 sift_pag_put_varint(SiftPartBuf *out, uint64 v)
 {

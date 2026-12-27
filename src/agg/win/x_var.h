@@ -12,45 +12,8 @@
 
 #include "core/host.h"
 
-typedef enum SiftWinVarKind
-{
-	SWV_VAR_POP,
-	SWV_VAR_SAMP,
-	SWV_STDDEV_POP,
-	SWV_STDDEV_SAMP
-} SiftWinVarKind;
-
 /* 128-bit members of structs that palloc gives: palloc aligns to 8, not to the 16 of the plain types, and the compiler moves the plain ones with aligned instructions */
 typedef __int128 SiftWinI128 __attribute__((aligned(8)));
 typedef unsigned __int128 SiftWinU128 __attribute__((aligned(8)));
-
-/* The sums of SUM and AVG of a window: *a += x, false when it overflows (a float8 sum of finite inputs that is infinite, the error float8pl raises) */
-
-typedef struct SiftU256
-{
-	uint64		w[4];			/* little endian limbs */
-} SiftU256;
-
-typedef struct SiftWinVarF64
-{
-	uint64		n;
-	double		sx;
-	double		sxx;
-} SiftWinVarF64;
-
-typedef struct SiftWinVarInt
-{
-	uint64		n;
-	SiftWinI128 sx;
-	SiftU256	sxx;
-} SiftWinVarInt;
-
-/* The exact quotient of an integer state: null when PostgreSQL gives NULL, else num / den (num may be 0) */
-typedef struct SiftWinVarExact
-{
-	bool		null;
-	SiftU256	num;
-	SiftWinU128 den;
-} SiftWinVarExact;
 
 #endif							/* SIFT_AGG_WIN_X_VAR_H */

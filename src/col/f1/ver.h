@@ -12,9 +12,6 @@
 
 #include "core/host.h"
 
-#define SIFT_CVER_CONST		0
-#define SIFT_CVER_DELTA		1
-
 /* Appends the vector of n >= 1 values */
 extern void sift_cver_encode(const uint32 *v, uint32 n, StringInfo out);
 /* Decodes the n values of a vector that is exactly len bytes; false when it is malformed */

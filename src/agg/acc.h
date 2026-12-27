@@ -134,47 +134,4 @@ sift_agg_acc_combine(AggAccOp op, SiftNanOp nan, AggAcc *d, const AggAcc *s)
 	}
 }
 
-/*
- * A scaled 128-bit integer (v * 10^-scale) as the base-10000 digits PostgreSQL's numeric holds, most significant first, in the wire format numeric_recv reads: weight 0 is the units group, the
- * fraction (scale places) follows in groups of four and the last of them is padded with zeros. One division of the 128-bit value by 10000 for each group, the rest is on 64-bit words; no
- * decimal string is made and parsed. Returns the number of digits (0: zero) or -1 when the value scaled to a whole group of places does not fit 128 bits (the caller formats it the slow way).
- */
-#define AGG_NUMERIC_MAX_DIGITS	12
-#define AGG_NUMERIC_SIGN_NEG		0x4000	/* the sign word of the wire format of a negative numeric */
-
-static inline int
-sift_agg_i128_digits(SiftI128 v, int scale, bool *neg, int16 *digits, int *weight)
-{
-	static const unsigned __int128 pow10[] = {1, 10, 100, 1000};
-	unsigned __int128 u = ((unsigned __int128) (uint64) v.hi << 64) | v.lo;
-	const int	pad = (4 - scale % 4) % 4,
-				frac = (scale + pad) / 4;
-	uint16		raw[AGG_NUMERIC_MAX_DIGITS + 1];
-	int			n = 0,
-				last = 0;
-
-	*neg = v.hi < 0;
-	if (*neg)
-		u = -u;
-	if (u > ~(unsigned __int128) 0 / pow10[pad])
-		return -1;
-	u *= pow10[pad];
-	for (; u != 0; n++)
-	{
-		const unsigned __int128 q = u / 10000;
-
-		raw[n] = (uint16) (u - q * 10000);
-		u = q;
-	}
-	*weight = 0;
-	if (n == 0)
-		return 0;
-	while (raw[last] == 0)
-		last++;
-	*weight = n - 1 - frac;
-	for (int i = n - 1; i >= last; i--)
-		*digits++ = (int16) raw[i];
-	return n - last;
-}
-
 #endif							/* SIFT_AGG_ACC_H */

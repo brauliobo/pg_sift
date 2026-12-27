@@ -59,7 +59,7 @@ pub(crate) const ERRCODE_LOCK_NOT_AVAIL: c_int = pg_errcode(b"55P03");
 pub(crate) const ERRCODE_SYSTEM_ERROR: c_int = pg_errcode(b"58000");
 pub(crate) const ERRCODE_NOT_NULL: c_int = pg_errcode(b"23502");
 
-/// C-ABI mirror of `SiftTierPolicy` (`src/col/f2/tier/host.h`, 56 bytes).
+/// C-ABI mirror of `SiftTierPolicy` (`src/col/f2/tier/ffi.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTierPolicy {
@@ -84,7 +84,7 @@ impl Default for CSiftTierPolicy {
 
 pub use sift_pg_table::types::CSiftTtlPolicy;
 
-/// C-ABI mirror of `SiftTierPolicyRow` (`src/col/f2/tier/host.h`, 24 bytes).
+/// C-ABI mirror of `SiftTierPolicyRow` (`src/col/f2/tier/ffi.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTierPolicyRow {

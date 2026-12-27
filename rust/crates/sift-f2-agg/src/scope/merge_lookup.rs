@@ -100,7 +100,7 @@ pub fn scube_f8_add(acc: &mut f64, x: f64) -> bool {
     true
 }
 
-/// Pure safe Rust mirror of `ScopeAggAcc` (`src/col/f2/agg/scope/acc.h`).
+/// Pure safe Rust mirror of `ScopeAggAcc`.
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct ScopeAggAccState {
     pub cnt: u64,

@@ -8,11 +8,8 @@
 
 #include "nodes/extensible.h"
 
-#include "agg/budget.h"
-#include "agg/dim_cache.h"
-#include "agg/star/first_row.h"
-#include "agg/star/radix.h"
-#include "agg/star/run.h"
+#include "agg/ffi.h"
+#include "agg/star/ffi.h"
 #include "core/memtrack.h"
 
 typedef struct StarPassDim
@@ -31,7 +28,7 @@ struct SiftAggStarRun
 {
 	const SiftAggExt *x;
 	CustomScanState *css;		/* parent scan state for lazy-initializing worker dim plans */
-	SiftAggFirstRow *first;		/* the fact rows PostgreSQL reads when a dimension has no row (agg/star/first_row.h) */
+	SiftAggFirstRow *first;		/* the fact rows PostgreSQL reads when a dimension has no row (agg/star/ffi.h) */
 	PlanState  *ps[SIFT_STAR_MAX_DIMS];
 	struct SiftAggDimLeaves *leaves[SIFT_STAR_MAX_DIMS];	/* the rows of the plan from the leaves of an index of its table; NULL: from the plan */
 	SiftStarDim dim[SIFT_STAR_MAX_DIMS];
@@ -43,7 +40,7 @@ struct SiftAggStarRun
 	SiftAggFound *found[SIFT_STAR_MAX_DIMS];
 	SiftAggFoundStats fstats;
 	SiftKeyedDim *keyed_read;
-	SiftDimTry *dc[SIFT_STAR_MAX_DIMS];	/* what the pass may keep of the dimension (agg/dim_cache.h) */
+	SiftDimTry *dc[SIFT_STAR_MAX_DIMS];	/* what the pass may keep of the dimension (agg/ffi.h) */
 	bool		kept[SIFT_STAR_MAX_DIMS];	/* the table is an entry of the cache: pinned until the tables are freed, not freed with them */
 	uint32		hits;			/* the dimensions read from the cache, and those read from the plan to be kept */
 	uint32		built;

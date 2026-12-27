@@ -50,20 +50,7 @@ extern SiftIndexState *sift_state_open_dir(Relation index, MemoryContext mcxt, c
 /* Parse + analyze q with the index analyzer; allocates in CurrentMemoryContext */
 extern SiftQuery *sift_state_query(SiftIndexState *st, const char *q, int len);
 
-/*
- * The query of one index qual: a query text, or (any) the OR of the texts of an array (body @@> ANY (array)), which analyzes
- * to the tree of "q1 OR q2 OR ..." with each element a whole query. texts are not copied.
- */
-typedef struct SiftQuerySrc
-{
-	text	  **texts;
-	int			ntexts;
-	bool		any;
-} SiftQuerySrc;
-
 #define SIFT_BIND_SCORE		0x01	/* weigh the leaves for the ranker (idf from all segments) */
-#define SIFT_BIND_CAPPED	0x02	/* stop expanding at the limit instead of raising (estimates) */
-#define SIFT_BIND_NO_READS	0x04	/* the walk of the write buffers is no read of a search: it is not noted for their promotion (the lookup of a key of a UNIQUE index) */
 #define SIFT_PLAN_MAX_EXPANSIONS 32768
 
 typedef struct SiftPlan SiftPlan;
@@ -231,22 +218,6 @@ typedef void (*SiftPageFn) (void *arg, BlockNumber blk, const uint64 *offmask);
 
 extern int64 sift_eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
 							 SiftPageFn fn, void *fnarg);
-
-/*
- * Planner estimate from term statistics only: matching documents under
- * independence (AND product, OR union, NOT complement), the postings the
- * query reads and its dictionary terms. Never raises the expansion limit
- * (it stops expanding there); parse errors still raise. Opens and closes
- * its own state.
- */
-typedef struct SiftEstimate
-{
-	double		docs;
-	double		postings;
-	double		terms;
-	double		range_terms;	/* of terms: those of a leaf that expanded to several in a segment, read in order from one seek of the dictionary */
-	double		ndocs;			/* documents in the index */
-} SiftEstimate;
 
 /* The postings a bound plan reads, as sift_eval_estimate_src's: for a caller that has bound it already */
 extern double sift_plan_est_postings(const SiftPlan *plan);

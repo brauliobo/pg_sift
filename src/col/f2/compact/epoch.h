@@ -48,13 +48,9 @@ typedef struct SiftCompactCut
 #define SIFT_EPOCH_NULL		PG_INT64_MIN
 #define SIFT_EPOCH_NEG_INF	(PG_INT64_MIN + 1)
 #define SIFT_EPOCH_POS_INF	PG_INT64_MAX
-#define SIFT_EPOCH_USECS_PER_DAY	INT64CONST(86400000000)
 
 /* Parses time_slice option ('', 'off', 'day|week|month|quarter|year', or '<N> <unit>s'); returns NULL on success or error text. */
 extern const char *sift_epoch_parse(const char *spec, SiftEpochKind *kind, uint32 *mult);
-
-/* True when cut splits rows into multiple buckets (binary or N-epoch) on a valid time column in spec. */
-extern bool sift_epoch_cut_splits(const SiftCompactCut *cut, const SiftPartSpec *spec);
 
 /* Deterministic epoch id for a non-NULL date/timestamp value in cut->time_unit units. */
 extern int64 sift_epoch_of(const SiftCompactCut *cut, int64 val);

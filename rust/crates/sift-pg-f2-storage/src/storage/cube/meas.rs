@@ -39,7 +39,7 @@ impl From<SiftMeasMask> for CMeasMask {
     }
 }
 
-/// C-ABI mirror of `SiftScopeMapMeasure` in `src/col/f2/cube/map_meas.h`.
+/// C-ABI mirror of `SiftScopeMapMeasure` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapMeasure {
@@ -52,7 +52,7 @@ pub struct CMapMeasure {
     pub bin_cut: [f64; 2],
 }
 
-/// C-ABI mirror of `SiftScopeMapMeasures` in `src/col/f2/cube/map_meas.h`.
+/// C-ABI mirror of `SiftScopeMapMeasures` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapMeasures {
@@ -62,7 +62,7 @@ pub struct CMapMeasures {
     pub slot_cut: [[f64; 2]; MEAS_CAP],
 }
 
-/// C-ABI mirror of `SiftScopeBaseBins` in `src/col/f2/cube/map_meas.h`.
+/// C-ABI mirror of `SiftScopeBaseBins` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CBaseBins {

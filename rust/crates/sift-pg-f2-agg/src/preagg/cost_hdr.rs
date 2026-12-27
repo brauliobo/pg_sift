@@ -22,7 +22,7 @@ use sift_pg_f2_storage::consts::SIFT_PSYN_IS_GLOBAL;
 
 pub use sift_abi::ffi::CRelFileLocator;
 
-/// C-ABI mirror of `PreaggCubeStatsCache` (`src/col/f2/agg/preagg_cost_hdr.h`).
+/// C-ABI layout of `PreaggCubeStatsCache`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggCubeStatsCache {

@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/distinct/fused_spill.h`, replacing
+//! Live C-ABI exports, replacing
 //! `src/agg/distinct/fused_spill.c` (499 LOC).
 //!
 //! Pure Rust partitioned incremental spill for fused COUNT(DISTINCT) arms with

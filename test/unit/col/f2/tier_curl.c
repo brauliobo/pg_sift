@@ -14,7 +14,7 @@
 #include <stdarg.h>
 
 #include "col/f2/tier/curlabi.h"
-#include "col/f2/tier/int.h"
+#include "col/f2/tier/ffi.h"
 #include "test/common/bench.h"
 
 typedef struct Xfer

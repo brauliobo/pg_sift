@@ -1,4 +1,4 @@
-//! Full Rust implementation of `src/agg/star/leaves.h`, replacing
+//! Full Rust implementation of star leaves, replacing
 //! `agg_plan_star_leaves.c` (586 LOC) and backed by safe `sift_cost::star_leaves`.
 
 use core::ffi::c_void;

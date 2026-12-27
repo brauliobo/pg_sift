@@ -88,7 +88,6 @@ extern bool sift_f2_track_swap_witness(Relation heap, Relation index, uint32 wit
 
 /* The build, which holds the writers out and left the trigger in place, tells the index that every delete from now on reaches it; a concurrent build never does */
 extern void sift_f2_track_seal(Relation heap, Relation index);
-extern SiftMaintStep sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, TimestampTz enqueued_at);
 extern void sift_f2_track_state(Relation index, bool *triggers, bool *heard);
 
 /* Is every delete the snapshot sees committed in the deletion vectors and pending deletes of the index (SiftColFormatOps.deletes_heard) */
@@ -200,13 +199,9 @@ extern PGDLLIMPORT int sift_test_check_heap_passes;
 extern PGDLLIMPORT int sift_test_check_rechecks;
 #endif
 
-extern IndexBuildResult *sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info);
 /* The row of a heap tuple in the stage of the transaction (col/f2/l0/stage.h) */
 extern void sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid, SiftStageBy by);
 extern void sift_f2_href_row_bounds(Relation index, const Datum *values, const bool *isnull, const uint8 *key, SiftL0Bounds *row_b);
 extern void sift_f2_href_tuple_bounds(Relation index, Relation heap, HeapTuple tup, const uint8 *key, SiftL0Bounds *row_b);
-/* The steps of a VACUUM on the index, without the heap's: the slab, the compaction, the summaries, the end of the file; the table held in ShareUpdateExclusiveLock */
-extern void sift_f2_amcostestimate(struct PlannerInfo *root, struct IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity,
-								   double *indexCorrelation, double *indexPages);
 
 #endif							/* SIFT_F2_H */

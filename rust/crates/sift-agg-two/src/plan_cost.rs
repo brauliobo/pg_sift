@@ -13,7 +13,7 @@ pub const ARM_READ_SCOPE: u32 = 1;
 pub const ARM_READ_STORED: u32 = 2;
 pub const ARM_READ_RAW: u32 = 3;
 
-/// `TwoDimKind` discriminants matching `src/agg/two/int.h`.
+/// `TwoDimKind` discriminants matching `src/agg/two/ffi.h`.
 pub const DIM_KIND_INNER: i32 = 0;
 pub const DIM_KIND_SPINE_LEFT: i32 = 1;
 pub const DIM_KIND_LEFT: i32 = 2;

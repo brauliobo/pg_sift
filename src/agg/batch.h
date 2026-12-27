@@ -25,12 +25,6 @@ sift_batch_iter_init(SiftBatchIter *it, const SiftBatchSel *bs)
 	it->bits = (bs->has_sel || bs->all_active) ? 0 : bs->mask[0];
 }
 
-static inline bool
-sift_vec_valid_at(const SiftVec *v, uint32 r)
-{
-	return v->all_valid || ((v->valid[r >> 6] >> (r & 63)) & 1);
-}
-
 /* the row holds a NaN: a numeric the scan keeps as scaled integers cannot, so valid says NULL and nan says which of those rows are not */
 static inline bool
 sift_vec_nan_at(const SiftVec *v, uint32 r)
@@ -45,12 +39,6 @@ enum
 	SIFT_CELL_STATE_VALUE,
 	SIFT_CELL_STATE_NAN
 };
-
-static inline uint8
-sift_vec_state_at(const SiftVec *v, uint32 r)
-{
-	return sift_vec_nan_at(v, r) ? SIFT_CELL_STATE_NAN : sift_vec_valid_at(v, r);
-}
 
 /* the bits of cell i of an output batch (valid and nan zeroed) for a state */
 #endif							/* SIFT_AGG_BATCH_H */

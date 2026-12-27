@@ -11,17 +11,6 @@
 
 #define ULL(x)			((unsigned long long) (x))
 
-#define corrupt(seg, ...) SIFT_SEG_CORRUPT((seg)->index, (seg)->entry.gen, __VA_ARGS__)
-
-/*
- * The dl rows of a DOCMAP record are 16 bits per slot, or in format 3 8 or 4 bits where the largest dl of the SB allows. The width is
- * kept in bits 30-31 of the record's document count (SIFT_DL_CODE_SHIFT), so a record of format 2 and one of format 3 read alike.
- */
-#define SIFT_DL_CODE_SHIFT	30
-
-#define SIFT_ATTR_ZONES		(UINT32_C(1) << 31)
-#define SIFT_ATTR_HAS_FIELDDL	(UINT32_C(1) << 30)	/* Format 2.1: field dl trailer present */
-
 /* The record of one column of a SB (SIFT_SEGFMT_ATTR): where it is and how long; the records are grouped by column and the trailer is SiftAttrRef[nsb][ncols], u64 recs_end, u32 ncols, u32 nsb */
 typedef struct SiftAttrRef
 {
@@ -47,13 +36,6 @@ typedef struct SiftAttrDirEntry
 	SiftAttrColHdr zone;
 } SiftAttrDirEntry;
 
-/*
- * The length of every field of every doc (SIFT_SEGFMT_FIELDDL), in the DOCMAP after the INCLUDE records: per SB and field one record of the dl rows of
- * the SB's present pages one after the other, in the width its dlcode says (the codes of the docmap's own rows), the length of the doc in that field
- * (sift_field_dl). A record is empty (len 0) when no doc of the SB has a word in the field. The trailer is SiftDocSBRef[nsb], SiftAttrRef[nsb][ncols],
- * SiftFieldDlRef[nsb][nfields], SiftFieldDlTrailer, then the footer of format 5 (u64 recs_end, u32 ncols, u32 nsb).
- */
-#define SIFT_FIELDDL_MAGIC		UINT32_C(0x46444C32)	/* "FDL2" */
 #define SIFT_MAX_BM25_FIELDS	16
 
 typedef struct SiftFieldDlRef
@@ -77,8 +59,6 @@ typedef struct SiftFieldDlTrailer
 
 StaticAssertDecl(sizeof(SiftFieldDlTrailer) == 272, "SiftFieldDlTrailer must be 272 bytes");
 
-#define SIFT_DOCDIR_WINDOW	64
-#define SIFT_DOCDIR_RANKS	64
 #define SIFT_DIRTY_WINDOW	256
 
 typedef struct DocIndex
@@ -145,48 +125,6 @@ typedef struct DocMap
 	bool		live_om_ok;		/* live_om holds the live offsets of the loaded SB's pages */
 	uint64	   *live_om;		/* nwmax words per present page, in the order of om */
 } DocMap;
-
-/*
- * The dl of every doc of an SB, in the rows of its DOCMAP record, and which of them were vacuumed: what the postings of the SB
- * look up. Terms come in dictionary order and each one runs through the SBs, so the SBs a term touches are kept (the most
- * recently used within a budget) instead of the dl of the whole segment.
- */
-typedef struct SBDocSlots
-{
-	uint32		base[SIFT_PAGEMASK_WORDS + 1];
-	uint16		start[SIFT_SB_PAGES + 1];
-} SBDocSlots;
-
-typedef struct SBDocs
-{
-	struct DocCache *dc;		/* whose entry it is */
-	struct SBDocs *collision;	/* the next entry of its bucket */
-	uint32		sb;
-	uint8	   *dl;				/* the rows of its pages one after the other, bits bits a slot */
-	uint8	   *dead;			/* a bit for each doc slot of dl: vacuumed (NULL in a clean SB) */
-	uint8		bits;			/* 4, 8 or 16: width of the stored dl rows */
-	SBDocSlots slots;
-} SBDocs;
-
-/* The entries of one or more doc caches that fit their budget, kept for every term: a term reads its SBs in order, so evicting would miss on all */
-typedef struct DocSet
-{
-	Size		used;
-	Size		budget;
-	MemoryContext entries;
-	char	   *share;			/* the budget reserved up front, its buckets first, or NULL: an allocation each */
-	SBDocs	  **buckets;
-	Size		nbuckets;
-} DocSet;
-
-typedef struct DocCache
-{
-	SiftSegment *seg;
-	MemoryContext mcxt;
-	DocSet		own;
-	DocSet	   *set;			/* own, or the one a merge's inputs share */
-	SBDocs	   *spare;			/* the SB read last that the set had no room for */
-} DocCache;
 
 /* segment.c: the docmap of the reader */
 extern SIFT_INTERNAL DocMap *docmap(SiftSegment *seg);

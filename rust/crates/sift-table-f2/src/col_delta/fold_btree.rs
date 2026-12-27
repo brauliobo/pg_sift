@@ -1,5 +1,5 @@
 //! Safe `#![forbid(unsafe_code)]` spill-capable B+ tree replacing the C
-//! `FoldStore` implementation in `src/table/f2/col_delta/fold_store.h`.
+//! `FoldStore` implementation in Rust.
 //!
 //! Keeps up to `cap` 8 KiB pages in RAM and spills overflow pages to a
 //! caller-provided [`FoldSpillBackend`] (PostgreSQL `BufFile` in FFI, or an

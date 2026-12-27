@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/par/winpart.h`, replacing `src/agg/par/winpart.c` (554 LOC).
+//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/winpart.c` (554 LOC).
 //!
 //! 100% pure Rust compute-thread window partition sorting and window function evaluation:
 //! zero PG allocations, zero `ereport`, zero C shell needed.
@@ -33,7 +33,7 @@ const RUN_LEN: usize = 8;
 pub use sift_pg_base::abi::consts::SIFT_ERR_SERIAL;
 use sift_pg_core::sys::runtime::arena::SIFT_ERR_CORRUPT;
 
-/// C-ABI mirror of `SiftParWinKey` (`src/agg/par/winpart.h`, size 3).
+/// C-ABI mirror of `SiftParWinKey` (`src/agg/par/ffi.h`, size 3).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParWinKey {
@@ -42,7 +42,7 @@ pub struct CSiftParWinKey {
     pub f64_key: bool,
 }
 
-/// C-ABI mirror of `SiftParWinSpec` (`src/agg/par/winpart.h`, size 32).
+/// C-ABI mirror of `SiftParWinSpec` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParWinSpec {
@@ -54,7 +54,7 @@ pub struct CSiftParWinSpec {
 
 pub use crate::win::stream_abi::CSiftWinVal;
 
-/// C-ABI mirror of `SiftParWinItem` (`src/agg/par/winpart.h`, size 104).
+/// C-ABI mirror of `SiftParWinItem` (`src/agg/par/ffi.h`, size 104).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParWinItem {

@@ -39,9 +39,9 @@
 
 #include "agg/engine.h"
 #include "agg/stats.h"
-#include "col/am/conn_route.h"
+#include "col/am/ffi.h"
 #include "col/f1/am.h"
-#include "col/f1/rel_ops.h"
+#include "col/f1/ffi.h"
 #include "col/f1/scan/int.h"
 #undef corrupt
 #include "col/f1/seg/int.h"
@@ -62,10 +62,10 @@
 #include "core/sql/sql.h"
 #include "host_pg/ffi_pg.h"
 #include "table/dispatch.h"
-#include "table/f1/cost.h"
+#include "table/f1/ffi.h"
 #include "table/f1/scan_int.h"
 #include "table/f1/table.h"
-#include "table/fetch_price.h"
+#include "table/ffi.h"
 
 #define EDIT_FRAGS 11
 

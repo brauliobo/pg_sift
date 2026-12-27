@@ -1,5 +1,5 @@
 /*
- * core/f2/col_delta_anchor.h - where a partition's chain of per-column update pages (SIFT_PT_COL_DELTA, table/f2/col_delta/col_delta.h) starts.
+ * core/f2/col_delta_anchor.h - where a partition's chain of per-column update pages (SIFT_PT_COL_DELTA, table/f2/col_delta/ffi.h) starts.
  *
  * The anchor sits in the first SIFT_PT_PARTLIST page of the partition, right after parts[nparts], in the bytes that a full page leaves unused (a page holds at most
  * SIFT_PARTLIST_CAP parts and the 32 bytes of the anchor fit behind the last of them for every size of SiftPartDesc). SIFT_PARTLIST_FLAG_COL_DELTA says it is there and
@@ -13,7 +13,6 @@
 #include "common/hashfn.h"
 
 #define SIFT_PARTENTRY_HAS_COL_DELTA	(UINT32_C(1) << 5)
-#define SIFT_PARTLIST_FLAG_COL_DELTA	(UINT16_C(1) << 0)
 
 #define SIFT_COL_DELTA_ANCHOR_MAGIC		0x43444C41U		/* "CDLA" */
 #define SIFT_COL_DELTA_ANCHOR_VER		1

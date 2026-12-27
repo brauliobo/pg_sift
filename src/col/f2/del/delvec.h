@@ -16,31 +16,9 @@
 #include "col/granule/granule.h"
 #include "core/extent.h"
 
-#define SIFT_DV_MAGIC			0x44563230U		/* "DV20" */
-#define SIFT_DV_VERSION			1
-#define SIFT_DV_VERSION_V2		2
 #define SIFT_DV_ARRAY_MAX		512
-#define SIFT_DV_BITMAP_BYTES	(SIFT_GRANULE_ROWS / 8)
 
-typedef enum SiftDvKind
-{
-	SIFT_DV_EMPTY = 0,
-	SIFT_DV_ARRAY16 = 1,
-	SIFT_DV_BITMAP = 2,
-	SIFT_DV_ALL_DEAD = 3
-} SiftDvKind;
-
-#define SIFT_DV_FLAG_HAS_XMAX	(UINT16_C(1) << 0)
-#define SIFT_DV_FLAG_ALL_SETTLED (UINT16_C(1) << 1)	/* every deleter the vector keeps committed (or it keeps none): its rows are dead for every snapshot past the greatest of them */
-#define SIFT_DV_FLAG_SINGLE_XMAX (UINT16_C(1) << 2)	/* some granule keeps one (xmax, cmax) for all its dead rows: SIFT_DVG_SINGLE_XMAX in its entry */
 #define SIFT_DV_FLAG_DELTA_TAIL	(UINT16_C(1) << 3)	/* the vector has chunks past its base: h->pad is the length of the base (col/f2/del/delvec_delta.h) */
-#define SIFT_DV_FLAG_RLE_XMAX	(UINT16_C(1) << 4)	/* some granule keeps its deleters as a palette: SIFT_DVG_RLE_XMAX in its entry */
-#define SIFT_DV_FLAG_HAS_COV	(UINT16_C(1) << 5)	/* DV v2: SiftDvCoverage + dirty-granule bitmap follow SiftDvHeaderData */
-
-/* In SiftDvGranuleEntry.kind above the kind: every dead row of the granule has the deleter that xmax_off holds once */
-#define SIFT_DVG_SINGLE_XMAX	UINT16_C(0x100)
-#define SIFT_DVG_RLE_XMAX		UINT16_C(0x200)		/* the dead rows have 2 to 32 deleters between them: a palette of them and a byte for each row that names its own */
-#define SIFT_DVG_KIND_MASK		UINT16_C(0xFF)
 
 typedef struct SiftDvHeaderData
 {
@@ -92,15 +70,6 @@ typedef struct SiftDvXmaxEntry
 
 StaticAssertDecl(sizeof(SiftDvXmaxEntry) == 8, "SiftDvXmaxEntry must be 8 bytes");
 
-/* A deletion of one row; xmax invalid: settled */
-typedef struct SiftDvMark
-{
-	uint32		granule;
-	uint16		row;
-	TransactionId xmax;
-	CommandId	cmax;
-} SiftDvMark;
-
 /* The dead rows of one granule in memory, ascending */
 typedef struct SiftDvGran
 {
@@ -138,34 +107,6 @@ extern uint16 sift_dv_visible_rows(const SiftDvGran *g, Snapshot snap, uint16 *o
 
 /* Reports to SERIALIZABLE the deleters of the granule the snapshot does not see: a reader that takes the rows of the vector as they are for it has read past their deletes */
 extern void sift_dv_conflict_out(const SiftDvGran *g, Relation rel, Snapshot snap);
-
-/* The serialized form and back (the checksum of the stream is checked) */
-
-/*
- * The dead rows of the vector of a part one granule at a time, ascending, the delta tail merged: what a reader that needs each granule once holds is the stream and one granule, not
- * the rows of the part. next fills g (its rows and deleters the caller's: sift_dv_gran_free) and says the entry of the stream it came from (ent, NULL for a granule of the tail alone) and
- * whether the tail added rows (patched); false once every granule was given.
- */
-typedef struct SiftDvWalk
-{
-	Relation	rel;
-	const SiftPartDesc *desc;
-	const uint16 *granule_rows;
-	const char *bytes;
-	uint32		len;
-	uint32		base_len;
-	uint32		e;
-	int			t;
-	SiftDv	   *tail;
-	const SiftDvGranuleEntry *ent;
-	bool		patched;
-} SiftDvWalk;
-
-/*
- * The vector of a part as the stream it was read from, a granule decoded when asked: what a delete merges its marks into, so that what it holds is the stream (a few bytes for a granule that
- * is all dead or has one deleter) and not the rows it stands for. The rows of an aborted delete are alive in it (a delete that follows marks them again): *unaborted says whether there were any.
- */
-typedef struct SiftDvImage SiftDvImage;
 
 extern SiftDv *sift_dv_read(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows);
 

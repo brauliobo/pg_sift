@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `core/f2/ux.h`, replacing `src/core/f2/ux.c`.
+//! C-ABI FFI exports for `core/f2/ffi.h`, replacing `src/core/f2/ux.c`.
 //!
 //! Pure formatting (no host callbacks or C `sift_fmt_*` calls) so `libsift_rs.a`
 //! stays self-contained across PostgreSQL, SQLite, and MariaDB hosts.
@@ -9,7 +9,7 @@ use core::fmt::Write as _;
 use core::ptr;
 use core::slice;
 
-/// C-ABI mirror of `SiftF2Codecs` in `src/core/f2/ux.h`.
+/// C-ABI mirror of `SiftF2Codecs` in `src/core/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftF2Codecs {
@@ -20,7 +20,7 @@ pub struct SiftF2Codecs {
     pub coded: u64,
 }
 
-/// C-ABI mirror of `SiftF2Census` in `src/core/f2/ux.h`.
+/// C-ABI mirror of `SiftF2Census` in `src/core/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftF2Census {
@@ -29,7 +29,7 @@ pub struct SiftF2Census {
     pub codecs: SiftF2Codecs,
 }
 
-/// C-ABI mirror of `SiftF2Choices` in `src/core/f2/ux.h`.
+/// C-ABI mirror of `SiftF2Choices` in `src/core/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftF2Choices {
@@ -38,7 +38,7 @@ pub struct SiftF2Choices {
     pub scope: bool,
 }
 
-/// C-ABI mirror of `SiftF2IndexFacts` in `src/core/f2/ux.h`.
+/// C-ABI mirror of `SiftF2IndexFacts` in `src/core/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF2IndexFacts {
@@ -54,7 +54,7 @@ pub struct SiftF2IndexFacts {
     pub free_blocks: u64,
 }
 
-/// C-ABI mirror of `SiftF2TableFacts` in `src/core/f2/ux.h`.
+/// C-ABI mirror of `SiftF2TableFacts` in `src/core/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF2TableFacts {

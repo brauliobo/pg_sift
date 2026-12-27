@@ -118,36 +118,6 @@ typedef struct SiftF2PartZone
 
 typedef bool (*SiftF2ZoneSink) (void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone);
 
-/* float8 to int64 in PostgreSQL order: -Infinity < numbers < +Infinity < NaN, and -0 = 0 */
-static inline int64
-sift_f2_f64_order_i64(double d)
-{
-	int64		s;
-
-	if (isnan(d))
-		return PG_INT64_MAX;
-	if (d == 0.0)
-		d = 0.0;
-	memcpy(&s, &d, sizeof(s));
-	return s < 0 ? s ^ PG_INT64_MAX : s;
-}
-
-static inline bool
-sift_f2_zone_ordered_range(const SiftZone *z, int64 *lo, int64 *hi)
-{
-	if (z == NULL || (z->flags & (SIFT_ZONE_NONE | SIFT_ZONE_PROMO)))
-		return false;
-	if (z->flags & SIFT_ZONE_FLOAT)
-	{
-		*lo = sift_f2_f64_order_i64(z->fmin);
-		*hi = (z->flags & SIFT_ZONE_HAS_NAN) ? PG_INT64_MAX : sift_f2_f64_order_i64(z->fmax);
-		return true;
-	}
-	*lo = z->min;
-	*hi = z->max;
-	return true;
-}
-
 /* Zone tests beyond the predicates of the keys (an OR of ranges, col/api/source.h), which must outlive the scan: a granule one of them rules out is not read; call it before the scan runs */
 
 /* The granules a scan read, and those the zones and the skipping indexes ruled out before it read them (EXPLAIN of the aggregate scan) */
@@ -173,7 +143,7 @@ typedef struct SiftF2GranCounts
 	uint64		sparse_decodes;	/* framed chunks read via partial frame-only I/O */
 } SiftF2GranCounts;
 
-/* The granules the scan would filter and decode go to the window instead, which the compute threads of the backend work through (col/f2/pin_win.h): call it before the scan runs */
+/* The granules the scan would filter and decode go to the window instead, which the compute threads of the backend work through (col/f2/ffi.h): call it before the scan runs */
 
 extern void sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out);
 /* A participant: the sink and the leaves it reads, as for sift_f2_scan_sink; then the runs of granules [first, first + n) of a unit, any number of times */

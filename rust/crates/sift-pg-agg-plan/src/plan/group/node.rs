@@ -1,4 +1,4 @@
-//! Live C-ABI cutover for `src/agg/group/group.c`, `src/agg/ht/generic.h`, and `src/agg/ht/spill.h`
+//! Live C-ABI cutover for `src/agg/group/group.c` and `src/agg/ht/ffi.h`
 //! (replaces `src/host_pg/agg_exec_group_ht.c`).
 
 use core::ffi::{c_char, c_int, c_void};

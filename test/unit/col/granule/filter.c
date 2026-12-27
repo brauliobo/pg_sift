@@ -9,9 +9,8 @@
 #include "lib/stringinfo.h"
 
 #include "col/codec/codec.h"
-#include "col/compress.h"
-#include "col/granule/cfilt/cc.h"
-#include "col/granule/cfilt/str_simd.h"
+#include "col/ffi.h"
+#include "col/granule/cfilt/ffi.h"
 #include "col/granule/filter.h"
 #include "col/granule/int.h"
 #include "core/par/arena.h"

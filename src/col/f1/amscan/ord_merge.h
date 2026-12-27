@@ -15,32 +15,6 @@
 
 typedef struct SiftOrdMerge SiftOrdMerge;
 
-/* What sift_col_gorder_exact knows of an entry of a source at a heap address */
-#define SIFT_GORD_EXACT		1	/* a row that is live and visible to every snapshot: the heap need not confirm it */
-#define SIFT_GORD_CHECK		0	/* the unit holds the row live, the heap says whether this snapshot sees it */
-#define SIFT_GORD_DEAD		(-1)	/* the unit has cleared the row: another source holds the row now at the address, if any */
-#define SIFT_GORD_UNKNOWN	(-2)
-
-/* A range of the key, ends included (of the strings, for a text key, each end included or not), for the conjuncts of the query on it: the rows with no value are not in it */
-typedef struct SiftOrdBound
-{
-	bool		has_lo;
-	bool		has_hi;
-	int64		lo;
-	int64		hi;
-	const char *slo;			/* a text key (collid not 0 at the open): the range is of strings, in the order of the collation, instead of lo and hi; has_lo and has_hi say which ends it has */
-	const char *shi;
-	uint32		slolen;
-	uint32		shilen;
-	bool		slo_excl;		/* the strings must be after slo, not equal to it */
-	bool		shi_excl;		/* ... before shi */
-	int			npin;			/* conditions leaf = value of the query: a global order grouped by one of the leaves reads the entries of that group only, and cannot answer without it */
-	int			pinleaf[SIFT_GORD_PIN_MAX];	/* the same leaf more than once: an IN list, the group of any of the values */
-	int64		pinval[SIFT_GORD_PIN_MAX];
-	uint32		nin;			/* an IN list on the key (an integer one): its values, ascending and distinct, at least two, between lo and hi; the scan reads the entries of each value after those of the one before it */
-	const int64 *in;
-} SiftOrdBound;
-
 /* An entry sift_ordm_skip took off the front that the heap has to confirm: the address, and its key when the block has it exactly (check) */
 typedef struct SiftOrdPend
 {

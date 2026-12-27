@@ -9,13 +9,6 @@
 #include "col/f2/compact/dead.h"
 #include "col/f2/del/pend.h"
 
-/* The deletes that reached the inputs: at most SIFT_COMPACT_ADOPT_MAX, so that their paired probes count in an int */
-typedef struct SiftCompactDeletes
-{
-	SiftPendDelRec *recs;
-	int			n;
-} SiftCompactDeletes;
-
 #define SIFT_COMPACT_ADOPT_MAX	(INT_MAX / 2)
 
 #ifdef SIFT_TESTING

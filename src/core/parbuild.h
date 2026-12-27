@@ -60,12 +60,6 @@ extern double sift_par_divisor(int nworkers);
 /* Waits for the workers and adds their WAL and buffer usage to the leader's */
 extern void sift_par_wait(SiftParLeader *ldr);
 
-/* Asks every worker to stop where it is */
-extern void sift_par_terminate(SiftParLeader *ldr);
-
-/* Stops the workers and waits until their processes are gone, the interrupts of the leader held: what they write to is the leader's alone after it */
-extern void sift_par_stop(SiftParLeader *ldr);
-
 /* Destroys the context and leaves parallel mode. An error out of a sleep on a condition variable of the segment (a cancel) leaves the sleep prepared: it is cancelled
  * before the segment goes, or the abort that follows reads the condition variable from unmapped memory */
 extern void sift_par_end(SiftParLeader *ldr);

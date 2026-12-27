@@ -1,4 +1,4 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/card_mstats.c` (`col/f2/agg/card_mstats.h`):
+//! C-ABI FFI cutover for `src/col/f2/agg/card_mstats.c` (`col/f2/agg/ffi.h`):
 //! - `sift_f2_card_fill_col_stats`
 //! - `sift_f2_card_fold_mstats_joints`
 //! - `sift_agg_preagg_granule_cells`
@@ -83,7 +83,7 @@ pub struct CSiftCardJoint {
     pub ndv_est: f64,
 }
 
-/// C-ABI mirror of `F2CardMStatsSrc` (`src/col/f2/agg/card_mstats.h`).
+/// C-ABI mirror of `F2CardMStatsSrc` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2CardMStatsSrc {
@@ -317,7 +317,7 @@ unsafe fn fold_mstats_col(
     true
 }
 
-/// Direct C-ABI export of `sift_f2_card_fill_col_stats` (`src/col/f2/agg/card_mstats.h`).
+/// Direct C-ABI export of `sift_f2_card_fill_col_stats` (`src/col/f2/agg/ffi.h`).
 ///
 /// # Safety
 /// `cs` must be valid; `srcs` must hold `nparts` valid entries.

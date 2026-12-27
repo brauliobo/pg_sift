@@ -1,7 +1,7 @@
 #ifndef SIFT_COL_F2_TIER_CACHE_INT_H
 #define SIFT_COL_F2_TIER_CACHE_INT_H
 
-#include "col/f2/tier/int.h"
+#include "col/f2/tier/ffi.h"
 #ifndef SIFT_S49_STANDALONE
 #endif
 

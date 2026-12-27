@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/win/window.h` (`sift_agg_window_whole_fits`,
+//! Live C-ABI exports for `src/agg/win/ffi.h` (`sift_agg_window_whole_fits`,
 //! `sift_agg_window_whole_cost`), replacing `src/agg/win/whole.c` (40 LOC).
 
 use crate::abi::pg_sys::cpu_operator_cost;

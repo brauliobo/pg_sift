@@ -21,20 +21,8 @@ extern void sift_check_maintain(Oid relid);
 /* LOG line for an operation that started at start and took at least sift.log_min_duration; docs or bytes < 0 are left out */
 extern void sift_log_maint(Relation index, const char *what, TimestampTz start, int64 docs, int64 bytes);
 
-/* Warnings that say the same of an index again and again, one for each index and a minute in a backend, whatever the statements that find it (the count of what they report is kept elsewhere) */
-typedef enum SiftWarnKind
-{
-	SIFT_WARN_QUARANTINED,
-	SIFT_WARN_BUFFER_OPEN,
-	SIFT_WARN_KINDS
-} SiftWarnKind;
-extern bool sift_warn_due(Relation index, SiftWarnKind kind);
-
 /* LOG line for an insert that spent that long making room in the directory of the index (it merges when the maintenance worker lags) */
 extern void sift_log_stall(Relation index, TimestampTz start);
-
-/* Adds the index of a maintenance worker to the context of the errors it raises */
-extern void sift_maint_context(ErrorContextCallback *cb, Oid indexoid);
 
 /* Whether the maintenance lock is taken (sift.index_info, sift.col_index_info) */
 extern bool sift_maintenance_busy(Relation index);
@@ -53,8 +41,5 @@ extern const char *sift_shrink_block_name(SiftShrinkBlock why);
 
 /* What the cut of an index left behind goes to its metapage (sift.col_shrink_history): why blocks stay (none: the blocks that are free but not reusable yet are the snapshot's) and, when shrunk, that the file was cut now */
 extern bool sift_maintain_f2(Oid relid, const char *what, bool force, int32 *promoted, int32 *merged);
-
-extern void sift_index_retirement_begin(void);
-extern void sift_ops_init(void);
 
 #endif							/* SIFT_OPS_H */

@@ -2,7 +2,7 @@
 
 use core::cmp::Ordering;
 
-/// One unit zone interval (`src/col/cluster.h` `SiftClusterZone`).
+/// One unit zone interval (`src/col/ffi.h` `SiftClusterZone`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftClusterZone {

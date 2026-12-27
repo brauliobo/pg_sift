@@ -97,29 +97,7 @@ sift_col_interval_raw(sift_w128 total, int64 md, int64 *time, int32 *day, int32 
 	*time = (int64) ((uint64) total - (uint64) (int64) m * 30 * (uint64) SIFT_COL_USECS_PER_DAY - (uint64) (int64) d * (uint64) SIFT_COL_USECS_PER_DAY);
 }
 
-/* ---------------------------------------------------------------------------
- * 3. The canonical image of a decimal of any precision
- * ------------------------------------------------------------------------- */
-
-/*
- * The image of a number is a byte string whose bytewise order (memcmp, then length) is the numeric order of PostgreSQL (-Infinity < negative <
- * 0 < positive < Infinity < NaN) and whose bytewise equality is the equality of numbers: 1.0 and 1.00 have one image, NaN is equal to NaN. The
- * display scale is not part of it. Layout: a tag byte; for a finite non-zero number the decimal exponent e (value = 0.DIGITS x 10^e, DIGITS
- * without a leading or trailing zero) as 3 bytes big endian offset by 2^23, then the digits two at a time as the bytes 1..100 (an odd last
- * digit is padded with 0); a negative number has every byte after the tag complemented and a terminating 0xFF.
- */
-typedef enum SiftNumKind
-{
-	SIFT_NIMG_NINF = 0x10,
-	SIFT_NIMG_NEG = 0x20,
-	SIFT_NIMG_ZERO = 0x30,
-	SIFT_NIMG_POS = 0x40,
-	SIFT_NIMG_PINF = 0x50,
-	SIFT_NIMG_NAN = 0x60
-} SiftNumKind;
-
 #define SIFT_NIMG_EXP_MAX		131072		/* digits before the point of a PostgreSQL numeric */
-#define SIFT_NIMG_EXP_MIN		(-32768)
 #define SIFT_NIMG_DSCALE_MAX	16383		/* NUMERIC_DSCALE_MAX */
 #define SIFT_NIMG_MAXLEN(ndigits)	(1 + 3 + ((ndigits) + 1) / 2 + 1)
 /* room for the text of any valid image with a valid display scale */

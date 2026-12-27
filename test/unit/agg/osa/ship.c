@@ -6,7 +6,7 @@
 #include "utils/memutils.h"
 #include "utils/typcache.h"
 
-#include "agg/osa/ship.h"
+#include "agg/osa/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

@@ -7,7 +7,7 @@
  * or reads a pre-aggregate;
  * arms with the same scan keys share them as they are, and arms with other keys fuse only when the may_union of the arm says they can (a quals the arms have in common and the others a gate evaluates), the values of their lead keys unite into at most SIFT_FUSE_MAX_SPANS
  * ranges (each is probed apart, so the pass reads no granule that no arm asked for), and the windows of their time columns do not leave more than a quarter between them. Each such arm
- * takes of the rows of the pass those that its own quals not common to all arms allow (agg/fuse/keys.h).
+ * takes of the rows of the pass those that its own quals not common to all arms allow (agg/fuse/ffi.h).
  * The arms of a statement are kept in a registry of the executor state of the statement, which goes with the memory of the query.
  */
 #ifndef SIFT_AGG_FUSE_FUSE_H
@@ -18,7 +18,7 @@
 #include "nodes/execnodes.h"
 #include "nodes/pg_list.h"
 
-#include "agg/budget.h"
+#include "agg/ffi.h"
 #include "core/scan_types.h"
 
 struct SiftAggSpec;

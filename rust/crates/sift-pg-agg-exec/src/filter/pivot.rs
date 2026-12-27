@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `SiftFilterMasks` (`src/agg/filter/pivot.h`),
+//! C-ABI FFI exports for `SiftFilterMasks` (`src/agg/filter/ffi.h`),
 //! replacing `src/agg/filter/pivot.c` and backed by `sift_vec::filter::pivot_transpose64`.
 
 use core::ffi::c_int;
@@ -13,7 +13,7 @@ use crate::c_host::sift_host_free;
 
 use crate::abi::vec::{CSiftBatchSel, host_alloc_in};
 
-/// Opaque C-ABI backing struct for `SiftFilterMasks` (`src/agg/filter/pivot.h`).
+/// Opaque C-ABI backing struct for `SiftFilterMasks` (`src/agg/filter/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftFilterMasks {

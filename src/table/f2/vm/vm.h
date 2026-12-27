@@ -18,47 +18,18 @@
 #include "storage/bufmgr.h"
 #include "utils/relcache.h"
 
-/* Whether this server logs the map of the table: preloaded, and the table is not a temporary one */
-extern bool sift_tbl_vm_active(Relation rel);
-
-/*
- * The lease VACUUM reads covers the transaction's first virtual block through its last. Filling a block can leave indexed rows in the stage until commit.
- * open takes a slot or registers a writer without a slot, and set publishes the first block after reserving it.
- */
-extern void sift_tbl_vm_lease_open(Relation rel);
-extern void sift_tbl_vm_lease_set(Relation rel, uint64 lo);
-extern void sift_tbl_vm_lease_release(Relation rel);
-
 /*
  * The leases of a backend are idle between its transactions (the registry may take them away). The first row of a transaction into a table calls wake, which takes the lease back, or, where it was taken
  * away, drops the run of the pool of the table: the rows of a transaction never go to a run that no lease protects. A call costs a count while no lease of the backend is idle.
  */
 struct SiftF2Store;
-extern void sift_tbl_vm_lease_wake(Relation rel, struct SiftF2Store *store);
 
 /* The 32 bits of the transaction of fx that a record of the map names as the newest one its bits hide from no snapshot; InvalidTransactionId where no snapshot can still need it to be waited for */
 extern TransactionId sift_vm_horizon_xid(FullTransactionId fx, FullTransactionId next);
 
-typedef struct SiftVmClearRange
-{
-	BlockNumber lo;
-	BlockNumber hi;
-} SiftVmClearRange;
-
 typedef struct SiftVmOrphanPrep SiftVmOrphanPrep;
 
-/* What VACUUM read of the orphan count of a relation (table/f2/vm/orphan_count.c) */
-typedef struct SiftVmOrphanSeen
-{
-	uint32		orphans;
-	bool		swept;			/* swept since the server started: orphans counts every one */
-	uint64		made;			/* the entry read, 0: none (nothing was counted) */
-} SiftVmOrphanSeen;
-
 extern bool sift_tbl_vm_orphan_prep_reaped(ItemPointer itemptr, const SiftVmOrphanPrep *prep);
-
-/* The all visible and all frozen vblocks, of the vblocks that hold a row, as of the last VACUUM (as pg_class holds them in blocks, scaled to the size of the file) */
-extern void sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac);
 
 /* The table is dropped: one this transaction wrote takes an orphan, for a rollback of a prepared drop keeps it without the rows it staged */
 extern void sift_tbl_vm_orphan_dropping(Oid relid);

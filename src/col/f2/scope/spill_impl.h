@@ -4,10 +4,10 @@
 #include "core/limits.h"
 #include "core/bounds.h"
 #include "core/damage.h"
-#include "core/tempfile.h"
+#include "core/ffi.h"
 #include "col/codec/codec.h"
-#include "col/compress.h"
-#include "col/f2/scope/spill.h"
+#include "col/ffi.h"
+#include "col/f2/scope/ffi.h"
 
 /*
  * A spill of blocks of blk bytes, nslots of them kept decompressed: a reader of many places at once (a merge of the runs of a

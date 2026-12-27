@@ -168,7 +168,7 @@ pub struct CSiftF2PullGroup {
     pub child: [CSiftF2PullCol; SIFT_F2_PULL_MAX_CHILD],
 }
 
-/// C-ABI mirror of `SiftAuxPart` in `src/col/f2/check_aux.h`.
+/// C-ABI mirror of `SiftAuxPart` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAuxPart {
@@ -182,7 +182,7 @@ pub struct CSiftAuxPart {
     pub compact_vers: bool,
 }
 
-/// C-ABI mirror of `SiftAuxSchema` in `src/col/f2/check_aux.h`.
+/// C-ABI mirror of `SiftAuxSchema` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAuxSchema {

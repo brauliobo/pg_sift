@@ -11,61 +11,15 @@
 #include "col/granule/granule.h"
 #include "core/par/arena.h"
 
-static inline int
-bits_for(uint64 v)
-{
-	return v == 0 ? 0 : 64 - __builtin_clzll(v);
-}
-
-/* The most bytes a chunk has raw when it is wrapped: what one palloc holds with the 8 bytes its reader adds, the most a writer can make one of in a StringInfo */
-#define SIFT_CHUNK_RAW_MAX	((uint64) MaxAllocSize - 8)
 /* The most bytes of strings that a granule takes besides its first row: its record is buffered in SiftPartBuf, while batching avoids huge multi-row granules */
 #define SIFT_GRANULE_BYTES_MAX	((uint64) MaxAllocSize / 4)
-/* A chunk whose strings and payloads take this many bytes or more is laid straight from its values, unwrapped (its strings inline): below it the bound of a compressor (LZ4 and zstd add 1/255 at most) and the chunk's lengths and prefix fit one allocation */
-#define SIFT_CHUNK_WIDE_STR_MIN	((uint64) MaxAllocSize / 256 * 255 - 65536)
-#define SIFT_DICT_GRANULE_MAX	65536
-#define SIFT_ALP_RD_DICT		8
-#define SIFT_ALP_RD_MIN_LEFT	8
-#define SIFT_ALP_RD_MAX_LEFT	16
-#define SIFT_ALPRD_HAS_EXC		UINT8_C(1)
-#define SIFT_ALPRD_MAX_TZ		48
 
-/* The header of an ALP_RD chunk, read and checked once (col/granule/dec_alprd.c) */
-typedef struct SiftAlpRd
-{
-	const uint8 *codes,
-			   *rights,
-			   *exc;
-	uint64		clen,
-				rlen;
-	uint32		nn,
-				n_exc;
-	int			nd,
-				rb,
-				tz;
-	uint16		dict[SIFT_ALP_RD_DICT];
-} SiftAlpRd;
 #define SIFT_FSST_CHECKPOINT_ROWS 256
-#define SIFT_FSST_CHECKPOINT_MAGIC UINT32_C(0x46534350)
 
 static inline const SiftVariantExcEntry *
 sift_exc_entries(const SiftExcHeader *h)
 {
 	return (const SiftVariantExcEntry *) ((const char *) h + sizeof(SiftExcHeader) + SIFT_EXC_MASK_BYTES(h));
-}
-
-static inline const char *
-sift_granule_chunk_ptr(const SiftGranuleView *v, int idx)
-{
-	if (v->chunks != NULL)
-	{
-		if (v->hdr->chunks[idx].len == 0)
-			return v->rec;
-		if (v->chunks[idx] == NULL)
-			SIFT_FAIL_INVALID("sift: chunk %d is not loaded in the granule view", idx);
-		return v->chunks[idx];
-	}
-	return v->rec + v->hdr->chunks[idx].off;
 }
 
 extern void sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c);
@@ -94,8 +48,6 @@ sift_chunk_row_valid(const SiftChunk *c, int row)
 		return false;
 	return c->validity == NULL || ((c->validity[row >> 3] >> (row & 7)) & 1);
 }
-/* How many of the rows [0, row) hold a value */
-extern int	sift_chunk_rank(const SiftChunk *c, int row);
 
 /* The bytes of the validity of an unwrapped chunk, and the rows of its nrows that hold a value read from them (p, len: the chunk as stored): the count if it is at most cap, else cap + 1 */
 extern uint32 sift_chunk_validity_len(const SiftChunkRef *ref, int nrows);
@@ -148,22 +100,6 @@ extern int	sift_put_cc_ints(StringInfo s, const int64 *vals, int n, const SiftCh
 extern void sift_alp_put(StringInfo s, const StringInfoData *blob, const double *vals, const int64 *keys, int nn, uint32 npatch);
 extern void sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 
-/* Bytes of a chunk kept out of the StringInfo it is encoded in, for a chunk too wide for one: each goes into the part at offset at of that StringInfo (p NULL: zeros) */
-typedef struct SiftChunkSplice
-{
-	uint32		at;
-	uint32		len;
-	const char *p;
-} SiftChunkSplice;
-
-/* The splices of a chunk, in order (room for two per value); bytes is their sum */
-typedef struct SiftChunkSplices
-{
-	SiftChunkSplice *v;
-	int			n;
-	uint64		bytes;
-} SiftChunkSplices;
-
 /* The strings with a value alone are too wide for a StringInfo: such a chunk is held inline */
 extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 
@@ -174,7 +110,6 @@ extern void sift_promo_strs(const SiftChunk *c, int k0, int k1, const char **p, 
 
 /* SIFT_PROMO_PREFIX_INT (promo_prefix.c): the prefix a chunk of it says, a row's number under it, the rows' text written back; whether the part holds a column so (against the dictionary of the part, or the text) */
 #define SIFT_PROMO_PREFIX_MAX		31
-#define SIFT_PROMO_PREFIX_DIGITS	18
 typedef struct SiftPromoPrefix
 {
 	uint8		plen;
@@ -191,9 +126,6 @@ extern void sift_cc_policy_tier(SiftCcPolicy *pol, SiftCompressTier tier, int al
 
 /* The most distinct strings a column of nn values may have for the dictionary of its part to pay (35% of them, 64 values at least, at most 1M); 0: none */
 extern uint32 sift_part_dict_max(uint64 nn);
-
-/* The dictionary of the strings of a column over the whole part: NULL when a dictionary does not pay */
-#define SIFT_DICT_PART_MAX (1 << 20)
 
 extern SiftDictEnc *sift_dict_enc_build(const SiftColIn *col, int n);
 extern uint32 sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len);

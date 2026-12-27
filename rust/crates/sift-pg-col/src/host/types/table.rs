@@ -219,7 +219,7 @@ pub struct CDefPair {
 }
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `ColKeys` (`src/col/am/preds.h`).
+/// C-ABI mirror of `ColKeys` (`src/col/am/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CColKeys {

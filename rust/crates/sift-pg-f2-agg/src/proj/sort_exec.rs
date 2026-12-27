@@ -1,4 +1,4 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/proj/sort_exec.c` (`col/f2/agg/proj/sort_exec.h`):
+//! C-ABI FFI cutover for `src/col/f2/agg/proj/sort_exec.c` (`col/f2/agg/proj/ffi.h`):
 //! Ordered projection execution (K-way sorted merge + work_mem-bounded Top-K drain mode,
 //! IN-seek fanout, time-envelope part ordering, progressive key-mark seeking, and overlay
 //! deletion/col-delta staleness handling).
@@ -29,7 +29,7 @@ pub type SiftAggSortVetFn =
 
 pub use sift_pg_agg_exec::f2_proj::CSiftAggSortUse;
 
-/// C-ABI mirror of `SiftAggSortStats` (`src/col/f2/agg/proj/sort_exec.h`).
+/// C-ABI mirror of `SiftAggSortStats` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggSortStats {
@@ -100,7 +100,7 @@ pub struct CPartStream {
     pub(crate) read: u32,
 }
 
-/// Opaque C struct `SiftAggSortScan` (`src/col/f2/agg/proj/sort_exec.h`).
+/// Opaque C struct `SiftAggSortScan` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggSortScan {

@@ -18,26 +18,6 @@
 #include "core/compat.h"
 #include "host_pg/ffi_pg.h"
 
-/* Opaque Rust planner handles */
-typedef struct SiftRsCatalog SiftRsCatalog;
-typedef struct SiftRsRefusalTrace SiftRsRefusalTrace;
-
-/* QueryFlags bit constants matching sift_plan_ir::QueryFlags */
-#define SIFT_QFLAG_HAS_AGGS          (1U << 0)
-#define SIFT_QFLAG_HAS_WINDOWS       (1U << 1)
-#define SIFT_QFLAG_HAS_SRFS          (1U << 2)
-#define SIFT_QFLAG_HAS_RLS           (1U << 3)
-#define SIFT_QFLAG_HAS_ROW_MARKS     (1U << 4)
-#define SIFT_QFLAG_HAS_MODIFYING_CTE (1U << 5)
-#define SIFT_QFLAG_HAS_DISTINCT_ON   (1U << 6)
-#define SIFT_QFLAG_HAS_SUBLINKS      (1U << 7)
-#define SIFT_QFLAG_SERIALIZABLE      (1U << 8)
-#define SIFT_QFLAG_FORCE_AGG         (1U << 9)
-#define SIFT_QFLAG_IS_UTILITY        (1U << 12)
-
-/* HookStage codes matching agg::plan::abi::ir::decode_hook_stage */
-#define SIFT_HOOK_PLANNER_TOP        0U
-
 typedef struct SiftRsPgCaps
 {
 	uint16		pg_major;
@@ -84,87 +64,6 @@ typedef struct SiftRsPlannerConfig
 	bool		force_agg;
 } SiftRsPlannerConfig;
 
-typedef struct SiftRsPathCost
-{
-	int32		disabled_nodes;
-	double		startup;
-	double		total;
-} SiftRsPathCost;
-
-typedef struct SiftRsRelDesc
-{
-	uint32		rti;
-	uint8		rte_kind;
-	bool		is_partitioned;
-	bool		is_inh_parent;
-	bool		has_sift_source;
-	bool		sift_is_table;
-	bool		has_security_barrier;
-	bool		has_tablesample;
-	uint8		adaptive_branch;
-	uint32		rel_oid;
-	uint32		sift_source_oid;
-	uint32		sift_index_id;
-	double		pg_rows;
-	double		pg_tuples;
-	double		pg_pages;
-	double		allvis_frac;
-	int32		reltarget_width;
-	SiftRsPathCost cheapest_cost;
-	uint32		cheapest_path_node;
-	uint64		lateral_relid_mask;
-	uint16		cte_levelsup;
-	bool		has_func_expr;
-	uint32		func_expr_id;
-} SiftRsRelDesc;
-
-typedef struct SiftRsCteStep
-{
-	bool		done;
-	uint8		variant;
-	bool		pin_join_origins;
-	bool		drop_redundant_lineage_quals;
-	bool		scope_only_inline;
-	bool		lateral_share;
-	bool		union_buckets;
-	bool		runs_agg_scan;
-	uint32		variants_evaluated;
-	SiftRsPathCost cost;
-} SiftRsCteStep;
-
-typedef struct SiftRsPlannedStmtSummary
-{
-	SiftRsPathCost cost;
-	bool		has_equiv_plain_cost;
-	double		equiv_plain_cost;
-	bool		runs_agg_scan;
-	bool		has_scope;
-	bool		has_parallel_append;
-	bool		repeated_lateral_work;
-	bool		union_scans_safe;
-	bool		full_join_order_needed;
-} SiftRsPlannedStmtSummary;
-
-typedef struct SiftRsFuseArmDesc
-{
-	uint32		arm_id;
-	uint32		index_oid;
-	bool		is_table;
-	bool		parallel;
-	bool		ordered;
-	bool		unnest;
-	bool		param_exec;
-	bool		cube_served;
-	bool		dependency;
-	bool		session_dep;
-	uint32		nparts;
-	uint64		parts_sig;
-	uint64		snap_id;
-	uint64		raise_mask;
-	uint64		route_sig;
-	uint64		jsonqual_sig;
-} SiftRsFuseArmDesc;
-
 typedef struct SiftRsPartLeafPrice
 {
 	double		fixed;
@@ -175,14 +74,6 @@ typedef struct SiftRsPartLeafPrice
 	double		rows;
 	double		tuples;
 } SiftRsPartLeafPrice;
-
-typedef struct SiftRsStarDimPassIn
-{
-	double		reads;
-	double		parts;
-	double		bytes;
-	double		reread_cost;
-} SiftRsStarDimPassIn;
 
 /* ---- PG 17/18/19/20-dev version-abstracted helpers (implemented in host_pg/plan_extract.c) ---- */
 extern SiftRsPgCaps sift_pg_plan_caps(void);

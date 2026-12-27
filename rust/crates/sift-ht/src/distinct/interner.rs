@@ -1,6 +1,6 @@
 //! Generic key interner (`GenericInterner`) mapping arbitrary keys to dense 1-based `u32` codes.
 //!
-//! Mirrors `src/agg/ht/generic.h` and `src/agg/ht/generic.c`:
+//! Mirrors `src/agg/ht/generic.c`:
 //! - Codes are `1, 2, ...` (`0` = empty / absent).
 //! - Default `BytesKeyOps` interns arbitrary `&[u8]` / `&str` keys using `hash_bytes` and exact byte
 //!   equality, storing payload bytes in a compact arena.

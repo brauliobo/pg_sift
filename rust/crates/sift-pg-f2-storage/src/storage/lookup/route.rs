@@ -73,7 +73,7 @@ use crate::f2::storage::common::{
 use crate::host::sift_mem_allocset_create;
 use crate::host::sift_meta_resolve_minor;
 
-/// C-ABI prefix of `SiftDerivedOutput` (`src/col/f2/derived/ledger_dir.h`).
+/// C-ABI prefix of `SiftDerivedOutput` (`src/col/f2/derived/ffi.h`).
 use crate::host::DerivedOutputPrefix;
 
 /// Opaque PG-context-owned route view handle (`struct SiftLookupRouteView`).

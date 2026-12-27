@@ -1,4 +1,4 @@
-//! Direct C-ABI FFI bridge for `SiftManifestBatch` (`core/f2/manifest/batch.h`),
+//! Direct C-ABI FFI bridge for `SiftManifestBatch` (`core/f2/manifest/ffi.h`),
 //! consolidating batch page buffering, flushing, and packed/retired streams in Rust.
 
 use core::ffi::c_void;
@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_mf_batch_state(
     }
 }
 
-/// Direct C-ABI export replacing `sift_manifest_batch_expect` (`core/f2/manifest/batch.h`).
+/// Direct C-ABI export replacing `sift_manifest_batch_expect` (`core/f2/manifest/ffi.h`).
 ///
 /// # Safety
 /// `batch` and `input` must be valid.
@@ -209,7 +209,7 @@ pub unsafe extern "C" fn sift_manifest_batch_expect(
     }
 }
 
-/// Direct C-ABI export replacing `sift_manifest_batch_packed_rewind` (`core/f2/manifest/batch.h`).
+/// Direct C-ABI export replacing `sift_manifest_batch_packed_rewind` (`core/f2/manifest/ffi.h`).
 ///
 /// # Safety
 /// `batch` is a live `ManifestBatchHandle`.
@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_manifest_batch_packed_rewind(batch: *mut c_void) -> u6
     }
 }
 
-/// Direct C-ABI export replacing `sift_manifest_batch_packed_next` (`core/f2/manifest/batch.h`).
+/// Direct C-ABI export replacing `sift_manifest_batch_packed_next` (`core/f2/manifest/ffi.h`).
 ///
 /// # Safety
 /// `batch`, `block`, `slot`, `generation` must be valid.
@@ -253,7 +253,7 @@ pub(crate) unsafe extern "C" fn sift_manifest_batch_packed_next(
     true
 }
 
-/// Direct C-ABI export replacing `sift_manifest_batch_retire` (`core/f2/manifest/batch.h`).
+/// Direct C-ABI export replacing `sift_manifest_batch_retire` (`core/f2/manifest/ffi.h`).
 ///
 /// # Safety
 /// `batch` is valid; `ext` holds `n` readable `CSiftExtent`s.
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_manifest_batch_retire(
     }
 }
 
-/// Direct C-ABI export replacing `sift_manifest_batch_rewind` (`core/f2/manifest/batch.h`).
+/// Direct C-ABI export replacing `sift_manifest_batch_rewind` (`core/f2/manifest/ffi.h`).
 ///
 /// # Safety
 /// `batch` is a live `ManifestBatchHandle`.
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_manifest_batch_rewind(batch: *mut c_void) -> u64 {
     }
 }
 
-/// Direct C-ABI export replacing `sift_manifest_batch_next` (`core/f2/manifest/batch.h`).
+/// Direct C-ABI export replacing `sift_manifest_batch_next` (`core/f2/manifest/ffi.h`).
 ///
 /// # Safety
 /// `batch` is valid; `out` holds `capacity` writable `CSiftExtent`s.
@@ -322,7 +322,7 @@ pub(crate) unsafe extern "C" fn sift_manifest_batch_next(
     take as i32
 }
 
-/// Direct C-ABI export replacing `sift_manifest_batch_set_scope_ref` (`core/f2/manifest/batch.h`).
+/// Direct C-ABI export replacing `sift_manifest_batch_set_scope_ref` (`core/f2/manifest/ffi.h`).
 ///
 /// # Safety
 /// `batch` is valid; `ref_ptr` is null or valid.

@@ -18,7 +18,7 @@ use crate::c_host::sift_host_alloc;
 
 pub use sift_abi::ffi::{CSiftI128, CSiftInterval16};
 
-/// C-ABI mirror of `SiftPackSpec` (`src/agg/group/fast.h`).
+/// C-ABI mirror of `SiftPackSpec` (`src/agg/group/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPackSpec {
@@ -205,7 +205,7 @@ pub struct CSiftSaltedHT {
     pub inline_ext: bool,
 }
 
-/// C-ABI mirror of `SiftDistSet` (`src/agg/ht/dist.h`).
+/// C-ABI layout of `SiftDistSet`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDistSet {
@@ -224,7 +224,7 @@ pub struct CSiftDistSet {
     pub cxt: *mut HostMemCtx,
 }
 
-/// C-ABI mirror of `SiftRadixShape` (`src/agg/ht/rec.h`).
+/// C-ABI mirror of `SiftRadixShape` (`src/agg/ht/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRadixShape {
@@ -241,7 +241,7 @@ pub struct CSiftRadixShape {
     pub held: *const c_void,
 }
 
-/// C-ABI mirror of `SiftTwoLevelHT` (`src/agg/ht/twolevel.h`).
+/// C-ABI mirror of `SiftTwoLevelHT` (`src/agg/ht/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTwoLevelHT {
@@ -258,7 +258,7 @@ pub struct CSiftTwoLevelHT {
     pub evictions: u32,
 }
 
-/// C-ABI mirror of `SiftRecBuf` (`src/agg/ht/rec.h`).
+/// C-ABI mirror of `SiftRecBuf` (`src/agg/ht/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRecBuf {
@@ -266,7 +266,7 @@ pub struct CSiftRecBuf {
     pub cap: u32,
 }
 
-/// C-ABI mirror of `SiftRecOrderKey` (`src/agg/ht/rec.h`).
+/// C-ABI mirror of `SiftRecOrderKey` (`src/agg/ht/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRecOrderKey {
@@ -278,7 +278,7 @@ pub struct CSiftRecOrderKey {
     pub vlen: u32,
 }
 
-/// C-ABI mirror of `SiftRecMerge` (`src/agg/ht/rec.h`).
+/// C-ABI mirror of `SiftRecMerge` (`src/agg/ht/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRecMerge {

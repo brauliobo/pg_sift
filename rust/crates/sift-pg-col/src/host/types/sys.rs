@@ -14,7 +14,7 @@ pub struct CCacheKind {
     pub ctx: *mut c_void,
 }
 
-/// Output clustering summary (`src/col/cluster.h` `SiftLeafClust`).
+/// Output clustering summary (`src/col/ffi.h` `SiftLeafClust`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftLeafClust {
@@ -70,7 +70,7 @@ pub struct SpecGroupInfo {
     pub cols: *const c_int,
 }
 
-/// Name change event (`src/col/names.h` `SiftNameChange`).
+/// Name change event (`src/col/ffi.h` `SiftNameChange`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftNameChange {
@@ -82,7 +82,7 @@ pub struct SiftNameChange {
     pub to: *const c_char,
 }
 
-/// Name change kind (`src/col/names.h` `SiftNameKind`).
+/// Name change kind (`src/col/ffi.h` `SiftNameKind`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiftNameKind {

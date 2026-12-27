@@ -7,7 +7,6 @@
 #include "col/f2/preagg/merge.h"
 #include "col/f2/lookup/decl.h"
 
-#define SIFT_DERIVED_SRC_PATCHED (UINT32_C(1) << 5)
 #define SIFT_DERIVED_BATCH_DV (UINT32_C(1) << 8)
 #define SIFT_DERIVED_BATCH_CD (UINT32_C(1) << 12)
 #define SIFT_DERIVED_PART_PARTIALS (UINT32_C(1) << 11)
@@ -41,29 +40,6 @@ typedef struct SiftPreaggIndexSpec
 	SiftPreaggCondStreamDesc cond_streams[SIFT_PREAGG_COND_MAX_STREAMS];
 } SiftPreaggIndexSpec;
 
-typedef struct SiftPreaggDvGran
-{
-	uint32		granule;
-	uint16		nrows;
-	uint16	   *rows;
-} SiftPreaggDvGran;
-
-typedef struct SiftPreaggDvPart
-{
-	SiftPartDesc desc;
-	uint32		part_id;
-	int			ngrans;
-	SiftPreaggDvGran *grans;
-} SiftPreaggDvPart;
-
-typedef struct SiftPreaggDvState
-{
-	Relation	base_rel;
-	int			ndeltas;
-	int			cap;
-	SiftPreaggDvPart *deltas;
-} SiftPreaggDvState;
-
 extern void sift_preagg_validate_measures(const char *value);
 extern void sift_preagg_validate_sketches(const char *value);
 extern void sift_preagg_validate_unnest(const char *value);
@@ -74,7 +50,6 @@ extern const SiftDerivedOps sift_preagg_derived_ops;
 extern SiftPreaggGranularity sift_preagg_index_granularity(Relation index);
 extern const char *sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBase *base);
 extern void *sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
-extern void sift_preagg_spec_mark_inputs(SiftPreaggIndexSpec *s, const SiftDerivedBase *base);
 extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 								  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 
@@ -98,13 +73,6 @@ extern struct SiftDv *sift_preagg_packed_dv(Relation index, const SiftDerivedRec
 struct SiftLookupPartImpact;
 struct SiftLookupPlanCtx;
 struct SiftDerivedListBuildView;
-extern bool sift_preagg_validate_lookup(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
-										const SiftDerivedSourcePart *source, const SiftDerivedLedger *ledger,
-										struct SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
-										struct SiftLookupPlanCtx *lctx, bool note_stats, uint64 *dirty_bits,
-										struct SiftLookupPartImpact *impact);
-extern void sift_preagg_request_lookup(Relation journal);
-extern struct SiftJournalVerdict *sift_preagg_verdict(Relation index);
 extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old, struct SiftJournalVerdict *verdict);
 extern void sift_preagg_index_finish(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 

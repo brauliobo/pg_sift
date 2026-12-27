@@ -12,17 +12,13 @@
 
 #include "core/host.h"
 
-#define SIFT_KLL_K_MIN			64
-#define SIFT_KLL_K_DEFAULT		200
 #define SIFT_KLL_K_MAX			1024
 #define SIFT_KLL_MIN_LEVEL_CAP	8
 #define SIFT_KLL_MAX_LEVELS		48
 #define SIFT_KLL_WIRE_HDR		56
 #define SIFT_KLL_WIRE_MAX		(SIFT_KLL_WIRE_HDR + 2 * SIFT_KLL_MAX_LEVELS + 8 + 8 * (3 * SIFT_KLL_K_MAX + SIFT_KLL_MIN_LEVEL_CAP * SIFT_KLL_MAX_LEVELS))
 
-#define SIFT_KLL_SEC_MAX_ENTRIES 4096
 #define SIFT_KLL_COLUMNS_PER_PART 256
-#define SIFT_KLL_WHOLE_PART		UINT32_MAX		/* the granule of an entry that sketches the column of the whole part */
 
 typedef struct SiftKll
 {
@@ -60,13 +56,6 @@ extern uint32 sift_kll_size(const SiftKll *s);
 
 /* The least value whose share of the values (itself included) is at least p, the exact minimum for p = 0 and the exact maximum for p = 1; false for an empty sketch or a p outside [0, 1] */
 extern bool sift_kll_quantiles(const SiftKll *s, const double *ps, uint32 np, double *out);
-
-typedef struct SiftKllSecIn
-{
-	uint16		col;
-	uint32		granule;
-	SiftKll    *sketch;
-} SiftKllSecIn;
 
 extern uint32 sift_kll_encode(const SiftKll *s, uint8 *out, uint32 cap);
 extern bool sift_kll_check(const uint8 *blob, uint32 len);

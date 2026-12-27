@@ -1,4 +1,4 @@
-//! Live Rust engine for `SiftBlockSort` (`src/agg/order/bsort.h`), replacing
+//! Live Rust engine for `SiftBlockSort` (`src/agg/order/ffi.h`), replacing
 //! `src/agg/order/bsort.c` (736 LOC).
 
 use core::ffi::{c_int, c_void};

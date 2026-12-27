@@ -11,7 +11,6 @@
 #define SIFT_RADIX_BITS		6
 #define SIFT_RADIX_PARTS	(1 << SIFT_RADIX_BITS)
 #define SIFT_RADIX_LINE		64
-#define SIFT_RADIX_BLOCK_FIRST	4096
 
 typedef struct SiftRadixBlock
 {
@@ -46,22 +45,6 @@ sift_radix_part(uint64 h)
 
 extern void sift_radix_simd_init(void);
 extern void sift_radix_init(SiftRadixOut *o, SiftArena *a);
-
-/*
- * Whether the arena holds bytes of records, whichever of the partitions they go to and however long each is. A block ends with less room than the write that opens the next one, so the room the
- * blocks leave is at most the bytes; every block but the last of a stream holds SIFT_RADIX_BLOCK_FIRST bytes or more, and the last may be a whole SIFT_RADIX_BLOCK_MAX of room
- */
-
-/* What the streams hold at a point: sift_radix_rewind takes back every record written since, so that a run of records is written whole or not at all */
-typedef struct SiftRadixMark
-{
-	SiftArenaMark arena;
-	SiftRadixBlock *tail[SIFT_RADIX_PARTS];
-	uint32		used[SIFT_RADIX_PARTS];
-	uint64		nrec[SIFT_RADIX_PARTS];
-	uint8		fill[SIFT_RADIX_PARTS];
-	uint8		line[SIFT_RADIX_PARTS][SIFT_RADIX_LINE];
-} SiftRadixMark;
 
 /* Called by a thread that has written streams that others read, before it says it is done: the lines it flushed are then in memory */
 extern void sift_radix_publish(void);

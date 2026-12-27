@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/ht/generic.h`, backed by safe `sift_ht::distinct::genkey::GenKeyTable`.
+//! Live C-ABI exports, backed by safe `sift_ht::distinct::genkey::GenKeyTable`.
 
 use core::ffi::c_void;
 

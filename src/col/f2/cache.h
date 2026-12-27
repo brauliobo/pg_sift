@@ -77,7 +77,7 @@ typedef struct SiftPlanSnapshot
 	int			card_nsampled;		/* number of sampled parts in card_sampled */
 	SiftPlanCardPart card_sampled[16];	/* the parts sampled in card_view, which opens them again for a leaf it has not folded yet */
 	uint64		checked_plan;		/* am_leaf_plan sequence that last validated this snapshot */
-	bool		slabs_in_memory;	/* a copy made for a statement of a standby: its partitions list their micro-slabs as parts (col/f2/slab_view.h), so nothing is kept of it */
+	bool		slabs_in_memory;	/* a copy made for a statement of a standby: its partitions list their micro-slabs as parts (col/f2/ffi.h), so nothing is kept of it */
 	MemoryContext cx;
 	Size		size;
 	int			pins;				/* mirrored from Rust PlanCardLifecycle */
@@ -102,12 +102,6 @@ sift_plan_part_anchor(const SiftPlanPartList *pl, uint64 *first_gen, BlockNumber
 	}
 	*total_parts += (uint32) pl->nparts;
 }
-typedef struct SiftPlanPartStats
-{
-	uint64		nparts;
-	uint64		uncompacted;
-	uint64		tails;
-} SiftPlanPartStats;
 
 extern const SiftPlanSnapshot *sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
@@ -126,7 +120,6 @@ extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStat
 struct SiftF2ScopeLayout;
 struct SiftScopeBaseBins;
 extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out);
-extern void sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const struct SiftScopeMapMeasures *maps, const struct SiftF2ScopeLayout *dims, bool has_base_bins, const struct SiftScopeBaseBins *base_bins);
 
 /* Drops every snapshot nobody pins */
 extern void sift_plan_cache_evict_all(void);

@@ -11,22 +11,6 @@
 
 #include "table/f2/lock/esc.h"
 
-/* A row the transaction holds in tier 1, as the table gives it back */
-typedef struct SiftTouched
-{
-	SiftRowLockKey key;
-	uint64		part_id;		/* 0 for the entries of speculative inserts, whose partition is not known */
-	TransactionId xid;
-	SubTransactionId subxid;
-} SiftTouched;
-
-/* The bytes of the backend a row of tier 1 takes in the table of the transaction, its index aside */
-#define SIFT_TOUCHED_ROW_BYTES	24
-/* The rows of a chunk of that table, which the first row of the transaction allocates */
-#define SIFT_TOUCHED_CHUNK_ROWS	512
-
-/* BufFile sorted-TID spill for large tier-1 transactions (table/f2/lock/spill.c) */
-typedef void (*SiftSpillBatchFn) (const SiftTouched *recs, uint32 n, void *arg);
 extern void sift_rowlock_spill_reset(void);
 
 #endif

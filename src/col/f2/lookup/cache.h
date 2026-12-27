@@ -17,7 +17,6 @@
 #include "core/memtrack.h"
 
 #define DERIVED_LOOKUP_MAX_KEYS 8
-#define DERIVED_LOOKUP_HEAP_PAGES 1024
 #define DERIVED_DICT_BYTES (UINT64CONST(32) << 20)
 
 typedef struct SiftDerivedStr
@@ -59,23 +58,6 @@ sift_derived_cache_room(MemoryContext cx, Size need, Size budget)
 {
 	return MemoryContextMemAllocated(cx, true) + sift_derived_cache_charge(need) <= budget;
 }
-
-typedef struct SiftDerivedLookupKey
-{
-	const char *p[3];
-	uint32		len[3];
-} SiftDerivedLookupKey;
-
-typedef struct SiftDerivedLookupEntry
-{
-	SiftDerivedLookupKey key;
-	Size		charge;
-	const SiftDerivedStr *out[2];
-	uint32		dict_code[2];
-	uint32		dict_gen;
-	bool		found;
-	bool		invalid;
-} SiftDerivedLookupEntry;
 
 struct SiftDerivedListCache
 {

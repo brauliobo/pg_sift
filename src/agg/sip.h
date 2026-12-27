@@ -25,9 +25,6 @@
 #include "core/adapt_pipe.h"
 
 #define SIFT_SIP_EXACT_MAX		64
-#define SIFT_SIP_MIN_BLOCKS		32				/* 1 KB */
-#define SIFT_SIP_MAX_BYTES		(2 * 1024 * 1024)
-#define SIFT_SIP_BITS_PER_KEY	12
 #define SIFT_SIP_MAX_FPR		0.30
 
 #define SIFT_SIP_FLAG_READY			(UINT32_C(1) << 0)	/* finalized: every other flag is valid */
@@ -35,7 +32,6 @@
 #define SIFT_SIP_FLAG_HAS_RANGE		(UINT32_C(1) << 2)	/* min_key and max_key hold the keys (an integer or date key, not a hash only) */
 #define SIFT_SIP_FLAG_HAS_EXACT		(UINT32_C(1) << 3)	/* exact_keys is every distinct key, sorted */
 #define SIFT_SIP_FLAG_HAS_BLOOM		(UINT32_C(1) << 4)	/* the blocks are probed */
-#define SIFT_SIP_FLAG_BLOOM_OFF		(UINT32_C(1) << 5)	/* too many keys for the size allowed: only the range prunes */
 
 typedef struct SiftSipFilter
 {
@@ -112,15 +108,6 @@ extern bool sift_sip_probe_granule(const SiftSipFilter *sip, int64 zmin, int64 z
  * rows leave the mask. Returns the rows left.
  */
 extern uint16 sift_sip_probe_vec(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mask, SiftSipStats *st);
-
-/*
- * A scan that probes a filter whose keys are most of its rows pays the hash and the load of the Bloom blocks of every row for nothing. The probe state of
- * one filter in one scan (or one participant of it) measures the share of the rows that pass, and stops the batch probe when it is above
- * SIFT_SIP_DISABLE_HIT_RATE after SIFT_SIP_ADAPT_WARMUP_BATCHES batches. The probe of a granule by its zone (sift_sip_probe_granule) is never stopped: two
- * compares a granule. A stopped probe looks at one granule in SIFT_SIP_REPROBE_GRANULES and starts again when the rows that pass it are below
- * SIFT_SIP_REENABLE_HIT_RATE, a skew that moved. The state has no atomic and no lock: it is the scan's own.
- */
-#define SIFT_SIP_EWMA_ALPHA				0.25
 
 typedef struct SiftSipProbeState
 {

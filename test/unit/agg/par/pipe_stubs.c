@@ -7,11 +7,11 @@
 #include "nodes/nodeFuncs.h"
 #include "utils/lsyscache.h"
 
-#include "agg/datum.h"
+#include "agg/ffi.h"
 #include "agg/expr/str.h"
 #include "agg/join/lookup.h"
 #include "agg/expr/pg.h"
-#include "agg/topn/rows.h"
+#include "agg/topn/ffi.h"
 #include "core/par/pin.h"
 
 #define SERVER_CALL() (fprintf(stderr, "unit: %s is a server call\n", __func__), abort())

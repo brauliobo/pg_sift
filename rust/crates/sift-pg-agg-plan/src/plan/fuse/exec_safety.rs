@@ -1,4 +1,4 @@
-//! Live C-ABI cutover for `src/agg/fuse/safety_int.h` (replaces `src/host_pg/agg_exec_fuse_safety.c`).
+//! Live C-ABI cutover for `src/agg/fuse/ffi.h` (replaces `src/host_pg/agg_exec_fuse_safety.c`).
 
 use core::ffi::c_void;
 use core::ptr;
@@ -17,7 +17,7 @@ use crate::plan::node::{
 };
 use crate::plan::order::first_path::{CSiftAggDistinctOn, distinct_on_res};
 
-/// C-ABI mirror of `PlanRaiseWalk` (`src/agg/fuse/safety_int.h`).
+/// C-ABI mirror of `PlanRaiseWalk` (`src/agg/fuse/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPlanRaiseWalk {

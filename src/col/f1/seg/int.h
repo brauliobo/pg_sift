@@ -15,17 +15,6 @@
 #include "core/ring.h"
 
 #define ULL(x)			((unsigned long long) (x))
-#define ALIGN8(x)		TYPEALIGN(8, x)
-#define DICTS_MAGIC		0x44444F43		/* "COLD" */
-#define ZONES_MAGIC		0x5A4C4F43		/* "COLZ" */
-#define LST_MAGIC		0x3154534C		/* "LST1": the leaf statistics after the DOCMAP section */
-#define LST_HAS_RANGE	0x01			/* LstLeaf.flags: what sift_col_leaf_stats_init sets and a unit can clear ... */
-#define LST_HAS_SUM		0x02
-#define LST_HAS_OVF		0x04			/* ... and what a unit can set */
-#define LST_HAS_JNULL	0x08
-#define LST_NOKINDS		0x10
-#define LST_ANY_INL		0x20			/* some unit stores its strings inline */
-#define LST_ANY_OVF		0x40			/* some unit's zone overflowed: the statistics need the overflow slots of the units, so this leaf is read from its zone arrays */
 
 /* One leaf of the segment: what sift_cseg_leaf_stats adds up over the zones of its units, and where its sample is (a pair of arrays of LstHeader.nsample entries) */
 typedef struct LstLeaf
@@ -53,15 +42,6 @@ typedef struct LstHeader
 } LstHeader;
 
 StaticAssertDecl(sizeof(LstLeaf) == 80 && sizeof(LstHeader) == 24, "the leaf statistics block is a file format");
-#define PAGG_MAGIC		0x504C4F43		/* "COLP": the pre-aggregates, at the end of the ZONES section (docs/COL-PREAGG.md section 2) */
-#define PAGG_ECUBE_MINOR	4			/* the column format minor that adds the element cubes: directory version 2 */
-#define SETS_MAGIC		0x544C4F43		/* "COLT": the small-set summaries, at the end of the pre-aggregates */
-#define HLL_LIST		0x1				/* SetsLeaf.flags of the sketches: SIFT_HLL_LIST, SIFT_HLL_DENSE (col/hll.h) */
-#define HLL_DENSE		0x2
-#define HLL_MAGIC		0x484C4F43		/* "COLH": the HyperLogLog sketches, after the sorted runs */
-#define RUNS_MAGIC		0x524C4F43		/* "COLR": the sorted runs, after the small-set summaries */
-
-#define VERS_MAGIC		0x564C4F43		/* "COLV": the version section, at the end of the DOCMAP section (docs/COL-TAM.md section 7) */
 
 /* The version section: a header, a SiftColVerUnit per unit, then the vectors of the units that have any (xmin, then cmin) */
 typedef struct VersHeader
@@ -74,9 +54,6 @@ typedef struct VersHeader
 	uint32		max_xid;
 	uint64		blob_bytes;
 } VersHeader;
-
-#define VU_VEC		0x1			/* the unit has vectors (some row is not frozen) */
-#define VU_FROZEN	0x2			/* some rows of such a unit are frozen */
 
 typedef struct VersUnit
 {
@@ -92,13 +69,6 @@ typedef struct VersUnit
 StaticAssertDecl(sizeof(VersHeader) == 32 && sizeof(VersUnit) == 32, "the version section is made of 32 byte records");
 
 #define corrupt(seg, ...) SIFT_SEG_CORRUPT((seg)->index, (seg)->entry.gen, __VA_ARGS__)
-
-/* One leaf's zone arrays: min, max, sum (u64 each), nnull, nvals, flags (u32 each, padded to 8), set (STR) */
-static inline Size
-zone_block_size(const SiftColDef *def, uint32 nsb)
-{
-	return ALIGN8(nsb * (3 * sizeof(uint64) + 3 * sizeof(uint32))) + (def->store == SIFT_COLS_STR ? nsb * 4 * sizeof(uint64) : 0);
-}
 
 /*
  * The pre-aggregates, at the end of the ZONES section (docs/COL-PREAGG.md section 2): a header (magic, version, ncols, nsb, the offset of the
@@ -120,10 +90,6 @@ typedef struct PaggHeader
 	uint64		lagg_off[FLEXIBLE_ARRAY_MEMBER];	/* [ncols], 0: the leaf has none */
 } PaggHeader;
 
-#define SETS_EXACT		0x1
-#define SETS_BLOOM		0x2
-#define SETS_PRES		0x4
-
 typedef struct SetsHeader
 {
 	uint32		magic;
@@ -142,25 +108,6 @@ typedef struct SetsLeaf
 
 StaticAssertDecl(sizeof(SetsHeader) == 16 && sizeof(SetsLeaf) == 24, "the small-set section is made of 16 and 24 byte records");
 
-/* Version 4 (column format minor 12) adds two more entries: the offset of the superunit block and its bytes (0: the segment has none) */
-/* Version 5 (column format minor 13) adds two more: the offset of the sorted runs and their bytes (0: none), the section laid out like the small-set summaries */
-/* Version 6 (column format minor 19) adds four: the directory and bytes of the exception cubes and of the exception element blobs, laid out like the cubes (0: none) */
-/* Version 7 (column format minor 20) adds two more: the offset of the HyperLogLog sketches and their bytes (0: none), the section laid out like the small-set summaries (HLL_LIST, HLL_DENSE: the forms of sketch some unit has) */
-/* Version 8 (column format minor 22) adds two more: the offset of the key tables and their bytes (0: none): the tables one after the other (col/f1/ktab.h) */
-
-/*
- * The superunit block (docs/COL-PREAGG.md section 10): the units of the segment in groups of `fan` consecutive ones (the last group may be shorter,
- * one unit has no summary). Offsets from the start of the block, all 8-aligned:
- *     SuperHeader, the page mask of every unit (4 x u64 each, the pages of its superblock that hold rows), then for each INT leaf in id order the
- *     SiftCSuperLeaf of every group (nsu x 64 bytes), then (cubedir_off, when any group has a merged cube) the directory of nsu + 1 offsets and the blobs.
- */
-#define SUPER_MAGIC		0x53505543		/* "CUPS" */
-/*
- * The block of a scope segment (column format 51): the groups are the runs of consecutive units that hold one scope key, not a fan of units; `fan` is the fan the index asks for (the span of
- * a parallel item), `nsu` the groups. After the header come the first unit of each group (nsu x u32) and its units (nsu x u32, 2 to SIFT_SUPER_MAX_FAN) a u64 that repeats the fan and the bytes of the merged cube in the blob of each group (nsu x u64; the cube of the dims of the rows of the group follows it), then the page masks, the leaf
- * records and the cubes as above, in groups. A unit of no group (units of several small keys) has a page mask and no summary.
- */
-#define SUPER_KMAGIC	0x4b505543		/* "CUPK" */
 typedef struct SuperHeader
 {
 	uint32		magic;
@@ -173,43 +120,7 @@ typedef struct SuperHeader
 
 StaticAssertDecl(sizeof(SuperHeader) == 32, "the superunit header is 32 bytes");
 
-/* Appends the n bits of src (words past n are not read) to dst at bit position at; dst has room for the word after the last */
-static inline void
-seg_bits_put(uint64 *dst, uint32 at, const uint64 *src, uint32 n)
-{
-	uint32		sh = at % 64,
-				base = at / 64;
-
-	for (uint32 i = 0; i * 64 < n; i++)
-	{
-		uint64		v = src[i];
-
-		if ((i + 1) * 64 > n && n % 64)
-			v &= (UINT64CONST(1) << (n % 64)) - 1;
-		dst[base + i] |= v << sh;
-		if (sh)
-			dst[base + i + 1] |= v >> (64 - sh);
-	}
-}
-
-/* The leaves a superunit block summarises: the integer leaves (with their exact sums) and the text leaves (counts only). Floats are left out: their sum depends on the order of the additions */
-static inline bool
-super_leaf_ok(const SiftColDef *def)
-{
-	return def->store == SIFT_COLS_INT || def->store == SIFT_COLS_STR;
-}
-
-/* The section of the sorted runs has the shape of the small-set one: a header, a record per leaf (flags: RUNS_ORD, RUNS_IDENT: the kinds of run some unit has), a directory and the blobs per leaf */
-#define RUNS_ORD		0x1
-#define RUNS_IDENT		0x2
 typedef SetsLeaf RunsLeaf;
-
-/* One INT leaf's sums: sum_lo, sum_hi, sumsq_lo, sumsq_hi (u64 each), flags (u32), all over the units */
-static inline Size
-lagg_block_size(uint32 nsb)
-{
-	return ALIGN8((Size) nsb * (4 * sizeof(uint64) + sizeof(uint32)));
-}
 
 typedef struct ZoneArrays
 {
@@ -227,20 +138,7 @@ typedef struct ZoneArrays
 	bool		any_inl;		/* some unit flags SIFT_COLZ_INLINE: its min and max are prefix keys, not codes */
 } ZoneArrays;
 
-/*
- * A dictionary the backend searches in the stream with the bisection cache is parsed and kept once the searches have cost about what the parse costs (ski rental: DICT_PARSE_COST
- * instructions a string, measured; a search is counted in the cache entry by the buffer reads, DICT_READ_COST each, and the blocks decompressed, DICT_ZSTD_COST each, that the
- * cache did not save), so that a dictionary of a million strings is not parsed by the 33rd lookup (400 million instructions) and one that is asked all day is parsed
- */
-#define DICT_PARSE_COST		400
-#define DICT_READ_COST		1600
-#define DICT_ZSTD_COST		24000
-#define DICT_LZ4_COST		6000
-#define BISECT_MIN			2048	/* the dictionaries of fewer strings are parsed after DICT_PARSE_AFTER tests: their bisection is short */
-#define BISECT_SLOTS_MAX	8192
-#define LOOK_KEEP			32		/* compressed blocks kept per dictionary: 14,600 instructions to decompress against 200 to copy; the rank bisections of a text cut read 261 blocks, 110 of them again within 64 reads */
 #define BISECT_STR			24	/* a string up to this long is kept in its slot */
-#define BISECT_NOSTR		UINT16_MAX
 
 /* A position of the sorted order a bisection looked at: its code and, when short, its string; slot[hash(pos)] holds one, an empty or unused one is taken over (hits is aged by each miss on it) */
 typedef struct BisectSlot
@@ -515,15 +413,6 @@ extern void sift_cseg_unit_room(SiftColSegment *seg, SegPriv *pv, uint32 len);
 /* The bytes of a header page that mean something: up to its last extent */
 #define SEG_HDRLEN(h)	(offsetof(SiftSegHeaderData, extents) + (h)->nextents * sizeof(SiftExtent))
 
-/*
- * The mirror: after its extents the header page of a segment keeps a copy of some small ranges of the stream (the schema and the unit directory, the point
- * directories, the headers of the global orders, the zone directory, the headers of the pre-aggregates and of the summaries), the ones a plan and the first read of a
- * segment open. seg_read takes a range that lies whole in one of them from the page the header is read from anyway, where each would be a page of its own. The bytes are
- * those the stream has (sift.col_verify compares them): the stream of a segment does not change, and a reader that does not know the mirror reads the stream. The block:
- * MirrorHeader, nranges MirrorRange by offset, then the bytes of the ranges at their `at`
- */
-#define MIRROR_MAGIC	0x3152524D		/* "MRR1" */
-
 typedef struct MirrorHeader
 {
 	uint32		magic;
@@ -540,12 +429,6 @@ typedef struct MirrorRange
 } MirrorRange;
 
 StaticAssertDecl(sizeof(MirrorHeader) == 24 && sizeof(MirrorRange) == 16, "the mirror is part of the header page, a file format");
-
-/* What sift_cseg_open checks and parses from the header page (the schema and the unit directory), with the header it was made under */
-#define SEG_STAMPS_MAGIC	0x50545343	/* "CSTP": the stamps are those of the connections, then one for each scope */
-#define SEG_STAMPS_JOURNALS_MAGIC	0x4A545343	/* "CSTJ": ... a scope has a stamp for each of its journals, the number of each (SIFT_SCOPE_MAX bytes) before the count */
-
-#define SEG_CUT_MAGIC	0x54554343	/* "CCUT": after the schema and before the stamps (SIFT_SEG_CUTREC), the leaves the units of a segment cut by a key are in the order of, as int16, then their number */
 
 typedef struct SegHead
 {
@@ -585,8 +468,6 @@ extern bool sift_cseg_dict_nokeep(SiftColSegment *seg, int col);
 /* A test the signatures hardly helped (spent: the cost it counts) makes the next search parse the dictionary, as the searches of the stream would have after DICT_PARSE_AFTER */
 /* The bytes of parsed dictionaries a backend keeps (dict_cache_kb), and what a dictionary of n strings of nbytes takes parsed: the strings, an offset and the lookup slots of each */
 extern Size sift_cdict_cache_budget(void);
-/* The share of that cache that the dictionaries of an index (one a segment, parsed) may take for its text order array to name strings by code: past it they are thrown out of the cache and the shared ring as fast as they are read, and each equality parses one again */
-#define CDICT_CODES_PCT		75
 extern Size sift_cdict_parsed_bytes(Size nbytes, uint32 n);
 extern void sift_cseg_dict_heavy(SiftColSegment *seg, int col, uint64 spent);
 /* Adds add to what the checks of strings the hash of the dictionary found cost in this backend, and returns the sum: the dictionary is parsed once they cost what the parse does (DICT_PARSE_COST) */
@@ -601,65 +482,5 @@ extern SiftCBisect *sift_cseg_bisect_find(SiftColSegment *seg, int col);
 #ifdef SIFT_TESTING
 extern int64 sift_col_gorder_decoded;
 #endif
-
-/* The heap addresses a table of addresses lists (column format minor 16): the payload of a slot is one address, or a list at a word offset */
-typedef struct TidAcc
-{
-	SiftColSegment *seg;
-	int			col;
-	const PointLeaf *pl;
-	SiftKey    *t;
-	uint32		n;
-	uint32		cap;
-	uint32		limit;			/* 0: no limit; else more addresses than this make over */
-	bool		over;
-	uint32		words;			/* the words of the lists read */
-	uint32		slots;			/* the slots whose addresses were taken: one slot's list is ascending and lists no address twice */
-	uint32		last_sb;		/* the superblock of the last address and its unit: the addresses of a list ascend, so a unit repeats */
-	uint32		last_u;
-	bool		seen;			/* last_sb and last_u are those of an address */
-	bool		some;			/* keep has a unit */
-	const uint64 *keep;			/* the units the caller still reads (NULL: all): the addresses of the others are not kept, and a list ends at the last of these */
-	uint32		last_keep;
-	uint64	   *slot_seen;		/* NULL, or one bit for each slot of the table: a slot visited before (by a lookup of other keys, one fingerprint) gives its addresses once */
-} TidAcc;
-
-/* The first key of chunk c of a directory read whole (seg_gord_dir_read): a bisection compares these, and the entry it ends at is the one that is checked (seg_gord_dirent) */
-static inline int64
-seg_gord_dir_first(const GOrdLeaf *g, uint32 c)
-{
-	int64		first;
-
-	memcpy(&first, g->ents + (uint64) c * SIFT_CGORD_DIRENT + offsetof(SiftCGOrdDir, first), sizeof(first));
-	return first;
-}
-
-#define SEG_GEN_RS_CALL(rel, seg_gen, call_expr) \
-	do { \
-		SiftFfiFrame _sift_frame; \
-		SiftErrBuf _sift_eb; \
-		SiftStatus _sift_st; \
-		_sift_eb.status = SIFT_STATUS_OK; \
-		_sift_eb.arg0 = 0; \
-		_sift_eb.arg1 = 0; \
-		_sift_eb.msg_len = 0; \
-		_sift_eb.detail_len = 0; \
-		_sift_eb.hint_len = 0; \
-		_sift_eb.msg[0] = '\0'; \
-		_sift_eb.detail[0] = '\0'; \
-		_sift_eb.hint[0] = '\0'; \
-		sift_ffi_frame_push(&_sift_frame, (rel)); \
-		_sift_st = (call_expr); \
-		sift_ffi_frame_pop(&_sift_frame); \
-		if (unlikely(_sift_st != SIFT_STATUS_OK)) \
-		{ \
-			if (_sift_st == SIFT_STATUS_ERR_CORRUPT_INDEX && _sift_frame.saved_err == NULL && (rel) != NULL) \
-				SIFT_DAMAGE_INDEX((rel), \
-								  errmsg("sift index \"%s\" segment %llu is corrupted", \
-										 RelationGetRelationName((rel)), ULL((seg_gen))), \
-								  errdetail("%s", _sift_eb.msg)); \
-			sift_pg_raise_status(&_sift_frame, _sift_st, &_sift_eb); \
-		} \
-	} while (0)
 
 #endif

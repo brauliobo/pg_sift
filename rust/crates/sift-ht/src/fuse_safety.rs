@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use sift_host::SiftError;
 
-/// PG built-in OIDs & Sift enum constants matching `agg/fuse/keys.h` and `agg/ext.h`.
+/// PG built-in OIDs & Sift enum constants matching `agg/fuse/ffi.h` and `agg/ext.h`.
 pub const FS_OID_TEXT: u32 = 25;
 pub const FS_OID_FLOAT8: u32 = 701;
 pub const FS_OID_NUMERIC: u32 = 1700;

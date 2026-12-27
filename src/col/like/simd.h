@@ -68,8 +68,6 @@ typedef enum SiftLikeShape
 	SIFT_LIKE_EQUAL
 } SiftLikeShape;
 
-extern SiftLikeShape sift_like_parse(const uint8 *pat, uint32 len, uint8 *lit, uint32 *litlen);
-
 typedef struct SiftLikeSimdOps
 {
 	int64		(*find) (const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);

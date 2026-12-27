@@ -39,7 +39,7 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 const TOPN_PROGRESS_INTERVAL: u32 = 4096;
 use sift_pg_f2_storage::consts::SIFT_VET_NONE;
 
-/// C-ABI mirror of `F2AggGranState` (`src/col/f2/agg/read.h`, 224 bytes).
+/// C-ABI mirror of `F2AggGranState` (`src/col/f2/agg/ffi.h`, 224 bytes).
 use crate::leaf::pg_leaf::CF2AggGranState;
 
 const _: () = {

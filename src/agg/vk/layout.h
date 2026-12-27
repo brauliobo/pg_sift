@@ -5,52 +5,6 @@
 #ifndef SIFT_AGG_VK_LAYOUT_H
 #define SIFT_AGG_VK_LAYOUT_H
 
-/* the words of the result buffer */
-#define SIFT_VK_RES_ERR			0u
-#define SIFT_VK_RES_OVF			1u
-#define SIFT_VK_RES_HTUSED		2u
-#define SIFT_VK_RES_NCAND		3u
-#define SIFT_VK_RES_NCOMP		4u
-#define SIFT_VK_RES_DEC_OFF		64u
-#define SIFT_VK_RES_DEC_CAP		16384u
-#define SIFT_VK_RES_ACC_OFF		(SIFT_VK_RES_DEC_OFF + SIFT_VK_RES_DEC_CAP)
-
-/* the words of the job header in the control buffer */
-#define SIFT_VK_J_NGRAN			0u
-#define SIFT_VK_J_NCOLS			1u
-#define SIFT_VK_J_NOPS			2u
-#define SIFT_VK_J_NAGGS			3u
-#define SIFT_VK_J_NKEYS			4u
-#define SIFT_VK_J_WHERE			5u
-#define SIFT_VK_J_FLAGS			7u
-#define SIFT_VK_J_GT			8u
-#define SIFT_VK_J_DT			9u
-#define SIFT_VK_J_OPS			10u
-#define SIFT_VK_J_POOL			11u
-#define SIFT_VK_J_DEAD			12u
-#define SIFT_VK_J_KEYREG		16u
-#define SIFT_VK_J_AGGKIND		24u
-#define SIFT_VK_J_AGGVREG		40u
-#define SIFT_VK_J_AGGFREG		56u
-#define SIFT_VK_J_DENSE_KMIN	72u
-#define SIFT_VK_J_DENSE_SPAN	76u
-#define SIFT_VK_J_DENSE_G		78u
-#define SIFT_VK_J_HT_MASK		80u
-#define SIFT_VK_J_HT_STRIDE		81u
-#define SIFT_VK_J_HT_MAXLOAD	82u
-#define SIFT_VK_J_THETA			84u
-#define SIFT_VK_J_TOPN_DESC		86u
-#define SIFT_VK_J_TOPN_NULLS	87u
-#define SIFT_VK_J_CAND_CAP		88u
-#define SIFT_VK_J_SORTREG		89u
-#define SIFT_VK_J_FAST_IMM		96u
-#define SIFT_VK_J_CNT_ROWS		112u
-#define SIFT_VK_J_HDR_WORDS		128u
-
-#define SIFT_VK_FL_THETA		1u
-#define SIFT_VK_FL_SORT_FLOAT	2u
-#define SIFT_VK_FL_NULLS		4u
-
 /* the aggregate kinds the kernels know */
 #define SIFT_VK_AK_COUNT_STAR	0u
 #define SIFT_VK_AK_COUNT		1u
@@ -60,17 +14,6 @@
 #define SIFT_VK_AK_MAX			5u
 #define SIFT_VK_AK_MIN_F		6u
 #define SIFT_VK_AK_MAX_F		7u
-
-#define SIFT_VK_NONE8			255u
-#define SIFT_VK_DC_ALL_VALID	0xFFFFFFFFu
-#define SIFT_VK_DC_ALL_NULL		0xFFFFFFFEu
-
-/* a decode job: 16 words */
-#define SIFT_VK_DJ_WORDS		16u
-#define SIFT_VK_DEC_SLOTS		10u
-#define SIFT_VK_DEC_WRAP_BYTES	262144u
-/* MEM[MEM-VK-04]: decode scratch of one workgroup (896KiB; DEC_WGS of them in a slot work buffer) */
-#define SIFT_VK_DEC_SCR_BYTES	((uint64_t) SIFT_VK_DEC_SLOTS * 8192 * 8 + SIFT_VK_DEC_WRAP_BYTES)
 
 /* the encodings of a chunk (SiftChunkEnc of col/granule/granule.h) the decoder takes */
 #define SIFT_VK_ENC_INT_FOR		2u

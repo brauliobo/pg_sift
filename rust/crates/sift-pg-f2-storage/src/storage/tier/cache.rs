@@ -84,7 +84,7 @@ pub struct CSiftTierCache {
 
 const _: () = assert!(size_of::<CSiftTierCache>() == 608);
 
-/// C-ABI mirror of `SiftFcEvicted` (`src/col/f2/tier/filecache.h`, 512 bytes).
+/// C-ABI layout of `SiftFcEvicted` (512 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFcEvicted {

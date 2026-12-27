@@ -17,7 +17,4 @@ typedef enum SiftChunkHint
 	SIFT_CHINT_F4				/* a SIFT_CELL_F8 column whose values are promoted float4s */
 } SiftChunkHint;
 
-/* Set on the hint of a column the rows are written from (SiftPartSpec.hints) for an astext leaf: the column is a SiftColIn.astext, its hint the rest */
-#define SIFT_CHINT_ASTEXT		0x80
-
 #endif

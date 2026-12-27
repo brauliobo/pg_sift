@@ -13,9 +13,6 @@
 #include "col/f2/build/build.h"
 #include "col/f2/part/format.h"
 
-/* The generations a participant is expected to write its runs with: a participant that writes more asks the manifest for the rest one at a time */
-#define SIFT_F2_BUILD_GENS_PER_PARTICIPANT	4
-
 typedef struct SiftF2BuildGens
 {
 	pg_atomic_uint64 next;
@@ -64,7 +61,6 @@ struct SiftF2StageStats;
 struct SiftF2StageWorkerSlot;
 struct SiftF2StageClaims;
 
-extern void sift_f2_build_use_range_out(SiftF2Build *bs, SiftF2BuildRangeOut *out);
 extern void sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Size est_stage_bytes,
 									  int worker_id, int nparticipants,
 									  dsa_area *dsa, SharedFileSet *fileset, struct SiftF2StageWorkerSlot *slots,
@@ -73,10 +69,6 @@ extern void sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direc
 									  ,struct SiftF2StageStats *stats
 #endif
 );
-extern struct SiftP1WorkerSummary *sift_f2_build_stage_p1_summary(const SiftF2Build *bs);
-extern void sift_f2_build_stage_set_shared_codecs(SiftF2Build *bs, struct SiftBuildSharedCodecs *sc);
-extern void sift_f2_build_stage_plan_claims(const SiftF2Build *bs, struct SiftF2StageClaims *claims);
-extern void sift_f2_build_stage_merge(SiftF2Build *bs, struct SiftF2StageClaims *claims);
 
 extern void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny);
 

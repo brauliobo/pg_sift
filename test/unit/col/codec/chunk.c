@@ -10,7 +10,7 @@
 #include <stdatomic.h>
 
 #include "col/codec/int.h"
-#include "col/compress.h"
+#include "col/ffi.h"
 #include "col/fsst.h"
 #include "core/testrng.h"
 #include "test/common/pgshim.h"

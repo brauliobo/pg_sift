@@ -10,14 +10,6 @@
 
 #include "core/f2/col_delta/col_delta.h"
 
-#define SIFT_CDDIR_VER_V2			2
-#define SIFT_CDDIR_HAS_COV			(UINT16_C(1) << 1)
-#define SIFT_CDCOV_MAGIC			0x43444332U		/* "CDC2" */
-#define SIFT_CDCOV_PAGE_CAP			256
-#define SIFT_PAR_CDVIEW_MAGIC		0x43445632U		/* "CDV2" */
-#define SIFT_PAR_CDVIEW_COV_COMPLETE (UINT32_C(1) << 0)
-#define SIFT_PAR_VIEW_MAGIC			UINT64CONST(0x5349465450563200)
-
 typedef struct SiftCdCoverage
 {
 	uint64		part_gen;
@@ -52,53 +44,14 @@ StaticAssertDecl(sizeof(SiftParCdViewHdr) == 16, "SiftParCdViewHdr must be 16 by
 struct SiftColDeltaDirEntry;
 struct SiftPartTailView;
 
-extern const char *sift_cddir_cov_page_check(const char *page);
-
-extern uint32 sift_cddir_cov_sort_merge(SiftCdCoverage *cov, uint32 n);
-extern uint32 sift_cddir_cov_extract_records(const uint8 *bytes, uint32 nbytes, uint16 page_ordinal,
-											 SiftCdCoverage *out, uint32 cap);
-
-extern bool sift_cddir_cov_can_widen_last(const char *page, const SiftColDeltaBatch *b);
-extern void sift_cddir_cov_page_widen_last(Page page, const SiftColDeltaBatch *b);
-
-extern const SiftCdCoverage *sift_cddir_cov_for_gen(const SiftCdCoverage *cov, uint32 ncov,
-													uint64 part_gen, uint32 *count_out);
-extern bool sift_cddir_cov_granule_dirty(const SiftCdCoverage *cov, uint32 ncov,
-										 uint64 part_gen, uint32 granule_id);
-extern int sift_cddir_cov_mark_pages(const SiftCdCoverage *cov, uint32 ncov,
-									 uint64 part_gen, bool by_granule,
-									 uint32 granule_lo, uint32 granule_hi,
-									 uint8 *page_wanted, int npages);
-
 extern uint32 sift_par_cdview_append(StringInfo shared, const struct SiftPartTailView *tv);
 
-extern SiftCdCoverage *sift_cddir_cov_batches_extract(Relation rel, const BlockNumber *blks,
-													  const SiftColDeltaBatch *parts, int n,
-													  uint32 first_ord, uint32 *ncov_out);
-extern const char *sift_cddir_cov_promote_entries(BlockNumber head, int n,
-												  const SiftColDeltaPageReader *reader,
-												  struct SiftColDeltaDirEntry *entries,
-												  SiftCdCoverage **cov_out, uint32 *ncov_out,
-												  FullTransactionId *min_xid, FullTransactionId *max_xid);
-extern void sift_cddir_cov_format_page_gen(Relation rel, BlockNumber blk, uint64 gen, uint32 part_id,
-										   BlockNumber next, uint32 pages_before, uint32 prefix,
-										   const struct SiftColDeltaDirEntry *first, int nfirst,
-										   const SiftCdCoverage *cov, uint32 ncov,
-										   FullTransactionId min_xid, FullTransactionId max_xid);
-extern int sift_cddir_cov_chunk_take(Relation rel, const BlockNumber *blks,
-									 const SiftColDeltaBatch *parts, int n, uint32 first_ord,
-									 SiftCdCoverage **cov_out, uint32 *ncov_out);
 extern const char *sift_cddir_chain_entries_cov(const SiftColDeltaAnchor *anchor,
 												const SiftColDeltaPageReader *reader,
 												struct SiftColDeltaDirEntry **entries,
 												SiftCdCoverage **cov_out, uint32 *ncov_out,
 												bool *cov_complete_out,
 												BlockNumber **dir_blks, int *ndir);
-extern const char *sift_cddir_read_entries_cov(const struct SiftColDeltaDirEntry *ent, int n,
-											   const SiftCdCoverage *cov, uint32 ncov,
-											   const SiftColDeltaPageReader *reader,
-											   const SiftColDeltaPrune *prune,
-											   SiftColDeltaChain *out);
 
 #ifdef SIFT_TESTING
 extern uint64 sift_test_cddir_v2_neg_hits;

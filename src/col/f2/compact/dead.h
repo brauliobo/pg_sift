@@ -24,20 +24,4 @@ typedef struct SiftCompactDead
 	bool unsettled;
 } SiftCompactDead;
 
-/* One input of a compaction (inputs.c) */
-typedef struct SiftCompactIn
-{
-	SiftPartDesc d;
-	SiftPart   *part;
-	MemoryContext cx;
-	const SiftGranuleDesc *dir;
-	uint32		ngranules;
-	uint32		g_lo;			/* the granules [g_lo, g_hi) are the ones this compaction reads of the part: all, but for a slice of a compaction of several participants */
-	uint32		g_hi;
-	uint16	   *grows;
-	SiftCompactDead dead;
-	const SiftColRemap *remap;
-	bool		share;			/* a share of a parallel compaction: the leader releases the blocks of the part */
-} SiftCompactIn;
-
 #endif

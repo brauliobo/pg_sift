@@ -12,7 +12,6 @@
 
 #include "core/sift.h"
 
-
 /* The next block a stream is to read, InvalidBlockNumber at its end */
 typedef BlockNumber (*SiftVisNext) (void *arg);
 
@@ -44,9 +43,6 @@ typedef struct SiftVis
 	int64		heap_pages;
 } SiftVis;
 
-/* Registers the choice of the counting kernel of the map with sift.simd (called from _PG_init) */
-extern void sift_vis_init(void);
-
 /* Blocks of the table in TID space (the relation size for a heap, the virtual blocks of a sift_table) */
 extern BlockNumber sift_vis_nblocks(Relation heap);
 /*
@@ -73,9 +69,6 @@ extern void sift_vis_end(SiftVis *v);
  * changed since the scan read it, no page is all-visible, so the heap decides every candidate. A page past the heap the scan began with is never all-visible.
  */
 extern void sift_vis_sb_mask(SiftVis *v, uint32 sb, uint64 *pagemask);
-/* Is every page in [lo, hi] all-visible? Read from the map bytes of those pages; false when they span more than SIFT_VIS_RANGE_MAP_PAGES map pages. Same directory rule as sift_vis_sb_mask */
-extern bool sift_vis_range_allvisible(SiftVis *v, BlockNumber lo, BlockNumber hi);
-extern void sift_vis_blocks_allvisible(SiftVis *v, const BlockNumber *blocks, uint32 n, uint64 *bits);
 
 #ifdef SIFT_TESTING
 /* sift.test_vis_pause = N: the Nth mask of a scan waits for advisory lock (0x51F7, 1) before it reads the map; sift.test_vis_jitter_us sleeps up to that long */

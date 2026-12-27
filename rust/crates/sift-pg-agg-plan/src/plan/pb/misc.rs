@@ -40,7 +40,7 @@ const SIFT_CUT_MAX: i32 = i32::MAX >> 3;
 use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
 use crate::plan::consts::SIFT_LIKE_OTHER;
 
-/// C-ABI mirror of `SiftCut` (`src/agg/order/cut.h`).
+/// C-ABI mirror of `SiftCut` (`src/agg/order/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCut {
@@ -49,7 +49,7 @@ pub struct CSiftCut {
 }
 
 // ============================================================================
-// 1. Order Cuts (`agg/order/cut.h`)
+// 1. Order Cuts (`agg/order/ffi.h`)
 // ============================================================================
 
 pub fn cut_of_rs(a: *const c_void) -> CSiftCut {
@@ -330,10 +330,10 @@ pub fn hybrid_par_add_partial_rs(
 }
 
 // ============================================================================
-// 3. Byte-Level Text Quals (`agg/text_qual.h`)
+// 3. Byte-Level Text Quals (`agg/ffi.h`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftTextQual` (`src/agg/text_qual.h`) read via leaf query / direct fields.
+/// C-ABI mirror of `SiftTextQual` (`src/agg/ffi.h`) read via leaf query / direct fields.
 pub fn text_qual_holds_rs(q: *const c_void, p: *const u8, len: u32) -> bool {
     let tq = pb_q1(PBQ_TEXT_QUAL_INFO, q.cast_mut());
     let like = (tq.u[0] & 1) != 0;
@@ -463,7 +463,7 @@ pub fn text_qual_of_rs(
 }
 
 // ============================================================================
-// 4. Scope Memo Ring (`col/scope/memo.h`)
+// 4. Scope Memo Ring (`col/scope/ffi.h`)
 // ============================================================================
 
 fn oldest_memo_slot(ring_ptr: *const c_void) -> Result<(*mut c_void, usize), SiftError> {

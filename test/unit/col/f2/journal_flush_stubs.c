@@ -1,7 +1,7 @@
 /* Explicit unreached in-tree test doubles for col/f2/journal_flush */
 #include "core/host.h"
 #include "col/am.h"
-#include "col/f2/connect.h"
+#include "col/f2/ffi.h"
 #include "col/f2/journal.h"
 #include "col/track_hear.h"
 #include "col/f2/meta.h"

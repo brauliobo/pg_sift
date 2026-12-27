@@ -3,7 +3,7 @@
  */
 #include "postgres.h"
 
-#include "col/f2/pred/pred.h"
+#include "col/f2/pred/ffi.h"
 #include "utils/formatting.h"
 
 #include "test/common/pgshim.h"

@@ -8,7 +8,7 @@
 #include "storage/sharedfileset.h"
 
 #include "col/f2/cube/meta.h"
-#include "col/f2/scope/lz4file.h"
+#include "col/f2/scope/ffi.h"
 
 /* What a participant wrote, in the shared memory of the build */
 typedef struct SiftHandoffLen

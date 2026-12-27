@@ -19,18 +19,6 @@ typedef struct SiftCPaggCol
 				hi;
 } SiftCPaggCol;
 
-/*
- * Below this magnitude every integer is a double. An integral double below it of a float8 leaf a shredder fills is exactly its JSON number (col/shred/dec.c, col/shred/pg.c): the zone of a granule says
- * when every value is one (SIFT_ZONE_ALL_INT_EXACT), and a comparison with an integer reads the value without the payload of the row.
- */
-#define SIFT_F8_EXACT_INT	9007199254740992.0
-
-static inline bool
-sift_f8_exact_int(double v)
-{
-	return v > -SIFT_F8_EXACT_INT && v < SIFT_F8_EXACT_INT && v == (double) (int64) v;
-}
-
 typedef enum SiftColKind
 {
 	SIFT_COLK_SCALAR = 1,
@@ -61,7 +49,6 @@ typedef enum SiftColStore
 #define SIFT_COLD_NET		0x0010	/* with SIFT_COLD_SHAPE: the head of a network (inet, cidr): the node of its block and the host bits inside it, a range has the start and the end */
 #define SIFT_COLD_FOUND	0x0020	/* the flag of a connection (col/f1/conn/conn.h, leaf "<fk>#found"): the parent row of the key was found; not a column of the table, its attno is the attribute that holds the key */
 #define SIFT_COLD_SCOPE	0x0040	/* the derived key of a scope (col/scope/scope.h, leaf "<key_name>#scope"): the scope key of the row through its scope relation, an int8; NULL in every row an entity segment or the write buffer holds, filled in the scope segments; not a column of the table, its attno is the attribute that holds the member key */
-#define SIFT_COLD_CODED	0x0080	/* with SIFT_COLD_SCOPE: the scope key or the member of the scope is a text, varchar or uuid column (col/scope/keys.c): column format minor 50. A key's leaf holds its code in the value store of the key column of the scope relation, not the key */
 #define SIFT_COLD_DERIVED	(SIFT_COLD_FOUND | SIFT_COLD_SCOPE)	/* a leaf no column of the table holds: the writer of a segment fills it from another table */
 #define SIFT_COLD_LOSSY		0x0001	/* values that may not fit the declared type, or whose bytes are not the type's equality (char without a length): predicates on it must not be pushed down */
 
@@ -182,8 +169,6 @@ sift_col_def_shape_start(const SiftColDef *defs, int i)
  * array_length(x, 1) (lane 2), each NULL where PostgreSQL's function is. A range or inet has the lanes of sift_col_def_shape, flagged SIFT_COLD_SHAPE.
  */
 #define SIFT_COL_ARRLEN_LANES	3
-#define SIFT_COL_ARR_LANES		1		/* sift_col_att_leaves: an array keeps its lengths ... */
-#define SIFT_COL_ARR_NOIMAGE	2		/* ... and not its image (SIFT_COLD_NOIMAGE) */
 
 static inline bool
 sift_col_def_arrlen_head(const SiftColDef *d)
@@ -237,15 +222,12 @@ sift_col_def_datum_ok(const SiftColDef *d, int nleaves)
 #define SIFT_COLTAG_UNKNOWN		0
 #define SIFT_COLTAG_STRING		1
 #define SIFT_COLTAG_NUMBER		2
-#define SIFT_COLTAG_BOOLEAN		3
 #define SIFT_COLTAG_OBJECT		4
-#define SIFT_COLTAG_ARRAY		5
 #define SIFT_COLTAG_NONE		6		/* the leaf's path leads to no value: an array sits where the path declares an object (jsonb_typeof of the path is NULL) */
 #define SIFT_COLTAG_JNULL		7		/* JSON null: a NULL slot that is not a missing key (never an overflow value); its jsonb_typeof is 'null' */
 #define SIFT_COLTAG_OVF_MAX		SIFT_COLTAG_NONE	/* the last tag an overflow value has */
 #define SIFT_COLTAG_MAX			7
 #define SIFT_COLTAG_WIDE_BLOB	0xFE	/* a sift_table cell whose value is wide: the cell is its datum, not the bare bytes the other cells of a headerless table hold */
-#define SIFT_COLTAG_UNSURE		8		/* memory only: a legacy write-buffer slot did not preserve its kind */
 #define SIFT_COLTAG_ROOTKEY		9		/* format major 2: the document is an array or a string that holds the key of the leaf (jsonb_exists is true), the leaf has no value */
 
 /* A value of a leaf in a row, or a constant of a predicate. INT: v.i. F4/F8: v.f (float4 promoted exactly). STR: v.s with len bytes (not terminated). */
@@ -266,14 +248,6 @@ typedef struct SiftColValue
 	uint8		tag;			/* overflow: the JSON type of the value, SIFT_COLTAG_*, 0 when the writer does not know it. Otherwise 0, or what the leaf's
 								 * own type does not say: SIFT_COLTAG_JNULL for a JSON null, the type of an astext leaf's number or boolean */
 } SiftColValue;
-
-/* The tags a slot can have: an overflow value a type (0: not known), a NULL slot a JSON null, a value a scalar kind */
-static inline bool
-sift_col_tag_valid(const SiftColValue *v)
-{
-	return v->tag == SIFT_COLTAG_UNSURE || v->tag == SIFT_COLTAG_UNKNOWN ||
-		(v->overflow ? v->tag <= SIFT_COLTAG_OVF_MAX : v->isnull ? v->tag == SIFT_COLTAG_JNULL : v->tag <= SIFT_COLTAG_BOOLEAN);
-}
 
 /*
  * One row to index, as ambuild, aminsert and the shredder produce it. val[id] is the value of a top level scalar leaf; for a GROUP leaf

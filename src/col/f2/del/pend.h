@@ -15,16 +15,10 @@
 
 #define SIFT_PEND_DEL_MAGIC		0x5044454CU		/* "PDEL" */
 #define SIFT_PEND_DEL_SEALED	(UINT16_C(1) << 0)
-#define SIFT_PEND_DEL_SHARD_DIR	(UINT16_C(1) << 1)	/* the page is a shard directory's (col/f2/l0/shard_dir.h) */
-#define SIFT_PEND_DEL_REV		(UINT16_C(1) << 2)	/* prev_blk links the page to the older one and the entry names the newest: an append touches that page alone; without it next_blk links the head to the newer */
-#define SIFT_PEND_DEL_SETTLED	(UINT16_C(1) << 3)	/* the page holds pairs a fold kept: no fold resolves them again, only drops them once their deleter is past every horizon; no record is appended to it */
-#define SIFT_PEND_DEL_PLAIN		(UINT16_C(1) << 4)	/* the page holds a delete that is no update's: a fold has something to resolve in it */
 #define SIFT_PEND_DEL_WAITING	(UINT16_C(1) << 5)
 #define SIFT_PEND_DEL_WAIT_INDEX	(UINT16_C(1) << 6)
 #define SIFT_PEND_DEL_WAIT_SLAB	(UINT16_C(1) << 7)
 #define SIFT_PEND_DEL_WAIT_MASK	(SIFT_PEND_DEL_WAITING | SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)
-#define SIFT_PEND_DEL_FOLD_PAGES 4
-#define SIFT_PEND_DEL_PAGES_SHIFT	8
 #define SIFT_PEND_DEL_PAGES_MASK	UINT16_C(0xFF00)
 
 StaticAssertDecl((SIFT_PEND_DEL_WAIT_MASK & SIFT_PEND_DEL_PAGES_MASK) == 0, "waiting flags must preserve the reverse-chain count");
@@ -44,14 +38,6 @@ StaticAssertDecl(sizeof(SiftPendDelRec) == 16, "SiftPendDelRec must be 16 bytes"
  * vectors (sift_pend_del_unpair) keeps the pair until the deleter is past every horizon.
  */
 #define SIFT_PD_TID_MASK		((UINT64CONST(1) << 48) - 1)
-#define SIFT_PD_TID_UPDATED		(UINT64CONST(1) << 63)
-#define SIFT_PD_TID_SUCC		(UINT64CONST(1) << 62)
-
-/*
- * On a page, the pairs of one deleter and command whose old and new addresses both follow by one are a run: the first pair, its update record marked SIFT_PD_TID_RUN and the xmax of its
- * successor the count of the pairs. nrecs counts the records a run stands for, the bytes in use of the page the records it holds. The chain is read back as the pairs (sift_pend_del_read).
- */
-#define SIFT_PD_TID_RUN			(UINT64CONST(1) << 61)
 
 typedef struct SiftPendDelPageData
 {
@@ -103,30 +89,11 @@ typedef struct SiftMetaNew
 	uint64		gen;
 } SiftMetaNew;
 
-typedef enum SiftPendDelScope
-{
-	SIFT_PD_CHAIN_ALL,
-	SIFT_PD_CHAIN_UNSETTLED
-} SiftPendDelScope;
-
 /* The records of the chain at head, in order, and the blocks of its pages */
 extern SiftPendDelRec *sift_pend_del_read(Relation rel, uint64 part_id, BlockNumber head, int *n, BlockNumber **pages, int *npages);
 
 /* The unsettled records above the settled pages: what a SELECT scan needs (settled update pairs are already in the deletion vectors) */
 extern SiftPendDelRec *sift_pend_del_read_live(Relation rel, uint64 part_id, BlockNumber head, int *n);
-
-/* Snapshot of the newest unsettled page read lock-free, used under SIFT_PART_CHANGE to detect or preserve in-place appends. */
-typedef struct SiftPendDelSnap
-{
-	BlockNumber head_blk;
-	BlockNumber tail_blk;
-	BlockNumber tail_next_blk;
-	XLogRecPtr	tail_lsn;
-	uint16		tail_nrecs;
-	uint16		tail_held;
-	uint16		tail_wait;
-	bool		rev;
-} SiftPendDelSnap;
 
 /* Whether a fold of the chain of the partition would resolve a plain delete or drop a pair: false while every record is a pair whose deleter some snapshot may still wait for */
 extern uint16 sift_pend_del_wait_reason(Relation rel, bool slab_busy);

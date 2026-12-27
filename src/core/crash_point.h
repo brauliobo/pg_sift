@@ -31,7 +31,6 @@ typedef enum SiftCrashPoint
 } SiftCrashPoint;
 
 extern void sift_crash_point(SiftCrashPoint cp);
-extern void sift_crash_point_gucs(void);
 
 #define SIFT_CRASH_POINT(tag)			sift_crash_point(SIFT_CP_##tag)
 #define SIFT_CRASH_POINT_IF(cond, tag)	do { if (cond) sift_crash_point(SIFT_CP_##tag); } while (0)

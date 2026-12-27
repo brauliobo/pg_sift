@@ -26,12 +26,7 @@ extern PGDLLIMPORT int sift_test_compact_delete;
 #define SIFT_COMPACT_FANOUT			4
 /* A part above level 0 under this is a stray (a row an UPDATE moved in the key): the VACUUM of a table merges it with the last-level parts it overlaps */
 #define SIFT_COMPACT_STRAY_BYTES	(SIFT_COMPACT_FLOOR_BYTES / 16)
-/* Last-level subrange target, max part cap, and ClickHouse-style size-ratio tiered compaction parameters. */
-#define SIFT_HYBRID_PART_TARGET_BYTES	(UINT64_C(128) << 20)
 #define SIFT_HYBRID_PART_MAX_BYTES		(UINT64_C(512) << 20)
-#define SIFT_L2_TARGET_PARTS			2
-#define SIFT_TIERED_SIZE_RATIO			4
-#define SIFT_TIERED_MIN_PARTS			6
 
 /*
  * The parts of level 0 wait for this many of them or this many bytes before they are merged (a part written once is not rewritten at once), and no part is of a level above SIFT_MAX_PART_LEVEL.
@@ -40,23 +35,8 @@ extern PGDLLIMPORT int sift_test_compact_delete;
  */
 /* STOR[STOR-F2-01]: L0 fanout 6 and direct L1 from 1024 rows write each row once fewer (F5 WA, B/row) */
 #define SIFT_COMPACT_L0_FANOUT		6
-#define SIFT_COMPACT_L0_BYTES		(UINT64_C(4) << 20)
-#define SIFT_COMPACT_L0_SHARE		4
 #define SIFT_COMPACT_L0_MAX			(4 * SIFT_COMPACT_L0_FANOUT)
-#define SIFT_MAX_PART_LEVEL			2
-#define SIFT_COMPACT_L2_SHARE		8
-#define SIFT_COMPACT_L2_BG_SHARE	4
-#define SIFT_COMPACT_L2_DEAD_BYTES	(UINT64_C(4) << 20)
 #define SIFT_COMPACT_L1_MAX			3
-
-/* A batch of at least this many rows is written as a part of level 1 at once, not as one of level 0 that the next compaction rewrites */
-#define SIFT_L0_TO_L1_DIRECT_ROWS	1024
-/*
- * Rows whose first time column is older than the hot cut (SIFT_HOT_WINDOW_DAYS before now, from a day boundary) are cold: a compaction writes them as a part of their own
- * (SIFT_PART_FLAG_TIME_COLD) and the rest as a hot one, so that a late arrival or an old row's change does not stretch the time bounds of the hot parts. Cold parts are
- * compacted with cold parts only; a hot part that has aged past the cut is rewritten, its rows going cold.
- */
-#define SIFT_HOT_WINDOW_DAYS		30
 
 typedef enum SiftCompactFailReason
 {
@@ -86,40 +66,11 @@ typedef struct SiftCompactResult
 	SiftCompactFailReason fail_reason;
 } SiftCompactResult;
 
-/*
- * The string columns that every input part codes by a dictionary of its part (compact_dict.c): their dictionaries are merged once into dict[c] (n > 0) and map[k * ncols + c] sends a
- * code of the dictionary of part k to its code in it. The rows are read through a spec (sift_dict_merge_spec) that holds those columns as integers, the codes; after the rows are sorted
- * and viewed (sift_rowbuf_rows) sift_dict_merge_finish turns the columns back into what a build from the strings would write.
- */
-typedef struct SiftDictMerge
-{
-	int			ncols;
-	int			nparts;
-	SiftCellKind *kinds;
-	SiftPartDict *dict;
-	SiftCodeMap *map;
-} SiftDictMerge;
-
 /* Off, a compaction reads the strings of every column (what the tests compare the remapped codes with) */
 extern PGDLLIMPORT bool sift_compact_dict_remap;
 
 struct SiftLineageFoldBuf;
 struct SiftExtVec;
-
-typedef struct SiftCompactRowFilter
-{
-	uint64	  **dead;
-	uint64	   *settled;		/* optional (full compaction keep_dead path) */
-	uint64		part_gen;
-	uint32		granule;
-	uint32		row0;
-	SiftXidHorizonCache *hc;
-	SiftCompactResult *res;
-	Relation	rel;
-	struct SiftExtVec *wide;
-	struct SiftLineageFoldBuf *fold_buf;	/* optional (full compaction) */
-	bool		keep_dead;
-} SiftCompactRowFilter;
 
 /* The parts one compaction takes: of one level, all together, they become one part of the level above (unless keep_level stays at the input level) */
 typedef struct SiftCompactGroup
@@ -180,34 +131,7 @@ typedef struct SiftCompactChain
 	uint64		part_id;
 } SiftCompactChain;
 
-typedef struct SiftCompactL0Pressure
-{
-	uint64		total_l0;
-	uint32		npartitions;
-	uint32		max_part_l0;
-	uint32		partitions_with_pair;
-	uint64		target_part_id;
-	bool		aggregate_crowded;
-	bool		partition_pressured;
-} SiftCompactL0Pressure;
-
-/* Per-partition vs aggregate level-0 pressure diagnostics and target selection. */
-extern uint64 sift_compact_pressure_target(const SiftPartitionEntry *entries, int n);
-static inline bool
-sift_compact_dead_due(uint64 dead, uint64 rows, double scale)
-{
-	return dead > 0 && (double) dead / rows >= scale;
-}
-/* Whether the group takes parts of level 0 only (dead_only: dead ones only) and joins none */
-extern int64 sift_compact_limit_eff(int which);
-
 extern SiftCompactGroup *sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups);
-
-/*
- * What a merge someone forces takes (sift.merge with force): every part of a tier, of any level, as one group, the smallest first and as many as budget holds; a tier of one part when it has dead
- * rows. Compacted once, the group drops its dead rows and its outputs get the pre-aggregates the spec asks for now.
- */
-extern SiftCompactGroup *sift_compact_plan_all_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, int *ngroups);
 
 /* What the VACUUM of a table adds to the parts it chose itself (those with dead rows, old or of level 0): the small parts that are not frozen merged, the parts of a bulk insert re-tiered, the parts joined */
 extern SiftCompactGroup *sift_compact_plan_rewrites_cut(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, const SiftCompactCut *cut, int *ngroups);
@@ -215,7 +139,7 @@ extern SiftCompactGroup *sift_compact_plan_rewrites_cut(const SiftPartDesc *part
 /* Some key both parts may hold */
 /* The size-ratio tiered selector of L2 parts (tiered.c) */
 /*
- * What a host folds into the parts a compaction rewrites besides their rows: a table, the column deltas of the partition (table/f2/col_delta/col_delta.h). The host installs it once; with none,
+ * What a host folds into the parts a compaction rewrites besides their rows: a table, the column deltas of the partition (table/f2/col_delta/ffi.h). The host installs it once; with none,
  * a compaction is what it was. A record may reach the partition while the outputs are written, so open serves every compaction, prepare reads the host's records again and commit, under the lock, the ones that came after.
  */
 struct SiftGranuleColDigest;

@@ -17,22 +17,12 @@
 #define SIFT_SHRED_MAX_COLS			SIFT_F2_MAX_COLS
 #define SIFT_SHRED_MAX_GROUPS		256
 #define SIFT_SHRED_MAX_STEPS		16
-#define SIFT_SHRED_DEFAULT_TEXT		SIFT_MAX_TERM_BYTES	/* a text(N) column holds this many bytes unless declared longer */
 #define SIFT_SHRED_MAX_TEXT			(1024 * 1024)
 #define SIFT_SHRED_DEFAULT_ELEMS	(1 << 20)
 #define SIFT_SHRED_DEFAULT_BYTES	(16 << 20)
 #define SIFT_SHRED_DEFAULT_KEYS		65536
-#define SIFT_SHRED_RECHECK_ELEMS	(1 << 24)	/* the limits of a row read again from the heap (sift_col_shred_row_rc) */
-#define SIFT_SHRED_RECHECK_BYTES	(256 << 20)
 #define SIFT_SHRED_MAX_KEY_BYTES	255
 #define SIFT_SHRED_NO_KEY			PG_UINT32_MAX
-
-/* a byte a key of a path holds without double quotes (a byte of a UTF-8 character is one) */
-static inline bool
-sift_shred_bare_char(unsigned char c)
-{
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c >= 0x80;
-}
 
 typedef enum SiftShredType
 {
@@ -54,14 +44,6 @@ typedef enum SiftShredState
 	SIFT_SHRED_VALUE = 2,		/* a typed value (lists: an array / object, possibly empty) */
 	SIFT_SHRED_OVERFLOW = 3		/* exists but not representable: the heap has to be asked */
 } SiftShredState;
-
-/* Why a value overflowed (OR-ed in SiftShredCol.ovf) */
-#define SIFT_SHRED_OVF_SHAPE	0x01	/* a container where a scalar, or the wrong kind of container, is declared */
-#define SIFT_SHRED_OVF_TYPE		0x02	/* another JSON scalar than the declared type takes */
-#define SIFT_SHRED_OVF_RANGE	0x04	/* number out of range of the type, or not integral for an integer type */
-#define SIFT_SHRED_OVF_LENGTH	0x08	/* text longer than the column allows */
-#define SIFT_SHRED_OVF_TRUNC	0x10	/* list cut by max_elems / max_bytes */
-#define SIFT_SHRED_OVF_KEYS		0x20	/* wildcard key beyond the dictionary limits */
 
 typedef enum SiftShredGroupKind
 {
@@ -105,8 +87,6 @@ typedef struct SiftShredSpec
 
 /* Parses and validates; raises ERRCODE_SYNTAX_ERROR (with the 1-based position), INVALID_PARAMETER_VALUE or PROGRAM_LIMIT_EXCEEDED. */
 extern SiftShredSpec *sift_shred_spec_parse(const char *text);
-/* The same for a host that holds one level of arrays and wildcards: a path inside one that is inside another (a[].b[].c) is declared as the astext leaf of the member that holds it (a[].b), whose arrays and objects overflow with their exact bytes */
-extern SiftShredSpec *sift_shred_spec_parse_one_level(const char *text);
 extern const char *sift_shred_spec_deparse(const SiftShredSpec *spec);
 
 typedef union SiftShredVal
@@ -229,18 +209,6 @@ extern bool sift_shred_full(const SiftShred *sh);
 extern int	sift_shred_object_keys(const SiftShred *sh);
 extern const char *sift_shred_object_key(const SiftShred *sh, int i, int *len);
 extern bool sift_shred_wants_number(const SiftShred *sh);
-/*
- * What the next value binds to, for a driver that decides per target (the recheck walk): a leaf (*id: its column), a list or map (*id:
- * its group), an object (*id: the group whose element it sits in) that is an element of a list or map or is not, or nothing (not declared, or cut).
- */
-typedef enum SiftShredTarget
-{
-	SIFT_SHRED_T_NONE,
-	SIFT_SHRED_T_LEAF,
-	SIFT_SHRED_T_LIST,
-	SIFT_SHRED_T_ELEM,
-	SIFT_SHRED_T_OBJECT
-} SiftShredTarget;
 
 extern void sift_shred_null(SiftShred *sh);
 extern void sift_shred_bool(SiftShred *sh, bool b);

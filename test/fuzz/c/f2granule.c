@@ -32,7 +32,7 @@
 #include "col/granule/a.h"
 #include "col/granule/filter.h"
 #include "col/granule/tstride.h"
-#include "core/f2/chain_io.h"
+#include "core/f2/ffi.h"
 #include "core/par/arena.h"
 #include "core/f2/col_delta/batch_enc.h"
 #include "core/f2/col_delta/col_delta.h"

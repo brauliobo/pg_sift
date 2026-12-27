@@ -74,7 +74,7 @@ typedef struct SiftColMetaPageData
 	uint32		vm_all_visible_vblocks;	/* sift_table VM: cached ALL_VISIBLE vblocks */
 	uint32		vm_all_frozen_vblocks;	/* sift_table VM: cached ALL_FROZEN vblocks */
 	uint64		vm_total_vblocks;		/* sift_table VM: high-water vblock watermark */
-	uint64		key_order_change_gen;	/* sift_table: every part of this generation or above is in the key of active_key_order_hash (col/f2/key_sig.h) */
+	uint64		key_order_change_gen;	/* sift_table: every part of this generation or above is in the key of active_key_order_hash (col/f2/ffi.h) */
 	uint32		active_key_order_hash;	/* sift_table: the key of the last commit that added parts; 0 (and the generation 0): no commit has said, every part is in the key of the table */
 	TransactionId track_xid;			/* SIFT_META_FLAG_DELETES_HEARD: the transaction of the build; a snapshot that began after it ended sees every row the build read as the heap shows it */
 	char		maint_errmsg[SIFT_COL_MAINT_ERR_LEN];
@@ -96,9 +96,6 @@ typedef struct SiftOwnerRoot
 	uint64		gen;
 } SiftOwnerRoot;
 
-#define SIFT_OWNER_HEIGHT 4
-#define SIFT_OWNER_LAYOUT 1
-
 static inline Size
 sift_col_meta_size(const SiftColMetaPageData *m)
 {
@@ -115,15 +112,7 @@ StaticAssertDecl(sizeof(SiftOwnerRoot) == 16 && offsetof(SiftOwnerRoot, gen) == 
 
 #define SIFT_COL_META(page)		((SiftColMetaPageData *) SiftPageGetData(page))
 
-/*
- * The summary of a small index kept in block 0 after the struct (SIFT_ROCOMPAT_META_INLINE; struct_size and the checksum of the metapage cover it): the partition entries of an index of at most
- * SIFT_META_INLINE_MAX_PARTS partitions, written by the record of the commit that changed them, so a reader that has block 0 has the whole directory and reads no page of it. An index with more
- * partitions has none (inline_len 0), and so does one whose last commit did not see the whole directory.
- */
-#define SIFT_META_INLINE_MAGIC		0x4D494E4CU		/* "MINL" */
-#define SIFT_META_INLINE_VERSION	1
 #define SIFT_META_INLINE_MAX_PARTS	16
-#define SIFT_META_INLINE_PARTDIR	(UINT16_C(1) << 0)
 
 typedef struct SiftMetaInlineHeader
 {
@@ -168,12 +157,6 @@ extern bool sift_col_meta_preagg_extrema(Relation rel);
 /* Records that every pre-trigger dead row of the index has been probed against the heap for the given trigger witness */
 extern void sift_col_meta_set_probed(Relation rel, uint32 witness, TransactionId xid);
 
-/*
- * The note of a step of the maintenance or a VACUUM that ended well (when, the job, its time; the failures in a row cleared), and of one that failed (the failures, when, the SQLSTATE and the
- * message): what sift.status, sift.worker_state and sift.worker_history read. A burst step (a slab flush) notes at most every SIFT_META_OK_BURST_US while nothing failed, so a stream of them
- * writes no record of block 0 each
- */
-#define SIFT_META_OK_BURST_US	(5 * USECS_PER_SEC)
 extern void sift_col_meta_note_failure(Relation rel, const ErrorData *err);
 
 extern void sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n);

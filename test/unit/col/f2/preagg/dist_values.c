@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 
-#include "col/f2/preagg/distinct.h"
+#include "col/f2/preagg/ffi.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

@@ -9,10 +9,6 @@
 
 #include "core/extent.h"
 
-/* STOR[STOR-F2-04]: the tail is relocated once 10% of the file trails the holder (was 20%: up to 19.9% of trailing bloat survived every VACUUM) */
-#define SIFT_TAIL_RELOCATE_PCT	10
-#define SIFT_TAIL_PIECES_PCT	(SIFT_TAIL_RELOCATE_PCT / 2)
-
 typedef enum SiftTailKind
 {
 	TAIL_PART = 0,				/* a base part with its deletion vector */
@@ -46,9 +42,6 @@ typedef struct SiftTailPick
  */
 extern bool sift_tail_pick(const SiftTailSpan *span, int n, BlockNumber hw, uint64 free_blocks, BlockNumber min_gap, SiftTailPick *out);
 
-/* The most extents the free space below a cut may be cut into for a move that copies the blocks above it: a free space in more pieces would give the part more extents than the file gains */
-#define SIFT_TAIL_MAX_PIECES	4096
-
 /* The blocks of the extents at or above cut */
 static inline uint64
 sift_tail_blocks_from(const SiftExtent *ext, int n, BlockNumber cut)
@@ -70,16 +63,6 @@ typedef struct SiftTailPart
 	BlockNumber dv_hi;
 	uint32		dv_blocks;
 } SiftTailPart;
-
-static inline BlockNumber
-sift_tail_stream_hi(const SiftTailPart *p)
-{
-	BlockNumber hi = 0;
-
-	for (int i = 0; i < p->nstream; i++)
-		hi = Max(hi, p->stream[i].start + p->stream[i].nblocks);
-	return hi;
-}
 
 extern bool sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, BlockNumber hw, bool require_end, uint64 free_blocks, BlockNumber min_gap,
 							   BlockNumber from, BlockNumber *cut);

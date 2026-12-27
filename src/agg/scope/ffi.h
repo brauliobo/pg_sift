@@ -51,28 +51,6 @@ sift_scope_rti_pool_add(SiftScopeRtiPool *pool, const Bitmapset *bms)
 	return sp;
 }
 
-static inline SiftRsSpecialJoin *
-sift_scope_pack_sjs(const List *join_info_list, SiftScopeRtiPool *pool, int *nsjs_out)
-{
-	const int	n = list_length(join_info_list);
-	SiftRsSpecialJoin *sjs = n > 0 ? palloc_array(SiftRsSpecialJoin, n) : NULL;
-	int			i = 0;
-
-	foreach_node(SpecialJoinInfo, sj, join_info_list)
-	{
-		sjs[i++] = (SiftRsSpecialJoin) {
-			.jointype = (int) sj->jointype,
-			.ojrelid = (uint32) sj->ojrelid,
-			.min_lh = sift_scope_rti_pool_add(pool, sj->min_lefthand),
-			.syn_lh = sift_scope_rti_pool_add(pool, sj->syn_lefthand),
-			.min_rh = sift_scope_rti_pool_add(pool, sj->min_righthand),
-			.syn_rh = sift_scope_rti_pool_add(pool, sj->syn_righthand),
-		};
-	}
-	*nsjs_out = n;
-	return sjs;
-}
-
 static inline bool
 sift_scope_rel_has_placeholder(const PlannerInfo *root, Index relid)
 {

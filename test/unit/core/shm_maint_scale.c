@@ -11,7 +11,7 @@
 #include <time.h>
 
 #include "test/common/bench.h"
-#include "core/maint/sched_pick.h"
+#include "core/maint/ffi.h"
 
 /* Count the runnable candidates sift_maint_pick examines to prove it does not linearly scan 65,536 slots. */
 static uint64 candidates;

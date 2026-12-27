@@ -17,22 +17,8 @@
 #include "core/sift.h"
 #include "core/store/ops.h"
 
-#define SIFT_SCOPE_SYNOPSIS_MAGIC			UINT32_C(0x53505359)	/* "SPSY" */
-#define SIFT_SCOPE_SYNOPSIS_VERSION			1
 #define SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	64
 #define SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	8
-
-#define SIFT_SSYN_HAS_SUMMARY				(UINT32_C(1) << 0)
-#define SIFT_SSYN_HAS_LAYOUT				(UINT32_C(1) << 1)
-#define SIFT_SSYN_HAS_ENTITY_MONTH			(UINT32_C(1) << 2)
-#define SIFT_SSYN_HAS_EM_DAY_MASKS			(UINT32_C(1) << 3)
-#define SIFT_SSYN_HAS_DSETS					(UINT32_C(1) << 4)
-#define SIFT_SSYN_HAS_MAP_MEAS				(UINT32_C(1) << 5)
-#define SIFT_SSYN_HAS_LIST_MEAS				(UINT32_C(1) << 6)
-#define SIFT_SSYN_HAS_BASE_BINS				(UINT32_C(1) << 7)
-#define SIFT_SSYN_MULTI_TOPK				(UINT32_C(1) << 8)
-#define SIFT_SSYN_CLUSTERED					(UINT32_C(1) << 9)
-#define SIFT_SSYN_HAS_LIST_CUBE				(UINT32_C(1) << 10)
 
 typedef struct SiftScopePlanSynopsisHdr
 {

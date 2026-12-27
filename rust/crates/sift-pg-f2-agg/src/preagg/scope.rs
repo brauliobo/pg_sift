@@ -1,4 +1,4 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_scope.c` (`col/f2/agg/preagg_scope.h`):
+//! C-ABI FFI cutover for `src/col/f2/agg/preagg_scope.c` (`col/f2/agg/ffi.h`):
 //! - `sift_agg_preagg_scope_bind`
 //! - `sift_agg_preagg_scope_cell_mult`
 //! - `sift_agg_preagg_scope_scale_cell`

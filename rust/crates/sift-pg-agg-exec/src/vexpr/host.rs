@@ -39,7 +39,7 @@ use crate::common::{
 };
 
 // ============================================================================
-// 1. DictSeen (`agg/dictseen.h`)
+// 1. DictSeen (`agg/ffi.h`)
 // ============================================================================
 
 pub type CSiftDictSeen = CSiftOwnedHandle<SiftRsDictSeen>;
@@ -409,7 +409,7 @@ pub unsafe fn sift_ht_upsert_batch(
 }
 
 // ============================================================================
-// 4. SiftTwoLevelHT (`agg/ht/twolevel.h`)
+// 4. SiftTwoLevelHT (`agg/ht/ffi.h`)
 // ============================================================================
 
 #[unsafe(no_mangle)]
@@ -528,7 +528,7 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
 }
 
 // ============================================================================
-// 5. SiftRecMerge / SiftRecFlush (`agg/ht/rec.h`)
+// 5. SiftRecMerge / SiftRecFlush (`agg/ht/ffi.h`)
 // ============================================================================
 
 pub unsafe fn sift_rec_flush_ht(

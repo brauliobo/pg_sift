@@ -63,8 +63,6 @@ agg_node_colls_det(const Node *n)
  * numeric (1.0 = 1.00), a float (0 = -0) */
 extern bool agg_type_equal_image(Oid typid, Oid coll);
 
-/* The btree strategy (BTLessStrategyNumber .. BTGreaterStrategyNumber) of opno in the default operator family of type, AGG_OP_NE for the negator of its equality, 0 for neither */
-#define AGG_OP_NE	(BTMaxStrategyNumber + 1)
 extern int	agg_op_strategy(Oid opno, Oid type);
 
 /* A PARAM_EXTERN is in the tree: a generic plan keeps it, so no plan-time value, zone proof or constant may stand for it */
@@ -96,12 +94,6 @@ extern bool agg_rinfos_may_raise(const List *rinfos);
 
 /* The expression reads a column of the query (not a placeholder of constants alone) and is NULL whenever its columns are: an outer join that nulls them nulls it */
 extern bool agg_node_null_on_null(Node *n);
-
-/* An ANY sub-plan PostgreSQL hashes, uncorrelated, that may be started when the scan first needs it: not volatile, it cannot raise, locks no row, reads nothing of an outer query */
-extern bool lut_subplan_ok(PlannerInfo *root, SubPlan *sp);
-
-/* The output of an uncorrelated InitPlan of the same kind: an ARRAY sub-select, or a scalar one that gives one row whatever the data */
-extern bool initplan_ok(PlannerInfo *root, Param *prm);
 
 /* The executor flags of a node that is scanned again, backwards or from a mark (SCROLL cursors, merge joins, rescans): what it gives must be kept to be given again */
 extern bool agg_eflags_rescannable(int eflags);

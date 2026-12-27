@@ -1,4 +1,4 @@
-//! Live Rust engine for `src/agg/star/radix.h`, replacing `src/agg/star/radix.c` (410 LOC).
+//! Live Rust engine for `src/agg/star/ffi.h`, replacing `src/agg/star/radix.c` (410 LOC).
 //!
 //! Row serialization, dense/hash dimension draining, partition loading, and repartitioning run in
 //! Rust using `SIFT_HOST_TRY`-wrapped spill I/O; `sift_star_radix_stream_nulls` is driven by a
@@ -29,7 +29,7 @@ use crate::plan::star::exec::{
 use crate::plan::star::probe::{sift_star_dim_splits, sift_star_row_part};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 
-/// C-ABI mirror of `SiftStarRadix` (`src/agg/star/radix.h`).
+/// C-ABI mirror of `SiftStarRadix` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarRadix {

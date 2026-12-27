@@ -60,7 +60,7 @@ impl<L: Clone> MapSpecRingCache<L> {
     }
 }
 
-/// Exact SplitMix64 mixer matching `sift_star_mix64` (`src/agg/star/int.h`).
+/// Exact SplitMix64 mixer matching `sift_star_mix64`.
 #[inline]
 pub const fn star_mix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);

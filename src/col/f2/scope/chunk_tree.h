@@ -15,41 +15,9 @@
 #include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/scope.h"
 
-#define SIFT_SCOPE_CTREE_MAGIC		0x53435432U /* "SCT2" */
-#define SIFT_SCOPE_CTREE_VER_V4		4
-#define SIFT_SCOPE_CTREE_VER		5
-#define SIFT_SCOPE_CTREE_VER_OPT_SPLIT		6
-#define SIFT_SCOPE_CTREE_MAX_CHUNKS	1024
-#define SIFT_SCOPE_COW_TARGET_PACKED	(UINT64CONST(6) << 20)
-#define SIFT_SCOPE_COW_SAMPLE_MIN	(16 * SIFT_SCOPE_COW_TARGET_PACKED)
-#define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
-#define SIFT_SCOPE_CHUNK_MAX_RAW	(UINT64CONST(2) << 30)	/* 2 GiB raw cap per chunk (< UINT32_MAX packed even if incompressible) */
-#define SIFT_SCOPE_COMPACT_BYTES	(2U * SIFT_SCOPE_CHUNK_BYTES)
-#define SIFT_SCOPE_PREBUILT_HDR_PAD	1024U	/* hot_hdr zero-pad headroom for CIC zero-copy in-place flip */
 #define SIFT_SCOPE_SUB_LRU_SLOTS	24
 #define SIFT_SCOPE_IDX_WIN_SLOTS	8
 #define SIFT_SCOPE_IDX_WIN_LEN		64
-/* STOR[STOR-SCOPE-05]: scope object zstd level 19 (level 22 measured equal at 160k rows), for the streams that may pack into one page; the larger ones take the bulk level */
-#define SIFT_SCOPE_PACK_LEVEL		19
-#define SIFT_SCOPE_BULK_LEVEL		3
-
-#define SIFT_SCOPE_SUB_PLANES		(UINT32_C(1) << 31)
-#define SIFT_SCOPE_SUB_L1_DELTA		(UINT32_C(1) << 30)
-#define SIFT_SCOPE_SUB_FLAGS		(SIFT_SCOPE_SUB_PLANES | SIFT_SCOPE_SUB_L1_DELTA)
-
-#define SIFT_SCOPE_STREAM_HOT_BASE	0U
-#define SIFT_SCOPE_STREAM_COLD_BASE	SIFT_SCOPE_CTREE_MAX_CHUNKS
-#define SIFT_SCOPE_STREAM_DICT		(2 * SIFT_SCOPE_CTREE_MAX_CHUNKS)
-#define SIFT_SCOPE_STREAM_EM		(SIFT_SCOPE_STREAM_DICT + 1)
-#define SIFT_SCOPE_STREAM_ROUTE		(SIFT_SCOPE_STREAM_EM + 1)
-#define SIFT_SCOPE_STREAM_HOT_HDR	(SIFT_SCOPE_STREAM_ROUTE + 1)
-#define SIFT_SCOPE_STREAM_COMPACT	(SIFT_SCOPE_STREAM_HOT_HDR + 1)
-#define SIFT_SCOPE_STREAM_MONTHMAP	(SIFT_SCOPE_STREAM_COMPACT + 1)
-#define SIFT_SCOPE_STREAM_DSET		(SIFT_SCOPE_STREAM_MONTHMAP + 1)
-#define SIFT_SCOPE_STREAM_LAZY_GROUPS	(SIFT_SCOPE_STREAM_DSET + 1)
-#define SIFT_SCOPE_STREAM_OPT_DIR		(SIFT_SCOPE_STREAM_LAZY_GROUPS + 1)
-#define SIFT_SCOPE_STREAM_EM_RANGE		(SIFT_SCOPE_STREAM_OPT_DIR + 1)
-#define SIFT_SCOPE_OPT_DIR_BLK			8192U
 
 #define SIFT_SCOPE_EXTENT_BIT		(UINT64CONST(1) << 63)
 
@@ -88,9 +56,6 @@ typedef struct ScopeSubChunk
 	uint32		len;			/* high bit SIFT_SCOPE_SUB_PLANES if transposed */
 	uint32		crc;
 } ScopeSubChunk;
-
-#define SIFT_SCOPE_OPT_VAR_BIT	UINT32_C(0x80000000)
-#define SIFT_SCOPE_OPT_RAW_BIT	UINT32_C(0x80000000)
 
 typedef struct ScopeOptSubEntry
 {
@@ -208,7 +173,6 @@ typedef struct ScopeExtentReader
 } ScopeExtentReader;
 
 #define SIFT_SCOPE_OPT_INLINE_ENTS 128
-#define SIFT_SCOPE_OPT_MAX_CACHED_ENTS 65536
 #define SIFT_SCOPE_OPT_LRU_SLOTS 4
 
 typedef struct ScopeOptSubSlot
@@ -399,15 +363,6 @@ typedef struct ScopeStreamChunkPlan
 	uint32		job_idx;
 	uint32		crc;
 } ScopeStreamChunkPlan;
-
-/*
- * [start, start + raw_len) of the raw object as a blob of ZSTD sub-chunks of SIFT_SCOPE_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The
- * sub-chunks are compressed at the zstd level on the compute threads of the backend (pack_par.c), a window of them at a time within the maintenance memory; *raw_crc_out: the checksum of the whole range
- */
-extern void sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
-									  ScopeStreamChunkPlan *plan, uint16 nplan, uint64 cold_end,
-									  const ScopePlaneSpan *spans, uint32 nspans, int level,
-									  bool is_hot, ScopeChunkReader *old_ctree, ScopeKeyRangeChunk *chunks);
 
 /* Key-range stream partitioner (chunk_part.c) */
 typedef struct ScopeKeyLayout

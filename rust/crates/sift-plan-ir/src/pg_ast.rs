@@ -70,19 +70,19 @@ pub const PG_CTE_MAT_DEFAULT: u8 = 0;
 pub const PG_CTE_MAT_ALWAYS: u8 = 1;
 pub const PG_CTE_MAT_NEVER: u8 = 2;
 
-/// RT-flag bits matching `src/agg/plan/cte_read_int.h`.
+/// RT-flag bits matching `src/agg/plan/ffi.h`.
 pub const RT_WHOLE: u8 = 1;
 pub const RT_UNCOND: u8 = 2;
 pub const RT_UNCOND_W: u8 = 4;
 pub const RT_LOCAL_UNCOND_W: u8 = 8;
 
-/// EC-safety flag bits matching `src/agg/plan/cte_read_int.h`.
+/// EC-safety flag bits matching `src/agg/plan/ffi.h`.
 pub const EC_ALLOW_EXPR_EQ: u8 = 1;
 pub const EC_LEVEL0_ONLY: u8 = 2;
 pub const EC_ALLOW_IS_NULL: u8 = 4;
 pub const EC_ALLOW_NON_HASH_OP: u8 = 8;
 
-/// Copy caps matching `src/agg/plan/cte_scope.h` and `src/agg/plan/cte_scan.h`.
+/// Copy caps and `src/agg/plan/cte_scan.h`.
 pub const CTE_MAX_COPIES: i32 = 32;
 pub const CTE_MAX_NESTED_COPIES: i32 = 8;
 

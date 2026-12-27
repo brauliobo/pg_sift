@@ -46,7 +46,7 @@ const SRG_RECORDSET: u8 = 1;
 const ERRCODE_INVALID_PARAM_TAG: c_int = 1;
 const ERRCODE_NUMERIC_OUT_OF_RANGE_TAG: c_int = 2;
 
-/// C-ABI mirror of `SiftShredRecheck` in `src/col/shred/pg.h`.
+/// C-ABI mirror of `SiftShredRecheck` in `src/col/shred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftShredRecheck {

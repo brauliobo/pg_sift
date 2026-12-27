@@ -34,7 +34,7 @@ pub struct CPreaggSlot {
 
 const _: () = assert!(size_of::<CPreaggSlot>() == 16);
 
-/// C-ABI mirror of `SiftPreaggEngine` in `src/col/f2/preagg/engine.h` (48 bytes).
+/// C-ABI layout of `SiftPreaggEngine` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggEngine {

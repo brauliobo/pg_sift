@@ -7,7 +7,7 @@ use super::{
     SE_HAS_EXEC_PARAM, ST_CUSTOMPATH, ST_GATHERPATH, ST_NESTPATH, ST_PARAM, ST_VAR, ScopeHostExt,
 };
 
-/// Cost model constants matching `src/agg/cost/model.h` and `src/agg/scope/path.c`.
+/// Cost model constants matching `src/agg/cost/ffi.h` and `src/agg/scope/path.c`.
 pub const SCOPE_OPEN_OPS: f64 = 40_000.0;
 pub const SCOPE_CACHED_OPEN_OPS: f64 = 7_000.0;
 pub const SCOPE_OPEN_PART_OPS: f64 = 7_000.0;

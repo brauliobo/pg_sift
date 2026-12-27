@@ -79,7 +79,7 @@ fn record_payload_range(rec: &SiftDerivedRecord) -> CDerivedPayloadRange {
     }
 }
 
-/// C-ABI mirror of `SiftLookupPartImpact` (`src/col/f2/lookup/impact.h`, 20 bytes).
+/// C-ABI mirror of `SiftLookupPartImpact` (`src/col/f2/lookup/ffi.h`, 20 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CLookupPartImpact {
@@ -95,7 +95,7 @@ pub struct CLookupPartImpact {
 
 const _: () = assert!(size_of::<CLookupPartImpact>() == 20);
 
-/// C-ABI mirror of `SiftLookupPlanCtx` (`src/col/f2/lookup/impact.h`, 48 bytes).
+/// C-ABI mirror of `SiftLookupPlanCtx` (`src/col/f2/lookup/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLookupPlanCtx {

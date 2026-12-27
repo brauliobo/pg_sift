@@ -17,7 +17,7 @@
 
 #include "col/col.h"
 #include "col/granule/granule.h"
-#include "col/granule/cfilt/simd.h"
+#include "col/granule/cfilt/ffi.h"
 #include "col/like/simd.h"
 
 #define FX_ROWS			2048

@@ -2,8 +2,8 @@
 #define SIFT_TABLE_F2_SCAN_WINDOW_H
 
 #include "col/f2/cache.h"
-#include "core/f2/manifest/source.h"
-#include "table/f2/scan_int.h"
+#include "core/f2/manifest/ffi.h"
+#include "table/f2/ffi.h"
 
 typedef struct ScanPartRef
 {
@@ -75,8 +75,5 @@ StaticAssertDecl(offsetof(SiftTblF2Parallel, lock) == 24, "parallel scan lock of
 
 StaticAssertDecl(sizeof(SiftTblF2Parallel) <= 256 * 1024, "parallel scan scheduling exceeds 256 KiB");
 StaticAssertDecl(sizeof(UnitCursor) + sizeof(ScanWindow) + 2 * BLCKSZ <= 64 * 1024, "scan scheduling exceeds 64 KiB");
-
-extern void sift_scan_freeze_parts(SiftTblF2Parallel *par, const SiftPlanSnapshot *view, Size end);
-extern bool sift_scan_next_partition(Relation rel, ScanRoot root, UnitCursor *c, SiftScanWork *work);
 
 #endif

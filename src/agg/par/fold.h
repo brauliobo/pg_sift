@@ -2,8 +2,7 @@
 #define SIFT_AGG_PAR_FOLD_H
 
 #include "agg/distinct/cache.h"
-#include "agg/par/dist.h"
-#include "agg/par/pg.h"
+#include "agg/par/ffi.h"
 
 typedef struct ParEnv
 {
@@ -32,7 +31,7 @@ typedef struct ParEnv
 	void		(*relief) (void *arg);	/* what the scan runs after a batch: the participant hands over what it holds over its share */
 	SiftAggRecPut dist_put;
 	void	   *relief_arg;
-	bool		lean;			/* the COUNT(DISTINCT) aggregates are those of agg/par/dist.h */
+	bool		lean;			/* the COUNT(DISTINCT) aggregates are those of agg/par/ffi.h */
 	bool		has_tail;		/* a record of a group may have bytes after its accumulators (tail_build) */
 } ParEnv;
 
@@ -46,8 +45,8 @@ typedef struct ParLocal
 	SiftDistCache *seen;
 	uint8	   *rec;
 	Size		rec_cap;
-	SiftAggParDistOut *dist_out;	/* a participant that scans: its COUNT(DISTINCT) rows (agg/par/dist.h) */
-	SiftAggParDist *dist;		/* the owner of a partition: the values of its COUNT(DISTINCT) aggregates (agg/par/dist.h) */
+	SiftAggParDistOut *dist_out;	/* a participant that scans: its COUNT(DISTINCT) rows (agg/par/ffi.h) */
+	SiftAggParDist *dist;		/* the owner of a partition: the values of its COUNT(DISTINCT) aggregates (agg/par/ffi.h) */
 	SiftHugeBytes keys;
 	SiftHugeBytes tail;			/* the bytes after the accumulators of the record in hand */
 } ParLocal;

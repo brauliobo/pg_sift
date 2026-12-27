@@ -14,11 +14,10 @@
 
 #include "agg/kern/kern.h"
 #include "agg/group/compact.h"
-#include "agg/group/fast.h"
+#include "agg/group/ffi.h"
 #include "core/par/arena.h"
 
 #define CMP_MAX_WORDS	32
-#define CMP_NO_ID		UINT32_MAX
 
 /* The strings a text key has had, each once, numbered in the order they came: a group's key holds the number */
 typedef struct IStr

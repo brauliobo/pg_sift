@@ -1,6 +1,6 @@
 //! Spill `BufFile` abstraction and 8-byte aligned group record wire codec.
 //!
-//! Mirrors `src/agg/ht/rec.h` and `src/agg/ht/rec.c`.
+//! Mirrors `src/agg/ht/ffi.h` and `src/agg/ht/rec.c`.
 
 use sift_abi::bytes::u32_at;
 use sift_abi::bytes::u64_at;

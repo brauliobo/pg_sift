@@ -7,12 +7,6 @@
 
 #include "col/f1/preagg/preagg.h"
 
-#define SIFT_CRUN_HDR		16
-#define SIFT_CRUN_ORD		1		/* the ordinals, ascending by (key, ordinal) */
-#define SIFT_CRUN_IDENT		2		/* the keys already ascend with the ordinals and no row is NULL or overflowed: no entries */
-#define SIFT_CRUN_HEAD_MAX	32		/* the most entries of a run head at each end (column format minor 18) */
-#define SIFT_CRUN_HEAD_ROWS	128		/* a unit gets a head of n / 128 entries at each end, at most SIFT_CRUN_HEAD_MAX: the head stays under 0.25% of a column of the unit */
-
 typedef struct SiftCRun
 {
 	uint8		kind;

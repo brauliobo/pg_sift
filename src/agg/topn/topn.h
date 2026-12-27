@@ -81,7 +81,5 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_topn_plan_methods;
 extern void sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 
 extern int64 sift_agg_topn_bound(const Node *limit, const Node *offset);
-/* offset + limit as the planner costs them when a parameter gives them: its value is not known, a typical page of results is */
-#define SIFT_AGG_PARAM_ROWS	100
 
 #endif							/* SIFT_AGG_TOPN_TOPN_H */

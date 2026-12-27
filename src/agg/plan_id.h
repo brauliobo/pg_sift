@@ -25,12 +25,4 @@ extern bool sift_has_agg_spec(const CustomScan *cs);
 #define SIFT_AGG_ARM_SINGLE		"single"
 #define SIFT_AGG_ARM_TWO_LEVEL	"two_level"
 
-typedef enum SiftAggPlanArm
-{
-	SIFT_AGG_PLAN_ARM_NONE = 0,
-	SIFT_AGG_PLAN_ARM_SINGLE,
-	SIFT_AGG_PLAN_ARM_TOPN,
-	SIFT_AGG_PLAN_ARM_TWO_LEVEL,
-} SiftAggPlanArm;
-
 #endif

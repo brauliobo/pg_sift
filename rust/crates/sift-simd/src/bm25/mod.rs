@@ -24,7 +24,7 @@ pub use x86::{
     utf8_len_avx512,
 };
 
-/// 128-doc Block-Max WAND header mirroring `SiftBmw128` in `src/bm25/posting/int.h`.
+/// 128-doc Block-Max WAND header for `SiftBmw128`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct Bmw128 {

@@ -1,4 +1,4 @@
-//! Direct C-ABI entrypoints for `src/agg/gpu.h` (`sift_agg_gpu_*`).
+//! Direct C-ABI entrypoints for `src/agg/ffi.h` (`sift_agg_gpu_*`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -354,7 +354,7 @@ unsafe fn agg_gpu_agg_inner(
     Ok(groups)
 }
 
-/// Direct C-ABI export of `sift_agg_gpu_agg` (`src/agg/gpu.h`).
+/// Direct C-ABI export of `sift_agg_gpu_agg` (`src/agg/ffi.h`).
 ///
 /// # Safety
 /// All PostgreSQL pointers must be valid.
@@ -388,7 +388,7 @@ pub unsafe fn sift_agg_gpu_agg(
     out
 }
 
-/// Direct C-ABI export of `sift_agg_gpu_topn_forced` (`src/agg/gpu.h`).
+/// Direct C-ABI export of `sift_agg_gpu_topn_forced` (`src/agg/ffi.h`).
 ///
 /// # Safety
 /// `spec` must be a valid `SiftAggTopNSpec *`.
@@ -513,7 +513,7 @@ unsafe fn agg_gpu_topn_inner(
     Ok(true)
 }
 
-/// Direct C-ABI export of `sift_agg_gpu_topn` (`src/agg/gpu.h`).
+/// Direct C-ABI export of `sift_agg_gpu_topn` (`src/agg/ffi.h`).
 ///
 /// # Safety
 /// All PostgreSQL pointers must be valid.
@@ -558,7 +558,7 @@ unsafe extern "C" fn gpu_explain_emit_cb(
     unsafe { explain_text(a, label, val, err) }
 }
 
-/// Direct C-ABI export of `sift_agg_gpu_explain` (`src/agg/gpu.h`).
+/// Direct C-ABI export of `sift_agg_gpu_explain` (`src/agg/ffi.h`).
 ///
 /// # Safety
 /// `gpu` and `es` must be valid.
@@ -604,7 +604,7 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(gpu: *const CSiftAggGpu, es: *mut 
     }
 }
 
-/// Direct C-ABI export of `sift_agg_gpu_end` (`src/agg/gpu.h`).
+/// Direct C-ABI export of `sift_agg_gpu_end` (`src/agg/ffi.h`).
 ///
 /// # Safety
 /// `gpu` must be valid.

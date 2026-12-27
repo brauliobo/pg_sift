@@ -57,7 +57,7 @@ unsafe extern "C" {
     static sift_gpu_min_rows: c_int;
 }
 
-/// C-ABI mirror of `SiftAggGpu` (`src/agg/gpu.h`).
+/// C-ABI mirror of `SiftAggGpu` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggGpu {

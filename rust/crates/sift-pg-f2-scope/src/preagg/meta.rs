@@ -45,7 +45,7 @@ use super::soa_read::host_alloc_copy;
 const SIFT_PAG_CUBE_META_VER1_SIZE: usize = 56;
 use crate::f2::consts::{SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY};
 use crate::f2::preagg::common::SIFT_PDIM_MONTH;
-/// C-ABI mirror of `SiftPreaggCellCountsHdr` in `src/col/f2/preagg/cell_counts.h` (16 bytes).
+/// C-ABI mirror of `SiftPreaggCellCountsHdr` in `src/col/f2/preagg/ffi.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggCellCountsHdr {
@@ -58,7 +58,7 @@ pub struct SiftPreaggCellCountsHdr {
 
 const _: () = assert!(size_of::<SiftPreaggCellCountsHdr>() == 16);
 
-/// C-ABI mirror of `SiftPreaggGranCount` in `src/col/f2/preagg/cell_counts.h` (8 bytes).
+/// C-ABI mirror of `SiftPreaggGranCount` in `src/col/f2/preagg/ffi.h` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggGranCount {

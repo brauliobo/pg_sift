@@ -1,6 +1,6 @@
 //! Per-part dictionary code deduplication bitset (`DictSeen`).
 //!
-//! Mirrors `src/agg/dictseen.h` and `src/agg/dictseen.c`:
+//! Mirrors `src/agg/ffi.h` and `src/agg/dictseen.c`:
 //! - Marks seen dictionary codes in a compact per-part bitset without expanding strings per row.
 //! - When switching parts (new `gen`), folds set code bits into a cross-part string hash table
 //!   backed by a byte arena.

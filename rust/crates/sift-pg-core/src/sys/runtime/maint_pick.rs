@@ -25,7 +25,7 @@ const CLAIM_INDEX_MASK: u32 = CLAIM_HEAVY - 1;
 const PICK_FRONTIER_CAP: usize = 512;
 const DEFER_DBS_MAX: usize = 64;
 
-/// Exact 352-byte mirror of `SiftMaintDeferDbs` in `src/core/maint/sched_pick.h`.
+/// Exact 352-byte mirror of `SiftMaintDeferDbs` in `src/core/maint/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDeferDbs {
@@ -60,7 +60,7 @@ impl CDeferDbs {
     }
 }
 
-/// Exact 4112-byte mirror of `SiftMaintAdmission` in `src/core/maint/sched_pick.h`.
+/// Exact 4112-byte mirror of `SiftMaintAdmission` in `src/core/maint/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAdmission {

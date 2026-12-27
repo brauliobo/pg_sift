@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/fast.h`, replacing `src/agg/group/fast.c` (429 LOC).
+//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/fast.c` (429 LOC).
 //!
 //! Covers fixed-width inline key packing (`sift_pack_*`), batched byte keys
 //! (`sift_wide_batch_*`), composite dictionary-code caching (`sift_wide_dict_upsert`),
@@ -40,7 +40,7 @@ pub struct CSiftInlineKey16 {
     pub u64s: [u64; 2],
 }
 
-/// C-ABI mirror of `SiftWideBatch` (`src/agg/group/fast.h`, size 64).
+/// C-ABI mirror of `SiftWideBatch` (`src/agg/group/ffi.h`, size 64).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWideBatch {

@@ -1,7 +1,7 @@
 #include "postgres.h"
 #include "fast.h"
 #include "col/f2/cache.h"
-#include "col/f2/cache_int.h"
+#include "col/f2/ffi.h"
 
 extern void sift_f2rs_build_part_id_table(const uint64 *part_ids, int32 n, uint32 *ht, uint32 ht_len);
 extern void sift_f2rs_match_reused_partlists(const uint64 *src_pids, const uint64 *src_gens, int32 src_n, const uint32 *src_ht, uint32 src_ht_len,

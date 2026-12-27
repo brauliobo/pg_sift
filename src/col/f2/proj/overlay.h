@@ -28,16 +28,6 @@ typedef struct SiftProjVisIn
 
 extern SiftProjHostVis sift_proj_vis_class(const SiftProjVisIn *in);
 
-/* The dead rows of a part are few enough for an overlay to meet */
-static inline bool
-sift_proj_sort_sparse(const SiftPartDesc *b, uint32 baseline)
-{
-	const uint64 added = b->ndead - baseline;
-
-	return b->ndead >= baseline && added <= SIFT_PROJ_SORT_DV_OVERLAY_MAX &&
-		added * SIFT_PROJ_OVERLAY_DEAD_DENOM <= b->nrows;
-}
-
 /* SORT: the address is out of the answer (dead in the vector, or pending), tested on a hash and no page */
 static inline bool
 sift_proj_sort_row_dead(const SiftPendDelIndex *dv_dead, const SiftPendDelIndex *pend, uint64 tid)

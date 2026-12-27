@@ -158,7 +158,7 @@ pub struct CSiftTblKeyRuns {
     pub run: *mut [u64; 2],
 }
 
-/// C-ABI `SiftTblLayout` (`src/table/f1/seg_int.h`).
+/// C-ABI `SiftTblLayout`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblLayout {
@@ -172,7 +172,7 @@ pub struct CSiftTblLayout {
     pub first: *mut c_int,
 }
 
-/// C-ABI `SealWriter` (`src/table/f1/seg_int.h`).
+/// C-ABI `SealWriter`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSealWriter {

@@ -70,11 +70,6 @@ extern bool sift_agg_stmt_walk(const PlannedStmt *stmt,
 							   SiftPlanWalkAction (*visit) (const Plan *, bool in_nestloop_inner, void *),
 							   void *arg);
 extern bool sift_agg_stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *, const void *), const void *arg);
-extern bool sift_agg_window_isolates_key(Query *q, Index ref, Node *key_ungrouped);
-
-/* Shared simple-SELECT arm shape check (strictest guard set: !hasModifyingCTE, !hasRowSecurity) */
-extern bool sift_agg_query_is_simple_arm(const Query *q, bool expect_aggs,
-										 bool allow_sublinks);
 
 typedef bool (*SiftUnionArmCheckFn) (const RangeTblEntry *rte, const Query *sub, void *arg);
 
@@ -88,8 +83,6 @@ extern bool sift_agg_collect_union_arms(const Query *setop_query,
 										void *arg,
 										List **refs_out);
 
-/* Shared pg_catalog.count normal Aggref check */
-extern bool sift_agg_is_pg_count_agg(const Aggref *a);
 extern bool sift_agg_collect_queries_walker(Node *n, List **out);
 
 #define SIFT_U64_PTR(p) ((uint64) (uintptr_t) (p))

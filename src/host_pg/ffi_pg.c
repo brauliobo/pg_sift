@@ -15,7 +15,7 @@
 
 #include "bm25/analyze/analyze.h"
 #include "col/codec/codec.h"
-#include "col/compress.h"
+#include "col/ffi.h"
 #include "core/f1/store/store.h"
 #include "core/f2/io_stream.h"
 #include "core/limits.h"

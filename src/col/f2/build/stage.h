@@ -17,7 +17,6 @@
 #include "col/f2/f2.h"
 
 #define SIFT_STAGE_CHUNK_ROWS			8192
-#define SIFT_STAGE_CHUNK_TARGET_RAW		(256 * 1024)
 #define SIFT_STAGE_CURSOR_READAHEAD		(256 * 1024)
 #define SIFT_STAGE_FANIN_CAP			64
 #define SIFT_STAGE_DIRECT_BUCKETS		64
@@ -101,10 +100,6 @@ extern void sift_f2_build_unique_stats_error(const SiftF2StageStats *stage);
 #endif
 #define SIFT_STAGE_COUNT(field) SIFT_STAGE_ADD(field, 1)
 
-/* Encode rows [lo, hi) of a SiftRowBuf (or indirectly via perm[lo..hi)) plus sorted dels into out; returns the bytes its chunks decode to */
-extern Size sift_f2_stage_append_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi,
-											const SiftF2StageDel *dels, int ndels, StringInfo out);
-
 /* Serial and parallel lifecycle. */
 extern SiftF2Stage *sift_f2_stage_begin(Relation index, const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
 										Size budget, bool parallel, bool direct_spill, Size est_stage_bytes,
@@ -116,8 +111,6 @@ extern SiftF2Stage *sift_f2_stage_begin(Relation index, const SiftF2Rel *f, cons
 #endif
 );
 extern void sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *ended, int nended);
-extern void sift_f2_stage_scan_done(SiftF2Stage *st);
-extern bool sift_f2_stage_check_unique(SiftF2Stage *st, SiftF2Build *bs, pg_atomic_uint32 *next);
 
 /* Record finished partition part descriptor + pending deletes (batched at leader commit). */
 /*
@@ -125,12 +118,9 @@ extern bool sift_f2_stage_check_unique(SiftF2Stage *st, SiftF2Build *bs, pg_atom
  * the parts), attached by a worker, ended by each participant, the leader finishing them under the flags of the build (scopes_fused: the ones it published)
  */
 struct SiftF2ScopeFuse;
-extern struct SiftF2ScopeFuse *sift_f2_build_fuse_decide(SiftF2Build *bs, const SiftBuildSharedCodecs *sc, int nparticipants);
-/* The summaries and the stage dropped unfinished; unwind: in a PG_CATCH after sift_error_take (core/tempfile.h), their files closed quietly */
+/* The summaries and the stage dropped unfinished; unwind: in a PG_CATCH after sift_error_take (core/ffi.h), their files closed quietly */
 extern void sift_f2_build_drop(SiftF2Build *bs, bool unwind);
 extern void sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,
 									   const SiftPendDelRec *ended, int nended);
-extern bool sift_f2_build_commit_ranged(SiftF2Build *bs);
-extern void sift_f2_build_abort_ranged(SiftF2Build *bs);
 
 #endif							/* SIFT_F2_BUILD_STAGE_H */

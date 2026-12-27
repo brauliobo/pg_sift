@@ -10,12 +10,6 @@
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
 
-#define SIFT_P1_GLOBAL_DICT_CAP	8192
-#define SIFT_P1_GLOBAL_BYTES_CAP (256 * 1024)
-#define SIFT_P1_STR_SAMPLES		2048
-#define SIFT_P1_STR_SAMPLE_BYTES (32 * 1024)
-#define SIFT_P1_F8_SAMPLES		4096
-#define SIFT_P1_PREAGG_SAMPLES	16384
 #define SIFT_P1_INT_CARD_CAP	32
 
 typedef struct SiftP1ColSummary

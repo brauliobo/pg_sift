@@ -19,8 +19,8 @@
 #include "utils/datum.h"
 #include "utils/formatting.h"
 #include "utils/syscache.h"
-#include "agg/int_bounds.h"
-#include "agg/qual/qual.h"
+#include "agg/ffi.h"
+#include "agg/qual/ffi.h"
 #include "agg/safety.h"
 #include "agg/stats.h"
 #include "agg/unnest/cells_int.h"
@@ -35,13 +35,11 @@
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/store/schema.h"
 #include "core/catalog.h"
-#include "core/collation.h"
-#include "core/inspect.h"
-#include "core/opclass.h"
+#include "core/ffi.h"
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 extern void sift_store_deconstruct_array(ArrayType *arr, Oid elemtype, Datum **el, bool **nl, int *n);
 extern void sift_exec_late_stats_read_all(bool reset, int64 *out);
-extern bool sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out);
+extern int sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out);
 extern bool sift_text_bytes_equal(Oid collid);
 typedef struct F2AggLeafArgs
 {

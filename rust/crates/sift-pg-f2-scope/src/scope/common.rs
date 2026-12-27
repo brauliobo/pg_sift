@@ -21,7 +21,7 @@ use crate::shared::SiftScopeShapeC;
 pub type Datum = usize;
 pub type Oid = u32;
 
-/// C-ABI mirror of `ScopeAggAcc` (`src/col/f2/agg/scope/acc.h`).
+/// C-ABI layout of `ScopeAggAcc`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ScopeAggAccC {

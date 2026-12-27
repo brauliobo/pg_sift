@@ -49,16 +49,6 @@ typedef struct Hear
 	bool		frozen;
 } Hear;
 
-/*
- * What the triggers of an index lack or have too much of for the tables that must be heard: a trigger to make (a table that has none for an event), one that ENABLE TRIGGER left enabled for the origin
- * only, one on a table that is not heard any more (it was detached, or no longer inherits), and whether one is not ours to change (disabled by the user, or two for one table and event).
- */
-typedef struct HearWant
-{
-	Oid			relid;
-	int			events;
-} HearWant;
-
 typedef struct HearPlan
 {
 	List	   *make;

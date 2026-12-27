@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 
-#include "agg/par/rows.h"
+#include "agg/par/ffi.h"
 #include "core/hash.h"
 #include "core/par/pool.h"
 #include "host.h"

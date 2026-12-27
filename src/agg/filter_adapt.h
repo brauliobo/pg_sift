@@ -17,19 +17,6 @@
 
 #include "core/host.h"
 
-typedef enum SiftCostClass
-{
-	SIFT_CC_CONST,				/* key present, all null, constant */
-	SIFT_CC_BOOL_BITS,
-	SIFT_CC_RLE,
-	SIFT_CC_DICT_BITSET,		/* a dictionary code tested in a set of the codes that pass; a frame of reference of bits */
-	SIFT_CC_DELTA,
-	SIFT_CC_NUM64,				/* a decimal float and a number held as 64 bits */
-	SIFT_CC_FSST,
-	SIFT_CC_DIM_SEMI,
-	SIFT_CC_STR_BLOCK			/* a string tested by its bytes, a regular expression */
-} SiftCostClass;
-
 typedef struct SiftConjunctInit
 {
 	int			col;			/* the column it reads: conjuncts of one column share the read */

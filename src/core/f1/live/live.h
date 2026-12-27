@@ -67,25 +67,6 @@ extern void sift_live_bits(const SiftLive *l, uint64 rank, uint32 n, uint64 *out
  */
 extern void sift_live_clear(const SiftLive *l, uint32 sbidx, const uint64 *dead, int nd);
 
-/* A unit of a segment: its rows are the liveness bits rank_base .. rank_base + nrows - 1, and the dirty bit sbidx says that one of them may be clear */
-typedef struct SiftLiveUnit
-{
-	uint32		sbidx;
-	uint32		nrows;
-	uint64		rank_base;
-} SiftLiveUnit;
-
-/* What a LIVE run holds against what sift_live_clear keeps true of it (sift_live_audit) */
-typedef struct SiftLiveAudit
-{
-	uint32		pages_damaged;	/* pages whose type, flags, reserved or generation are not those of a LIVE page of the segment */
-	BlockNumber first_damaged;
-	uint32		units_lost;		/* units with a cleared liveness bit and no dirty bit: scans read their rows as live */
-	uint64		cleared;		/* the cleared liveness bits */
-	uint64		ndead_header;	/* the dead rows the header counts */
-	uint32		pages_written;	/* sift_live_repair: the pages it wrote */
-} SiftLiveAudit;
-
 /*
  * Writes the LIVE run of a new segment of format 2, all docs live and no SB dirty: reg[nsb + 1] are the region starts and the end
  * (reg[nsb] bytes long), rows the spool holding the regions (closed after), nslots the terms with a slot (their counters are zero)

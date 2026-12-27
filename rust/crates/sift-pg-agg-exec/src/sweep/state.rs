@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/sweep.h`, replacing `src/agg/sweep.c` (544 LOC)
+//! Live C-ABI exports for `src/agg/ffi.h`, replacing `src/agg/sweep.c` (544 LOC)
 //! and `src/agg/sweep_dist.c` (123 LOC).
 //!
 //! Covers zone-ordered unit planning, overlap peak estimation, binary band search,
@@ -31,7 +31,7 @@ const SIFT_PACK_MAX_BYTES: u32 = 12;
 use crate::consts::SIFT_PACK_MAX_KEYS;
 pub use crate::shared::plan_consts::SDB_OK;
 
-/// C-ABI mirror of `SiftAggSweepLead` (`src/agg/sweep.h`, size 40).
+/// C-ABI mirror of `SiftAggSweepLead` (`src/agg/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggSweepLead {

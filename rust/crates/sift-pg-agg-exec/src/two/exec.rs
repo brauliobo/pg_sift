@@ -36,7 +36,7 @@ const TWOL_KEYS: c_int = 0;
 const TWOL_CELLS: c_int = 1;
 const TWOL_AGGS: c_int = 2;
 
-/// Direct C-ABI export of `sift_agg_two_input_states` (`src/agg/two/two.h`).
+/// Direct C-ABI export of `sift_agg_two_input_states` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `node` must be a valid `TwoState *`.

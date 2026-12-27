@@ -60,7 +60,7 @@ pub struct CPreaggMergePart {
 /// Callback type `SiftPreaggMergeRead`.
 pub type CPreaggMergeRead = unsafe extern "C" fn(*const c_void, c_int) -> CPreaggMergePart;
 
-/// C-ABI mirror of `SiftPreaggPriorImageRemap` (`src/col/f2/preagg/image.h`, 32 bytes).
+/// C-ABI layout of `SiftPreaggPriorImageRemap` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPriorImageRemap {

@@ -14,7 +14,7 @@ pub fn f8_exact_int(v: f64) -> bool {
     v > -F8_EXACT_INT && v < F8_EXACT_INT && v == (v as i64) as f64
 }
 
-/// Parsed decimal literal (`SiftShredDec` in `src/col/shred/int.h`).
+/// Parsed decimal literal (`SiftShredDec` in `src/col/shred/ffi.h`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ShredDec<'a> {
     pub neg: bool,

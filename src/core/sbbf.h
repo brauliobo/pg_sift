@@ -22,8 +22,6 @@
 #include "core/host.h"
 
 #define SIFT_SBBF_BLOCK_BYTES	32
-#define SIFT_SBBF_BPK			10		/* bits for each distinct key: a false positive rate of about 1.2% */
-#define SIFT_SBBF_BPK_LEAN		8		/* the form for a filter that does not fit its budget at SIFT_SBBF_BPK: a fifth smaller, a false positive rate of about 2.4% */
 
 typedef struct __attribute__((aligned(32))) SiftSbbfBlock
 {
@@ -49,24 +47,6 @@ typedef struct SiftSbbfOps
 extern const SiftSbbfOps sift_sbbf_ops_scalar;
 extern const SiftSbbfOps *sift_sbbf_ops_for(SiftSimdLevel level);
 
-/* The block of a hash */
-static inline uint32
-sift_sbbf_block_of(uint64 hash, uint32 nblocks)
-{
-	return (uint32) (((uint64) (uint32) (hash >> 32) * nblocks) >> 32);
-}
-
-/* The bit of the word j of a hash, as a mask of the word */
-static inline uint32
-sift_sbbf_bit(uint64 hash, int j)
-{
-	return UINT32_C(1) << (((uint32) hash * SIFT_SBBF_SALT[j]) >> 27);
-}
-
-/* The 64 bit hash of a key: the integers and the bytes (what the skipping indexes of the column format store) */
-extern uint64 sift_sbbf_hash_i64(int64 v);
-extern uint64 sift_sbbf_hash_bytes(const void *p, uint32 len);
-
 /* The scalar insert and probe of one hash, the specification of every level */
 extern void sift_sbbf_insert_scalar(void *blocks, uint32 nblocks, uint64 hash);
 extern bool sift_sbbf_probe_scalar(const void *blocks, uint32 nblocks, uint64 hash);
@@ -88,8 +68,6 @@ extern uint16 sift_sbbf_probe_batch_at(const SiftSbbfOps *ops, const void *block
 extern bool sift_sbbf_probe_any(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n);
 extern bool sift_sbbf_probe_all(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n);
 
-/* The blocks that hold ndistinct keys at bits_per_key bits each, at least one */
-extern uint32 sift_sbbf_nblocks(uint32 ndistinct, uint32 bits_per_key);
 extern uint32 sift_sbbf_blocks_for(uint64 n_keys, uint32 bits_per_key);
 /* The expected false positive rate of a filter of nblocks blocks after n_keys distinct keys, in [0, 1] */
 extern double sift_sbbf_fpr(uint64 n_keys, uint32 nblocks);

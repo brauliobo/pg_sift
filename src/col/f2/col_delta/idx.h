@@ -1,5 +1,5 @@
 /*
- * col/f2/col_delta/idx.h - the column delta chain (SIFT_PT_COL_DELTA, table/f2/col_delta/col_delta.h) of a sift_col index: an UPDATE that does not change what the index holds
+ * col/f2/col_delta/idx.h - the column delta chain (SIFT_PT_COL_DELTA, table/f2/col_delta/ffi.h) of a sift_col index: an UPDATE that does not change what the index holds
  * of a row, or changes a few leaves of it, appends a record that names the row by its place in its part (part, granule, row) and holds its new heap address (SIFT_CD_ATT_TID_REMAP, a
  * column of its own: attribute 0) and the new cells of the leaves that changed (attribute = leaf + 1), instead of ending the row's entry and writing a new one. A UNIQUE index rejects
  * column deltas when any key leaf changes (so the new key is checked as a new entry), while admitting TID-only and INCLUDE-only updates.
@@ -23,7 +23,7 @@
 #include "col/f2/vacuum/vm.h"
 #include "col/granule/granule.h"
 #include "core/xid_cache.h"
-#include "table/f2/col_delta/col_delta.h"
+#include "table/f2/col_delta/ffi.h"
 
 /* Decode one cell from a whole-leaf replacement payload; returns false on truncated/corrupt input. */
 typedef void (*SiftCdGroupCellFn) (uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx);
@@ -69,8 +69,6 @@ typedef struct SiftCdRemapMap
 	SiftCdSummary *grans;
 } SiftCdRemapMap;
 
-#define SIFT_CD_REMAP_HASH_MIN	16
-
 /* The live published row of an index that still holds tid (skipping rows whose address already moved in a column delta chain) */
 
 #ifndef SIFT_S49_STANDALONE
@@ -87,12 +85,6 @@ typedef struct SiftCdiMapSlot
 	SiftColDeltaPartMap *map;
 	MemoryContext cx;
 } SiftCdiMapSlot;
-
-/*
- * The exceptions of the part (exc, *nexc of them) as the scan of the snapshot must read them: with an exception for every granule whose leaf a predicate reads and a patch of the chain changes.
- * Called for each part a scan reads, before its predicates are judged on its zones, dictionaries and chunks.
- */
-extern const SiftColPred *sift_cdi_point_pred(Relation rel, const struct F2Scan *s);
 
 /* The patches the snapshot sees of granule g laid over its decoded views and addresses; true when an address changed, so that the granule's range of addresses does not tell it holds no pending delete */
 extern bool sift_cdi_map_patch(const SiftColDeltaPartMap *map, const struct SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx);

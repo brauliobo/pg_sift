@@ -26,13 +26,7 @@
 
 #define SIFT_CSTAT_HAS_RANGE		(UINT16_C(1) << 0)
 #define SIFT_CSTAT_HAS_NDV			(UINT16_C(1) << 1)
-#define SIFT_CSTAT_HAS_KEY_PRESENT	(UINT16_C(1) << 2)
 #define SIFT_CSTAT_HAS_HIST			(UINT16_C(1) << 3)
-#define SIFT_CSTAT_HAS_MCV			(UINT16_C(1) << 4)
-#define SIFT_CSTAT_SAMPLED			(UINT16_C(1) << 6)
-#define SIFT_CSTAT_KEY_LEAF			(UINT16_C(1) << 8)	/* null_rows and the zones' nnull count the documents without the key (a shredded leaf), not only the NULL ones */
-#define SIFT_CSTAT_HAS_MSTATS		(UINT16_C(1) << 9)	/* NDV/MCVs/hist came from Format 2.4 SEC_MERGEABLE_STATS (higher confidence than legacy fallback) */
-#define SIFT_CSTAT_HIST_REST		(UINT16_C(1) << 10)	/* the histogram describes the non-NULL rows the common values do not count (else every non-NULL row) */
 
 /* A common value: the value of an integer leaf, the hash of a string one */
 typedef struct SiftCardMcv
@@ -68,9 +62,6 @@ typedef struct SiftColCardStats
 	int64		hist_bounds[SIFT_CARD_HIST_BUCKETS + 1];
 	SiftCardMcv mcvs[SIFT_CARD_MCV_MAX];
 } SiftColCardStats;
-
-#define SIFT_CZONE_KEY_NONE			1	/* no document of the granule holds the key */
-#define SIFT_CZONE_KEY_ALL			2	/* every document does */
 
 typedef struct SiftCardZone
 {
@@ -226,8 +217,5 @@ typedef struct SiftCardEst
 } SiftCardEst;
 
 extern void sift_card_estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out);
-
-/* Deterministic 64-bit hash for string/byte MCV values (defined in col/f2/mstats.c) */
-extern uint64 sift_mstats_hash_bytes(const void *p, uint32 len);
 
 #endif							/* SIFT_AGG_COST_CARD_EST_H */

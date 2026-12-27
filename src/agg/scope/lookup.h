@@ -13,15 +13,6 @@
 #include "nodes/pg_list.h"
 
 #define SCOPE_LOOKUP_MAX_KEYS		8
-#define SIFT_SCOPE_LOOKUP_MAX_ROWS	16384
-
-typedef enum ScopeLookupKeyKind
-{
-	SCOPE_LKEY_DIM_INT = 0,
-	SCOPE_LKEY_DIM_DICT = 1,
-	SCOPE_LKEY_MAP_KEY = 2,
-	SCOPE_LKEY_MEMBER = 3
-} ScopeLookupKeyKind;
 
 typedef struct ScopeLookupKey
 {

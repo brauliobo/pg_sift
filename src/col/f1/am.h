@@ -61,31 +61,8 @@ sift_col_int_cut_leaf(const SiftColRel *r)
 	return def->parent < 0 && def->kind == SIFT_COLK_SCALAR && def->store == SIFT_COLS_INT ? r->f1->cut[0] : -1;
 }
 
-extern uint32 sift_colk_run_rows(Relation index, SiftColBatch *const *in, int n);
-/* the rows of a unit of a key that fills at least two such units and is sorted by a second leaf (below ~2,000 the per-unit bytes outgrow what a narrower zone saves) */
-#define SIFT_COLK_SECOND_ROWS	4096
-/* the rows below which a scope key shares its unit with the keys after it (col/f1/order/order.c): the most rows a read of one small key tests */
-#define SIFT_COLK_SCOPE_FLOOR	2048
 extern uint32 sift_colk_aim_rows(Relation index);
 extern uint64 sift_colk_heap_sbs(Relation index);
-/*
- * Called with NULL for the writer of the next output segment, and after each unit with the writer in hand: returns the writer to go on with (NULL: it was finished, the next unit asks for one).
- * open: the row after the unit has the value of the first key leaf the unit ends with, so a cut here splits a value between two segments
- */
-typedef SiftColSegWriter *(*SiftColCutFn) (void *arg, SiftColSegWriter *w, bool open);
-/*
- * A window of the key range of a merge: the rows of the inputs flagged in bounded that are below lo (when has_lo) or from hi on (when has_hi) of the first leaf of the
- * cut are left out, for another merge to write; the rows of the other inputs are all taken. unit_base: the number of its first unit.
- */
-typedef struct SiftColWindow
-{
-	bool		has_lo;
-	bool		has_hi;
-	SiftBound	lo;
-	SiftBound	hi;
-	const bool *bounded;
-	uint32		unit_base;
-} SiftColWindow;
 
 /* col/f1/widescan.c: the hooks of the column source for wide integers (two INT lanes): the pair test of a predicate, and the zone pruning of one */
 
@@ -97,8 +74,6 @@ extern void sift_col_merge_segments(Relation rel, const SiftColSchema *schema, c
 									const SiftSegEntry *in, int n, int format, SiftColFreezeFn freeze, void *freeze_arg);
 extern void sift_col_maint_after_seal(Relation index);
 extern bool sift_col_maint_make_room(Relation index);
-/* A maintenance step counts at half the price of what the reads owe for it (the weighted formula): a step is asked for when the reads owe half of its cost */
-#define MAINT_HALF		0.5
 /* The rows whose delete or update every snapshot sees as committed are cleared in the segments and the write buffer and their tombstones dropped, without waiting for a VACUUM (maintenance lock free) */
 /* Have the reads of the server paid for the fold of the marks, and the worker asked for when they have */
 extern void sift_col_reads_flush(Relation index);
@@ -117,9 +92,5 @@ extern void sift_col_merge_switch(Relation index, const SiftSegEntry *in, int n,
 /* A statement that touched an index writes the reads it noted and, once per naptime, asks for the promotion or the fold the reads and writes paid for (col/f1/maint/tick.c) */
 extern void sift_col_maint_tick(Oid indexoid, int64 dirty_rows);
 extern bool sift_col_promote_tick(Relation index);
-
-#ifdef SIFT_TESTING
-extern Size sift_cdict_cache_bytes(void);
-#endif
 
 #endif

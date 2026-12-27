@@ -8,18 +8,13 @@
 
 #include "nodes/execnodes.h"
 
-#include "agg/budget.h"
+#include "agg/ffi.h"
 #include "agg/engine.h"
 #include "agg/fuse/fuse.h"
-#include "agg/gpu.h"
-#include "agg/group/order.h"
+#include "agg/group/ffi.h"
 #include "agg/par/node.h"
-#include "agg/scan_src.h"
-#include "agg/star/run.h"
-#include "agg/sweep.h"
-#include "agg/topn/rows.h"
-#include "agg/topn/topk_run.h"
-#include "agg/topn/win_batch.h"
+#include "agg/star/ffi.h"
+#include "agg/topn/ffi.h"
 
 typedef struct SiftAggState
 {
@@ -50,8 +45,8 @@ typedef struct SiftAggState
 	bool		star_multipass;
 	bool		star_preopened;
 	SiftAggTopKRun *topk;
-	SiftAggOrder *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
-	SiftAggSweep *sweep;		/* the groups read in the order of the zones of the first order key, a band at a time (agg/sweep.h) */
+	SiftAggOrder *order;		/* the groups sorted for the pathkeys of the path (agg/group/ffi.h) */
+	SiftAggSweep *sweep;		/* the groups read in the order of the zones of the first order key, a band at a time (agg/ffi.h) */
 	SiftAggRows *rows;
 	SiftAggRowBatch *row_batch;
 	Datum	   *totals;			/* a row Top-N with aggregates of the whole set: their values, which every row it gives carries */

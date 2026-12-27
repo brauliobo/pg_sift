@@ -14,7 +14,7 @@
 #include "col/scope/scope.h"
 #include "col/f2/cube/meta.h"
 #include "col/f2/cube/overlay.h"
-#include "col/f2/scope/storage.h"
+#include "col/f2/scope/ffi.h"
 
 struct SiftScopeMembers;
 
@@ -36,14 +36,13 @@ struct SiftBuildSharedCodecs;
 struct FileSet;
 extern SiftF2ScopeFuse *sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_participants);
 extern bool sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const struct SiftBuildSharedCodecs *codecs, int nparticipants);
-extern Size sift_f2_scope_fuse_size(const SiftF2ScopeFuse *fz);
 extern void sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs, struct ParallelContext *pcxt);
 extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs, int who);
 extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
 extern void sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz);
 extern uint32 sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags);
 extern void sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz);
-/* sift_f2_scope_fuse_end in a PG_CATCH after sift_error_take (core/tempfile.h): the files are closed quietly */
+/* sift_f2_scope_fuse_end in a PG_CATCH after sift_error_take (core/ffi.h): the files are closed quietly */
 extern void sift_f2_scope_fuse_abort(SiftF2ScopeFuse *fz);
 
 /*
@@ -76,8 +75,6 @@ extern SiftExtent *sift_scope_part_blocks(Relation rel, const SiftPart *part, co
 
 /* The packed summary and the reader of its stored part */
 extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
-/* sift.check: every row the summary m of index leaves out is a deleted row of a part of base */
-extern void sift_f2s_absorbed_verify(Relation index, Relation base, const SiftScopeMeta *m);
 #ifdef SIFT_TESTING
 extern bool sift_test_absorb_live_row;
 #endif
@@ -125,13 +122,6 @@ extern int	sift_f2_scope_ring_of(const SiftF2Scope *sc, int col);
 extern bool sift_f2_scope_ring_eligible(Relation rel, int col);
 extern bool sift_f2_scope_excl_ok(Relation rel, int ord, int col);
 
-/* The query reads no dim and no distinct set: the day blocks serve its windows, as cubes of measures only (sift_scube_flatten_leaves) */
-static inline bool
-sift_f2_scope_flat_need(const SiftScopeQueryNeeds *q)
-{
-	return q->has_need && q->need.dim_mask == 0 && !q->distinct;
-}
-
 /* One value of a leaf of a row: what the leaf holds (INT: i, F4 and F8: f, STR: s and len), isnull, and the tag of a value it could not hold (a NULL cell with a tag is not NULL, the heap has the value) */
 typedef struct SiftF2ScopeCell
 {
@@ -151,25 +141,6 @@ typedef struct SiftF2ScopeAdded
 	uint32		g;
 	uint32		row;
 } SiftF2ScopeAdded;
-
-/* The refreshes this backend has made, by how: the whole summary again, the parts that changed, the keys whose pairs changed, both */
-typedef struct SiftF2ScopeRefreshes
-{
-	int			full;
-	int			parts;
-	int			dirty;
-	int			combined;		/* the parts that changed and the pairs of some keys in one pass */
-	int			prebuilt_flipped;	/* a prebuilt summary the validation pass found unchanged: its header stamped, every chunk copied */
-	int			prebuilt_patched;	/* a prebuilt summary patched by the validation pass of a concurrent build */
-	int			prebuilt_rebuilt;	/* a prebuilt summary the validation pass could not patch, built again */
-	int			par_built;		/* summaries built by the participants of a parallel build */
-	int			par_workers;	/* the workers of the last of them */
-	int			fused;			/* summaries an index build took from the parts it wrote, with no read of them, one a scope */
-	int			fused_declined;	/* summaries of an index build built after the parts: the decisions of the write did not hold */
-	int			fused_sources;	/* fused intermediate objects fed into sift_scope_merge for the last fused build */
-	int64		reread_granules;	/* granules a build of a summary read from parts written before it (none for the summaries written with the parts) */
-	int64		merge_peak_bytes;	/* peak memory allocated in the merge context of the last sift_scope_merge */
-} SiftF2ScopeRefreshes;
 
 /*
  * Test-only telemetry of the summaries this backend builds and refreshes (scope/stats_test.c): SIFT_SCOPE_BUILD_STATS is where a serial build or a refresh leaves its counters, which

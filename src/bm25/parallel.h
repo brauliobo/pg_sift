@@ -20,9 +20,6 @@
 #include "core/par/topk.h"
 #include "core/sift.h"
 
-/* Streaming hit exchange buffer size (per spilling participant, ~12 KB in DSA) */
-#define SIFT_PAR_STREAM_CHUNK	512
-
 /* A ranked hit as exchanged between participants */
 typedef struct SiftParHit
 {
@@ -39,11 +36,6 @@ typedef struct SiftParSlot
 	bool		ready;			/* streaming: chunk in hits is ready for the emitter */
 	bool		eof;			/* streaming: producer finished */
 } SiftParSlot;
-
-/* The state of the pushed down filter: nobody has claimed it, a participant builds it, it is published */
-#define SIFT_PAR_FILTER_NONE		0
-#define SIFT_PAR_FILTER_BUILDING	1
-#define SIFT_PAR_FILTER_READY		2
 
 /* What the participants write at every morsel and every theta is in a cache line of its own, apart from the fields they only read and from the mutex (the SQLite host has no PG_CACHE_LINE_SIZE) */
 #ifdef PG_CACHE_LINE_SIZE
@@ -118,9 +110,5 @@ extern bool sift_par_finish(SiftPar *par);
 
 /* The emitter: every published hit, palloc'd */
 extern SiftParHit *sift_par_collect(SiftPar *par, int64 *n);
-
-/* Streaming spilled hits between workers and emitter without reloading all ties into RAM/DSA */
-typedef int (*SiftParNextFn) (void *arg, SiftParHit *buf, int max);
-typedef bool (*SiftParEmitFn) (void *arg, const SiftParHit *hit);
 
 #endif							/* SIFT_PARALLEL_H */

@@ -20,12 +20,8 @@
 #include "table/dispatch.h"
 #include "table/wal.h"
 
-#define SIFT_TBL_META_FLAG		0x00020000	/* SiftMetaPageData.flags: this relation is a sift_table */
-#define SIFT_TBL_WBUF_MAGIC	0x444C5441	/* "DLTA" */
 #define SIFT_TBL_MAX_OFF		MaxHeapTuplesPerPage
 #define SIFT_TBL_MAX_WBUF_PAGES 1024
-#define SIFT_TBL_VBLOCKS_SB		SIFT_SB_PAGES
-#define SIFT_TBL_ROW_MAX_INLINE	(BLCKSZ / 2)	/* a row above this goes to overflow pages */
 
 /* Write buffer header page: SiftWbufHeaderData (lane 0 is the page chain) then this */
 typedef struct SiftTblWbufHdr
@@ -54,10 +50,6 @@ typedef struct SiftTblPageHdr
 	uint16		slot[SIFT_TBL_MAX_OFF];
 } SiftTblPageHdr;
 
-#define SIFT_TBL_PAGE_SEALED	0x0001	/* = SIFT_WBUFPAGE_SEALED: set on every page when the segment is sealed (sift_lane_flag_sealed_pages) */
-#define SIFT_TBL_PAGE_OVFDATA	0x0100	/* continuation bytes of an overflow row, no slots */
-#define SIFT_TBL_PAGE_TAIL		0x0200	/* an OVFDATA page the write buffer's page table does not list (no vblock): the bytes of a row too wide for the table of its buffer */
-
 #define TBL_PAGE(page)	((SiftTblPageHdr *) SiftPageGetData(page))
 #define TBL_PAGE_INIT	MAXALIGN(sizeof(SiftTblPageHdr))
 
@@ -72,10 +64,6 @@ typedef struct SiftTblRec
 	uint32		aux;			/* OVF: first overflow block */
 	uint32		token;			/* SPEC: the speculative insertion token */
 } SiftTblRec;
-
-#define SIFT_TBL_REC_DEAD		0x0001	/* removed (killed speculative insertion, or VACUUM) */
-#define SIFT_TBL_REC_SPEC		0x0002	/* speculative insertion in progress: token is set */
-#define SIFT_TBL_REC_OVF		0x0004	/* the row continues in overflow pages */
 
 StaticAssertDecl(sizeof(SiftTblPageHdr) + 16 < BLCKSZ / 4, "page header leaves room for rows");
 StaticAssertDecl(TBL_WBUF_HDR_USED <= SIFT_PAGE_PAYLOAD, "write buffer header fits a page");
@@ -123,63 +111,11 @@ typedef struct SiftTblRel
 	struct SiftTblOpts *opts;	/* the options set on this table (sift.table_set_option), read with the cache entry */
 } SiftTblRel;
 
-/*
- * What a scan judges the pages of its directory with: its own copies, taken when it opened, so that another scan of the backend that refreshes the cache entry
- * (SiftTblRel) or an invalidation that replaces it changes nothing under it. st gives the tombstone log, which only grows while a scan may read it
- * (SiftTombLog.keep).
- */
-typedef struct SiftTblScanState
-{
-	SiftTblRel *st;
-	SiftTblSeg *wbuf;			/* [nwbuf] the write buffers of the scan's directory */
-	int			nwbuf;
-	struct SiftTblVers *vers;	/* the groups with unfrozen rows of the same directory */
-	Snapshot	snapshot;
-} SiftTblScanState;
-
 /* Re-reads the directory unless its version is the cached one (_full: always); write buffer page tables are extended lazily by sift_tbl_wbuf_page */
 extern void sift_tbl_refresh(Relation rel, SiftTblRel *st);
 extern void sift_tbl_refresh_full(Relation rel, SiftTblRel *st);
 /* Lays the relation out when it is empty (idempotent, any backend); a writer calls it before its first access */
 extern uint64 sift_tbl_nvblocks(Relation rel);
-
-/* A row version found in storage */
-typedef struct SiftTblRowVer
-{
-	SiftKey		key;
-	bool		wbuf;			/* write buffer row: xmin/cmin/flags valid, else a column group row (frozen unless segxmin) */
-	TransactionId xmin;
-	CommandId	cmin;
-	uint16		flags;
-	uint32		token;			/* SPEC: the speculative insertion token */
-	HeapTuple	tuple;			/* the row, palloc'd (HeapTuple format, t_self set) */
-} SiftTblRowVer;
-
-/*
- * Column groups with rows that are not final (docs/COL-TAM.md section 7). A write buffer promoted while its rows are not final becomes a
- * group whose units keep the xmin and cmin of every row (the engine's version section, col/f1/ver.h); a frozen row has xmin 0, and the
- * directory entry says SIFT_SEG_VERS while some row is not. The visibility of a row is sift_tbl_visible's, as for a write buffer record; a
- * group whose rows are all final loses the flag (VACUUM, a merge of its rows) and its vectors with the next rewrite. A group of 3.0.1 carried
- * one xid and one command for all its rows; the engine reads that as constant vectors, so there is one case here.
- */
-typedef struct SiftTblVers SiftTblVers;
-
-/* What a snapshot makes of the insertions of the rows of a unit */
-typedef enum SiftTblVerState
-{
-	SIFT_TBL_VER_ALL,			/* every row was inserted before the snapshot (or the unit has no unfrozen row): only the tombstones decide */
-	SIFT_TBL_VER_NONE,			/* none was: the unit has no visible row */
-	SIFT_TBL_VER_ROWS			/* decide row by row */
-} SiftTblVerState;
-
-/* The versions of the rows of one page of a unit, for sift_tbl_vers_rowver; xmin NULL: the page's rows are frozen */
-typedef struct SiftTblVerPage
-{
-	const uint32 *xmin;
-	const uint32 *cmin;
-	uint32		first;
-	uint64		offmask[SIFT_OFFMASK_WORDS];
-} SiftTblVerPage;
 
 static inline bool
 sift_tbl_seg_unfrozen(const SiftSegEntry *e)
@@ -188,8 +124,6 @@ sift_tbl_seg_unfrozen(const SiftSegEntry *e)
 	return e->kind == SIFT_SEG_IMMUTABLE && ((e->flags & SIFT_SEG_VERS) || (e->format < SIFT_COL_FORMAT_VERS && e->reserved != 0));
 }
 
-/* The same decision for the summary of one unit (what a scan holds) */
-extern SiftTblVerState sift_tbl_ver_state(Relation rel, Snapshot snapshot, const SiftColVerSum *sum);
 /* The record of TID offset off in a write buffer page (locked or a copy); NULL when there is none */
 extern const SiftTblRec *sift_tbl_page_rec(Page page, uint64 gen, uint32 off);
 /* The row of a record as a HeapTuple (an overflow row is read from its pages); t_self/t_tableOid are the caller's */
@@ -203,26 +137,6 @@ extern void sift_tbl_f1_check(struct SiftCheck *ck, Relation rel);
 
 /* A write buffer page, exclusively locked, for VACUUM: the caller edits records through a GenericXLog copy */
 extern Buffer sift_tbl_lock_page(Relation rel, const SiftTblSeg *seg, uint32 idx);
-
-typedef enum SiftTblDelState
-{
-	SIFT_TBL_DEL_NONE,			/* not deleted by anyone (locks aside) */
-	SIFT_TBL_DEL_SELF,			/* deleted or updated by the current transaction */
-	SIFT_TBL_DEL_INPROGRESS,	/* another transaction is deleting or updating it */
-	SIFT_TBL_DEL_DELETED,		/* committed delete */
-	SIFT_TBL_DEL_UPDATED		/* committed update: succ is the newer version */
-} SiftTblDelState;
-
-typedef struct SiftTblDel
-{
-	SiftTblDelState state;
-	TransactionId xid;			/* the deleter (state != NONE) */
-	CommandId	cid;
-	uint64		succ;
-	bool		hot;			/* the update is a HOT one: the new version is the next of the chain of this one */
-	TransactionId lockxid;		/* an in-progress locker (another transaction), InvalidTransactionId if none */
-	bool		self_locked;	/* the current transaction holds a lock entry */
-} SiftTblDel;
 
 /* The inserter of tid and the deleter of the last version a HOT update reached. xmax is invalid when that version is still live. false: tid is not stored */
 extern bool sift_tbl_f1_chain_end(Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin, TransactionId *xmax, CommandId *cmax);
@@ -278,36 +192,8 @@ extern void sift_tbl_slot_init(void);
 extern const TupleTableSlotOps *sift_tbl_slot_ops(void);
 extern const size_t *sift_f1_pg_off(void);
 
-/* A live row of a block of the groups left undecoded: where its unit holds it (a slot reads its columns by token and pos, sift_tbl_slot_store_group), and its version */
-typedef struct SiftTblBlockRow
-{
-	ItemPointerData tid;
-	uint32		token;
-	uint32		pos;
-	TransactionId xmin;			/* 0: frozen */
-	CommandId	cmin;
-} SiftTblBlockRow;
-
-#define SIFT_TBL_SETTLE_STEPS	4
-#define SIFT_TBL_ROOM_STEPS		16
 /* VACUUM: the column segments with dead rows get the pre-aggregates net of them (table/f1/net.c) */
 extern void sift_tbl_net_refresh(Relation rel, SiftTblRel *st);
-
-/* Keys (blk << 16 | off), runs of consecutive rows of a unit: nothing else of the table lies between the ends of one */
-typedef struct SiftTblKeyRuns
-{
-	MemoryContext mcxt;			/* of the array */
-	int			n;
-	int			cap;
-	SiftKey	   (*run)[2];
-} SiftTblKeyRuns;
-
-/* Where sift_tbl_aborted_runs stopped: the group and the unit it goes on at */
-typedef struct SiftTblAbortScan
-{
-	int			seg;
-	uint32		unit;
-} SiftTblAbortScan;
 
 extern PGDLLIMPORT int sift_tbl_max_segments;
 extern PGDLLIMPORT int sift_tbl_vblock_floor;
@@ -340,62 +226,10 @@ extern PGDLLIMPORT bool sift_test_bitmap_no_visible;
 extern PGDLLIMPORT int sift_test_bitmap_bulk_rows;
 #endif
 
-/*
- * The per-table options (table/f1/options.c, docs/COL-TAM.md section 8): the sift.table_* settings that one table can override with sift.table_set_option. The
- * rows live in sift.table_option_values and are read with the cache entry of the table (sift_tbl_rel), so a use is a bit test and an array read; the setting
- * answers where the table sets nothing. Every id is the setting of the same name without the prefix.
- */
-#define SIFT_TBL_WBUF_MIN_KB 2048
-
-typedef enum SiftTblOptId
-{
-	SIFT_TBLOPT_WRITE_BUFFER_LIMIT,
-	SIFT_TBLOPT_WIDE_ROWS,
-	SIFT_TBLOPT_INLINE_PROMOTE,
-	SIFT_TBLOPT_ASYNC_PROMOTE,
-	SIFT_TBLOPT_BACKPRESSURE,
-	SIFT_TBLOPT_HOT_UPDATE,
-	SIFT_TBLOPT_BULK_GROUPS,
-	SIFT_TBLOPT_DICT_LOOKUP,
-	SIFT_TBLOPT_KEY_TABLE,
-	SIFT_TBLOPT_COMPRESSION,
-	SIFT_TBLOPT_DEAD_REWRITE_PCT,
-	SIFT_TBLOPT_AUTO_DEFRAG,
-	SIFT_TBLOPT_AUTO_DEFRAG_FREE_PCT,
-	SIFT_TBLOPT_AUTO_DEFRAG_BUDGET,
-	SIFT_TBLOPT_AUTO_DEFRAG_COALESCE,
-	SIFT_TBLOPT_AUTO_DEFRAG_INDEXES,
-	SIFT_TBLOPT_KEY_ORDER,
-	SIFT_TBLOPT_N
-} SiftTblOptId;
-
 #define SIFT_TBL_KEY_MAX	8		/* columns of a key_order */
-
-/* How far the rows of the table are from its key_order, read from the zones of the first key column of every unit (no chunk is read) */
-typedef struct SiftTblKeyState
-{
-	bool		known;			/* the first key column has zones: an integer, date or timestamp column */
-	int64		rows;			/* live rows of the column groups */
-	int64		units;
-	double		units_per_key;	/* units an equality on the first key column reads on average: 1 for a sorted table, units for a scattered one */
-	double		out_of_order_pct;	/* 100 * (units_per_key - 1) / (units - 1) */
-} SiftTblKeyState;
-#define SIFT_TBL_KEY_DECAY_PCT	5		/* the out-of-order share of the units from which VACUUM says the key_order has drifted */
 
 /* The callbacks of the table access method, behind the dispatch of table/am.c (table/f1/ops.c) */
 extern const TableAmRoutine sift_tbl_f1_methods;
-
-/*
- * The new table of a rewrite written as column segments directly: the rows get dense TIDs in the order they are added; finish
- * publishes the segments in one directory change. The table is private to the rewrite.
- */
-typedef struct SiftTblBulk SiftTblBulk;
-/* Does the rewrite keep the stored version rv (rv->tuple unset)? */
-typedef bool (*SiftTblKeep) (const SiftTblRowVer *rv, void *arg);
-
-/* The default of sift.table_dead_rewrite_pct: segments kept up to a third dead hold the file near 1.4 times its live size */
-#define SIFT_TBL_LOOKUP_PCT	25		/* the stored orders of the dictionaries of a segment take at most this percent of its chunks */
-#define SIFT_TBL_DEAD_PCT	30
 
 /*
  * Space maintenance without VACUUM (table/f1/vacuum/vacuum.c, docs/COL-TAM.md section 7): sift_tbl_maintain is VACUUM's work on the column segments

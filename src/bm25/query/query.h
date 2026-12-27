@@ -118,11 +118,4 @@ extern bool sift_query_match_doc(const SiftQuery *q, SiftAnalyzer *a,
 extern bool sift_query_recheck_doc(const SiftQuery *q, SiftAnalyzer *a,
 								   const char *text, int len);
 
-/*
- * A document analyzed once for recheck and exact scoring: its tokens, grouped
- * by distinct term on first use. Allocated in CurrentMemoryContext; the terms stay valid
- * until the analyzer runs again.
- */
-typedef struct SiftDoc SiftDoc;
-
 #endif							/* SIFT_QUERY_H */

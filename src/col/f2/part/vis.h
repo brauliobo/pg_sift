@@ -58,13 +58,4 @@ extern bool sift_part_inserts_visible(Relation rel, const SiftPart *part, Snapsh
  */
 extern bool sift_part_try_seal(Relation rel, uint32 part_id, SiftPartDesc *d, SiftXidHorizonCache *hc);
 
-typedef struct SiftVisStats
-{
-	uint32		parts_clean;
-	uint32		parts_settled_dv;
-	uint32		granules_settled;
-	uint32		granules_per_row;
-	uint64		rows_checked;	/* rows whose inserter or deleter was asked of the clog */
-} SiftVisStats;
-
 #endif							/* SIFT_PART_VIS_H */

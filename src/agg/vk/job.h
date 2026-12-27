@@ -45,11 +45,6 @@ typedef struct Batch
 	uint64_t	tab_src, tab_dst, tab_bytes;
 } Batch;
 
-typedef enum BuildStatus
-{
-	BUILD_OK
-} BuildStatus;
-
 void plan_free(Plan *p);
 /* Fills the slot for granules from g0 on, as many as fit */
 bool batch_check(SiftVk *vk, Batch *b);

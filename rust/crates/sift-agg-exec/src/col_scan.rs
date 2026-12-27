@@ -1,7 +1,7 @@
 //! Base-relation columnar scan (`ColScanEngine`) with vectorized `FilterClause`
 //! and `VexprProg` predicate evaluation, `SipFilter` pruning, and `VetState`.
 //!
-//! Mirrors `src/agg/col_scan.h` and `src/agg/col_scan.c`.
+//! Mirrors `src/agg/ffi.h` and `src/agg/col_scan.c`.
 
 use sift_agg_group::GroupRow;
 use sift_agg_vexpr::{NoopPgExprHost, VexprCtx, VexprIn, VexprProg};

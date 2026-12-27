@@ -328,7 +328,7 @@ const _: () = {
 
 pub use sift_pg_base::abi::sift_types::CAggAcc;
 
-/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/fast.h`, size 48).
+/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/ffi.h`, size 48).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeyDict {
@@ -346,7 +346,7 @@ pub struct CSiftHugeBytes {
     pub cap: usize,
 }
 
-/// C-ABI mirror of `SiftDistinctStats` (`src/agg/distinct/distinct.h`, size 40).
+/// C-ABI mirror of `SiftDistinctStats` (`src/agg/distinct/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDistinctStats {

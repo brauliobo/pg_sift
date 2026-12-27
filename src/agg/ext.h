@@ -19,18 +19,7 @@
 #define SIFT_AGG_XTESTS		16		/* the tests of the elements of an array a statement makes of a row (EXISTS, jsonpath): each is a boolean of the row */
 #define SIFT_AGG_XSTREAMS	4		/* the arrays of a row whose elements one statement reads: the one its pairs come from and those its tests read */
 
-/* the column is the flag of a test (the virtual attribute SIFT_AGG_XFLAG_VATT + the test a FILTER reads it by), no column of the table */
-static inline bool
-sift_agg_col_is_flag(const SiftAggCol *c)
-{
-	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->attno >= SIFT_AGG_XFLAG_VATT && c->attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS;
-}
 #define SIFT_AGG_XCMPS		4		/* the comparisons of an element with a column of its row one test has */
-#define SIFT_AGG_XPARTS		8		/* the parts of one test, each passed by some element of the row (the objects of the pattern of a containment) */
-
-/* A dimension of a star join: the fact attributes and the columns of the plan of the dimension its keys and payload are */
-/* the dim of the columns of SiftAggExt.jexpr: a stage after the dimensions, whose payload the pipe computes */
-#define SIFT_AGG_JOINED_DIM	SIFT_STAR_MAX_DIMS
 
 /*
  * A LATERAL generate_series(lo, hi[, step]) of the fact row: the pseudo-dimension SIFT_AGG_SERIES_DIM, whose one column (slot 0) the pipe computes from the row (agg/join/series.h) before
@@ -50,7 +39,7 @@ typedef struct SiftAggXSeries
 typedef struct SiftAggXDim
 {
 	SiftAggJoinMode mode;
-	bool		first_row;		/* a lateral sub-select cut to its first row (agg/lateral_plan.h), read as the first row of each key of its table */
+	bool		first_row;		/* a lateral sub-select cut to its first row (agg/ffi.h), read as the first row of each key of its table */
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows */
 	bool		at_most_one;	/* a left lookup can match at most one row per probe */
 	int			nkeys;
@@ -97,13 +86,6 @@ typedef enum SiftAggElemFn
 	SAGG_E_EACH_TEXT
 } SiftAggElemFn;
 
-/* the function has no lateral relation of its own: only tests read its elements, and a row the leaves cannot hold is decided by the call of its test */
-static inline bool
-sift_agg_elem_fn_tests_only(SiftAggElemFn fn)
-{
-	return fn == SAGG_E_PATH || fn == SAGG_E_ELEMS_INT;
-}
-
 /*
  * How the statement reads the value of a member of jsonb_each / jsonb_each_text: through its text, (value #>> '{}')::T or value::T of the text, or as jsonb_each's jsonb cast to T: a string or a
  * boolean raises for the cast and not for the text; or the text of jsonb_each_text as it is, which raises for no value. SAGG_V_INT*: the jsonb cast to an integer type from the float8 leaf of an index, the type of column 1 then: the store reads the leaf as the
@@ -146,19 +128,6 @@ typedef struct SiftAggXElem
 	Oid			col_valid_type[SIFT_AGG_XELEM_COLS];	/* the text of a member the statement reads the NULLs of only (`e ->> 'k' IS NULL`, count): the type its typed leaf is read as, whose
 													 * validity the column has with no text (a row read from the heap has the text); InvalidOid: a column of values */
 } SiftAggXElem;
-
-/* A col_leaf sentinel for the synthetic 1-based WITH ORDINALITY column of an unnest */
-#define SIFT_AGG_ORD_LEAF (-2)
-
-/* The element slot that holds the 1-based ordinality column, or -1 if none */
-static inline int
-sift_agg_elem_ord_slot(const SiftAggXElem *e)
-{
-	for (int c = 0; c < e->ncols; c++)
-		if (e->col_leaf[c] == SIFT_AGG_ORD_LEAF)
-			return c;
-	return -1;
-}
 
 /*
  * An element compared with a column of its row: the SiftCmpOp (agg/kern/kern.h) of the element column against the column outer of the index, both integers or both float8. group 0: a conjunct of the
@@ -225,7 +194,7 @@ typedef struct SiftAggExt
 	int			nstreams;		/* the other arrays the tests read, streams[0 .. nstreams): the scan reads elements of 1 + nstreams arrays */
 	SiftAggXElem streams[SIFT_AGG_XSTREAMS - 1];
 	List	   *where;			/* unnest: the quals of the fact table over INDEX_VAR attributes, which the scan evaluates on its batches (it has no index keys) */
-	List	   *elem_where;		/* unnest: the quals of the element in the order the executor of the statement runs them (agg/unnest/test.h): a comparison the scan decides, over the virtual attributes of its
+	List	   *elem_where;		/* unnest: the quals of the element in the order the executor of the statement runs them (agg/unnest/ffi.h): a comparison the scan decides, over the virtual attributes of its
 								 * columns (agg/unnest/jsonb.h), or a clause PostgreSQL evaluates as (the clause over the inputs of SIFT_AGG_PGX_RELID, the slot and type of each input) */
 	int			ntests;			/* tests of the row's elements: the scan gives each row once, with a flag for each test (the attribute SIFT_AGG_XFLAG_VATT + i of a FILTER) */
 	SiftAggXTest test[SIFT_AGG_XTESTS];
@@ -236,14 +205,14 @@ typedef struct SiftAggExt
 	List	   *stream_names;	/* of each stream after the first: the elem_names of its array */
 	List	   *stream_arrays;	/* of each stream after the first: its array as an expression of the table's columns, which the rows read from the heap evaluate */
 	List	   *heap_where;		/* unnest: the quals of the fact table as the statement has them, which a row read from the heap is tested with (the batches of the index decide the others) */
-	List	   *late_probe;		/* unnest: the keys and aggregates that read a column of the element computed late, for a member whose cast raised (agg/unnest/late.h) */
+	List	   *late_probe;		/* unnest: the keys and aggregates that read a column of the element computed late, for a member whose cast raised (agg/unnest/ffi.h) */
 	bool		late_joined;	/* unnest: a key, ON or residual condition of the join reads a column of the element computed late: the pair of a member whose cast raised raises when it is made,
 								 * as PostgreSQL evaluates the condition before the join can drop the pair */
 	bool		quals_first;	/* a qual of the fact table may raise: the keys of the dimensions narrow no fact row ahead of it (scan keys, a filter of an unnest, a scope route), as PostgreSQL tests it before the join */
 	bool		cut_equi_only;	/* quals_first cleared via star_filter_covers_cut(): only equi/semi dimensions filter the fact scan ahead of raising quals, never uncovered period dimensions */
 	bool		jexpr_row;		/* more than one expression in jexpr may raise: reach_groups evaluates jexpr and folds row by row */
 	bool		key_raises;		/* a key probe expression of a dimension may raise: dimension keys do not filter the fact scan ahead of evaluating it */
-	List	   *late_where;		/* unnest: the quals of the element as the statement has them, over the member, when elem_where reads a late column (agg/unnest/late.h); NIL otherwise */
+	List	   *late_where;		/* unnest: the quals of the element as the statement has them, over the member, when elem_where reads a late column (agg/unnest/ffi.h); NIL otherwise */
 	SiftAggEmptyReads empty_reads;	/* quals_first: what PostgreSQL's plan reads of the fact table when a dimension of an inner or semi join has no row */
 	int			nmain;			/* the main dimensions before an EXISTS (ndims when not semi) */
 	int			td_after;		/* main dims [0 .. td_after) run before raising test_dim; [td_after .. nmain) after */
@@ -263,40 +232,6 @@ sift_agg_ext_piped(const SiftAggExt *x)
 	return x != NULL && (x->ndims > 0 || x->series.lo > 0);
 }
 
-/* Every test that reads stream s is one the conditions of the join read (SiftAggXTest.joined), and some test reads it */
-static inline bool
-sift_agg_stream_joined(const SiftAggExt *x, int s)
-{
-	bool		any = false;
-
-	for (int k = 0; k < x->ntests; k++)
-		if (x->test[k].stream == s)
-		{
-			if (!x->test[k].joined)
-				return false;
-			any = true;
-		}
-	return any;
-}
-
-/* The array s of the elements the scan reads, with the names of its recordset columns and, when it is no column of the table itself, its expression (NULL: the column of attno) */
-static inline const SiftAggXElem *
-sift_agg_ext_stream(const SiftAggExt *x, int s)
-{
-	return s == 0 ? &x->elem : &x->streams[s - 1];
-}
-
-static inline const List *
-sift_agg_ext_stream_names(const SiftAggExt *x, int s)
-{
-	return s == 0 ? x->elem_names : list_nth(x->stream_names, s - 1);
-}
-
-static inline const Expr *
-sift_agg_ext_stream_array(const SiftAggExt *x, int s)
-{
-	return s == 0 ? (x->elem_array != NIL ? linitial(x->elem_array) : NULL) : list_nth(x->stream_arrays, s - 1);
-}
 /* The column the probing side has key k of dimension d in: what the scan or the unnest maps to a slot of its pipe */
 extern SiftAggCol sift_agg_xdim_key_col(const SiftAggXDim *xd, int k);
 

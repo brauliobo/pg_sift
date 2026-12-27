@@ -25,9 +25,6 @@ typedef enum SiftNanOp
 /* of each SiftNanOp, bit 2 * (prev is signaling) + (next is signaling): the server's addition prev + next of two NaNs gives next */
 extern PGDLLIMPORT uint8 sift_nan_next[SIFT_NAN_NOPS];
 
-/* reads the rule of each SiftNanOp from the server (core/nan_probe.c) */
-extern void sift_nan_init(void);
-
 /* the addition of sum(x) or of avg(x), x a float4 or a float8 */
 static inline SiftNanOp
 sift_nan_op(bool avg, bool float4)

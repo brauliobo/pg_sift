@@ -64,13 +64,4 @@ sift_part_gen_idx_free(SiftPartGenIndex *ix)
 	ix->slots = NULL;
 }
 
-/* A set of 64 bit numbers (generations) that only grows; the table is a power of two long and at most half full */
-typedef struct SiftU64Set
-{
-	uint64	   *keys;
-	uint32		mask;
-	uint32		count;
-	bool		has_zero;		/* 0 marks an empty slot, so the number 0 is kept apart */
-} SiftU64Set;
-
 #endif							/* SIFT_F2_PART_IDX_H */

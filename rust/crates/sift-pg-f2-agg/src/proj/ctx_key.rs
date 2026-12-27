@@ -1,6 +1,6 @@
 //! C-ABI FFI cutover for:
-//! - `src/col/f2/agg/proj/ctx.c` (`col/f2/agg/proj/ctx.h`)
-//! - `src/col/f2/agg/proj/key.c` (`col/f2/agg/proj/key.h`)
+//! - `src/col/f2/agg/proj/ctx.c` (`col/f2/agg/proj/ffi.h`)
+//! - `src/col/f2/agg/proj/key.c` (`col/f2/agg/proj/ffi.h`)
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -50,7 +50,7 @@ struct CSiftProjServeIn {
     proj_key_bloom: u64,
 }
 
-/// C-ABI mirror of `SiftAggProjSource` (`src/col/f2/agg/proj/ctx.h`, 408 bytes).
+/// C-ABI mirror of `SiftAggProjSource` (`src/col/f2/agg/proj/ffi.h`, 408 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggProjSource {
@@ -64,7 +64,7 @@ pub struct CSiftAggProjSource {
     pub nserved: c_int,
 }
 
-/// C-ABI mirror of `SiftAggBaseParts` prefix/layout (`src/col/f2/agg/proj/host.h`, 104 bytes).
+/// C-ABI mirror of `SiftAggBaseParts` prefix/layout (`src/col/f2/agg/proj/ffi.h`, 104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggBaseParts {
@@ -80,7 +80,7 @@ pub struct CSiftAggBaseParts {
     pub nseg: c_int,
 }
 
-/// C-ABI mirror of `SiftAggProjCtx` (`src/col/f2/agg/proj/ctx.h`, 152 bytes).
+/// C-ABI mirror of `SiftAggProjCtx` (`src/col/f2/agg/proj/ffi.h`, 152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggProjCtx {

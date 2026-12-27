@@ -70,7 +70,6 @@ sift_span_make(const void *p, size_t n)
 	return s;
 }
 
-
 static inline size_t
 sift_span_remaining(SiftSpan s)
 {
@@ -88,13 +87,6 @@ static inline bool
 sift_span_is_aligned(SiftSpan s, size_t align)
 {
 	return ((uintptr_t) s.ptr & (align - 1)) == 0;
-}
-
-/* n rounded up to a multiple of 8: the padding of the sections and arrays of the wire */
-static inline uint64_t
-sift_align8(uint64_t n)
-{
-	return (n + 7) & ~(uint64_t) 7;
 }
 
 /* [off, off + len) lies within [0, total); the comparison cannot wrap */

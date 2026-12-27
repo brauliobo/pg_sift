@@ -12,17 +12,6 @@
 
 #include "col/f2/rowbuf/rowbuf.h"
 
-#define SIFT_F2_DIFF_MAX_LEAVES		9	/* maximum changed leaves captured by SiftF2LeafDiff before rejecting the diff */
-
-/* What the update did to the row's membership of a partial index */
-typedef enum SiftF2PredMove
-{
-	SIFT_PRED_NEITHER,			/* in neither version: not in the index, nothing to do */
-	SIFT_PRED_ENTERED,			/* only the new version: the new entry is the one aminsert wrote, the old version had none */
-	SIFT_PRED_EXITED,			/* only the old version: its entry ends, aminsert wrote none */
-	SIFT_PRED_BOTH				/* in both: the columns are compared */
-} SiftF2PredMove;
-
 /* ---- the leaves of the changed attributes ---- */
 
 /* A cell the same as another: the same null and tag, and for a value the same integer, float bits or string bytes; a cell with a payload is the same only as one with the same payload */

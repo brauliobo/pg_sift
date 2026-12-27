@@ -11,7 +11,7 @@
 #include "agg/engine.h"
 #include "agg/ext.h"
 #include "agg/refuse.h"
-#include "agg/two/int.h"
+#include "agg/two/ffi.h"
 
 typedef struct TwoArm
 {
@@ -62,22 +62,5 @@ typedef struct TwoPlan
 	char	   *why;			/* the first reason the statement is no two-level aggregate */
 	bool		candidate;		/* an arm is a Sift Aggregate scan: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
 } TwoPlan;
-
-/* how an arm reads its cells: a plan PostgreSQL runs, a scope summary, stored preaggregates, or raw granules of its index */
-typedef enum TwoArmRead
-{
-	TWO_ARM_PG,
-	TWO_ARM_SCOPE,
-	TWO_ARM_STORED,
-	TWO_ARM_RAW,
-} TwoArmRead;
-
-typedef struct TwoSummaryMemo
-{
-	Oid			oid[32];
-	double		share[32];
-	Cost		read_cost[32];
-	int			n;
-} TwoSummaryMemo;
 
 #endif							/* SIFT_AGG_TWO_PLAN_INT_H */

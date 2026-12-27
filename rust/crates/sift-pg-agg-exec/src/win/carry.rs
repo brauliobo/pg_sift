@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/win/carry.h`, replacing `src/agg/win/carry.c` (236 LOC).
+//! Live C-ABI exports for `src/agg/win/ffi.h`, replacing `src/agg/win/carry.c` (236 LOC).
 //!
 //! Thin FFI boundary backed by `#![forbid(unsafe_code)]` `sift_agg_exec::win::carry::WinCarryTable`.
 
@@ -11,7 +11,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 
 use crate::consts::{DATEOID, FLOAT8OID, INT2OID, INT4OID};
 
-/// C-ABI mirror of `SiftWinCarrySpec` (`src/agg/win/carry.h`, size 32).
+/// C-ABI mirror of `SiftWinCarrySpec` (`src/agg/win/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWinCarrySpec {

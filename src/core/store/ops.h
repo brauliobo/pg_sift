@@ -155,7 +155,6 @@ typedef struct SiftPreaggOps
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */
 #define SIFT_SCOPE_LAYOUT_MEAS	SIFT_SCOPE_MEAS_CAP
 #define SIFT_SCOPE_LAYOUT_DIMS	8
-#define SIFT_SCOPE_DIM_VALUES	32	/* the most values a dimension of the summary keeps: a column of more is no dimension */
 #define SIFT_SCOPE_LAYOUT_ROLLUPS 4
 #define SIFT_SCOPE_LAYOUT_FLAGS	3
 #define SIFT_SCOPE_LAYOUT_FLAG_LEN 64
@@ -472,7 +471,7 @@ typedef struct SiftJsonbOps
 } SiftJsonbOps;
 
 /*
- * 11. Connections: the flag a connected index keeps of each row that the parent row of its key was found (col/am/conn_route.h). conn: the connection of the index from its attribute fk
+ * 11. Connections: the flag a connected index keeps of each row that the parent row of its key was found (col/am/ffi.h). conn: the connection of the index from its attribute fk
  * to the key column key of the parent table, with the index of the parent whose journal serves it (-1: none). proof: NULL when the flags of connection c tell every row a scan of the
  * index reads (oldest: the oldest stamp they were filled under; clean: no row had a key the parent lacked then), else why not, a word for EXPLAIN. A scan reads the flag as the
  * column SIFT_AGG_FOUND_ATTNO(c) (agg/vclass.h): 1 where the parent row was found.
@@ -536,10 +535,5 @@ extern bool sift_store_ops_any(void);
 extern bool sift_store_ops_any_am(void);
 extern int	sift_store_ops_count(void);
 extern const SiftStoreOps *sift_store_ops_at(int i);
-/*
- * What a plan over the relations of two formats may use: a's functions (they plan its relation), only the capabilities b serves too. A plan over the leaves of a partitioned table of
- * several formats takes the intersection of them all, never those of its first leaf alone. a when both are one format, else a copy in cx.
- */
-extern const SiftStoreOps *sift_store_caps_intersect(const SiftStoreOps *a, const SiftStoreOps *b, MemoryContext cx);
 
 #endif							/* SIFT_CORE_STORE_OPS_H */

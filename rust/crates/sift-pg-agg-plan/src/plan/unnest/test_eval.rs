@@ -214,7 +214,7 @@ pub unsafe fn sift_agg_elem_eval_cols(ee: *const c_void) -> u64 {
 /// Exported C-ABI replacement for `sift_agg_elem_eval_where_mask`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/test.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
     ee_ptr: *const c_void,
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
 /// Exported C-ABI replacement for `sift_agg_elem_eval_where_eq_str`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/test.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval_where_eq_str(
     ee_ptr: *const c_void,
@@ -451,7 +451,7 @@ pub unsafe fn elem_eval_inner(
 /// Exported C-ABI replacement for `sift_agg_elem_eval`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/test.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval(
     ee: *mut c_void,
@@ -551,7 +551,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
 /// Exported C-ABI replacement for `sift_agg_row_tests_bind_dims`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/test.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
     t_ptr: *mut c_void,
@@ -676,7 +676,7 @@ unsafe extern "C" fn eval_dim_cb(
 /// Exported C-ABI replacement for `sift_agg_row_tests_eval_mask`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/test.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
     t_ptr: *mut c_void,
@@ -719,7 +719,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
 /// Exported C-ABI replacement for `sift_agg_row_tests_eval`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/test.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_eval(
     t: *mut c_void,
@@ -737,7 +737,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval(
 /// Exported C-ABI replacement for `sift_agg_row_test_one`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/test.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_test_one(
     t_ptr: *mut c_void,
@@ -882,7 +882,7 @@ pub unsafe extern "C" fn sift_agg_ext_required_elems(
 /// Exported C-ABI replacement for `sift_agg_elem_leaf_pred`.
 ///
 /// # Safety
-/// Pointers must be valid per `agg/unnest/test.h`.
+/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
     el_ptr: *const CSiftAggXElem,

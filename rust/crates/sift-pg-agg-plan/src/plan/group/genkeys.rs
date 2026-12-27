@@ -1,4 +1,4 @@
-//! `SiftAggGenKeys` generic key interning cutover (`src/agg/datum.h`).
+//! `SiftAggGenKeys` generic key interning cutover (`src/agg/ffi.h`).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;

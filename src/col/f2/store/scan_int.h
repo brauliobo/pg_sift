@@ -12,17 +12,16 @@
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/lazy.h"
 #include "col/f2/point_dir.h"
-#include "col/f2/pred/pred.h"
+#include "col/f2/pred/ffi.h"
 #include "col/f2/store/scan.h"
-#include "col/f2/view.h"
+#include "col/f2/ffi.h"
 #include "col/f2/key/plan.h"
 #include "col/f2/del/pend.h"
-#include "col/f2/pin_win.h"
 #include "col/f2/prefetch/prefetch.h"
-#include "col/f2/tier/prefetch.h"
+#include "col/f2/tier/ffi.h"
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
-#include "table/f2/col_delta/col_delta.h"
+#include "table/f2/col_delta/ffi.h"
 #include "table/f2/tbl.h"
 
 /* What decides, per host, which rows of a granule are there for the snapshot: granule (when not NULL) is called when the granule is loaded, row for each of its rows */
@@ -134,8 +133,6 @@ struct SiftStorePart
 	int64		rank;			/* a scan with a bound: the rank of the best granule of the part (granule_rank), its place among the parts of the run */
 };
 
-/* scan_filter.c */
-extern bool sift_store_part_wanted(const SiftStoreScan *s, bool has_cd, const SiftPartDesc *d, const bool dirty[SIFT_MANIFEST_TIME_COLS]);
 extern SiftStorePrune sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions);
 
 /* scan.c */

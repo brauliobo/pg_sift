@@ -183,14 +183,6 @@ typedef struct SiftScopeStamps
 extern void sift_scope_floor_get(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out);
 extern bool sift_scope_am_stamps(Relation summary, SiftConnStamp *stamps, int max_stamps);
 extern bool sift_scope_f2_stamps(Relation user, int scope, SiftConnStamp *stamps, int max_stamps);
-/* In the switch of the directory of a refill that read the entity segments ents and wrote every scope segment under mine */
-
-/* A pair of the scope relation: the member key and the scope key */
-typedef struct SiftScopePair
-{
-	int64		member;
-	int64		key;
-} SiftScopePair;
 
 /*
  * What a read of a scope key costs, in instructions of the backend (execution of a prepared statement, warm, median of 3, sum(amount) and count(*) by kind, the scope read forced; the fits are by relative least squares).
@@ -212,43 +204,6 @@ typedef struct SiftScopePair
  * The entity path reads a unit as a unit of the scope does (36,700), and the entity rows, the pairs and the rows kept at the figures of an earlier table (the one of col/f1/conn/conn.h).
  */
 #define SIFT_SCOPE_BATCH_MAX_ENTRIES	(UINT64CONST(1) << 31)	/* entries (a row and a key each) that one batch of rows expands to: the counts are 32 bits and the arrays double */
-#define SIFT_SCOPE_SETUP_INSTR		450000
-#define SIFT_SCOPE_UNIT_INSTR		36700
-#define SIFT_SCOPE_PREAGG_UNIT_INSTR	13300
-#define SIFT_SCOPE_ENTRY_INSTR		18
-/* an entry the statement's conditions leave out, tested in the source and not decoded further */
-#define SIFT_SCOPE_SKIP_INSTR		5
-/* a top-N walks the units of the keys by their zones: before the first (the read of the journal's vouch and the directory, 350,000), and for each unit of the keys its zone is probed (14,000: 0.41, 0.88, 2.34 and 3.46 million for 1, 36, 114 and 289 units, the first n rows read) */
-#define SIFT_SCOPE_TOPN_SETUP_INSTR	350000
-#define SIFT_SCOPE_TOPN_UNIT_INSTR	14000
-#define SIFT_SCOPE_LIST_INSTR		39
-#define SIFT_SCOPE_KEY_PAIR_INSTR	286
-#define SIFT_SCOPE_EXCEPT_INSTR		20
-#define SIFT_SCOPE_PATCH_UNIT_INSTR	11000
-#define SIFT_SCOPE_SCAN_INSTR		23
-#define SIFT_SCOPE_ENTITY_INSTR		25
-#define SIFT_SCOPE_MATCH_INSTR		70
-/* a row of a relation of pairs read through its btree (an index only scan) where no journal index lists its pairs, which every scan of the keys and the entity path need: 255 to 305 */
-#define SIFT_SCOPE_SCAN_PAIR_INSTR	300
-#define SIFT_SCOPE_PAIR_INSTR		25
-/* a changed member asked of the pairs relation by its btree: 3,300 at 5,500 pairs, 10,000 at 116,000 (the btree is deeper and its pages colder), so 3,300 (1 + 0.45 log2 (pairs / 5,500)) */
-#define SIFT_SCOPE_MEMBER_INSTR		3300
-/* the journal of the changed members before the first one (the vouch, the tombstone segments): measured 0.15 million on a fresh fixture */
-#define SIFT_SCOPE_CHANGED_INSTR	150000
-/* a pair read from the leaves of the relation's journal index, which the read does instead of asking for each changed member once they cost more (116,000 pairs: 16 million) */
-#define SIFT_SCOPE_LEAF_PAIR_INSTR	138
-/* a row of a write buffer, or of a changed member, whose member has a pair with the keys, copied for each pair, made a unit and read */
-#define SIFT_SCOPE_DELTA_INSTR		550
-/* a scope entry tested against the drop list of each key of a read of several keys counted once that has one (the members it leaves to a lesser key): the fit of 14.4 an entry for each key with a list (the rows of 10 to 50
- * keys, 1 to 5 lists; the 15 of 10 to 50 keys of an earlier table, 217 instructions an entry for 10 keys over the 67 of one, held) */
-#define SIFT_SCOPE_DEDUPE_INSTR		15
-
-#define MAINT_WAL_BYTE		600.0
-#define MAINT_BLOCK_READ	20000.0
-#define SIFT_SCOPE_REFRESH_ROW_INSTR	1500
-#define SIFT_SCOPE_REFRESH_ENTRY_INSTR	680
-#define SIFT_SCOPE_REFRESH_WAL_ENTRY	7
-#define SIFT_SCOPE_CHANGED_SPREAD	1.8
 
 extern uint64 sift_scope_paid(Relation index, const struct SiftMetaPageData *meta, int ord);
 /* The columns of the index the scope segments of key_name keep values of, of all its columns (EXPLAIN "Scope Columns") */

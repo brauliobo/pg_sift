@@ -32,8 +32,6 @@
 #include "agg/kern/kern.h"
 
 #define SIFT_WIN_MAX_OFFSET		4096
-#define SIFT_WIN_NO_LIMIT		UINT64_MAX
-#define SIFT_WIN_FRAME_UNBOUNDED	INT32_MIN
 
 typedef enum SiftWinFuncKind
 {
@@ -180,30 +178,10 @@ typedef bool (*SiftWinNext) (void *src, SiftWinBatch *out);
 typedef void (*SiftWinSkip) (void *src, const int64 *part_key, const bool *part_nulls);
 typedef void (*SiftWinEmit) (void *arg, const SiftWinRow *row);
 
-typedef struct SiftWinStats
-{
-	uint64		rows_in;		/* rows taken from the batches */
-	uint64		rows_looked;	/* rows that a function was run on (not those of a skipped partition) */
-	uint64		rows_out;
-	uint64		skips;			/* partitions the source was told to skip */
-	uint64		max_pending;	/* the most rows held at once */
-	uint64		dict_hits;		/* window text arg dict-code reuses */
-	uint64		dict_entries;	/* distinct window text arg dict entries allocated */
-} SiftWinStats;
-
 typedef struct SiftWindowExec SiftWindowExec;
 
 /* max_bytes bounds the ring of held rows (work_mem / 4 by the caller) over what the window holds whatever its input (the column buffers and the first ring, which a LEAD sizes by its offset); a frame the ring cannot hold is an error */
 extern SiftWindowExec *sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_bytes, SiftWinNext next, SiftWinSkip skip, void *src,
 										  SiftWinEmit emit, void *emit_arg);
-
-/* The zone of a granule of the order key within one partition: the order of the rows of the partition is ascending, the NULLs last */
-typedef struct SiftWinZone
-{
-	int64		min;
-	int64		max;
-	bool		has_null;
-	bool		all_null;
-} SiftWinZone;
 
 #endif							/* SIFT_AGG_WINDOW_H */

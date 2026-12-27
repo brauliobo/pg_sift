@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_rs_vm_page_clear_words(
     vm_page_clear_words(buf, slice)
 }
 
-/// Direct C-ABI export replacing `sift_f2_block_label` (`core/f2/block_walk.h`).
+/// Direct C-ABI export replacing `sift_f2_block_label` (`core/f2/ffi.h`).
 pub(crate) fn sift_f2_block_label(kind: u32) -> *const c_char {
     match c_block_kind_label(kind) {
         "metapage" => c"metapage".as_ptr(),
@@ -371,7 +371,7 @@ pub(crate) fn sift_f2_block_label(kind: u32) -> *const c_char {
     }
 }
 
-/// Direct C-ABI export replacing `sift_f2_block_extent_name` (`core/f2/block_walk.h`).
+/// Direct C-ABI export replacing `sift_f2_block_extent_name` (`core/f2/ffi.h`).
 pub(crate) fn sift_f2_block_extent_name(kind: u32) -> *const c_char {
     match c_block_kind_extent_name(kind) {
         "meta" => c"meta".as_ptr(),

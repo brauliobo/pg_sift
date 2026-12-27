@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `bitscatter` (`src/core/f2/bitscatter.h`) and
+//! C-ABI FFI exports for `bitscatter` (`src/core/f2/ffi.h`) and
 //! Split-Block Bloom Filter (`src/core/sbbf.h`), replacing
 //! `src/core/f2/bitscatter.c` and `src/core/sbbf.c`.
 
@@ -16,7 +16,7 @@ use sift_sketches::sbbf::{
 };
 
 // ============================================================================
-// 1. bitscatter (`src/core/f2/bitscatter.h`)
+// 1. bitscatter (`src/core/f2/ffi.h`)
 // ============================================================================
 
 /// Spreads `dense_bits` (valid rows only) into `row_bits` (`0..nrows`) according

@@ -50,13 +50,6 @@
 #include "table/f2/lock/rowlock.h"
 #include "table/wal.h"
 
-#define SIFT_TBL_ROWS_PER_VBLOCK	MaxHeapTuplesPerPage
-#define SIFT_TBL_VBLOCK_FIRST_RESERVE 1	/* vblocks the first single-row refill of a session takes: 291 addresses; each refill takes 4 times the last, up to SIFT_TBL_VBLOCK_RESERVE */
-#define SIFT_TBL_VBLOCK_RESERVE		1024	/* vblocks taken from the metapage at once: one Block 0 lock per 297,984 rows */
-#define SIFT_TBL_VBLOCK_BULK_RESERVE 8192	/* the same for a bulk insert: one Block 0 lock per 2,383,872 rows */
-#define SIFT_TBL_OFFMASK_WORDS		((SIFT_TBL_ROWS_PER_VBLOCK + 64) / 64)
-#define SIFT_TBL_SCAN_UNIT_GRANULES	16
-
 static inline uint64
 sift_tbl_tid_pack(const ItemPointerData *tid)
 {
@@ -129,16 +122,6 @@ typedef struct SiftF2ColMap
 	SiftCell   *missing_cell;
 } SiftF2ColMap;
 
-/* The column of the part that holds the raw cells of the leaf as the table reads them, -1 where a cast, a widening or a default stands between them */
-static inline int
-sift_cmap_direct_col(const SiftF2ColMap *map, int leaf)
-{
-	return map == NULL ? leaf : map->mode[leaf] == SIFT_CMAP_DIRECT ? map->phys_col[leaf] : -1;
-}
-
-/* The same map as the columns a compaction reads a part through (SiftF2HostOps.build_col_remap): NULL when the part has the columns of the store; checks the defaults of the part against the catalog first */
-extern const SiftColRemap *sift_tbl_f2_build_col_remap(const SiftF2Store *store, Relation rel, const SiftPart *part, MemoryContext cx);
-
 /* SEC_SCHEMA_DEFAULTS of a part decoded (ERROR, data corrupted, when it is damaged); NULL when the part has none */
 
 /* The identities of the columns a part is written with, for its SEC_SCHEMA (SiftPartSpec.col_ids, written by col/granule/part/write.c when the host is a table); made in the context of the store */
@@ -146,17 +129,10 @@ extern const SiftColRemap *sift_tbl_f2_build_col_remap(const SiftF2Store *store,
 /* Writes every slab of the table out as parts: a schema change then meets no row staged under the old tuple descriptor */
 extern void sift_tbl_f2_flush_all_slabs(Relation rel);
 
-/* SEC_SCHEMA of a part: the identities after the sort flags and the promotions (SIFT_SCHEMA_EXT_ATTNUM); NULL when the part has none (written by a column index) */
-extern const SiftPartColIdentity *sift_tbl_f2_schema_identities(const char *schema, uint64 len, int *n);
-
 /* The statements around an ALTER TABLE, a RENAME or a SET SCHEMA of a table (the utility hook): the checks and the fence before, the publication guard after */
 extern void sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt);
 extern void sift_tbl_f2_ddl_after(Relation rel, Node *parsetree);
 
-#define SIFT_TBL_F2_OPTIONS			13
-#define SIFT_TBL_F2_HIDDEN_OPTIONS	13	/* of Format 1, accepted so that the scripts and the dumps of a table that was upgraded keep running */
-
-extern const char *const sift_tbl_f2_hidden_option_names[];
 extern void sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store);
 
 #ifdef SIFT_TESTING
@@ -172,18 +148,6 @@ extern bool sift_tbl_f2_option_known(const char *name);
 /* sift.table_option_names() of a table of format major 2: the documented options */
 extern Datum sift_tbl_f2_option_names_array(void);
 extern char *sift_tbl_f2_option_default(const char *name, const char **setting);
-
-/* Room for nrows addresses in the reserved range, taking twice the vblocks of the rows, at most SIFT_TBL_VBLOCK_BULK_RESERVE, from the metapage when it has not (once for a bulk insert call, not for a row) */
-extern void sift_tbl_f2_tid_ensure(Relation rel, SiftF2Store *store, uint64 nrows);
-
-/* The rows of a rewrite as one staged batch, each with the inserter it keeps (FrozenTransactionId: a row every snapshot sees); add returns the address and the routing key of the row */
-typedef struct SiftTblF2Bulk
-{
-	Relation	rel;
-	SiftF2Store *store;
-	SiftTxnStage *stage;
-	uint64		nrows;
-} SiftTblF2Bulk;
 
 typedef struct SiftTblVis SiftTblVis;
 

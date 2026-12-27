@@ -15,7 +15,6 @@
 #include "datatype/timestamp.h"
 
 #define SIFT_HORIZON_RING_SLOTS		8
-#define SIFT_F2_PACE_UNIT_PAGES		16	/* the pages of one sleep of the pacer (128 kB) */
 
 typedef struct SiftHorizonSample
 {
@@ -37,17 +36,11 @@ extern void sift_horizon_ring_init(SiftStandbyHorizon *r);
 #ifndef SIFT_S49_STANDALONE
 #include "utils/rel.h"
 
-/* The ring the processes of the server share, once the maintenance table is made; a process that has none samples into a ring of its own */
-extern void sift_standby_horizon_attach(SiftStandbyHorizon *shared);
-
 /*
  * The horizon of full transaction ids to strip, settle and recycle at for the index: its heap's oldest non-removable id, held back by the lag above when wal_level has a standby to
  * protect (XLogStandbyInfoActive) and sift.standby_conflicts is on, and not held back for urgent_freeze (an explicit sift.col_maintain, VACUUM FREEZE) or a table near wraparound.
  */
 extern FullTransactionId sift_standby_safe_horizon(Relation index, bool urgent_freeze);
-extern bool sift_standby_horizon_streaming(void);
-extern bool sift_standby_horizon_watchable(void);
-extern void sift_standby_horizon_heartbeat(void);
 
 typedef struct SiftParPace
 {
@@ -60,31 +53,11 @@ typedef struct SiftParPace
 	Oid			queue_rel;		/* relation for yield / boost checks */
 } SiftParPace;
 
-/* Charge pages and cluster-wide WAL after releasing partition and buffer locks. */
-extern bool sift_f2_pace_active(void);
-extern bool sift_f2_pace_capture(SiftParPace *out);
-extern void sift_f2_pace_attach_parallel(const SiftParPace *p);
-extern void sift_f2_pace_detach_parallel(void);
-extern void sift_f2_pace_advance_wal(uint64 bytes);
 extern bool sift_f2_pace_fg_enter(int wal_rate_kbps, Oid bucket_rel);
-extern void sift_f2_pace_fg_leave(void);
-extern void sift_f2_pace_pages(uint64 npages);
 extern void sift_f2_pace_pay(void);
 extern void sift_f2_pace_begin(void);
-extern void sift_f2_pace_reset(void);
 extern uint64 sift_f2_step_budget(void);
 #else
-static inline bool
-sift_f2_pace_active(void)
-{
-	return false;
-}
-
-static inline void
-sift_f2_pace_pages(uint64 npages)
-{
-	(void) npages;
-}
 
 static inline void
 sift_f2_pace_pay(void)
@@ -93,11 +66,6 @@ sift_f2_pace_pay(void)
 
 static inline void
 sift_f2_pace_begin(void)
-{
-}
-
-static inline void
-sift_f2_pace_reset(void)
 {
 }
 

@@ -11,32 +11,9 @@
 
 struct SiftColSchema;
 
-#define SIFT_PAG_COND_MAGIC				UINT32_C(0x53434150)	/* "PACS" */
-#define SIFT_PAG_COND_VERSION			1
 #define SIFT_PREAGG_COND_MAX_TERMS		4
 #define SIFT_PREAGG_COND_MAX_STREAMS	16
 #define SIFT_PREAGG_COND_STR_MAX		64
-#define SIFT_PREAGG_COND_COUNT_STAR		UINT16_C(0xFFFF)
-
-typedef enum SiftPreaggCondOp
-{
-	SIFT_PCOND_EQ = 1,
-	SIFT_PCOND_NE = 2,
-	SIFT_PCOND_LT = 3,
-	SIFT_PCOND_LE = 4,
-	SIFT_PCOND_GT = 5,
-	SIFT_PCOND_GE = 6,
-	SIFT_PCOND_ISNULL = 7,
-	SIFT_PCOND_NOTNULL = 8
-} SiftPreaggCondOp;
-
-typedef enum SiftPreaggCondValKind
-{
-	SIFT_PCOND_VAL_NONE = 0,
-	SIFT_PCOND_VAL_I64 = 1,
-	SIFT_PCOND_VAL_F64 = 2,
-	SIFT_PCOND_VAL_STR = 3
-} SiftPreaggCondValKind;
 
 typedef struct SiftPreaggCondTerm
 {
@@ -103,8 +80,6 @@ typedef struct SiftPreaggCondPart
 	SiftPreaggCondStreamDesc *streams;
 	SiftPreaggCondEntry *entries;
 } SiftPreaggCondPart;
-
-typedef struct SiftPreaggCondBuild SiftPreaggCondBuild;
 
 extern bool sift_preagg_cond_parse_expr(const List *quals, const struct SiftColSchema *schema,
 										const int *first, const int16 *phys_map,

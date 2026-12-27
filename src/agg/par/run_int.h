@@ -8,12 +8,9 @@
 #include "postgres.h"
 
 #include "agg/gpu/scan.h"
-#include "agg/par/derive.h"
+#include "agg/par/ffi.h"
 #include "agg/par/distinct.h"
 #include "agg/par/group.h"
-#include "agg/par/qual.h"
-#include "agg/par/rows.h"
-#include "agg/par/run.h"
 #include "core/par/pin.h"
 
 #define PAR_SIGN_FLIP	(UINT64CONST(1) << 63)
@@ -99,12 +96,6 @@ typedef struct ParKind
 	bool		merges;
 } ParKind;
 
-static inline int
-par_leaf_of(const int *first, const SiftAggCol *c)
-{
-	return first != NULL ? first[c->attno] : 0;
-}
-
 /* The rows of a granule that a thread folds, and their leaves decoded */
 typedef struct ParLoad
 {
@@ -114,16 +105,5 @@ typedef struct ParLoad
 	uint64	   *active;			/* the bitmap of the rows that pass */
 	ColView    *cv;
 } ParLoad;
-
-static inline SiftStrRef
-par_str_at(const ParLoad *ld, const ColView *cv, uint32 r)
-{
-	const char *p = cv->dcode != NULL ? cv->dict->bytes + cv->dict->off[cv->dcode[r]] : cv->s[r];
-	const uint32 len = cv->dcode != NULL ? cv->dict->off[cv->dcode[r] + 1] - cv->dict->off[cv->dcode[r]] : cv->slen[r];
-
-	if (ld->table && cv->tag != NULL && cv->tag[r] == SIFT_COLTAG_WIDE_BLOB)
-		return (SiftStrRef) {(const uint8 *) VARDATA_ANY(p), VARSIZE_ANY_EXHDR(p)};
-	return (SiftStrRef) {(const uint8 *) p, len};
-}
 
 #endif							/* SIFT_AGG_PAR_RUN_INT_H */

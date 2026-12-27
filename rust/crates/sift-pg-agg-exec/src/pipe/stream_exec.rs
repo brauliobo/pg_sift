@@ -68,7 +68,7 @@ pub struct CSiftAggStreamSpec {
     pub agg: *mut CStreamAggSpec,
 }
 
-/// C-ABI mirror of `SiftAggFifo` (`src/agg/fifo.h`, 16 bytes).
+/// C-ABI mirror of `SiftAggFifo` (`src/agg/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFifo {

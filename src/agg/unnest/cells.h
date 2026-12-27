@@ -12,7 +12,7 @@
 #include "datatype/timestamp.h"
 
 #include "agg/engine.h"
-#include "agg/unnest/test.h"
+#include "agg/unnest/ffi.h"
 
 struct SiftAggElemEval;
 
@@ -56,18 +56,6 @@ typedef enum SiftTwoAggSrc
 	STWO_AGG_DIST_ATTR,			/* outer COUNT(DISTINCT row_attr) [FILTER (WHERE bin_pred)] -> dist_leaf */
 	STWO_AGG_GROUPING			/* GROUPING(keys): metadata computed by SiftAggGroup */
 } SiftTwoAggSrc;
-
-typedef enum SiftTwoBinOp
-{
-	STWO_BOP_IS_NULL = 0,
-	STWO_BOP_NOT_NULL,
-	STWO_BOP_LT,
-	STWO_BOP_LE,
-	STWO_BOP_EQ,
-	STWO_BOP_GE,
-	STWO_BOP_GT,
-	STWO_BOP_NE
-} SiftTwoBinOp;
 
 typedef struct SiftTwoBinPred
 {

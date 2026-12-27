@@ -34,7 +34,7 @@ use super::pg_leaf::{
 const LAT_MEMO_TAG_HASH_PATH: i32 = 74;
 const LAT_MEMO_TAG_MERGE_PATH: i32 = 75;
 
-/// C-ABI mirror of `SiftAggLatLevels` (`src/agg/lateral_memo.h`).
+/// C-ABI mirror of `SiftAggLatLevels` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggLatLevels {
@@ -44,7 +44,7 @@ pub struct CSiftAggLatLevels {
     pub deeper: bool,
 }
 
-/// C-ABI mirror of `SiftAggLatLift` (`src/agg/lateral_memo.h`).
+/// C-ABI mirror of `SiftAggLatLift` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggLatLift {

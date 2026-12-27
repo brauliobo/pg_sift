@@ -11,7 +11,7 @@ pub struct SiftInterval16 {
     pub month: i32,
 }
 
-/// C-ABI mirror of `SiftDateBinShape` (`src/agg/plan/shape.h`).
+/// C-ABI mirror of `SiftDateBinShape` (`src/agg/plan/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftDateBinShape {

@@ -8,14 +8,6 @@
 
 #include "agg/star/star.h"
 
-/* the dimensions that start in the dense form: an equi join on one integer key whose rows no fact row needs to find again (not a RIGHT or FULL join), its keys not known to be too sparse */
-static inline bool
-sift_star_dense_shape(const SiftStarShape *sh)
-{
-	return !sh->sparse && !sift_star_period(sh->mode) && !sift_star_preserves_dim(sh->mode) && sh->nkeys == 1 && sh->kcls[0] == SSC_INT &&
-		sh->null_safe == 0 && sh->date_to_ts_mask == 0 && sh->dim_date_to_ts_mask == 0;
-}
-
 static inline uint32
 sift_star_pay_width(const SiftStarShape *sh, int pay)
 {
@@ -54,22 +46,10 @@ sift_star_dense_bits(const SiftStarDim *d, int pay, uint32 i)
 	}
 }
 
-static inline bool
-sift_star_pay_null(const SiftStarDim *d, int pay, uint32 i)
-{
-	return d->dense ? (d->dnull[pay][i >> 6] >> (i & 63)) & 1 : d->null[d->shape.nkeys + pay][i];
-}
-
 static inline uint64
 sift_star_pay_bits(const SiftStarDim *d, int pay, uint32 i)
 {
 	return d->dense ? sift_star_dense_bits(d, pay, i) : d->col[d->shape.nkeys + pay][i];
-}
-
-static inline uint32
-sift_star_pay_len(const SiftStarDim *d, int pay, uint32 i)
-{
-	return d->dense ? d->dlen[pay][i] : d->len[d->shape.nkeys + pay][i];
 }
 
 #endif							/* SIFT_AGG_STAR_DENSE_H */

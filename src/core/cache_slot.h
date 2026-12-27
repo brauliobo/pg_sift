@@ -36,46 +36,9 @@ typedef struct SiftPinCache
 
 #define SIFT_PIN_CACHE(arr, release) {(arr), sizeof((arr)[0]), lengthof(arr), (release)}
 
-typedef struct SiftCachePin
-{
-	MemoryContextCallback cb;
-	void		(*release) (void *arg);
-	void	   *arg;
-} SiftCachePin;
-
-/* frees the entry, or when it is pinned marks it stale for its last unpin */
-extern void sift_pin_cache_drop(SiftPinCache *c, SiftCacheSlot *s);
-
 /* the least recently used entry nobody pins, NULL when there is none */
 extern uint64 sift_pin_cache_oldest(void *ctx);
 extern bool sift_pin_cache_evict_one(void *ctx);
-extern void sift_pin_cache_drop_all(void *ctx);
 extern void sift_pin_cache_drop_if(SiftPinCache *c, bool (*hit) (const SiftCacheSlot *s, const void *arg), const void *arg);
-extern Size sift_pin_cache_bytes(void *ctx);
-
-/* a vacant entry, the oldest one nobody pins dropped when every entry is in use; NULL when all are pinned */
-extern SiftCacheSlot *sift_pin_cache_claim(SiftPinCache *c);
-
-/* stamps a filled entry in use, after its context was adopted by the budget */
-extern void sift_pin_cache_fill(SiftPinCache *c, SiftCacheSlot *s, MemoryContext cx);
-
-extern SiftCachePin *sift_pin_cache_pin(SiftPinCache *c, SiftCacheSlot *s, MemoryContext reader);
-extern void sift_pin_cache_unpin(SiftCachePin *pin);
-
-typedef struct SiftRegistry
-{
-	HTAB	   *table;
-	Size		offset;
-} SiftRegistry;
-
-typedef struct SiftRegistryLink
-{
-	dlist_node	node;
-	void	   *value;
-} SiftRegistryLink;
-
-extern void sift_registry_add(SiftRegistry *reg, const void *key, Size keysize, SiftRegistryLink *link, void *value);
-extern void *sift_registry_find(SiftRegistry *reg, const void *key);
-extern void sift_registry_remove(SiftRegistry *reg, const void *key, SiftRegistryLink *link);
 
 #endif

@@ -13,7 +13,7 @@
  * read gives the same values at every level: the kernel tables follow the design notes (the scalar table is the specification, AVX2 and
  * AVX-512 are bit-identical, dispatch follows sift.simd through sift_cpu_register()). Filters, widening and dictionary gathers run on
  * the column engine's table (sift_colk, col/kern.h); the table below holds what only the codec needs (the vertical bit-packing, prefix
- * sums, run expansion, decimal floats). Portable except for the compression library wrapper col/compress.h: core/host.h and portable files.
+ * sums, run expansion, decimal floats). Portable except for the compression library wrapper col/ffi.h: core/host.h and portable files.
  */
 #ifndef SIFT_COLCODEC_H
 #define SIFT_COLCODEC_H
@@ -24,8 +24,6 @@
 #include "core/par/arena.h"
 
 #define SIFT_CC_HDRLEN		24		/* magic, version, kind, flags, u32 n, i64 min, i64 max; then the root node, then u32 check */
-#define SIFT_CC_MAXDEPTH	4		/* nodes nested below the root node (a wrapper counts); the writer cascades MAXDEPTH - 1 levels, then wraps a leaf */
-#define SIFT_CC_MAXROWS		(1 << 24)
 
 typedef enum SiftCcKind
 {
@@ -47,15 +45,9 @@ typedef enum SiftCcKind
 #define SIFT_CCN_DELTA_BYTE	10		/* first value, smallest step, checkpoints, then the steps above the smallest in 1..4 bytes each: written under a general-purpose layer only */
 #define SIFT_CCN_BSS		11		/* base, then plane b of byte b of every offset: written under a general-purpose layer only */
 
-/* General-purpose algorithm ids of a WRAP node (the decoder is the id, the level is writer-side only). 4..15 reserved. */
-#define SIFT_CC_ALG_NONE	0
 #define SIFT_CC_ALG_LZ4		1
 #define SIFT_CC_ALG_ZSTD	2
 #define SIFT_CC_ALG_AUTO	0xFF	/* policy only: LZ4 or zstd, whichever the cost rule accepts */
-
-/* ---------- cost rule of the general-purpose layer ---------- */
-
-#define SIFT_CC_MIN_WRAP	128		/* streams below this many bytes are never wrapped */
 
 /*
  * The strings of a leaf stored as text (ISTR chunks) are unwrapped by every test of the column, so their wrapper follows the default formula and not the
@@ -166,8 +158,6 @@ extern int64 sift_cc_get(const SiftCc *c, uint32 row);
 extern int	sift_cc_order(const SiftCc *c);
 /* The offsets key - min as u32 when SIFT_CCF_OFF32 (returns false otherwise, dst untouched); dst needs SIFT_CC_CAP32(n) slots. */
 extern bool sift_cc_decode_off32(const SiftCc *c, uint32 *dst);
-/* An upper bound of the offsets that writes, from the root node alone (what the blob holds is not read); UINT32_MAX when the nodes do not tell */
-extern uint32 sift_cc_off32_bound(const SiftCc *c);
 /*
  * bits = rows whose key is in [lo, hi] (signed), (n + 63) / 64 words, bits past n zero; bits has room for SIFT_COL_NWORDS(n) words, the column
  * kernels it runs on write the padded vector (the words past the first are zero). NULL slots hold the filler, the caller
@@ -175,28 +165,14 @@ extern uint32 sift_cc_off32_bound(const SiftCc *c);
  * registers, dictionaries translate the range to codes, decimal floats to digits.
  */
 extern void sift_cc_filter(const SiftCc *c, int64 lo, int64 hi, uint64 *bits);
-extern void sift_cc_filter_live(const SiftCc *c, int64 lo, int64 hi, const uint64 *live, uint64 *bits);
 /* Number of rows with bit set (all rows when bits is NULL) and the sum of their keys as wrapping int64; run-length and constant chunks never expand. */
 /* bits = the rows whose key is a member of the set of the integers [0, nmember) that member holds a bit for (a key outside it is none); the nodes of runs, one value and a dictionary are tested once for their runs and values, not once for each row */
 extern void sift_cc_filter_member(const SiftCc *c, const uint64 *member, uint32 nmember, uint64 *bits);
-extern void sift_cc_filter_member_live(const SiftCc *c, const uint64 *member, uint32 nmember, const uint64 *live, uint64 *bits);
 extern uint64 sift_cc_sum(const SiftCc *c, const uint64 *bits, int64 *sum);
 
 /* Slots of a u32 array that takes the writes of every kernel for n values: whole rows of 32 values plus the pad (SIFT_COL_PAD bytes) */
 #define SIFT_CC_CAP32(n)	((((uint64) (n) + 31) / 32) * 32 + SIFT_COL_PAD / 4)
 
-/* A list of n strings (the dictionary of a string leaf): lengths cascade + concatenated bytes, the bytes wrapped under the cold rule, or, when scan is not NULL (the strings of an inline text chunk), under the formula above. */
-/* Whether strings that the cold rule stores in zlen bytes of zstd are better stored in llen of LZ4 (rawlen bytes) by the formula above; *scan gets S and G */
-/* The terms of the formula for LZ4 (l bytes) against zstd (z bytes) over raw bytes of strings: instructions a byte of text with each, S their ratio, G percent more bytes, B, C */
-typedef struct SiftCcScanTerms
-{
-	double		zipb,
-				lipb,
-				speedup,
-				growth,
-				benefit,
-				cost;
-} SiftCcScanTerms;
 extern void sift_cc_encode_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, SiftCcScan *scan);
 /* The same list, its bytes compressed with a dictionary of zstd (cdict: a handle of sift_colz_zstd_create_cdict) when that makes them at least a twentieth smaller; whether it did, out untouched when not */
 extern bool sift_cc_encode_strs_dict(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, const void *cdict);

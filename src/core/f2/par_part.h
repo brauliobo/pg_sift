@@ -4,11 +4,6 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/scan_types.h"
 
-/* The worker can reopen a part or L0 slab from its ref without rewalking the manifest. */
-#define SIFT_PAR_PART_L0_SLAB		(UINT16_C(1) << 0)
-#define SIFT_PAR_PART_ALL_VISIBLE	(UINT16_C(1) << 2)
-#define SIFT_PAR_PART_HAS_PEND_DEL	(UINT16_C(1) << 3)
-
 typedef struct SiftParPartRef
 {
 	SiftParPartHdr hdr;

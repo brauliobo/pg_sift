@@ -24,15 +24,6 @@ typedef struct SiftAggResolver
 	Index		elem_relid;		/* the relation of the elements of an unnest, whose columns an expression may read beside the table's (0: none) */
 } SiftAggResolver;
 
-/*
- * The postfix of an SVD_ARITH: one byte a token, packed from cval[0] on. A column is the source (0) or a condition column (1 + its index); it is a float8, or an integer that PostgreSQL casts
- * to float8 in its place. At most one constant, aux as the bits of the double.
- */
-#define SIFT_ARITH_COL		0x10	/* + the column */
-#define SIFT_ARITH_CONST	0x20
-#define SIFT_ARITH_ADD		0x30
-#define SIFT_ARITH_SUB		0x31
-#define SIFT_ARITH_MUL		0x32
 #define SIFT_ARITH_MAX_TOKENS	32
 #define SIFT_ARITH_MAX_STACK	8
 

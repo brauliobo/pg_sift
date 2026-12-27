@@ -9,24 +9,20 @@
 #include "executor/executor.h"
 #include "utils/tuplestore.h"
 
-#include "agg/budget.h"
+#include "agg/ffi.h"
 #include "agg/bytes.h"
 #include "agg/ht/ht.h"
-#include "agg/ht/spill.h"
+#include "agg/ht/ffi.h"
 #include "agg/ht/state.h"
-#include "agg/ht/twolevel.h"
 #include "agg/group/ext.h"
 #include "agg/engine.h"
 #include "agg/acc.h"
-#include "agg/dictseen.h"
-#include "agg/distinct/distinct.h"
+#include "agg/distinct/ffi.h"
 #include "agg/distinct/fused.h"
-#include "agg/distinct/tiered.h"
 #include "agg/distinct/u64.h"
 #include "agg/filter/eval.h"
-#include "agg/filter/pivot.h"
-#include "agg/group/fast.h"
-#include "agg/group/lock.h"
+#include "agg/filter/ffi.h"
+#include "agg/group/ffi.h"
 #include "core/memtrack.h"
 
 /* The strings of one COUNT(DISTINCT) aggregate of a set of no keys that the rows named by the codes of their part's dictionary (group_dist.c) */
@@ -90,7 +86,7 @@ typedef struct AggSet
 	int			nk;
 	int			kidx[SIFT_AGG_MAX_KEYS];
 	bool		wide;
-	bool		packed;			/* the keys are fixed-width integers that fit one inline key (agg/group/fast.h) */
+	bool		packed;			/* the keys are fixed-width integers that fit one inline key (agg/group/ffi.h) */
 	SiftPackSpec pack;
 	SiftSaltedHT ht;
 	SiftTwoLevelHT *tlht;		/* two-level 256-bucket hash table for high-cardinality spillable sets */
@@ -106,7 +102,7 @@ typedef struct AggSet
 	const SiftSaltedHT *out;
 	struct SiftCompact *cmp;	/* the compact group table the set has until something it cannot hold comes (agg/group/compact.h) */
 	bool		cmp_off;		/* it has none, and will not have */
-	SiftLockSet lock;			/* a set of keys of a statement with spec->lock_k: the first keys of the locked group table (agg/group/lock.h) */
+	SiftLockSet lock;			/* a set of keys of a statement with spec->lock_k: the first keys of the locked group table (agg/group/ffi.h) */
 	bool		frozen;			/* the table has the groups it will have: the rows of the others go to g->rows (agg/group/rows.h) */
 	uint16		last_ng;		/* distinct groups in the previous batch folded via gid_map_ptrs */
 	uint16		last_n;			/* rows in that batch */
@@ -149,7 +145,7 @@ typedef struct AggFusedGroup
 struct SiftAggGroup
 {
 	const SiftAggSpec *spec;
-	struct SiftAggGenKeys *gkeys;/* the keys the table does not group by their bytes: the spec above is then the copy in which they are int8 codes (agg/datum.h) */
+	struct SiftAggGenKeys *gkeys;/* the keys the table does not group by their bytes: the spec above is then the copy in which they are int8 codes (agg/ffi.h) */
 	bool		codes_in_flight;	/* a batch whose keys are codes of gkeys is being folded: a spill in its middle keeps the values the codes stand for */
 	bool		merge_cells;		/* the input includes partial states, so spill states instead of raw rows */
 	MemoryContext cx;
@@ -228,9 +224,6 @@ struct SiftAggGroup
 	void	   *row_prepare_arg;
 };
 
-/* the Datums of the keys of a slot of a set of keys (only: just key number only, -1: all), and of an aggregate of its state */
-/* The key columns of a slot into values and isnull, those whose bit of want is set (AGG_KEYS_ALL: all of them); a wide key is read from its start each time */
-#define AGG_KEYS_ALL		UINT32_MAX
 /* The Datum of an integer key or value of a column of type typid */
 extern Datum group_int_datum(Oid typid, int64 x);
 /*
@@ -379,18 +372,6 @@ group_set_needs_check(const SiftAggGroup *g, const AggSet *set, uint64 ht_bytes,
 	return agg_set_bytes(set) != ht_bytes || (!was_near && near) || (g->spilled && near);
 }
 
-/*
- * What group_reset_state gives back with the groups: SPILL, the values the spilled groups pointed to (the plain states of the sets of no keys keep their text); EXPORT, those of the groups a participant
- * handed over as records, its tables kept at the size a spill leaves them; RECYCLE, every group, pair and value, for the records of the next partition. The codes of the generic keys stay while a batch
- * that holds them is folded (a spill in its middle)
- */
-typedef enum AggResetMode
-{
-	AGG_RESET_SPILL,
-	AGG_RESET_EXPORT,
-	AGG_RESET_RECYCLE
-} AggResetMode;
-
 /* The rows of the batch that pass each clause; the vectors of the clauses' columns are in argvec */
 extern void group_filter_use(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
 extern void group_filter_use_mask(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec, uint64 fclause_mask);
@@ -402,38 +383,6 @@ group_row_takes(const SiftAggGroup *g, const SiftAggCall *a, uint16 r)
 	return a->fclause == 0 || !g->filters_active ||
 		((sift_fmasks_bits(g->fmasks, a->fclause - 1)[r >> 6] >> (r & 63)) & 1) != 0;
 }
-
-/* group_dist.c */
-static inline bool
-group_dist_valued(const SiftAggGroup *g, uint32 slot)
-{
-	return (slot >> 6) < g->dvalued_words && ((g->dvalued[slot >> 6] >> (slot & 63)) & 1) != 0;
-}
-
-/* Rows may go to the tiered and fused stores while the scan or parallel participant owns local distinct reduction (groups that already hold final counts take values as pairs) */
-static inline bool
-group_dist_tiers(const SiftAggGroup *g)
-{
-	return !g->dist_done && g->dist_count_pieces == 0;
-}
-
-/* the distinct path of a set of keys folds the NaN rows of the aggregate itself (agg/group/dist_tiered.c: a tiered state keeps them in its tag, a fused one in aux), so no other fold may */
-
-/* the pairs of distinct slot k of a set of keys may go to a store that names their group by its number */
-static inline bool
-group_dist_fast(const AggSet *set, uint32 k)
-{
-	return set->dstate.phase == DIST_PHASE_FAST && (set->dstate.tier == NULL || set->dstate.tier[k] != DIST_TIER_MOVED);
-}
-/* Every string the dictionary path holds, as the key bytes of a row of its set (the key is valid for the call), each once; the path is empty afterwards */
-typedef void (*AggDistKeyFn) (void *arg, uint32 set_idx, uint32 slot, const void *key, uint32 len);
-
-typedef enum SiftCellAggMode
-{
-	SIFT_CELL_AGG_FILTER = 0,	/* evaluate the aggregate's FILTER clause on cell keys */
-	SIFT_CELL_AGG_DIRECT = 1,	/* unfiltered or already filtered by stored conditional stream */
-	SIFT_CELL_AGG_SKIP = 2		/* residual FILTER proven empty on this granule */
-} SiftCellAggMode;
 
 /* group_cells.c: n cells of a granule (keyvec[i] is key i, one row for each; acc[c * naggs + j] the partial state of aggregate j of cell c) folded into the groups */
 extern bool sift_agg_group_takes_cells(const SiftAggGroup *g);

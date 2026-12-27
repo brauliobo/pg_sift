@@ -404,44 +404,4 @@ struct SiftRanker
 	bool		posok;				/* the phrase walkers sit on the current unit's groups */
 };
 
-/* Statistics count the live docs of the write buffers too: those of the immutable ones are in p->seg_ndocs and p->seg_sum_dl */
-static inline void
-bind_stats(SiftPlan *p, uint64 wbuf_ndocs, uint64 wbuf_sum_dl)
-{
-	double		sum = p->seg_sum_dl + wbuf_sum_dl;
-
-	p->stats.ndocs = p->seg_ndocs + wbuf_ndocs;
-	p->stats.avgdl = p->stats.ndocs > 0 ? sum / p->stats.ndocs : 0;
-}
-
-static inline void
-posctx_group(PosCtx *c, int leaf, SiftPostingCursor *pc, const sift_grp *g)
-{
-	c->pc[leaf] = pc;
-	c->g[leaf] = g;
-	c->wpage[leaf] = 0;
-	c->widx[leaf] = 0;
-	c->wrank[leaf] = 0;
-}
-
-static inline uint8 *
-cursor_buf(MemoryContext cx)
-{
-	return MemoryContextAllocAligned(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, 0);
-}
-
-/* The most terms a wide leaf reads one by one: the ones its weighing keeps, and the ones a search widens it to before it reads them as one union */
-#define WIDE_TOP_MAX	64
-
-/*
- * The factor that makes a double sum of the non-negative leaf bounds an upper bound of their float4 left-to-right sum: each
- * float4 addition rounds by at most 2^-24 relative, so the sum of n terms is off by less than (n + 1) * 2^-23. Pruning with it
- * keeps every term the float4 sum would keep; the scores are computed in leaf order elsewhere.
- */
-static inline double
-sum_ub_slack(int nleaves)
-{
-	return 1.0 + (double) (nleaves + 1) / 8388608.0;
-}
-
 #endif							/* SIFT_EVAL_INT_H */

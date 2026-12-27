@@ -319,7 +319,7 @@ pub struct CMultiXactMember {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(size_of::<CMultiXactMember>() == 8);
 
-/// C-ABI layout matching `SiftMxMembers` (`src/table/f2/lock/mxid.h`).
+/// C-ABI layout matching `SiftMxMembers` (`src/table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -330,7 +330,7 @@ pub struct CSiftMxMembers {
     pub n: i32,
 }
 
-/// C-ABI layout matching `SiftXidAsk` (`src/table/f2/lock/mxid.h`).
+/// C-ABI layout matching `SiftXidAsk` (`src/table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 pub const SIFT_ASK_MAX: usize = 32;
 #[cfg(feature = "host-pg")]
@@ -352,7 +352,7 @@ pub struct CSiftXidAsk {
     pub gone: bool,
 }
 
-/// C-ABI layout matching `SiftHoldOutside` (`src/table/f2/lock/mxid.h`).
+/// C-ABI layout matching `SiftHoldOutside` (`src/table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

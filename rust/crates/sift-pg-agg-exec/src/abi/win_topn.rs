@@ -18,7 +18,7 @@ use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 
 use crate::abi::par::{CSiftParPartHdr, CSiftParPlan, SIFT_TOURN_MAX_KEYS, SIFT_WIN_BATCH_CAP};
 
-/// C-ABI mirror of `SiftAggScanSrc` (`src/agg/scan_src.h`, size 112).
+/// C-ABI mirror of `SiftAggScanSrc` (`src/agg/ffi.h`, size 112).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftAggScanSrc {
@@ -433,7 +433,7 @@ pub struct CSiftAggTopNSource {
     pub _pad: [u8; 6],
 }
 
-/// C-ABI mirror of `SiftTopNWinBatch` (`src/agg/topn/win_batch.h`, size 2080).
+/// C-ABI mirror of `SiftTopNWinBatch` (`src/agg/topn/ffi.h`, size 2080).
 #[repr(C)]
 pub struct CSiftTopNWinBatch {
     pub mcx: *mut HostMemCtx,
@@ -447,7 +447,7 @@ pub struct CSiftTopNWinBatch {
 
 pub use crate::gpu::scan_api::CSiftAggGpu;
 
-/// C-ABI mirror of `SiftAggSplitQuals` (`src/agg/source_quals.h`, size 41632).
+/// C-ABI mirror of `SiftAggSplitQuals` (`src/agg/ffi.h`, size 41632).
 #[repr(C)]
 pub struct CSiftAggSplitQuals {
     pub machine: [u8; 41616],
@@ -456,7 +456,7 @@ pub struct CSiftAggSplitQuals {
     pub text: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftAggPinCol` (`src/agg/par/pinrun.h`, size 8).
+/// C-ABI mirror of `SiftAggPinCol` (`src/agg/par/ffi.h`, size 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPinCol {
@@ -465,7 +465,7 @@ pub struct CSiftAggPinCol {
     _pad: [u8; 3],
 }
 
-/// C-ABI mirror of `SiftAggPinDesc` (`src/agg/par/pinrun.h`, size 152).
+/// C-ABI mirror of `SiftAggPinDesc` (`src/agg/par/ffi.h`, size 152).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftAggPinDesc {
@@ -491,7 +491,7 @@ pub struct CSiftAggPinDesc {
     pub bulk: *mut CSiftAggGroup,
 }
 
-/// C-ABI mirror of `ParQual` (`src/agg/par/qual.h`, size 80).
+/// C-ABI mirror of `ParQual` (`src/agg/par/ffi.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CParQual {
@@ -503,7 +503,7 @@ pub struct CParQual {
     pub text: [u8; 56],
 }
 
-/// C-ABI mirror of `SiftWinFrameSpec` (`src/agg/win/func.h`, size 12).
+/// C-ABI layout of `SiftWinFrameSpec` (size 12).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinFrameSpec {
@@ -514,7 +514,7 @@ pub struct CSiftWinFrameSpec {
     pub frame_end: i32,
 }
 
-/// C-ABI mirror of `SiftWinShapeFunc` (`src/agg/plan/shape.h`, size 12).
+/// C-ABI mirror of `SiftWinShapeFunc` (`src/agg/plan/ffi.h`, size 12).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinShapeFunc {
@@ -525,7 +525,7 @@ pub struct CSiftWinShapeFunc {
     pub _pad: [u8; 2],
 }
 
-/// C-ABI mirror of `SiftWinShape` (`src/agg/plan/shape.h`, size 24).
+/// C-ABI mirror of `SiftWinShape` (`src/agg/plan/ffi.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWinShape {

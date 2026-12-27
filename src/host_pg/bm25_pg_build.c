@@ -28,7 +28,7 @@
 #include "utils/wait_event.h"
 #include "agg/hybrid/hybrid.h"
 #include "bm25/build/int.h"
-#include "bm25/doctext.h"
+#include "bm25/ffi.h"
 #include "bm25/eval/eval.h"
 #include "bm25/facet/f2_facet.h"
 #include "bm25/facet/recheck.h"
@@ -44,10 +44,10 @@
 #include "core/maint/maint.h"
 #include "core/meta_peek.h"
 #include "core/progress.h"
-#include "core/quarantine/quarantine.h"
+#include "core/quarantine/ffi.h"
 #include "core/spill_gate.h"
 #include "core/store/ops.h"
-#include "core/subxact.h"
+#include "core/ffi.h"
 
 int sift_docdir_min_sb = 128;
 #ifdef SIFT_TESTING

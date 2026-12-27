@@ -34,8 +34,6 @@
 #define SIFT_AGG_FSUM_POS_ZERO		8
 #define SIFT_AGG_FSUM_FLAG_MASK		(UINT64CONST(15) << SIFT_AGG_FSUM_FLAG_SHIFT)
 #define SIFT_AGG_FSUM_MAX_ROWS		137438953472	/* 2^37 */
-#define SIFT_AGG_FSUM_F8_SAFE_TOP	79			/* SIFT_AGG_FSUM_MAX_ROWS numbers below this anchor bin (2^980) sum below DBL_MAX */
-#define SIFT_AGG_FSUM_F4_SAFE_TOP	44			/* ... and below this one (2^70) below FLT_MAX */
 
 static inline int64
 fsum_count(const AggAcc *a)

@@ -1,6 +1,6 @@
 //! Fixed-width 128-bit measure bitmask (`SiftMeasMask`), LEB128 varint/zigzag
 //! primitives, and Format 2.0–2.5 backward-compatible measure-mask wire codec
-//! matching `src/core/store/meas_mask.h`, `src/core/varint.h`, and `src/col/f2/cube/wire.h`.
+//! matching `src/core/store/meas_mask.h`, `src/core/varint.h`.
 
 use core::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, Not};
 

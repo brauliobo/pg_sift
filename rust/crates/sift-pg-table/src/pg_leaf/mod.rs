@@ -83,7 +83,7 @@ pub struct CSiftTblF2ExtraPrefix {
 const _: () = assert!(offset_of!(CSiftTblF2ExtraPrefix, pool) == 0);
 const _: () = assert!(offset_of!(CSiftTblF2ExtraPrefix, initialized) == 40);
 
-/// Mirror of `SiftF2PackedTry` (`src/table/f2/gcache.h`).
+/// Mirror of `SiftF2PackedTry` (`src/table/f2/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PackedTry {

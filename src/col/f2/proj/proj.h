@@ -14,8 +14,6 @@
 #define SIFT_PROJ_NAME_LEN		NAMEDATALEN
 #define SIFT_PROJ_PART_ID		1
 
-#define SIFT_PROJLINK_HAS_WHERE_EXC	(UINT32_C(1) << 1)
-
 typedef struct SiftProjLink
 {
 	uint64		src_gen;
@@ -49,19 +47,6 @@ typedef struct SiftProjColumns
 	const SiftProjColumn *col;
 } SiftProjColumns;
 
-typedef enum SiftProjOp
-{
-	SPO_LT = 0,
-	SPO_LE,
-	SPO_EQ,
-	SPO_GE,
-	SPO_GT,
-	SPO_NE,
-	SPO_IN,
-	SPO_IS_NULL,
-	SPO_IS_NOT_NULL
-} SiftProjOp;
-
 typedef struct SiftProjKey
 {
 	int16		leaf;
@@ -78,12 +63,6 @@ typedef struct SiftProjSpec
 	int			ninclude;
 	int16		include[SIFT_PROJ_MAX_COLS];
 } SiftProjSpec;
-
-typedef enum SiftProjRole
-{
-	SPR_KEY = 0,
-	SPR_INCLUDE
-} SiftProjRole;
 
 typedef struct SiftProjLayoutCol
 {
@@ -119,9 +98,6 @@ typedef enum SiftProjHostVis
 	SPV_LIVE_DV,
 	SPV_SORT_INS_SETTLED
 } SiftProjHostVis;
-
-#define SIFT_PROJ_OVERLAY_DEAD_DENOM	16
-#define SIFT_PROJ_SORT_DV_OVERLAY_MAX	4096
 
 typedef struct SiftProjServeIn
 {

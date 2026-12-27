@@ -33,7 +33,6 @@ extern void sift_meta_plan_cache_begin_glob(const void *glob);
 extern void sift_meta_plan_cache_end_glob(bool keep_for_glob);
 extern SiftMetaPeek sift_meta_peek_format(Relation rel);
 extern bool sift_meta_is_f2(Relation rel);
-extern void sift_meta_restart_maintenance(Relation index, bool col);
 
 /* The format major of an existing relation: that of its metapage, that of a new relation while it has none; ERROR for a newer one, damage for a bad block 0 */
 extern uint16 sift_meta_resolve_major(Relation rel);
@@ -45,15 +44,8 @@ extern void sift_meta_memo_inval(Relation rel);
 /* The journal of the pairs of a scope is a key log of format major 1: the index a scope makes for one is of that format whatever a new index is */
 extern bool sift_new_format_journal;
 
-/* The format major and minor a CREATE INDEX or a first write gives a relation */
-extern uint16 sift_new_relation_format_major(void);
 extern uint16 sift_new_relation_format_minor(void);
 
-/*
- * The relations made until the matching pop get the major pushed, whatever the build would give them (sift.upgrade_table makes Format 2.0 when sift.test_create_format1 is on). The
- * pushes nest, up to SIFT_NEW_FORMAT_DEPTH; a push is followed by its pop in a PG_FINALLY.
- */
-#define SIFT_NEW_FORMAT_DEPTH	4
 extern void sift_tbl_push_new_format(uint16 major);
 extern void sift_tbl_pop_new_format(void);
 

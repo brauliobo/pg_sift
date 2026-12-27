@@ -46,7 +46,6 @@ extern void sift_derived_request_delayed(Relation index);
 extern void sift_derived_request_for_base(Relation base);
 extern void sift_derived_request_for_base_part(Relation base, SiftBaseChange change, uint64 dirty);
 extern void sift_derived_queue_change(Relation base, SiftBaseChange change, SubTransactionId sub, uint64 rows, bool journal);
-extern void sift_derived_flush_requests(void);
 extern SiftMaintStep sift_derived_step(Oid indexoid);
 extern void sift_derived_refresh_now(Relation heap, Relation index);
 extern SiftMaintStep sift_derived_reclaim(Relation index, const SiftMaintClaim *claim);

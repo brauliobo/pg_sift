@@ -118,7 +118,7 @@ pub(super) const SIFT_DSCAN_WHOLE: c_int = 3;
 pub(super) const SIFT_DSCAN_ABORT: c_int = 4;
 use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
 
-/// C-ABI mirror of `SiftDerivedDirtyPlan` (`src/col/f2/derived/dirty_plan.h`, 152 bytes).
+/// C-ABI layout of `SiftDerivedDirtyPlan` (152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedDirtyPlan {

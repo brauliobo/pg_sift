@@ -110,7 +110,7 @@ pub struct CSiftShredColDef {
     pub explicit_len: bool,
 }
 
-/// C-ABI mirror of `Member` in `src/col/shred/int.h`.
+/// C-ABI mirror of `Member` in `src/col/shred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftShredMember {
@@ -119,7 +119,7 @@ pub struct CSiftShredMember {
     pub node: *mut CSiftShredNode,
 }
 
-/// C-ABI mirror of `SiftShredNode` in `src/col/shred/int.h`.
+/// C-ABI mirror of `SiftShredNode` in `src/col/shred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftShredNode {

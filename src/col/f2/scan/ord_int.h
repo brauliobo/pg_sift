@@ -134,16 +134,7 @@ typedef struct SiftOrdStream
 	OrdMark		mark;
 } SiftOrdStream;
 
-static inline OrdRow *
-ord_row_at(const SiftOrdStream *os, const OrdCursor *c, int i)
-{
-	return (OrdRow *) (c->rows + (Size) i * os->stride);
-}
-
 extern bool part_open_slot(Relation rel, F2Scan *s, SiftCdiMapSlot *slot, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx);
-extern void sift_f2_sort_begin(F2Scan *s, const SiftOrdStream *os);
 extern int	ord_row_cmp(const SiftOrdStream *os, const OrdRow *a, const OrdRow *b);
-/* The sink of the scan: the rows of a batch of the window a cursor loads, kept in the order the granule has them */
-extern void ord_cur_sort(SiftOrdStream *os, OrdCursor *c);
 
 #endif							/* SIFT_F2_ORD_INT_H */

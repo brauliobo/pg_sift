@@ -42,8 +42,6 @@ extern double sift_agg_scope_plan_route_share(const struct AggPlan *p, double jo
 extern List *sift_agg_scope_route_pack(const SiftAggScopeRoute *r);
 extern SiftAggScopeRoute *sift_agg_scope_route_unpack(const List *l);
 
-/* route.c: the router of the keys an expression of the run gives (one integer or an array of them) for scope ord of index, in cx; NULL when the summary cannot route */
-extern void sift_agg_scope_route_free(SiftAggScopeRoute *r);
 extern bool sift_agg_scope_route_same(const SiftAggScopeRoute *a, const SiftAggScopeRoute *b);
 extern int sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity, int64 **out);
 extern bool sift_agg_defer_route_init;

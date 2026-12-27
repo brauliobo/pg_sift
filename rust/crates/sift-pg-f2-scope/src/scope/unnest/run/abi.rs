@@ -758,7 +758,7 @@ impl fmt::Debug for CSiftAggState {
     }
 }
 
-/// Shared `CColKeys` builder (`col/am/preds.h`) used by both `unnest_run/rows` and `unnest_where`.
+/// Shared `CColKeys` builder (`col/am/ffi.h`) used by both `unnest_run/rows` and `unnest_where`.
 #[inline]
 pub fn make_col_keys(
     sch: &CSiftColSchema,

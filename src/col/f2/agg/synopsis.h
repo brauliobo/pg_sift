@@ -15,13 +15,6 @@
 #include "core/f2/meta.h"
 #include "core/sift.h"
 
-#define SIFT_COL_SYNOPSIS_MAGIC		UINT32_C(0x43505359)	/* "CPSY" */
-#define SIFT_COL_SYNOPSIS_VERSION	1
-#define SIFT_COL_SYNOPSIS_MAX_COLS	64
-
-#define SIFT_CSYN_ALL_PARTS			(UINT16_C(1) << 0)
-#define SIFT_CSYN_HAS_PREAGG		(UINT16_C(1) << 1)
-
 typedef struct SiftColPlanSynopsisHdr
 {
 	uint32		magic;
@@ -62,13 +55,6 @@ typedef struct SiftColPlanSynopsisCol
 } SiftColPlanSynopsisCol;
 
 StaticAssertDecl(sizeof(SiftColPlanSynopsisCol) == 64, "SiftColPlanSynopsisCol must be 64 bytes");
-
-typedef struct SiftColPlanSynopsis
-{
-	SiftColPlanSynopsisHdr hdr;
-	SiftColPlanSynopsisCol cols[SIFT_COL_SYNOPSIS_MAX_COLS];
-	SiftCardJoint joints[SIFT_CARD_JOINT_MAX];
-} SiftColPlanSynopsis;
 
 extern bool sift_col_plan_synopsis_stats(Relation rel, uint64 *live_rows_out);
 extern void sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only);

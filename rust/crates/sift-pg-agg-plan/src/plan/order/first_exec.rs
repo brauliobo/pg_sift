@@ -1,4 +1,4 @@
-//! Sift Distinct On CustomExec callbacks (`src/agg/first/node.h`).
+//! Sift Distinct On CustomExec callbacks (`src/agg/first/ffi.h`).
 
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;

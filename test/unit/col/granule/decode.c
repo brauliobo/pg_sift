@@ -5,8 +5,8 @@
  */
 #include "postgres.h"
 
-#include "col/compress.h"
-#include "col/f2/view.h"
+#include "col/ffi.h"
+#include "col/f2/ffi.h"
 #include "col/granule/a.h"
 #include "core/testrng.h"
 #include "fixture.h"

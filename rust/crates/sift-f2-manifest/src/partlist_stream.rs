@@ -391,7 +391,7 @@ pub fn read_partlist_with(
     Ok(out)
 }
 
-/// Delta summary entry mirroring `SiftSourceDelta` (`src/core/f2/manifest/source.h`).
+/// Delta summary entry mirroring `SiftSourceDelta` (`src/core/f2/manifest/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SourceDeltaInfo {

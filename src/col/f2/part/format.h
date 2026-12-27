@@ -17,21 +17,6 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/span.h"
 
-#define SIFT_PARTHDR_MAGIC		0x50484432U		/* "PHD2" */
-#define SIFT_PARTHDR_VERSION_2_0 1
-#define SIFT_PARTHDR_VERSION_2_1 2
-#define SIFT_PARTHDR_VERSION_2_3 3
-#define SIFT_PARTHDR_VERSION_2_4 4
-
-/* Format 2.1 per-part feature capability bits stored in SiftPartHeaderData.fmt21_flags (0 on Format 2.0 parts) */
-#define SIFT_PART_F21_WIDE			(UINT32_C(1) << 0)
-#define SIFT_PART_F21_DYN_JSONB		(UINT32_C(1) << 1)
-#define SIFT_PART_F21_COPART_HYBRID	(UINT32_C(1) << 2)
-#define SIFT_PART_F21_SEC_COMP		(UINT32_C(1) << 3)
-#define SIFT_PART_F24_BLOCKED_SEC	(UINT32_C(1) << 4)
-#define SIFT_PART_F24_COMPACT_VERS	(UINT32_C(1) << 5)
-#define SIFT_PART_F21_KNOWN_MASK	(SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_COPART_HYBRID | SIFT_PART_F21_SEC_COMP | SIFT_PART_F24_BLOCKED_SEC | SIFT_PART_F24_COMPACT_VERS)
-
 typedef struct SiftSecDirEntry
 {
 	uint16		tag;			/* SiftSectionTag */
@@ -47,11 +32,6 @@ StaticAssertDecl(offsetof(SiftSecDirEntry, flags) == 2, "SiftSecDirEntry.flags a
 StaticAssertDecl(offsetof(SiftSecDirEntry, crc32c) == 4, "SiftSecDirEntry.crc32c at offset 4");
 StaticAssertDecl(offsetof(SiftSecDirEntry, off) == 8, "SiftSecDirEntry.off at offset 8");
 StaticAssertDecl(offsetof(SiftSecDirEntry, len) == 16, "SiftSecDirEntry.len at offset 16");
-
-#define SIFT_INLINE_EXTENT_RESERVE	256	/* the most bytes of the header page the sections leave for extents: 32 of them */
-#define SIFT_SEC_BLK_MAGIC		UINT32_C(0x53464253)	/* "SFBS" */
-#define SIFT_SEC_BLK_VER		1
-#define SIFT_SEC_BLOCK_SIZE		UINT32_C(65536)			/* 64 KiB independently compressed block */
 
 typedef struct SiftSecBlockHdr
 {
@@ -81,8 +61,6 @@ StaticAssertDecl(sizeof(SiftSecBlockDesc) == 24, "SiftSecBlockDesc must be 24 by
 
 #define SIFT_PART_FLAG_UNFROZEN	(UINT32_C(1) << 0)	/* some inserter is not frozen: SEC_VERS holds the transactions of the granules that are not of one transaction and command */
 #define SIFT_PART_FLAG_SCOPE	(UINT32_C(1) << 1)
-/* bit 2 is retired and never written */
-#define SIFT_PART_FLAG_UNKEYED	(UINT32_C(1) << 3)
 #define SIFT_PART_FLAG_L0_MICRO	(UINT32_C(1) << 4)	/* level 0 only */
 #define SIFT_PART_FLAG_BUILT	SIFT_PART_FLAG_L0_MICRO	/* level 1 and up: written whole by CREATE INDEX, a compaction does not merge it with its neighbours by count */
 #define SIFT_PART_FLAG_TIME_HOT	(UINT32_C(1) << 5)	/* output of the hot side of a compaction: every row of it is newer than the hot watermark */
@@ -96,8 +74,6 @@ StaticAssertDecl(sizeof(SiftSecBlockDesc) == 24, "SiftSecBlockDesc must be 24 by
 #define SIFT_PART_FLAG_PACKED_SLOT (UINT32_C(1) << 11)	/* of the descriptor only: the part is a slot of a SIFT_PT_PACKED_PART page, the slot index in bits 12..15 */
 #define SIFT_PART_PACK_SLOT_SHIFT 12
 #define SIFT_PART_PACK_SLOT_MASK (UINT32_C(0xF) << SIFT_PART_PACK_SLOT_SHIFT)
-/* Of the header only: every section is inline and the part has no data page, its bytes are those of the header page (or of a slot of a packed page) */
-#define SIFT_PART_FLAG_INLINE_STREAM (UINT32_C(1) << 16)
 StaticAssertDecl((SIFT_PART_FLAG_PACKED_SLOT | SIFT_PART_PACK_SLOT_MASK) <= PG_UINT16_MAX, "SiftPartDesc.flags bits must fit uint16");
 
 typedef struct SiftPartHeaderData
@@ -198,17 +174,6 @@ typedef struct SiftPartIn
 } SiftPartIn;
 
 extern uint16 sift_part_write_version(Relation rel, uint32 fmt21_flags);
-/* Maps SIFT_PART_F21_* + header version to SiftPartDesc.section_flags Format 2.1/2.3/2.4 bits */
-static inline uint32
-sift_part_desc_f21_flags(uint16 hdr_version, uint32 fmt21_flags)
-{
-	return (hdr_version >= SIFT_PARTHDR_VERSION_2_1 ? SIFT_PART_DESC_F21_FORMAT21 : 0) |
-		(hdr_version >= SIFT_PARTHDR_VERSION_2_3 ? SIFT_PART_DESC_FORMAT23 : 0) |
-		(hdr_version >= SIFT_PARTHDR_VERSION_2_4 ? SIFT_PART_DESC_FORMAT24 : 0) |
-		((fmt21_flags & SIFT_PART_F21_WIDE) ? SIFT_PART_DESC_F21_WIDE : 0) |
-		((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_PART_DESC_F21_DYN_JSONB : 0) |
-		((fmt21_flags & SIFT_PART_F21_COPART_HYBRID) ? SIFT_PART_DESC_F21_COPART_HYBRID : 0);
-}
 
 /* Sets SIFT_PART_DESC_EXACT_MASK and variant_exact_mask from SEC_VARIANT_EXC entries */
 static inline void
@@ -256,41 +221,12 @@ extern bool sift_part_take_preferred_page(Relation rel, BlockNumber *blk);
 /* Writes the stream, the extent list and the header page of a part; fills in the descriptor of everything but the sort key range and returns the header block in it */
 extern SiftPartDesc sift_part_write(Relation rel, const SiftPartIn *in);
 
-/*
- * A part of at most SIFT_PACKED_SLOT_MAX_BYTES with every section inline is a slot of a SIFT_PT_PACKED_PART page: the bytes of its header page payload, kept next to those of up to 15 others
- * (sift_compact_pack_tails). The page is written once, sealed, and never changed; it is released when no descriptor of the manifest names it.
- */
-#define SIFT_PACKED_MAGIC			UINT32_C(0x5346504B)
-#define SIFT_PACKED_VERSION			1
 #define SIFT_PACKED_MAX_SLOTS		16
-#define SIFT_PACKED_SLOT_MAX_BYTES	2000
-#define SIFT_PACKED_MIN_BATCH		2
-
-static inline bool
-sift_part_packable(const SiftPartDesc *d)
-{
-	return !(d->ext_flags & SIFT_PART_EXT_REMOTE) &&
-		((d->flags & SIFT_PART_FLAG_PACKED_SLOT) || (d->level > 0 && d->nbytes <= SIFT_PACKED_SLOT_MAX_BYTES));
-}
 
 /* A part under the floor is merged with another one under it: the compaction merges small parts once SIFT_COMPACT_SMALL_MIN are there */
 #define SIFT_COMPACT_FLOOR_BYTES	(256 * 1024)
 #define SIFT_COMPACT_SMALL_MIN		2
 StaticAssertDecl(SIFT_COMPACT_SMALL_MIN <= SIFT_PARTENTRY_SMALL_L1_MAX, "the manifest summary counts enough small L1 parts");
-
-/* A part a build or compaction consolidated. Dead rows and tier changes can still require rewriting it. */
-static inline bool
-sift_part_consolidated(const SiftPartDesc *d)
-{
-	return d->level > 0 && (d->flags & SIFT_PART_FLAG_BUILT) != 0;
-}
-
-/* A part the compaction merges with the other small ones: a build packs whole granules into parts that can end under the floor, and those stay as they are */
-static inline bool
-sift_part_small(const SiftPartDesc *d)
-{
-	return !sift_part_consolidated(d) && d->nbytes < SIFT_COMPACT_FLOOR_BYTES;
-}
 
 typedef struct SiftPackedSlot
 {
@@ -372,15 +308,6 @@ struct SiftByteRange;
 extern void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, struct SiftTierRemote **remote);
 extern void sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst);
 
-/* A batch of parts whose bytes are written as one packed page: the slot of item i is i */
-typedef struct SiftPackItem
-{
-	uint64		part_gen;
-	uint32		part_id;
-	const char *image;
-	uint16		len;
-} SiftPackItem;
-
 extern char *sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char *bytes, uint32 *len);
 
 /* sift_section_known() lives in col/f2/part/tags.h */
@@ -402,24 +329,7 @@ extern void sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off,
 
 /* Logical length, after validating and decoding a compressed section. */
 extern uint64 sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
-extern char *sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
-										const char *stored, MemoryContext cx, uint64 *len);
-typedef struct SiftSecBlockDir SiftSecBlockDir;
 
-extern SiftSecBlockDir *sift_part_blocked_dir_open(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, MemoryContext cx);
-extern char *sift_part_blocked_decompress_all(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
-											  SiftSecBlockDir *dir, MemoryContext cx, uint64 *len);
-#ifdef SIFT_TESTING
-typedef struct SiftBlockedSecStats
-{
-	uint64		blocks_decoded;
-	uint64		bytes_decoded;
-	uint64		comp_bytes_read;
-	uint64		dir_opens;
-	uint64		cache_hits;
-} SiftBlockedSecStats;
-
-#endif
 /* A slice in logical section coordinates. Uncompressed slices do not checksum the rest of the section. */
 extern void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst);
 
@@ -436,21 +346,6 @@ extern void sift_part_read_ranges(Relation rel, const SiftPart *part, const Sift
 
 /* The blocks the part owns, for the release of a dropped part: header page, extent-list pages and the extents of the stream (none for a packed part or a part in object storage) */
 extern SiftExtent *sift_part_blocks(const SiftPart *part, int *n);
-
-/*
- * A part whose stream at and above block cut lies in other blocks: the extents `to` (what sift_fsm_alloc_below reserved, as many blocks as the stream has at or above cut) hold those pages as they
- * are, in the order of the stream, and a header page and extent list of its own name them with the extents below cut that stay. The generation, the sections and every byte of the stream are
- * those of the part, so a reader of the old header and one of the new read the same part; the descriptor of the manifest takes header_blk, and what the commit does not publish is given back
- * through `made`. `freed` is what the old header named that the new one does not: the header page, its extent-list pages and the pieces of the stream at and above cut.
- */
-typedef struct SiftPartMove
-{
-	BlockNumber header_blk;
-	SiftExtent *made;
-	int			nmade;
-	SiftExtent *freed;
-	int			nfreed;
-} SiftPartMove;
 
 /* A huge-allocation byte buffer for sections and wide granules that can exceed the 1 GiB StringInfo limit */
 typedef struct SiftPartBuf

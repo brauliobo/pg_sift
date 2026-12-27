@@ -24,8 +24,7 @@
 #include "col/f2/scope/scope.h"
 #include "col/f2/test_int.h"
 #include "core/catname.h"
-#include "core/horizon.h"
-#include "core/inspect.h"
+#include "core/ffi.h"
 #include "core/sql/sql.h"
 #include "host_pg/ffi_pg.h"
 

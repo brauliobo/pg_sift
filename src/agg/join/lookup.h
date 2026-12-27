@@ -5,7 +5,7 @@
  *
  * A key of a dimension may be one more than the fact table's: the element of an unnest, or a payload column of an earlier dimension (SiftAggXDim.fsrc), and the dimension may be the result of any plan of
  * PostgreSQL (a table, a VALUES list, a CTE, a sub-select, a tree of joins) that the node reads whole when the scan starts. The hot paths of the node (a dimension whose keys are all different, probed by
- * one lookup a row, and the filter of the keys pushed into the scan: agg/star/star.h, agg/sip_scan.h) do not come here.
+ * one lookup a row, and the filter of the keys pushed into the scan: agg/star/star.h, agg/ffi.h) do not come here.
  */
 #ifndef SIFT_AGG_JOIN_LOOKUP_H
 #define SIFT_AGG_JOIN_LOOKUP_H

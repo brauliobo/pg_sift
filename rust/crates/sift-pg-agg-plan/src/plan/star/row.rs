@@ -1,4 +1,4 @@
-//! Live Rust shape/type/period normalization helpers for `src/agg/star/row.h`,
+//! Live Rust shape/type/period normalization helpers for `src/agg/star/ffi.h`,
 //! replacing the core logic of `src/agg/star/row.c` (224 LOC).
 
 use core::ffi::c_int;

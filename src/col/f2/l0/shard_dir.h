@@ -10,7 +10,7 @@
 #define SIFT_L0_SHARD_DIR_H
 
 #include "col/f2/l0/group_commit.h"
-#include "col/f2/l0/href.h"
+#include "col/f2/l0/ffi.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/del/pend.h"
 
@@ -18,22 +18,10 @@
 #include "storage/bufpage.h"
 
 #define SIFT_L0_SHARD_ABS_MAX		SIFT_L0_GC_MAX_SHARDS
-#define SIFT_L0_SHARD_DIR_MAGIC		0x4C305344U		/* "L0SD" */
 
-#define SIFT_L0_REC_PAGES			4		/* MAX_GENERIC_XLOG_PAGES: pages one WAL record may carry */
 #define SIFT_L0_FRESH_MAX			(SIFT_L0_SHARD_ABS_MAX + 4)	/* the pages a directory and its shard slabs take together, and the successor pages of a record */
 
-#define SIFT_L0_FLUSH_NONE			0U
-#define SIFT_L0_FLUSH_ASYNC			1U		/* queue SIFT_MK_SLAB_FLUSH */
-#define SIFT_L0_FLUSH_QUEUED		2U		/* a writer has queued it */
-#define SIFT_L0_FLUSH_NOW			3U		/* the hard cap: the writer flushes inline */
-#define SIFT_L0_FLUSH_RUNNING		4U		/* a writer is flushing it inline */
-
 #define SIFT_L0_PAGE_DATA_OFFSET	SIFT_PAGE_DATA_OFFSET
-
-/* The flags of SiftL0ShardDirData.dir_flags */
-#define SIFT_L0_DIR_HEAPREF			UINT16_C(1)		/* the shard slabs are SIFT_L0_SLAB_HEAPREF chains */
-#define SIFT_L0_DIR_PD_PAGES		UINT16_C(2)		/* pd_pages counts each pending-delete chain, uncapped */
 
 typedef struct SiftL0ShardDirData
 {
@@ -95,7 +83,6 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0ShardShm
 StaticAssertDecl(sizeof(SiftL0ShardShm) == PG_CACHE_LINE_SIZE, "SiftL0ShardShm is one cache line");
 
 #define SIFT_L0_HOT_SLOTS			2048
-#define SIFT_L0_HOT_PROBES			32
 
 /*
  * The shared table of the hot partitions: a partition has its entry at the hash of its key or in the next SIFT_L0_HOT_PROBES - 1. An entry no backend holds goes to another partition, one
@@ -122,11 +109,6 @@ typedef struct SiftL0ScanVisitor
 	void	   *ctx;
 } SiftL0ScanVisitor;
 
-/* Page images */
-
-/* Whether the page is a directory, and a copy of it */
-extern bool sift_l0_page_is_dir(const char *pg);
-
 /* Reads the anchor (a directory or a cold single slab) and every chain it reaches; follow_draining adds the sealed directory a flush is still writing out */
 extern void sift_l0_scan(const SiftL0PageIO *io, BlockNumber anchor, const SiftL0ScanVisitor *v, bool follow_draining);
 
@@ -139,55 +121,9 @@ typedef struct SiftL0Totals
 
 typedef void (*SiftL0AnchorFn) (void *ctx, BlockNumber new_anchor, SiftL0Totals totals);
 
-typedef struct SiftL0Flush
-{
-	const SiftL0PageIO *io;
-	SiftL0GroupCommit *gc;
-	SiftL0ShardShm *shm;
-	BlockNumber old_dir;
-	BlockNumber active_dir;
-	BlockNumber replacement;
-	FullTransactionId floor;
-	uint32 flush_now_pages;
-} SiftL0Flush;
-
 #ifndef SIFT_HREF_STANDALONE
 
 #include "col/f2/l0/href_fetch.h"
-
-/* The most references one slot of the group commit holds: a statement with more goes to the lock of the partition (a directory is flushed to a part first) */
-#define SIFT_L0_HOT_MAX_REFS		(SIFT_L0_GC_MAX_BYTES / sizeof(SiftL0HeapRef))
-
-#define SIFT_L0_NOT_HOT				2U
-#define SIFT_L0_OTHER_KIND			3U
-#define SIFT_L0_HOT_MOVED			5U
-
-static inline bool
-sift_l0_hot_result(uint32 hot, SiftL0Append *result)
-{
-	switch (hot)
-	{
-		case SIFT_L0_GC_APPLIED:
-			*result = SIFT_L0_APPENDED;
-			return true;
-		case SIFT_L0_HOT_MOVED:
-			*result = SIFT_L0_MOVED;
-			return true;
-		case SIFT_L0_OTHER_KIND:
-			*result = SIFT_L0_NO_ROOM;
-			return true;
-		default:
-			return false;
-	}
-}
-
-/* Where a writer that holds the lock of the partition goes on: the cold chain, the directory (it leaves the lock and submits), or nowhere (the shared table is full) */
-typedef enum SiftL0Route
-{
-	SIFT_L0_COLD,
-	SIFT_L0_HOT,
-	SIFT_L0_REFUSED
-} SiftL0Route;
 
 /* Whether the lock of the partition is held by another backend now (a probe that takes it and lets it go when it is free) */
 

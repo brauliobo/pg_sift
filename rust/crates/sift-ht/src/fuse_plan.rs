@@ -145,7 +145,7 @@ pub fn fuse_index_meta_raises(
     false
 }
 
-/// Stateful plan-tree safety walker (mirrors `PlanRaiseWalk` in `agg/fuse/safety_int.h`).
+/// Stateful plan-tree safety walker (mirrors `PlanRaiseWalk` in `agg/fuse/ffi.h`).
 #[derive(Debug, Default)]
 pub struct FusePlanWalker {
     pub target_mask: u8,

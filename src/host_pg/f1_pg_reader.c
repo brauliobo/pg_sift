@@ -10,18 +10,17 @@
 #include "utils/relfilenumbermap.h"
 #include "utils/rls.h"
 #include "utils/tuplesort.h"
-#include "agg/star/run.h"
-#include "col/am/preds.h"
-#include "col/f1/src_zone.h"
+#include "agg/star/ffi.h"
+#include "col/am/ffi.h"
+#include "col/f1/ffi.h"
 #include "col/f1/scan/int.h"
 #include "col/f1/store_src.h"
 #include "col/f1/wbuf/int.h"
 #include "col/source_fold.h"
 #include "core/maint/maint.h"
-#include "core/opclass.h"
+#include "core/ffi.h"
 #include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
-#include "core/waits.h"
 int64		sift_col_hf_taken, sift_col_hf_asked, sift_col_segments_opened;
 bool		sift_col_wbuf_ref = true, sift_col_wbuf_key_range = true;
 #ifdef SIFT_TESTING

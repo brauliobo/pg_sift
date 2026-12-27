@@ -89,7 +89,7 @@ pub fn osa_accum_fused_val() -> bool {
 }
 
 // ============================================================================
-// 2. EXPLAIN helpers (`agg/explain.h` & `agg/exec/int.h`)
+// 2. EXPLAIN helpers (`agg/ffi.h` & `agg/exec/int.h`)
 // ============================================================================
 
 // `sift_cb_explain_op` opcodes
@@ -732,7 +732,7 @@ pub unsafe fn open_scan_run_inner(
 }
 
 // ============================================================================
-// 4. Ordered-set / hypothetical-set eligibility (`agg/osa/osa.h`)
+// 4. Ordered-set / hypothetical-set eligibility (`agg/osa/ffi.h`)
 // ============================================================================
 
 /// Checks whether `Aggref *a` is an eligible ordered-set or hypothetical-set aggregate

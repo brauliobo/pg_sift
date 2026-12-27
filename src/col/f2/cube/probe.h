@@ -35,7 +35,4 @@ struct SiftScopePairProbe
 	int64		first_multi;
 };
 
-extern SiftScopePairMap *sift_spm_probed_subset(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys);
-extern uint32 sift_spm_member_lower_bound(const SiftScopePairMap *pm, int64 member);
-
 #endif

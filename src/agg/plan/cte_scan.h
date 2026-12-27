@@ -7,9 +7,7 @@
 #include "nodes/parsenodes.h"
 #include "utils/hsearch.h"
 
-#include "agg/plan/cte_join_order.h"
-
-#define CTE_MAX_NESTED_COPIES 8
+#include "agg/plan/ffi.h"
 
 typedef struct CteKey
 {

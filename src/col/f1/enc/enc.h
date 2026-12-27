@@ -13,34 +13,13 @@
 #include "col/api/schema.h"
 #include "col/codec/codec.h"
 
-/* the kinds of strings the formula looked at, for the hook below */
-#define SIFT_SCAN_INLINE	0
-#define SIFT_SCAN_DICT		1
 #define SIFT_SCAN_KINDS		2
 extern void (*sift_cenc_scan_hook) (int leaf, int kind, const SiftCcScanSum *chosen, const SiftCcScanSum *kept);
-#define DICT_PLAIN		0
-#define DICT_STRS		1
 #define DICT_LOOKUP		2
 #define DICT_BLOCKS		3
-#define DICT_LOOKUP_COUNT	4			/* form 2, then (4-aligned) the rows of the strings below each place in byte order, a block of DICT_BLOCK places at a time */
-#define DICT_REF		5			/* column format minor 46 of 5.x: the strings are in the shared value store of the column (col/keystore/), the dictionary holds their codes */
-#define DICT_HASHED		0x10		/* or'ed into form 2, 3 or 4: after everything of the form (4-aligned), a hash of the strings to their codes */
-#define DICT_PERM_PACKED	0x20		/* or'ed into form 2 or 4: code[] holds its n codes in sift_cdict_perm_bits(n) bits each, lowest first, the bytes padded to 4 (column format minor 39) */
-#define DICT_FLAGS		(DICT_HASHED | DICT_PERM_PACKED)
-#define DICT_HEAD		(2 * sizeof(uint32))
-#define DICT_HEAD_LOOKUP	(4 * sizeof(uint32))
 #define DICT_BLOCK		64			/* strings in a block of the blocks forms: the unit of compression and of a read in place; 32 compress a dictionary of 20,000 titles 13% worse than the compact form, 64 as well */
 #define DICT_BLOCK_RAW_MAX	(DICT_BLOCK * (SIFT_COL_DICT_MAX_ENTRY + 1))	/* the most bytes of a block before compression: a length and the string of each */
 #define DICT_BLOCK_HEAD		4			/* u8 algorithm (0: raw, else SIFT_CC_ALG_*), u8 0, u16 raw bytes */
-/*
- * The trigram signature (column format minor 29): after a blocks form (2, 3, 4), 8-aligned, u32 DICT_TSIG_MAGIC, u32 lg and, for each block of DICT_BLOCK strings,
- * 2^lg bits (lg 8 to 14, chosen from the distinct trigrams of a sample of blocks) with the bit sift_tsig_bit of every trigram of every string of the block. A literal of
- * three bytes or more can be in a block only if the bits of all its trigrams are set.
- */
-#define DICT_TSIG_MAGIC		0x47495354
-#define DICT_TSIG_HEAD		(2 * sizeof(uint32))
-#define DICT_TSIG_LO_LG	8
-#define DICT_TSIG_HI_LG	14
 /* The signatures of all the blocks of d, 2^lg bits each, into sig (room for them): what the writer stores and sift.col_verify compares with */
 extern void sift_cdict_serialize(SiftCDict *d, const SiftCcPolicy *pol, uint32 form, StringInfo out);
 /* Copy of a serialized dictionary; NULL when malformed. *used = bytes consumed */
@@ -109,8 +88,6 @@ extern SiftColBatch *sift_cbatch_create(MemoryContext mcxt, const SiftColSchema 
 /* Empties the batch (memory kept) for superblock sb; the dictionaries restart */
 extern void sift_cbatch_reset(SiftColBatch *b, uint32 sb);
 
-/* The found flags of a connected index in a view of a batch (col/f1/batch/batch.c): the view shares the batch but for those leaves, which are empty and the view's own; put appends a value to a leaf (rows in order); done after the view was used */
-typedef struct SiftColFoundView SiftColFoundView;
 /* A row of a batch to copy: the batch and its row */
 typedef struct SiftColRowRef
 {
@@ -152,12 +129,9 @@ typedef struct SiftCZone
 	uint64		set[4];			/* STR leaves: bit (code & 255) set for every code present */
 } SiftCZone;
 
-#define SIFT_COLC_NULLS		0x1
-#define SIFT_COLC_OVF		0x2		/* an overflow bitmap follows the null bitmap */
 #define SIFT_COLC_TAGS		0x4		/* minor 4, only with OVF: after the overflow bitmap one nibble (SIFT_COLTAG_*) per set overflow bit, in slot order, padded to 8 bytes */
 #define SIFT_COLC_KINDS		0x8		/* minor 4: after the tags a word whose low byte has bit t set for each tag t that has a bitmap, then those bitmaps (n bits, padded to 8 bytes) in tag order: the slots that do not overflow with a type their leaf does not say (JSON null in a NULL slot, the number or boolean in an astext leaf) */
 #define SIFT_COLENC_CONST	0
-#define SIFT_COLENC_FOR		1
 #define SIFT_COLENC_PACK	2
 /* 3 is retired and never written */
 #define SIFT_COLENC_CC		4		/* the payload is one blob of the chunk codec: bits and base are 0 */
@@ -213,8 +187,6 @@ sift_f1_enc_raise(SiftStatus st, const SiftErrBuf *eb)
 }
 
 extern SiftStatus sift_rs_cchunk_decode(const SiftCChunk *c, int64 *dst, SiftErrBuf *err);
-extern SiftStatus sift_rs_cchunk_decode_u32(const SiftCChunk *c, uint32 *dst, SiftErrBuf *err);
-extern SiftStatus sift_rs_cchunk_decode_f8(const SiftCChunk *c, double *dst, SiftErrBuf *err);
 extern SiftStatus sift_rs_cchunk_decode_codes(const SiftCChunk *c, uint32 ndict, uint32 *dst, SiftErrBuf *err);
 extern SiftStatus sift_rs_cchunk_strs(const SiftCChunk *c, MemoryContext mcxt, uint32 **off, char **bytes, SiftErrBuf *err);
 extern SiftStatus sift_rs_cchunk_decode_sel(const SiftCChunk *c, const uint32 *idx, uint32 m, int64 *dst, SiftErrBuf *err);
@@ -226,22 +198,6 @@ sift_cchunk_decode(const SiftCChunk *c, int64 *dst)
 	SiftErrBuf	eb = {0};
 
 	sift_f1_enc_raise(sift_rs_cchunk_decode(c, dst, &eb), &eb);
-}
-
-static inline void
-sift_cchunk_decode_u32(const SiftCChunk *c, uint32 *dst)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_f1_enc_raise(sift_rs_cchunk_decode_u32(c, dst, &eb), &eb);
-}
-
-static inline void
-sift_cchunk_decode_f8(const SiftCChunk *c, double *dst)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_f1_enc_raise(sift_rs_cchunk_decode_f8(c, dst, &eb), &eb);
 }
 
 static inline void
@@ -580,8 +536,6 @@ sift_cunit_chunk(const SiftCUnitView *v, int col, SiftCChunk *c)
 }
 
 extern SiftStatus sift_rs_cunit_keys(const SiftCUnitView *v, uint32 sb, SiftKey *keys, SiftErrBuf *err);
-extern SiftStatus sift_rs_cunit_page_offsets(const SiftCUnitView *v, uint32 p, uint16 *offs, SiftErrBuf *err);
-extern SiftStatus sift_rs_cunit_page_offsets_all(const SiftCUnitView *v, SiftErrBuf *err);
 
 static inline void
 sift_cunit_keys(const SiftCUnitView *v, uint32 sb, SiftKey *keys)
@@ -590,24 +544,6 @@ sift_cunit_keys(const SiftCUnitView *v, uint32 sb, SiftKey *keys)
 
 	sift_cunit_keyed_ensure_body(v);
 	sift_f1_enc_raise(sift_rs_cunit_keys(v, sb, keys, &eb), &eb);
-}
-
-static inline void
-sift_cunit_page_offsets(const SiftCUnitView *v, uint32 p, uint16 *offs)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_cunit_keyed_ensure_body(v);
-	sift_f1_enc_raise(sift_rs_cunit_page_offsets(v, p, offs, &eb), &eb);
-}
-
-static inline void
-sift_cunit_page_offsets_all(const SiftCUnitView *v)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_cunit_keyed_ensure_body(v);
-	sift_f1_enc_raise(sift_rs_cunit_page_offsets_all(v, &eb), &eb);
 }
 
 /*
@@ -624,24 +560,11 @@ typedef struct SiftAddrIdx
 	const uint32 *first;		/* first[b] to first[b + 1]: the addresses of block blk0 + b; blk1 - blk0 + 2 entries */
 } SiftAddrIdx;
 
-#define SIFT_ADDR_IDX_SPAN 8
-
 extern SiftAddrIdx *sift_addr_idx_make(const SiftKey *keys, uint32 n);
-extern SiftStatus sift_rs_cunit_row_keys(const SiftCUnitView *v, uint32 sb, const uint32 *ords, uint32 n, SiftKey *out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_page_block(const SiftCUnitView *v, uint32 sb, uint32 p, BlockNumber *blk_out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_page_offmask(const SiftCUnitView *v, uint32 p, uint64 *offmask, SiftErrBuf *err);
-extern SiftStatus sift_rs_cunit_page_offmask_at(const SiftCUnitView *v, uint32 p, uint32 soff, uint64 *offmask, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_row_page(const SiftCUnitView *v, uint32 row, uint32 *page_out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cchunk_zone(const SiftCChunk *c, SiftColStore store, SiftCZone *z, SiftErrBuf *err);
-
-static inline void
-sift_cunit_row_keys(const SiftCUnitView *v, uint32 sb, const uint32 *ords, uint32 n, SiftKey *out)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_cunit_keyed_ensure_body(v);
-	sift_f1_enc_raise(sift_rs_cunit_row_keys(v, sb, ords, n, out, &eb), &eb);
-}
 
 static inline BlockNumber
 sift_cunit_page_block(const SiftCUnitView *v, uint32 sb, uint32 p)
@@ -663,15 +586,6 @@ sift_cunit_page_offmask(const SiftCUnitView *v, uint32 p, uint64 *offmask)
 	sift_f1_enc_raise(sift_rs_cunit_page_offmask(v, p, offmask, &eb), &eb);
 }
 
-static inline void
-sift_cunit_page_offmask_at(const SiftCUnitView *v, uint32 p, uint32 soff, uint64 *offmask)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_cunit_keyed_ensure_body(v);
-	sift_f1_enc_raise(sift_rs_cunit_page_offmask_at(v, p, soff, offmask, &eb), &eb);
-}
-
 static inline uint32
 sift_cunit_row_page(const SiftCUnitView *v, uint32 row)
 {
@@ -683,7 +597,6 @@ sift_cunit_row_page(const SiftCUnitView *v, uint32 row)
 	return pg;
 }
 
-extern uint32 sift_cunit_row_page_from(const SiftCUnitView *v, uint32 p, uint32 row);
 extern SiftStatus sift_rs_cunit_decode(const SiftCUnitView *v, uint32 sb, SiftCDict *const *dicts, const uint64 *live, const uint32 *rows, uint32 m, const bool *want, SiftColBatch *dst, SiftErrBuf *err);
 static inline void
 sift_cunit_decode(const SiftCUnitView *v, uint32 sb, SiftCDict *const *dicts, const uint64 *live, const bool *want, SiftColBatch *dst)

@@ -27,11 +27,4 @@ sift_i128_of_i64(int64 v)
 	return r;
 }
 
-typedef struct SiftStateSum128
-{
-	SiftI128	sum;
-	int64		n;
-	int64		pad;
-} SiftStateSum128;
-
 #endif							/* SIFT_AGG_GROUP_STATE_H */

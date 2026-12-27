@@ -77,27 +77,4 @@ typedef struct SiftTblScan {
 	uint64 an_mask[(SIFT_TBL_MAX_OFF + 63) / 64];
 } SiftTblScan;
 
-typedef struct CF1ScanIo {
-	uint64 a, b, c;
-	uint32 u0, u1, u2;
-	int32 i0, i1;
-	bool b0, b1;
-	uint8 _pad[2];
-	double f0;
-	void *p0, *p1, *p2;
-	SiftTblRowVer rv;
-	uint64 mask[SIFT_OFFMASK_WORDS];
-} CF1ScanIo;
-
-typedef struct CF1IndexDelItem {
-	uint64 key;
-	int id;
-	int freespace;
-	bool knowndeletable;
-	uint8 _pad[7];
-} CF1IndexDelItem;
-
-extern bool scan_load_ordinal(SiftTblScan *s, uint32 ordinal);
-extern bool scan_load_vblock(SiftTblScan *s, BlockNumber vblock, uint64 *gen);
-
 #endif

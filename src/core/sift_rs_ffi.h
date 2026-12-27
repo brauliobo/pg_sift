@@ -17,7 +17,6 @@ extern "C" {
 #endif
 
 #define SIFT_RS_ABI_VERSION		1U
-#define SIFT_RS_BLCKSZ			8192U
 #define SIFT_RS_ERR_MSG_CAP		512U
 #define SIFT_RS_ERR_DETAIL_CAP	512U
 #define SIFT_RS_ERR_HINT_CAP	256U
@@ -30,9 +29,6 @@ typedef struct HostMemCtx HostMemCtx;
 typedef struct HostMemTracker HostMemTracker;
 typedef struct HostXlog HostXlog;
 typedef struct HostBufFile HostBufFile;
-typedef struct HostSnap HostSnap;
-typedef struct HostReadStream HostReadStream;
-typedef struct HostRegex HostRegex;
 
 /*
  * HostBuf: value-type buffer token.
@@ -227,19 +223,7 @@ void	   *sift_rs_selftest_handle_new(uint64_t tag, SiftErrBuf *err);
 void		sift_rs_selftest_handle_drop(void *ptr);
 void		sift_rs_selftest_counts(uint64_t *live_out, uint64_t *dropped_out, uint64_t *unwind_drops_out);
 
-/* -------------------------------------------------------------------------
- * 7. Wave 5C: Vectorized Execution, Costing, Scope & Planner Bridge FFI
- * ------------------------------------------------------------------------- */
-typedef struct SiftRsRawKeys SiftRsRawKeys;
-typedef struct SiftRsDistinctU64 SiftRsDistinctU64;
-typedef struct SiftRsDu64G SiftRsDu64G;
-typedef struct SiftRsTieredSet SiftRsTieredSet;
-typedef struct SiftRsTournament SiftRsTournament;
 typedef struct SiftRsFilterReg SiftRsFilterReg;
-typedef struct SiftRsQueryIr SiftRsQueryIr;
-typedef struct SiftRsStoreCatalog SiftRsStoreCatalog;
-typedef struct SiftRsPlanDecision SiftRsPlanDecision;
-typedef struct SiftRsCteDriver SiftRsCteDriver;
 
 /* Costing, cardinality & range-join FFI (agg/cost/{model,card_est,range_join}.h) */
 typedef struct SiftRsPbCostParams
@@ -288,64 +272,6 @@ int			sift_rs_freg_add(SiftRsFilterReg *r, const void *canon, uint32_t len);
 int			sift_rs_freg_count(const SiftRsFilterReg *r);
 void		sift_rs_freg_truncate(SiftRsFilterReg *r, int n);
 const char *sift_rs_refuse_candidate_label(const char *arm);
-
-typedef struct SiftRsPlanActionSummary
-{
-	uint32_t	action_kind;
-	uint32_t	sub_kind;
-	uint32_t	rel_id;
-	uint32_t	index_id;
-	int32_t		workers;
-	double		startup_cost;
-	double		total_cost;
-	double		rows;
-} SiftRsPlanActionSummary;
-
-typedef struct SiftRsPlanRefusalView
-{
-	const char *arm;
-	const char *slug;
-	const char *detail;
-	uint32_t	category;
-	bool		of_shape;
-	double		refused_rows;
-	bool		has_costs;
-	double		scan_cost;
-	double		normal_cost;
-} SiftRsPlanRefusalView;
-
-typedef struct SiftRsPbStmtSummary
-{
-	bool		has_variant;
-	uint32_t	variant;
-	double		startup_cost;
-	double		total_cost;
-	bool		has_equiv_plain_cost;
-	double		equiv_plain_cost;
-	bool		runs_agg_scan;
-	bool		has_scope;
-	bool		has_parallel_append;
-	bool		repeated_lateral_work;
-	bool		union_scans_safe;
-	bool		full_join_order_needed;
-} SiftRsPbStmtSummary;
-
-typedef struct SiftRsPbCteStep
-{
-	bool		is_done;
-	uint32_t	variant;
-	double		startup_cost;
-	double		total_cost;
-	bool		runs_agg_scan;
-	uint32_t	variants_evaluated;
-	bool		pin_join_origins;
-	bool		drop_redundant_lineage_quals;
-	bool		scope_only_inline;
-	bool		lateral_share;
-	bool		union_buckets;
-	const char *inline_ctes_csv;
-	const char *keep_ctes_csv;
-} SiftRsPbCteStep;
 
 #ifdef __cplusplus
 }

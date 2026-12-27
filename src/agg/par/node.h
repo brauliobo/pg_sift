@@ -12,7 +12,7 @@
 #include "utils/snapshot.h"
 
 #include "agg/engine.h"
-#include "agg/scan_src.h"
+#include "agg/ffi.h"
 
 typedef struct SiftAggParNode SiftAggParNode;
 

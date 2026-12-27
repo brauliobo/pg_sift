@@ -444,7 +444,7 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, pd_epoch)
 
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, pd_cid) == 576);
 
-/// C-ABI mirror of `SiftTtlPolicy` (`src/col/f2/tier/host.h`, 16 bytes).
+/// C-ABI mirror of `SiftTtlPolicy` (`src/col/f2/tier/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTtlPolicy {

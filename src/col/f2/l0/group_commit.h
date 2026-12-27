@@ -16,16 +16,9 @@
 #define SIFT_L0_GC_SLOTS			SIFT_COMB_MAX_SLOTS
 #define SIFT_L0_GC_MAX_BYTES		3584
 #define SIFT_L0_GC_MAX_BATCH		16
-#define SIFT_L0_GC_MAX_DELS			32
 #define SIFT_L0_GC_MAX_SHARDS		8
 
 #define SIFT_L0_GC_SHARD_MASK		UINT16_C(0x00FF)
-#define SIFT_L0_GC_SHARD_HEAPREF	UINT16_C(0x8000)	/* the shard_id of a slot whose slab payload is SiftL0HeapRef[], not a batch record */
-
-#define SIFT_L0_GC_APPLIED			0U
-#define SIFT_L0_GC_STALE			1U
-/* The apply needed pages that neither the spare pages of the combining backend nor the pool of the file held: each writer fills its spare pages under no lock and submits again */
-#define SIFT_L0_GC_NO_PAGES			4U
 
 typedef SiftPendDelRec SiftL0GcDel;
 

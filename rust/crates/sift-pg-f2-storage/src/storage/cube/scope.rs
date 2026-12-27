@@ -71,7 +71,7 @@ pub struct SiftScopeReadMask {
 
 const _: () = assert!(core::mem::size_of::<SiftScopeReadMask>() == 24);
 
-/// C-ABI mirror of `SiftScopeRoutePart` in `src/col/f2/scope/route.h` (24 bytes).
+/// C-ABI mirror of `SiftScopeRoutePart` in `src/col/f2/scope/ffi.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftScopeRoutePart {
@@ -84,7 +84,7 @@ pub struct SiftScopeRoutePart {
 
 const _: () = assert!(core::mem::size_of::<SiftScopeRoutePart>() == 24);
 
-/// C-ABI mirror of `SiftScopeRouter` in `src/col/f2/scope/route.h` (40 bytes).
+/// C-ABI mirror of `SiftScopeRouter` in `src/col/f2/scope/ffi.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeRouter {

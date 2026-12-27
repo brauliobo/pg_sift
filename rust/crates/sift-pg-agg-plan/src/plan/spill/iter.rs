@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/ht/spill.h` pull iterator, recursive split, and bsort fallback.
+//! Live C-ABI exports for `src/agg/ht/ffi.h` pull iterator, recursive split, and bsort fallback.
 
 use core::ffi::c_void;
 use core::mem::size_of;

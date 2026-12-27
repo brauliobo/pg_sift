@@ -33,17 +33,6 @@ StaticAssertDecl(offsetof(SiftDocSBRef, sb) == 0, "SiftDocSBRef.sb at offset 0")
 StaticAssertDecl(offsetof(SiftDocSBRef, ndocs) == 4, "SiftDocSBRef.ndocs at offset 4");
 StaticAssertDecl(offsetof(SiftDocSBRef, off) == 8, "SiftDocSBRef.off at offset 8");
 
-/*
- * The values of the INCLUDE columns (SIFT_SEGFMT_ATTR): per column and SB one record after the docmap records (the records of a column are
- * together, so a statement reads the pages of the columns it tests), with a base, the code that stands for "unknown" and the rows of the SB's present
- * pages in the width the range of the SB's values needs. A slot holds 0 for NULL, v - base + 1
- * for the value v, the unknown code for a doc whose heap tuple was gone when the segment was written. A column that is not an integer-like type has
- * no rows (flags SIFT_ATTR_NOROWS): every doc passes its tests.
- */
-#define SIFT_ATTR_NOROWS	1
-#define SIFT_ATTR_NOUNK		2		/* no doc of the SB is unknown in this column: base and unk are its exact range, and a test no value of it passes drops the SB (an older segment never sets it) */
-#define SIFT_ATTR_MAXWIDTH	56
-#define SIFT_ATTR_RAW		64
 #define SIFT_ATTR_TABLE		16384	/* codes of a block for which an IN test is a table of bytes, not a search of its set */
 
 /* The source of the values of the docs of a page at a write: state[col * n + i] and vals[col * n + i] for the doc at offs[i] of block blk */
@@ -115,19 +104,6 @@ typedef struct SiftDocChunk
 	uint64		rank_base;		/* segment rank of the SB's first doc */
 	bool		dirty;			/* some doc in this SB was vacuumed */
 } SiftDocChunk;
-
-/* One column of the pages of a block (SIFT_BLK_PAGES pages) set in want that have docs: the rows of their slots, NULL for the others */
-typedef struct SiftAttrBlock
-{
-	int64		base;
-	uint64		unk;
-	int			width;
-	bool		norows;
-	const uint8 *row[SIFT_BLK_PAGES];
-	int			nslots[SIFT_BLK_PAGES];	/* the slots of each row */
-} SiftAttrBlock;
-
-extern void sift_seg_block_attr(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 want, int col, SiftAttrBlock *out);
 
 /*
  * The SB directory of the segment's docmap (nsb entries) and the doc rank where each SB starts (nsb + 1),

@@ -67,7 +67,4 @@ extern bool sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const Sif
 extern bool sift_opt_stream_verify_ranges(const SiftScopeSection *dir_sec, const SiftScopeOptStreamFooter *ft,
 										  uint64 pay_end, uint64 *off_out);
 
-#define SIFT_EXT_TOP2_MIN_ROWS	128U
-#define SIFT_EXT_TOP2_KEY_ROWS	4096U
-
 #endif							/* SIFT_COL_CUBE_OPT_STREAM_H */

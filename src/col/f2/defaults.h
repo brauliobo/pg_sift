@@ -12,20 +12,9 @@
 
 #include "core/host.h"
 
-#define SIFT_DEFAULTS_MAGIC			0x4C464453U		/* "SDFL" */
-#define SIFT_DEFAULTS_VERSION		1
 #define SIFT_DEFAULTS_MAX_ATTNUM	1664
 #define SIFT_DEFAULTS_MAX_VALUE		(16U << 20)
 #define SIFT_DEFAULTS_MAX_BYTES		(64U << 20)
-
-typedef enum SiftDefaultKind
-{
-	SIFT_DEFAULT_INT = 1,
-	SIFT_DEFAULT_F8 = 2,
-	SIFT_DEFAULT_STR = 3
-} SiftDefaultKind;
-
-#define SIFT_DEFAULT_FLAG_NULL		UINT8_C(1)
 
 typedef struct SiftDefaultsHdr
 {
@@ -52,26 +41,6 @@ typedef struct SiftDefaultsEnt
 StaticAssertDecl(sizeof(SiftDefaultsHdr) == 32, "SiftDefaultsHdr must be 32 bytes");
 StaticAssertDecl(sizeof(SiftDefaultsEnt) == 16, "SiftDefaultsEnt must be 16 bytes");
 
-typedef enum SiftDefaultsStatus
-{
-	SIFT_DEFAULTS_OK = 0,
-	SIFT_DEFAULTS_SHORT,		/* fewer bytes than the header says */
-	SIFT_DEFAULTS_TRAILING,		/* more bytes than the header says */
-	SIFT_DEFAULTS_MAGIC_BAD,
-	SIFT_DEFAULTS_VERSION_BAD,
-	SIFT_DEFAULTS_FLAGS_BAD,	/* a flag or a reserved field that is not zero */
-	SIFT_DEFAULTS_COUNT_BAD,
-	SIFT_DEFAULTS_CRC_BAD,
-	SIFT_DEFAULTS_ATTNUM_BAD,	/* out of range */
-	SIFT_DEFAULTS_ORDER_BAD,	/* not strictly ascending, or an offset that is not the next one */
-	SIFT_DEFAULTS_KIND_BAD,
-	SIFT_DEFAULTS_VALUE_BAD,	/* a length that its kind rules out */
-	SIFT_DEFAULTS_OVERLAP,		/* an attribute both with a default and dropped */
-	SIFT_DEFAULTS_PADDING_BAD,
-	SIFT_DEFAULTS_TOO_BIG,
-	SIFT_DEFAULTS_MISMATCH		/* sift_defaults_check: the catalog disagrees with the part */
-} SiftDefaultsStatus;
-
 typedef struct SiftDefaultVal
 {
 	int16		attnum;
@@ -96,12 +65,5 @@ typedef struct SiftSchemaDefaults
 } SiftSchemaDefaults;
 
 extern uint32 sift_crc32c(const void *data, Size len);
-
-extern void sift_defaults_free(SiftSchemaDefaults *d);
-
-/* Checks every byte of the section and decodes it; *out is NULL unless OK */
-extern SiftDefaultsStatus sift_defaults_decode(const uint8 *buf, uint64 len, SiftSchemaDefaults **out);
-
-extern const char *sift_defaults_status_text(SiftDefaultsStatus st);
 
 #endif							/* SIFT_F2_DEFAULTS_H */

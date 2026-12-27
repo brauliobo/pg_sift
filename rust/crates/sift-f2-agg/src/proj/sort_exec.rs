@@ -145,7 +145,7 @@ pub fn rest_leaves_union(
 pub const DEFAULT_EQ_SEL: f64 = 0.005;
 pub const DEFAULT_INEQ_SEL: f64 = 0.3333333333333333;
 
-/// Projection query predicate ops (`SiftAggPredOp` in `col/f2/agg/proj/proj.h`).
+/// Projection query predicate ops (`SiftAggPredOp` in `col/f2/agg/proj/ffi.h`).
 pub const SAGG_P_EQ: u8 = 0;
 pub const SAGG_P_RANGE: u8 = 1;
 pub const SAGG_P_IN: u8 = 2;

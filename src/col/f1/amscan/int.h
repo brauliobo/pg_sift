@@ -6,15 +6,7 @@
 #define SIFT_COL_AMSCAN_INT_H
 
 #include "col/f1/point.h"
-#include "col/am/preds.h"
-
-/*
- * One scan of the index, as a bitmap (amgetbitmap) or tuple by tuple (amgettuple): the source, the predicates of the keys and, for amgettuple, the rows of
- * the unit being returned. Everything but the heap relation lives in cxt, which a rescan resets.
- */
-#define COL_LAZY_FIRST	16
-
-#define COL_LAZY_MAX	512
+#include "col/am/ffi.h"
 
 typedef struct ColScanOpaque
 {

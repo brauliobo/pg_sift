@@ -486,7 +486,7 @@ pub unsafe extern "C" fn sift_jpar_finish_stats(dsm: *const c_void, out: *mut CS
 
 /* ---- 2. Star Row & Shape ---- */
 
-/// Mirror of `StarCell` (`src/agg/star/row.h`).
+/// Mirror of `StarCell` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStarCell {
@@ -497,7 +497,7 @@ pub struct CStarCell {
     pub typlen: i16,
 }
 
-/// Mirror of `StarRead` (`src/agg/star/row.h`).
+/// Mirror of `StarRead` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStarRead {

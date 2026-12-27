@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `src/agg/cost/model.h`, `src/agg/cost/card_est.h`,
+//! C-ABI FFI exports for `src/agg/cost/ffi.h`, `src/agg/cost/card_est.h`,
 //! and range-join interval/selectivity kernels (`src/agg/cost/range_join*.c`),
 //! backed by `sift_cost::{model, card_est, card_stats, range_join}`.
 
@@ -19,7 +19,7 @@ use sift_cost::range_join::{PeriodRange, range_join_period_selectivity};
 use sift_plan_ir::PgCostParams;
 
 // ============================================================================
-// 1. Five-input cost model (`src/agg/cost/model.h`)
+// 1. Five-input cost model (`src/agg/cost/ffi.h`)
 // ============================================================================
 
 pub use sift_pg_agg_exec::abi::cost::SiftCostInputs;

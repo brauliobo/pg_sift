@@ -43,7 +43,7 @@ pub struct CPlanPartition {
     pub has_col_delta: bool,
 }
 
-/// Exact C ABI mirror of `SiftBridgeDeletes` (`src/col/f2/scope/bridge.h`, 16 bytes).
+/// Exact C ABI mirror of `SiftBridgeDeletes` (`src/col/f2/scope/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CBridgeDeletes {

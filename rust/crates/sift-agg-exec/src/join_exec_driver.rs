@@ -1,7 +1,7 @@
 //! Pure-Rust driver state machine, plan-metadata decoder, and active-row cursor for
 //! standalone parallel vectorized Sift Hash Join (`src/agg/join/join.c`).
 
-/// `SiftJoinType` discriminants (`src/agg/join/grace.h`).
+/// `SiftJoinType` discriminants (`src/agg/join/ffi.h`).
 pub const JOIN_TYPE_INNER: u32 = 0;
 pub const JOIN_TYPE_LEFT: u32 = 1;
 pub const JOIN_TYPE_SEMI: u32 = 2;

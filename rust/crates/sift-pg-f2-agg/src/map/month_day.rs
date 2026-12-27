@@ -1,4 +1,4 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/map_preagg_month_day.c` (`col/f2/agg/map_preagg_month_day.h`):
+//! C-ABI FFI cutover for `src/col/f2/agg/map_preagg_month_day.c` (`col/f2/agg/ffi.h`):
 //! - `sift_agg_map_month_day_split_ok`
 //! - `sift_agg_map_split_range_dim`
 //! - `sift_agg_map_build_sub_rdim`
@@ -26,7 +26,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue, S
 pub const MAP_RANGE_MD_PERIODS: usize = 16;
 pub const MAP_RANGE_MD_BOUNDARY: usize = 32;
 
-/// C-ABI mirror of `MapRangeSubSpan` (`src/col/f2/agg/map_preagg_month_day.h`).
+/// C-ABI mirror of `MapRangeSubSpan` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMapRangeSubSpan {
@@ -35,7 +35,7 @@ pub struct CMapRangeSubSpan {
     pub row: u32,
 }
 
-/// C-ABI mirror of `MapRangeMonthDaySplit` (`src/col/f2/agg/map_preagg_month_day.h`).
+/// C-ABI mirror of `MapRangeMonthDaySplit` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapRangeMonthDaySplit {

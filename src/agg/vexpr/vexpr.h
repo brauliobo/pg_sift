@@ -74,18 +74,6 @@ typedef enum SiftVexprKind
 	SVX_STR_MATCH				/* args: text; ext: SiftVexprPat; flags: REGEX/ICASE/NEGATE; collid */
 } SiftVexprKind;
 
-typedef enum SiftVxUnit
-{
-	SVU_SECOND,
-	SVU_MINUTE,
-	SVU_HOUR,
-	SVU_DAY,
-	SVU_WEEK,
-	SVU_MONTH,
-	SVU_QUARTER,
-	SVU_YEAR
-} SiftVxUnit;
-
 typedef enum SiftVxField
 {
 	SVF_YEAR,
@@ -166,15 +154,6 @@ typedef enum SiftVecOpCode
 } SiftVecOpCode;
 
 #define VOP_FLAG_CONST_B		1	/* the second operand is imm_i64 / imm_f64 */
-#define VOP_FLAG_DISTINCT		2
-#define VOP_FLAG_NOT_IN			4
-#define VOP_FLAG_INT2			8	/* int2 overflow/range semantics on SVEC_I32 */
-#define VOP_FLAG_FLOAT4			16	/* float4 rounding/overflow semantics on SVEC_F64 */
-#define VOP_FLAG_STRICT			32	/* strict concat (||) vs NULL-skipping concat() */
-#define VOP_FLAG_NEGATE			64	/* negated match (!~ / !~* / !~~ / !~~*) */
-#define VOP_FLAG_ICASE			128	/* case-insensitive match (ILIKE / ~*) */
-#define VOP_FLAG_REGEX			256	/* POSIX regex (~ / ~* / !~ / !~*) */
-#define VOP_FLAG_EXPLICIT_TZ	512	/* 3-arg date_trunc with explicit non-UTC timezone */
 
 typedef struct SiftVecOp
 {

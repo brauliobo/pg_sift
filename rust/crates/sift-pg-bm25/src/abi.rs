@@ -136,7 +136,6 @@ pub struct SiftBmw128 {
     pub min_dl: u16,
 }
 
-/// C-ABI mirror of `SiftPosBlk` in `src/bm25/posting/int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPosBlk {
@@ -159,7 +158,6 @@ pub struct SiftPosBlk {
     pub gofs: [u64; SIFT_POS_EVERY + 1],
 }
 
-/// C-ABI mirror of `SiftPosBytes` in `src/bm25/posting/int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPosBytes {
