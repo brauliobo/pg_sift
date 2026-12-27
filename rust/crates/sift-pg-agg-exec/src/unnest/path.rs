@@ -26,17 +26,16 @@ pub fn sift_rs_un_path_commute_op(op: i32) -> i32 {
 /// # Safety
 /// `atom` must be valid; `terms_out` must be writable for `max_terms` elements.
 pub unsafe fn sift_rs_un_path_expand_atom(
-    atom: *const PathAtomSpec,
+    atom: &PathAtomSpec,
     atom_idx: i32,
     neg: bool,
     terms_out: *mut PathPredTerm,
     max_terms: i32,
 ) -> i32 {
-    if atom.is_null() || terms_out.is_null() || max_terms <= 0 {
+    if terms_out.is_null() || max_terms <= 0 {
         return -1;
     }
-    // SAFETY: caller guarantees `atom` is valid.
-    let Some(terms) = expand_atom_clause(unsafe { &*atom }, atom_idx.max(0) as usize, neg) else {
+    let Some(terms) = expand_atom_clause(&*atom, atom_idx.max(0) as usize, neg) else {
         return -1;
     };
     if terms.len() > max_terms as usize {
@@ -62,11 +61,10 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
     max_clauses: i32,
     terms_out: *mut PathPredTerm,
     max_terms: i32,
-    nclauses_out: *mut i32,
+    nclauses_out: &mut i32,
 ) -> bool {
     if clause_offs_out.is_null()
         || terms_out.is_null()
-        || nclauses_out.is_null()
         || root_idx < 0
         || max_clauses <= 0
         || max_terms <= 0
@@ -95,8 +93,7 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
         pos += cl.len();
     }
     offs[clauses.len()] = pos as i32;
-    // SAFETY: caller guarantees `nclauses_out` is writable.
-    unsafe { *nclauses_out = clauses.len() as i32 };
+    *nclauses_out = clauses.len() as i32;
     true
 }
 

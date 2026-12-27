@@ -308,8 +308,10 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
         let csize = pag_cell_size(cdr);
         let mut vtypes = vec![0u32; naggs];
         let mut nn_vec = vec![-1i32; naggs];
-        for k in 0..naggs {
-            let is_str = *mr.pb.dist_str.add(k);
+        for (k, &is_str) in sift_pg_base::guard::opt_slice(mr.pb.dist_str, naggs)
+            .iter()
+            .enumerate()
+        {
             vtypes[k] = if is_str {
                 SVEC_STRVIEW
             } else if agg_class_for_oid((*(*mr.spec).agg.add(k)).arg.typid) == SAGG_C_I32 {

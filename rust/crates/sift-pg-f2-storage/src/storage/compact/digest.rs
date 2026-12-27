@@ -442,9 +442,11 @@ pub unsafe fn sift_hybrid_match_col_lineage(
             .cast_const();
         let mut diff_bloom = 0u64;
         let mut same_cols = 0usize;
-        for c in 0..(nc as usize) {
-            // SAFETY: `c < nc`.
-            let sdc = unsafe { *sd.add(c) };
+        // SAFETY: `sd` covers the input range.
+        for (c, &sdc) in unsafe { sift_pg_base::guard::opt_slice(sd, nc as usize) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: `c < nc`.
             let ddc = unsafe { *dd.add(c) };
             if sdc.attnum != ddc.attnum || sdc.hash_lo != ddc.hash_lo || sdc.hash_hi != ddc.hash_hi

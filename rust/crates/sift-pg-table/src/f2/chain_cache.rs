@@ -344,7 +344,7 @@ pub unsafe fn sift_rs_col_delta_log_fits(
     rel: *mut c_void,
     entry: *const c_void,
     anchor: *const CSiftColDeltaAnchor,
-    fits_out: *mut bool,
+    fits_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `anchor` is non-null.
     let (a, budget) = (unsafe { *anchor }, (sift_cache_limit_bytes() as u64) / 4);
@@ -393,8 +393,7 @@ pub unsafe fn sift_rs_col_delta_log_fits(
             }
         }
     };
-    // SAFETY: caller provides writable `fits_out`.
-    unsafe { *fits_out = fits };
+    *fits_out = fits;
     Ok(())
 }
 

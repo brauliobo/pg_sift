@@ -15,10 +15,7 @@ use crate::sys::runtime::maint_sched::{CMaintShmemView, CMaintSlot};
 
 /// # Safety
 /// `v` must be valid; caller holds `m->lock`.
-pub unsafe fn sift_rs_maint_has_due_p0(v: *const CMaintShmemView, db: u32, now: i64) -> bool {
-    if v.is_null() {
-        return false;
-    }
+pub unsafe fn sift_rs_maint_has_due_p0(v: &CMaintShmemView, db: u32, now: i64) -> bool {
     // SAFETY: caller holds `m->lock`.
     unsafe {
         let view = &*v;
@@ -78,10 +75,7 @@ pub unsafe fn sift_rs_maint_has_due_p0(v: *const CMaintShmemView, db: u32, now: 
 
 /// # Safety
 /// `v` must be valid; caller holds `m->lock`.
-pub unsafe fn sift_rs_maint_due_soon_idx(v: *const CMaintShmemView, db: u32, horizon: i64) -> bool {
-    if v.is_null() {
-        return false;
-    }
+pub unsafe fn sift_rs_maint_due_soon_idx(v: &CMaintShmemView, db: u32, horizon: i64) -> bool {
     // SAFETY: caller holds `m->lock`.
     unsafe {
         let view = &*v;
@@ -140,14 +134,11 @@ pub unsafe fn sift_rs_maint_due_soon_idx(v: *const CMaintShmemView, db: u32, hor
 /// # Safety
 /// `v` must be valid; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_needs_worker(
-    v: *const CMaintShmemView,
+    v: &CMaintShmemView,
     db: u32,
     allow_cold: bool,
     now: i64,
 ) -> bool {
-    if v.is_null() {
-        return false;
-    }
     // SAFETY: caller holds `m->lock`.
     unsafe {
         let view = &*v;
@@ -216,13 +207,10 @@ pub unsafe fn sift_rs_maint_needs_worker(
 /// # Safety
 /// `v` must be valid; `defer` may be null; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_pick_derived_incr(
-    v: *const CMaintShmemView,
+    v: &CMaintShmemView,
     now: i64,
     defer: *const CDeferDbs,
 ) -> i32 {
-    if v.is_null() {
-        return -1;
-    }
     // SAFETY: caller holds `m->lock`.
     unsafe {
         let view = &*v;
@@ -270,8 +258,8 @@ pub unsafe fn sift_rs_maint_pick_derived_incr(
 
 /// # Safety
 /// `v` and `a` must be valid; caller holds `m->lock`.
-pub unsafe fn sift_rs_maint_admission(v: *const CMaintShmemView, now: i64, a: *mut CAdmission) {
-    if v.is_null() || a.is_null() {
+pub unsafe fn sift_rs_maint_admission(v: &CMaintShmemView, now: i64, a: *mut CAdmission) {
+    if a.is_null() {
         return;
     }
     // SAFETY: caller holds `m->lock` and `a` is writable.
@@ -285,11 +273,11 @@ pub unsafe fn sift_rs_maint_admission(v: *const CMaintShmemView, now: i64, a: *m
 /// # Safety
 /// `v` and `a` must be valid; `0 <= i < MAINT_SLOTS`; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_admission_blocker(
-    v: *const CMaintShmemView,
+    v: &CMaintShmemView,
     a: *const CAdmission,
     i: i32,
 ) -> u32 {
-    if v.is_null() || a.is_null() || i < 0 || (i as usize) >= MAINT_SLOTS {
+    if a.is_null() || i < 0 || (i as usize) >= MAINT_SLOTS {
         return SkipReason::None as u32;
     }
     // SAFETY: caller holds `m->lock`.

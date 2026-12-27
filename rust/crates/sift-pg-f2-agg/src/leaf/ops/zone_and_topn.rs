@@ -221,10 +221,10 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     clause: *const c_void,
     z_out: *mut c_void,
     set_out: *mut c_void,
-    has_or_out: *mut bool,
+    has_or_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe { *has_or_out = false };
+    *has_or_out = false;
     let mut io = F2AggLeafArgs::ws(4, 0).ps([clause.cast_mut()]);
     unsafe { call_a(A_NODE_UNPACK, &mut io, err) };
     if io.b[0] {
@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
         if st != SiftStatus::Ok {
             return false;
         }
-        unsafe { *has_or_out = has_or };
+        *has_or_out = has_or;
     }
     let mut ro = F2AggLeafArgs::ws(2, 3).ps([clause.cast_mut(), params, in_p, set_out]);
     unsafe { call_b(108, &mut ro, err) == SiftStatus::Ok && ro.b[0] }

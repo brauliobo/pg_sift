@@ -249,8 +249,7 @@ pub(crate) unsafe fn gmem_ranges_impl(
         for b in 0..nb {
             *cnt.add(b) += *(*g).bstart.add(b);
         }
-        for i in 0..nv as usize {
-            let p = *pv.add(i);
+        for &p in sift_pg_base::guard::opt_slice(pv, nv as usize) {
             let d = (((p.key as u64).wrapping_sub(kmin as u64)) >> (*g).shift) as usize;
             let dst = *(*g).bstart.add(d) as usize;
             *(*g).bstart.add(d) += 1;
@@ -354,8 +353,10 @@ pub(crate) unsafe fn gord_mem_text_impl(
                 plen = k as u32;
             }
         }
-        for i in 0..nv as usize {
-            let ei = &*ent.add(i);
+        for (i, ei) in sift_pg_base::guard::opt_slice(ent, nv as usize)
+            .iter()
+            .enumerate()
+        {
             let k = if bytes {
                 let s = core::slice::from_raw_parts(
                     (ei.s as *const u8).add(plen as usize),

@@ -76,21 +76,19 @@ pub unsafe fn sift_flip7_types_format_type(typid: u32) -> *mut c_char {
 
 pub unsafe fn sift_flip7_types_att_info(
     att: *const c_void,
-    base_oid: *mut u32,
-    typmod: *mut i32,
+    base_oid: &mut u32,
+    typmod: &mut i32,
 ) -> *const c_char {
     let mut c_i0: i64 = 0;
     let mut c_p1: *mut c_void = ptr::null_mut();
     let mut c_u0: u64 = 0;
     unsafe { values::sift_cm_types_att_info(att as *mut c_void, &mut c_u0, &mut c_i0, &mut c_p1) };
-    unsafe {
-        *base_oid = c_u0 as u32;
-        *typmod = c_i0 as i32;
-    }
+    *base_oid = c_u0 as u32;
+    *typmod = c_i0 as i32;
     c_p1.cast()
 }
 
-pub unsafe fn sift_flip7_types_varlena_payload(d: usize, len_out: *mut u32) -> *const u8 {
+pub unsafe fn sift_flip7_types_varlena_payload(d: usize, len_out: &mut u32) -> *const u8 {
     let p = d as *const u8;
     let b0 = unsafe { *p };
     if (b0 & 1) != 0 {
@@ -98,14 +96,14 @@ pub unsafe fn sift_flip7_types_varlena_payload(d: usize, len_out: *mut u32) -> *
             return ptr::null(); // external toast
         }
         let len = (b0 >> 1) as u32;
-        unsafe { *len_out = len.saturating_sub(1) };
+        *len_out = len.saturating_sub(1);
         return unsafe { p.add(1) };
     }
     if (b0 & 3) != 0 {
         return ptr::null(); // compressed
     }
     let len = unsafe { *p.cast::<u32>() } >> 2;
-    unsafe { *len_out = len.saturating_sub(4) };
+    *len_out = len.saturating_sub(4);
     unsafe { p.add(4) }
 }
 
@@ -306,7 +304,7 @@ pub unsafe fn sift_flip7_types_nan_numeric() -> usize {
 pub unsafe fn sift_flip7_types_numeric_datum_detoast(
     d: usize,
     out_ptr: *mut *const c_char,
-    out_len: *mut u32,
+    out_len: &mut u32,
 ) -> usize {
     let mut c_p0: *mut c_void = ptr::null_mut();
     let mut c_u1: u64 = 0;
@@ -330,8 +328,8 @@ pub unsafe fn sift_flip7_types_numeric_datum_detoast(
 pub unsafe fn sift_flip7_types_numeric_wide_datum(
     d: usize,
     scale: c_int,
-    hi: *mut i64,
-    lo: *mut i64,
+    hi: &mut i64,
+    lo: &mut i64,
 ) -> bool {
     if unsafe { sift_flip7_types_numeric_is_nan(d) } {
         return false;
@@ -356,10 +354,8 @@ pub unsafe fn sift_flip7_types_numeric_wide_datum(
     let ok = nscale == scale && unsafe { sift_col_decimal_to_w128(txt, scale, &mut wv) } == 0;
     unsafe { sift_cpg_pfree(txt.cast()) };
     if ok {
-        unsafe {
-            *hi = wv.hi;
-            *lo = (wv.lo ^ (1u64 << 63)) as i64;
-        }
+        *hi = wv.hi;
+        *lo = (wv.lo ^ (1u64 << 63)) as i64;
     }
     ok
 }

@@ -353,11 +353,9 @@ impl ScopeOpenHost for Host {
 /// `open` is a live `F2bScopeOpen`, `req` is readable and `out` writable.
 pub(super) unsafe fn sift_rs_f2b_scope_open(
     open: *mut F2bScopeOpen,
-    req: *const COpenRequest,
+    r: &COpenRequest,
     out: *mut COpenResult,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes a live request.
-    let r = unsafe { &*req };
     let request = OpenRequest {
         live: r.live,
         distinct: r.distinct,

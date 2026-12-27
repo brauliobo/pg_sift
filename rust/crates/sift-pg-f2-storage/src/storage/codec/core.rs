@@ -515,8 +515,8 @@ pub unsafe fn sift_rs_cc_filter_member_live(
 pub unsafe fn sift_rs_cc_sum(
     p: *const c_void,
     bits: *const u64,
-    sum_out: *mut i64,
-    count_out: *mut u64,
+    sum_out: &mut i64,
+    count_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -530,14 +530,8 @@ pub unsafe fn sift_rs_cc_sum(
             Some(unsafe { slice::from_raw_parts(bits, bit_words(n)) })
         };
         let (cnt, sum) = h.chunk.sum(bit_s)?;
-        if !sum_out.is_null() {
-            // SAFETY: caller guarantees `sum_out` is writable.
-            unsafe { *sum_out = sum };
-        }
-        if !count_out.is_null() {
-            // SAFETY: caller guarantees `count_out` is writable.
-            unsafe { *count_out = cnt };
-        }
+        *sum_out = sum;
+        *count_out = cnt;
         Ok(())
     })
 }

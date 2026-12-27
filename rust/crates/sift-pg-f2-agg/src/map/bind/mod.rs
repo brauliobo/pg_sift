@@ -408,10 +408,10 @@ pub(crate) unsafe fn bind_bins_rs(
     m: *const CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
-    pb: *mut CMapBind,
+    pb: &mut CMapBind,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if m.is_null() || o.is_null() || cd.is_null() || pb.is_null() {
+    if m.is_null() || o.is_null() || cd.is_null() {
         return false;
     }
     // SAFETY: pointers checked non-null.
@@ -572,7 +572,7 @@ pub(crate) unsafe fn spec_ring_get_rs(
     inval: u64,
     cid: u32,
     group_leaf_out: *mut c_int,
-    gran_out: *mut u32,
+    gran_out: &mut u32,
     layout_out: *mut u8,
 ) -> c_int {
     if let Ok(guard) = SPEC_RING.lock()
@@ -587,9 +587,7 @@ pub(crate) unsafe fn spec_ring_get_rs(
             if !group_leaf_out.is_null() {
                 *group_leaf_out = e.group_leaf;
             }
-            if !gran_out.is_null() {
-                *gran_out = e.gran;
-            }
+            *gran_out = e.gran;
             if !layout_out.is_null() {
                 ptr::copy_nonoverlapping(e.layout.as_ptr(), layout_out, BIND_LAYOUT_BYTES);
             }

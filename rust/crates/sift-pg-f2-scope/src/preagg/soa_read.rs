@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_preagg_soa_gran_inspect(
     wire: *const c_void,
     wlen: u64,
     nblocks_out: *mut u32,
-    ncells_out: *mut u32,
+    ncells_out: &mut u32,
     soa_bytes_out: *mut u64,
     row_bytes_out: *mut u64,
 ) -> bool {
@@ -99,10 +99,7 @@ pub(crate) unsafe fn sift_preagg_soa_gran_inspect(
             // SAFETY: caller guarantees `nblocks_out` is writable.
             unsafe { *nblocks_out = (*nblocks_out).wrapping_add(1) };
         }
-        if !ncells_out.is_null() {
-            // SAFETY: caller guarantees `ncells_out` is writable.
-            unsafe { *ncells_out = (*ncells_out).wrapping_add(ncells) };
-        }
+        *ncells_out = ncells_out.wrapping_add(ncells);
         if !row_bytes_out.is_null() {
             // SAFETY: caller guarantees `row_bytes_out` is writable.
             unsafe { *row_bytes_out = (*row_bytes_out).wrapping_add(wlen) };
@@ -119,10 +116,7 @@ pub(crate) unsafe fn sift_preagg_soa_gran_inspect(
         // SAFETY: caller guarantees `nblocks_out` is writable.
         unsafe { *nblocks_out = (*nblocks_out).wrapping_add(nblocks) };
     }
-    if !ncells_out.is_null() {
-        // SAFETY: caller guarantees `ncells_out` is writable.
-        unsafe { *ncells_out = (*ncells_out).wrapping_add(ncells) };
-    }
+    *ncells_out = ncells_out.wrapping_add(ncells);
     if !soa_bytes_out.is_null() {
         // SAFETY: caller guarantees `soa_bytes_out` is writable.
         unsafe { *soa_bytes_out = (*soa_bytes_out).wrapping_add(wlen) };
@@ -235,8 +229,8 @@ pub(crate) unsafe fn sift_preagg_soa_gran_lead_keys(
     cd: *const SiftPreaggCubeDesc,
     wire: *const c_void,
     wlen: u64,
-    nblocks_out: *mut u64,
-    lead_keys_out: *mut u64,
+    nblocks_out: &mut u64,
+    lead_keys_out: &mut u64,
 ) -> bool {
     if cd.is_null() {
         return false;
@@ -253,14 +247,8 @@ pub(crate) unsafe fn sift_preagg_soa_gran_lead_keys(
     let Ok((nblocks, lead_keys)) = soa_gran_lead_keys(&r_cd, bytes) else {
         return false;
     };
-    if !nblocks_out.is_null() {
-        // SAFETY: caller guarantees `nblocks_out` is writable.
-        unsafe { *nblocks_out = (*nblocks_out).wrapping_add(nblocks) };
-    }
-    if !lead_keys_out.is_null() {
-        // SAFETY: caller guarantees `lead_keys_out` is writable.
-        unsafe { *lead_keys_out = (*lead_keys_out).wrapping_add(lead_keys) };
-    }
+    *nblocks_out = nblocks_out.wrapping_add(nblocks);
+    *lead_keys_out = lead_keys_out.wrapping_add(lead_keys);
     true
 }
 

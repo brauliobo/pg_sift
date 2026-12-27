@@ -112,23 +112,20 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
     entry: *const c_void,
     manifest_ver: u64,
     relocated: *mut c_void,
-    use_relocated: *mut bool,
-    out: *mut bool,
+    use_relocated: &mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides writable outputs.
-    unsafe { *use_relocated = false };
+    *use_relocated = false;
     let mut retry = false;
     let mut vis_ok = false;
     if manifest_ver != 0 {
         unsafe { vis_dirty_point_try(v, gb, row, entry, manifest_ver, &mut retry, &mut vis_ok) }?;
         if vis_ok {
-            // SAFETY: caller provides writable `out`.
-            unsafe { *out = true };
+            *out = true;
             return Ok(());
         }
         if !retry {
-            // SAFETY: caller provides writable `out`.
-            unsafe { *out = false };
+            *out = false;
             return Ok(());
         }
     }
@@ -151,14 +148,10 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
         )
     }?;
     if found && !waiting {
-        // SAFETY: caller provides writable outputs.
-        unsafe {
-            *use_relocated = true;
-            *out = true;
-        }
+        *use_relocated = true;
+        *out = true;
     } else {
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = false };
+        *out = false;
     }
     let _ = (
         SNAPSHOT_MVCC,

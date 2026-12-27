@@ -372,7 +372,7 @@ pub(crate) unsafe fn sift_cpg_amcost_range_sel(
     path: *mut c_void,
     ris: *const *mut c_void,
     nris: c_int,
-    out_sel: *mut f64,
+    out_sel: &mut f64,
 ) -> Result<(), SiftError> {
     let rp = unsafe { pg::path_info(path) };
     let rii = unsafe { pg::index_info(rp.0, false, false) };
@@ -390,8 +390,7 @@ pub(crate) unsafe fn sift_cpg_amcost_range_sel(
     };
     unsafe { list_free(lst) };
     sel_res?;
-    // SAFETY: `out_sel` is writable.
-    unsafe { *out_sel = rs };
+    *out_sel = rs;
     Ok(())
 }
 

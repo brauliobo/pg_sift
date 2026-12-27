@@ -357,7 +357,7 @@ pub(crate) unsafe fn spm_member_lower_bound_res(
 pub unsafe fn sift_rs_f2a_spm_member_lower_bound(
     pm: *const SiftScopePairMapC,
     member: i64,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `pm` and `out` are valid.

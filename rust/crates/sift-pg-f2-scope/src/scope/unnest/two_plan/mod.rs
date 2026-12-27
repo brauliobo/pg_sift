@@ -312,17 +312,15 @@ unsafe fn date_range_safe(
         return false;
     }
     let (mut lo, mut hi) = (0i64, 0i64);
-    unsafe {
-        sift_rs_two_stream_date_bounds(
-            MONTH_BIN_FIRST_DAY,
-            MONTH_BIN_LAST_DAY,
-            iv_m,
-            iv_d,
-            iv_t,
-            &mut lo,
-            &mut hi,
-        );
-    }
+    sift_rs_two_stream_date_bounds(
+        MONTH_BIN_FIRST_DAY,
+        MONTH_BIN_LAST_DAY,
+        iv_m,
+        iv_d,
+        iv_t,
+        &mut lo,
+        &mut hi,
+    );
     if !base.is_null() {
         lo <= hi && unsafe { t_pg_date_in_range(base, lo, hi) }
     } else {

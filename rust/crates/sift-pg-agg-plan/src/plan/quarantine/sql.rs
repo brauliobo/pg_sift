@@ -120,20 +120,13 @@ pub unsafe extern "C" fn sift_rs_quar_collect_rows(
 pub unsafe fn sift_rs_quar_active_audit(
     v: *const CQuarShmView,
     my_db: u32,
-    here_out: *mut c_int,
-    matches_out: *mut bool,
+    here_out: &mut c_int,
+    matches_out: &mut bool,
 ) {
     // SAFETY: `v` is null or valid under caller's shared lock.
     let Some(view) = (unsafe { v.as_ref() }) else {
-        // SAFETY: out pointers are writable when non-null.
-        unsafe {
-            if !here_out.is_null() {
-                *here_out = 0;
-            }
-            if !matches_out.is_null() {
-                *matches_out = true;
-            }
-        }
+        *here_out = 0;
+        *matches_out = true;
         return;
     };
     // SAFETY: `nused`, `entry`, and `active_count` are valid under caller's shared lock.
@@ -146,15 +139,8 @@ pub unsafe fn sift_rs_quar_active_audit(
         )
     };
     let summary = audit_active_slice(entries, my_db, atomic_active);
-    // SAFETY: out pointers are writable when non-null.
-    unsafe {
-        if !here_out.is_null() {
-            *here_out = summary.here;
-        }
-        if !matches_out.is_null() {
-            *matches_out = summary.matches_atomic;
-        }
-    }
+    *here_out = summary.here;
+    *matches_out = summary.matches_atomic;
 }
 
 /// Checks whether a `pg_class` tuple's `(relfilenode, reltablespace)` matches a `QuarKey`.

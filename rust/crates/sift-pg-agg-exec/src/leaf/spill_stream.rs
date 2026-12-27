@@ -172,13 +172,17 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
                 nkeep * core::mem::size_of::<*mut u8>(),
             )
             .cast::<*mut u8>();
-            for s in 0..(g.nsets as usize) {
-                let set = &*g.set.add(s);
+            for (s, set) in sift_pg_base::guard::opt_slice(g.set, g.nsets as usize)
+                .iter()
+                .enumerate()
+            {
                 if set.nk != 0 {
                     continue;
                 }
-                for j in 0..(sp.naggs as usize) {
-                    let ag = &*sp.agg.add(j);
+                for (j, ag) in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize)
+                    .iter()
+                    .enumerate()
+                {
                     let is_mm = matches!(
                         ag.kind,
                         SAGG_MIN | SAGG_MAX | SAGG_MIN_DISTINCT | SAGG_MAX_DISTINCT
@@ -198,8 +202,10 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
                 }
             }
             crate::abi::handles::sift_tarena_reset(&raw mut g.tx);
-            for s in 0..(g.nsets as usize) {
-                let set = &*g.set.add(s);
+            for (s, set) in sift_pg_base::guard::opt_slice(g.set, g.nsets as usize)
+                .iter()
+                .enumerate()
+            {
                 if set.nk != 0 {
                     continue;
                 }
@@ -858,18 +864,16 @@ pub unsafe fn sift_r3_vet_fetch_blkoff(
 pub unsafe fn sift_r3_vet_fetch_ctid(
     v: *mut CSiftAggVet,
     addr: u64,
-    found_out: *mut bool,
-    ctid_out: *mut u64,
+    found_out: &mut bool,
+    ctid_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[v.cast()], &[4, addr], &[]);
     let st = unsafe { leaf_op(LOP_VET_OP, &mut a, err) };
     if st.is_ok() {
-        unsafe {
-            let [_, _, fetched, tuple_id, ..] = a.u;
-            *found_out = fetched != 0;
-            *ctid_out = tuple_id;
-        }
+        let [_, _, fetched, tuple_id, ..] = a.u;
+        *found_out = fetched != 0;
+        *ctid_out = tuple_id;
     }
     st
 }
@@ -886,7 +890,7 @@ pub unsafe fn sift_r3_gpu_now_us() -> u64 {
     unsafe { leaf_q(LQ_GPU_NOW_US, ptr::null(), ptr::null(), 0) }
 }
 
-pub unsafe fn sift_r3_gpu_my_proc(pid_out: *mut i32, procno_out: *mut i32) {
+pub unsafe fn sift_r3_gpu_my_proc(pid_out: &mut i32, procno_out: &mut i32) {
     unsafe {
         *pid_out = leaf_q(LQ_GPU_MY_PID, ptr::null(), ptr::null(), 0) as i32;
         *procno_out = leaf_q(LQ_GPU_MY_PROCNO, ptr::null(), ptr::null(), 0) as i32;

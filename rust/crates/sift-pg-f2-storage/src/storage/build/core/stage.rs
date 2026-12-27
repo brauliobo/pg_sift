@@ -686,8 +686,8 @@ pub(crate) unsafe fn stage_collect_slices_impl(
     st: &CF2Stage,
     part_idx: c_int,
     out: *mut *mut CStageSlice,
-    total_rows_out: *mut u64,
-    est_bytes_out: *mut u64,
+    total_rows_out: &mut u64,
+    est_bytes_out: &mut u64,
 ) -> Result<c_int, SiftError> {
     // SAFETY: `st` and output pointers are valid.
     unsafe {

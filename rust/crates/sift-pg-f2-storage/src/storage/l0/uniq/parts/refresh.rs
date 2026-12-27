@@ -324,7 +324,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
     index: *mut c_void,
     heap: *mut c_void,
     plan: *const c_void,
-    range: *const CF2KeyRange,
+    r: &CF2KeyRange,
     fp64: u64,
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
@@ -334,8 +334,6 @@ pub unsafe fn sift_r3_uniq_parts_prune(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { &*range };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let first = unsafe {
             sift_r3_uniq_first_reaching(plan, if r.has_lo { r.lo.as_ptr() } else { ptr::null() })

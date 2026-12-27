@@ -92,7 +92,7 @@ pub fn sift_rs_f1_gcache_schema_put(
 pub unsafe fn sift_rs_f1_gcache_vg_get(
     st: *const c_void,
     gen_id: u64,
-    nsb_out: *mut u32,
+    nsb_out: &mut u32,
     sbs_out: *mut *const u32,
     sums_out: *mut *const CSiftColVerSum,
 ) -> bool {
@@ -103,10 +103,7 @@ pub unsafe fn sift_rs_f1_gcache_vg_get(
         let Some(vg) = gc.ver_group(gen_id) else {
             return false;
         };
-        if !nsb_out.is_null() {
-            // SAFETY: caller provides writable `nsb_out`.
-            unsafe { *nsb_out = vg.sbs.len() as u32 };
-        }
+        *nsb_out = vg.sbs.len() as u32;
         if !sbs_out.is_null() {
             // SAFETY: caller provides writable `sbs_out`; Vec lives in `F1_GCACHES` while unmodified.
             unsafe { *sbs_out = vg.sbs.as_ptr() };
@@ -470,39 +467,24 @@ pub struct CF1BulkPlan {
 
 /// Initializes a `CF1BulkPlan` aligned to `SIFT_SB_PAGES`.
 ///
-/// # Safety
-/// `plan` must be valid.
-pub(crate) unsafe fn sift_rs_f1_bulk_plan_init(plan: *mut CF1BulkPlan, next_vblock: u64) {
-    if plan.is_null() {
-        return;
-    }
+pub(crate) fn sift_rs_f1_bulk_plan_init(plan: &mut CF1BulkPlan, next_vblock: u64) {
     let p = F1BulkPlan::new(next_vblock);
-    // SAFETY: caller provides writable `plan`.
-    unsafe {
-        *plan = CF1BulkPlan {
-            vbase: p.vbase,
-            nrows: p.nrows,
-            cur_sb: p.cur_sb,
-            nsegs: p.nsegs as u32,
-        };
-    }
+    *plan = CF1BulkPlan {
+        vbase: p.vbase,
+        nrows: p.nrows,
+        cur_sb: p.cur_sb,
+        nsegs: p.nsegs as u32,
+    };
 }
 
 /// Steps `plan` for one row, returning whether the superblock changed.
 ///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f1_bulk_plan_next(
-    plan: *mut CF1BulkPlan,
-    vb_out: *mut u32,
-    off_out: *mut u16,
-    sb_out: *mut u32,
+pub(crate) fn sift_rs_f1_bulk_plan_next(
+    raw: &mut CF1BulkPlan,
+    vb_out: &mut u32,
+    off_out: &mut u16,
+    sb_out: &mut u32,
 ) -> bool {
-    if plan.is_null() {
-        return false;
-    }
-    // SAFETY: caller provides writable `plan`.
-    let raw = unsafe { &mut *plan };
     let mut p = F1BulkPlan {
         vbase: raw.vbase,
         nrows: raw.nrows,
@@ -512,31 +494,15 @@ pub(crate) unsafe fn sift_rs_f1_bulk_plan_next(
     let (vb, off, sb, switched) = p.next_row();
     raw.nrows = p.nrows;
     raw.cur_sb = p.cur_sb;
-    if !vb_out.is_null() {
-        // SAFETY: caller provides writable `vb_out`.
-        unsafe { *vb_out = vb };
-    }
-    if !off_out.is_null() {
-        // SAFETY: caller provides writable `off_out`.
-        unsafe { *off_out = off };
-    }
-    if !sb_out.is_null() {
-        // SAFETY: caller provides writable `sb_out`.
-        unsafe { *sb_out = sb };
-    }
+    *vb_out = vb;
+    *off_out = off;
+    *sb_out = sb;
     switched
 }
 
 /// Computes `final_next_vblock` for `sift_tbl_bulk_finish`.
 ///
-/// # Safety
-/// `plan` must be valid.
-pub(crate) unsafe fn sift_rs_f1_bulk_plan_final_vb(plan: *const CF1BulkPlan) -> u64 {
-    if plan.is_null() {
-        return 0;
-    }
-    // SAFETY: caller provides readable `plan`.
-    let raw = unsafe { &*plan };
+pub(crate) fn sift_rs_f1_bulk_plan_final_vb(raw: &CF1BulkPlan) -> u64 {
     F1BulkPlan {
         vbase: raw.vbase,
         nrows: raw.nrows,

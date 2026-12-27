@@ -75,31 +75,22 @@ pub(super) fn to_dim_meta(c: &DimColMetaFfi) -> DimColMeta {
 
 /// Mirrors `sift_f2s_dim_zones` (`dims.c`).
 ///
-/// # Safety
-/// `col` must be a valid pointer.
-pub(crate) unsafe fn sift_rs_f2b_dim_zones(
-    col: *const DimColMetaFfi,
+pub(crate) fn sift_rs_f2b_dim_zones(
+    col: &DimColMetaFfi,
     leaf: i32,
     member_leaf: i32,
     time_leaf: i32,
     explicit_dims: bool,
     in_explicit: bool,
 ) -> bool {
-    // SAFETY: `col` is a valid pointer to `DimColMetaFfi`.
-    let m = to_dim_meta(unsafe { &*col });
+    let m = to_dim_meta(&*col);
     dim_needs_zones(&m, leaf, member_leaf, time_leaf, explicit_dims, in_explicit)
 }
 
 /// Mirrors `sift_f2s_dim_reads` (`dims.c`).
 ///
-/// # Safety
-/// `col` must be a valid pointer.
-pub(crate) unsafe fn sift_rs_f2b_dim_reads(
-    col: *const DimColMetaFfi,
-    has_key_leaf_array: bool,
-) -> bool {
-    // SAFETY: `col` is a valid pointer to `DimColMetaFfi`.
-    let m = to_dim_meta(unsafe { &*col });
+pub(crate) fn sift_rs_f2b_dim_reads(col: &DimColMetaFfi, has_key_leaf_array: bool) -> bool {
+    let m = to_dim_meta(&*col);
     dim_reads_leaf(&m, has_key_leaf_array)
 }
 
@@ -127,32 +118,27 @@ pub(crate) unsafe fn sift_rs_f2b_dims_validate_explicit(
 /// Validates and computes scaled time bounds + `(day_id, month_id)` for
 /// `sift_f2s_preagg_single_day` (`slot.c`).
 ///
-/// # Safety
-/// Out pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_single_day_time(
+pub(crate) fn sift_rs_f2b_single_day_time(
     zflags: u32,
     nnull: u32,
     zmin: i64,
     zmax: i64,
     time_unit: i64,
-    tmin_out: *mut i64,
-    tmax_out: *mut i64,
-    day_out: *mut i32,
-    month_out: *mut i32,
+    tmin_out: &mut i64,
+    tmax_out: &mut i64,
+    day_out: &mut i32,
+    month_out: &mut i32,
 ) -> bool {
     let Some((tmin, tmax, day, month)) =
         check_single_day_time_zone(zflags, nnull, zmin, zmax, time_unit)
     else {
         return false;
     };
-    // SAFETY: out pointers are writable.
-    unsafe {
-        *tmin_out = tmin;
-        *tmax_out = tmax;
-        *day_out = day;
-        *month_out = month;
-    }
+    *tmin_out = tmin;
+    *tmax_out = tmax;
+    *day_out = day;
+    *month_out = month;
     true
 }
 
@@ -171,8 +157,8 @@ pub(crate) unsafe fn sift_rs_f2b_slot_plan_project(
     have_chunk: *const bool,
     want: *mut bool,
     ranges_out: *mut CSiftByteRange,
-    n_out: *mut i32,
-    bytes_out: *mut usize,
+    n_out: &mut i32,
+    bytes_out: &mut usize,
 ) {
     let nc = nchunks as usize;
     // SAFETY: caller provides valid arrays for `nchunks` (and `nchunks - 1` for `want`).
@@ -194,11 +180,8 @@ pub(crate) unsafe fn sift_rs_f2b_slot_plan_project(
             dst_off: r.dst_off as u32,
         };
     }
-    // SAFETY: out pointers are writable.
-    unsafe {
-        *n_out = planned.len() as i32;
-        *bytes_out = total_bytes;
-    }
+    *n_out = planned.len() as i32;
+    *bytes_out = total_bytes;
 }
 
 /// Plans batched granule-header read ranges (`read_headers` in `slot.c`).
@@ -216,7 +199,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_header_batch(
     data_lens: *const u32,
     fits: *const bool,
     ranges_out: *mut CSiftByteRange,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> i32 {
     let mc = max_count as usize;
     // SAFETY: slices cover `max_count` entries.
@@ -237,8 +220,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_header_batch(
             for (dst, &(off, len, dst_off)) in rout.iter_mut().zip(planned.iter()) {
                 *dst = CSiftByteRange { off, len, dst_off };
             }
-            // SAFETY: `n_out` is writable.
-            unsafe { *n_out = planned.len() as u32 };
+            *n_out = planned.len() as u32;
             -1
         }
         Err(bad_idx) => bad_idx as i32,
@@ -609,14 +591,7 @@ pub struct F2bDecodeSelPlanC {
 
 /// Computes `decode_sel` control flags in safe Rust (`ent.c`).
 ///
-/// # Safety
-/// `inp` and `out` are valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_plan_decode_sel(
-    inp: *const F2bDecodeSelInC,
-    out: *mut F2bDecodeSelPlanC,
-) {
-    // SAFETY: `inp` is readable.
-    let i = unsafe { &*inp };
+pub(crate) fn sift_rs_f2b_plan_decode_sel(i: &F2bDecodeSelInC, out: &mut F2bDecodeSelPlanC) {
     let p = plan_decode_sel(&DecodeSelInput {
         need: i.need,
         dflags: i.dflags,
@@ -636,18 +611,15 @@ pub(crate) unsafe fn sift_rs_f2b_plan_decode_sel(
         meas_mask: SiftMeasMask::new(i.meas_mask.w[0], i.meas_mask.w[1]),
         map_mask: SiftMeasMask::new(i.map_mask.w[0], i.map_mask.w[1]),
     });
-    // SAFETY: `out` is writable.
-    unsafe {
-        *out = F2bDecodeSelPlanC {
-            project_need: p.project_need,
-            want_filter: p.want_filter,
-            batch: p.batch,
-            reuse: p.reuse,
-            member_first: p.member_first,
-            dset_p1: p.dset_p1,
-            pad: [0; 3],
-        };
-    }
+    *out = F2bDecodeSelPlanC {
+        project_need: p.project_need,
+        want_filter: p.want_filter,
+        batch: p.batch,
+        reuse: p.reuse,
+        member_first: p.member_first,
+        dset_p1: p.dset_p1,
+        pad: [0; 3],
+    };
 }
 
 /// Writes `out[i] = !enl[i]` for `n` rows (`decode_sel` in `ent.c`).

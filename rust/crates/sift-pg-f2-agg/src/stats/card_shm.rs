@@ -345,10 +345,10 @@ pub(crate) unsafe fn card_shm_make_key_impl(
 /// `rel`, `key`, `card_cx`, `sampled`, and `nsampled` must be valid pointers.
 pub(crate) unsafe fn card_shm_load_impl(
     rel: *mut c_void,
-    key: *const CCardShmKey,
+    key_ref: &CCardShmKey,
     card_cx: *mut c_void,
     sampled: *mut CSiftPlanCardPart,
-    nsampled: *mut c_int,
+    nsampled: &mut c_int,
 ) -> *mut c_void {
     // SAFETY: attaches DSM.
     let shm_ptr = unsafe { card_shm_get(rel) };
@@ -357,8 +357,6 @@ pub(crate) unsafe fn card_shm_load_impl(
     }
     // SAFETY: `shm_ptr` and `key` are valid.
     let shm = unsafe { &*shm_ptr };
-    // SAFETY: `key` is valid.
-    let key_ref = unsafe { &*key };
     let idx = card_shm_find_slot(shm, key_ref, false);
     if idx < 0 {
         return ptr::null_mut();
@@ -466,7 +464,7 @@ pub(crate) unsafe fn card_shm_load_impl(
 /// `rel`, `key`, `fv`, and `sampled` (when `nsampled > 0`) must be valid pointers.
 pub(crate) unsafe fn card_shm_store_impl(
     rel: *mut c_void,
-    key: *const CCardShmKey,
+    key_ref: &CCardShmKey,
     fv: *const c_void,
     sampled: *const CSiftPlanCardPart,
     nsampled: c_int,
@@ -487,8 +485,6 @@ pub(crate) unsafe fn card_shm_store_impl(
     }
     // SAFETY: `shm_ptr` and `key` are valid.
     let shm = unsafe { &mut *shm_ptr };
-    // SAFETY: `key` is valid.
-    let key_ref = unsafe { &*key };
     let idx = card_shm_find_slot(shm, key_ref, true) as usize;
     let sl = &mut shm.slots[idx];
     let s = sl.seq.load(Ordering::Relaxed);

@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_cc_strs_bytes(
     blob: *const u8,
     len: usize,
     n: u32,
-    total_out: *mut u32,
+    total_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -259,10 +259,7 @@ pub unsafe fn sift_rs_cc_strs_bytes(
         if u64::from(total) + 1 > PG_MAX_ALLOC_SIZE as u64 {
             return Err(corrupt_data("invalid column chunk: bad string list sizes"));
         }
-        if !total_out.is_null() {
-            // SAFETY: caller guarantees `total_out` is writable.
-            unsafe { *total_out = total };
-        }
+        *total_out = total;
         Ok(())
     })
 }

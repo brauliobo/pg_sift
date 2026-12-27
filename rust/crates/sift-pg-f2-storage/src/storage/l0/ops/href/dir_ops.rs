@@ -181,12 +181,11 @@ pub unsafe fn sift_r3_l0_href_submit(
     anchor: u32,
     refs: *const CL0HeapRef,
     n: u32,
-    applied: *mut u32,
-    out: *mut u32,
+    applied: &mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let max_refs = (SIFT_L0_GC_MAX_BYTES / core::mem::size_of::<CL0HeapRef>()) as u32;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *applied = 0 };
+    *applied = 0;
     let mut done = 0u32;
     let mut eb = SiftErrBuf::zeroed();
     while done < n {
@@ -211,16 +210,13 @@ pub unsafe fn sift_r3_l0_href_submit(
             return Err(err_from_buf(rc, &eb));
         }
         if result != SIFT_L0_GC_APPLIED {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = result };
+            *out = result;
             return Ok(());
         }
         done += take;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *applied = done };
+        *applied = done;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = SIFT_L0_GC_APPLIED };
+    *out = SIFT_L0_GC_APPLIED;
     Ok(())
 }
 
@@ -279,13 +275,12 @@ pub unsafe fn sift_r3_l0_href_append(
     spec: *const c_void,
     bounds: *const CL0Bounds,
     flush_cold: bool,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         if n > SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP as u32 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = SIFT_L0_NO_ROOM };
+            *out = SIFT_L0_NO_ROOM;
             return Ok(());
         }
         let hot_ok = n <= SIFT_L0_HOT_MAX_REFS;
@@ -324,8 +319,7 @@ pub unsafe fn sift_r3_l0_href_append(
             let mut res = 0;
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             if unsafe { sift_r3_l0h_hot_result(hot, &mut res) } {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out = res };
+                *out = res;
                 return Ok(());
             }
             let mut busy = false;
@@ -335,8 +329,7 @@ pub unsafe fn sift_r3_l0_href_append(
                 return Err(err_from_buf(rc, &eb));
             }
             if !lock_range_impl(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast())? {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out = SIFT_L0_MOVED };
+                *out = SIFT_L0_MOVED;
                 return Ok(());
             }
             let mut cur_b = CL0Bounds::default();
@@ -379,8 +372,7 @@ pub unsafe fn sift_r3_l0_href_append(
                 if route == SIFT_L0_REFUSED {
                     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                     unsafe { sift_r3_l0_part_lock_release(rel, part_id, 0) };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { *out = SIFT_L0_NO_ROOM };
+                    *out = SIFT_L0_NO_ROOM;
                     return Ok(());
                 }
             }
@@ -434,8 +426,7 @@ pub unsafe fn sift_r3_l0_href_append(
             }
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_l0_part_lock_release(rel, part_id, 0) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = SIFT_L0_NO_ROOM };
+            *out = SIFT_L0_NO_ROOM;
             return Ok(());
         }
         let first = head == INVALID_BLOCK_NUMBER;
@@ -477,8 +468,7 @@ pub unsafe fn sift_r3_l0_href_append(
                 return Err(err_from_buf(rc, &eb));
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = SIFT_L0_APPENDED };
+        *out = SIFT_L0_APPENDED;
         Ok(())
     })
 }

@@ -444,11 +444,10 @@ pub unsafe fn sift_rs_f2a_em_has_parts(
 /// `sec` and `has_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_has_unowned(
     sec: *const SiftScopeSectionC,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `has_out` is valid.
-    unsafe { *has_out = false };
+    *has_out = false;
     let mut hdr = SiftScopeEntityMonthHeaderC::default();
     let mut ok = false;
     // SAFETY: reads section header.
@@ -474,8 +473,7 @@ pub unsafe fn sift_rs_f2a_em_has_unowned(
             });
         }
         if buf[off].part_slot == 0 {
-            // SAFETY: `has_out` is valid.
-            unsafe { *has_out = true };
+            *has_out = true;
             return SiftStatus::Ok;
         }
     }

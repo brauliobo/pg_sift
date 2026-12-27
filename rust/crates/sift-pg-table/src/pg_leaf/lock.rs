@@ -424,7 +424,7 @@ pub unsafe fn lock_dirty_snap_apply(
     tok: u32,
     updater: u32,
     entry: *const c_void,
-    part_id_out: *mut u64,
+    part_id_out: &mut u64,
     apply: bool,
 ) {
     let (mut xmin, mut xmax, mut cur_tok) = (0u32, 0u32, 0u32);

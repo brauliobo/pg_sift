@@ -211,8 +211,8 @@ pub(crate) unsafe fn source_cover_rust(
     data: *const i64,
     valid: *const u64,
     n: c_int,
-    lo: *mut i64,
-    hi: *mut i64,
+    lo: &mut i64,
+    hi: &mut i64,
 ) {
     let n = n as usize;
     // SAFETY: the caller's contract.
@@ -356,7 +356,7 @@ pub(crate) unsafe fn member_match_rust(
     elem: *mut u32,
     lost: *mut bool,
     elems: *mut u16,
-    any: *mut bool,
+    any: &mut bool,
 ) -> c_int {
     let (nparents, n) = (nparents as usize, n as usize);
     // SAFETY: the caller's contract; a key's bytes are read only for a key that is there.

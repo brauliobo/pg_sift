@@ -135,14 +135,14 @@ pub(crate) unsafe fn sift_sql_host_recovery_in_progress() -> bool {
 
 pub(crate) unsafe fn sift_sql_host_rel_nblocks(
     rel: *mut c_void,
-    out: *mut i64,
+    out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n = 0u32;
     st_try!(unsafe {
         super::return_value(&mut n, |result| pg::sift_crt_pg_nblocks(rel, result, err))
     });
-    unsafe { *out = i64::from(n) };
+    *out = i64::from(n);
     SiftStatus::Ok
 }
 
@@ -393,12 +393,12 @@ pub(crate) unsafe fn sift_sql_host_note_maintain_obs(
 
 pub(crate) unsafe fn sift_sql_host_may_inspect(
     relid: u32,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { super::sql_misc::may_inspect_inner(relid, err) } {
         Ok(v) => {
-            unsafe { *out = v };
+            *out = v;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -437,11 +437,11 @@ pub(crate) unsafe fn sift_sql_host_relation_close_share(rel: *mut c_void) {
 
 pub(crate) unsafe fn sift_sql_host_status_peek_and_ops(
     r: *mut CApiRel,
-    compat_out: *mut bool,
-    quar_flag_out: *mut bool,
+    compat_out: &mut bool,
+    quar_flag_out: &mut bool,
     quar_reason_out: *mut *const c_char,
     inspect_note_out: *mut *const c_char,
-    scope_journal_out: *mut bool,
+    scope_journal_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
@@ -514,7 +514,7 @@ pub(crate) unsafe fn sift_sql_host_status_collect_candidates(
     has_relid: bool,
     relid: u32,
     out_ptr: *mut *mut CStatusCandidate,
-    out_n: *mut usize,
+    out_n: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
@@ -541,7 +541,7 @@ pub(crate) unsafe fn sift_sql_host_status_collect_candidates(
 
 pub(crate) unsafe fn sift_sql_host_status_active_indexes(
     out_oids: *mut *mut u32,
-    out_n: *mut usize,
+    out_n: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {

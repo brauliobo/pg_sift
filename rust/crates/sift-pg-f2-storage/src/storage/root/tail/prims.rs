@@ -328,7 +328,7 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
     }
 }
 
-pub unsafe fn sift_f2s3_tail_owner_counters(out: *mut CTailOwnerCounters) {
+pub unsafe fn sift_f2s3_tail_owner_counters(out: &mut CTailOwnerCounters) {
     unsafe {
         let os = &raw const crate::f2::manifest::mf_io::sift_owner_stats;
         *out = CTailOwnerCounters {
@@ -356,7 +356,7 @@ pub unsafe fn sift_f2s3_tail_fsm_alloc_below_try(
     exact: bool,
     out: *mut CExtent,
     max: c_int,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -502,7 +502,7 @@ pub unsafe fn sift_f2s3_tail_mf_leaf_from_try(
     rel: *mut c_void,
     key: *const u8,
     out: *mut CSiftManifestRead,
-    path_hi_out: *mut u32,
+    path_hi_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -542,7 +542,7 @@ pub unsafe fn sift_f2s3_tail_mf_parts_bounded_try(
 pub unsafe fn sift_f2s3_tail_mf_scopes_try(
     rel: *mut c_void,
     _high_water: u32,
-    nscopes_out: *mut c_int,
+    nscopes_out: &mut c_int,
     refs_out: *mut *mut CSiftManifestScopeRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -592,7 +592,7 @@ pub unsafe fn sift_f2s3_tail_mf_rehome_owners_try(
     cut: u32,
     cursor_inout: *mut u64,
     moved_out: *mut c_int,
-    done_out: *mut bool,
+    done_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

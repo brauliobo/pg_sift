@@ -581,8 +581,7 @@ unsafe fn merge_lookup_parts(
             }
         }
         sift_merge_lookup_plan_end(&mut lplan);
-        for p in 0..(srcs.n as usize) {
-            let dlp = *srcs.dlps.add(p);
+        for &dlp in sift_pg_base::guard::opt_slice(srcs.dlps, srcs.n as usize) {
             if !dlp.is_null() {
                 sift_derived_list_close(dlp);
             }

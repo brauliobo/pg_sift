@@ -311,13 +311,12 @@ pub unsafe fn sift_r3_pend_del_trim_settled(
     head: u32,
     released: *mut *mut u32,
     nreleased: *mut c_int,
-    out_blk: *mut u32,
+    out_blk: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let b = trim_settled_impl(rel, part_id, head, released, nreleased)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_blk = b };
+        *out_blk = b;
         Ok(())
     })
 }
@@ -325,12 +324,12 @@ pub unsafe fn sift_r3_pend_del_trim_settled(
 pub unsafe fn sift_r3_pend_del_tail_suffix(
     rel: *mut c_void,
     part_id: u64,
-    snap: *const CPendDelSnap,
+    s: &CPendDelSnap,
     prefix: *const CPendDelRec,
     nprefix: c_int,
     suffix: *mut *mut CPendDelRec,
-    nsuffix: *mut c_int,
-    out_ok: *mut bool,
+    nsuffix: &mut c_int,
+    out_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -339,11 +338,8 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             *suffix = ptr::null_mut();
             *nsuffix = 0;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &*snap };
         if s.tail_blk == INVALID_BLOCK_NUMBER {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_ok = true };
+            *out_ok = true;
             return Ok(());
         }
         let mut page_buf = [0u8; BLCKSZ];
@@ -373,8 +369,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             && next_blk == s.tail_next_blk
             && wait == s.tail_wait
         {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_ok = true };
+            *out_ok = true;
             return Ok(());
         }
         if (pd.flags & SIFT_PEND_DEL_SETTLED) != 0
@@ -384,8 +379,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             || held < s.tail_held
             || nprefix < s.tail_nrecs as c_int
         {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_ok = false };
+            *out_ok = false;
             return Ok(());
         }
         let mut decoded = 0;
@@ -401,8 +395,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             true,
         )?;
         if decoded != nrecs as c_int {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_ok = false };
+            *out_ok = false;
             return Ok(());
         }
         if s.tail_nrecs > 0 {
@@ -420,8 +413,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
                 )
             };
             if a != b {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out_ok = false };
+                *out_ok = false;
                 return Ok(());
             }
         }
@@ -432,8 +424,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
                 *nsuffix = (nrecs - s.tail_nrecs) as c_int;
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_ok = true };
+        *out_ok = true;
         Ok(())
     })
 }
@@ -462,8 +453,8 @@ pub unsafe fn sift_r3_pend_del_settleable(
     pages: *const u32,
     npages: c_int,
     nsettle: c_int,
-    nrecs_out: *mut c_int,
-    out_k: *mut c_int,
+    nrecs_out: &mut c_int,
+    out_k: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -511,11 +502,8 @@ pub unsafe fn sift_r3_pend_del_settleable(
             nrecs += pd.nrecs as c_int;
             k += 1;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *nrecs_out = nrecs;
-            *out_k = k;
-        }
+        *nrecs_out = nrecs;
+        *out_k = k;
         Ok(())
     })
 }

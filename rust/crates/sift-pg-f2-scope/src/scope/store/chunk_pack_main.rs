@@ -115,12 +115,11 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
     chunk_dirty: *const bool,
     chunk_max_raw: u64,
     reserve_hot_hdr: bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: default false.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         // SAFETY: checks `out->stop`.
         if unsafe { sift_f2b_hook_write_stopped(out.cast()) } {
             return Ok(());
@@ -820,8 +819,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         )? {
             return Ok(());
         }
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         Ok(())
     })
 }

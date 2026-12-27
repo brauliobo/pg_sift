@@ -402,7 +402,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
     include_excl: bool,
     months: *mut i32,
     max: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: initializes `*n_out` and borrows `m`.
@@ -435,8 +435,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
         )
     };
     crate::try_status!(st);
-    // SAFETY: `n_out` is valid.
-    unsafe { *n_out = n };
+    *n_out = n;
     SiftStatus::Ok
 }
 

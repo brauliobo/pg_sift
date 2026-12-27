@@ -348,15 +348,14 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
     old_blob_off: u64,
     old_blob_len: u64,
     comp_buf: *mut *mut u8,
-    comp_cap: *mut usize,
-    ok_out: *mut bool,
+    comp_cap: &mut usize,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `old_ent` and `ent` are valid.
     let oe = unsafe { *old_ent };
     let clen = oe.comp_len & !SIFT_SCOPE_OPT_RAW_BIT;
     if clen == 0 || oe.blob_off + u64::from(clen) > old_blob_len {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     let mut eb = SiftErrBuf::zeroed();

@@ -77,8 +77,10 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
         let codes = s.data.cast::<u32>();
         let dst = out_data.cast::<CSiftStrView>();
         ptr::write_bytes(out_valid, 0, SIFT_VEC_WORDS);
-        for i in 0..n as usize {
-            let r = *idx.add(i);
+        for (i, &r) in sift_pg_base::guard::opt_slice(idx, n as usize)
+            .iter()
+            .enumerate()
+        {
             let ok = r != SIFT_GATHER_NONE && s.valid_at(r as usize);
             if ok {
                 let c = *codes.add(r as usize) as usize;

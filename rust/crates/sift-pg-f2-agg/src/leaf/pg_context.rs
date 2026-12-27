@@ -756,7 +756,7 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
     sc: *mut c_void,
     part_io: *mut *mut c_void,
     run_io: *mut *mut c_void,
-    at_io: *mut c_int,
+    at_io: &mut c_int,
     b_out: *mut CF2Batch,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -772,7 +772,7 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
             }
         }
         let run = unsafe { *run_io };
-        let at = unsafe { *at_io };
+        let at = *at_io;
         if at < unsafe { sift_r3_pg_list_len(run) } {
             unsafe {
                 *part_io = sift_r3_pg_list_nth(run, at);
@@ -789,7 +789,7 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
         if nr.p[1].is_null() {
             return false;
         }
-        unsafe { *at_io = 0 };
+        *at_io = 0;
     }
 }
 pub unsafe fn sift_f2as_pg_path_key_leaves(store: *const CSiftF2Store) -> *const bool {

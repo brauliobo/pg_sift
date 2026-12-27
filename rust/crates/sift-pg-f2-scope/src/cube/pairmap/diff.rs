@@ -104,7 +104,7 @@ pub(crate) unsafe fn spm_next_res(
 pub unsafe fn sift_rs_f2a_spm_next(
     it: *mut SiftScopeOwnersC,
     ord: *mut u32,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: pointers are valid.
@@ -119,9 +119,9 @@ pub unsafe fn sift_rs_f2a_spm_next(
 pub unsafe fn sift_rs_f2a_spm_find(
     pm: *mut SiftScopePairMapC,
     member: i64,
-    lo: *mut u64,
-    hi: *mut u64,
-    found_out: *mut bool,
+    lo: &mut u64,
+    hi: &mut u64,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = crate::f2::cube::empty_owners();
@@ -143,7 +143,7 @@ pub unsafe fn sift_rs_f2a_spm_owns_key(
     pm: *const SiftScopePairMapC,
     member: i64,
     key: i64,
-    owns_out: *mut bool,
+    owns_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = crate::f2::cube::empty_owners();
@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_f2a_spm_range_hits(
 
 /// # Safety
 /// `pm` and `member` must be valid pointers.
-pub(crate) unsafe fn sift_spm_first_multi(pm: *const SiftScopePairMapC, member: *mut i64) -> bool {
+pub(crate) unsafe fn sift_spm_first_multi(pm: *const SiftScopePairMapC, member: &mut i64) -> bool {
     // SAFETY: `pm` and `member` are valid.
     unsafe {
         let pmr = &*pm;
@@ -245,7 +245,7 @@ pub unsafe fn sift_rs_f2a_spm_primary_key(
     pm: *mut SiftScopePairMapC,
     member: i64,
     multi: *mut bool,
-    key_out: *mut i64,
+    key_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = crate::f2::cube::empty_owners();
@@ -340,7 +340,7 @@ pub unsafe fn sift_rs_f2a_spm_diff(
     a: *const SiftScopePairMapC,
     b: *const SiftScopePairMapC,
     dirty_out: *mut *mut SiftScopeDirtyC,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `a` and `b` are valid.

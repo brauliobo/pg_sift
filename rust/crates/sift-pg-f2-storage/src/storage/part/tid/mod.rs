@@ -54,25 +54,16 @@ static TID_HASH_GRANULES: AtomicU64 = AtomicU64::new(0);
 
 /// Reads and optionally resets TID hash lookup stats for `sift_test_f2_tid_hash_stats`.
 ///
-/// # Safety
-/// `lookups_out` and `granules_out` must be writable.
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_rs_tid_hash_stats(
-    reset: bool,
-    lookups_out: *mut u64,
-    granules_out: *mut u64,
-) {
+pub(crate) fn sift_rs_tid_hash_stats(reset: bool, lookups_out: &mut u64, granules_out: &mut u64) {
     let l = TID_HASH_LOOKUPS.load(Ordering::Relaxed);
     let g = TID_HASH_GRANULES.load(Ordering::Relaxed);
     if reset {
         TID_HASH_LOOKUPS.store(0, Ordering::Relaxed);
         TID_HASH_GRANULES.store(0, Ordering::Relaxed);
     }
-    // SAFETY: caller guarantees output pointers are writable.
-    unsafe {
-        *lookups_out = l;
-        *granules_out = g;
-    }
+    *lookups_out = l;
+    *granules_out = g;
 }
 
 #[inline]

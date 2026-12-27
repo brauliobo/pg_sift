@@ -151,9 +151,11 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
     let sel = g.sel.as_ptr();
     let gslots = g.slots.as_ptr();
     let mut nm = 0usize;
-    for k in 0..usize::from(n) {
-        // SAFETY: `sel` covers `k`.
-        let r = unsafe { *sel.add(k) };
+    // SAFETY: `sel` covers the input range.
+    for (k, &r) in unsafe { sift_pg_base::guard::opt_slice(sel, usize::from(n)) }
+        .iter()
+        .enumerate()
+    {
         let ru = usize::from(r);
         if !fbits.is_null()
             // SAFETY: `fbits` covers word `ru >> 6`.

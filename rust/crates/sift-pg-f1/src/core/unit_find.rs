@@ -165,16 +165,15 @@ pub unsafe fn sift_rs_cunit_find_addrs(
     idx: *const SiftAddrIdxC,
     rows: *mut u32,
     at: *mut u64,
-    found_out: *mut u32,
+    found_out: &mut u32,
 ) -> Result<(), SiftError> {
-    if v.is_null() || idx.is_null() || found_out.is_null() {
+    if v.is_null() || idx.is_null() {
         return Ok(());
     }
     // SAFETY: caller guarantees `idx` is valid.
     let ir = unsafe { &*idx };
     if ir.n == 0 || ir.keys.is_null() || ir.first.is_null() || rows.is_null() || at.is_null() {
-        // SAFETY: `found_out` is writable.
-        unsafe { *found_out = 0 };
+        *found_out = 0;
         return Ok(());
     }
     // SAFETY: `v` is valid.
@@ -183,8 +182,7 @@ pub unsafe fn sift_rs_cunit_find_addrs(
     let vr = unsafe { &*v };
     let npages = vr.npages as usize;
     if npages == 0 {
-        // SAFETY: `found_out` is writable.
-        unsafe { *found_out = 0 };
+        *found_out = 0;
         return Ok(());
     }
     // SAFETY: `blocks` holds `npages` entries; `rowstart` holds `npages + 1`.
@@ -230,7 +228,6 @@ pub unsafe fn sift_rs_cunit_find_addrs(
         }
         p += 1;
     }
-    // SAFETY: `found_out` is writable.
-    unsafe { *found_out = found as u32 };
+    *found_out = found as u32;
     Ok(())
 }

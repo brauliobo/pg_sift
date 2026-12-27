@@ -152,18 +152,17 @@ pub unsafe fn sift_rs_part_release_preferred(rel: *mut c_void, err: *mut SiftErr
 /// `want` and `out` are valid writable pointers (`out` has space for all taken extents).
 pub unsafe fn sift_part_take_preferred(
     rel: *mut c_void,
-    want: *mut u64,
+    want: &mut u64,
     chunk: u64,
     out: *mut CExtent,
 ) -> c_int {
-    if want.is_null() || out.is_null() {
+    if out.is_null() {
         return 0;
     }
     PREFERRED.with(|cell| {
         let mut st = cell.borrow_mut();
         let mut taken = 0usize;
-        // SAFETY: `want` is valid.
-        let mut rem = unsafe { *want };
+        let mut rem = *want;
         while rem > 0 && rel_matches(rel, &st) && !st.ptr.is_null() {
             // SAFETY: `st.ptr` points to the head preferred extent.
             let head = unsafe { &mut *st.ptr };
@@ -188,8 +187,7 @@ pub unsafe fn sift_part_take_preferred(
                 }
             }
         }
-        // SAFETY: `want` is writable.
-        unsafe { *want = rem };
+        *want = rem;
         let _ = slice::from_raw_parts::<CExtent>;
         taken as c_int
     })

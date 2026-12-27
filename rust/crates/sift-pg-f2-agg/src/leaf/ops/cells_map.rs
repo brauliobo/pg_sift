@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_view(
     pa: *mut c_void,
     pb: *const c_void,
     gran: *const c_void,
-    out: *mut CPreaggCellsView,
+    out: &mut CPreaggCellsView,
 ) {
     let (a0, a1, a2, ag) = unsafe {
         (
@@ -57,40 +57,38 @@ pub(crate) unsafe fn sift_f2e_pg_cells_view(
             sift_pg_f2_storage::storage::leaf_bridge::qb(106, 4, 0, &[gran.cast_mut()]),
         )
     };
-    unsafe {
-        let o = &mut *out;
-        o.spec = a0.p[0];
-        o.group = a0.p[1];
-        o.fc = a0.p[2].cast();
-        o.star = a0.p[3];
-        o.cd = a0.p[4].cast();
-        o.naggs = a0.s[0];
-        o.nkeys = a0.s[1];
-        o.has_ext = a0.b[0];
-        o.ext_ndims = a0.s[2];
-        o.has_dist = a0.b[1];
-        o.eval_fclause_mask = a1.u[0];
-        o.scope_mode = a1.w[0];
-        o.key_dim = a1.p[0].cast();
-        o.key_scale = a1.p[1].cast();
-        o.key_type = a0.p[9].cast();
-        o.dict = a1.p[2].cast();
-        o.dist_dict = a1.p[3].cast();
-        o.kb_n = a2.p[0].cast();
-        o.kb_vec = a2.p[1].cast();
-        o.kb_vp = a2.p[2].cast();
-        o.kb_data = a2.p[3].cast();
-        o.kb_valid = a2.p[4].cast();
-        o.kb_any_null = a2.p[5].cast();
-        o.dvec = a0.p[6].cast();
-        o.ddata = a0.p[7];
-        o.scratch = a0.p[8].cast();
-        o.gran_ncells = ag.w[0];
-        o.gran_granule = ag.w[1];
-        o.gran_cells = ag.p[0];
-        o.gran_pruned_all = ag.b[0];
-        o.gran_soa = ag.p[1];
-    }
+    let o = &mut *out;
+    o.spec = a0.p[0];
+    o.group = a0.p[1];
+    o.fc = a0.p[2].cast();
+    o.star = a0.p[3];
+    o.cd = a0.p[4].cast();
+    o.naggs = a0.s[0];
+    o.nkeys = a0.s[1];
+    o.has_ext = a0.b[0];
+    o.ext_ndims = a0.s[2];
+    o.has_dist = a0.b[1];
+    o.eval_fclause_mask = a1.u[0];
+    o.scope_mode = a1.w[0];
+    o.key_dim = a1.p[0].cast();
+    o.key_scale = a1.p[1].cast();
+    o.key_type = a0.p[9].cast();
+    o.dict = a1.p[2].cast();
+    o.dist_dict = a1.p[3].cast();
+    o.kb_n = a2.p[0].cast();
+    o.kb_vec = a2.p[1].cast();
+    o.kb_vp = a2.p[2].cast();
+    o.kb_data = a2.p[3].cast();
+    o.kb_valid = a2.p[4].cast();
+    o.kb_any_null = a2.p[5].cast();
+    o.dvec = a0.p[6].cast();
+    o.ddata = a0.p[7];
+    o.scratch = a0.p[8].cast();
+    o.gran_ncells = ag.w[0];
+    o.gran_granule = ag.w[1];
+    o.gran_cells = ag.p[0];
+    o.gran_pruned_all = ag.b[0];
+    o.gran_soa = ag.p[1];
 }
 
 pub(crate) unsafe fn sift_f2e_pg_cells_agg_info(
@@ -161,7 +159,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_cond_lookup(
     granule: u32,
     cell_idx: u32,
     sidx: u16,
-    rc: *mut u64,
+    rc: &mut u64,
     meas: *mut CSiftPreaggMeasure,
 ) -> bool {
     let a = unsafe {
@@ -172,7 +170,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_cond_lookup(
             .qb(103)
     };
     if a.b[0] {
-        unsafe { *rc = a.u[0] };
+        *rc = a.u[0];
     }
     a.b[0]
 }
@@ -271,7 +269,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_scope_mult_scale<G>(
     pb: *const c_void,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const G,
-    mult_out: *mut u32,
+    mult_out: &mut u32,
 ) -> bool {
     let a = unsafe {
         sift_pg_f2_storage::storage::leaf_bridge::qb(
@@ -281,7 +279,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_scope_mult_scale<G>(
             &[pb.cast_mut(), cd.cast_mut().cast(), grp.cast_mut().cast()],
         )
     };
-    unsafe { *mult_out = a.u[0] as u32 };
+    *mult_out = a.u[0] as u32;
     true
 }
 
@@ -304,11 +302,11 @@ pub(crate) unsafe fn sift_f2e_pg_cells_scope_scale(
 pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
     pa: *const c_void,
     dims_out: *mut *const c_void,
-    ndims_out: *mut c_int,
+    ndims_out: &mut c_int,
 ) -> bool {
     let a0 = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(106, 0, 0, &[pa.cast_mut()]) };
     let nd = a0.s[2];
-    unsafe { *ndims_out = nd };
+    *ndims_out = nd;
     let star = a0.p[3];
     if star.is_null() {
         return false;
@@ -337,8 +335,8 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_dim_info(
     pa: *const c_void,
     pb: *const c_void,
     d: c_int,
-    mode: *mut u32,
-    nk: *mut c_int,
+    mode: &mut u32,
+    nk: &mut c_int,
     kd: *mut c_int,
 ) {
     let a = unsafe {
@@ -388,7 +386,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
     agg_leaf: *const c_int,
     o: *const CSiftF2GranOffer,
     pb_p: *mut c_void,
-    parent_out: *mut c_int,
+    parent_out: &mut c_int,
 ) -> bool {
     let sp = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     let oa =
@@ -396,8 +394,11 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
     let sc = unsafe { &*oa.p[5].cast::<SiftColSchema>() };
     let cols: *const SiftColDef = sc.cols.cast();
     let mut parent = -1i32;
-    for j in 0..sp.naggs as usize {
-        let ac = unsafe { &*sp.agg.add(j) };
+    // SAFETY: `sp.agg` covers the input range.
+    for (j, ac) in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize) }
+        .iter()
+        .enumerate()
+    {
         if ac.kind == SAGG_COUNT_STAR {
             continue;
         }
@@ -436,7 +437,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
         };
         unsafe { pg_list_free(path) };
     }
-    unsafe { *parent_out = parent };
+    *parent_out = parent;
     true
 }
 
@@ -454,8 +455,8 @@ pub(crate) unsafe fn sift_f2e_pg_pb_map_fold_view(
     spec_p: *const c_void,
     cd_out: *mut *const CSiftPreaggCubeDesc,
     dict_out: *mut *const CSiftKeyDict,
-    map_dim_out: *mut c_int,
-    naggs_out: *mut c_int,
+    map_dim_out: &mut c_int,
+    naggs_out: &mut c_int,
 ) {
     let a1 = unsafe {
         sift_pg_f2_storage::storage::leaf_bridge::qb(106, 0, 1, &[ptr::null_mut(), pb_p.cast_mut()])

@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_pg_scan_build_try_preagg(
     src: *const CScopeGranSource,
     g: u32,
     ng: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_pg_bridge_coverage(
     nm: *const CGenMap,
     cov: *mut CGenMap,
     ur: *mut u64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -315,7 +315,7 @@ pub(crate) unsafe fn sift_pg_scope_dirty_fast(
     members: *const i64,
     nm: u32,
     dirty_out: *mut *mut SiftScopeDirtyC,
-    nd_out: *mut u32,
+    nd_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_pg_w4_close_reader(
 pub(crate) unsafe fn sift_pg_w4_readiness(
     rel: *mut c_void,
     snap: *mut c_void,
-    out: *mut i32,
+    out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -487,7 +487,7 @@ pub(crate) unsafe fn sift_pg_w5b_bridge_lookup<D>(
     new_gens: *mut u64,
     new_sigs: *mut u64,
     nnew_out: *mut u32,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -558,7 +558,7 @@ pub(crate) unsafe fn sift_pg_v3_prebuilt_open(
     rel: *mut c_void,
     ord: i32,
     old: *mut c_void,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -611,7 +611,7 @@ pub(crate) unsafe fn sift_pg_v3_refresh_write(
     ch: *mut c_void,
     pm: *mut SiftScopePairMapC,
     ref_out: *mut CSiftManifestScopeRef,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

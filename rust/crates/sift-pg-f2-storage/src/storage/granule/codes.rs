@@ -71,10 +71,9 @@ pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
     d: *mut CGranuleDict,
     codes: *mut *const c_char,
     codes_len: *mut u32,
-    opened_out: *mut bool,
+    opened_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `opened_out` is writable.
-    unsafe { *opened_out = false };
+    *opened_out = false;
     crate::guard::host_try(|eb| {
         // SAFETY: arena/host-safe `sift_chunk_open`.
         unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c, eb) }
@@ -91,8 +90,7 @@ pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
     if dst != SiftStatus::Ok {
         return Err(err_from_buf(dst, &deb));
     }
-    // SAFETY: `opened_out` is writable.
-    unsafe { *opened_out = true };
+    *opened_out = true;
     Ok(())
 }
 

@@ -339,8 +339,7 @@ pub(crate) unsafe fn zone_arrays_impl(
                 let set_off = align8(nsb * (3 * size_of::<u64>() + 3 * size_of::<u32>()));
                 zr.set = blk.add(set_off).cast();
             }
-            for u in 0..nsb {
-                let f = *flags.add(u);
+            for &f in sift_pg_base::guard::opt_slice(flags, nsb) {
                 zr.any_ovf |= (f & SIFT_COLZ_OVERFLOW) != 0;
                 zr.any_inl |= (f & SIFT_COLZ_INLINE) != 0;
             }

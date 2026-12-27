@@ -196,12 +196,12 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
     nsegs: c_int,
     plain_segs: *mut SiftSegEntry,
     nplain_out: *mut c_int,
-    rows_out: *mut i64,
-    bytes_out: *mut i64,
-    units_out: *mut i64,
-    pb_out: *mut i64,
-    pu_out: *mut i64,
-    nwbuf_out: *mut c_int,
+    rows_out: &mut i64,
+    bytes_out: &mut i64,
+    units_out: &mut i64,
+    pb_out: &mut i64,
+    pu_out: &mut i64,
+    nwbuf_out: &mut c_int,
 ) -> Result<(), SiftError> {
     let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
     let mut nwbuf: c_int = 0;
@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
     index: *mut c_void,
     segs: *const SiftSegEntry,
     nsegs: c_int,
-    buf_out: *mut u64,
+    buf_out: &mut u64,
 ) -> Result<(), SiftError> {
     let mut buf = 0u64;
     for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
             buf += nr;
         }
     }
-    unsafe { *buf_out = buf };
+    *buf_out = buf;
     Ok(())
 }
 

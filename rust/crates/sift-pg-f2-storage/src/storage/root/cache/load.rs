@@ -123,17 +123,18 @@ unsafe fn load_snap(
             };
             unsafe {
                 sift_f2rs_match_reused_partlists(
-                    old_pids.as_ptr(),
-                    old_gens.as_ptr(),
-                    sn as c_int,
-                    src_ref.part_id_ht,
-                    ht_len,
-                    src_ref.part_id_mask,
-                    new_pids.as_ptr(),
-                    new_gens.as_ptr(),
-                    nn as c_int,
-                    matches.as_mut_ptr(),
-                    reused.as_mut_ptr(),
+                    &old_pids,
+                    &old_gens,
+                    (ht_len > 0).then(|| {
+                        (
+                            opt_slice(src_ref.part_id_ht, ht_len as usize),
+                            src_ref.part_id_mask,
+                        )
+                    }),
+                    &new_pids,
+                    &new_gens,
+                    &mut matches[..nn],
+                    &mut reused[..sn],
                 );
             }
             let do_copy = !prev.is_null();
@@ -200,18 +201,14 @@ unsafe fn load_snap(
                 let new_ords: Vec<u16> = sc_sl.iter().map(|r| r.scope_ord).collect();
                 let new_gens: Vec<u64> = sc_sl.iter().map(|r| r.meta_gen).collect();
                 let mut idx = vec![-1i32; ns];
-                unsafe {
-                    sift_f2rs_match_next_scope_maps(
-                        old_loaded.as_ptr(),
-                        old_ords.as_ptr(),
-                        old_gens.as_ptr(),
-                        nsm as c_int,
-                        new_ords.as_ptr(),
-                        new_gens.as_ptr(),
-                        ns as c_int,
-                        idx.as_mut_ptr(),
-                    );
-                }
+                sift_f2rs_match_next_scope_maps(
+                    &old_loaded,
+                    &old_ords,
+                    &old_gens,
+                    &new_ords,
+                    &new_gens,
+                    &mut idx,
+                );
                 for (i, &k) in idx.iter().enumerate() {
                     if k >= 0 {
                         unsafe {
@@ -245,7 +242,12 @@ unsafe fn load_snap(
             part_id_ht = unsafe { alloc_in(scx, (sz as usize) * size_of::<u32>(), true)? }.cast();
             part_id_mask = sz - 1;
             let pids: Vec<u64> = mr_ents.iter().map(|e| e.part_id).collect();
-            unsafe { sift_f2rs_build_part_id_table(pids.as_ptr(), mr.n, part_id_ht, sz) };
+            unsafe {
+                sift_f2rs_build_part_id_table(
+                    &pids,
+                    crate::guard::opt_slice_mut(part_id_ht, sz as usize),
+                )
+            };
         }
 
         // keep_card_view
@@ -294,18 +296,13 @@ unsafe fn load_snap(
             new_nparts,
         };
         let mut new_card_version = 0u64;
-        let keep_card = unsafe {
-            sift_f2rs_should_keep_card_view(
-                &km,
-                reused.as_ptr(),
-                src_ref.npartitions,
-                sampled.as_ptr(),
-                src_ref.card_nsampled,
-                live.as_ptr(),
-                live.len() as c_int,
-                &mut new_card_version,
-            )
-        };
+        let keep_card = sift_f2rs_should_keep_card_view(
+            &km,
+            &reused[..sn],
+            &sampled[..nsam],
+            &live,
+            &mut new_card_version,
+        );
 
         // fingerprint
         let mut parts_fp = 0u64;
@@ -333,11 +330,9 @@ unsafe fn load_snap(
             let mut visited = 0u64;
             unsafe {
                 sift_f2rs_fingerprint_plan_parts(
-                    pids.as_ptr(),
-                    nper_fp.as_ptr(),
-                    mr.n,
-                    fp_parts.as_ptr(),
-                    fp_parts.len() as c_int,
+                    &pids,
+                    &nper_fp,
+                    &fp_parts,
                     &mut parts_fp,
                     &mut vis_fp,
                     &mut visited,

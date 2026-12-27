@@ -130,10 +130,10 @@ struct CConstInfoOut {
 
 pub(crate) unsafe fn sift_qual_host_const_info(
     node: *const c_void,
-    is_const_out: *mut bool,
-    is_null_out: *mut bool,
-    typid_out: *mut u32,
-    datum_out: *mut usize,
+    is_const_out: &mut bool,
+    is_null_out: &mut bool,
+    typid_out: &mut u32,
+    datum_out: &mut usize,
 ) {
     let mut out = CConstInfoOut {
         datum: 0,
@@ -176,9 +176,9 @@ pub(crate) unsafe fn sift_qual_host_numeric_exact(
 
 pub(crate) unsafe fn sift_qual_host_strip_var(
     node: *mut c_void,
-    is_var_out: *mut bool,
-    levelsup_out: *mut u32,
-    attno_out: *mut i16,
+    is_var_out: &mut bool,
+    levelsup_out: &mut u32,
+    attno_out: &mut i16,
 ) {
     let mut out = CStripVarOut {
         levelsup: 0,
@@ -215,8 +215,8 @@ pub(crate) unsafe fn sift_qual_host_copy_opexpr(
     out_copy: *mut *mut c_void,
     out_l: *mut *mut c_void,
     out_r: *mut *mut c_void,
-    out_opno: *mut u32,
-    out_nargs: *mut c_int,
+    out_opno: &mut u32,
+    out_nargs: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
@@ -282,8 +282,8 @@ struct CSaopInspectOut {
 
 pub(crate) unsafe fn sift_qual_host_saop_inspect(
     sa: *mut c_void,
-    use_or_out: *mut bool,
-    opno_out: *mut u32,
+    use_or_out: &mut bool,
+    opno_out: &mut u32,
     l_out: *mut *mut c_void,
     r_out: *mut *mut c_void,
 ) {
@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs(
 
 pub(crate) unsafe fn sift_qual_host_nulltest_inspect(
     nt: *mut c_void,
-    argisrow_out: *mut bool,
+    argisrow_out: &mut bool,
     arg_out: *mut *mut c_void,
 ) {
     let mut arg: *mut c_void = ptr::null_mut();

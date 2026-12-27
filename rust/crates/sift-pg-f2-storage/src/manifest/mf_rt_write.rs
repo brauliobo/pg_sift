@@ -660,10 +660,7 @@ pub unsafe extern "C" fn sift_manifest_commit(
     pg_call_res(rel, || manifest_commit_inner(rel, unsafe { &*edit }))
 }
 
-pub unsafe fn sift_manifest_commit_directory(
-    rel: *mut c_void,
-    edit: *mut CSiftManifestEdit,
-) -> u64 {
+pub unsafe fn sift_manifest_commit_directory(rel: *mut c_void, ed: &mut CSiftManifestEdit) -> u64 {
     pg_call_res(rel, || {
         let (_, e0) = find_key_ver_inner(rel, Some(&ZERO_BOUND), false)?;
         let mut locked = e0.part_id;
@@ -675,7 +672,6 @@ pub unsafe fn sift_manifest_commit_directory(
             }
         }
         let _ul = UnlockPart(rel, locked);
-        let ed = unsafe { &mut *edit };
         ed.part_id = ent.part_id;
         ed.key_lo = ent.key_lo.as_ptr();
         manifest_commit_inner(rel, ed)

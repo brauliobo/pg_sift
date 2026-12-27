@@ -672,12 +672,11 @@ pub unsafe fn sift_rs_pagg_seg_hist(
     dim: c_int,
     mcxt: *mut HostMemCtx,
     out_hd: *mut SiftCHistDimC,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: reads stored unit histogram directly for SQL inspection.
     let ok = unsafe { seg_hist(seg, u, false, dim, mcxt, ptr::null(), out_hd)? };
-    // SAFETY: `out_ok` is writable.
-    unsafe { *out_ok = ok };
+    *out_ok = ok;
     Ok(())
 }
 
@@ -685,11 +684,10 @@ pub unsafe fn sift_rs_pagg_seg_hist(
 /// Caller upholds `SiftColUnitC` pointer contract.
 pub unsafe fn sift_rs_pagg_unit_preagg_ok(
     unit: *const SiftColUnitC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: checks preagg eligibility.
     let ok = unsafe { unit_preagg_ok(unit)? };
-    // SAFETY: `out` is writable.
-    unsafe { *out = ok };
+    *out = ok;
     Ok(())
 }

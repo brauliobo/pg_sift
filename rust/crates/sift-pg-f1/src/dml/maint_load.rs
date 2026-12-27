@@ -386,14 +386,12 @@ pub(crate) fn sift_rs_f1_load_groups(
 
 /// Computes `per` and `ngroups` for `load_share_units` (`load/write.c`).
 ///
-/// # Safety
-/// `per_out` must be writable.
-pub(crate) unsafe fn sift_rs_f1_load_share_units(
+pub(crate) fn sift_rs_f1_load_share_units(
     units: i32,
     bytes: usize,
     parallel_bytes: usize,
     participants: i32,
-    per_out: *mut i32,
+    per_out: &mut i32,
 ) -> i32 {
     let mut per = LOAD_SBS;
     if participants > 1 && bytes >= parallel_bytes {
@@ -403,8 +401,7 @@ pub(crate) unsafe fn sift_rs_f1_load_share_units(
         per = (units + groups - 1) / groups;
     }
     let per = per.max(1);
-    // SAFETY: `per_out` is writable.
-    unsafe { *per_out = per };
+    *per_out = per;
     (units + per - 1) / per
 }
 

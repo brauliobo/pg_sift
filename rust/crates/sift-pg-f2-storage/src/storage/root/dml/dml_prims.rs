@@ -23,9 +23,9 @@ pub(super) unsafe fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
 pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
-    l0_out: *mut u32,
-    pd_out: *mut u32,
-    slab_rows_out: *mut u64,
+    l0_out: &mut u32,
+    pd_out: &mut u32,
+    slab_rows_out: &mut u64,
     want_rows: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -62,7 +62,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
     spec: *const c_void,
     e: *const CSiftPartitionEntry,
     action: c_int,
-    changed_out: *mut bool,
+    changed_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

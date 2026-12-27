@@ -204,8 +204,11 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     let info = CScanPgInfo::load(a.s);
                     let af = &mut *info.lf_ptr.cast::<crate::host::SiftAdaptiveFilter>();
                     let init = a.p0.cast::<super::types::CConjunctInit>();
-                    for k in 0..info.npreds.max(0) as usize {
-                        let st = &*af.st.add(k);
+                    for (k, st) in
+                        sift_pg_base::guard::opt_slice(af.st, info.npreds.max(0) as usize)
+                            .iter()
+                            .enumerate()
+                    {
                         let dst = &mut *init.add(k);
                         dst.col = st.col;
                         dst.barrier_group = st.barrier_group;

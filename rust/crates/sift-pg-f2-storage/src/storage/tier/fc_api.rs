@@ -157,7 +157,7 @@ pub(crate) fn sift_fc_directory_ready(hash: u64, publish: bool) -> bool {
 ///
 /// # Safety
 /// `last_seg_id` may be null or writable.
-pub(crate) unsafe fn sift_fc_recover_begin(hash: u64, last_seg_id: *mut u32) -> bool {
+pub(crate) unsafe fn sift_fc_recover_begin(hash: u64, last_seg_id: &mut u32) -> bool {
     let mut claimed = false;
     let mut last = 0u32;
     // SAFETY: acquires exclusive dir lock.
@@ -173,9 +173,7 @@ pub(crate) unsafe fn sift_fc_recover_begin(hash: u64, last_seg_id: *mut u32) -> 
             &mut claimed,
             &mut last,
         );
-        if !last_seg_id.is_null() {
-            *last_seg_id = last;
-        }
+        *last_seg_id = last;
     }
     claimed
 }
@@ -369,8 +367,10 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_insert_loc(
     let mut dir_id = u8::MAX;
     // SAFETY: `v.dirs` holds `FC_DIR_COUNT` entries.
     unsafe {
-        for i in 0..FC_DIR_COUNT {
-            let d = &*v.dirs.add(i);
+        for (i, d) in sift_pg_base::guard::opt_slice(v.dirs, FC_DIR_COUNT)
+            .iter()
+            .enumerate()
+        {
             if d.in_use && d.dir_hash == dh {
                 dir_id = i as u8;
                 break;

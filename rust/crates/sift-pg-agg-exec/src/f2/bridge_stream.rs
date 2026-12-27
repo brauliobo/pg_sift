@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_f2_stream_finish(s_raw: *mut c_void) {
 ///
 /// # Safety
 /// `s_raw` and `key_out` must be valid pointers.
-pub unsafe fn sift_f2_stream_next(s_raw: *mut c_void, dir: c_int, key_out: *mut u64) -> bool {
+pub unsafe fn sift_f2_stream_next(s_raw: *mut c_void, dir: c_int, key_out: &mut u64) -> bool {
     if dir == 0 {
         return false;
     }

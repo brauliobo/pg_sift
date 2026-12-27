@@ -272,7 +272,7 @@ pub struct CRankExplainInfo {
 ///
 /// # Safety
 /// `st` and `out` must be valid.
-pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: *mut CRankExplainInfo) {
+pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: &mut CRankExplainInfo) {
     // SAFETY: `st` is valid.
     let ex = unsafe { &*st };
     let mut info = CRankExplainInfo {
@@ -302,8 +302,7 @@ pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: *mut CRankExp
         info.key_kind[i] = k.kind as u32;
         info.key_nd[i] = k.nd;
     }
-    // SAFETY: `out` is writable.
-    unsafe { *out = info };
+    *out = info;
 }
 
 // ---- Sift Sort CustomExecMethods Direct Rust Entrypoints ----

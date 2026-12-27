@@ -116,7 +116,7 @@ pub extern "C" fn sift_scope_cow_size(n: u32) -> u64 {
 /// `dir`, `len_out`, `ptr_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_cow_encode(
     dir: *const CScopeCowDir,
-    len_out: *mut u64,
+    len_out: &mut u64,
     ptr_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -395,16 +395,15 @@ pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
     new_off: u64,
     spans_p: *mut *mut CScopeCowSpan,
     borrowed_p: *mut *mut u64,
-    nspans_p: *mut u32,
-    cap_p: *mut u32,
-    borrowed_total: *mut u64,
+    nspans_p: &mut u32,
+    cap_p: &mut u32,
+    borrowed_total: &mut u64,
     mcxt: *mut HostMemCtx,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: pure range check on `prior`.
     if !unsafe { sift_scope_cow_has_range(prior, old_off, len, tag) } {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     // SAFETY: `prior` is valid and non-null.
@@ -414,8 +413,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
     while pos < old_off + len {
         let mut s = pspans[i];
         i += 1;
-        // SAFETY: caller pointers are valid.
-        let (nspans, cap) = unsafe { (&mut *nspans_p, &mut *cap_p) };
+        let (nspans, cap) = (&mut *nspans_p, &mut *cap_p);
         if *nspans == *cap {
             let ncap = (*cap).saturating_mul(2).max(16).max(*nspans + 1);
             // SAFETY: grows PG buffers inside `mcxt` via `host_grow_buf`.
@@ -451,8 +449,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
         }
         pos += s.len;
     }
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     Ok(())
 }
 

@@ -85,7 +85,7 @@ pub unsafe fn sift_rs_approx_quantile(
     ps_datum: usize,
     out_vals: *mut f64,
     exact_out: *mut usize,
-    mode_out: *mut c_int,
+    mode_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -119,8 +119,7 @@ pub unsafe fn sift_rs_approx_quantile(
             return Err(SiftError::from_err_buf(st, &eb));
         }
         if np == 0 {
-            // SAFETY: `mode_out` is writable (empty array handled by caller).
-            unsafe { *mode_out = 1 };
+            *mode_out = 1;
             return Ok(());
         }
 
@@ -156,8 +155,7 @@ pub unsafe fn sift_rs_approx_quantile(
                 // SAFETY: always frees sketch allocations.
                 unsafe { sift_kll_free(&mut sk) };
                 if answered {
-                    // SAFETY: `mode_out` is writable.
-                    unsafe { *mode_out = if empty { 0 } else { 1 } };
+                    *mode_out = if empty { 0 } else { 1 };
                     return Ok(());
                 }
             }
@@ -200,8 +198,7 @@ pub unsafe fn sift_rs_approx_quantile(
                 eb,
             )
         })?;
-        // SAFETY: `mode_out` is writable.
-        unsafe { *mode_out = if found { 2 } else { 0 } };
+        *mode_out = if found { 2 } else { 0 };
         Ok(())
     })
 }

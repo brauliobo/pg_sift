@@ -174,14 +174,14 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     css: *mut c_void,
     de: *mut c_void,
     dd: *mut CSiftScopeDerivedDim,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut iv: F2sVarFind = unsafe { zeroed() };
     let mut w = F2AggLeafArgs::ws(3, 16).ps([de, (&raw mut iv).cast()]);
     crate::try_status!(unsafe { call_c(201, &mut w, err) });
     let ok = !iv.bad && iv.ninputs > 0;
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     if !ok {
         return SiftStatus::Ok;
     }
@@ -263,8 +263,8 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
     km: *mut c_void,
     key: i64,
     out: *mut *mut i64,
-    nout: *mut i32,
-    ok_out: *mut bool,
+    nout: &mut i32,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -394,7 +394,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                             }
                         }
                     }
-                    unsafe { *ok_out = true };
+                    *ok_out = true;
                 }
                 if !r.rows.is_null() {
                     let _cl = unsafe {

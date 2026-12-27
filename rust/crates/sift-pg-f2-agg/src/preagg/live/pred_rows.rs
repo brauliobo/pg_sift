@@ -571,7 +571,7 @@ pub(super) unsafe fn live_filter_pred_dead(
     stored: *const CSiftPreaggStored,
     o: *const CSiftF2GranOffer,
     rows: *mut u16,
-    np: *mut u16,
+    np: &mut u16,
     pred_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {

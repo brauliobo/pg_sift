@@ -416,16 +416,14 @@ pub unsafe fn sift_dset_filter_cube_row(
 /// `s` must be valid; `leaf` must hold `s.nmeas` writable `SiftScopeLeafAggC` entries.
 #[cfg(feature = "host-pg")]
 pub unsafe fn sift_sday_null_leaves(
-    s: *const SiftScopeShapeC,
+    sr: &SiftScopeShapeC,
     leaf: *mut SiftScopeLeafAggC,
     from: u32,
     rows: u64,
 ) {
-    if s.is_null() || leaf.is_null() {
+    if leaf.is_null() {
         return;
     }
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &*s };
     for m in from..u32::from(sr.nmeas) {
         // SAFETY: `leaf` holds `sr.nmeas` entries.
         unsafe {
@@ -444,8 +442,8 @@ pub unsafe fn sift_sday_null_leaves(
 /// # Safety
 /// `t` and `to` must be valid pointers.
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_sday_widen(t: *mut SiftScopeDayTableC, to: *const SiftScopeShapeC) {
-    if t.is_null() || to.is_null() {
+pub unsafe fn sift_sday_widen(t: *mut SiftScopeDayTableC, to: &SiftScopeShapeC) {
+    if t.is_null() {
         return;
     }
     // SAFETY: `t` and `to` are valid.

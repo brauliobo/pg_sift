@@ -92,8 +92,10 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Resul
             };
             rs.phrase_score = vec![ptr::null_mut(); p.nphr as usize];
             rs.phrase_group = vec![ptr::null(); p.nphr as usize];
-            for i in 0..(p.nphr as usize) {
-                let ph = &*p.phr.add(i);
+            for (i, ph) in sift_pg_base::guard::opt_slice(p.phr, p.nphr as usize)
+                .iter()
+                .enumerate()
+            {
                 let lf0 = *ph.leaf as usize;
                 if (*p.leaves.add(lf0)).optional == i as c_int {
                     rs.phrase_score[i] =
@@ -118,16 +120,17 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Resul
             }
         }
         rs.term = (0..nterms).map(|_| RkTerm::default()).collect();
-        for i in 0..nl {
-            let l = &*p.leaves.add(i);
+        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, nl)
+            .iter()
+            .enumerate()
+        {
             if !l.scoring {
                 continue;
             }
             let nt = *l.nterms.add(s) as usize;
             let lts = *l.terms.add(s);
             let pcs = *rs.cs.leafpc.add(i);
-            for j in 0..nt {
-                let lt = &*lts.add(j);
+            for (j, lt) in sift_pg_base::guard::opt_slice(lts, nt).iter().enumerate() {
                 let t = &mut rs.term[rs.first[i] + j];
                 t.pc = *pcs.add(j);
                 t.w = lt.w;
@@ -230,8 +233,10 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Resul
             rs.kidleaf = vec![-1; nku];
             rs.kidskip = vec![false; nku];
             let mut lcs: Vec<(usize, usize)> = Vec::new();
-            for i in 0..nl {
-                let l = &*p.leaves.add(i);
+            for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, nl)
+                .iter()
+                .enumerate()
+            {
                 let lor = *rs.cs.leafor.add(i);
                 let lc = if !lor.is_null() {
                     lor

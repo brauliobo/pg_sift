@@ -73,16 +73,11 @@ fn bound_from_c(b: &SiftBoundC) -> SiftBound {
 ///
 /// # Safety
 /// `ctx`, `bk`, and `out` must be valid.
-pub unsafe fn sift_colk_bound_pack(
-    ctx: *const OrderCtxC,
-    bk: *const BoundKeyC,
-    out: *mut SiftBoundC,
-) {
-    if ctx.is_null() || bk.is_null() || out.is_null() {
+pub unsafe fn sift_colk_bound_pack(ctx: &OrderCtxC, bk: &BoundKeyC, out: *mut SiftBoundC) {
+    if out.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid `ctx` and `bk`.
-    let (cr, br) = unsafe { (&*ctx, &*bk) };
+    let (cr, br) = (&*ctx, &*bk);
     let mut b = SiftBound::empty();
     let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
     for t in 0..nb {
@@ -186,12 +181,12 @@ fn row_order(ctx: &OrderCtxC, b: &SiftColBatchC, x: u32, y: u32) -> Ordering {
 /// # Safety
 /// `ctx`, `b`, and `out` must be valid.
 pub unsafe fn sift_colk_batch_bound(
-    ctx: *const OrderCtxC,
+    ctx: &OrderCtxC,
     b: *const SiftColBatchC,
     last: bool,
     out: *mut SiftBoundC,
 ) -> bool {
-    if ctx.is_null() || b.is_null() || out.is_null() {
+    if b.is_null() || out.is_null() {
         return false;
     }
     // SAFETY: caller guarantees valid `ctx` and `b`.

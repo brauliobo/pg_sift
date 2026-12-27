@@ -558,8 +558,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_multi_ins(
         tbl_pg_void(rel, || {
             let _ = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 100 | (1 << 8));
             let res: Result<(), SiftError> = (|| {
-                for i in 0..n.max(0) as usize {
-                    let sl = *slots.add(i);
+                for &sl in sift_pg_base::guard::opt_slice(slots, n.max(0) as usize) {
                     if !insert_bulk_rs(rel, sl, cid, opt, bi)? {
                         insert_one_rs(rel, sl, cid, opt, 0)?;
                     }
@@ -718,8 +717,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             F: FnMut(*mut c_void) -> Result<(), SiftError>,
                         {
                             unsafe {
-                                for i in 0..nsegs {
-                                    let e = &*segs.add(i);
+                                for e in sift_pg_base::guard::opt_slice(segs, nsegs) {
                                     if e.kind != SIFT_SEG_IMMUTABLE {
                                         continue;
                                     }
@@ -804,8 +802,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             Ok(bytes)
                         } else {
                             let mut n = 0i64;
-                            for i in 0..nsegs {
-                                let e = &*segs.add(i);
+                            for e in sift_pg_base::guard::opt_slice(segs, nsegs) {
                                 if seg_is_unfrozen(
                                     u32::from(e.kind),
                                     u32::from(e.flags),

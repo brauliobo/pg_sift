@@ -65,8 +65,8 @@ pub(crate) unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
 
 pub(crate) unsafe fn sift_f2b_hook_dj_sec_info(
     part: *const c_void,
-    sec_len_out: *mut u64,
-    has_sec_out: *mut bool,
+    sec_len_out: &mut u64,
+    has_sec_out: &mut bool,
 ) {
     // SAFETY: queries section directory of `part`.
     let sec = unsafe { sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL) };
@@ -257,15 +257,15 @@ pub(crate) unsafe fn sift_f2b_hook_dj_corrupt(
 
 pub(crate) unsafe fn sift_f2b_hook_dj_write_base_info(
     old_ptr: *const SiftScopeMetaC,
-    base_gen: *mut u64,
-    base_blk: *mut u32,
-    base_nbytes: *mut u32,
-    ok_out: *mut bool,
+    base_gen: &mut u64,
+    base_blk: &mut u32,
+    base_nbytes: &mut u32,
+    ok_out: &mut bool,
 ) {
     let old = unsafe { &*old_ptr };
     let ocr_ptr = old.chunk_reader.cast::<CScopeChunkReader>();
     if ocr_ptr.is_null() || unsafe { (*ocr_ptr).part.is_null() } {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return;
     }
     let ocr = unsafe { &*ocr_ptr };
@@ -438,8 +438,8 @@ pub(crate) unsafe fn sift_f2b_hook_rmask_member_one(
 
 pub(crate) unsafe fn sift_f2b_hook_ocr_key_chunks(
     ocr_ptr: *const CScopeChunkReader,
-    nchunks_out: *mut u16,
-    nkey_chunks_out: *mut u16,
+    nchunks_out: &mut u16,
+    nkey_chunks_out: &mut u16,
     key_chunks_out: *mut *const u16,
     max_hi_out: *mut *const i64,
     chunks_out: *mut *const CScopeKeyRangeChunk,

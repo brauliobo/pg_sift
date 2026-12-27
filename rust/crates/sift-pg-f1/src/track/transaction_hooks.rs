@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
 pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
     heap: *mut c_void,
     index: *mut c_void,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ctid = unsafe { crate::track::sift_col_track_ctid(index) };
@@ -389,14 +389,12 @@ pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
         sift_rs_col_swap_origin_evidence(heap, index, ctid, (&raw mut orig).cast(), &mut got, eb)
     };
     if st == SiftStatus::Ok {
-        unsafe {
-            *out_ok = got
-                && orig.in_service
-                && orig.whole
-                && !orig.tracks_addresses
-                && orig.ctid == ctid
-                && orig.per_event_shape;
-        }
+        *out_ok = got
+            && orig.in_service
+            && orig.whole
+            && !orig.tracks_addresses
+            && orig.ctid == ctid
+            && orig.per_event_shape;
     }
     st
 }

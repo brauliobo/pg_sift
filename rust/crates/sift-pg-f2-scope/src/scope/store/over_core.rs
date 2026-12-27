@@ -310,9 +310,7 @@ pub(crate) unsafe fn sift_rs_f2b_sink_add(
 ///
 /// # Safety
 /// `k` must be a valid `SiftF2sSink` pointer.
-pub(crate) unsafe fn sift_f2s_sink_take(k: *mut CSiftF2sSink, d: i32) -> *mut c_void {
-    // SAFETY: `k` is valid.
-    let sink = unsafe { &mut *k };
+pub(crate) unsafe fn sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void {
     if d < sink.d_lo || i64::from(d) - i64::from(sink.d_lo) >= i64::from(sink.nd) {
         return ptr::null_mut();
     }
@@ -449,7 +447,7 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
     s: *mut c_void,
     g: u32,
     tix: *const c_void,
-    hit_out: *mut bool,
+    hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     struct PxSlotState {
         px: *const CSiftPendDelIndex,
@@ -485,8 +483,7 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
     } = st;
     // SAFETY: bloom/range check on `px` and `tix`.
     if !unsafe { sift_f2b_hook_pdel_may_hit_granule(px, tix) } {
-        // SAFETY: writes output.
-        unsafe { *hit_out = false };
+        *hit_out = false;
         return Ok(());
     }
     if !built {
@@ -537,8 +534,7 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
         let sl = unsafe { slice::from_raw_parts(px_gran, px_ngran as usize) };
         sorted_granules_hit(sl, g)
     };
-    // SAFETY: writes output.
-    unsafe { *hit_out = hit };
+    *hit_out = hit;
     Ok(())
 }
 

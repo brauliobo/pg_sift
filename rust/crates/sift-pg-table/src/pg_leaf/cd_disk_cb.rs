@@ -314,23 +314,23 @@ pub unsafe fn cdio_append_in_place_try(
     b: *mut CSiftColDeltaBatch,
     next: u64,
     whole: bool,
-    ok: *mut bool,
+    ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let d = unsafe { &mut *d_p.cast::<DiskChainRs>() };
     let res = append_in_place_rs(d, h, dh, b, next, whole)?;
-    unsafe { *ok = res };
+    *ok = res;
     Ok(())
 }
 
 pub unsafe fn cdio_dir_newest_data_try(
     d_p: *mut c_void,
     dh: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let d = unsafe { &*d_p.cast::<DiskChainRs>() };
     let pid = unsafe { (*d.entry).part_id as u32 };
     let blk = cddir_newest_data_rs(d.rel, pid, dh)?;
-    unsafe { *out = blk };
+    *out = blk;
     Ok(())
 }
 

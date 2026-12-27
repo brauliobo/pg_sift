@@ -14,14 +14,13 @@ pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
     month: i32,
     out: *mut u32,
     max: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `r` is valid.
     match unsafe { monthmap_granules_inner(m, &*r, month, out, max, err) } {
         Ok(n) => {
-            // SAFETY: `n_out` is valid.
-            unsafe { *n_out = n };
+            *n_out = n;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -575,7 +574,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
     value: i64,
     e: *const c_void,
     out: *mut *mut SiftScopeNewestC,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: queries `ntopk_rings`.

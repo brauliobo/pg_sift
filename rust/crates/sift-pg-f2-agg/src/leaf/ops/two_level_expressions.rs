@@ -120,8 +120,10 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
             (&raw mut rset).cast(),
         ]);
         if unsafe { call_c(202, &mut or_a, err) } == SiftStatus::Ok && or_a.b[0] {
-            for r in 0..rset.nranges.max(0) as usize {
-                let rng = unsafe { &*rset.range.add(r) };
+            // SAFETY: `rset.range` covers the input range.
+            for rng in
+                unsafe { sift_pg_base::guard::opt_slice(rset.range, rset.nranges.max(0) as usize) }
+            {
                 if unsafe {
                     crate::map::cohort_kmap::sift_rs_two_bounds_date_range(
                         typids.as_ptr(),
@@ -389,9 +391,9 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     ctx: *const CTwoPreaggCtx,
     is_jx: bool,
     idx: c_int,
-    ne: *mut bool,
-    hei: *mut bool,
-    nin: *mut c_int,
+    ne: &mut bool,
+    hei: &mut bool,
+    nin: &mut c_int,
     ridxs: *mut c_int,
     vars_out: *mut *mut c_void,
     it_out: *mut CSiftAggPgItem,
@@ -407,7 +409,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         if unsafe { call_c(202, &mut ex, err) } != SiftStatus::Ok {
             return false;
         }
-        unsafe { *ne = ex.b[0] };
+        *ne = ex.b[0];
         let two_ext = unsafe { &*cr.ext };
         if ex.b[0] && (ps.is_null() || two_ext.jexpr_cache.is_null()) {
             return false;
@@ -419,7 +421,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         let vars = pv.p[1];
         unsafe { *vars_out = vars };
         let n = unsafe { pg_list_len(vars) };
-        unsafe { *nin = n };
+        *nin = n;
         for c in 0..n {
             let mut vu = F2AggLeafArgs::default().ps([unsafe { pg_list_nth(vars, c) }]);
             unsafe { call_a(A_NODE_UNPACK, &mut vu, err) };

@@ -518,7 +518,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
     compact: u8,
     budget: u64,
     ngroups: *mut c_int,
-    settle_deltas: *mut bool,
+    settle_deltas: &mut bool,
     selected: bool,
 ) -> *mut CSiftCompactGroup {
     // SAFETY: zero live `Drop` locals across `pg_rs_call` and PG C calls.

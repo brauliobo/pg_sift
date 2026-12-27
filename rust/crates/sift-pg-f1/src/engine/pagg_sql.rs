@@ -186,7 +186,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
             continue;
         }
         let slot = if meas >= 0 {
-            unsafe { sift_cpagg_meas_slot(&hd, meas) }
+            sift_cpagg_meas_slot(&hd, meas)
         } else {
             -1
         };

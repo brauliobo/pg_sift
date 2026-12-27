@@ -245,8 +245,11 @@ pub unsafe fn sift_host_lookup_begin_for_index(
             let indkey = sift_pdl_indkey(index);
             let pk = unsafe { (*cache).fact_pk };
             let cols = unsafe { (*source.schema).cols.cast::<CPdlColDef>() };
-            for c in 0..(ncols as usize) {
-                let d = unsafe { &*cols.add(c) };
+            // SAFETY: `cols` covers the input range.
+            for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols as usize) }
+                .iter()
+                .enumerate()
+            {
                 let att = i32::from(unsafe { *indkey.add((d.attno - 1) as usize) });
                 let is_wide = d.lanes > 1;
                 let is_der = (d.flags & 96) != 0; // SIFT_COLD_DERIVED

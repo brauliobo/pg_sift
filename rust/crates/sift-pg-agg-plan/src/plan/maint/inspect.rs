@@ -209,7 +209,7 @@ pub unsafe fn sift_maint_obs_read(
     db: u32,
     rel: u32,
     out: *mut CMaintRelObs,
-    next_run_at: *mut i64,
+    next_run_at: &mut i64,
 ) -> bool {
     sift_maint_host_phase_visit_obs(1);
     // SAFETY: `out` is writable for `sizeof(CMaintRelObs)`.
@@ -243,10 +243,7 @@ pub unsafe fn sift_maint_obs_read(
     }
     // SAFETY: release lock acquired above.
     unsafe { sift_maint_host_unlock(m) };
-    if !next_run_at.is_null() {
-        // SAFETY: `next_run_at` is writable.
-        unsafe { *next_run_at = next };
-    }
+    *next_run_at = next;
     found
 }
 
@@ -578,8 +575,7 @@ pub unsafe fn sift_rs_maint_history_collect(
     // SAFETY: lock protects `v.history[0..SIFT_MAINT_HISTORY_SLOTS]`.
     unsafe {
         sift_maint_host_lock(m);
-        for i in 0..SIFT_MAINT_HISTORY_SLOTS {
-            let e = *v.history.add(i);
+        for &e in sift_pg_base::guard::opt_slice(v.history, SIFT_MAINT_HISTORY_SLOTS) {
             if e.seq != 0 && e.db == db && (filter_rel == 0 || e.rel == filter_rel) {
                 *out_rows.add(n) = e;
                 n += 1;
@@ -601,9 +597,9 @@ pub unsafe fn sift_rs_maint_history_collect(
 /// `outcomes` must point to `SIFT_MAINT_OUTCOMES` `u32` elements; out pointers must be valid.
 pub unsafe fn sift_rs_maint_tally_summary(
     outcomes: *const u32,
-    committed_out: *mut u64,
-    idle_out: *mut u64,
-    ended_out: *mut u64,
+    committed_out: &mut u64,
+    idle_out: &mut u64,
+    ended_out: &mut u64,
 ) {
     // SAFETY: caller provides `SIFT_MAINT_OUTCOMES` entries.
     let s = unsafe { core::slice::from_raw_parts(outcomes, SIFT_MAINT_OUTCOMES) };
@@ -612,12 +608,9 @@ pub unsafe fn sift_rs_maint_tally_summary(
     for &c in s {
         ended += u64::from(c);
     }
-    // SAFETY: out pointers are valid.
-    unsafe {
-        *committed_out = committed;
-        *idle_out = ended.saturating_sub(committed);
-        *ended_out = ended;
-    }
+    *committed_out = committed;
+    *idle_out = ended.saturating_sub(committed);
+    *ended_out = ended;
 }
 
 /// Returns the static C string for `SiftDerivedTrigger`, or null for `NONE`.

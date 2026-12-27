@@ -713,9 +713,9 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
     writers: c_int,
     writer_mem: usize,
     sref: *const CSiftScoreRef,
-    ncuts_out: *mut c_int,
-    reader_mem_out: *mut usize,
-    splittable_out: *mut bool,
+    ncuts_out: &mut c_int,
+    reader_mem_out: &mut usize,
+    splittable_out: &mut bool,
     plan_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: probes run splittability and computes term cuts inside `SIFT_HOST_TRY`.

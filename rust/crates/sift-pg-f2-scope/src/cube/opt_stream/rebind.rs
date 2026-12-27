@@ -3,7 +3,7 @@ use super::*;
 
 /// # Safety
 /// `c`, `mn`, and `mx` must be valid.
-pub unsafe fn sift_opt_get_extrema(c: *mut WireCurC, mn: *mut i64, mx: *mut i64, float_bits: bool) {
+pub unsafe fn sift_opt_get_extrema(c: *mut WireCurC, mn: &mut i64, mx: &mut i64, float_bits: bool) {
     // SAFETY: `c` is valid.
     let cr = unsafe { &mut *c };
     if float_bits {
@@ -11,19 +11,13 @@ pub unsafe fn sift_opt_get_extrema(c: *mut WireCurC, mn: *mut i64, mx: *mut i64,
         let mut b2 = [0u8; 8];
         cr.get_bytes(&mut b1);
         cr.get_bytes(&mut b2);
-        // SAFETY: `mn` and `mx` are valid.
-        unsafe {
-            *mn = i64::from_ne_bytes(b1);
-            *mx = i64::from_ne_bytes(b2);
-        }
+        *mn = i64::from_ne_bytes(b1);
+        *mx = i64::from_ne_bytes(b2);
     } else {
         let v1 = wire_unzig(cr.get_var());
         let v2 = wire_unzig(cr.get_var());
-        // SAFETY: `mn` and `mx` are valid.
-        unsafe {
-            *mn = v1;
-            *mx = v2;
-        }
+        *mn = v1;
+        *mx = v2;
     }
 }
 
@@ -557,7 +551,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
     new_all_len: u32,
     opt: *mut SiftOptWritersC,
     blk: *mut c_void,
-    mdir_rel_out: *mut u32,
+    mdir_rel_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cells = vec![SiftScopeMonthCellC::default(); nmonths as usize];
@@ -620,8 +614,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
     // SAFETY: appends to `blk`.
     let st = unsafe { si_append(blk, &out_buf, err) };
     if st.is_ok() {
-        // SAFETY: `mdir_rel_out` is valid.
-        unsafe { *mdir_rel_out = mdir_rel };
+        *mdir_rel_out = mdir_rel;
     }
     st
 }

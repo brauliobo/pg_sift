@@ -354,7 +354,7 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
     v: i64,
     scale: u8,
     out_ptr: *mut *const c_char,
-    out_len: *mut u32,
+    out_len: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut d = 0u64;
@@ -391,8 +391,8 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     s: *mut CStringInfoData,
     tids: *const u64,
     n: c_int,
-    rf: *mut CChunkRef,
-    opt: *const CChunkOpts,
+    rf: &mut CChunkRef,
+    o: &CChunkOpts,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
@@ -401,8 +401,6 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     let mut ptr: *mut u8 = core::ptr::null_mut();
     let mut len: usize = 0;
     let mut cap: usize = 0;
-    // SAFETY: `opt` is valid; `CChunkRef` and `CSiftChunkRef` are layout-identical 16-byte structs.
-    let o = unsafe { &*opt };
     let mut cref = CSiftChunkRef::default();
     // SAFETY: direct Rust call to `sift_rs_chunk_put_tids`.
     let st = unsafe {
@@ -423,18 +421,13 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     if st != SiftStatus::Ok {
         return st;
     }
-    if !rf.is_null() {
-        // SAFETY: `rf` is writable.
-        unsafe {
-            *rf = CChunkRef {
-                off: cref.off,
-                len: cref.len,
-                enc: cref.enc,
-                flags: cref.flags,
-                nnonnull: cref.nnonnull,
-            };
-        }
-    }
+    *rf = CChunkRef {
+        off: cref.off,
+        len: cref.len,
+        enc: cref.enc,
+        flags: cref.flags,
+        nnonnull: cref.nnonnull,
+    };
     let st2 = if len > 0 {
         // SAFETY: `sift_host_stringinfo_append` is `SIFT_HOST_TRY`-guarded.
         unsafe { crate::c_host::sift_host_stringinfo_append(s.cast(), ptr, len, err) }

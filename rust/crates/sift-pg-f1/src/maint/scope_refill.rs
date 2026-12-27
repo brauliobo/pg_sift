@@ -588,12 +588,12 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
 pub unsafe fn sift_rs_maint_scope_refill(
     index: *mut c_void,
     report: bool,
-    out_did: *mut bool,
+    out_did: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let did = scope_refill_rs(index, report)?;
-        unsafe { *out_did = did };
+        *out_did = did;
         Ok(())
     })
 }

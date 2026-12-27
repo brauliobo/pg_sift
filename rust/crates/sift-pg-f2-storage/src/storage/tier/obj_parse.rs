@@ -73,17 +73,16 @@ pub unsafe fn sift_tier_obj_parse_header(
 /// # Safety
 /// `hdr` must be valid; `tail` must hold `hdr.total_len - hdr.footer_off` bytes; `ranges` writable.
 pub unsafe fn sift_tier_obj_parse_tail(
-    hdr: *const SiftRemotePartHeaderC,
+    hdr: &SiftRemotePartHeaderC,
     tail: *const c_void,
     ranges: *mut *mut SiftRemoteRangeC,
     err: *mut SiftTierErrC,
 ) -> i32 {
-    if hdr.is_null() || tail.is_null() || ranges.is_null() {
+    if tail.is_null() || ranges.is_null() {
         // SAFETY: `err` is null or valid.
         return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "null tail argument") };
     }
-    // SAFETY: `hdr` is valid.
-    let h = RemotePartHeader::from(unsafe { &*hdr });
+    let h = RemotePartHeader::from(&*hdr);
     let tail_len = (h.nranges as usize) * RemoteRange::WIRE_SIZE + RemoteFooter::WIRE_SIZE;
     // SAFETY: `tail` is readable for `tail_len` bytes.
     let tail_bytes = unsafe { slice::from_raw_parts(tail.cast::<u8>(), tail_len) };
@@ -255,14 +254,10 @@ pub unsafe fn sift_tier_ranges_cover(
     n: u32,
     off: u64,
     len: u64,
-    first: *mut u32,
+    first: &mut u32,
 ) -> u32 {
-    if first.is_null() {
-        return 0;
-    }
     if n == 0 || ranges.is_null() {
-        // SAFETY: `first` is valid writable u32.
-        unsafe { *first = 0 };
+        *first = 0;
         return 0;
     }
     // SAFETY: `ranges` holds `n` readable entries.
@@ -278,7 +273,6 @@ pub unsafe fn sift_tier_ranges_cover(
         })
         .collect();
     let (start, count) = ranges_cover(&wire, off, len);
-    // SAFETY: `first` is valid writable u32.
-    unsafe { *first = start as u32 };
+    *first = start as u32;
     count as u32
 }

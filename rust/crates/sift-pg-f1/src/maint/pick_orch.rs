@@ -178,13 +178,11 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
     max_wal_size_mb: c_int,
     v: *const RewriteViewC,
     take: *mut bool,
-    ev: *mut OverlayEvC,
-    out_ok: *mut bool,
+    ev: &mut OverlayEvC,
+    out_ok: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        *ev = OverlayEvC::default();
-        *out_ok = false;
-    }
+    *ev = OverlayEvC::default();
+    *out_ok = false;
     let vr = unsafe { &*v };
     if vr.nkover > 0 || !key_cut_index {
         return Ok(());
@@ -280,10 +278,8 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         return Ok(());
     }
     out_ev.cover = unsafe { sift_rs_maint_span_cover(sp.as_mut_ptr(), sp.len() as u64) };
-    unsafe {
-        *ev = out_ev;
-        *out_ok = true;
-    }
+    *ev = out_ev;
+    *out_ok = true;
     Ok(())
 }
 
@@ -357,7 +353,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
     v: *const RewriteViewC,
     take: *mut bool,
     rs: *mut RollStepC,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     let vr = unsafe { &*v };
     let n = vr.n.max(0) as usize;
@@ -391,7 +387,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
     }
     if at == np {
         maint_pass_gen.store(0, Ordering::Relaxed);
-        unsafe { *out_ok = false };
+        *out_ok = false;
         return Ok(());
     }
     let rsr = unsafe { &mut *rs };
@@ -474,7 +470,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
             rsr.nhigh += 1;
         }
     }
-    unsafe { *out_ok = true };
+    *out_ok = true;
     Ok(())
 }
 
@@ -587,7 +583,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
     cut_out: *mut bool,
     paced_out: *mut bool,
     rs: *mut RollStepC,
-    nsel_out: *mut c_int,
+    nsel_out: &mut c_int,
 ) -> Result<(), SiftError> {
     let vr = unsafe { &*v };
     let n = vr.n.max(0) as usize;

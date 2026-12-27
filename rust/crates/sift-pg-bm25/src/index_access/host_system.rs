@@ -385,7 +385,7 @@ pub(crate) unsafe fn bm25a_table_close(rel: *mut c_void, keep_lock: bool) {
 }
 pub(crate) unsafe fn bm25a_vis_nblocks_try(
     heap: *mut c_void,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out = sift_vis_nblocks(heap) })
 }
@@ -395,7 +395,7 @@ pub(crate) unsafe fn bm25a_rel_nblocks_try(rel: *mut c_void) -> Result<u32, Sift
 pub(crate) unsafe fn bm25a_text_slice(
     t: *mut c_void,
     ptr_out: *mut *const u8,
-    len_out: *mut c_int,
+    len_out: &mut c_int,
 ) {
     let a = Bm25aCall::new([t]);
     let r = unsafe { a.invoke_infallible(bm25a_leaf_sys, 33) };
@@ -462,7 +462,7 @@ pub(crate) unsafe fn bm25a_analyze_doc_try(
     len: c_int,
     terms_out: *mut *mut SiftTermFreq,
     dl_out: *mut u32,
-    nterms_out: *mut c_int,
+    nterms_out: &mut c_int,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
         *nterms_out =
@@ -476,7 +476,7 @@ pub(crate) unsafe fn bm25a_unique_terms_try(
     key: u64,
     dl_io: *mut u32,
     out_terms: *mut *mut SiftTermFreq,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
         *out_n = crate::pg_doc_api::sift_bm25_unique_terms(
@@ -517,7 +517,7 @@ pub(crate) unsafe fn bm25a_am_scan_meta(
     index_out: *mut *mut c_void,
     heap_out: *mut *mut c_void,
     keys_out: *mut *const c_void,
-    nkeys_out: *mut c_int,
+    nkeys_out: &mut c_int,
 ) {
     let a = Bm25aCall::new([scan]);
     let r = unsafe { a.invoke_infallible(bm25a_leaf_sys, 53) };
@@ -606,14 +606,12 @@ pub(crate) unsafe fn bm25a_am_iter_end(it: *mut crate::eval_abi::CSiftMatchIter)
 }
 pub(crate) unsafe fn bm25a_ts_regconfig_oid_try(
     qualified: *const c_char,
-    oid_out: *mut u32,
-    found_out: *mut bool,
+    oid_out: &mut u32,
+    found_out: &mut bool,
 ) -> Result<(), SiftError> {
     let a = unsafe { Bm25aCall::new([qualified.cast_mut().cast()]).invoke(bm25a_leaf_sys, 64) }?;
-    unsafe {
-        *oid_out = a.u[0] as u32;
-        *found_out = a.b[0];
-    };
+    *oid_out = a.u[0] as u32;
+    *found_out = a.b[0];
     Ok(())
 }
 pub(crate) unsafe fn bm25a_ts_config_lenmap_try(cfg: u32) -> Result<c_int, SiftError> {

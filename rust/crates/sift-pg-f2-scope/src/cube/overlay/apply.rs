@@ -45,10 +45,10 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
     shape: SiftScopeShapeC,
     q: *const SiftScopeQueryNeedsC,
     e: *const c_void,
-    ed: *const SiftScopeEditC,
+    ed: &SiftScopeEditC,
     out: *mut SiftScopeCubeAccC,
     exact: *mut bool,
-    have_out: *mut bool,
+    have_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `q`, `ed`, `exact`, and `have_out` are valid.
@@ -133,8 +133,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
                 // SAFETY: frees empty cube.
                 unsafe { sift_scube_free(out) };
             }
-            // SAFETY: `have_out` is valid.
-            unsafe { *have_out = has };
+            *have_out = has;
             return SiftStatus::Ok;
         }
         // SAFETY: frees cube before fallback to per-node scan.

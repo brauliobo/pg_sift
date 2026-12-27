@@ -668,7 +668,7 @@ pub(crate) unsafe extern "C" fn live_set_dirty_cb(
 pub unsafe fn sift_seg_read_header_used(
     index: *mut c_void,
     entry: *const CSiftSegEntry,
-    usedp: *mut u32,
+    usedp: &mut u32,
 ) -> *mut c_void {
     let mut used = 0u32;
     let mut copy = ptr::null_mut();

@@ -183,17 +183,8 @@ pub fn sift_rs_two_arm_raw_cost(cp_total_cost: f64, cp_rows: f64, cpu_tuple_cost
 
 /// Accumulates one arm's `SiftAggScanStats` into `SiftAggExplainStats` (`sift_two_explain_arms`).
 ///
-/// # Safety
-/// `ex` and `st` must be valid pointers.
-pub unsafe fn sift_rs_two_accum_arm_stats(
-    ex: *mut CSiftAggExplainStats,
-    st: *const CSiftAggScanStats,
-) {
-    if ex.is_null() || st.is_null() {
-        return;
-    }
-    // SAFETY: caller provides valid mutable `ex` and readable `st`.
-    let (e, s) = unsafe { (&mut *ex, &*st) };
+pub fn sift_rs_two_accum_arm_stats(ex: &mut CSiftAggExplainStats, st: &CSiftAggScanStats) {
+    let (e, s) = (&mut *ex, &*st);
     e.grans_scanned = e.grans_scanned.wrapping_add(s.grans);
     e.grans_threaded = e.grans_threaded.wrapping_add(s.grans_threaded);
     e.grans_replayed = e.grans_replayed.wrapping_add(s.grans_replayed);
@@ -297,8 +288,8 @@ pub unsafe fn sift_rs_two_star_dims_compat(
 ///
 /// # Safety
 /// `name` must be NUL-terminated when non-null; `op_out` must be writable.
-pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, swapped: bool, op_out: *mut u8) -> bool {
-    if name.is_null() || op_out.is_null() {
+pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, swapped: bool, op_out: &mut u8) -> bool {
+    if name.is_null() {
         return false;
     }
     // SAFETY: `name` is a valid C string and `op_out` is writable.
@@ -306,8 +297,7 @@ pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, swapped: bool, op_out: 
     let Some(op) = two_bin_op_of_name(bytes, swapped) else {
         return false;
     };
-    // SAFETY: `op_out` is writable.
-    unsafe { *op_out = op };
+    *op_out = op;
     true
 }
 
@@ -529,8 +519,8 @@ pub unsafe fn sift_rs_two_plan_header_ok(
 pub unsafe fn sift_rs_two_map_inner_elem_agg(
     oa: *const CSiftAggCall,
     ia: *const CSiftAggCall,
-    src_out: *mut u32,
-    ecol_out: *mut c_int,
+    src_out: &mut u32,
+    ecol_out: &mut c_int,
 ) -> bool {
     if oa.is_null() || ia.is_null() {
         return false;
@@ -548,14 +538,8 @@ pub unsafe fn sift_rs_two_map_inner_elem_agg(
     if src == 0 {
         return false;
     }
-    if !src_out.is_null() {
-        // SAFETY: `src_out` is writable.
-        unsafe { *src_out = src };
-    }
-    if !ecol_out.is_null() {
-        // SAFETY: `ecol_out` is writable.
-        unsafe { *ecol_out = ecol };
-    }
+    *src_out = src;
+    *ecol_out = ecol;
     true
 }
 

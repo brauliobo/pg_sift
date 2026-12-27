@@ -496,7 +496,7 @@ pub unsafe fn sift_r3_l0h_gc_submit_href_try(
     anchor: u32,
     refs: *const CL0HeapRef,
     bytes: u32,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _ = err;
@@ -542,6 +542,6 @@ pub unsafe fn sift_r3_l0h_gc_submit_href_try(
             ctx.cast_mut(),
         )
     };
-    unsafe { *out = rv };
+    *out = rv;
     SiftStatus::Ok
 }

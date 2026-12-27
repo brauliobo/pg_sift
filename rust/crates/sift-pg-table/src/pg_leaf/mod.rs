@@ -575,7 +575,7 @@ pub unsafe fn sift_f2_pg_pd_lock_page_try(
     rel: *mut c_void,
     blk: u32,
     pid: u32,
-    buf_out: *mut i32,
+    buf_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
@@ -586,7 +586,7 @@ pub unsafe fn sift_f2_pg_pd_lock_page_try(
     };
     let st = unsafe { sift_f2_pg_c_op_try(128, &mut io, err) };
     if st == SiftStatus::Ok {
-        unsafe { *buf_out = io.i0 as i32 };
+        *buf_out = io.i0 as i32;
     }
     st
 }

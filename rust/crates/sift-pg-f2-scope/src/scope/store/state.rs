@@ -208,13 +208,12 @@ pub(crate) unsafe fn sift_rs_f2b_exact_mask(
     exc_cols: *const u32,
     nexc: u32,
     phys: u32,
-    mask_out: *mut u64,
+    mask_out: &mut u64,
 ) -> bool {
     // SAFETY: `exc_cols` spans `nexc` elements.
     let cols = unsafe { opt_slice(exc_cols, nexc as usize) };
     let (mask, exact) = compute_exact_mask(cols, phys);
-    // SAFETY: `mask_out` is valid.
-    unsafe { *mask_out = mask };
+    *mask_out = mask;
     exact
 }
 

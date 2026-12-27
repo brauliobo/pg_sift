@@ -777,12 +777,10 @@ pub unsafe extern "C" fn sift_preagg_family_meta_scale(fm: *mut SiftPreaggFamily
 /// `cm` and `in_ptr` must be valid.
 pub unsafe fn sift_preagg_cube_route_cost(
     cm: *const SiftPreaggCubeMeta,
-    in_ptr: *const SiftPreaggRouteInput,
+    r: &SiftPreaggRouteInput,
 ) -> f64 {
     // SAFETY: `cm` is valid.
     let c = unsafe { &*cm };
-    // SAFETY: `in_ptr` is valid.
-    let r = unsafe { &*in_ptr };
     let sel = if r.granule_grain {
         r.selectivity.clamp(0.0, 1.0)
     } else {

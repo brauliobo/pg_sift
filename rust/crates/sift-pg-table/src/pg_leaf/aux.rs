@@ -95,8 +95,8 @@ unsafe extern "C" fn ops_unkeyed_cb(
 
 pub unsafe fn ops_store_open_try(
     rel: *mut c_void,
-    nk: *mut c_int,
-    hp: *mut bool,
+    nk: &mut c_int,
+    hp: &mut bool,
     so: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let s = store_open_impl(rel)?;
@@ -111,7 +111,7 @@ pub unsafe fn ops_store_open_try(
 
 pub unsafe fn ops_has_unkeyed_part_try(
     rel: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut u = false;
     let _ = unsafe {
@@ -124,33 +124,31 @@ pub unsafe fn ops_has_unkeyed_part_try(
             ptr::from_mut(&mut u).cast(),
         )
     };
-    unsafe { *out = u };
+    *out = u;
     Ok(())
 }
 
 pub unsafe fn ops_row_state_read_try(
     rel: *mut c_void,
     tid: u64,
-    o: *mut CR3RowState,
+    o: &mut CR3RowState,
 ) -> Result<(), sift_host::SiftError> {
     let rs = unsafe { read_row_state_inner(rel, tid)? };
-    unsafe {
-        *o = CR3RowState {
-            found: rs.found,
-            xmin: rs.xmin,
-            cmin: rs.cmin,
-            xmax: rs.xmax,
-            cmax: rs.cmax,
-        };
-    }
+    *o = CR3RowState {
+        found: rs.found,
+        xmin: rs.xmin,
+        cmin: rs.cmin,
+        xmax: rs.xmax,
+        cmax: rs.cmax,
+    };
     Ok(())
 }
 
 pub unsafe fn ops_key_leaf_info(
     st: *const c_void,
     att: c_int,
-    first: *mut c_int,
-    ncols: *mut c_int,
+    first: &mut c_int,
+    ncols: &mut c_int,
 ) -> bool {
     let s = unsafe { &*st.cast::<CSiftF2Store>() };
     if att < 1 || att > s.natts || s.path_first.is_null() {
@@ -166,7 +164,7 @@ pub unsafe fn ops_key_leaf_info(
 pub unsafe fn ops_leaf_top_key(
     st: *const c_void,
     leaf: c_int,
-    att: *mut c_int,
+    att: &mut c_int,
     k: *mut *const c_char,
     kl: *mut c_int,
 ) -> bool {
@@ -199,30 +197,28 @@ pub unsafe fn upg_module_version() -> *const c_char {
 
 pub unsafe fn upg_peek_try(
     rel: *mut c_void,
-    out: *mut CR3MetaPeek,
+    out: &mut CR3MetaPeek,
 ) -> Result<(), sift_host::SiftError> {
     let mut packed = 0u64;
     host_try(|eb| unsafe {
         sift_f2_pg_upg_op_try(2, 0, rel, ptr::null(), ptr::null_mut(), &mut packed, eb)
     })?;
-    unsafe {
-        *out = CR3MetaPeek {
-            status: (packed >> 32) as c_int,
-            major: packed as u16,
-        };
-    }
+    *out = CR3MetaPeek {
+        status: (packed >> 32) as c_int,
+        major: packed as u16,
+    };
     Ok(())
 }
 
 pub unsafe fn upg_resolve_major_try(
     rel: *mut c_void,
-    out: *mut u16,
+    out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     let mut maj = 0u64;
     host_try(|eb| unsafe {
         sift_f2_pg_upg_op_try(3, 0, rel, ptr::null(), ptr::null_mut(), &mut maj, eb)
     })?;
-    unsafe { *out = maj as u16 };
+    *out = maj as u16;
     Ok(())
 }
 
@@ -412,10 +408,10 @@ fn plain_varlena(s: *const u8, len: u32) -> bool {
 pub unsafe fn def_attach_scan_try(
     rel: *mut c_void,
     store_p: *mut c_void,
-    bad_att: *mut c_int,
-    bad_st: *mut c_int,
+    bad_att: &mut c_int,
+    bad_st: &mut c_int,
     bad_txt: *mut *const c_char,
-    enc_fail: *mut bool,
+    enc_fail: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let store = unsafe { &mut *store_p.cast::<CSiftF2Store>() };
     let old = unsafe { sift_r3_mcxt_switch(store.cx.cast()) };
@@ -492,7 +488,7 @@ pub unsafe fn def_attach_scan_try(
             tmp = ptr::null_mut();
         }
         let dr = unsafe { &*d };
-        if unsafe { *bad_st } == SIFT_DEFAULTS_OK && (dr.n > 0 || dr.ndropped > 0) {
+        if *bad_st == SIFT_DEFAULTS_OK && (dr.n > 0 || dr.ndropped > 0) {
             let mut bytes: *mut u8 = ptr::null_mut();
             let mut len = 0u64;
             if unsafe { sift_defaults_encode(d, &mut bytes, &mut len) } != SIFT_DEFAULTS_OK {

@@ -32,8 +32,8 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
     pair_bytes: *const usize,
     max_alloc: usize,
     pairs_offs_out: *mut usize,
-    lens_off_out: *mut usize,
-    total_out: *mut usize,
+    lens_off_out: &mut usize,
+    total_out: &mut usize,
 ) -> bool {
     // SAFETY: `pair_bytes` covers `n` entries.
     let pbs = unsafe { opt_slice(pair_bytes, n) };
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_dim_pack(
     max_alloc: usize,
     lens_offs_out: *mut usize,
     data_offs_out: *mut usize,
-    total_out: *mut usize,
+    total_out: &mut usize,
 ) -> bool {
     let nu = n as usize;
     // SAFETY: input arrays cover `nu` entries.
@@ -174,11 +174,7 @@ pub struct F2bFuseSpecHoldC {
 
 /// Checks whether fused spec decisions hold on written parts (`holds` in `build_fused.c`).
 ///
-/// # Safety
-/// `chk` is a valid readable pointer.
-pub(crate) unsafe fn sift_rs_f2b_fuse_spec_holds(chk: *const F2bFuseSpecHoldC) -> bool {
-    // SAFETY: `chk` is valid.
-    let c = unsafe { &*chk };
+pub(crate) fn sift_rs_f2b_fuse_spec_holds(c: &F2bFuseSpecHoldC) -> bool {
     fuse_spec_holds(&FuseSpecHoldCheck {
         excl: c.excl,
         fs_excl: c.fs_excl,
@@ -254,18 +250,15 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_can_use_phase3(
 
 /// Plans `refresh_object` dispatch mode (0=dirty, 1=parts, 2=combined) and `use_rebuild_cost`.
 ///
-/// # Safety
-/// `use_rebuild_cost_out` is writable.
-pub(crate) unsafe fn sift_rs_f2b_refresh_obj_plan(
+pub(crate) fn sift_rs_f2b_refresh_obj_plan(
     has_parts: bool,
     nd: u32,
     is_partial: bool,
     has_chunk_reader: bool,
-    use_rebuild_cost_out: *mut bool,
+    use_rebuild_cost_out: &mut bool,
 ) -> u8 {
     let (mode, use_rc) = plan_refresh_object(has_parts, nd, is_partial, has_chunk_reader);
-    // SAFETY: `use_rebuild_cost_out` is writable.
-    unsafe { *use_rebuild_cost_out = use_rc };
+    *use_rebuild_cost_out = use_rc;
     mode as u8
 }
 

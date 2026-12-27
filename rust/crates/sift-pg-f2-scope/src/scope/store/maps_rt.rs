@@ -107,14 +107,14 @@ unsafe fn maps_have_key(
 pub(crate) unsafe fn sift_f2b_hook_map_rows_meta(
     p_ptr: *const CScopeParts,
     r_ptr: *const SiftScopeRowsFullC,
-    nm: *mut i32,
+    nm: &mut i32,
     ent: *mut *const CSiftScopeMapMeasure,
-    fm: *mut CSiftMeasMask,
-    rn: *mut u32,
-    bm: *mut i32,
-    pm: *mut CSiftMeasMask,
-    tl: *mut i32,
-    tu: *mut i64,
+    fm: &mut CSiftMeasMask,
+    rn: &mut u32,
+    bm: &mut i32,
+    pm: &mut CSiftMeasMask,
+    tl: &mut i32,
+    tu: &mut i64,
 ) {
     let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
@@ -143,42 +143,38 @@ pub(crate) unsafe fn sift_f2b_hook_map_parent_phys(
     s_ptr: *mut c_void,
     m_ptr: *const CSiftScopeMapMeasure,
     v_ptr: *const CGranuleView,
-    par_out: *mut i32,
-    g_out: *mut i32,
-    k_out: *mut i32,
-    val_out: *mut i32,
-    pd_out: *mut bool,
-    hp_out: *mut bool,
+    par_out: &mut i32,
+    g_out: &mut i32,
+    k_out: &mut i32,
+    val_out: &mut i32,
+    pd_out: &mut bool,
+    hp_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let st = unsafe { &*p.store.cast::<CF2Store>() };
     let m = unsafe { &*m_ptr };
     let par = i32::from(unsafe { (*(*st.schema).cols.add(usize::from(m.val_leaf))).parent });
-    unsafe { *par_out = par };
+    *par_out = par;
     match unsafe { map_phys_of(p_ptr, s_ptr, m, err) } {
         Ok(Some((g, k, v))) => {
             let gv = unsafe { &*v_ptr };
             let chunks = unsafe { gv.hdr.add(1).cast::<CChunkRef>() };
             let enc = unsafe { (*chunks.add((k + 1) as usize)).enc };
-            unsafe {
-                *g_out = g;
-                *k_out = k;
-                *val_out = v;
-                *hp_out = true;
-                *pd_out = (enc & (SIFT_ENC_MASK | SIFT_ENC_PART_DICT))
-                    == (SIFT_CENC_DICT_CODE | SIFT_ENC_PART_DICT);
-            }
+            *g_out = g;
+            *k_out = k;
+            *val_out = v;
+            *hp_out = true;
+            *pd_out = (enc & (SIFT_ENC_MASK | SIFT_ENC_PART_DICT))
+                == (SIFT_CENC_DICT_CODE | SIFT_ENC_PART_DICT);
             SiftStatus::Ok
         }
         Ok(None) => {
-            unsafe {
-                *g_out = -1;
-                *k_out = -1;
-                *val_out = -1;
-                *hp_out = false;
-                *pd_out = false;
-            }
+            *g_out = -1;
+            *k_out = -1;
+            *val_out = -1;
+            *hp_out = false;
+            *pd_out = false;
             SiftStatus::Ok
         }
         Err(e) => e,
@@ -204,9 +200,9 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_group_prep(
     parent: i32,
     key: i32,
     eoff_o: *mut *mut u32,
-    ne_o: *mut u32,
-    hc: *mut bool,
-    ipd: *mut bool,
+    ne_o: &mut u32,
+    hc: &mut bool,
+    ipd: &mut bool,
     code_o: *mut *mut u32,
     kn_o: *mut *mut bool,
     keys_o: *mut *mut CSiftStrCell,
@@ -684,22 +680,20 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
     span: CSiftScopeSpan,
     out_ptr: *mut SiftScopeCubeAccC,
     has: *mut bool,
-    handled_out: *mut bool,
+    handled_out: &mut bool,
     ws_out: &mut Vec<bool>,
-    has_ws_out: *mut bool,
+    has_ws_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *handled_out = false;
-        *has_ws_out = false;
-    }
+    *handled_out = false;
+    *has_ws_out = false;
     if n > F2B_BM {
         return unsafe {
             sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr(), err)
         };
     }
     if n == 0 {
-        unsafe { *handled_out = true };
+        *handled_out = true;
         return SiftStatus::Ok;
     }
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
@@ -739,14 +733,14 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
                     unsafe { sift_scube_free(dst) };
                 }
             }
-            unsafe { *handled_out = true };
+            *handled_out = true;
             return SiftStatus::Ok;
         }
     }
     match unsafe { route_want_slots(p_ptr, mems, err) } {
         Ok(Some(v)) => {
             *ws_out = v;
-            unsafe { *has_ws_out = true };
+            *has_ws_out = true;
             SiftStatus::Ok
         }
         Ok(None) => SiftStatus::Ok,
@@ -760,8 +754,8 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
     s_ptr: *mut c_void,
     g: u32,
     r_ptr: *const SiftScopeRowsFullC,
-    sp_out: *mut CSiftScopeSpan,
-    tn: *mut u32,
+    sp_out: &mut CSiftScopeSpan,
+    tn: &mut u32,
     tm: *mut *const i64,
     tnl: *mut *const u8,
     err: *mut SiftErrBuf,

@@ -188,12 +188,12 @@ struct CSnapInfoOut {
 pub(crate) unsafe fn sift_r3_host_verify_snap_info(
     snap: *const c_void,
     out_segs: *mut *const CSegEntry,
-    out_nsegs: *mut i32,
+    out_nsegs: &mut i32,
     out_chain: *mut *const u32,
-    out_nchain: *mut i32,
-    out_version: *mut u32,
-    out_next_gen: *mut u64,
-    out_hwm: *mut u32,
+    out_nchain: &mut i32,
+    out_version: &mut u32,
+    out_next_gen: &mut u64,
+    out_hwm: &mut u32,
 ) {
     let mut info = CSnapInfoOut {
         segs: ptr::null(),
@@ -220,9 +220,9 @@ pub(crate) unsafe fn sift_r3_host_verify_snap_info(
 pub(crate) unsafe fn sift_r3_host_verify_page_in_flight(
     index: *mut c_void,
     blk: u32,
-    out_ok: *mut bool,
-    out_type: *mut u16,
-    out_gen: *mut u64,
+    out_ok: &mut bool,
+    out_type: &mut u16,
+    out_gen: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads 8 KiB page copy via `sift_host_pg_blk_read_copy` and validates layout in Rust.
@@ -538,11 +538,11 @@ pub(crate) unsafe fn sift_r3_host_meta_format_write_ceiling() -> i32 {
 
 pub(crate) unsafe fn sift_r3_host_meta_rel_info(
     rel: *mut c_void,
-    out_oid: *mut u32,
-    out_loc: *mut CRelFileLocator,
-    out_relkind: *mut c_char,
-    out_persistence: *mut c_char,
-    out_has_storage: *mut bool,
+    out_oid: &mut u32,
+    out_loc: &mut CRelFileLocator,
+    out_relkind: &mut c_char,
+    out_persistence: &mut c_char,
+    out_has_storage: &mut bool,
 ) {
     let mut info = CMetaRelInfoOut::default();
     // SAFETY: reads PG `Relation` header fields.

@@ -18,12 +18,12 @@ use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC};
 pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
     rel: *mut c_void,
     part: *const CSiftPart,
-    ng_out: *mut u32,
-    ncols_out: *mut u32,
-    part_gen_out: *mut u64,
-    has_sec_out: *mut bool,
-    sec_off_out: *mut u64,
-    sec_len_out: *mut u64,
+    ng_out: &mut u32,
+    ncols_out: &mut u32,
+    part_gen_out: &mut u64,
+    has_sec_out: &mut bool,
+    sec_off_out: &mut u64,
+    sec_len_out: &mut u64,
     gdir_out: *mut *mut GranuleDescC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -192,7 +192,7 @@ pub(super) unsafe fn sift_f2s3_maint_verify_try(
 
 pub(super) unsafe fn sift_f2s3_pack_due_try(
     rel: *mut c_void,
-    due_out: *mut bool,
+    due_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -206,7 +206,7 @@ pub(super) unsafe fn sift_f2s3_pack_due_try(
 pub(super) unsafe fn sift_f2s3_pack_read_packable_try(
     rel: *mut c_void,
     ents_out: *mut *mut CSiftPartitionEntry,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -231,7 +231,7 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
     rel: *mut c_void,
     d: *const CSiftPartDesc,
     part_id: u32,
-    len_out: *mut u32,
+    len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
@@ -283,7 +283,7 @@ pub(super) unsafe fn sift_f2s3_pack_step_spent(budget: u64) -> bool {
 
 pub(super) unsafe fn sift_f2s3_pack_meta_compat_try(
     rel: *mut c_void,
-    compat_out: *mut u64,
+    compat_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -352,7 +352,7 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
     rel: *mut c_void,
     is_derived: bool,
     guarded_out: *mut bool,
-    meta_out: *mut CInspFastMeta,
+    meta_out: &mut CInspFastMeta,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -400,10 +400,10 @@ pub(super) unsafe fn sift_f2s3_insp_end_census(rel: *mut c_void, guarded: bool) 
 
 pub(super) unsafe fn sift_f2s3_insp_part_hdr(
     part: *const CSiftPart,
-    stream_bytes_out: *mut u64,
-    nsec_out: *mut c_int,
-    ncols_out: *mut c_int,
-    ngranules_out: *mut u32,
+    stream_bytes_out: &mut u64,
+    nsec_out: &mut c_int,
+    ncols_out: &mut c_int,
+    ngranules_out: &mut u32,
 ) {
     unsafe {
         *stream_bytes_out = (*part).hdr.stream_bytes;
@@ -416,7 +416,7 @@ pub(super) unsafe fn sift_f2s3_insp_part_hdr(
 pub(super) unsafe fn sift_f2s3_insp_part_sec(
     part: *const CSiftPart,
     idx: c_int,
-    out: *mut CInspSecInfo,
+    out: &mut CInspSecInfo,
 ) {
     unsafe {
         let s = &*(*part).secdir.add(idx as usize);
@@ -518,7 +518,7 @@ pub(super) unsafe fn sift_f2s3_insp_pages_exact_try(
 pub(super) unsafe fn sift_f2s3_insp_cd_npages_try(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
-    npages_out: *mut u64,
+    npages_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

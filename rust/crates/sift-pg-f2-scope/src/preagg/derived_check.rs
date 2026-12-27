@@ -28,8 +28,8 @@ pub(crate) unsafe fn sift_derived_source_extent(
     n: c_int,
     from: c_int,
     src_gen: u64,
-    granules: *mut u32,
-    rows: *mut u64,
+    granules: &mut u32,
+    rows: &mut u64,
 ) {
     // SAFETY: `records` covers `n` entries per the caller contract.
     let records = unsafe { opt_slice(records, n.max(0) as usize) };
@@ -39,23 +39,16 @@ pub(crate) unsafe fn sift_derived_source_extent(
         spans += decode_c_record(r).map_or(0, |r| r.granule_span());
         held += r.part.nrows;
     }
-    // SAFETY: both outputs are writable per the caller contract.
-    unsafe {
-        *granules = spans;
-        *rows = held;
-    }
+    *granules = spans;
+    *rows = held;
 }
 
-/// # Safety
-/// `ledger` is readable.
-pub(crate) unsafe fn sift_derived_granules_agree(
+pub(crate) fn sift_derived_granules_agree(
     base: u32,
     packed: u32,
     gen_: u64,
-    ledger: *const SiftDerivedLedger,
+    l: &SiftDerivedLedger,
 ) -> bool {
-    // SAFETY: `ledger` is readable per the caller contract.
-    let l = unsafe { &*ledger };
     let resumed = (l.resume.src_gen == gen_).then_some(l.resume.granule);
     granules_agree(base, packed, l.header.synced_base_manifest_version, resumed)
 }
@@ -65,7 +58,7 @@ pub(crate) unsafe fn sift_derived_granules_agree(
 /// # Safety
 /// `ledger` is readable and its `records` cover `n` entries.
 pub(crate) unsafe fn sift_derived_totals_agree(
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     meta_rows: u64,
     meta_bytes: u64,
     scope_base_rows: bool,
@@ -320,10 +313,8 @@ pub(crate) extern "C" fn sift_derived_missing_base_corrupt(
 
 /// Computes `(ngranules, nrows, base_ng)` for packed/batch-DV verification (`check.c`).
 ///
-/// # Safety
-/// Output pointers are writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_derived_plan_dv_check_extent(
+pub(crate) fn sift_derived_plan_dv_check_extent(
     batch_dv: bool,
     has_delvec_sec: bool,
     dv_base_matches: bool,
@@ -333,9 +324,9 @@ pub(crate) unsafe fn sift_derived_plan_dv_check_extent(
     rest_granules: u32,
     rest_rows: u64,
     full_source_granules: u32,
-    ngranules_out: *mut u32,
-    nrows_out: *mut u64,
-    base_ng_out: *mut u32,
+    ngranules_out: &mut u32,
+    nrows_out: &mut u64,
+    base_ng_out: &mut u32,
 ) {
     let e = plan_dv_check_extent(
         batch_dv,
@@ -348,10 +339,7 @@ pub(crate) unsafe fn sift_derived_plan_dv_check_extent(
         rest_rows,
         full_source_granules,
     );
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *ngranules_out = e.ngranules;
-        *nrows_out = e.nrows;
-        *base_ng_out = e.base_ng;
-    }
+    *ngranules_out = e.ngranules;
+    *nrows_out = e.nrows;
+    *base_ng_out = e.base_ng;
 }

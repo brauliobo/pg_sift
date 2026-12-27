@@ -79,7 +79,7 @@ pub(crate) unsafe fn derived_epoch_add(
 /// # Safety
 /// `next` and `previous` must be valid.
 pub(crate) unsafe fn derived_preserve_validated(
-    next: *mut SiftDerivedLedger,
+    next: &mut SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     same: bool,
     settled: *mut SiftDerivedEpoch,
@@ -141,7 +141,7 @@ pub(crate) unsafe fn derived_preserve_validated(
 pub(crate) unsafe fn derived_retire_push(
     index: *mut c_void,
     batch: *mut SiftExtentC,
-    nbatch: *mut c_int,
+    nbatch: &mut c_int,
     ext: *const SiftExtentC,
     n: c_int,
     horizon: u64,

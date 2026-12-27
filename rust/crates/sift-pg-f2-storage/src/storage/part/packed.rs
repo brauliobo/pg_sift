@@ -41,7 +41,7 @@ pub unsafe fn sift_rs_pack_item(
     rel: *mut c_void,
     d: *const CPartDesc,
     part_id: u32,
-    out_item: *mut CPackItem,
+    out_item: &mut CPackItem,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -97,8 +97,7 @@ pub unsafe fn sift_rs_pack_item(
                 }
             }
         }
-        // SAFETY: `out_item` is writable.
-        unsafe { *out_item = item };
+        *out_item = item;
         Ok(())
     })
 }
@@ -180,7 +179,7 @@ pub unsafe fn sift_rs_pack_write(
     rel: *mut c_void,
     items: *const CPackItem,
     n: c_int,
-    blk_out: *mut u32,
+    blk_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut page = [0u8; 8192];
     // SAFETY: initializes Sift page header before writing packed page payload.
@@ -234,7 +233,6 @@ pub unsafe fn sift_rs_pack_write(
     let mut blk = 0u32;
     // SAFETY: allocates meta page and writes via GenericXLog under SIFT_HOST_TRY.
     unsafe { sift_f2d_xlog_write_packed_try(rel, page.as_ptr(), &mut blk) }?;
-    // SAFETY: `blk_out` is writable.
-    unsafe { *blk_out = blk };
+    *blk_out = blk;
     Ok(())
 }

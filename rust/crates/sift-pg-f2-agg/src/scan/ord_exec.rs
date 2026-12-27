@@ -250,8 +250,11 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                 continue;
             }
             let ret_arr = unsafe { o_ptr.add(OFF_ORDROW_RET).cast::<u64>() };
-            for j in 0..nret {
-                let slot = unsafe { *ret_slot.add(j) };
+            // SAFETY: `ret_slot` covers the input range.
+            for (j, &slot) in unsafe { sift_pg_base::guard::opt_slice(ret_slot, nret) }
+                .iter()
+                .enumerate()
+            {
                 if slot >= 0 {
                     let lf = unsafe { *ret_leaf.add(j) } as usize;
                     let att = unsafe { *ret_att.add(j) };

@@ -24,8 +24,7 @@ fn stream_skip_finish_impl(
         unsafe { sift_host_limit_get(c"skip_off_max".as_ptr(), i64::from(u32::MAX)) } as u64;
     let mut auto_cap = 0u64;
     let mut exp_cap = 0u64;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_saux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap) };
+    sift_r3_saux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let streams_ptr = unsafe { *w.skip_streams() };
     let mut list: Vec<*mut CSkipStreamCol> = (0..nstreams as usize)
@@ -521,14 +520,10 @@ pub unsafe fn sift_r3_stream_point_add(
 pub unsafe fn sift_r3_stream_point_finish(
     w: *mut c_void,
     part_bytes: u64,
-    out: *mut CStringInfoData,
-    ok_out: *mut bool,
+    out: &mut CStringInfoData,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ok = stream_point_finish_impl(&CStreamWriterPtr(w.cast::<u8>()), part_bytes, unsafe {
-        &mut *out
-    })?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *ok_out = ok };
+    let ok = stream_point_finish_impl(&CStreamWriterPtr(w.cast::<u8>()), part_bytes, &mut *out)?;
+    *ok_out = ok;
     Ok(())
 }

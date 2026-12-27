@@ -61,8 +61,8 @@ pub(crate) unsafe fn sift_rs_f2b_select_delta_patch_rows(
     want: *const bool,
     patched_leaves: *mut bool,
     rows_out: *mut u16,
-    nrows_out: *mut u32,
-    bad_row_out: *mut u32,
+    nrows_out: &mut u32,
+    bad_row_out: &mut u32,
 ) -> bool {
     let np = npatches as usize;
     // SAFETY: slices cover declared lengths.
@@ -88,8 +88,7 @@ pub(crate) unsafe fn sift_rs_f2b_select_delta_patch_rows(
             true
         }
         Err(bad) => {
-            // SAFETY: `bad_row_out` is writable.
-            unsafe { *bad_row_out = bad };
+            *bad_row_out = bad;
             false
         }
     }
@@ -350,49 +349,28 @@ fn to_cfg_meta(c: &F2bCfgColMetaC) -> CfgColMeta {
     }
 }
 
-/// # Safety
-/// `c` is a valid pointer.
-pub(crate) unsafe fn sift_rs_f2b_cfg_is_plain_leaf(c: *const F2bCfgColMetaC) -> bool {
-    // SAFETY: `c` is valid.
-    is_plain_leaf(&to_cfg_meta(unsafe { &*c }))
+pub(crate) fn sift_rs_f2b_cfg_is_plain_leaf(c: &F2bCfgColMetaC) -> bool {
+    is_plain_leaf(&to_cfg_meta(&*c))
 }
 
-/// # Safety
-/// `c` is a valid pointer.
-pub(crate) unsafe fn sift_rs_f2b_cfg_ring_kind(c: *const F2bCfgColMetaC) -> i32 {
-    // SAFETY: `c` is valid.
-    classify_ring_kind(&to_cfg_meta(unsafe { &*c }))
+pub(crate) fn sift_rs_f2b_cfg_ring_kind(c: &F2bCfgColMetaC) -> i32 {
+    classify_ring_kind(&to_cfg_meta(&*c))
 }
 
-/// # Safety
-/// `c` is a valid pointer.
-pub(crate) unsafe fn sift_rs_f2b_cfg_is_path_leaf(c: *const F2bCfgColMetaC) -> bool {
-    // SAFETY: `c` is valid.
-    is_path_leaf(&to_cfg_meta(unsafe { &*c }))
+pub(crate) fn sift_rs_f2b_cfg_is_path_leaf(c: &F2bCfgColMetaC) -> bool {
+    is_path_leaf(&to_cfg_meta(&*c))
 }
 
-/// # Safety
-/// `c` is a valid pointer.
-pub(crate) unsafe fn sift_rs_f2b_cfg_is_measure_leaf(c: *const F2bCfgColMetaC) -> bool {
-    // SAFETY: `c` is valid.
-    is_measure_leaf(&to_cfg_meta(unsafe { &*c }))
+pub(crate) fn sift_rs_f2b_cfg_is_measure_leaf(c: &F2bCfgColMetaC) -> bool {
+    is_measure_leaf(&to_cfg_meta(&*c))
 }
 
-/// # Safety
-/// `c` is a valid pointer.
-pub(crate) unsafe fn sift_rs_f2b_cfg_is_mem_leaf(c: *const F2bCfgColMetaC) -> bool {
-    // SAFETY: `c` is valid.
-    is_mem_leaf(&to_cfg_meta(unsafe { &*c }))
+pub(crate) fn sift_rs_f2b_cfg_is_mem_leaf(c: &F2bCfgColMetaC) -> bool {
+    is_mem_leaf(&to_cfg_meta(&*c))
 }
 
-/// # Safety
-/// `c` is a valid pointer.
-pub(crate) unsafe fn sift_rs_f2b_cfg_is_member_ok(
-    is_table: bool,
-    c: *const F2bCfgColMetaC,
-) -> bool {
-    // SAFETY: `c` is valid.
-    is_member_ok(is_table, &to_cfg_meta(unsafe { &*c }))
+pub(crate) fn sift_rs_f2b_cfg_is_member_ok(is_table: bool, c: &F2bCfgColMetaC) -> bool {
+    is_member_ok(is_table, &to_cfg_meta(&*c))
 }
 
 /// Parses one token of a `measures` option string (`f2b_meas_nm`).
@@ -402,10 +380,10 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_is_member_ok(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_cfg_parse_measure_token(
     input: *const c_char,
-    name_start_out: *mut usize,
-    name_len_out: *mut usize,
-    next_off_out: *mut usize,
-    has_bins_out: *mut bool,
+    name_start_out: &mut usize,
+    name_len_out: &mut usize,
+    next_off_out: &mut usize,
+    has_bins_out: &mut bool,
     cut_out: *mut f64,
 ) -> bool {
     if input.is_null() {
@@ -459,9 +437,9 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_select_auto(
     meas_cap: u32,
     dims_cap: u32,
     meas_out: *mut i32,
-    nmeas_out: *mut u32,
+    nmeas_out: &mut u32,
     dims_out: *mut i32,
-    ndims_out: *mut u32,
+    ndims_out: &mut u32,
 ) {
     // SAFETY: `cols` covers `ncols` entries.
     let raw = unsafe { opt_slice(cols, ncols as usize) };

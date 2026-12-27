@@ -218,25 +218,16 @@ pub(crate) unsafe fn sift_f2s_dim_dict_budget(cfg: *const c_void) -> usize {
 
 /// Replaces `sift_f2s_dim_vec_init` (`src/col/f2/scope/dims_p1.c`).
 ///
-/// # Safety
-/// `v` must be a valid `SiftDimStrVec` pointer.
-pub(crate) unsafe fn sift_f2s_dim_vec_init(
-    v: *mut CSiftDimStrVec,
-    max_items: u32,
-    max_bytes: usize,
-) {
-    // SAFETY: initializes `SiftDimStrVec`.
-    unsafe {
-        *v = CSiftDimStrVec {
-            items: ptr::null_mut(),
-            n: 0,
-            cap: 0,
-            bytes: 0,
-            max_bytes,
-            max_items,
-            pad: 0,
-        };
-    }
+pub(crate) fn sift_f2s_dim_vec_init(v: &mut CSiftDimStrVec, max_items: u32, max_bytes: usize) {
+    *v = CSiftDimStrVec {
+        items: ptr::null_mut(),
+        n: 0,
+        cap: 0,
+        bytes: 0,
+        max_bytes,
+        max_items,
+        pad: 0,
+    };
 }
 
 pub(super) fn dim_vec_add_impl(
@@ -416,7 +407,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
     cfg: *mut c_void,
     spec: *mut c_void,
     plan: *mut CSiftScopeDimPlan,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: checks `cfg->explicit_dims`.
     let explicit = unsafe { sift_f2b_hook_dims_cfg_explicit(cfg.cast()) };
@@ -465,14 +456,12 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
         if c.desc.kind == SIFT_SDIM_DICT {
             for it in unsafe { sift_pg_base::guard::opt_slice(c.dict, c.ndict as usize) } {
                 if it.len > SIFT_F2S_DIM_STR_MAX {
-                    // SAFETY: writes output.
-                    unsafe { *ok_out = false };
+                    *ok_out = false;
                     return Ok(());
                 }
                 // SAFETY: item bytes valid.
                 if !add_str(unsafe { item_bytes(it) }) {
-                    // SAFETY: writes output.
-                    unsafe { *ok_out = false };
+                    *ok_out = false;
                     return Ok(());
                 }
             }
@@ -480,13 +469,11 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
             for b in 0..(c.nflags as usize) {
                 let len = c.flag_len[b];
                 if len > SIFT_F2S_DIM_STR_MAX {
-                    // SAFETY: writes output.
-                    unsafe { *ok_out = false };
+                    *ok_out = false;
                     return Ok(());
                 }
                 if !add_str(&c.flag_str[b][..(len as usize)]) {
-                    // SAFETY: writes output.
-                    unsafe { *ok_out = false };
+                    *ok_out = false;
                     return Ok(());
                 }
             }

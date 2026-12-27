@@ -229,7 +229,7 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
     index: *mut c_void,
     blk: u32,
     exclusive: bool,
-    buf_out: *mut c_int,
+    buf_out: &mut c_int,
     payload_out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -526,10 +526,10 @@ pub unsafe fn sift_f2s3_jrnl_restore_empty_try(
     index: *mut c_void,
     lineage: u64,
     max_trim: u32,
-    restored_out: *mut bool,
+    restored_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *restored_out = false };
+    *restored_out = false;
     let mut changed = false;
     let st = unsafe {
         jrnl_edit_hdr_try(index, err, |hdr| {
@@ -544,7 +544,7 @@ pub unsafe fn sift_f2s3_jrnl_restore_empty_try(
         })
     };
     if st == SiftStatus::Ok && changed {
-        unsafe { *restored_out = true };
+        *restored_out = true;
     }
     st
 }

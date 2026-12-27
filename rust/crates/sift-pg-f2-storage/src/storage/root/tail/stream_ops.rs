@@ -85,9 +85,9 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
     offset: c_int,
     max_parts: c_int,
     parts_out: *mut *mut CSiftPartDesc,
-    n_out: *mut c_int,
-    highest_out: *mut u32,
-    reads_out: *mut c_int,
+    n_out: &mut c_int,
+    highest_out: &mut u32,
+    reads_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -153,7 +153,7 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
     version: u64,
-    committed_out: *mut bool,
+    committed_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -292,13 +292,12 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
         let st_k = unsafe { &*afr.st.add(k) };
         let pst = unsafe { sift_col_stats_get(&cs, pk.col) };
         let nulls = unsafe { sift_col_stats_nulls(&cs, pk.col) };
-        let pass_prior = unsafe {
-            sift_col_stats_pass_prior(&pst, part_nrows, nulls, pred_prior_shape(pk.op), pk.nvals)
-        };
+        let pass_prior =
+            sift_col_stats_pass_prior(&pst, part_nrows, nulls, pred_prior_shape(pk.op), pk.nvals);
         let cpu = st_k
             .cpu
             .max(sift_cost_class_ns(w5_cost_class(pst.dominant_enc)));
-        let io = unsafe { sift_col_stats_bytes_per_row(&pst, part_nrows) };
+        let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
         init.push(SiftConjunctInit {
             col: pk.col,
             barrier_group: st_k.barrier_group,

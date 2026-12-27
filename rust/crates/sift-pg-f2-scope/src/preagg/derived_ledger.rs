@@ -30,10 +30,8 @@ pub(super) fn from_wire_epoch(e: WireEpoch) -> SiftDerivedEpoch {
 
 /// Validates a legacy derived link page header (`check_header` in `ledger.c`).
 ///
-/// # Safety
-/// `out_ok` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_derived_check_legacy_link_header(
+pub(crate) fn sift_rs_derived_check_legacy_link_header(
     page_used: usize,
     link_header_size: usize,
     legacy_record_bytes: usize,
@@ -41,33 +39,28 @@ pub(crate) unsafe fn sift_rs_derived_check_legacy_link_header(
     n: u16,
     derived_state: u8,
     link_mode: u8,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_ok` is writable.
-    unsafe {
-        *out_ok = check_legacy_link_page_header(
-            page_used,
-            link_header_size,
-            legacy_record_bytes,
-            link_cap,
-            n,
-            derived_state,
-            link_mode,
-        );
-    }
+    *out_ok = check_legacy_link_page_header(
+        page_used,
+        link_header_size,
+        legacy_record_bytes,
+        link_cap,
+        n,
+        derived_state,
+        link_mode,
+    );
     Ok(())
 }
 
 /// Computes updated metapage compat_flags, ro_compat_flags, and format_minor
 /// (`sift_derived_ledger_write_below` in `ledger.c`).
 ///
-/// # Safety
-/// `compat_flags`, `ro_compat_flags`, `format_minor` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_derived_ledger_publish_meta(
-    compat_flags: *mut u64,
-    ro_compat_flags: *mut u64,
-    format_minor: *mut u16,
+pub(crate) fn sift_rs_derived_ledger_publish_meta(
+    compat_flags: &mut u64,
+    ro_compat_flags: &mut u64,
+    format_minor: &mut u16,
     directory: bool,
     v3: bool,
     v4: bool,
@@ -83,14 +76,11 @@ pub(crate) unsafe fn sift_rs_derived_ledger_publish_meta(
     f25_write_allowed: bool,
     f24_write_allowed: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: output pointers are valid and writable.
-    let (cf, rcf, fm) = unsafe {
-        (
-            &mut *compat_flags,
-            &mut *ro_compat_flags,
-            &mut *format_minor,
-        )
-    };
+    let (cf, rcf, fm) = (
+        &mut *compat_flags,
+        &mut *ro_compat_flags,
+        &mut *format_minor,
+    );
     let res = compute_ledger_publish_meta(
         *cf,
         *rcf,

@@ -49,7 +49,7 @@ pub(crate) struct F2aCompactRsrcHolderC {
 #[inline]
 pub(crate) unsafe fn sift_f2a_bld_source_active_part_id(
     b: *const c_void,
-    has_write_owners_out: *mut bool,
+    has_write_owners_out: &mut bool,
 ) -> u64 {
     unsafe {
         let src = (*b.cast::<super::RustScopeBuild>()).spec.source;
@@ -65,7 +65,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
     scratch_out: *mut SiftScopeWriteC,
     bs_buf: *mut c_void,
     _bs_buf_len: usize,
-    use_scratch_out: *mut bool,
+    use_scratch_out: &mut bool,
     out_write_ptr: *mut *mut SiftScopeWriteC,
 ) {
     unsafe {
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_f2a_rdep_add(
     handle: *mut c_void,
     member: i64,
     part_idx: u32,
-    overflow_out: *mut bool,
+    overflow_out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -502,7 +502,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     pool_inline: u64,
     stats: *mut c_void,
     scratch_pool: *mut SiftScopePoolC,
-    rebuilt_out: *mut SiftScopeSectionC,
+    rebuilt_out: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
@@ -841,12 +841,9 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                         unsafe { sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig) };
                     return st_a;
                 }
-                // SAFETY: skips granule list directly in Rust.
-                if !unsafe {
-                    crate::f2::cube::mpost::serialize::sift_f2a_mpost_skip_gran_list(
-                        &mut cur, wr.use_v2,
-                    )
-                } {
+                if !crate::f2::cube::mpost::serialize::sift_f2a_mpost_skip_gran_list(
+                    &mut cur, wr.use_v2,
+                ) {
                     break;
                 }
             }

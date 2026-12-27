@@ -6,6 +6,7 @@ use core::ffi::{c_int, c_void};
 use sift_abi::agg::{
     SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SVEC_I64, SVEC_STRVIEW,
 };
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use crate::engine::preagg_orch::{AggAccC, SiftSrcRollupC, extreme_acc};
 use crate::engine::unnest::sift_rs_eng_unnest_apply_need;
@@ -90,34 +91,50 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
     flag_data: *const *mut i64,
     flag_valid: *const *mut u64,
 ) {
-    let words = (n + 63) / 64;
-    for (k, &need) in unsafe { sift_pg_base::guard::opt_slice(needs, ntests.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        let nullable = unsafe { *nullables.add(k) };
-        let yes = unsafe { *yes_arr.add(k) };
-        let known = unsafe { *known_arr.add(k) };
+    let words = n.div_ceil(64);
+    let count = ntests.max(0) as usize;
+    // SAFETY: test metadata has one entry per test.
+    let (needs, nullables, yes_arr, known_arr, flag_needed) = unsafe {
+        (
+            opt_slice(needs, count),
+            opt_slice(nullables, count),
+            opt_slice(yes_arr, count),
+            opt_slice(known_arr, count),
+            opt_slice(flag_needed, count),
+        )
+    };
+    for (k, &need) in needs.iter().enumerate() {
+        let nullable = nullables[k];
+        let yes = yes_arr[k];
+        let known = known_arr[k];
         unsafe { sift_rs_eng_unnest_apply_need(need, nullable, words, held, yes, known, mask) };
-        if !unsafe { *flag_needed.add(k) } {
+        if !flag_needed[k] {
             continue;
         }
         let fd = unsafe { *flag_data.add(k) };
         let fv = unsafe { *flag_valid.add(k) };
-        for r in 0..(n as usize) {
-            let bit = (unsafe { *yes.add(r >> 6) } >> (r & 63)) & 1;
-            unsafe { *fd.add(r) = bit as i64 };
+        // SAFETY: materialized flags have n data slots and one validity word per 64 rows.
+        let (data, valid, yes, held) = unsafe {
+            (
+                opt_slice_mut(fd, n as usize),
+                opt_slice_mut(fv, words as usize),
+                opt_slice(yes, words as usize),
+                opt_slice(held, words as usize),
+            )
+        };
+        for (chunk, &bits) in data.chunks_mut(64).zip(yes) {
+            for (bit, value) in chunk.iter_mut().enumerate() {
+                *value = ((bits >> bit) & 1) as i64;
+            }
         }
-        for (w, &hv) in unsafe { sift_pg_base::guard::opt_slice(held, words as usize) }
-            .iter()
-            .enumerate()
-        {
-            let kv = if nullable {
-                unsafe { *known.add(w) }
-            } else {
-                u64::MAX
-            };
-            unsafe { *fv.add(w) = hv & kv };
+        if nullable {
+            // SAFETY: nullable tests supply a known mask of the same length.
+            let known = unsafe { opt_slice(known, words as usize) };
+            for ((dst, &h), &k) in valid.iter_mut().zip(held).zip(known) {
+                *dst = h & k;
+            }
+        } else {
+            valid.copy_from_slice(held);
         }
     }
 }
@@ -284,17 +301,20 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_bq_split(
     poison: *const u64,
     heap_out: *mut u64,
 ) -> u32 {
-    let words = ((n + 63) / 64) as usize;
-    let mut active = 0u32;
-    for w in 0..words {
-        let m = unsafe { *mask.add(w) };
-        let h = m & unsafe { *poison.add(w) };
-        let keep = m & !h;
-        unsafe {
-            *heap_out.add(w) = h;
-            *mask.add(w) = keep;
-        }
-        active += keep.count_ones();
+    let words = n.div_ceil(64) as usize;
+    // SAFETY: all three bitmaps cover words distinct initialized slots.
+    let (mask, poison, heap) = unsafe {
+        (
+            opt_slice_mut(mask, words),
+            opt_slice(poison, words),
+            opt_slice_mut(heap_out, words),
+        )
+    };
+    let mut active = 0;
+    for ((m, &p), h) in mask.iter_mut().zip(poison).zip(heap) {
+        *h = *m & p;
+        *m &= !p;
+        active += m.count_ones();
     }
     active
 }
@@ -344,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
     for j in 0..(nc.max(0) as usize) {
         cols_tmp.push(unsafe { *in_cols.add(j) });
     }
-    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(arm_cols, arm_ncols.max(0) as usize) }
+    for (i, &c) in unsafe { opt_slice(arm_cols, arm_ncols.max(0) as usize) }
         .iter()
         .enumerate()
     {
@@ -474,10 +494,9 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_run_tuples(
     let nel_u = nel.max(0) as usize;
     let naggs_u = naggs.max(0) as usize;
     let zero_valid = || {
-        for &vp in unsafe { sift_pg_base::guard::opt_slice(ev_valid, nel_u) } {
-            for w in 0..vec_words {
-                unsafe { *vp.add(w) = 0 };
-            }
+        for &vp in unsafe { opt_slice(ev_valid, nel_u) } {
+            // SAFETY: each validity map has vec_words writable words.
+            unsafe { opt_slice_mut(vp, vec_words) }.fill(0);
         }
     };
     zero_valid();

@@ -12,7 +12,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches(
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
-    n: *mut c_int,
+    n: &mut c_int,
     stamp: *mut SiftXWaitC,
     out: *mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
@@ -620,14 +620,13 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
     dirver: u32,
     keys: *const SiftCWbufKeysC,
     mcxt: *mut HostMemCtx,
-    n: *mut c_int,
+    n: &mut c_int,
     tok: *mut SiftCWbufTokenC,
     stamp: *mut u32,
-    partial: *mut bool,
+    partial: &mut bool,
     out: *mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `partial` and `entry` are valid.
-    unsafe { *partial = false };
+    *partial = false;
     // SAFETY: `entry` is valid and properly aligned per caller contract.
     let eref = unsafe { &*entry };
     let mut loc = CRelFileLocator::default();
@@ -689,8 +688,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
         return Ok(());
     }
 
-    // SAFETY: partial key-pruned read.
-    unsafe { *partial = true };
+    *partial = true;
     let mut kr = KeyRead::default();
     // SAFETY: reads only matching pages into `mcxt`.
     let b = unsafe {

@@ -406,7 +406,7 @@ unsafe fn f2as_pred_val_datum(
     d: &CColDef,
     typ: u32,
     v: *const CColValue,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
     let isnull: bool = unsafe { rd_off(v.cast(), 24) };
@@ -423,17 +423,17 @@ unsafe fn f2as_pred_val_datum(
             INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => iv as u64,
             _ => return false,
         };
-        unsafe { *out = val };
+        *out = val;
         return true;
     }
     if d.store == SIFT_COLS_F4 && typ == FLOAT4OID {
         let fv: f64 = unsafe { rd_off(v.cast(), 0) };
-        unsafe { *out = u64::from((fv as f32).to_bits()) };
+        *out = u64::from((fv as f32).to_bits());
         return true;
     }
     if d.store == SIFT_COLS_F8 && typ == FLOAT8OID {
         let fv: f64 = unsafe { rd_off(v.cast(), 0) };
-        unsafe { *out = fv.to_bits() };
+        *out = fv.to_bits();
         return true;
     }
     if d.store == SIFT_COLS_STR && (typ == TEXTOID || typ == VARCHAROID) {
@@ -443,7 +443,7 @@ unsafe fn f2as_pred_val_datum(
         if unsafe { sift_f2as_text_datum(&mut r, err) } != SiftStatus::Ok {
             return false;
         }
-        unsafe { *out = r.u64s[0] };
+        *out = r.u64s[0];
         return true;
     }
     false

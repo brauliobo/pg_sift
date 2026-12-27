@@ -135,17 +135,15 @@ unsafe fn input_add(
         multi_part_ids: inp.multi_part_ids,
         pad: [0; 7],
     };
-    let _ = unsafe {
-        sift_rs_f2b_input_slice_accum(
-            &mut acc,
-            d.part_gen,
-            d.nrows,
-            d.nbytes,
-            part.d.ngranules,
-            part_id,
-            SIFT_PAGE_PAYLOAD as u64,
-        )
-    };
+    let _ = sift_rs_f2b_input_slice_accum(
+        &mut acc,
+        d.part_gen,
+        d.nrows,
+        d.nbytes,
+        part.d.ngranules,
+        part_id,
+        SIFT_PAGE_PAYLOAD as u64,
+    );
     inp.nparts += 1;
     inp.rows = acc.rows;
     inp.pages = acc.pages;
@@ -497,7 +495,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
 pub(crate) unsafe fn sift_f2b_hook_cursor_find_run(
     s_ptr: *mut CScopeCursor,
     g: u32,
-    idx_out: *mut u32,
+    idx_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let s = unsafe { &mut *s_ptr };
@@ -516,7 +514,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_find_run(
             hi = mid;
         }
     }
-    unsafe { *idx_out = lo };
+    *idx_out = lo;
     SiftStatus::Ok
 }
 

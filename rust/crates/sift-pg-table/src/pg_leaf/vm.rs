@@ -310,11 +310,11 @@ pub unsafe fn vml_meta_counts_try(
 
 /* ---- VM Recycle SHM helpers ---- */
 
-pub unsafe fn vmr_rel_loc_temp(rel: *mut c_void, loc: *mut RelFileLocator) -> bool {
+pub unsafe fn vmr_rel_loc_temp(rel: *mut c_void, loc: &mut RelFileLocator) -> bool {
     let mut cloc = CRelFileLocator::default();
     let mut flags = 0u8;
     unsafe { sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), ptr::null_mut(), &mut flags) };
-    unsafe { *loc = to_shm_loc(cloc) };
+    *loc = to_shm_loc(cloc);
     (flags & (1 << 0)) != 0
 }
 
@@ -511,7 +511,7 @@ pub unsafe fn vmr_delete_db(mut db: u32) {
 
 pub unsafe fn vmc_can_clear_try(
     rel: *mut c_void,
-    out_st: *mut c_int,
+    out_st: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let flags = crate::pg_leaf::rel_flags(rel);
     let res = if (flags & (1 << 0)) != 0 {
@@ -526,18 +526,18 @@ pub unsafe fn vmc_can_clear_try(
             0
         }
     };
-    unsafe { *out_st = res };
+    *out_st = res;
     Ok(())
 }
 
 pub unsafe fn vmc_lock_stripe_try(
     rel: *mut c_void,
     stripe: u32,
-    out_loc: *mut RelFileLocator,
+    out_loc: &mut RelFileLocator,
     out_new: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let cloc = crate::pg_leaf::file_locator(rel);
-    unsafe { *out_loc = to_shm_loc(cloc) };
+    *out_loc = to_shm_loc(cloc);
     host_try(|eb| unsafe {
         sift_f2_pg_vm_op_try(
             rel,
@@ -561,19 +561,19 @@ pub unsafe fn vmc_lock_stripe_try(
 pub unsafe fn vmc_clear_one_try(
     rel: *mut c_void,
     vb: u32,
-    out_xid: *mut u64,
-    out_loc: *mut RelFileLocator,
+    out_xid: &mut u64,
+    out_loc: &mut RelFileLocator,
     step: c_int,
 ) -> Result<(), sift_host::SiftError> {
     if step == 0 {
         let cloc = crate::pg_leaf::file_locator(rel);
-        unsafe { *out_loc = to_shm_loc(cloc) };
+        *out_loc = to_shm_loc(cloc);
         let mut lio = CSiftF2PgIo {
             a: 1,
             ..Default::default()
         };
         lock_op(8, &mut lio)?;
-        unsafe { *out_xid = lio.u0 };
+        *out_xid = lio.u0;
     } else {
         host_try(|eb| unsafe {
             sift_f2_pg_vm_op_try(

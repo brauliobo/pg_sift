@@ -178,10 +178,10 @@ pub unsafe extern "C" fn sift_derived_list_add(
 }
 
 #[inline]
-unsafe fn set_rows_preagg_decl(rows: *mut SiftRows, decl: *const c_void) {
+unsafe fn set_rows_preagg_decl(rows: &mut SiftRows, decl: *const c_void) {
     // SAFETY: `preagg_decl` field in `SiftRows` (`src/col/f2/part/rows.h`).
     // Verified via `SiftRows` mirror in `preagg_plan.rs`.
-    unsafe { (*rows).preagg_decl = decl.cast() };
+    rows.preagg_decl = decl.cast();
 }
 
 unsafe fn close_build(b: *mut SiftDerivedListBuild, lock: c_int) {

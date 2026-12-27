@@ -10,10 +10,9 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
     mut nn: c_int,
     ref_: *mut CChunkRef,
     opt: *const CChunkOpts,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ok_out` is writable and `col` is valid.
-    unsafe { *ok_out = false };
+    *ok_out = false;
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let cr = unsafe { &*col };
     // SAFETY: `col.promo` is at offset 112 in `CColIn` (`_tail` bytes 7..15).

@@ -707,7 +707,7 @@ pub(crate) unsafe fn sift_rs_f1_src_vet(
     ords: *const u32,
     b_mask: *const u64,
     s_mask: *mut u64,
-    out_any: *mut bool,
+    out_any: &mut bool,
 ) -> Result<(), SiftError> {
     let nu = n.max(0) as usize;
     let words = (nu + 63) / 64;
@@ -743,7 +743,7 @@ pub(crate) unsafe fn sift_rs_f1_src_vet(
     for w in 0..words {
         left |= unsafe { *s_mask.add(w) };
     }
-    unsafe { *out_any = left != 0 };
+    *out_any = left != 0;
     Ok(())
 }
 

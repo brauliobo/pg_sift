@@ -249,6 +249,16 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
     unsafe { finish_out(out, err, _res) }
 }
 
+unsafe fn slab_arm_buffers<T>(cx: *mut HostMemCtx, n: usize) -> (*mut c_int, *mut T) {
+    // SAFETY: the arm owns both buffers in cx, and fills every index before use.
+    unsafe {
+        (
+            host_alloc_in(cx, n * size_of::<c_int>(), 4, false).cast(),
+            host_alloc_in(cx, n * size_of::<T>(), 8, true).cast(),
+        )
+    }
+}
+
 /// Direct export of `two_preagg_prepare_slab_fanout` (`two_preagg_l0.c`).
 ///
 /// # Safety
@@ -328,15 +338,13 @@ pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
         let am = unsafe { &mut *smap.add(i as usize) };
         if hdr.ncols > 0 {
             let nc = hdr.ncols as usize;
-            // SAFETY: allocates index buffer in `cx`.
-            am.col_idx =
-                unsafe { host_alloc_in(cx, nc * size_of::<c_int>(), 4, false) }.cast::<c_int>();
-            // SAFETY: allocates vector buffer in `cx`.
-            am.col = unsafe { host_alloc_in(cx, nc * size_of::<CSiftVec>(), 8, true) }
-                .cast::<CSiftVec>();
-            for j in 0..nc {
-                // SAFETY: `j < nc`.
-                let col = unsafe { *hdr.col.add(j) };
+            // SAFETY: cx owns this arm's index and value buffers.
+            (am.col_idx, am.col) = unsafe { slab_arm_buffers(cx, nc) };
+            // SAFETY: `hdr.col` covers the input range.
+            for (j, &col) in unsafe { sift_pg_base::guard::opt_slice(hdr.col, nc) }
+                .iter()
+                .enumerate()
+            {
                 let idx = if let Some(pos) = find_slab_pull_col(&col_keys, col.key()) {
                     pos
                 } else {
@@ -353,15 +361,13 @@ pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
         }
         if hdr.nmasks > 0 {
             let nm = hdr.nmasks as usize;
-            // SAFETY: allocates mask index buffer in `cx`.
-            am.mask_idx =
-                unsafe { host_alloc_in(cx, nm * size_of::<c_int>(), 4, false) }.cast::<c_int>();
-            // SAFETY: allocates mask buffer in `cx`.
-            am.masks = unsafe { host_alloc_in(cx, nm * size_of::<CSiftVexprMaskIn>(), 8, true) }
-                .cast::<CSiftVexprMaskIn>();
-            for k in 0..nm {
-                // SAFETY: `k < nm`.
-                let m = unsafe { *hdr.mask.add(k) };
+            // SAFETY: cx owns this arm's index and value buffers.
+            (am.mask_idx, am.masks) = unsafe { slab_arm_buffers(cx, nm) };
+            // SAFETY: `hdr.mask` covers the input range.
+            for (k, &m) in unsafe { sift_pg_base::guard::opt_slice(hdr.mask, nm) }
+                .iter()
+                .enumerate()
+            {
                 let idx = if let Some(pos) = find_slab_pull_mask(&mask_leaves, m.leaf) {
                     pos
                 } else {
@@ -412,10 +418,9 @@ unsafe fn widen_pull_array<T: Copy, K>(
     if old_n > 0 {
         // SAFETY: copies existing lead items.
         unsafe { ptr::copy_nonoverlapping(*old_ptr, dst, old_n) };
-        for i in 0..old_n {
-            // SAFETY: `i < old_n`.
-            keys.push(key_of(unsafe { &*dst.add(i) }));
-        }
+        // SAFETY: the copy initialized the first old_n entries.
+        let entries = unsafe { sift_pg_base::guard::opt_slice(dst, old_n) };
+        keys.extend(entries.iter().map(key_of));
     }
     *old_ptr = dst;
     true

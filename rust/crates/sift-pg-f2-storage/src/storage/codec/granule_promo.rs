@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_rs_prefix_get_head(
     b: *const u8,
     avail: usize,
     cx: *mut CSiftPromoPrefix,
-    consumed_out: *mut usize,
+    consumed_out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -417,10 +417,7 @@ pub(crate) unsafe fn sift_rs_prefix_get_head(
         pfx.prefix[..plen].copy_from_slice(&raw[8..8 + plen]);
         // SAFETY: `cx` checked non-null.
         unsafe { ptr::write(cx, pfx) };
-        if !consumed_out.is_null() {
-            // SAFETY: caller guarantees `consumed_out` is writable.
-            unsafe { *consumed_out = need };
-        }
+        *consumed_out = need;
         Ok(())
     })
 }

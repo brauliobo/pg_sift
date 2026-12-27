@@ -144,8 +144,8 @@ pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut
 /// `rb`, `n`, and `mem_bytes` must be valid.
 pub(crate) unsafe fn sift_compact_rows_stat(
     rb: *const CSiftRowBuf,
-    n: *mut c_int,
-    mem_bytes: *mut usize,
+    n: &mut c_int,
+    mem_bytes: &mut usize,
 ) {
     // SAFETY: `rb`, `n`, and `mem_bytes` are valid.
     unsafe {

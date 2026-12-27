@@ -455,10 +455,10 @@ pub(crate) unsafe fn sift_rs_lease_take_step(
     loc: *const RelFileLocator,
     n: u64,
     min: u64,
-    out_first: *mut u64,
-    out_got: *mut u64,
+    out_first: &mut u64,
+    out_got: &mut u64,
     out_slot: *mut *mut c_void,
-    out_seq: *mut u64,
+    out_seq: &mut u64,
 ) -> i32 {
     // SAFETY: tries fast CAS take, else locks slot and checks if grow is needed.
     unsafe {

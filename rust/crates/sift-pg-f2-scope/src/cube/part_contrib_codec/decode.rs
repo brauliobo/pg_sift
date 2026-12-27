@@ -183,7 +183,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
     excl: *mut *mut SiftKeyExclC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `pcontrib_fold_blob_inner`.
@@ -193,8 +193,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
         )
     } {
         Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
+            *ok_out = ok;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -286,8 +285,8 @@ pub unsafe fn sift_rs_f2a_pcontrib_key_range(
     sec: *const c_void,
     hdr: *const SiftScopePartContribHdrC,
     key_ord: u32,
-    lo_out: *mut u32,
-    hi_out: *mut u32,
+    lo_out: &mut u32,
+    hi_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: pointers are valid.

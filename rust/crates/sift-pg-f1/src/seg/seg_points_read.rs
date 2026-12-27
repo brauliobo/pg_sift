@@ -496,7 +496,7 @@ pub(crate) unsafe fn sift_rs_seg_points_read(
 /// `seg`, `out` must be valid.
 pub unsafe fn sift_rs_cseg_point_bytes(
     seg: *mut SiftColSegmentC,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
     let _ = unsafe { seg_points_read_impl(seg)? };
@@ -509,7 +509,7 @@ pub unsafe fn sift_rs_cseg_point_bytes(
 /// `seg`, `out` must be valid.
 pub unsafe fn sift_rs_cseg_gorder_bytes(
     seg: *mut SiftColSegmentC,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
     let _ = unsafe { seg_points_read_impl(seg)? };

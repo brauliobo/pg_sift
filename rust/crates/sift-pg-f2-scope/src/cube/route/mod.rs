@@ -79,7 +79,7 @@ pub unsafe fn sift_rs_f2a_homes_runs(
     s: *mut SiftHomeSetC,
     src: *const c_void,
     gidx: u32,
-    h: *const SiftScopeGranHeadC,
+    h: &SiftScopeGranHeadC,
     caller: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_f2a_homes_fit(
     s: *const SiftHomeSetC,
     pm: *mut SiftScopePairMapC,
     ord: u32,
-    fit_out: *mut u32,
+    fit_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `s` is valid.
@@ -191,16 +191,11 @@ pub unsafe fn sift_rs_f2a_homes_fit(
             fit |= SIFT_HOMES_LACK;
         }
     }
-    // SAFETY: `fit_out` is valid.
-    unsafe { *fit_out = fit };
+    *fit_out = fit;
     SiftStatus::Ok
 }
 
-/// # Safety
-/// `h` must be valid.
-pub(crate) unsafe fn sift_ent_route_base_len(h: *const SiftEntRouteHeaderC) -> u64 {
-    // SAFETY: `h` is valid.
-    let hr = unsafe { &*h };
+pub(crate) fn sift_ent_route_base_len(hr: &SiftEntRouteHeaderC) -> u64 {
     size_of::<SiftEntRouteHeaderC>() as u64
         + 8 * (u64::from(hr.nhome_keys) + u64::from(hr.nfences) + u64::from(hr.nentities))
         + align8_u64(4 * u64::from(hr.nentities))
@@ -240,8 +235,7 @@ pub(crate) unsafe fn ent_route_view_open_inner(
     {
         return Ok(false);
     }
-    // SAFETY: `v.h` is initialized.
-    let len = unsafe { sift_ent_route_base_len(&v.h) };
+    let len = sift_ent_route_base_len(&v.h);
     if (v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0 {
         let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
         if len + ph_sz > slen {

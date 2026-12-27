@@ -44,21 +44,19 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
     key_ord: u32,
     dt: *const SiftScopeDayTableC,
     out_buf: *mut c_void,
-    entry: *mut SiftScopeDayBlockEntryC,
-    ok_out: *mut bool,
+    entry: &mut SiftScopeDayBlockEntryC,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
     if force_dense || dt.is_null() {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     // SAFETY: `dt` is valid.
     let dtr = unsafe { &*dt };
     if dtr.n == 0 {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     // SAFETY: `dtr.n > 0`.
@@ -69,8 +67,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
     let last_mid = scope_month_of(sift_scope_day_start(last_day));
     let span = i64::from(last_mid) - i64::from(first_mid);
     if span < 0 || span > i64::from(u32::MAX) {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let mut nmonths = 0u32;
@@ -94,8 +91,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         }
     }
     if nmonths <= 1 {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let vf = sparse_analyze_inner(dtr, 0, dtr.n);
@@ -133,8 +129,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             crate::try_status!(sparse_write_day_vec(&mut raw, dtr, kk, vf, err));
         }
         if raw.len() > SIFT_DAYBLOCK_KEY_PACK_MAX_RAW {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = false };
+            *ok_out = false;
             return SiftStatus::Ok;
         }
         prev_mid = mid;
@@ -149,23 +144,19 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         Some(p) => (p.as_slice(), true),
         None => (raw.as_slice(), false),
     };
-    // SAFETY: `entry` is valid.
-    unsafe {
-        *entry = SiftScopeDayBlockEntryC {
-            key_ord,
-            month_id: first_mid,
-            day_mask: span as u32,
-            len: stored_bytes.len() as u32,
-            off: 0,
-            raw_len: raw.len() as u32,
-            flags: SIFT_DAYBLOCK_KEY_PACK | if is_lz4 { SIFT_DAYBLOCK_LZ4 } else { 0 },
-            pad: [0; 3],
-        };
-    }
+    *entry = SiftScopeDayBlockEntryC {
+        key_ord,
+        month_id: first_mid,
+        day_mask: span as u32,
+        len: stored_bytes.len() as u32,
+        off: 0,
+        raw_len: raw.len() as u32,
+        flags: SIFT_DAYBLOCK_KEY_PACK | if is_lz4 { SIFT_DAYBLOCK_LZ4 } else { 0 },
+        pad: [0; 3],
+    };
     // SAFETY: appends stored bytes to `out_buf`.
     crate::try_status!(unsafe { si_append(out_buf, stored_bytes, err) });
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     SiftStatus::Ok
 }
 
@@ -295,7 +286,7 @@ pub(crate) unsafe fn sparse_key_walk_inner(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
     bytes: *const c_char,
-    entry: *const SiftScopeDayBlockEntryC,
+    entry: &SiftScopeDayBlockEntryC,
     lo_day: i32,
     hi_day: i32,
     out: *mut SiftScopeCubeAccC,
@@ -339,13 +330,12 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
     bytes: *const c_char,
     len: u32,
     raw_out: *mut *mut c_char,
-    raw_len: *mut u32,
-    owned: *mut bool,
+    raw_len: &mut u32,
+    owned: &mut bool,
     is_sparse: *mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `owned` is valid.
-    unsafe { *owned = false };
+    *owned = false;
     if !is_sparse.is_null() {
         // SAFETY: `is_sparse` is valid.
         unsafe { *is_sparse = false };

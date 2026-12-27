@@ -428,12 +428,11 @@ pub unsafe fn cdc_chain_page(c: *const CSiftColDeltaChain, i: c_int) -> *const c
 pub unsafe fn sift_col_delta_fold_apply(
     rb_p: *mut CRowBuf,
     leaf: c_int,
-    p_p: *const CSiftColDeltaPatch,
+    p: &CSiftColDeltaPatch,
     old_ref: *mut *const c_char,
-    old_ref_len: *mut u32,
+    old_ref_len: &mut u32,
 ) -> bool {
     let rb = unsafe { &mut *rb_p };
-    let p = unsafe { &*p_p };
     let l = leaf as usize;
     let r = usize::from(p.row_ordinal);
     let mut replaced_wide = false;
@@ -660,7 +659,7 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
     ent: *mut *mut CSiftColDeltaDirEntry,
     db: *mut *mut u32,
     nd: *mut c_int,
-    ho: *mut bool,
+    ho: &mut bool,
 ) -> *const c_char {
     let e = e_raw.cast::<CSiftPartitionEntry>();
     unsafe {

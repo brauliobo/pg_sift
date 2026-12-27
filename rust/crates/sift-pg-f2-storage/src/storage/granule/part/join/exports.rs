@@ -16,8 +16,8 @@ pub unsafe fn sift_r3_part_write_joined(
     freeze: bool,
     preagg_decl: *const c_void,
     kll: *mut c_void,
-    granules_out: *mut u64,
-    writer_bytes_out: *mut u64,
+    granules_out: &mut u64,
+    writer_bytes_out: &mut u64,
     out: *mut CPartDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -99,9 +99,11 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut pmin = 0u64;
         let mut pmax = 0u64;
 
-        for i in 0..n as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let p = unsafe { *src.add(i) };
+        // SAFETY: `src` covers the input range.
+        for (i, &p) in unsafe { sift_pg_base::guard::opt_slice(src, n as usize) }
+            .iter()
+            .enumerate()
+        {
             let pg = part_ngranules(p);
             let ptix = join_section(
                 rel,

@@ -855,7 +855,7 @@ pub(crate) unsafe fn sift_rs_colk_merge(
     win: *const SiftColWindowC,
     sorted: *mut c_void,
     inputs: *mut SiftMemTrackerC,
-    out: *mut c_int,
+    out: &mut c_int,
 ) -> Result<(), SiftError> {
     let units = unsafe {
         colk_merge_rs(
@@ -863,7 +863,7 @@ pub(crate) unsafe fn sift_rs_colk_merge(
             None, cutarg, slice, nslices, unit_base, stream, win, sorted, inputs,
         )?
     };
-    unsafe { *out = units };
+    *out = units;
     Ok(())
 }
 

@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
     b: *mut c_void,
     k: *mut KeyAccC,
     n: *mut NodeRecC,
-    blk: *mut StringInfoDataC,
+    blk: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads `SiftScopeBuild` L1 fields.

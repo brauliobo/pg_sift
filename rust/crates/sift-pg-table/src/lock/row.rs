@@ -345,7 +345,7 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
     cid: u32,
     tmfd: *mut c_void,
     initial: *const c_void,
-    waited: *mut bool,
+    waited: &mut bool,
     locked: *mut c_void,
 ) -> c_int {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.

@@ -557,7 +557,7 @@ pub unsafe fn sift_plan_cache_directory(rel: *mut c_void) -> CSiftManifestRead {
     }
 }
 
-pub unsafe fn sift_plan_cache_l0_count(rel: *mut c_void, npartitions: *mut u32) -> u64 {
+pub unsafe fn sift_plan_cache_l0_count(rel: *mut c_void, npartitions: &mut u32) -> u64 {
     let mut meta = unsafe { sift_f2_manifest_meta(rel) };
     if meta.l0_count_plus_one == 0 {
         let mr = unsafe { sift_plan_cache_directory(rel) };
@@ -572,7 +572,7 @@ pub unsafe fn sift_plan_cache_l0_count(rel: *mut c_void, npartitions: *mut u32) 
         meta.l0_count_plus_one = cnt;
         meta.npartitions = n as u32;
     }
-    unsafe { *npartitions = meta.npartitions };
+    *npartitions = meta.npartitions;
     meta.l0_count_plus_one - 1
 }
 
@@ -630,7 +630,7 @@ pub unsafe extern "C" fn sift_plan_cache_peek_route(
 pub unsafe fn sift_plan_cache_nparts(
     rel: *mut c_void,
     version: u64,
-    out: *mut CPlanPartStats,
+    out: &mut CPlanPartStats,
 ) -> bool {
     let mut env: F2CacheEnv = unsafe { zeroed() };
     unsafe { sift_f2s3_cache_env(rel, &mut env) };
@@ -669,14 +669,12 @@ pub unsafe fn sift_plan_cache_nparts(
         uncompacted: 0,
         tails: 0,
     };
-    unsafe {
-        sift_f2rs_aggregate_plan_part_stats(inp.as_ptr(), sr.npartitions, &mut res);
-        *out = CPlanPartStats {
-            nparts: res.nparts,
-            uncompacted: res.uncompacted,
-            tails: res.tails,
-        };
-    }
+    sift_f2rs_aggregate_plan_part_stats(&inp, &mut res);
+    *out = CPlanPartStats {
+        nparts: res.nparts,
+        uncompacted: res.uncompacted,
+        tails: res.tails,
+    };
     true
 }
 

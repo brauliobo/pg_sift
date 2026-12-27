@@ -213,8 +213,7 @@ pub(super) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
             hyb_fill_drop_rec(f);
         }
         let out_b = out.cast::<u8>();
-        for i in 0..nsteps as usize {
-            let st = &*steps.add(i);
+        for st in sift_pg_base::guard::opt_slice(steps, nsteps as usize) {
             if st.copy_len > 0 {
                 if fr.rec.is_null() || fr.loaded_g != st.gran_idx {
                     let og = &*fr.grans.add(st.gran_idx as usize);
@@ -269,7 +268,7 @@ pub(super) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
 /// `hx`, `gd`, and `res` must be valid.
 pub unsafe fn sift_hybrid_pass_freeze_gd(
     hx: *const CSiftHybridCtx,
-    gd: *mut CGranuleDesc,
+    gd: &mut CGranuleDesc,
     res: *mut CSiftCompactResult,
 ) {
     // SAFETY: freezes single-xact granule descriptors past horizon.
@@ -453,8 +452,7 @@ pub(super) unsafe fn add_kll_section(
         for slot in 0..(*kll).n.max(0) as usize {
             *want.add(usize::from(*(*kll).col.add(slot))) = true;
         }
-        for g in 0..ng as usize {
-            let og = &*grans.add(g);
+        for og in sift_pg_base::guard::opt_slice(grans, ng as usize) {
             let part = if og.is_pass {
                 (*h.in_parts.add(usize::from(og.src_part)))
                     .part

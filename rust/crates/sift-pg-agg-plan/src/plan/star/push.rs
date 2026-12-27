@@ -308,8 +308,8 @@ where
 pub unsafe fn sift_star_dim_range(
     dim_ptr: *const CSiftStarDim,
     r: u32,
-    lo_out: *mut i64,
-    hi_out: *mut i64,
+    lo_out: &mut i64,
+    hi_out: &mut i64,
 ) -> bool {
     // SAFETY: `dim_ptr` is valid and `r < dim.nrng`.
     let dim = unsafe { &*dim_ptr };
@@ -321,11 +321,8 @@ pub unsafe fn sift_star_dim_range(
     else {
         return false;
     };
-    // SAFETY: `lo_out` and `hi_out` are writable.
-    unsafe {
-        *lo_out = clo;
-        *hi_out = chi;
-    }
+    *lo_out = clo;
+    *hi_out = chi;
     true
 }
 

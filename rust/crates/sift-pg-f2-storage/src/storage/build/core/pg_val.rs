@@ -131,16 +131,16 @@ pub unsafe fn sift_r3_val_file_close(fd: c_int) {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_val_fill_vm_window_try(
     heap: *mut c_void,
-    vm_buf: *mut c_int,
+    vm_buf: &mut c_int,
     nblocks: u32,
     start: u32,
     count: u32,
     words: *mut u64,
-    selected_add: *mut u32,
+    selected_add: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
-        let mut vm = unsafe { *vm_buf };
+        let mut vm = *vm_buf;
         let mut sel: u32 = 0;
         for i in 0..count {
             let base = (u64::from(start) + u64::from(i)) * u64::from(VALIDATE_BLOCKS_PER_WORD);
@@ -162,10 +162,8 @@ pub unsafe fn sift_r3_val_fill_vm_window_try(
             unsafe { *words.add(i as usize) = word };
             sel += word.count_ones();
         }
-        unsafe {
-            *vm_buf = vm;
-            *selected_add = sel;
-        }
+        *vm_buf = vm;
+        *selected_add = sel;
         Ok(())
     })();
     unsafe { unit_to_status(res, err) }
@@ -213,11 +211,11 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
     hi_blk: u32,
     mode: c_int,
     arg: *mut c_void,
-    scanned: *mut u64,
-    cont_out: *mut bool,
+    scanned: &mut u64,
+    cont_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *cont_out = true };
+    *cont_out = true;
     let res = (|| -> Result<(), SiftError> {
         let mut br = SiftF2BlReq::default()
             .with_i32s([2, 1])
@@ -245,7 +243,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
                     &ieb,
                 ));
             }
-            unsafe { *scanned += 1 };
+            *scanned += 1;
             if nr.i32s[3] == 0 {
                 continue;
             }
@@ -271,7 +269,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
                     .with_i64s([root_tid as i64]);
                 unsafe { bl_op_res(3, &mut sr)? };
                 if sr.i32s[2] == 0 {
-                    unsafe { *cont_out = false };
+                    *cont_out = false;
                     break;
                 }
             } else {
@@ -318,7 +316,7 @@ pub unsafe fn sift_r3_val_est_snap_space(snap: *mut c_void) -> usize {
 pub unsafe fn sift_r3_val_workers_try(
     heap: *mut c_void,
     selected: u32,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -335,7 +333,7 @@ pub unsafe fn sift_r3_val_workers_try(
         } else {
             0
         };
-        unsafe { *out = res };
+        *out = res;
     }
     st
 }
@@ -353,7 +351,7 @@ pub unsafe fn sift_r3_val_setup_par_try(
     shared_sz: usize,
     parts_sz: usize,
     snap: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, ldr.cast(), snap);
@@ -363,7 +361,7 @@ pub unsafe fn sift_r3_val_setup_par_try(
     r.u64s[1] = parts_sz as u64;
     let st = unsafe { bl_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *ok_out = r.i32s[3] != 0 };
+        *ok_out = r.i32s[3] != 0;
     }
     st
 }
@@ -387,7 +385,7 @@ pub unsafe fn sift_r3_val_mq_create_receivers_try(
 
 pub unsafe fn sift_r3_val_launch_workers_try(
     ldr: *mut CParLeader,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -395,7 +393,7 @@ pub unsafe fn sift_r3_val_launch_workers_try(
         .with_ptrs([ldr.cast()]);
     let st = unsafe { bl_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.i32s[2] };
+        *out = r.i32s[2];
     }
     st
 }

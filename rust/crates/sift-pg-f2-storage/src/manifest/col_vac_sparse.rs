@@ -163,9 +163,9 @@ unsafe fn sift_r3_vac_dv_mask_has(masks: *const c_void, granule_id: u32, row: u1
     !m.bits.is_null() && (unsafe { *m.bits.add((row >> 6) as usize) } & (1u64 << (row & 63))) != 0
 }
 
-unsafe fn sift_r3_vac_part_desc_info(d: *const c_void, pg: *mut u64, dv: *mut u32, nr: *mut u64) {
+unsafe fn sift_r3_vac_part_desc_info(d: *const c_void, pg: &mut u64, dv: &mut u32, nr: &mut u64) {
     let desc = unsafe { &*d.cast::<crate::f2::storage::abi::base::CPartDesc>() };
-    unsafe { (*pg, *dv, *nr) = (desc.part_gen, desc.dv_blk, desc.nrows) };
+    (*pg, *dv, *nr) = (desc.part_gen, desc.dv_blk, desc.nrows);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -265,8 +265,8 @@ pub(crate) unsafe fn sift_vac_sparse_range(
     ntids: c_int,
     lo: u64,
     hi: u64,
-    from: *mut c_int,
-    to: *mut c_int,
+    from: &mut c_int,
+    to: &mut c_int,
 ) {
     let s = if ntids <= 0 || tids.is_null() {
         &[]
@@ -276,11 +276,8 @@ pub(crate) unsafe fn sift_vac_sparse_range(
     };
     let a = s.partition_point(|&v| v < lo);
     let b = a + s[a..].partition_point(|&v| v <= hi);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        *from = a as c_int;
-        *to = b as c_int;
-    }
+    *from = a as c_int;
+    *to = b as c_int;
 }
 
 /// Direct C-ABI export replacing `sift_vac_sparse_granule_hits`.

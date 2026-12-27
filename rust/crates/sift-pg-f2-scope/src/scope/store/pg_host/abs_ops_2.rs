@@ -295,12 +295,12 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     m_idx: *const i32,
     nmeas: i32,
     shape: *const SiftScopeShapeC,
-    row_count_out: *mut u64,
+    row_count_out: &mut u64,
     leaves: *mut SiftScopeLeafAggC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
+    *ok_out = false;
     let mut pg: crate::shared::CPreaggGran = unsafe { core::mem::zeroed() };
     crate::try_status!(unsafe { sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut pg, err) });
     if pg.ncells == 1 {
@@ -443,10 +443,10 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
     v: *const CGranuleView,
     ph: i32,
     n: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = true };
+    *ok_out = true;
     let flags = unsafe {
         let chunks = (*v).hdr.add(1).cast::<CChunkRef>();
         (*chunks.add((ph + 1) as usize)).flags
@@ -459,7 +459,7 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
     crate::try_status!(unsafe { sift_pg_w4_granule_tags(v, ph, tags.as_mut_ptr(), err) });
     for &t in &tags[..n as usize] {
         if unsafe { super::pg_reads::sift_f2s_pg_f2_path_tag_exact(u64::from(t)) == 0 } {
-            unsafe { *ok_out = false };
+            *ok_out = false;
             break;
         }
     }

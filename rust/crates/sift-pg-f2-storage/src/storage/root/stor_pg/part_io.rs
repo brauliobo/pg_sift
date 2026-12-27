@@ -422,12 +422,12 @@ pub unsafe fn sift_r3_pf_admission_accept_try(
 
 pub unsafe fn sift_r3_pf_manifest_new_gen_try(
     rel: *mut c_void,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(new_gen_inner(rel, 1), err) };
     if let Some(g) = v {
-        unsafe { *out = g };
+        *out = g;
     }
     st
 }
@@ -441,7 +441,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
     ext: *mut CExtent,
     next_out: *mut c_int,
     taken_out: *mut c_int,
-    pre_ext_out: *mut bool,
+    pre_ext_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
@@ -465,8 +465,8 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
             unsafe { st_op_res(4, &mut er)? };
             elig = er.i32s[1] != 0;
         }
-        unsafe { *pre_ext_out = elig };
-        while remaining > 0 && unsafe { *pre_ext_out } {
+        *pre_ext_out = elig;
+        while remaining > 0 && *pre_ext_out {
             let want = remaining.min(chunk) as u32;
             let mut tr = SiftF2StorReq::default()
                 .with_i32s([5])
@@ -474,7 +474,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
                 .with_u32s([want]);
             unsafe { st_op_res(4, &mut tr)? };
             let ok = tr.i32s[1] != 0;
-            unsafe { *pre_ext_out = ok };
+            *pre_ext_out = ok;
             if ok {
                 next += 1;
                 unsafe { *next_out = next };
@@ -635,7 +635,7 @@ pub unsafe fn sift_r3_pf_bulk_page_try(
     bw: *mut c_void,
     run: *mut c_void,
     blk: u32,
-    fresh_out: *mut bool,
+    fresh_out: &mut bool,
     page_out: *mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -761,8 +761,8 @@ pub unsafe fn sift_r3_pf_buffile_write_try(
     bf: *mut c_void,
     src: *const c_void,
     len: usize,
-    fileno: *mut c_int,
-    off: *mut i64,
+    fileno: &mut c_int,
+    off: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
@@ -771,10 +771,8 @@ pub unsafe fn sift_r3_pf_buffile_write_try(
         .with_u64s([len as u64]);
     let st = unsafe { st_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *fileno = r.i32s[1];
-            *off = r.i64s[0];
-        }
+        *fileno = r.i32s[1];
+        *off = r.i64s[0];
     }
     st
 }

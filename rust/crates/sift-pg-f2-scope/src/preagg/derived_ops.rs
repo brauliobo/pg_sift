@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_rs_derived_v3_branch_bsearch(
     n: c_int,
     src_gen: u64,
     granule: u32,
-    out_idx: *mut c_int,
+    out_idx: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
     // SAFETY: `entries` holds `nu` elements; `out_idx` is writable.
@@ -106,22 +106,17 @@ pub(crate) unsafe fn sift_rs_derived_v3_branch_bsearch(
 
 /// Compares `(src_gen, granule)` against a cached leaf fence (`fence_compare`).
 ///
-/// # Safety
-/// `out_cmp` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_derived_fence_compare(
+pub(crate) fn sift_rs_derived_fence_compare(
     first_gen: u64,
     first_gran: u32,
     last_gen: u64,
     last_end: u64,
     src_gen: u64,
     granule: u32,
-    out_cmp: *mut c_int,
+    out_cmp: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_cmp` is writable.
-    unsafe {
-        *out_cmp = fence_compare(first_gen, first_gran, last_gen, last_end, src_gen, granule);
-    }
+    *out_cmp = fence_compare(first_gen, first_gran, last_gen, last_end, src_gen, granule);
     Ok(())
 }
 
@@ -132,7 +127,7 @@ pub(crate) unsafe fn sift_rs_derived_fence_compare(
 pub(crate) unsafe fn sift_rs_derived_least_loaded(
     loads: *const u64,
     n: c_int,
-    out_idx: *mut c_int,
+    out_idx: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `loads` covers `n` elements; `out_idx` is writable.
     let (sl, o) = unsafe { (opt_slice(loads, n.max(0) as usize), &mut *out_idx) };
@@ -168,7 +163,7 @@ pub(crate) unsafe fn sift_rs_derived_plan_split_claims(
     cap: u64,
     split_remaining: u64,
     out_claims: *mut SiftSplitClaimC,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let np = participants.max(0) as usize;
     // SAFETY: `loads` and `out_claims` cover `np` writable entries; `out_n` writable.
@@ -205,7 +200,7 @@ pub(crate) unsafe fn sift_rs_derived_tail_take_extents(
     want: u64,
     out: *mut SiftExtentC,
     out_cap: c_int,
-    pnto: *mut c_int,
+    pnto: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: pointers are valid per caller contract.
     let (to_sl, at_ref, used_ref, out_sl, pnto_ref) = unsafe {
@@ -247,7 +242,7 @@ pub(crate) unsafe fn sift_rs_derived_part_hi_block(
     stream_hi: u32,
     extlist_pages: *const u32,
     nextlist_pages: c_int,
-    out_hi: *mut u32,
+    out_hi: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `extlist_pages` holds `nextlist_pages` entries; `out_hi` writable.
     let (pages, o) = unsafe {
@@ -275,7 +270,7 @@ pub(crate) unsafe fn sift_rs_derived_batch_meta_need(
     page_payload: u32,
     extent_size: u32,
     extlist_cap: u32,
-    out_meta: *mut u32,
+    out_meta: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let np = nparts.max(0) as usize;
     // SAFETY: input arrays cover `np` elements; `out_meta` writable.
@@ -302,18 +297,15 @@ pub(crate) unsafe fn sift_rs_derived_batch_meta_need(
 
 /// Computes the next shrunk cut block during idle-tail relocation (`idle_tail.c`).
 ///
-/// # Safety
-/// `out_cut`, `out_cont` must be valid.
-pub(crate) unsafe fn sift_rs_derived_next_tail_cut(
+pub(crate) fn sift_rs_derived_next_tail_cut(
     cut: u32,
     span_cut: u32,
     hw: u32,
     min_blocks: u32,
-    out_cut: *mut u32,
-    out_cont: *mut bool,
+    out_cut: &mut u32,
+    out_cont: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_cut` and `out_cont` are writable.
-    let (oc, ok) = unsafe { (&mut *out_cut, &mut *out_cont) };
+    let (oc, ok) = (&mut *out_cut, &mut *out_cont);
     match next_tail_shrink_cut(cut, span_cut, hw, min_blocks) {
         Some(next) => {
             *oc = next;
@@ -339,7 +331,7 @@ pub(crate) unsafe fn sift_rs_derived_unchanged_sources(
     cd_part_ids: *const u32,
     ncd_parts: c_int,
     out_gens: *mut u64,
-    out_n: *mut u32,
+    out_n: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: input/output arrays match provided lengths per caller contract.
     let (prev_c, fresh_c, cd_sl, out_sl, on) = unsafe {
@@ -381,7 +373,7 @@ pub(crate) unsafe fn sift_rs_derived_filter_retained(
     nretain: c_int,
     synthetic_base: u64,
     out_indices: *mut c_int,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let np = nprev.max(0) as usize;
     // SAFETY: input/output slices match caller-provided counts.

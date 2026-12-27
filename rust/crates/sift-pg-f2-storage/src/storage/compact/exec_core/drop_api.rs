@@ -65,7 +65,7 @@ use super::vac_pg_leaves::{
     sift_f2v_drop_store_has_reclaim,
 };
 
-unsafe fn exception_granules(rel: *mut c_void, part: *const CSiftPart, n: *mut c_int) -> *mut u32 {
+unsafe fn exception_granules(rel: *mut c_void, part: *const CSiftPart, n: &mut c_int) -> *mut u32 {
     // SAFETY: reads `SEC_VARIANT_EXC` and deduplicates granule indices.
     unsafe {
         let mut len = 0u64;
@@ -138,8 +138,7 @@ pub unsafe fn sift_drop_wide_extents(
             cap: nrelease,
         };
         if sift_f2v_drop_store_has_reclaim(store) {
-            for i in 0..ngens.max(0) as usize {
-                let g = *gens.add(i);
+            for &g in sift_pg_base::guard::opt_slice(gens, ngens.max(0) as usize) {
                 let mut d: *const CSiftPartDesc = ptr::null();
                 for j in 0..np.max(0) as usize {
                     let cand = parts.add(j);

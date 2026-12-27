@@ -143,9 +143,7 @@ pub(crate) unsafe fn sift_topk_read(
 
 /// # Safety
 /// `hdr` must be valid.
-pub(crate) unsafe fn sift_hdr_rings(hdr: *const SiftScopeMetaHeaderC) -> u32 {
-    // SAFETY: `hdr` is valid.
-    let hr = unsafe { &*hdr };
+pub(crate) unsafe fn sift_hdr_rings(hr: &SiftScopeMetaHeaderC) -> u32 {
     if (hr.flags & SIFT_SMETA_MULTI_TOPK) == 0 {
         return 1;
     }
@@ -201,7 +199,7 @@ pub unsafe fn sift_rs_f2a_rings_write(
     mut partial: u32,
     wide: bool,
     out: *mut c_void,
-    root: *mut SiftScopeL2RootC,
+    rr: &mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !(1..=SIFT_SCOPE_TOPK_RINGS_CAP as u32).contains(&nrings) {
@@ -220,8 +218,6 @@ pub unsafe fn sift_rs_f2a_rings_write(
     let mut wn0 = 0u32;
     // SAFETY: writes ring 0.
     crate::try_status!(unsafe { sift_rs_f2a_topk_write(rings, wide, out, &mut wn0, err) });
-    // SAFETY: `root` is valid.
-    let rr = unsafe { &mut *root };
     rr.topk_count = wn0 as u16;
     let mut x = SiftScopeL2ExtraTopKC::default();
     for r in 1..nrings {
@@ -605,13 +601,11 @@ pub(crate) unsafe fn sift_scope_ring_serves(
 /// # Safety
 /// `a` must be valid.
 pub unsafe fn sift_rs_f2a_mmap_add(
-    a: *mut SiftMonthMapAccC,
+    ar: &mut SiftMonthMapAccC,
     month_id: i32,
     ordinal: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
     let mut lo = 0u32;
     let last_hit = ar.last < ar.n && {
         // SAFETY: `ar.last < ar.n`.

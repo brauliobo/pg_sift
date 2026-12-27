@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_r3_host_cache_stress() -> bool {
 pub(crate) unsafe fn sift_r3_host_cache_create_slab(
     slot_size: usize,
     out_cx: *mut *mut c_void,
-    out_hdr: *mut usize,
+    out_hdr: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {

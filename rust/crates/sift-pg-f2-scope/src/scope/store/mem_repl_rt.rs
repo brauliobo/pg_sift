@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_mem_init(
 
 pub(crate) unsafe fn sift_f2b_hook_mem_leaf(d: *const CColDef) -> bool {
     let m = unsafe { col_meta(&*d, false, false) };
-    unsafe { sift_rs_f2b_cfg_is_mem_leaf(&m) }
+    sift_rs_f2b_cfg_is_mem_leaf(&m)
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_mem(sc: *const CScopeCfgFull) -> *mut CSiftF2Mem {
@@ -127,10 +127,10 @@ pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
     sc_ptr: *const CScopeCfgFull,
     rb_ptr: *const CRowBuf,
     r: i32,
-    nl: *mut bool,
-    iv: *mut i64,
+    nl: &mut bool,
+    iv: &mut i64,
     sp: *mut *const c_char,
-    sl: *mut u32,
+    sl: &mut u32,
     mem: *mut *mut CSiftF2Mem,
 ) {
     let sc = unsafe { &*sc_ptr };

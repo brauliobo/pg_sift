@@ -154,17 +154,15 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_refresh_balance(
     st_p: *mut c_void,
-    paid_out: *mut u64,
-    half_out: *mut f64,
+    paid_out: &mut u64,
+    half_out: &mut f64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let st = unsafe { &*st_p.cast::<ScopeStaleState>() };
         let (paid, half) = compute_refresh_balance(st)?;
-        unsafe {
-            *paid_out = paid;
-            *half_out = half;
-        }
+        *paid_out = paid;
+        *half_out = half;
         Ok(())
     })
 }

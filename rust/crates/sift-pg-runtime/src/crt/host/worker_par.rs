@@ -444,12 +444,12 @@ pub(crate) unsafe fn sift_r3_host_register_syscache_cb(cacheid: i32) {
     }
 }
 
-pub(crate) unsafe fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: *mut bool) -> bool {
+pub(crate) unsafe fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: &mut bool) -> bool {
     let mut valid = false;
     let plain = unsafe {
         super::leaf_q_rt::rel_is_plain_slow((&raw mut valid).cast(), i64::from(relid)) != 0
     };
-    unsafe { *out_valid = valid };
+    *out_valid = valid;
     plain
 }
 

@@ -138,8 +138,10 @@ pub(crate) fn extract_spec_info(spec: *mut c_void, out: *mut c_void) {
             o.fcols[i] = fill_spec_col(&sp.fcol[i], None, 0);
         }
         let na = (sp.naggs.max(0) as usize).min(SIFT_PREAGG_MAX_MEAS);
-        for i in 0..na {
-            let ag = &*sp.agg.add(i);
+        for (i, ag) in sift_pg_base::guard::opt_slice(sp.agg, na)
+            .iter()
+            .enumerate()
+        {
             o.aggs[i] = fill_spec_col(&ag.arg, None, ag.kind as u8);
         }
         if !sp.ext.is_null() {

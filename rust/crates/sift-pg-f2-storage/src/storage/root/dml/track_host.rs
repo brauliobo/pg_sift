@@ -495,8 +495,7 @@ pub(super) unsafe fn trk_trigger_rust(
                     crate::guard::host_try(|eb| {
                         sift_jrnl_index_oids(tg_rel, &mut oids, &mut noids, eb)
                     })?;
-                    for i in 0..noids {
-                        let cand = *oids.add(i);
+                    for &cand in sift_pg_base::guard::opt_slice(oids, noids) {
                         if cand == entry_index {
                             continue;
                         }

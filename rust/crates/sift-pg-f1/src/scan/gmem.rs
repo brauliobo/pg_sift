@@ -605,8 +605,7 @@ unsafe fn gkept_extend_in(
                 *nbdone.add(b) = true;
             }
         }
-        for i in 0..nv as usize {
-            let p = *pv.add(i);
+        for &p in sift_pg_base::guard::opt_slice(pv, nv as usize) {
             let d = (((p.key as u64).wrapping_sub((*g).kmin as u64)) >> (*g).shift) as usize;
             let dst = *pos.add(d) as usize;
             *pos.add(d) += 1;

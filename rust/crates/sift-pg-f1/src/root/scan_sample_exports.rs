@@ -27,10 +27,10 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 pub unsafe fn sift_rs_kc_cube_set_insert(
     set: *mut u64,
     slots: u32,
-    seen: *mut u32,
+    seen: &mut u32,
     k: u64,
 ) -> bool {
-    if set.is_null() || seen.is_null() || slots == 0 {
+    if set.is_null() || slots == 0 {
         return false;
     }
     // SAFETY: `set[..slots]` and `seen` are valid.
@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_rs_kc_rows_pair_count(
     limit: u32,
     tab: *mut u64,
     slots: u32,
-    cells_out: *mut u32,
+    cells_out: &mut u32,
 ) -> bool {
     if tab.is_null() || slots == 0 {
         return false;
@@ -63,10 +63,7 @@ pub(crate) unsafe fn sift_rs_kc_rows_pair_count(
     let Some(cells) = rows_pair_count_cells(sx, sy, limit, st) else {
         return false;
     };
-    if !cells_out.is_null() {
-        // SAFETY: `cells_out` verified non-null.
-        unsafe { *cells_out = cells };
-    }
+    *cells_out = cells;
     true
 }
 

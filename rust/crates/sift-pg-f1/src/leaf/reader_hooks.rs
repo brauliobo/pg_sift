@@ -119,7 +119,7 @@ pub(crate) unsafe fn ctest_make_try(
 pub(crate) unsafe fn cseg_meta(
     seg: *const c_void,
     schema_out: *mut *const SiftColSchema,
-    nsb_out: *mut u32,
+    nsb_out: &mut u32,
 ) {
     let s = unsafe { &*seg.cast::<crate::seg::SiftColSegmentC>() };
     unsafe {
@@ -328,9 +328,9 @@ pub(crate) unsafe fn list_append_ptr_try(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn index_meta_copy_try(
     index: *mut c_void,
-    heapoid: *mut u32,
-    natts: *mut c_int,
-    ncols: *mut c_int,
+    heapoid: &mut u32,
+    natts: &mut c_int,
+    ncols: &mut c_int,
     cols: *mut *const SiftColDef,
     tupdesc: *mut *const c_void,
     err: *mut SiftErrBuf,
@@ -364,7 +364,7 @@ pub(crate) unsafe fn inval_counter() -> u64 {
 pub(crate) unsafe fn col_index_meta_try(
     index: *mut c_void,
     memo: *mut SiftColLeafMemoC,
-    ncols_out: *mut c_int,
+    ncols_out: &mut c_int,
     cols_out: *mut *const SiftColDef,
     stats_out: *mut [u8; 80],
     err: *mut SiftErrBuf,

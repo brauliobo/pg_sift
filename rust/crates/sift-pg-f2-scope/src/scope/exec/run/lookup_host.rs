@@ -122,7 +122,7 @@ pub(crate) unsafe fn pg_lookup_begin_table(
     css: *mut c_void,
     sp_p: *const CScopeSpec,
     k: i32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ctx = unsafe { &mut *ptr.cast::<LookupPgCtx>() };
@@ -152,7 +152,7 @@ pub(crate) unsafe fn pg_lookup_begin_table(
     if ok {
         ctx.cur_lps = lps;
     }
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     SiftStatus::Ok
 }
 
@@ -167,9 +167,9 @@ pub(crate) unsafe fn pg_lookup_next_row(
     tk: *mut Datum,
     ov: *mut Datum,
     on: *mut bool,
-    used_bytes: *mut usize,
+    used_bytes: &mut usize,
     budget: usize,
-    status_out: *mut i32,
+    status_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ctx = unsafe { &*ptr };
@@ -210,7 +210,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
                     }
                 }
                 let (copied, ksz) = unsafe { datum_copy(d, false, -1, err)? };
-                if unsafe { *used_bytes } + ksz > budget {
+                if *used_bytes + ksz > budget {
                     return Ok(-1);
                 }
                 unsafe {
@@ -229,10 +229,10 @@ pub(crate) unsafe fn pg_lookup_next_row(
                 let (copied, osz) =
                     unsafe { datum_copy(od, ctx.out_byval[c], ctx.out_len[c], err)? };
                 if !ctx.out_byval[c] {
-                    if unsafe { *used_bytes } + osz > budget {
+                    if *used_bytes + osz > budget {
                         return Ok(-1);
                     }
-                    unsafe { *used_bytes += osz };
+                    *used_bytes += osz;
                 }
                 unsafe { *ov.add(c) = copied };
             }
@@ -242,7 +242,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
     unsafe { switch_cx(old) };
     match res {
         Ok(st_i) => {
-            unsafe { *status_out = st_i };
+            *status_out = st_i;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -255,7 +255,7 @@ pub(crate) unsafe fn pg_lookup_init_groups(
     sp_p: *const CScopeSpec,
     nv_out: *mut Datum,
     nn_out: *mut bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ctx = unsafe { &mut *ptr };
@@ -302,7 +302,7 @@ pub(crate) unsafe fn pg_lookup_init_groups(
     unsafe { switch_cx(old) };
     match res {
         Ok(ok) => {
-            unsafe { *ok_out = ok };
+            *ok_out = ok;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -316,8 +316,8 @@ pub(crate) unsafe fn pg_lookup_eval_map_null(
     _sp: *const c_void,
     s: i32,
     _ms: i32,
-    v_out: *mut Datum,
-    n_out: *mut bool,
+    v_out: &mut Datum,
+    n_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ctx = unsafe { &mut *ptr };
@@ -337,10 +337,8 @@ pub(crate) unsafe fn pg_lookup_eval_map_null(
     unsafe { switch_cx(old) };
     match res {
         Ok((v, n)) => {
-            unsafe {
-                *v_out = v;
-                *n_out = n;
-            }
+            *v_out = v;
+            *n_out = n;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -351,13 +349,13 @@ pub(crate) unsafe fn pg_lookup_text_hash(
     ptr: *const LookupPgCtx,
     coll: Oid,
     v: Datum,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ctx = unsafe { &*ptr };
     match unsafe { hash1_coll(ctx.text_hash, coll, v, err) } {
         Ok(h) => {
-            unsafe { *out = h };
+            *out = h;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -369,13 +367,13 @@ pub(crate) unsafe fn pg_lookup_text_eq(
     coll: Oid,
     a: Datum,
     b: Datum,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ctx = unsafe { &*ptr };
     match unsafe { eq2_coll(ctx.text_eq, coll, a, b, err) } {
         Ok(eq) => {
-            unsafe { *out = eq };
+            *out = eq;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -386,13 +384,13 @@ pub(crate) unsafe fn pg_lookup_group_hash(
     ptr: *const LookupPgCtx,
     s: i32,
     v: Datum,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = &unsafe { &*ptr }.groups[s as usize];
     match unsafe { hash1_coll(g.hash, g.coll, v, err) } {
         Ok(h) => {
-            unsafe { *out = h };
+            *out = h;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -404,13 +402,13 @@ pub(crate) unsafe fn pg_lookup_group_eq(
     s: i32,
     a: Datum,
     b: Datum,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = &unsafe { &*ptr }.groups[s as usize];
     match unsafe { eq2_coll(g.eq, g.coll, a, b, err) } {
         Ok(eq) => {
-            unsafe { *out = eq };
+            *out = eq;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -420,21 +418,19 @@ pub(crate) unsafe fn pg_lookup_group_eq(
 pub(crate) unsafe fn pg_lookup_dict_text(
     sc: *const c_void,
     code: u32,
-    out: *mut Datum,
-    found: *mut bool,
+    out: &mut Datum,
+    found: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sv = unsafe { scope_view(sc) };
     match unsafe { scope_dict_text(sv.meta, code, err) } {
         Ok(Some(d)) => {
-            unsafe {
-                *out = d;
-                *found = true;
-            }
+            *out = d;
+            *found = true;
             SiftStatus::Ok
         }
         Ok(None) => {
-            unsafe { *found = false };
+            *found = false;
             SiftStatus::Ok
         }
         Err(st) => st,

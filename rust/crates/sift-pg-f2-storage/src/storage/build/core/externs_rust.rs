@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_r3_bs_rowbuf_rows_try(
     rb: *const CRowBuf,
     gcols: *mut CColIn,
     spec: *const CPartSpec,
-    out: *mut CRows,
+    out: &mut CRows,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(
@@ -560,7 +560,7 @@ pub(crate) unsafe fn sift_r3_bs_part_build_desc(
     excs_data: *const u8,
     excs_len: u64,
     has_excs: bool,
-    out: *mut CPartDesc,
+    out: &mut CPartDesc,
 ) {
     unsafe {
         *out = sift_part_build_desc(

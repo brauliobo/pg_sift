@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_f2s_build_view(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,
-    gd_out: *mut CSiftGranuleDesc,
+    gd_out: &mut CSiftGranuleDesc,
 ) -> CGranuleView {
     let p = unsafe { &*p_ptr };
     let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_f2s_build_view(
         unsafe { read_headers(p_ptr, s_ptr, g, hdrlen) };
     }
     let gd = unsafe { *sift_f2s_slot_gdesc(p_ptr, s_ptr, g) };
-    unsafe { *gd_out = gd };
+    *gd_out = gd;
     let bg0_now = unsafe { *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G0) };
     let hdrs = unsafe { *parts_field::<*mut c_char>(p_ptr, OFF_PARTS_BATCH_HEADERS) };
     let rec = unsafe { hdrs.add(((g - bg0_now) as usize) * (hdrlen as usize)) };
@@ -605,8 +605,7 @@ pub(crate) unsafe fn sift_f2s_view_open(
 }
 
 /// Replaces `sift_f2s_view_project_member` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe fn sift_f2s_view_project_member(gv_ptr: *mut CGranViewWrap, member_phys: i32) {
-    let gv = unsafe { &mut *gv_ptr };
+pub(crate) unsafe fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: i32) {
     if gv.projected_all || !gv.batch || member_phys < 0 {
         return;
     }

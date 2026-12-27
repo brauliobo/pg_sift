@@ -274,8 +274,10 @@ pub unsafe extern "C" fn sift_rs_win_frame_create(
         if fb.scratch.is_null() {
             return SiftStatus::ErrOom;
         }
-        for f in 0..nf {
-            let fn_spec = &*sp.funcs.add(f);
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(sp.funcs, nf)
+            .iter()
+            .enumerate()
+        {
             let ff = &mut *fb.func.add(f);
             if fn_spec.arg_type == SVEC_DATUM && fn_spec.arg_typid != 0 {
                 crate::try_status!(sift_r3_get_typlenbyval(
@@ -706,8 +708,10 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
             }
         }
 
-        for f in 0..nf {
-            let fn_spec = &*fb.spec.funcs.add(f);
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
+            .iter()
+            .enumerate()
+        {
             if !(*b.arg.add(f)).is_null() {
                 crate::try_status!(read_arg_cell(fb, f, b, r, fr, err));
             }
@@ -723,8 +727,10 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
         }
 
         if fb.spilled {
-            for f in 0..nf {
-                let ff = &*fb.func.add(f);
+            for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf)
+                .iter()
+                .enumerate()
+            {
                 let cell = &mut *frame_row_cell_ptr_mut(fr, f);
                 if ff.is_varlena && !(cell.null || cell.nan) {
                     let mut loc = CSiftWinVarLoc::default();
@@ -806,8 +812,10 @@ pub unsafe fn load_row(
         crate::try_status!(load_row_meta(fb, idx, out, err));
         let nf = fb.spec.n_funcs as usize;
         if !fb.spilled {
-            for f in 0..nf {
-                let ff = &*fb.func.add(f);
+            for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf)
+                .iter()
+                .enumerate()
+            {
                 let cell = &mut *frame_row_cell_ptr_mut(out, f);
                 if ff.use_dict && !(cell.null || cell.nan) {
                     let code = cell.arg.as_i64() as u32 as usize;
@@ -817,8 +825,10 @@ pub unsafe fn load_row(
             }
             return SiftStatus::Ok;
         }
-        for f in 0..nf {
-            let ff = &*fb.func.add(f);
+        for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf)
+            .iter()
+            .enumerate()
+        {
             let cell = &mut *frame_row_cell_ptr_mut(out, f);
             if !ff.is_varlena || cell.null || cell.nan {
                 continue;

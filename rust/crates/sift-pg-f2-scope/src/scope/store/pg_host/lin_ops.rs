@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
 pub(crate) unsafe fn sift_pg_transform_to_scope_log(
     rel: *mut c_void,
     log: *mut CSiftLineageLog,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_pg_transform_to_scope_log(
 pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
     rel: *mut c_void,
     sref: *mut CSiftManifestScopeRef,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u1: u64 = 0;

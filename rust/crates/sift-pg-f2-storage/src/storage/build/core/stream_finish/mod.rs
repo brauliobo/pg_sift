@@ -299,8 +299,7 @@ pub(crate) unsafe fn part_stream_release_parts_impl(
 ) {
     // SAFETY: `descs` has `nparts` valid `CPartDesc` entries.
     unsafe {
-        for i in 0..nparts as usize {
-            let d = &*descs.add(i);
+        for d in sift_pg_base::guard::opt_slice(descs, nparts as usize) {
             if d.header_blk != INVALID_BLOCK_NUMBER {
                 sift_r3_bs_release_one_part_quiet(rel, part_id, d.header_blk, d.part_gen);
             }

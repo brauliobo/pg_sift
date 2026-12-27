@@ -442,10 +442,10 @@ pub unsafe fn sift_rs_quar_reap(
 /// `local` (`QUAR_LOCAL` entries) and `rec` must be valid.
 pub unsafe fn sift_rs_quar_record_local(
     local: *mut CQuarEntry,
-    rec: *mut CQuarEntry,
+    rec: &mut CQuarEntry,
     recovery: bool,
 ) {
-    if local.is_null() || rec.is_null() {
+    if local.is_null() {
         return;
     }
     // SAFETY: pointers validated.

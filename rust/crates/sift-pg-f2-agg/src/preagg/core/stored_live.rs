@@ -55,8 +55,7 @@ pub(super) unsafe fn fill_live_checks(parts: *const CLivePart, n: usize) -> Vec<
     let mut out = Vec::with_capacity(n);
     // SAFETY: `parts` covers `n` entries.
     unsafe {
-        for i in 0..n {
-            let p = &*parts.add(i);
+        for p in sift_pg_base::guard::opt_slice(parts, n) {
             let dr = &*p.desc;
             let rr = &*p.record;
             out.push(LivePartCheck {

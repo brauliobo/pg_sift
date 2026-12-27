@@ -576,7 +576,7 @@ pub(crate) unsafe fn sift_r3_ord_slice_bounds(
     ctx: *const crate::order::OrderCtxC,
     seg: *const *mut SiftColSegmentC,
     nseg: c_int,
-    n_out: *mut u64,
+    n_out: &mut u64,
     out: *mut *mut crate::order::BoundKeyC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -78,19 +78,13 @@ pub(crate) unsafe fn sift_preagg_soa_try_skip(
     hdr_len: usize,
     wlen: u64,
     spec: *const SiftPreaggReadSpec,
-    need_bytes_out: *mut u32,
-    pruned_all_out: *mut bool,
-    budget_exceeded_out: *mut bool,
+    need_bytes_out: &mut u32,
+    pruned_all_out: &mut bool,
+    budget_exceeded_out: &mut bool,
 ) -> bool {
-    if need_bytes_out.is_null() || pruned_all_out.is_null() || budget_exceeded_out.is_null() {
-        return false;
-    }
-    // SAFETY: non-null caller output pointers.
-    unsafe {
-        *need_bytes_out = 0;
-        *pruned_all_out = false;
-        *budget_exceeded_out = false;
-    }
+    *need_bytes_out = 0;
+    *pruned_all_out = false;
+    *budget_exceeded_out = false;
     // SAFETY: `spec` is null or valid.
     let Some(spec_ref) = (unsafe { spec.as_ref() }) else {
         return true;

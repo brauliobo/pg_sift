@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     nretired: u32,
     p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
-    exact_out: *mut bool,
+    exact_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `p` and `exact_out` are valid.
@@ -704,7 +704,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         }
     }
     crate::try_status!(status);
-    // SAFETY: `exact_out` is valid.
-    unsafe { *exact_out = exact };
+    *exact_out = exact;
     SiftStatus::Ok
 }

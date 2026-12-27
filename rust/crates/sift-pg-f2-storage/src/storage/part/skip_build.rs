@@ -674,8 +674,7 @@ pub unsafe fn sift_rs_skip_build(
         let off_max = unsafe { sift_f2d_limit_skip_off_max() };
         let mut auto_cap = 0u64;
         let mut exp_cap = 0u64;
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { sift_f2d_aux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap) };
+        sift_f2d_aux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap);
 
         let mut has_explicit = false;
         if !skip_decl.is_null() {

@@ -68,13 +68,10 @@ pub(crate) extern "C" fn sift_derived_demand_end_sub(abort: bool, sub: u32, pare
 
 /// Stores the demand of the next base after `after`; false when none is left.
 ///
-/// # Safety
-/// `out` is writable.
-pub(crate) unsafe fn sift_derived_demand_next(after: u32, out: *mut SiftDerivedDemand) -> bool {
+pub(crate) fn sift_derived_demand_next(after: u32, out: &mut SiftDerivedDemand) -> bool {
     let found = DEMANDS.with_borrow(|d| d.as_ref().and_then(|d| d.next_after(after)));
     if let Some(found) = found {
-        // SAFETY: `out` is writable per the caller contract.
-        unsafe { *out = found };
+        *out = found;
     }
     found.is_some()
 }
@@ -106,14 +103,12 @@ pub(crate) unsafe fn sift_derived_deps_put(base: u32, generation: u64, oids: *co
     DEPS.with_borrow_mut(|r| r.put((base, generation), deps, |_| false));
 }
 
-/// # Safety
-/// `base` is writable.
-pub(crate) unsafe fn sift_derived_plan_base_get(
+pub(crate) fn sift_derived_plan_base_get(
     index: u32,
     heap: u32,
     inval: u64,
     cid: u32,
-    base: *mut u32,
+    base: &mut u32,
 ) -> bool {
     let key = PlanKey {
         index,
@@ -123,8 +118,7 @@ pub(crate) unsafe fn sift_derived_plan_base_get(
     };
     let found = PLAN_BASES.with_borrow(|r| r.find(|k| *k == key));
     if let Some(found) = found {
-        // SAFETY: `base` is writable per the caller contract.
-        unsafe { *base = found };
+        *base = found;
     }
     found.is_some()
 }

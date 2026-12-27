@@ -382,15 +382,13 @@ pub(crate) fn route_view_fields_of(hdr: &CDerivedListHdr) -> RouteViewFields {
 /// # Safety
 /// `h`, `rc_out`, and `err` must be valid.
 pub unsafe fn sift_rs_derived_list_validate_hdr(
-    h: *const CDerivedListHdr,
+    hdr: &CDerivedListHdr,
     len: u64,
     ncols: c_int,
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: `h` is valid.
-        let hdr = unsafe { &*h };
         let check = DerivedListHdrCheck {
             magic: hdr.magic,
             version: hdr.version,

@@ -277,10 +277,10 @@ pub unsafe fn sift_rs_names_rewrite_scope(
 /// All pointers must be valid for this call.
 pub unsafe fn sift_rs_names_rewrite_pairs(
     mcxt: *mut HostMemCtx,
-    rel: *const CScopeRel,
+    rel: &CScopeRel,
     has_joined: bool,
-    joined: *const CScopeRel,
-    via: *const CScopeRel,
+    joined: &CScopeRel,
+    via: &CScopeRel,
     host: u32,
     now_schema: *const c_char,
     c: *const CNameChange,

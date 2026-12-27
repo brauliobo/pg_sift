@@ -281,12 +281,10 @@ fn join_children(dir: &mut SiftQueueDirectory, left: &CFsmQueueTree, right: &CFs
 /// # Safety
 /// `forest` and `p` must be valid writable pointers; `err` valid or null.
 pub unsafe fn sift_rs_fsm_queue_push(
-    forest: *mut CFsmQueueForest,
+    f: &mut CFsmQueueForest,
     blk: u32,
     p: *mut u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let f = unsafe { &mut *forest };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let mut h = unsafe { read_hdr(p) };
     let mut dir = SiftQueueDirectory {
@@ -414,7 +412,7 @@ unsafe fn queue_load_inner(
 pub unsafe fn sift_rs_fsm_queue_load(
     rel: *mut c_void,
     head: u32,
-    forest: *mut CFsmQueueForest,
+    forest: &mut CFsmQueueForest,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { queue_load_inner(rel, head, &mut *forest) }

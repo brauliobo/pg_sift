@@ -454,20 +454,18 @@ pub(crate) unsafe fn colb_btree_best(
             if !(price.old_us <= b.btree_us && price.old_us <= price.heap_floor_us) {
                 price.row_bytes = unsafe { colb_spill_price(heap, index, info, b.entries)? };
                 price.files_priced = true;
-                unsafe {
-                    sift_rs_bld_price_files(
-                        b.entries,
-                        price.row_bytes,
-                        f64::from(b.heap_blocks),
-                        b.seq_blocks,
-                        b.random_reads,
-                        b.degree,
-                        price.cost.seq_us,
-                        &mut b.spool_mb,
-                        &mut b.spool_us,
-                        &mut b.break_even_us,
-                    );
-                }
+                sift_rs_bld_price_files(
+                    b.entries,
+                    price.row_bytes,
+                    f64::from(b.heap_blocks),
+                    b.seq_blocks,
+                    b.random_reads,
+                    b.degree,
+                    price.cost.seq_us,
+                    &mut b.spool_mb,
+                    &mut b.spool_us,
+                    &mut b.break_even_us,
+                );
                 #[cfg(feature = "testing")]
                 crate::build::sift_test_col_pick_spool_bytes
                     .store((b.spool_mb * 1_048_576.0) as i32, Ordering::Relaxed);

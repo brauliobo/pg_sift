@@ -213,20 +213,18 @@ pub(crate) unsafe fn sift_f2pg_two_acc_combine(
 }
 pub(crate) unsafe fn sift_f2pg_two_agg_par_meta(
     a_call: *const CSiftAggCall,
-    is_gen: *mut bool,
-    ext: *mut bool,
-    ovf: *mut bool,
-    op: *mut u8,
-    nan: *mut u8,
+    is_gen: &mut bool,
+    ext: &mut bool,
+    ovf: &mut bool,
+    op: &mut u8,
+    nan: &mut u8,
 ) {
     let a = unsafe { qc(202, 2, 5, &[a_call.cast_mut().cast()]) };
-    unsafe {
-        *is_gen = a.b[0];
-        *ext = a.b[1];
-        *ovf = a.b[2];
-        *op = a.w[0] as u8;
-        *nan = a.w[1] as u8;
-    }
+    *is_gen = a.b[0];
+    *ext = a.b[1];
+    *ovf = a.b[2];
+    *op = a.w[0] as u8;
+    *nan = a.w[1] as u8;
 }
 pub(crate) unsafe fn sift_f2pg_two_set_covers_i64(
     keys: *const i64,

@@ -159,9 +159,7 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
             }
         }
         let unit_nrows: u32 = unsafe { rd_at((&raw const g.unit).cast(), col_off::UNIT_NROWS) };
-        unsafe {
-            sift_rs_f1_gscan_win_bounds(pos, g.win_rows, unit_nrows, &mut g.win_lo, &mut g.win_n)
-        };
+        sift_rs_f1_gscan_win_bounds(pos, g.win_rows, unit_nrows, &mut g.win_lo, &mut g.win_n);
         g.win_token = g.token;
     }
     if g.vec[col].n == u32::MAX {

@@ -64,7 +64,7 @@ unsafe fn memo_name_key(
     p: *const CSiftPlan,
     key: *const c_char,
     keylen: c_int,
-    len_out: *mut usize,
+    len_out: &mut usize,
     out_buf: *mut *mut u8,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {

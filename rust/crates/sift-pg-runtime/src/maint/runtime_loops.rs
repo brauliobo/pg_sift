@@ -192,8 +192,7 @@ pub extern "C" fn sift_maint_step_begin() -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_end() {
     let mut peak: c_int = 0;
-    // SAFETY: `&mut peak` is writable.
-    let was = unsafe { sift_rs_maint_acct_end(&mut peak) };
+    let was = sift_rs_maint_acct_end(&mut peak);
     if was && leaf_q(1, ptr::null(), ptr::null(), 9) != 0 {
         pg_call(|| {
             let mut a = super::maint_args(&[], &[4], &[5, i64::from(peak)]);

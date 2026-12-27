@@ -295,11 +295,10 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
     }
 }
 
-unsafe fn own_strings(cx: *mut HostMemCtx, views: *mut CSiftStrView, n: usize) {
-    // SAFETY: `views` covers `n` entries.
+unsafe fn own_strings(cx: *mut HostMemCtx, views: &mut [CSiftStrView]) {
+    // SAFETY: long strings point to len readable bytes and cx owns the new storage.
     unsafe {
-        for k in 0..n {
-            let v = &mut *views.add(k);
+        for v in views {
             if v.len > 12 {
                 let dst = host_alloc_in(cx, v.len as usize, 1, false).cast::<c_char>();
                 if !dst.is_null() {
@@ -374,8 +373,10 @@ pub(super) unsafe fn fill_rows(
             if own_strs && ic.r#type == SVEC_STRVIEW {
                 own_strings(
                     (*s).batch_cx,
-                    (*s).data[i].cast::<CSiftStrView>().add(k0 as usize),
-                    n as usize,
+                    crate::common::slice_from_raw_mut_opt(
+                        (*s).data[i].cast::<CSiftStrView>().add(k0 as usize),
+                        n as usize,
+                    ),
                 );
             }
         }
@@ -391,11 +392,11 @@ pub(super) unsafe fn fill_rows(
             );
         }
         if !g.tid.is_null() {
-            ptr::copy_nonoverlapping(
+            let tags = &mut (*s).tag;
+            tags[k0 as usize..][..n as usize].copy_from_slice(crate::common::slice_from_raw_opt(
                 g.tid.add(r0 as usize),
-                (*s).tag.as_mut_ptr().add(k0 as usize),
                 n as usize,
-            );
+            ));
         }
     }
 }
@@ -729,8 +730,9 @@ unsafe fn run_live_row(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) -> b
     }
 }
 
-unsafe fn heap_sift_down(s: &CF2Src, heap: *mut c_int, mut idx: usize, len: usize) {
-    // SAFETY: `heap` covers `len` indices into `s.runs`.
+unsafe fn heap_sift_down(s: &CF2Src, heap: &mut [c_int], mut idx: usize) {
+    let len = heap.len();
+    // SAFETY: live heap entries index initialized runs.
     unsafe {
         loop {
             let l = 2 * idx + 1;
@@ -738,13 +740,13 @@ unsafe fn heap_sift_down(s: &CF2Src, heap: *mut c_int, mut idx: usize, len: usiz
                 break;
             }
             let r = l + 1;
-            let best = if r < len && cmp_runs(s, *heap.add(r), *heap.add(l)) {
+            let best = if r < len && cmp_runs(s, heap[r], heap[l]) {
                 r
             } else {
                 l
             };
-            if cmp_runs(s, *heap.add(best), *heap.add(idx)) {
-                ptr::swap(heap.add(idx), heap.add(best));
+            if cmp_runs(s, heap[best], heap[idx]) {
+                heap.swap(idx, best);
                 idx = best;
             } else {
                 break;
@@ -773,8 +775,9 @@ unsafe fn merge_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
                 }
             }
             let nh = (*s).nheap as usize;
+            let heap = crate::common::slice_from_raw_mut_opt((*s).heap, nh);
             for idx in (0..(nh / 2)).rev() {
-                heap_sift_down(&*s, (*s).heap, idx, nh);
+                heap_sift_down(&*s, heap, idx);
             }
             (*s).heap_ready = true;
         }
@@ -796,7 +799,11 @@ unsafe fn merge_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
                 *(*s).heap = *(*s).heap.add((*s).nheap as usize);
             }
             if (*s).nheap > 0 {
-                heap_sift_down(&*s, (*s).heap, 0, (*s).nheap as usize);
+                heap_sift_down(
+                    &*s,
+                    crate::common::slice_from_raw_mut_opt((*s).heap, (*s).nheap as usize),
+                    0,
+                );
             }
         }
         if (*s).nheap == 0 {

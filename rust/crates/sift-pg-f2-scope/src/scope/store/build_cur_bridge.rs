@@ -163,10 +163,8 @@ pub struct CParBudgetOut {
 
 /// Solves worker count and memory shares for `sift_f2s_par_begin` (`build_par.c`).
 ///
-/// # Safety
-/// `out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_solve_par_budget(
+pub(crate) fn sift_rs_f2b_solve_par_budget(
     max_np: u32,
     budget: usize,
     held: usize,
@@ -179,7 +177,7 @@ pub(crate) unsafe fn sift_rs_f2b_solve_par_budget(
     base_layout_bytes: usize,
     handoff_len_size: usize,
     builder_part: u64,
-    out: *mut CParBudgetOut,
+    out: &mut CParBudgetOut,
 ) {
     let sol = solve_par_build_budget(
         max_np,
@@ -195,21 +193,18 @@ pub(crate) unsafe fn sift_rs_f2b_solve_par_budget(
         handoff_len_size,
         builder_part,
     );
-    // SAFETY: `out` is valid.
-    unsafe {
-        *out = match sol {
-            Some(s) => CParBudgetOut {
-                found: true,
-                pad: [0; 3],
-                nworkers: s.nworkers,
-                handoff_bytes: s.handoff_bytes,
-                merge_handoff_bytes: s.merge_handoff_bytes,
-                share: s.share,
-                merge_share: s.merge_share,
-            },
-            None => CParBudgetOut::default(),
-        };
-    }
+    *out = match sol {
+        Some(s) => CParBudgetOut {
+            found: true,
+            pad: [0; 3],
+            nworkers: s.nworkers,
+            handoff_bytes: s.handoff_bytes,
+            merge_handoff_bytes: s.merge_handoff_bytes,
+            share: s.share,
+            merge_share: s.merge_share,
+        },
+        None => CParBudgetOut::default(),
+    };
 }
 
 /// Checks base-bin equality (`sift_f2s_base_bins_match` in `scope.c`).
@@ -388,7 +383,7 @@ pub(crate) unsafe fn sift_rs_f2b_diff_cow_superseded(
     nnew: u32,
     invalid_blk: u32,
     out_refs: *mut *mut CCowBlockRef,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: slices valid for declared counts.
     let (os, nb) = unsafe {

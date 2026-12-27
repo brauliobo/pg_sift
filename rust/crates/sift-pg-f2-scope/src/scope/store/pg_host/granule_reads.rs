@@ -40,7 +40,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_nonnull_rows(
     phys: i32,
     out: *mut u16,
     cap: u32,
-    n_out: *mut u16,
+    n_out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut count = 0;
@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_nonnull_rows(
         )
     };
     if status == SiftStatus::Ok {
-        unsafe { *n_out = count as u16 };
+        *n_out = count as u16;
     }
     status
 }
@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_pg_granule_str_codes(
     codes: *mut u32,
     nulls: *mut bool,
     gd_out: *mut CSiftGranuleDict,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u1: u64 = 0;
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
     part: *mut c_void,
     gdir: *const c_void,
     exc: *const E,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_pg_w5a_tstride_build(
     time_null: *const u8,
     n: u32,
     st_out: *mut CTimeStride,
-    n_out: *mut i32,
+    n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -463,7 +463,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open<S>(
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_ensure_ledger<S>(
     st_p: *mut S,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -583,7 +583,7 @@ pub(crate) unsafe fn sift_pg_w5a_dv_visible_rows(
     snap: *mut c_void,
     out: *mut u16,
     cap: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -618,7 +618,7 @@ pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
     base: *mut c_void,
     pd: *mut CSiftPartDesc,
     ng: u32,
-    dg_out: *mut u32,
+    dg_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -640,7 +640,7 @@ pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
 pub(crate) unsafe fn sift_pg_w6a_dv_stream_len(
     rel: *mut c_void,
     dv_blk: u32,
-    len_out: *mut u32,
+    len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

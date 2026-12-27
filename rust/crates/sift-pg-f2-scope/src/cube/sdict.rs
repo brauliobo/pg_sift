@@ -207,7 +207,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
 /// `m` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_scope_dict_count(
     m: *const c_void,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sec: *const c_void = ptr::null();
@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
     m: *const c_void,
     s: *const c_char,
     len: u32,
-    out: *mut i64,
+    out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n = 0u32;
@@ -270,12 +270,10 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
             eq
         };
         if matched {
-            // SAFETY: `out` is valid.
-            unsafe { *out = i64::from(code) };
+            *out = i64::from(code);
             return SiftStatus::Ok;
         }
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = -1 };
+    *out = -1;
     SiftStatus::Ok
 }

@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_pg_maint_can_write_since(
 pub(crate) unsafe fn sift_pg_rel_locator_hash(
     rel: *mut c_void,
     loc_out: *mut CRelFileLocator,
-    hash_out: *mut u32,
+    hash_out: &mut u32,
 ) {
     unsafe {
         super::store_structs::sift_pg_rel_locator_copy(rel, loc_out);
@@ -266,10 +266,10 @@ pub(crate) unsafe fn sift_f2b_hook_scope_write(
 
 pub(crate) unsafe fn sift_f2b_hook_write_meta(
     out: *const SiftScopeWriteC,
-    len_out: *mut u64,
-    has_mark: *mut bool,
-    has_mark_reused: *mut bool,
-    reference_reused: *mut bool,
+    len_out: &mut u64,
+    has_mark: &mut bool,
+    has_mark_reused: &mut bool,
+    reference_reused: &mut bool,
 ) {
     // SAFETY: `out` is a valid `SiftScopeWriteC` and out pointers are writable.
     unsafe {
@@ -392,10 +392,10 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_has_cow(r: *const CScopeChunkReader) ->
 
 pub(crate) unsafe fn sift_f2b_hook_ctree_em_info(
     r: *const CScopeChunkReader,
-    em_start: *mut u64,
-    em_off: *mut u64,
+    em_start: &mut u64,
+    em_off: &mut u64,
     spans_out: *mut *const CScopeEmSpan,
-    nspans_out: *mut u32,
+    nspans_out: &mut u32,
 ) {
     // SAFETY: `r` and out pointers are valid.
     unsafe {
@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_has_range(
     off: u64,
     len: u64,
     tag: u16,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `r` is a valid `CScopeChunkReader` and `ok_out` is writable.
@@ -431,7 +431,7 @@ pub(crate) unsafe fn sift_f2b_hook_part_gen(part: *const PartHdrPrefix) -> u64 {
 pub(crate) unsafe fn sift_f2b_hook_mem_info(
     mem: *mut MemTrackerPrefix,
     root_cx_out: *mut *mut c_void,
-    budget_out: *mut usize,
+    budget_out: &mut usize,
 ) {
     // SAFETY: `mem` is a valid `SiftMemTracker`.
     unsafe {
@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_info(
 pub(crate) unsafe fn sift_f2b_hook_pool_refs(
     obj: *const CSiftScopeSection,
     refs_out: *mut *const u8,
-    nrefs_out: *mut u32,
+    nrefs_out: &mut u32,
 ) {
     // SAFETY: `obj->arg` is a valid `SiftScopePoolC`.
     unsafe {
@@ -458,8 +458,8 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_reuse_meta(
     old: *const CScopeChunkReader,
     hot: bool,
     start_out: *mut *const u64,
-    nchunks_out: *mut u16,
-    base_out: *mut u64,
+    nchunks_out: &mut u16,
+    base_out: &mut u64,
     chunks_out: *mut *const CScopeKeyRangeChunk,
     cow_out: *mut *const CScopeCowDir,
 ) {
@@ -476,11 +476,11 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_reuse_meta(
 
 pub(crate) unsafe fn sift_f2b_hook_ctree_route_opt_info(
     old: *const CScopeChunkReader,
-    route_start_out: *mut u64,
-    res0_out: *mut u64,
-    res1_out: *mut u64,
-    opt_blob_off_out: *mut u64,
-    opt_blob_len_out: *mut u64,
+    route_start_out: &mut u64,
+    res0_out: &mut u64,
+    res1_out: &mut u64,
+    opt_blob_off_out: &mut u64,
+    opt_blob_len_out: &mut u64,
 ) {
     // SAFETY: `old` is a valid `CScopeChunkReader`.
     unsafe {

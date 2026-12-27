@@ -281,15 +281,14 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     ledger: *const c_void,
     plan: *const c_void,
     out: *mut CSiftScopeImpactPlan,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut ok = false;
     crate::guard::host_try(|eb| {
         // SAFETY: `sift_f2b_hook_impact_plan_run` runs inside `SIFT_HOST_TRY`.
         unsafe { sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, &mut ok, eb) }
     })?;
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     Ok(())
 }
 
@@ -360,28 +359,25 @@ pub(crate) unsafe fn sift_rs_f2b_member_add(
     r_ptr: *mut CSiftF2MemberRead,
     member: i64,
     key_ptr: *const i64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `r_ptr` and `key_ptr` are valid.
     let (r, key_val) = unsafe { (&mut *r_ptr, *key_ptr) };
     if r.last.weight > 0 && r.last.id == member {
         if r.key == key_val {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = true };
+            *ok_out = true;
             return Ok(());
         }
         if !r.by_key {
             r.last.weight += 1;
             r.key = key_val;
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = true };
+            *ok_out = true;
             return Ok(());
         }
     }
     r.total += 1;
     if r.total > r.limit {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     if r.last.weight > 0 {
@@ -404,8 +400,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_add(
     // SAFETY: `r.out[group]` is within `groups` bounds.
     unsafe { (*r.out.add(group as usize)).n += 1 };
     r.key = key_val;
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     Ok(())
 }
 

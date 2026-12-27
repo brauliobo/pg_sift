@@ -124,8 +124,8 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_begin(
 
 pub(crate) unsafe fn sift_r3_host_sr_stream_next(
     sr: *mut CStreamReader,
-    out_buf: *mut i32,
-    out_page: *mut u32,
+    out_buf: &mut i32,
+    out_page: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
@@ -134,10 +134,8 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_next(
         })
     } {
         Ok((result_i0, result_u0)) => {
-            unsafe {
-                *out_buf = result_i0 as i32;
-                *out_page = result_u0 as u32;
-            }
+            *out_buf = result_i0 as i32;
+            *out_page = result_u0 as u32;
             SiftStatus::Ok
         }
         Err(st) => st,

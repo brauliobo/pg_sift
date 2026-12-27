@@ -475,13 +475,12 @@ pub unsafe fn sift_rs_col_hear_find(
 pub unsafe fn sift_rs_col_hear_witness(
     trigs: *const c_void,
     event: c_int,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let vec = extract_trigs(trigs)?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = compute_witness(&vec, event) };
+        *out = compute_witness(&vec, event);
         Ok(())
     })
 }
@@ -491,8 +490,8 @@ pub unsafe fn sift_rs_col_hear_witness(
 pub unsafe fn sift_rs_col_hear_all_ok(
     trigs: *const c_void,
     event: c_int,
-    witness: *mut u32,
-    ok_out: *mut bool,
+    witness: &mut u32,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -504,11 +503,8 @@ pub unsafe fn sift_rs_col_hear_all_ok(
             let t = unsafe { &*tp };
             ok &= (t.events & mask) == 0 || t.ok;
         }
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *witness = compute_witness(&vec, event);
-            *ok_out = ok;
-        }
+        *witness = compute_witness(&vec, event);
+        *ok_out = ok;
         Ok(())
     })
 }

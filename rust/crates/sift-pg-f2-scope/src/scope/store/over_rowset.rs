@@ -763,7 +763,7 @@ pub(crate) unsafe fn sift_rs_f2b_match_slab_tids(
     rb_tids: *const u64,
     nrb: u32,
     at_out: *mut u32,
-    missing_tid_out: *mut u64,
+    missing_tid_out: &mut u64,
 ) -> bool {
     // SAFETY: caller provides valid slices.
     let (want, rb, out) = unsafe {
@@ -779,10 +779,7 @@ pub(crate) unsafe fn sift_rs_f2b_match_slab_tids(
             true
         }
         Err(missing) => {
-            if !missing_tid_out.is_null() {
-                // SAFETY: `missing_tid_out` is non-null and writable.
-                unsafe { *missing_tid_out = missing };
-            }
+            *missing_tid_out = missing;
             false
         }
     }
@@ -917,7 +914,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_collect_members(
     nulls: *const bool,
     n: u32,
     out_ptr: *mut *mut i64,
-    out_n: *mut u32,
+    out_n: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid input slices.
     let (vs, nls) = unsafe { (opt_slice(vals, n as usize), opt_slice(nulls, n as usize)) };

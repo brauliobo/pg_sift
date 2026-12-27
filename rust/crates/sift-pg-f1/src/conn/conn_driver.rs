@@ -488,7 +488,7 @@ pub unsafe fn sift_rs_conn_fill_one(
     no_horizon: bool,
     stamp_out: *mut SiftConnStampC,
     keys_out: *mut *mut c_void,
-    probing_out: *mut bool,
+    probing_out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(eb, {

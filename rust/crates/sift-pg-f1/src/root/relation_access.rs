@@ -504,8 +504,7 @@ unsafe fn zones_new_rs(
         (*zs).stride = 1;
         (*zs).lo = ptrs;
         (*zs).hi = ptrs.add(nc);
-        for c in 0..nc {
-            let d = &*defs.add(c);
+        for (c, d) in sift_pg_base::guard::opt_slice(defs, nc).iter().enumerate() {
             if d.store == SIFT_COLS_INT && d.kind != SIFT_COLK_GROUP {
                 *(*zs).lo.add(c) =
                     alloc_huge_in(cx, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?
@@ -647,7 +646,7 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rc_fold_pre_add_rs(
     spec_p: *const SiftCPaggSpecC,
-    census_p: *const SiftCPaggCensusC,
+    census_p: &SiftCPaggCensusC,
     nsb: u32,
     is_scope: bool,
     rg: u32,

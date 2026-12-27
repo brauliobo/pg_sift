@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_cseg_gorder_chunks(
     col: c_int,
     flags: u32,
     complete_only: bool,
-    out: *mut f64,
+    out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -70,8 +70,7 @@ pub unsafe fn sift_rs_cseg_gorder_chunks(
                 }
             }
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = n };
+        *out = n;
         Ok(())
     })
 }
@@ -194,7 +193,7 @@ pub unsafe fn sift_rs_cseg_zone_sample(
 /// `seg`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_preagg_units(
     seg: *mut SiftColSegmentC,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is valid.
     let nsb = unsafe { (*seg).nsb };
@@ -215,8 +214,7 @@ pub(crate) unsafe fn sift_rs_cseg_preagg_units(
             n += 1;
         }
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = n };
+    *out = n;
     Ok(())
 }
 
@@ -293,7 +291,7 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
     spec: *const SiftCPaggSpecC,
     setting: c_int,
     c: *const SiftCPaggCensusC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg`, `spec`, and `c` are valid.
     let s = unsafe { &*seg };
@@ -302,13 +300,11 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
     // SAFETY: `c` is valid and properly aligned per caller contract.
     let cr = unsafe { &*c };
     if cr.odd > 0 {
-        // SAFETY: `out` is valid.
-        unsafe { *out = true };
+        *out = true;
         return Ok(());
     }
     if cr.units == 0 {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
+        *out = false;
         return Ok(());
     }
     for i in 0..(sp.ndims as usize) {
@@ -323,8 +319,7 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `leaf_fits`.
                 && unsafe { leaf_fits(seg, c_int::from(sp.dim[i].leaf), cap)? }
         {
-            // SAFETY: `out` is valid.
-            unsafe { *out = true };
+            *out = true;
             return Ok(());
         }
     }
@@ -351,14 +346,12 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
                 }
             }
             if cr.roll[r] == 0 && fits {
-                // SAFETY: `out` is valid.
-                unsafe { *out = true };
+                *out = true;
                 return Ok(());
             }
         }
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = false };
+    *out = false;
     Ok(())
 }
 

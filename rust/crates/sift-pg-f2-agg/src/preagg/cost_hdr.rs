@@ -151,8 +151,8 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
     meta: *const c_void,
     syn: *const c_void,
     out: *mut c_void,
-    stats_out: *mut CPreaggCubeStatsCache,
-    hit_out: *mut bool,
+    stats_out: &mut CPreaggCubeStatsCache,
+    hit_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
     meta: *const c_void,
     is_global: bool,
     out: *mut c_void,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
                     )
                 };
             }
-            unsafe { *has_out = e.has_family_meta };
+            *has_out = e.has_family_meta;
             true
         }) {
             return Ok(());
@@ -371,8 +371,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
                 core::ptr::copy_nonoverlapping(fm.as_ptr(), out.cast::<u8>(), fm_bytes);
             }
         }
-        // SAFETY: `has_out` is valid.
-        unsafe { *has_out = has };
+        *has_out = has;
         if let Ok(mut guard) = HDR_CACHE.lock() {
             let cache = guard.get_or_insert_with(HdrCache::new);
             if let Some(e) = cache.entries[..cache.nused]

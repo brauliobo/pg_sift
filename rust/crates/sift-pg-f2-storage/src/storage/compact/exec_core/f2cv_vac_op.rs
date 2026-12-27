@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_f2c_hyb_put_cc_ints(
     codes: *const i64,
     n: c_int,
     alg: c_int,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut u8 {
     #[repr(C)]
     struct CStringInfo {
@@ -263,8 +263,7 @@ pub unsafe fn sift_transform_preagg_caps(
         let mut needs = false;
         let mut gonly = true;
         let mut found = false;
-        for i in 0..n {
-            let oid = *oids_p.add(i);
+        for &oid in sift_pg_base::guard::opt_slice(oids_p, n) {
             if super::f2cv_op::sift_f2c_index_am(oid) != preagg_am
                 || (is_index && sift_derived_base_oid(heap, oid) != baseoid)
             {
@@ -394,7 +393,7 @@ pub(crate) unsafe fn sift_f2v_policy_raw(
     rel: *mut c_void,
     l0: *mut c_int,
     sc: *mut f64,
-    pct: *mut c_int,
+    pct: &mut c_int,
 ) {
     unsafe {
         if sift_f2c_rel_is_table(rel) {
@@ -477,7 +476,7 @@ pub(crate) unsafe fn sift_f2c_test_compact_delete_pending() -> bool {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2c_test_compact_delete_take(xid_out: *mut u32) -> c_int {
+pub(crate) unsafe fn sift_f2c_test_compact_delete_take(xid_out: &mut u32) -> c_int {
     unsafe {
         let n = sift_test_compact_delete;
         sift_test_compact_delete = 0;
@@ -510,7 +509,7 @@ unsafe fn l0_bytes_rs(rel: *mut c_void, e: *const CSiftPartitionEntry) -> u64 {
 pub(crate) unsafe fn sift_f2v_settle_log_before(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
-    l0_out: *mut u64,
+    l0_out: &mut u64,
     wal_out: *mut u64,
     fpi_out: *mut i64,
 ) {

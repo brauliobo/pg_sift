@@ -34,8 +34,7 @@ unsafe fn leaf_cursor_rs(
         let narrowed = !cs.is_null() && !(*cs).leafor.is_null() && l.scoring && nt > 1;
         let terms = *l.terms.add(s);
         let seg = *p.seg.add(s);
-        for i in 0..nt {
-            let t = &*terms.add(i);
+        for (i, t) in sift_pg_base::guard::opt_slice(terms, nt).iter().enumerate() {
             let mut pci: *mut c_void = ptr::null_mut();
             status_ok(eval_post_open_blob_or_seg(
                 seg,
@@ -166,8 +165,7 @@ pub(crate) unsafe fn seg_cursor_rs(
         let mut nneg = 0usize;
         let mut dead = false;
         let mut required = false;
-        for i in 0..nch {
-            let k = *node.child.add(i);
+        for &k in sift_pg_base::guard::opt_slice(node.child, nch) {
             let isnot = (*k).kind == EN_NOT && node.kind == EN_AND;
             required |= node.kind == EN_AND && !isnot;
             let c = seg_cursor_rs(p, s, if isnot { *(*k).child } else { k }, cs, ic, cx, err)?;

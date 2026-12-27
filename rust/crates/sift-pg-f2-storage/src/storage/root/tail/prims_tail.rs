@@ -14,7 +14,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
     rel: *mut c_void,
     part: *const CSiftPart,
     rv_out: *mut CSiftTransformRootView,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

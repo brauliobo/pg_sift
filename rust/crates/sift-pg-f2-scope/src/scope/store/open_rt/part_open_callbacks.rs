@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_f2b_open_probe_pairs(
 pub(crate) unsafe fn sift_f2b_open_key_unmoved(
     o_ptr: *mut F2bScopeOpen,
     key: u32,
-    unmoved: *mut bool,
+    unmoved: &mut bool,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     let o = unsafe { &mut *o_ptr };
@@ -349,9 +349,9 @@ pub(crate) unsafe fn sift_f2s_scope_open(
 pub(crate) unsafe fn sift_f2b_np_plan_counts(
     plan_ptr: *const CPlanSnapshot,
     m_ptr: *const SiftScopeMetaC,
-    npartitions: *mut u32,
-    ngens: *mut u32,
-    nnamed: *mut u32,
+    npartitions: &mut u32,
+    ngens: &mut u32,
+    nnamed: &mut u32,
 ) {
     let plan = unsafe { &*plan_ptr };
     let n: u32 = (0..plan.npartitions.max(0) as usize)
@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
     partitions: *mut CPlanPartition,
     gens: *mut u64,
     named: *mut u64,
-    time_dirty: *mut bool,
+    time_dirty: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr };
@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
         let ep = unsafe { sift_scope_part_at(m, i, &mut pe) };
         unsafe { *named.add(i as usize) = (*ep).part_gen };
     }
-    unsafe { *time_dirty = dirty };
+    *time_dirty = dirty;
     SiftStatus::Ok
 }
 
@@ -433,10 +433,9 @@ pub(crate) unsafe fn sift_f2b_np_lookup(
     part_gen: u64,
     out_desc: *mut SiftPartDesc,
     old_descs: *mut SiftPartDesc,
-    rec: *mut CBridgeRecord,
+    r: &mut CBridgeRecord,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let r = unsafe { &mut *rec };
     unsafe {
         sift_pg_w5b_bridge_lookup(
             p.cast(),
@@ -507,17 +506,17 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
     meta_ptr: *const SiftScopeMetaC,
     entry: u32,
     time_dirty: bool,
-    mask_ready: *mut bool,
-    can_prune: *mut bool,
+    mask_ready: &mut bool,
+    can_prune: &mut bool,
     mask: *mut CScopeReadMask,
-    ok: *mut bool,
+    ok: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr };
     let meta = meta_ptr;
     let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
     let e = unsafe { sift_scope_part_at(meta, entry, &mut pe) };
-    if !unsafe { *mask_ready } {
+    if !*mask_ready {
         unsafe {
             *mask_ready = true;
             *can_prune = !p.added_span.all && !time_dirty;
@@ -589,7 +588,7 @@ pub(crate) unsafe fn sift_f2b_np_finish(
     bridged: bool,
     pinned: bool,
     mask_want: *mut u64,
-    dead: *mut CBridgeDeletes,
+    dead: &mut CBridgeDeletes,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &mut *p_ptr };
@@ -606,9 +605,9 @@ pub(crate) unsafe fn sift_f2b_np_finish(
         }
         *parts_field::<bool>(p_ptr.cast(), OFF_PARTS_SKIPPED_MISSING) = skipped;
         p.bridged = bridged;
-        p.bridge_rows = (*dead).n;
-        if !(*dead).tids.is_null() {
-            sift_host_free((*dead).tids.cast());
+        p.bridge_rows = dead.n;
+        if !dead.tids.is_null() {
+            sift_host_free(dead.tids.cast());
         }
     }
     SiftStatus::Ok

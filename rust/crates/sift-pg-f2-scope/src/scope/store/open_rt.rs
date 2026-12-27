@@ -306,7 +306,7 @@ pub(crate) unsafe fn sift_f2b_open_set_dsets(o_ptr: *mut F2bScopeOpen, filter: i
 
 pub(crate) unsafe fn sift_f2b_open_mask_inputs(
     o_ptr: *const F2bScopeOpen,
-    out_ptr: *mut COpenMaskInputs,
+    out_ptr: &mut COpenMaskInputs,
 ) {
     let o = unsafe { &*o_ptr };
     let cfg = unsafe { &*o.cfg };
@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_f2b_open_mask_inputs(
         let n = m.rollup_def[r].dim.len();
         out.rollup_dims[r][..n].copy_from_slice(&m.rollup_def[r].dim);
     }
-    unsafe { *out_ptr = out };
+    *out_ptr = out;
 }
 
 pub(crate) unsafe fn sift_f2b_open_maps_match(
@@ -380,14 +380,12 @@ pub(crate) unsafe fn sift_f2b_open_summary_keys(o_ptr: *const F2bScopeOpen) -> u
 pub(crate) unsafe fn sift_f2b_open_key_bins(
     o_ptr: *mut F2bScopeOpen,
     key: u32,
-    has_cube: *mut bool,
-    bins_base: *mut bool,
+    has_cube: &mut bool,
+    bins_base: &mut bool,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *has_cube = false;
-        *bins_base = false;
-    }
+    *has_cube = false;
+    *bins_base = false;
     let o = unsafe { &*o_ptr };
     let m = unsafe { &(*o.sc).meta };
     let mut root: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
@@ -421,17 +419,17 @@ pub(crate) unsafe fn sift_f2b_open_key_bins(
 
 pub(crate) unsafe fn sift_f2b_open_incomplete_maps(
     o_ptr: *const F2bScopeOpen,
-    incomplete: *mut CSiftMeasMask,
+    incomplete: &mut CSiftMeasMask,
 ) -> bool {
     let maps = unsafe { (*(*o_ptr).cfg).map_meas };
-    unsafe { *incomplete = CSiftMeasMask::default() };
+    *incomplete = CSiftMeasMask::default();
     if maps.is_null() {
         return false;
     }
     let mm = unsafe { &*maps };
     for i in 0..usize::from(mm.n).min(128) {
         if mm.entry[i].complete == 0 {
-            unsafe { (*incomplete).set(u32::from(mm.entry[i].slot)) };
+            incomplete.set(u32::from(mm.entry[i].slot));
         }
     }
     true
@@ -439,13 +437,12 @@ pub(crate) unsafe fn sift_f2b_open_incomplete_maps(
 
 pub(crate) unsafe fn sift_f2b_open_parts(
     o_ptr: *mut F2bScopeOpen,
-    need: *const COpenNeed,
+    nd: &COpenNeed,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     let o = unsafe { &mut *o_ptr };
     let cfg = unsafe { &mut *o.cfg };
     let meta = unsafe { &mut (*o.sc).meta };
-    let nd = unsafe { &*need };
     unsafe {
         sift_f2s_cfg_rings_of(cfg, o.store, meta);
         sift_f2s_dims_of(cfg, o.store, meta);
@@ -495,9 +492,9 @@ pub(crate) unsafe fn sift_f2b_open_parts(
 
 pub(crate) unsafe fn sift_f2b_open_named(
     o_ptr: *mut F2bScopeOpen,
-    missing: *mut u64,
-    skipped: *mut bool,
-    bridged: *mut bool,
+    missing: &mut u64,
+    skipped: &mut bool,
+    bridged: &mut bool,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     let o = unsafe { &mut *o_ptr };
@@ -546,8 +543,8 @@ pub(crate) unsafe fn sift_f2b_open_null_filter(
 
 pub(crate) unsafe fn sift_f2b_open_pair_edits(
     o_ptr: *mut F2bScopeOpen,
-    told: *mut bool,
-    n: *mut u32,
+    told: &mut bool,
+    n: &mut u32,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     let o = unsafe { &mut *o_ptr };

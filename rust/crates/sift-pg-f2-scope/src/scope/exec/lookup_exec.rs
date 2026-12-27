@@ -555,7 +555,7 @@ pub unsafe fn sift_rs_scope_lookup_emit(
     grain: u32,
     emit_fn: *const c_void,
     arg: *mut c_void,
-    inexact: *mut bool,
+    inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = ScopeSpecInfo::default();
@@ -563,10 +563,7 @@ pub unsafe fn sift_rs_scope_lookup_emit(
     unsafe { read_spec_info(sp, sc, &mut info) };
     let mut inex = false;
     let Some(mut acc) = LookupAccum::new(sp, &info, ext, key, grain, &mut inex) else {
-        // SAFETY: `inexact` is writable.
-        unsafe {
-            *inexact = inex;
-        }
+        *inexact = inex;
         return SiftStatus::Ok;
     };
     if let Err(st) = acc.add_cube(
@@ -575,20 +572,14 @@ pub unsafe fn sift_rs_scope_lookup_emit(
         return st;
     }
     if inex {
-        // SAFETY: `inexact` is writable.
-        unsafe {
-            *inexact = true;
-        }
+        *inexact = true;
         return SiftStatus::Ok;
     }
     if acc.has_dist && !acc.buckets.is_empty() {
         match acc.count_distinct(sp, &info, sc, dx, ext, cube, bucket, grain, &mut inex, err) {
             Ok(true) => {}
             Ok(false) => {
-                // SAFETY: `inexact` is writable.
-                unsafe {
-                    *inexact = inex;
-                }
+                *inexact = inex;
                 return SiftStatus::Ok;
             }
             Err(st) => return st,
@@ -670,7 +661,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
     keys_read: *mut u64,
     inexact: *mut bool,
     fallback: *mut *const core::ffi::c_char,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = ScopeSpecInfo::default();
@@ -721,19 +712,13 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
             return ctx.cb_status;
         }
         if !read_ok {
-            // SAFETY: `ok_out` is writable.
-            unsafe {
-                *ok_out = false;
-            }
+            *ok_out = false;
             return SiftStatus::Ok;
         }
     }
     // SAFETY: `inexact` is valid.
     if unsafe { *inexact } {
-        // SAFETY: `ok_out` is writable.
-        unsafe {
-            *ok_out = false;
-        }
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     crate::try_status!(acc.emit_all(sp, ext, emit_fn, emit_arg, err));

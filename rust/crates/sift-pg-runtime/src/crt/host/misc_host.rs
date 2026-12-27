@@ -205,11 +205,11 @@ struct CCensusSampleOut {
 }
 
 pub(crate) unsafe fn sift_r3_host_census_sample(
-    out_hwm_kb: *mut i64,
-    out_top: *mut usize,
-    out_kept: *mut usize,
-    out_cache: *mut usize,
-    out_pid: *mut i32,
+    out_hwm_kb: &mut i64,
+    out_top: &mut usize,
+    out_kept: &mut usize,
+    out_cache: &mut usize,
+    out_pid: &mut i32,
     out_db: *mut *const c_char,
 ) {
     let mut s = CCensusSampleOut {
@@ -238,8 +238,8 @@ pub(crate) unsafe fn sift_r3_host_census_sample(
 pub(crate) unsafe fn sift_r3_host_census_collect_sift_ctxs(
     sums: *mut CCtxSum,
     max_sums: i32,
-    out_nsums: *mut i32,
-    out_total: *mut usize,
+    out_nsums: &mut i32,
+    out_total: &mut usize,
 ) {
     let mut nsums: i32 = 0;
     // SAFETY: walks `TopMemoryContext` for `"sift*"` contexts.
@@ -247,11 +247,8 @@ pub(crate) unsafe fn sift_r3_host_census_collect_sift_ctxs(
         super::leaf_q_rt::census_ctxs(sums.cast(), (&raw mut nsums).cast(), i64::from(max_sums))
             as usize
     };
-    // SAFETY: caller pointers are valid.
-    unsafe {
-        *out_nsums = nsums;
-        *out_total = total;
-    }
+    *out_nsums = nsums;
+    *out_total = total;
 }
 
 #[inline]

@@ -477,8 +477,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut c_void, relid: u32)
                     let dir: *const c_void = rd_at(st, rel_off::DIR);
                     let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
                     let segs: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
-                    for i in 0..nsegs {
-                        let e = *segs.add(i);
+                    for &e in sift_pg_base::guard::opt_slice(segs, nsegs) {
                         let mut v = [0usize; 12];
                         let mut nl = [false; 12];
                         v[0] = e.generation as usize;

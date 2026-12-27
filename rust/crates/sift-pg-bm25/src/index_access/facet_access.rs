@@ -171,7 +171,7 @@ pub(crate) unsafe fn facet_rls_spi_rs(
     rls_ctx: *mut c_void,
     versions: *mut u64,
     n: usize,
-    out_n: *mut usize,
+    out_n: &mut usize,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -181,8 +181,10 @@ pub(crate) unsafe fn facet_rls_spi_rs(
             let query = qcall.p[1].cast::<c_char>();
             let es = palloc(n.max(1) * core::mem::size_of::<usize>()).cast::<usize>();
             let ts = palloc(n.max(1) * 6).cast::<u16>();
-            for i in 0..n {
-                let v = *versions.add(i);
+            for (i, &v) in sift_pg_base::guard::opt_slice(versions, n)
+                .iter()
+                .enumerate()
+            {
                 let blk = (v >> 16) as u32;
                 let off = (v & 0xFFFF) as u16;
                 let tp = ts.add(i * 3);
@@ -295,7 +297,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
     blk: u32,
     off: u16,
     term_buf: *mut u8,
-    term_len_out: *mut c_int,
+    term_len_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {

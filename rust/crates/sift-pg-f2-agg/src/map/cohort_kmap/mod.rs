@@ -59,9 +59,9 @@ pub(crate) unsafe fn sift_rs_two_bounds_date_range(
     ncols: c_int,
     bounds: *const CSiftAggBound,
     nb: c_int,
-    lo_out: *mut f64,
-    hi_out: *mut f64,
-    att_out: *mut i16,
+    lo_out: &mut f64,
+    hi_out: &mut f64,
+    att_out: &mut i16,
 ) -> bool {
     let nc = ncols.max(0) as usize;
     let nbu = nb.max(0) as usize;

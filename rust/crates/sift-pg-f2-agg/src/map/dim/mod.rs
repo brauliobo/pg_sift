@@ -111,9 +111,9 @@ pub(crate) unsafe fn sift_agg_map_bind_notnull(
     m: *const CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
-    pb: *mut CMapBind,
+    pb: &mut CMapBind,
 ) -> bool {
-    if m.is_null() || o.is_null() || cd.is_null() || pb.is_null() {
+    if m.is_null() || o.is_null() || cd.is_null() {
         return false;
     }
     // SAFETY: pointers checked non-null.
@@ -138,11 +138,11 @@ pub(crate) unsafe fn sift_agg_map_bind_notnull(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe fn sift_agg_map_cell_notnull(
-    pb: *const CMapBind,
+    pb: &CMapBind,
     _cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> bool {
-    if pb.is_null() || grp.is_null() {
+    if grp.is_null() {
         return false;
     }
     // SAFETY: pointers checked non-null.
@@ -277,20 +277,13 @@ pub(crate) unsafe fn sift_agg_map_i64_zone_slice(
     nvals: u32,
     zlo: i64,
     zhi: i64,
-    first_out: *mut u32,
-    count_out: *mut u32,
+    first_out: &mut u32,
+    count_out: &mut u32,
 ) -> bool {
     // SAFETY: `vals` covers `nvals`.
     let (first, cnt) = i64_zone_slice(unsafe { opt_slice(vals, nvals as usize) }, zlo, zhi);
-    // SAFETY: out pointers checked non-null.
-    unsafe {
-        if !first_out.is_null() {
-            *first_out = first;
-        }
-        if !count_out.is_null() {
-            *count_out = cnt;
-        }
-    }
+    *first_out = first;
+    *count_out = cnt;
     cnt > 0
 }
 
@@ -341,17 +334,16 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
 ///
 /// # Safety
 /// `m` and `db` must be valid.
-pub(crate) unsafe fn sift_agg_map_dim_part_init(m: *const CMapPreagg, db: *mut CMapDimBind) {
-    if m.is_null() || db.is_null() {
+pub(crate) unsafe fn sift_agg_map_dim_part_init(m: *const CMapPreagg, db: &mut CMapDimBind) {
+    if m.is_null() {
         return;
     }
     // SAFETY: allocates in CurrentMemoryContext via `host_alloc_in` (no longjmp).
     unsafe {
         let n = (*m).dim_ctx.nreq.max(1) as usize;
-        (*db).req_zones =
+        db.req_zones =
             host_alloc_in(ptr::null_mut::<HostMemCtx>(), n * 8, 8, true).cast::<*const SiftZone>();
-        (*db).req_zones_done =
-            host_alloc_in(ptr::null_mut::<HostMemCtx>(), n, 1, true).cast::<bool>();
+        db.req_zones_done = host_alloc_in(ptr::null_mut::<HostMemCtx>(), n, 1, true).cast::<bool>();
     }
 }
 
@@ -469,7 +461,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     db: *mut CMapDimBind,
-    bound_mask: *mut u32,
+    bound_mask: &mut u32,
     score_io: *mut c_int,
 ) -> bool {
     if m.is_null() || o.is_null() || cd.is_null() || db.is_null() {
@@ -516,9 +508,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
                 is_month,
             };
             if d >= 0 {
-                if !bound_mask.is_null() {
-                    *bound_mask |= 1u32 << (d as u32);
-                }
+                *bound_mask |= 1u32 << (d as u32);
             } else if !dc.req[i].is_str && sift_agg_preagg_zone_const_col_ok(o, raw, phys) {
                 if !score_io.is_null() {
                     *score_io += 50;
@@ -538,7 +528,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
 pub(crate) unsafe fn map_dim_gran_ok_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
-    pruned: *mut bool,
+    pruned: &mut bool,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -579,9 +569,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                 let gd_nrows = u32::from((*or.gd).nrows);
                 if z.nnull == gd_nrows {
                     if i as c_int == mr.dim_ctx.ldim_req {
-                        if !pruned.is_null() {
-                            *pruned = true;
-                        }
+                        *pruned = true;
                         ok = true;
                         return Ok(());
                     }
@@ -598,9 +586,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
             if mr.dim_ctx.ldim >= 0 && mr.pb.db.req[mr.dim_ctx.ldim_req as usize].dim < 0 {
                 let dim = &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
                 if ldim_lookup_impl(dim, mr.req_const_val[mr.dim_ctx.ldim_req as usize]) == 0 {
-                    if !pruned.is_null() {
-                        *pruned = true;
-                    }
+                    *pruned = true;
                     ok = true;
                     return Ok(());
                 }

@@ -628,7 +628,7 @@ pub(crate) unsafe fn dt_fused_add_batch(
     vals: *const u64,
     masks: *const u64,
     n: u32,
-    done_out: *mut u32,
+    done_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let [_, _, value, ..] = SiftAggLeafArgs::new(

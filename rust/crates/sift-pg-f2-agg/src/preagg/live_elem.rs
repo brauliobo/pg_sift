@@ -503,9 +503,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                 } else {
                     return false;
                 }
-                // SAFETY: applies calendar/nullflag dim transform.
-                if unsafe { !sift_preagg_live_dim_transform(u32::from(dk), &mut val, &mut isnull) }
-                {
+                if !sift_preagg_live_dim_transform(u32::from(dk), &mut val, &mut isnull) {
                     return false;
                 }
                 if isnull {

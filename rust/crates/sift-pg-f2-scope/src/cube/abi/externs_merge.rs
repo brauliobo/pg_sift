@@ -59,9 +59,9 @@ pub unsafe fn sift_f2a_l0_dir_debug_log(
 #[inline]
 pub unsafe fn sift_f2a_part_source_info(
     source: *const SiftScopePartSourceC,
-    nparts_out: *mut u32,
-    max_gen_out: *mut u64,
-    has_owners_out: *mut bool,
+    nparts_out: &mut u32,
+    max_gen_out: &mut u64,
+    has_owners_out: &mut bool,
 ) {
     unsafe {
         let s = &*source;
@@ -254,10 +254,10 @@ pub unsafe fn sift_f2a_src_map_gidx(
 pub unsafe fn sift_f2a_spec_join_full_info(
     spec: *const SiftScopeBuildSpecC,
     shape_out: *mut SiftScopeShapeC,
-    flags_out: *mut u32,
-    time_leaf_out: *mut i16,
-    meta_epoch_out: *mut u64,
-    legacy_f2_out: *mut bool,
+    flags_out: &mut u32,
+    time_leaf_out: &mut i16,
+    meta_epoch_out: &mut u64,
+    legacy_f2_out: &mut bool,
 ) {
     unsafe {
         let sp = &*spec;
@@ -302,19 +302,19 @@ pub unsafe fn sift_f2a_scope_merge_granules(job: *const SiftScopeMergeJobC) -> u
 
 pub unsafe fn sift_f2a_merge_spec_info(
     job: *const SiftScopeMergeJobC,
-    total_out: *mut u32,
-    part_budget_out: *mut usize,
-    pool_limit_out: *mut u64,
+    total_out: &mut u32,
+    part_budget_out: &mut usize,
+    pool_limit_out: &mut u64,
     pool_budget_out: *mut *mut SiftScopePoolBudgetC,
     output_out: *mut *mut SiftScopeWriteC,
     source_out: *mut *const c_void,
-    schema_hash_out: *mut u64,
-    meta_epoch_out: *mut u64,
+    schema_hash_out: &mut u64,
+    meta_epoch_out: &mut u64,
     stamps_out: *mut u64,
     absorbed_out: *mut *const SiftScopeAbsorbedC,
-    nrows_out: *mut u64,
-    legacy_f2_out: *mut bool,
-    opt_v2_out: *mut bool,
+    nrows_out: &mut u64,
+    legacy_f2_out: &mut bool,
+    opt_v2_out: &mut bool,
 ) {
     unsafe {
         let sp = &*(*job).spec.cast::<SiftScopeBuildSpecC>();
@@ -382,13 +382,13 @@ pub unsafe fn sift_f2a_slc_merge(
     srcs: *const *const SiftScopeMetaC,
     nsrc: u32,
     buf: *mut StringInfoDataC,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[7, nsrc], &[srcs.cast_mut().cast(), buf.cast()]);
     let st = unsafe { f2a_op(16, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *has_out = a.b[0] };
+        *has_out = a.b[0];
     }
     st
 }
@@ -453,8 +453,8 @@ pub unsafe fn sift_f2a_par_plan_slot_release(plan: *mut SiftScopeParMergePlanC, 
 
 pub unsafe fn sift_f2a_par_worker_budgets(
     job: *const SiftScopeMergeJobC,
-    part_budget_out: *mut usize,
-    shard_lim_out: *mut u64,
+    part_budget_out: &mut usize,
+    shard_lim_out: &mut u64,
     pb_out: *mut *mut SiftScopePoolBudgetC,
 ) {
     unsafe {

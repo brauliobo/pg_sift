@@ -60,14 +60,14 @@ pub unsafe fn sift_f2a_call_keep_part(
     keep: SiftKeepPartFnC,
     arg: *mut c_void,
     part_gen: u64,
-    res_out: *mut bool,
+    res_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a =
         SiftF2aPgArgs::new(&[], &[(keep as usize) as *mut c_void, arg]).unsigned(&[part_gen]);
     let st = unsafe { f2a_op(5, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *res_out = a.b[0] };
+        *res_out = a.b[0];
     }
     st
 }
@@ -75,14 +75,14 @@ pub unsafe fn sift_f2a_call_keep_part(
 #[inline]
 pub unsafe fn sift_f2a_probe_meta(
     probe: *const c_void,
-    nsingle: *mut u32,
-    repeat: *mut bool,
-    has_multi: *mut bool,
-    lazy_keys: *mut bool,
-    first_multi: *mut i64,
-    has_lower_bound: *mut bool,
-    has_lookup_member: *mut bool,
-    has_range_hits: *mut bool,
+    nsingle: &mut u32,
+    repeat: &mut bool,
+    has_multi: &mut bool,
+    lazy_keys: &mut bool,
+    first_multi: &mut i64,
+    has_lower_bound: &mut bool,
+    has_lookup_member: &mut bool,
+    has_range_hits: &mut bool,
 ) {
     let mut a = SiftF2aPgArgs::new(&[], &[probe.cast_mut()]);
     unsafe {
@@ -205,13 +205,13 @@ pub unsafe fn sift_f2a_opt_dir_read_footer(
     opt_dir: *const c_void,
     expect_magic: u32,
     ft: *mut SiftScopeOptStreamFooterC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[0, expect_magic], &[opt_dir.cast_mut(), ft.cast()]);
     let st = unsafe { f2a_op(11, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *ok_out = a.b[0] };
+        *ok_out = a.b[0];
     }
     st
 }
@@ -483,13 +483,13 @@ pub unsafe fn sift_f2a_gran_source_runs(
     gidx: u32,
     out: *mut SiftEntHomeC,
     caller: *mut HostMemCtx,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[3, gidx], &[src.cast_mut(), out.cast(), caller.cast()]);
     let st = unsafe { f2a_op(12, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *n_out = a.n[2] };
+        *n_out = a.n[2];
     }
     st
 }
@@ -500,7 +500,7 @@ pub unsafe fn sift_f2a_meta_route_info(
     ent_route: *mut *const SiftScopeSectionC,
     member_keys: *mut *const SiftScopeSectionC,
     pair_ckpt_v2: *mut *const SiftScopeSectionC,
-    flags: *mut u32,
+    flags: &mut u32,
 ) {
     unsafe {
         let m = &*meta;
@@ -545,7 +545,7 @@ pub unsafe fn sift_f2a_ent_added_cube(
     key: i64,
     span: SiftScopeSpanC,
     out: *mut SiftScopeCubeAccC,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
@@ -558,7 +558,7 @@ pub unsafe fn sift_f2a_ent_added_cube(
     )
     .signed(&[key]);
     let st = unsafe { f2a_op(13, &mut a, err) };
-    unsafe { *has_out = st == SiftStatus::Ok && a.b[0] };
+    *has_out = st == SiftStatus::Ok && a.b[0];
     st
 }
 
@@ -567,12 +567,12 @@ pub unsafe fn sift_f2a_ent_dead_count(
     e: *const c_void,
     gidx: u32,
     nrows: *mut u32,
-    dead_out: *mut u32,
+    dead_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[1, gidx], &[e.cast_mut(), nrows.cast()]);
     let st = unsafe { f2a_op(13, &mut a, err) };
-    unsafe { *dead_out = if st == SiftStatus::Ok { a.n[2] } else { 0 } };
+    *dead_out = if st == SiftStatus::Ok { a.n[2] } else { 0 };
     st
 }
 
@@ -620,16 +620,14 @@ pub unsafe fn sift_f2a_ent_old_owns(
     e: *const c_void,
     member: i64,
     key: i64,
-    answered: *mut bool,
-    owns_out: *mut bool,
+    answered: &mut bool,
+    owns_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[4], &[e.cast_mut()]).signed(&[member, key]);
     let st = unsafe { f2a_op(13, &mut a, err) };
-    unsafe {
-        *answered = st == SiftStatus::Ok && a.b[0];
-        *owns_out = st == SiftStatus::Ok && a.b[1];
-    }
+    *answered = st == SiftStatus::Ok && a.b[0];
+    *owns_out = st == SiftStatus::Ok && a.b[1];
     st
 }
 
@@ -638,13 +636,13 @@ pub unsafe fn sift_f2a_ent_owns(
     e: *const c_void,
     member: i64,
     key: i64,
-    owns_out: *mut bool,
+    owns_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[5], &[e.cast_mut()]).signed(&[member, key]);
     let st = unsafe { f2a_op(13, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *owns_out = a.b[0] };
+        *owns_out = a.b[0];
     }
     st
 }
@@ -653,12 +651,12 @@ pub unsafe fn sift_f2a_ent_owns(
 pub unsafe fn sift_f2a_ent_part_dirty(
     e: *const c_void,
     part_gen: u64,
-    dirty_out: *mut bool,
+    dirty_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[6], &[e.cast_mut()]).unsigned(&[part_gen]);
     let st = unsafe { f2a_op(13, &mut a, err) };
-    unsafe { *dirty_out = st == SiftStatus::Ok && a.b[0] };
+    *dirty_out = st == SiftStatus::Ok && a.b[0];
     st
 }
 
@@ -678,7 +676,7 @@ pub unsafe fn sift_f2a_ent_strides(
 #[inline]
 pub unsafe fn sift_f2a_meta_overlay_info(
     meta: *const c_void,
-    flags_out: *mut u32,
+    flags_out: &mut u32,
     slot_cut_out: *mut *const [f64; 2],
 ) {
     let mut a = SiftF2aPgArgs::new(&[0], &[meta.cast_mut()]);

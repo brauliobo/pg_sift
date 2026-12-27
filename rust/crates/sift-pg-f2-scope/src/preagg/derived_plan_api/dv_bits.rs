@@ -207,8 +207,8 @@ pub(super) unsafe fn check_part_lineage(
 
 unsafe fn dv_cache_get(
     cache: *mut *mut CDvCacheEntry,
-    len: *mut usize,
-    cap: *mut usize,
+    len: &mut usize,
+    cap: &mut usize,
     index: *mut c_void,
     r: *const SiftDerivedRecord,
 ) -> *mut CDvCacheEntry {
@@ -526,9 +526,9 @@ pub(super) unsafe fn diff_preagg_dv_bits(
     has_batch_cd: bool,
     dirty_bits: *mut u64,
     reasons: *mut u16,
-    dg_out: *mut u32,
-    cand_rows_out: *mut u64,
-    cand_bytes_out: *mut u64,
+    dg_out: &mut u32,
+    cand_rows_out: &mut u64,
+    cand_bytes_out: &mut u64,
     budget: *mut SiftPlanBudget,
 ) {
     // SAFETY: runs inside caller's temporary PG memory context; zero live `Drop` locals.

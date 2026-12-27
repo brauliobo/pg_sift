@@ -47,11 +47,11 @@ unsafe fn mix_bytes(h0: &mut u64, h1: &mut u64, data: &[u8]) {
 /// # Safety
 /// `h0`, `h1`, and `p` are valid pointers.
 pub unsafe fn sift_granule_state_digest_patch(
-    h0: *mut u64,
-    h1: *mut u64,
+    h0: &mut u64,
+    h1: &mut u64,
     p: *const CColDeltaPatch,
 ) {
-    if h0.is_null() || h1.is_null() || p.is_null() {
+    if p.is_null() {
         return;
     }
     // SAFETY: pointers are valid.
@@ -187,14 +187,11 @@ pub unsafe fn sift_granule_state_project_digest(
     sec: *const GranuleStateHeader,
     st: *const GranuleState,
     att_bloom: u64,
-    h0_out: *mut u64,
-    h1_out: *mut u64,
+    h0_out: &mut u64,
+    h1_out: &mut u64,
 ) -> bool {
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *h0_out = 0;
-        *h1_out = 0;
-    }
+    *h0_out = 0;
+    *h1_out = 0;
     if sec.is_null() || st.is_null() || att_bloom == 0 {
         return false;
     }
@@ -226,11 +223,8 @@ pub unsafe fn sift_granule_state_project_digest(
     if h0 == 0 && h1 == 0 {
         h0 = 1;
     }
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *h0_out = h0;
-        *h1_out = h1;
-    }
+    *h0_out = h0;
+    *h1_out = h1;
     true
 }
 

@@ -127,10 +127,10 @@ pub(crate) unsafe fn sift_rs_col_zone_point(
     c: c_int,
     units: i64,
     point_out: *mut f64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     let ok = unsafe { col_zone_point_impl(segs_ptr, nseg, c, units, point_out)? };
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     Ok(())
 }
 

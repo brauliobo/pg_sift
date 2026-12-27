@@ -774,8 +774,10 @@ unsafe fn unit_values(
                     return Ok(false);
                 }
                 check_status(cchunk_decode_try(&c, rows, m, val, err))?;
-                for k in 0..m as usize {
-                    let r = *rows.add(k);
+                for (k, &r) in sift_pg_base::guard::opt_slice(rows, m as usize)
+                    .iter()
+                    .enumerate()
+                {
                     *st_arr.add(k) = if !c.ovf.is_null() && bit_test(c.ovf, r) {
                         0
                     } else if !c.nulls.is_null() && bit_test(c.nulls, r) {

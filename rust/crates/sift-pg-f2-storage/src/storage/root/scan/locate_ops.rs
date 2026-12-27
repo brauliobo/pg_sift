@@ -622,7 +622,7 @@ pub(crate) unsafe fn sift_f2s3_loc_indexed_probe_rs(
     stable: bool,
     try_slabs: bool,
     loc: *mut CSiftF2Loc,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

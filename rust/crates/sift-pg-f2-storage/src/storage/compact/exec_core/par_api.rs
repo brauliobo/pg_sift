@@ -224,8 +224,10 @@ unsafe fn run_share(rel: *mut c_void, sh: *mut CompactParShared, slots: *mut c_v
         let dir = directories_of(sh);
         let rows = dir.add((*sh).total as usize).cast::<u16>();
         let ins = inputs_of(sh);
-        for i in 0..k.max(0) as usize {
-            let sl = *slices.add(i);
+        for (i, &sl) in sift_pg_base::guard::opt_slice(slices, k.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
             *sub.add(i) = CSiftCompactSlice {
                 part: ins.add(sl.input_idx as usize),
                 dir: dir.add(sl.off as usize),

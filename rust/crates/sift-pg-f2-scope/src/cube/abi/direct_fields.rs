@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_f2a_meta_em_sec(meta: *const SiftScopeMetaC) -> *const
 pub(crate) unsafe fn sift_f2a_meta_dict_info(
     meta: *const SiftScopeMetaC,
     sec_out: *mut *const c_void,
-    wide_out: *mut bool,
+    wide_out: &mut bool,
 ) {
     let m = meta;
     // SAFETY: `meta`, `sec_out`, `wide_out` are valid pointers.
@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_f2a_meta_dict_info(
 pub(crate) unsafe fn sift_f2a_meta_excl_info(
     meta: *const SiftScopeMetaC,
     sec_out: *mut *const c_void,
-    flags_out: *mut u32,
+    flags_out: &mut u32,
 ) {
     let m = meta;
     // SAFETY: `meta`, `sec_out`, `flags_out` are valid pointers.
@@ -100,9 +100,9 @@ pub(crate) unsafe fn sift_f2a_meta_excl_info(
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_rmask_counts(
     meta: *const SiftScopeMetaC,
-    total_granules: *mut u64,
-    nkeys: *mut u32,
-    nparts: *mut u32,
+    total_granules: &mut u64,
+    nkeys: &mut u32,
+    nparts: &mut u32,
 ) {
     let m = meta;
     // SAFETY: pointers are valid per caller contract.
@@ -130,10 +130,7 @@ pub(crate) unsafe fn sift_f2a_meta_dayblock_emit_secs(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_meta_v3_set_root(
-    meta: *mut SiftScopeMetaC,
-    root_v3: *const ScopeRootV3C,
-) {
+pub(crate) unsafe fn sift_f2a_meta_v3_set_root(meta: *mut SiftScopeMetaC, root_v3: &ScopeRootV3C) {
     // SAFETY: `meta` and `root_v3` are valid pointers.
     unsafe {
         (*meta).root_v3 = *root_v3;
@@ -347,7 +344,7 @@ pub(crate) unsafe fn sift_f2a_meta_opt_info(
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_rollups_info(
     meta: *const SiftScopeMetaC,
-    nrollups_out: *mut u8,
+    nrollups_out: &mut u8,
     defs_out: *mut SiftScopeRollupDefC,
 ) {
     let m = meta;
@@ -432,11 +429,11 @@ pub(crate) unsafe fn sift_f2a_meta_pcontrib_info(
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_topk_get(
     meta: *const SiftScopeMetaC,
-    topk: *mut SiftScopeSectionC,
+    topk: &mut SiftScopeSectionC,
     topk_raw: *mut *mut c_char,
-    topk_packed: *mut bool,
-    nkeys: *mut u32,
-    ntopk_rings: *mut u32,
+    topk_packed: &mut bool,
+    nkeys: &mut u32,
+    ntopk_rings: &mut u32,
 ) {
     let m = meta;
     // SAFETY: pointers are valid per caller contract.
@@ -452,7 +449,7 @@ pub(crate) unsafe fn sift_f2a_meta_topk_get(
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_topk_set(
     meta: *mut SiftScopeMetaC,
-    topk: *const SiftScopeSectionC,
+    topk: &SiftScopeSectionC,
     topk_cx: *mut HostMemCtx,
     topk_stored: u64,
     topk_packed: bool,

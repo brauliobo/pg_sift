@@ -227,7 +227,7 @@ unsafe fn day_walk_inner(
 /// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
     bytes: *const c_char,
-    entry: *const SiftScopeDayBlockEntryC,
+    entry: &SiftScopeDayBlockEntryC,
     want_mask: u32,
     out: *mut SiftScopeCubeAccC,
     any: *mut bool,
@@ -264,7 +264,7 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
     bytes: *const c_char,
-    entry: *const SiftScopeDayBlockEntryC,
+    entry: &SiftScopeDayBlockEntryC,
     want_mask: u32,
     shift: i32,
     day: *mut SiftScopeCubeAccC,

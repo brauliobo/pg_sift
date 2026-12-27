@@ -27,17 +27,12 @@ pub unsafe fn sift_chunk_release_strs(c: *mut CChunk) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_chunk_rank_advance(
     c: *const CChunk,
-    cur_word: *mut c_int,
-    cur_rank: *mut c_int,
+    cur_word: &mut c_int,
+    cur_rank: &mut c_int,
     target_row: c_int,
 ) -> c_int {
     // SAFETY: caller passes valid pointers to opened chunk and cursor state.
-    chunk_rank_advance_impl(
-        unsafe { &*c },
-        unsafe { &mut *cur_word },
-        unsafe { &mut *cur_rank },
-        target_row,
-    )
+    chunk_rank_advance_impl(unsafe { &*c }, &mut *cur_word, &mut *cur_rank, target_row)
 }
 
 /// # Safety

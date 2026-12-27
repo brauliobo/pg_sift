@@ -123,11 +123,12 @@ pub unsafe fn sift_runs_cuts(
                 ));
                 let ios = ios_raw.cast::<CRunIO>();
                 let wins = wins_raw.cast::<u8>();
-                for i in 0..(nruns as usize) {
+                let run_list = sift_pg_base::guard::opt_slice(runs, nruns as usize);
+                for (i, &run) in run_list.iter().enumerate() {
                     crate::try_status!(open_samples(
                         ios.add(i),
                         wins.add(i * 2048),
-                        *runs.add(i),
+                        run,
                         pool,
                         plan,
                         &mut eb,
@@ -157,26 +158,27 @@ pub unsafe fn sift_runs_cuts(
                     pg_mem_sample();
                     mp
                 };
-                for i in 0..(nruns as usize) {
-                    let r = *runs.add(i);
-                    #[cfg(feature = "testing")]
+                #[cfg(feature = "testing")]
+                for (&r, ioi) in run_list
+                    .iter()
+                    .zip(sift_pg_base::guard::opt_slice(ios, run_list.len()))
+                {
+                    let bytes = (*r).storage.len - (*r).trailer;
+                    if ioi.nsmp > 0
+                        && (*r).storage.mem <= (*r).trailer
+                        && (*r).trailer < (*r).storage.len
                     {
-                        let bytes = (*r).storage.len - (*r).trailer;
-                        let ioi = &*ios.add(i);
-                        if ioi.nsmp > 0
-                            && (*r).storage.mem <= (*r).trailer
-                            && (*r).trailer < (*r).storage.len
-                        {
-                            (*plan).disk += 1;
-                        }
-                        (*plan).decodes += u64::from(ioi.nsmp);
-                        (*plan).reads += if ioi.slice_end != 0 {
-                            bytes - (ioi.slice_end - ioi.phys_off)
-                        } else {
-                            ioi.phys_off - (*r).trailer
-                        };
-                        (*plan).trailer += bytes;
+                        (*plan).disk += 1;
                     }
+                    (*plan).decodes += u64::from(ioi.nsmp);
+                    (*plan).reads += if ioi.slice_end != 0 {
+                        bytes - (ioi.slice_end - ioi.phys_off)
+                    } else {
+                        ioi.phys_off - (*r).trailer
+                    };
+                    (*plan).trailer += bytes;
+                }
+                for &r in run_list {
                     if !(*r).spool.is_null() {
                         runs_run_release(r);
                     }

@@ -186,7 +186,7 @@ pub unsafe fn sift_r3_f2_icontains_utf8_try(
     nd: *const SiftLikeNeedle,
     s: *const c_char,
     len: u32,
-    out: *mut bool,
+    out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -199,7 +199,7 @@ pub unsafe fn sift_r3_f2_str_verdict_try(
     p: *const CColPred,
     s: *const c_char,
     len: u32,
-    out: *mut c_int,
+    out: &mut c_int,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -212,7 +212,7 @@ pub unsafe fn sift_r3_f2_str_pred_try(
     p: *const CColPred,
     s: *const c_char,
     len: u32,
-    out: *mut bool,
+    out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -420,12 +420,12 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     rout_raw: *const BuildRangeOut,
     nranges: i32,
     conc: bool,
-    held_out: *mut bool,
+    held_out: &mut bool,
     pl_io: *mut *mut CSiftScopePartMapEntry,
-    npl_io: *mut u32,
+    npl_io: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *held_out = false };
+    *held_out = false;
     let fz = unsafe { &*fz_raw };
     let h = fz.h;
     let fs = unsafe { h.add(1).cast::<CFuseScope>().add(s_idx as usize) };

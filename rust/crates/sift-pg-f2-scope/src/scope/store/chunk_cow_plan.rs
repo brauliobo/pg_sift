@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     spans_ptr: *const CScopeCowSpan,
     nspans: i32,
     local: *mut c_void,
-    cost_out: *mut u64,
+    cost_out: &mut u64,
     dir_out: *mut *mut CScopeCowDir,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
 pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
     rel: *mut c_void,
     root: *const c_void,
-    need_out: *mut bool,
+    need_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_repack(
     root: *mut c_void,
     publication_cost: u64,
     started: u64,
-    done_out: *mut bool,
+    done_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut done = false;
     crate::guard::host_try(|eb| {
@@ -497,8 +497,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_repack(
             sift_f2b_hook_cow_repack_run(rel, build, root, publication_cost, started, &mut done, eb)
         }
     })?;
-    // SAFETY: `done_out` is writable.
-    unsafe { *done_out = done };
+    *done_out = done;
     Ok(())
 }
 

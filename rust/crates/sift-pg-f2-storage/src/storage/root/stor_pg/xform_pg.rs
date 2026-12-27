@@ -422,10 +422,10 @@ pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
     rel: *mut c_void,
     cx: *mut c_void,
     out_info: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
+    *ok_out = false;
     let res = (|| -> Result<bool, SiftError> {
         let ri = unsafe { stor_rel_info(rel, ptr::null_mut()) };
         if ri.i32s[5] == 0 || ri.i32s[2] != RELKIND_INDEX {
@@ -501,7 +501,7 @@ pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
     })();
     let (v, st) = unsafe { res_to_status(res, err) };
     if let Some(ok) = v {
-        unsafe { *ok_out = ok };
+        *ok_out = ok;
     }
     st
 }
@@ -511,7 +511,7 @@ pub unsafe fn sift_f2d_uniq_filter_pg_hash_try(
     k: c_int,
     vals: *const c_void,
     scratch: *mut c_void,
-    hash_out: *mut u64,
+    hash_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let pgc = unsafe { &*pg_ctx.cast::<UniqFilterPgCtx>() };
@@ -533,7 +533,7 @@ pub unsafe fn sift_f2d_uniq_filter_pg_hash_try(
         ]);
     let st = unsafe { st_op(7, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *hash_out = r.u64s[0] };
+        *hash_out = r.u64s[0];
     }
     st
 }

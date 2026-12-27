@@ -19,11 +19,11 @@ use crate::f2::storage::root::plan::order::{CAutoCandInfo, CSiftColSample, Sampl
 pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
     rel: *mut c_void,
     is_index: bool,
-    ncols_out: *mut c_int,
-    nblocks_out: *mut u32,
-    state_flags_out: *mut u32,
-    ntier_out: *mut c_int,
-    remote_only_out: *mut c_int,
+    ncols_out: &mut c_int,
+    nblocks_out: &mut u32,
+    state_flags_out: &mut u32,
+    ntier_out: &mut c_int,
+    remote_only_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -53,7 +53,7 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
 pub(super) unsafe fn sift_f2s3_choices_l0_has_try(
     rel: *mut c_void,
     entry: *const c_void,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -150,7 +150,7 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
     pin_out: *mut *mut CSiftF2PartPin,
     zones_out: *mut *const CSiftZone,
     exc_out: *mut *const CVariantExcSummary,
-    nexc_out: *mut c_int,
+    nexc_out: &mut c_int,
     gdir_out: *mut *const CGranuleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -330,12 +330,12 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
 pub(super) unsafe fn sift_f2s3_connect_resolve_prelude_try(
     heap: *mut c_void,
     index: *mut c_void,
-    is_ric_out: *mut bool,
+    is_ric_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = false;
     let st = unsafe { leaf::f2r_route_parents(heap, index, &mut c, err) };
-    unsafe { *is_ric_out = c };
+    *is_ric_out = c;
     st
 }
 
@@ -350,7 +350,7 @@ pub(super) unsafe fn sift_f2s3_connect_resolve_finish_try(
 pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
     heap: *mut c_void,
     index: *mut c_void,
-    is_ric_out: *mut bool,
+    is_ric_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -428,8 +428,8 @@ pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut c_void) {
 pub(super) unsafe fn sift_f2s3_cost_count_parts_try(
     rel: *mut c_void,
     ents_out: *mut *mut CSiftPartitionEntry,
-    nents_out: *mut c_int,
-    fallback_stats: *mut CPlanPartStats,
+    nents_out: &mut c_int,
+    fallback_stats: &mut CPlanPartStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::manifest::mf_io::free_opt;
@@ -498,26 +498,24 @@ pub(super) unsafe fn sift_f2s3_cost_visit() {
 pub(super) unsafe fn sift_f2s3_cost_native_order_cols_try(
     index: *mut c_void,
     cols_out: *mut NativeOrderCol,
-    n_out: *mut c_int,
-    eligible_out: *mut bool,
+    n_out: &mut c_int,
+    eligible_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootNativeOrder::default();
     let st = unsafe { leaf::f2r_native_order(index, cols_out, &mut c, err) };
-    unsafe {
-        *n_out = c.nkeys;
-        *eligible_out = c.eligible;
-    }
+    *n_out = c.nkeys;
+    *eligible_out = c.eligible;
     st
 }
 
 pub(super) unsafe fn sift_f2s3_cost_def_fields(
     d: *const c_void,
-    col_type: *mut u8,
-    path_empty: *mut bool,
-    lane: *mut u8,
-    kind: *mut u8,
-    flags: *mut u16,
+    col_type: &mut u8,
+    path_empty: &mut bool,
+    lane: &mut u8,
+    kind: &mut u8,
+    flags: &mut u16,
 ) {
     let mut c = leaf::RootDefFields::default();
     unsafe {
@@ -548,7 +546,7 @@ pub(super) unsafe fn sift_f2s3_order_visit_range_try(
     len: u32,
     range_idx: c_int,
     limit: c_int,
-    seen_inout: *mut c_int,
+    seen_inout: &mut c_int,
     visit: SampleVisitFn,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -570,7 +568,7 @@ pub(super) unsafe fn sift_f2s3_order_visit_range_try(
             err,
         )
     };
-    unsafe { *seen_inout = c };
+    *seen_inout = c;
     st
 }
 
@@ -607,16 +605,14 @@ pub(super) unsafe fn sift_f2s3_order_auto_prelude_try(
     heap: *mut c_void,
     index: *mut c_void,
     sample: *const CSiftColSample,
-    need_sample_out: *mut bool,
-    paths_pending_out: *mut bool,
+    need_sample_out: &mut bool,
+    paths_pending_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootAutoPaths::default();
     let st = unsafe { leaf::f2r_auto_paths(heap, index, sample, &mut c, err) };
-    unsafe {
-        *need_sample_out = c.pending;
-        *paths_pending_out = c.paths_pending;
-    }
+    *need_sample_out = c.pending;
+    *paths_pending_out = c.paths_pending;
     st
 }
 
@@ -625,12 +621,12 @@ pub(super) unsafe fn sift_f2s3_order_cands_try(
     index: *mut c_void,
     out: *mut CAutoCandInfo,
     max_out: c_int,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = 0;
     let st = unsafe { leaf::f2r_candidates(heap, index, out.cast(), max_out, &mut c, err) };
-    unsafe { *n_out = c };
+    *n_out = c;
     st
 }
 

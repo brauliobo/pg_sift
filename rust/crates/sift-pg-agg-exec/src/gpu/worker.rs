@@ -99,12 +99,12 @@ pub unsafe fn sift_rs_gpu_shm_init(shm: *mut CSiftGpuShm) {
 /// `stage`, `wj`, `chunks`, `grans`, and `job_out` must cover their declared counts.
 pub unsafe fn sift_rs_gpu_wire_unpack(
     stage: *mut c_char,
-    wj: *const CSiftGpuWireJob,
+    wj: &CSiftGpuWireJob,
     chunks: *mut CSiftVkChunk,
     grans: *mut CSiftVkGranule,
     job_out: *mut CSiftVkJob,
 ) {
-    if stage.is_null() || wj.is_null() || chunks.is_null() || grans.is_null() || job_out.is_null() {
+    if stage.is_null() || chunks.is_null() || grans.is_null() || job_out.is_null() {
         return;
     }
     // SAFETY: caller provides valid wire buffer and output buffers sized to `wj.nchunks`/`wj.ngran`.
@@ -376,10 +376,10 @@ pub unsafe fn sift_rs_gpu_worker_read_wire(
     gen_id: u32,
     stage: *const c_char,
     dst_buf: *mut c_char,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if s.is_null() || stage.is_null() || dst_buf.is_null() || ok_out.is_null() {
+    if s.is_null() || stage.is_null() || dst_buf.is_null() {
         return SiftStatus::ErrInvalidParam;
     }
     // SAFETY: `dst_buf` covers `wire_bytes` and `stage` covers `SIFT_GPU_STAGE_BYTES`.
@@ -419,12 +419,12 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
     s: *mut CSiftGpuSlot,
     gen_id: u32,
     stage: *mut c_char,
-    res: *const CSiftVkResult,
+    res: &CSiftVkResult,
     status: u32,
     vk_err: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if s.is_null() || stage.is_null() || res.is_null() {
+    if s.is_null() || stage.is_null() {
         return SiftStatus::ErrInvalidParam;
     }
     // SAFETY: `s`, `stage`, and `res` pointers are valid for their declared byte lengths.
@@ -496,9 +496,9 @@ pub fn sift_rs_gpu_worker_idle_action(now_us: i64, last_job_us: i64, released: b
 pub unsafe fn sift_rs_gpu_worker_poll_slot(
     shm: *mut CSiftGpuShm,
     slot_idx: c_int,
-    gen_out: *mut u32,
+    gen_out: &mut u32,
 ) -> u32 {
-    if shm.is_null() || gen_out.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
+    if shm.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
         return 0;
     }
     // SAFETY: `slot_idx` is in bounds of `shm.slot`.
@@ -599,10 +599,10 @@ pub unsafe fn sift_rs_gpu_submit(
     gen_id: u32,
     err_buf: *mut c_char,
     err_cap: usize,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if shm.is_null() || ok_out.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
+    if shm.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
         return SiftStatus::ErrInvalidParam;
     }
     // SAFETY: `slot_idx` is in bounds and `shm` is valid.
@@ -634,15 +634,10 @@ pub unsafe fn sift_rs_gpu_submit_paged(
     job: *const CSiftVkJob,
     err_buf: *mut c_char,
     err_cap: usize,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if shm.is_null()
-        || job.is_null()
-        || ok_out.is_null()
-        || slot_idx < 0
-        || (slot_idx as usize) >= SIFT_GPU_SLOTS
-    {
+    if shm.is_null() || job.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
         return SiftStatus::ErrInvalidParam;
     }
     // SAFETY: `slot_idx` is in bounds and `shm`/`job` are valid.

@@ -143,9 +143,9 @@ pub unsafe fn sift_f2_scope_dim_setup(
     ext: *const c_void,
     cube: *const SiftScopeCubeAccC,
     sd_out: *mut *const SiftScopeDimC,
-    nk_out: *mut u32,
+    nk_out: &mut u32,
     dim_slot: *mut i32,
-    has_dist_out: *mut bool,
+    has_dist_out: &mut bool,
 ) -> bool {
     let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` is valid.
@@ -177,10 +177,7 @@ pub unsafe fn sift_f2_scope_dim_setup(
             needs_mm = true;
         }
         if ad.kind == SAGG_COUNT_DISTINCT {
-            // SAFETY: `has_dist_out` is writable.
-            unsafe {
-                *has_dist_out = true;
-            }
+            *has_dist_out = true;
         }
         if !ad.is_map && ad.kind != SAGG_COUNT_STAR && ad.kind != SAGG_COUNT_DISTINCT {
             let att = ad.attno;
@@ -269,16 +266,13 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
     gb: *const SiftScopeGroupBinsC,
     attno: i32,
     aggs: *mut ScopeAggAccC,
-    has_rows: *mut bool,
+    has_rows: &mut bool,
     inexact: *mut bool,
 ) {
     let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
     unsafe { read_spec_info(sp, sc, &mut info) };
-    // SAFETY: `has_rows` is writable.
-    unsafe {
-        *has_rows = true;
-    }
+    *has_rows = true;
     let slot_nn = if info.map_each && attno >= 0 {
         // SAFETY: `gm[attno]` is valid when `info.map_each` is true.
         unsafe { (*gm.add(attno as usize)).nn }
@@ -418,11 +412,11 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
     grain: u32,
     bucket: i32,
     cube: *const SiftScopeCubeAccC,
-    mo_lo: *mut i32,
-    mo_hi: *mut i32,
+    mo_lo: &mut i32,
+    mo_hi: &mut i32,
     ids_out: *mut *const i64,
     nent_out: *mut u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = ScopeSpecInfo::default();
@@ -452,24 +446,15 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
         || !dset0_ok
         || range.is_none()
     {
-        // SAFETY: `ok_out` is writable.
-        unsafe {
-            *ok_out = false;
-        }
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let (lo, hi) = range.unwrap_or((0, 0));
-    // SAFETY: `mo_lo` and `mo_hi` are writable.
-    unsafe {
-        *mo_lo = lo;
-        *mo_hi = hi;
-    }
+    *mo_lo = lo;
+    *mo_hi = hi;
     // SAFETY: fetches sorted distinct IDs under `SIFT_HOST_TRY`.
     crate::try_status!(unsafe { pg_scope_dset_ids(cube, 0, nent_out, ids_out, err) });
-    // SAFETY: `ok_out` is writable.
-    unsafe {
-        *ok_out = true;
-    }
+    *ok_out = true;
     SiftStatus::Ok
 }
 

@@ -149,7 +149,7 @@ pub unsafe fn sift_rs_f2a_scope_shift_u32(
     off: u32,
     delta: i64,
     what: *const c_char,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let w = if what.is_null() {
@@ -160,8 +160,7 @@ pub unsafe fn sift_rs_f2a_scope_shift_u32(
     };
     match shift_u32_checked(off, delta, w, err) {
         Ok(v) => {
-            // SAFETY: `out` is valid.
-            unsafe { *out = v };
+            *out = v;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -174,12 +173,10 @@ pub unsafe fn sift_rs_f2a_scope_shift_u32(
 /// `d` and `out` must be valid.
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_sdict_write(
-    d: *const SiftScopeDictC,
+    dr: &SiftScopeDictC,
     out: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `d` is valid.
-    let dr = unsafe { &*d };
     let mut off = 0u64;
     for i in 0..dr.n {
         // SAFETY: `i < dr.n`.
@@ -494,7 +491,7 @@ unsafe fn same_cube_inline(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     blk: *mut StringInfoDataC,
-    root: *mut SiftScopeL2RootC,
+    root: &mut SiftScopeL2RootC,
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
     opt: *mut SiftOptWritersC,

@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_col_projection_filter_served(
     heap_oid: u32,
     filter: *const c_char,
     index_oid: u32,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -264,8 +264,7 @@ pub unsafe fn sift_rs_col_projection_filter_served(
         host_try(|eb| unsafe {
             sift_r3_proj_filter_served_pg(heap_oid, filter, index_oid, &mut served, eb)
         })?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = served };
+        *out = served;
         Ok(())
     })
 }
@@ -434,8 +433,10 @@ pub unsafe fn sift_rs_ixscan_init(
                 islot: ptr::null_mut(),
                 vmbuf: INVALID_BUFFER,
             };
-            for i in 0..natts.max(0) as usize {
-                let a = *atts.add(i);
+            for (i, &a) in sift_pg_base::guard::opt_slice(atts, natts.max(0) as usize)
+                .iter()
+                .enumerate()
+            {
                 (*s).att[i] = a;
                 let mut p = 0;
                 if a > 0 {

@@ -812,13 +812,12 @@ pub unsafe fn sift_rs_cseg_point_has(
     col: c_int,
     key: i64,
     row: u32,
-    dense_out: *mut bool,
-    out: *mut bool,
+    dense_out: &mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: resolves non-TID point leaf for `col`.
     let Some(pl) = (unsafe { row_point_leaf(seg, col)? }) else {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = false };
+        *out = false;
         return Ok(());
     };
     let mut found = false;
@@ -885,11 +884,8 @@ pub unsafe fn sift_rs_cseg_point_has(
             Ok(())
         })?
     };
-    // SAFETY: `dense_out` is valid and within bounds per caller contract.
-    unsafe {
-        *dense_out = dense;
-        *out = found;
-    }
+    *dense_out = dense;
+    *out = found;
     Ok(())
 }
 

@@ -76,7 +76,7 @@ const _: () = {
 
 pub(crate) use super::pg_host::sift_pg_temp_file_limit as sift_f2b_hook_temp_file_limit;
 
-pub(crate) unsafe fn sift_f2b_hook_budget_member_cap_env(out: *mut u64) {
+pub(crate) unsafe fn sift_f2b_hook_budget_member_cap_env(out: &mut u64) {
     unsafe { *out = sift_pg_mem_budget_maint(1, 64) };
 }
 
@@ -238,17 +238,15 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
                 return st;
             }
         };
-        pt.base = unsafe {
-            sift_rs_f2b_input_slice_accum(
-                &mut acc,
-                pt.d.part_gen,
-                pt.d.nrows,
-                pt.d.nbytes,
-                pt.d.ngranules,
-                pt.part_id,
-                SIFT_PAGE_PAYLOAD as u64,
-            )
-        };
+        pt.base = sift_rs_f2b_input_slice_accum(
+            &mut acc,
+            pt.d.part_gen,
+            pt.d.nrows,
+            pt.d.nbytes,
+            pt.d.ngranules,
+            pt.part_id,
+            SIFT_PAGE_PAYLOAD as u64,
+        );
         if (out.nparts as usize) < out.local.len() {
             out.local[out.nparts as usize] = pt;
             out.nparts += 1;

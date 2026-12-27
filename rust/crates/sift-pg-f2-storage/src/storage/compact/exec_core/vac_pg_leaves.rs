@@ -165,9 +165,9 @@ pub(crate) unsafe fn sift_f2v_meta_compat_flags(rel: *mut c_void) -> u64 {
 pub(crate) unsafe fn sift_f2v_read_col_delta_anchor(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
-    npages_out: *mut u32,
-    flags_out: *mut u16,
-    head_out: *mut u32,
+    npages_out: &mut u32,
+    flags_out: &mut u16,
+    head_out: &mut u32,
 ) {
     unsafe {
         let a = crate::f2::manifest::mf_rt_aux::sift_manifest_read_col_delta(rel, e.cast());
@@ -411,11 +411,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
 ) {
     run_pg_out(ptr::null_mut(), (), || {
         let (mut r, mut h, mut w, mut s) = (0u64, 0u64, 0u64, 0u64);
-        unsafe {
-            super::xform_rcache_api::sift_xform_test_stats_take(
-                false, &mut r, &mut h, &mut w, &mut s,
-            )
-        };
+        super::xform_rcache_api::sift_xform_test_stats_take(false, &mut r, &mut h, &mut w, &mut s);
         let mut ndir: i64 = -1;
         if relid != 0 {
             let rel = crate::f2::storage::store::pg_ops::pg_open_rel(relid)?;
@@ -438,11 +434,9 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
             super::xform_rcache_api::sift_xform_test_stats_restore(r, h);
         }
         if reset {
-            unsafe {
-                super::xform_rcache_api::sift_xform_test_stats_take(
-                    true, &mut r, &mut h, &mut w, &mut s,
-                )
-            };
+            super::xform_rcache_api::sift_xform_test_stats_take(
+                true, &mut r, &mut h, &mut w, &mut s,
+            );
         }
         let text = format!("{r}|{h}|{w}|{s}|{ndir}");
         let bytes = text.as_bytes();

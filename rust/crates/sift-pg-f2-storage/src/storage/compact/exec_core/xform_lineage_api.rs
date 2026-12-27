@@ -181,7 +181,7 @@ pub unsafe fn sift_compact_lineage_build_full(
 pub unsafe fn sift_transform_folded_bloom_cut(
     rel: *mut c_void,
     fold: *mut c_void,
-    delta_cut: *mut u64,
+    delta_cut: &mut u64,
 ) -> u64 {
     // SAFETY: queries `sift_compact_fold` vtable watermark & folded leaf bits.
     unsafe {

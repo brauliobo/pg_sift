@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_r3_dv_dir_read(
     lo: i64,
     hi: i64,
     out_snap: *mut *mut c_void,
-    out_partial: *mut bool,
+    out_partial: &mut bool,
     out_segs: *mut *mut TrackSegInfoC,
     out_nsegs: *mut c_int,
     eb: *mut SiftErrBuf,
@@ -600,9 +600,9 @@ pub(crate) unsafe fn sift_r3_rows_test_no_supersede() -> bool {
 
 pub(crate) unsafe fn sift_r3_rows_trigger_index(
     tg_oid: u32,
-    out_idx: *mut u32,
-    out_h0: *mut u32,
-    out_h1: *mut u32,
+    out_idx: &mut u32,
+    out_h0: &mut u32,
+    out_h1: &mut u32,
     out_live: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {

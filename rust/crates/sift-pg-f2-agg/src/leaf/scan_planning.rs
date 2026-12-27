@@ -80,8 +80,8 @@ pub unsafe fn sift_f2as_pg_stride_sub_time(
     km: *const c_void,
     g: u32,
     i: u32,
-    tmin: *mut i64,
-    tmax: *mut i64,
+    tmin: &mut i64,
+    tmax: &mut i64,
 ) -> bool {
     unsafe {
         let has_sub: bool = rd_off(km, 16);
@@ -106,7 +106,7 @@ pub unsafe fn sift_f2as_pg_stride_read_tstride(
     part: *const c_void,
     g: u32,
     nrows: c_int,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::ffi::CSiftTimeStride {
     let mut r = SiftF2AsPgReq::sub(15)
@@ -117,7 +117,7 @@ pub unsafe fn sift_f2as_pg_stride_read_tstride(
         return ptr::null_mut();
     }
     let n = r.i32s[1];
-    unsafe { *n_out = n };
+    *n_out = n;
     if n != (nrows + 255) / 256 {
         let pgen: u64 = unsafe { rd_off(part.cast(), 16) };
         let msg =
@@ -178,8 +178,8 @@ pub unsafe fn sift_f2as_pg_frontier_scan_span(
 }
 pub unsafe fn sift_f2as_pg_store_pf_sel_info(
     p: *const c_void,
-    dense_out: *mut bool,
-    selective_out: *mut bool,
+    dense_out: &mut bool,
+    selective_out: &mut bool,
 ) {
     let s: *const c_void = unsafe { rd_off(p, 0) };
     let af = unsafe { crate::leaf::pg_req::ptr_off(s, 4264) };
@@ -382,12 +382,12 @@ pub unsafe fn sift_f2as_pg_price_preagg_setup(
     scan: *const c_void,
     groups: f64,
     path: *mut c_void,
-    rows_out: *mut f64,
-    scan_rows_out: *mut f64,
-    has_derived_out: *mut bool,
-    open_cost_out: *mut f64,
-    startup_out: *mut f64,
-    emit_out: *mut f64,
+    rows_out: &mut f64,
+    scan_rows_out: &mut f64,
+    has_derived_out: &mut bool,
+    open_cost_out: &mut f64,
+    startup_out: &mut f64,
+    emit_out: &mut f64,
     err: *mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::sub(7)
@@ -395,7 +395,7 @@ pub unsafe fn sift_f2as_pg_price_preagg_setup(
         .u(0, base)
         .f64v(0, groups);
     if unsafe { f2_op_err(12, &mut r, err) } == SiftStatus::Ok {
-        unsafe {
+        {
             *rows_out = r.f64s[0];
             *scan_rows_out = r.f64s[1];
             *startup_out = r.f64s[2];
@@ -558,7 +558,7 @@ pub unsafe fn sift_f2as_pg_inj_pgexpr_inputs(
     spec: *const c_void,
     drv: *const c_void,
     cols_out: *mut u8,
-    nin_out: *mut c_int,
+    nin_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) {
     let mut item = vec![0u8; 11_280];
@@ -649,7 +649,7 @@ pub unsafe fn sift_f2as_pg_store_from_oid(
     relid: u32,
     is_table: bool,
     check_trusted: bool,
-    trusted_out: *mut bool,
+    trusted_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
     let mut r = SiftF2AsPgReq::sub(3).u(0, relid);
@@ -657,7 +657,7 @@ pub unsafe fn sift_f2as_pg_store_from_oid(
         return ptr::null();
     }
     let st = r.p[1];
-    unsafe { *trusted_out = true };
+    *trusted_out = true;
     if check_trusted && is_table && !st.is_null() {
         let rel = unsafe { f2_rel_open(0, relid, 1, err) };
         if rel.is_null() {
@@ -667,7 +667,7 @@ pub unsafe fn sift_f2as_pg_store_from_oid(
         let ok = unsafe { f2_op_err(3, &mut tr, err) == SiftStatus::Ok };
         let _ = unsafe { f2_rel_close(0, rel, 1, err) };
         if ok {
-            unsafe { *trusted_out = tr.u64s[0] == 0 };
+            *trusted_out = tr.u64s[0] == 0;
         }
     }
     st

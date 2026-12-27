@@ -338,12 +338,11 @@ pub(crate) unsafe fn sift_f2s_decide(
     cfg_ptr: *mut CScopeCfgFull,
     store_ptr: *const CF2Store,
     cluster: u32,
-    spec_ptr: *mut CScopeBuildSpec,
+    spec: &mut CScopeBuildSpec,
 ) -> i16 {
     let shapes = unsafe { &*shapes_ptr };
     let cfg = unsafe { &mut *cfg_ptr };
     let store = unsafe { &*store_ptr };
-    let spec = unsafe { &mut *spec_ptr };
     unsafe { pick_rings(shapes, cfg, store, spec) };
     spec.flags |= cluster;
     let excl_leaf = if spec.store_l0 || spec.row_filter {
@@ -440,16 +439,14 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
                     absent: st.absent,
                     pad: 0,
                 };
-                unsafe {
-                    sift_rs_f2b_leaf_shape_step(
-                        &mut acc,
-                        rows,
-                        z.nnull,
-                        z.flags,
-                        z.lo_bits as i64,
-                        z.hi_bits as i64,
-                    )
-                };
+                (sift_rs_f2b_leaf_shape_step(
+                    &mut acc,
+                    rows,
+                    z.nnull,
+                    z.flags,
+                    z.lo_bits as i64,
+                    z.hi_bits as i64,
+                ));
                 st.shape = CScopeLeafShape {
                     nrows: acc.nrows,
                     nnull: acc.nnull,

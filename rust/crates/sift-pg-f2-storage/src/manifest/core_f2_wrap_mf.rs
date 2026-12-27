@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_mf_pg_split_unlock(rel: *mut c_void, excl: bool) {
     };
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_usage(out_pages: *mut u64, out_wal: *mut u64) {
+pub(crate) unsafe fn sift_mf_pg_usage(out_pages: &mut u64, out_wal: &mut u64) {
     let mut a = SiftCoreF2PgArgs::default();
     unsafe {
         cf2_q(7, &mut a);
@@ -112,12 +112,12 @@ pub(crate) unsafe fn sift_mf_pg_part_appends(rel: *mut c_void, part_id: u32) -> 
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_take_preferred_page_try(
     rel: *mut c_void,
-    out_blk: *mut u32,
-    out_ok: *mut bool,
+    out_blk: &mut u32,
+    out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     let mut a = SiftCoreF2PgArgs::default().with_ptrs([rel]);
     let st = unsafe { cf2_op_res(40, &mut a) };
-    unsafe {
+    {
         *out_ok = st.is_ok() && a.b[0];
         if *out_ok {
             *out_blk = a.n[0];
@@ -129,11 +129,11 @@ pub(crate) unsafe fn sift_mf_pg_take_preferred_page_try(
 pub(crate) unsafe fn sift_mf_pg_dv_stream_len_try(
     rel: *mut c_void,
     blk: u32,
-    out_len: *mut u32,
+    out_len: &mut u32,
 ) -> Result<(), SiftError> {
     let mut a = SiftCoreF2PgArgs::default().with_ptrs([rel]).with_n([blk]);
     let st = unsafe { cf2_op_res(15, &mut a) };
-    unsafe { *out_len = if st.is_ok() { a.n[1] } else { 0 } };
+    *out_len = if st.is_ok() { a.n[1] } else { 0 };
     st
 }
 unsafe fn mf_stream_file_op(
@@ -292,12 +292,12 @@ pub(crate) unsafe fn sift_mf_pg_col_meta_set_inline(
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_col_meta_recheck_ver_try(
     rel: *mut c_void,
-    out_ver: *mut u64,
+    out_ver: &mut u64,
 ) -> Result<(), SiftError> {
     let mut a = SiftCoreF2PgArgs::default().with_ptrs([rel]);
     unsafe { cf2_op_res(19, &mut a) }?;
 
-    unsafe { *out_ver = a.u[0] };
+    *out_ver = a.u[0];
 
     Ok(())
 }
@@ -338,11 +338,11 @@ pub(crate) unsafe fn sift_mf_pg_waits_own_xid(rel: *mut c_void, nrel: c_int) -> 
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_get_top_xid_try(out_xid: *mut u64) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_mf_pg_get_top_xid_try(out_xid: &mut u64) -> Result<(), SiftError> {
     let mut a = SiftCoreF2PgArgs::default();
     unsafe { cf2_op_res(45, &mut a) }?;
 
-    unsafe { *out_xid = a.u[0] };
+    *out_xid = a.u[0];
 
     Ok(())
 }
@@ -593,7 +593,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
     mcxt: *mut HostMemCtx,
     check_match: bool,
     out_plan: *mut *const c_void,
-    out_matched: *mut bool,
+    out_matched: &mut bool,
 ) -> Result<(), SiftError> {
     let mut a = SiftCoreF2PgArgs {
         b: [check_match, false, false, false],
@@ -614,14 +614,14 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
 }
 pub(crate) unsafe fn sift_mf_pg_plan_snap_view(
     plan: *const c_void,
-    ver: *mut u64,
-    nparts: *mut c_int,
+    ver: &mut u64,
+    nparts: &mut c_int,
     parts: *mut *const SiftPartitionEntry,
     tails: *mut *const CSiftPartTailView,
-    cacheable: *mut bool,
-    stats_cached: *mut bool,
-    tail_appends: *mut u64,
-    stats: *mut CSiftPlanTailStats,
+    cacheable: &mut bool,
+    stats_cached: &mut bool,
+    tail_appends: &mut u64,
+    stats: &mut CSiftPlanTailStats,
 ) {
     unsafe {
         let base = plan.cast::<u8>();
@@ -678,13 +678,13 @@ pub(crate) unsafe fn sift_mf_pg_match_cb_try(
     e: *const SiftPartitionEntry,
     cb: *const c_void,
     arg: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut a =
         SiftCoreF2PgArgs::default().with_ptrs([rel, e.cast_mut().cast(), cb.cast_mut(), arg]);
     unsafe { cf2_op_res(52, &mut a) }?;
 
-    unsafe { *out = a.b[0] };
+    *out = a.b[0];
 
     Ok(())
 }
@@ -693,12 +693,12 @@ pub(crate) unsafe fn sift_mf_pg_plan_match_cb_try(
     e: *const SiftPartitionEntry,
     cb: *const c_void,
     arg: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut a = SiftCoreF2PgArgs::default().with_ptrs([e.cast_mut().cast(), cb.cast_mut(), arg]);
     unsafe { cf2_op_res(53, &mut a) }?;
 
-    unsafe { *out = a.b[0] };
+    *out = a.b[0];
 
     Ok(())
 }

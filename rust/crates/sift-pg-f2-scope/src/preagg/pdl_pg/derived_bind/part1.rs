@@ -483,7 +483,7 @@ pub unsafe extern "C" fn sift_derived_plan_base_oid(heap: *mut c_void, indexoid:
         let inval = sift_pdl_invalidations();
         let cid = sift_pdl_command_id();
         let mut base = 0u32;
-        if unsafe { sift_derived_plan_base_get(indexoid, heapoid, inval, cid, &mut base) } {
+        if sift_derived_plan_base_get(indexoid, heapoid, inval, cid, &mut base) {
             return Ok(base);
         }
         base = derived_base_oid_rs(heap, indexoid)?;

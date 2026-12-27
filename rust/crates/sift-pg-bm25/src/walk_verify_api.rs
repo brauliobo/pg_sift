@@ -31,11 +31,11 @@ use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::consts::SIFT_LIVE2_BOUNDS_MAX;
 
-pub(super) unsafe fn verify_live(w: *mut Walk) {
+pub(super) unsafe fn verify_live(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: verifies format-1 legacy liveness run.
     unsafe {
-        let seg = (*w).seg;
+        let seg = w.seg;
         let l = seg_live_of(seg);
         let nsb = l.nsb;
         let h = &*(*seg).hdr;
@@ -299,11 +299,11 @@ pub(super) unsafe fn verify_live2(w: *mut Walk) {
     }
 }
 
-pub(super) unsafe fn verify_dead2(w: *mut Walk) {
+pub(super) unsafe fn verify_dead2(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: verifies dead-posting counts per term slot in live2 table.
     unsafe {
-        let seg = (*w).seg;
+        let seg = w.seg;
         let l = seg_live_of(seg);
         let mut h = CSiftLive2HeaderData::default();
         check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
@@ -314,13 +314,12 @@ pub(super) unsafe fn verify_dead2(w: *mut Walk) {
             let want = host_alloc_arr_checked::<u32>(cur, nslots, false, false);
             let have_raw = have.cast::<c_void>();
             let want_raw = want.cast::<c_void>();
-            if (*w).nslots != h.nslots {
+            if w.nslots != h.nslots {
                 walk_corrupt_fmt(
                     seg,
                     format_args!(
                         "The dictionary has {} terms with a slot, the table {}.",
-                        (*w).nslots,
-                        h.nslots
+                        w.nslots, h.nslots
                     ),
                 );
             }

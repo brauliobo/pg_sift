@@ -652,7 +652,7 @@ pub unsafe fn sift_rs_agg_or_zone_test(
     estate: *mut c_void,
     or_expr: *const c_void,
     out: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sch = unsafe { &*schema.cast::<CSiftColSchema>() };
@@ -668,11 +668,11 @@ pub unsafe fn sift_rs_agg_or_zone_test(
     if oe {
         let mut ok = false;
         crate::try_status!(unsafe { or_empty_zone(sch, out_p, &mut ok, err) });
-        unsafe { *ok_out = ok };
+        *ok_out = ok;
         return SiftStatus::Ok;
     }
     if n == 0 {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let preds = unsafe {
@@ -716,12 +716,12 @@ pub unsafe fn sift_rs_agg_or_zone_test(
     if !kp_ok {
         let mut ok = false;
         crate::try_status!(unsafe { or_empty_zone(sch, out_p, &mut ok, err) });
-        unsafe { *ok_out = ok };
+        *ok_out = ok;
         return SiftStatus::Ok;
     }
     let kept = unsafe { sift_col_preds_keep(preds.cast(), n as c_int) };
     if kept == 0 {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     unsafe {

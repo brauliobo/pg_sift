@@ -288,12 +288,11 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_load(
 pub unsafe fn sift_rs_tbl_f2_scan_page_emit(
     scan: *mut c_void,
     slot: *mut c_void,
-    emitted_out: *mut bool,
+    emitted_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let pg = get_scan_page(scan, false)?;
     let ok = page_emit_impl(pg, slot)?;
-    // SAFETY: caller provides writable `emitted_out`.
-    unsafe { *emitted_out = ok };
+    *emitted_out = ok;
     Ok(())
 }
 

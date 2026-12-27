@@ -379,8 +379,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
             sp.map_slot_mask = map_slot_mask;
             sp.cands = cands_raw.cast();
             let status = (|| -> SiftStatus {
-                for i in 0..n_oids as usize {
-                    let oid = *oids.add(i);
+                for &oid in sift_pg_base::guard::opt_slice(oids, n_oids as usize) {
                     let mut cand: SiblingPreaggCand = core::mem::zeroed();
                     let mut opened = false;
                     crate::try_status!(sift_pg_w4_preagg_open(

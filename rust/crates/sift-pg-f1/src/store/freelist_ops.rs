@@ -42,9 +42,7 @@ pub extern "C" fn sift_store_cut_online(on: bool) {
 ///
 /// # Safety
 /// `meta`, `flpage` (nullable), and `plan` must be valid pointers.
-pub unsafe fn apply_free(meta: *mut c_void, flpage: *mut c_void, plan: *const CFreePlan) {
-    // SAFETY: `plan` is valid.
-    let p = unsafe { &*plan };
+pub unsafe fn apply_free(meta: *mut c_void, flpage: *mut c_void, p: &CFreePlan) {
     // SAFETY: applies planned freelist entries to `flpage` or updates `meta->freelist_head`.
     unsafe { sift_f1c_apply_free_page(meta, flpage, p.ext, p.n, p.newhead) };
 }

@@ -384,8 +384,10 @@ pub(crate) unsafe fn init_inputs(
         let spec_ksig = sift_f2_spec_key_sig(h.spec.cast());
         let mut dom: c_int = -1;
         let (mut best_l2, mut best_any) = (0u64, 0u64);
-        for i in 0..h.ngens.max(0) as usize {
-            let ati = *at.add(i);
+        for (i, &ati) in sift_pg_base::guard::opt_slice(at, h.ngens.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
             if ((*ati).ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
                 return Ok(false);
             }

@@ -619,13 +619,13 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
     index: *mut c_void,
     e: *const c_void,
     d: *const c_void,
-    out_part_id: *mut u64,
+    out_part_id: &mut u64,
     out_key_lo: *mut u8,
-    out_part_gen: *mut u64,
-    out_dv_gen: *mut u64,
-    out_dv_blk: *mut u32,
-    out_dv_len: *mut u32,
-    out_moved: *mut bool,
+    out_part_gen: &mut u64,
+    out_dv_gen: &mut u64,
+    out_dv_blk: &mut u32,
+    out_dv_len: &mut u32,
+    out_moved: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -659,13 +659,13 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_vis_f2_manifest_now_try(
     index: *mut c_void,
-    out_ver: *mut u64,
+    out_ver: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe { sift_f2_pg_col_meta_read_try(index, &mut meta, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_ver = meta.manifest_version };
+        *out_ver = meta.manifest_version;
     }
     st
 }
@@ -720,14 +720,14 @@ pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
 pub(crate) unsafe fn sift_r3_vis_dv_stream_len_try(
     index: *mut c_void,
     dv_blk: u32,
-    out_len: *mut u32,
+    out_len: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
         .with_ptrs([index])
         .with_n([dv_blk]);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(15, &mut a) }?;
 
-    unsafe { *out_len = a.n[1] };
+    *out_len = a.n[1];
 
     Ok(())
 }
@@ -738,7 +738,7 @@ pub(crate) unsafe fn sift_r3_vis_part_unchanged_try(
     key_lo: *const u8,
     part_gen: u64,
     dv_gen: u64,
-    out_same: *mut bool,
+    out_same: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -841,19 +841,19 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
     rel: *mut c_void,
     foreground: bool,
     mut attempts: c_int,
-    out: *mut CSiftTailShrinkResult,
+    out: &mut CSiftTailShrinkResult,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = CSiftTailShrinkResult::default();
         if sift_fsm_scanned_here(rel) || crate::host::sift_horizon_vacuum_reading(rel) {
-            (*out).lock_skipped = true;
+            out.lock_skipped = true;
             return SiftStatus::Ok;
         }
         let db = cf2_env_flags().n[1];
         loop {
             if crate::host::sift_maint_standby_blocks_tail() {
-                (*out).standby_skipped = true;
+                out.standby_skipped = true;
                 break;
             }
             let mut la = SiftCoreF2PgArgs::default().with_ptrs([rel]);
@@ -867,7 +867,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
             }
             attempts -= 1;
             if attempts == 0 || crate::host::sift_worker_should_yield(db) {
-                (*out).lock_skipped = true;
+                out.lock_skipped = true;
                 break;
             }
             let mut wa = SiftCoreF2PgArgs::default().with_b([foreground]);
@@ -876,10 +876,10 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
                 return st2;
             }
         }
-        if !(*out).lock_skipped && !(*out).standby_skipped {
-            (*out).standby_skipped = crate::host::sift_maint_standby_blocks_tail();
-            (*out).lock_skipped = crate::host::sift_horizon_vacuum_reading(rel);
-            if (*out).standby_skipped || (*out).lock_skipped {
+        if !out.lock_skipped && !out.standby_skipped {
+            out.standby_skipped = crate::host::sift_maint_standby_blocks_tail();
+            out.lock_skipped = crate::host::sift_horizon_vacuum_reading(rel);
+            if out.standby_skipped || out.lock_skipped {
                 UnlockRelation(rel, ACCESS_EXCLUSIVE_LOCK);
             }
         }
@@ -891,13 +891,13 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
 pub(crate) unsafe fn sift_r3_fsm_truncate_main_try(
     rel: *mut c_void,
     nblocks: u32,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftCoreF2PgArgs::default()
         .with_ptrs([rel])
         .with_n([nblocks]);
     let st = unsafe { cf2_op(34, &mut a, err) };
-    unsafe { *out_ok = st == SiftStatus::Ok && a.b[0] };
+    *out_ok = st == SiftStatus::Ok && a.b[0];
     st
 }

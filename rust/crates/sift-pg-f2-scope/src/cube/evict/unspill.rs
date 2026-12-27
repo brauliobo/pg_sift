@@ -548,7 +548,7 @@ unsafe fn sbld_cut_needed(
 /// `b` and `over_out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
     b: *mut c_void,
-    over_out: *mut bool,
+    over_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads view, spec, and optional testing hook.

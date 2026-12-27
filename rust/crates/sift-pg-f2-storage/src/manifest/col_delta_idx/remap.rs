@@ -136,14 +136,12 @@ unsafe fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
 /// # Safety
 /// `chain`, `ops`, `out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_cd_remap_build(
-    chain: *const CSiftColDeltaChain,
+    ch: &CSiftColDeltaChain,
     ops: *const c_void,
     out: *mut *mut CSiftCdRemapMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ch = unsafe { &*chain };
         let mut v: Vec<CSiftCdRemap> = Vec::new();
         let mut seq = 0u32;
         let mut recs = Box::<CSiftColDeltaRecs>::new_uninit();
@@ -436,7 +434,7 @@ pub(crate) unsafe fn sift_cd_remap_granule_in_dirty(
 /// # Safety
 /// `cur` must be writable; `rm` null or valid.
 pub(crate) unsafe fn sift_cd_remap_cursor_init(
-    cur: *mut CSiftCdRemapCursor,
+    cur: &mut CSiftCdRemapCursor,
     rm: *const CSiftCdRemapMap,
     part_gen: u64,
     granule_id: u32,
@@ -480,7 +478,7 @@ pub(crate) unsafe fn sift_cd_remap_part_cursor_init(
 ///
 /// # Safety
 /// `cur` must be valid.
-pub(crate) unsafe fn sift_cd_remap_cursor_new_tid(cur: *mut CSiftCdRemapCursor, row: u16) -> u64 {
+pub(crate) unsafe fn sift_cd_remap_cursor_new_tid(cur: &mut CSiftCdRemapCursor, row: u16) -> u64 {
     // SAFETY: `cur` is valid and when `pos < end`, `cur.rm` points to a valid map with `slot[0..n]`.
     let (c, slots) = unsafe {
         let c = &mut *cur;

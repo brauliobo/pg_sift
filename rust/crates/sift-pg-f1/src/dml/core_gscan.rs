@@ -26,10 +26,8 @@ thread_local! {
 /// Returns: `0`=Acquired, `1`=ReturnTm(`tm_out`), `2`=Updated(`succ_out`),
 /// `3`=LockNotAvailable, `4`=WaitXid(`wx_out`), `5`=InvariantSelfDeleted.
 ///
-/// # Safety
-/// Optional output pointers must be writable when non-null.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_tomb_claim_eval(
+pub(crate) fn sift_rs_f1_tomb_claim_eval(
     del_state: c_int,
     del_xid: u32,
     del_cid: u32,
@@ -39,9 +37,9 @@ pub(crate) unsafe fn sift_rs_f1_tomb_claim_eval(
     wait: bool,
     wait_policy: c_int,
     locking: bool,
-    tm_out: *mut c_int,
-    succ_out: *mut u64,
-    wx_out: *mut u32,
+    tm_out: &mut c_int,
+    succ_out: &mut u64,
+    wx_out: &mut u32,
 ) -> c_int {
     match eval_tomb_claim(
         del_state,
@@ -56,25 +54,16 @@ pub(crate) unsafe fn sift_rs_f1_tomb_claim_eval(
     ) {
         TombClaimAction::Acquired => 0,
         TombClaimAction::ReturnTm(tm) => {
-            if !tm_out.is_null() {
-                // SAFETY: caller provides writable `tm_out`.
-                unsafe { *tm_out = tm };
-            }
+            *tm_out = tm;
             1
         }
         TombClaimAction::Updated { succ } => {
-            if !succ_out.is_null() {
-                // SAFETY: caller provides writable `succ_out`.
-                unsafe { *succ_out = succ };
-            }
+            *succ_out = succ;
             2
         }
         TombClaimAction::LockNotAvailable => 3,
         TombClaimAction::WaitXid(wx) => {
-            if !wx_out.is_null() {
-                // SAFETY: caller provides writable `wx_out`.
-                unsafe { *wx_out = wx };
-            }
+            *wx_out = wx;
             4
         }
         TombClaimAction::InvariantSelfDeleted => 5,
@@ -92,7 +81,7 @@ pub(crate) unsafe fn sift_rs_f1_chain_end_step(
     del_xid: u32,
     del_cid: u32,
     del_succ: u64,
-    next_key_out: *mut u64,
+    next_key_out: &mut u64,
     xmax_out: *mut u32,
     cmax_out: *mut u32,
 ) -> bool {
@@ -123,21 +112,16 @@ pub(crate) unsafe fn sift_rs_f1_chain_end_step(
 
 /// Computes `win_move` `(win_lo, win_n)` (`gscan_reader_pg.c`).
 ///
-/// # Safety
-/// `lo_out` and `n_out` must be writable.
-pub(crate) unsafe fn sift_rs_f1_gscan_win_bounds(
+pub(crate) fn sift_rs_f1_gscan_win_bounds(
     pos: u32,
     win_rows: u32,
     unit_nrows: u32,
-    lo_out: *mut u32,
-    n_out: *mut u32,
+    lo_out: &mut u32,
+    n_out: &mut u32,
 ) {
     let (lo, n) = gscan_win_bounds(pos, win_rows, unit_nrows);
-    // SAFETY: caller provides writable outputs.
-    unsafe {
-        *lo_out = lo;
-        *n_out = n;
-    }
+    *lo_out = lo;
+    *n_out = n;
 }
 
 /// Builds `GroupSrc.leaf[0..=natts]` and returns `exc` (`src_map` in `gscan_reader_pg.c`).
@@ -293,19 +277,14 @@ pub(crate) unsafe fn sift_rs_f1_load_reg_snap(
 
 /// Computes bulk load row `(vblock, off)` (`seg_load_pg.c`).
 ///
-/// # Safety
-/// `vb_out` and `off_out` must be writable.
-pub(crate) unsafe fn sift_rs_f1_load_row_tid(
+pub(crate) fn sift_rs_f1_load_row_tid(
     first_vb: u64,
     unit_idx: u32,
     row_idx: u32,
-    vb_out: *mut u32,
-    off_out: *mut u16,
+    vb_out: &mut u32,
+    off_out: &mut u16,
 ) {
     let (vb, off) = load_row_tid(first_vb, unit_idx, row_idx);
-    // SAFETY: caller provides writable outputs.
-    unsafe {
-        *vb_out = vb;
-        *off_out = off;
-    }
+    *vb_out = vb;
+    *off_out = off;
 }

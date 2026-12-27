@@ -318,8 +318,8 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                         } else {
                             ptr::null()
                         };
-                        for j in 0..ns as usize {
-                            let seg = unsafe { *items.add(j) };
+                        // SAFETY: `items` covers the input range.
+                        for &seg in unsafe { sift_pg_base::guard::opt_slice(items, ns as usize) } {
                             let lo = seg[0].max(s.phys_first);
                             let hi = seg[1].min(s.phys_first + s.ng);
                             for g in lo..hi {
@@ -444,8 +444,12 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                     r.member_null = zeros.as_ptr();
                                 }
                                 let _ = unsafe { sift_pg_mcxt_switch(out_cx) };
-                                for ri in 0..nr as usize {
-                                    let t = unsafe { *r.time.add(ri) };
+                                // SAFETY: `r.time` covers the input range.
+                                for (ri, &t) in
+                                    unsafe { sift_pg_base::guard::opt_slice(r.time, nr as usize) }
+                                        .iter()
+                                        .enumerate()
+                                {
                                     let tn = unsafe { *r.time_null.add(ri) };
                                     if span.all || span_has(&span, t, tn != 0) {
                                         unsafe {

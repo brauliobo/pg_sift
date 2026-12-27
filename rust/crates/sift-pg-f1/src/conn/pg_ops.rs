@@ -92,17 +92,14 @@ pub struct SiftConnStaleC {
 pub(crate) unsafe fn sift_r3_scope_cut_info(
     r: *const c_void,
     scope: c_int,
-    scope_leaf_out: *mut c_int,
-    time_leaf_out: *mut c_int,
+    scope_leaf_out: &mut c_int,
+    time_leaf_out: &mut c_int,
 ) {
     // SAFETY: non-throwing accessor.
     let c = unsafe { pg::scope_time_leaf(r.cast_mut(), i64::from(scope)) };
     let tl = c.0 as i64 as c_int;
-    // SAFETY: valid out pointers.
-    unsafe {
-        *scope_leaf_out = c.1 as c_int;
-        *time_leaf_out = tl;
-    }
+    *scope_leaf_out = c.1 as c_int;
+    *time_leaf_out = tl;
 }
 
 pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC) {
@@ -508,7 +505,7 @@ pub(crate) unsafe fn sift_r3_dir_read_full(
 #[inline]
 pub(crate) unsafe fn sift_r3_dir_segs_raw(
     dir: *const c_void,
-    nsegs_out: *mut c_int,
+    nsegs_out: &mut c_int,
 ) -> *const SiftSegEntry {
     // SAFETY: `SiftDirectoryData`: `nsegs` (u16) @ offset 4, `segs[]` @ offset 8.
     unsafe {

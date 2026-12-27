@@ -185,15 +185,13 @@ pub(super) unsafe fn refresh_object(
         };
     }
     let mut use_rc = false;
-    let rmode = unsafe {
-        sift_rs_f2b_refresh_obj_plan(
-            parts,
-            nd,
-            diff.partial,
-            !old.chunk_reader.is_null(),
-            &mut use_rc,
-        )
-    };
+    let rmode = sift_rs_f2b_refresh_obj_plan(
+        parts,
+        nd,
+        diff.partial,
+        !old.chunk_reader.is_null(),
+        &mut use_rc,
+    );
     spec.dirty_keys_out = if parts {
         &mut part_keys
     } else {
@@ -717,7 +715,7 @@ pub(super) const fn offset_of_borrow_source() -> usize {
 
 /// Replaces `sift_f2s_refresh_write` (`src/col/f2/scope/refresh.c`).
 pub(crate) unsafe fn sift_f2s_refresh_write(
-    storage: *const CScopeStorageFull,
+    storage: &CScopeStorageFull,
     heap: *mut c_void,
     store: *mut CF2Store,
     of_old: *const CScopeCfgFull,

@@ -552,8 +552,11 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
     if n > 0 && s.has_range {
         let mut tids: *const u64 = ptr::null();
         host_try(|eb| unsafe { sift_r3_gbuf_tids(s.gb.cast(), &mut tids, eb) })?;
-        for r in 0..usize::from(nrows) {
-            let t = unsafe { *tids.add(r) };
+        // SAFETY: `tids` covers the input range.
+        for (r, &t) in unsafe { sift_pg_base::guard::opt_slice(tids, usize::from(nrows)) }
+            .iter()
+            .enumerate()
+        {
             if t < s.mintid || t > s.maxtid {
                 s.sel[r / 64] &= !(1u64 << (r % 64));
             }

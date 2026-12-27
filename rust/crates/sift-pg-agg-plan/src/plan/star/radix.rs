@@ -391,13 +391,10 @@ pub unsafe fn sift_rs_star_radix_get(
     part: u32,
     sh_ptr: *const CSiftStarShape,
     row_out: *mut CSiftStarRow,
-    got_out: *mut bool,
+    got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `got_out` is writable.
-    unsafe {
-        *got_out = false;
-    }
+    *got_out = false;
     if set.is_null() {
         return SiftStatus::Ok;
     }
@@ -487,7 +484,7 @@ pub unsafe fn sift_rs_star_radix_load(
     rewind: bool,
     in_keys: bool,
     chunk_more: *mut bool,
-    fits_out: *mut bool,
+    fits_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: pointers are valid.
@@ -553,10 +550,7 @@ pub unsafe fn sift_rs_star_radix_load(
         // SAFETY: finishes `dim`, propagating any PG interrupt error.
         crate::try_status!(unsafe { sift_rs_star_dim_finish(dim, err) });
         dim.nnull = rx.nnull;
-        // SAFETY: `fits_out` is writable.
-        unsafe {
-            *fits_out = true;
-        }
+        *fits_out = true;
         return SiftStatus::Ok;
     }
 
@@ -582,10 +576,7 @@ pub unsafe fn sift_rs_star_radix_load(
         crate::try_status!(unsafe { sift_rs_star_dim_finish(dim, err) });
     }
     dim.nnull = rx.nnull;
-    // SAFETY: `fits_out` is writable.
-    unsafe {
-        *fits_out = fits;
-    }
+    *fits_out = fits;
     SiftStatus::Ok
 }
 
@@ -668,7 +659,7 @@ pub unsafe fn sift_rs_star_radix_fit(
     can_repart: bool,
     nparts_io: *mut u32,
     chunk_more: *mut bool,
-    fits_out: *mut bool,
+    fits_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: pointers are valid.
@@ -723,10 +714,7 @@ pub unsafe fn sift_rs_star_radix_fit(
             && splits
             && unsafe { sift_star_dim_splits(dim, nparts * 2) };
         if !can_double {
-            // SAFETY: `fits_out` is writable.
-            unsafe {
-                *fits_out = fits;
-            }
+            *fits_out = fits;
             return SiftStatus::Ok;
         }
         // SAFETY: frees `dim` buffers (`dim.lazy` is null for radix loads).

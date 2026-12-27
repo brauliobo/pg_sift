@@ -333,24 +333,14 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_presence_chunks(
 
 /// Applies B-tree strategy `strat` with `x` to `[lo, hi]` with overflow protection (`rc_bind`).
 ///
-/// # Safety
-/// `lo_io` and `hi_io` must be writable.
-pub(crate) unsafe fn sift_rs_eng_range_narrow_int(
-    strat: c_int,
-    x: i64,
-    lo_io: *mut i64,
-    hi_io: *mut i64,
-) {
-    // SAFETY: `lo_io` and `hi_io` are valid.
-    unsafe {
-        let mut b = IntRangeBound {
-            lo: *lo_io,
-            hi: *hi_io,
-        };
-        b.apply(strat, x);
-        *lo_io = b.lo;
-        *hi_io = b.hi;
-    }
+pub(crate) fn sift_rs_eng_range_narrow_int(strat: c_int, x: i64, lo_io: &mut i64, hi_io: &mut i64) {
+    let mut b = IntRangeBound {
+        lo: *lo_io,
+        hi: *hi_io,
+    };
+    b.apply(strat, x);
+    *lo_io = b.lo;
+    *hi_io = b.hi;
 }
 
 /// Checks whether secondary dict-count clause is implied by primary (`dc_bind`).

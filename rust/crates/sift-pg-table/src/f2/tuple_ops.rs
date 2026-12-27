@@ -324,8 +324,7 @@ pub fn vacuum_truncate(relation: *mut c_void) -> Result<u64, SiftError> {
                 } else {
                     ptr::null()
                 };
-                for i in 0..len {
-                    let de = *elems.add(i);
+                for &de in sift_pg_base::guard::opt_slice(elems, len) {
                     let nsp: *const c_void = rd_at(de, pg_layout().def_namespace);
                     let nm: *const c_char = rd_at(de, pg_layout().def_name);
                     if nsp.is_null() && !nm.is_null() && cstr_str(nm) == "vacuum_truncate" {
@@ -494,8 +493,10 @@ pub fn apply_delete(
         let it = items.cast::<CF1IndexDelItem>();
         let deltids: *mut u8 = rd_at(ds, pg_layout().del_tids);
         let status: *mut u8 = rd_at(ds, pg_layout().del_status);
-        for i in 0..(len as usize) {
-            let item = *it.add(i);
+        for (i, &item) in sift_pg_base::guard::opt_slice(it, len as usize)
+            .iter()
+            .enumerate()
+        {
             let d_p = deltids.add(i * pg_layout().size_tm_indexdelete);
             sift_key_to_tid(item.key, d_p.add(pg_layout().del_tid).cast());
             wr_at::<u16>(d_p.cast(), pg_layout().del_id, item.id as u16);

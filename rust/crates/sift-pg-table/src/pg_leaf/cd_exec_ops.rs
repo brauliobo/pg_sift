@@ -157,9 +157,9 @@ pub unsafe fn cds_load_map_try(
     point: bool,
     bloom: u64,
     mo: *mut *mut c_void,
-    mb: *mut usize,
-    set: *mut bool,
-    fc: *mut bool,
+    mb: &mut usize,
+    set: &mut bool,
+    fc: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut loaded: *mut c_void = ptr::null_mut();
     let mut settled = false;
@@ -180,7 +180,7 @@ pub unsafe fn cds_load_map_try(
         )
     };
     if hit {
-        unsafe { *fc = true };
+        *fc = true;
     } else {
         let pr = CSiftColDeltaPrune {
             part_gen: pg,
@@ -195,7 +195,7 @@ pub unsafe fn cds_load_map_try(
             unsafe { sift_col_delta_load_map_pruned(rel, e, tv, &pr, ng, vis, ver, &mut settled) };
         unsafe { sift_r3_mcxt_switch(old) };
         loaded = unsafe { sift_col_delta_part_map_share(mcx, loaded.cast()) }.cast();
-        unsafe { *fc = false };
+        *fc = false;
     }
     let bytes = if !loaded.is_null() {
         let mut n_g = 0u32;
@@ -224,7 +224,7 @@ pub unsafe fn cds_gran_changes(m: *mut c_void, g: u32) -> *const c_void {
     io.cp1
 }
 
-pub unsafe fn cds_view_tail(v: *const c_void, e: *const c_void, ver: *mut u64) -> *const c_void {
+pub unsafe fn cds_view_tail(v: *const c_void, e: *const c_void, ver: &mut u64) -> *const c_void {
     unsafe {
         *ver = if !v.is_null() {
             (*v.cast::<CSiftPlanSnapshot>()).manifest_version
@@ -235,7 +235,7 @@ pub unsafe fn cds_view_tail(v: *const c_void, e: *const c_void, ver: *mut u64) -
     }
 }
 
-pub unsafe fn cds_gb_pin_gran(gb_p: *const c_void, pin: *mut *const c_void, g: *mut u32) {
+pub unsafe fn cds_gb_pin_gran(gb_p: *const c_void, pin: *mut *const c_void, g: &mut u32) {
     let gb = unsafe { &*gb_p.cast::<CSiftF2GranuleBuf>() };
     unsafe {
         *pin = gb.pin.cast();
@@ -638,7 +638,7 @@ pub unsafe fn cd_latest_of_into(
     r: *mut c_void,
     l: *const c_void,
     t: u64,
-    out: *mut CSiftColDeltaLast,
+    out: &mut CSiftColDeltaLast,
 ) {
     let mut o_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
     unsafe {

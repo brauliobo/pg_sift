@@ -54,12 +54,12 @@ pub unsafe fn sift_rs_jpar_buf_append(
 pub unsafe fn sift_rs_jpar_next_rec(
     data_base: *const u8,
     buf_used: u64,
-    off_io: *mut u64,
+    off_io: &mut u64,
     key_out: *mut *const u8,
-    klen_out: *mut u32,
-    key_null_out: *mut bool,
+    klen_out: &mut u32,
+    key_null_out: &mut bool,
     pay_out: *mut *const u8,
-    plen_out: *mut u32,
+    plen_out: &mut u32,
 ) -> bool {
     // SAFETY: caller guarantees valid `data_base[..buf_used]` and output pointers.
     let (buf, off, ko, klo, kno, po, plo) = unsafe {

@@ -323,8 +323,10 @@ unsafe fn ordm_group_skip(
                                 || (ex == SIFT_GORD_CHECK && (*g).npend + m > pend_max);
                         }
                         if !stuck {
-                            for e in 0..m as usize {
-                                let ex = *st_arr.add(e);
+                            for (e, &ex) in sift_pg_base::guard::opt_slice(st_arr, m as usize)
+                                .iter()
+                                .enumerate()
+                            {
                                 if ex == SIFT_GORD_EXACT {
                                     total += 1;
                                 } else if ex == SIFT_GORD_CHECK {
@@ -854,7 +856,7 @@ pub unsafe extern "C" fn sift_rs_ordm_pend_str(
 
 /// # Safety
 /// `g` and `n` must be valid.
-pub unsafe fn sift_ordm_pending(g: *const SiftOrdMergeC, n: *mut u32) -> *const SiftOrdPendC {
+pub unsafe fn sift_ordm_pending(g: *const SiftOrdMergeC, n: &mut u32) -> *const SiftOrdPendC {
     // SAFETY: `g` and `n` are valid.
     unsafe {
         *n = (*g).npend;

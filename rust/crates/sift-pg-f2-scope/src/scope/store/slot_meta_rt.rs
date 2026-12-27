@@ -317,19 +317,17 @@ pub(crate) unsafe extern "C" fn sift_f2s_preagg_single_day(
     let (mut tmin, mut tmax, mut day_id, mut month_id) = (0i64, 0i64, 0i32, 0i32);
     if sc.time_leaf >= 0 {
         let tz = unsafe { sift_f2s_slot_zone(p_ptr, s_ptr, sc.time_leaf, g) };
-        if !unsafe {
-            sift_rs_f2b_single_day_time(
-                tz.flags,
-                tz.nnull,
-                tz.lo_bits as i64,
-                tz.hi_bits as i64,
-                sc.time_unit,
-                &mut tmin,
-                &mut tmax,
-                &mut day_id,
-                &mut month_id,
-            )
-        } {
+        if !(sift_rs_f2b_single_day_time(
+            tz.flags,
+            tz.nnull,
+            tz.lo_bits as i64,
+            tz.hi_bits as i64,
+            sc.time_unit,
+            &mut tmin,
+            &mut tmax,
+            &mut day_id,
+            &mut month_id,
+        )) {
             return false;
         }
     }
@@ -869,14 +867,12 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(
     let mut base = 0u32;
     unsafe {
         pg_rs_call(p.rel, |eb| {
-            for i in 0..mr.n.max(0) as usize {
-                let e = &*mr.entries.add(i);
+            for e in sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) {
                 let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
                 crate::try_status!(sift_pg_manifest_read_parts(
                     p.rel, e, &mut parts, &mut np, eb
                 ));
-                for k in 0..np.max(0) as usize {
-                    let pd = &*parts.add(k);
+                for pd in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
                     let at_wm = (flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
                     if !at_wm {
                         continue;

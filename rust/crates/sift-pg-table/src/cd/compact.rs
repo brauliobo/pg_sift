@@ -258,22 +258,20 @@ pub unsafe fn sift_col_delta_pass_class(
     p: *mut SiftColDeltaPassRs,
     rec: *const u8,
     seq: u32,
-    settled: *mut bool,
+    settled: &mut bool,
     fxid: *mut u64,
 ) -> c_int {
     // SAFETY: `p`, `rec`, `settled`, `fxid` are valid.
     let pass = unsafe { &mut *p };
     // SAFETY: `rec` starts with 32-byte `SiftColDeltaEntryHdr`.
     let h = unsafe { ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>()) };
-    // SAFETY: caller provides writable `settled`.
-    unsafe { *settled = false };
+    *settled = false;
     if !in_sorted(&pass.live, h.part_gen) {
         return SIFT_CDC_DROP;
     }
     // SAFETY: calls host horizon status callback.
     let st = unsafe { (pass.hz.status)(pass.hz.ctx, h.xmin, fxid) };
-    // SAFETY: caller provides writable `settled`.
-    unsafe { *settled = st == SIFT_H_COMMITTED_OLD };
+    *settled = st == SIFT_H_COMMITTED_OLD;
     let mut cls = class_of(seq < pass.fold_limit, st, in_sorted(&pass.gens, h.part_gen));
     let key = (
         h.part_gen,

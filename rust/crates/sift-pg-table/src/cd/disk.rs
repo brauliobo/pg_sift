@@ -516,7 +516,7 @@ pub unsafe fn sift_rs_disk_dir_add(
     nalloc: c_int,
     has_capture: bool,
     tail_blk: u32,
-    head_out: *mut u32,
+    head_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -574,8 +574,7 @@ pub unsafe fn sift_rs_disk_dir_add(
             ..CDiskOpArg::default()
         };
         host.call_op(DD_OP_RECORD_RESULT, &mut rec_arg)?;
-        // SAFETY: `head_out` is writable.
-        unsafe { *head_out = res.new_head };
+        *head_out = res.new_head;
         Ok(())
     })
 }

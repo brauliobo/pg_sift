@@ -229,15 +229,8 @@ pub(crate) unsafe fn sift_preagg_soa_cube_pack(
 
 /// Folds a single cell's `dim_null_mask` into a granule's `SiftPreaggGranNulls`.
 ///
-/// # Safety
-/// `out` must be null or a valid writable `SiftPreaggGranNulls`.
-pub(crate) unsafe fn sift_preagg_gran_nulls_add(out: *mut SiftPreaggGranNulls, mask: u16) {
+pub(crate) fn sift_preagg_gran_nulls_add(g: &mut SiftPreaggGranNulls, mask: u16) {
     f2c_phase_visit(F2C_PV_NULLS_ADD);
-    if out.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `out` is valid and writable.
-    let g = unsafe { &mut *out };
     g.pat[1] |= mask;
     if mask == 0 {
         g.n |= SIFT_PAG_NULLS_HAS_ZERO;
@@ -280,8 +273,7 @@ unsafe fn cube_nulls_into(
             let row_count = read_u64_le(cell, 0);
             if row_count != 0 {
                 let mask = u16::from_le_bytes([cell[8], cell[9]]);
-                // SAFETY: `&mut out[g]` is valid and writable.
-                unsafe { sift_preagg_gran_nulls_add(&mut out[g], mask) };
+                sift_preagg_gran_nulls_add(&mut out[g], mask);
             }
         }
     }

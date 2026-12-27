@@ -54,7 +54,7 @@ pub(crate) unsafe fn tuplesort_sort_try(ts: *mut c_void) -> Result<(), sift_host
 pub(crate) unsafe fn tuplesort_get_try(
     ts: *mut c_void,
     ptr_out: *mut *mut u8,
-    len_out: *mut usize,
+    len_out: &mut usize,
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -138,10 +138,10 @@ pub(crate) unsafe extern "C" fn cache_register_sets() {
     unsafe { pg::register_sets() };
 }
 
-pub(crate) unsafe fn cache_commit_try(out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn cache_commit_try(out: &mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::cache_commit(err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c != 0 };
+        *out = c != 0;
     }
     st
 }

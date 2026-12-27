@@ -419,10 +419,10 @@ pub unsafe fn cd_par_cdview_attach_set(
 pub unsafe fn cd_par_cdview_read(
     tv_p: *const c_void,
     e: *mut *const CSiftColDeltaDirEntry,
-    ne: *mut c_int,
+    ne: &mut c_int,
     c: *mut *const CSiftCdCoverage,
-    nc: *mut u32,
-    comp: *mut bool,
+    nc: &mut u32,
+    comp: &mut bool,
 ) {
     let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
     unsafe {
@@ -472,8 +472,7 @@ pub unsafe fn cd_cov_format_page_gen(
 
 /* ---- Patch widening ---- */
 
-pub unsafe fn sift_col_delta_patch_widen(p_p: *mut CSiftColDeltaPatch, scale: u8) {
-    let p = unsafe { &mut *p_p };
+pub fn sift_col_delta_patch_widen(p: &mut CSiftColDeltaPatch, scale: u8) {
     let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
     if u32::from((p.flags & SIFT_CDCOL_KIND_MASK) >> 1) != SIFT_CELL_INT {
         return;
@@ -516,7 +515,7 @@ pub unsafe fn sift_col_delta_patch_widened(
         }
         let mut p = unsafe { *at };
         let r = usize::from(p.row_ordinal);
-        unsafe { sift_col_delta_patch_widen(&mut p, scale) };
+        sift_col_delta_patch_widen(&mut p, scale);
         let isn = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
         unsafe {
             *isnull.add(r) = isn;
@@ -558,7 +557,7 @@ pub fn cd_epq_arm_xact() {
     );
 }
 
-pub unsafe fn cd_snap_mvcc_cid(snap: *mut c_void, out_cid: *mut u32) -> bool {
+pub unsafe fn cd_snap_mvcc_cid(snap: *mut c_void, out_cid: &mut u32) -> bool {
     if snap.is_null() {
         return false;
     }
@@ -576,7 +575,7 @@ pub unsafe fn cd_snap_mvcc_cid(snap: *mut c_void, out_cid: *mut u32) -> bool {
     if ty != SNAPSHOT_MVCC {
         return false;
     }
-    unsafe { *out_cid = cid };
+    *out_cid = cid;
     true
 }
 
@@ -586,18 +585,16 @@ pub unsafe fn cd_rel_loc(rel: *mut c_void) -> RelFileLocator {
 
 pub unsafe fn cd_entry_watch_fields(
     e_p: *const c_void,
-    pid: *mut u64,
-    mblk: *mut u32,
-    mgen: *mut u64,
-    tblk: *mut u32,
+    pid: &mut u64,
+    mblk: &mut u32,
+    mgen: &mut u64,
+    tblk: &mut u32,
 ) {
     let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
-    unsafe {
-        *pid = e.part_id;
-        *mblk = e.manifest_blk;
-        *mgen = e.manifest_gen;
-        *tblk = crate::host::partentry_disk_tail_blk(e);
-    }
+    *pid = e.part_id;
+    *mblk = e.manifest_blk;
+    *mgen = e.manifest_gen;
+    *tblk = crate::host::partentry_disk_tail_blk(e);
 }
 
 pub unsafe extern "C" fn cd_watch_read_page_try(
@@ -724,10 +721,10 @@ pub unsafe extern "C" fn cd_fold_collect_rec_try(
 
 pub unsafe fn cd_foreign_env(
     rel: *mut c_void,
-    loc: *mut RelFileLocator,
-    prim: *mut bool,
-    xmin: *mut u32,
-    tick: *mut u64,
+    loc: &mut RelFileLocator,
+    prim: &mut bool,
+    xmin: &mut u32,
+    tick: &mut u64,
 ) {
     if !FOREIGN_REGISTERED.get() {
         unsafe { sift_cache_register(&FOREIGN_CACHE_KIND.0) };
@@ -737,25 +734,21 @@ pub unsafe fn cd_foreign_env(
     if !rel.is_null() {
         let mut rloc = CRelFileLocator::default();
         unsafe { sift_f2_pg_rel_info(rel, &mut rloc, ptr::null_mut(), ptr::null_mut(), &mut rfl) };
-        unsafe {
-            *loc = RelFileLocator {
-                spc_oid: rloc.spc_oid,
-                db_oid: rloc.db_oid,
-                rel_number: rloc.rel_number,
-            };
-        }
+        *loc = RelFileLocator {
+            spc_oid: rloc.spc_oid,
+            db_oid: rloc.db_oid,
+            rel_number: rloc.rel_number,
+        };
     }
     let mut env = CSiftF2PgIo::default();
     let _ = cd_op(1, &mut env);
-    unsafe {
-        *prim = (rfl & (1 << 1)) == 0;
-        *xmin = env.i0 as u32;
-        *tick = sift_cache_tick();
-    }
+    *prim = (rfl & (1 << 1)) == 0;
+    *xmin = env.i0 as u32;
+    *tick = sift_cache_tick();
 }
 
-pub unsafe fn cd_foreign_finish_commit(changed: bool, tick: *mut u64) {
-    unsafe { *tick = sift_cache_tick() };
+pub unsafe fn cd_foreign_finish_commit(changed: bool, tick: &mut u64) {
+    *tick = sift_cache_tick();
     if changed {
         unsafe { sift_cache_commit() };
     }

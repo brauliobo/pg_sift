@@ -278,7 +278,7 @@ pub(crate) unsafe fn map_dense_rejects_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
-    whole_out: *mut bool,
+    whole_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
     if cd.is_null() {
@@ -293,9 +293,7 @@ pub(crate) unsafe fn map_dense_rejects_rs(
         let _ = map_build_read_spec_rs(m, o, cd, &mut rspec, err);
         return_on_error!(err, false);
         let whole = pp.wire_layout != SIFT_PAG_WIRE_SOA || rspec.bound_mask == 0;
-        if !whole_out.is_null() {
-            *whole_out = whole;
-        }
+        *whole_out = whole;
         if sift_pg_map_force_agg() || !whole || mr.cur_cache.is_null() || pb.stored.is_null() {
             return false;
         }
@@ -471,10 +469,10 @@ pub(crate) unsafe fn map_enum_bind_rs(
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CMapBind,
     col: c_int,
-    ectx: *const CMapEnumBindCtx,
+    ectx: &CMapEnumBindCtx,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if o.is_null() || cd.is_null() || ectx.is_null() || m.is_null() || pb.is_null() {
+    if o.is_null() || cd.is_null() || m.is_null() || pb.is_null() {
         return false;
     }
     // SAFETY: pointers checked non-null.

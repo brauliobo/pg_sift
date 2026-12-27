@@ -338,7 +338,7 @@ pub unsafe fn hybrid_par_hdr_publish_core(
 
 /// # Safety
 /// `hdr` and `out` must be valid.
-pub unsafe fn hybrid_par_hdr_totals_core(hdr: *const CHybridParHdr, out: *mut CHybridParTotals) {
+pub unsafe fn hybrid_par_hdr_totals_core(hdr: *const CHybridParHdr, out: &mut CHybridParTotals) {
     // SAFETY: `hdr` is valid.
     let h = unsafe { &*hdr };
     let totals = CHybridParTotals {
@@ -350,8 +350,7 @@ pub unsafe fn hybrid_par_hdr_totals_core(hdr: *const CHybridParHdr, out: *mut CH
         heap_vet_rows: h.heap_vet_rows.load(Ordering::Relaxed),
         workers_ran: h.workers_ran.load(Ordering::Relaxed),
     };
-    // SAFETY: `out` is writable.
-    unsafe { *out = totals };
+    *out = totals;
 }
 
 /// Evaluates case-folded string literal for `SHQ_IEQ` / `SHQ_IPREFIX`.
@@ -365,9 +364,9 @@ pub unsafe fn hybrid_eval_string_core(
     src: *const c_char,
     len: u32,
     dst: *mut c_char,
-    litlen_out: *mut u32,
-    col_op_out: *mut u32,
-    nvals_out: *mut c_int,
+    litlen_out: &mut u32,
+    col_op_out: &mut u32,
+    nvals_out: &mut c_int,
 ) -> c_int {
     let n = len as usize;
     let src_s = if n == 0 || src.is_null() {
@@ -402,17 +401,13 @@ pub unsafe fn hybrid_eval_string_core(
         // SAFETY: `litlen <= len`, within `dst`.
         unsafe { slice::from_raw_parts(dst.cast::<u8>(), litlen as usize) }
     };
-    // SAFETY: `litlen_out` is writable.
-    unsafe { *litlen_out = litlen };
+    *litlen_out = litlen;
     match hybrid_classify_string_lit(is_ieq, fold, shape, lit_slice) {
         HybridStringVerdict::ToHeap => 1,
         HybridStringVerdict::Unsat => 2,
         HybridStringVerdict::Pred { col_op, nvals } => {
-            // SAFETY: output pointers are writable.
-            unsafe {
-                *col_op_out = col_op;
-                *nvals_out = nvals;
-            }
+            *col_op_out = col_op;
+            *nvals_out = nvals;
             0
         }
     }

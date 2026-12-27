@@ -157,9 +157,8 @@ pub unsafe extern "C" fn sift_jpar_worker_work_mem(dsm: *const c_void) -> u64 {
     sift_rs_jpar_worker_budget(unsafe { sift_hash_budget() }, npart)
 }
 
-pub unsafe fn sift_jpar_attach(dsm: *mut c_void, attached: *mut bool) -> c_int {
-    // SAFETY: `attached` is writable.
-    unsafe { *attached = true };
+pub unsafe fn sift_jpar_attach(dsm: *mut c_void, attached: &mut bool) -> c_int {
+    *attached = true;
     let mut phase = 0;
     crate::plan::bridge::pg_common::pg_call(|| {
         let mut a = SiftPmLeafArgs::default();
@@ -769,11 +768,9 @@ pub unsafe extern "C" fn sift_star_take_row(
                 rw.key_null[0] = isnull;
                 // SAFETY: out pointers are valid.
                 if empty
-                    || !unsafe {
-                        sift_rs_star_norm_period(
-                            lo_inf, lo_inc, lo_k, hi_inf, hi_inc, hi_k, &mut rw.lo, &mut rw.hi,
-                        )
-                    }
+                    || !sift_rs_star_norm_period(
+                        lo_inf, lo_inc, lo_k, hi_inf, hi_inc, hi_k, &mut rw.lo, &mut rw.hi,
+                    )
                 {
                     rw.lo_null = true;
                     rw.hi_null = true;

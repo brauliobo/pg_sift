@@ -553,8 +553,8 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
             let col = unsafe { (*pred_ptr.add(k)).col };
             let st = unsafe { (*cols.add(col as usize)).store };
             let mut all = true;
-            for i in 0..ahead_n {
-                let g = unsafe { *ahead.add(i) };
+            // SAFETY: `ahead` covers the input range.
+            for &g in unsafe { sift_pg_base::guard::opt_slice(ahead, ahead_n) } {
                 let mut ok = false;
                 let _ = unsafe {
                     sift_rs_f2_pull_prune_pred_all(prune_ptr, g, k as c_int, &mut ok, err)

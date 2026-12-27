@@ -185,7 +185,7 @@ pub(crate) unsafe fn cgord_str_order_try(
     b: *const c_char,
     blen: u32,
     collid: u32,
-    out: *mut c_int,
+    out: &mut c_int,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `sift_cgord_str_order` is a Rust helper in `am_table_ffi::f1_gorder_meta`.
@@ -289,25 +289,38 @@ pub(crate) unsafe fn ord_open_heap_first_pg_try(
     status_from_res(res, err)
 }
 
-pub(super) unsafe fn ensure_fetch_impl(so: *mut ColScanOpaqueC) -> Result<(), SiftError> {
+pub(super) unsafe fn fetch_heap_tuple(
+    so: &mut ColScanOpaqueC,
+    snap: *mut c_void,
+    tid: &CItemPointerData,
+) -> Result<bool, SiftError> {
     // SAFETY: `so` is valid and `so->heap` is open.
     unsafe {
-        if (*so).fetch.is_null() {
-            let old = mcxt_switch((*so).cxt);
+        if so.fetch.is_null() {
+            let old = mcxt_switch(so.cxt);
             let res = (|| -> Result<(), SiftError> {
-                let mut rf = SiftF1APgReq::sub(8).p(0, (*so).heap);
+                let mut rf = SiftF1APgReq::sub(8).p(0, so.heap);
                 call3(20, &mut rf)?;
-                (*so).fetch = rf.p[1];
-                let mut rs = SiftF1APgReq::sub(8).p(0, (*so).heap).b(1, true);
+                so.fetch = rf.p[1];
+                let mut rs = SiftF1APgReq::sub(8).p(0, so.heap).b(1, true);
                 call3(20, &mut rs)?;
-                (*so).slot = rs.p[1];
+                so.slot = rs.p[1];
                 Ok(())
             })();
             mcxt_switch(old);
             res?;
         }
     }
-    Ok(())
+    let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+    let mut req = SiftF1APgReq::sub(9)
+        .p(0, so.fetch)
+        .p(1, snap)
+        .p(2, so.slot)
+        .u(0, blk)
+        .u(1, u32::from(tid.ip_posid));
+    // SAFETY: the fetch descriptor and slot belong to this open scan.
+    unsafe { call3(20, &mut req)? };
+    Ok(req.b[0])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -318,29 +331,17 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
     otype: u32,
     gtype: u32,
     gcur: i64,
-    tid: *const CItemPointerData,
-    key: *mut i64,
-    isnull: *mut bool,
-    out: *mut bool,
+    t: &CItemPointerData,
+    key: &mut i64,
+    isnull: &mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let (_, idx, snap, _, _, _, _, _) = unsafe { scan_fields(scan) };
         let rm = unsafe { rel_meta_info(idx)? };
-        unsafe { ensure_fetch_impl(so)? };
-        let t = unsafe { &*tid };
-        let blk = ((t.bi_hi as u32) << 16) | (t.bi_lo as u32);
-        let mut rf = SiftF1APgReq::sub(9)
-            .p(0, unsafe { (*so).fetch })
-            .p(1, snap)
-            .p(2, unsafe { (*so).slot })
-            .u(0, blk)
-            .u(1, u32::from(t.ip_posid));
-        // SAFETY: invokes `table_index_fetch_tuple` under `SIFT_HOST_TRY`.
-        unsafe { call3(20, &mut rf)? };
-        if !rf.b[0] {
-            // SAFETY: `out` is writable.
-            unsafe { *out = false };
+        if !unsafe { fetch_heap_tuple(&mut *so, snap, t)? } {
+            *out = false;
             return Ok(());
         }
         let mut ok = true;
@@ -369,8 +370,7 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
                 };
             }
         }
-        // SAFETY: `out` is writable.
-        unsafe { *out = ok };
+        *out = ok;
         Ok(())
     })();
     status_from_res(res, err)
@@ -446,11 +446,11 @@ pub(crate) unsafe fn ord_sort_perform_pg_try(
 pub(crate) unsafe fn ord_sort_next_pg_try(
     sort: *mut c_void,
     sget: *mut c_void,
-    g: *mut i64,
-    k: *mut i64,
-    knull: *mut bool,
-    tid: *mut CItemPointerData,
-    out: *mut bool,
+    g: &mut i64,
+    k: &mut i64,
+    knull: &mut bool,
+    tid: &mut CItemPointerData,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r: (bool, i64, bool, i64, u64) = Default::default();
@@ -460,8 +460,7 @@ pub(crate) unsafe fn ord_sort_next_pg_try(
         })
     };
     if res.is_ok() {
-        // SAFETY: output pointers are valid.
-        unsafe {
+        {
             *out = r.0;
             if r.0 {
                 *g = r.1;
@@ -490,19 +489,16 @@ pub(crate) unsafe fn ord_sort_end_pg(sort: *mut c_void, sput: *mut c_void, sget:
 pub(crate) unsafe fn ord_pair_key_pg_try(
     scan: *mut c_void,
     gtype: u32,
-    has_key: *mut bool,
-    is_null: *mut bool,
-    only: *mut i64,
+    has_key: &mut bool,
+    is_null: &mut bool,
+    only: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let (_, _, _, _, _, nkeys, _, _) = unsafe { scan_fields(scan) };
-        // SAFETY: output pointers are valid.
-        unsafe {
-            *has_key = nkeys > 0;
-            *is_null = false;
-            *only = 0;
-        }
+        *has_key = nkeys > 0;
+        *is_null = false;
+        *only = 0;
         if nkeys > 0 {
             let r = unsafe { pg::sk_argument(scan, 0) };
             let (attno, strat, flags, arg) = (r.0, r.1, r.2, r.3 as usize);
@@ -516,12 +512,10 @@ pub(crate) unsafe fn ord_pair_key_pg_try(
                 ));
             }
             if (flags & SK_ISNULL as i32) != 0 {
-                // SAFETY: `is_null` is writable.
-                unsafe { *is_null = true };
+                *is_null = true;
             } else {
                 let v = unsafe { int_key_pg(gtype, arg)? };
-                // SAFETY: `only` is writable.
-                unsafe { *only = v };
+                *only = v;
             }
         }
         Ok(())

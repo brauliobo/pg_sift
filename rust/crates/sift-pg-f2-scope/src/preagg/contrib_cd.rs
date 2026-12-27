@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_preagg_contrib_children_hash(
     src_gens: *const u64,
     derived_gens: *const u64,
     n: c_int,
-    out_hash: *mut u64,
+    out_hash: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
     // SAFETY: `src_gens` and `derived_gens` cover `nu` items.
@@ -150,10 +150,7 @@ pub unsafe fn sift_rs_preagg_contrib_children_hash(
         let dg = opt_slice(derived_gens, nu);
         sg.iter().copied().zip(dg.iter().copied()).collect()
     };
-    // SAFETY: `out_hash` is writable.
-    unsafe {
-        *out_hash = contrib_children_hash(&pairs);
-    }
+    *out_hash = contrib_children_hash(&pairs);
     Ok(())
 }
 
@@ -178,7 +175,7 @@ pub unsafe fn sift_rs_preagg_contrib_serialize(
     children: *const SiftPreaggContribChildC,
     nchildren: c_int,
     out_data: *mut *mut c_void,
-    out_len: *mut u64,
+    out_len: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let nc = nchildren.max(0) as usize;
     // SAFETY: `meas_caps[..16]`, `key_lo`, `key_hi`, and `children[..nc]` are readable.
@@ -234,8 +231,8 @@ pub unsafe fn sift_rs_preagg_contrib_decode_children(
     raw: *const u8,
     raw_len: u64,
     out_children: *mut SiftPreaggContribChildC,
-    out_n: *mut c_int,
-    out_ok: *mut bool,
+    out_n: &mut c_int,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let slice = if raw.is_null() || raw_len == 0 {
         &[][..]
@@ -283,7 +280,7 @@ pub unsafe fn sift_rs_preagg_contrib_diff_children(
     cur_gens: *const u64,
     ncur: c_int,
     stream_caps: u32,
-    out_plan: *mut SiftContribDiffPlanC,
+    out_plan: &mut SiftContribDiffPlanC,
 ) -> Result<(), sift_host::SiftError> {
     let np = nprior.max(0) as usize;
     let nc = ncur.max(0) as usize;
@@ -326,10 +323,7 @@ pub unsafe fn sift_rs_preagg_contrib_diff_children(
             }
         }
     }
-    // SAFETY: `out_plan` is writable.
-    unsafe {
-        *out_plan = plan;
-    }
+    *out_plan = plan;
     Ok(())
 }
 
@@ -347,7 +341,7 @@ pub unsafe fn sift_rs_preagg_contrib_plan_buckets(
     has_prev_root_at_lvl: bool,
     out_buckets: *mut SiftContribBucketC,
     cap: c_int,
-    out_nbuckets: *mut c_int,
+    out_nbuckets: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let nc = ncur.max(0) as usize;
     let np = nprev.max(0) as usize;
@@ -392,7 +386,7 @@ pub unsafe fn sift_rs_preagg_contrib_prev_matches(
     n: c_int,
     cur_lo: u64,
     cur_hi: u64,
-    out_match: *mut bool,
+    out_match: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
     // SAFETY: `src_gens` and `derived_gens` cover `nu` items.
@@ -403,18 +397,15 @@ pub unsafe fn sift_rs_preagg_contrib_prev_matches(
             .zip(opt_slice(derived_gens, nu).iter().copied())
             .collect()
     };
-    // SAFETY: `out_match` is writable.
-    unsafe {
-        *out_match = prev_node_matches_bucket(
-            prev_nchildren,
-            prev_lo,
-            prev_hi,
-            prev_chash,
-            &pairs,
-            cur_lo,
-            cur_hi,
-        );
-    }
+    *out_match = prev_node_matches_bucket(
+        prev_nchildren,
+        prev_lo,
+        prev_hi,
+        prev_chash,
+        &pairs,
+        cur_lo,
+        cur_hi,
+    );
     Ok(())
 }
 
@@ -428,7 +419,7 @@ pub unsafe fn sift_rs_preagg_contrib_budget_ok(
     n: c_int,
     fixed_per_child: u64,
     blcksz: u64,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
     // SAFETY: `child_nbytes` covers `nu` items; `out_ok` is writable.
@@ -441,17 +432,12 @@ pub unsafe fn sift_rs_preagg_contrib_budget_ok(
 
 /// Evaluates `sift_preagg_record_mergeable` in safe Rust.
 ///
-/// # Safety
-/// `out_ok` must be valid.
-pub unsafe fn sift_rs_preagg_record_mergeable(
+pub fn sift_rs_preagg_record_mergeable(
     derived_gen: u64,
     flags: u32,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_ok` is writable.
-    unsafe {
-        *out_ok = record_mergeable(derived_gen, flags);
-    }
+    *out_ok = record_mergeable(derived_gen, flags);
     Ok(())
 }
 
@@ -463,7 +449,7 @@ pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
     raw: *const u8,
     raw_len: u64,
     out_sec: *mut *mut c_void,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let slice = if raw.is_null() || raw_len == 0 {
         &[][..]
@@ -531,7 +517,7 @@ pub unsafe fn sift_rs_preagg_cd_build_entries(
     dv_settled: bool,
     ng: u32,
     out_entries: *mut SiftGranuleStateC,
-    out_count: *mut u32,
+    out_count: &mut u32,
     out_has_delta: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ngu = ng as usize;
@@ -579,10 +565,8 @@ pub unsafe fn sift_rs_preagg_cd_build_entries(
 
 /// Evaluates `cd_folded_header_check` (`-1` = proceed to granule loop, `0` = false, `1` = true).
 ///
-/// # Safety
-/// `out_verdict` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_preagg_cd_folded_header_check(
+pub fn sift_rs_preagg_cd_folded_header_check(
     payload_id: u64,
     rec_flags: u32,
     rec_is_slice: bool,
@@ -597,7 +581,7 @@ pub unsafe fn sift_rs_preagg_cd_folded_header_check(
     relevant_fold: bool,
     dv_aligned: bool,
     has_folded_gs: bool,
-    out_verdict: *mut c_int,
+    out_verdict: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let v = cd_folded_header_check(
         payload_id,
@@ -615,23 +599,18 @@ pub unsafe fn sift_rs_preagg_cd_folded_header_check(
         dv_aligned,
         has_folded_gs,
     );
-    // SAFETY: `out_verdict` is writable.
-    unsafe {
-        *out_verdict = match v {
-            Some(true) => 1,
-            Some(false) => 0,
-            None => -1,
-        };
-    }
+    *out_verdict = match v {
+        Some(true) => 1,
+        Some(false) => 0,
+        None => -1,
+    };
     Ok(())
 }
 
 /// Evaluates `cd_folded_gran_matches`.
 ///
-/// # Safety
-/// `out_ok` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_preagg_cd_folded_gran_matches(
+pub fn sift_rs_preagg_cd_folded_gran_matches(
     f_has: bool,
     f_flags: u16,
     f_delta_cut: u64,
@@ -642,23 +621,20 @@ pub unsafe fn sift_rs_preagg_cd_folded_gran_matches(
     a_delta_cut: u64,
     ah0: u64,
     ah1: u64,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_ok` is writable.
-    unsafe {
-        *out_ok = cd_folded_gran_matches(
-            f_has,
-            f_flags,
-            f_delta_cut,
-            fh0,
-            fh1,
-            a_has,
-            a_flags,
-            a_delta_cut,
-            ah0,
-            ah1,
-        );
-    }
+    *out_ok = cd_folded_gran_matches(
+        f_has,
+        f_flags,
+        f_delta_cut,
+        fh0,
+        fh1,
+        a_has,
+        a_flags,
+        a_delta_cut,
+        ah0,
+        ah1,
+    );
     Ok(())
 }
 
@@ -669,13 +645,10 @@ pub unsafe fn sift_rs_preagg_cd_folded_gran_matches(
 pub unsafe fn sift_rs_preagg_same_dictionary(
     stored: *const SiftPartDictC,
     base: *const SiftDictEnc,
-    out_same: *mut bool,
+    out_same: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if stored.is_null() || base.is_null() {
-        // SAFETY: `out_same` is writable.
-        unsafe {
-            *out_same = stored.is_null() && base.is_null();
-        }
+        *out_same = stored.is_null() && base.is_null();
         return Ok(());
     }
     // SAFETY: both `stored` and `base` are non-null and valid.
@@ -709,10 +682,7 @@ pub unsafe fn sift_rs_preagg_same_dictionary(
             dicts_bytes_equal(&sv, &bv)
         }
     };
-    // SAFETY: `out_same` is writable.
-    unsafe {
-        *out_same = same;
-    }
+    *out_same = same;
     Ok(())
 }
 
@@ -725,7 +695,7 @@ pub unsafe fn sift_rs_preagg_sorted_u16_subset(
     nold: c_int,
     cur_rows: *const u16,
     ncur: c_int,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `old_rows` and `cur_rows` cover `nold` and `ncur` elements.
     unsafe {

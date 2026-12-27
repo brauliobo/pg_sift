@@ -454,8 +454,10 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                 }
             };
             let npred = (*mr.u).ps.npred.max(0) as usize;
-            for k in 0..npred {
-                let d = *mr.pb.eb.pred_dim.add(k);
+            for (k, &d) in sift_pg_base::guard::opt_slice(mr.pb.eb.pred_dim, npred)
+                .iter()
+                .enumerate()
+            {
                 if !(0..16).contains(&d) {
                     continue;
                 }

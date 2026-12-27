@@ -140,7 +140,7 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
     pi: c_int,
     fn_cb: *const c_void,
     arg: *mut c_void,
-    nparts_out: *mut c_int,
+    nparts_out: &mut c_int,
     pinfo_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> c_int {

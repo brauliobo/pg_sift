@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
     filter: *const i64,
     nfilter: u32,
     reverse: bool,
-    visits_out: *mut u64,
+    visits_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     Phase::ProbeVia.visit();
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
     nfilter: u32,
     reverse: bool,
     out: *mut ScopeSpool,
-    visits_out: *mut u64,
+    visits_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { keymap_hold_opt(ma, true, err) });
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
     };
     let _ = unsafe { keymap_hold_opt(mb, false, err) };
     let _ = unsafe { keymap_hold_opt(ma, false, err) };
-    unsafe { *visits_out = ctx.visits };
+    *visits_out = ctx.visits;
     st
 }
 

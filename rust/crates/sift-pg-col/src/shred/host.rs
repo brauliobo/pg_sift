@@ -153,7 +153,7 @@ pub unsafe fn sift_r3_memctx_reset(cx: *mut HostMemCtx) {
 pub unsafe fn sift_r3_shred_call_pay_fn(
     pay_fn: PayFn,
     ev: *const c_void,
-    len_out: *mut u32,
+    len_out: &mut u32,
     bytes_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -305,9 +305,9 @@ pub(super) unsafe fn fast_jb_fill(
 
 pub unsafe fn sift_r3_jb_root_info(
     jb: *const c_void,
-    is_scalar: *mut bool,
+    is_scalar: &mut bool,
     cont_out: *mut *const c_void,
-    cont_len_out: *mut c_int,
+    cont_len_out: &mut c_int,
 ) {
     let vl_hdr = unsafe { *jb.cast::<u32>() };
     let varsize = (vl_hdr >> 2) as c_int;
@@ -338,10 +338,10 @@ pub unsafe fn sift_r3_jb_get_key(
     len: c_int,
     jbv_buf: *mut c_void,
     out: *mut CR3JsonbVal,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *found_out = false };
+    *found_out = false;
     let hdr = unsafe { *cont.cast::<u32>() };
     if (hdr & JB_FOBJECT) != 0 {
         let n = hdr & JB_CMASK;
@@ -373,7 +373,7 @@ pub unsafe fn sift_r3_jb_get_key(
                     if unsafe {
                         fast_jb_fill(*ch.add((n + mid) as usize), data, voff, jbv_buf, out)
                     } {
-                        unsafe { *found_out = true };
+                        *found_out = true;
                         return SiftStatus::Ok;
                     }
                     break;
@@ -399,7 +399,7 @@ pub unsafe fn sift_r3_jb_get_key(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { *found_out = c_res };
+        *found_out = c_res;
     }
     st
 }
@@ -592,7 +592,7 @@ pub unsafe fn sift_r3_jb_iter_free(it: *mut c_void) {
 
 pub unsafe fn sift_r3_numeric_scale(
     num: *const c_void,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b0 = unsafe { *num.cast::<u8>() };
@@ -608,18 +608,18 @@ pub unsafe fn sift_r3_numeric_scale(
         let hdr = unsafe { ptr::read_unaligned(p.cast::<u16>()) };
         let sb = hdr & 0xC000;
         if sb == 0x8000 {
-            unsafe { *out = ((hdr & 0x1F80) >> 7) as c_int };
+            *out = ((hdr & 0x1F80) >> 7) as c_int;
             return SiftStatus::Ok;
         }
         if sb != 0xC000 {
-            unsafe { *out = (hdr & 0x3FFF) as c_int };
+            *out = (hdr & 0x3FFF) as c_int;
             return SiftStatus::Ok;
         }
     }
     let mut c_res: i64 = 0;
     let st = unsafe { values::sift_cm_numeric_scale(num as *mut c_void, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c_res as c_int };
+        *out = c_res as c_int;
     }
     st
 }

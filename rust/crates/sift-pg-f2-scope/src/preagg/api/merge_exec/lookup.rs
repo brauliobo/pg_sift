@@ -12,7 +12,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
     src: *const SiftDerivedSourcePart,
     base_part: *const CPart,
     lin: *const CSiftCompactLineageView,
-    srcs: *const CMergeLookupSources,
+    srcs: &CMergeLookupSources,
     gstate: *const c_int,
     all_base_ref: bool,
     build: *mut SiftDerivedBuildPrefix,
@@ -37,7 +37,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             .cast::<*const SiftDictEnc>();
         let src_codes = host_alloc_bytes(ns.max(1) * size_of::<*mut *const u32>(), true)
             .cast::<*mut *const u32>();
-        let nsrcs = (*srcs).n as usize;
+        let nsrcs = srcs.n as usize;
         let sections = host_alloc_bytes(nsrcs.max(1) * size_of::<*const c_char>(), false)
             .cast::<*const c_char>();
         if !(*spec).dict_leaves.is_null() {
@@ -67,10 +67,10 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                     return false;
                 }
                 for p in 0..nsrcs {
-                    let li = *(*srcs).lineage.add(p) as usize;
+                    let li = *srcs.lineage.add(p) as usize;
                     if !(*(*src_codes.add(li)).add(ul)).is_null()
                         && has_dict_distinct(
-                            (*(*(*srcs).dlps.add(p))).preagg.cast(),
+                            (*(*srcs.dlps.add(p))).preagg.cast(),
                             (*spec).dict_leaves,
                         )
                     {
@@ -81,7 +81,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         }
         for p in 0..nsrcs {
             if !sift_derived_list_matches_plan(
-                (*(*srcs).dlps.add(p)).cast(),
+                (*srcs.dlps.add(p)).cast(),
                 (&(*spec).plan as *const super::super::super::plan::SiftPreaggPlan).cast(),
                 (*spec).plan.ncols,
             ) {
@@ -89,12 +89,12 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             }
         }
         for p in 0..nsrcs {
-            let sp = (*(*srcs).parts.add(p)).cast::<c_void>();
+            let sp = (*srcs.parts.add(p)).cast::<c_void>();
             let ssec = sift_part_section(
                 sp,
                 sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16,
             );
-            let pa = (*(*(*srcs).dlps.add(p))).preagg.cast::<CPreaggPart>();
+            let pa = (*(*srcs.dlps.add(p))).preagg.cast::<CPreaggPart>();
             *sections.add(p) = sift_part_view_section(index, sp, ssec)
                 .cast::<c_char>()
                 .add((*pa).sec_base as usize);
@@ -208,13 +208,13 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 }
                 (*build).scanned_bytes += u64::from((*gd).data_len);
             } else {
-                let gm = &*(*srcs).gmap.add(g as usize);
+                let gm = &*srcs.gmap.add(g as usize);
                 let p = gm.src_idx as usize;
-                let pslot = record_payload_slot(&**(*srcs).recs.add(p), gm.src_granule);
-                let li = *(*srcs).lineage.add(p) as usize;
+                let pslot = record_payload_slot(&**srcs.recs.add(p), gm.src_granule);
+                let li = *srcs.lineage.add(p) as usize;
                 complete &= sift_derived_list_copy_granule_remap(
                     lookup,
-                    *(*srcs).dlps.add(p),
+                    *srcs.dlps.add(p),
                     *sections.add(p),
                     pslot,
                     g,

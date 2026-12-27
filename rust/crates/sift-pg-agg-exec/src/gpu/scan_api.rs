@@ -949,7 +949,7 @@ pub unsafe fn gpu_topn_run(
     cx: *mut HostMemCtx,
     runp: *mut *mut CSiftGpuRun,
     cand_out: *mut *mut CSiftGpuCand,
-    ncand_out: *mut u32,
+    ncand_out: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut h = unsafe { init_scan_host(q, cx, ptr::null_mut(), runp, eb) }?;

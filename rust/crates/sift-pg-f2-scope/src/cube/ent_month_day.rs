@@ -281,7 +281,7 @@ fn em_dm_day_bit(h: &mut EmSlotHdrC, day: i32) -> Option<u32> {
 pub unsafe fn sift_em_dm_add_row(
     h: *mut EmSlotHdrC,
     dm: *mut u32,
-    sh: *const SiftScopeShapeC,
+    sh: &SiftScopeShapeC,
     valid: *const bool,
     ts: i64,
 ) {
@@ -308,7 +308,7 @@ pub unsafe fn sift_em_dm_add_row(
 pub unsafe fn sift_em_dm_add_cube(
     h: *mut EmSlotHdrC,
     dm: *mut u32,
-    sh: *const SiftScopeShapeC,
+    sh: &SiftScopeShapeC,
     src: *const SiftScopeCubeAccC,
 ) {
     // SAFETY: `h`, `sh`, `src` are valid.

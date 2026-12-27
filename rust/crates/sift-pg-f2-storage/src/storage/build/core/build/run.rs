@@ -96,8 +96,7 @@ pub(super) unsafe fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
                 )?;
             }
             if did_split {
-                for i in 0..es.nbuckets as usize {
-                    let item = &*es.items.add(i);
+                for item in sift_pg_base::guard::opt_slice(es.items, es.nbuckets as usize) {
                     if !item.rb.is_null() && (*item.rb).n > 0 {
                         let ep_flag = sift_r3_st_epoch_part_flag(cut.as_ptr(), item.epoch_id);
                         write_part_rb(b, item.rb, SIFT_PART_FLAG_BUILT | ep_flag)?;

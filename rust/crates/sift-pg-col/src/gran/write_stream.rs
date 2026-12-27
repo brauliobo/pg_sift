@@ -14,7 +14,7 @@ pub unsafe fn sift_r3_gpw_mstats_finish_try(
     nc: c_int,
     ng: u32,
     nrows: u64,
-    len_out: *mut u64,
+    len_out: &mut u64,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -49,7 +49,7 @@ pub unsafe fn sift_r3_gpw_preagg_add_try(
     cnt: c_int,
     dicts: *const *const c_void,
     gran_len: u64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res: bool = false;
@@ -64,7 +64,7 @@ pub unsafe fn sift_r3_gpw_preagg_add_try(
         granules::sift_cm_gpw_preagg_add(c_p0, c_i0, c_p1, c_i1, c_p2, gran_len, &mut c_res, err)
     };
     if st == SiftStatus::Ok {
-        unsafe { *ok_out = c_res };
+        *ok_out = c_res;
     }
     st
 }
@@ -82,7 +82,7 @@ pub unsafe fn sift_r3_gpw_daymask_add_sec_try(
 #[inline]
 pub unsafe fn sift_r3_gpw_meta_minor_try(
     rel: *mut c_void,
-    out: *mut u16,
+    out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let c_b0: bool = false;
@@ -90,21 +90,21 @@ pub unsafe fn sift_r3_gpw_meta_minor_try(
     let mut c_u0: u64 = 0;
     let st = unsafe { granules::sift_cm_gpw_meta_minor(c_b0, rel, &mut c_b1, &mut c_u0, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c_u0 as u16 };
+        *out = c_u0 as u16;
     }
     st
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_allow_compact_vers_try(
     rel: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_b1: bool = false;
     let mut c_u0: u64 = 0;
     let st = unsafe { granules::sift_cm_gpw_meta_minor(true, rel, &mut c_b1, &mut c_u0, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c_b1 };
+        *out = c_b1;
     }
     st
 }
@@ -116,7 +116,7 @@ pub unsafe fn sift_r3_gpw_point_dir_build_try(
     ng: c_int,
     gdata_len: u64,
     data_out: *mut *const c_void,
-    len_out: *mut u64,
+    len_out: &mut u64,
     ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -148,7 +148,7 @@ pub unsafe fn sift_r3_gpw_row_pack_build_try(
     rows: *const c_void,
     gdata_len: u64,
     data_out: *mut *const c_void,
-    len_out: *mut u64,
+    len_out: &mut u64,
     ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

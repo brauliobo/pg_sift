@@ -363,7 +363,7 @@ pub unsafe fn unnest_elem_clause_exec_inner(
     allow_unbound: bool,
     out: *mut CSiftClause,
     col: *mut c_int,
-    nvec: *mut c_int,
+    nvec: &mut c_int,
 ) -> Result<bool, SiftError> {
     // SAFETY: zero-initialized temporary `CSiftAggSpec`.
     unsafe {

@@ -164,11 +164,9 @@ pub unsafe fn sift_l0_hot_unpin(e: *mut CL0ShardShm) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_l0_hot_find(
     t: *mut c_void,
-    loc: *const CRelFileLocator,
+    l: &CRelFileLocator,
     part_id: u64,
 ) -> *mut CL0ShardShm {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let l = unsafe { &*loc };
     let h = key_hash(l, part_id) as usize;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let shms = unsafe { t.cast::<u8>().add(128).cast::<CL0ShardShm>() };
@@ -198,11 +196,9 @@ pub unsafe fn sift_l0_hot_find(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_l0_hot_claim(
     t: *mut c_void,
-    loc: *const CRelFileLocator,
+    l: &CRelFileLocator,
     part_id: u64,
 ) -> *mut CL0ShardShm {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let l = unsafe { &*loc };
     let h = key_hash(l, part_id) as usize;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let shms = unsafe { t.cast::<u8>().add(128).cast::<CL0ShardShm>() };
@@ -319,7 +315,7 @@ pub unsafe fn sift_r3_l0_dir_create(
     dir_gen: u64,
     dir_flags: u16,
     floor: u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut d = dir_fresh(nshards, dir_gen, draining, dir_flags);
     let mut dir_blk = INVALID_BLOCK_NUMBER;
@@ -337,8 +333,7 @@ pub unsafe fn sift_r3_l0_dir_create(
         (dir_flags & SIFT_L0_DIR_HEAPREF) != 0,
     )?;
     dir_write(io, dir_blk, &d, floor)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = dir_blk };
+    *out = dir_blk;
     Ok(())
 }
 
@@ -349,7 +344,7 @@ pub unsafe fn sift_r3_l0_dir_promote(
     cold_tail: u32,
     nshards: u32,
     floor: u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut dir_blk = INVALID_BLOCK_NUMBER;
     let mut eb = SiftErrBuf::zeroed();
@@ -408,8 +403,7 @@ pub unsafe fn sift_r3_l0_dir_promote(
     }
     alloc_shards(io, &mut d, 1, nshards as usize, href)?;
     dir_write(io, dir_blk, &d, min_xid)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = dir_blk };
+    *out = dir_blk;
     Ok(())
 }
 

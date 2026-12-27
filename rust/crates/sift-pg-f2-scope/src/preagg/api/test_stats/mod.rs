@@ -234,8 +234,7 @@ pub unsafe extern "C" fn sift_test_for_each_part(
             return;
         }
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
-        for i in 0..(mr.n as usize) {
-            let entry = &*mr.entries.add(i);
+        for entry in sift_pg_base::guard::opt_slice(mr.entries, mr.n as usize) {
             let mut np: c_int = 0;
             let pd = sift_manifest_read_parts(rel, entry, &mut np);
             for j in 0..(np as usize) {
@@ -497,8 +496,7 @@ pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
         let meta = sift_col_meta_read(rel);
         let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
-        for i in 0..(ledger.n as usize) {
-            let r = &*ledger.records.add(i);
+        for r in sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) {
             let is_contrib = (r.link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0;
             if r.link.src_gen == SIFT_DERIVED_GLOBAL_GEN {
                 vals[0] = 1;
@@ -536,8 +534,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
         let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
         let mut max_end = 0u32;
-        for i in 0..(ledger.n as usize) {
-            let r = &*ledger.records.add(i);
+        for r in sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) {
             if r.link.src_gen != target_gen {
                 continue;
             }
@@ -546,8 +543,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
         }
         if max_end > 0 {
             let cov = host_alloc_bytes((max_end as usize) * size_of::<u32>(), true).cast::<u32>();
-            for i in 0..(ledger.n as usize) {
-                let r = &*ledger.records.add(i);
+            for r in sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) {
                 if r.link.src_gen != target_gen {
                     continue;
                 }
@@ -559,8 +555,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
             }
             vals[1] = i64::from(max_end);
             vals[5] = i64::from(*cov);
-            for g in 0..(max_end as usize) {
-                let c = *cov.add(g);
+            for &c in sift_pg_base::guard::opt_slice(cov, max_end as usize) {
                 if c > 1 {
                     vals[2] += 1;
                 } else if c == 0 {
@@ -585,7 +580,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
     d: *const SiftPartDesc,
     part_id: u32,
     g: u32,
-    out: *mut CTestPreaggRunOut,
+    out: &mut CTestPreaggRunOut,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -667,8 +662,8 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
     rel: *mut c_void,
     part: *const CPart,
     n: c_int,
-    good_out: *mut c_int,
-    strides_out: *mut c_int,
+    good_out: &mut c_int,
+    strides_out: &mut c_int,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -706,7 +701,7 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
     rel: *mut c_void,
     pd: *const SiftPartDesc,
     part_id: u32,
-    ngranules_out: *mut u32,
+    ngranules_out: &mut u32,
 ) -> u32 {
     // SAFETY: zero live `Drop` locals across PG calls (no Rust Vec across PG calls!).
     unsafe {
@@ -754,7 +749,7 @@ pub unsafe fn sift_rs_test_f2_order_scan(
     nparts: c_int,
     part_id: u32,
     key_col0: c_int,
-    out: *mut COrderScanOut,
+    out: &mut COrderScanOut,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -778,8 +773,10 @@ pub unsafe fn sift_rs_test_f2_order_scan(
                 let val = host_alloc_bytes(nr.max(1) * size_of::<i64>(), false).cast::<i64>();
                 let isnull = host_alloc_bytes(nr.max(1), false).cast::<bool>();
                 sift_granule_ints(&v, key_col0, val, isnull);
-                for r in 0..nr {
-                    let is_n = *isnull.add(r);
+                for (r, &is_n) in sift_pg_base::guard::opt_slice(isnull, nr)
+                    .iter()
+                    .enumerate()
+                {
                     o.rows += 1;
                     if is_n {
                         o.nulls += 1;

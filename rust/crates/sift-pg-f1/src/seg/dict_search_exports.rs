@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_look_find(
     look: *const SiftCDictLookC,
     s: *const c_char,
     len: u32,
-    out: *mut i64,
+    out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -79,8 +79,7 @@ pub unsafe fn sift_rs_look_find(
                 -1
             }
         };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = code };
+        *out = code;
         Ok(())
     })
 }
@@ -95,7 +94,7 @@ pub unsafe fn sift_rs_look_match(
     c: *const SiftColValueC,
     nvals: c_int,
     lut: *mut u64,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -104,8 +103,7 @@ pub unsafe fn sift_rs_look_match(
             let mut passed = 0u32;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_contains`.
             let cnt = unsafe { look_contains(l, op, c, nvals, lut, &mut passed)? };
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = cnt };
+            *out = cnt;
             return Ok(());
         }
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_cache`.
@@ -132,8 +130,7 @@ pub unsafe fn sift_rs_look_match(
             }
             pos += k;
         }
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = to - from };
+        *out = to - from;
         Ok(())
     })
 }
@@ -148,7 +145,7 @@ pub unsafe fn sift_rs_look_match_blocks(
     c: *const SiftColValueC,
     nvals: c_int,
     lut: *mut u64,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -163,8 +160,7 @@ pub unsafe fn sift_rs_look_match_blocks(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_match`.
             unsafe { sift_cdict_match(d, op, c, nvals, lut) }
         };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = cnt };
+        *out = cnt;
         Ok(())
     })
 }

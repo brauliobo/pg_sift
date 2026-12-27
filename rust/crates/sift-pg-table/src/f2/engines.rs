@@ -399,24 +399,16 @@ pub unsafe fn sift_rs_f2_scan_next_sel(
 
 /// Computes ANALYZE granule slice `[lo_out, hi_out)` for block `blk`.
 ///
-/// # Safety
-/// `lo_out` and `hi_out` must be writable.
-pub unsafe fn sift_rs_f2_analyze_blk_range(
+pub fn sift_rs_f2_analyze_blk_range(
     total: u64,
     blk: u32,
     nblocks: u32,
-    lo_out: *mut u64,
-    hi_out: *mut u64,
+    lo_out: &mut u64,
+    hi_out: &mut u64,
 ) -> bool {
     let (lo, hi) = analyze_block_granule_range(total, blk, nblocks);
-    if !lo_out.is_null() {
-        // SAFETY: writable pointer.
-        unsafe { *lo_out = lo };
-    }
-    if !hi_out.is_null() {
-        // SAFETY: writable pointer.
-        unsafe { *hi_out = hi };
-    }
+    *lo_out = lo;
+    *hi_out = hi;
     lo < hi
 }
 

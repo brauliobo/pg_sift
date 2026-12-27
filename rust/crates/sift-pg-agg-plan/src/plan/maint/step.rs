@@ -98,8 +98,8 @@ pub fn sift_rs_maint_step_uses_row_excl(kind: u32, part_id: u64) -> bool {
 pub unsafe fn sift_rs_maint_classify_pg_error(
     sqlerrcode: c_int,
     message: *const c_char,
-    skip_out: *mut u32,
-    step_out: *mut u32,
+    skip_out: &mut u32,
+    step_out: &mut u32,
 ) -> bool {
     let (has_quar, has_reloc) = if message.is_null() {
         (false, false)
@@ -109,14 +109,8 @@ pub unsafe fn sift_rs_maint_classify_pg_error(
         (s.contains("quarantined"), s.contains("relocation"))
     };
     let (skip, step, transient) = classify_pg_step_error(sqlerrcode, has_quar, has_reloc);
-    if !skip_out.is_null() {
-        // SAFETY: `skip_out` is writable.
-        unsafe { *skip_out = skip as u32 };
-    }
-    if !step_out.is_null() {
-        // SAFETY: `step_out` is writable.
-        unsafe { *step_out = step as u32 };
-    }
+    *skip_out = skip as u32;
+    *step_out = step as u32;
     transient
 }
 
@@ -222,21 +216,16 @@ pub unsafe fn sift_rs_vac_holds_drain(min_subxid: u32, out: *mut CBackendRelHold
 
 /// Ends a vacuum hold for `(db, rel)`. Returns `true` if released now (writing `sweep_seq_out`).
 ///
-/// # Safety
-/// `sweep_seq_out` must be writable when non-null.
-pub unsafe fn sift_rs_vac_holds_end(
+pub fn sift_rs_vac_holds_end(
     db: u32,
     rel: u32,
     succeeded: bool,
     keep_hold: bool,
-    sweep_seq_out: *mut u64,
+    sweep_seq_out: &mut u64,
 ) -> bool {
     REL_HOLDS.with(|t| {
         if let Some(seq) = t.borrow_mut().end_rel(db, rel, succeeded, keep_hold) {
-            if !sweep_seq_out.is_null() {
-                // SAFETY: `sweep_seq_out` is writable.
-                unsafe { *sweep_seq_out = seq };
-            }
+            *sweep_seq_out = seq;
             true
         } else {
             false
@@ -256,15 +245,10 @@ pub fn sift_rs_drain_stack_push(db: u32) -> bool {
 
 /// Pops the top database OID from the drain stack. Returns `false` if stack is empty.
 ///
-/// # Safety
-/// `db_out` must be writable when non-null.
-pub unsafe fn sift_rs_drain_stack_pop(db_out: *mut u32) -> bool {
+pub fn sift_rs_drain_stack_pop(db_out: &mut u32) -> bool {
     DRAIN_STACK.with(|s| match s.borrow_mut().pop() {
         Some(db) => {
-            if !db_out.is_null() {
-                // SAFETY: `db_out` is writable.
-                unsafe { *db_out = db };
-            }
+            *db_out = db;
             true
         }
         None => false,
@@ -327,14 +311,9 @@ pub fn sift_rs_maint_acct_begin(wal_bytes: u64) -> bool {
 
 /// Ends step accounting (`sift_maint_step_end`), writing `peak_aux_workers` when non-null.
 ///
-/// # Safety
-/// `peak_aux_out` must be null or writable.
-pub unsafe fn sift_rs_maint_acct_end(peak_aux_out: *mut c_int) -> bool {
+pub fn sift_rs_maint_acct_end(peak_aux_out: &mut c_int) -> bool {
     let (was, peak) = STEP_ACCT.with(|a| a.borrow_mut().end());
-    if !peak_aux_out.is_null() {
-        // SAFETY: caller guarantees `peak_aux_out` is writable.
-        unsafe { *peak_aux_out = peak };
-    }
+    *peak_aux_out = peak;
     was
 }
 
@@ -608,10 +587,8 @@ pub fn sift_rs_maint_f1_in_backoff(
 
 /// Evaluates whether `sift_maint_request_worker` should start or schedule retry.
 ///
-/// # Safety
-/// `retry_at_out` must be null or writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_maint_eval_request_worker(
+pub fn sift_rs_maint_eval_request_worker(
     now_us: i64,
     maint_requested_at: i64,
     meta_flags: u32,
@@ -620,7 +597,7 @@ pub unsafe fn sift_rs_maint_eval_request_worker(
     p0: bool,
     backoff_limit_ms: i64,
     index_out: bool,
-    retry_at_out: *mut i64,
+    retry_at_out: &mut i64,
 ) -> bool {
     let (start, retry_at) = eval_request_worker(
         now_us,
@@ -632,45 +609,31 @@ pub unsafe fn sift_rs_maint_eval_request_worker(
         backoff_limit_ms,
         index_out,
     );
-    if !retry_at_out.is_null() {
-        // SAFETY: caller guarantees `retry_at_out` is writable.
-        unsafe { *retry_at_out = retry_at };
-    }
+    *retry_at_out = retry_at;
     start
 }
 
 /// Advances one round of `sift_maint_worker_stay`; returns true to nap for `*nap_out` ms, false to exit.
 ///
-/// # Safety
-/// `look_ms_io`, `idle_io`, and `nap_out` must be writable.
-pub unsafe fn sift_rs_maint_stay_next_nap(
-    look_ms_io: *mut i64,
-    idle_io: *mut c_int,
+pub fn sift_rs_maint_stay_next_nap(
+    look_ms_io: &mut i64,
+    idle_io: &mut c_int,
     worked: bool,
     last_res: u32,
     left_ms: i64,
     yielded: bool,
-    nap_out: *mut i64,
+    nap_out: &mut i64,
 ) -> bool {
-    if look_ms_io.is_null() || idle_io.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `look_ms_io` and `idle_io` are valid and writable.
-    let mut pol = unsafe {
-        StayLoopPolicy {
-            look_ms: *look_ms_io,
-            idle: *idle_io,
-        }
+    let mut pol = StayLoopPolicy {
+        look_ms: *look_ms_io,
+        idle: *idle_io,
     };
     let res = pol.next_nap(worked, last_res, left_ms, yielded);
-    // SAFETY: writes updated loop state back to caller.
-    unsafe {
+    {
         *look_ms_io = pol.look_ms;
         *idle_io = pol.idle;
         if let Some(nap) = res {
-            if !nap_out.is_null() {
-                *nap_out = nap;
-            }
+            *nap_out = nap;
             return true;
         }
     }
@@ -693,10 +656,10 @@ pub unsafe fn sift_rs_maint_switch_segments(
     neu: *const CSiftSegEntry,
     more: *const CSiftSegEntry,
     nmore: c_int,
-    new_len_out: *mut c_int,
-    insert_at_out: *mut c_int,
-    ndocs_io: *mut u64,
-    sum_dl_io: *mut u64,
+    new_len_out: &mut c_int,
+    insert_at_out: &mut c_int,
+    ndocs_io: &mut u64,
+    sum_dl_io: &mut u64,
 ) -> bool {
     let cur_n = cur_len.max(0) as usize;
     let old_n = nold.max(0) as usize;
@@ -719,24 +682,13 @@ pub unsafe fn sift_rs_maint_switch_segments(
         // SAFETY: `out.len() <= cur_n + new_vec.len()`, which fits caller's working directory buffer.
         unsafe { sift_pg_base::guard::write_slice(segs, out.as_ref()) };
     }
-    // SAFETY: caller provides valid writable out pointers when non-null.
-    unsafe {
-        if !ndocs_io.is_null() {
-            *ndocs_io = (*ndocs_io)
-                .wrapping_sub(outcome.sub_ndocs)
-                .wrapping_add(outcome.add_ndocs);
-        }
-        if !sum_dl_io.is_null() {
-            *sum_dl_io = (*sum_dl_io)
-                .wrapping_sub(outcome.sub_sum_dl)
-                .wrapping_add(outcome.add_sum_dl);
-        }
-        if !new_len_out.is_null() {
-            *new_len_out = outcome.new_len as c_int;
-        }
-        if !insert_at_out.is_null() {
-            *insert_at_out = outcome.insert_at as c_int;
-        }
-    }
+    *ndocs_io = (*ndocs_io)
+        .wrapping_sub(outcome.sub_ndocs)
+        .wrapping_add(outcome.add_ndocs);
+    *sum_dl_io = (*sum_dl_io)
+        .wrapping_sub(outcome.sub_sum_dl)
+        .wrapping_add(outcome.add_sum_dl);
+    *new_len_out = outcome.new_len as c_int;
+    *insert_at_out = outcome.insert_at as c_int;
     !outcome.overflow
 }

@@ -490,15 +490,12 @@ pub unsafe fn sift_rs_un_row_test_one(
     part_cb: EvalPartCb,
     or_cb: EvalOrArmCb,
     dim_cb: EvalDimCb,
-    passed_out: *mut bool,
-    late_err_idx_out: *mut c_int,
+    passed_out: &mut bool,
+    late_err_idx_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides writable `passed_out` and `late_err_idx_out`.
-    unsafe {
-        *passed_out = false;
-        *late_err_idx_out = -1;
-    }
+    *passed_out = false;
+    *late_err_idx_out = -1;
     if buf_ptr.is_null() || x_ptr.is_null() {
         return SiftStatus::Ok;
     }
@@ -567,14 +564,12 @@ pub unsafe fn sift_rs_un_row_test_one(
             Ok(true) => {}
             Ok(false) => return SiftStatus::Ok,
             Err(e_idx) => {
-                // SAFETY: `late_err_idx_out` is writable.
-                unsafe { *late_err_idx_out = e_idx as c_int };
+                *late_err_idx_out = e_idx as c_int;
                 return SiftStatus::Ok;
             }
         }
     }
-    // SAFETY: `passed_out` is writable.
-    unsafe { *passed_out = true };
+    *passed_out = true;
     SiftStatus::Ok
 }
 

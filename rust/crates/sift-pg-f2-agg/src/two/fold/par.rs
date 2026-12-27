@@ -716,8 +716,7 @@ unsafe fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran)
         o.g = f.g;
         o.gd = (&raw const f.gd).cast();
         let mut off = 0u32;
-        for si in 0..(f.nsel as usize) {
-            let c = *f.sel.add(si);
+        for &c in sift_pg_base::guard::opt_slice(f.sel, f.nsel as usize) {
             let grp_p = pag_group(cd, f.gran.cells, c);
             let grp = &*grp_p;
             let lookup_fail = !f.lookup.is_null()

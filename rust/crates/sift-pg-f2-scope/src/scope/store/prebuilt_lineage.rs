@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
     raw: *mut u8,
     len: u64,
     log: *mut CSiftLineageLog,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

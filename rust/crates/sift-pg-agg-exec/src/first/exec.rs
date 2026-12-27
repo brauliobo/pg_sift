@@ -183,8 +183,7 @@ unsafe fn tab_grow(p: &mut FirstPass, err: *mut SiftErrBuf) -> SiftStatus {
         if n.is_null() {
             return SiftStatus::ErrOom;
         }
-        for i in 0..(p.cap as usize) {
-            let e = *p.tab.add(i);
+        for &e in sift_pg_base::guard::opt_slice(p.tab, p.cap as usize) {
             if !e.tup.is_null() {
                 tab_insert(n, ncap, e);
             }

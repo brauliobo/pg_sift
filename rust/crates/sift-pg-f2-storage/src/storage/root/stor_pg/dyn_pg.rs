@@ -105,10 +105,10 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
     pin: *const CPartIn,
     secs: *const CSecInput,
     nsec: c_int,
-    out: *mut CDynProbe,
+    out: &mut CDynProbe,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = CDynProbe::default() };
+    *out = CDynProbe::default();
     let res = (|| -> Result<(), SiftError> {
         let ri = unsafe { stor_rel_info(rel, ptr::null_mut()) };
         let is_index = ri.i32s[2] == RELKIND_INDEX;
@@ -129,7 +129,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         }
         let s0 = unsafe { stor_store_info(store.cast(), 0) };
         let s1 = unsafe { stor_store_info(store.cast(), 1) };
-        let o = unsafe { &mut *out };
+        let o = &mut *out;
         o.is_index = is_index;
         o.store = store.cast();
         o.has_wide_blob_reader = s0.i32s[6] != 0;
@@ -333,7 +333,7 @@ pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
     is_index: bool,
     out_cx: *mut c_void,
     wire_out: *mut *mut c_void,
-    len_out: *mut u64,
+    len_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = st_req(12, 4, b, out_cx);
@@ -370,7 +370,7 @@ unsafe fn dyn_read_exc_jsonb(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_dyn_process_granule_try(
     rel: *mut c_void,
-    probe_ptr: *const CDynProbe,
+    probe: &CDynProbe,
     tmp_part: *const c_void,
     has_dicts: bool,
     rec: *const c_char,
@@ -379,12 +379,11 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
     b: *mut c_void,
     row_cx: *mut c_void,
     scratch: *mut c_void,
-    non_empty: *mut u64,
-    incomplete: *mut bool,
+    non_empty: &mut u64,
+    incomplete: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
-        let probe = unsafe { &*probe_ptr };
         let gd = unsafe { &*gd_ptr.cast::<CGranuleDesc>() };
         let b_rs = unsafe { *(b.cast::<*mut c_void>()) };
         let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
@@ -517,7 +516,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
             }
             unsafe { sift_r3_mcxt_switch(scratch) };
             for row in 0..usize::from(gd.nrows) {
-                if unsafe { *incomplete } {
+                if *incomplete {
                     break;
                 }
                 if g_null[row] {
@@ -533,12 +532,12 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             )?
                         };
                         if jb.is_null() {
-                            unsafe { *incomplete = true };
+                            *incomplete = true;
                             break;
                         }
                         let mut ar = st_req(12, 5, b, jb);
                         unsafe { st_op_res(4, &mut ar)? };
-                        unsafe { *non_empty += 1 };
+                        *non_empty += 1;
                     } else {
                         unsafe {
                             sift_rs_dyn_builder_begin_row(b_rs);
@@ -548,7 +547,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     continue;
                 }
                 if g_cnt[row] < 0 || elem_off + (g_cnt[row] as u32) > nelems as u32 {
-                    unsafe { *incomplete = true };
+                    *incomplete = true;
                     break;
                 }
                 let cnt = g_cnt[row] as u32;
@@ -557,7 +556,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     let ks = key_cells[e].p;
                     let kl = key_cells[e].len;
                     if ks.is_null() {
-                        unsafe { *incomplete = true };
+                        *incomplete = true;
                         break;
                     }
                     let vnull = if probe.val_kind == SIFT_CELL_STR as i32 {
@@ -599,7 +598,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             )?
                         };
                         if jb.is_null() {
-                            unsafe { *incomplete = true };
+                            *incomplete = true;
                             break;
                         }
                         let mut pr = SiftF2StorReq::default()
@@ -611,7 +610,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                 }
                 unsafe { sift_rs_dyn_builder_end_row(b_rs) };
                 if cnt > 0 {
-                    unsafe { *non_empty += 1 };
+                    *non_empty += 1;
                 }
                 elem_off += cnt;
             }
@@ -661,7 +660,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             unsafe { st_op_res(4, &mut jr)? };
                             let mut ar = st_req(12, 5, b, jr.p[1]);
                             unsafe { st_op_res(4, &mut ar)? };
-                            unsafe { *non_empty += 1 };
+                            *non_empty += 1;
                             return Ok(true);
                         }
                         Ok(false)
@@ -677,7 +676,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                 if !jb.is_null() {
                     let mut ar = st_req(12, 5, b, jb);
                     unsafe { st_op_res(4, &mut ar)? };
-                    unsafe { *non_empty += 1 };
+                    *non_empty += 1;
                     continue;
                 }
                 unsafe {

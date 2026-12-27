@@ -106,19 +106,17 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
 pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
     raw_cells: *const u8,
     ncells: u32,
-    wire: *const PreaggGranWireFfi,
+    w: &PreaggGranWireFfi,
     dim_codes: *const *const i64,
     dim_lens: *const u32,
     key_to_slot: *const i16,
     key_n: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     cells_out: *mut *mut SiftScopePreaggCellC,
-    ncells_out: *mut u32,
+    ncells_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: `wire`, `ok_out`, `cells_out`, `ncells_out` are valid pointers.
-        let w = unsafe { &*wire };
         let total_bytes = (ncells as usize).saturating_mul(w.cell_size as usize);
         // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
         let raw = unsafe { opt_slice(raw_cells, total_bytes) };
@@ -219,11 +217,11 @@ pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
     map_key_leaves: *const u16,
     map_slots: *const u16,
     nmaps: u16,
-    has_maps_out: *mut bool,
-    map_group_out: *mut i32,
-    map_key_out: *mut i32,
-    map_val_out: *mut i32,
-    map_mask_out: *mut SiftMeasMaskC,
+    has_maps_out: &mut bool,
+    map_group_out: &mut i32,
+    map_key_out: &mut i32,
+    map_val_out: &mut i32,
+    map_mask_out: &mut SiftMeasMaskC,
 ) -> bool {
     // SAFETY: slices bounded by caller-supplied lengths.
     let (dk, cp, mvl, mkl, ms) = unsafe {
@@ -252,13 +250,10 @@ pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
     ) else {
         return false;
     };
-    // SAFETY: out pointers are writable.
-    unsafe {
-        *has_maps_out = has_maps;
-        *map_group_out = mg;
-        *map_key_out = mk;
-        *map_val_out = mv;
-        *map_mask_out = SiftMeasMaskC::from_wire(mask);
-    }
+    *has_maps_out = has_maps;
+    *map_group_out = mg;
+    *map_key_out = mk;
+    *map_val_out = mv;
+    *map_mask_out = SiftMeasMaskC::from_wire(mask);
     true
 }

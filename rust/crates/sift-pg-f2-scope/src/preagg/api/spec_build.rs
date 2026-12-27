@@ -275,8 +275,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
 
         // 2. INCLUDE columns when `measures` option omitted
         if !has_measures_opt {
-            for i in 0..(ninclude as usize) {
-                let leaf = *include_leaves.add(i);
+            for &leaf in sift_pg_base::guard::opt_slice(include_leaves, ninclude as usize) {
                 let kind = sift_rs_preagg_spec_measure_kind(schema.cols.add(leaf as usize));
                 if !sift_rs_preagg_spec_add_measure(s, leaf, kind, 0) {
                     return c"INCLUDE columns must be supported numeric measures.".as_ptr();

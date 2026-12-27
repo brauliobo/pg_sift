@@ -682,20 +682,17 @@ pub unsafe fn sift_pacer_rel_wal_bucket(m: *mut c_void, rel: u32) -> *mut c_void
 }
 
 pub unsafe fn sift_pacer_get_worker_state(
-    delay: *mut c_int,
-    rate: *mut c_int,
-    bucket_rel: *mut u32,
-    qrel: *mut u32,
+    delay: &mut c_int,
+    rate: &mut c_int,
+    bucket_rel: &mut u32,
+    qrel: &mut u32,
 ) {
     PACER_LOC.with(|l| {
         let loc = l.borrow();
-        // SAFETY: caller provides writable out pointers.
-        unsafe {
-            *delay = loc.worker_delay;
-            *rate = loc.worker_rate;
-            *bucket_rel = loc.worker_bucket_rel;
-            *qrel = loc.queue_rel;
-        }
+        *delay = loc.worker_delay;
+        *rate = loc.worker_rate;
+        *bucket_rel = loc.worker_bucket_rel;
+        *qrel = loc.queue_rel;
     });
 }
 

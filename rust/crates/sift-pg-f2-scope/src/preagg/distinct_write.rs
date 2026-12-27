@@ -134,33 +134,30 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
 ///
 /// # Safety
 /// `w` and `dist` must be valid.
-pub(crate) unsafe fn sift_preagg_set_begin(w: *mut SiftPreaggSetWriter, dist: *mut SiftPartBuf) {
+pub(crate) unsafe fn sift_preagg_set_begin(w: &mut SiftPreaggSetWriter, dist: *mut SiftPartBuf) {
     // SAFETY: `dist` is valid per caller contract.
     let off = unsafe { (*dist).len as u32 };
-    // SAFETY: `w` is writable per caller contract.
-    unsafe {
-        *w = SiftPreaggSetWriter {
-            dist,
-            r: SiftPreaggDistRef {
-                off,
-                len: 0,
-                mode: 0,
-                count: 0,
-            },
-            n: 0,
-            i: 0,
-            delta_bytes: 0,
-            mult_bytes: 0,
-            first: 0,
-            last: 0,
-            first_mult: 0,
-            mbits: 0,
-            pass: 0,
-            all_one: true,
-            saturated: false,
-            fixed: false,
-        };
-    }
+    *w = SiftPreaggSetWriter {
+        dist,
+        r: SiftPreaggDistRef {
+            off,
+            len: 0,
+            mode: 0,
+            count: 0,
+        },
+        n: 0,
+        i: 0,
+        delta_bytes: 0,
+        mult_bytes: 0,
+        first: 0,
+        last: 0,
+        first_mult: 0,
+        mbits: 0,
+        pass: 0,
+        all_one: true,
+        saturated: false,
+        fixed: false,
+    };
 }
 
 unsafe fn set_put_varint(dist: &mut SiftPartBuf, v: u64) {
@@ -174,9 +171,7 @@ unsafe fn set_put_varint(dist: &mut SiftPartBuf, v: u64) {
 ///
 /// # Safety
 /// `w` and `w.dist` must be valid.
-pub(crate) unsafe fn sift_preagg_set_put(w: *mut SiftPreaggSetWriter, value: i64, mult: u32) {
-    // SAFETY: `w` is valid and writable per caller contract.
-    let sw = unsafe { &mut *w };
+pub(crate) unsafe fn sift_preagg_set_put(sw: &mut SiftPreaggSetWriter, value: i64, mult: u32) {
     let i = sw.i;
     sw.i += 1;
     if sw.pass == 0 {
@@ -242,9 +237,7 @@ unsafe fn set_finish(sw: &mut SiftPreaggSetWriter, mode: u8) -> bool {
 ///
 /// # Safety
 /// `w` and `w.dist` must be valid.
-pub(crate) unsafe fn sift_preagg_set_next_pass(w: *mut SiftPreaggSetWriter) -> bool {
-    // SAFETY: `w` is valid and writable per caller contract.
-    let sw = unsafe { &mut *w };
+pub(crate) unsafe fn sift_preagg_set_next_pass(sw: &mut SiftPreaggSetWriter) -> bool {
     let fixed_bytes = sw.n * (size_of::<i64>() as u32);
     let two_bit = sw.saturated || sw.all_one;
     let nmult = if sw.all_one {

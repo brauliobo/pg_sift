@@ -61,8 +61,7 @@ unsafe fn eval_bool_children(
 ) -> bool {
     // SAFETY: `node.child` covers `node.nchild` pointers.
     unsafe {
-        for i in 0..(node.nchild as usize) {
-            let ch = *node.child.add(i);
+        for &ch in sift_pg_base::guard::opt_slice(node.child, node.nchild as usize) {
             if is_and {
                 if !pred(ch) {
                     return false;
@@ -107,9 +106,9 @@ unsafe extern "C" fn wbuf_scored_ok_cb(arg: *mut c_void, bloom: *const u64, nwor
     // SAFETY: `arg` points to `CSiftPlan`.
     unsafe {
         let p = &*arg.cast::<CSiftPlan>();
-        for i in 0..(p.nleaves as usize) {
-            let l = &*p.leaves.add(i);
-            if l.scoring && (!l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash))
+        for l in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize) {
+            if l.scoring
+                && (!l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash))
             {
                 return true;
             }
@@ -146,8 +145,10 @@ unsafe fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
     let mut gram = Vec::new();
     // SAFETY: `p.leaves[0..nl]` is valid.
     unsafe {
-        for i in 0..nl {
-            let l = &*p.leaves.add(i);
+        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, nl)
+            .iter()
+            .enumerate()
+        {
             if !l.m.is_null() {
                 wild.push(i);
             } else if l.gram {

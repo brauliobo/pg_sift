@@ -90,8 +90,10 @@ unsafe extern "C" fn freeze_swap_cb(
         let mut sfmts = vec![0u32; nsegs];
         let mut sflgs = vec![0u32; nsegs];
         let mut sresv = vec![0u32; nsegs];
-        for i in 0..nsegs {
-            let e = &*segs.add(i);
+        for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs)
+            .iter()
+            .enumerate()
+        {
             sgens[i] = e.generation;
             sfmts[i] = u32::from(e.format);
             sflgs[i] = u32::from(e.flags);

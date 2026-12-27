@@ -356,12 +356,12 @@ pub unsafe fn sift_rs_un_gather_pair_tail(em: *const CSiftUnEmit, m: u32) {
 /// # Safety
 /// `di` and `on_out` must be valid; `outer_on` is null or covers `di.nderive`.
 pub unsafe fn sift_rs_un_late_pair_derive_on(
-    di: *const CSiftUnDeriveIns,
+    di: &CSiftUnDeriveIns,
     late_elem_mask: u64,
     outer_on: *const bool,
     on_out: *mut bool,
 ) {
-    if di.is_null() || on_out.is_null() {
+    if on_out.is_null() {
         return;
     }
     // SAFETY: `di` and `on_out` cover `nderive`.

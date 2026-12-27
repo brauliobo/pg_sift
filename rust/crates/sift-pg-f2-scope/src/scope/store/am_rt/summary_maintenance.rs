@@ -710,8 +710,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                     &mut ndrop,
                 )
             });
-            for i in 0..ndrop as usize {
-                let dr = *drop_refs.add(i);
+            for &dr in sift_pg_base::guard::opt_slice(drop_refs, ndrop as usize) {
                 pg_rs_call(index, |eb| {
                     sift_pg_w6a_part_blocks_add(index, dr.header_blk, dr.part_gen, &mut vec, eb)
                 });

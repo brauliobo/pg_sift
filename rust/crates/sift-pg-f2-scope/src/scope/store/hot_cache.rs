@@ -727,7 +727,7 @@ pub(crate) fn hot_hit(
 /// `key` and `len` must be valid pointers.
 pub(crate) unsafe fn sift_scope_hot_sub_get(
     key: *const CScopeHotSubKey,
-    len: *mut u32,
+    len: &mut u32,
 ) -> *const u8 {
     // SAFETY: `key` is valid.
     let k = unsafe { *key };
@@ -756,8 +756,7 @@ pub(crate) unsafe fn sift_scope_hot_sub_get(
             sub_lru_unlink(st, idx);
             sub_lru_push_head(st, idx);
         }
-        // SAFETY: `len` is writable.
-        unsafe { *len = st.sub_slots[idx as usize].len };
+        *len = st.sub_slots[idx as usize].len;
         st.sub_slots[idx as usize].bytes
     })
 }

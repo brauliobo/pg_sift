@@ -56,7 +56,7 @@ unsafe fn count_non_pred_leaves(ncols: c_int, want: *const bool, pred_want: *con
 unsafe fn compute_passthrough_leaves(
     input: *const CPreaggPartInput,
     spec: *const CPreaggIndexSpec,
-    view: *const CGranuleView,
+    view: &CGranuleView,
     gm: *const CColDeltaGranMap,
     want: *const bool,
     pred_want: *const bool,
@@ -88,7 +88,7 @@ unsafe fn compute_passthrough_leaves(
                 || (*dicts.add(ul)).is_null()
                 || leaf_has_cd_patch(store, gm, leaf)
                 || phys < 0
-                || phys >= c_int::from((*(*view).hdr).nchunks) - 1
+                || phys >= c_int::from((*view.hdr).nchunks) - 1
             {
                 continue;
             }
@@ -98,7 +98,7 @@ unsafe fn compute_passthrough_leaves(
             {
                 continue;
             }
-            let cref = granule_hdr_chunk((*view).hdr, (phys + 1) as usize);
+            let cref = granule_hdr_chunk(view.hdr, (phys + 1) as usize);
             if ((*cref).enc & SIFT_ENC_MASK) != SIFT_CENC_DICT_CODE
                 || ((*cref).enc & SIFT_ENC_PART_DICT) == 0
             {
@@ -433,11 +433,11 @@ pub(crate) unsafe fn delta_elem_layout_exec(
     edim: *mut bool,
     emeas: *mut bool,
     edist: *mut bool,
-    eenum: *mut bool,
+    eenum: &mut bool,
     erows_out: *mut *mut u32,
-    nerows_out: *mut u32,
+    nerows_out: &mut u32,
     offsets_out: *mut *const u32,
-    offsets_len_out: *mut u32,
+    offsets_len_out: &mut u32,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -571,8 +571,8 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
     work_cx: *mut c_void,
     gran_cx: *mut c_void,
     corr: *mut CCorrRowBuf,
-    fold_rows_out: *mut u64,
-    scanned_bytes_out: *mut u64,
+    fold_rows_out: &mut u64,
+    scanned_bytes_out: &mut u64,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -686,22 +686,22 @@ pub(crate) unsafe fn patch_cd_section_exec(
     by_granule: bool,
     src_gen: u64,
     gran_hi: u32,
-    corr: *const CCorrRowBuf,
+    corr: &CCorrRowBuf,
     out_data: *mut *mut c_void,
     out_len: *mut u64,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        if (*corr).ncorrs > 0 {
+        if corr.ncorrs > 0 {
             let corrs = CTransformPreaggCorrs {
                 complete: true,
                 _pad0: [0; 7],
                 max_seq: 0,
-                ncorrs: (*corr).ncorrs,
+                ncorrs: corr.ncorrs,
                 _pad1: 0,
-                corrs: (*corr).corrs.cast(),
-                payload: (*corr).payload,
-                payload_bytes: (*corr).payload_len,
+                corrs: corr.corrs.cast(),
+                payload: corr.payload,
+                payload_bytes: corr.payload_len,
                 _pad2: 0,
             };
             let flt = SiftPreaggCorrFilterC {
@@ -746,7 +746,7 @@ pub(crate) unsafe fn dv_pred_begin_exec(
     pred_buf: *mut CDerivedPredicate,
     pred_want_out: *mut *mut bool,
     pred_phys_out: *mut *mut bool,
-    input_buf: *mut CPreaggPartInput,
+    input_buf: &mut CPreaggPartInput,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -812,8 +812,7 @@ pub(crate) unsafe fn dv_state_append_exec(
             ngrans,
             grans: dst_grans,
         };
-        for k in 0..ng {
-            let src_g = &*grans.add(k);
+        for (k, src_g) in sift_pg_base::guard::opt_slice(grans, ng).iter().enumerate() {
             let nr = src_g.nrows as usize;
             let rows = host_alloc_bytes(nr.max(1) * size_of::<u16>(), false).cast::<u16>();
             if nr > 0 {

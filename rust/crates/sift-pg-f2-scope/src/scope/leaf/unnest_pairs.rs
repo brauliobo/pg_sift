@@ -161,7 +161,7 @@ pub(crate) unsafe fn t_pg_arm_unwrap(
     ast_out: *mut *mut CSiftAggState,
     sub_tl_out: *mut *mut c_void,
     node_tl_out: *mut *mut c_void,
-    is_unnest_out: *mut bool,
+    is_unnest_out: &mut bool,
 ) -> bool {
     unsafe { *sub_tl_out = ptr::null_mut() };
     let a = unsafe { crate::host::qc(204, 2, 0, &[node]) };
@@ -436,13 +436,13 @@ pub(crate) unsafe fn t_pg_genkeys_slice_apply(
 
 pub(crate) unsafe fn t_pg_star_open_route(
     ast: *mut CSiftAggState,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::ws(4, 6).ps([ast.cast()]);
     let st = unsafe { call_c(204, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *ok_out = a.b[0] };
+        *ok_out = a.b[0];
     }
     st
 }

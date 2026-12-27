@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     p1_cols: *const ListP1ColFfi,
     np1: u32,
     lists_out: *mut CSiftScopeListMeasures,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
@@ -291,12 +291,10 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     match infer_lists_from_p1(has_parent, usize::from(base_nmeas), &cs, &p1) {
         Some(items) => {
             write_inferred_lists(dst, &items);
-            // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-            unsafe { *ok_out = true };
+            *ok_out = true;
         }
         None => {
-            // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-            unsafe { *ok_out = false };
+            *ok_out = false;
         }
     }
     Ok(())
@@ -401,7 +399,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
     list_mask: SiftMeasMaskC,
     unique_out: *mut u16,
     el_of_enum_out: *mut i32,
-    nel_out: *mut i32,
+    nel_out: &mut i32,
 ) {
     // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let lm = unsafe { &*m };
@@ -416,8 +414,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
     // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let m_dst = unsafe { opt_slice_mut(el_of_enum_out, LIST_ENUM_MAX) };
     m_dst[..map.len()].copy_from_slice(&map);
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    unsafe { *nel_out = uniq.len() as i32 };
+    *nel_out = uniq.len() as i32;
 }
 
 /// Locates the list-measure entry and kind (`0=avg, 1=cnt, 2=enum`) for measure slot `slot`.
@@ -427,9 +424,9 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
 pub(crate) unsafe fn sift_rs_f2b_list_find_slot(
     lists: *const CSiftScopeListMeasures,
     slot: u16,
-    entry_idx_out: *mut i32,
-    kind_out: *mut u8,
-    enum_idx_out: *mut i32,
+    entry_idx_out: &mut i32,
+    kind_out: &mut u8,
+    enum_idx_out: &mut i32,
 ) -> bool {
     if lists.is_null() {
         return false;
@@ -439,12 +436,9 @@ pub(crate) unsafe fn sift_rs_f2b_list_find_slot(
     let Some((ei, kind, en)) = find_list_slot_owner(&ms, slot) else {
         return false;
     };
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    unsafe {
-        *entry_idx_out = ei as i32;
-        *kind_out = kind;
-        *enum_idx_out = en;
-    }
+    *entry_idx_out = ei as i32;
+    *kind_out = kind;
+    *enum_idx_out = en;
     true
 }
 

@@ -200,8 +200,7 @@ unsafe fn fold_mstats_col(
         let mut ndv = SiftMStatsNdv::zeroed();
         // SAFETY: `s.ms` and `ndv` are valid.
         if unsafe { sift_mstats_col_ndv(&s.ms, col, &mut ndv) } {
-            // SAFETY: merges `ndv` into `merged_ndv`.
-            unsafe { sift_mstats_ndv_merge(&mut merged_ndv, &ndv) };
+            sift_mstats_ndv_merge(&mut merged_ndv, &ndv);
             has_ndv = true;
         }
         let pm_ptr = pm_buf[nh].as_mut_ptr();
@@ -255,8 +254,7 @@ unsafe fn fold_mstats_col(
         let mut est = if n_ms == 1 && single_exact {
             f64::from(single_est_ndv)
         } else {
-            // SAFETY: `merged_ndv` is initialized.
-            (unsafe { sift_mstats_ndv_estimate(&merged_ndv) }) as f64
+            (sift_mstats_ndv_estimate(&merged_ndv)) as f64
         };
         if read_rows > 0 && total_rows > read_rows && est > 0.0 {
             let ratio = (total_rows as f64) / (read_rows as f64);
@@ -487,14 +485,12 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
                     i
                 }
             };
-            // SAFETY: merges `sketch` into `jndvs[idx]`.
-            unsafe { sift_mstats_ndv_merge(&mut jndvs[idx], &sketch) };
+            sift_mstats_ndv_merge(&mut jndvs[idx], &sketch);
         }
     }
 
     for i in 0..nj {
-        // SAFETY: `jndvs[i]` is initialized.
-        let mut est = (unsafe { sift_mstats_ndv_estimate(&jndvs[i]) }) as f64;
+        let mut est = (sift_mstats_ndv_estimate(&jndvs[i])) as f64;
         if read_rows > 0 && total_rows > read_rows && est > 0.0 {
             est = (total_rows as f64)
                 .min(est * ((total_rows as f64) / (read_rows as f64)).powf(0.25));

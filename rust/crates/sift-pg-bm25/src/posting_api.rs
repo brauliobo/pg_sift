@@ -842,7 +842,7 @@ pub(crate) unsafe extern "C" fn sift_post_max_bound(c: *const CSiftPostingCursor
 ///
 /// # Safety
 /// `c`, `ng`, and `nrows` must be valid.
-pub unsafe fn sift_post_group_stats(c: *const CSiftPostingCursor, ng: *mut u32, nrows: *mut u32) {
+pub unsafe fn sift_post_group_stats(c: *const CSiftPostingCursor, ng: &mut u32, nrows: &mut u32) {
     // SAFETY: `c`, `ng`, and `nrows` are valid.
     unsafe {
         *ng = (*c).ng;

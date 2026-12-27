@@ -310,8 +310,8 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
     mark: *const SiftDerivedWatermark,
     check: *const SiftDerivedEpoch,
     ledger: *mut SiftDerivedLedger,
-    same_out: *mut bool,
-    pages_read_out: *mut u64,
+    same_out: &mut bool,
+    pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `host` and `mark` are valid.
     let (mut h, wm, chk) = unsafe { prepare_epoch_read(host, mark, check) };
@@ -335,9 +335,7 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
             }
         }
         *same_out = res.same;
-        if !pages_read_out.is_null() {
-            *pages_read_out = res.pages_read;
-        }
+        *pages_read_out = res.pages_read;
     }
     Ok(())
 }
@@ -354,8 +352,8 @@ pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
     expected_pages: u32,
     check: *const SiftDerivedEpoch,
     ledger: *mut SiftDerivedLedger,
-    same_out: *mut bool,
-    pages_read_out: *mut u64,
+    same_out: &mut bool,
+    pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `host` and `mark` are valid.
     let (mut h, wm, chk) = unsafe { prepare_epoch_read(host, mark, check) };
@@ -393,9 +391,7 @@ pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
             }
         }
         *same_out = res.same;
-        if !pages_read_out.is_null() {
-            *pages_read_out = res.pages_read;
-        }
+        *pages_read_out = res.pages_read;
     }
     Ok(())
 }
@@ -418,7 +414,7 @@ unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: *mut *mut u32, nblocks_out
 /// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
-    host: *const SiftDerivedIoHostC,
+    host: &SiftDerivedIoHostC,
     ledger: *const SiftDerivedLedger,
     stream_ctx: *mut c_void,
     stream_next: SiftRecNextTryFn,
@@ -426,7 +422,7 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
     allow_lz4: bool,
     blocks_out: *mut *mut u32,
     nblocks_out: *mut c_int,
-    root_out: *mut u32,
+    root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `host` and `ledger` are readable.
     let (mut h, led, epochs, ext_ok) = unsafe {
@@ -581,7 +577,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
     moved_gens: *const u64,
     nmoved: c_int,
     below: u32,
-    out_touched: *mut u32,
+    out_touched: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `previous` (optional), `records` (optional), `moved_gens[..nmoved]` are valid.
     let touched = unsafe {
@@ -625,10 +621,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
             below,
         )
     };
-    // SAFETY: `out_touched` is writable.
-    unsafe {
-        *out_touched = touched;
-    }
+    *out_touched = touched;
     Ok(())
 }
 

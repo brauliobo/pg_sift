@@ -290,7 +290,7 @@ unsafe fn run_named_parts(
     p: *mut c_void,
     plan: *const c_void,
     meta: *const c_void,
-    missing_out: *mut u64,
+    missing_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut nparts_cnt = 0u32;
     let mut ngens = 0u32;
@@ -373,8 +373,7 @@ unsafe fn run_named_parts(
             eb,
         )
     })?;
-    // SAFETY: `missing_out` is writable.
-    unsafe { *missing_out = r.missing };
+    *missing_out = r.missing;
     Ok(())
 }
 

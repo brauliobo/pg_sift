@@ -228,8 +228,8 @@ pub(super) unsafe fn refresh_parts_in_cx(
         let mut np = 0i32;
         crate::try_status!(unsafe { sift_pg_manifest_read_parts(rel, e, &mut pts, &mut np, err) });
         Phase::RefreshManifestPart.visit();
-        for j in 0..np.max(0) as usize {
-            let pd = unsafe { &*pts.add(j) };
+        // SAFETY: `pts` covers the input range.
+        for pd in unsafe { sift_pg_base::guard::opt_slice(pts, np.max(0) as usize) } {
             let at_wm = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
             if !at_wm {
                 continue;

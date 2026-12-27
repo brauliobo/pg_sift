@@ -34,8 +34,8 @@ struct CSiftI256 {
 /// `s` must be a valid NUL-terminated C string; `v_out` and `scale_out` must be writable.
 pub unsafe fn sift_rs_vn_parse_scaled(
     s: *const c_char,
-    v_out: *mut i64,
-    scale_out: *mut c_int,
+    v_out: &mut i64,
+    scale_out: &mut c_int,
 ) -> bool {
     if s.is_null() {
         return false;
@@ -45,11 +45,8 @@ pub unsafe fn sift_rs_vn_parse_scaled(
     let Some((v, scale)) = parse_scaled_numeric(bytes) else {
         return false;
     };
-    // SAFETY: caller provides valid output pointers.
-    unsafe {
-        *v_out = v;
-        *scale_out = scale;
-    }
+    *v_out = v;
+    *scale_out = scale;
     true
 }
 

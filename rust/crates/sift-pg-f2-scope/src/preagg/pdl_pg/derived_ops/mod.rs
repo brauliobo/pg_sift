@@ -253,11 +253,11 @@ pub(crate) unsafe fn sift_host_derived_read_link_page_raw(
     blk: u32,
     gen_v: u64,
     page_out: *mut u8,
-    used_out: *mut u32,
+    used_out: &mut u32,
 ) {
     pg_call(|| {
         let a = sift_pdl_pg_verify_link(index, page_out.cast(), u64::from(blk), gen_v)?;
-        unsafe { *used_out = a.1 as u32 };
+        *used_out = a.1 as u32;
         Ok(())
     });
 }
@@ -390,9 +390,9 @@ pub(crate) unsafe fn sift_host_derived_rel_is_index(rel: *mut c_void) -> bool {
     rel_kind(rel) == PDL_RELKIND_INDEX
 }
 
-pub(crate) unsafe fn sift_host_derived_meta_hw(index: *mut c_void, nblocks_out: *mut u32) -> u32 {
+pub(crate) unsafe fn sift_host_derived_meta_hw(index: *mut c_void, nblocks_out: &mut u32) -> u32 {
     pg_call_val(|| {
-        unsafe { *nblocks_out = rel_nblocks(index) };
+        *nblocks_out = rel_nblocks(index);
         let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
         sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
         Ok(meta.high_water)
@@ -402,15 +402,13 @@ pub(crate) unsafe fn sift_host_derived_meta_hw(index: *mut c_void, nblocks_out: 
 pub(crate) unsafe fn sift_host_derived_tail_page_peek(
     index: *mut c_void,
     blk: u32,
-    ptype_out: *mut u16,
-    pgen_out: *mut u64,
+    ptype_out: &mut u16,
+    pgen_out: &mut u64,
 ) {
     pg_call(|| {
         let a = sift_pdl_pg_page_type(index, u64::from(blk))?;
-        unsafe {
-            *ptype_out = a.0 as u16;
-            *pgen_out = a.1;
-        }
+        *ptype_out = a.0 as u16;
+        *pgen_out = a.1;
         Ok(())
     });
 }

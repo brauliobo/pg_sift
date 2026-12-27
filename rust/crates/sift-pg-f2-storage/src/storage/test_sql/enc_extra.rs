@@ -547,9 +547,8 @@ pub fn sql_f2_zstd_dict_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> 
         // SAFETY: `plan.partitions` and `plan.partlists` have `npartitions` entries.
         let (part_id, plist) =
             unsafe { ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i)) };
-        for j in 0..plist.nparts as usize {
-            // SAFETY: `plist.parts` has `plist.nparts` entries.
-            let d = unsafe { &*plist.parts.add(j) };
+        // SAFETY: `plist.parts` covers the input range.
+        for d in unsafe { sift_pg_base::guard::opt_slice(plist.parts, plist.nparts as usize) } {
             let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, part_id as u32)?;
             let dicts = part_dicts_rs(rel.raw(), part)?;
             if !dicts.is_null() {

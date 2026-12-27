@@ -59,7 +59,7 @@ pub unsafe fn sift_pd_encode(
     room: c_int,
     have: c_int,
     out: *mut CPendDelRec,
-    held: *mut c_int,
+    held: &mut c_int,
 ) -> c_int {
     let mut done: c_int = 0;
     let mut h: c_int = 0;
@@ -90,8 +90,7 @@ pub unsafe fn sift_pd_encode(
         h += width;
         done += step;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *held = h };
+    *held = h;
     done
 }
 

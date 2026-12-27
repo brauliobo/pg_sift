@@ -13,9 +13,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 
 /// Whether a derived record can be carried over for its source part.
 ///
-/// # Safety
-/// `out` must be valid.
-pub unsafe fn sift_rs_preagg_record_reusable(
+pub fn sift_rs_preagg_record_reusable(
     flags: u32,
     src_dv_gen: u64,
     src_ndead: u32,
@@ -25,7 +23,7 @@ pub unsafe fn sift_rs_preagg_record_reusable(
     ndead: u32,
     patched: bool,
     global: bool,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let rec = RecordSource {
         flags,
@@ -40,8 +38,7 @@ pub unsafe fn sift_rs_preagg_record_reusable(
         ndead,
         patched,
     };
-    // SAFETY: `out` is writable per the caller contract.
-    unsafe { *out = record_reusable(rec, part, global) };
+    *out = record_reusable(rec, part, global);
     Ok(())
 }
 
@@ -60,7 +57,7 @@ pub unsafe fn sift_rs_preagg_packed_dv_check(
     len: u64,
     ngranules: u32,
     rows: u64,
-    verdict: *mut c_int,
+    verdict: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let rec = RecordSource {
         flags,
@@ -90,7 +87,7 @@ pub unsafe fn sift_rs_preagg_normalize_dim(
     vals: *mut i64,
     nulls: *mut bool,
     n: u32,
-    ok: *mut bool,
+    ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: both columns hold `n` entries and `ok` is writable.
     unsafe {

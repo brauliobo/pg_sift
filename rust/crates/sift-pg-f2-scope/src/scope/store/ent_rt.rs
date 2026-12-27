@@ -429,7 +429,7 @@ pub(crate) unsafe fn decode_sel(
         map_mask: mask.map_mask,
     };
     let mut dp: F2bDecodeSelPlanC = unsafe { core::mem::zeroed() };
-    unsafe { sift_rs_f2b_plan_decode_sel(&din, &mut dp) };
+    sift_rs_f2b_plan_decode_sel(&din, &mut dp);
     let excl_phys = if dp.want_filter {
         unsafe { sift_f2s_slot_phys(p_ptr, s_ptr, p.excl_leaf) }
     } else {

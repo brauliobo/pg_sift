@@ -19,16 +19,14 @@ use crate::f2::storage::build::core::{CBuildRange, CBuildRangeOut};
 pub unsafe fn sift_r3_par_workers_info_try(
     heap: *mut c_void,
     info: *mut c_void,
-    req_out: *mut c_int,
-    blocks_out: *mut u32,
-    tuples_out: *mut f64,
+    req_out: &mut c_int,
+    blocks_out: &mut u32,
+    tuples_out: &mut f64,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(0, 0, heap, info);
     unsafe { crate::storage::build::bl_pg::bl_op_res(2, &mut r) }?;
 
-    unsafe {
-        (*req_out, *blocks_out, *tuples_out) = (r.i32s[2], r.u32s[0], r.f64s[0]);
-    }
+    (*req_out, *blocks_out, *tuples_out) = (r.i32s[2], r.u32s[0], r.f64s[0]);
 
     Ok(())
 }
@@ -102,7 +100,7 @@ pub unsafe fn sift_r3_par_tuplesort_est(np: c_int) -> usize {
 pub unsafe fn sift_r3_par_scan_est_try(
     heap: *mut c_void,
     snap: *mut c_void,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -110,7 +108,7 @@ pub unsafe fn sift_r3_par_scan_est_try(
         .with_ptrs([heap, snap]);
     let st = unsafe { bl_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.u64s[0] as usize };
+        *out = r.u64s[0] as usize;
     }
     st
 }
@@ -328,7 +326,7 @@ pub unsafe fn sift_r3_par_setup_try(
     shared_sz: usize,
     parts_sz: usize,
     snap: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, ldr.cast(), snap);
     r.i32s[2] = nworkers;
@@ -336,7 +334,7 @@ pub unsafe fn sift_r3_par_setup_try(
     r.u64s[1] = parts_sz as u64;
     unsafe { crate::storage::build::bl_pg::bl_op_res(2, &mut r) }?;
 
-    unsafe { *ok_out = r.i32s[3] != 0 };
+    *ok_out = r.i32s[3] != 0;
 
     Ok(())
 }
@@ -346,14 +344,14 @@ pub unsafe fn sift_r3_par_launch_try(
     index: *mut c_void,
     nworkers: c_int,
     phase: *mut CParMember,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 2, ldr.cast(), index);
     r.i32s[2] = nworkers;
     r.p[2] = phase.cast();
     unsafe { crate::storage::build::bl_pg::bl_op_res(2, &mut r) }?;
 
-    unsafe { *ok_out = r.i32s[3] != 0 };
+    *ok_out = r.i32s[3] != 0;
 
     Ok(())
 }
@@ -435,17 +433,15 @@ pub unsafe fn sift_r3_par_worker_begin_try(
 pub unsafe fn sift_r3_par_worker_enter_globals(
     index: *mut c_void,
     file_private: bool,
-    outer_b: *mut u32,
-    outer_bulk: *mut u32,
+    outer_b: &mut u32,
+    outer_bulk: &mut u32,
 ) {
     let mut r = SiftF2BlReq::default()
         .with_i32s([1, 17, i32::from(file_private)])
         .with_ptrs([index]);
     unsafe { bl_fast(1, &mut r) };
-    unsafe {
-        *outer_b = r.u32s[0];
-        *outer_bulk = r.u32s[1];
-    }
+    *outer_b = r.u32s[0];
+    *outer_bulk = r.u32s[1];
 }
 
 pub unsafe fn sift_r3_par_worker_leave_globals(outer_b: u32, outer_bulk: u32) {
@@ -476,7 +472,7 @@ pub unsafe fn sift_r3_st_max_safe_fds() -> c_int {
 pub unsafe fn sift_r3_st_dsa_alloc0_try(
     dsa: *mut c_void,
     bytes: usize,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -485,7 +481,7 @@ pub unsafe fn sift_r3_st_dsa_alloc0_try(
         .with_u64s([bytes as u64]);
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.u64s[0] };
+        *out = r.u64s[0];
     }
     st
 }
@@ -493,7 +489,7 @@ pub unsafe fn sift_r3_st_dsa_alloc0_try(
 pub unsafe fn sift_r3_st_dsa_alloc_no_oom_try(
     dsa: *mut c_void,
     bytes: usize,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = SiftF2BlReq::default()
         .with_i32s([6, 2])
@@ -501,7 +497,7 @@ pub unsafe fn sift_r3_st_dsa_alloc_no_oom_try(
         .with_u64s([bytes as u64]);
     unsafe { crate::storage::build::bl_pg::bl_op_res(1, &mut r) }?;
 
-    unsafe { *out = r.u64s[0] };
+    *out = r.u64s[0];
 
     Ok(())
 }
@@ -571,7 +567,7 @@ pub unsafe fn sift_r3_st_buffile_read_try(
     bf: *mut c_void,
     dst: *mut c_void,
     len: usize,
-    got_out: *mut usize,
+    got_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = SiftF2BlReq::default()
         .with_i32s([5, 5])
@@ -579,7 +575,7 @@ pub unsafe fn sift_r3_st_buffile_read_try(
         .with_u64s([len as u64]);
     unsafe { crate::storage::build::bl_pg::bl_op_res(2, &mut r) }?;
 
-    unsafe { *got_out = r.u64s[1] as usize };
+    *got_out = r.u64s[1] as usize;
 
     Ok(())
 }

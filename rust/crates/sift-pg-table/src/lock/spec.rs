@@ -142,18 +142,14 @@ pub unsafe fn sift_rs_rowlock_peek_entry(e: *const RowLockEntry) -> CSiftRowLock
 /// `e`, `spec_token_out`, and `updater_out` must be valid when non-null.
 pub unsafe fn sift_rs_rowlock_dirty_probe_entry(
     e: *const RowLockEntry,
-    spec_token_out: *mut u32,
-    updater_out: *mut u32,
+    spec_token_out: &mut u32,
+    updater_out: &mut u32,
 ) {
     // SAFETY: caller holds stripe shared lock over `e` and guarantees non-null outputs are writable.
     unsafe {
         let (tok, upd) = e.as_ref().map_or((0, 0), rowlock_dirty_probe_entry);
-        if !spec_token_out.is_null() {
-            *spec_token_out = tok;
-        }
-        if !updater_out.is_null() {
-            *updater_out = upd;
-        }
+        *spec_token_out = tok;
+        *updater_out = upd;
     }
 }
 

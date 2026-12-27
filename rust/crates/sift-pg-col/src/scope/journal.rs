@@ -702,7 +702,7 @@ pub unsafe fn sift_rs_scope_has_journal(
 /// `index` and `eb` must be valid.
 pub unsafe fn sift_rs_scope_two_paths(
     index: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
@@ -718,7 +718,7 @@ pub unsafe fn sift_rs_scope_two_paths(
                 eb,
             )
         })?;
-        unsafe { *out = c_joined };
+        *out = c_joined;
         Ok(())
     })
 }
@@ -878,7 +878,7 @@ pub unsafe fn sift_rs_scope_journal_tagatt(
     owner: u32,
     heap: *mut c_void,
     index: *mut c_void,
-    out_att: *mut i16,
+    out_att: &mut i16,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
@@ -886,7 +886,7 @@ pub unsafe fn sift_rs_scope_journal_tagatt(
         crate::guard::host_try(|eb| unsafe {
             super::host_b2::tagatt(u64::from(owner), heap, index, &mut c_att, eb)
         })?;
-        unsafe { *out_att = c_att as i16 };
+        *out_att = c_att as i16;
         Ok(())
     })
 }

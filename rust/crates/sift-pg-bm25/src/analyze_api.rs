@@ -384,7 +384,7 @@ unsafe fn analyze_source_inner(
     cap: c_int,
     emit: SiftTermEmitFn,
     out: *mut c_void,
-    dl_out: *mut u32,
+    dl_out: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let lim = read_bm25_limits();

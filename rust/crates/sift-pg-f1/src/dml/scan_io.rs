@@ -491,11 +491,9 @@ pub(crate) fn scan_io_impl(
             let mut cur = io.a;
             let mut end = 0u64;
             let mut w = 0.0f64;
-            unsafe {
-                sift_rs_f1_analyze_group_block(
-                    an_p, ndpages, an_m, an_v, cur, &mut cur, &mut end, &mut w,
-                )
-            };
+            sift_rs_f1_analyze_group_block(
+                an_p, ndpages, an_m, an_v, cur, &mut cur, &mut end, &mut w,
+            );
             io.a = cur;
             io.b = end;
             io.f0 = w;

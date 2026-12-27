@@ -22,9 +22,9 @@ use sift_f2_wire::page::crc32c;
 pub unsafe fn sift_dv_cov_check_stream(
     bytes: *const c_char,
     base_len: u32,
-    entries_off_out: *mut u32,
+    entries_off_out: &mut u32,
 ) -> *const c_char {
-    if bytes.is_null() || entries_off_out.is_null() || (base_len as usize) < SIFT_DV_HDR_SIZE {
+    if bytes.is_null() || (base_len as usize) < SIFT_DV_HDR_SIZE {
         return c"the v2 deletion vector is too short for its coverage header".as_ptr();
     }
     // SAFETY: caller guarantees `bytes` holds `base_len` readable bytes.
@@ -33,8 +33,7 @@ pub unsafe fn sift_dv_cov_check_stream(
         return c"the v2 deletion vector is too short for its coverage header".as_ptr();
     };
     if !hdr.is_v2() {
-        // SAFETY: caller guarantees `entries_off_out` is writable.
-        unsafe { *entries_off_out = SIFT_DV_HDR_SIZE as u32 };
+        *entries_off_out = SIFT_DV_HDR_SIZE as u32;
         return core::ptr::null();
     }
     if (base_len as usize) < SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE {
@@ -57,8 +56,7 @@ pub unsafe fn sift_dv_cov_check_stream(
     }
     match check_v2_coverage(buf, base_len as usize) {
         Ok((off, _)) => {
-            // SAFETY: caller guarantees `entries_off_out` is writable.
-            unsafe { *entries_off_out = off as u32 };
+            *entries_off_out = off as u32;
             core::ptr::null()
         }
         Err(_) => c"the v2 deletion vector coverage bitmap checksum does not match".as_ptr(),
@@ -90,9 +88,9 @@ pub unsafe fn sift_dvd_check_stream(
     len: u32,
     part_gen: u64,
     dv_gen: u64,
-    base_len: *mut u32,
+    base_len: &mut u32,
 ) -> *const c_char {
-    if bytes.is_null() || base_len.is_null() || (len as usize) < SIFT_DV_HDR_SIZE {
+    if bytes.is_null() || (len as usize) < SIFT_DV_HDR_SIZE {
         return c"the deletion vector has the wrong magic or size".as_ptr();
     }
     // SAFETY: caller guarantees `bytes` holds `len` readable bytes.
@@ -108,8 +106,7 @@ pub unsafe fn sift_dvd_check_stream(
         return c"the delta tail of the deletion vector starts outside it".as_ptr();
     }
     let blen = if tail { hdr.pad } else { len };
-    // SAFETY: caller guarantees `base_len` is writable.
-    unsafe { *base_len = blen };
+    *base_len = blen;
     let mut ent_off = SIFT_DV_HDR_SIZE as u32;
     // SAFETY: `bytes` holds `len >= blen` readable bytes.
     let cwhy = unsafe { sift_dv_cov_check_stream(bytes, blen, &mut ent_off) };

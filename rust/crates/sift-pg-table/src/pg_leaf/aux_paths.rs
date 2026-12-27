@@ -135,7 +135,7 @@ pub unsafe fn pth_leaf_count_try(
 pub unsafe fn pth_validate_spec_try(
     rel: *mut c_void,
     paths: *const c_char,
-    tot: *mut c_int,
+    tot: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let cur = unsafe { sift_r3_mcxt_current() };
     let cx = crate::pg_leaf::alloc_mcxt(cur, c"sift_table paths check")?;
@@ -196,32 +196,30 @@ pub unsafe fn pth_validate_spec_try(
         sift_r3_mcxt_switch(old);
         pg_mcxt_delete(cx);
     }
-    unsafe { *tot = res? };
+    *tot = res?;
     Ok(())
 }
 
 pub unsafe fn pth_leaf_meta(
     store_p: *const c_void,
     leaf: c_int,
-    is_p: *mut bool,
-    m: *mut CR3PathDefMeta,
+    is_p: &mut bool,
+    m: &mut CR3PathDefMeta,
 ) {
     let s = unsafe { &*store_p.cast::<CSiftF2Store>() };
     let ip = leaf_is_path(s, leaf);
-    unsafe { *is_p = ip };
+    *is_p = ip;
     if ip {
         let d = unsafe { &*s.path_def.add(leaf as usize) };
-        unsafe {
-            *m = CR3PathDefMeta {
-                path: d.path,
-                name: d.name,
-                kind: d.kind,
-                store: d.store,
-                col_type: d.r#type,
-                flags: u32::from(d.flags),
-                parent: d.parent,
-            };
-        }
+        *m = CR3PathDefMeta {
+            path: d.path,
+            name: d.name,
+            kind: d.kind,
+            store: d.store,
+            col_type: d.r#type,
+            flags: u32::from(d.flags),
+            parent: d.parent,
+        };
     }
 }
 
@@ -238,7 +236,7 @@ pub unsafe fn pth_add_leaves_try(
     store_p: *mut c_void,
     a: c_int,
     n: c_int,
-    ko: *mut c_int,
+    ko: &mut c_int,
     nm: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let store = unsafe { &mut *store_p.cast::<CSiftF2Store>() };
@@ -365,8 +363,8 @@ pub unsafe fn blob_read_extents_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut done = 0u64;
     let target = u64::from(slen);
-    for e in 0..usize::from(ne) {
-        let ex = unsafe { *exts.add(e) };
+    // SAFETY: `exts` covers the input range.
+    for &ex in unsafe { sift_pg_base::guard::opt_slice(exts, usize::from(ne)) } {
         for b in 0..ex.nblocks {
             if done >= target {
                 break;

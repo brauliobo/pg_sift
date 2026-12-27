@@ -459,10 +459,10 @@ pub unsafe fn pending_dead_try(
     entry: *const c_void,
     ver: u64,
     tid: u64,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let d = unsafe { pend_dead_res(v.cast(), entry.cast(), ver, tid)? };
-    unsafe { *out = d };
+    *out = d;
     Ok(())
 }
 
@@ -483,7 +483,7 @@ pub unsafe fn vis_inserts_try(
     v: *mut c_void,
     gb: *mut c_void,
     sel: *mut u64,
-    out: *mut u16,
+    out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
     let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
@@ -507,7 +507,7 @@ pub unsafe fn vis_inserts_try(
         unsafe { *sel.add(w) = word };
     }
     if unsafe { ins_all_vis(vr, g) } {
-        unsafe { *out = g.nrows };
+        *out = g.nrows;
         return Ok(());
     }
     let res = (|| -> Result<u16, SiftError> {
@@ -532,6 +532,6 @@ pub unsafe fn vis_inserts_try(
     if dirty {
         unsafe { drest(vr.snap, ds) };
     }
-    unsafe { *out = res? };
+    *out = res?;
     Ok(())
 }

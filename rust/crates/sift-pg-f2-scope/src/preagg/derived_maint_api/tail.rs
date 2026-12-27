@@ -595,8 +595,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         let mut cands_vec: Vec<SiftIdleTailCandC> = Vec::new();
         let mut cand_parts_vec: Vec<*const c_void> = Vec::new();
         let mut seen = std::collections::HashSet::<u64>::new();
-        for i in 0..(next.n as usize) {
-            let r = &*next.records.add(i);
+        for r in sift_pg_base::guard::opt_slice(next.records, next.n as usize) {
             if r.link.derived_gen == 0 || !seen.insert(r.link.derived_gen) {
                 continue;
             }

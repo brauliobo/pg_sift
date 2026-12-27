@@ -179,8 +179,8 @@ pub unsafe extern "C" fn sift_col_stats_open(
 
 /// # Safety
 /// `cs` must point to a valid opened `SiftColStatsC`; `0 <= c < ncols`.
-pub unsafe fn sift_col_stats_get(cs: *const SiftColStatsC, c: i32) -> SiftPartColStat {
-    if cs.is_null() || c < 0 {
+pub unsafe fn sift_col_stats_get(cs: &SiftColStatsC, c: i32) -> SiftPartColStat {
+    if c < 0 {
         return SiftPartColStat::default();
     }
     // SAFETY: `cs.recs` holds `ncols` records.
@@ -194,13 +194,13 @@ pub unsafe fn sift_col_stats_get(cs: *const SiftColStatsC, c: i32) -> SiftPartCo
 
 /// # Safety
 /// `cs` must point to a valid opened `SiftColStatsC`; `0 <= c < ncols`.
-pub unsafe fn sift_col_stats_nulls(cs: *const SiftColStatsC, c: i32) -> u64 {
-    if cs.is_null() || c < 0 {
+pub unsafe fn sift_col_stats_nulls(cs: &SiftColStatsC, c: i32) -> u64 {
+    if c < 0 {
         return 0;
     }
     // SAFETY: `cs` is valid and `nulls` (when non-null) holds `ncols` u64s.
     unsafe {
-        let nulls = (*cs).nulls;
+        let nulls = cs.nulls;
         if nulls.is_null() {
             0
         } else {
@@ -474,8 +474,7 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
                     let mut s = SiftMStatsNdv::zeroed();
                     // SAFETY: `msi` passed `sift_mstats_open`.
                     if unsafe { sift_mstats_col_ndv(msi, c as i32, &mut s) } {
-                        // SAFETY: valid `SiftMStatsNdv` references.
-                        unsafe { sift_mstats_ndv_merge(&mut mndv[c], &s) };
+                        sift_mstats_ndv_merge(&mut mndv[c], &s);
                         has[c] = true;
                     }
                 }
@@ -533,8 +532,7 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
             if !has[c] {
                 continue;
             }
-            // SAFETY: `mndv[c]` is valid.
-            let est = unsafe { sift_mstats_ndv_estimate(&mndv[c]) };
+            let est = sift_mstats_ndv_estimate(&mndv[c]);
             if est > 0 {
                 acc_recs[c].est_ndv = est
                     .max(u64::from(acc_recs[c].est_ndv))
@@ -581,20 +579,13 @@ fn clamp_pass(p: f64) -> f64 {
     p.clamp(0.001, 0.99)
 }
 
-/// # Safety
-/// `st` must point to a valid `SiftPartColStat`.
-pub unsafe fn sift_col_stats_pass_prior(
-    st: *const SiftPartColStat,
+pub fn sift_col_stats_pass_prior(
+    s: &SiftPartColStat,
     nrows: u64,
     nnull: u64,
     shape: i32,
     nvals: i32,
 ) -> f64 {
-    if st.is_null() {
-        return 0.5;
-    }
-    // SAFETY: caller guarantees valid `st`.
-    let s = unsafe { &*st };
     let null_frac = if nrows > 0 {
         (nnull as f64) / (nrows as f64)
     } else {
@@ -614,13 +605,9 @@ pub unsafe fn sift_col_stats_pass_prior(
     }
 }
 
-/// # Safety
-/// `st` must point to a valid `SiftPartColStat`.
-pub unsafe fn sift_col_stats_bytes_per_row(st: *const SiftPartColStat, nrows: u64) -> f64 {
-    if st.is_null() || nrows == 0 {
+pub fn sift_col_stats_bytes_per_row(s: &SiftPartColStat, nrows: u64) -> f64 {
+    if nrows == 0 {
         return 0.0;
     }
-    // SAFETY: caller guarantees valid `st`.
-    let s = unsafe { &*st };
     (s.total_bytes as f64) / (nrows as f64)
 }

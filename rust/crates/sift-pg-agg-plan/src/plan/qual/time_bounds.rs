@@ -66,21 +66,12 @@ pub unsafe fn sift_rs_tb_safe_intersect(
 
 /// Parses a `float8` year constant into `(year, has_frac)`.
 ///
-/// # Safety
-/// `year_out` and `has_frac_out` must be writable.
-pub unsafe fn sift_rs_tb_parse_year_f64(
-    d: f64,
-    year_out: *mut i64,
-    has_frac_out: *mut bool,
-) -> bool {
+pub fn sift_rs_tb_parse_year_f64(d: f64, year_out: &mut i64, has_frac_out: &mut bool) -> bool {
     let Some((y, f)) = parse_year_f64(d) else {
         return false;
     };
-    // SAFETY: out pointers are writable.
-    unsafe {
-        *year_out = y;
-        *has_frac_out = f;
-    }
+    *year_out = y;
+    *has_frac_out = f;
     true
 }
 
@@ -90,8 +81,8 @@ pub unsafe fn sift_rs_tb_parse_year_f64(
 /// `s` must be a valid NUL-terminated C string; out pointers must be writable.
 pub unsafe fn sift_rs_tb_parse_year_numeric(
     s: *const c_char,
-    year_out: *mut i64,
-    has_frac_out: *mut bool,
+    year_out: &mut i64,
+    has_frac_out: &mut bool,
 ) -> bool {
     if s.is_null() {
         return false;
@@ -103,27 +94,22 @@ pub unsafe fn sift_rs_tb_parse_year_numeric(
     let Some((y, f)) = parse_year_numeric_str(st) else {
         return false;
     };
-    // SAFETY: out pointers are writable.
-    unsafe {
-        *year_out = y;
-        *has_frac_out = f;
-    }
+    *year_out = y;
+    *has_frac_out = f;
     true
 }
 
 /// Computes `EXTRACT(YEAR ...)` bounds plan: returns 0 (unsupported), 1 (empty), 2 (bounds).
 ///
-/// # Safety
-/// Out pointers must be writable.
-pub unsafe fn sift_rs_tb_extract_year_plan(
+pub fn sift_rs_tb_extract_year_plan(
     arg_type: u32,
     strat: c_int,
     y: i64,
     has_frac: bool,
-    has_lo_out: *mut bool,
-    ylo_out: *mut i64,
-    has_hi_out: *mut bool,
-    yhi_out: *mut i64,
+    has_lo_out: &mut bool,
+    ylo_out: &mut i64,
+    has_hi_out: &mut bool,
+    yhi_out: &mut i64,
 ) -> c_int {
     match extract_year_plan(arg_type, strat, y, has_frac) {
         None => 0,
@@ -134,13 +120,10 @@ pub unsafe fn sift_rs_tb_extract_year_plan(
             has_hi,
             yhi,
         }) => {
-            // SAFETY: out pointers are writable.
-            unsafe {
-                *has_lo_out = has_lo;
-                *ylo_out = ylo;
-                *has_hi_out = has_hi;
-                *yhi_out = yhi;
-            }
+            *has_lo_out = has_lo;
+            *ylo_out = ylo;
+            *has_hi_out = has_hi;
+            *yhi_out = yhi;
             2
         }
     }
@@ -152,10 +135,10 @@ pub unsafe fn sift_rs_tb_extract_year_plan(
 /// `unit` must be a valid NUL-terminated C string; out pointers must be writable.
 pub unsafe fn sift_rs_tb_trunc_unit(
     unit: *const c_char,
-    month_out: *mut i32,
-    day_out: *mut i32,
-    time_out: *mut i64,
-    margin_lo_out: *mut i64,
+    month_out: &mut i32,
+    day_out: &mut i32,
+    time_out: &mut i64,
+    margin_lo_out: &mut i64,
 ) -> bool {
     if unit.is_null() {
         return false;
@@ -167,13 +150,10 @@ pub unsafe fn sift_rs_tb_trunc_unit(
     let Some(st) = trunc_unit_step(u) else {
         return false;
     };
-    // SAFETY: out pointers are writable.
-    unsafe {
-        *month_out = st.month;
-        *day_out = st.day;
-        *time_out = st.time;
-        *margin_lo_out = st.margin_lo;
-    }
+    *month_out = st.month;
+    *day_out = st.day;
+    *time_out = st.time;
+    *margin_lo_out = st.margin_lo;
     true
 }
 
@@ -184,21 +164,11 @@ pub fn sift_rs_tb_trunc_margin_hi(is_tz: bool, month: i32, day: i32, time: i64) 
 
 /// Initializes a `TimeInterval` for `lhs <strat> k`.
 ///
-/// # Safety
-/// `ti_out` must be writable.
-pub unsafe fn sift_rs_tb_init_op(
-    typ: u32,
-    strat: c_int,
-    k: i64,
-    ti_out: *mut TimeInterval,
-) -> bool {
+pub fn sift_rs_tb_init_op(typ: u32, strat: c_int, k: i64, ti_out: &mut TimeInterval) -> bool {
     let Some(ti) = init_op_interval(typ, strat, k) else {
         return false;
     };
-    // SAFETY: `ti_out` is writable.
-    unsafe {
-        *ti_out = ti;
-    }
+    *ti_out = ti;
     true
 }
 

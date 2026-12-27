@@ -109,8 +109,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut c_void, rel: *mut 
                 let p = *paths.add(pi);
                 let mut picked: *mut c_void = ptr::null_mut();
                 let mut picked_n: i32 = 0;
-                for ri_idx in 0..nrinfos {
-                    let ri = *rinfos.add(ri_idx);
+                for &ri in sift_pg_base::guard::opt_slice(rinfos, nrinfos) {
                     let mut vc = leaf::RootCompareShape::default();
                     leaf::f2r_compare_shape(p, ri, &mut vc);
                     let ncomp = vc.nargs;

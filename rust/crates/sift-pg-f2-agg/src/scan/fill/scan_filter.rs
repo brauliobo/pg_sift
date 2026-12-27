@@ -195,8 +195,10 @@ pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan, err: *mut SiftErr
             return;
         }
         let mut any_provable = false;
-        for f in 0..(spec.nfilters as usize) {
-            let cl = &*sr.gate_clause.add(f);
+        for (f, cl) in sift_pg_base::guard::opt_slice(sr.gate_clause, spec.nfilters as usize)
+            .iter()
+            .enumerate()
+        {
             let mut provable = false;
             if cl.npred > 0 && (cl.npred as usize) <= CLAUSE_MAX_PREDS {
                 let np = cl.npred as usize;

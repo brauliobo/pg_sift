@@ -300,7 +300,7 @@ pub unsafe fn sift_f2_pull_elem_runs(
     rows: *const u64,
     n: u32,
     runs: *mut *mut [u32; 2],
-    nruns: *mut c_int,
+    nruns: &mut c_int,
 ) -> bool {
     // SAFETY: `lay` points to a valid `SiftArrayLayout`.
     let lr = unsafe { &*lay.cast::<CSiftArrayLayout>() };
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
     pr: *const c_void,
     g: u32,
     k: c_int,
-    all_out: *mut bool,
+    all_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -352,8 +352,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
         // SAFETY: `k < prr.npred`.
         let zk = unsafe { *prr.zones.add(k as usize) };
         if zk.is_null() {
-            // SAFETY: `all_out` is writable.
-            unsafe { *all_out = false };
+            *all_out = false;
             return Ok(());
         }
         // SAFETY: `k < prr.npred`.
@@ -390,8 +389,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
                 &mut verdict,
             )
         }?;
-        // SAFETY: `all_out` is writable.
-        unsafe { *all_out = verdict == Z_ALL };
+        *all_out = verdict == Z_ALL;
         Ok(())
     })
 }
@@ -399,15 +397,14 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
 pub unsafe fn sift_rs_f2_pull_prune_all(
     pr: *const c_void,
     g: u32,
-    all_out: *mut bool,
+    all_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
         let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
         if prr.nzone_tests > 0 {
-            // SAFETY: `all_out` is writable.
-            unsafe { *all_out = false };
+            *all_out = false;
             return Ok(());
         }
         for k in 0..prr.npred {
@@ -417,13 +414,11 @@ pub unsafe fn sift_rs_f2_pull_prune_all(
                 unsafe { sift_rs_f2_pull_prune_pred_all(pr, g, k, &mut ok, eb) }
             })?;
             if !ok {
-                // SAFETY: `all_out` is writable.
-                unsafe { *all_out = false };
+                *all_out = false;
                 return Ok(());
             }
         }
-        // SAFETY: `all_out` is writable.
-        unsafe { *all_out = true };
+        *all_out = true;
         Ok(())
     })
 }
@@ -433,7 +428,7 @@ pub unsafe fn sift_rs_f2_pull_prune_elems(
     v: *const c_void,
     g: u32,
     n_elems: u32,
-    verdict_out: *mut c_int,
+    verdict_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -441,8 +436,7 @@ pub unsafe fn sift_rs_f2_pull_prune_elems(
         let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
         // SAFETY: checks element zones.
         if unsafe { super::open::zones_rule_out(prr, prr.npred, prr.nelem, g, n_elems)? } {
-            // SAFETY: `verdict_out` is writable.
-            unsafe { *verdict_out = SIFT_F2_ELEMS_NONE_ZONE };
+            *verdict_out = SIFT_F2_ELEMS_NONE_ZONE;
             return Ok(());
         }
         let elem = prr.elem;
@@ -462,13 +456,11 @@ pub unsafe fn sift_rs_f2_pull_prune_elems(
                 && (cref.flags & SIFT_CHUNK_HAS_OVERFLOW) == 0
                 && !pr_has_exc(prr, g, leaf, true)
             {
-                // SAFETY: `verdict_out` is writable.
-                unsafe { *verdict_out = SIFT_F2_ELEMS_NONE_DICT as i32 };
+                *verdict_out = SIFT_F2_ELEMS_NONE_DICT as i32;
                 return Ok(());
             }
         }
-        // SAFETY: `verdict_out` is writable.
-        unsafe { *verdict_out = SIFT_F2_ELEMS_MAYBE as i32 };
+        *verdict_out = SIFT_F2_ELEMS_MAYBE as i32;
         let _ = pg_free;
         Ok(())
     })

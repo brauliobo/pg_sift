@@ -381,21 +381,18 @@ pub(crate) unsafe fn sift_rs_list_restart_seek(
     tkey: u64,
     cur_i: u32,
     codec_len: u64,
-    codec_off_out: *mut u64,
-    prev_key_out: *mut u64,
-    rr_out: *mut u32,
+    codec_off_out: &mut u64,
+    prev_key_out: &mut u64,
+    rr_out: &mut u32,
 ) -> c_int {
     // SAFETY: `list_restarts` covers `nlist_restart * 24` readable bytes.
     let raw = unsafe { crate::guard::opt_slice(list_restarts, (nlist_restart as usize) * 24) };
     let restarts = decode_list_restarts(raw, nlist_restart as usize);
     match sift_bm25::posting::tf_ops::list_restart_seek_plan(&restarts, tkey, cur_i, codec_len) {
         Ok(Some((off, prev, rr))) => {
-            // SAFETY: output pointers are writable.
-            unsafe {
-                *codec_off_out = off;
-                *prev_key_out = prev;
-                *rr_out = rr;
-            }
+            *codec_off_out = off;
+            *prev_key_out = prev;
+            *rr_out = rr;
             1
         }
         Ok(None) => 0,

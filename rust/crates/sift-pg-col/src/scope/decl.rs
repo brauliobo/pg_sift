@@ -569,7 +569,7 @@ fn spec_at(index: *mut c_void, scope: i32) -> Result<(*mut c_void, bool), SiftEr
 /// `index`, `out`, and `eb` must be valid.
 pub unsafe fn sift_rs_scope_coded(
     index: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
@@ -592,7 +592,7 @@ pub unsafe fn sift_rs_scope_coded(
                 break;
             }
         }
-        unsafe { *out = coded };
+        *out = coded;
         Ok(())
     })
 }
@@ -655,13 +655,13 @@ pub unsafe fn sift_rs_scope_leaves(
     n_in: c_int,
     max: c_int,
     leaf: *mut c_int,
-    nscope_out: *mut c_int,
+    nscope_out: &mut c_int,
     kept_flat: *mut bool,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        unsafe { *nscope_out = 0 };
+        *nscope_out = 0;
         let nsp = specs_count(index)?;
         let lim = max.min(SIFT_COL_MAX_COLS as c_int);
         if nsp > 0 && n_in + nsp > lim {
@@ -678,7 +678,7 @@ pub unsafe fn sift_rs_scope_leaves(
             unsafe { *leaf.add(c as usize) = n };
             n += 1;
         }
-        unsafe { *nscope_out = nsp };
+        *nscope_out = nsp;
         let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n as usize) };
         let time = time_leaf(&cols[..first as usize]);
         for c in 0..(nsp as usize) {
@@ -720,7 +720,7 @@ pub unsafe fn sift_rs_scope_leaves(
                 }
             }
         }
-        unsafe { *out_n = n };
+        *out_n = n;
         Ok(())
     })
 }

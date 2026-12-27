@@ -293,9 +293,9 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_str_substr(
     d: *mut CSiftVec,
-    a: *const CSiftVec,
-    start: *const CSiftVec,
-    cnt: *const CSiftVec,
+    a: &CSiftVec,
+    start: &CSiftVec,
+    cnt: &CSiftVec,
     has_cnt: bool,
     chk: *const u64,
     n: u16,
@@ -306,10 +306,10 @@ pub unsafe fn sift_rs_vx_str_substr(
     // SAFETY: input/output vectors, `chk`, and `f` are valid for `n` rows / `nw` words.
     let (inp, st, ln, out, chk_s, fail) = unsafe {
         (
-            opt_slice((*a).data.cast::<CSiftStrView>(), n_u),
-            opt_slice((*start).data.cast::<i32>(), n_u),
+            opt_slice(a.data.cast::<CSiftStrView>(), n_u),
+            opt_slice(start.data.cast::<i32>(), n_u),
             if has_cnt {
-                opt_slice((*cnt).data.cast::<i32>(), n_u)
+                opt_slice(cnt.data.cast::<i32>(), n_u)
             } else {
                 &[]
             },

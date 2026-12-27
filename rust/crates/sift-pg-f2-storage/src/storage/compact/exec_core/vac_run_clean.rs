@@ -210,11 +210,11 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut c_void, _arg: *const c_void,
     }
 }
 
-unsafe fn fsm_reusable_from_stats(fs: *const CSiftFsmStats) -> u64 {
+unsafe fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0u64, |reusable, eb| {
-            sift_rs_vac_fsm_reusable((*fs).class_blocks.as_ptr(), SIFT_FSM_NCLASSES, reusable, eb)
+            sift_rs_vac_fsm_reusable(fs.class_blocks.as_ptr(), SIFT_FSM_NCLASSES, reusable, eb)
         })
     }
 }
@@ -224,7 +224,7 @@ pub(crate) unsafe fn clean_maint_fast_path(
     mode: c_int,
     changed: bool,
     cut: CSiftCompactCut,
-    meta_out: *mut CSiftColMeta,
+    meta_out: &mut CSiftColMeta,
 ) -> bool {
     // SAFETY: checks clean maintenance stamp against current metapage & FSM stats.
     unsafe {
@@ -310,8 +310,8 @@ pub(crate) unsafe fn clean_maint_fast_path(
 
 pub(crate) unsafe fn clean_maint_record(
     rel: *mut c_void,
-    meta: *const CSiftColMeta,
-    mr: *const CSiftManifestRead,
+    meta: &CSiftColMeta,
+    mr: &CSiftManifestRead,
     settled_version: u64,
     cut: CSiftCompactCut,
 ) {
@@ -397,7 +397,7 @@ pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: *const CSiftColMeta, lock
 pub(crate) unsafe fn hand_off_entries(
     rel: *mut c_void,
     spec: *const CSiftPartSpec,
-    mr: *const CSiftManifestRead,
+    mr: &CSiftManifestRead,
     horizon: u64,
     cut: CSiftCompactCut,
     backpressure: bool,
@@ -414,8 +414,8 @@ pub(crate) unsafe fn hand_off_entries(
         pg_rs_call(rel, |eb| {
             sift_rs_vac_hand_off(
                 (&raw mut hctx).cast(),
-                (*mr).entries,
-                (*mr).n,
+                mr.entries,
+                mr.n,
                 backpressure,
                 &mut ok,
                 eb,

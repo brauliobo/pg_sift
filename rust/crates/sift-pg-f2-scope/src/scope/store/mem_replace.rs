@@ -615,13 +615,12 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate_stored(
     nchanged: *mut u32,
     limit: u32,
     all_stored: *mut bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match translate_stored_st(sc, words, nwords, changed, nchanged, limit, all_stored, err) {
         Ok(ok) => {
-            // SAFETY: writes output.
-            unsafe { *ok_out = ok };
+            *ok_out = ok;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -640,13 +639,12 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate_transient(
     changed: *mut *mut i64,
     nchanged: *mut u32,
     limit: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match translate_transient_st(sc, words, nwords, changed, nchanged, limit, err) {
         Ok(ok) => {
-            // SAFETY: writes output.
-            unsafe { *ok_out = ok };
+            *ok_out = ok;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -662,14 +660,13 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate(
     changed: *mut *mut i64,
     nchanged: *mut u32,
     limit: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads `sc->mem` and input word slice.
     let (mem, words, nwords) = unsafe { (sift_f2b_hook_cfg_mem(sc.cast()), *changed, *nchanged) };
     if mem.is_null() || nwords == 0 {
-        // SAFETY: writes output.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     let mut m: *mut i64 = ptr::null_mut();
@@ -703,8 +700,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate(
             *nchanged = n;
         }
     }
-    // SAFETY: writes output.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     SiftStatus::Ok
 }
 
@@ -717,7 +713,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
     rb: *const c_void,
     r: i32,
     member_out: *mut i64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut is_null = false;
@@ -739,8 +735,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
         );
     }
     if is_null {
-        // SAFETY: writes output.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     if mem.is_null() {
@@ -769,13 +764,11 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_owns_cell(
     sc: *mut c_void,
-    member: *const CSiftF2ScopeCell,
+    cell: &CSiftF2ScopeCell,
     key: i64,
-    owns_out: *mut bool,
+    owns_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `member` is valid.
-    let cell = unsafe { &*member };
     let mut code = cell.i;
     let mut known = !cell.isnull;
     let mut mem: *mut CSiftF2Mem = ptr::null_mut();
@@ -799,7 +792,6 @@ pub(crate) unsafe fn sift_rs_f2b_owns_cell(
         // SAFETY: calls `sc->entity.owns` directly into caller `err`.
         crate::try_status!(unsafe { sift_f2b_hook_sc_entity_owns(sc, code, key, &mut owns, err) });
     }
-    // SAFETY: writes output.
-    unsafe { *owns_out = owns };
+    *owns_out = owns;
     SiftStatus::Ok
 }

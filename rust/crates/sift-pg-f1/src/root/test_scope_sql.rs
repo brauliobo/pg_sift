@@ -125,8 +125,12 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                         )
                     })?;
                     let b = unsafe { &*batch };
-                    for r in 0..(b.nrows as usize) {
-                        let k = unsafe { *b.keys.add(r) };
+                    // SAFETY: `b.keys` covers the input range.
+                    for (r, &k) in
+                        unsafe { sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize) }
+                            .iter()
+                            .enumerate()
+                    {
                         let mut tid = CItemPointerData {
                             bi_hi: ((k >> 32) & 0xFFFF) as u16,
                             bi_lo: ((k >> 16) & 0xFFFF) as u16,

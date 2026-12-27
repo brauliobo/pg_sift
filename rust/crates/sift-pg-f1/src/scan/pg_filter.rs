@@ -217,14 +217,14 @@ impl RunProbe<'_> {
 pub(crate) unsafe fn filter_run_window_try(
     cu: *mut ColUnitC,
     col: c_int,
-    t: *const SiftCTestC,
+    t: &SiftCTestC,
     c: *const SiftCChunkC,
     sel: *mut SiftColSelC,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        unsafe { *out = false };
+        *out = false;
         let (cur, tr, cr) = unsafe { (&mut *cu, &*t, &*c) };
         if cur.seg.is_null()
             || tr.kind != COL_TEST_RANGE
@@ -348,7 +348,7 @@ pub(crate) unsafe fn filter_run_window_try(
         if !cc.is_null() {
             unsafe { sift_rs_cc_drop(cc) };
         }
-        unsafe { *out = step? };
+        *out = step?;
         Ok(())
     })
 }

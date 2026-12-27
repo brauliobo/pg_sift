@@ -54,14 +54,12 @@ unsafe extern "C" fn dv_same(s: *const SiftCacheSlot, key: *const c_void) -> boo
 /// # Safety
 /// `key`, `snap`, and `exact` must be valid; `pin` may be null.
 pub(crate) unsafe fn sift_scope_dv_delta_get(
-    key_ptr: *const CSiftDvDeltaKey,
+    key: &CSiftDvDeltaKey,
     snap: *const c_void,
     snap_xmin: u64,
     pin: *mut *mut SiftCachePin,
-    exact: *mut bool,
+    exact: &mut bool,
 ) -> *const c_void {
-    // SAFETY: `key_ptr` is valid.
-    let key = unsafe { &*key_ptr };
     with_hot(|st| {
         let mut pick: *mut DvSlot = ptr::null_mut();
         let mut prefix: *mut DvSlot = ptr::null_mut();
@@ -409,13 +407,11 @@ unsafe extern "C" fn slab_same(s: *const SiftCacheSlot, key: *const c_void) -> b
 /// # Safety
 /// `key_ptr` and `snap` must be valid; `pin` may be null.
 pub(crate) unsafe fn sift_scope_slab_cache_get(
-    key_ptr: *const CSiftSlabCacheKey,
+    key: &CSiftSlabCacheKey,
     snap: *const c_void,
     snap_xmin: u64,
     pin: *mut *mut SiftCachePin,
 ) -> *const c_void {
-    // SAFETY: `key_ptr` is valid.
-    let key = unsafe { &*key_ptr };
     with_hot(|st| {
         let mut hit: *mut SlabSlot = ptr::null_mut();
         for e in st.slab_slots.iter_mut() {
@@ -496,7 +492,7 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
     snap_xmin: u64,
     out: *mut c_void,
     is_empty: *mut bool,
-    found_out: *mut bool,
+    found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `key_ptr` is valid.
     let key = unsafe { &*key_ptr };
@@ -525,8 +521,7 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
         Some(unsafe { (*hit).cube })
     });
     let Some(cube) = cube_opt else {
-        // SAFETY: `found_out` is writable.
-        unsafe { *found_out = false };
+        *found_out = false;
         return Ok(());
     };
     // SAFETY: `is_empty` is writable.
@@ -534,8 +529,7 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
     if !cube.is_null() {
         unsafe { crate::cube::cube::sift_scube_copy(out.cast(), cube.cast()) };
     }
-    // SAFETY: `found_out` is writable.
-    unsafe { *found_out = true };
+    *found_out = true;
     Ok(())
 }
 
@@ -592,12 +586,11 @@ unsafe extern "C" fn exact_same(s: *const SiftCacheSlot, key: *const c_void) -> 
 /// # Safety
 /// `locator` and `mask` must be valid pointers.
 pub(crate) unsafe fn sift_scope_exact_cache_get(
-    locator: *const CRelFileLocator,
+    locator: &CRelFileLocator,
     part_gen: u64,
-    mask: *mut u64,
+    mask: &mut u64,
 ) -> bool {
-    // SAFETY: `locator` is valid.
-    let loc = unsafe { *locator };
+    let loc = *locator;
     with_hot(|st| {
         let mut found: *mut ExactSlot = ptr::null_mut();
         for slot in st.exact_slots.iter_mut() {
@@ -627,7 +620,7 @@ pub(crate) unsafe fn sift_scope_exact_cache_get(
 /// # Safety
 /// `locator` must be a valid pointer.
 pub(crate) unsafe fn sift_scope_exact_cache_put(
-    locator: *const CRelFileLocator,
+    locator: &CRelFileLocator,
     part_gen: u64,
     mask: u64,
 ) {
@@ -635,8 +628,7 @@ pub(crate) unsafe fn sift_scope_exact_cache_put(
     if !unsafe { sift_cache_room(size_of::<ExactSlot>()) } {
         return;
     }
-    // SAFETY: `locator` is valid.
-    let loc = unsafe { *locator };
+    let loc = *locator;
     ensure_hot_registered();
     let claimed = with_hot(|st| {
         // SAFETY: zero-initialized probe key.

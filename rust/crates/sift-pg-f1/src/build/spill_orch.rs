@@ -332,8 +332,8 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 if nb > 0 {
                     let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
                     let mut br = 0u64;
-                    for j in 0..(nb as usize) {
-                        let bj = unsafe { *bs.add(j) };
+                    // SAFETY: `bs` covers the input range.
+                    for &bj in unsafe { sift_pg_base::guard::opt_slice(bs, nb as usize) } {
                         br += u64::from(unsafe { (*bj).nrows });
                         if !unsafe { sift_cbatch_kinds_exact(bj) } {
                             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
@@ -372,8 +372,8 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                             )
                         })?;
                     } else {
-                        for j in 0..(nb as usize) {
-                            let bj = unsafe { *bs.add(j) };
+                        // SAFETY: `bs` covers the input range.
+                        for &bj in unsafe { sift_pg_base::guard::opt_slice(bs, nb as usize) } {
                             host_try(|eb| unsafe { sift_rs_colw_add(w, bj, eb) })?;
                         }
                     }

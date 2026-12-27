@@ -277,8 +277,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             &raw mut hilen,
         );
         let mut streams: Vec<TermStream> = Vec::with_capacity(ns + 1);
-        for s in 0..ns {
-            let seg = *p.seg.add(s);
+        for &seg in sift_pg_base::guard::opt_slice(p.seg, ns) {
             let mut it: *mut c_void = ptr::null_mut();
             let st = seg_dict_iter_new(
                 (*seg).dict,

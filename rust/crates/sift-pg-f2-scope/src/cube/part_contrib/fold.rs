@@ -63,11 +63,10 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     k: *mut KeyAccC,
     out_pcw: *mut SiftPartContribWriterC,
     key_ord: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = false };
+    *ok_out = false;
     // SAFETY: reads `SiftScopeBuild` pcontrib state.
     let SbldPcontribInfo {
         shape,
@@ -432,9 +431,11 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let mut have = false;
         let mut min_key = 0i64;
         #[allow(clippy::needless_range_loop)]
-        for s in 0..ns {
-            // SAFETY: `s < ns`.
-            let ms = unsafe { *metas.add(s) };
+        // SAFETY: `metas` covers the input range.
+        for (s, &ms) in unsafe { sift_pg_base::guard::opt_slice(metas, ns) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: `ms` is valid.
             if pos[s] >= unsafe { (*ms).hdr.nkeys } {
                 continue;
@@ -453,9 +454,11 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         if !status.is_ok() || !have {
             break;
         }
-        for s in 0..ns {
-            // SAFETY: `s < ns`.
-            let ms = unsafe { *metas.add(s) };
+        // SAFETY: `metas` covers the input range.
+        for (s, &ms) in unsafe { sift_pg_base::guard::opt_slice(metas, ns) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: `ms` is valid.
             if pos[s] >= unsafe { (*ms).hdr.nkeys } {
                 continue;

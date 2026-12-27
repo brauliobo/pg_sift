@@ -395,7 +395,7 @@ pub(crate) unsafe fn sift_bm25_host_regex_compile(
     len: c_int,
     loc: c_int,
     out_re: *mut *mut c_void,
-    out_nothing: *mut bool,
+    out_nothing: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_bm25_host_regex_compile(
         unsafe { pg_pfree(pc.p[1]) };
         if (pc.i[2] as usize) > SIFT_MAX_TERM_BYTES {
             let _ = unsafe { call_op_ok(12, 3, |c| c.p[0] = re) };
-            unsafe { *out_nothing = true };
+            *out_nothing = true;
             return SiftStatus::Ok;
         }
     }
@@ -459,11 +459,11 @@ pub(crate) unsafe fn sift_bm25_host_regex_exec(
     re_ptr: *mut c_void,
     s: *const c_char,
     len: c_int,
-    out_match: *mut bool,
+    out_match: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if re_ptr.is_null() {
-        unsafe { *out_match = false };
+        *out_match = false;
         return SiftStatus::Ok;
     }
     let mut rmsg = [0u8; 128];
@@ -491,7 +491,7 @@ pub(crate) unsafe fn sift_bm25_host_regex_exec(
         let full = format!("regular expression failed: {rstr}");
         return set_err(err, SiftStatus::ErrRegex, &full);
     }
-    unsafe { *out_match = c.i[2] == 0 };
+    *out_match = c.i[2] == 0;
     SiftStatus::Ok
 }
 
@@ -585,12 +585,12 @@ pub(crate) unsafe fn sift_bm25_host_ts_open(
 
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_check_encoding(
-    utf8_out: *mut bool,
+    utf8_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { call_op(13, 4, |_| {}, err) };
     if st == SiftStatus::Ok {
-        unsafe { *utf8_out = c.b[0] };
+        *utf8_out = c.b[0];
     }
     st
 }
@@ -599,11 +599,11 @@ pub(crate) unsafe fn sift_bm25_host_check_encoding(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_host_options_read(
     opts: *const c_void,
-    case_fold: *mut bool,
-    accent_fold: *mut bool,
-    accent_fold_set: *mut bool,
-    prefix_index: *mut c_int,
-    analyzer: *mut c_int,
+    case_fold: &mut bool,
+    accent_fold: &mut bool,
+    accent_fold_set: &mut bool,
+    prefix_index: &mut c_int,
+    analyzer: &mut c_int,
     stemmer: *mut *const c_char,
     fields: *mut *const c_char,
 ) {

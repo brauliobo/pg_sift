@@ -329,7 +329,7 @@ pub unsafe fn sift_rs_pacer_cold_turn(
     rel_yielded: bool,
     throttled: bool,
     now_us: i64,
-    pass_out: *mut u64,
+    pass_out: &mut u64,
 ) -> u8 {
     if rel_yielded {
         return 2;
@@ -351,9 +351,7 @@ pub unsafe fn sift_rs_pacer_cold_turn(
             );
         }
         let pass = until_a.load(Ordering::Acquire);
-        if !pass_out.is_null() {
-            *pass_out = pass;
-        }
+        *pass_out = pass;
         if pass != 0 && now_us >= pass as i64 {
             1
         } else {

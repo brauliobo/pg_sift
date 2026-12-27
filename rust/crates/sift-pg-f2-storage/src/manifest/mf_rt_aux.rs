@@ -266,13 +266,13 @@ pub unsafe extern "C" fn sift_manifest_read_scopes(
 pub(crate) unsafe fn sift_manifest_read_tier(
     rel: *mut c_void,
     meta: *const SiftColMetaPageData,
-    ntier: *mut c_int,
+    ntier: &mut c_int,
 ) -> *mut SiftTierPartRef {
     pg_call_res(rel, || {
         let mut refs = ptr::null_mut();
         let mut n = 0i32;
         unsafe { sift_rs_tierdir_read(rel.cast::<HostRel>(), meta, &mut refs, &mut n) }?;
-        unsafe { *ntier = n };
+        *ntier = n;
         Ok(refs)
     })
 }

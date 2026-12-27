@@ -212,13 +212,12 @@ pub unsafe fn sift_rs_col_track_orphan_fired(eb: *mut SiftErrBuf) -> SiftStatus 
 /// `out_clean`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_clean_orphans(
     heapoid: u32,
-    out_clean: *mut bool,
+    out_clean: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let clean = clean_orphans_impl(heapoid)?;
-        // SAFETY: `out_clean` is non-null.
-        unsafe { *out_clean = clean };
+        *out_clean = clean;
         Ok(())
     })
 }

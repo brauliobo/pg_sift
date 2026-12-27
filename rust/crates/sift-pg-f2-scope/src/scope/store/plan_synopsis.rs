@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     index: *mut c_void,
     ledger: *const c_void,
     out: *mut CScopePlanSynopsis,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `out` is writable.
     unsafe { ptr::write_bytes(out, 0, 1) };
@@ -226,8 +226,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     // SAFETY: populated by `sift_f2b_hook_syn_collect`.
     let raw = unsafe { raw.assume_init() };
     if !raw.eligible {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     // SAFETY: write baseline header fields into `out`.
@@ -240,8 +239,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     out_ref.hdr.ring_leaf = [-1; 3];
     out_ref.hdr.dim_leaf = [-1; SIFT_SCOPE_LAYOUT_DIMS];
     if !raw.ready || !raw.has_root {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return Ok(());
     }
 
@@ -346,8 +344,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     {
         out_ref.top_keys[i] = *k;
     }
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     Ok(())
 }
 
@@ -449,7 +446,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
     summary_gen: *mut u64,
     topk: *mut i32,
     rings: *mut *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
     let mut has_syn = false;
@@ -469,8 +466,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
         || (syn.hdr.flags & SIFT_SSYN_HAS_LAYOUT) == 0
         || syn.hdr.link_hdr.derived_state != SIFT_DERIVED_READY
     {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     let mut ok = false;
@@ -494,7 +490,6 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
             )
         }
     })?;
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     Ok(())
 }

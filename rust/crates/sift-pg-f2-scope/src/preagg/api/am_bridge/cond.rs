@@ -162,21 +162,20 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
     input: *const c_void,
     dicts: *const *const SiftDictEnc,
     dir: *const CSiftGranuleDesc,
-    pag_sec: *const CSecInput,
+    pag_sec: &CSecInput,
     link_flags: u32,
     first_gran: u32,
     ng: u32,
     cube_elems: *const u64,
     member_rows: u64,
     sections: *mut CSecInput,
-    nsections: *mut c_int,
+    nsections: &mut c_int,
     max_sections: c_int,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        if pag_sec.is_null()
-            || (*pag_sec).data.is_null()
-            || (*pag_sec).tag != sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16
+        if pag_sec.data.is_null()
+            || pag_sec.tag != sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16
         {
             return;
         }
@@ -202,8 +201,8 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
         let pred_hash = sift_preagg_family_predicate_hash((*cspec).predicate);
         let mut fm_len = 0u64;
         let fm_data = sift_preagg_family_meta_serialize(
-            (*pag_sec).data,
-            (*pag_sec).len,
+            pag_sec.data,
+            pag_sec.len,
             (*cspec).granularity as u8,
             dict_domains,
             pred_hash,
@@ -234,8 +233,8 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
                 input,
                 dicts,
                 dir,
-                (*pag_sec).data,
-                (*pag_sec).len,
+                pag_sec.data,
+                pag_sec.len,
                 first_gran,
                 ng,
                 (*cspec).granularity == SIFT_PREAGG_GRANULE as i32,

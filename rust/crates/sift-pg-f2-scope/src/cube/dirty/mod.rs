@@ -392,9 +392,8 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
     for k in 0..n {
         // SAFETY: `k < n`.
         let dk = unsafe { &*dirty.add(k as usize) };
-        for i in 0..(dk.nheld as usize) {
-            // SAFETY: `i < dk.nheld`.
-            let hm = unsafe { *dk.held.add(i) };
+        // SAFETY: `dk.held` covers the input range.
+        for &hm in unsafe { sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) } {
             // SAFETY: binary search over `hr.v`.
             let mut j = unsafe {
                 sift_scope_member_lower(

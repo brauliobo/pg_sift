@@ -127,8 +127,8 @@ pub unsafe fn key_months(
     };
     let em_len = unsafe { (*sv.meta).entity_month.len };
     let mut need: Vec<i64> = Vec::new();
-    for i in 0..(ed.nown as usize) {
-        let eid = unsafe { *ed.own.add(i) };
+    // SAFETY: `ed.own` covers the input range.
+    for &eid in unsafe { sift_pg_base::guard::opt_slice(ed.own, ed.nown as usize) } {
         let mut mbuf = [0i32; 512];
         let mut got = 0u32;
         if em_len > 0 {

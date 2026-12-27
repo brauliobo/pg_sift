@@ -20,9 +20,9 @@ pub unsafe fn sift_rs_un_recfn_layout(
     ord_slot: i32,
     col_types: *const u32,
     col_kinds: *const bool,
-    kind_slot_out: *mut i32,
-    desc_natts_out: *mut i32,
-    has_late_out: *mut bool,
+    kind_slot_out: &mut i32,
+    desc_natts_out: &mut i32,
+    has_late_out: &mut bool,
 ) {
     // SAFETY: caller upholds pointer contracts.
     let lay = compute_recfn_layout(
@@ -32,18 +32,9 @@ pub unsafe fn sift_rs_un_recfn_layout(
         unsafe { opt_slice(col_types, ncols) },
         unsafe { opt_slice(col_kinds, ncols) },
     );
-    if !kind_slot_out.is_null() {
-        // SAFETY: caller guarantees writable pointer.
-        unsafe { *kind_slot_out = lay.kind_slot };
-    }
-    if !desc_natts_out.is_null() {
-        // SAFETY: caller guarantees writable pointer.
-        unsafe { *desc_natts_out = lay.desc_natts };
-    }
-    if !has_late_out.is_null() {
-        // SAFETY: caller guarantees writable pointer.
-        unsafe { *has_late_out = lay.has_late };
-    }
+    *kind_slot_out = lay.kind_slot;
+    *desc_natts_out = lay.desc_natts;
+    *has_late_out = lay.has_late;
 }
 
 pub fn sift_rs_un_numeric_f8_needs_tiebreak(fv: f64) -> bool {

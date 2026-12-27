@@ -109,7 +109,7 @@ pub unsafe fn sift_idix_search(
     stride: usize,
     n: u32,
     id: i32,
-    found: *mut bool,
+    found: &mut bool,
 ) -> u32 {
     let mut lo = 0u32;
     let mut hi = n;
@@ -127,8 +127,7 @@ pub unsafe fn sift_idix_search(
         // SAFETY: `lo < n`.
         unsafe { *base.cast::<u8>().add((lo as usize) * stride).cast::<i32>() == id }
     };
-    // SAFETY: `found` is valid.
-    unsafe { *found = hit };
+    *found = hit;
     lo
 }
 
@@ -213,9 +212,7 @@ pub unsafe fn sift_scube_shape_dim_note(
 
 /// # Safety
 /// `s` and `dims` (length `ndims + nrollups`) must be valid.
-pub unsafe fn sift_scube_dim_init_arr(s: *const SiftScopeShapeC, dims: *mut SiftScopeDimC) {
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &*s };
+pub unsafe fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: *mut SiftScopeDimC) {
     let nd = usize::from(sr.ndims);
     for d in 0..nd {
         // SAFETY: `d < ndims`.

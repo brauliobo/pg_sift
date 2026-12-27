@@ -39,17 +39,14 @@ pub(crate) unsafe fn sift_rs_skip_join(
     auto_cap: u64,
     exp_cap: u64,
     off_max: u64,
-    wrote_out: *mut bool,
+    wrote_out: &mut bool,
     out_ptr: *mut *mut u8,
     out_len: *mut usize,
     out_cap: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        if !wrote_out.is_null() {
-            // SAFETY: caller guarantees `wrote_out` is writable.
-            unsafe { *wrote_out = false };
-        }
+        *wrote_out = false;
         if n <= 0 || secs.is_null() || sec_lens.is_null() || ngranules.is_null() {
             // SAFETY: caller guarantees `out_*` are writable.
             unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
@@ -269,10 +266,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
             out.extend_from_slice(&d.to_bytes());
         }
         out.extend_from_slice(&body);
-        if !wrote_out.is_null() {
-            // SAFETY: caller guarantees `wrote_out` is writable.
-            unsafe { *wrote_out = true };
-        }
+        *wrote_out = true;
         // SAFETY: caller guarantees `out_*` are writable.
         unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
         Ok(())

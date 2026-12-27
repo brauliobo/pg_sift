@@ -230,12 +230,12 @@ pub(crate) unsafe fn dir_bytes(dir: *const c_void) -> usize {
 }
 
 #[inline]
-pub(crate) unsafe fn seg_xstamp(entry: *const SiftSegEntryC, stamp: *mut u32) -> bool {
+pub(crate) unsafe fn seg_xstamp(entry: *const SiftSegEntryC, stamp: &mut u32) -> bool {
     let e = unsafe { &*entry };
     if (e.flags & SIFT_SEG_XSTAMP) == 0 {
         return false;
     }
-    unsafe { *stamp = e.reserved };
+    *stamp = e.reserved;
     true
 }
 
@@ -489,12 +489,12 @@ unsafe fn hf_tomb_call(
 
 pub(crate) unsafe fn hf_on_pg_try(
     src_p: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let src = unsafe { &mut *src_p.cast::<SiftColSourceC>() };
     if src.hflog.is_null() {
-        unsafe { *out = false };
+        *out = false;
         return SiftStatus::Ok;
     }
     if src.hf == 0 {
@@ -509,7 +509,7 @@ pub(crate) unsafe fn hf_on_pg_try(
     }
     let mut ch = [0u8; 64];
     let lq = unsafe { pg::dvecs(src.hflog, ch.as_mut_ptr().cast()) };
-    unsafe { *out = src.hf > 0 && lq.2 == src.hfgen };
+    *out = src.hf > 0 && lq.2 == src.hfgen;
     SiftStatus::Ok
 }
 
@@ -626,7 +626,7 @@ pub(crate) unsafe fn cseg_gorder_each_exact_try(
     lo: i64,
     hi: i64,
     exact: *const bool,
-    n_out: *mut u64,
+    n_out: &mut u64,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -651,7 +651,7 @@ pub(crate) unsafe fn cseg_gorder_each_exact_try(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { *n_out = ctx.n };
+        *n_out = ctx.n;
     }
     st
 }

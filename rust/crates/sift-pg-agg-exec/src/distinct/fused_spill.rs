@@ -291,7 +291,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
     p: *mut c_void,
     part: u32,
     budget: u64,
-    nparts_out: *mut u32,
+    nparts_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `p` is valid.
     let fs = unsafe { &mut *p.cast::<RsFusedSpill>() };
@@ -300,8 +300,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
 
     if part == 0 {
         if fs.finished {
-            // SAFETY: `nparts_out` is writable.
-            unsafe { *nparts_out = 0 };
+            *nparts_out = 0;
             return Ok(());
         }
         fs.finished = true;

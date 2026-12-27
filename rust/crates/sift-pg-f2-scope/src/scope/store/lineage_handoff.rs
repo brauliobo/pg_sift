@@ -451,7 +451,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
     find_part_cb: LhV3FindPartFn,
     remap_cb: LhV3RemapFn,
     crc_cb: LhV3CrcFn,
-    out: *mut CLineageHandoffOut,
+    out: &mut CLineageHandoffOut,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid pointers to `root_v3`, `diff`, `log`, `out`.
     let (r_in, d_in, l_in) = unsafe { (&*root_v3, &*diff, &*log) };
@@ -500,8 +500,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
         allow_extra,
     )?;
     let Some(plan) = res else {
-        // SAFETY: writes zeroed false result.
-        unsafe { (*out).ok = false };
+        out.ok = false;
         return Ok(());
     };
     let dir_buf = host_palloc(plan.v3_part_dir.len() + 1, false)?.cast::<u8>();
@@ -574,33 +573,30 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
                 )
             }
         };
-    // SAFETY: `out` is valid and writable.
-    unsafe {
-        *out = CLineageHandoffOut {
-            ok: true,
-            any_remapped: false,
-            pad0: [0; 2],
-            new_nparts: plan.new_nparts,
-            new_total_g: plan.new_total_g,
-            new_max_gen: plan.new_max_gen,
-            nproduced_added: nprod,
-            nextra_added: nextra,
-            min_extra_added: min_extra,
-            ngen_swaps: nswaps,
-            nrem_retired: nrem,
-            affected_count: plan.affected_count,
-            runs_read: plan.runs_read,
-            v3_part_dir_len: plan.v3_part_dir.len() as u32,
-            extra_added: ex_parts,
-            extra_added_bytes: ex_bytes,
-            rem_retired: rem_ptr,
-            gen_swaps: swaps_ptr,
-            new_parts: ptr::null_mut(),
-            owners: ptr::null_mut(),
-            remap: ptr::null_mut(),
-            v3_part_dir_data: dir_buf,
-        };
-    }
+    *out = CLineageHandoffOut {
+        ok: true,
+        any_remapped: false,
+        pad0: [0; 2],
+        new_nparts: plan.new_nparts,
+        new_total_g: plan.new_total_g,
+        new_max_gen: plan.new_max_gen,
+        nproduced_added: nprod,
+        nextra_added: nextra,
+        min_extra_added: min_extra,
+        ngen_swaps: nswaps,
+        nrem_retired: nrem,
+        affected_count: plan.affected_count,
+        runs_read: plan.runs_read,
+        v3_part_dir_len: plan.v3_part_dir.len() as u32,
+        extra_added: ex_parts,
+        extra_added_bytes: ex_bytes,
+        rem_retired: rem_ptr,
+        gen_swaps: swaps_ptr,
+        new_parts: ptr::null_mut(),
+        owners: ptr::null_mut(),
+        remap: ptr::null_mut(),
+        v3_part_dir_data: dir_buf,
+    };
     Ok(())
 }
 
@@ -616,12 +612,12 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
     old_total_g: u64,
     old_max_gen: u64,
     diff: *const CSiftF2PartDiff,
-    log: *const CSiftLineageLog,
+    log: &CSiftLineageLog,
     absorbed: *const c_void,
     read_bloom: u64,
     allow_extra: bool,
     map_holds_cb: LhMapHoldsFn,
-    out: *mut CLineageHandoffOut,
+    out: &mut CLineageHandoffOut,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid pointers.
     let (pm_sec, ow_sec, d_in, l_in) = unsafe { (&*partmap, &*part_owner, &*diff, &*log) };
@@ -668,40 +664,36 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
         read_bloom,
         allow_extra,
     ) else {
-        // SAFETY: writes false output.
-        unsafe { (*out).ok = false };
+        out.ok = false;
         return Ok(());
     };
     let arrays = super::state::alloc_handoff_map_arrays(&plan)?;
     let (extra_added, extra_added_bytes) =
             // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
             unsafe { materialize_extra_parts(d_in, &plan.extra_indices) }?;
-    // SAFETY: `out` is valid and writable.
-    unsafe {
-        *out = CLineageHandoffOut {
-            ok: true,
-            any_remapped: plan.any_remapped,
-            pad0: [0; 2],
-            new_nparts: plan.parts.len() as u32,
-            new_total_g: plan.new_total_g,
-            new_max_gen: plan.new_max_gen,
-            nproduced_added: plan.nprod,
-            nextra_added: plan.extra_indices.len() as u32,
-            min_extra_added: 0,
-            ngen_swaps: arrays.ngen_swaps,
-            nrem_retired: 0,
-            affected_count: 0,
-            runs_read: 0,
-            v3_part_dir_len: 0,
-            extra_added,
-            extra_added_bytes,
-            rem_retired: ptr::null_mut(),
-            gen_swaps: arrays.gen_swaps,
-            new_parts: arrays.new_parts,
-            owners: arrays.owners,
-            remap: arrays.remap,
-            v3_part_dir_data: ptr::null_mut(),
-        };
-    }
+    *out = CLineageHandoffOut {
+        ok: true,
+        any_remapped: plan.any_remapped,
+        pad0: [0; 2],
+        new_nparts: plan.parts.len() as u32,
+        new_total_g: plan.new_total_g,
+        new_max_gen: plan.new_max_gen,
+        nproduced_added: plan.nprod,
+        nextra_added: plan.extra_indices.len() as u32,
+        min_extra_added: 0,
+        ngen_swaps: arrays.ngen_swaps,
+        nrem_retired: 0,
+        affected_count: 0,
+        runs_read: 0,
+        v3_part_dir_len: 0,
+        extra_added,
+        extra_added_bytes,
+        rem_retired: ptr::null_mut(),
+        gen_swaps: arrays.gen_swaps,
+        new_parts: arrays.new_parts,
+        owners: arrays.owners,
+        remap: arrays.remap,
+        v3_part_dir_data: ptr::null_mut(),
+    };
     Ok(())
 }

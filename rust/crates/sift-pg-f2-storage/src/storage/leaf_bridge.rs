@@ -511,10 +511,10 @@ pub unsafe fn pg_bms_free(bms: *mut c_void) {
 pub unsafe fn pg_placeholder_datum(
     typid: u32,
     non_empty_text: bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, u64) {
-    unsafe { *ok_out = true };
+    *ok_out = true;
     let mut et = F2AggLeafArgs::default();
     et.w[0] = 1;
     et.w[1] = typid;
@@ -526,7 +526,7 @@ pub unsafe fn pg_placeholder_datum(
     if elem != 0 {
         let mut eok = false;
         let (st, mut d) = unsafe { pg_placeholder_datum(elem, non_empty_text, &mut eok, err) };
-        unsafe { *ok_out = eok };
+        *ok_out = eok;
         if st != SiftStatus::Ok || !eok {
             return (st, 0);
         }
@@ -570,6 +570,6 @@ pub unsafe fn pg_placeholder_datum(
     ti.w[0] = 4;
     ti.w[1] = typid;
     let st = unsafe { call_a(A_TYPE_OP, &mut ti, err) };
-    unsafe { *ok_out = ti.b[0] };
+    *ok_out = ti.b[0];
     (st, 0)
 }

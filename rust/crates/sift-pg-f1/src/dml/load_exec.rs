@@ -215,15 +215,13 @@ fn load_ring_hand_over_rs(
     };
     run.per = LOAD_RING_UNITS;
     let ng = if last {
-        unsafe {
-            sift_rs_f1_load_share_units(
-                run.units,
-                ld.ring_len,
-                load_parallel_bytes_rs(),
-                rl.participants,
-                &mut run.per,
-            )
-        }
+        sift_rs_f1_load_share_units(
+            run.units,
+            ld.ring_len,
+            load_parallel_bytes_rs(),
+            rl.participants,
+            &mut run.per,
+        )
     } else {
         1
     };
@@ -823,7 +821,7 @@ pub(crate) fn load_row_rs(
     ld.bytes += maxalign(hoff) + datasize;
     finish_pub_batch(rel, st, pub_batch)?;
     let (mut vb, mut off) = (0u32, 0u16);
-    unsafe { sift_rs_f1_load_row_tid(first_vb, unit_idx, row_idx as u32, &mut vb, &mut off) };
+    (sift_rs_f1_load_row_tid(first_vb, unit_idx, row_idx as u32, &mut vb, &mut off));
     *tid_out = CItemPointerData::new(vb, off);
     Ok(())
 }

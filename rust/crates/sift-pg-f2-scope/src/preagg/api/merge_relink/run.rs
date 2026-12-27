@@ -16,7 +16,7 @@ unsafe fn rewrite_granule_run(
     run: *const CMergeGranRun,
     build: *mut SiftDerivedBuildPrefix,
     guard: *mut c_void,
-    out_rec: *mut SiftDerivedRecord,
+    out_rec: &mut SiftDerivedRecord,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -623,8 +623,7 @@ unsafe fn relink_granules(
                 return false;
             }
         }
-        for i in 0..(nruns as usize) {
-            let r = &*runs.add(i);
+        for r in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
             if r.dirty {
                 let saved_cap = (*build).scan_cap;
                 let saved_no_yield = (*build).no_yield;

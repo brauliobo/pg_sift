@@ -15,8 +15,8 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
     index_oid: u32,
     witness: u32,
     reindex: bool,
-    has_top_xid_out: *mut bool,
-    keep_out: *mut bool,
+    has_top_xid_out: &mut bool,
+    keep_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -97,16 +97,14 @@ pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_upgrade_apply_try a
 
 pub(super) unsafe fn sift_f2s3_meta_maybe_24_info_try(
     rel: *mut c_void,
-    eligible_out: *mut bool,
-    minor_out: *mut u16,
+    eligible_out: &mut bool,
+    minor_out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootUpgradeInfo::default();
     let st = unsafe { leaf::f2r_upgrade_info(rel, &mut c, err) };
-    unsafe {
-        *eligible_out = c.eligible;
-        *minor_out = c.minor;
-    }
+    *eligible_out = c.eligible;
+    *minor_out = c.minor;
     st
 }
 
@@ -127,16 +125,14 @@ pub(super) unsafe fn sift_f2s3_relops_init_rel_try(
 
 pub(super) unsafe fn sift_f2s3_relops_hook_try(
     index: *mut c_void,
-    relid_out: *mut u32,
-    subid_out: *mut u32,
+    relid_out: &mut u32,
+    subid_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootHookRelops::default();
     let st = unsafe { leaf::f2r_hook_relops(index, &mut c, err) };
-    unsafe {
-        *relid_out = c.relid;
-        *subid_out = c.subid;
-    }
+    *relid_out = c.relid;
+    *subid_out = c.subid;
     st
 }
 
@@ -164,10 +160,10 @@ pub(super) unsafe fn sift_f2s3_relops_write_hash_try(
 
 pub(super) unsafe fn sift_f2s3_relops_stored_meta_try(
     index: *mut c_void,
-    has_out: *mut bool,
-    relid_out: *mut u32,
-    hash_out: *mut u32,
-    state_flags_out: *mut u32,
+    has_out: &mut bool,
+    relid_out: &mut u32,
+    hash_out: &mut u32,
+    state_flags_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -191,31 +187,27 @@ pub(super) unsafe fn sift_f2s3_relops_rekey_hash_try(
     attno: c_int,
     from: *const c_char,
     to: *const c_char,
-    before_hash_out: *mut u32,
-    schema_hash_out: *mut u32,
+    before_hash_out: &mut u32,
+    schema_hash_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootRenameHash::default();
     let st = unsafe { leaf::f2r_rename_hash(schema, attno as i16, from, to, &mut c, err) };
-    unsafe {
-        *before_hash_out = c.renamed;
-        *schema_hash_out = c.original;
-    }
+    *before_hash_out = c.renamed;
+    *schema_hash_out = c.original;
     st
 }
 
 pub(super) unsafe fn sift_f2s3_relops_take_leaves_try(
     index: *mut c_void,
-    holds_out: *mut bool,
-    schema_hash_out: *mut u32,
+    holds_out: &mut bool,
+    schema_hash_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootSchemaHash::default();
     let st = unsafe { leaf::f2r_schema_hash(index, &mut c, err) };
-    unsafe {
-        *holds_out = c.holds_rows;
-        *schema_hash_out = c.hash;
-    }
+    *holds_out = c.holds_rows;
+    *schema_hash_out = c.hash;
     st
 }
 
@@ -236,8 +228,8 @@ pub(super) unsafe fn sift_f2s3_relops_alter_check_try(
 
 pub(super) unsafe fn sift_f2s3_relops_cur_ids(
     index: *mut c_void,
-    relid_out: *mut u32,
-    subid_out: *mut u32,
+    relid_out: &mut u32,
+    subid_out: &mut u32,
 ) {
     let mut c = leaf::RootRelIds::default();
     unsafe {
@@ -341,9 +333,9 @@ pub(super) unsafe fn sift_f2s3_rel_build_finish_try(
 }
 
 pub(super) unsafe fn sift_f2s3_rel_spec_sizes(
-    preagg_sz: *mut usize,
-    kll_sz: *mut usize,
-    colid_sz: *mut usize,
+    preagg_sz: &mut usize,
+    kll_sz: &mut usize,
+    colid_sz: &mut usize,
 ) {
     let mut c = leaf::RootRelSizes::default();
     unsafe {
@@ -621,9 +613,9 @@ pub(super) unsafe fn sift_f2s3_rel_stage_prep_try(
     col_rel_out: *mut *const c_void,
     rowcxt_out: *mut *mut c_void,
     stage_out: *mut *mut c_void,
-    row_source_out: *mut c_int,
+    row_source_out: &mut c_int,
     tid_in: *const c_void,
-    tid_out: *mut u64,
+    tid_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootStageRow::default();

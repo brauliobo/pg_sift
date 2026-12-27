@@ -64,12 +64,12 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
     heap: *mut c_void,
     index: *mut c_void,
     snap: *mut c_void,
-    why_out: *mut c_int,
-    lineage_out: *mut u64,
-    trim_out: *mut u32,
-    tagatt_out: *mut i16,
-    snap_xmin_out: *mut u32,
-    next_xid_out: *mut u32,
+    why_out: &mut c_int,
+    lineage_out: &mut u64,
+    trim_out: &mut u32,
+    tagatt_out: &mut i16,
+    snap_xmin_out: &mut u32,
+    next_xid_out: &mut u32,
     log_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     let im = unsafe { rel_meta_info(index)? };
@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
             *log_out = ptr::null_mut();
         }
         if !is_mvcc || is_ser || snap_xmin < 3 {
-            unsafe { *why_out = ConnWhy::Snapshot as c_int };
+            *why_out = ConnWhy::Snapshot as c_int;
             return Ok(());
         }
         let log_p = if unsafe { sift_col_track_on(index) } {
@@ -99,12 +99,12 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
             ptr::null_mut()
         };
         if log_p.is_null() {
-            unsafe { *why_out = SIFT_CONN_NO_JOURNAL };
+            *why_out = SIFT_CONN_NO_JOURNAL;
             return Ok(());
         }
         let log = unsafe { &*log_p.cast::<CSiftTombLog>() };
         if !log.keys_cover || log.keys.lineage == 0 {
-            unsafe { *why_out = SIFT_CONN_NO_JOURNAL };
+            *why_out = SIFT_CONN_NO_JOURNAL;
             return Ok(());
         }
         let mut ok_log = false;
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
             &eb2,
         )?;
         if !ok_log {
-            unsafe { *why_out = ConnWhy::NotComplete as c_int };
+            *why_out = ConnWhy::NotComplete as c_int;
         } else {
             unsafe {
                 *lineage_out = log.keys.lineage;
@@ -233,8 +233,8 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
 
 pub(crate) unsafe fn sift_r3_conn_walk_next(
     walk: *mut c_void,
-    rec_out: *mut ConnTombRecC,
-    has_out: *mut bool,
+    rec_out: &mut ConnTombRecC,
+    has_out: &mut bool,
 ) -> Result<(), SiftError> {
     let h = unsafe { &mut *walk.cast::<ConnWalkHandle>() };
     let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
     unsafe { sift_errctx_pop(&mut ctx) };
     check_host_st(st, &eb2)?;
     if rec_p.is_null() {
-        unsafe { *has_out = false };
+        *has_out = false;
     } else {
         let idx = h.i;
         h.i += 1;
@@ -257,16 +257,14 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
             unsafe { pg_mem_assert_within(&mut h.mt)? };
         }
         let r = unsafe { &*rec_p };
-        unsafe {
-            *rec_out = ConnTombRecC {
-                succ: r.succ,
-                xid: r.xid,
-                flags: r.flags,
-                kind: r.kind as u8,
-                _pad: 0,
-            };
-            *has_out = true;
-        }
+        *rec_out = ConnTombRecC {
+            succ: r.succ,
+            xid: r.xid,
+            flags: r.flags,
+            kind: r.kind as u8,
+            _pad: 0,
+        };
+        *has_out = true;
     }
     Ok(())
 }
@@ -284,7 +282,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_end(walk: *mut c_void, _err: *mut SiftErr
 
 pub(crate) unsafe fn sift_r3_conn_xid_aborted(
     xid: u32,
-    out: *mut bool,
+    out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = sift_xid_state(xid) == SIFT_XID_ABORTED };
@@ -346,7 +344,7 @@ pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
 pub(crate) unsafe fn sift_r3_conn_stamp_inserted_since(
     st: *const SiftConnStampC,
     horizon: u32,
-    inserted_out: *mut u64,
+    inserted_out: &mut u64,
 ) -> bool {
     let mut r = SiftF1APgReq::sub(1)
         .i(1, 2)
@@ -356,7 +354,7 @@ pub(crate) unsafe fn sift_r3_conn_stamp_inserted_since(
     if unsafe { f1a2_try(1, &mut r) }.is_err() {
         return false;
     }
-    unsafe { *inserted_out = r.u64s[0] };
+    *inserted_out = r.u64s[0];
     r.b[0]
 }
 

@@ -40,8 +40,7 @@ unsafe fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
         for s in 0..(p.nsegs as usize) {
             let nt = *l.nterms.add(s) as usize;
             let ts = *l.terms.add(s);
-            for i in 0..nt {
-                let t = &*ts.add(i);
+            for t in sift_pg_base::guard::opt_slice(ts, nt) {
                 all.push(slice::from_raw_parts(t.term.cast::<u8>(), t.len as usize));
             }
         }
@@ -252,8 +251,7 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), 
         let mut df = vec![0u64; nl];
         let mut seen = vec![false; nl];
         p.pleaf = crate::host::host_alloc_typed::<c_int>(p.mcxt, nl, false, false, err)?;
-        for i in 0..(p.nphr as usize) {
-            let ph = &*p.phr.add(i);
+        for ph in sift_pg_base::guard::opt_slice(p.phr, p.nphr as usize) {
             for j in 0..(ph.nterms as usize) {
                 let lf = *ph.leaf.add(j) as usize;
                 if df[lf] == 0 {
@@ -665,8 +663,10 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
             crate::try_status!(status);
             let pos = pos_raw.cast::<*mut CEvalNode>();
             let mut n = 0usize;
-            for i in 0..(p.nleaves as usize) {
-                let l = &*p.leaves.add(i);
+            for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize)
+                .iter()
+                .enumerate()
+            {
                 if l.scoring && (*l.node).boost > 0.0 {
                     let node = match en_make(p, EN_LEAF, 0, ptr::null_mut(), err) {
                         Ok(nd) => nd,
@@ -709,14 +709,14 @@ pub unsafe extern "C" fn sift_rs_r3_plan_prefetch_blobs(
         let mut srs: Vec<*mut c_void> = Vec::new();
         let mut offs: Vec<u64> = Vec::new();
         let mut lens: Vec<u64> = Vec::new();
-        for i in 0..(p.nleaves as usize) {
-            let l = &*p.leaves.add(i);
-            for s in 0..(p.nsegs as usize) {
-                let seg = *p.seg.add(s);
+        for l in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize) {
+            for (s, &seg) in sift_pg_base::guard::opt_slice(p.seg, p.nsegs as usize)
+                .iter()
+                .enumerate()
+            {
                 let nt = *l.nterms.add(s) as usize;
                 let ts = *l.terms.add(s);
-                for j in 0..nt {
-                    let t = &*ts.add(j);
+                for t in sift_pg_base::guard::opt_slice(ts, nt) {
                     let mut off = 0u64;
                     let mut len = 0u64;
                     if t.blob.is_null()

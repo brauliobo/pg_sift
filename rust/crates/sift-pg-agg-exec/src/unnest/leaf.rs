@@ -624,8 +624,8 @@ pub unsafe fn sift_agg_late_col(x: *const CSiftAggExt, src: u32, slot: c_int) ->
 ///
 /// # Safety
 /// `x` and `d` must be valid pointers with `k` in bounds.
-pub unsafe fn sift_agg_late_key(x: *const CSiftAggExt, d: *const CSiftAggXDim, k: c_int) -> bool {
-    if x.is_null() || d.is_null() || k < 0 || (k as usize) >= SIFT_STAR_MAX_KEYS {
+pub unsafe fn sift_agg_late_key(x: *const CSiftAggExt, d: &CSiftAggXDim, k: c_int) -> bool {
+    if x.is_null() || k < 0 || (k as usize) >= SIFT_STAR_MAX_KEYS {
         return false;
     }
     // SAFETY: `x` and `d` are valid.
@@ -683,16 +683,15 @@ pub unsafe extern "C" fn sift_agg_shift_date(
 ///
 /// # Safety
 /// `name` must be NUL-terminated; `out` writable.
-pub unsafe fn sift_rs_un_month_unit_by_name(name: *const c_char, out: *mut u32) -> bool {
-    if name.is_null() || out.is_null() {
+pub unsafe fn sift_rs_un_month_unit_by_name(name: *const c_char, out: &mut u32) -> bool {
+    if name.is_null() {
         return false;
     }
     // SAFETY: `name` is a valid C string and `out` is writable.
     let Some(u) = month_unit_by_name(unsafe { CStr::from_ptr(name) }.to_bytes()) else {
         return false;
     };
-    // SAFETY: `out` is writable.
-    unsafe { *out = u };
+    *out = u;
     true
 }
 
@@ -715,16 +714,11 @@ pub fn sift_rs_un_date_is_month_start(d: i32) -> bool {
 
 /// Maps `numeric_*` comparison funcid to `SiftCmpOp` (`numeric_cmp_op` in `elem_quals.c`).
 ///
-/// # Safety
-/// `op_out` must be writable.
-pub unsafe fn sift_rs_un_numeric_cmp_op(fid: u32, swapped: bool, op_out: *mut u32) -> bool {
+pub fn sift_rs_un_numeric_cmp_op(fid: u32, swapped: bool, op_out: &mut u32) -> bool {
     let Some(op) = numeric_cmp_op(fid, swapped) else {
         return false;
     };
-    if !op_out.is_null() {
-        // SAFETY: `op_out` is writable.
-        unsafe { *op_out = op };
-    }
+    *op_out = op;
     true
 }
 

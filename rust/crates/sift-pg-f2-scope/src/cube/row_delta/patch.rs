@@ -593,11 +593,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     nhits: u32,
     p: *mut SiftCubeKeyPlanC,
     job: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = false };
+    *ok_out = false;
     if d.is_null() || nhits == 0 || src.is_null() {
         return SiftStatus::Ok;
     }

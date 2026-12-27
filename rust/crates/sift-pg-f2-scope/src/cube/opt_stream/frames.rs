@@ -7,7 +7,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
     is_dset: bool,
     count_stats: bool,
     buf_out: *mut *mut c_char,
-    len_out: *mut u32,
+    len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     if m.is_null() {
@@ -149,13 +149,12 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
 pub unsafe fn sift_rs_f2a_opt_stream_verify(
     sec: *const SiftScopeSectionC,
     expect_magic: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `sec` is valid.
     if unsafe { (*sec).len } == 0 {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     let mut ft = SiftScopeOptStreamFooterC::default();
@@ -165,8 +164,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
         Err(st) => return st,
     };
     if !ok {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let mut off = 0u64;
@@ -182,10 +180,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
             err,
         )
     });
-    // SAFETY: `ok_out` is valid.
-    unsafe {
-        *ok_out = vok && off <= ft.restarts_off && (ft.restarts_off - off) < MAXIMUM_ALIGNOF;
-    }
+    *ok_out = vok && off <= ft.restarts_off && (ft.restarts_off - off) < MAXIMUM_ALIGNOF;
     SiftStatus::Ok
 }
 
@@ -445,9 +440,11 @@ pub(crate) fn put_dim_sparse_vec(
             // SAFETY: `g - 1 < ng`.
             rec_key(unsafe { dim_rec(&a.shape, d, g - 1) })
         };
-        for j in 0..(nk as usize) {
-            // SAFETY: `j < nk`.
-            let kv = unsafe { *k.add(j) };
+        // SAFETY: `k` covers the input range.
+        for (j, &kv) in unsafe { sift_pg_base::guard::opt_slice(k, nk as usize) }
+            .iter()
+            .enumerate()
+        {
             let enc = if nk == 1 {
                 if prev.is_null() {
                     wire_zig(kv)

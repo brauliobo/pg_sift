@@ -274,7 +274,7 @@ pub unsafe fn group_filter_take(
     g_raw: *const c_void,
     a_raw: *const c_void,
     bs: *const CSiftBatchSel,
-    n_out: *mut u16,
+    n_out: &mut u16,
 ) -> *const u64 {
     // SAFETY: `a_raw` points to a valid `SiftAggCall`.
     let fclause = unsafe { (*a_raw.cast::<CSiftAggCall>()).fclause };

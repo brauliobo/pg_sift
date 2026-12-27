@@ -163,7 +163,7 @@ unsafe fn cached_map_preagg_spec_rs(
     preds: *const SiftColPred,
     npred: c_int,
     group_leaf_out: *mut c_int,
-    gran_out: *mut u32,
+    gran_out: &mut u32,
     layout_out: *mut CMapBindLayout,
     implied_out: *mut *mut c_void,
     err: *mut SiftErrBuf,

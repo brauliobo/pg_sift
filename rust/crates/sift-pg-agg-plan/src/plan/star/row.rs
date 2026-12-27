@@ -115,17 +115,15 @@ pub unsafe fn sift_rs_star_shape_build(
 ///
 /// Returns `true` when the period is non-empty and sets `*lo_out`, `*hi_out`.
 ///
-/// # Safety
-/// `lo_out` and `hi_out` must be writable.
-pub unsafe fn sift_rs_star_norm_period(
+pub fn sift_rs_star_norm_period(
     lo_inf: bool,
     lo_inc: bool,
     lo_val: i64,
     hi_inf: bool,
     hi_inc: bool,
     hi_val: i64,
-    lo_out: *mut i64,
-    hi_out: *mut i64,
+    lo_out: &mut i64,
+    hi_out: &mut i64,
 ) -> bool {
     let mut lo = if lo_inf { i64::MIN } else { lo_val };
     let mut hi = if hi_inf { i64::MAX } else { hi_val };
@@ -138,10 +136,7 @@ pub unsafe fn sift_rs_star_norm_period(
     if !hi_inf && !hi_inc {
         hi -= 1;
     }
-    // SAFETY: `lo_out` and `hi_out` are writable.
-    unsafe {
-        *lo_out = lo;
-        *hi_out = hi;
-    }
+    *lo_out = lo;
+    *hi_out = hi;
     lo <= hi
 }

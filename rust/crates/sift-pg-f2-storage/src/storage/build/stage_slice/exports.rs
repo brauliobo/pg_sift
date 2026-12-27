@@ -90,13 +90,12 @@ pub unsafe fn sift_r3_stage_append_slice_perm(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_measure_slice(
     rb: *const CRowBuf,
-    out_len: *mut usize,
+    out_len: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `rb` is valid.
     let rb = unsafe { &*rb };
     if rb.n == 0 {
-        // SAFETY: `out_len` is writable.
-        unsafe { *out_len = 0 };
+        *out_len = 0;
         return Ok(());
     }
     let mut out = CStringInfoData {
@@ -111,8 +110,7 @@ pub unsafe fn sift_r3_stage_measure_slice(
     let len = out.len as usize;
     sb_free(&mut out);
     r?;
-    // SAFETY: `out_len` is writable.
-    unsafe { *out_len = len };
+    *out_len = len;
     Ok(())
 }
 
@@ -129,7 +127,7 @@ pub unsafe fn sift_r3_stage_stream_begin(
     out: *mut c_void,
     fileno: *mut c_int,
     offset: *mut i64,
-    written_out: *mut usize,
+    written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let shdr = CStageSliceHdr {
         magic: STAGE_SLICE_MAGIC,
@@ -145,8 +143,7 @@ pub unsafe fn sift_r3_stage_stream_begin(
     })?;
     let sz = core::mem::size_of::<CStageSliceHdr>();
     buffile_write_raw(out, (&shdr as *const CStageSliceHdr).cast(), sz)?;
-    // SAFETY: `written_out` is writable.
-    unsafe { *written_out = sz };
+    *written_out = sz;
     Ok(())
 }
 
@@ -157,13 +154,12 @@ pub unsafe fn sift_r3_stage_stream_chunk(
     dels: *const CSliceStageDel,
     ndels: c_int,
     out: *mut c_void,
-    written_out: *mut usize,
+    written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `rb` is valid and `dels` holds `ndels` entries.
     let (rb_ref, del_s) = unsafe { (&*rb, raw_slice(dels, ndels.max(0) as usize)) };
     if rb_ref.n == 0 {
-        // SAFETY: `written_out` is writable.
-        unsafe { *written_out = 0 };
+        *written_out = 0;
         return Ok(());
     }
     let mut raw = Vec::new();
@@ -183,8 +179,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
     let hsz = core::mem::size_of::<CStageChunkHdr>();
     buffile_write_raw(out, (&hdr as *const CStageChunkHdr).cast(), hsz)?;
     buffile_write_raw(out, payload.as_ptr(), payload.len())?;
-    // SAFETY: `written_out` is writable.
-    unsafe { *written_out = hsz + payload.len() };
+    *written_out = hsz + payload.len();
     Ok(())
 }
 
@@ -192,7 +187,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_stream_end(
     out: *mut c_void,
-    written_out: *mut usize,
+    written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let sentinel = CStageChunkHdr::default();
     let sz = core::mem::size_of::<CStageChunkHdr>();

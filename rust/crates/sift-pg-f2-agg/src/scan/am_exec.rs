@@ -829,7 +829,7 @@ pub(crate) unsafe fn pa_zones_check_impl(
     has_col_delta: bool,
     d: *const CSiftPartDesc,
     px: *const c_void,
-    ng_out: *mut u32,
+    ng_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> bool {
     let zone_sink = unsafe { rd_off::<*const c_void>(s, OFF_S_ZONE_SINK) };

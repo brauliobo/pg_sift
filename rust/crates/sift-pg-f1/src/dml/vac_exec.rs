@@ -686,23 +686,21 @@ pub(crate) fn auto_defrag_tick_rs(rel: *mut c_void, st: *mut c_void) -> Result<(
     let mut wm_vblock: u64 = unsafe { rd_at(st, rel_off::DEFRAG_VBLOCK) };
     let dead_over = sift_rs_f1_vac_dead_over(next_vb, u64::from(SIFT_SB_PAGES), tombs, d_scans);
     let free_pct = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT);
-    let fire = unsafe {
-        sift_rs_f1_auto_defrag_eval(
-            &mut wm_tombs,
-            &mut wm_free,
-            &mut wm_vblock,
-            next_vb,
-            entries,
-            tombs,
-            scans,
-            nblocks,
-            free_blocks,
-            free_pct,
-            tomb_press,
-            dead_over,
-            space_worth,
-        )
-    };
+    let fire = sift_rs_f1_auto_defrag_eval(
+        &mut wm_tombs,
+        &mut wm_free,
+        &mut wm_vblock,
+        next_vb,
+        entries,
+        tombs,
+        scans,
+        nblocks,
+        free_blocks,
+        free_pct,
+        tomb_press,
+        dead_over,
+        space_worth,
+    );
     unsafe {
         wr_at(st, rel_off::DEFRAG_TOMBS, wm_tombs);
         wr_at(st, rel_off::DEFRAG_FREE, wm_free);

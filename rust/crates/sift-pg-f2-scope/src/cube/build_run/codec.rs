@@ -96,9 +96,7 @@ unsafe fn put_rings(out: *mut StringInfoDataC, ring: *const SiftTopKHeapC, nring
     }
 }
 
-unsafe fn put_mmap(out: *mut StringInfoDataC, m: *const SiftMonthMapAccC) {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &*m };
+unsafe fn put_mmap(out: *mut StringInfoDataC, mr: &SiftMonthMapAccC) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { put_u32(out, mr.n) };
     for entry in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) } {

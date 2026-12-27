@@ -291,14 +291,14 @@ unsafe fn fill_zvar(n: *const c_void, out: &mut CF2ZoneClauseInfo, idx: usize) {
 
 pub(crate) unsafe fn sift_pg_zones_unpack_clause(
     clause: *const c_void,
-    out: *mut CF2ZoneClauseInfo,
+    out: &mut CF2ZoneClauseInfo,
     err: *mut SiftErrBuf,
 ) {
-    unsafe { *out = CF2ZoneClauseInfo::default() };
+    *out = CF2ZoneClauseInfo::default();
     if clause.is_null() {
         return;
     }
-    let ov = unsafe { &mut *out };
+    let ov = &mut *out;
     let mut a = F2AggLeafArgs::default().ps([clause.cast_mut()]);
     unsafe { call_a(A_NODE_UNPACK, &mut a, err) };
     if a.s[0] == 3 || a.s[0] == 7 {

@@ -424,14 +424,14 @@ unsafe fn keep_policy(o: *mut Opened, p: &CSiftTierPolicy) -> Result<(), SiftErr
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_policy_of`.
-pub(crate) unsafe fn sift_tier_policy_of(rel: *mut c_void, out: *mut CSiftTierPolicy) -> bool {
+pub(crate) unsafe fn sift_tier_policy_of(rel: *mut c_void, out: &mut CSiftTierPolicy) -> bool {
     run_pg_out(rel, false, || {
         let mut info = CTierPgOp {
             rel,
             ..Default::default()
         };
         unsafe { sift_tier_pg_info(1, &mut info) };
-        policy_row_by_relid(info.u0 as u32, unsafe { &mut *out })
+        policy_row_by_relid(info.u0 as u32, &mut *out)
     })
 }
 

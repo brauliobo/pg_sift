@@ -569,12 +569,12 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut c_void) -> Result<(), sift_host:
 pub unsafe fn ddl_before_try(
     rel: *mut c_void,
     stmt: *mut c_void,
-    ek: *mut c_int,
+    ek: &mut c_int,
     co: *mut *const c_char,
     ow: *mut *const c_char,
     to_t: *mut *const c_char,
     qc: *mut *const c_char,
-    is_s: *mut bool,
+    is_s: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let s = unsafe { &*store_open_impl(rel)? };
     let rid = crate::pg_leaf::rel_id(rel);
@@ -589,7 +589,7 @@ pub unsafe fn ddl_before_try(
         (c"compression", s.opts.compression),
     ];
     let (mut fence, mut fold, mut drp) = (false, false, false);
-    unsafe { *ek = 0 };
+    *ek = 0;
     let mut idx = 0u32;
     loop {
         let mut cio = CSiftF2PgIo {

@@ -166,8 +166,8 @@ pub(crate) unsafe fn flag_overflow_try(
     seg_gen: u64,
     mask: u32,
     jmask: u32,
-    ovf_known: *mut u32,
-    jnull_known: *mut u32,
+    ovf_known: &mut u32,
+    jnull_known: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let CpgDirRead {
@@ -200,10 +200,8 @@ pub(crate) unsafe fn flag_overflow_try(
                     let _ = unsafe { pg::raw::test_inval(index, err).0 };
                 }
             }
-            unsafe {
-                *ovf_known = e.reserved | mask;
-                *jnull_known = (e.sum_dl as u32) | jmask;
-            }
+            *ovf_known = e.reserved | mask;
+            *jnull_known = (e.sum_dl as u32) | jmask;
         }
     }
     unsafe { sift_cpg_dir_free(snap) };

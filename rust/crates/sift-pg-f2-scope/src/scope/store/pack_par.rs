@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_subs_to(
     out: *mut c_void,
     raw_crc_out: *mut u32,
     patch: *mut CScopeSubIndexPatch,
-    plen_out: *mut u64,
+    plen_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let plen = pack_subs_core(
         raw_obj,
@@ -554,8 +554,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_subs_to(
         raw_crc_out,
         patch,
     )?;
-    // SAFETY: `plen_out` is writable.
-    unsafe { *plen_out = plen };
+    *plen_out = plen;
     Ok(())
 }
 

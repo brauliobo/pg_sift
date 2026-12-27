@@ -99,11 +99,10 @@ fn range_of_row(g: &ColRangesC, b: *const SiftColBatchC, r: u32) -> usize {
 /// All pointers must be valid.
 pub unsafe fn sift_rs_colb_copy_row(
     sc: *const SiftColSchema,
-    src: *const SiftColRowC,
+    sr: &SiftColRowC,
     dst: *mut SiftColRowC,
     mcxt: *mut HostMemCtx,
 ) {
-    let sr = unsafe { &*src };
     let dr = unsafe { &mut *dst };
     let nc = sr.ncols.max(0) as usize;
     dr.tid = sr.tid;
@@ -173,7 +172,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
     held_rows: u64,
     block: usize,
     scratch: *mut StringInfoDataC,
-    out_pr: *mut f64,
+    out_pr: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -204,7 +203,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
         let cl = host_try(|eb| unsafe { sift_rs_rowfile_close(f, eb) });
         step?;
         cl?;
-        unsafe { *out_pr = (bytes as f64) / (taken.max(1) as f64) };
+        *out_pr = (bytes as f64) / (taken.max(1) as f64);
         Ok(())
     })
 }

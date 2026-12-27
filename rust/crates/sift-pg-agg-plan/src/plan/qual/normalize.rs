@@ -69,10 +69,10 @@ pub unsafe fn sift_rs_calendar_grain_unit(
     is_field: bool,
     name_ptr: *const c_char,
     name_len: usize,
-    keep_out: *mut i32,
-    stays_out: *mut i32,
+    keep_out: &mut i32,
+    stays_out: &mut i32,
 ) -> bool {
-    if name_ptr.is_null() || name_len == 0 || keep_out.is_null() || stays_out.is_null() {
+    if name_ptr.is_null() || name_len == 0 {
         return false;
     }
     // SAFETY: caller guarantees `name_ptr` is valid for `name_len` bytes.
@@ -100,20 +100,15 @@ pub unsafe fn sift_rs_calendar_grain_unit(
             _ => return false,
         }
     };
-    // SAFETY: caller guarantees `keep_out` and `stays_out` are valid writable pointers.
-    unsafe {
-        *keep_out = keep;
-        *stays_out = stays;
-    }
+    *keep_out = keep;
+    *stays_out = stays;
     true
 }
 
 /// Combines one calendar call step over an inner chain (`call_of` in `agg/qual/grain.c`).
 ///
-/// # Safety
-/// `out_clock`, `out_keep`, and `out_stays` must be valid writable pointers.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_calendar_grain_step(
+pub fn sift_rs_calendar_grain_step(
     in_clock: u8,
     own_clock: u8,
     own_keep: i32,
@@ -121,38 +116,29 @@ pub unsafe fn sift_rs_calendar_grain_step(
     arg_clock: u8,
     arg_keep: i32,
     arg_stays: i32,
-    out_clock: *mut u8,
-    out_keep: *mut i32,
-    out_stays: *mut i32,
+    out_clock: &mut u8,
+    out_keep: &mut i32,
+    out_stays: &mut i32,
 ) -> bool {
-    if arg_clock != in_clock || out_clock.is_null() || out_keep.is_null() || out_stays.is_null() {
+    if arg_clock != in_clock {
         return false;
     }
-    // SAFETY: caller guarantees output pointers are valid and writable.
-    unsafe {
-        *out_clock = own_clock;
-        *out_keep = arg_keep | (own_keep & arg_stays);
-        *out_stays = own_stays & arg_stays;
-    }
+    *out_clock = own_clock;
+    *out_keep = arg_keep | (own_keep & arg_stays);
+    *out_stays = own_stays & arg_stays;
     true
 }
 
 /// Validates integer constant bounds for `jsonb_array_length` comparisons
 /// (`int4_const` in `agg/qual/jsonb_len.c`).
 ///
-/// # Safety
-/// `out_i32` must be a valid writable pointer.
-pub unsafe fn sift_rs_json_len_int4_const(typid: u32, val: i64, out_i32: *mut i32) -> bool {
-    if out_i32.is_null() {
-        return false;
-    }
+pub fn sift_rs_json_len_int4_const(typid: u32, val: i64, out_i32: &mut i32) -> bool {
     if !matches!(typid, pg_oid::INT2 | pg_oid::INT4 | pg_oid::INT8) {
         return false;
     }
     let Ok(narrow) = i32::try_from(val) else {
         return false;
     };
-    // SAFETY: caller guarantees `out_i32` is a valid writable pointer.
-    unsafe { *out_i32 = narrow };
+    *out_i32 = narrow;
     true
 }

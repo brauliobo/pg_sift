@@ -164,8 +164,10 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
             (*pc).raw = pg_alloc(ptr::null_mut(), nc_u * size_of::<*mut u8>(), true).cast();
             (*pc).rawlen = pg_alloc(ptr::null_mut(), nc_u * size_of::<u32>(), true).cast();
             let sec = sift_f2d_part_section(dom_part.cast(), SEC_DICTS);
-            for i in 0..dsr.n.max(0) as usize {
-                let e = &*dsr.dir.add(i);
+            for (i, e) in sift_pg_base::guard::opt_slice(dsr.dir, dsr.n.max(0) as usize)
+                .iter()
+                .enumerate()
+            {
                 let col = c_int::from(e.col);
                 if col < 0 || col >= nc {
                     return col;

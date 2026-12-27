@@ -218,7 +218,7 @@ unsafe fn col_fill_batch(scan: *mut c_void, err: *mut SiftErrBuf) -> Result<bool
 
 pub(crate) unsafe fn unordered_batch_impl(
     scan: *mut c_void,
-    n: *mut u32,
+    n: &mut u32,
     tids: *mut *const CItemPointerData,
     vals: *mut *const i64,
     nulls: *mut *const u64,

@@ -270,7 +270,7 @@ pub unsafe fn sift_r3_p1_promo_infer_try(
     col: *const CColIn,
     n: c_int,
     out: *mut CColPromo,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = crate::f2::storage::granule::promo::sift_promo_infer(
@@ -290,7 +290,7 @@ pub unsafe fn sift_r3_p1_preagg_v2_plan_try(
     gstart: *const c_int,
     ng: c_int,
     plan_out: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

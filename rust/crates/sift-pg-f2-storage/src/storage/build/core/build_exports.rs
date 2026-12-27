@@ -121,7 +121,7 @@ pub unsafe fn sift_r3_f2_build_scan(
     mut scan: *mut c_void,
     progress: bool,
     sort: *mut c_void,
-    out: *mut f64,
+    out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -248,8 +248,10 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
         .cast::<CPartDesc>();
         let res = (|| -> Result<(), SiftError> {
             let mut nall = 0usize;
-            for i in 0..n as usize {
-                let h = &*hands.add(i);
+            for (i, h) in sift_pg_base::guard::opt_slice(hands, n as usize)
+                .iter()
+                .enumerate()
+            {
                 if (h.n as usize) > SIFT_PARTLIST_CAP {
                     return Err(corrupt_err(format!(
                         "parallel build participant {} left {} parts, more than a list holds",

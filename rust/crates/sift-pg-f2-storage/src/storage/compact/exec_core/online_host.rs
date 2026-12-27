@@ -435,8 +435,9 @@ impl OnlineHost for PgCompact<'_> {
             pg_try_void(move || {
                 let run = &mut *run_ptr;
                 (*run.job.res).promoted = run.nout > 0;
-                for i in 0..run.job.ngens.max(0) as usize {
-                    let ins = &*run.job.ins.add(i);
+                for ins in
+                    sift_pg_base::guard::opt_slice(run.job.ins, run.job.ngens.max(0) as usize)
+                {
                     (*run.job.res).promoted =
                         (*run.job.res).promoted && (*run.out).level > ins.d.level;
                     sift_dv_extents_push(

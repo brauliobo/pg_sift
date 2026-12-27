@@ -254,8 +254,8 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
     cells_raw: *mut u8,
     ncells: u32,
     dist_base: u32,
-    out_patch_dist: *mut SiftPartBuf,
-    rv_c: *const SiftDeltaRowValsC,
+    out_patch_dist: &mut SiftPartBuf,
+    rv_c: &SiftDeltaRowValsC,
     rows: *const u16,
     nrows: u16,
     nerows: u32,
@@ -269,7 +269,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
     dist_read: Option<DistReadTryFn>,
     dist_free: Option<DistFreeFn>,
     dist_ctx: *mut c_void,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: pointers and slices are valid per caller contract.
     let (c_cd, rv_ref, rd_ref, ok_p) = unsafe { (&*cd, &*rv_c, &*reads, &mut *out_ok) };
@@ -386,12 +386,12 @@ pub unsafe fn sift_rs_preagg_v2_repatch_exec(
     cd: *const SiftPreaggCubeDesc,
     cells_raw: *mut u8,
     ncells: u32,
-    rv_c: *const SiftDeltaRowValsC,
+    rv_c: &SiftDeltaRowValsC,
     m: c_int,
     values: *const i64,
     isnull: *const bool,
     nrows: u16,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: pointers are valid per caller contract.
     let (c_cd, rv_ref, ok_p) = unsafe { (&*cd, &*rv_c, &mut *out_ok) };
@@ -438,7 +438,7 @@ pub unsafe fn sift_rs_preagg_dv_granule_newly_dead(
     dead_pct: u32,
     diff_buf: *mut u16,
     ndiff_out: *mut u16,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let dmax = dead_max.max(0) as usize;
     // SAFETY: slices cover caller counts; outputs writable.

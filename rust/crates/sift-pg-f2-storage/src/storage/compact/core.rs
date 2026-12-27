@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_drop_plan(
     cutoff: i64,
     horizon: u64,
     time_dirty: bool,
-    tally: *mut SiftDropResult,
+    tally: &mut SiftDropResult,
 ) -> *mut SiftTtlPlan {
     // SAFETY: `sift_ttl_plan` is a pure descriptor planner in `col/f2/ttl.c`.
     let plan = unsafe {
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_drop_plan(
         )
         .cast::<SiftTtlPlan>()
     };
-    if plan.is_null() || tally.is_null() || np <= 0 || parts.is_null() {
+    if plan.is_null() || np <= 0 || parts.is_null() {
         return plan;
     }
     // SAFETY: `plan`, `tally`, and `parts[..np]` are valid.

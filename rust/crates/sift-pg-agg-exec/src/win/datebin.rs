@@ -283,43 +283,35 @@ pub extern "C" fn sift_datebin_message(s: u32) -> *const c_char {
 
 /// Exact 128-bit numeric average matching PG's `select_div_scale` (`sift_numavg_exact`).
 ///
-/// # Safety
-/// `out` must be a valid writable pointer.
-pub unsafe fn sift_numavg_exact(
+pub fn sift_numavg_exact(
     sum: CSiftI128,
     count: u64,
     sum_scale: c_int,
-    out: *mut CSiftNumAvg,
+    out: &mut CSiftNumAvg,
 ) -> bool {
     let s = (((sum.hi as u64 as u128) << 64) | u128::from(sum.lo)) as i128;
     let (rscale, res) = numavg_exact_pg(s, count, sum_scale);
     match res {
         Some(avg) => {
-            // SAFETY: `out` is writable.
-            unsafe {
-                *out = CSiftNumAvg {
-                    ok: true,
-                    neg: avg.neg,
-                    _pad0: [0; 6],
-                    mag: [avg.mag as u64, (avg.mag >> 64) as u64],
-                    scale: avg.scale,
-                    _pad1: 0,
-                };
-            }
+            *out = CSiftNumAvg {
+                ok: true,
+                neg: avg.neg,
+                _pad0: [0; 6],
+                mag: [avg.mag as u64, (avg.mag >> 64) as u64],
+                scale: avg.scale,
+                _pad1: 0,
+            };
             true
         }
         None => {
-            // SAFETY: `out` is writable.
-            unsafe {
-                *out = CSiftNumAvg {
-                    ok: false,
-                    neg: false,
-                    _pad0: [0; 6],
-                    mag: [0, 0],
-                    scale: rscale,
-                    _pad1: 0,
-                };
-            }
+            *out = CSiftNumAvg {
+                ok: false,
+                neg: false,
+                _pad0: [0; 6],
+                mag: [0, 0],
+                scale: rscale,
+                _pad1: 0,
+            };
             false
         }
     }

@@ -632,7 +632,7 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
 pub(super) unsafe fn commit_granule_refs(
     b: *mut SiftDerivedListBuild,
     g: u32,
-    refs: *mut LookupRefs,
+    refs: &mut LookupRefs,
     dependent: &mut bool,
 ) {
     // SAFETY: `b` and `refs` are valid.
@@ -640,25 +640,25 @@ pub(super) unsafe fn commit_granule_refs(
         if (*b).deps_writer.is_null() {
             return;
         }
-        if (*refs).deduper.is_null() || !(*(*refs).deduper).complete {
+        if refs.deduper.is_null() || !(*refs.deduper).complete {
             if *dependent {
                 sift_deps_writer_mark_candidate((*b).deps_writer, g);
             }
             return;
         }
-        let buf = &(*(*refs).deduper).buf;
+        let buf = &(*refs.deduper).buf;
         if buf.is_empty() {
             *dependent = false;
         } else {
             let mut deps_hdr = SiftDerivedGranDeps::default();
-            let _ = sift_gran_deps_finish(&raw mut (*refs).deps, &mut deps_hdr);
+            let _ = sift_gran_deps_finish(&raw mut refs.deps, &mut deps_hdr);
             *dependent = true;
             sift_deps_writer_add(
                 (*b).deps_writer,
                 g,
                 &deps_hdr,
-                (*refs).deps.fks,
-                (*refs).deps.maps,
+                refs.deps.fks,
+                refs.deps.maps,
                 buf.as_ptr().cast(),
                 buf.len() as u32,
             );

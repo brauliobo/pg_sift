@@ -102,7 +102,7 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
     src_in: *const SiftScopeCubeAccC,
     need: SiftScopeNeedMaskC,
     loss: *mut SiftScopeSubLossC,
-    mask_out: *mut u32,
+    mask_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut tmp = NONE_CUBE.0;
@@ -270,8 +270,7 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
         // SAFETY: frees temporary copy.
         unsafe { sift_scube_free(&mut tmp) };
     }
-    // SAFETY: `mask_out` is valid.
-    unsafe { *mask_out = mask };
+    *mask_out = mask;
     SiftStatus::Ok
 }
 

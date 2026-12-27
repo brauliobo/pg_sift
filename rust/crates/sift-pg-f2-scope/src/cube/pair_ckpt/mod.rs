@@ -710,9 +710,9 @@ pub unsafe fn sift_rs_f2a_pck2_find_block(
     s: *const SiftScopeSectionC,
     h: *const SiftPairCkptV2HdrC,
     member: i64,
-    bidx_out: *mut u64,
+    bidx_out: &mut u64,
     blk_out: *mut SiftPairBlockV2C,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: records phase visit, borrows `h`, initializes `*found_out`.
@@ -737,13 +737,11 @@ pub unsafe fn sift_rs_f2a_pck2_find_block(
     if lo == 0 {
         return SiftStatus::Ok;
     }
-    // SAFETY: `bidx_out` is valid.
-    unsafe { *bidx_out = lo - 1 };
+    *bidx_out = lo - 1;
     if !blk_out.is_null() {
         // SAFETY: reads final block into `blk_out`.
         crate::try_status!(unsafe { pck2_read_block(s, hr, lo - 1, &mut *blk_out, err) });
     }
-    // SAFETY: `found_out` is valid.
-    unsafe { *found_out = true };
+    *found_out = true;
     SiftStatus::Ok
 }

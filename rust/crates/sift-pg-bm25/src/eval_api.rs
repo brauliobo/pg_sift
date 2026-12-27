@@ -647,8 +647,10 @@ pub unsafe fn sift_eval_estimate_src(
         host_in_temp_mcxt(c"sift estimate", false, |cx, _eb| {
             let st = sift_state_open(index, cx);
             let q = host_alloc_arr_checked::<*mut CSiftQuery>(cx, nqueries as usize, false, false);
-            for i in 0..(nqueries as usize) {
-                let src = &*srcs.add(i);
+            for (i, src) in sift_pg_base::guard::opt_slice(srcs, nqueries as usize)
+                .iter()
+                .enumerate()
+            {
                 *q.add(i) = if src.any {
                     sift_state_query_any(st, src.texts.cast(), src.ntexts)
                 } else {

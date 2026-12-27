@@ -182,8 +182,7 @@ unsafe fn iter_merge(
         }
         if pos {
             let ic = &*it.curs.add(s);
-            for k in 0..(p.npleaf as usize) {
-                let lf = *p.pleaf.add(k);
+            for &lf in sift_pg_base::guard::opt_slice(p.pleaf, p.npleaf as usize) {
                 let pc = *(*ic.leafpc.add(lf as usize));
                 status_ok(eval_posctx_bind_leaf(it.pos, lf, pc, g.gid, err))?;
             }
@@ -414,8 +413,10 @@ pub(crate) unsafe fn iter_find_sb_rs(
                 }
                 iter_start_at(it, bsb);
             }
-            for s in 0..(p.nsegs as usize) {
-                let r = *it.root.add(s);
+            for (s, &r) in sift_pg_base::guard::opt_slice(it.root, p.nsegs as usize)
+                .iter()
+                .enumerate()
+            {
                 let g = if r.is_null() {
                     ptr::null()
                 } else {
@@ -606,8 +607,10 @@ pub(crate) unsafe fn iter_next_rs(
                 it.heap.fill(0);
                 it.spages.fill(0);
                 it.apages.fill(0);
-                for s in 0..(p.nsegs as usize) {
-                    let g = *it.grp.add(s);
+                for (s, &g) in sift_pg_base::guard::opt_slice(it.grp, p.nsegs as usize)
+                    .iter()
+                    .enumerate()
+                {
                     if !g.is_null() && (*g).gid == sb {
                         let sg = if !it.sure.is_null() && !(*it.sure.add(s)).is_null() {
                             let mut sgp: *const SiftGrp = ptr::null();

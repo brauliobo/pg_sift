@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: *const SiftScopeMetaC, hex_o
 /// Rust core for `sift_test_f2_scope_info` formatting.
 pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(
     sc_ptr: *const CScopeHandle,
-    out: *mut StringInfoDataC,
+    out: &mut StringInfoDataC,
 ) {
     let m = unsafe { &(*sc_ptr).meta };
     let mut chunks_packed = 0u64;
@@ -393,7 +393,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(
         m.pair_ckpt_v2.len,
         m.member_postings.len,
     );
-    unsafe { si_append(&mut *out, s.as_bytes()) };
+    si_append(&mut *out, s.as_bytes());
 }
 
 /// Rust core for `sift_test_scope_storage` (returns false if an invariant fails with `err_out`).
@@ -404,7 +404,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
     pairs: *mut SiftScopePairMapC,
     snap: *mut c_void,
     do_build: bool,
-    out: *mut StringInfoDataC,
+    out: &mut StringInfoDataC,
     err_msg_out: *mut *const c_char,
 ) -> bool {
     let storage = unsafe { &*storage_ptr };
@@ -655,7 +655,7 @@ use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
     m_ptr: *const SiftScopeMetaC,
     out_i64: *mut i64,
-    is_v3_out: *mut bool,
+    is_v3_out: &mut bool,
 ) {
     let meta = unsafe { &*m_ptr };
     let is_v3 = (meta.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
@@ -702,7 +702,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
     cx: *mut c_void,
     snap: *mut c_void,
     nparts: i32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) {
     let n = nparts.max(0) as usize;
     let mut plan: CPlanSnapshot = unsafe { core::mem::zeroed() };
@@ -776,7 +776,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
             );
         }
     }
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
 }
 
 unsafe fn open_store_and_cfg(

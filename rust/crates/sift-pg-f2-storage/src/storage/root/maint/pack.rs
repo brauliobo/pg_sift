@@ -391,11 +391,9 @@ pub(crate) unsafe fn rehome_packed_try(
             let res = (|| -> Result<(), SiftError> {
                 let mut cands = Vec::with_capacity(64);
                 let nl = usize::try_from(tr.nlists).unwrap_or(0);
-                for i in 0..nl {
-                    let lst = &*tr.lists.add(i);
+                for lst in sift_pg_base::guard::opt_slice(tr.lists, nl) {
                     let np = usize::try_from(lst.nparts).unwrap_or(0);
-                    for p in 0..np {
-                        let d = &*lst.parts.add(p);
+                    for d in sift_pg_base::guard::opt_slice(lst.parts, np) {
                         if (u32::from(d.flags) & SIFT_PART_FLAG_PACKED_SLOT) == 0
                             || d.header_blk < from
                         {

@@ -227,8 +227,8 @@ pub unsafe fn sift_rs_test_parse_query(
                 continue;
             }
             let mut seen = false;
-            for j in 0..ngrp {
-                let gj = unsafe { &*grp_dst.add(j) };
+            // SAFETY: `grp_dst` covers the input range.
+            for gj in unsafe { sift_pg_base::guard::opt_slice(grp_dst, ngrp) } {
                 if gj.group == grpof[i] && gj.negate == neg[i] {
                     seen = true;
                     break;
@@ -535,7 +535,7 @@ pub unsafe extern "C" fn sift_rs_test_col_pagg_fold(
             }
             answered += 1;
             let slot = if meas >= 0 {
-                unsafe { sift_cpagg_meas_slot(&d, meas) }
+                sift_cpagg_meas_slot(&d, meas)
             } else {
                 -1
             };

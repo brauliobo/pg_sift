@@ -235,11 +235,11 @@ pub unsafe fn sift_rs_maint_collect_owner_pids(
     rel_holds_active: u32,
     next_gen: u32,
     now: i64,
-    owners_out: *mut CReapOwners,
+    owners_out: &mut CReapOwners,
     pids_out: *mut i32,
     pids_cap: usize,
 ) -> usize {
-    if workers.is_null() || slots.is_null() || owners_out.is_null() || pids_out.is_null() {
+    if workers.is_null() || slots.is_null() || pids_out.is_null() {
         return 0;
     }
     // SAFETY: caller holds `m->lock` and all slices are valid.
@@ -309,11 +309,11 @@ pub unsafe fn sift_rs_maint_reap_dead(
     now: i64,
     dead_pids: *const i32,
     ndead: usize,
-    owners: *const CReapOwners,
+    owners: &CReapOwners,
     reap_claims_out: *mut CReapClaimOut,
     reap_claims_cap: usize,
 ) -> usize {
-    if workers.is_null() || active_workers.is_null() || slots.is_null() || owners.is_null() {
+    if workers.is_null() || active_workers.is_null() || slots.is_null() {
         return 0;
     }
     // SAFETY: caller holds `m->lock` exclusively.

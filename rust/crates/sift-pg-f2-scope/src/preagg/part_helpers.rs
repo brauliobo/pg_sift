@@ -402,8 +402,7 @@ pub(crate) unsafe fn tail_blocks_from(ext: *const SiftExtentC, n: u32, cut: u32)
     let mut blocks = 0u64;
     // SAFETY: `ext[..n]` is valid.
     unsafe {
-        for i in 0..(n as usize) {
-            let e = &*ext.add(i);
+        for e in sift_pg_base::guard::opt_slice(ext, n as usize) {
             let end = u64::from(e.start) + u64::from(e.nblocks);
             if end > u64::from(cut) {
                 blocks += end - u64::from(e.start.max(cut));
@@ -418,8 +417,7 @@ pub(crate) unsafe fn tail_stream_hi(stream: *const SiftExtentC, nstream: u32) ->
     let mut hi = 0u32;
     // SAFETY: `stream[..nstream]` is valid.
     unsafe {
-        for i in 0..(nstream as usize) {
-            let e = &*stream.add(i);
+        for e in sift_pg_base::guard::opt_slice(stream, nstream as usize) {
             hi = hi.max(e.start + e.nblocks);
         }
     }

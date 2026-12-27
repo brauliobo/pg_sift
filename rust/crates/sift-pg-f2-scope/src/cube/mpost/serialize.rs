@@ -634,11 +634,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
 
 /// Helper used by C `sift_f2a_mpost_build_rdep` (skips one encoded granule list).
 ///
-/// # Safety
-/// `cur` must be valid.
-pub unsafe fn sift_f2a_mpost_skip_gran_list(cur: *mut WireCurC, is_v2: bool) -> bool {
-    // SAFETY: `cur` is valid.
-    let cr = unsafe { &mut *cur };
+pub fn sift_f2a_mpost_skip_gran_list(cr: &mut WireCurC, is_v2: bool) -> bool {
     let tag = cr.get_var();
     if cr.bad {
         return false;

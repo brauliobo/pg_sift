@@ -632,8 +632,7 @@ pub unsafe fn sift_rs_hyb_splice_col_stats_full(
                         let mut s: SiftMStatsNdv = unsafe { core::mem::zeroed() };
                         // SAFETY: pure Rust sketch read + merge.
                         if unsafe { sift_mstats_col_ndv(&ms, c as i32, &mut s) } {
-                            // SAFETY: pure Rust merge.
-                            unsafe { sift_mstats_ndv_merge(&mut mndv[c], &s) };
+                            sift_mstats_ndv_merge(&mut mndv[c], &s);
                             has_mndv[c] = true;
                         }
                     }
@@ -643,8 +642,7 @@ pub unsafe fn sift_rs_hyb_splice_col_stats_full(
 
         for c in 0..nc {
             if has_mndv[c] {
-                // SAFETY: pure Rust estimator.
-                let est = unsafe { sift_mstats_ndv_estimate(&mndv[c]) };
+                let est = sift_mstats_ndv_estimate(&mndv[c]);
                 b.raise_ndv(c, est);
             }
         }

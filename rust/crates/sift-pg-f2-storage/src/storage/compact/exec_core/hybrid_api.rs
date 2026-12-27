@@ -325,7 +325,7 @@ unsafe fn interleave_side(
     epoch_id: i64,
     cross_granule: bool,
     res: *mut CSiftCompactResult,
-    ng_out: *mut u32,
+    ng_out: &mut u32,
 ) -> Result<*mut CSiftHybridOutGran, SiftError> {
     // SAFETY: interleaves sorted rewrite rows and pass-through granules by key order.
     unsafe {
@@ -366,8 +366,7 @@ unsafe fn interleave_side(
                 );
             }
             let mut rk = [0u8; SIFT_KEY_BYTES_MAX];
-            for i in 0..total as usize {
-                let it = &*items.add(i);
+            for it in sift_pg_base::guard::opt_slice(items, total as usize) {
                 if it.rewrite || it.epoch_id != epoch_id {
                     continue;
                 }

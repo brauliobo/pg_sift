@@ -233,7 +233,7 @@ pub unsafe fn sift_r3_href_resolve(
     refs: *const CL0HeapRef,
     n: u32,
     heap: *const CHrefHeap,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let h = unsafe { &*heap };
@@ -275,8 +275,7 @@ pub unsafe fn sift_r3_href_resolve(
         }
         hits += 1;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = hits };
+    *out = hits;
     Ok(())
 }
 

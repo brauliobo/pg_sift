@@ -350,7 +350,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
     grans: *const CSiftHybridOutGran,
     ng: u32,
     dir: *mut CGranuleDesc,
-    len: *mut u64,
+    len: &mut u64,
 ) -> *mut c_void {
     // SAFETY: the hybrid context outlives the splice.
     let h = unsafe { &*hx };
@@ -507,8 +507,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
             free_preagg_bufs(&mut cells, &mut dist);
             let (ptr_out, l_out) = res?;
             *out = ptr_out;
-            // SAFETY: the caller supplies a writable section length.
-            unsafe { *len = l_out };
+            *len = l_out;
             Ok(())
         })
     };
@@ -787,15 +786,14 @@ pub unsafe fn sift_rs_hyb_derived_list_assemble(
     pa: *const c_void,
     pa_len: u64,
     sec_out: *mut CCrcSecInput,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        if hdr.is_null() || sec_out.is_null() || ok_out.is_null() {
+        if hdr.is_null() || sec_out.is_null() {
             return Err(invalid_err("null derived_list_assemble arg"));
         }
-        // SAFETY: `ok_out` non-null.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         let nd = usize::from(n_out).min(2);
         // SAFETY: `derived_dicts` holds `nd` entries.
         let dptrs = unsafe { opt_slice(derived_dicts, nd) };

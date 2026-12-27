@@ -188,16 +188,12 @@ pub unsafe fn sift_rs_scopedir_merge(
     updates: *const SiftManifestScopeRef,
     nupdates: i32,
     expect: *const SiftManifestScopeRef,
-    out_applied: *mut bool,
-    out_changed: *mut bool,
+    out_applied: &mut bool,
+    out_changed: &mut bool,
     out_merged: *mut *mut SiftManifestScopeRef,
-    out_nmerged: *mut i32,
+    out_nmerged: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    if out_applied.is_null()
-        || out_changed.is_null()
-        || out_merged.is_null()
-        || out_nmerged.is_null()
-    {
+    if out_merged.is_null() {
         return Err(SiftError::InvalidParam {
             msg: "sift_rs_scopedir_merge: output pointers must not be null".to_owned(),
         });

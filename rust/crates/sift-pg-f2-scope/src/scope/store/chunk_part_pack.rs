@@ -223,15 +223,15 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
     obj: *const CSiftScopeSection,
     old: *const c_void,
     hot: bool,
-    ref_i: *mut u32,
-    chunk_k: *mut u16,
+    ref_i: &mut u32,
+    chunk_k: &mut u16,
     selected: *const bool,
     cursor: u64,
     limit: u64,
     skip_empty: bool,
-    k_out: *mut u16,
-    len_out: *mut u64,
-    dst_out: *mut u64,
+    k_out: &mut u16,
+    len_out: &mut u64,
+    dst_out: &mut u64,
     key_first_out: *mut u32,
     key_count_out: *mut u32,
 ) -> bool {
@@ -266,8 +266,7 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
             (*obj).off,
         )
     };
-    // SAFETY: `ref_i` and `chunk_k` are valid mutable pointers.
-    let (ri, ck) = unsafe { (&mut *ref_i, &mut *chunk_k) };
+    let (ri, ck) = (&mut *ref_i, &mut *chunk_k);
     while *ri < nrefs {
         // SiftScopePoolRef (64 bytes): off@0 (8), len@8 (8), source.off@40 (24 + 16 = 40)
         // SAFETY: `refs_raw` holds `nrefs` 64-byte `SiftScopePoolRef` records.
@@ -340,8 +339,8 @@ pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
     raw_obj: *const CSiftScopeSection,
     raw_off: u64,
     raw_buf: *mut *mut u8,
-    raw_cap: *mut usize,
-    crc_out: *mut u32,
+    raw_cap: &mut usize,
+    crc_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `ent`, `raw_buf`, `raw_cap` are valid pointers.
     let (e, cap_ref, buf_ref) = unsafe { (&mut *ent, &mut *raw_cap, &mut *raw_buf) };
@@ -360,8 +359,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
     unsafe { sift_f2b_hook_write_meta(out.cast(), &mut out_len, &mut hm, &mut hmr, &mut rr) };
     e.crc = crc;
     e.blob_off = out_len - base_off;
-    // SAFETY: `crc_out` is writable.
-    unsafe { *crc_out = crc };
+    *crc_out = crc;
     Ok(())
 }
 
@@ -373,7 +371,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
     old_ctree: *mut c_void,
     old_blob_off: u64,
     old_blob_len: u64,
-    old_cnt_out: *mut u32,
+    old_cnt_out: &mut u32,
     ents_out: *mut *mut CScopeOptSubEntry,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: output pointers are writable.
@@ -445,7 +443,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_compress_sub(
     rlen: u32,
     level: i32,
     comp_buf: *mut *mut u8,
-    comp_cap: *mut usize,
+    comp_cap: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let rlen_u = rlen as usize;
     // SAFETY: pure bound calculation.

@@ -259,9 +259,9 @@ unsafe fn collect_sample_records(
     root_gen: u64,
     dir_flags: u64,
     samples: *mut SiftDerivedRecord,
-    nsamples_out: *mut c_int,
-    total_parts_out: *mut u32,
-    is_global_out: *mut bool,
+    nsamples_out: &mut c_int,
+    total_parts_out: &mut u32,
+    is_global_out: &mut bool,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

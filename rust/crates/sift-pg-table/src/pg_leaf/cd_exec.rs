@@ -261,9 +261,9 @@ pub unsafe fn cdp_read_data_try(
     blk: u32,
     depth: u32,
     pg: *mut c_char,
-    gen_out: *mut u64,
-    prev_out: *mut u32,
-    left_out: *mut u32,
+    gen_out: &mut u64,
+    prev_out: &mut u32,
+    left_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut d = CSiftColDeltaDiskReader {
         rel,
@@ -292,11 +292,9 @@ pub unsafe fn cdp_read_data_try(
         ..Default::default()
     };
     cd_op(7, &mut oio)?;
-    unsafe {
-        *gen_out = oio.u0;
-        *prev_out = h_prev;
-        *left_out = u32::from(h_cp - 1);
-    }
+    *gen_out = oio.u0;
+    *prev_out = h_prev;
+    *left_out = u32::from(h_cp - 1);
     Ok(())
 }
 
@@ -428,7 +426,7 @@ pub unsafe fn cdp_read_dir_head_try(
     Ok(())
 }
 
-pub unsafe fn cdp_tv_info(tv_p: *const c_void, out: *mut CPointTailView) {
+pub unsafe fn cdp_tv_info(tv_p: *const c_void, out: &mut CPointTailView) {
     let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
     unsafe {
         *out = CPointTailView {
@@ -527,7 +525,7 @@ pub unsafe fn cds_set_par_tail(
     ptr::from_ref(&h.view).cast()
 }
 
-pub unsafe fn cds_vis_info(vis_p: *mut c_void, st: *mut c_int, ser: *mut bool) {
+pub unsafe fn cds_vis_info(vis_p: *mut c_void, st: *mut c_int, ser: &mut bool) {
     let v = unsafe { &*vis_p.cast::<CSiftTblVis>() };
     unsafe {
         sift_f2_pg_snap_info(
@@ -547,12 +545,12 @@ pub unsafe fn cds_entry_pin_info(
     e_p: *const c_void,
     pin_p: *const c_void,
     tv_p: *const c_void,
-    pid: *mut u64,
-    ef: *mut u32,
-    pg: *mut u64,
-    ng: *mut u32,
-    thc: *mut bool,
-    tcc: *mut bool,
+    pid: &mut u64,
+    ef: &mut u32,
+    pg: &mut u64,
+    ng: &mut u32,
+    thc: &mut bool,
+    tcc: &mut bool,
     g: u32,
 ) {
     let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
@@ -580,12 +578,10 @@ pub unsafe fn cds_entry_pin_info(
     } else {
         (false, false)
     };
-    unsafe {
-        *pid = e.part_id;
-        *ef = e.flags;
-        *pg = pgen;
-        *ng = pgrans;
-        *thc = has_cd;
-        *tcc = cov_clean;
-    }
+    *pid = e.part_id;
+    *ef = e.flags;
+    *pg = pgen;
+    *ng = pgrans;
+    *thc = has_cd;
+    *tcc = cov_clean;
 }

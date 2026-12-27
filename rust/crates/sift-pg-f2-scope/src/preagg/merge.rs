@@ -255,9 +255,9 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_granule(
 pub unsafe fn sift_rs_preagg_merge_emit_groups(
     handle: *mut MergeGroupsState,
     dicts: *const SiftPreaggMergeDictsC,
-    cells: *mut SiftPartBuf,
-    dist: *mut SiftPartBuf,
-    ok_out: *mut bool,
+    cells: &mut SiftPartBuf,
+    dist: &mut SiftPartBuf,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `handle`, `cells`, `dist`, `ok_out` are valid.
     unsafe {
@@ -298,12 +298,12 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
     free_fn: SiftFreeFn,
     io_ctx: *mut c_void,
     cells_out: *mut SiftPartBuf,
-    dist_out: *mut SiftPartBuf,
-    nlive_out: *mut u32,
-    ok_out: *mut bool,
+    dist_out: &mut SiftPartBuf,
+    nlive_out: &mut u32,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `cd` and `dist_out` are valid.
-    let (cd_r, dist_base) = unsafe { (c_cube_to_rust(&*cd), (*dist_out).len as u32) };
+    let (cd_r, dist_base) = unsafe { (c_cube_to_rust(&*cd), dist_out.len as u32) };
     let total = (ncells as usize) * cd_r.cell_size();
     let raw_slice = if total == 0 || cells_raw.is_null() {
         &[][..]
@@ -565,8 +565,8 @@ pub unsafe fn sift_rs_preagg_build_gran_runs(
     cb_ctx: *mut c_void,
     runs_out: *mut SiftPlannedGranRunC,
     runs_cap: u32,
-    nruns_out: *mut c_int,
-    any_rewrite_out: *mut bool,
+    nruns_out: &mut c_int,
+    any_rewrite_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `sources[..ns]`, `gmap[..ng]`, optional `gran_att_bloom[..ng]` and `folded_flags[..nfolded]` are valid.
     let (src_vec, gmap_vec, bloom_opt, folded_opt) = unsafe {

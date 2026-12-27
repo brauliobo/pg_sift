@@ -63,20 +63,17 @@ pub unsafe fn sift_rs_lookup_btree_last_key(keys: *const i8, n: c_int) -> c_int 
 
 /// Validates and scores a btree lookup candidate (`eval_lookup_btree` in `f2_lookup_pg_probe.c`).
 ///
-/// # Safety
-/// `out` is writable.
-pub unsafe fn sift_rs_lookup_btree_score(
+pub fn sift_rs_lookup_btree_score(
     mask: u32,
     want: u32,
     is_unique: bool,
     is_partial: bool,
     nconst: c_int,
     nind: c_int,
-    out: *mut BtreePrefixScore,
+    out: &mut BtreePrefixScore,
 ) -> bool {
     let res = score_lookup_btree(mask, want, is_unique, is_partial, nconst, nind);
-    // SAFETY: `out` is writable.
-    unsafe { *out = res };
+    *out = res;
     res.ok
 }
 

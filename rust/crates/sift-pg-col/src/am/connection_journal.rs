@@ -274,7 +274,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     parent: *mut c_void,
     key: i16,
     out_cands: *mut *mut CServingCandInfo,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (oids, n) = match unsafe { crate::common::rel_index_oids(parent, err) } {
@@ -422,7 +422,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
     spec: *const CSiftConnSpec,
     parent_out: *mut *mut c_void,
     key_out: *mut i16,
-    err_kind: *mut c_int,
+    err_kind: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
@@ -470,7 +470,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
         }
         ek = crate::host::agg::sift_rs_col_conn_parent_err(true, true, false, plain, key_ok);
     }
-    unsafe { *err_kind = ek };
+    *err_kind = ek;
     SiftStatus::Ok
 }
 
@@ -484,7 +484,7 @@ pub unsafe fn sift_r3_conn_table_close_nolock_try(
 
 pub unsafe fn sift_r3_conn_major_of_try(
     indexoid: u32,
-    out_major: *mut u16,
+    out_major: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut idx = ptr::null_mut();
@@ -493,12 +493,10 @@ pub unsafe fn sift_r3_conn_major_of_try(
     unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
     match res {
         Ok((status, major, _)) => {
-            unsafe {
-                *out_major = if status == SIFT_FMT_KNOWN as u64 {
-                    major
-                } else {
-                    0
-                }
+            *out_major = if status == SIFT_FMT_KNOWN as u64 {
+                major
+            } else {
+                0
             };
             SiftStatus::Ok
         }

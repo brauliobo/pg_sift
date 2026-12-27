@@ -168,21 +168,18 @@ fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, Si
             keep: 0,
             stays: 0,
         };
-        // SAFETY: out pointers are writable.
-        let ok = unsafe {
-            sift_rs_calendar_grain_step(
-                in_clock,
-                own.clock,
-                own.keep,
-                own.stays,
-                inner.clock,
-                inner.keep,
-                inner.stays,
-                &mut out.clock,
-                &mut out.keep,
-                &mut out.stays,
-            )
-        };
+        let ok = sift_rs_calendar_grain_step(
+            in_clock,
+            own.clock,
+            own.keep,
+            own.stays,
+            inner.clock,
+            inner.keep,
+            inner.stays,
+            &mut out.clock,
+            &mut out.keep,
+            &mut out.stays,
+        );
         return Ok(ok.then_some(out));
     }
     if k != 1 {

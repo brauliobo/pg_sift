@@ -26,7 +26,7 @@ struct PlanPreaggHdr {
     cov: [f64; SIFT_PREAGG_MAX_CUBES],
 }
 
-pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut c_void, out: *mut F2CacheEnv) {
+pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut c_void, out: &mut F2CacheEnv) {
     let mut c = leaf::RootCacheEnv::default();
     unsafe {
         crate::f2::storage::common::pg_rs_call(rel, |eb| leaf::f2r_cache_env(rel, &mut c, eb));
@@ -59,7 +59,7 @@ pub(super) unsafe fn sift_f2s3_cache_counted_note(hit: bool) -> bool {
 
 pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
     rel: *mut c_void,
-    meta: *mut CShmIndexMeta,
+    meta: &mut CShmIndexMeta,
     mr: *mut CSiftManifestRead,
     scopes: *mut *mut CSiftManifestScopeRef,
     nscopes: *mut c_int,
@@ -100,9 +100,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
                 },
             )?;
             ptr::copy_nonoverlapping((&raw const r).cast::<CSiftManifestRead>(), mr, 1);
-            if !meta.is_null() {
-                *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
-            }
+            *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
             if want_scopes {
                 *scopes = sc_ptr.cast();
                 if !nscopes.is_null() {
@@ -140,9 +138,9 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_sizeof() -> usize {
 
 pub(super) unsafe fn sift_f2s3_cache_scope_map_key(
     m: *const c_void,
-    loaded: *mut bool,
-    ord: *mut u16,
-    meta_gen: *mut u64,
+    loaded: &mut bool,
+    ord: &mut u16,
+    meta_gen: &mut u64,
 ) {
     let mut c = leaf::RootScopeMapKey::default();
     unsafe {

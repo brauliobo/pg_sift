@@ -102,14 +102,14 @@ pub unsafe fn sift_r3_pred_key_value_try(
 pub unsafe fn sift_r3_pred_numeric_fits_try(
     scale: c_int,
     val: usize,
-    out_fits: *mut bool,
+    out_fits: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res: bool = false;
     let st =
         unsafe { values::sift_cm_types_numeric_fits(val as u64, scale as i64, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_fits = c_res };
+        *out_fits = c_res;
     }
     st
 }
@@ -118,12 +118,12 @@ pub unsafe fn sift_r3_pred_numeric_key_try(
     scale: c_int,
     val: usize,
     round: c_int,
-    out_key: *mut i64,
+    out_key: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut key = 0i64;
     if round == 0 && unsafe { crate::host::sys::sift_col_numeric_key_exact(scale, val, &mut key) } {
-        unsafe { *out_key = key };
+        *out_key = key;
         return SiftStatus::Ok;
     }
     let mut c_res: i64 = 0;
@@ -137,7 +137,7 @@ pub unsafe fn sift_r3_pred_numeric_key_try(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { *out_key = c_res };
+        *out_key = c_res;
     }
     st
 }

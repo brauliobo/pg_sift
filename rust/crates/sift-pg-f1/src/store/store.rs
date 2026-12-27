@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
     ranges_out: *mut *mut CSiftSbRange,
     nranges_out: *mut i32,
     listed_out: *mut u64,
-    shared_out: *mut u64,
+    shared_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -390,8 +390,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
             // SAFETY: `listed_out` is writable.
             unsafe { *listed_out = listed };
         }
-        // SAFETY: `shared_out` is writable.
-        unsafe { *shared_out = shared };
+        *shared_out = shared;
         Ok(())
     })
 }

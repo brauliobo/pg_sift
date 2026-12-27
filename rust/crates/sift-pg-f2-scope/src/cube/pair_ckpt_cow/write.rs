@@ -472,12 +472,11 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     src: *const c_void,
     lo: u32,
     hi: u32,
-    n: *mut u32,
+    n: &mut u32,
     keys_out: *mut *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `n` is valid.
-    unsafe { *n = 0 };
+    *n = 0;
     if lo >= hi {
         // SAFETY: allocates 1-element sentinel array (matching C).
         unsafe { *keys_out = palloc(size_of::<i64>(), false).cast::<i64>() };

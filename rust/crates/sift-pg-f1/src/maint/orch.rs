@@ -244,10 +244,10 @@ pub(crate) unsafe fn sift_rs_maint_scope_chained(
     sel: *const SiftSegEntry,
     n: c_int,
     leaf: c_int,
-    bytes_out: *mut u64,
-    rows_out: *mut u64,
-    runs_out: *mut bool,
-    ok_out: *mut bool,
+    bytes_out: &mut u64,
+    rows_out: &mut u64,
+    runs_out: &mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     let nu = n.max(0) as usize;
     let mut lo = vec![0i64; nu.max(1)];
@@ -277,12 +277,10 @@ pub(crate) unsafe fn sift_rs_maint_scope_chained(
             crate::maint::merge::sift_rs_col_key_chain(lo.as_ptr(), hi.as_ptr(), n, &mut runs)
         };
     }
-    unsafe {
-        *bytes_out = bytes;
-        *rows_out = rows;
-        *runs_out = runs;
-        *ok_out = ch;
-    }
+    *bytes_out = bytes;
+    *rows_out = rows;
+    *runs_out = runs;
+    *ok_out = ch;
     Ok(())
 }
 

@@ -354,21 +354,17 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
     m: *const c_void,
     ord: u32,
     blob_sec: *mut *const c_void,
-    dir_off: *mut u64,
-    is_v3: *mut bool,
-    lo: *mut u32,
-    hi: *mut u32,
+    dir_off: &mut u64,
+    is_v3: &mut bool,
+    lo: &mut u32,
+    hi: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes outputs.
-    unsafe {
-        *lo = 0;
-        *hi = 0;
-    }
+    *lo = 0;
+    *hi = 0;
     // SAFETY: queries v3 info.
     let info = unsafe { query_v3_info(m) };
-    // SAFETY: `is_v3` is valid.
-    unsafe { *is_v3 = info.is_v3 };
+    *is_v3 = info.is_v3;
     if info.is_v3 {
         // SAFETY: `blob_sec` is valid.
         unsafe { *blob_sec = info.part_cubes };
@@ -379,8 +375,7 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
             Err(st) => return st,
         };
         if ok {
-            // SAFETY: `dir_off` is valid.
-            unsafe { *dir_off = rhdr.entries_off };
+            *dir_off = rhdr.entries_off;
             // SAFETY: finds key range.
             return unsafe { v3_route_key_range_inner(m, &rhdr, ord, &mut *lo, &mut *hi, err) };
         }
@@ -394,8 +389,7 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
             Err(st) => return st,
         };
         if ok {
-            // SAFETY: `dir_off` is valid.
-            unsafe { *dir_off = hdr.dir_off };
+            *dir_off = hdr.dir_off;
             // SAFETY: finds key range.
             return unsafe {
                 pcontrib_key_range_inner(info.part_contrib, &hdr, ord, &mut *lo, &mut *hi, err)
@@ -415,9 +409,9 @@ pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
     is_v3: bool,
     dir_off: u64,
     idx: u32,
-    part_id: *mut u64,
-    cube_off: *mut u64,
-    cube_len: *mut u32,
+    part_id: &mut u64,
+    cube_off: &mut u64,
+    cube_len: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: queries v3 info.
@@ -447,12 +441,9 @@ pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
         Ok(v) => v,
         Err(st) => return st,
     };
-    // SAFETY: output pointers are valid.
-    unsafe {
-        *part_id = pid;
-        *cube_off = coff;
-        *cube_len = clen;
-    }
+    *part_id = pid;
+    *cube_off = coff;
+    *cube_len = clen;
     SiftStatus::Ok
 }
 

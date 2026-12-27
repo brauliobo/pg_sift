@@ -52,7 +52,7 @@ unsafe fn merge_mostly_dead(
     index: *mut c_void,
     e: *const SiftSegEntry,
     dead_pct: c_int,
-    out: *mut bool,
+    out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: checks dirty flag, opens segment in small temporary context, computes dead ratio.
@@ -166,7 +166,7 @@ unsafe fn merge_pick_dead_inner(
     pol: *const SiftMergePolicy,
     q: *mut SiftMergeQueue,
     sel: *mut SiftSegEntry,
-    picked_out: *mut c_int,
+    picked_out: &mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: iterates merge queue checking dead threshold.
@@ -429,8 +429,8 @@ pub(crate) unsafe fn deadkeys_live_block_status(
     b: c_int,
     tm: *const [u64; SIFT_OFFMASK_WORDS],
     tmc: *mut [u64; SIFT_OFFMASK_WORDS],
-    live_pages: *mut u32,
-    changed_out: *mut bool,
+    live_pages: &mut u32,
+    changed_out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: copies `tm` to `tmc`, clears dead keys, and intersects with segment liveness.

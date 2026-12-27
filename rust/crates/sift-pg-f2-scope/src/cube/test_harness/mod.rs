@@ -41,8 +41,7 @@ unsafe fn sift_f2a_test_probed_pairmap(
             32 * 1024,
         );
         let rows = crate::f2::scope::store::cow_api::sift_scope_spool_new((&raw mut mem).cast(), 1);
-        for i in 0..n as usize {
-            let p = *pairs.add(i);
+        for &p in sift_pg_base::guard::opt_slice(pairs, n as usize) {
             crate::f2::scope::store::cow_api::sift_scope_spool_put(rows, p.member, p.key);
         }
         let keys = crate::f2::scope::store::cow_api::sift_scope_spool_sort(rows);

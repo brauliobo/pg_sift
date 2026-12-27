@@ -91,9 +91,8 @@ unsafe fn repair_node_from_days(
             // SAFETY: `rep` is initialized.
             let rep = unsafe { rep.assume_init_mut() };
             let mut seen = mm_zero();
-            for j in 0..(dr.n as usize) {
-                // SAFETY: `j < dr.n`.
-                let de = unsafe { &*dr.e.add(j) };
+            // SAFETY: `dr.e` covers the input range.
+            for de in unsafe { sift_pg_base::guard::opt_slice(dr.e, dr.n as usize) } {
                 if scope_month_of(sift_scope_day_start(de.day_id)) != me.month_id {
                     continue;
                 }
@@ -196,7 +195,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     dual_excl: bool,
     out: *mut SiftKeyNodeRecC,
     time_widened: *mut bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `old`, `nd`, `time_widened`, `ok_out` are valid.

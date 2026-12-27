@@ -110,8 +110,8 @@ pub(crate) unsafe fn sift_rs_f2b_mm_rank_finalize(
     leaf_cuts: *const [f64; 2],
     nleaves: u32,
     out_entries: *mut CSiftScopeMapMeasure,
-    out_n: *mut u16,
-    out_built_n: *mut u16,
+    out_n: &mut u16,
+    out_built_n: &mut u16,
 ) {
     // SAFETY: slices bounded by caller lengths.
     let (ms, cnts, pre, hcut, cuts) = unsafe {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
     keys: *mut [u8; SIFT_SCOPE_MAP_KEY_BYTES],
     lens: *mut u32,
     cnts: *mut u64,
-    n_io: *mut u32,
+    n_io: &mut u32,
     cells: *const CSiftStrCell,
     ne: u32,
 ) -> bool {
@@ -175,8 +175,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
             opt_slice(cells, ne as usize),
         )
     };
-    // SAFETY: `n_io` is valid.
-    let mut n = unsafe { *n_io } as usize;
+    let mut n = *n_io as usize;
     for cell in cell_sl {
         if cell.isnull {
             return false;
@@ -198,8 +197,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
             n += 1;
         }
     }
-    // SAFETY: `n_io` writable.
-    unsafe { *n_io = n as u32 };
+    *n_io = n as u32;
     true
 }
 
@@ -262,8 +260,8 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     orig_slen: u32,
     orig_ref_len: u32,
     at: u64,
-    hi_out: *mut u32,
-    is64_out: *mut bool,
+    hi_out: &mut u32,
+    is64_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -299,11 +297,8 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
         nd.month_dir_off = sh.month_dir_off;
         nd.day_off = sh.day_off;
         nd.excl_off = sh.excl_off;
-        // SAFETY: outputs writable.
-        unsafe {
-            *hi_out = hi;
-            *is64_out = is64;
-        }
+        *hi_out = hi;
+        *is64_out = is64;
         Ok(())
     })
 }

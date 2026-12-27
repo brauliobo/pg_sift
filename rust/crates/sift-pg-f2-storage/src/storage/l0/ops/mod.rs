@@ -424,13 +424,13 @@ pub(crate) unsafe fn sift_r3_l0_hot_is_dir_try(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_l0_hot_page_info(
     pg: *const c_char,
-    lsn_out: *mut u64,
-    lower_out: *mut u16,
-    ptype_out: *mut u16,
-    is_dir_out: *mut bool,
-    page_rows_out: *mut u32,
-    nrecs_out: *mut u16,
-    max_xid_out: *mut u64,
+    lsn_out: &mut u64,
+    lower_out: &mut u16,
+    ptype_out: &mut u16,
+    is_dir_out: &mut bool,
+    page_rows_out: &mut u32,
+    nrecs_out: &mut u16,
+    max_xid_out: &mut u64,
 ) {
     // SAFETY: `pg` is a valid 8 KiB page and all output pointers are non-null.
     unsafe {

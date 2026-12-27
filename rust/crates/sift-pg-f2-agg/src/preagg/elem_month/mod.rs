@@ -401,14 +401,7 @@ pub(crate) fn sift_agg_preagg_full_month_days(lo: i64, hi: i64) -> i64 {
 
 /// Returns whether cube `cd` has any month-grain dimension (`sift_agg_preagg_cube_has_month_dim`).
 ///
-/// # Safety
-/// `cd` must be valid.
-pub unsafe fn sift_agg_preagg_cube_has_month_dim(cd: *const CSiftPreaggCubeDesc) -> bool {
-    if cd.is_null() {
-        return false;
-    }
-    // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
+pub fn sift_agg_preagg_cube_has_month_dim(cdr: &CSiftPreaggCubeDesc) -> bool {
     for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
         if is_any_month_dim(cdr.dim_kind[d]) {
             return true;

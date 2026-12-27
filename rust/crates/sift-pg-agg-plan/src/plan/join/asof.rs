@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_asof_probe_begin(
     key_null: bool,
     ts: i64,
     ts_null: bool,
-    hit_out: *mut CSiftAsofHit,
+    hit_out: &mut CSiftAsofHit,
 ) -> c_int {
     // SAFETY: `s_ptr` and `hit_out` are valid.
     let (s, out) = unsafe { (&mut *s_ptr, &mut *hit_out) };
@@ -129,8 +129,8 @@ pub unsafe fn sift_rs_asof_probe_step(
     s_ptr: *mut CSiftAsofStream,
     key: i64,
     ts: i64,
-    hit_out: *mut CSiftAsofHit,
-    retain_tag_out: *mut u64,
+    hit_out: &mut CSiftAsofHit,
+    retain_tag_out: &mut u64,
 ) -> c_int {
     // SAFETY: `s_ptr`, `hit_out`, `retain_tag_out`, and batch arrays for `s.b.n` are valid.
     let (s, out, retain_out) = unsafe { (&mut *s_ptr, &mut *hit_out, &mut *retain_tag_out) };

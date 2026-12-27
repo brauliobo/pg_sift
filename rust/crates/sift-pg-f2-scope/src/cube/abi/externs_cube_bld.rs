@@ -9,8 +9,8 @@ use crate::host::sift_mem_end;
 #[inline]
 pub unsafe fn sift_f2a_sbld_evict_l1_info(
     b: *const RustScopeBuild,
-    shape: *mut SiftScopeShapeC,
-    time_leaf: *mut i16,
+    shape: &mut SiftScopeShapeC,
+    time_leaf: &mut i16,
 ) {
     unsafe {
         let br = &*b;
@@ -51,7 +51,7 @@ pub unsafe fn sift_f2a_sbld_bump_l1_flushes(b: *mut RustScopeBuild) {
 
 pub unsafe fn sift_f2a_sbld_append_node(
     b: *mut RustScopeBuild,
-    n: *const NodeRecC,
+    n: &NodeRecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -88,8 +88,8 @@ pub unsafe fn sift_f2a_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) ->
 #[inline]
 pub unsafe fn sift_f2a_sbld_time_info(
     b: *mut RustScopeBuild,
-    shape: *mut SiftScopeShapeC,
-    budget: *mut usize,
+    shape: &mut SiftScopeShapeC,
+    budget: &mut usize,
     pool_budget: *mut *mut c_void,
     order: *mut *mut c_void,
     cubes: *mut *mut c_void,
@@ -121,7 +121,7 @@ pub unsafe fn sift_f2a_scpool_write_init(wr: *mut SiftScopeWriteC, p: *mut c_voi
 #[inline]
 pub unsafe fn sift_f2a_sbld_key_rec_set_l2(
     rec: *mut SiftKeyRecC,
-    sec: *const SiftScopeSectionC,
+    sec: &SiftScopeSectionC,
     len: u32,
 ) {
     unsafe {
@@ -209,21 +209,21 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b_v: *mut c_void) {
 pub unsafe fn sift_f2a_sbld_preagg_info(
     b_v: *mut RustScopeBuild,
     src_v: *const SiftScopeGranSourceC,
-    has_part_preagg: *mut bool,
-    flags: *mut u32,
-    shape: *mut SiftScopeShapeC,
-    time_leaf: *mut i16,
-    has_list_meas: *mut bool,
-    store_l0: *mut bool,
-    row_filter: *mut bool,
-    key_shard_n: *mut u32,
-    key_shard_id: *mut u32,
-    nrings: *mut u32,
+    has_part_preagg: &mut bool,
+    flags: &mut u32,
+    shape: &mut SiftScopeShapeC,
+    time_leaf: &mut i16,
+    has_list_meas: &mut bool,
+    store_l0: &mut bool,
+    row_filter: &mut bool,
+    key_shard_n: &mut u32,
+    key_shard_id: &mut u32,
+    nrings: &mut u32,
     pm: *mut *const SiftScopePairMapC,
     acc_cx: *mut *mut HostMemCtx,
     gran_cx: *mut *mut HostMemCtx,
-    dset_filter_meas: *mut i32,
-    em_live: *mut bool,
+    dset_filter_meas: &mut i32,
+    em_live: &mut bool,
 ) {
     unsafe {
         let b = &*b_v;
@@ -249,9 +249,9 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
 #[inline]
 pub unsafe fn sift_f2a_sbld_preagg_mask_info(
     b_v: *const RustScopeBuild,
-    has_mask: *mut bool,
-    all_lo: *mut u32,
-    all_hi: *mut u32,
+    has_mask: &mut bool,
+    all_lo: &mut u32,
+    all_hi: &mut u32,
     off: *mut *const u32,
     gidx: *mut *const u32,
 ) {
@@ -297,7 +297,7 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
     base_gidx: u32,
     ngranules: u32,
     ctx: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
@@ -311,7 +311,7 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
     );
     let st = unsafe { f2a_op(12, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *ok_out = a.b[0] };
+        *ok_out = a.b[0];
     }
     st
 }
@@ -319,8 +319,8 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
 #[inline]
 pub unsafe fn sift_f2a_spec_join_info(
     spec: *const SiftScopeBuildSpecC,
-    shape: *mut SiftScopeShapeC,
-    flags: *mut u32,
+    shape: &mut SiftScopeShapeC,
+    flags: &mut u32,
 ) {
     unsafe {
         let sp = &*spec;
@@ -409,24 +409,24 @@ pub unsafe fn sift_f2a_pcw_pools_fields(
 
 pub unsafe fn sift_f2a_sbld_pcontrib_info(
     b_v: *mut RustScopeBuild,
-    track: *mut bool,
-    has_part_ids: *mut bool,
-    l1_full_shape: *mut bool,
-    cur_part_id: *mut u64,
-    cur_part_gen: *mut u64,
-    shape: *mut SiftScopeShapeC,
-    time_leaf: *mut i16,
-    flags: *mut u32,
+    track: &mut bool,
+    has_part_ids: &mut bool,
+    l1_full_shape: &mut bool,
+    cur_part_id: &mut u64,
+    cur_part_gen: &mut u64,
+    shape: &mut SiftScopeShapeC,
+    time_leaf: &mut i16,
+    flags: &mut u32,
     run_cx: *mut *mut HostMemCtx,
     acc_cx: *mut *mut HostMemCtx,
-    l1pool_limit: *mut u64,
+    l1pool_limit: &mut u64,
     pool_budget: *mut *mut SiftScopePoolBudgetC,
     pcw: *mut *mut SiftPartContribWriterC,
     pcw_sec: *mut *mut SiftScopeSectionC,
     pcw_hdr: *mut *mut SiftScopePartContribHdrC,
-    pcw_ready: *mut bool,
-    nruns: *mut u32,
-    nactive: *mut u32,
+    pcw_ready: &mut bool,
+    nruns: &mut u32,
+    nactive: &mut u32,
     keys: *mut *mut *mut KeyAccC,
 ) {
     unsafe {

@@ -174,8 +174,10 @@ pub unsafe extern "C" fn sift_un_month_column(
                 } else {
                     ptr::write_bytes((*v).valid, 0, SIFT_VEC_WORDS);
                     let nwords = ((n + 63) / 64).max(0) as usize;
-                    for w in 0..nwords {
-                        let mw = *mask.add(w);
+                    for (w, &mw) in sift_pg_base::guard::opt_slice(mask, nwords)
+                        .iter()
+                        .enumerate()
+                    {
                         let vw = if (*src).all_valid {
                             mw
                         } else {
@@ -293,8 +295,10 @@ pub unsafe extern "C" fn sift_un_setup(
                 false,
             )?
             .cast();
-            for i in 0..em.ncols as usize {
-                let col = &*layout.cols.add(i);
+            for (i, col) in sift_pg_base::guard::opt_slice(layout.cols, em.ncols as usize)
+                .iter()
+                .enumerate()
+            {
                 types[i] = col.r#type;
                 *em.nan_refused.add(i) = col.nan_refused;
                 *em.out_nan.add(i) =

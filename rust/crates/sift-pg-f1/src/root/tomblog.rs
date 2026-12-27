@@ -501,7 +501,7 @@ pub(crate) unsafe fn drop_keep_entry_impl(
     frozen: u32,
     aged: u32,
     tid_removed: bool,
-    changed: *mut u64,
+    changed: &mut u64,
 ) -> bool {
     let e = unsafe { &mut *t };
     if e.kind == u16::from(SIFT_TOMB_DVEC) || e.kind == u16::from(SIFT_TOMB_DVEC_BODY) {
@@ -511,12 +511,12 @@ pub(crate) unsafe fn drop_keep_entry_impl(
         let keep = !xid_precedes(e.xid, aged)
             && (!xid_is_normal(e.xid) || xid_state(e.xid) != SIFT_XID_ABORTED);
         if !keep {
-            unsafe { *changed += 1 };
+            *changed += 1;
         }
         return keep;
     }
     if tid_removed {
-        unsafe { *changed += 1 };
+        *changed += 1;
         return false;
     }
     if !xid_is_normal(e.xid) {
@@ -524,13 +524,13 @@ pub(crate) unsafe fn drop_keep_entry_impl(
     }
     match xid_state(e.xid) {
         SIFT_XID_ABORTED => {
-            unsafe { *changed += 1 };
+            *changed += 1;
             false
         }
         SIFT_XID_COMMITTED => {
             if e.kind != SIFT_TOMB_LOCK && xid_precedes(e.xid, frozen) {
                 e.xid = FROZEN_XID;
-                unsafe { *changed += 1 };
+                *changed += 1;
             }
             true
         }
@@ -542,8 +542,8 @@ pub(crate) unsafe fn fold_stamp_horizon_impl(
     stamps: *const SiftConnStampC,
     nj: c_int,
     lineage: u64,
-    min_xmin: *mut u32,
-    found: *mut bool,
+    min_xmin: &mut u32,
+    found: &mut bool,
 ) -> bool {
     let slice = unsafe { crate::guard::opt_slice(stamps, nj as usize) };
     for s in slice {
@@ -551,12 +551,10 @@ pub(crate) unsafe fn fold_stamp_horizon_impl(
             if !xid_is_normal(s.xmin) {
                 return false;
             }
-            let is_found = unsafe { *found };
-            if !is_found || xid_precedes(s.xmin, unsafe { *min_xmin }) {
-                unsafe {
-                    *min_xmin = s.xmin;
-                    *found = true;
-                }
+            let is_found = *found;
+            if !is_found || xid_precedes(s.xmin, *min_xmin) {
+                *min_xmin = s.xmin;
+                *found = true;
             }
         } else if s.lineage == 0 {
             return false;

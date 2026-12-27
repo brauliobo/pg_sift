@@ -285,7 +285,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     css: *mut c_void,
     sp: *const c_void,
     out: *mut *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: frees any prior lookup state cleanly.

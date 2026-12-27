@@ -379,7 +379,7 @@ pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
     store: *mut c_void,
     attno: c_int,
     n: c_int,
-    out_next: *mut c_int,
+    out_next: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let mut k: c_int = 0;
     let mut attname: *const c_char = ptr::null();
@@ -396,7 +396,6 @@ pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
         // SAFETY: checks distinctness of `defs`.
         unsafe { sift_rs_tbl_f2_paths_distinct(rel, defs.as_ptr(), k, attname) }?;
     }
-    // SAFETY: caller provides writable `out_next`.
-    unsafe { *out_next = n + k };
+    *out_next = n + k;
     Ok(())
 }

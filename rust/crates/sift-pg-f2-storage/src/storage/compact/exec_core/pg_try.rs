@@ -290,8 +290,10 @@ pub(crate) unsafe fn part_zones_time_bounds(
     let base = zones.cast::<u8>();
     // SAFETY: reads 24-byte `SiftZone` (`min: i64 @ 0, max: i64 @ 8, flags: u32 @ 20`).
     unsafe {
-        for s in 0..2usize {
-            let tc = *time_cols.add(s);
+        for (s, &tc) in sift_pg_base::guard::opt_slice(time_cols, 2usize)
+            .iter()
+            .enumerate()
+        {
             if tc <= 0 {
                 continue;
             }

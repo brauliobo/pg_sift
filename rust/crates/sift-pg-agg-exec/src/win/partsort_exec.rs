@@ -150,8 +150,10 @@ unsafe fn put_batch_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> S
     let nc = ps.spec.ncols as usize;
     // SAFETY: extracts cell pointers and sends to `sift_win_spill_put`.
     unsafe {
-        for c in 0..nc {
-            let v = &*ps.ib.col.add(c);
+        for (c, v) in sift_pg_base::guard::opt_slice(ps.ib.col, nc)
+            .iter()
+            .enumerate()
+        {
             state[c] = vec_state_at(v, r);
             cell[c] = v.data.cast::<u8>().add(r * ps.col[c].esz);
         }
@@ -287,8 +289,10 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftSta
     let nc = ps.spec.ncols as usize;
     // SAFETY: copies row `r` of input batch into column arrays at `idx`.
     unsafe {
-        for c in 0..nc {
-            let v = &*ps.ib.col.add(c);
+        for (c, v) in sift_pg_base::guard::opt_slice(ps.ib.col, nc)
+            .iter()
+            .enumerate()
+        {
             let (ct, esz, byval, typlen, data, valid) = {
                 let pc = &ps.col[c];
                 (pc.r#type, pc.esz, pc.typbyval, pc.typlen, pc.data, pc.valid)
@@ -354,8 +358,7 @@ unsafe fn sort_rows(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
                 if !err_st.get().is_ok() {
                     return Ordering::Equal;
                 }
-                for k in 0..n_ord {
-                    let key = &*ps_ref.spec.ord.add(k);
+                for key in sift_pg_base::guard::opt_slice(ps_ref.spec.ord, n_ord) {
                     match key_cmp(ps_ref, key, a as usize, b as usize, err) {
                         Ok(0) => {}
                         Ok(c) => {

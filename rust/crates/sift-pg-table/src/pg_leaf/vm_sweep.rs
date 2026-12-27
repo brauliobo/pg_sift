@@ -105,17 +105,15 @@ pub unsafe fn vm_cd_newest_try(
     Ok(())
 }
 
-pub unsafe fn maint_step_info(cap: u64, act: *mut bool, sp: *mut bool, bytes: *mut u64) {
-    unsafe {
-        *act = sift_maint_step_active();
-        *sp = sift_maint_step_spent(cap);
-        *bytes = sift_maint_step_bytes();
-    }
+pub fn maint_step_info(cap: u64, act: &mut bool, sp: &mut bool, bytes: &mut u64) {
+    *act = sift_maint_step_active();
+    *sp = sift_maint_step_spent(cap);
+    *bytes = sift_maint_step_bytes();
 }
 
 pub unsafe fn vm_fold_col_deltas_try(
     rel: *mut c_void,
-    out_err: *mut c_int,
+    out_err: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let (oldest_xid, _) = crate::pg_leaf::vm_call_u64_b(
         rel,
@@ -131,7 +129,7 @@ pub unsafe fn vm_fold_col_deltas_try(
     )?;
     let nx = unsafe { sift_f2d_read_next_fxid() };
     let horizon = unsafe { sift_r3_vac_cutoff_allowable(nx, oldest_xid as u32) };
-    unsafe { *out_err = 0 };
+    *out_err = 0;
     unsafe { crate::pg_leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
     let meta = crate::pg_leaf::read_col_meta(rel)?;
     let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
@@ -213,7 +211,7 @@ pub unsafe fn vm_fold_col_deltas_try(
             unsafe { &mut *ptr::from_mut(&mut tv).cast() },
         )?;
         if tv.has_col_delta {
-            unsafe { *out_err = if remote { 2 } else { 1 } };
+            *out_err = if remote { 2 } else { 1 };
             break;
         }
         host_try(|eb| unsafe { sift_r3_l0_pace_pay_try(eb) })?;
@@ -754,7 +752,7 @@ pub unsafe fn vm_io_try(
                     rs: ptr::null_mut(),
                     deferred: false,
                 };
-                unsafe { sift_tbl_vacuum_orphan_batch_init(&mut batch, io.a) };
+                sift_tbl_vacuum_orphan_batch_init(&mut batch, io.a);
                 let mut i = 0;
                 let res = (|| -> Result<(), SiftError> {
                     while i < io.i0 && !sift_maint_step_spent(cap) {

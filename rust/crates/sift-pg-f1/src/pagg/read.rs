@@ -740,14 +740,7 @@ pub unsafe fn sift_cpagg_census(
 
 /// Returns measure slot index for leaf `m` in `d`, or `-1` (`sift_cpagg_meas_slot`).
 ///
-/// # Safety
-/// `d` must be valid.
-pub unsafe fn sift_cpagg_meas_slot(d: *const SiftCHistDimC, m: c_int) -> c_int {
-    if d.is_null() {
-        return -1;
-    }
-    // SAFETY: caller guarantees valid `d`.
-    let dr = unsafe { &*d };
+pub fn sift_cpagg_meas_slot(dr: &SiftCHistDimC, m: c_int) -> c_int {
     for i in 0..(dr.nmeas as usize) {
         if i32::from(dr.meas[i]) == m {
             return i as c_int;

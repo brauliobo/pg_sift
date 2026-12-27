@@ -105,14 +105,14 @@ pub(crate) unsafe fn cdict_match_try(
 pub(crate) unsafe fn sb_append_try(
     cx: *mut HostMemCtx,
     buf: *mut *mut c_char,
-    len: *mut usize,
-    cap: *mut usize,
+    len: &mut usize,
+    cap: &mut usize,
     s: *const c_char,
     slen: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cur_len = unsafe { *len };
-    let cur_cap = unsafe { *cap };
+    let cur_len = *len;
+    let cur_cap = *cap;
     let sl = slen as usize;
     let need = cur_len + sl + 1;
     if need > cur_cap {

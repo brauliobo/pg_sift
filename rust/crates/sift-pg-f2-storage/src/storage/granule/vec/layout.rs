@@ -718,24 +718,22 @@ pub unsafe fn sift_r3_vec_cursor_key_present(
 /// `v`, `out_mask`, `st_out`, `err` must be valid per the C-ABI contract.
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_r3_granule_decode_key_present(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
     row_off: u16,
     nrows: u16,
     out_mask: *mut u64,
-    st_out: *mut c_int,
+    st_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: zeroed cursor initialized below.
         let mut cur: CGranVecCursor = unsafe { core::mem::zeroed() };
-        // SAFETY: `v` is valid and properly aligned per caller contract.
-        vec_cursor_open_key_present_impl(unsafe { &*v }, col, &mut cur)?;
+        vec_cursor_open_key_present_impl(&*v, col, &mut cur)?;
         let r = vec_cursor_key_present_impl(&mut cur, row_off, nrows, out_mask);
         vec_cursor_close_impl(&mut cur);
         let st = r?;
-        // SAFETY: `st_out` is valid and within bounds per caller contract.
-        unsafe { *st_out = st };
+        *st_out = st;
         Ok(())
     })
 }

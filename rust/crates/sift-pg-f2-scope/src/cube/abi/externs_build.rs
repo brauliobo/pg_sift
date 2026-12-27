@@ -48,7 +48,7 @@ pub unsafe fn sift_f2a_mpost_write_v2() -> bool {
 #[inline]
 pub unsafe fn sift_f2a_scpool_meta(
     p: *const SiftScopePoolC,
-    limit_out: *mut u64,
+    limit_out: &mut u64,
     shared_out: *mut *mut SiftScopePoolBudgetC,
 ) {
     unsafe {
@@ -216,7 +216,7 @@ pub unsafe fn sift_f2a_refresh_job_mpost_info(
     job_v: *const RustRefreshJob,
     parts: *mut *const SiftScopePartMapEntryC,
     part_ids: *mut *const u64,
-    nparts: *mut u32,
+    nparts: &mut u32,
 ) {
     unsafe {
         let j = &*job_v;
@@ -267,13 +267,13 @@ pub unsafe fn sift_f2a_pair_diff_cb(
 pub unsafe fn sift_f2a_pck2_probe_write(
     pm: *const SiftScopePairMapC,
     out: *mut c_void,
-    handled_out: *mut bool,
+    handled_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[7], &[unsafe { (*pm).probe }, out]);
     let st = unsafe { f2a_op(7, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *handled_out = a.b[0] };
+        *handled_out = a.b[0];
     }
     st
 }

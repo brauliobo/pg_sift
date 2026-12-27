@@ -510,8 +510,8 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
     key: i64,
     span: CSiftScopeSpan,
     out: *mut c_void,
-    result_out: *mut i32,
-    found_out: *mut bool,
+    result_out: &mut i32,
+    found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut pk = CGonePartsKey::default();
     // SAFETY: reads `SiftF2ScopeParts` key fields.
@@ -544,18 +544,15 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
         None
     });
     let Some(cb) = hit_cube else {
-        // SAFETY: `found_out` is writable.
-        unsafe { *found_out = false };
+        *found_out = false;
         return Ok(());
     };
     // SIFT_GONE_NONE = 0, SIFT_GONE_ROWS = 1
-    // SAFETY: `result_out` is writable.
-    unsafe { *result_out = if cb.is_null() { 0 } else { 1 } };
+    *result_out = if cb.is_null() { 0 } else { 1 };
     if !cb.is_null() {
         unsafe { crate::cube::cube::sift_scube_copy(out.cast(), cb.cast()) };
     }
-    // SAFETY: `found_out` is writable.
-    unsafe { *found_out = true };
+    *found_out = true;
     Ok(())
 }
 
@@ -665,20 +662,18 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
     vals_out: *mut *const i64,
     n_out: *mut u32,
     pin_out: *mut *mut c_void,
-    hit_out: *mut bool,
+    hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: checks cache limit.
     if unsafe { sift_cache_limit_bytes() } == 0 {
-        // SAFETY: `hit_out` is writable.
-        unsafe { *hit_out = false };
+        *hit_out = false;
         return Ok(());
     }
     let mut env = CProbeEnv::default();
     // SAFETY: pure relation/snapshot/xact field read.
     unsafe { sift_f2b_hook_probe_env(rel, ix, snap, &mut env) };
     if env.is_serializable {
-        // SAFETY: `hit_out` is writable.
-        unsafe { *hit_out = false };
+        *hit_out = false;
         return Ok(());
     }
     let pk = ProbeKey {
@@ -714,8 +709,7 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
         Some(ent.members.clone())
     });
     let Some(members) = copy_vec else {
-        // SAFETY: `hit_out` is writable.
-        unsafe { *hit_out = false };
+        *hit_out = false;
         return Ok(());
     };
     let buf = host_palloc(members.len().max(1) * size_of::<i64>(), false)?.cast::<i64>();

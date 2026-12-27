@@ -234,9 +234,11 @@ unsafe fn map_dicts(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftE
     // SAFETY: `w.schema` is valid.
     let ncols = unsafe { (*w.schema).ncols as usize };
     let mut eb = SiftErrBuf::zeroed();
-    for c in 0..ncols {
-        // SAFETY: `w.dict`, `w.inl`, `b.dict` cover `ncols`.
-        let seg_d = unsafe { *w.dict.add(c) };
+    // SAFETY: `w.dict` covers the input range.
+    for (c, &seg_d) in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: pointers and bounds validated by segment writer invariants.
         if seg_d.is_null() || unsafe { *w.inl.add(c) } {
             continue;

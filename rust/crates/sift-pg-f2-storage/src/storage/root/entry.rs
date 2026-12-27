@@ -85,10 +85,9 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
     out_gen: u64,
     out_dv_gen: u64,
     strip_horizon: u64,
-    stripped_out: *mut u64,
+    stripped_out: &mut u64,
 ) -> *mut CDv {
-    // SAFETY: `stripped_out` is writable.
-    unsafe { *stripped_out = 0 };
+    *stripped_out = 0;
     if n <= 0 || in_.is_null() {
         return ptr::null_mut();
     }
@@ -143,8 +142,7 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
         shift += inp.ngranules;
     }
     out_ref.ngranules = shift;
-    // SAFETY: `stripped_out` is writable.
-    unsafe { *stripped_out = stripped };
+    *stripped_out = stripped;
     if out_ref.ndirty > 0 {
         out
     } else {

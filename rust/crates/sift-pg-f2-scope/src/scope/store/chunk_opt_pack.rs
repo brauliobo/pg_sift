@@ -327,15 +327,12 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
     raw_len: u64,
     out: *mut c_void,
     old_ctree: *mut c_void,
-    new_blob_off: *mut u64,
-    bytes_out: *mut u64,
+    new_blob_off: &mut u64,
+    bytes_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let (base_off, _, has_mark_reused, _) = super::scope_write_meta(out);
-    // SAFETY: initializes output pointers.
-    unsafe {
-        *new_blob_off = base_off;
-        *bytes_out = 0;
-    }
+    *new_blob_off = base_off;
+    *bytes_out = 0;
     if raw_len == 0 {
         return Ok(());
     }
@@ -437,7 +434,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
     }
     finish_opt_entries(out, &ents, nblk)?;
     let final_len = super::scope_write_meta(out).0;
-    // SAFETY: writes `bytes_out`.
-    unsafe { *bytes_out = final_len - base_off };
+    *bytes_out = final_len - base_off;
     Ok(())
 }

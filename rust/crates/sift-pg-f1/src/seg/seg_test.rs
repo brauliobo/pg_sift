@@ -333,8 +333,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_point_span(
             );
             ptr::write_bytes(map.add((sec_len as usize) - 16), 2, 16);
             let ncols = (*s.schema).ncols as usize;
-            for c in 0..ncols {
-                let p = &*pl.add(c);
+            for p in sift_pg_base::guard::opt_slice(pl, ncols) {
                 if p.nslots > 0 {
                     let bytes = if p.packed {
                         (p.words as usize) * 4

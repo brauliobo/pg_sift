@@ -59,8 +59,8 @@ pub(crate) unsafe fn sift_f2b_hook_dv_entry_rows(
 pub(crate) unsafe fn sift_f2b_hook_dv_info(
     dv_ptr: *const CScopeDv,
     prefix_ptr: *const CScopeDvDeltaEntry,
-    ndirty: *mut i32,
-    nsel: *mut u32,
+    ndirty: &mut i32,
+    nsel: &mut u32,
     sel: *mut *const u64,
 ) {
     let dv = unsafe { &*dv_ptr };
@@ -224,24 +224,22 @@ pub(crate) unsafe fn sift_f2b_hook_slot_dirty_run(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_gone_state(
     p_ptr: *const CScopeParts,
-    ad: *mut bool,
-    gr: *mut bool,
-    gm: *mut bool,
-    hg: *mut bool,
-    nse: *mut bool,
-    gl: *mut CSiftScopeSpan,
-    gs: *mut CSiftScopeSpan,
+    ad: &mut bool,
+    gr: &mut bool,
+    gm: &mut bool,
+    hg: &mut bool,
+    nse: &mut bool,
+    gl: &mut CSiftScopeSpan,
+    gs: &mut CSiftScopeSpan,
 ) {
     let p = unsafe { &*p_ptr };
-    unsafe {
-        *ad = p.any_dirty;
-        *gr = p.gone_read;
-        *gm = p.gone_many;
-        *hg = !p.gone.is_null();
-        *nse = p.need_summary_excl;
-        *gl = p.gone_loaded;
-        *gs = p.gone_span;
-    }
+    *ad = p.any_dirty;
+    *gr = p.gone_read;
+    *gm = p.gone_many;
+    *hg = !p.gone.is_null();
+    *nse = p.need_summary_excl;
+    *gl = p.gone_loaded;
+    *gs = p.gone_span;
 }
 
 #[repr(C)]
@@ -261,8 +259,8 @@ static NONE_RMASK: ZeroReadMask = ZeroReadMask {
 
 pub(crate) unsafe fn sift_f2b_hook_gone_begin(
     p_ptr: *mut c_void,
-    nparts: *mut i32,
-    max_out: *mut u64,
+    nparts: &mut i32,
+    max_out: &mut u64,
     mask_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -300,7 +298,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     idx: i32,
     mask_ptr: *const SiftScopeReadMaskC,
     grans: *mut *mut u32,
-    ng_out: *mut u32,
+    ng_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -526,9 +524,9 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
 pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     p_ptr: *const CScopeParts,
     key: i64,
-    hm: *mut bool,
-    kf: *mut bool,
-    nm: *mut u32,
+    hm: &mut bool,
+    kf: &mut bool,
+    nm: &mut u32,
     ms: *mut *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -550,7 +548,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     if st != SiftStatus::Ok || r.is_null() {
         return st;
     }
-    unsafe { *kf = true };
+    *kf = true;
     let mut nmonths = 0u32;
     let st = unsafe { sift_rs_f2a_scope_monthmap_nmonths(p.meta.cast(), r, &mut nmonths, err) };
     if st != SiftStatus::Ok || nmonths == 0 {
@@ -587,9 +585,9 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
 
 pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
     p_ptr: *const CScopeParts,
-    nk: *mut u32,
+    nk: &mut u32,
     ks: *mut *mut i64,
-    ok: *mut bool,
+    ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

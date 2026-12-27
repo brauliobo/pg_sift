@@ -101,7 +101,7 @@ pub unsafe fn sift_rs_two_pair_elem_check(
     leaves1: *const c_int,
     n1: c_int,
     map_out: *mut c_int,
-    identity_out: *mut bool,
+    identity_out: &mut bool,
     m0: *const u64,
     m1: *const u64,
     nmasks: c_int,
@@ -120,10 +120,7 @@ pub unsafe fn sift_rs_two_pair_elem_check(
         )
     };
     let id = build_pair_elem_map(l0, l1, map);
-    if !identity_out.is_null() {
-        // SAFETY: `identity_out` is writable.
-        unsafe { *identity_out = id };
-    }
+    *identity_out = id;
     for i in 0..nmu {
         if !pair_elem_mask_equal(a[i], b[i], map) {
             return false;

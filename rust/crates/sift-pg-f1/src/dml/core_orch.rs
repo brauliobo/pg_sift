@@ -686,23 +686,20 @@ pub(super) fn tomb_claim_rs(
         let mut tm = 0;
         let mut succ = 0u64;
         let mut wx = 0u32;
-        // SAFETY: pure Rust claim decision.
-        let act = unsafe {
-            sift_rs_f1_tomb_claim_eval(
-                del.state,
-                del.xid,
-                del.cid,
-                del.succ,
-                del.lockxid,
-                cid,
-                wait,
-                pol,
-                locking,
-                &mut tm,
-                &mut succ,
-                &mut wx,
-            )
-        };
+        let act = sift_rs_f1_tomb_claim_eval(
+            del.state,
+            del.xid,
+            del.cid,
+            del.succ,
+            del.lockxid,
+            cid,
+            wait,
+            pol,
+            locking,
+            &mut tm,
+            &mut succ,
+            &mut wx,
+        );
         if act == 0 {
             return Ok(TM_OK);
         }

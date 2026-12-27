@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_rs_f2b_verify_absorbed_subset(
     na: u32,
     dg_rows: *const u16,
     ndg: u32,
-    bad_row_out: *mut u16,
+    bad_row_out: &mut u16,
 ) -> bool {
     // SAFETY: slices bounded by caller counts.
     let (ab, dg) = unsafe {
@@ -139,8 +139,7 @@ pub(crate) unsafe fn sift_rs_f2b_verify_absorbed_subset(
     match verify_absorbed_subset(ab, dg) {
         None => true,
         Some(bad) => {
-            // SAFETY: `bad_row_out` writable.
-            unsafe { *bad_row_out = bad };
+            *bad_row_out = bad;
             false
         }
     }
@@ -156,7 +155,7 @@ pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
     new_cells: *const CSiftScopeAbsorbedCell,
     nnew: u32,
     moved_out: *mut *mut u64,
-    nmoved_out: *mut u32,
+    nmoved_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -237,7 +236,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_unretained_extents(
     part_gen: u64,
     first_gen: u64,
     idx_out: *mut *mut u32,
-    nidx_out: *mut u32,
+    nidx_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -314,13 +313,13 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
     max_part_gen: u64,
     mr_dirty_out: *mut bool,
     batches_out: *mut *mut V3ReadBatchC,
-    nbatches_out: *mut u32,
-    total_runs_out: *mut u32,
-    dirty_parts_out: *mut u32,
-    skipped_parts_out: *mut u32,
-    dirty_nman_out: *mut u32,
-    skipped_rows_out: *mut u64,
-    skipped_nparts_out: *mut u64,
+    nbatches_out: &mut u32,
+    total_runs_out: &mut u32,
+    dirty_parts_out: &mut u32,
+    skipped_parts_out: &mut u32,
+    dirty_nman_out: &mut u32,
+    skipped_rows_out: &mut u64,
+    skipped_nparts_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -436,7 +435,7 @@ pub(crate) unsafe fn sift_rs_f2b_obj_from_meta_flat(
 pub(crate) unsafe fn sift_rs_f2b_pair_pages_layout(
     nmembers: u32,
     fan: u32,
-    top_out: *mut i32,
+    top_out: &mut i32,
     cnt_out: *mut u32,
     base_out: *mut u64,
 ) {
@@ -458,8 +457,8 @@ pub(crate) unsafe fn sift_rs_f2b_pair_share_stats(
     nmembers: u32,
     ords: *const u32,
     npairs: u64,
-    nsingle_out: *mut u32,
-    repeat_out: *mut bool,
+    nsingle_out: &mut u32,
+    repeat_out: &mut bool,
 ) {
     // SAFETY: slices bounded by caller counts.
     let (off, ord) = unsafe {
@@ -469,11 +468,8 @@ pub(crate) unsafe fn sift_rs_f2b_pair_share_stats(
         )
     };
     let (ns, rep) = pair_share_scan_stats(off, ord);
-    // SAFETY: outputs writable.
-    unsafe {
-        *nsingle_out = ns;
-        *repeat_out = rep;
-    }
+    *nsingle_out = ns;
+    *repeat_out = rep;
 }
 
 // ---------------------------------------------------------------------------
@@ -541,7 +537,7 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_retired(
     nmeta: u32,
     npartitions: i32,
     ret_out: *mut u64,
-    nret_out: *mut u32,
+    nret_out: &mut u32,
 ) -> bool {
     // SAFETY: slices bounded by caller counts.
     let (lg, mg) = unsafe {

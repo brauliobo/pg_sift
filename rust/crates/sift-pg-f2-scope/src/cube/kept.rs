@@ -222,11 +222,9 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
 /// `job` and `p` must be valid.
 pub unsafe fn sift_rs_f2a_refresh_kept_load(
     job: *const c_void,
-    p: *mut SiftCubeKeyPlanC,
+    pr: &mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &mut *p };
     if pr.kept_len == 0 {
         return SiftStatus::Ok;
     }

@@ -438,11 +438,9 @@ unsafe fn key_range_at(ks: &CF2KeySet, i: usize) -> &CF2KeyRange {
 pub unsafe fn sift_rs_f2_row_key_range(
     spec: *const c_void,
     cells: *const c_void,
-    range: *mut CF2KeyRange,
-    ok_out: *mut bool,
+    rr: &mut CF2KeyRange,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `range` is writable.
-    let rr = unsafe { &mut *range };
     let mut has_hi = false;
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();
@@ -465,8 +463,7 @@ pub unsafe fn sift_rs_f2_row_key_range(
         rr.has_lo = true;
         rr.has_hi = has_hi;
     }
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     Ok(())
 }
 
@@ -476,10 +473,9 @@ pub unsafe fn sift_f2_key_partitions(
     entries: *const c_void,
     n: c_int,
     range: *const CF2KeyRange,
-    end: *mut c_int,
+    end: &mut c_int,
 ) -> c_int {
-    // SAFETY: `end` is writable.
-    unsafe { *end = n };
+    *end = n;
     if range.is_null() || n == 0 {
         return 0;
     }
@@ -495,8 +491,7 @@ pub unsafe fn sift_f2_key_partitions(
                 SIFT_BOUND_BYTES,
             )
         };
-        // SAFETY: `end` is writable.
-        unsafe { *end = last + c_int::from(key_lo < &rr.hi[..]) };
+        *end = last + c_int::from(key_lo < &rr.hi[..]);
     }
     // SAFETY: binary searches manifest entries for `rr.lo`.
     unsafe { sift_f2d_mf_leaf_search(entries, n, rr.lo.as_ptr()) }

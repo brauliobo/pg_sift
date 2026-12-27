@@ -132,8 +132,7 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
         });
         sift_f2s_phase_visit(116);
         let pid = (*entry).part_id as u32;
-        for j in 0..np.max(0) as usize {
-            let pj = *parts.add(j);
+        for &pj in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
             for i in 0..c.n as usize {
                 if *c.gens.add(i) == pj.part_gen {
                     *c.descs.add(i) = pj;
@@ -437,10 +436,10 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
     ord: i32,
     m: *const c_void,
     snap: *mut c_void,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *n_out = u32::MAX };
+    *n_out = u32::MAX;
     let spec = unsafe { sift_pg_scope_spec_at(rel, ord) };
     let nj = unsafe { sift_pg_scope_njournals(spec.cast()) }.clamp(0, 3) as usize;
     let mut stamp = [[0u8; 24]; 3];
@@ -480,7 +479,7 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
         )
     };
     if st2 == SiftStatus::Ok && ca_i1 == 0 {
-        unsafe { *n_out = ch.n };
+        *n_out = ch.n;
     }
     st2
 }

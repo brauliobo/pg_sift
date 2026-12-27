@@ -109,10 +109,10 @@ pub(crate) unsafe fn scan_compile_query_rs(
 
 pub(crate) unsafe fn doc_deconstruct_array_rs(
     datum: u64,
-    elemtype_out: *mut u32,
+    elemtype_out: &mut u32,
     elems_out: *mut *mut u64,
     nulls_out: *mut *mut bool,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {

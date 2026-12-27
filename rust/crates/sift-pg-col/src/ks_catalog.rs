@@ -131,10 +131,10 @@ pub(super) fn ks_comment_cstr(col: *const c_char, tbl: *const c_char) -> std::ff
 
 pub unsafe fn sift_ks_drop_unused_for_heap_try(
     heapoid: u32,
-    cleaned_out: *mut bool,
+    cleaned_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *cleaned_out = false };
+    *cleaned_out = false;
     let mut oc_res: *mut c_void = ptr::null_mut();
     let st = unsafe {
         access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
@@ -173,7 +173,7 @@ pub unsafe fn sift_ks_drop_unused_for_heap_try(
     }
     unsafe { sift_cpg_table_close(heap, NO_LOCK) };
     if run_st == SiftStatus::Ok {
-        unsafe { *cleaned_out = true };
+        *cleaned_out = true;
     }
     run_st
 }

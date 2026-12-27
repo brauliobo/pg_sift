@@ -382,7 +382,7 @@ pub unsafe fn sift_r3_dv_conflict_out(
 pub unsafe fn sift_r3_dv_settle(
     dv: *const CDv,
     horizon: u64,
-    stripped: *mut u64,
+    stripped: &mut u64,
     out_dv: *mut *mut CDv,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -470,7 +470,7 @@ pub unsafe fn sift_r3_dv_write(
     dv: *const CDv,
     part_id: u32,
     desc: *mut CPartDesc,
-    out_ext: *mut CExtent,
+    out_ext: &mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {

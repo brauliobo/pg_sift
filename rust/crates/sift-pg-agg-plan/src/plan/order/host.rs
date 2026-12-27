@@ -25,7 +25,7 @@ use sift_pg_agg_abi::pg_host::{
 pub unsafe fn sift_apc_bsort_ctx_new(
     parent: *mut c_void,
     cx_out: *mut *mut c_void,
-    run_rows_out: *mut u32,
+    run_rows_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CTgvIo::default();
@@ -272,7 +272,7 @@ pub unsafe fn sift_apc_rank_apply_cmp(
     ssup: *mut c_void,
     da: usize,
     db: usize,
-    cmp_out: *mut c_int,
+    cmp_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CTgvIo::default();
@@ -282,8 +282,7 @@ pub unsafe fn sift_apc_rank_apply_cmp(
     // SAFETY: `ORD_RANK_APPLY_CMP` is wrapped in `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_order_op(ORD_RANK_APPLY_CMP, &mut io, err) };
     if st == SiftStatus::Ok {
-        // SAFETY: `cmp_out` is writable.
-        unsafe { *cmp_out = io.i[0] as c_int };
+        *cmp_out = io.i[0] as c_int;
     }
     st
 }
@@ -291,7 +290,7 @@ pub unsafe fn sift_apc_rank_apply_cmp(
 pub unsafe fn sift_apc_rank_detoast(
     cxt: *mut c_void,
     d: usize,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CTgvIo::default();
@@ -300,15 +299,14 @@ pub unsafe fn sift_apc_rank_detoast(
     // SAFETY: `ORD_RANK_DETOAST` is wrapped in `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_order_op(ORD_RANK_DETOAST, &mut io, err) };
     if st == SiftStatus::Ok {
-        // SAFETY: `out` is writable.
-        unsafe { *out = io.u[1] as usize };
+        *out = io.u[1] as usize;
     }
     st
 }
 
 pub unsafe fn sift_apc_rank_toast_raw_size(
     d: usize,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CTgvIo::default();
@@ -316,8 +314,7 @@ pub unsafe fn sift_apc_rank_toast_raw_size(
     // SAFETY: `ORD_RANK_TOAST_RAW_SIZE` is wrapped in `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_order_op(ORD_RANK_TOAST_RAW_SIZE, &mut io, err) };
     if st == SiftStatus::Ok {
-        // SAFETY: `out` is writable.
-        unsafe { *out = io.u[1] as usize };
+        *out = io.u[1] as usize;
     }
     st
 }
@@ -350,8 +347,8 @@ pub unsafe fn sift_apc_rank_slot_getattr(
     slot: *mut c_void,
     tup: *mut u8,
     att: i16,
-    val_out: *mut usize,
-    null_out: *mut bool,
+    val_out: &mut usize,
+    null_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CTgvIo::default();
@@ -361,11 +358,8 @@ pub unsafe fn sift_apc_rank_slot_getattr(
     // SAFETY: `ORD_RANK_SLOT_GETATTR` is wrapped in `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_order_op(ORD_RANK_SLOT_GETATTR, &mut io, err) };
     if st == SiftStatus::Ok {
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *val_out = io.u[0] as usize;
-            *null_out = io.b[0];
-        }
+        *val_out = io.u[0] as usize;
+        *null_out = io.b[0];
     }
     st
 }
@@ -379,10 +373,10 @@ pub unsafe fn sift_apc_rank_exec_child(
     nkeys: c_int,
     atts: *const i16,
     tup_out: *mut *mut u8,
-    tup_len_out: *mut u32,
+    tup_len_out: &mut u32,
     vals_out: *mut usize,
     nulls_out: *mut bool,
-    got_row_out: *mut bool,
+    got_row_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CTgvIo::default();

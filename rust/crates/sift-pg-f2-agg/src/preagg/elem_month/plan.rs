@@ -53,19 +53,13 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
     kind: u32,
     dlo: i64,
     dhi: i64,
-    lo_out: *mut i64,
-    hi_out: *mut i64,
+    lo_out: &mut i64,
+    hi_out: &mut i64,
 ) -> bool {
     let kind = kind as u8;
-    if lo_out.is_null() || hi_out.is_null() {
-        return false;
-    }
     if kind == SIFT_PDIM_INT64 {
-        // SAFETY: output pointers are valid.
-        unsafe {
-            *lo_out = dlo;
-            *hi_out = dhi;
-        }
+        *lo_out = dlo;
+        *hi_out = dhi;
         return true;
     }
     if trunc_is_date(kind) {
@@ -75,11 +69,8 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
             else {
                 return false;
             };
-            // SAFETY: output pointers are valid.
-            unsafe {
-                *lo_out = tlo;
-                *hi_out = thi;
-            }
+            *lo_out = tlo;
+            *hi_out = thi;
             return true;
         }
         if kind == SIFT_PDIM_DATE_MONTH
@@ -103,21 +94,15 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
             ) else {
                 return false;
             };
-            // SAFETY: output pointers are valid.
-            unsafe {
-                *lo_out = tlo;
-                *hi_out = thi;
-            }
+            *lo_out = tlo;
+            *hi_out = thi;
             return true;
         }
         return false;
     }
     if kind == SIFT_PDIM_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX {
-        // SAFETY: output pointers are valid.
-        unsafe {
-            *lo_out = i64::from(pag_date_month(dlo as i32));
-            *hi_out = i64::from(pag_date_month(dhi as i32));
-        }
+        *lo_out = i64::from(pag_date_month(dlo as i32));
+        *hi_out = i64::from(pag_date_month(dhi as i32));
         return true;
     }
     false

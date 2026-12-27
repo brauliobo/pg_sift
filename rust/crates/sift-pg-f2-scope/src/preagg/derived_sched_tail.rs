@@ -119,10 +119,8 @@ pub struct SiftScheduleRunPlanC {
 
 /// Plans schedule eligibility, `derived_state`, parallel worker count, and output sort mode.
 ///
-/// # Safety
-/// `out` is writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_derived_schedule_plan_run(
+pub(crate) fn sift_derived_schedule_plan_run(
     nparts: c_int,
     split: u64,
     planned: c_int,
@@ -131,7 +129,7 @@ pub(crate) unsafe fn sift_derived_schedule_plan_run(
     in_parallel: bool,
     unordered: bool,
     has_whole: bool,
-    out: *mut SiftScheduleRunPlanC,
+    out: &mut SiftScheduleRunPlanC,
 ) {
     let p = plan_schedule_run(
         nparts,
@@ -143,31 +141,26 @@ pub(crate) unsafe fn sift_derived_schedule_plan_run(
         unordered,
         has_whole,
     );
-    // SAFETY: `out` is writable.
-    unsafe {
-        *out = SiftScheduleRunPlanC {
-            workers: p.workers,
-            derived_state: p.derived_state,
-            scheduled: p.scheduled,
-            use_sort: p.use_sort,
-            pad: 0,
-        };
-    }
+    *out = SiftScheduleRunPlanC {
+        workers: p.workers,
+        derived_state: p.derived_state,
+        scheduled: p.scheduled,
+        use_sort: p.use_sort,
+        pad: 0,
+    };
 }
 
 /// Clamps telemetry counters and ORs defer reasons (`sift_derived_report_telemetry`).
 ///
-/// # Safety
-/// Output pointers are writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_derived_clamp_telemetry(
+pub(crate) fn sift_derived_clamp_telemetry(
     candidate_granules: u64,
     decoded_granules: u64,
     plan_defer: u16,
     extra_defer: u16,
-    cg_out: *mut u32,
-    dg_out: *mut u32,
-    defer_out: *mut u16,
+    cg_out: &mut u32,
+    dg_out: &mut u32,
+    defer_out: &mut u16,
 ) {
     let t = clamp_refresh_telemetry(
         candidate_granules,
@@ -175,12 +168,9 @@ pub(crate) unsafe fn sift_derived_clamp_telemetry(
         plan_defer,
         extra_defer,
     );
-    // SAFETY: outputs are writable.
-    unsafe {
-        *cg_out = t.candidate_granules;
-        *dg_out = t.decoded_granules;
-        *defer_out = t.defer_reasons;
-    }
+    *cg_out = t.candidate_granules;
+    *dg_out = t.decoded_granules;
+    *defer_out = t.defer_reasons;
 }
 
 // ---------------------------------------------------------------------------
@@ -263,11 +253,11 @@ pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
     cands: *const SiftIdleTailCandC,
     ncands: c_int,
     live_part_tail_blocks: u64,
-    cut_io: *mut u32,
+    cut_io: &mut u32,
     hw: u32,
     min_blocks: u32,
     kept_idx_out: *mut c_int,
-    nkept_out: *mut c_int,
+    nkept_out: &mut c_int,
 ) -> bool {
     let n = ncands.max(0) as usize;
     // SAFETY: `cands` covers `n`; `cut_io` is readable/writable.
@@ -335,7 +325,7 @@ pub(crate) unsafe fn sift_derived_classify_live_tail_page(
     ndir: c_int,
     rec_gens: *const u64,
     nrecs: c_int,
-    rec_idx_out: *mut c_int,
+    rec_idx_out: &mut c_int,
 ) -> u8 {
     // SAFETY: slices cover declared lengths.
     let (db, rg) = unsafe {
@@ -345,8 +335,7 @@ pub(crate) unsafe fn sift_derived_classify_live_tail_page(
         )
     };
     let (action, idx) = classify_live_tail_page(ptype, page_gen, skip_gen_from, hw, db, rg);
-    // SAFETY: `rec_idx_out` is writable.
-    unsafe { *rec_idx_out = idx as c_int };
+    *rec_idx_out = idx as c_int;
     action as u8
 }
 
@@ -386,7 +375,7 @@ pub(crate) unsafe fn sift_derived_precheck_tail_pinned(
     nrecs: c_int,
     cut: u32,
     check_idx_out: *mut c_int,
-    ncheck_out: *mut c_int,
+    ncheck_out: &mut c_int,
 ) -> bool {
     let nr = nrecs.max(0) as usize;
     // SAFETY: slices cover declared lengths.

@@ -154,7 +154,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_net_agg(
 /// `seg`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_net_uncovered(
     seg: *mut SiftColSegmentC,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is valid.
     let nsb = unsafe { (*seg).nsb };
@@ -168,8 +168,7 @@ pub(crate) unsafe fn sift_rs_cseg_net_uncovered(
             d += 1;
         }
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = d };
+    *out = d;
     Ok(())
 }
 
@@ -422,7 +421,7 @@ pub unsafe fn sift_rs_cseg_net_finish(
 /// `seg`, `at`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_net_pages(
     seg: *mut SiftColSegmentC,
-    at: *mut u64,
+    at: &mut u64,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

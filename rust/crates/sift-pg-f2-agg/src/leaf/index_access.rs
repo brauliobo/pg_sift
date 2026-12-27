@@ -213,7 +213,7 @@ pub unsafe fn sift_f2as_pg_tuplesort_get_tid(
     sort: *mut c_void,
     get: *mut c_void,
     fwd: bool,
-    t_out: *mut u64,
+    t_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut r = SiftF2AsPgReq::default().b(0, fwd).p(0, sort).p(1, get);
@@ -264,7 +264,7 @@ pub unsafe fn sift_f2as_pg_row_mask_empty(
     pgen: u64,
     g: u32,
     nrows: c_int,
-    has_mask_out: *mut bool,
+    has_mask_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
     let fn_p: *mut c_void = unsafe { rd_off(row_mask, 0) };
@@ -278,7 +278,7 @@ pub unsafe fn sift_f2as_pg_row_mask_empty(
         return false;
     }
     let mask = r.p[2].cast::<u64>();
-    unsafe { *has_mask_out = !mask.is_null() };
+    *has_mask_out = !mask.is_null();
     !mask.is_null() && unsafe { sift_scan_mask_empty(mask, nrows) }
 }
 pub unsafe fn sift_f2as_pg_part_dict_load(
@@ -534,8 +534,8 @@ pub unsafe fn sift_f2as_pg_compile_preds(
 pub unsafe fn sift_f2as_pg_scan_plan_get(
     rel: *mut c_void,
     s: *mut c_void,
-    plo_out: *mut c_int,
-    phi_out: *mut c_int,
+    plo_out: &mut c_int,
+    phi_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
     let mut r = SiftF2AsPgReq::default().p(0, rel).p(1, s);
@@ -564,10 +564,8 @@ pub unsafe fn sift_f2as_pg_scan_plan_get(
         .p(0, plan)
         .p(1, hi);
     let _ = unsafe { sift_f2as_scan_bound(&mut r2, err) };
-    unsafe {
-        *plo_out = plo;
-        *phi_out = r2.i32s[1];
-    }
+    *plo_out = plo;
+    *phi_out = r2.i32s[1];
     plan
 }
 pub unsafe fn sift_f2as_pg_scan_sort_drain_begin(s: *mut c_void, err: *mut SiftErrBuf) {
@@ -703,7 +701,7 @@ pub unsafe fn sift_r3_pg_live_elem_enum_add(
     grp: *mut CSiftPreaggGroupHdr,
     bytes: *const c_char,
     len: u32,
-    eslot_out: *mut c_int,
+    eslot_out: &mut c_int,
 ) -> bool {
     let ee = unsafe { pag_fact_enum(&*cd, grp).cast_mut().cast::<c_void>() };
     let slice = if len == 0 || bytes.is_null() {

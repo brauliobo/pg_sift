@@ -244,9 +244,7 @@ pub unsafe extern "C" fn sift_rs_pick_sim_finish(
     }
 }
 
-/// # Safety
-/// `out_spool_mb`, `out_spool_us`, `out_break_even_us` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_bld_price_files(
+pub fn sift_rs_bld_price_files(
     entries: u64,
     row_bytes: f64,
     heap_blocks: f64,
@@ -254,9 +252,9 @@ pub unsafe fn sift_rs_bld_price_files(
     random_reads: f64,
     degree: f64,
     seq_us: f64,
-    out_spool_mb: *mut f64,
-    out_spool_us: *mut f64,
-    out_break_even_us: *mut f64,
+    out_spool_mb: &mut f64,
+    out_spool_us: &mut f64,
+    out_break_even_us: &mut f64,
 ) {
     let spool_mb = (entries as f64) * row_bytes / 1_048_576.0;
     let spool_us =
@@ -268,12 +266,9 @@ pub unsafe fn sift_rs_bld_price_files(
     } else {
         1e6
     };
-    // SAFETY: out pointers are non-null.
-    unsafe {
-        *out_spool_mb = spool_mb;
-        *out_spool_us = spool_us;
-        *out_break_even_us = break_even;
-    }
+    *out_spool_mb = spool_mb;
+    *out_spool_us = spool_us;
+    *out_break_even_us = break_even;
 }
 
 /// # Safety

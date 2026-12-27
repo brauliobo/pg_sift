@@ -253,15 +253,13 @@ pub unsafe extern "C" fn sift_genkey_free(k: *mut c_void) {
     genkey_free_res(k);
 }
 
-pub unsafe fn buffile_tell(f: *mut HostBufFile, fn_out: *mut i32, off_out: *mut i64) {
+pub unsafe fn buffile_tell(f: *mut HostBufFile, fn_out: &mut i32, off_out: &mut i64) {
     let mut a = CoreAArgs::default();
     a.w[0] = 2;
     a.p[0] = f.cast();
     let _ = ca_op(9, &mut a);
-    unsafe {
-        *fn_out = a.s[0];
-        *off_out = a.i[0];
-    }
+    *fn_out = a.s[0];
+    *off_out = a.i[0];
 }
 
 pub unsafe fn buffile_read_maybe_eof(

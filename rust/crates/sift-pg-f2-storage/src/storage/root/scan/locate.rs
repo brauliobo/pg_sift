@@ -245,8 +245,11 @@ unsafe fn build_tid_index(
         partitions.push((e.part_id, e.manifest_gen));
         let pl = unsafe { &*v.partlists.add(i) };
         let nparts = usize::try_from(pl.nparts).unwrap_or(0);
-        for j in 0..nparts {
-            let d = unsafe { &*pl.parts.add(j) };
+        // SAFETY: `pl.parts` covers the input range.
+        for (j, d) in unsafe { sift_pg_base::guard::opt_slice(pl.parts, nparts) }
+            .iter()
+            .enumerate()
+        {
             raw.push(TidSlotC {
                 tid_min: d.tid_min,
                 tid_max: d.tid_max,

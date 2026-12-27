@@ -362,8 +362,10 @@ pub(crate) fn part_write_header_page_impl(
                 (ninline as usize) * core::mem::size_of::<CExtent>(),
             );
         }
-        for i in 0..nsec as usize {
-            let s = &*secs.add(i);
+        for (i, s) in sift_pg_base::guard::opt_slice(secs, nsec as usize)
+            .iter()
+            .enumerate()
+        {
             if !s.inline_in_header {
                 continue;
             }

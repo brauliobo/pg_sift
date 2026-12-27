@@ -353,8 +353,10 @@ unsafe fn oracle_ints(
             let pd = sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR as i32)
                 .cast::<SiftPartDictC>();
             sift_granule_strs(v, leaf, sc);
-            for r in 0..(n as usize) {
-                let cell = &*sc.add(r);
+            for (r, cell) in sift_pg_base::guard::opt_slice(sc, n as usize)
+                .iter()
+                .enumerate()
+            {
                 *(*isnull).add(r) = cell.isnull;
                 *(*out).add(r) = if cell.isnull {
                     0
@@ -508,8 +510,7 @@ unsafe fn oracle_groups(
                 }
             }
             let mut g_idx = None;
-            for i in 0..n {
-                let gi = &*grp.add(i);
+            for (i, gi) in sift_pg_base::guard::opt_slice(grp, n).iter().enumerate() {
                 if gi.mask == mask && gi.key == key {
                     g_idx = Some(i);
                     break;
@@ -654,7 +655,7 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
     rel: *mut c_void,
     pp: *const CPreaggPart,
     k: c_int,
-    gran: *const CPreaggGran,
+    gran: &CPreaggGran,
     v: *const CGranuleView,
     excluded: *const bool,
 ) -> c_int {
@@ -676,15 +677,14 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
         let grp = oracle_groups(cd, &oc, excluded, &mut ng);
         let mut bad: c_int = 0;
         let mut cells: usize = 0;
-        for c in 0..(*gran).ncells {
-            let gh = pag_group(cd, (*gran).cells, c);
+        for c in 0..gran.ncells {
+            let gh = pag_group(cd, gran.cells, c);
             if (*gh).row_count == 0 {
                 continue;
             }
             cells += 1;
             let mut found: *const OGrp = ptr::null();
-            for i in 0..ng {
-                let gi = &*grp.add(i);
+            for gi in sift_pg_base::guard::opt_slice(grp, ng) {
                 if gi.mask == (*gh).dim_null_mask && gi.key == (*gh).keys {
                     found = gi;
                     break;

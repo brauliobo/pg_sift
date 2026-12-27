@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
     version: u64,
     mut bloom: u64,
     gated: bool,
-    clear_out: *mut bool,
+    clear_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if gated {
@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { *clear_out = a_u4 == 0 };
+        *clear_out = a_u4 == 0;
     }
     st
 }

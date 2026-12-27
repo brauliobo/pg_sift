@@ -396,9 +396,7 @@ pub unsafe fn sc_analyze_next_block_try(
             break;
         }
         sc_complete(s)?;
-        if unsafe {
-            sift_rs_f2_analyze_blk_range(s.total as u64, bio.a, nb, &mut s.an_next, &mut s.an_end)
-        } {
+        if sift_rs_f2_analyze_blk_range(s.total as u64, bio.a, nb, &mut s.an_next, &mut s.an_end) {
             return Ok(true);
         }
     }

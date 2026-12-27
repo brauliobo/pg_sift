@@ -495,13 +495,10 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
 pub unsafe fn sift_rdep_builder_finish(
     b: *mut SiftRdepBuilder,
     max_slice: u32,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
-    if !len_out.is_null() {
-        // SAFETY: caller guarantees `len_out` is writable.
-        unsafe { *len_out = 0 };
-    }
-    if b.is_null() || len_out.is_null() {
+    *len_out = 0;
+    if b.is_null() {
         return ptr::null_mut();
     }
     // SAFETY: caller guarantees valid `b`.
@@ -620,7 +617,6 @@ pub unsafe fn sift_rdep_builder_finish(
     if !pbuf.is_empty() {
         out[post_data_off as usize..post_data_off as usize + pbuf.len()].copy_from_slice(&pbuf);
     }
-    // SAFETY: caller guarantees `len_out` is writable.
-    unsafe { *len_out = total };
+    *len_out = total;
     out_ptr
 }

@@ -223,7 +223,7 @@ pub unsafe fn esc_before_row_lock_impl(
     part_id: u64,
     mode: c_int,
     wait_policy: c_int,
-    covered_out: *mut bool,
+    covered_out: &mut bool,
     reread_out: *mut bool,
     tmfd: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {

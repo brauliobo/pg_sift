@@ -84,8 +84,7 @@ pub(crate) unsafe fn stage_group_parents_impl(
         let p = crate::f2::storage::common::mcxt_alloc(cx, spec.ncols.max(1) as usize, true)?;
         let is_grp = p.cast::<bool>();
         if !spec.parent.is_null() {
-            for j in 0..spec.ncols as usize {
-                let par = *spec.parent.add(j);
+            for &par in sift_pg_base::guard::opt_slice(spec.parent, spec.ncols as usize) {
                 if par >= 0 {
                     *is_grp.add(par as usize) = true;
                 }
@@ -419,8 +418,7 @@ unsafe fn decode_col_view(
             let xlens = cursor_arena_alloc(cur, nv * 4)?.cast::<u32>();
             let xp = cursor_arena_alloc(cur, nv * 8)?.cast::<*const c_char>();
             ptr::copy_nonoverlapping(xraw, xlens.cast::<u8>(), nv * 4);
-            for i in 0..nv {
-                let xl = *xlens.add(i);
+            for (i, &xl) in sift_pg_base::guard::opt_slice(xlens, nv).iter().enumerate() {
                 *xp.add(i) = if xl > 0 {
                     take_bytes(p, end, xl as usize)?.cast()
                 } else {

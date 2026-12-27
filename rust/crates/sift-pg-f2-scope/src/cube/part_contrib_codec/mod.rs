@@ -440,7 +440,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
     r: *const SiftScopeL2RootC,
     ord: u32,
     out: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: queries metadata flags and sections.
@@ -458,8 +458,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
         sift_f2a_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, all.as_mut_ptr(), &mut ok, err)
     });
     if !ok {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     // SAFETY: `all` initialized on `ok`.
@@ -553,8 +552,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
     let st =
         unsafe { sift_rs_f2a_pcontrib_encode_state(&mut all, &mut months, &mut excl, out, err) };
     if st.is_ok() {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = true };
+        *ok_out = true;
     }
     st
 }

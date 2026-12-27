@@ -152,9 +152,9 @@ pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_rewind;
 unsafe fn source_record(
     ledger: *const SiftDerivedLedger,
     pgen: u64,
-    pos: *mut c_int,
+    pos: &mut c_int,
     item: *mut SiftDerivedRecord,
-    last_gen: *mut u64,
+    last_gen: &mut u64,
     missing: *mut bool,
 ) -> *const SiftDerivedRecord {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_SOURCE_RECORD);
@@ -168,9 +168,7 @@ unsafe fn source_record(
             let sg = (*r).link.src_gen;
             if sg >= pgen {
                 if sg == pgen {
-                    if !last_gen.is_null() {
-                        *last_gen = pgen;
-                    }
+                    *last_gen = pgen;
                     return r;
                 }
                 return ptr::null();

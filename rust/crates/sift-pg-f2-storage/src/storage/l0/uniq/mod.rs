@@ -449,7 +449,7 @@ pub unsafe fn sift_r3_uniq_cache_delete_cx(cx: *mut c_void) {
 pub unsafe fn sift_r3_uniq_varlena_inline(
     datum: usize,
     out_ptr: *mut *const u8,
-    out_len: *mut c_int,
+    out_len: &mut c_int,
 ) -> bool {
     let p = datum as *const u8;
     // SAFETY: little-endian PostgreSQL varlena header layout (`varatt.h`).
@@ -570,12 +570,12 @@ pub unsafe fn sift_r3_uniq_walk_init(w: *mut c_void, rel: *mut c_void, label: *c
 pub unsafe fn sift_r3_uniq_walk_on_try(
     w: *mut c_void,
     blk: u32,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let wr = unsafe { &mut *w.cast::<crate::f2::storage::root::entry::CWalk>() };
     if blk == INVALID_BLOCK_NUMBER {
-        unsafe { *out = false };
+        *out = false;
         return SiftStatus::Ok;
     }
     wr.steps += 1;
@@ -585,7 +585,7 @@ pub unsafe fn sift_r3_uniq_walk_on_try(
             return st;
         }
     }
-    unsafe { *out = true };
+    *out = true;
     SiftStatus::Ok
 }
 #[inline]

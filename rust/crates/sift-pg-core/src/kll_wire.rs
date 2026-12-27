@@ -327,10 +327,10 @@ pub unsafe fn sift_kll_sec_find(
     col: u16,
     granule: u32,
     blob: *mut *const u8,
-    bloblen: *mut u32,
-    n: *mut u64,
+    bloblen: &mut u32,
+    n: &mut u64,
 ) -> bool {
-    if sec.is_null() || blob.is_null() || bloblen.is_null() || n.is_null() {
+    if sec.is_null() || blob.is_null() {
         return false;
     }
     // SAFETY: caller guarantees `sec` is valid for `len` readable bytes.

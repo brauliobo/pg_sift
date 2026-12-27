@@ -65,8 +65,8 @@ pub unsafe fn sift_r3_lock_ordinary_col_index(parse: *mut c_void) -> *mut c_void
 }
 
 pub unsafe fn sift_r3_lock_build_ops_info_try(
-    has_journal_ready: *mut bool,
-    tracks_addresses: *mut bool,
+    has_journal_ready: &mut bool,
+    tracks_addresses: &mut bool,
     ops_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -89,13 +89,13 @@ pub unsafe fn sift_r3_lock_stmt_idxname(stmt: *const c_void) -> *const c_char {
 
 pub unsafe fn sift_r3_lock_is_plain_heap_am_try(
     oid: u32,
-    out_is_heap: *mut bool,
+    out_is_heap: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res: u64 = 0;
     let st = unsafe { access::sift_cm_relation_am(oid as u64, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_is_heap = c_res == 2 }; // HEAP_TABLE_AM_OID = 2
+        *out_is_heap = c_res == 2; // HEAP_TABLE_AM_OID = 2
     }
     st
 }
@@ -109,7 +109,7 @@ pub unsafe fn sift_r3_lock_collect_auto_parents_try(
     child: u32,
     stmt: *mut c_void,
     out_keys: *mut *mut CParentKey,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i1: i64 = 0;
@@ -157,7 +157,7 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
     child: u32,
     text: *const c_char,
     out_keys: *mut *mut CParentKey,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut perr: *const c_char = ptr::null();

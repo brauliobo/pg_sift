@@ -41,7 +41,7 @@ pub unsafe fn sift_r3_bs_needs_unique_sort_try(
 pub unsafe fn sift_r3_bs_dsa_alloc_try(
     dsa: *mut c_void,
     bytes: usize,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -50,7 +50,7 @@ pub unsafe fn sift_r3_bs_dsa_alloc_try(
         .with_u64s([bytes as u64]);
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.u64s[0] };
+        *out = r.u64s[0];
     }
     st
 }
@@ -83,7 +83,7 @@ pub unsafe fn sift_r3_bs_dsa_get_address(dsa: *mut c_void, dp: u64) -> *mut c_vo
 pub unsafe fn sift_r3_bs_alloc_grow_try(
     cap: usize,
     need: usize,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -91,7 +91,7 @@ pub unsafe fn sift_r3_bs_alloc_grow_try(
         .with_u64s([cap as u64, need as u64]);
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.u64s[0] as usize };
+        *out = r.u64s[0] as usize;
     }
     st
 }
@@ -202,7 +202,7 @@ pub unsafe fn sift_r3_bs_fuse_attach_try(
 pub unsafe fn sift_r3_bs_fuse_finish_try(
     fuse: *mut c_void,
     mode: c_int,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -210,7 +210,7 @@ pub unsafe fn sift_r3_bs_fuse_finish_try(
         .with_ptrs([fuse]);
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.u32s[0] };
+        *out = r.u32s[0];
     }
     st
 }
@@ -270,7 +270,7 @@ pub unsafe fn sift_r3_bs_preagg_add_granule_try(
     cnt: c_int,
     dicts: *const *const c_void,
     enc_len: u64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _ = err;

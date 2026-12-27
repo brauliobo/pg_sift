@@ -179,7 +179,7 @@ pub unsafe fn sift_f1_put_f8_int(
     data: *mut i64,
     valid: *mut u64,
     unheld: *mut u64,
-    has_unheld: *mut bool,
+    has_unheld: &mut bool,
     raises: *mut u64,
     has_raises: *mut bool,
 ) {

@@ -90,8 +90,8 @@ pub(crate) unsafe fn sift_rs_preagg_validate_col_lineage_grans(
     ng: u32,
     nsources: u32,
     spec_att_bloom: u64,
-    out_ok: *mut bool,
-    out_src_idx: *mut u32,
+    out_ok: &mut bool,
+    out_src_idx: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let n = ng as usize;
     // SAFETY: slices cover `n` elements; outputs writable.
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_rs_preagg_compose_dict_remap(
     outer: *const u32,
     n_outer: u32,
     out: *mut u32,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: slices match caller-provided lengths; `out_ok` writable.
     let (in_sl, out_sl, dst, ok_p) = unsafe {
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_rs_preagg_plan_write_ranges(
     part_ngranules: u32,
     ranges: *const SiftPreaggRangeC,
     n: c_int,
-    out_plan: *mut SiftWriteRangesPlanC,
+    out_plan: &mut SiftWriteRangesPlanC,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `ranges` covers `n` elements; `out_plan` is writable.
     let (r_sl, op) = unsafe { (opt_slice(ranges, n.max(0) as usize), &mut *out_plan) };
@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_rs_preagg_filter_selected_rows(
     diff_buf: *const u16,
     ndiff: u16,
     out_rows: *mut u16,
-    out_n: *mut u16,
+    out_n: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     let nd = usize::from(ndiff);
     // SAFETY: slices match caller-provided counts.
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_rs_preagg_merge_dictionary(
     n: c_int,
     max_dict: u32,
     out: *mut *mut SiftDictEnc,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `out`, `out_ok`, and `sources[..n]` are valid per caller contract.
     let (src_ptrs, out_slot, ok_p) = unsafe {

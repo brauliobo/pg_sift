@@ -101,8 +101,11 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
         && read_bloom != 0
         && (folded_att_bloom & read_bloom) == 0;
     Phase::LineageMapHolds.visit();
-    for j in 0..usize::from(ev.hdr.nold) {
-        let op = unsafe { &*ev.old_parts.add(j) };
+    // SAFETY: `ev.old_parts` covers the input range.
+    for (j, op) in unsafe { sift_pg_base::guard::opt_slice(ev.old_parts, usize::from(ev.hdr.nold)) }
+        .iter()
+        .enumerate()
+    {
         if op.part_gen == gm.old_gen {
             let fd = if di || old_fold.is_null() {
                 0
@@ -134,8 +137,8 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_plan_init(
     old_ptr: *const SiftScopeMetaC,
     log_ptr: *const CSiftLineageLog,
     ab_buf: *mut c_void,
-    mg: *mut u64,
-    nev: *mut u32,
+    mg: &mut u64,
+    nev: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     const _: () = assert!(size_of::<SiftScopeAbsorbedC>() <= 128);
@@ -145,10 +148,8 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_plan_init(
     crate::try_status!(unsafe {
         sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed).cast(), ab_buf.cast(), err)
     });
-    unsafe {
-        *mg = old.hdr.max_part_gen;
-        *nev = log.nevents;
-    }
+    *mg = old.hdr.max_part_gen;
+    *nev = log.nevents;
     SiftStatus::Ok
 }
 
@@ -157,16 +158,14 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_aff_read_runs(
     aff_ptr: *mut CHandoffAffPart,
     a: u32,
     runs: *mut CScopeGenerationRunV3,
-    rcnt: *mut u32,
-    loff: *mut u32,
+    rcnt: &mut u32,
+    loff: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let old = unsafe { &*old_ptr };
     let aff = unsafe { &*aff_ptr.add(a as usize) };
-    unsafe {
-        *rcnt = aff.rcnt;
-        *loff = aff.local_off;
-    }
+    *rcnt = aff.rcnt;
+    *loff = aff.local_off;
     if aff.rcnt > 0 {
         let elem_sz = 24usize;
         return unsafe {
@@ -196,9 +195,9 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_ev_info(
     log_ptr: *const CSiftLineageLog,
     e: u32,
     evp: *mut *const c_void,
-    fl: *mut u32,
-    pid: *mut u64,
-    nm: *mut u32,
+    fl: &mut u32,
+    pid: &mut u64,
+    nm: &mut u32,
     gm: *mut *const CSiftLineageGranMap,
 ) {
     let log = unsafe { &*log_ptr };

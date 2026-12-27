@@ -747,8 +747,7 @@ pub unsafe fn batch_puller_free(p: *mut CSiftBatchPuller) {
     unsafe {
         let puller = &mut *p;
         if !puller.arm_pullers.is_null() {
-            for i in 0..puller.narms as usize {
-                let arm = *puller.arm_pullers.add(i);
+            for &arm in sift_pg_base::guard::opt_slice(puller.arm_pullers, puller.narms as usize) {
                 if !arm.is_null() {
                     batch_puller_free(arm);
                     host_free_ptr(arm.cast());
@@ -764,13 +763,13 @@ pub unsafe fn batch_puller_free(p: *mut CSiftBatchPuller) {
 ///
 /// # Safety
 /// `e` must be a valid `SiftBatchEmitter*`.
-pub unsafe fn batch_emitter_reset(e: *mut CSiftBatchEmitter) {
+pub unsafe fn batch_emitter_reset(e: &mut CSiftBatchEmitter) {
     // SAFETY: `e` is valid.
     unsafe {
-        (*e).pos = 0;
-        (*e).have_batch = false;
-        if (*e).initialized {
-            sift_pipe_batch_reset(&mut (*e).batch);
+        e.pos = 0;
+        e.have_batch = false;
+        if e.initialized {
+            sift_pipe_batch_reset(&mut e.batch);
         }
     }
 }

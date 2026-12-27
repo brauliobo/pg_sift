@@ -114,14 +114,13 @@ pub unsafe fn sift_rs_scan_keep_cached(
     preds: *const SiftColPredC,
     npreds: c_int,
     zones: *const SiftColPruneC,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller provides valid pointers.
         let r = unsafe { scan_keep_cached_impl(src, preds, npreds, zones)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
+        *out = r;
         Ok(())
     })
 }
@@ -417,7 +416,7 @@ pub unsafe fn sift_rs_col_zone_rows(
     col: c_int,
     desc: bool,
     want: u64,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `src` points to a valid `SiftColSource`.
     let (cols, nseg, seg_arr, nmem, mem_arr) = unsafe {
@@ -445,9 +444,8 @@ pub unsafe fn sift_rs_col_zone_rows(
         };
         for u in 0..nsb {
             let mut kept = true;
-            for ti in 0..nt {
-                // SAFETY: `tests[ti]` is valid.
-                let tt = unsafe { &*tests.add(ti) };
+            // SAFETY: `tests` covers the input range.
+            for tt in unsafe { sift_pg_base::guard::opt_slice(tests, nt) } {
                 // SAFETY: `cols.add` is valid and within bounds per caller contract.
                 if unsafe { (*cols.add(tt.col as usize)).store } != SIFT_COLS_INT {
                     continue;
@@ -505,7 +503,6 @@ pub unsafe fn sift_rs_col_zone_rows(
         // SAFETY: `mem_arr[i].b` is valid.
         rows += u64::from(unsafe { (*(*mem_arr.add(i)).b).nrows });
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = rows };
+    *out = rows;
     Ok(())
 }

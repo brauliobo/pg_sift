@@ -25,8 +25,8 @@ fn append_section(
 pub unsafe fn sift_r3_part_stream_finish(
     w_raw: *mut c_void,
     ended_out: *mut *const CPendDelRec,
-    nended_out: *mut c_int,
-    desc_out: *mut CPartDesc,
+    nended_out: &mut c_int,
+    desc_out: &mut CPartDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -62,9 +62,7 @@ pub unsafe fn sift_r3_part_stream_finish(
             if !ended_out.is_null() {
                 *ended_out = *w.ended();
             }
-            if !nended_out.is_null() {
-                *nended_out = *w.nended();
-            }
+            *nended_out = *w.nended();
 
             let mut schema = CStringInfoData {
                 data: ptr::null_mut(),

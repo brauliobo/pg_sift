@@ -261,26 +261,23 @@ pub(crate) unsafe fn sift_r3_kc_set_option(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_kc_opt_flags(
     index: *mut c_void,
-    key_order_auto: *mut bool,
-    key_cut_auto: *mut bool,
-    dict_lookup_auto: *mut bool,
-    row_key_on: *mut bool,
-    arrlen_mode: *mut c_int,
-    has_scope: *mut bool,
+    key_order_auto: &mut bool,
+    key_cut_auto: &mut bool,
+    dict_lookup_auto: &mut bool,
+    row_key_on: &mut bool,
+    arrlen_mode: &mut c_int,
+    has_scope: &mut bool,
 ) {
     let (sc, c) = {
         let value = unsafe { pg::index_options(index) };
         (value.0, value)
     };
-    // SAFETY: valid out pointers.
-    unsafe {
-        *key_order_auto = c.1;
-        *key_cut_auto = c.2;
-        *dict_lookup_auto = c.3;
-        *row_key_on = c.4;
-        *arrlen_mode = c.5 as c_int;
-        *has_scope = sc != 0;
-    }
+    *key_order_auto = c.1;
+    *key_cut_auto = c.2;
+    *dict_lookup_auto = c.3;
+    *row_key_on = c.4;
+    *arrlen_mode = c.5 as c_int;
+    *has_scope = sc != 0;
 }
 
 #[inline]
@@ -445,7 +442,7 @@ pub(crate) unsafe fn sift_r3_kc_group_btree(
     heap: *mut c_void,
     index: *mut c_void,
     hatt: i16,
-    oid_out: *mut u32,
+    oid_out: &mut u32,
     name_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -520,17 +517,14 @@ unsafe fn int_range_bits(
 pub(crate) unsafe fn sift_r3_kc_int_range_bits(
     heap: *mut c_void,
     hatt: i16,
-    attlen_out: *mut i16,
-    bits_out: *mut f64,
+    attlen_out: &mut i16,
+    bits_out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { int_range_bits(heap, hatt, err) } {
         Ok((len, bits)) => {
-            // SAFETY: valid out pointers.
-            unsafe {
-                *attlen_out = len;
-                *bits_out = bits;
-            }
+            *attlen_out = len;
+            *bits_out = bits;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -540,7 +534,7 @@ pub(crate) unsafe fn sift_r3_kc_int_range_bits(
 pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
     heap: *mut c_void,
     index: *mut c_void,
-    out: *mut f64,
+    out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let info = match pg::checked(unsafe { pg::raw::keycols_info(index, err) }) {
@@ -593,8 +587,7 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
             bytes += est_col_bytes_calc(hr, attbyval, d, width).max(1.0);
         }
     }
-    // SAFETY: valid out pointer.
-    unsafe { *out = bytes };
+    *out = bytes;
     SiftStatus::Ok
 }
 

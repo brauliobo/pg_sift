@@ -473,13 +473,8 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             .into_owned();
                         let mut encs = [0u16; 4];
                         let mut cnts = [0u64; 4];
-                        let shown = sift_f2rs_top_k_encodings(
-                            ct.enc.as_ptr(),
-                            ENC_SLOTS as c_int,
-                            4,
-                            encs.as_mut_ptr(),
-                            cnts.as_mut_ptr(),
-                        ) as usize;
+                        let shown =
+                            sift_f2rs_top_k_encodings(&ct.enc, &mut encs, &mut cnts) as usize;
                         let mut etext = String::new();
                         for i in 0..shown {
                             if i > 0 {

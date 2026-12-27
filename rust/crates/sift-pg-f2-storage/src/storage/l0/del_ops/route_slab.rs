@@ -796,19 +796,17 @@ pub unsafe fn sift_r3_del_slab_flush(
     recs: *const CPendDelRec,
     n: c_int,
     done: *mut bool,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         if n == 0 {
-            // SAFETY: `out` is writable.
-            unsafe { *out = -1 };
+            *out = -1;
             return Ok(());
         }
         // SAFETY: delegates slab flush orchestration to Rust `del_slab_flush_impl`.
         let r = unsafe { del_slab_flush_impl(rel, part_id, key_lo, spec, tail, recs, n, done)? };
-        // SAFETY: `out` is writable.
-        unsafe { *out = r };
+        *out = r;
         Ok(())
     })
 }

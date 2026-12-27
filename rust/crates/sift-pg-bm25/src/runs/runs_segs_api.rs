@@ -109,7 +109,7 @@ unsafe fn open_seg_readers(
     budget: usize,
     terms: bool,
     lo: *const CSiftTermCut,
-    positions: *mut bool,
+    positions: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> *mut CRunReader {
     // SAFETY: opens `CRunReader` array over segment cursors.
@@ -142,8 +142,10 @@ unsafe fn open_seg_readers(
             readers = sift_seg_readers(docs_b, plan.depth);
         }
         *positions = true;
-        for i in 0..(nsegs as usize) {
-            let seg = *segs.add(i);
+        for (i, &seg) in sift_pg_base::guard::opt_slice(segs, nsegs as usize)
+            .iter()
+            .enumerate()
+        {
             let r = &mut *rd.add(i);
             r.idx = i as c_int;
             r.klo = (*seg)
@@ -244,8 +246,7 @@ pub unsafe fn sift_segs_cuts(
             let mut all: *mut CRunSample = ptr::null_mut();
             let mut nall: c_int = 0;
             let mut cap: c_int = 0;
-            for i in 0..(nsegs as usize) {
-                let seg = *segs.add(i);
+            for &seg in sift_pg_base::guard::opt_slice(segs, nsegs as usize) {
                 let post = (*(*seg).hdr).sections[SIFT_SEC_POSTINGS];
                 let first = nall;
                 let mut ss = SegSamples {

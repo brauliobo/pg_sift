@@ -53,7 +53,7 @@ pub unsafe fn sift_f2_pg_blk_read_try(
 pub(crate) unsafe fn sift_f2_pg_blk_new_try(
     rel: *mut c_void,
     blk: u32,
-    out_buf: *mut i32,
+    out_buf: &mut i32,
     out_page: *mut *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_f2_pg_xlog_abort(x: *mut CSiftXlog) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_xlog_release_except(x: *mut CSiftXlog, keep_buf: i32) {
+pub(crate) unsafe fn sift_f2_pg_xlog_release_except(x: &mut CSiftXlog, keep_buf: i32) {
     unsafe {
         let xr = &mut *x;
         for i in 0..xr.n.max(0) as usize {
@@ -216,12 +216,12 @@ pub(crate) unsafe fn sift_f2_pg_newlog_write_try(
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_rel_nblocks_try(
     rel: *mut c_void,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default().with_ptrs([rel]);
     unsafe { cf2_op_res(24, &mut a) }?;
 
-    unsafe { *out = a.n[0] };
+    *out = a.n[0];
 
     Ok(())
 }
@@ -326,9 +326,9 @@ pub(crate) unsafe fn sift_f2_pg_phase_visit(which: c_int) {
 
 pub(crate) unsafe fn sift_f2_pg_horizon_try(
     rel: *mut c_void,
-    out_h: *mut u64,
-    out_vac: *mut bool,
-    out_stby_lag: *mut u64,
+    out_h: &mut u64,
+    out_vac: &mut bool,
+    out_stby_lag: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -364,11 +364,11 @@ pub(crate) unsafe fn sift_f2_pg_horizon_try(
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_standby_safe_horizon_try(
     rel: *mut c_void,
-    out_h: *mut u64,
+    out_h: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default().with_ptrs([rel]).with_b([true]);
     let st = unsafe { cf2_op_res(27, &mut a) };
-    unsafe { *out_h = if st.is_ok() { a.u[0] } else { 0 } };
+    *out_h = if st.is_ok() { a.u[0] } else { 0 };
     st
 }
 #[inline]
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_f2_pg_bridge_fence_try(
     start: u32,
     nblocks: u32,
     fxid: u64,
-    out_v: *mut u64,
+    out_v: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
         .with_ptrs([rel])
@@ -435,7 +435,7 @@ pub(crate) unsafe fn sift_f2_pg_bridge_fence_try(
         .with_u([fxid]);
     unsafe { cf2_op_res(31, &mut a) }?;
 
-    unsafe { *out_v = a.u[1] };
+    *out_v = a.u[1];
 
     Ok(())
 }
@@ -483,8 +483,8 @@ pub(crate) unsafe fn sift_f2_pg_xact_touch() {
 
 pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(
     rel: *mut c_void,
-    out_had_rel: *mut bool,
-    out_got: *mut bool,
+    out_had_rel: &mut bool,
+    out_got: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -583,9 +583,9 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
     out_meta_bytes: *mut u8,
     meta_cap: usize,
     out_root: *mut u8,
-    out_slabs: *mut CSiftFsmSlabDir,
+    out_slabs: &mut CSiftFsmSlabDir,
     out_why: *mut *const c_char,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -792,8 +792,10 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             );
             ext.base.naggs = outer.naggs;
             let mut base_copy = ext.base;
-            for j in 0..outer.naggs as usize {
-                let oa = &*outer.agg.add(j);
+            for (j, oa) in sift_pg_base::guard::opt_slice(outer.agg, outer.naggs as usize)
+                .iter()
+                .enumerate()
+            {
                 let expr = if oa.kind != SAGG_COUNT_STAR && oa.kind != SAGG_GROUPING {
                     if oa.arg.attno < 1 || oa.arg.attno > olen {
                         return Ok(false);

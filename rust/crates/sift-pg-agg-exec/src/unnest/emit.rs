@@ -318,7 +318,7 @@ pub unsafe fn sift_rs_un_emit_chunk(
     ctx: *mut c_void,
     flush_fn: FlushPairsFn,
     late_fn: LatePairFn,
-    count_out: *mut u32,
+    count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let nel_u = nel as usize;
@@ -369,10 +369,7 @@ pub unsafe fn sift_rs_un_emit_chunk(
     if !err_st.is_ok() {
         return err_st;
     }
-    if !count_out.is_null() {
-        // SAFETY: `count_out` is writable.
-        unsafe { *count_out = cnt };
-    }
+    *count_out = cnt;
     SiftStatus::Ok
 }
 
@@ -632,7 +629,7 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
     flush_fn: PairFlushFn,
     copy_fn: PairDatumCopyFn,
     late_fn: PairLateFn,
-    count_out: *mut u32,
+    count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let nel_u = nel as usize;
@@ -658,9 +655,6 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
             });
         }
     }
-    if !count_out.is_null() {
-        // SAFETY: `count_out` is writable.
-        unsafe { *count_out = unnest_count_keep_bits(keep_s, nel_u) };
-    }
+    *count_out = unnest_count_keep_bits(keep_s, nel_u);
     SiftStatus::Ok
 }

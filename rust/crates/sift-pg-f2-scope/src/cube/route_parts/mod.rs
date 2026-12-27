@@ -310,8 +310,7 @@ impl RoutePartCur {
         self.fallback_gen = fallback_gen;
         self.has_parts = (self.v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0;
         if self.has_parts {
-            // SAFETY: computes base length.
-            let tail_off = unsafe { sift_ent_route_base_len(&self.v.h) };
+            let tail_off = sift_ent_route_base_len(&self.v.h);
             let mut ph = SiftEntRoutePartsHdrC::default();
             let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
             // SAFETY: reads parts header.

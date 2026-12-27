@@ -350,15 +350,8 @@ pub fn conflicting_xid(loc: &RelFileLocator, part_id: u64, want: CSiftEscModes) 
 
 /// Finds a conflicting holder XID for `(loc, part_id, mode)`.
 ///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator *`.
-pub unsafe fn sift_esc_find_conflicting_xid(
-    loc: *const RelFileLocator,
-    part_id: u64,
-    mode: c_int,
-) -> u32 {
-    // SAFETY: `loc` is valid.
-    conflicting_xid(unsafe { &*loc }, part_id, intent_modes(mode))
+pub fn sift_esc_find_conflicting_xid(loc: &RelFileLocator, part_id: u64, mode: c_int) -> u32 {
+    conflicting_xid(&*loc, part_id, intent_modes(mode))
 }
 
 /// Drops directory entries for relation `loc`.
@@ -469,11 +462,8 @@ pub fn dir_arg_of(l: &LocalLock) -> DirArg {
 
 /// Reports whether `loc` has escalated in the current transaction.
 ///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator *`.
-pub unsafe fn sift_esc_rel_is_escalated(loc: *const RelFileLocator) -> bool {
-    // SAFETY: `loc` is valid.
-    let locator = unsafe { *loc };
+pub fn sift_esc_rel_is_escalated(loc: &RelFileLocator) -> bool {
+    let locator = *loc;
     ESC.with(|cell| {
         let st = cell.borrow();
         st.lock_idx
@@ -484,16 +474,8 @@ pub unsafe fn sift_esc_rel_is_escalated(loc: *const RelFileLocator) -> bool {
 
 /// Notes acquisition of a tier-1 row lock on `(loc, part_id)`.
 ///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator *`.
-pub unsafe fn sift_esc_note_tier1_acquire(
-    loc: *const RelFileLocator,
-    part_id: u64,
-    mode: c_int,
-    new_row: bool,
-) {
-    // SAFETY: `loc` is valid.
-    let locator = unsafe { *loc };
+pub fn sift_esc_note_tier1_acquire(loc: &RelFileLocator, part_id: u64, mode: c_int, new_row: bool) {
+    let locator = *loc;
     ESC.with(|cell| {
         let mut st = cell.borrow_mut();
         let Some(&pi) = st.lock_idx.get(&(locator, part_id)) else {
@@ -574,28 +556,22 @@ pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut c_void) -> bool {
 
 /// Returns lock-manager IDs for `loc` during PREPARE.
 ///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_esc_prepared_ids(
-    loc: *const RelFileLocator,
-    dbid: *mut u32,
-    relid: *mut u32,
-    first: *mut bool,
+pub fn sift_esc_prepared_ids(
+    loc: &RelFileLocator,
+    dbid: &mut u32,
+    relid: &mut u32,
+    first: &mut bool,
 ) -> bool {
-    // SAFETY: `loc` is valid.
-    let locator = unsafe { *loc };
+    let locator = *loc;
     ESC.with(|cell| {
         let mut st = cell.borrow_mut();
         let Some(&ri) = st.lock_idx.get(&(locator, SIFT_ESC_PART_ALL)) else {
             return false;
         };
         let l = &mut st.locks[ri];
-        // SAFETY: caller provides writable output pointers.
-        unsafe {
-            *dbid = l.dbid;
-            *relid = l.relid;
-            *first = !l.prepared_marked;
-        }
+        *dbid = l.dbid;
+        *relid = l.relid;
+        *first = !l.prepared_marked;
         l.prepared_marked = true;
         true
     })

@@ -415,7 +415,7 @@ pub(crate) unsafe fn f2s_pg_datum_op(
     i1: i32,
     k0: i64,
     s: *const c_char,
-    out: *mut Datum,
+    out: &mut Datum,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default();
@@ -429,7 +429,7 @@ pub(crate) unsafe fn f2s_pg_datum_op(
         a.s[0] = i0;
         let st = unsafe { call_a(A_DATUM_OP, &mut a, err) };
         if st == SiftStatus::Ok {
-            unsafe { *out = a.u[0] as usize };
+            *out = a.u[0] as usize;
         }
         return st;
     }
@@ -443,7 +443,7 @@ pub(crate) unsafe fn f2s_pg_datum_op(
     a.i[1] = k0;
     let st = unsafe { call_a(A_FUNC_TZ_OP, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = a.u[0] as usize };
+        *out = a.u[0] as usize;
     }
     st
 }
@@ -457,14 +457,14 @@ pub(crate) unsafe fn f2s_pg_tz_op(
     o0: *mut i64,
     o1: *mut i64,
     o2: *mut i64,
-    oi: *mut i32,
+    oi: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default();
     if op == -1 {
         a.w[0] = 1;
         unsafe { call_a(23, &mut a, ptr::null_mut()) };
-        unsafe { *oi = i32::from(a.b[0]) };
+        *oi = i32::from(a.b[0]);
         return SiftStatus::Ok;
     }
     a.w[0] = 5;
@@ -487,9 +487,7 @@ pub(crate) unsafe fn f2s_pg_tz_op(
             } else {
                 *o0 = a.i[0];
             }
-            if !oi.is_null() {
-                *oi = a.s[0];
-            }
+            *oi = a.s[0];
         }
     }
     st

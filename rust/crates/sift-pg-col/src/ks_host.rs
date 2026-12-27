@@ -333,8 +333,8 @@ pub unsafe fn sift_ks_own_view(
 
 pub unsafe fn sift_ks_rel_info(
     rel: *mut c_void,
-    oid_out: *mut u32,
-    file_out: *mut u32,
+    oid_out: &mut u32,
+    file_out: &mut u32,
     name_buf: *mut u8,
     name_cap: usize,
 ) {
@@ -363,7 +363,7 @@ pub unsafe fn sift_ks_finish_layout_try(rel: *mut c_void, err: *mut SiftErrBuf) 
 pub unsafe fn sift_ks_dir_read_try(
     rel: *mut c_void,
     empty: bool,
-    out: *mut CDirSnapView,
+    out: &mut CDirSnapView,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
@@ -378,14 +378,12 @@ pub unsafe fn sift_ks_dir_read_try(
         }
     };
     if st == SiftStatus::Ok {
-        unsafe {
-            *out = CDirSnapView {
-                snap,
-                segs: segs.cast(),
-                nsegs,
-                version: ver as u32,
-            };
-        }
+        *out = CDirSnapView {
+            snap,
+            segs: segs.cast(),
+            nsegs,
+            version: ver as u32,
+        };
     }
     st
 }

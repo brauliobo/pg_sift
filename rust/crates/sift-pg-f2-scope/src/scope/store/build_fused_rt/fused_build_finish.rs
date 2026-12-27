@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
         parts_rows: unsafe { sift_f2s_parts_rows(p_ptr) },
         fs_nrows: fs.spec.nrows,
     };
-    if !unsafe { sift_rs_f2b_fuse_spec_holds(&chk) } {
+    if !sift_rs_f2b_fuse_spec_holds(&chk) {
         return false;
     }
     unsafe { parts_covered(fz, s, p) }
@@ -524,8 +524,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         let mut parts: Vec<SiftScopePartMapEntryC> = Vec::with_capacity(pn.max(1));
         let mut part_ids = Vec::<u64>::with_capacity(pn.max(1));
         let slots = unsafe { (*p).s.cast::<CScopeSlotFull>() };
-        for i in 0..pn {
-            let sl = unsafe { &*slots.add(i) };
+        // SAFETY: `slots` covers the input range.
+        for sl in unsafe { sift_pg_base::guard::opt_slice(slots, pn) } {
             parts.push(SiftScopePartMapEntryC {
                 part_gen: sl.part_gen,
                 base_granule_idx: sl.base,

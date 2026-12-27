@@ -135,8 +135,7 @@ pub(crate) unsafe fn build_rowbuf_reset_impl(rb: *mut CRowBuf) {
             let xp = *r.xpay.add(c);
             if !xp.is_null() {
                 let nv = rowbuf_values(r, c) as usize;
-                for i in 0..nv {
-                    let p = *xp.add(i);
+                for &p in sift_pg_base::guard::opt_slice(xp, nv) {
                     if !p.is_null() {
                         scope_free(p.cast_mut().cast());
                     }

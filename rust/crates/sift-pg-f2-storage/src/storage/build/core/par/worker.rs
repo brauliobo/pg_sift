@@ -78,7 +78,7 @@ pub(super) unsafe fn leader_end(
 pub unsafe fn sift_r3_f2_build_workers(
     heap: *mut c_void,
     info: *mut c_void,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

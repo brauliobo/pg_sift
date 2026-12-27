@@ -422,7 +422,7 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
 
 pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(
     rel: *mut c_void,
-    compat_out: *mut u64,
+    compat_out: &mut u64,
 ) -> bool {
     unsafe {
         let meta = sift_col_meta_read(rel);
@@ -434,9 +434,9 @@ pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(
 
 pub(crate) unsafe fn sift_xform_pg_meta_dir_fields(
     meta: *const c_void,
-    nscopes: *mut u32,
-    dir_blk: *mut u32,
-    dir_gen: *mut u64,
+    nscopes: &mut u32,
+    dir_blk: &mut u32,
+    dir_gen: &mut u64,
 ) {
     unsafe {
         let m = &*meta.cast::<SiftColMetaPageData>();

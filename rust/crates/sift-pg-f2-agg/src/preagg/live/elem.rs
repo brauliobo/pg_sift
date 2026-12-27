@@ -738,8 +738,10 @@ pub(super) unsafe fn append_live_row(
             };
             let rref = &mut *base.add(pag_dist_off(cd, slot)).cast::<CLiveDistRef>();
             let mut agg_j = -1i32;
-            for j in 0..naggs {
-                let ab = &*pa.pb.agg.add(j);
+            for (j, ab) in sift_pg_base::guard::opt_slice(pa.pb.agg, naggs)
+                .iter()
+                .enumerate()
+            {
                 if ab.src == ASRC_DIST && ab.idx == d as c_int {
                     agg_j = j as i32;
                     break;

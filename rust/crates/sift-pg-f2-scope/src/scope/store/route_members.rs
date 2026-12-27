@@ -529,13 +529,12 @@ pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_lookup(
     member: i64,
     keys: *mut i64,
     max: u32,
-    count_out: *mut u32,
+    count_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `c` is a valid mutable `SiftScopePck2Cursor`.
     let cur = unsafe { &mut *c };
     let cnt = pck2_lookup_inner(cur, member, keys, max)?;
-    // SAFETY: `count_out` is writable.
-    unsafe { *count_out = cnt };
+    *count_out = cnt;
     Ok(())
 }
 

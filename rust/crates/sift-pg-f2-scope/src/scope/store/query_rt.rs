@@ -257,16 +257,14 @@ pub(crate) unsafe fn sift_f2b_hook_scube_merge(
 
 pub(crate) unsafe fn sift_f2b_hook_scube_time_info(
     c_ptr: *const SiftScopeCubeAccC,
-    ht: *mut bool,
-    tmin: *mut i64,
-    tmax: *mut i64,
+    ht: &mut bool,
+    tmin: &mut i64,
+    tmax: &mut i64,
 ) {
     let c = unsafe { &*c_ptr };
-    unsafe {
-        *ht = c.has_time;
-        *tmin = c.time_min;
-        *tmax = c.time_max;
-    }
+    *ht = c.has_time;
+    *tmin = c.time_min;
+    *tmax = c.time_max;
 }
 
 pub(crate) unsafe fn sift_f2b_hook_scube_dset_append(
@@ -362,7 +360,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_gran_id(dv: *const CScopeDv, idx: i32) -> 
 pub(crate) unsafe fn sift_f2b_hook_rowset_index_prep(
     p_ptr: *mut c_void,
     a_ptr: *mut CScopeRowSet,
-    nr: *mut u32,
+    nr: &mut u32,
     rf: *mut *const u32,
     mem: *mut *const i64,
     pm_out: *mut *mut c_void,
@@ -394,8 +392,8 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_index_prep(
 pub(crate) unsafe fn sift_f2b_hook_rowset_run_info(
     a_ptr: *const CScopeRowSet,
     run: u32,
-    f: *mut u32,
-    l: *mut u32,
+    f: &mut u32,
+    l: &mut u32,
     t: *mut *const i64,
     tn: *mut *const u8,
     r: *mut *const c_void,
@@ -413,10 +411,10 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_run_info(
 pub(crate) unsafe fn sift_f2b_hook_px_slot_state(
     s_ptr: *const CScopeSlot,
     px: *mut *const CSiftPendDelIndex,
-    built: *mut bool,
-    slab: *mut bool,
+    built: &mut bool,
+    slab: &mut bool,
     g: *mut *const u32,
-    ng: *mut u32,
+    ng: &mut u32,
 ) {
     let s = unsafe { &*s_ptr };
     unsafe {
@@ -534,7 +532,7 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
 pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
     p_ptr: *mut c_void,
     ex: *mut *const CMapDispatch,
-    n: *mut i32,
+    n: &mut i32,
     ent: *mut *const CSiftScopeMapMeasure,
     al: *mut *mut CMapDispatch,
     err: *mut SiftErrBuf,
@@ -564,15 +562,13 @@ pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
 pub(crate) unsafe fn sift_f2b_hook_map_part_code_get(
     s_ptr: *const CScopeSlot,
     slot: u16,
-    known: *mut bool,
-    code: *mut i32,
+    known: &mut bool,
+    code: &mut i32,
 ) {
     let s = unsafe { &*s_ptr };
     let k = s.map_code_known.test(u32::from(slot));
-    unsafe {
-        *known = k;
-        *code = if k { s.map_code[usize::from(slot)] } else { -1 };
-    }
+    *known = k;
+    *code = if k { s.map_code[usize::from(slot)] } else { -1 };
 }
 
 pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
@@ -580,7 +576,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
     s_ptr: *mut c_void,
     m_ptr: *const CSiftScopeMapMeasure,
     key_leaf: i32,
-    code_out: *mut i32,
+    code_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut part: *mut c_void = ptr::null_mut();
@@ -608,7 +604,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
         unsafe { (*s.map_codes.cast::<CMapDispatch>()).bucket[bkt].set(u32::from(m.slot)) };
     }
     s.map_code_known.set(u32::from(m.slot));
-    unsafe { *code_out = code };
+    *code_out = code;
     SiftStatus::Ok
 }
 

@@ -26,16 +26,16 @@ use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
 pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
     rel: *mut c_void,
     bytes: usize,
-    failed_out: *mut bool,
+    failed_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe { *failed_out = false };
+    *failed_out = false;
     let mut a = F2AggLeafArgs::ws(13, 0).ps([rel]).us_arr([bytes as u64]);
     if unsafe { call_b(101, &mut a, err) } != SiftStatus::Ok {
-        unsafe { *failed_out = true };
+        *failed_out = true;
         return ptr::null_mut();
     }
-    unsafe { *failed_out = a.b[0] };
+    *failed_out = a.b[0];
     a.p[0]
 }
 
@@ -44,19 +44,19 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     rel: *mut c_void,
     cr: *const c_void,
     plan: *const c_void,
-    slabs: *mut bool,
-    ncols: *mut c_int,
-    timed: *mut bool,
-    shash: *mut u32,
-    nparts: *mut c_int,
-    loc: *mut CRelFileLocator,
-    mver: *mut u64,
-    trows: *mut u64,
-    tdead: *mut u64,
-    tbytes: *mut u64,
-    fgen: *mut u64,
-    fblk: *mut u32,
-    tparts: *mut u32,
+    slabs: &mut bool,
+    ncols: &mut c_int,
+    timed: &mut bool,
+    shash: &mut u32,
+    nparts: &mut c_int,
+    loc: &mut CRelFileLocator,
+    mver: &mut u64,
+    trows: &mut u64,
+    tdead: &mut u64,
+    tbytes: &mut u64,
+    fgen: &mut u64,
+    fblk: &mut u32,
+    tparts: &mut u32,
 ) {
     let ra = unsafe { F2AggLeafArgs::default().ps([rel]).qa(21) };
     let ca = unsafe {
@@ -67,25 +67,23 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     };
     let pa = unsafe { qb(101, 6, 0, &[plan.cast_mut()]) };
     let an = unsafe { qb(101, 14, 0, &[plan.cast_mut()]) };
-    unsafe {
-        *slabs = pa.b[0];
-        *ncols = ca.s[0];
-        *timed = ca.b[0];
-        *shash = ca.w[0];
-        *nparts = pa.s[0];
-        *loc = CRelFileLocator {
-            spc_oid: ra.w[3],
-            db_oid: ra.w[4],
-            rel_number: ra.w[5],
-        };
-        *mver = pa.u[0];
-        *trows = pa.u[1];
-        *tdead = pa.u[2];
-        *tbytes = pa.u[3];
-        *fgen = an.u[0];
-        *fblk = an.w[0];
-        *tparts = an.w[1];
-    }
+    *slabs = pa.b[0];
+    *ncols = ca.s[0];
+    *timed = ca.b[0];
+    *shash = ca.w[0];
+    *nparts = pa.s[0];
+    *loc = CRelFileLocator {
+        spc_oid: ra.w[3],
+        db_oid: ra.w[4],
+        rel_number: ra.w[5],
+    };
+    *mver = pa.u[0];
+    *trows = pa.u[1];
+    *tdead = pa.u[2];
+    *tbytes = pa.u[3];
+    *fgen = an.u[0];
+    *fblk = an.w[0];
+    *tparts = an.w[1];
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -159,7 +157,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
 
 pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(
     fv: *const c_void,
-    out: *mut CCardShmViewExport,
+    out: &mut CCardShmViewExport,
 ) {
     let rd = unsafe {
         F2AggLeafArgs::ws(8, 0)
@@ -198,9 +196,9 @@ pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
     pa: *const c_void,
     pb: *const c_void,
     j: c_int,
-    src_out: *mut u32,
-    idx_out: *mut c_int,
-    jleaf_out: *mut c_int,
+    src_out: &mut u32,
+    idx_out: &mut c_int,
+    jleaf_out: &mut c_int,
 ) {
     let a = unsafe {
         F2AggLeafArgs::default()
@@ -208,11 +206,9 @@ pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
             .ps([pa.cast_mut(), pb.cast_mut()])
             .qb(106)
     };
-    unsafe {
-        *src_out = a.w[1];
-        *idx_out = a.s[3];
-        *jleaf_out = a.s[1];
-    }
+    *src_out = a.w[1];
+    *idx_out = a.s[3];
+    *jleaf_out = a.s[1];
 }
 
 pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
@@ -283,22 +279,20 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_view(
     pa: *const c_void,
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
-    out: *mut CRepatchView,
+    out: &mut CRepatchView,
 ) {
     let a0 = unsafe { qb(106, 0, 0, &[pa.cast_mut(), pb.cast_mut()]) };
     let a2 = unsafe { qb(106, 0, 2, &[pa.cast_mut()]) };
     let oa = unsafe { qb(106, 4, 1, &[o.cast_mut().cast()]) };
-    unsafe {
-        *out = CRepatchView {
-            cd: a0.p[4].cast(),
-            naggs: a0.s[0],
-            agg_leaf: a2.u[1] as usize as *const c_int,
-            nrows: oa.w[1],
-            part_ncols: oa.w[2],
-            patch_attnum_bloom: oa.u[0],
-            patch_attno: oa.p[4].cast(),
-        };
-    }
+    *out = CRepatchView {
+        cd: a0.p[4].cast(),
+        naggs: a0.s[0],
+        agg_leaf: a2.u[1] as usize as *const c_int,
+        nrows: oa.w[1],
+        part_ncols: oa.w[2],
+        patch_attnum_bloom: oa.u[0],
+        patch_attno: oa.p[4].cast(),
+    };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -310,7 +304,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
     rows: *mut u16,
     values: *mut i64,
     isnull: *mut bool,
-    n_out: *mut u16,
+    n_out: &mut u16,
 ) -> bool {
     let oa = unsafe { qb(106, 4, 1, &[o.cast_mut().cast()]) };
     let mut it: CSiftColDeltaPatchIter = unsafe { core::mem::zeroed() };
@@ -338,7 +332,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
         let is_nl = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
         let kind = u32::from((p.flags >> 1) & 0x07);
         if !is_nl && kind != SIFT_CELL_INT {
-            unsafe { *n_out = n };
+            *n_out = n;
             return false;
         }
         unsafe {
@@ -348,7 +342,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
         }
         n += 1;
     }
-    unsafe { *n_out = n };
+    *n_out = n;
     true
 }
 

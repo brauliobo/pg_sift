@@ -186,16 +186,14 @@ pub(crate) unsafe fn sift_f2e_pg_vis_free(m: *mut c_void) {
 
 pub(crate) unsafe fn sift_f2e_pg_colstat_rel_locator(
     index: *mut c_void,
-    out: *mut CRelFileLocator,
+    out: &mut CRelFileLocator,
 ) {
     let a = unsafe { F2AggLeafArgs::default().ps([index]).qa(21) };
-    unsafe {
-        *out = CRelFileLocator {
-            spc_oid: a.w[3],
-            db_oid: a.w[4],
-            rel_number: a.w[5],
-        };
-    }
+    *out = CRelFileLocator {
+        spc_oid: a.w[3],
+        db_oid: a.w[4],
+        rel_number: a.w[5],
+    };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_colstat_alloc_slots(
@@ -264,9 +262,9 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_combine_acc(
 
 pub(crate) unsafe fn sift_f2e_pg_colstat_batch_info(
     b: *const c_void,
-    part_gen_out: *mut u64,
-    has_part_out: *mut bool,
-    n_out: *mut c_int,
+    part_gen_out: &mut u64,
+    has_part_out: &mut bool,
+    n_out: &mut c_int,
     live_out: *mut *const u64,
 ) {
     let a = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(101, 4, -1, &[b.cast_mut()]) };
@@ -311,10 +309,10 @@ fn fill_syn_meta(a: &F2AggLeafArgs, mo: *mut CSynMetaInfo) {
 pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
     rel: *mut c_void,
     ents_out: *mut *mut c_void,
-    nents_out: *mut c_int,
+    nents_out: &mut c_int,
     raw: *mut u8,
     cap: usize,
-    tlen: *mut usize,
+    tlen: &mut usize,
     mo: *mut CSynMetaInfo,
     err: *mut SiftErrBuf,
 ) {
@@ -344,7 +342,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail(
     rel: *mut c_void,
     raw: *mut u8,
     cap: usize,
-    tlen: *mut usize,
+    tlen: &mut usize,
     mo: *mut CSynMetaInfo,
     err: *mut SiftErrBuf,
 ) {
@@ -357,14 +355,14 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail(
         .ps([rel, ptr::null_mut(), raw.cast()]);
     if unsafe { call_b(101, &mut a, err) } == SiftStatus::Ok {
         fill_syn_meta(&a, mo);
-        unsafe { *tlen = a.u[1] as usize };
+        *tlen = a.u[1] as usize;
     }
 }
 
 pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
     rel: *mut c_void,
     ents_out: *mut *mut c_void,
-    nents_out: *mut c_int,
+    nents_out: &mut c_int,
     mo: *mut CSynMetaInfo,
     err: *mut SiftErrBuf,
 ) {
@@ -383,7 +381,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const c_void, out: *mut CSynPlanInfo) {
+pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const c_void, out: &mut CSynPlanInfo) {
     let a = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(101, 6, 0, &[plan.cast_mut()]) };
     let nparts = a.s[0];
     let pls: *const CSiftPlanPartList = a.p[1].cast();
@@ -391,17 +389,15 @@ pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const c_void, out: *mut CS
     for i in 0..nparts.max(0) as usize {
         total += unsafe { (*pls.add(i)).nparts } as u32;
     }
-    unsafe {
-        *out = CSynPlanInfo {
-            manifest_version: a.u[0],
-            total_rows: a.u[1],
-            total_dead: a.u[2],
-            total_bytes: a.u[3],
-            npartitions: nparts,
-            total_parts: total,
-            partitions: a.p[0],
-        };
-    }
+    *out = CSynPlanInfo {
+        manifest_version: a.u[0],
+        total_rows: a.u[1],
+        total_dead: a.u[2],
+        total_bytes: a.u[3],
+        npartitions: nparts,
+        total_parts: total,
+        partitions: a.p[0],
+    };
 }
 
 #[allow(clippy::too_many_arguments)]

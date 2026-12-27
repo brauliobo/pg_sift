@@ -507,7 +507,7 @@ pub unsafe extern "C" fn sift_rs_group_rows_drain(
 /// `g`, `out_more`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_rows_replay(
     g: *mut c_void,
-    out_more: *mut bool,
+    out_more: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();

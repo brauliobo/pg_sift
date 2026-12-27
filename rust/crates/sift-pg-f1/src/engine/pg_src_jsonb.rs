@@ -598,8 +598,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                     f1a2_try(2, &mut rlay)?;
                     let lay = &*rlay.p[3].cast::<SiftSrcLayoutC>();
                     let plen = list_len(path.cast_mut());
-                    for i in 0..lay.nleaves as usize {
-                        let l = &*lay.leaf.add(i);
+                    for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) {
                         if l.attno != att || l.parent >= 0 {
                             continue;
                         }

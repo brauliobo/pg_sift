@@ -481,7 +481,7 @@ pub unsafe fn sift_ordm_short(g: *const SiftOrdMergeC) -> bool {
 
 /// # Safety
 /// `g` and `len` must be valid.
-pub unsafe fn sift_ordm_str(g: *const SiftOrdMergeC, len: *mut u32) -> *const c_char {
+pub unsafe fn sift_ordm_str(g: *const SiftOrdMergeC, len: &mut u32) -> *const c_char {
     // SAFETY: `g` and `len` are valid.
     unsafe {
         *len = (*g).last_len;

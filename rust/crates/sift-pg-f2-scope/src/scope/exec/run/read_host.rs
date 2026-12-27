@@ -31,7 +31,7 @@ pub(crate) unsafe fn pg_scope_window_month_cube(
     mo: i32,
     out: *mut SiftScopeCubeAccC,
     inexact: *mut bool,
-    got: *mut bool,
+    got: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut inex = unsafe { *inexact };
@@ -39,7 +39,7 @@ pub(crate) unsafe fn pg_scope_window_month_cube(
     unsafe { *inexact |= inex };
     match res {
         Ok(g) => {
-            unsafe { *got = g };
+            *got = g;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -65,8 +65,8 @@ pub(crate) unsafe fn pg_scope_key_cube_all(
     key: i64,
     q: *const CSiftScopeQueryNeeds,
     out: *mut SiftScopeCubeAccC,
-    exact: *mut bool,
-    got: *mut bool,
+    exact: &mut bool,
+    got: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut q2 = unsafe { *q };
@@ -74,10 +74,8 @@ pub(crate) unsafe fn pg_scope_key_cube_all(
     let mut ex = false;
     match unsafe { scope_key_cube(sc, key, &q2, out, &mut ex, err) } {
         Ok(g) => {
-            unsafe {
-                *exact = ex;
-                *got = g;
-            }
+            *exact = ex;
+            *got = g;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -121,7 +119,7 @@ pub(crate) unsafe fn pg_scope_read_cube_cb(
     w: *const ScopeMonthWindowC,
     out: *mut SiftScopeCubeAccC,
     inexact: *mut bool,
-    got: *mut bool,
+    got: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut inex = unsafe { *inexact };
@@ -129,7 +127,7 @@ pub(crate) unsafe fn pg_scope_read_cube_cb(
     unsafe { *inexact |= inex };
     match res {
         Ok(g) => {
-            unsafe { *got = g };
+            *got = g;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -141,23 +139,21 @@ pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: *const CScopeSpec, i: i32
     unsafe { const_lists_equal(msv, i, j) }
 }
 
-pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const c_void, out: *mut EntMonthInfo) {
+pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const c_void, out: &mut EntMonthInfo) {
     if sc.is_null() {
-        unsafe { *out = EntMonthInfo::default() };
+        *out = EntMonthInfo::default();
         return;
     }
     let sv = unsafe { scope_view(sc) };
     let m = unsafe { &*sv.meta };
-    unsafe {
-        *out = EntMonthInfo {
-            has_entity: !sv.parts.is_null(),
-            has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len > 0,
-            has_em_days: (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0,
-            need_summary_excl: sv.need_summary_excl(),
-            has_live_changes: !sv.parts.is_null()
-                && (sv.nchanged > 0 || sv.any_dirty() || !sv.added.is_null()),
-        };
-    }
+    *out = EntMonthInfo {
+        has_entity: !sv.parts.is_null(),
+        has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len > 0,
+        has_em_days: (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0,
+        need_summary_excl: sv.need_summary_excl(),
+        has_live_changes: !sv.parts.is_null()
+            && (sv.nchanged > 0 || sv.any_dirty() || !sv.added.is_null()),
+    };
 }
 
 pub(crate) unsafe fn pg_scope_dset_ids(

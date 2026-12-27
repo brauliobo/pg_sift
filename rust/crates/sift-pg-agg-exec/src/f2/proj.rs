@@ -486,16 +486,12 @@ unsafe fn proj_match_sort(
 pub unsafe fn sift_agg_proj_pick_sort(
     spec: *const *const CSiftProjSpec,
     n: c_int,
-    cols: *const CSiftProjColumns,
-    q: *const CSiftAggProjQuery,
+    cols_ref: &CSiftProjColumns,
+    q_ref: &CSiftAggProjQuery,
 ) -> c_int {
-    if spec.is_null() || cols.is_null() || q.is_null() || n <= 0 {
+    if spec.is_null() || n <= 0 {
         return -1;
     }
-    // SAFETY: caller guarantees valid pointers.
-    let cols_ref = unsafe { &*cols };
-    // SAFETY: caller guarantees valid pointer.
-    let q_ref = unsafe { &*q };
     let mut best: c_int = -1;
     let mut best_use = CSiftAggSortUse::default();
     for (i, &sp) in unsafe { sift_pg_base::guard::opt_slice(spec, n as usize) }

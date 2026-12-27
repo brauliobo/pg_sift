@@ -207,22 +207,20 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
 pub(crate) unsafe fn sift_pg_probe_preagg_floor(
     base: *mut c_void,
     oid: u32,
-    sv_out: *mut u64,
-    ack_out: *mut u64,
-    hl_out: *mut bool,
-    q_out: *mut bool,
-    ok_out: *mut bool,
-    err_warn_out: *mut bool,
+    sv_out: &mut u64,
+    ack_out: &mut u64,
+    hl_out: &mut bool,
+    q_out: &mut bool,
+    ok_out: &mut bool,
+    err_warn_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *sv_out = 0;
-        *ack_out = 0;
-        *hl_out = false;
-        *q_out = false;
-        *ok_out = false;
-        *err_warn_out = false;
-    }
+    *sv_out = 0;
+    *ack_out = 0;
+    *hl_out = false;
+    *q_out = false;
+    *ok_out = false;
+    *err_warn_out = false;
     let mut ctx = PreaggFloorCtx {
         oid,
         sv: 0,
@@ -234,15 +232,13 @@ pub(crate) unsafe fn sift_pg_probe_preagg_floor(
     let (st, a_u3) = unsafe { run_lineage_subxact((&raw mut ctx).cast(), base, 1, oid, err) };
     if st == SiftStatus::Ok {
         if a_u3 != 0 {
-            unsafe { *err_warn_out = true };
+            *err_warn_out = true;
         } else {
-            unsafe {
-                *sv_out = ctx.sv;
-                *ack_out = ctx.ack;
-                *hl_out = ctx.hl;
-                *q_out = ctx.q;
-                *ok_out = ctx.ok;
-            }
+            *sv_out = ctx.sv;
+            *ack_out = ctx.ack;
+            *hl_out = ctx.hl;
+            *q_out = ctx.q;
+            *ok_out = ctx.ok;
         }
     }
     st
@@ -432,9 +428,9 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     meta: *const c_void,
     diff: *const CSiftF2PartDiff,
     bloom: u64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     extra_gens_out: *mut *mut u64,
-    nextra_out: *mut u32,
+    nextra_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut ok, mut hplan) = (false, unsafe { core::mem::zeroed::<HandoffPlanPrefix>() });
@@ -456,10 +452,8 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     if st != SiftStatus::Ok || !ok {
         return st;
     }
-    unsafe {
-        *ok_out = true;
-        *nextra_out = hplan.nextra_added;
-    }
+    *ok_out = true;
+    *nextra_out = hplan.nextra_added;
     if hplan.nextra_added > 0 {
         let n = hplan.nextra_added as usize;
         let gens = match unsafe { super::pg_alloc_raw::<u64>(n, false, err) } {
@@ -486,11 +480,11 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
     index: *mut c_void,
     meta: *const c_void,
     max_edits: u32,
-    busy_out: *mut bool,
-    have_snap_out: *mut bool,
-    ok_out: *mut bool,
+    busy_out: &mut bool,
+    have_snap_out: &mut bool,
+    ok_out: &mut bool,
     keys_out: *mut *mut i64,
-    nkeys_out: *mut u32,
+    nkeys_out: &mut u32,
     edits_out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -514,7 +508,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
         )
     });
     if !locked {
-        unsafe { *busy_out = true };
+        *busy_out = true;
         return SiftStatus::Ok;
     }
     let mut snap: *mut c_void = ptr::null_mut();
@@ -528,7 +522,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
         return st2;
     }
     if !snap.is_null() {
-        unsafe { *have_snap_out = true };
+        *have_snap_out = true;
         let mut changed: super::super::twohop_rt::CConnKeysFull = unsafe { core::mem::zeroed() };
         let st3 = unsafe {
             host_try_copy(err, || {
@@ -546,7 +540,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
                 )
             })
         };
-        if st3 == SiftStatus::Ok && unsafe { *ok_out } && changed.n > 0 {
+        if st3 == SiftStatus::Ok && *ok_out && changed.n > 0 {
             let bytes = (changed.n as usize) * size_of::<i64>();
             let kp = unsafe { crate::f2::scope::store::common::host_alloc_cur(bytes, false, err) }
                 .cast::<i64>();
@@ -580,7 +574,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
 pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
     rel: *mut c_void,
     ord: i32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let spec = unsafe { super::phase_stats::sift_pg_scope_spec_at(rel, ord) };
@@ -613,7 +607,7 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
         });
         ok = ja_u1 != 0;
     }
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     SiftStatus::Ok
 }
 

@@ -132,10 +132,10 @@ pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
     rel: *mut c_void,
     root: *const c_void,
     data_sec: *const CSiftSecDirEntry,
-    root_gen_out: *mut u64,
-    root_blk_out: *mut u32,
-    data_len_out: *mut u64,
-    sec_len_out: *mut u64,
+    root_gen_out: &mut u64,
+    root_blk_out: &mut u32,
+    data_len_out: &mut u64,
+    sec_len_out: &mut u64,
     raw_out: *mut *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -553,10 +553,10 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
     root: *mut c_void,
     publication_cost: u64,
     started: u64,
-    done_out: *mut bool,
+    done_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *done_out = true };
+    *done_out = true;
     let (cx, prev) = match unsafe { enter_mcxt(c"sift scope cow repack".as_ptr(), false, err) } {
         Ok(pair) => pair,
         Err(st) => return st,
@@ -588,7 +588,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                         )
                     };
                 if !unsafe { sift_pg_maint_can_write_since(cost, true, started) } {
-                    unsafe { *done_out = false };
+                    *done_out = false;
                 } else {
                     let dir = unsafe {
                         crate::f2::scope::store::common::host_alloc_cur(

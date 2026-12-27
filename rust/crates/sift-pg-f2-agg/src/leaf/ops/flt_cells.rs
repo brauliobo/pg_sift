@@ -131,8 +131,8 @@ pub(crate) unsafe fn sift_f2e_pg_clause_pred_at(
     fidx: c_int,
     p: c_int,
     pred_ptr_out: *mut *const c_void,
-    group_out: *mut c_int,
-    vec_out: *mut c_int,
+    group_out: &mut c_int,
+    vec_out: &mut c_int,
 ) {
     let a = unsafe {
         F2AggLeafArgs::default()
@@ -148,27 +148,25 @@ pub(crate) unsafe fn sift_f2e_pg_clause_pred_at(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_pred_info(pred: *const c_void, out: *mut CFilterPredInfo) {
+pub(crate) unsafe fn sift_f2e_pg_pred_info(pred: *const c_void, out: &mut CFilterPredInfo) {
     let a = unsafe {
         F2AggLeafArgs::ws(1, 2)
             .bs_arr([true])
             .ps([pred.cast_mut()])
             .qb(106)
     };
-    unsafe {
-        *out = CFilterPredInfo {
-            op: a.w[0],
-            kind: a.w[1],
-            group: a.s[1],
-            vec: a.s[2],
-            i: a.i[0],
-            f: a.f[0],
-            empty_array: a.b[0],
-            set_empty: a.b[1],
-            set_has_nan: a.b[2],
-            set_n: a.w[2],
-        };
-    }
+    *out = CFilterPredInfo {
+        op: a.w[0],
+        kind: a.w[1],
+        group: a.s[1],
+        vec: a.s[2],
+        i: a.i[0],
+        f: a.f[0],
+        empty_array: a.b[0],
+        set_empty: a.b[1],
+        set_has_nan: a.b[2],
+        set_n: a.w[2],
+    };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_pred_set_val(
@@ -190,7 +188,7 @@ pub(crate) unsafe fn sift_f2e_pg_pred_set_val(
 pub(crate) unsafe fn sift_f2e_pg_schema_defs(
     schema: *const c_void,
     defs_out: *mut *const SiftColDef,
-    ndefs_out: *mut c_int,
+    ndefs_out: &mut c_int,
 ) {
     let sc = unsafe { &*schema.cast::<SiftColSchema>() };
     unsafe {
@@ -201,22 +199,20 @@ pub(crate) unsafe fn sift_f2e_pg_schema_defs(
 
 pub(crate) unsafe fn sift_f2e_pg_col_def_flags(
     d: *const SiftColDef,
-    is_wide_out: *mut bool,
-    has_path_out: *mut bool,
+    is_wide_out: &mut bool,
+    has_path_out: &mut bool,
 ) {
     let a =
         unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(106, 1, 4, &[d.cast_mut().cast()]) };
-    unsafe {
-        *is_wide_out = a.b[0];
-        *has_path_out = a.b[1];
-    }
+    *is_wide_out = a.b[0];
+    *has_path_out = a.b[1];
 }
 
 pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
     pa: *const c_void,
     pb: *const c_void,
     j: c_int,
-    out: *mut CFilterAggBindInfo,
+    out: &mut CFilterAggBindInfo,
 ) {
     let a0 = unsafe {
         sift_pg_f2_storage::storage::leaf_bridge::qb(106, 0, 0, &[pa.cast_mut(), pb.cast_mut()])
@@ -253,7 +249,7 @@ pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
         info.agg_leaf = aj.u[0] as c_int;
         info.pb_src = aj.w[1];
     }
-    unsafe { *out = info };
+    *out = info;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -308,8 +304,8 @@ pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
     cd: *mut *const CSiftPreaggCubeDesc,
     fcol_dim: *mut *const c_int,
     dict: *mut *const CSiftKeyDict,
-    eval_mask: *mut u64,
-    res_mask: *mut u64,
+    eval_mask: &mut u64,
+    res_mask: &mut u64,
     agg_mode: *mut *const u8,
 ) {
     let a1 = unsafe {
@@ -329,16 +325,14 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     o: *const CSiftF2GranOffer,
     phys_leaf: c_int,
     z_out: *mut SiftZone,
-    nrows_out: *mut u32,
-    bloom_out: *mut u64,
+    nrows_out: &mut u32,
+    bloom_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut oa = F2AggLeafArgs::ws(4, 1).ps([o.cast_mut().cast()]);
     unsafe { call_b(106, &mut oa, err) };
-    unsafe {
-        *nrows_out = oa.w[1];
-        *bloom_out = oa.u[0];
-    }
+    *nrows_out = oa.w[1];
+    *bloom_out = oa.u[0];
     let part_ncols = oa.w[2];
     if phys_leaf < 0 || (phys_leaf as u32) >= part_ncols {
         return false;

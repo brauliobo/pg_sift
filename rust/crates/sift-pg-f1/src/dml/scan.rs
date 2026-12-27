@@ -688,17 +688,14 @@ pub(crate) unsafe fn sift_rs_f1_scan_open_state(
 pub(crate) unsafe fn sift_rs_f1_scan_close_state(
     rs: *mut c_void,
     rescan: bool,
-    reversals_out: *mut u64,
+    reversals_out: &mut u64,
 ) {
     if rs.is_null() {
         return;
     }
     // SAFETY: `rs` is a valid `F1ScanEngine`.
     let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-    if !reversals_out.is_null() {
-        // SAFETY: caller provides writable `reversals_out`.
-        unsafe { *reversals_out = eng.reversals };
-    }
+    *reversals_out = eng.reversals;
     if rescan {
         eng.rescan_reset();
     } else {
@@ -742,7 +739,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_next_ver(
     rs: *mut c_void,
     scan: *mut c_void,
     rv_out: *mut CSiftTblRowVer,
-    found_out: *mut bool,
+    found_out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `rs` is a valid `F1ScanEngine`.
     let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
@@ -759,8 +756,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_next_ver(
             *found_out = true;
         }
     } else {
-        // SAFETY: caller provides writable `found_out`.
-        unsafe { *found_out = false };
+        *found_out = false;
     }
     Ok(())
 }
@@ -772,7 +768,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_getnextslot(
     scan: *mut c_void,
     slot: *mut c_void,
     fwd: bool,
-    found_out: *mut bool,
+    found_out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `rs` is a valid `F1ScanEngine`.
     let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
@@ -782,8 +778,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_getnextslot(
         extra: ptr::null_mut(),
     };
     let found = eng.getnextslot(&mut host, fwd)?;
-    // SAFETY: caller provides writable `found_out`.
-    unsafe { *found_out = found };
+    *found_out = found;
     Ok(())
 }
 
@@ -826,7 +821,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_bitmap_emit(
     scan: *mut c_void,
     slot: *mut c_void,
     no_visible: bool,
-    found_out: *mut bool,
+    found_out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `rs` is a valid `F1ScanEngine`.
     let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
@@ -836,8 +831,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_bitmap_emit(
         extra: ptr::null_mut(),
     };
     let found = eng.bitmap_emit(&mut host, no_visible)?;
-    // SAFETY: caller provides writable `found_out`.
-    unsafe { *found_out = found };
+    *found_out = found;
     Ok(())
 }
 

@@ -389,12 +389,11 @@ pub unsafe fn sift_rs_part_col_stats(
     rel: *mut c_void,
     part: *const c_void,
     cs: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         // SAFETY: checks whether `SEC_COL_STATS` exists.
         if unsafe { sift_f2d_part_section(part, SEC_COL_STATS) }.is_null() {
             return Ok(());
@@ -416,8 +415,7 @@ pub unsafe fn sift_rs_part_col_stats(
                 .unwrap_or("corrupt col stats");
             return Err(corrupt_err(format!("{s}.")));
         }
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         Ok(())
     })
 }

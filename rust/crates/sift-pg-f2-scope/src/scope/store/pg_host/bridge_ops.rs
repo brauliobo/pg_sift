@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_pg_scope_object_open(
     ord: i32,
     m: *mut c_void,
     flags: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_pg_slot_leaf_exact(
     p: *mut c_void,
     s: *mut c_void,
     phys: i32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_pg_dims_hold_leaf(
     p: *mut c_void,
     leaf: i32,
     kind: i32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -440,8 +440,8 @@ pub(crate) unsafe fn sift_pg_over_slot_dv(
 pub(crate) unsafe fn sift_pg_over_dv_meta_excludes(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
-    sp: *const CSiftScopeSpan,
-    out: *mut bool,
+    sp: &CSiftScopeSpan,
+    out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

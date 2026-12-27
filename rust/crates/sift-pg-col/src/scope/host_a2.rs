@@ -100,8 +100,11 @@ pub(super) unsafe fn pair_btree_cands(
         Ok(idx)
     };
     let cands = arr.cast::<PairBtreeCand>();
-    for i in 0..n {
-        let ioid = unsafe { *oids.add(i) };
+    // SAFETY: `oids` covers the input range.
+    for (i, &ioid) in unsafe { sift_pg_base::guard::opt_slice(oids, n) }
+        .iter()
+        .enumerate()
+    {
         let idx = match open_or_free(ioid) {
             Ok(v) => v,
             Err(st) => return st,

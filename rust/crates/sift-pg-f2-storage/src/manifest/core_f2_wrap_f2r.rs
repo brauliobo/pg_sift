@@ -54,10 +54,10 @@ pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try(
     header_blk: u32,
     part_gen: u64,
     part_id: u32,
-    out_is_packed: *mut bool,
-    out_packed_blk: *mut u32,
+    out_is_packed: &mut bool,
+    out_packed_blk: &mut u32,
     out_ext: *mut *mut CSiftExtent,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftCoreF2PgArgs::default()
@@ -102,8 +102,8 @@ pub(crate) unsafe fn sift_f2r_pg_walk_delta_try(
     a_ptr: *const SiftColDeltaAnchor,
     part_id: u32,
     out_ext: *mut *mut CSiftExtent,
-    out_n: *mut c_int,
-    out_bad: *mut bool,
+    out_n: &mut c_int,
+    out_bad: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
         .with_ptrs([rel, a_ptr.cast_mut().cast()])
@@ -264,8 +264,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
                 if is_packed {
                     on_packed(emit_ctx, packed_blk);
                 } else if !ext.is_null() {
-                    for j in 0..next.max(0) as usize {
-                        let e = *ext.add(j);
+                    for &e in sift_pg_base::guard::opt_slice(ext, next.max(0) as usize) {
                         on_emit(emit_ctx, kind, part.part_gen, e.start, e.nblocks);
                     }
                     pfree(ext.cast());
@@ -364,16 +363,14 @@ pub(crate) unsafe fn sift_f2r_pg_bulk_abort_holdoff(rel: *mut c_void, n: c_int, 
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_bulk_rel_flags(
     rel: *mut c_void,
-    out_local: *mut bool,
-    out_private: *mut bool,
-    out_relid: *mut u32,
+    out_local: &mut bool,
+    out_private: &mut bool,
+    out_relid: &mut u32,
 ) {
     let rf = unsafe { cf2_rel_flags(rel) };
-    unsafe {
-        *out_local = (rf.n[0] & 64) != 0;
-        *out_private = (rf.n[0] & 128) != 0;
-        *out_relid = rf.n[1];
-    }
+    *out_local = (rf.n[0] & 64) != 0;
+    *out_private = (rf.n[0] & 128) != 0;
+    *out_relid = rf.n[1];
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_test_disk_full_try(end: u32, err: *mut SiftErrBuf) -> SiftStatus {
@@ -384,8 +381,8 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_extend_gap_and_run_try(
     rel: *mut c_void,
     start: u32,
     end: u32,
-    out_fresh_start: *mut u32,
-    out_fresh_n: *mut u32,
+    out_fresh_start: &mut u32,
+    out_fresh_n: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -472,7 +469,7 @@ pub(crate) unsafe fn sift_f2r_pg_ext_lock_zero_try(
     rel: *mut c_void,
     hw: u32,
     want: u32,
-    out_eof: *mut u32,
+    out_eof: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -543,16 +540,14 @@ pub(crate) unsafe fn sift_f2r_pg_blk_alloc_cb_try(
     alloc: SiftBlkAllocFn,
     rel: *mut c_void,
     arg: *mut c_void,
-    out_blk: *mut u32,
+    out_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default().with_ptrs([(alloc as usize) as *mut c_void, rel, arg]);
     let st = unsafe { cf2_op_res(76, &mut a) };
-    unsafe {
-        *out_blk = if st.is_ok() {
-            a.n[0]
-        } else {
-            INVALID_BLOCK_NUMBER
-        }
+    *out_blk = if st.is_ok() {
+        a.n[0]
+    } else {
+        INVALID_BLOCK_NUMBER
     };
     st
 }
@@ -578,18 +573,16 @@ pub(crate) unsafe fn sift_f2r_pg_chain_page_cb_try(
     blk: u32,
     img: *mut u8,
     arg: *mut c_void,
-    out_next: *mut u32,
+    out_next: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
         .with_ptrs([(on_page as usize) as *mut c_void, rel, img.cast(), arg])
         .with_n([blk]);
     let st = unsafe { cf2_op_res(78, &mut a) };
-    unsafe {
-        *out_next = if st.is_ok() {
-            a.n[1]
-        } else {
-            INVALID_BLOCK_NUMBER
-        }
+    *out_next = if st.is_ok() {
+        a.n[1]
+    } else {
+        INVALID_BLOCK_NUMBER
     };
     st
 }
@@ -618,19 +611,17 @@ pub(crate) unsafe fn sift_f2r_pg_ios_next_buf_try(
     rel: *mut c_void,
     bas: *mut c_void,
     blk: u32,
-    out_buf: *mut i32,
+    out_buf: &mut i32,
     out_meta: *mut CSiftIoBufMeta,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
         .with_ptrs([stream, rel, bas, out_meta.cast()])
         .with_n([blk]);
     let st = unsafe { cf2_op_res(80, &mut a) };
-    unsafe {
-        *out_buf = if st.is_ok() {
-            a.i[0] as i32
-        } else {
-            INVALID_BUFFER
-        }
+    *out_buf = if st.is_ok() {
+        a.i[0] as i32
+    } else {
+        INVALID_BUFFER
     };
     st
 }
@@ -670,7 +661,7 @@ pub(crate) unsafe fn sift_f2r_pg_page_init(page: *mut u8, ptype: u16, generation
 pub(crate) unsafe fn sift_f2r_pg_blk_pin_try(
     rel: *mut c_void,
     blk: u32,
-    out_buf: *mut i32,
+    out_buf: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     sift_progress_requests(1);
     let mut a = SiftCoreF2PgArgs::default();
@@ -680,9 +671,9 @@ pub(crate) unsafe fn sift_f2r_pg_blk_pin_try(
     let st = unsafe { cf2_op_res(80, &mut a) };
     if st.is_ok() {
         sift_progress_page();
-        unsafe { *out_buf = a.i[0] as i32 };
+        *out_buf = a.i[0] as i32;
     } else {
-        unsafe { *out_buf = INVALID_BUFFER };
+        *out_buf = INVALID_BUFFER;
     }
     st
 }
@@ -694,7 +685,7 @@ pub(crate) unsafe fn sift_f2r_pg_blk_lock(buf: i32, mode: c_int) {
 pub(crate) unsafe fn sift_f2r_pg_blk_new_raw_try(
     rel: *mut c_void,
     blk: u32,
-    out_buf: *mut i32,
+    out_buf: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -750,8 +741,8 @@ pub(crate) unsafe fn sift_f2r_pg_blk_extend_logged_try(
 pub(crate) unsafe fn sift_f2r_pg_meta_version_now_try(
     rel: *mut c_void,
     held: i32,
-    out_ver: *mut u64,
-    out_got: *mut bool,
+    out_ver: &mut u64,
+    out_got: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -800,7 +791,7 @@ pub(crate) unsafe fn sift_f2r_pg_recycled_failed_before(
 pub(crate) unsafe fn sift_f2r_pg_rel_meta_ident(
     rel: *mut c_void,
     need_ident: bool,
-    out_is_tbl: *mut bool,
+    out_is_tbl: &mut bool,
     out_ident: *mut *const c_char,
 ) {
     unsafe {

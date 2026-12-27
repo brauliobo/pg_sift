@@ -37,7 +37,7 @@ struct TestBuildReq {
     runs_out: *mut u32,
 }
 
-unsafe fn sift_f2a_test_build_object(req: *mut TestBuildReq, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let r = &*req;
         let mut spec: crate::f2::cube::abi::SiftScopeBuildSpecC =

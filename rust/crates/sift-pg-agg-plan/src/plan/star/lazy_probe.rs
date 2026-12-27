@@ -151,8 +151,7 @@ unsafe fn grow_open_table<E: Copy>(
         let src = *table_ptr;
         let dst = host_alloc_in(cx, ncap as usize * size_of::<E>(), true).cast::<E>();
         let mask = ncap - 1;
-        for i in 0..old_cap as usize {
-            let e = *src.add(i);
+        for &e in sift_pg_base::guard::opt_slice(src, old_cap as usize) {
             if is_used(&e) {
                 let mut at = (hash_of(&e) as u32) & mask;
                 for _ in 0..ncap {
@@ -375,9 +374,7 @@ unsafe fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
 ///
 /// # Safety
 /// `v` and `d` must be valid pointers.
-pub unsafe fn sift_rs_lazy_maybe_reset(v: *const CLazyProbeView, d: *mut CSiftStarDim) {
-    // SAFETY: `v` and `d` are valid.
-    let view = unsafe { &*v };
+pub unsafe fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: *mut CSiftStarDim) {
     // SAFETY: `d` and memo counters are valid.
     let reset = unsafe {
         lazy_should_reset_budget(
@@ -403,7 +400,7 @@ pub unsafe fn sift_rs_lazy_maybe_reset(v: *const CLazyProbeView, d: *mut CSiftSt
 /// All pointers must be valid for their respective chunk sizes.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_lazy_probe_chunk(
-    v: *const CLazyProbeView,
+    view: &CLazyProbeView,
     d: *mut CSiftStarDim,
     p: *const CSiftStarProbe,
     base: u32,
@@ -411,12 +408,10 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
     match_out: *mut u32,
     pending_row: *mut u32,
     pending_slot: *mut u32,
-    npending_out: *mut u32,
+    npending_out: &mut u32,
     unique_slots: *mut u32,
-    nunique_out: *mut u32,
+    nunique_out: &mut u32,
 ) -> u32 {
-    // SAFETY: caller guarantees valid pointers.
-    let view = unsafe { &*v };
     // SAFETY: `p` is valid.
     let probe = unsafe { &*p };
     let nkeys = view.nkeys as usize;
@@ -550,11 +545,8 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
         });
     }
 
-    // SAFETY: out pointers are writable.
-    unsafe {
-        *npending_out = npending as u32;
-        *nunique_out = nunique as u32;
-    }
+    *npending_out = npending as u32;
+    *nunique_out = nunique as u32;
     hits
 }
 
@@ -563,7 +555,7 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
 /// # Safety
 /// `v`, `ivals`, and `svals` must be valid pointers.
 pub unsafe fn sift_rs_lazy_extract_slot_keys(
-    v: *const CLazyProbeView,
+    v: &CLazyProbeView,
     slot: u32,
     ivals: *mut i64,
     svals: *mut CSiftStrView,
@@ -693,7 +685,7 @@ pub unsafe fn sift_rs_lazy_shared_finish_row(
     ivals: *const i64,
     svals: *const CSiftStrView,
     filled_mask: u32,
-    row_out: *mut CSiftStarRow,
+    row_out: &mut CSiftStarRow,
 ) {
     // SAFETY: all pointers are valid.
     unsafe {
@@ -865,13 +857,11 @@ pub unsafe fn sift_rs_lazy_shared_store(
 /// # Safety
 /// `v` and `uncached[0..nuncached]` must be valid.
 pub unsafe fn sift_rs_lazy_range_end(
-    v: *const CLazyProbeView,
+    view: &CLazyProbeView,
     uncached: *const u32,
     nuncached: u32,
     u: u32,
 ) -> u32 {
-    // SAFETY: `v` is valid.
-    let view = unsafe { &*v };
     if !view.can_range || u + 1 >= nuncached {
         return u + 1;
     }
@@ -928,7 +918,7 @@ pub unsafe fn sift_rs_lazy_range_end(
 /// # Safety
 /// All pointers must be valid for their respective counts.
 pub unsafe fn sift_rs_lazy_probe_scatter(
-    v: *const CLazyProbeView,
+    v: &CLazyProbeView,
     pending_row: *const u32,
     pending_slot: *const u32,
     npending: u32,
@@ -937,7 +927,7 @@ pub unsafe fn sift_rs_lazy_probe_scatter(
     let mut hits = 0u32;
     // SAFETY: all pointers are valid.
     unsafe {
-        let memo = *(*v).memo;
+        let memo = *v.memo;
         for i in 0..npending as usize {
             let row_id = (*memo.add(*pending_slot.add(i) as usize)).row;
             *match_out.add(*pending_row.add(i) as usize) = row_id;

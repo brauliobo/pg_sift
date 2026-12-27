@@ -413,14 +413,8 @@ fn approx_lg2(mut x: f64) -> f64 {
 
 /// # Safety
 /// `z` and `out` must be valid pointers.
-pub unsafe fn sift_cgord_pay(z: *const SiftCGOrdZonesC, out: *mut SiftCGOrdPayC) {
-    if z.is_null() || out.is_null() {
-        return;
-    }
-    // SAFETY: `out` is writable.
-    unsafe { *out = SiftCGOrdPayC::default() };
-    // SAFETY: caller guarantees valid `z`.
-    let zr = unsafe { &*z };
+pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
+    *out = SiftCGOrdPayC::default();
     let nsb = zr.nsb as usize;
     if nsb == 0 || zr.min.is_null() || zr.max.is_null() || zr.nvals.is_null() {
         return;
@@ -490,16 +484,13 @@ pub unsafe fn sift_cgord_pay(z: *const SiftCGOrdZonesC, out: *mut SiftCGOrdPayC)
         + 2.0
         + (approx_lg2(zr.rows.max(2) as f64) + 2.5 - approx_lg2(dup)).max(1.0);
     let bytes = nv * bits / 8.0;
-    // SAFETY: `out` is writable.
-    unsafe {
-        *out = SiftCGOrdPayC {
-            units: out_units,
-            blocks: out_blocks,
-            saved,
-            bytes,
-            complete: saved > bytes,
-        };
-    }
+    *out = SiftCGOrdPayC {
+        units: out_units,
+        blocks: out_blocks,
+        saved,
+        bytes,
+        complete: saved > bytes,
+    };
 }
 
 pub extern "C" fn sift_cgord_ends() -> u32 {

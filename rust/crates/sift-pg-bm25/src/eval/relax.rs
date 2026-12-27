@@ -215,8 +215,10 @@ unsafe fn relax_phrase(
         let mut seen: std::collections::HashMap<&[u8], usize> =
             std::collections::HashMap::with_capacity(nt);
         let mut nk = 0usize;
-        for i in 0..nt {
-            let tptr = *n.terms.add(i);
+        for (i, &tptr) in sift_pg_base::guard::opt_slice(n.terms, nt)
+            .iter()
+            .enumerate()
+        {
             let tlen = *n.termlens.add(i);
             let bytes = slice::from_raw_parts(tptr.cast::<u8>(), tlen.max(0) as usize);
             if let Some(&prev_idx) = seen.get(bytes) {

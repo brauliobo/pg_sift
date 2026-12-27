@@ -274,8 +274,7 @@ pub unsafe fn unnest_pairs_cost_inner(
                 let a = &*spec.agg.add(j);
                 if distinct_fusable(a) {
                     let mut same = 0i32;
-                    for prev in 0..j {
-                        let pa = &*spec.agg.add(prev);
+                    for pa in sift_pg_base::guard::opt_slice(spec.agg, j) {
                         if distinct_fusable(pa) && agg_col_same(&pa.arg, &a.arg) {
                             same += 1;
                         }

@@ -159,7 +159,7 @@ pub(crate) unsafe fn shm_mq_op_rs(
     i1: i64,
     u0: u64,
     out_p: *mut *mut c_void,
-    out_u: *mut u64,
+    out_u: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -336,7 +336,7 @@ pub(crate) unsafe fn attr_src_alloc_rs(
     slot_out: *mut *mut c_void,
     attnos_out: *mut i16,
     types_out: *mut u32,
-    ncols_out: *mut c_int,
+    ncols_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -405,7 +405,7 @@ pub(crate) unsafe fn keyed_indexes_rs(
     expr: *mut c_void,
     oids_out: *mut u32,
     cap: c_int,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -516,9 +516,9 @@ pub(crate) unsafe fn call_quiet_check_rs(
     fid: u32,
     args: *mut c_void,
     query: *const c_void,
-    mode_out: *mut c_int,
+    mode_out: &mut c_int,
     q_text_out: *mut *mut c_void,
-    idx_oid_out: *mut u32,
+    idx_oid_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -620,7 +620,7 @@ pub(crate) unsafe fn extract_key_outfn_rs(
     col: c_int,
     val: u64,
     out_cstr: *mut *mut c_char,
-    space_out: *mut usize,
+    space_out: &mut usize,
     scratch_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -705,8 +705,8 @@ pub(crate) unsafe fn doctext_open_rs(
 pub(crate) unsafe fn build_par_scan_end_rs(
     heap: *mut c_void,
     concurrent: bool,
-    out_scan_end: *mut usize,
-    out_spool_ref_sz: *mut usize,
+    out_scan_end: &mut usize,
+    out_spool_ref_sz: &mut usize,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {

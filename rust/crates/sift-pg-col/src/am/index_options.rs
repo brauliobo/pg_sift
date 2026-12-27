@@ -301,7 +301,7 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
     r: *mut c_void,
     desc: *mut c_void,
     name: *const c_char,
-    out_status: *mut c_int,
+    out_status: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = unsafe { &mut *(r.cast::<CSiftColRel>()) };
@@ -317,7 +317,7 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
         }
     }
     if a == 0 {
-        unsafe { *out_status = 1 };
+        *out_status = 1;
         return SiftStatus::Ok;
     }
     let nleaves = unsafe { *rel.nleaves.add(a as usize) };
@@ -343,7 +343,7 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
             return SiftStatus::Ok;
         }
     }
-    unsafe { *out_status = 2 };
+    *out_status = 2;
     SiftStatus::Ok
 }
 
@@ -378,7 +378,7 @@ pub unsafe fn sift_r3_opt_read_fields(
 pub unsafe fn sift_r3_opt_untransform_try(
     datum: usize,
     out_pairs: *mut *mut CDefPair,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i1: i64 = 0;
@@ -395,18 +395,16 @@ pub unsafe fn sift_r3_opt_untransform_try(
 
 pub unsafe fn sift_r3_opt_rel_stored_relopts_try(
     index: *mut c_void,
-    out_datum: *mut usize,
-    out_isnull: *mut bool,
+    out_datum: &mut usize,
+    out_isnull: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_b0: bool = false;
     let mut c_u0: u64 = 0;
     let st = unsafe { access::sift_cm_relation_options(index, &mut c_b0, &mut c_u0, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *out_isnull = c_b0;
-            *out_datum = c_u0 as usize;
-        }
+        *out_isnull = c_b0;
+        *out_datum = c_u0 as usize;
     }
     st
 }

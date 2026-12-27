@@ -107,8 +107,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_slab(
             } else {
                 ptr::null_mut()
             };
-            for row in 0..rn {
-                let isnull = unsafe { *null_col.add(row) };
+            // SAFETY: `null_col` covers the input range.
+            for (row, &isnull) in unsafe { sift_pg_base::guard::opt_slice(null_col, rn) }
+                .iter()
+                .enumerate()
+            {
                 let tg = if !tag_col.is_null() {
                     unsafe { *tag_col.add(row) }
                 } else {

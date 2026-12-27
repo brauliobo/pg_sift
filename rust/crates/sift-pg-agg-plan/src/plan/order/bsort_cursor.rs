@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_bsort_get_slot(
     s: *mut CSiftBlockSort,
     forward: bool,
     slot: *mut c_void,
-    has_row_out: *mut bool,
+    has_row_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: clears slot before loading.
@@ -193,8 +193,7 @@ pub unsafe fn sift_rs_bsort_get_slot(
     let (mut row, len) = match unsafe { next_row_dir(sr, forward, err) } {
         Ok(Some(v)) => v,
         Ok(None) => {
-            // SAFETY: output pointer is writable.
-            unsafe { *has_row_out = false };
+            *has_row_out = false;
             return SiftStatus::Ok;
         }
         Err(st) => return st,
@@ -217,8 +216,7 @@ pub unsafe fn sift_rs_bsort_get_slot(
     }
     // SAFETY: stores MinimalTuple into `slot`.
     unsafe { sift_apc_bsort_store_slot(slot, row) };
-    // SAFETY: output pointer is writable.
-    unsafe { *has_row_out = true };
+    *has_row_out = true;
     SiftStatus::Ok
 }
 
@@ -229,12 +227,11 @@ pub unsafe fn sift_rs_bsort_get_slot(
 pub unsafe fn sift_rs_bsort_skip(
     s: *mut CSiftBlockSort,
     n: i64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if n <= 0 {
-        // SAFETY: output pointer is writable.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     // SAFETY: `s` is valid.
@@ -243,13 +240,11 @@ pub unsafe fn sift_rs_bsort_skip(
         if sr.rpos.idx.saturating_add(n as u64) > sr.nrows {
             sr.rpos.idx = sr.nrows;
             sr.rpos.eof = true;
-            // SAFETY: output pointer is writable.
-            unsafe { *ok_out = false };
+            *ok_out = false;
             return SiftStatus::Ok;
         }
         sr.rpos.idx += n as u64;
-        // SAFETY: output pointer is writable.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     for _ in 0..n {
@@ -259,15 +254,13 @@ pub unsafe fn sift_rs_bsort_skip(
         match unsafe { next_row_dir(sr, true, err) } {
             Ok(Some(_)) => {}
             Ok(None) => {
-                // SAFETY: output pointer is writable.
-                unsafe { *ok_out = false };
+                *ok_out = false;
                 return SiftStatus::Ok;
             }
             Err(st) => return st,
         }
     }
-    // SAFETY: output pointer is writable.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     SiftStatus::Ok
 }
 

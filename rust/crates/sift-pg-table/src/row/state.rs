@@ -51,9 +51,9 @@ pub unsafe fn sift_rs_row_state_judge(
     xmin_committed: bool,
     xmax_is_cur: bool,
     xmax_in_prog: bool,
-    out_xmax: *mut u32,
-    out_cmax: *mut u32,
-    out_ctid: *mut u64,
+    out_xmax: &mut u32,
+    out_cmax: &mut u32,
+    out_ctid: &mut u64,
 ) -> c_int {
     if rs.is_null() {
         return PG_TM_DELETED;
@@ -76,14 +76,8 @@ pub unsafe fn sift_rs_row_state_judge(
     if !xid_is_valid(s.xmax) {
         return PG_TM_OK;
     }
-    if !out_xmax.is_null() {
-        // SAFETY: caller guarantees writable pointer.
-        unsafe { *out_xmax = s.xmax };
-    }
-    if !out_cmax.is_null() {
-        // SAFETY: caller guarantees writable pointer.
-        unsafe { *out_cmax = s.cmax };
-    }
+    *out_xmax = s.xmax;
+    *out_cmax = s.cmax;
     if xmax_is_cur {
         return if s.cmax >= cid {
             PG_TM_SELF_MODIFIED
@@ -95,26 +89,18 @@ pub unsafe fn sift_rs_row_state_judge(
         return PG_TM_BEING_MODIFIED;
     }
     if s.has_succ {
-        if !out_ctid.is_null() {
-            // SAFETY: caller guarantees writable pointer.
-            unsafe { *out_ctid = s.succ };
-        }
+        *out_ctid = s.succ;
         return PG_TM_UPDATED;
     }
-    if !out_ctid.is_null() {
-        // SAFETY: caller guarantees writable pointer.
-        unsafe { *out_ctid = tid };
-    }
+    *out_ctid = tid;
     PG_TM_DELETED
 }
 
 /// Finalizes system attributes (`xmin`/`cmin`/`xmax`/`cmax`) from base row state,
 /// active row-lock peek, and column-delta writer summary (`sift_row_sysattr_read`).
 ///
-/// # Safety
-/// `rs` must be a valid writable pointer to `SiftRowStateC`.
-pub unsafe fn sift_rs_row_sysattr_finalize(
-    rs: *mut SiftRowStateC,
+pub fn sift_rs_row_sysattr_finalize(
+    s: &mut SiftRowStateC,
     held_locker: u32,
     seen_found: bool,
     seen_xid: u32,
@@ -123,11 +109,6 @@ pub unsafe fn sift_rs_row_sysattr_finalize(
     newest_xid: u32,
     newest_cid: u32,
 ) {
-    if rs.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid writable `rs`.
-    let s = unsafe { &mut *rs };
     if seen_found {
         s.xmin = seen_xid;
         s.cmin = seen_cid;
@@ -145,19 +126,15 @@ pub unsafe fn sift_rs_row_sysattr_finalize(
 
 /// Applies the visible column-delta writer onto `base` (`sift_row_version_at`).
 ///
-/// # Safety
-/// `rs` must be a valid writable pointer to `SiftRowStateC`.
-pub unsafe fn sift_rs_row_version_apply(
-    rs: *mut SiftRowStateC,
+pub fn sift_rs_row_version_apply(
+    s: &mut SiftRowStateC,
     seen_found: bool,
     seen_xid: u32,
     seen_cid: u32,
 ) {
-    if rs.is_null() || !seen_found {
+    if !seen_found {
         return;
     }
-    // SAFETY: caller guarantees valid writable `rs`.
-    let s = unsafe { &mut *rs };
     s.xmin = seen_xid;
     s.cmin = seen_cid;
 }

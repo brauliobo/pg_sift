@@ -16,7 +16,7 @@ pub(crate) unsafe fn sift_pg_part_swap_read_page(
     rp: *mut c_void,
     mask: u8,
     saved_rp: *mut *mut c_void,
-    saved_mask: *mut u8,
+    saved_mask: &mut u8,
 ) {
     let mut a_p2: *mut c_void = core::ptr::null_mut();
     let mut a_u2: u64 = 0;
@@ -299,9 +299,9 @@ pub(crate) unsafe fn sift_pg_readiness_env(
     }
 }
 pub(crate) unsafe fn sift_pg_w6a_plan_memo_ctx(
-    plan_out: *mut u64,
-    inval_out: *mut u64,
-    cid_out: *mut u32,
+    plan_out: &mut u64,
+    inval_out: &mut u64,
+    cid_out: &mut u32,
 ) -> bool {
     let mut a_u1: u64 = 0;
     let mut a_u2: u64 = 0;
@@ -314,11 +314,9 @@ pub(crate) unsafe fn sift_pg_w6a_plan_memo_ctx(
         ) != 0
     };
     if ok {
-        unsafe {
-            *plan_out = a_u1;
-            *inval_out = a_u2;
-            *cid_out = a_u3 as u32;
-        }
+        *plan_out = a_u1;
+        *inval_out = a_u2;
+        *cid_out = a_u3 as u32;
     }
     ok
 }
@@ -456,7 +454,7 @@ pub(crate) unsafe fn sift_pg_w6b_progress_par_incr_part() {
 pub(crate) unsafe fn sift_pg_w6b_progress_set_parts_total(
     heap: *mut c_void,
     total: i64,
-    is_part_out: *mut bool,
+    is_part_out: &mut bool,
 ) {
     unsafe {
         *is_part_out = super::pg_reads::sift_f2s_pg_w6b_progress_set_parts_total(total, heap) != 0

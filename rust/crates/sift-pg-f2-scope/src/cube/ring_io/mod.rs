@@ -243,7 +243,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
     nrecs: u32,
     nrings: u32,
     wide: bool,
-    flags_out: *mut u32,
+    flags_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
@@ -266,8 +266,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         // SAFETY: writes block bytes.
         let st = unsafe { crate::f2::cube::write_bytes_st(out, &block, err) };
         if st.is_ok() {
-            // SAFETY: `flags_out` is valid.
-            unsafe { *flags_out = if lz4 { SIFT_SEC_LZ4 } else { 0 } };
+            *flags_out = if lz4 { SIFT_SEC_LZ4 } else { 0 };
         }
         return st;
     }
@@ -310,8 +309,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
     let mut flags = 0u32;
     // SAFETY: writes 32-bit or 64-bit block fence table.
     crate::try_status!(unsafe { blocks::write_topk_fences_dir(out, &dir, &mut flags, err) });
-    // SAFETY: `flags_out` is valid.
-    unsafe { *flags_out = flags };
+    *flags_out = flags;
     SiftStatus::Ok
 }
 

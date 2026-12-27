@@ -407,7 +407,7 @@ pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
     xc: *mut CXidCacheBuf,
     xmax: u32,
     cmax: u32,
-    out: *mut bool,
+    out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -456,7 +456,7 @@ pub unsafe fn sift_r3_dv_horizon_older(hc: *const CXidHorizonCacheBuf, xid: u32)
 pub unsafe fn sift_r3_dv_horizon_status_try(
     hc: *mut CXidHorizonCacheBuf,
     xid: u32,
-    out: *mut c_int,
+    out: &mut c_int,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

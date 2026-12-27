@@ -854,7 +854,7 @@ pub unsafe fn sift_f2d_anchor_lru_put(
     part_id: u64,
     gen_num: u64,
     blk: u32,
-    val: *const CColDeltaAnchor,
+    val: &CColDeltaAnchor,
 ) {
     if !unsafe { sift_cache_room(size_of::<AnchorMemo>()) } {
         return;

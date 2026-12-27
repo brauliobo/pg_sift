@@ -404,7 +404,7 @@ pub unsafe fn sift_rs_col_track_rebaseline(
 pub unsafe fn sift_rs_col_track_rearmable(
     index: *mut c_void,
     heap: *mut c_void,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
@@ -412,8 +412,7 @@ pub unsafe fn sift_rs_col_track_rearmable(
         let ok = host_out(false, |output, err| unsafe {
             sift_r3_trk_rearmable(index, heap, output, err)
         })?;
-        // SAFETY: `out_ok` is non-null.
-        unsafe { *out_ok = ok };
+        *out_ok = ok;
         Ok(())
     })
 }
@@ -423,12 +422,11 @@ pub unsafe fn sift_rs_col_track_rearmable(
 pub unsafe fn sift_rs_col_track_rearm(
     index: *mut c_void,
     heap: *mut c_void,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        // SAFETY: `out_ok` is non-null.
-        unsafe { *out_ok = false };
+        *out_ok = false;
         // SAFETY: recovery check.
         if unsafe { sift_r3_trk_recovery_in_progress() } || !trackable_impl(heap, index)? {
             return Ok(());
@@ -449,8 +447,7 @@ pub unsafe fn sift_rs_col_track_rearm(
             let heapoid = unsafe { sift_r3_trk_relid(heap) };
             let _ = clean_orphans_impl(heapoid)?;
         }
-        // SAFETY: `out_ok` is valid.
-        unsafe { *out_ok = ok };
+        *out_ok = ok;
         Ok(())
     })
 }

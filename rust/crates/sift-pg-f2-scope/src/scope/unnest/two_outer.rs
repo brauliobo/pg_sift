@@ -630,13 +630,11 @@ pub unsafe fn sift_two_stream_outer_add(
 /// `b` and `row` must be valid.
 pub unsafe fn sift_two_stream_outer_add_words(
     b: *mut StreamOuterBatchState,
-    row: *const CStreamParContResult,
+    r: &CStreamParContResult,
     fact: u16,
 ) {
     // SAFETY: `b` and `row` are valid.
     let st = unsafe { &mut *b };
-    // SAFETY: `row` is valid.
-    let r = unsafe { &*row };
     st.add_common(
         r.arm,
         ptr::null(),
@@ -682,12 +680,12 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
     fold: *mut c_void,
     b: *const StreamOuterBatchState,
     codes: *const c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe { &*b };
     if st.full {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     if st.meta.has_spine && !st.spine_matched.is_empty() {
@@ -721,7 +719,7 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
             err,
         )
     });
-    unsafe { *ok_out = true };
+    *ok_out = true;
     SiftStatus::Ok
 }
 

@@ -238,9 +238,11 @@ impl CellDicts {
         keys: *const CSiftKeyDict,
         reads: &mut CLiveReads,
     ) {
-        for d in 0..usize::from(cd.ndims) {
-            // SAFETY: `keys` holds `cd.ndims` entries.
-            let kd = unsafe { &*keys.add(d) };
+        // SAFETY: `keys` covers the input range.
+        for (d, kd) in unsafe { sift_pg_base::guard::opt_slice(keys, usize::from(cd.ndims)) }
+            .iter()
+            .enumerate()
+        {
             if cd.dim_kind[d] == SIFT_PDIM_DICT32 && !kd.d.off.is_null() {
                 self.dicts[d] = CLivePartDict {
                     n: kd.d.n,
@@ -385,18 +387,8 @@ pub(crate) const fn patch_kind(flags: u8) -> u8 {
 
 /// Direct C-ABI export of `sift_preagg_live_dim_transform`.
 ///
-/// # Safety
-/// `x` and `is_null` must be valid writable pointers.
-pub(crate) unsafe fn sift_preagg_live_dim_transform(
-    dk: u32,
-    x: *mut i64,
-    is_null: *mut bool,
-) -> bool {
-    if x.is_null() || is_null.is_null() {
-        return false;
-    }
-    // SAFETY: pointers checked non-null.
-    unsafe { live_dim_transform(dk as u8, &mut *x, &mut *is_null) }
+pub(crate) fn sift_preagg_live_dim_transform(dk: u32, x: &mut i64, is_null: &mut bool) -> bool {
+    live_dim_transform(dk as u8, &mut *x, &mut *is_null)
 }
 
 pub(crate) unsafe fn live_patch_same(a: *const CLivePatch, b: *const CLivePatch) -> bool {

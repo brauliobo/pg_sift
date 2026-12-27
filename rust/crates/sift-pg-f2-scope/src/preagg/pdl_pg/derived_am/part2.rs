@@ -69,7 +69,7 @@ pub unsafe fn sift_derived_flush_requests() {
     pg_call(|| {
         f2c_phase_visit(156);
         let mut demand = unsafe { core::mem::zeroed::<SiftDerivedDemand>() };
-        if !unsafe { sift_derived_demand_next(0, &mut demand) } {
+        if !sift_derived_demand_next(0, &mut demand) {
             return Ok(());
         }
         sift_pdl_pg_push_active_snapshot(core::ptr::null_mut())?;
@@ -104,7 +104,7 @@ pub unsafe fn sift_derived_flush_requests() {
                     let _ = sift_pdl_pg_relation_close(base, PDL_ACCESS_SHARE_LOCK);
                     r?;
                 }
-                if !unsafe { sift_derived_demand_next(demand.base, &mut demand) } {
+                if !sift_derived_demand_next(demand.base, &mut demand) {
                     break;
                 }
             }

@@ -159,14 +159,8 @@ pub fn sift_f2_pace_deadline_us(now_us: u64, wal_due_us: u64, units: u32, delay_
     pace_deadline_us(now_us, wal_due_us, units, delay_ms)
 }
 
-/// # Safety
-/// `acc` must point to a valid writable `u64`.
-pub unsafe fn sift_rs_f2_pace_units(acc: *mut u64, npages: u64) -> u32 {
-    if acc.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees `acc` is valid.
-    unsafe { pace_units(&mut *acc, npages) }
+pub fn sift_rs_f2_pace_units(acc: &mut u64, npages: u64) -> u32 {
+    pace_units(&mut *acc, npages)
 }
 
 pub fn sift_rs_f2_step_budget(sync_standby_active: bool) -> u64 {
@@ -221,11 +215,8 @@ pub unsafe fn sift_rs_standby_evaluate(
     n: u32,
     sync_only: bool,
     standby_conflicts: bool,
-    out: *mut CStandbyResult,
+    out: &mut CStandbyResult,
 ) {
-    if out.is_null() {
-        return;
-    }
     let raw: &[CWalSenderSample] = {
         // SAFETY: caller guarantees `samples` has `n` valid entries.
         unsafe { crate::guard::opt_slice(samples, n as usize) }
@@ -251,15 +242,12 @@ pub unsafe fn sift_rs_standby_evaluate(
         })
         .collect();
     let status = evaluate_senders(insert_lsn, &converted, sync_only);
-    // SAFETY: `out` validated non-null.
-    unsafe {
-        *out = CStandbyResult {
-            found: status.active_replaying > 0,
-            blocks_tail: blocks_tail(standby_conflicts, status),
-            max_lag_bytes: status.max_lag_bytes,
-            replay_floor_lsn: status.replay_floor_lsn,
-        };
-    }
+    *out = CStandbyResult {
+        found: status.active_replaying > 0,
+        blocks_tail: blocks_tail(standby_conflicts, status),
+        max_lag_bytes: status.max_lag_bytes,
+        replay_floor_lsn: status.replay_floor_lsn,
+    };
 }
 
 // ============================================================================
@@ -513,14 +501,11 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
     naptime_ms: u32,
     events_out: *mut CCrashReapEvent,
     max_events: u32,
-    count_out: *mut u32,
+    count_out: &mut u32,
     err_buf: *mut c_char,
     err_cap: usize,
 ) -> i32 {
-    if !count_out.is_null() {
-        // SAFETY: `count_out` validated non-null.
-        unsafe { *count_out = 0 };
-    }
+    *count_out = 0;
     let (dir, entries) = match open_crash_dir(data_dir, err_buf, err_cap) {
         Ok(Some(pair)) => pair,
         Ok(None) => return 0,
@@ -608,10 +593,7 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
             emitted += 1;
         }
     }
-    if !count_out.is_null() {
-        // SAFETY: `count_out` validated non-null.
-        unsafe { *count_out = emitted };
-    }
+    *count_out = emitted;
     0
 }
 

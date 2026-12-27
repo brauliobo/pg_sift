@@ -259,8 +259,10 @@ pub(super) unsafe fn insp_emit_breakdown_rs(
     unsafe {
         run_ffi(err, || {
             let rsi = srf_init(fcinfo, 1)?;
-            for k in 0..28usize {
-                let b = *bytes.add(k);
+            for (k, &b) in sift_pg_base::guard::opt_slice(bytes, 28usize)
+                .iter()
+                .enumerate()
+            {
                 let pct = if total != 0 {
                     ((b as f64) * 10000.0 / (total as f64)).round_ties_even() / 100.0
                 } else {

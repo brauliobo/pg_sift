@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_pg_pack_threads(nsub: u32) -> i32 {
 pub(crate) unsafe fn sift_pg_w6b_par_barrier_event() -> u32 {
     unsafe { super::pg_reads::sift_f2s_pg___atomic_load_n() as u32 }
 }
-pub(crate) unsafe fn sift_pg_w6a_proc_self(pid_out: *mut i32, procno_out: *mut i32) {
+pub(crate) unsafe fn sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i32) {
     let mut a_i0: i64 = 0;
     let mut a_i1: i64 = 0;
     unsafe {
@@ -524,8 +524,8 @@ pub(crate) unsafe fn sift_pg_scope_spec_at(rel: *mut c_void, ord: i32) -> *const
 }
 pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(
     rel: *mut c_void,
-    slot_out: *mut i32,
-    unit_out: *mut i64,
+    slot_out: &mut i32,
+    unit_out: &mut i64,
 ) -> bool {
     let mut a_i0: i64 = 0;
     let mut a_i1: i64 = 0;
@@ -533,10 +533,8 @@ pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(
         super::pg_reads::sift_f2s_pg_w5b_f2_rel_time_info(rel, &raw mut a_i0, &raw mut a_i1) != 0
     };
     if ok {
-        unsafe {
-            *slot_out = a_i0 as i32;
-            *unit_out = a_i1;
-        }
+        *slot_out = a_i0 as i32;
+        *unit_out = a_i1;
     }
     ok
 }
@@ -583,10 +581,10 @@ pub(crate) unsafe fn sift_pg_rel_and_store_meta(
     rel: *mut c_void,
     store: *const c_void,
     loc_out: *mut CRelFileLocator,
-    schema_hash_out: *mut u64,
-    tbl_schema_hash_out: *mut u32,
-    is_table_out: *mut bool,
-    ncols_out: *mut i32,
+    schema_hash_out: &mut u64,
+    tbl_schema_hash_out: &mut u32,
+    is_table_out: &mut bool,
+    ncols_out: &mut i32,
     cols_out: *mut *const CSiftColDef,
 ) {
     let mut a_i0: i64 = 0;
@@ -614,9 +612,9 @@ pub(crate) unsafe fn sift_pg_rel_and_store_meta(
 }
 pub(crate) unsafe fn sift_pg_w5a_store_time_cols(
     store: *const CF2Store,
-    tc0: *mut i32,
-    tc1: *mut i32,
-    time_col_out: *mut i32,
+    tc0: &mut i32,
+    tc1: &mut i32,
+    time_col_out: &mut i32,
 ) {
     let mut a_i0: i64 = 0;
     let mut a_i1: i64 = 0;
@@ -640,8 +638,8 @@ pub(crate) unsafe fn sift_pg_w5a_store_f2_rel(store: *const CF2Store, out: *mut 
 }
 pub(crate) unsafe fn sift_pg_f2_rel_key_info(
     f: *const c_void,
-    nkey_out: *mut i32,
-    key_col0_out: *mut i32,
+    nkey_out: &mut i32,
+    key_col0_out: &mut i32,
 ) {
     let mut a_i0: i64 = 0;
     let mut a_i1: i64 = 0;

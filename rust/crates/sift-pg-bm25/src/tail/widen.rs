@@ -196,8 +196,7 @@ unsafe fn leaf_release(l: &mut CEvalLeaf, s: usize) {
     unsafe {
         let nt = *l.nterms.add(s) as usize;
         let ts = *l.terms.add(s);
-        for i in 0..nt {
-            let t = &*ts.add(i);
+        for t in sift_pg_base::guard::opt_slice(ts, nt) {
             if !t.blob.is_null() && !t.blob_pinned {
                 pg_pfree(t.blob.cast_mut().cast());
             }
@@ -357,8 +356,7 @@ pub(super) unsafe fn seg_ub_sums(
     unsafe {
         for (s, slot) in sum.iter_mut().enumerate() {
             check_interrupts(err)?;
-            for j in 0..(p.nleaves as usize) {
-                let lf = &*p.leaves.add(j);
+            for lf in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize) {
                 if lf.scoring {
                     *slot += f64::from(leaf_ub_max(p, lf, s, err)?);
                 }

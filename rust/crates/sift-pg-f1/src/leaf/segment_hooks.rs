@@ -203,18 +203,15 @@ pub(crate) unsafe fn sift_r3_work_mem_kb() -> u64 {
 
 pub(crate) unsafe fn sift_r3_rel_locator(
     seg: *const SiftColSegmentC,
-    db_out: *mut u32,
-    rel_out: *mut u32,
+    db_out: &mut u32,
+    rel_out: &mut u32,
 ) {
     let (db, c) = {
         let value = unsafe { pg::rd_locator(seg.cast_mut().cast()) };
         (value.0, value)
     };
-    // SAFETY: valid out pointers.
-    unsafe {
-        *db_out = db as u32;
-        *rel_out = c.1 as u32;
-    }
+    *db_out = db as u32;
+    *rel_out = c.1 as u32;
 }
 
 #[inline]
@@ -282,8 +279,8 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
     index: *mut c_void,
     attno: i16,
     col_type: u8,
-    hatt_out: *mut i16,
-    hrel_out: *mut u32,
+    hatt_out: &mut i16,
+    hrel_out: &mut u32,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -312,11 +309,8 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
     if attno > indnatts || hatt <= 0 {
         return SiftStatus::Ok;
     }
-    // SAFETY: valid out pointers.
-    unsafe {
-        *hatt_out = hatt;
-        *hrel_out = hrel;
-    }
+    *hatt_out = hatt;
+    *hrel_out = hrel;
     let c =
         crate::pg_value!(unsafe { pg::raw::relation_get(u64::from(hrel), i64::from(hatt), err) });
     if !c.1.is_null() {
@@ -466,7 +460,7 @@ pub(crate) unsafe fn sift_r3_format_error(
 pub(crate) unsafe fn sift_r3_seg_read_header_used(
     index: *mut c_void,
     entry: *const SiftSegEntry,
-    used: *mut u32,
+    used: &mut u32,
     out: *mut *mut SiftSegHeaderDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -478,9 +472,7 @@ pub(crate) unsafe fn sift_r3_seg_read_header_used(
         // SAFETY: valid out pointers.
         unsafe {
             *out = h.cast();
-            if !used.is_null() {
-                *used = u;
-            }
+            *used = u;
         }
     }
     st
@@ -642,7 +634,7 @@ pub(crate) unsafe fn sift_r3_dir_copy(
 #[inline]
 pub(crate) unsafe fn sift_r3_dir_segs(
     snap: *const c_void,
-    nsegs_out: *mut c_int,
+    nsegs_out: &mut c_int,
 ) -> *mut SiftSegEntry {
     // SAFETY: `CSiftDirSnapshot` is 736 bytes with `segs[]` immediately following.
     unsafe {

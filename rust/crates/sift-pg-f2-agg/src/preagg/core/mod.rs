@@ -140,11 +140,8 @@ pub unsafe extern "C" fn sift_agg_preagg_row_dim(d: *const SiftColDef) -> bool {
 ///
 /// # Safety
 /// `arg` and `d` must be valid pointers.
-pub(crate) unsafe fn sift_agg_preagg_path_count(
-    arg: *const CSiftAggCol,
-    d: *const SiftColDef,
-) -> bool {
-    if arg.is_null() || d.is_null() {
+pub(crate) unsafe fn sift_agg_preagg_path_count(arg: &CSiftAggCol, d: *const SiftColDef) -> bool {
+    if d.is_null() {
         return false;
     }
     // SAFETY: pointers checked non-null.

@@ -490,7 +490,7 @@ pub(crate) unsafe fn sift_pg_opt_stream_verify_v2(
     pay: *const SiftScopeSectionC,
     dir: *const SiftScopeSectionC,
     magic: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u2: u64 = 0;
@@ -599,7 +599,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_set_read_page(
     part: *mut c_void,
     install_new: bool,
     saved_rp: *mut *mut c_void,
-    saved_mask: *mut u8,
+    saved_mask: &mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p1: *mut c_void = core::ptr::null_mut();
@@ -634,20 +634,20 @@ pub(crate) unsafe fn sift_pg_w5a_part_set_read_page(
 pub(crate) unsafe fn sift_pg_manifest_new_gen(
     rel: *mut c_void,
     count: u64,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u2: u64 = 0;
     let st =
         unsafe { super::pg_access::sift_f2s_pg_manifest_new_gen(rel, count, &raw mut a_u2, err) };
-    unsafe { *out = a_u2 };
+    *out = a_u2;
     st
 }
 pub(crate) unsafe fn sift_pg_manifest_read_parts(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
     parts_out: *mut *mut CSiftPartDesc,
-    np_out: *mut i32,
+    np_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_i0: i64 = 0;

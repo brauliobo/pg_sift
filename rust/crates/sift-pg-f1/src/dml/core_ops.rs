@@ -768,9 +768,7 @@ pub(crate) fn append_rs(
         token,
     };
     let mut need: usize = 0;
-    unsafe {
-        sift_rs_f1_plan_append_rec(t_len, token, &mut rec.flags, &mut rec.inline_len, &mut need)
-    };
+    sift_rs_f1_plan_append_rec(t_len, token, &mut rec.flags, &mut rec.inline_len, &mut need);
     let mut ovf_gen = 0u64;
     let mut wide = false;
     loop {

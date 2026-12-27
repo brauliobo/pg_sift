@@ -256,9 +256,7 @@ fn time_bound_of_impl(
         } else {
             rhs_val as i64
         };
-        // SAFETY: `ti` is valid.
-        if tb_not_finite(lhs_type, k) || !unsafe { sift_rs_tb_init_op(lhs_type, strat, k, &mut ti) }
-        {
+        if tb_not_finite(lhs_type, k) || !sift_rs_tb_init_op(lhs_type, strat, k, &mut ti) {
             return Ok(None);
         }
     } else if xtime_pair(lhs_type, rhs_type) {
@@ -290,9 +288,7 @@ fn time_bound_of_impl(
             return tb_peel_to_var(lhs, relid, params, &mut ti);
         }
         // SAFETY: `ti` is valid.
-        if rc != 1
-            || tb_not_finite(lhs_type, k)
-            || !unsafe { sift_rs_tb_init_op(lhs_type, strat, k, &mut ti) }
+        if rc != 1 || tb_not_finite(lhs_type, k) || !sift_rs_tb_init_op(lhs_type, strat, k, &mut ti)
         {
             return Ok(None);
         }

@@ -429,15 +429,13 @@ pub unsafe fn sift_rs_seg_gord_seek_fill(
     g: *mut GOrdLeafC,
     col: c_int,
     c: u32,
-    d: *const SiftCGOrdDirC,
+    dr: &SiftCGOrdDirC,
     p: u32,
     w: u32,
     buf: *mut SiftCGOrdBufC,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `g`, `d`, and `buf` are valid.
     let gr = unsafe { &*g };
-    // SAFETY: `d` is valid and properly aligned per caller contract.
-    let dr = unsafe { &*d };
     // SAFETY: `buf` is valid and properly aligned per caller contract.
     let br = unsafe { &mut *buf };
     let pe = p - c * gr.hdr.crows;
@@ -506,18 +504,16 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
     g: *mut GOrdLeafC,
     col: c_int,
     c: u32,
-    d: *const SiftCGOrdDirC,
+    dr: &SiftCGOrdDirC,
     from: u32,
     to: u32,
     key: i64,
     after: bool,
     memo: *mut SiftCGOrdBufC,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `g`, `d`, and `memo` are valid.
     let gr = unsafe { &*g };
-    // SAFETY: `d` is valid and properly aligned per caller contract.
-    let dr = unsafe { &*d };
     // SAFETY: `memo` is valid and properly aligned per caller contract.
     let mr = unsafe { &mut *memo };
     let base = c * gr.hdr.crows;
@@ -558,8 +554,7 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
                 hi = mid;
             }
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = base + lo };
+        *out = base + lo;
         return Ok(());
     }
     // SAFETY: decodes sub-block `b` into `mr`.
@@ -573,8 +568,7 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
             break;
         }
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = ans };
+    *out = ans;
     Ok(())
 }
 
@@ -628,11 +622,11 @@ pub unsafe fn sift_rs_seg_gord_pos_head(
     g: *mut GOrdLeafC,
     col: c_int,
     c: u32,
-    d: *const SiftCGOrdDirC,
+    d: &SiftCGOrdDirC,
     w: u32,
     key: *mut i64,
     addr: *mut u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: zero-init `SiftCGOrdSeekC` and load chunk.
     let mut s: SiftCGOrdSeekC = unsafe { core::mem::zeroed() };
@@ -641,8 +635,7 @@ pub unsafe fn sift_rs_seg_gord_pos_head(
     let take = w.min(s.m);
     // SAFETY: resolves first `take` positions.
     unsafe { pos_resolve(seg, col, &s, 0, take, key, addr)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = take };
+    *out = take;
     Ok(())
 }
 
@@ -653,16 +646,14 @@ pub unsafe fn sift_rs_seg_gord_plain_addrs(
     g: *mut GOrdLeafC,
     col: c_int,
     c: u32,
-    d: *const SiftCGOrdDirC,
+    dr: &SiftCGOrdDirC,
     buf: *mut SiftCGOrdBufC,
     from: u32,
     to: u32,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `g`, `d`, and `buf` are valid.
     let gr = unsafe { &*g };
-    // SAFETY: `d` is valid and properly aligned per caller contract.
-    let dr = unsafe { &*d };
     // SAFETY: `buf` is valid and properly aligned per caller contract.
     let br = unsafe { &mut *buf };
     let m = cgord_chunk_rows(&gr.hdr, c);
@@ -673,8 +664,7 @@ pub unsafe fn sift_rs_seg_gord_plain_addrs(
         || br.kfrom != 0
         || br.kn < m
     {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
+        *out = false;
         return Ok(());
     }
     let klen8 = align8(dr.klen as usize);
@@ -710,7 +700,6 @@ pub unsafe fn sift_rs_seg_gord_plain_addrs(
     }
     br.afrom = from;
     br.an = to - from;
-    // SAFETY: `out` is valid.
-    unsafe { *out = true };
+    *out = true;
     Ok(())
 }

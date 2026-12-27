@@ -454,7 +454,7 @@ unsafe fn sl_patch_datum_slot_try(
     sc: u8,
     p_raw: *const c_void,
     cx: *mut c_void,
-    o: *mut usize,
+    o: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let p = unsafe { &*p_raw.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>() };
     let mut io = if k == SIFT_CELL_INT as c_int {
@@ -488,7 +488,7 @@ unsafe fn sl_patch_datum_slot_try(
         }
     };
     d2_op(3, &mut io)?;
-    unsafe { *o = io.u0 as usize };
+    *o = io.u0 as usize;
     Ok(())
 }
 

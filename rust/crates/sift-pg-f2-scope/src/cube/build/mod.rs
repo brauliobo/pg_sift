@@ -357,8 +357,10 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let v = bld_view(b);
-        for i in 0..(n as usize) {
-            let s = *strs.add(i);
+        for (i, &s) in sift_pg_base::guard::opt_slice(strs, n as usize)
+            .iter()
+            .enumerate()
+        {
             let len = if !lens.is_null() {
                 *lens.add(i)
             } else {

@@ -265,8 +265,7 @@ unsafe fn ties_clear(t: &mut CSiftGTopK) {
     let ntie = t.ntie as usize;
     // SAFETY: frees every held tie row.
     unsafe {
-        for i in 0..ntie {
-            let r = *t.tie.add(i);
+        for &r in sift_pg_base::guard::opt_slice(t.tie, ntie) {
             row_free(t, &r);
         }
     }
@@ -353,8 +352,10 @@ unsafe fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
             put_to_sort(t, *t.tie.add(i))?;
         }
         ties_clear(t);
-        for i in 0..(t.n as usize) {
-            let r = *t.rows.add(i);
+        for (i, &r) in sift_pg_base::guard::opt_slice(t.rows, t.n as usize)
+            .iter()
+            .enumerate()
+        {
             put_to_sort(t, r)?;
             if i == 0 && t.n == t.k {
                 t.bar = r;

@@ -213,12 +213,12 @@ pub(super) unsafe fn sift_f2s3_loc_pin_gidx(
 
 pub(super) unsafe fn sift_f2s3_loc_pin_meta(
     pin: *const CSiftF2PartPin,
-    ng_out: *mut u32,
+    ng_out: &mut u32,
     gdir_out: *mut *const CGranuleDesc,
-    tid_min_out: *mut u64,
-    tid_max_out: *mut u64,
-    nrows_out: *mut u64,
-    ext_flags_out: *mut u8,
+    tid_min_out: &mut u64,
+    tid_max_out: &mut u64,
+    nrows_out: &mut u64,
+    ext_flags_out: &mut u8,
     part_out: *mut *const c_void,
 ) {
     unsafe {
@@ -394,7 +394,7 @@ pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
     pin: *mut CSiftF2PartPin,
     g: u32,
     load_fn: *const c_void,
-    has_out: *mut bool,
+    has_out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -632,7 +632,7 @@ pub(super) unsafe fn sift_f2s3_loc_point_try(
 pub(super) unsafe fn sift_f2s3_loc_stage_flush_if_try(
     rel: *mut c_void,
     tid: u64,
-    staged_out: *mut bool,
+    staged_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::l0::ops::stage::stage_exports::{
@@ -640,7 +640,7 @@ pub(super) unsafe fn sift_f2s3_loc_stage_flush_if_try(
     };
     let mut holds = false;
     let st = unsafe { sift_r3_stage_holds_in(rel, tid, tid, &mut holds, err) };
-    unsafe { *staged_out = holds };
+    *staged_out = holds;
     if st == SiftStatus::Ok && holds {
         return unsafe { sift_r3_stage_flush(rel, err) };
     }

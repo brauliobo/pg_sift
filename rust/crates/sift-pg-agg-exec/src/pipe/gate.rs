@@ -52,8 +52,10 @@ pub unsafe fn sift_rs_pipe_bind_cells(
             let s = *p.key_slot.add(i) as usize;
             *p.keyvec.add(i) = *fact.add(s);
         }
-        for j in 0..nvec {
-            let s = *p.arg_slot.add(j);
+        for (j, &s) in sift_pg_base::guard::opt_slice(p.arg_slot, nvec)
+            .iter()
+            .enumerate()
+        {
             *p.argvec.add(j) = if s < 0 {
                 core::ptr::null_mut()
             } else {

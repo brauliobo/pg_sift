@@ -570,8 +570,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_dead_tid(
                 return SiftStatus::Ok;
             }
         }
-        for s in 0..(p.nsegs as usize) {
-            let seg = *p.seg.add(s);
+        for &seg in sift_pg_base::guard::opt_slice(p.seg, p.nsegs as usize) {
             let mut rank = -1i64;
             crate::try_status!(sift_rs_r3_seg_live_rank(seg, key, &raw mut rank, err));
             if rank >= 0 {

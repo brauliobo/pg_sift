@@ -475,8 +475,7 @@ pub unsafe fn group_dist_dict_only(g: *const CSiftAggGroup) -> bool {
         if g.nsets != 1 || (*g.set).nk != 0 || g.nfilters != 0 || spec.naggs == 0 {
             return false;
         }
-        for j in 0..(spec.naggs as usize) {
-            let a = &*spec.agg.add(j);
+        for a in sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) {
             if a.kind != SAGG_COUNT_DISTINCT || a.nxcols != 0 || a.arg.derive != 0 || a.fclause != 0
             {
                 return false;

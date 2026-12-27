@@ -104,9 +104,9 @@ pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
     heap: *mut c_void,
     findex: *mut c_void,
     mcxt: *mut c_void,
-    ok_out: *mut bool,
-    attno_out: *mut i16,
-    leaf_out: *mut c_int,
+    ok_out: &mut bool,
+    attno_out: &mut i16,
+    leaf_out: &mut c_int,
     col_idx_out: *mut *mut c_void,
     ops_out: *mut *const c_void,
     tquals_out: *mut *mut c_void,
@@ -138,7 +138,7 @@ pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
     attno: i16,
     packed_tid: u64,
     out_text: *mut *mut c_void,
-    must_free_out: *mut bool,
+    must_free_out: &mut bool,
 ) -> Result<(), SiftError> {
     let a = unsafe {
         Bm25aCall::new([rc])

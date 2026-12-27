@@ -391,7 +391,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
     b: *mut CSiftColDeltaBatch,
     next: u64,
     max_pages: u32,
-    out_remaining: *mut u32,
+    out_remaining: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -407,8 +407,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         let bmax = batch.max_xid;
 
         if u32::from(anchor.npages) > max_pages || (fresh && max_pages == 0) {
-            // SAFETY: `out_remaining` is writable.
-            unsafe { *out_remaining = u32::from(batch.nentries) };
+            *out_remaining = u32::from(batch.nentries);
             return Ok(());
         }
         let mut data_head = if fresh || !indexed {
@@ -534,8 +533,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         }
         // SAFETY: `batch` is valid.
         unsafe { sift_col_delta_batch_free(batch) };
-        // SAFETY: `out_remaining` is writable.
-        unsafe { *out_remaining = remaining };
+        *out_remaining = remaining;
         Ok(())
     })
 }
@@ -700,7 +698,7 @@ pub unsafe fn sift_rs_col_delta_judge(
     cid: u32,
     last: *const CSiftColDeltaLast,
     ops: *const c_void,
-    out: *mut CSiftColDeltaVerdict,
+    out: &mut CSiftColDeltaVerdict,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -713,8 +711,7 @@ pub unsafe fn sift_rs_col_delta_judge(
             acked: false,
         };
         if !l.found {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = v };
+            *out = v;
             return Ok(());
         }
         let mut is_current = false;
@@ -752,8 +749,7 @@ pub unsafe fn sift_rs_col_delta_judge(
             v.xmax = l.xid;
             v.cmax = l.cid;
         }
-        // SAFETY: `out` is writable.
-        unsafe { *out = v };
+        *out = v;
         Ok(())
     })
 }

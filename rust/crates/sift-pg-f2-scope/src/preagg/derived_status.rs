@@ -27,11 +27,8 @@ pub(crate) unsafe fn sift_derived_dirty_add_part(
     dirty.add_part(part.ngranules, part.nrows, part.nbytes);
 }
 
-/// # Safety
-/// `dirty` is readable.
-pub(crate) unsafe fn sift_derived_dirty_quiet(dirty: *const SiftDerivedDirty) -> bool {
-    // SAFETY: `dirty` is readable per the caller contract.
-    unsafe { &*dirty }.quiet()
+pub(crate) fn sift_derived_dirty_quiet(dirty: &SiftDerivedDirty) -> bool {
+    dirty.quiet()
 }
 
 pub(crate) fn sift_derived_within_diag_budget(
@@ -50,16 +47,13 @@ pub(crate) fn sift_derived_within_diag_budget(
     })
 }
 
-/// # Safety
-/// `dirty` is readable.
-pub(crate) unsafe fn sift_derived_cached_diag_applies(
+pub(crate) fn sift_derived_cached_diag_applies(
     ready: bool,
-    dirty: *const SiftDerivedDirty,
+    dirty: &SiftDerivedDirty,
     synced: u64,
     base_version: u64,
 ) -> bool {
-    // SAFETY: `dirty` is readable per the caller contract.
-    cached_diag_applies(ready, unsafe { &*dirty }, synced, base_version)
+    cached_diag_applies(ready, &*dirty, synced, base_version)
 }
 
 /// Whether a plan over `n` parts leaves some of the index in place.
@@ -79,25 +73,16 @@ pub(crate) unsafe fn sift_derived_plan_is_incremental(
             .any(|p| part_is_incremental(p.reuse, p.has_lineage, p.ngranules, p.dirty_granules))
 }
 
-/// # Safety
-/// `dirty` is readable.
-pub(crate) unsafe fn sift_derived_lag_asks_refresh(
-    dirty: *const SiftDerivedDirty,
-    scope: bool,
-) -> bool {
-    // SAFETY: `dirty` is readable per the caller contract.
-    unsafe { &*dirty }.lag_asks_refresh(scope)
+pub(crate) fn sift_derived_lag_asks_refresh(dirty: &SiftDerivedDirty, scope: bool) -> bool {
+    dirty.lag_asks_refresh(scope)
 }
 
-/// # Safety
-/// `dirty` is readable.
-pub(crate) unsafe fn sift_derived_lag_asks_pairs(
-    dirty: *const SiftDerivedDirty,
+pub(crate) fn sift_derived_lag_asks_pairs(
+    dirty: &SiftDerivedDirty,
     scope: bool,
     needs_refresh: bool,
 ) -> bool {
-    // SAFETY: `dirty` is readable per the caller contract.
-    unsafe { &*dirty }.lag_asks_pairs(scope, needs_refresh)
+    dirty.lag_asks_pairs(scope, needs_refresh)
 }
 
 /// Writes why the index lags into `out`; false when it does not.
@@ -105,7 +90,7 @@ pub(crate) unsafe fn sift_derived_lag_asks_pairs(
 /// # Safety
 /// `dirty` is readable, `lookup_label` is null or a C string and `out` covers `cap` bytes.
 pub(crate) unsafe fn sift_derived_lag_text(
-    dirty: *const SiftDerivedDirty,
+    dirty: &SiftDerivedDirty,
     scope: bool,
     needs_refresh: bool,
     pairs_changed: bool,
@@ -116,8 +101,7 @@ pub(crate) unsafe fn sift_derived_lag_text(
     // SAFETY: a non-null label is a NUL-terminated string.
     let label = (!lookup_label.is_null()).then(|| unsafe { CStr::from_ptr(lookup_label) });
     let label = label.and_then(|l| l.to_str().ok()).unwrap_or_default();
-    // SAFETY: `dirty` is readable per the caller contract.
-    let text = unsafe { &*dirty }.lag_text(scope, needs_refresh, pairs_changed, label);
+    let text = dirty.lag_text(scope, needs_refresh, pairs_changed, label);
     // SAFETY: `out` covers `cap` writable bytes.
     let out = unsafe { opt_slice_mut(out.cast::<u8>(), cap) };
     let Some((text, room)) = text.zip(out.len().checked_sub(1)) else {

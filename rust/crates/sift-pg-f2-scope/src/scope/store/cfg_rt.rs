@@ -85,17 +85,17 @@ fn is_auto_opt(o: *const c_char) -> bool {
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_plain_leaf(d: *const CColDef) -> bool {
     let m = unsafe { col_meta(&*d, false, true) };
-    unsafe { sift_rs_f2b_cfg_is_plain_leaf(&m) }
+    sift_rs_f2b_cfg_is_plain_leaf(&m)
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_ring_kind(d: *const CColDef) -> i32 {
     let m = unsafe { col_meta(&*d, false, true) };
-    unsafe { sift_rs_f2b_cfg_ring_kind(&m) }
+    sift_rs_f2b_cfg_ring_kind(&m)
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_measure_leaf(d: *const CColDef) -> bool {
     let m = unsafe { col_meta(&*d, false, true) };
-    unsafe { sift_rs_f2b_cfg_is_measure_leaf(&m) }
+    sift_rs_f2b_cfg_is_measure_leaf(&m)
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_key_order_leaf(st_ptr: *const CF2Store, lf: i32) -> bool {
@@ -260,7 +260,7 @@ unsafe fn add_cfg_meas(st: &CF2Store, sc: &mut CScopeCfgFull, lf: i32, cut: *con
     let d = unsafe { &*(*st.schema).cols.add(lf as usize) };
     sc.shape.nmeas += 1;
     let cm = unsafe { col_meta(d, false, true) };
-    if unsafe { sift_rs_f2b_cfg_is_path_leaf(&cm) } {
+    if sift_rs_f2b_cfg_is_path_leaf(&cm) {
         sc.path_meas.set(m as u32);
     }
     if d.r#type == SIFT_COLT_FLOAT4 || d.r#type == SIFT_COLT_FLOAT8 {
@@ -789,7 +789,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
     rel: *mut c_void,
     st_ptr: *const c_void,
     att: i16,
-    out: *mut i32,
+    out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
@@ -810,7 +810,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
         let s = CString::new(att.to_string()).unwrap();
         return unsafe { sift_pg_bad_opt_err(c"WHERE column".as_ptr(), s.as_ptr(), err) };
     }
-    unsafe { *out = l };
+    *out = l;
     SiftStatus::Ok
 }
 

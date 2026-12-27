@@ -316,8 +316,7 @@ unsafe fn find_lookup_raw(
         let name_s = CStr::from_ptr(name).to_str().unwrap_or("");
         let nu = ncols as usize;
         let mut col_tuples: Vec<(i32, bool, &str)> = Vec::with_capacity(nu);
-        for i in 0..nu {
-            let col = &*cols.add(i);
+        for col in sift_pg_base::guard::opt_slice(cols, nu) {
             let ok = c_int::from(col.parent) == group_leaf
                 && col.kind == SIFT_COLK_SCALAR
                 && col.lane == 0
@@ -399,8 +398,10 @@ unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> 
         }
         let ncols = (*schema).ncols.max(0) as usize;
         let cols = (*schema).cols.cast::<SiftColDef>();
-        for i in 0..ncols {
-            let d = &*cols.add(i);
+        for (i, d) in sift_pg_base::guard::opt_slice(cols, ncols)
+            .iter()
+            .enumerate()
+        {
             let has_path = !d.path.is_null() && *d.path != 0;
             if c_int::from(d.attno) == c.attno && !has_path {
                 return i as c_int;

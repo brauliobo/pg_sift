@@ -515,27 +515,22 @@ pub(crate) fn range_cube_impl(
 pub unsafe fn sift_rs_f2b_scope_range_cube(
     sc: *mut c_void,
     key: i64,
-    q: *const CSiftScopeQueryNeeds,
+    qv: &CSiftScopeQueryNeeds,
     ranged: bool,
     has_lo: bool,
     hi_max: bool,
     lo: i64,
     hi: i64,
     out: *mut c_void,
-    served: *mut bool,
-    has_out: *mut bool,
+    served: &mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: `q` is valid.
-        let qv = unsafe { &*q };
         let mut sv = false;
         let has = range_cube_impl(sc, key, qv, ranged, has_lo, hi_max, lo, hi, out, &mut sv)?;
-        // SAFETY: writes outputs.
-        unsafe {
-            *served = sv;
-            *has_out = has;
-        }
+        *served = sv;
+        *has_out = has;
         Ok(())
     })
 }

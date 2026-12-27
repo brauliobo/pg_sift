@@ -210,7 +210,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
     base: *const c_void,
     previous: *const SiftDerivedLedger,
     spec: *const c_void,
-    dplan: *const CDerivedDirtyPlan,
+    dplan: &CDerivedDirtyPlan,
     cap: u64,
     building: bool,
     phase: c_int,
@@ -231,7 +231,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
         }
         let by_granule =
             !preagg.is_null() && (sm.granularity == SIFT_PREAGG_GRANULE as i32 || sm.has_lookup);
-        let n = (*dplan).nparts;
+        let n = dplan.nparts;
         let max_workers = sift_derived_refresh_max_workers(heap, index);
         let lv = (*build).lookup_view.cast::<CDerivedListBuildView>();
         if max_workers < 1
@@ -239,7 +239,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             || sift_derived_guard_in_parallel()
             || previous.is_null()
             || (*previous).n == 0
-            || (*dplan).cursor.granule > 0
+            || dplan.cursor.granule > 0
             || (!lv.is_null() && (*lv).snapshot.is_null())
         {
             return false;
@@ -272,7 +272,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             if !ok {
                 break;
             }
-            let pp = (*dplan).parts.add(i as usize);
+            let pp = dplan.parts.add(i as usize);
             parts.add(i as usize).write((*pp).source);
             let act =
                 sift_derived_par_scan_part(&mut scan, pp, state.add(i as usize), defer_reasons);
@@ -311,9 +311,9 @@ pub(crate) unsafe fn derived_parallel_refresh(
             }
         }
         let mut ran = false;
-        if ok && sift_derived_par_splits_ranges(&scan, split.ndirty, (*dplan).candidate_granules) {
+        if ok && sift_derived_par_splits_ranges(&scan, split.ndirty, dplan.candidate_granules) {
             if by_granule {
-                sift_derived_split_bisect((&raw mut split).cast(), (*dplan).parts, max_workers + 1);
+                sift_derived_split_bisect((&raw mut split).cast(), dplan.parts, max_workers + 1);
             }
             let nworkers = max_workers.min(split.ndirty - 1);
             if nworkers >= 1 {
@@ -364,7 +364,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 let disp = c_int::from(*state.add(i as usize));
                 if disp != SIFT_DPART_LINEAGE && disp != SIFT_DPART_REBUILD {
                     let old = if disp == SIFT_DPART_UNSETTLED_CARRY
-                        && (*(*dplan).parts.add(i as usize)).has_old
+                        && (*dplan.parts.add(i as usize)).has_old
                     {
                         sift_derived_record(previous, (*parts.add(i as usize)).part.part_gen)
                     } else {
@@ -462,7 +462,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 &scan,
                 &lineage_cursor,
                 lineage_more || lineage_deferred,
-                (*dplan).target_gen,
+                dplan.target_gen,
                 next_cursor,
             );
             more.write(m);

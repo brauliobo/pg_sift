@@ -83,8 +83,7 @@ unsafe extern "C" fn bulk_pub_cb(
         let mut n: c_int = rd_at(d, 4);
         let segs = ptr_at(d, 8).cast::<CSiftSegEntry>();
         let mut ndocs: u64 = rd_at(m, dir_off::META_NDOCS);
-        for i in 0..p.n.max(0) as usize {
-            let e = *p.segs.add(i);
+        for &e in sift_pg_base::guard::opt_slice(p.segs, p.n.max(0) as usize) {
             *segs.add(n as usize) = e;
             n += 1;
             ndocs += e.ndocs;
@@ -438,7 +437,7 @@ pub(crate) fn bulk_begin_rs(
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     let next_vb: u64 = unsafe { rd_at(dir, dir_off::META_NEXT_VB) };
     let mut plan = CF1BulkPlan::default();
-    unsafe { sift_rs_f1_bulk_plan_init(&mut plan, next_vb) };
+    sift_rs_f1_bulk_plan_init(&mut plan, next_vb);
     let cx = mcxt_create_default(ptr::null_mut())?;
     let old = unsafe { MemoryContextSwitchTo(cx) };
     let init_res: Result<Box<F1BulkWriter>, SiftError> = (|| {
@@ -507,7 +506,7 @@ fn bulk_flush_rs(b: &mut F1BulkWriter) -> Result<(), SiftError> {
 
 pub(crate) fn bulk_tuple_rs(b: &mut F1BulkWriter, tup: *mut c_void) -> Result<(), SiftError> {
     let (mut vb, mut off, mut sb) = (0u32, 0u16, 0u32);
-    let switched = unsafe { sift_rs_f1_bulk_plan_next(&mut b.plan, &mut vb, &mut off, &mut sb) };
+    let switched = sift_rs_f1_bulk_plan_next(&mut b.plan, &mut vb, &mut off, &mut sb);
     if switched {
         bulk_flush_rs(b)?;
     }
@@ -618,9 +617,8 @@ pub(crate) fn bulk_copy_rs(
                         continue;
                     }
                     let (mut vb, mut off, mut sb) = (0u32, 0u16, 0u32);
-                    let switched = unsafe {
-                        sift_rs_f1_bulk_plan_next(&mut b.plan, &mut vb, &mut off, &mut sb)
-                    };
+                    let switched =
+                        sift_rs_f1_bulk_plan_next(&mut b.plan, &mut vb, &mut off, &mut sb);
                     if switched {
                         bulk_flush_rs(b)?;
                     }
@@ -704,7 +702,7 @@ pub(crate) fn bulk_finish_rs(mut b: Box<F1BulkWriter>) -> Result<(), SiftError> 
     if !b.sw.w.is_null() {
         bulk_end_seg_rs(&mut b)?;
     }
-    let final_vb = unsafe { sift_rs_f1_bulk_plan_final_vb(&b.plan) };
+    let final_vb = sift_rs_f1_bulk_plan_final_vb(&b.plan);
     if !b.segs.is_empty() {
         let mut pub_arg = CBulkPub {
             segs: b.segs.as_ptr(),

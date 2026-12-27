@@ -610,9 +610,7 @@ fn fill_c_chain_outputs(
 ///
 /// # Safety
 /// `e` must point to a valid `CSiftDirEntries`.
-pub unsafe fn sift_dirchain_entries_release(e: *mut CSiftDirEntries) {
-    // SAFETY: `e` is valid.
-    let ent = unsafe { &*e };
+pub unsafe fn sift_dirchain_entries_release(ent: &mut CSiftDirEntries) {
     if !ent.kept {
         // SAFETY: frees non-memoized PG-allocated arrays.
         unsafe {

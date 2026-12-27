@@ -449,9 +449,9 @@ pub(super) unsafe fn zones_rule_out(
 
 pub unsafe fn sift_rs_f2_pull_prune_next(
     pr: *mut c_void,
-    g_out: *mut u32,
+    g_out: &mut u32,
     st_ptr: *mut c_void,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -602,11 +602,8 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             if skipped {
                 continue;
             }
-            // SAFETY: outputs winning granule.
-            unsafe {
-                *g_out = at;
-                *has_out = true;
-            }
+            *g_out = at;
+            *has_out = true;
             return Ok(());
         }
         Ok(())

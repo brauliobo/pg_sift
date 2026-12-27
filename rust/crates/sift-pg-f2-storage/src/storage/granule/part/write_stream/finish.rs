@@ -787,9 +787,11 @@ pub(crate) fn part_rows_writer_finish_impl(
             );
         }
         if !w.dicts.is_null() {
-            for c in 0..w.nc as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let d = unsafe { *w.dicts.add(c) };
+            // SAFETY: `w.dicts` covers the input range.
+            for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(w.dicts, w.nc as usize) }
+                .iter()
+                .enumerate()
+            {
                 if !d.is_null() {
                     let slot = dict_enc_row_codes_slot(d);
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -852,10 +854,9 @@ pub unsafe fn sift_r3_part_rows_writer_append(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_rows_writer_finish(
     w: *mut CPartRowsWriter,
-    out: *mut CPartDesc,
+    out: &mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     let d = part_rows_writer_finish_impl(w)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = d };
+    *out = d;
     Ok(())
 }

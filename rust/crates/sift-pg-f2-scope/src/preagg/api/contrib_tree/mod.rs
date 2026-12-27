@@ -223,7 +223,7 @@ unsafe fn merge_contrib_parts(
     src_parts: *const *const c_void,
     nm: c_int,
     sec: *mut CSecInput,
-    nsections: *mut c_int,
+    nsections: &mut c_int,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -238,8 +238,10 @@ unsafe fn merge_contrib_parts(
         )
         .cast::<*mut SiftDictEnc>();
         let nmu = nm as usize;
-        for i in 0..nmu {
-            let sp = *src_parts.add(i);
+        for (i, &sp) in sift_pg_base::guard::opt_slice(src_parts, nmu)
+            .iter()
+            .enumerate()
+        {
             let pp = sift_preagg_part_open(index, sp);
             if pp.is_null() {
                 return false;
@@ -362,8 +364,10 @@ unsafe fn build_contrib_node(
         let mut child_bytes = [0u64; SIFT_CONTRIB_FANOUT];
         let mut total_rows = 0u64;
         let nch = nchildren as usize;
-        for i in 0..nch {
-            let ch = &*children.add(i);
+        for (i, ch) in sift_pg_base::guard::opt_slice(children, nch)
+            .iter()
+            .enumerate()
+        {
             cur_ids[i] = ch.rec.link.src_gen;
             cur_gens[i] = ch.rec.link.derived_gen;
             child_bytes[i] = ch.rec.part.nbytes;
@@ -572,8 +576,10 @@ unsafe fn build_contrib_node(
         if ok {
             let mut cdesc = MaybeUninit::<[SiftPreaggContribChildC; SIFT_CONTRIB_FANOUT]>::zeroed()
                 .assume_init();
-            for i in 0..nch {
-                let ch = &*children.add(i);
+            for (i, ch) in sift_pg_base::guard::opt_slice(children, nch)
+                .iter()
+                .enumerate()
+            {
                 cdesc[i] = SiftPreaggContribChildC {
                     logical_id: ch.rec.link.src_gen,
                     derived_gen: ch.rec.link.derived_gen,

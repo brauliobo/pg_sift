@@ -101,7 +101,7 @@ unsafe fn walk_live_key_units(
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
     seg: *mut SiftColSegmentC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: runs inside temporary memory context.
     let stale = unsafe {
@@ -146,8 +146,7 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
             Ok(stale)
         })?
     };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = stale };
+    *out = stale;
     Ok(())
 }
 
@@ -157,7 +156,7 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
     seg: *mut SiftColSegmentC,
     dead_fn: *const c_void,
     arg: *mut c_void,
-    out: *mut i64,
+    out: &mut i64,
 ) -> Result<(), SiftError> {
     // SAFETY: runs inside temporary memory context.
     let removed = unsafe {
@@ -226,8 +225,7 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
             Ok(removed)
         })?
     };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = removed };
+    *out = removed;
     let _ = SIFT_BUDGET_MAINT_MEM;
     Ok(())
 }
@@ -314,7 +312,7 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
     u: u32,
     rows: *const u32,
     n: u32,
-    out: *mut i64,
+    out: &mut i64,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is valid and properly aligned per caller contract.
     let s = unsafe { &*seg };
@@ -337,8 +335,7 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
             unsafe { sift_r3_mark_dirty_clear(seg, sbidx, dead.as_ptr(), dead.len() as c_int, eb) }
         })?;
     }
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = dead.len() as i64 };
+    *out = dead.len() as i64;
     Ok(())
 }
 
@@ -410,7 +407,7 @@ pub unsafe fn sift_rs_cseg_clear_keys(
     seg: *mut SiftColSegmentC,
     keys: *const u64,
     n: u32,
-    out: *mut i64,
+    out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {

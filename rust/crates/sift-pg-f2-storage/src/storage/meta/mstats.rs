@@ -143,29 +143,16 @@ pub unsafe extern "C" fn sift_mstats_hash_bytes(p: *const c_void, len: u32) -> u
     mix64(h ^ u64::from(len))
 }
 
-/// # Safety
-/// `s` must point to a valid `SiftMStatsNdv`.
-pub(crate) unsafe fn sift_mstats_ndv_add_hash(s: *mut SiftMStatsNdv, h: u64) {
-    if s.is_null() {
-        return;
-    }
+pub(crate) fn sift_mstats_ndv_add_hash(sr: &mut SiftMStatsNdv, h: u64) {
     let idx = (h >> 56) as usize;
     let rank = (((h << 8) | (1u64 << 7)).leading_zeros() + 1) as u8;
-    // SAFETY: `s` is valid writable `SiftMStatsNdv`.
-    let sr = unsafe { &mut *s };
     if rank > sr.reg[idx] {
         sr.reg[idx] = rank;
     }
 }
 
-/// # Safety
-/// `dst` and `src` must point to valid `SiftMStatsNdv`.
-pub unsafe fn sift_mstats_ndv_merge(dst: *mut SiftMStatsNdv, src: *const SiftMStatsNdv) {
-    if dst.is_null() || src.is_null() {
-        return;
-    }
-    // SAFETY: `dst` and `src` are valid.
-    let (d, s) = unsafe { (&mut *dst, &*src) };
+pub fn sift_mstats_ndv_merge(dst: &mut SiftMStatsNdv, src: &SiftMStatsNdv) {
+    let (d, s) = (&mut *dst, &*src);
     for i in 0..SIFT_MSTATS_NDV_REGS {
         if s.reg[i] > d.reg[i] {
             d.reg[i] = s.reg[i];
@@ -173,14 +160,7 @@ pub unsafe fn sift_mstats_ndv_merge(dst: *mut SiftMStatsNdv, src: *const SiftMSt
     }
 }
 
-/// # Safety
-/// `s` must point to a valid `SiftMStatsNdv`.
-pub unsafe fn sift_mstats_ndv_estimate(s: *const SiftMStatsNdv) -> u64 {
-    if s.is_null() {
-        return 0;
-    }
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &*s };
+pub fn sift_mstats_ndv_estimate(sr: &SiftMStatsNdv) -> u64 {
     let m = SIFT_MSTATS_NDV_REGS as f64;
     let mut sum = 0.0f64;
     let mut zeros = 0i32;
@@ -324,8 +304,8 @@ pub unsafe extern "C" fn sift_mstats_col_get(ms: *const SiftMStatsC, c: i32) -> 
 
 /// # Safety
 /// `ms` must be opened; `out` must be writable.
-pub unsafe fn sift_mstats_col_ndv(ms: *const SiftMStatsC, c: i32, out: *mut SiftMStatsNdv) -> bool {
-    if ms.is_null() || out.is_null() {
+pub unsafe fn sift_mstats_col_ndv(ms: *const SiftMStatsC, c: i32, out: &mut SiftMStatsNdv) -> bool {
+    if ms.is_null() {
         return false;
     }
     // SAFETY: `ms` is valid.
@@ -337,7 +317,7 @@ pub unsafe fn sift_mstats_col_ndv(ms: *const SiftMStatsC, c: i32, out: *mut Sift
     unsafe {
         ptr::copy_nonoverlapping(
             (*ms).base.add(mc.ndv_off as usize),
-            (*out).reg.as_mut_ptr(),
+            out.reg.as_mut_ptr(),
             SIFT_MSTATS_NDV_REGS,
         );
     }
@@ -424,9 +404,9 @@ pub unsafe fn sift_mstats_joint_get(ms: *const SiftMStatsC, j: i32) -> SiftMStat
 pub unsafe fn sift_mstats_joint_ndv(
     ms: *const SiftMStatsC,
     j: i32,
-    out: *mut SiftMStatsNdv,
+    out: &mut SiftMStatsNdv,
 ) -> bool {
-    if ms.is_null() || out.is_null() {
+    if ms.is_null() {
         return false;
     }
     // SAFETY: `ms` is valid.
@@ -438,7 +418,7 @@ pub unsafe fn sift_mstats_joint_ndv(
     unsafe {
         ptr::copy_nonoverlapping(
             (*ms).base.add(mj.ndv_off as usize),
-            (*out).reg.as_mut_ptr(),
+            out.reg.as_mut_ptr(),
             SIFT_MSTATS_NDV_REGS,
         );
     }
@@ -448,15 +428,13 @@ pub unsafe fn sift_mstats_joint_ndv(
 /// # Safety
 /// `mc` must be valid; `mcvs` must hold `n_mcv` entries when `rest` is true and `n_mcv > 0`.
 pub unsafe fn sift_mstats_hist_src(
-    mc: *const SiftMStatsCol,
+    m: &SiftMStatsCol,
     fences: *const i64,
     nb: i32,
     mcvs: *const SiftMStatsMcv,
     n_mcv: i32,
     weight: f64,
 ) -> SiftMStatsHistSrc {
-    // SAFETY: caller guarantees valid `mc`.
-    let m = unsafe { &*mc };
     let rest = (m.flags & SIFT_MCOL_HIST_REST) != 0;
     let mut rows = m.nonnull_rows as f64;
     if rest && !mcvs.is_null() && n_mcv > 0 {
@@ -508,14 +486,13 @@ pub unsafe fn sift_mstats_merge_hists(
     kept: *const u64,
     n_kept: i32,
     out_fences: *mut i64,
-    rest: *mut bool,
+    rest: &mut bool,
 ) -> bool {
-    if rest.is_null() || out_fences.is_null() {
+    if out_fences.is_null() {
         return false;
     }
     if n <= 0 || src.is_null() {
-        // SAFETY: `rest` is valid writable bool.
-        unsafe { *rest = false };
+        *rest = false;
         return false;
     }
     // SAFETY: `src` holds `n` valid entries.
@@ -527,8 +504,7 @@ pub unsafe fn sift_mstats_merge_hists(
         unsafe { slice::from_raw_parts(kept, n_kept as usize) }
     };
     let all_rest = srcs.iter().all(|s| s.rest);
-    // SAFETY: `rest` is valid writable bool.
-    unsafe { *rest = all_rest };
+    *rest = all_rest;
 
     let mut lo = i64::MAX;
     let mut hi = i64::MIN;

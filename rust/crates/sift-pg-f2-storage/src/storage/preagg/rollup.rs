@@ -530,9 +530,9 @@ pub unsafe fn sift_preagg_sec_gran_cells(
     k: c_int,
     g: u32,
     cells: *mut SiftPartBuf,
-    ncells: *mut u32,
+    ncells_ref: &mut u32,
 ) -> bool {
-    if sec.is_null() || cubes.is_null() || cells.is_null() || ncells.is_null() || k < 0 {
+    if sec.is_null() || cubes.is_null() || cells.is_null() || k < 0 {
         return false;
     }
     // SAFETY: caller guarantees `sec` holds `slen` readable bytes.
@@ -541,8 +541,6 @@ pub unsafe fn sift_preagg_sec_gran_cells(
     let cubes_s = unsafe { slice::from_raw_parts(cubes, (k as usize) + 1) };
     // SAFETY: `cells` and `ncells` are valid writable pointers.
     let cells_buf = unsafe { &mut *cells };
-    // SAFETY: `ncells` is valid.
-    let ncells_ref = unsafe { &mut *ncells };
     let cd = &cubes_s[k as usize];
     let csize = cd.cell_size() as usize;
     let base = cells_buf.len;

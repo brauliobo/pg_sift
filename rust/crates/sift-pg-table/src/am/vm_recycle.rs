@@ -42,9 +42,9 @@ pub unsafe fn sift_rs_vm_recycle_pool_pop(
     p: *mut CSiftVblkRelPool,
     want: u64,
     min_want: u64,
-    out_blk: *mut u32,
-    take_out: *mut u32,
-    token_out: *mut u64,
+    out_blk: &mut u32,
+    take_out: &mut u32,
+    token_out: &mut u64,
 ) {
     // SAFETY: caller holds SHM dhash shard lock over `p` and guarantees output pointers are writable.
     unsafe {
@@ -132,17 +132,12 @@ pub fn sift_rs_vm_resv_clear_db(db: u32) {
     ACTIVE_RESV.with(|cell| cell.borrow_mut().clear_db(db));
 }
 
-/// # Safety
-/// `loc_out` and `token_out` must be valid writable pointers.
-pub unsafe fn sift_rs_vm_resv_take_exit(loc_out: *mut RelFileLocator, token_out: *mut u64) -> bool {
+pub fn sift_rs_vm_resv_take_exit(loc_out: &mut RelFileLocator, token_out: &mut u64) -> bool {
     let Some((loc, tok)) = ACTIVE_RESV.with(|cell| cell.borrow_mut().take_exit()) else {
         return false;
     };
-    // SAFETY: caller guarantees output pointers are writable.
-    unsafe {
-        *loc_out = loc;
-        *token_out = tok;
-    }
+    *loc_out = loc;
+    *token_out = tok;
     true
 }
 
@@ -199,8 +194,7 @@ unsafe extern "C" fn push_batch_mutate_cb(val: *mut c_void, _created: bool, arg:
 pub fn sift_tbl_vm_recycle_exit_cb() {
     let mut loc = RelFileLocator::default();
     let mut tok = 0u64;
-    // SAFETY: stack outputs are valid.
-    if unsafe { sift_rs_vm_resv_take_exit(&mut loc, &mut tok) } {
+    if sift_rs_vm_resv_take_exit(&mut loc, &mut tok) {
         // SAFETY: confirms reservation on exit.
         unsafe { sift_tbl_vm_recycle_confirm(&loc, tok) };
     }
@@ -214,16 +208,11 @@ pub unsafe fn sift_tbl_vm_recycle_pop(
     rel: *mut c_void,
     want: u64,
     min_want: u64,
-    got: *mut u64,
-    resv_token: *mut u64,
+    got: &mut u64,
+    resv_token: &mut u64,
 ) -> u32 {
-    // SAFETY: caller provides writable `got` and optional `resv_token`.
-    unsafe {
-        *got = 0;
-        if !resv_token.is_null() {
-            *resv_token = 0;
-        }
-    }
+    *got = 0;
+    *resv_token = 0;
     let mut loc = RelFileLocator::default();
     // SAFETY: reads locator and temp flag.
     let is_temp = unsafe { vmr_rel_loc_temp(rel, &mut loc) };
@@ -246,13 +235,8 @@ pub unsafe fn sift_tbl_vm_recycle_pop(
     }
     if arg.out != INVALID_BLOCK_NUMBER && arg.take > 0 {
         ACTIVE_RESV.with(|c| c.borrow_mut().set(loc, arg.token));
-        // SAFETY: caller provides writable outputs.
-        unsafe {
-            if !resv_token.is_null() {
-                *resv_token = arg.token;
-            }
-            *got = u64::from(arg.take);
-        }
+        *resv_token = arg.token;
+        *got = u64::from(arg.take);
     }
     arg.out
 }

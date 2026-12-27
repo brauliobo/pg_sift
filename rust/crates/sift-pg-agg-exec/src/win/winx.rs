@@ -370,15 +370,7 @@ impl RsWinx {
                         lo: u as u64,
                         hi: (u >> 64) as i64,
                     };
-                    // SAFETY: writes `v.avg`.
-                    unsafe {
-                        sift_numavg_exact(
-                            v.w,
-                            s.n,
-                            if is_num { fn_spec.scale } else { 0 },
-                            &mut v.avg,
-                        );
-                    }
+                    sift_numavg_exact(v.w, s.n, if is_num { fn_spec.scale } else { 0 }, &mut v.avg);
                 }
             }
             _ => {

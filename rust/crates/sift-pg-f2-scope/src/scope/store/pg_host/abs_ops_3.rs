@@ -25,7 +25,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     plan: *const c_void,
     sp_buf: *mut c_void,
     items_out: *mut *const [u32; 2],
-    n_out: *mut i32,
+    n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mcxt = unsafe { super::pg_reads::sift_f2s_pg_current_memory_context() };
@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
     ps_cx: *mut c_void,
     sk_out: *mut *mut c_void,
     q_out: *mut *mut c_void,
-    skip_all_out: *mut bool,
+    skip_all_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
         });
         dc = da_p2;
         if !dc.is_null() && da_u1 == 0 {
-            unsafe { *skip_all_out = true };
+            *skip_all_out = true;
             return SiftStatus::Ok;
         }
     }
@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_probe(
     sk: *mut c_void,
     q: *mut c_void,
     g: u32,
-    prune_out: *mut bool,
+    prune_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     mz: *const CSiftZone,
     nrows: u16,
     ps_cx: *mut c_void,
-    none_out: *mut bool,
+    none_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pr: CColPred = unsafe { core::mem::zeroed() };

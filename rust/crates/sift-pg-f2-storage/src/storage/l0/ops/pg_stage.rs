@@ -466,7 +466,7 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
     d: *const CPartDesc,
     key_sig: u32,
     committed_out: *mut bool,
-    is_table_out: *mut bool,
+    is_table_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

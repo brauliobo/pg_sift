@@ -726,7 +726,7 @@ pub unsafe fn sift_r3_l0_hot_test_promote(
     rel: *mut c_void,
     part: *const c_void,
     href: bool,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -739,8 +739,7 @@ pub unsafe fn sift_r3_l0_hot_test_promote(
             pe_key_hi(part.cast()),
             e.as_mut_ptr().cast(),
         )? {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = false };
+            *out = false;
             return Ok(());
         }
         let ep = e.as_ptr().cast::<u8>();

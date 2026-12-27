@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
     loss_ex: *mut SiftScopeSubLossC,
     time_ex: *mut bool,
     sub_days: bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: all pointers are valid.
@@ -414,8 +414,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
             }
         }
     }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     SiftStatus::Ok
 }
 

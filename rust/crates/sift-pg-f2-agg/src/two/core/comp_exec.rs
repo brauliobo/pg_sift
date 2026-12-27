@@ -708,7 +708,7 @@ pub(crate) unsafe fn two_preagg_compile_bin_mask(
 pub(crate) unsafe fn two_preagg_verify_month_unit(
     ctx: &mut CTwoPreaggCtx,
     cd: *const CSiftPreaggCubeDesc,
-    gran: *const CPreaggGran,
+    gran: &CPreaggGran,
     nmatch: u32,
     sel: *const u32,
     nsel: u32,
@@ -725,7 +725,7 @@ pub(crate) unsafe fn two_preagg_verify_month_unit(
         let stride = sift_agg_month_unit_stride(ext.month_unit);
         let cdr = &*cd;
         let sel_s = opt_slice(sel, nsel as usize);
-        let cells = (*gran).cells;
+        let cells = gran.cells;
         for &c in sel_s {
             let grp = pag_group(cdr, cells, c);
             let d0 = if ctx.has_const_month {

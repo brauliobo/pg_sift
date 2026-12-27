@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
     t: *const SiftCfTest,
     live: *const u64,
     dense: *mut u64,
-    tag_out: *mut u8,
+    tag_out: &mut u8,
     handled_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -60,10 +60,7 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
         let test = unsafe { test_to_rust(&*t) };
         let n = handle.chunk.nrows();
         let tag = handle.chunk.tag() as u8;
-        if !tag_out.is_null() {
-            // SAFETY: caller guarantees `tag_out` is writable.
-            unsafe { *tag_out = tag };
-        }
+        *tag_out = tag;
         if n == 0 {
             if !handled_out.is_null() {
                 // SAFETY: caller guarantees `handled_out` is writable.

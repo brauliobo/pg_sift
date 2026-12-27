@@ -241,9 +241,9 @@ pub unsafe fn sift_rs_fold_open_scan(
     read_ctx: *mut c_void,
     hook_fn: FoldOpenHookFn,
     hook_ctx: *mut c_void,
-    has_folds_out: *mut bool,
-    delta_cut_out: *mut u64,
-    nrecords_out: *mut u32,
+    has_folds_out: &mut bool,
+    delta_cut_out: &mut u64,
+    nrecords_out: &mut u32,
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

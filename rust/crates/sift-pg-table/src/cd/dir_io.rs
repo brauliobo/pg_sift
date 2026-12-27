@@ -106,9 +106,9 @@ pub unsafe fn sift_rs_col_delta_disk_append_in_place(
 pub unsafe fn sift_rs_cddir_parts_summary(
     parts: *const CSiftColDeltaBatch,
     n: c_int,
-    lo_out: *mut u64,
-    hi_out: *mut u64,
-    tbits_out: *mut u16,
+    lo_out: &mut u64,
+    hi_out: &mut u64,
+    tbits_out: &mut u16,
 ) {
     let mut lo = 0u64;
     let mut hi = 0u64;
@@ -147,18 +147,9 @@ pub unsafe fn sift_rs_cddir_parts_summary(
             tbits &= !(1 << 6);
         }
     }
-    // SAFETY: caller provides writable outputs.
-    unsafe {
-        if !lo_out.is_null() {
-            *lo_out = lo;
-        }
-        if !hi_out.is_null() {
-            *hi_out = hi;
-        }
-        if !tbits_out.is_null() {
-            *tbits_out = tbits;
-        }
-    }
+    *lo_out = lo;
+    *hi_out = hi;
+    *tbits_out = tbits;
 }
 
 /// Entrypoint for `sift_cddir_cov_batches_extract`.

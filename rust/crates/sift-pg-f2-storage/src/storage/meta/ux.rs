@@ -208,14 +208,7 @@ pub unsafe fn sift_f2_ux_choices(
     unsafe { write_cstr_buf(buf, len, &out) }
 }
 
-/// # Safety
-/// `c` must point to a valid `SiftF2Choices`.
-pub unsafe fn sift_f2_ux_chose(c: *const SiftF2Choices) -> bool {
-    if c.is_null() {
-        return false;
-    }
-    // SAFETY: `c` is valid.
-    let cr = unsafe { &*c };
+pub fn sift_f2_ux_chose(cr: &SiftF2Choices) -> bool {
     cr.key_order || cr.paths || cr.scope
 }
 
@@ -255,12 +248,10 @@ fn fill_index_op(v: &SiftF2IndexFacts) -> SiftUxOp {
 /// # Safety
 /// `op` and `v` must point to valid `SiftUxOp` and `SiftF2IndexFacts`.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_f2_ux_vacuum_op(op: *mut SiftUxOp, v: *const SiftF2IndexFacts) {
-    if op.is_null() || v.is_null() {
+pub(crate) unsafe fn sift_f2_ux_vacuum_op(op: *mut SiftUxOp, vr: &SiftF2IndexFacts) {
+    if op.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid `op` and `v`.
-    let vr = unsafe { &*v };
     let mut out = fill_index_op(vr);
     if vr.before.parts == vr.after.parts {
         out.parts_before = 0;
@@ -272,12 +263,11 @@ pub(crate) unsafe fn sift_f2_ux_vacuum_op(op: *mut SiftUxOp, v: *const SiftF2Ind
 /// # Safety
 /// `op` and `v` must point to valid `SiftUxOp` and `SiftF2IndexFacts`.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_f2_ux_maintain_op(op: *mut SiftUxOp, v: *const SiftF2IndexFacts) {
-    if op.is_null() || v.is_null() {
+pub(crate) unsafe fn sift_f2_ux_maintain_op(op: *mut SiftUxOp, v: &SiftF2IndexFacts) {
+    if op.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid `op` and `v`.
-    let out = fill_index_op(unsafe { &*v });
+    let out = fill_index_op(&*v);
     // SAFETY: `op` is valid writable storage.
     unsafe { ptr::write(op, out) };
 }

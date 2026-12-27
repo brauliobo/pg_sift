@@ -343,7 +343,7 @@ pub(crate) unsafe fn gord_free_group_values_impl(
     seg: *mut c_void,
     gcol: c_int,
     vals: *mut i64,
-    n: *mut u64,
+    n: &mut u64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `seg`, `vals`, `n` are valid.
@@ -479,8 +479,10 @@ unsafe fn gfree_open(
                 &mut tmp,
                 err,
             ))?;
-            for i in 0..gpin_n as usize {
-                let pv_val = *gpin_vals.add(i);
+            for (i, &pv_val) in sift_pg_base::guard::opt_slice(gpin_vals, gpin_n as usize)
+                .iter()
+                .enumerate()
+            {
                 f.vals[i] = pv_val;
                 let mut h = gfree_home(pv_val);
                 while f.hash[h] != 0 {

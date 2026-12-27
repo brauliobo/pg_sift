@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
     bs: *const c_void,
     keys: *const *mut CSiftVec,
     args: *const *mut CSiftVec,
-    handled_out: *mut bool,
+    handled_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `par` is a live `StreamParState`.
@@ -209,10 +209,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
         // SAFETY: `keys[k]` is valid.
         let kv = unsafe { &**keys.add(k) };
         if !kv.dense || !word_type(kv.r#type) {
-            // SAFETY: `handled_out` is writable.
-            unsafe {
-                *handled_out = false;
-            }
+            *handled_out = false;
             return SiftStatus::Ok;
         }
     }
@@ -224,10 +221,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             // SAFETY: `ap` is non-null.
             let av = unsafe { &*ap };
             if !av.dense || (((p.info.averages >> j) & 1) != 0 && av.r#type != SVEC_F64) {
-                // SAFETY: `handled_out` is writable.
-                unsafe {
-                    *handled_out = false;
-                }
+                *handled_out = false;
                 return SiftStatus::Ok;
             }
         }
@@ -235,10 +229,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
     crate::try_status!(p.retire_ready(err));
     // SAFETY: `p.rejected_ptr` is valid.
     if unsafe { *p.rejected_ptr } {
-        // SAFETY: `handled_out` is writable.
-        unsafe {
-            *handled_out = true;
-        }
+        *handled_out = true;
         return SiftStatus::Ok;
     }
 
@@ -271,10 +262,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
     });
     let nf_u = usize::from(nf);
     if nf_u == 0 {
-        // SAFETY: `handled_out` is writable.
-        unsafe {
-            *handled_out = true;
-        }
+        *handled_out = true;
         return SiftStatus::Ok;
     }
 
@@ -287,10 +275,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             nraw, keys, args, &in_keep, &rows, &fstart, &fid, &fvalid, 0, nf_u,
         );
         crate::try_status!(p.publish_stage(true, err));
-        // SAFETY: `handled_out` is writable.
-        unsafe {
-            *handled_out = true;
-        }
+        *handled_out = true;
         return SiftStatus::Ok;
     }
 
@@ -307,10 +292,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             crate::try_status!(p.publish_cont_stage(ContKind::Last, err));
             // SAFETY: `p.rejected_ptr` is valid.
             if unsafe { *p.rejected_ptr } {
-                // SAFETY: `handled_out` is writable.
-                unsafe {
-                    *handled_out = true;
-                }
+                *handled_out = true;
                 return SiftStatus::Ok;
             }
             same_as_stage = false;
@@ -321,10 +303,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             crate::try_status!(p.publish_stage(false, err));
             // SAFETY: `p.rejected_ptr` is valid.
             if unsafe { *p.rejected_ptr } {
-                // SAFETY: `handled_out` is writable.
-                unsafe {
-                    *handled_out = true;
-                }
+                *handled_out = true;
                 return SiftStatus::Ok;
             }
             same_as_stage = false;
@@ -340,10 +319,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 nraw, keys, args, &in_keep, &rows, &fstart, &fid, &fvalid, f, nf_u,
             );
             crate::try_status!(p.publish_stage(true, err));
-            // SAFETY: `handled_out` is writable.
-            unsafe {
-                *handled_out = true;
-            }
+            *handled_out = true;
             return SiftStatus::Ok;
         }
 
@@ -352,10 +328,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 crate::try_status!(p.publish_stage(true, err));
                 // SAFETY: `p.rejected_ptr` is valid.
                 if unsafe { *p.rejected_ptr } {
-                    // SAFETY: `handled_out` is writable.
-                    unsafe {
-                        *handled_out = true;
-                    }
+                    *handled_out = true;
                     return SiftStatus::Ok;
                 }
             }
@@ -369,10 +342,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 crate::try_status!(p.publish_cont_stage(ck, err));
                 // SAFETY: `p.rejected_ptr` is valid.
                 if unsafe { *p.rejected_ptr } {
-                    // SAFETY: `handled_out` is writable.
-                    unsafe {
-                        *handled_out = true;
-                    }
+                    *handled_out = true;
                     return SiftStatus::Ok;
                 }
                 p.pool[p.stage_idx].cont_kind = ContKind::Mid;
@@ -399,10 +369,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
     {
         crate::try_status!(p.publish_stage(true, err));
     }
-    // SAFETY: `handled_out` is writable.
-    unsafe {
-        *handled_out = true;
-    }
+    *handled_out = true;
     SiftStatus::Ok
 }
 

@@ -239,12 +239,9 @@ pub unsafe extern "C" fn sift_daymask_add_granule(
 
 /// # Safety
 /// `b` must be null or a pointer returned by `sift_daymask_begin`; `len` must be valid writable storage.
-pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: *mut u64) -> *mut c_void {
+pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: &mut u64) -> *mut c_void {
     if b.is_null() {
-        if !len.is_null() {
-            // SAFETY: `len` is valid writable u64.
-            unsafe { *len = 0 };
-        }
+        *len = 0;
         return ptr::null_mut();
     }
     // SAFETY: `b` is valid and owned by this call (consumed and freed below).
@@ -272,10 +269,7 @@ pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: *mut u64) -> 
     if out.is_null() {
         // SAFETY: frees builder before returning null on OOM.
         unsafe { sift_daymask_free(b) };
-        if !len.is_null() {
-            // SAFETY: `len` is valid writable u64.
-            unsafe { *len = 0 };
-        }
+        *len = 0;
         return ptr::null_mut();
     }
     let mut hdr_bytes = [0u8; SiftDaymaskHdr::WIRE_SIZE];
@@ -297,9 +291,7 @@ pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: *mut u64) -> 
                 plen as usize,
             );
         }
-        if !len.is_null() {
-            *len = total;
-        }
+        *len = total;
         sift_daymask_free(b);
     }
     out.cast()

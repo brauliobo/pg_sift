@@ -327,52 +327,33 @@ pub(crate) unsafe fn sift_rs_f1_match_wbuf_gens(
 
 /// Plans overflow page count and wide-row classification (`write_overflow`).
 ///
-/// # Safety
-/// `npg_out` and `wide_out` must be valid writable pointers.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_plan_overflow(
+pub(crate) fn sift_rs_f1_plan_overflow(
     tuple_len: u32,
     ovf_payload: u32,
     wbuf_vcap: u32,
-    npg_out: *mut u32,
-    wide_out: *mut bool,
+    npg_out: &mut u32,
+    wide_out: &mut bool,
 ) {
     let plan = plan_overflow_write(tuple_len, ovf_payload.max(1), wbuf_vcap);
-    if !npg_out.is_null() {
-        // SAFETY: caller provides writable `npg_out`.
-        unsafe { *npg_out = plan.npg };
-    }
-    if !wide_out.is_null() {
-        // SAFETY: caller provides writable `wide_out`.
-        unsafe { *wide_out = plan.wide };
-    }
+    *npg_out = plan.npg;
+    *wide_out = plan.wide;
 }
 
 /// Plans `SiftTblRec` flags, inline length, and aligned byte size (`sift_tbl_append`).
 ///
-/// # Safety
-/// Output pointers must be null or valid writable pointers.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_plan_append_rec(
+pub(crate) fn sift_rs_f1_plan_append_rec(
     tuple_len: u32,
     token: u32,
-    flags_out: *mut u16,
-    inline_len_out: *mut u16,
-    need_out: *mut usize,
+    flags_out: &mut u16,
+    inline_len_out: &mut u16,
+    need_out: &mut usize,
 ) {
     let plan = plan_append_rec(tuple_len, token);
-    if !flags_out.is_null() {
-        // SAFETY: caller provides writable `flags_out`.
-        unsafe { *flags_out = plan.flags };
-    }
-    if !inline_len_out.is_null() {
-        // SAFETY: caller provides writable `inline_len_out`.
-        unsafe { *inline_len_out = plan.inline_len };
-    }
-    if !need_out.is_null() {
-        // SAFETY: caller provides writable `need_out`.
-        unsafe { *need_out = plan.need };
-    }
+    *flags_out = plan.flags;
+    *inline_len_out = plan.inline_len;
+    *need_out = plan.need;
 }
 
 // ============================================================================
@@ -382,13 +363,11 @@ pub(crate) unsafe fn sift_rs_f1_plan_append_rec(
 /// Evaluates `sift_tbl_auto_defrag_tick` watermarks and returns whether background
 /// maintenance should be requested.
 ///
-/// # Safety
-/// `wm_tombs`, `wm_free`, and `wm_vblock` must be valid writable pointers.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_auto_defrag_eval(
-    wm_tombs: *mut u64,
-    wm_free: *mut i64,
-    wm_vblock: *mut u64,
+pub(crate) fn sift_rs_f1_auto_defrag_eval(
+    wm_tombs: &mut u64,
+    wm_free: &mut i64,
+    wm_vblock: &mut u64,
     next_vblock: u64,
     entries: u64,
     tombs: u64,
@@ -400,17 +379,11 @@ pub(crate) unsafe fn sift_rs_f1_auto_defrag_eval(
     dead_over: bool,
     space_worth: bool,
 ) -> bool {
-    if wm_tombs.is_null() || wm_free.is_null() || wm_vblock.is_null() {
-        return false;
-    }
-    // SAFETY: caller provides valid readable/writable watermark pointers.
-    let prev = unsafe {
-        F1AutoDefragWatermark {
-            defrag_tombs: *wm_tombs,
-            defrag_scans: 0,
-            defrag_free: *wm_free,
-            defrag_vblock: *wm_vblock,
-        }
+    let prev = F1AutoDefragWatermark {
+        defrag_tombs: *wm_tombs,
+        defrag_scans: 0,
+        defrag_free: *wm_free,
+        defrag_vblock: *wm_vblock,
     };
     let out = eval_auto_defrag_tick(
         prev,
@@ -427,11 +400,8 @@ pub(crate) unsafe fn sift_rs_f1_auto_defrag_eval(
             space_worth,
         },
     );
-    // SAFETY: caller provides writable watermark pointers.
-    unsafe {
-        *wm_tombs = out.watermark.defrag_tombs;
-        *wm_free = out.watermark.defrag_free;
-        *wm_vblock = out.watermark.defrag_vblock;
-    }
+    *wm_tombs = out.watermark.defrag_tombs;
+    *wm_free = out.watermark.defrag_free;
+    *wm_vblock = out.watermark.defrag_vblock;
     out.request_maint
 }

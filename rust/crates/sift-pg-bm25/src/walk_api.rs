@@ -178,18 +178,18 @@ pub(super) struct Walk {
     pub(super) nslots: u32,
 }
 
-unsafe fn walk_docs(w: *mut Walk) {
+unsafe fn walk_docs(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: walks every SB in `docmap(seg)` and verifies doc counts & dl totals.
     unsafe {
-        let seg = (*w).seg;
+        let seg = w.seg;
         let mut dm: *mut CDocMap = ptr::null_mut();
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         let mut sum: u64 = 0;
         for i in 0..i64::from((*dm).nsb) {
             check_r3(sift_rs_r3_load_sb(seg, dm, i, &mut eb), &eb);
             check_r3(sift_rs_r3_index_sb(seg, dm, &mut eb), &eb);
-            (*(*w).st).parts.docmap_presence += (*dm).reclen;
+            (*w.st).parts.docmap_presence += (*dm).reclen;
             for p in 0..SIFT_SB_PAGES {
                 let ix = &*(*dm).ix;
                 let om = (*dm)
@@ -205,14 +205,14 @@ unsafe fn walk_docs(w: *mut Walk) {
                     let mut bad_off: c_int = 0;
                     let mut bad_dl: u16 = 0;
                     let rb = dl_row_bytes((*dm).dlcode, ix.rowlen[p]);
-                    (*(*w).st).parts.docmap_dl += rb;
-                    (*(*w).st).parts.docmap_presence -= rb;
+                    (*w.st).parts.docmap_dl += rb;
+                    (*w.st).parts.docmap_presence -= rb;
                     if !sift_rs_walk_check_dl_row(
                         om,
                         row,
                         c_int::from(ix.rowlen[p]),
-                        (*w).verify,
-                        &raw mut (*w).ndocs,
+                        w.verify,
+                        &raw mut w.ndocs,
                         &mut sum,
                         &mut bad_off,
                         &mut bad_dl,
@@ -229,15 +229,12 @@ unsafe fn walk_docs(w: *mut Walk) {
             }
         }
         let h = &*(*seg).hdr;
-        if (*w).ndocs != h.ndocs || sum != h.sum_dl {
+        if w.ndocs != h.ndocs || sum != h.sum_dl {
             walk_corrupt_fmt(
                 seg,
                 format_args!(
                     "DOCMAP holds {} docs and {} tokens, the header {} and {}.",
-                    (*w).ndocs,
-                    sum,
-                    h.ndocs,
-                    h.sum_dl
+                    w.ndocs, sum, h.ndocs, h.sum_dl
                 ),
             );
         }

@@ -535,7 +535,7 @@ pub(crate) unsafe fn sift_rs_f2b_chunk_key_bound(
     kl_ptr: *const CScopeKeyLayout,
     key: i64,
     upper: bool,
-    bound_out: *mut u32,
+    bound_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `kl_ptr` is valid.
     let kl = unsafe { *kl_ptr };
@@ -556,7 +556,6 @@ pub(crate) unsafe fn sift_rs_f2b_chunk_key_bound(
             hi = mid;
         }
     }
-    // SAFETY: `bound_out` is writable.
-    unsafe { *bound_out = lo };
+    *bound_out = lo;
     Ok(())
 }

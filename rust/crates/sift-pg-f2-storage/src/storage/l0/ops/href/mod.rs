@@ -338,7 +338,7 @@ pub unsafe fn sift_r3_l0_href_first(
     io: *const CL0PageIO,
     refs: *const CL0HeapRef,
     n: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     let mut blk = INVALID_BLOCK_NUMBER;
     let mut pg = ptr::null_mut();
@@ -370,7 +370,7 @@ pub unsafe fn sift_r3_l0_href_chain_append(
     mut tail: u32,
     mut refs: *const CL0HeapRef,
     mut n: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     while n > 0 {
@@ -471,8 +471,7 @@ pub unsafe fn sift_r3_l0_href_chain_append(
         }
         tail = last_blk;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = tail };
+    *out = tail;
     Ok(())
 }
 

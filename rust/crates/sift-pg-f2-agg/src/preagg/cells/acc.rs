@@ -285,8 +285,10 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const c_void) {
         }
         ptr::write_bytes(v.kb_valid, 0, v.nkeys as usize);
         ptr::write_bytes(v.kb_any_null, 0, v.nkeys as usize);
-        for i in 0..(v.nkeys as usize) {
-            let d = *v.key_dim.add(i);
+        for (i, &d) in sift_pg_base::guard::opt_slice(v.key_dim, v.nkeys as usize)
+            .iter()
+            .enumerate()
+        {
             let kt = *v.key_type.add(i);
             let dict = if d >= 0 && kt == SVEC_DICT32 {
                 (&raw const (*v.dict.add(d as usize)).d).cast::<c_void>()
@@ -326,8 +328,10 @@ pub(super) unsafe fn kb_put(
         let r = *v.kb_n as usize;
         *v.kb_n += 1;
         let gr = &*grp;
-        for i in 0..(v.nkeys as usize) {
-            let d = *v.key_dim.add(i);
+        for (i, &d) in sift_pg_base::guard::opt_slice(v.key_dim, v.nkeys as usize)
+            .iter()
+            .enumerate()
+        {
             if d < 0 {
                 continue;
             }

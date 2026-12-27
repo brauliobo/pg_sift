@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
     g: u32,
     leaf: c_int,
     range_type: u32,
-    nvalues_out: *mut u32,
+    nvalues_out: &mut u32,
     min_out: *mut i64,
     max_out: *mut i64,
     err: *mut SiftErrBuf,
@@ -311,13 +311,13 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
     view_p: *const c_void,
     ix_p: *const c_void,
     spec_p: *const c_void,
-    total_live_out: *mut u64,
-    nkeys_out: *mut c_int,
+    total_live_out: &mut u64,
+    nkeys_out: &mut c_int,
     leaves_out: *mut u16,
     ndvs_out: *mut f64,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     joints_out: *mut *const CSiftCardJoint,
-    njoints_out: *mut u32,
+    njoints_out: &mut u32,
     err: *mut SiftErrBuf,
 ) {
     let view = if view_p.is_null() {
@@ -367,7 +367,7 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
                         .ps([ptr::null_mut(), ix_p.cast_mut()])
                         .ss_arr([c]);
                     if unsafe { call_b(101, &mut cl, err) } != SiftStatus::Ok {
-                        unsafe { *n_out = 0 };
+                        *n_out = 0;
                         return;
                     }
                     leaf = cl.s[0];
@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
             }
         }
     }
-    unsafe { *n_out = nk };
+    *n_out = nk;
 }
 
 // ---- preagg_soa (migrated 6 loops from f2_agg_pg_f2e.c) ----
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
     dict_out: *mut *const CSiftKeyDict,
     pred_dim_out: *mut *const c_int,
     quals_out: *mut *const CSiftPreaggQual,
-    nquals_out: *mut c_int,
+    nquals_out: &mut c_int,
     qual_dim_out: *mut *const c_int,
 ) {
     let a0 = unsafe {
@@ -528,7 +528,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
 pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
     pa: *mut c_void,
     pb: *const c_void,
-    out: *mut CSoaFoldView,
+    out: &mut CSoaFoldView,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut a0 = F2AggLeafArgs::default().ps([pa, pb.cast_mut()]);
@@ -557,28 +557,26 @@ pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
     for i in 0..(nkeys as usize).min(SIFT_AGG_MAX_KEYS) {
         SOA_HAS_BIN[i].store(unsafe { !(*bin_out.add(i)).is_null() }, Ordering::Relaxed);
     }
-    unsafe {
-        *out = CSoaFoldView {
-            cd: a0.p[4].cast(),
-            naggs,
-            nkeys,
-            nquals: a1.s[0],
-            quals: a1.p[6].cast(),
-            pred_dim: a1.p[4].cast(),
-            qual_dim: a1.p[5].cast(),
-            key_dim: a1.p[0].cast(),
-            key_scale: a1.p[1].cast(),
-            key_type: a0.p[9].cast(),
-            dict: a1.p[2].cast(),
-            fold_acc: acc_p,
-            kb_data: a2.p[3].cast(),
-            kb_vec: a2.p[1].cast(),
-            kb_vp: a2.p[2].cast(),
-            kb_valid: a2.p[4].cast(),
-            kb_any_null: a2.p[5].cast(),
-            has_bin_out: SOA_HAS_BIN.as_ptr().cast::<bool>(),
-        };
-    }
+    *out = CSoaFoldView {
+        cd: a0.p[4].cast(),
+        naggs,
+        nkeys,
+        nquals: a1.s[0],
+        quals: a1.p[6].cast(),
+        pred_dim: a1.p[4].cast(),
+        qual_dim: a1.p[5].cast(),
+        key_dim: a1.p[0].cast(),
+        key_scale: a1.p[1].cast(),
+        key_type: a0.p[9].cast(),
+        dict: a1.p[2].cast(),
+        fold_acc: acc_p,
+        kb_data: a2.p[3].cast(),
+        kb_vec: a2.p[1].cast(),
+        kb_vp: a2.p[2].cast(),
+        kb_valid: a2.p[4].cast(),
+        kb_any_null: a2.p[5].cast(),
+        has_bin_out: SOA_HAS_BIN.as_ptr().cast::<bool>(),
+    };
     true
 }
 

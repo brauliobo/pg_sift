@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_pg_col_meta_upgrade_minor(
 
 pub(crate) unsafe fn sift_pg_w5b_col_meta_manifest_ver(
     rel: *mut c_void,
-    ver_out: *mut u64,
+    ver_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_pg_w5b_col_meta_manifest_ver(
 
 pub(crate) unsafe fn sift_pg_w6a_col_meta_ro_compat(
     index: *mut c_void,
-    flags_out: *mut u32,
+    flags_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_pg_w6b_try_settled_manifest(
     store: *const CF2Store,
     budget: u64,
     out: *mut CManifestRead,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_pg_derived_tail_cut<L>(
     prev: *const L,
     hw: u32,
     cut_out: *mut u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

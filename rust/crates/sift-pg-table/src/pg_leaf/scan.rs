@@ -218,8 +218,8 @@ thread_local! {
 }
 
 #[cfg(feature = "testing")]
-pub unsafe fn sift_rs_test_last_scan_work(out: *mut CSiftScanWork) {
-    unsafe { *out = LAST_SCAN_WORK.get() };
+pub fn sift_rs_test_last_scan_work(out: &mut CSiftScanWork) {
+    *out = LAST_SCAN_WORK.get();
 }
 
 fn part_tid_excludes(d: &CSiftPartDesc, mintid: u64, maxtid: u64) -> bool {

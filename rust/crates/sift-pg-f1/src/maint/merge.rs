@@ -100,12 +100,11 @@ pub(crate) unsafe fn sift_rs_col_key_chain(
     lo: *const i64,
     hi: *const i64,
     n: c_int,
-    runs: *mut bool,
+    runs: &mut bool,
 ) -> bool {
     // SAFETY: `lo` and `hi` hold `n` entries.
     let keys = unsafe { key_ranges(lo, hi, n.max(0) as usize) };
     let (chained, same_key) = key_chain(&keys);
-    // SAFETY: `runs` is valid.
-    unsafe { *runs = same_key };
+    *runs = same_key;
     chained
 }

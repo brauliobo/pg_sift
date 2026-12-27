@@ -357,8 +357,10 @@ pub(crate) unsafe fn star_zone_tests_impl(
                 let kids =
                     host_alloc_in(ptr::null_mut(), nr * size_of::<CSiftColPrune>(), 8, false)
                         .cast::<CSiftColPrune>();
-                for j in 0..nr {
-                    let r = &*p.ranges.add(j);
+                for (j, r) in sift_pg_base::guard::opt_slice(p.ranges, nr)
+                    .iter()
+                    .enumerate()
+                {
                     let mut kz = zero_prune();
                     kz.preds = alloc_ge_le_preds(leaf, r.lo, r.hi).cast();
                     kz.npreds = 2;

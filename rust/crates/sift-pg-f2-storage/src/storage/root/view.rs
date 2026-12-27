@@ -266,7 +266,7 @@ unsafe fn strs_view(
     n: c_int,
     nl: *mut bool,
     codes: bool,
-    cv: *mut CColView,
+    cv: &mut CColView,
 ) {
     let nu = n.max(0) as usize;
     if codes {
@@ -278,8 +278,8 @@ unsafe fn strs_view(
             let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
             if sift_granule_str_codes_cap(v, c, dc, cap as u32, nl, d) {
                 ptr::write_bytes(dc.add(nu).cast::<u8>(), 0, SIFT_VEC_PAD);
-                (*cv).dcode = dc.cast_const();
-                (*cv).dict = d.cast();
+                cv.dcode = dc.cast_const();
+                cv.dict = d.cast();
                 return;
             }
             sift_free(dc.cast::<c_void>());
@@ -299,14 +299,13 @@ unsafe fn strs_view(
         if memo.is_null() || !sift_cfstr_memo_strs_in(memo, v, c, ptr::null(), n as u16, sc) {
             sift_granule_strs(v, c, sc);
         }
-        for r in 0..nu {
-            let cell = *sc.add(r);
+        for (r, &cell) in sift_pg_base::guard::opt_slice(sc, nu).iter().enumerate() {
             *sp.add(r) = cell.p;
             *sl.add(r) = cell.len;
             *nl.add(r) = cell.isnull;
         }
-        (*cv).s = sp.cast_const();
-        (*cv).slen = sl.cast_const();
+        cv.s = sp.cast_const();
+        cv.slen = sl.cast_const();
     }
 }
 

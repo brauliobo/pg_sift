@@ -388,7 +388,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
     res: *mut CSiftVkResult,
     sink: Option<GpuResSink>,
     arg: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads `SiftGpuSlot` fields and copies `s->res` into `res`.
@@ -478,8 +478,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
         if off < bytes {
             // SAFETY: requests next result page from worker.
             if !unsafe { sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING) } {
-                // SAFETY: `ok_out` is valid.
-                unsafe { *ok_out = false };
+                *ok_out = false;
                 return SiftStatus::Ok;
             }
             // SAFETY: wakes worker latch.
@@ -490,14 +489,12 @@ pub unsafe fn sift_rs_gpu_slot_stream(
             // SAFETY: reads `s->status`.
             let slot_status = unsafe { (*s).status };
             if wstate == SIFT_GPU_S_FREE || !result_has_data(slot_status) {
-                // SAFETY: `ok_out` is valid.
-                unsafe { *ok_out = false };
+                *ok_out = false;
                 return SiftStatus::Ok;
             }
         }
     }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     SiftStatus::Ok
 }
 
@@ -554,7 +551,7 @@ pub unsafe fn sift_rs_gpu_slot_result(
     stage: *const u8,
     cx: *mut HostMemCtx,
     res: *mut CSiftVkResult,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads slot metadata and allocates contiguous result buffer in `cx`.

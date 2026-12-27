@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_r3_stage_note_uncommitted_layout(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_del_pages(
     st: *const c_void,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     out: *mut *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

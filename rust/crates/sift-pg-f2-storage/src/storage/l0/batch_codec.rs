@@ -303,22 +303,20 @@ fn skip_cell(
 }
 
 #[inline]
-unsafe fn rb_is_child(parent: *const i16, c: usize) -> bool {
-    // SAFETY: C-ABI pointers and verified offsets.
-    !parent.is_null() && unsafe { *parent.add(c) } >= 0
+fn rb_is_child(parent: &[i16], c: usize) -> bool {
+    !parent.is_empty() && parent[c] >= 0
 }
 
 unsafe fn compact_bytes_bound(rb: &CSiftRowBuf, from: usize, to: usize) -> u64 {
     let ncols = rb.ncols as usize;
-    let parent = rb.parent.cast_const();
+    // SAFETY: parent is null or has one entry per column.
+    let parent = unsafe { crate::guard::opt_slice(rb.parent, ncols) };
     let estart = rb.estart;
     let mut bytes = (SIFT_L0_COMPACT_HDR + 7) as u64
         + ((to - from) as u64) * (10 + (2 * ncols).div_ceil(8) as u64);
     for c in 0..ncols {
-        // SAFETY: C-ABI pointers and verified offsets.
-        let (lo, hi) = if unsafe { rb_is_child(parent, c) } {
-            // SAFETY: `parent[c]` is valid group index.
-            let g = unsafe { *parent.add(c) } as usize;
+        let (lo, hi) = if rb_is_child(parent, c) {
+            let g = parent[c] as usize;
             // SAFETY: `estart[g]` holds `n + 1` offsets.
             let eg = unsafe { *estart.add(g) };
             // SAFETY: C-ABI pointers and verified offsets.
@@ -343,40 +341,37 @@ unsafe fn compact_bytes_bound(rb: &CSiftRowBuf, from: usize, to: usize) -> u64 {
 }
 
 #[inline]
-unsafe fn count_top_cols(parent: *const i16, ncols: usize) -> usize {
-    let mut ntop = 0usize;
-    for c in 0..ncols {
-        // SAFETY: `c < ncols` and `parent` is null or holds `ncols` entries.
-        if !unsafe { rb_is_child(parent, c) } {
-            ntop += 1;
-        }
-    }
-    ntop
+fn count_top_cols(parent: &[i16], ncols: usize) -> usize {
+    ncols - parent.iter().filter(|&&g| g >= 0).count()
 }
 
 unsafe fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8> {
     let ncols = rb.ncols as usize;
-    let parent = rb.parent.cast_const();
+    // SAFETY: parent is null or has one entry per column.
+    let parent = unsafe { crate::guard::opt_slice(rb.parent, ncols) };
     let ngroups = usize::try_from(rb.ngroups).unwrap_or(0);
-    // SAFETY: `parent` is null or holds `ncols` entries.
-    let masklen = (2 * unsafe { count_top_cols(parent, ncols) }).div_ceil(8);
+    let masklen = (2 * count_top_cols(parent, ncols)).div_ceil(8);
     let mut buf = vec![0u8; SIFT_L0_COMPACT_HDR];
     let mut mask = vec![0u8; masklen];
-    for r in from..to {
-        // SAFETY: `r < rb->n`.
-        let tid = unsafe { *rb.tid.add(r) };
+    // SAFETY: the batch covers initialized rows through to and ncols column kinds.
+    let (tids, kinds) = unsafe {
+        (
+            crate::guard::opt_slice(rb.tid, to),
+            crate::guard::opt_slice(rb.kinds, ncols),
+        )
+    };
+    let mut prev = 0;
+    for (r, &tid) in tids.iter().enumerate().skip(from) {
         if r == from {
             buf.extend_from_slice(&tid.to_ne_bytes());
         } else {
-            // SAFETY: `r - 1 >= from`.
-            let prev = unsafe { *rb.tid.add(r - 1) };
             put_varint(&mut buf, zigzag(tid.wrapping_sub(prev) as i64));
         }
+        prev = tid;
         mask.fill(0);
         let mut k = 0usize;
         for c in 0..ncols {
-            // SAFETY: C-ABI pointers and verified offsets.
-            if !unsafe { rb_is_child(parent, c) } {
+            if !rb_is_child(parent, c) {
                 // SAFETY: `r < rb->n`.
                 let cell = unsafe { rowbuf_cell(rb, c, r) };
                 mask[(2 * k) / 8] |= cell_state(&cell) << ((2 * k) % 8);
@@ -385,12 +380,10 @@ unsafe fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8
         }
         buf.extend_from_slice(&mask);
         for c in 0..ncols {
-            // SAFETY: C-ABI pointers and verified offsets.
-            if !unsafe { rb_is_child(parent, c) } {
+            if !rb_is_child(parent, c) {
                 // SAFETY: `r < rb->n`.
                 let cell = unsafe { rowbuf_cell(rb, c, r) };
-                // SAFETY: `c < ncols`.
-                put_cell(&mut buf, unsafe { *rb.kinds.add(c) }, &cell);
+                put_cell(&mut buf, kinds[c], &cell);
             }
         }
         for gi in 0..ngroups {
@@ -409,8 +402,7 @@ unsafe fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8
             for ci in co0..co1 {
                 // SAFETY: `ci < co1`.
                 let c = unsafe { *rb.children.add(ci) } as usize;
-                // SAFETY: `c < ncols`.
-                let ck = unsafe { *rb.kinds.add(c) };
+                let ck = kinds[c];
                 for j in e0..e1 {
                     // SAFETY: `j < nelem[g]`.
                     let cell = unsafe { rowbuf_cell(rb, c, j) };
@@ -626,7 +618,8 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
         // SAFETY: `rb` points to a valid `SiftRowBuf`.
         let rbr = unsafe { &*rb.cast::<CSiftRowBuf>() };
         let ncols = rbr.ncols as usize;
-        let parent = rbr.parent.cast_const();
+        // SAFETY: parent is null or has one entry per column.
+        let parent = unsafe { crate::guard::opt_slice(rbr.parent, ncols) };
         let ngroups = usize::try_from(rbr.ngroups).unwrap_or(0);
         let (kinds, groups, child_off, children, estart) = (
             rbr.kinds,
@@ -635,8 +628,7 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
             rbr.children,
             rbr.estart,
         );
-        // SAFETY: `parent` is null or holds `ncols` entries.
-        let masklen = (2 * unsafe { count_top_cols(parent, ncols) }).div_ceil(8);
+        let masklen = (2 * count_top_cols(parent, ncols)).div_ceil(8);
         let mut pos = 0usize;
         let mut tid = 0u64;
         let mut cells = vec![CCell::default(); ncols.max(1)];
@@ -657,8 +649,7 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
             elem_ptrs.fill(ptr::null());
             let mut k = 0usize;
             for (c, cell_slot) in cells.iter_mut().enumerate().take(ncols) {
-                // SAFETY: C-ABI pointers and verified offsets.
-                if unsafe { rb_is_child(parent, c) } {
+                if rb_is_child(parent, c) {
                     continue;
                 }
                 let st = (mask[(2 * k) / 8] >> ((2 * k) % 8)) & 3;
@@ -806,16 +797,10 @@ pub unsafe fn sift_rs_l0_batch_tids(
         let sp = unsafe { &*spec.cast::<CSiftPartSpec>() };
         let ncols = sp.ncols as usize;
         let kinds = sp.kinds;
-        let parent = sp.parent;
-        let mut ntop = 0usize;
-        if nrows > 1 {
-            for c in 0..ncols {
-                // SAFETY: C-ABI pointers and verified offsets.
-                if !unsafe { rb_is_child(parent, c) } {
-                    ntop += 1;
-                }
-            }
-        }
+        // SAFETY: only multi-row batches require a schema to skip cells.
+        let parent =
+            unsafe { crate::guard::opt_slice(sp.parent, if nrows > 1 { ncols } else { 0 }) };
+        let ntop = count_top_cols(parent, ncols);
         let masklen = (2 * ntop).div_ceil(8);
         let mut pos = 0usize;
         let mut tid = 0u64;
@@ -833,8 +818,7 @@ pub unsafe fn sift_rs_l0_batch_tids(
                 nonempty[..ncols].fill(false);
                 let mut k = 0usize;
                 for (c, ne_slot) in nonempty.iter_mut().enumerate().take(ncols) {
-                    // SAFETY: C-ABI pointers and verified offsets.
-                    if unsafe { rb_is_child(parent, c) } {
+                    if rb_is_child(parent, c) {
                         continue;
                     }
                     let st = (mask[k / 4] >> (2 * (k % 4))) & 3;
@@ -845,15 +829,13 @@ pub unsafe fn sift_rs_l0_batch_tids(
                     }
                     k += 1;
                 }
-                if parent.is_null() {
+                if parent.is_empty() {
                     continue;
                 }
                 // SAFETY: records phase visit.
                 unsafe { sift_f2d_phase_stage_decode(2) };
                 child_pairs.clear();
-                for c in 0..ncols {
-                    // SAFETY: `c < ncols`.
-                    let g = unsafe { *parent.add(c) };
+                for (c, &g) in parent.iter().enumerate() {
                     if g < 0 || !nonempty[g as usize] {
                         continue;
                     }
@@ -866,8 +848,7 @@ pub unsafe fn sift_rs_l0_batch_tids(
                     if ci >= child_pairs.len() {
                         break;
                     }
-                    // SAFETY: C-ABI pointers and verified offsets.
-                    if unsafe { rb_is_child(parent, c) } {
+                    if rb_is_child(parent, c) {
                         continue;
                     }
                     let st = (mask[lk / 4] >> (2 * (lk % 4))) & 3;
@@ -895,8 +876,8 @@ pub unsafe fn sift_rs_l0_batch_tid_bounds(
     rel: *mut c_void,
     b: *const u8,
     spec: *const c_void,
-    tid_min: *mut u64,
-    tid_max: *mut u64,
+    tid_min: &mut u64,
+    tid_max: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -909,17 +890,13 @@ pub unsafe fn sift_rs_l0_batch_tid_bounds(
         })?;
         // SAFETY: `b->nrows` @0 (u16).
         let nrows = usize::from(unsafe { ptr::read_unaligned(b.cast::<u16>()) });
-        // SAFETY: `tid_min` and `tid_max` are writable.
-        let (mut lo, mut hi) = unsafe { (*tid_min, *tid_max) };
+        let (mut lo, mut hi) = (*tid_min, *tid_max);
         for &t in &tids[..nrows] {
             lo = lo.min(t);
             hi = hi.max(t);
         }
-        // SAFETY: writes outputs.
-        unsafe {
-            *tid_min = lo;
-            *tid_max = hi;
-        }
+        *tid_min = lo;
+        *tid_max = hi;
         Ok(())
     })
 }

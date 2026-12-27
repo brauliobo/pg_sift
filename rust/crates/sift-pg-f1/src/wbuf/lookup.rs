@@ -516,7 +516,7 @@ pub unsafe fn sift_rs_wbuf_collect_rows(
     page: *mut u8,
     offs: *mut usize,
     tids: *mut CItemPointerData,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -544,8 +544,7 @@ pub unsafe fn sift_rs_wbuf_collect_rows(
             }
             c.pos += sz;
         }
-        // SAFETY: `n_out` is valid.
-        unsafe { *n_out = n };
+        *n_out = n;
         Ok(())
     })
 }

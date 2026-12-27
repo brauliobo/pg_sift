@@ -156,8 +156,10 @@ pub unsafe fn sift_compact_write_slice(
             })?;
             let _guard = MemTrackerGuard { old, mem: mem_ptr };
             let mut eb = sift_abi::SiftErrBuf::default();
-            for i in 0..nin.max(0) as usize {
-                let sl = &*in_slices.add(i);
+            for (i, sl) in sift_pg_base::guard::opt_slice(in_slices, nin.max(0) as usize)
+                .iter()
+                .enumerate()
+            {
                 let dst = &mut *ci.add(i);
                 dst.d = *sl.part;
                 dst.dir = sl.dir.cast_mut();
@@ -370,8 +372,7 @@ pub unsafe fn sift_compact_batch_write(
                         if need_bridge { fbuf_ptr } else { ptr::null() },
                     );
                 }
-                for i in 0..n.max(0) as usize {
-                    let ci = &*in_ptr.add(i);
+                for ci in sift_pg_base::guard::opt_slice(in_ptr, n.max(0) as usize) {
                     if !done {
                         sift_manifest_batch_put((*b).list, &ci.d);
                     } else {

@@ -357,7 +357,7 @@ impl CStreamWriterPtr {
 #[inline]
 pub unsafe fn sift_r3_saux_meta_minor(
     rel: *mut c_void,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut m = 0u16;
@@ -365,7 +365,7 @@ pub unsafe fn sift_r3_saux_meta_minor(
         crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(rel, &mut m, err)
     };
     if st == SiftStatus::Ok {
-        unsafe { *out = u32::from(m) };
+        *out = u32::from(m);
     }
     st
 }
@@ -427,19 +427,12 @@ pub unsafe fn sift_r3_saux_part_buf_free(b: *mut CPartBuf) {
 pub use crate::f2::storage::build::hooks::sift_f2d_aux_skip_budget as sift_r3_saux_skip_budget;
 
 #[inline]
-pub unsafe fn sift_r3_saux_skip_caps(
-    budget: u64,
-    off_max: u64,
-    auto_cap: *mut u64,
-    exp_cap: *mut u64,
-) {
+pub fn sift_r3_saux_skip_caps(budget: u64, off_max: u64, auto_cap: &mut u64, exp_cap: &mut u64) {
     let agg_cap = off_max.min(SIFT_AUX_SKIP_AGG_CAP);
     let ac = budget.min(agg_cap);
     let ec = budget.max(SIFT_AUX_EXPLICIT_SKIP_CAP).min(agg_cap).max(ac);
-    unsafe {
-        *auto_cap = ac;
-        *exp_cap = ec;
-    }
+    *auto_cap = ac;
+    *exp_cap = ec;
 }
 
 #[inline]

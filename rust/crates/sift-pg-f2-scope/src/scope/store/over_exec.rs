@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_rs_f2b_added_months(
     time_null: *const u8,
     nrows: u32,
     months_out: *mut *mut i32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let months = if time.is_null() || time_null.is_null() || nruns_sel == 0 {
         Vec::new()

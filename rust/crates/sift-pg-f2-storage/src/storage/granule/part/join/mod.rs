@@ -176,9 +176,11 @@ fn join_tid_hash(
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
-    for i in 0..n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { *src.add(i) };
+    // SAFETY: `src` covers the input range.
+    for (i, &p) in unsafe { sift_pg_base::guard::opt_slice(src, n as usize) }
+        .iter()
+        .enumerate()
+    {
         let mut pdir = ptr::null_mut();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let rc = unsafe { sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir, &mut eb) };

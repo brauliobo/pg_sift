@@ -386,10 +386,7 @@ pub unsafe fn sift_join_coalescible_state(
 ///
 /// # Safety
 /// `a` and `b` must be valid.
-pub unsafe fn sift_join_coalescible_pair(
-    a: *const SiftScopeL1NodeC,
-    b: *const SiftScopeL1NodeC,
-) -> bool {
+pub unsafe fn sift_join_coalescible_pair(a: &SiftScopeL1NodeC, b: *const SiftScopeL1NodeC) -> bool {
     // SAFETY: `a` and `b` are valid.
     let (ar, br) = unsafe { (&*a, &*b) };
     if ((ar.flags | br.flags) & SIFT_L1_FULL_SHAPE) != 0 {
@@ -479,7 +476,7 @@ pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
 /// # Safety
 /// `a`, `ablk`, `b`, `bblk`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
-    a: *const SiftScopeL1NodeC,
+    ar: &SiftScopeL1NodeC,
     ablk: *const c_char,
     ablk_len: u32,
     b: *const SiftScopeL1NodeC,
@@ -488,8 +485,6 @@ pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &*a };
     let abase = if (ar.flags & SIFT_L1_REL_OFF) != 0 {
         0
     } else {
@@ -528,11 +523,10 @@ pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
 pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     m: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = false };
+    *ok_out = false;
     if root.is_null() {
         return SiftStatus::Ok;
     }
@@ -561,8 +555,7 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
             // SAFETY: checks partition alignment.
             crate::try_status!(unsafe { sift_rs_f2a_scope_node_part_id(m, &cur, &mut p1, err) });
             if p0 == p1 {
-                // SAFETY: `ok_out` is valid.
-                unsafe { *ok_out = true };
+                *ok_out = true;
                 return SiftStatus::Ok;
             }
         }
@@ -581,13 +574,13 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
     blk: *const c_char,
     blk_len: u32,
     first: bool,
-    mode: *mut u32,
+    mode: &mut u32,
     cmembers: *mut *mut i64,
-    ncmembers: *mut u32,
-    cmembers_cap: *mut u32,
+    ncmembers: &mut u32,
+    cmembers_cap: &mut u32,
     cbloom: *mut *mut c_char,
-    cbloom_len: *mut u32,
-    cbloom_members: *mut u64,
+    cbloom_len: &mut u32,
+    cbloom_members: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: all pointers are valid.

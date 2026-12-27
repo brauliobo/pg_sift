@@ -373,8 +373,7 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(
             let (mut exc, mut nexc) = (ptr::null::<CVariantExcSummary>(), 0u32);
             crate::try_status!(sift_pg_w4_slot_exc(p_ptr, s_ptr, &mut exc, &mut nexc, eb));
             let (mut part, mut gdir) = (ptr::null_mut::<c_void>(), ptr::null::<c_void>());
-            for e in 0..nexc as usize {
-                let ex_e = &*exc.add(e);
+            for ex_e in sift_pg_base::guard::opt_slice(exc, nexc as usize) {
                 if i32::from(ex_e.col) == phys {
                     if part.is_null() {
                         crate::try_status!(sift_pg_over_slot_part(

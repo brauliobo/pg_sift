@@ -117,20 +117,18 @@ pub(crate) use crate::store::relation_hooks::{
 
 pub(crate) use crate::store::shims::prelude::rel_name_into as sift_f1c_rel_name;
 
-pub(crate) unsafe fn sift_f1c_rel_locator(index: *mut c_void, out: *mut CRelFileLocator) {
-    unsafe { *out = rel_locator(index) };
+pub(crate) unsafe fn sift_f1c_rel_locator(index: *mut c_void, out: &mut CRelFileLocator) {
+    *out = rel_locator(index);
 }
 
 pub(crate) unsafe fn sift_f1c_rel_oid_file(
     index: *mut c_void,
-    oid_out: *mut u32,
-    file_out: *mut u32,
+    oid_out: &mut u32,
+    file_out: &mut u32,
 ) {
     let ri = rel_info(index);
-    unsafe {
-        *oid_out = ri.oid;
-        *file_out = ri.rel_file;
-    }
+    *oid_out = ri.oid;
+    *file_out = ri.rel_file;
 }
 
 pub(crate) use crate::store::shims::prelude::page_init_img as sift_f1c_init_page_image;
@@ -157,9 +155,9 @@ pub(crate) unsafe fn sift_f1c_apply_free_page(
 
 pub(crate) unsafe fn sift_f1c_dir_snap_info(
     snap: *const c_void,
-    ndocs_out: *mut u64,
-    sum_dl_out: *mut u64,
-    nsegs_out: *mut i32,
+    ndocs_out: &mut u64,
+    sum_dl_out: &mut u64,
+    nsegs_out: &mut i32,
     segs_out: *mut *const CSiftSegEntry,
 ) {
     unsafe {
@@ -221,7 +219,7 @@ pub(crate) unsafe fn sift_f1c_read_locked_try(
     index: *mut c_void,
     blk: u32,
     mode: i32,
-    buf_out: *mut i32,
+    buf_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
@@ -239,7 +237,7 @@ pub(crate) unsafe fn sift_f1c_read_locked_try(
         err,
     );
     if st.is_ok() {
-        unsafe { *buf_out = b };
+        *buf_out = b;
     }
     st
 }
@@ -530,9 +528,9 @@ pub(crate) unsafe fn sift_f1s_lane_extents_try(
 pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
     snap: *const c_void,
     segs_out: *mut *const CSiftSegEntry,
-    nsegs_out: *mut i32,
+    nsegs_out: &mut i32,
     chain_out: *mut *const u32,
-    nchain_out: *mut i32,
+    nchain_out: &mut i32,
 ) {
     unsafe {
         let s = &*(snap.cast::<CSiftDirSnapshot>());
@@ -547,10 +545,10 @@ pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
 pub(crate) unsafe fn sift_f1s_dir_read_try(
     rel: *mut c_void,
     snap_out: *mut *mut c_void,
-    hwm_out: *mut u32,
-    in_backoff_out: *mut bool,
+    hwm_out: &mut u32,
+    in_backoff_out: &mut bool,
     segs_out: *mut *const CSiftSegEntry,
-    nsegs_out: *mut i32,
+    nsegs_out: &mut i32,
     chain_out: *mut *const u32,
     nchain_out: *mut i32,
     err: *mut SiftErrBuf,

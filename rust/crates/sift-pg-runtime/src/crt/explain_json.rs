@@ -93,7 +93,7 @@ pub unsafe fn sift_explain_int(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_explain_pct(
-    ln_ptr: *mut CExplainLine,
+    ln_ptr: &mut CExplainLine,
     prop: *const c_char,
     words: *const c_char,
     pct: f64,

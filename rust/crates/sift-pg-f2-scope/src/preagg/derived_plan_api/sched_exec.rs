@@ -529,8 +529,7 @@ unsafe fn assign_split(s: *mut CSchedule, src: *const SiftDerivedSourcePart) {
                 &mut nclaims,
             )
         });
-        for i in 0..(nclaims as usize) {
-            let cl = &*claims.add(i);
+        for cl in sift_pg_base::guard::opt_slice(claims, nclaims as usize) {
             assign_claim(s, src, cl.owner, cl.first, cl.end);
         }
         sift_host_free(claims.cast());

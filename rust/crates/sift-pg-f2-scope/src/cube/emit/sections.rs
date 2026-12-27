@@ -394,7 +394,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
     dir: *mut SiftScopeSecEntryC,
     nsec: *mut u32,
     em: *const SiftEmitC,
-    off64: *mut bool,
+    off64: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `out`, `dir`, `nsec`, `em` are valid.
@@ -519,10 +519,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             });
             pos += take;
         }
-        if !off64.is_null() {
-            // SAFETY: `off64` is non-null.
-            unsafe { *off64 = true };
-        }
+        *off64 = true;
     }
 
     let f: [u32; 2] = [

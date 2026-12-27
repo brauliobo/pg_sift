@@ -336,8 +336,8 @@ unsafe fn stream_bytes(
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &eb));
                 }
-                for j in 0..ne as usize {
-                    let ex = unsafe { &*exts.add(j) };
+                // SAFETY: `exts` covers the input range.
+                for ex in unsafe { sift_pg_base::guard::opt_slice(exts, ne as usize) } {
                     if ex.extent_count > 0 {
                         got += ex.len;
                         pages += payload_pages(ex.len);

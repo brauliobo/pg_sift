@@ -208,8 +208,10 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
             mask: fd.b.mask,
         };
         let nvals = sp.nvals.max(0) as usize;
-        for j in 0..nvals {
-            let sv = &*sp.val.add(j);
+        for (j, sv) in sift_pg_base::guard::opt_slice(sp.val, nvals)
+            .iter()
+            .enumerate()
+        {
             *fd.valvec.add(j) = if sv.slot >= 0 {
                 fd.b.col.add(sv.slot as usize)
             } else {
@@ -354,8 +356,10 @@ pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftSt
         let gr = &*g;
         let n = st.n_tlist.max(0) as usize;
         let build_res: Result<(), SiftError> = (|| {
-            for i in 0..n {
-                let e = *st.entry.add(i);
+            for (i, &e) in sift_pg_base::guard::opt_slice(st.entry, n)
+                .iter()
+                .enumerate()
+            {
                 if e >= 0 {
                     let ei = e as usize;
                     let is_null = *gr.key_nulls.add(ei);
@@ -551,8 +555,10 @@ unsafe fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         f.fbits = pg_alloc_in::<[u64; VEC_WORDS]>(st.cx, nf, 0, false)?;
         f.valvec = pg_alloc_in::<*const CSiftVec>(st.cx, nv, 0, false)?;
         f.valfilter = pg_alloc_in::<*const u64>(st.cx, nv, 0, false)?;
-        for k in 0..nb {
-            let b = &*st.spec.bin.add(k);
+        for (k, b) in sift_pg_base::guard::opt_slice(st.spec.bin, nb)
+            .iter()
+            .enumerate()
+        {
             *f.bin.add(k) = CSiftDateBin {
                 stride_us: b.stride_us,
                 origin: b.origin,

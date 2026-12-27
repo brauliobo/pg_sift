@@ -789,7 +789,7 @@ pub unsafe fn sift_rs_gpu_drive_topn(
     run_out: *mut CSiftGpuRun,
     diag_out: *mut CGpuDriveDiag,
     cand_out: *mut *mut CSiftGpuCand,
-    ncand_out: *mut u32,
+    ncand_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides valid pointers.

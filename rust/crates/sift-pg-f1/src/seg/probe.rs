@@ -239,14 +239,13 @@ pub(crate) unsafe fn sift_rs_probe_ok(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: `seg` and `g` are valid.
         let ok = unsafe { probe_ok_impl(seg, g, col)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
+        *out = ok;
         Ok(())
     })
 }
@@ -290,14 +289,13 @@ pub unsafe fn sift_rs_probe_key(
     h: *mut c_void,
     addr: u64,
     key: *mut i64,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: `h` and `key` are valid.
         let ok = unsafe { probe_key_impl(h, addr, key)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
+        *out = ok;
         Ok(())
     })
 }

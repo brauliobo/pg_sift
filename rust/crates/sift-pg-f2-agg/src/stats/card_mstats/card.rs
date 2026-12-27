@@ -430,7 +430,7 @@ unsafe fn build_view(
     has_l0: bool,
     card_cx: *mut HostMemCtx,
     sampled: *mut CSiftPlanCardPart,
-    nsampled: *mut c_int,
+    nsampled: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> *mut SiftCardStatsView {
     // SAFETY: `index`, `plan`, `card_cx`, `sampled`, `nsampled` are valid.

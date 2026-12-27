@@ -117,7 +117,7 @@ unsafe fn try_lock_truncate_inner(
 pub unsafe fn sift_rs_fsm_tail_lock(
     rel: *mut c_void,
     retry_worker: bool,
-    out: *mut CSiftTailShrinkResult,
+    out: &mut CSiftTailShrinkResult,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -132,8 +132,7 @@ pub unsafe fn sift_rs_fsm_tail_lock(
         };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let res = unsafe { try_lock_truncate_inner(rel, fg, attempts)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = res };
+        *out = res;
         Ok(())
     })
 }
@@ -145,7 +144,7 @@ pub unsafe fn sift_rs_fsm_tail_lock(
 pub unsafe fn sift_rs_fsm_tail_pending_meta_blocks(
     rel: *mut c_void,
     end: u32,
-    out_blocks: *mut u64,
+    out_blocks: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -167,8 +166,7 @@ pub unsafe fn sift_rs_fsm_tail_pending_meta_blocks(
             meta_free,
             nslabs,
         );
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_blocks = reclaimable };
+        *out_blocks = reclaimable;
         Ok(())
     })
 }
@@ -209,7 +207,7 @@ pub unsafe fn sift_rs_fsm_suffix_blocks(
     rel: *mut c_void,
     nblocks: u32,
     matured: *mut u64,
-    out_blocks: *mut u64,
+    out_blocks: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -330,7 +328,7 @@ unsafe fn tail_shrink_pass(
 pub unsafe fn sift_rs_fsm_tail_shrink(
     rel: *mut c_void,
     relocated: bool,
-    out: *mut CSiftTailShrinkResult,
+    out: &mut CSiftTailShrinkResult,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -357,8 +355,7 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
         }
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         if unsafe { sift_f2_pg_xid_unassignable() } {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = CSiftTailShrinkResult::default() };
+            *out = CSiftTailShrinkResult::default();
             return Ok(());
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -377,8 +374,7 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
             SHRINK_STILL_OPEN
         };
         note_shrink_rel(rel, blocked as u16, res.pages_freed > 0)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = res };
+        *out = res;
         Ok(())
     })
 }

@@ -134,16 +134,14 @@ unsafe fn sift_f2d_meta_struct_size(m: *const u8) -> u16 {
 #[inline]
 unsafe fn sift_f2d_meta_common_fields(
     m: *const u8,
-    major: *mut u16,
-    minor: *mut u16,
-    compat: *mut u64,
+    major: &mut u16,
+    minor: &mut u16,
+    compat: &mut u64,
 ) {
     let p = unsafe { &*m.cast::<SiftColMetaPageData>() };
-    unsafe {
-        *major = p.common.format_major;
-        *minor = p.common.format_minor;
-        *compat = p.common.compat_flags;
-    }
+    *major = p.common.format_major;
+    *minor = p.common.format_minor;
+    *compat = p.common.compat_flags;
 }
 #[inline]
 unsafe fn sift_f2d_meta_set_common(m: *mut u8, minor: u16, compat: u64) {
@@ -152,14 +150,14 @@ unsafe fn sift_f2d_meta_set_common(m: *mut u8, minor: u16, compat: u64) {
     p.common.compat_flags = compat;
 }
 #[inline]
-unsafe fn sift_f2d_meta_inline_ptr(page: *const u8, n_out: *mut c_int) -> *const u8 {
+unsafe fn sift_f2d_meta_inline_ptr(page: *const u8, n_out: &mut c_int) -> *const u8 {
     let m = unsafe { &*page.add(PAGE_DATA_OFF).cast::<SiftColMetaPageData>() };
     let ih = unsafe {
         &*page
             .add(PAGE_DATA_OFF + usize::from(m.inline_off))
             .cast::<SiftMetaInlineHeader>()
     };
-    unsafe { *n_out = c_int::from(ih.n_inline_parts) };
+    *n_out = c_int::from(ih.n_inline_parts);
     unsafe {
         (ih as *const SiftMetaInlineHeader)
             .cast::<u8>()

@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_f2b_map_part_code(
     s: *mut c_void,
     m: *const CSiftScopeMapMeasure,
     key_leaf: i32,
-    code_out: *mut i32,
+    code_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `m` is valid.
     let slot = unsafe { (*m).slot };
@@ -132,8 +132,7 @@ pub unsafe fn sift_rs_f2b_map_part_code(
             unsafe { sift_f2b_hook_map_part_dict_code(p, s, m, key_leaf, &mut code, eb) }
         })?;
     }
-    // SAFETY: writes output.
-    unsafe { *code_out = code };
+    *code_out = code;
     Ok(())
 }
 
@@ -142,15 +141,11 @@ pub unsafe fn sift_rs_f2b_map_part_code(
 /// # Safety
 /// `local`, `d`, and `proj` must be valid pointers.
 pub unsafe fn sift_f2s_map_local_codes(
-    local: *mut CMapDispatch,
-    d: *const CSiftGranuleDict,
+    md: &mut CMapDispatch,
+    gd: &CSiftGranuleDict,
     proj: *mut CSiftMapProjection,
     slots: CSiftMeasMask,
 ) {
-    // SAFETY: `local` and `d` are valid pointers.
-    let md = unsafe { &mut *local };
-    // SAFETY: `d` is valid.
-    let gd = unsafe { &*d };
     for j in slots.iter() {
         // SAFETY: `j` is a valid projection index.
         let pr = unsafe { &mut *proj.add(j as usize) };
@@ -177,7 +172,7 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
     dict_n: u32,
     counts: *mut u64,
     inexact: *mut bool,
-    covered_out: *mut bool,
+    covered_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: reads `pp->hdr.ngranules`.
     let ngran = unsafe { sift_f2b_hook_preagg_ngranules(pp) };
@@ -203,8 +198,7 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
         })?;
         covered |= has_cells;
     }
-    // SAFETY: writes output.
-    unsafe { *covered_out = covered };
+    *covered_out = covered;
     Ok(())
 }
 

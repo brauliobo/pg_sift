@@ -473,7 +473,7 @@ pub unsafe fn sift_rs_f2b_prepare_gone(
 pub unsafe fn sift_rs_f2b_prepare_exclusions(
     sc: *mut c_void,
     span: CSiftScopeSpan,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -491,14 +491,12 @@ pub unsafe fn sift_rs_f2b_prepare_exclusions(
             return Ok(());
         }
         if !gs.need_summary_excl || cache_covers_exclusions(p, span)? {
-            // SAFETY: writes output.
-            unsafe { *ok_out = true };
+            *ok_out = true;
             return Ok(());
         }
         gone_cover(p, span)?;
         let after = read_gone_state(p);
-        // SAFETY: writes output.
-        unsafe { *ok_out = !after.gone_many };
+        *ok_out = !after.gone_many;
         Ok(())
     })
 }
@@ -589,15 +587,14 @@ pub unsafe fn sift_rs_f2b_gone_span_cube(
     scope_key: i64,
     span: CSiftScopeSpan,
     out: *mut c_void,
-    what_out: *mut i32,
+    what_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     let what = if read_gone_state(p).any_dirty {
         gone_one(p, scope_key, span, SIFT_GONE_ABORT as i32, out)?
     } else {
         SIFT_GONE_NONE
     };
-    // SAFETY: writes output.
-    unsafe { *what_out = what };
+    *what_out = what;
     Ok(())
 }
 
@@ -610,10 +607,9 @@ pub unsafe fn sift_rs_f2b_gone_cube(
     scope_key: i64,
     month: i32,
     out: *mut c_void,
-    what_out: *mut i32,
+    what_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     let what = gone_one(arg, scope_key, span_month(month), SIFT_GONE_MANY, out)?;
-    // SAFETY: writes output.
-    unsafe { *what_out = what };
+    *what_out = what;
     Ok(())
 }

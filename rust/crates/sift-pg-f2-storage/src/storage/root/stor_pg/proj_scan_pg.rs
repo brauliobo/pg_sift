@@ -510,7 +510,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
     owned_out: *mut *mut c_void,
     gcx_out: *mut *mut c_void,
     io_out: *mut *mut c_void,
-    ng_out: *mut u32,
+    ng_out: &mut u32,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let cur = unsafe { sift_r3_mcxt_current() };
@@ -542,7 +542,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
             }
         }
         let rd = unsafe { &*(*read_out).cast::<SiftProjRead>() };
-        unsafe { *ng_out = part_ngranules(rd.part) };
+        *ng_out = part_ngranules(rd.part);
         Ok(())
     })()
 }
@@ -617,7 +617,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
     io_ptr: *mut c_void,
     want: *const bool,
     g: u32,
-    gn_out: *mut u16,
+    gn_out: &mut u16,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let read = unsafe { &*read_ptr.cast::<SiftProjRead>() };
@@ -814,8 +814,8 @@ pub unsafe fn sift_r3_proj_load_whole_try(
     key_hi: i64,
     gn: u16,
     rb_out: *mut *mut c_void,
-    r0_out: *mut c_int,
-    n_out: *mut c_int,
+    r0_out: &mut c_int,
+    n_out: &mut c_int,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let io = unsafe { &*io_ptr.cast::<ProjIo>() };
@@ -887,7 +887,7 @@ pub unsafe fn sift_r3_proj_load_window_try(
     gn: u16,
     use_point: bool,
     rb_out: *mut *mut c_void,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {

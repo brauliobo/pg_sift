@@ -149,13 +149,13 @@ pub unsafe fn sift_f2d_ensure_gstate_compat_try(
 
 pub unsafe fn sift_f2d_meta_read_f2(
     rel: *mut c_void,
-    is_f2: *mut bool,
-    fmt_minor: *mut u16,
-    compat_flags: *mut u64,
-    f25_allowed: *mut bool,
+    is_f2: &mut bool,
+    fmt_minor: &mut u16,
+    compat_flags: &mut u64,
+    f25_allowed: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *is_f2 = false };
+    *is_f2 = false;
     if !unsafe { sift_meta_is_f2(rel) } {
         return SiftStatus::Ok;
     }
@@ -189,17 +189,15 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
     gdir: *const CGranuleDesc,
     g: u32,
     col: c_int,
-    tag_mask_out: *mut u16,
-    flags_out: *mut u8,
+    tag_mask_out: &mut u16,
+    flags_out: &mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *tag_mask_out = 0;
-        *flags_out = 1;
-    }
+    *tag_mask_out = 0;
+    *flags_out = 1;
     let p = unsafe { &*part.cast::<CSiftPart>() };
     if gdir.is_null() || g >= p.hdr.ngranules || col < 0 || col >= c_int::from(p.hdr.ncols) {
-        unsafe { *tag_mask_out = 1u16 << SIFT_COLTAG_UNKNOWN };
+        *tag_mask_out = 1u16 << SIFT_COLTAG_UNKNOWN;
         return SiftStatus::Ok;
     }
     let gd = unsafe { gdir.add(g as usize) };
@@ -557,17 +555,15 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
     cells: *const c_void,
     lo_out: *mut u8,
     hi_out: *mut u8,
-    has_hi_out: *mut bool,
-    ok_out: *mut bool,
+    has_hi_out: &mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use sift_pg_core::sys::root::range::{
         SiftBound, sift_bound_pack, sift_bound_prefix_next, sift_bound_unpack,
     };
-    unsafe {
-        *ok_out = false;
-        *has_hi_out = false;
-    }
+    *ok_out = false;
+    *has_hi_out = false;
     let st = unsafe {
         crate::f2::storage::l0::rowbuf::sift_r3_row_key(
             spec.cast(),
@@ -594,11 +590,11 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
             return SiftStatus::ErrCorruptIndex;
         }
         let has_hi = unsafe { sift_bound_prefix_next(&prefix, &mut next) };
-        unsafe { *has_hi_out = has_hi };
+        *has_hi_out = has_hi;
         if has_hi {
             unsafe { sift_bound_pack(&next, hi_out) };
         }
-        unsafe { *ok_out = true };
+        *ok_out = true;
     }
     SiftStatus::Ok
 }
@@ -764,7 +760,7 @@ pub unsafe fn sift_f2d_zone_verdict_try(
     nrows: u32,
     exc: bool,
     pset: *mut c_void,
-    out_v: *mut c_int,
+    out_v: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let v = unsafe {
         crate::f2::storage::l0::zone_verdict::sift_f2_zone_verdict(
@@ -776,7 +772,7 @@ pub unsafe fn sift_f2d_zone_verdict_try(
             pset.cast(),
         )
     };
-    unsafe { *out_v = v as c_int };
+    *out_v = v as c_int;
     Ok(())
 }
 

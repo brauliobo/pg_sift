@@ -634,11 +634,9 @@ pub unsafe fn sift_rs_scope_fill_carry(
 
 /// # Safety
 /// `f` and `out` must be valid.
-pub unsafe fn sift_scope_fill_stamps(f: *const SiftScopeFillHeadC, out: *mut SiftScopeStampsC) {
+pub unsafe fn sift_scope_fill_stamps(f: *const SiftScopeFillHeadC, o: &mut SiftScopeStampsC) {
     // SAFETY: `f` is valid and non-null per caller contract.
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
-    // SAFETY: `out` is valid and properly aligned per caller contract.
-    let o = unsafe { &mut *out };
     o.n = st.maps.len() as c_int;
     for (s, m) in st.maps.iter().enumerate() {
         o.nj[s] = m.njournals as c_int;

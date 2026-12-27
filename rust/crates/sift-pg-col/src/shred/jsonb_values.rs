@@ -47,35 +47,33 @@ pub unsafe fn sift_r3_recheck_value_text(
     st
 }
 
-pub unsafe fn sift_r3_recheck_numeric_int8(num: *const c_void, err_flag: *mut bool) -> i64 {
+pub unsafe fn sift_r3_recheck_numeric_int8(num: *const c_void, err_flag: &mut bool) -> i64 {
     let mut c_b0: bool = false;
     let mut c_i0: i64 = 0;
     unsafe { values::sift_cm_recheck_numeric_int8(num as *mut c_void, &mut c_i0, &mut c_b0) };
-    unsafe { *err_flag = c_b0 };
+    *err_flag = c_b0;
     c_i0
 }
 
 pub unsafe fn sift_flip7_jsonb_desc_attr_info(
     desc: *const c_void,
     attno: c_int,
-    is_jsonb: *mut bool,
-    is_array: *mut bool,
+    is_jsonb: &mut bool,
+    is_array: &mut bool,
 ) -> *const c_char {
     let aq = unsafe { attribute_info(desc as *mut c_void, attno as i16) };
     let typid = aq.type_oid;
     let qc_res = unsafe { values::sift_cm_jsonb_desc_attr_info(typid as u64) };
-    unsafe {
-        *is_jsonb = typid == JSONBOID;
-        *is_array = qc_res;
-    }
+    *is_jsonb = typid == JSONBOID;
+    *is_array = qc_res;
     aq.name
 }
 
 pub unsafe fn sift_flip7_jsonb_spec_parse(
     mcxt: *mut HostMemCtx,
     cleaned: *const c_char,
-    ncols_out: *mut c_int,
-    ngroups_out: *mut c_int,
+    ncols_out: &mut c_int,
+    ngroups_out: &mut c_int,
 ) -> *mut c_void {
     let old = unsafe { sift_cpg_mcxt_switch(mcxt.cast()) };
     let mut spec: *mut CSiftShredSpec = ptr::null_mut();
@@ -92,27 +90,23 @@ pub unsafe fn sift_flip7_jsonb_spec_parse(
     spec.cast()
 }
 
-pub unsafe fn sift_flip7_jsonb_spec_col(spec: *const c_void, c: c_int, out: *mut SpecColInfo) {
+pub unsafe fn sift_flip7_jsonb_spec_col(spec: *const c_void, c: c_int, out: &mut SpecColInfo) {
     let col = unsafe { &*(*spec.cast::<CSiftShredSpec>()).cols.add(c as usize) };
-    unsafe {
-        *out = SpecColInfo {
-            name: col.name,
-            shred_type: col.ty,
-            group: col.group,
-        };
-    }
+    *out = SpecColInfo {
+        name: col.name,
+        shred_type: col.ty,
+        group: col.group,
+    };
 }
 
-pub unsafe fn sift_flip7_jsonb_spec_group(spec: *const c_void, g: c_int, out: *mut SpecGroupInfo) {
+pub unsafe fn sift_flip7_jsonb_spec_group(spec: *const c_void, g: c_int, out: &mut SpecGroupInfo) {
     let grp = unsafe { &*(*spec.cast::<CSiftShredSpec>()).groups.add(g as usize) };
-    unsafe {
-        *out = SpecGroupInfo {
-            name: grp.name,
-            kind: grp.kind,
-            ncols: grp.ncols,
-            cols: grp.cols,
-        };
-    }
+    *out = SpecGroupInfo {
+        name: grp.name,
+        kind: grp.kind,
+        ncols: grp.ncols,
+        cols: grp.cols,
+    };
 }
 
 pub unsafe fn sift_flip7_jsonb_index_desc(
@@ -307,7 +301,7 @@ pub unsafe fn sift_flip7_jsonb_doc_slot(
     sh: *const c_void,
     col: c_int,
     idx: u32,
-    out: *mut SlotData,
+    out: &mut SlotData,
 ) {
     let c = unsafe { &*(*sh.cast::<CSiftShred>()).doc.col.add(col as usize) };
     let i = idx as usize;
@@ -327,9 +321,9 @@ pub unsafe fn sift_flip7_jsonb_doc_slot(
 pub unsafe fn sift_flip7_jsonb_doc_group_info(
     sh: *const c_void,
     grp: c_int,
-    n_out: *mut u32,
-    lstate_out: *mut u8,
-    ltag_out: *mut u8,
+    n_out: &mut u32,
+    lstate_out: &mut u8,
+    ltag_out: &mut u8,
 ) {
     let g = unsafe { &*(*sh.cast::<CSiftShred>()).doc.grp.add(grp as usize) };
     unsafe {

@@ -71,14 +71,12 @@ unsafe fn repair_leaf_array(
 }
 
 unsafe fn apply_month_table_repair(
-    dst: *mut SiftScopeMonthTableC,
+    dr: &mut SiftScopeMonthTableC,
     src: *const SiftScopeMonthTableC,
     nmeas: u32,
     loss: &SiftScopeSubLossC,
     fix_time: bool,
 ) {
-    // SAFETY: `dst` is valid.
-    let dr = unsafe { &mut *dst };
     for i in 0..(dr.n as usize) {
         // SAFETY: `i < dr.n`.
         let de = unsafe { &mut *dr.e.add(i) };
@@ -92,7 +90,7 @@ unsafe fn apply_month_table_repair(
 }
 
 unsafe fn apply_day_table_repair(
-    dst: *mut SiftScopeDayTableC,
+    dst: &mut SiftScopeDayTableC,
     src: *const SiftScopeDayTableC,
     l1_sh: SiftScopeShapeC,
     loss: &SiftScopeSubLossC,
@@ -105,9 +103,8 @@ unsafe fn apply_day_table_repair(
     for i in 0..(dr.n as usize) {
         // SAFETY: `i < dr.n`.
         let de = unsafe { &mut *dr.e.add(i) };
-        for j in 0..(sr.n as usize) {
-            // SAFETY: `j < sr.n`.
-            let se = unsafe { &*sr.e.add(j) };
+        // SAFETY: `sr.e` covers the input range.
+        for se in unsafe { sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) } {
             if se.day_id == de.day_id {
                 // SAFETY: slot offsets are within `meas`.
                 let dl_base = unsafe { dr.meas.add((de.slot as usize) * (dn as usize)) };
@@ -139,15 +136,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
     p: *const SiftCubeKeyPlanC,
     patched: *const SiftKeyNodeRecC,
     l2: *mut SiftKeySubStateC,
-    loss_all: *const SiftScopeSubLossC,
+    loss_all: &SiftScopeSubLossC,
     time_all: bool,
-    loss_mo: *const SiftScopeSubLossC,
+    loss_mo: &SiftScopeSubLossC,
     time_mo: bool,
-    loss_day: *const SiftScopeSubLossC,
+    loss_day: &SiftScopeSubLossC,
     time_day: bool,
-    loss_ex: *const SiftScopeSubLossC,
+    loss_ex: &SiftScopeSubLossC,
     time_ex: bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: all input pointers are valid.
@@ -163,8 +160,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
     let need_day = sub_loss_any_leaf(ld) || time_day;
     let need_ex = !l2r.excl.is_null() && (sub_loss_any_leaf(le) || time_ex);
     if !need_all && !need_mo && !need_day && !need_ex {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
 
@@ -498,8 +494,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
         sift_scope_sub_state_free(r_ex);
     }
     crate::try_status!(status);
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     SiftStatus::Ok
 }
 

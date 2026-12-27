@@ -341,8 +341,7 @@ pub fn sql_tid_hash_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     let mut lookups = 0u64;
     let mut granules = 0u64;
-    // SAFETY: `sift_rs_tid_hash_stats` is non-throwing Rust.
-    unsafe { sift_rs_tid_hash_stats(reset, &mut lookups, &mut granules) };
+    sift_rs_tid_hash_stats(reset, &mut lookups, &mut granules);
     SqlRet::text(&format!("{lookups} {granules}"))
 }
 

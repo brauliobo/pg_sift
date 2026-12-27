@@ -596,7 +596,7 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
     arg: *mut c_void,
     put: CUniqFpPutFn,
     put_arg: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<bool, SiftError> {
@@ -631,7 +631,7 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
     })();
     let (v, st) = unsafe { res_to_status(res, err) };
     if let Some(ok) = v {
-        unsafe { *out = ok };
+        *out = ok;
     }
     st
 }
@@ -694,8 +694,8 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
     arg: *mut c_void,
     tags_buf: *mut u32,
     cap: u32,
-    n_out: *mut u32,
-    ok_out: *mut bool,
+    n_out: &mut u32,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(u32, bool), SiftError> {
@@ -772,10 +772,8 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
     })();
     let (v, st) = unsafe { res_to_status(res, err) };
     if let Some((n, ok)) = v {
-        unsafe {
-            *n_out = n;
-            *ok_out = ok;
-        }
+        *n_out = n;
+        *ok_out = ok;
     }
     st
 }
@@ -784,7 +782,7 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
     index: *mut c_void,
     partition_id: u64,
     d: *const CPartDesc,
-    len_out: *mut u64,
+    len_out: &mut u64,
     raw_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

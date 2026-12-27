@@ -279,8 +279,7 @@ macro_rules! narrow_avx512_kernels {
                 unsafe {
                     let mut acc = _mm512_setzero_si512();
                     let (g_pages, mut p) = ((*g).pages, (*g).off);
-                    for j in 0..4usize {
-                        let mj = *m.add(j);
+                    for (j, &mj) in sift_pg_base::guard::opt_slice(m, 4usize).iter().enumerate() {
                         let mut h = 0u32;
                         while h < 64 {
                             let mg = (g_pages[j] >> h) as $mt;

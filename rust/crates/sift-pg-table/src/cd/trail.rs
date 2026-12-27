@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_trail_set_from(ptr: *mut c_void, from: c_int) {
 ///
 /// # Safety
 /// `ptr` must be valid; `nrec_out` null or writable.
-pub unsafe fn sift_rs_trail_page_meta(ptr: *const c_void, idx: c_int, nrec_out: *mut u32) -> u32 {
+pub unsafe fn sift_rs_trail_page_meta(ptr: *const c_void, idx: c_int, nrec_out: &mut u32) -> u32 {
     // SAFETY: caller guarantees `ptr` is valid when non-null.
     let Some(t) = (unsafe { ptr.cast::<TrailState>().as_ref() }) else {
         return u32::MAX;
@@ -261,10 +261,7 @@ pub unsafe fn sift_rs_trail_page_meta(ptr: *const c_void, idx: c_int, nrec_out: 
     let Some(m) = t.pages.get(idx.max(0) as usize) else {
         return u32::MAX;
     };
-    if !nrec_out.is_null() {
-        // SAFETY: `nrec_out` is writable.
-        unsafe { *nrec_out = m.nrecords };
-    }
+    *nrec_out = m.nrecords;
     m.blk
 }
 
@@ -287,14 +284,12 @@ pub unsafe fn sift_rs_trail_extents(
     ptr: *const c_void,
     from: c_int,
     count: c_int,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
 ) -> *mut CSiftExtent {
     // SAFETY: caller guarantees `ptr` is valid and `n_out` is writable.
     unsafe {
         let Some(t) = ptr.cast::<TrailState>().as_ref() else {
-            if !n_out.is_null() {
-                *n_out = 0;
-            }
+            *n_out = 0;
             return ptr::null_mut();
         };
         let start = from.max(0) as usize;
@@ -320,9 +315,7 @@ pub unsafe fn sift_rs_trail_extents(
                 nblocks: 1,
             };
         }
-        if !n_out.is_null() {
-            *n_out = len as c_int;
-        }
+        *n_out = len as c_int;
         buf
     }
 }
@@ -331,18 +324,14 @@ pub unsafe fn sift_rs_trail_extents(
 ///
 /// # Safety
 /// `ptr` and `ndir_out` must be valid.
-pub unsafe fn sift_rs_trail_copy_dir_blks(ptr: *const c_void, ndir_out: *mut c_int) -> *mut u32 {
+pub unsafe fn sift_rs_trail_copy_dir_blks(ptr: *const c_void, ndir_out: &mut c_int) -> *mut u32 {
     // SAFETY: caller guarantees `ptr` is valid and `ndir_out` is writable.
     unsafe {
         let Some(t) = ptr.cast::<TrailState>().as_ref() else {
-            if !ndir_out.is_null() {
-                *ndir_out = 0;
-            }
+            *ndir_out = 0;
             return ptr::null_mut();
         };
-        if !ndir_out.is_null() {
-            *ndir_out = t.dir_blks.len() as c_int;
-        }
+        *ndir_out = t.dir_blks.len() as c_int;
         if t.dir_blks.is_empty() {
             return ptr::null_mut();
         }

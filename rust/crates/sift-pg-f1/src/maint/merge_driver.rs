@@ -732,7 +732,7 @@ pub unsafe extern "C" fn sift_rs_maint_wbuf_read_due_idx(
 /// `index`, `out_due`, `eb` must be valid.
 pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
     index: *mut c_void,
-    out_due: *mut bool,
+    out_due: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
@@ -746,7 +746,7 @@ pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
         let res = buf_share_due(index, segs, nsegs, rows);
         dir_free(snap);
         let due = res?;
-        unsafe { *out_due = due };
+        *out_due = due;
         Ok(())
     })
 }

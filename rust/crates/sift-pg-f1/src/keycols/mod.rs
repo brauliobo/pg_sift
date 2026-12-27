@@ -531,7 +531,7 @@ pub unsafe fn sift_rs_col_auto_keys(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_redecide_busy(
     index: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -539,14 +539,12 @@ pub unsafe fn sift_rs_col_redecide_busy(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_catalog_write_ok`.
             || !unsafe { sift_catalog_write_ok() }
         {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
+            *out = false;
             return Ok(());
         }
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
         let locked = unsafe { sift_r3_kc_try_lock_heap(index) }?;
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = !locked };
+        *out = !locked;
         Ok(())
     })
 }

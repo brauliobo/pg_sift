@@ -22,14 +22,12 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 /// `dir` must be a valid `SiftDirSnapshot*` and `nsegs_out` writable.
 pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(
     dir: *mut c_void,
-    nsegs_out: *mut c_int,
+    nsegs_out: &mut c_int,
 ) -> *mut SiftSegEntry {
     // SAFETY: `SiftDirSnapshot` stores `uint16 nsegs` at byte offset 4, `SiftSegEntry segs[]` at 8.
     unsafe {
         let n = *dir.cast::<u8>().add(4).cast::<u16>() as c_int;
-        if !nsegs_out.is_null() {
-            *nsegs_out = n;
-        }
+        *nsegs_out = n;
         dir.cast::<u8>().add(8).cast::<SiftSegEntry>()
     }
 }
@@ -164,8 +162,8 @@ pub(crate) unsafe fn sift_r3_sort_read_keys(
     _schema: *const SiftColSchema,
     leaf: *const c_int,
     nleaf: c_int,
-    row: *const SiftColRowC,
-    k: *mut SortKeysC,
+    row: &SiftColRowC,
+    k: &mut SortKeysC,
 ) {
     let nl = (nleaf.max(0) as usize).min(SIFT_COL_CUT_MAX);
     // SAFETY: `leaf[..nl]`, `row.val`, and `k` are valid per caller contract.
@@ -188,7 +186,7 @@ pub(crate) unsafe fn sift_r3_sort_read_keys(
 pub(crate) unsafe fn sift_r3_sort_row_init(
     cx: *mut HostMemCtx,
     ncols: c_int,
-    row: *mut SiftColRowC,
+    row: &mut SiftColRowC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let n = ncols.max(0) as usize;
@@ -204,15 +202,15 @@ pub(crate) unsafe fn sift_r3_sort_row_init(
         crate::try_status!(crate::col::pg_prim::sift_cpg_palloc(
             cx, elem_sz, true, &mut e, err
         ));
-        (*row).val = v.cast();
-        (*row).elem = e.cast();
+        row.val = v.cast();
+        row.elem = e.cast();
     }
     SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
     schema: *const SiftColSchema,
-    row: *mut SiftColRowC,
+    row: &mut SiftColRowC,
     scope_leaf: c_int,
     key: i64,
     kept: *const bool,
@@ -220,7 +218,7 @@ pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
     // SAFETY: `schema`, `row.val`, and optional `kept` are valid for `0..schema.ncols`.
     unsafe {
         let sr = &*schema;
-        let vals = (*row).val;
+        let vals = row.val;
         for id in 0..(sr.ncols.max(0) as usize) {
             let col = &*sr.cols.add(id);
             if col.parent >= 0 {

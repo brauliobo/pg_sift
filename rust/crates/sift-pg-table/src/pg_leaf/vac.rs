@@ -220,24 +220,22 @@ pub unsafe fn vac_compact_dead_due(nd: u64, nr: u64, ds: f64) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn vac_part_info(
     d_p: *const c_void,
-    lv: *mut u8,
-    fl: *mut u32,
-    ef: *mut u32,
-    nr: *mut u64,
-    nd: *mut u64,
-    nb: *mut u64,
-    mx: *mut u64,
+    lv: &mut u8,
+    fl: &mut u32,
+    ef: &mut u32,
+    nr: &mut u64,
+    nd: &mut u64,
+    nb: &mut u64,
+    mx: &mut u64,
 ) {
     let d = unsafe { &*d_p.cast::<CSiftPartDesc>() };
-    unsafe {
-        *lv = d.level;
-        *fl = u32::from(d.flags);
-        *ef = u32::from(d.ext_flags);
-        *nr = d.nrows;
-        *nd = d.ndead;
-        *nb = d.nbytes;
-        *mx = d.min_xid;
-    }
+    *lv = d.level;
+    *fl = u32::from(d.flags);
+    *ef = u32::from(d.ext_flags);
+    *nr = d.nrows;
+    *nd = d.ndead;
+    *nb = d.nbytes;
+    *mx = d.min_xid;
 }
 
 pub unsafe fn vac_cutoff_allowable(nx: u64, x: u32) -> u64 {
@@ -285,16 +283,14 @@ fn vc_flush(vc: &mut VacCtx, prep: *const c_void) -> Result<bool, SiftError> {
         deferred: false,
     };
     if !prep.is_null() {
-        unsafe {
-            sift_tbl_vacuum_orphan_batch_init(
-                &mut orphans,
-                if lim == u64::MAX {
-                    lim
-                } else {
-                    lim.saturating_sub(u64::from(ntids))
-                },
-            );
-        }
+        sift_tbl_vacuum_orphan_batch_init(
+            &mut orphans,
+            if lim == u64::MAX {
+                lim
+            } else {
+                lim.saturating_sub(u64::from(ntids))
+            },
+        );
     }
     let res = d2_op(
         10,

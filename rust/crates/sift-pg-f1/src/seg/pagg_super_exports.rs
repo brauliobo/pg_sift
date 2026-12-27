@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_pagemask(
 pub unsafe fn sift_rs_cseg_sb_spans(
     seg: *mut SiftColSegmentC,
     spans: *mut *const SiftCSbSpanC,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -574,8 +574,8 @@ pub unsafe extern "C" fn sift_rs_cseg_super_has_rollup(
 /// `seg`, `groups`, `units`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_super_sets_count(
     seg: *mut SiftColSegmentC,
-    groups: *mut u32,
-    units: *mut u32,
+    groups: &mut u32,
+    units: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut g = 0u32;
     let mut u = 0u32;
@@ -589,11 +589,8 @@ pub unsafe fn sift_rs_cseg_super_sets_count(
             u += unsafe { *(*(*seg).priv_ptr).sgn.add(k as usize) };
         }
     }
-    // SAFETY: writes outputs.
-    unsafe {
-        *groups = g;
-        *units = u;
-    }
+    *groups = g;
+    *units = u;
     Ok(())
 }
 
@@ -601,8 +598,8 @@ pub unsafe fn sift_rs_cseg_super_sets_count(
 /// `seg`, `groups`, `units`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_super_rollups(
     seg: *mut SiftColSegmentC,
-    groups: *mut u32,
-    units: *mut u32,
+    groups: &mut u32,
+    units: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut g = 0u32;
     let mut u = 0u32;
@@ -616,10 +613,7 @@ pub unsafe fn sift_rs_cseg_super_rollups(
             u += unsafe { *(*(*seg).priv_ptr).sgn.add(k as usize) };
         }
     }
-    // SAFETY: writes outputs.
-    unsafe {
-        *groups = g;
-        *units = u;
-    }
+    *groups = g;
+    *units = u;
     Ok(())
 }

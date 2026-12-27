@@ -88,8 +88,8 @@ pub extern "C" fn sift_rs_col_track_end_xact() {
 pub unsafe fn sift_rs_col_track_get(
     trigger: u32,
     sinval_counter: u64,
-    out_needs_refresh: *mut bool,
-    out_gen: *mut u64,
+    out_needs_refresh: &mut bool,
+    out_gen: &mut u64,
 ) -> *mut CColTrackEntry {
     TRACK_CACHE.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -106,11 +106,8 @@ pub unsafe fn sift_rs_col_track_get(
         });
         let needs = entry.generation != gen_now;
         let ptr: *mut CColTrackEntry = entry.as_mut();
-        // SAFETY: caller passes valid output pointers.
-        unsafe {
-            *out_needs_refresh = needs;
-            *out_gen = gen_now;
-        }
+        *out_needs_refresh = needs;
+        *out_gen = gen_now;
         ptr
     })
 }

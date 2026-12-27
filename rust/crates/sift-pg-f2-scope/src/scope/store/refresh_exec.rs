@@ -13,19 +13,16 @@ use crate::guard::opt_slice;
 /// `trailer` covers 16 bytes; `nsec_out` and `dir_off_out` are writable.
 pub(crate) unsafe fn sift_rs_f2b_restamp_parse_trailer(
     trailer: *const u8,
-    nsec_out: *mut u32,
-    dir_off_out: *mut u64,
+    nsec_out: &mut u32,
+    dir_off_out: &mut u64,
 ) -> bool {
     // SAFETY: `trailer` covers 16 bytes.
     let raw = unsafe { opt_slice(trailer, 16) };
     let Some((nsec, dir_off)) = parse_restamp_trailer(raw) else {
         return false;
     };
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *nsec_out = nsec;
-        *dir_off_out = dir_off;
-    }
+    *nsec_out = nsec;
+    *dir_off_out = dir_off;
     true
 }
 
@@ -37,15 +34,14 @@ pub(crate) unsafe fn sift_rs_f2b_restamp_find_hdr(
     dir_bytes: *const u8,
     nsec: u32,
     min_hdr_len: u64,
-    hdr_off_out: *mut u64,
+    hdr_off_out: &mut u64,
 ) -> bool {
     // SAFETY: `dir_bytes` covers `nsec * 24` bytes.
     let raw = unsafe { opt_slice(dir_bytes, (nsec as usize) * 24) };
     let Some(off) = find_restamp_hdr_offset(raw, nsec, min_hdr_len) else {
         return false;
     };
-    // SAFETY: `hdr_off_out` is writable.
-    unsafe { *hdr_off_out = off };
+    *hdr_off_out = off;
     true
 }
 

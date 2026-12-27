@@ -517,7 +517,7 @@ unsafe fn rc_bind(
     } else {
         return Ok(false);
     };
-    unsafe { sift_rs_eng_range_narrow_int(strat, x, &mut c.range.lo, &mut c.range.hi) };
+    sift_rs_eng_range_narrow_int(strat, x, &mut c.range.lo, &mut c.range.hi);
     Ok(true)
 }
 

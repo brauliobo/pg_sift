@@ -258,9 +258,8 @@ pub(crate) unsafe fn sift_f1_cal_key_open(
     out
 }
 
-pub(crate) unsafe fn sift_cpg_f1_cal_key_fits(ck: *const c_void, h: *const SiftSrcHistC) -> bool {
+pub(crate) unsafe fn sift_cpg_f1_cal_key_fits(ck: *const c_void, hr: &SiftSrcHistC) -> bool {
     let k = unsafe { &*ck.cast::<SiftF1CalKeyC>() };
-    let hr = unsafe { &*h };
     hr.grain == 0 || unsafe { sift_rs_eng_grain_in(k.cells, hr.grain) }
 }
 

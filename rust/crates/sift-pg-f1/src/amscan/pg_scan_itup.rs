@@ -20,7 +20,7 @@ use crate::amscan::amscan_core::{
     sift_rs_col_gettuple_inner,
 };
 use crate::amscan::pg_ops::{
-    col_rel_scan_info, ensure_fetch_impl, form_index_tuple, inv_err, ord_index_rel, scan_fields,
+    col_rel_scan_info, fetch_heap_tuple, form_index_tuple, inv_err, ord_index_rel, scan_fields,
     status_from_res, tdesc_attr,
 };
 use crate::amscan::{COL_LAZY_MAX, ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d, tid_to_key_d};
@@ -277,7 +277,7 @@ pub(crate) unsafe fn tomb_hides_pg_try(
     so: *mut ColScanOpaqueC,
     snap: *mut c_void,
     tid: *const CItemPointerData,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
@@ -295,8 +295,7 @@ pub(crate) unsafe fn tomb_hides_pg_try(
                 }
             }
         }
-        // SAFETY: `out` is writable.
-        unsafe { *out = hides };
+        *out = hides;
         Ok(())
     })();
     status_from_res(res, err)
@@ -444,17 +443,7 @@ unsafe fn am_heap_str(
     let rm = unsafe { rel_meta_info(idx)? };
     let (_, attlen, attbyval, _) = unsafe { tdesc_attr(desc, attno - 1, 0) };
     let hattr = unsafe { *rm.indkey.add((attno - 1) as usize) } as i32;
-    unsafe { ensure_fetch_impl(so)? };
-    let blk = ((tid.bi_hi as u32) << 16) | (tid.bi_lo as u32);
-    let mut rf = SiftF1APgReq::sub(9)
-        .p(0, unsafe { (*so).fetch })
-        .p(1, snap)
-        .p(2, unsafe { (*so).slot })
-        .u(0, blk)
-        .u(1, u32::from(tid.ip_posid));
-    // SAFETY: invokes `table_index_fetch_tuple` under `SIFT_HOST_TRY`.
-    unsafe { call3(20, &mut rf)? };
-    if !rf.b[0] {
+    if !unsafe { fetch_heap_tuple(&mut *so, snap, tid)? } {
         return Ok((0, true));
     }
     let mut rg = SiftF1APgReq::sub(10)

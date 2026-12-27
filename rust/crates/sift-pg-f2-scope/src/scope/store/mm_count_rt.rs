@@ -314,8 +314,12 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
         if unsafe { (*cd.dicts.add(key as usize)).is_null() } {
             continue;
         }
-        for x in 0..(kc.dict_n as usize) {
-            let freq = unsafe { *kc.dict_freq.add(x) };
+        // SAFETY: `kc.dict_freq` covers the input range.
+        for (x, &freq) in
+            unsafe { sift_pg_base::guard::opt_slice(kc.dict_freq, kc.dict_n as usize) }
+                .iter()
+                .enumerate()
+        {
             if freq == 0 {
                 continue;
             }

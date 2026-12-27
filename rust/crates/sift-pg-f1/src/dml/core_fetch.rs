@@ -45,7 +45,7 @@ pub(crate) fn write_overflow_rs(
 ) -> Result<u32, SiftError> {
     let t_len = tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, mtup, ptr::null(), 0) as u32;
     let (mut npg, mut wide) = (0u32, false);
-    unsafe { sift_rs_f1_plan_overflow(t_len, OVF_PAYLOAD, wbuf_vcap_rs(st), &mut npg, &mut wide) };
+    sift_rs_f1_plan_overflow(t_len, OVF_PAYLOAD, wbuf_vcap_rs(st), &mut npg, &mut wide);
     if wide && !f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_WIDE_ROWS) {
         let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
         let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);

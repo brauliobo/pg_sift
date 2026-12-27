@@ -703,7 +703,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
     dense: *mut u64,
     fn_cb: CFrameCcFn,
     arg: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `c` is valid.
     let cr = unsafe { &*c };
@@ -785,7 +785,6 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
     // SAFETY: exits framed cfilt stat scope.
     unsafe { sift_f2d_gran_cfilt_framed_end() };
     res?;
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     Ok(())
 }

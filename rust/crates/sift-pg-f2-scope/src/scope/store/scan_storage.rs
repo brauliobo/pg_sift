@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
     ord: i32,
     meta: *mut c_void,
     flags: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut sref: *const CSiftManifestScopeRef = ptr::null();
     crate::guard::host_try(|eb| {
@@ -102,8 +102,7 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
         unsafe { sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, &mut sref, eb) }
     })?;
     if sref.is_null() {
-        // SAFETY: writes output.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     // SAFETY: `storage` is valid.
@@ -112,8 +111,7 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
         // SAFETY: opens scope ref into `meta`.
         unsafe { sift_f2b_hook_storage_open_ref(summaries, sref, meta, flags, eb) }
     })?;
-    // SAFETY: writes output.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     Ok(())
 }
 
@@ -320,7 +318,7 @@ fn readiness_memo_eval(
 pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     rel: *mut c_void,
     snap: *mut c_void,
-    status_out: *mut i32,
+    status_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     let (mut is_ser, mut is_mvcc, mut has_memo) = (false, false, false);
     let (mut epoch, mut inval) = (0u64, 0u64);
@@ -349,8 +347,7 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     } else {
         readiness_memo_eval(rel, ptr::null_mut(), snap)?
     };
-    // SAFETY: writes output.
-    unsafe { *status_out = status };
+    *status_out = status;
     Ok(())
 }
 
@@ -362,7 +359,7 @@ pub(crate) unsafe fn sift_rs_f2b_derived_readiness(
     base: *mut c_void,
     summary: *mut c_void,
     snap: *mut c_void,
-    status_out: *mut i32,
+    status_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     let mut base_status = SIFT_SCOPE_READY;
     unsafe { sift_f2b_hook_base_readiness(base, snap, &mut base_status) }?;
@@ -371,8 +368,7 @@ pub(crate) unsafe fn sift_rs_f2b_derived_readiness(
     } else {
         readiness_memo_eval(base, summary, snap)?
     };
-    // SAFETY: writes output.
-    unsafe { *status_out = status };
+    *status_out = status;
     Ok(())
 }
 

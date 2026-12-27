@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_scope_root(
     meta: *const SiftColMetaPageData,
     hdr: *mut CDerivedLinkHeader,
     root: *mut CDerivedRecord,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -154,9 +154,9 @@ pub(crate) unsafe fn sift_pg_w6b_table_open_fact_nowait(
 }
 pub(crate) unsafe fn sift_pg_w6a_lock_heap_nowait(
     index: *mut c_void,
-    heap_oid_out: *mut u32,
+    heap_oid_out: &mut u32,
     heap_out: *mut *mut c_void,
-    locked_out: *mut bool,
+    locked_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p1: *mut c_void = core::ptr::null_mut();
@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_pg_w5b_scope_changed<K>(
     nkeys: u32,
     km: *mut c_void,
     changed: *mut K,
-    why_out: *mut i32,
+    why_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
@@ -274,7 +274,7 @@ pub(crate) unsafe fn sift_pg_w5b_scope_changed<K>(
         }
     } {
         Ok(a) => {
-            unsafe { *why_out = a as i32 };
+            *why_out = a as i32;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -380,7 +380,7 @@ pub(crate) unsafe fn sift_pg_list_append_ptr(
 pub(crate) unsafe fn sift_pg_split_ident(
     val: *const c_char,
     out: *mut *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p1: *mut c_void = core::ptr::null_mut();
@@ -531,7 +531,7 @@ pub(crate) unsafe fn sift_pg_w6a_plan_ensure_hydrated(
 pub(crate) unsafe fn sift_pg_w6a_plan_has_l0(
     base: *mut c_void,
     plan_io: *mut *const CPlanSnapshot,
-    has_l0_out: *mut bool,
+    has_l0_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mcxt = unsafe { super::pg_reads::sift_f2s_pg_current_memory_context() };

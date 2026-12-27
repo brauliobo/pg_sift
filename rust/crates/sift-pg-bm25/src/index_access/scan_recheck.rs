@@ -302,9 +302,9 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
     pg_handles: *mut c_void,
     semi_idx: c_int,
     max_set: c_int,
-    col_out: *mut c_int,
+    col_out: &mut c_int,
     set_out: *mut *mut i64,
-    nset_out: *mut c_int,
+    nset_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -383,9 +383,9 @@ pub(crate) unsafe fn fb_bind_clause_rs(
     pg_handles: *mut c_void,
     idx: c_int,
     root_out: *mut *const crate::SiftQNode,
-    k1_out: *mut f32,
-    b_out: *mut f32,
-    ok_out: *mut bool,
+    k1_out: &mut f32,
+    b_out: &mut f32,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -482,7 +482,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
     keep: bool,
     score: f32,
     max_score: f32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     ptr_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -639,7 +639,7 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
     blk: u32,
     off: u16,
     need_recheck: bool,
-    pass_out: *mut bool,
+    pass_out: &mut bool,
     slot_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -678,7 +678,7 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
     score: f32,
     max_score: f32,
     late: bool,
-    kept_out: *mut bool,
+    kept_out: &mut bool,
     slot_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -702,15 +702,15 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_verify_leaf_rs(
     pg_handles: *mut c_void,
-    blk_io: *mut u32,
-    off_io: *mut u16,
+    blk_io: &mut u32,
+    off_io: &mut u16,
     wd: bool,
     late: bool,
     isc: bool,
-    vm_sb_io: *mut u32,
+    vm_sb_io: &mut u32,
     allvis: *mut u64,
     _kept_only: bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     doc_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

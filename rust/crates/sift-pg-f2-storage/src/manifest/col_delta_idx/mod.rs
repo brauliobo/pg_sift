@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_cdi_time_flags(
 /// All array pointers must be valid for `nleaf` entries (`cols` for `nleaf + 1`).
 pub(crate) unsafe fn sift_cdi_prepare(
     cols: *mut CSiftColDeltaCol,
-    flags_out: *mut u8,
+    flags_out: &mut u8,
     subxid: bool,
     time_flags: u8,
     new_tid: u64,
@@ -241,8 +241,7 @@ pub(crate) unsafe fn sift_cdi_prepare(
             flags |= SIFT_CDENT_FLAG_TAG_BYTE;
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *flags_out = flags };
+    *flags_out = flags;
     n as c_int
 }
 
@@ -387,14 +386,13 @@ pub(crate) unsafe fn sift_cdi_decode_group_cell(
     p: *mut *const u8,
     end: *const u8,
     kind: u32,
-    out: *mut CSiftCell,
+    out: &mut CSiftCell,
 ) -> bool {
     let mut cell = CSiftCell::default();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let mut cur = unsafe { *p };
     if cur >= end {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = cell };
+        *out = cell;
         return false;
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

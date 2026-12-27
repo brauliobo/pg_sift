@@ -216,7 +216,7 @@ unsafe fn lz4_write_col(
 
 pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
     w_ptr: *mut c_void,
-    total_out: *mut u64,
+    total_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let w = w_ptr.cast::<CSiftScopeSpill>();
@@ -295,8 +295,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
         )
     });
     let dir_bytes = lz4_dir_bytes(sp.nblks);
-    // SAFETY: `total_out` is writable.
-    unsafe { *total_out = ft.dir_off + dir_bytes + (size_of::<Lz4Footer>() as u64) };
+    *total_out = ft.dir_off + dir_bytes + (size_of::<Lz4Footer>() as u64);
     // SAFETY: frees spill buffers.
     unsafe { sift_f2b_hook_spill_free(w_ptr, err) }
 }

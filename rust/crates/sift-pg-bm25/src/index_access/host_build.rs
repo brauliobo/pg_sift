@@ -388,8 +388,8 @@ pub(crate) unsafe fn bm25a_build_doc_sizes_try(
     raw_sizes: *mut usize,
     toast_sizes: *mut usize,
     ext_comp: *mut bool,
-    nvalid_out: *mut c_int,
-    convert_out: *mut bool,
+    nvalid_out: &mut c_int,
+    convert_out: &mut bool,
 ) -> Result<(), SiftError> {
     let a = unsafe {
         Bm25aCall::new([
@@ -403,10 +403,8 @@ pub(crate) unsafe fn bm25a_build_doc_sizes_try(
         ])
         .invoke(bm25a_leaf_build, 23)
     }?;
-    unsafe {
-        *nvalid_out = a.i[0] as c_int;
-        *convert_out = a.b[0];
-    };
+    *nvalid_out = a.i[0] as c_int;
+    *convert_out = a.b[0];
     Ok(())
 }
 pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: *mut c_void) -> Result<(), SiftError> {
@@ -438,10 +436,10 @@ pub(crate) unsafe fn bm25a_build_result_alloc_try(
 pub(crate) unsafe fn bm25a_build_merge_limits(
     budget: usize,
     f21: bool,
-    df_out: *mut u64,
-    blob_out: *mut u64,
-    dict_out: *mut u64,
-    fanin_out: *mut c_int,
+    df_out: &mut u64,
+    blob_out: &mut u64,
+    dict_out: &mut u64,
+    fanin_out: &mut c_int,
 ) {
     let default_cap = if f21 {
         256u64 << 30
@@ -465,12 +463,10 @@ pub(crate) unsafe fn bm25a_build_merge_limits(
     };
     #[cfg(not(feature = "testing"))]
     let (blob_cap, dict_cap) = (default_cap, default_cap);
-    unsafe {
-        *df_out = crate::runs::runs_api::sift_seg_postings(budget);
-        *blob_out = blob_cap;
-        *dict_out = dict_cap;
-        *fanin_out = crate::runs::sift_merge_fanin(budget);
-    }
+    *df_out = crate::runs::runs_api::sift_seg_postings(budget);
+    *blob_out = blob_cap;
+    *dict_out = dict_cap;
+    *fanin_out = crate::runs::sift_merge_fanin(budget);
 }
 pub(crate) unsafe fn bm25a_build_merge_to_run_try(
     runs: *mut *mut c_void,
@@ -531,7 +527,7 @@ pub(crate) unsafe fn bm25a_build_worker_begin_try(
     out_heap: *mut *mut c_void,
     out_index: *mut *mut c_void,
     out_info: *mut *mut c_void,
-    worker_num_out: *mut c_int,
+    worker_num_out: &mut c_int,
 ) -> Result<(), SiftError> {
     let a = unsafe { Bm25aCall::new([seg, toc]).invoke(bm25a_leaf_build, 44) }?;
     unsafe {

@@ -736,8 +736,7 @@ pub(crate) unsafe fn segw_write_zones(
                 let rec = w.lst.add(size_of::<LstHeaderC>()).cast::<LstLeafC>().add(c);
                 let mut any_ovf = false;
                 let mut any_inl = false;
-                for u in 0..nsb {
-                    let f = *flags.add(u);
+                for &f in sift_pg_base::guard::opt_slice(flags, nsb) {
                     any_ovf |= (f & SIFT_COLZ_OVERFLOW) != 0;
                     any_inl |= (f & SIFT_COLZ_INLINE) != 0;
                 }

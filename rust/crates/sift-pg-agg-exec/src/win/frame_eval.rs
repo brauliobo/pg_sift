@@ -346,8 +346,10 @@ pub unsafe extern "C" fn sift_rs_win_frame_finish(
         let part_cx = fb.part_cx;
         crate::try_status!(load_row(fb, 0, row0, part_cx, err));
         let nf = fb.spec.n_funcs as usize;
-        for f in 0..nf {
-            let fn_spec = *fb.spec.funcs.add(f);
+        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
+            .iter()
+            .enumerate()
+        {
             let fr = effective_frame(&fb.spec, &fn_spec);
             if fn_spec.kind == SWIN_NTILE {
                 crate::try_status!(init_ntile(fb, f, &fn_spec, row0, err));
@@ -415,8 +417,10 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
         let out_res = out_row.add(16).cast::<CSiftWinVal>();
         let flags = out_res.add(nf).cast::<bool>();
 
-        for f in 0..nf {
-            let fn_spec = *fb.spec.funcs.add(f);
+        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
+            .iter()
+            .enumerate()
+        {
             let mut val = CSiftWinVal::default();
             let mut isnull = false;
             let mut isnan_res = false;

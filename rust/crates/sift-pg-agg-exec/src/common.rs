@@ -422,12 +422,10 @@ pub unsafe fn spec_nvec(spec: *const u8) -> i32 {
 /// # Safety
 /// `budget` (if non-null) and `tracked` must be valid pointers.
 #[inline]
-pub unsafe fn budget_update(budget: *mut CSiftAggBudget, comp: usize, tracked: *mut u64, cur: u64) {
-    // SAFETY: `tracked` is valid.
-    let prev = unsafe { *tracked };
+pub unsafe fn budget_update(budget: *mut CSiftAggBudget, comp: usize, tracked: &mut u64, cur: u64) {
+    let prev = *tracked;
     if budget.is_null() {
-        // SAFETY: `tracked` is valid.
-        unsafe { *tracked = cur };
+        *tracked = cur;
         return;
     }
     // SAFETY: `budget` is valid.
@@ -447,8 +445,7 @@ pub unsafe fn budget_update(budget: *mut CSiftAggBudget, comp: usize, tracked: *
         b.comp_cur[comp] = b.comp_cur[comp].saturating_sub(sub);
         b.reserved = b.reserved.saturating_sub(sub);
     }
-    // SAFETY: `tracked` is valid.
-    unsafe { *tracked = cur };
+    *tracked = cur;
 }
 
 /// Allocates `bytes` via `sift_host_alloc_huge` (zero `siglongjmp`).

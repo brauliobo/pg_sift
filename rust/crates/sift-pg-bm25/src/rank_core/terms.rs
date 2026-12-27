@@ -329,8 +329,10 @@ pub(crate) unsafe fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta:
     let mut pub_arr = [0.0f32; SIFT_BLK_PAGES];
     // SAFETY: `p.leaves`, `rs.term`, and `t.g` are valid.
     unsafe {
-        for i in 0..(p.nleaves as usize) {
-            let l = &*p.leaves.add(i);
+        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize)
+            .iter()
+            .enumerate()
+        {
             if !l.scoring {
                 continue;
             }

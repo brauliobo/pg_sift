@@ -93,31 +93,28 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_validate_hdr(
     packed_len: u64,
     has_cow: bool,
     nextents: u32,
-    hdr_out: *mut CScopeChunkTreeHdr,
-    nspans_out: *mut u32,
+    hdr_out: &mut CScopeChunkTreeHdr,
+    nspans_out: &mut u32,
 ) -> bool {
     // SAFETY: `first` covers 64 bytes of `ScopeChunkTreeHdr`.
     let raw = unsafe { opt_slice(first, 64) };
     let Some((h, nspans)) = validate_ctree_hdr_prefix(raw, packed_len, has_cow, nextents) else {
         return false;
     };
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *hdr_out = CScopeChunkTreeHdr {
-            magic: h.magic,
-            version: h.version,
-            nchunks: h.nchunks,
-            hot_hdr_off: h.hot_hdr_off,
-            hot_hdr_len: h.hot_hdr_len,
-            hot_hdr_raw_len: h.hot_hdr_raw_len,
-            hot_hdr_crc: h.hot_hdr_crc,
-            cold_stream_off: h.cold_stream_off,
-            raw_total_len: h.raw_total_len,
-            chunks_off: h.chunks_off,
-            reserved: h.reserved,
-        };
-        *nspans_out = nspans;
-    }
+    *hdr_out = CScopeChunkTreeHdr {
+        magic: h.magic,
+        version: h.version,
+        nchunks: h.nchunks,
+        hot_hdr_off: h.hot_hdr_off,
+        hot_hdr_len: h.hot_hdr_len,
+        hot_hdr_raw_len: h.hot_hdr_raw_len,
+        hot_hdr_crc: h.hot_hdr_crc,
+        cold_stream_off: h.cold_stream_off,
+        raw_total_len: h.raw_total_len,
+        chunks_off: h.chunks_off,
+        reserved: h.reserved,
+    };
+    *nspans_out = nspans;
     true
 }
 
@@ -215,7 +212,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
     total_extents: u32,
     stream_bytes: u64,
     new_len: u32,
-    hsp_out: *mut u64,
+    hsp_out: &mut u64,
 ) -> bool {
     // SAFETY: `r` is a valid `ScopeChunkReader`.
     let reader = unsafe { &*r };
@@ -243,8 +240,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
     ) else {
         return false;
     };
-    // SAFETY: `hsp_out` is writable.
-    unsafe { *hsp_out = hsp };
+    *hsp_out = hsp;
     true
 }
 
@@ -260,7 +256,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_find_hdr(
     tail_start: u64,
     rawlen: u64,
     min_hdr_len: u64,
-    off_out: *mut u64,
+    off_out: &mut u64,
 ) -> bool {
     // SAFETY: `hraw` covers `hraw_len` bytes.
     let buf = unsafe { opt_slice(hraw, hraw_len as usize) };
@@ -274,8 +270,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_find_hdr(
     ) else {
         return false;
     };
-    // SAFETY: `off_out` is writable.
-    unsafe { *off_out = off as u64 };
+    *off_out = off as u64;
     true
 }
 
@@ -290,11 +285,11 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
     hlz4_len: u32,
     new_hot_hdr_crc: u32,
     pfx_out: *mut *mut u8,
-    pfx_len_out: *mut u64,
+    pfx_len_out: &mut u64,
     spans_out: *mut CF2bFlipSpan,
-    nspans_out: *mut i32,
-    total_pos_out: *mut u64,
-    ok_out: *mut bool,
+    nspans_out: &mut i32,
+    total_pos_out: &mut u64,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -331,8 +326,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
             hlz4_len,
             new_hot_hdr_crc,
         ) else {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
+            *ok_out = false;
             return Ok(());
         };
         let pfx_ptr = alloc_copy_host(&plan.pfx)?;

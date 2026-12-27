@@ -99,17 +99,14 @@ pub fn sift_rs_two_check_arm_shape(
 pub unsafe fn sift_rs_two_build_set_mask(
     key_indices: *const i32,
     n: i32,
-    mask_out: *mut u32,
+    mask_out: &mut u32,
 ) -> bool {
     // SAFETY: caller upholds pointer contract for `key_indices`.
     let keys = unsafe { opt_slice(key_indices, n) };
     let Some(mask) = build_grouping_set_mask(keys) else {
         return false;
     };
-    if !mask_out.is_null() {
-        // SAFETY: caller guarantees `mask_out` is writable.
-        unsafe { *mask_out = mask };
-    }
+    *mask_out = mask;
     true
 }
 
@@ -164,22 +161,18 @@ pub fn sift_rs_two_classify_agg_arg(
 pub unsafe fn sift_rs_two_accum_arm_costs(
     arms: *const TwoArmCostEntry,
     narms: i32,
-    out: *mut TwoArmCostSummary,
+    out: &mut TwoArmCostSummary,
 ) {
-    if out.is_null() {
-        return;
-    }
     // SAFETY: caller upholds pointer contract for `arms`.
     let s = accumulate_two_arm_costs(unsafe { opt_slice(arms, narms) });
-    // SAFETY: caller guarantees `out` is writable.
-    unsafe { *out = s };
+    *out = s;
 }
 
 /// # Safety
 /// `sum` must be valid; `dims` valid for `ndims`; out pointers must be valid and writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_combine_arm_dim_costs(
-    sum: *const TwoArmCostSummary,
+    rs_sum: &TwoArmCostSummary,
     use_stored: bool,
     arms_stream: bool,
     shared_savings: f64,
@@ -189,15 +182,10 @@ pub unsafe fn sift_rs_two_combine_arm_dim_costs(
     input_rows: f64,
     cpu_tuple_cost: f64,
     cpu_operator_cost: f64,
-    startup_out: *mut f64,
-    cells_out: *mut f64,
-    fold_cells_out: *mut f64,
+    startup_out: &mut f64,
+    cells_out: &mut f64,
+    fold_cells_out: &mut f64,
 ) {
-    if sum.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `sum` points to a valid `TwoArmCostSummary`.
-    let rs_sum = unsafe { &*sum };
     // SAFETY: caller upholds pointer contract for `dims`.
     let dslice = unsafe { opt_slice(dims, ndims) };
     let (st, c, fc) = combine_arm_and_dim_costs(
@@ -211,18 +199,9 @@ pub unsafe fn sift_rs_two_combine_arm_dim_costs(
         cpu_tuple_cost,
         cpu_operator_cost,
     );
-    if !startup_out.is_null() {
-        // SAFETY: caller guarantees `startup_out` is writable.
-        unsafe { *startup_out = st };
-    }
-    if !cells_out.is_null() {
-        // SAFETY: caller guarantees `cells_out` is writable.
-        unsafe { *cells_out = c };
-    }
-    if !fold_cells_out.is_null() {
-        // SAFETY: caller guarantees `fold_cells_out` is writable.
-        unsafe { *fold_cells_out = fc };
-    }
+    *startup_out = st;
+    *cells_out = c;
+    *fold_cells_out = fc;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -264,8 +243,8 @@ pub unsafe fn sift_rs_two_finalize_path_cost(
     groups: f64,
     cpu_operator_cost: f64,
     cpu_tuple_cost: f64,
-    startup_out: *mut f64,
-    total_out: *mut f64,
+    startup_out: &mut f64,
+    total_out: &mut f64,
     groups_est_out: *mut u32,
 ) {
     let fin = finalize_two_path_cost(
@@ -280,14 +259,8 @@ pub unsafe fn sift_rs_two_finalize_path_cost(
         cpu_operator_cost,
         cpu_tuple_cost,
     );
-    if !startup_out.is_null() {
-        // SAFETY: caller guarantees `startup_out` is writable.
-        unsafe { *startup_out = fin.startup };
-    }
-    if !total_out.is_null() {
-        // SAFETY: caller guarantees `total_out` is writable.
-        unsafe { *total_out = fin.total };
-    }
+    *startup_out = fin.startup;
+    *total_out = fin.total;
     if !groups_est_out.is_null() {
         // SAFETY: caller guarantees `groups_est_out` is writable.
         unsafe { *groups_est_out = fin.groups_est };
@@ -507,14 +480,11 @@ pub unsafe fn sift_rs_two_arm_stored_cells(
     arm_rows: f64,
     stored: f64,
     gran_rows: f64,
-    stored_cells_out: *mut f64,
+    stored_cells_out: &mut f64,
     fold_cells_out: *mut f64,
 ) {
     let (sc, fc) = two_arm_stored_cells(arm_rows, stored, gran_rows);
-    if !stored_cells_out.is_null() {
-        // SAFETY: caller guarantees `stored_cells_out` is writable.
-        unsafe { *stored_cells_out = sc };
-    }
+    *stored_cells_out = sc;
     if !fold_cells_out.is_null() {
         // SAFETY: caller guarantees `fold_cells_out` is writable.
         unsafe { *fold_cells_out = fc };
@@ -596,10 +566,8 @@ pub unsafe fn sift_rs_two_build_arm_order(
     build_preagg_arm_order(narms.max(0) as usize, has_pair, pair_a0, pair_a1, dst) as i32
 }
 
-/// # Safety
-/// `out` must be valid and writable when non-null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_two_select_arm_mode(
+pub fn sift_rs_two_select_arm_mode(
     multi: bool,
     is_disjoint: bool,
     has_pair: bool,
@@ -609,11 +577,8 @@ pub unsafe fn sift_rs_two_select_arm_mode(
     has_fold: bool,
     has_hash: bool,
     run_preagg: bool,
-    out: *mut CTwoArmRunDecision,
+    out: &mut CTwoArmRunDecision,
 ) {
-    if out.is_null() {
-        return;
-    }
     let d = select_preagg_arm_mode(
         multi,
         is_disjoint,
@@ -625,15 +590,12 @@ pub unsafe fn sift_rs_two_select_arm_mode(
         has_hash,
         run_preagg,
     );
-    // SAFETY: caller guarantees `out` is writable.
-    unsafe {
-        *out = CTwoArmRunDecision {
-            mode: d.mode,
-            defer: d.defer,
-            allow_bail: d.allow_bail,
-            bail_no_cube: d.bail_no_cube,
-        };
-    }
+    *out = CTwoArmRunDecision {
+        mode: d.mode,
+        defer: d.defer,
+        allow_bail: d.allow_bail,
+        bail_no_cube: d.bail_no_cube,
+    };
 }
 
 /// # Safety

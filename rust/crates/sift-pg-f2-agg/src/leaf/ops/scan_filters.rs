@@ -21,10 +21,10 @@ use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
 pub(crate) unsafe fn sift_pg_scan_rel_meta(
     rel: *mut c_void,
     is_table: bool,
-    out: *mut CF2ScanRelMeta,
+    out: &mut CF2ScanRelMeta,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe { *out = CF2ScanRelMeta::default() };
+    *out = CF2ScanRelMeta::default();
     let mut rm = F2AggLeafArgs::default().ps([rel]);
     if unsafe { call_a(A_REL_META, &mut rm, err) } != SiftStatus::Ok {
         return false;
@@ -33,27 +33,25 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(
     if unsafe { call_a(A_STORE_META, &mut sm, err) } != SiftStatus::Ok {
         return false;
     }
-    unsafe {
-        *out = CF2ScanRelMeta {
-            schema: sm.p[1].cast(),
-            first: sm.p[2].cast(),
-            store: if is_table { sm.p[3] } else { ptr::null_mut() },
-            f2rel: if is_table { ptr::null() } else { sm.p[3] },
-            desc: rm.p[1],
-            relid: rm.w[0],
-            indrelid: if is_table { 0 } else { rm.w[2] },
-            locator: CRelFileLocator {
-                spc_oid: rm.w[3],
-                db_oid: rm.w[4],
-                rel_number: rm.w[5],
-            },
-            schema_hash: sm.w[0],
-            ncols: sm.s[0],
-            is_table,
-            timed: sm.b[1],
-            headerless: is_table && sm.b[2],
-        };
-    }
+    *out = CF2ScanRelMeta {
+        schema: sm.p[1].cast(),
+        first: sm.p[2].cast(),
+        store: if is_table { sm.p[3] } else { ptr::null_mut() },
+        f2rel: if is_table { ptr::null() } else { sm.p[3] },
+        desc: rm.p[1],
+        relid: rm.w[0],
+        indrelid: if is_table { 0 } else { rm.w[2] },
+        locator: CRelFileLocator {
+            spc_oid: rm.w[3],
+            db_oid: rm.w[4],
+            rel_number: rm.w[5],
+        },
+        schema_hash: sm.w[0],
+        ncols: sm.s[0],
+        is_table,
+        timed: sm.b[1],
+        headerless: is_table && sm.b[2],
+    };
     true
 }
 
@@ -289,7 +287,7 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     att: i16,
     tid: u64,
     need_fetch: bool,
-    isnull_out: *mut bool,
+    isnull_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     if need_fetch {
@@ -316,7 +314,7 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     if unsafe { call_c(201, &mut ga, err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
-    unsafe { *isnull_out = ga.b[0] };
+    *isnull_out = ga.b[0];
     if ga.b[0] {
         return ptr::null_mut();
     }

@@ -36,8 +36,10 @@ unsafe fn prev_node_matches_bucket(
         let mut src_gens = [0u64; SIFT_CONTRIB_FANOUT];
         let mut derived_gens = [0u64; SIFT_CONTRIB_FANOUT];
         let nu = n as usize;
-        for i in 0..nu {
-            let ch = &*children.add(i);
+        for (i, ch) in sift_pg_base::guard::opt_slice(children, nu)
+            .iter()
+            .enumerate()
+        {
             src_gens[i] = ch.rec.link.src_gen;
             derived_gens[i] = ch.rec.link.derived_gen;
         }
@@ -119,8 +121,10 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
 
         let mut cur = host_alloc_bytes((c.nleaves as usize) * size_of::<ContribNodeRef>(), true)
             .cast::<ContribNodeRef>();
-        for i in 0..(c.nleaves as usize) {
-            let lv = *c.leaves.add(i);
+        for (i, &lv) in sift_pg_base::guard::opt_slice(c.leaves, c.nleaves as usize)
+            .iter()
+            .enumerate()
+        {
             (*cur.add(i)).rec = lv;
             (*cur.add(i)).src_gen_lo = lv.link.src_gen;
             (*cur.add(i)).src_gen_hi = lv.link.src_gen;

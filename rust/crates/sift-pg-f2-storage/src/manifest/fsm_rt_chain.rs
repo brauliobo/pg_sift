@@ -482,8 +482,7 @@ unsafe fn dir_flip(
     Ok(())
 }
 
-pub(crate) unsafe fn dir_put_inner(d: *mut CSiftFsmSlabDir, blk: u32) -> Result<(), SiftError> {
-    let dir = unsafe { &mut *d };
+pub(crate) unsafe fn dir_put_inner(dir: &mut CSiftFsmSlabDir, blk: u32) -> Result<(), SiftError> {
     let k = unsafe { sift_fsm_dir_find(dir, blk) };
     if k < 0 {
         return Err(SiftError::CorruptIndex {
@@ -496,8 +495,7 @@ pub(crate) unsafe fn dir_put_inner(d: *mut CSiftFsmSlabDir, blk: u32) -> Result<
     unsafe { dir_flip(dir, k, blk, true) }
 }
 
-pub(crate) unsafe fn dir_take_inner(d: *mut CSiftFsmSlabDir) -> Result<u32, SiftError> {
-    let dir = unsafe { &mut *d };
+pub(crate) unsafe fn dir_take_inner(dir: &mut CSiftFsmSlabDir) -> Result<u32, SiftError> {
     let move_active = unsafe { sift_fsm_meta_move_active(dir.rel) };
     let low = sift_rs_fsm_dir_choose_take(dir.n, dir.lowest_free, dir.lowest_partial, move_active);
     if low < 0 {
@@ -509,12 +507,11 @@ pub(crate) unsafe fn dir_take_inner(d: *mut CSiftFsmSlabDir) -> Result<u32, Sift
 }
 
 pub(crate) unsafe fn dir_add_inner(
-    d: *mut CSiftFsmSlabDir,
+    dir: &mut CSiftFsmSlabDir,
     c: *mut CFsmCtx,
     start: u32,
     nblocks: u32,
 ) -> Result<(), SiftError> {
-    let dir = unsafe { &mut *d };
     let root = unsafe { *dir.page };
     let root_cap =
         unsafe { sift_host_limit_get(c"fsm_root_slabs".as_ptr(), SIFT_FSM_ROOT_SLABS as i64) }

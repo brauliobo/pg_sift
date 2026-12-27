@@ -89,7 +89,7 @@ pub(crate) unsafe fn map_dim_bind_rcol_in_rs(
     pay: *mut c_int,
     rc: *const CSiftAggCol,
     attr_slot: c_int,
-    pin: *mut CMapAggPgIn,
+    pin: &mut CMapAggPgIn,
 ) -> bool {
     // SAFETY: pointers validated by caller.
     unsafe {
@@ -375,8 +375,10 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
             mr.dim_ctx.njexpr += 1;
         }
         let nkeys = spec.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize;
-        for i in 0..nkeys {
-            let k = &*spec.key.add(i);
+        for (i, k) in sift_pg_base::guard::opt_slice(spec.key, nkeys)
+            .iter()
+            .enumerate()
+        {
             if k.derive > 0 && !mr.dim_ctx.derive_on[(k.derive - 1) as usize] {
                 for j in 0..(mr.dim_ctx.njexpr.max(0) as usize) {
                     if !mr.dim_ctx.jexpr[j].is_jexpr && mr.dim_ctx.jexpr[j].idx == k.derive - 1 {

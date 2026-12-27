@@ -71,7 +71,7 @@ fn payload_pages(bytes: u64) -> u64 {
 pub unsafe fn sift_r3_dv_ops_fxid(
     ops: *const CDvOps,
     xmax: u32,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([0])
@@ -79,7 +79,7 @@ pub unsafe fn sift_r3_dv_ops_fxid(
         .with_u32s([xmax]);
     unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }?;
 
-    unsafe { *out = r.u64s[0] };
+    *out = r.u64s[0];
 
     Ok(())
 }
@@ -87,7 +87,7 @@ pub unsafe fn sift_r3_dv_ops_fxid(
 pub unsafe fn sift_r3_dv_ops_committed(
     ops: *const CDvOps,
     xmax: u32,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([1])
@@ -95,7 +95,7 @@ pub unsafe fn sift_r3_dv_ops_committed(
         .with_u32s([xmax]);
     unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }?;
 
-    unsafe { *out = r.u64s[0] != 0 };
+    *out = r.u64s[0] != 0;
 
     Ok(())
 }
@@ -113,12 +113,12 @@ pub unsafe fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
 
 pub unsafe fn sift_r3_dv_fsm_alloc_meta(
     rel: *mut c_void,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(alloc_meta_page_top_inner(rel), err) };
     if let Some(blk) = v {
-        unsafe { *out = blk };
+        *out = blk;
     }
     st
 }
@@ -126,17 +126,15 @@ pub unsafe fn sift_r3_dv_fsm_alloc_meta(
 pub unsafe fn sift_r3_dv_fsm_alloc(
     rel: *mut c_void,
     npages: u32,
-    out: *mut CExtent,
+    out: &mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(alloc_inner(rel, npages), err) };
     if let Some(ext) = v {
-        unsafe {
-            *out = CExtent {
-                start: ext.start,
-                nblocks: ext.nblocks,
-            };
-        }
+        *out = CExtent {
+            start: ext.start,
+            nblocks: ext.nblocks,
+        };
     }
     st
 }
@@ -146,7 +144,7 @@ pub unsafe fn sift_r3_dv_fsm_alloc_stream(
     npages: u32,
     exts: *mut CExtent,
     cap: c_int,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n: c_int = 0;
@@ -162,7 +160,7 @@ pub unsafe fn sift_r3_dv_fsm_alloc_stream(
     };
     let st = unsafe { unit_to_status(res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_n = n };
+        *out_n = n;
     }
     st
 }

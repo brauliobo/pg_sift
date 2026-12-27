@@ -106,8 +106,11 @@ pub(super) unsafe fn router_of(
             }
         }
         sift_rs_f2b_route_sort_parts(r.parts, r.nparts);
-        for i in 0..plan.npartitions.max(0) as usize {
-            let list = &*plan.partlists.add(i);
+        for (i, list) in
+            sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize)
+                .iter()
+                .enumerate()
+        {
             if sift_pg_w5b_part_l0_head(rel, plan.partitions.add(i).cast()) != INVALID_BLOCK_NUMBER
             {
                 r.parts_touched += 1;

@@ -472,7 +472,7 @@ pub unsafe fn sift_r3_l0_manifest_route_check_try(
     key_lo: *const u8,
     key_hi: *const u8,
     entry_buf: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(1, 2, rel, key_lo.cast_mut().cast());
@@ -481,7 +481,7 @@ pub unsafe fn sift_r3_l0_manifest_route_check_try(
     r.p[3] = entry_buf;
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *ok_out = r.i32s[2] != 0 };
+        *ok_out = r.i32s[2] != 0;
     }
     st
 }
@@ -723,14 +723,14 @@ pub unsafe fn sift_r3_l0s_visit_dels_try(
 
 pub unsafe fn sift_r3_l0s_visit_stop_try(
     v: *const CL0ScanVisitor,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 19])
         .with_ptrs([v.cast_mut().cast()]);
     unsafe { bl_op_res(4, &mut r) }?;
 
-    unsafe { *out = r.i32s[2] != 0 };
+    *out = r.i32s[2] != 0;
 
     Ok(())
 }

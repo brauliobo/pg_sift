@@ -28,8 +28,8 @@ use super::time_member::{key_months, read_non_month_grain};
 pub(crate) unsafe fn pg_scope_fclause_info(
     ext: *const CSiftScopeDimExt,
     j: i32,
-    code_out: *mut i64,
-    missing_out: *mut bool,
+    code_out: &mut i64,
+    missing_out: &mut bool,
 ) {
     let ex = unsafe { &*ext };
     unsafe {
@@ -214,8 +214,8 @@ pub(crate) unsafe fn pg_merge_copy_key(
     in_grp: bool,
     key: Datum,
     key_len: i16,
-    out: *mut Datum,
-    bytes_out: *mut usize,
+    out: &mut Datum,
+    bytes_out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ps = unsafe { merge_ctx_ptrs(ptr) };
@@ -224,10 +224,8 @@ pub(crate) unsafe fn pg_merge_copy_key(
     unsafe { switch_cx(old) };
     match res {
         Ok((d, sz)) => {
-            unsafe {
-                *out = d;
-                *bytes_out = sz;
-            }
+            *out = d;
+            *bytes_out = sz;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -238,17 +236,17 @@ pub(crate) unsafe fn pg_merge_cmp_key(
     ptr: *mut c_void,
     a: Datum,
     b: Datum,
-    cmp_out: *mut i32,
+    cmp_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cmp_fn = unsafe { merge_ctx_ptrs(ptr) }[2];
     if cmp_fn.is_null() {
-        unsafe { *cmp_out = 0 };
+        *cmp_out = 0;
         return SiftStatus::Ok;
     }
     match unsafe { cmp2_c_coll(cmp_fn, a, b, err) } {
         Ok(c) => {
-            unsafe { *cmp_out = c };
+            *cmp_out = c;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -359,7 +357,7 @@ pub(crate) unsafe fn pg_merge_reset_grp(ptr: *mut c_void) {
 pub(crate) unsafe fn pg_merge_scube_distinct(
     cube: *const SiftScopeCubeAccC,
     d: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
     ids_out: *mut *const i64,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -435,19 +433,17 @@ pub(crate) unsafe fn pg_merge_emit_cb(
 pub(crate) unsafe fn pg_scope_pk_table_view(
     ext_p: *const CSiftScopeDimExt,
     j: i32,
-    out: *mut PkTableView,
+    out: &mut PkTableView,
 ) {
     let je = unsafe { &*(*ext_p).joins.add(j as usize) };
-    unsafe {
-        *out = PkTableView {
-            n_out: je.n_out,
-            pk_mask: je.pk_mask,
-            pk_used: je.pk_used,
-            pk_keys: je.pk_keys,
-            pk_vals: je.pk_vals,
-            pk_nulls: je.pk_nulls,
-        };
-    }
+    *out = PkTableView {
+        n_out: je.n_out,
+        pk_mask: je.pk_mask,
+        pk_used: je.pk_used,
+        pk_keys: je.pk_keys,
+        pk_vals: je.pk_vals,
+        pk_nulls: je.pk_nulls,
+    };
 }
 
 pub(crate) unsafe fn pg_scope_dim_group_meta(
@@ -455,7 +451,7 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
     sc_p: *const c_void,
     ext_p: *const CSiftScopeDimExt,
     s: i32,
-    out: *mut DimGroupMeta,
+    out: &mut DimGroupMeta,
 ) {
     let sp = unsafe { &*sp_p };
     let dg = unsafe { &*sp.dim_groups.add(s as usize) };
@@ -473,17 +469,15 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
     } else {
         (0, true)
     };
-    unsafe {
-        *out = DimGroupMeta {
-            dim: dg.dim,
-            join: dg.join,
-            attr: dg.attr,
-            left_join,
-            is_dict,
-            null_val,
-            null_isnull,
-        };
-    }
+    *out = DimGroupMeta {
+        dim: dg.dim,
+        join: dg.join,
+        attr: dg.attr,
+        left_join,
+        is_dict,
+        null_val,
+        null_isnull,
+    };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -541,13 +535,13 @@ pub(crate) unsafe fn pg_scope_ext_group_hash(
     ext: *const CSiftScopeDimExt,
     s: i32,
     val: Datum,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = unsafe { &*(*ext).groups.add(s as usize) };
     match unsafe { hash1_coll(g.hash, g.coll, val, err) } {
         Ok(h) => {
-            unsafe { *out = h };
+            *out = h;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -559,13 +553,13 @@ pub(crate) unsafe fn pg_scope_ext_group_eq(
     s: i32,
     a: Datum,
     b: Datum,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = unsafe { &*(*ext).groups.add(s as usize) };
     match unsafe { eq2_coll(g.eq, g.coll, a, b, err) } {
         Ok(eq) => {
-            unsafe { *out = eq };
+            *out = eq;
             SiftStatus::Ok
         }
         Err(st) => st,

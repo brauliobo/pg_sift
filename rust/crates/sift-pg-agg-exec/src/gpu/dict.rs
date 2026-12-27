@@ -257,8 +257,10 @@ pub unsafe extern "C" fn sift_gpu_key_strings(
             let u = &*u_raw.cast::<CSiftGpuUnitFull>();
             let ops = &*p.ops.cast::<CSiftGpuOps>();
             ptr::write_bytes(str_out, 0, SIFT_VK_MAXKEYS);
-            for i in 0..(nkeys as usize) {
-                let sl = *key_slot.add(i);
+            for (i, &sl) in sift_pg_base::guard::opt_slice(key_slot, nkeys as usize)
+                .iter()
+                .enumerate()
+            {
                 if gpu_slot_is_text(q, sl) && ((nulls >> i) & 1) == 0 {
                     let d = c_try(|| (ops.dict)(p, u.part, sl))?;
                     let kv = *key.add(i);

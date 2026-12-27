@@ -105,11 +105,11 @@ pub unsafe fn sift_f2_scope_select_dim(
     use_rollup: i32,
     dim_mask: u32,
     sd_out: *mut *const SiftScopeDimC,
-    nk_out: *mut u32,
+    nk_out: &mut u32,
     rdims_out: *mut u8,
     dim_slot: *mut i32,
 ) -> bool {
-    if cube.is_null() || sd_out.is_null() || nk_out.is_null() || dim_slot.is_null() {
+    if cube.is_null() || sd_out.is_null() || dim_slot.is_null() {
         return false;
     }
     // SAFETY: caller guarantees `dim_slot` has `SIFT_SCOPE_DIMS_CAP` entries.

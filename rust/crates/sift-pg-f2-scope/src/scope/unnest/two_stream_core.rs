@@ -90,16 +90,14 @@ pub unsafe fn sift_rs_two_stream_build_rollup_dag(
     rollup_parent_out: *mut i8,
     roots_out: *mut u8,
     children_out: *mut u8,
-    nroots_out: *mut i32,
-    nchildren_out: *mut i32,
+    nroots_out: &mut i32,
+    nchildren_out: &mut i32,
 ) {
     if key_masks.is_null()
         || notnulls.is_null()
         || rollup_parent_out.is_null()
         || roots_out.is_null()
         || children_out.is_null()
-        || nroots_out.is_null()
-        || nchildren_out.is_null()
         || narms <= 0
     {
         return;
@@ -164,14 +162,9 @@ pub unsafe fn sift_rs_unnest_dict_resolve_todo(
     e0_valid: *mut u64,
     seen: *mut u8,
     todo: *mut u32,
-    elem0_all_valid_out: *mut bool,
+    elem0_all_valid_out: &mut bool,
 ) -> u32 {
-    if eidx.is_null()
-        || codes.is_null()
-        || codes_out.is_null()
-        || seen.is_null()
-        || todo.is_null()
-        || elem0_all_valid_out.is_null()
+    if eidx.is_null() || codes.is_null() || codes_out.is_null() || seen.is_null() || todo.is_null()
     {
         return 0;
     }
@@ -181,10 +174,7 @@ pub unsafe fn sift_rs_unnest_dict_resolve_todo(
             // SAFETY: `e0_valid` has `VEC_WORDS` entries.
             unsafe { slice::from_raw_parts_mut(e0_valid, VEC_WORDS) }.fill(0);
         }
-        // SAFETY: `elem0_all_valid_out` is writable.
-        unsafe {
-            *elem0_all_valid_out = true;
-        }
+        *elem0_all_valid_out = true;
         return 0;
     }
     let dn = dict_n as usize + 1;
@@ -218,10 +208,7 @@ pub unsafe fn sift_rs_unnest_dict_resolve_todo(
     // SAFETY: `todo` has at least `dict_n + 1` entries.
     let td = unsafe { slice::from_raw_parts_mut(todo, dn) };
     let (ntodo, all_valid) = dict_resolve_todo(ei, cs, v0, dict_n, co, e0v, sn, td);
-    // SAFETY: `elem0_all_valid_out` is writable.
-    unsafe {
-        *elem0_all_valid_out = all_valid;
-    }
+    *elem0_all_valid_out = all_valid;
     ntodo as u32
 }
 

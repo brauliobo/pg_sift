@@ -208,22 +208,20 @@ pub unsafe fn sift_rs_f2_time_window_clean(
 pub unsafe fn sift_rs_f2_pull_prune_entry(
     pr: *const c_void,
     e: *const c_void,
-    prune_out: *mut bool,
+    prune_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
         let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
         if prr.npred == 0 {
-            // SAFETY: `prune_out` is writable.
-            unsafe { *prune_out = false };
+            *prune_out = false;
             return Ok(());
         }
         let keys = ptr::from_ref(&prr.keys);
         // SAFETY: C-ABI pointers and verified offsets.
         if !prr.possible || !unsafe { sift_f2_entry_overlaps(e, keys) } {
-            // SAFETY: `prune_out` is writable.
-            unsafe { *prune_out = true };
+            *prune_out = true;
             return Ok(());
         }
         let index = prr.index;
@@ -252,8 +250,7 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
             && !unsafe {
                 sift_f2_l0_bounds_wanted(ptr::from_ref(&tv).cast::<c_void>(), keys, win_ptr, sig)
             };
-        // SAFETY: `prune_out` is writable.
-        unsafe { *prune_out = prune };
+        *prune_out = prune;
         Ok(())
     })
 }
@@ -263,7 +260,7 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
     e: *const c_void,
     d: *const c_void,
     st_ptr: *mut c_void,
-    prune_out: *mut bool,
+    prune_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -283,8 +280,7 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
                 // SAFETY: C-ABI pointers and verified offsets.
                 || !unsafe { sift_f2_part_meets_time(d, &clean) }
             {
-                // SAFETY: `prune_out` is writable.
-                unsafe { *prune_out = true };
+                *prune_out = true;
                 return Ok(());
             }
         }
@@ -300,13 +296,11 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
                     // SAFETY: `st_ptr` points to a valid `SiftF2PullStats`.
                     unsafe { (*st_ptr.cast::<CSiftF2PullStats>()).granules_router_skipped += add };
                 }
-                // SAFETY: `prune_out` is writable.
-                unsafe { *prune_out = true };
+                *prune_out = true;
                 return Ok(());
             }
         }
-        // SAFETY: `prune_out` is writable.
-        unsafe { *prune_out = false };
+        *prune_out = false;
         Ok(())
     })
 }

@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_limit() -> u64 {
 pub(crate) unsafe fn sift_f2b_hook_cow_reserve_pub(
     st_ptr: *const CScopeStorageFull,
     started: u64,
-    ok: *mut bool,
+    ok: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe { &*st_ptr };
@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reserve_pub(
                 started,
             )
         };
-    unsafe { *ok = res };
+    *ok = res;
     SiftStatus::Ok
 }
 

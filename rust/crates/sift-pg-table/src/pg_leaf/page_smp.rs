@@ -653,7 +653,7 @@ pub unsafe fn smp_collect_parts_try(
     ro: *mut *mut c_void,
     so: *mut *mut c_void,
     po: *mut *mut CSamplePartInfo,
-    np: *mut c_int,
+    np: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let mut ow = ptr::null_mut();
     let mut v_ptr: *const c_void = ptr::null();
@@ -792,8 +792,8 @@ pub unsafe fn smp_sparse_part_try(
 pub unsafe fn smp_next_block_try(
     ss: *mut c_void,
     nb: u32,
-    hcb: *mut bool,
-    po: *mut u32,
+    hcb: &mut bool,
+    po: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         p1: ss,
@@ -802,10 +802,8 @@ pub unsafe fn smp_next_block_try(
         ..Default::default()
     };
     c_op(29, &mut io)?;
-    unsafe {
-        *hcb = io.b1;
-        *po = io.a;
-    }
+    *hcb = io.b1;
+    *po = io.a;
     Ok(())
 }
 
@@ -813,7 +811,7 @@ pub unsafe fn smp_next_tuple_try(
     ss: *mut c_void,
     blk: u32,
     mx: u16,
-    oo: *mut u16,
+    oo: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         p1: ss,
@@ -823,7 +821,7 @@ pub unsafe fn smp_next_tuple_try(
         ..Default::default()
     };
     c_op(29, &mut io)?;
-    unsafe { *oo = io.a as u16 };
+    *oo = io.a as u16;
     Ok(())
 }
 

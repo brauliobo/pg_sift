@@ -134,10 +134,10 @@ pub unsafe fn sift_csorted_range(
     s: *const SiftCSortedC,
     op: c_int,
     c: *const SiftColValueC,
-    from: *mut u32,
-    to: *mut u32,
+    from: &mut u32,
+    to: &mut u32,
 ) {
-    if s.is_null() || c.is_null() || from.is_null() || to.is_null() {
+    if s.is_null() || c.is_null() {
         return;
     }
     // SAFETY: caller guarantees valid `s` and `c`.
@@ -183,11 +183,8 @@ pub unsafe fn sift_csorted_range(
             (start, lo)
         }
     };
-    // SAFETY: `from` and `to` are valid writable pointers.
-    unsafe {
-        *from = f;
-        *to = t;
-    }
+    *from = f;
+    *to = t;
 }
 
 unsafe extern "C" fn mem_str(ctx: *const c_void, pos: u32, len: *mut u32) -> *const c_char {

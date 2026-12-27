@@ -513,7 +513,7 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
     tid: *const u64,
     n: u32,
     listed: *mut u64,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
     let pl_arr = unsafe { seg_points_read_impl(seg)? };

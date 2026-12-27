@@ -408,18 +408,14 @@ pub struct CLeafShapeAcc {
 
 /// Folds one granule zone into `acc` (`include_zone` / `sift_f2s_leaf_shape`).
 ///
-/// # Safety
-/// `acc` must be valid.
-pub(crate) unsafe fn sift_rs_f2b_leaf_shape_step(
-    acc: *mut CLeafShapeAcc,
+pub(crate) fn sift_rs_f2b_leaf_shape_step(
+    a: &mut CLeafShapeAcc,
     nrows: u32,
     nnull: u32,
     zflags: u32,
     zmin: i64,
     zmax: i64,
 ) {
-    // SAFETY: `acc` is valid.
-    let a = unsafe { &mut *acc };
     let mut cur = LeafShapeAcc {
         nrows: a.nrows,
         nnull: a.nnull,
@@ -467,7 +463,7 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
     slot_order: *const i32,
     n: u32,
     gidx: u32,
-    slot_idx_out: *mut u32,
+    slot_idx_out: &mut u32,
     phys_g_out: *mut u32,
 ) -> bool {
     if n == 0 || slots_base.is_null() {

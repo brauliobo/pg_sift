@@ -436,13 +436,12 @@ pub(crate) unsafe fn sift_f2s_par_build(
     par_ptr: *mut CF2ScopePar,
     cfg_ptr: *const CScopeCfgFull,
     excl_leaf: i32,
-    spec_ptr: *const CScopeBuildSpec,
+    spec: &CScopeBuildSpec,
     dim_plan: *const CScopeDimPlan,
     out: *mut StringInfoDataC,
 ) -> bool {
     let par = unsafe { &mut *par_ptr };
     let cfg = unsafe { &*cfg_ptr };
-    let spec = unsafe { &*spec_ptr };
     let mut hdr = unsafe { make_header(par, cfg, MODE_BUILD) };
     if !dim_plan.is_null() && unsafe { (*dim_plan).ndict } > 0 {
         hdr.dict_n = unsafe { (*dim_plan).ndict };

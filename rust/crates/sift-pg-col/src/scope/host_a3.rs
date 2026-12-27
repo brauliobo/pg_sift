@@ -96,8 +96,8 @@ pub(super) unsafe fn sync_edges(
     let idx_oid = unsafe { sift_cpg_rel_oid(rel) };
     let karr = arg_keep.cast::<u32>();
     let mut keep = std::vec::Vec::new();
-    for i in 0..arg_count as usize {
-        let v = unsafe { *karr.add(i) };
+    // SAFETY: `karr` covers the input range.
+    for &v in unsafe { sift_pg_base::guard::opt_slice(karr, arg_count as usize) } {
         if !keep.contains(&v) {
             keep.push(v);
         }
@@ -401,8 +401,8 @@ pub(super) unsafe fn scope_kept_data(
         unsafe { *atts.add(natt) = ic_res as i16 };
         natt += 1;
         let natts = iinfo.natts as usize;
-        for i in 0..nc {
-            let nm = unsafe { *names.add(i) };
+        // SAFETY: `names` covers the input range.
+        for &nm in unsafe { sift_pg_base::guard::opt_slice(names, nc) } {
             for a in 1..=natts {
                 let aq = unsafe { attribute_info(iinfo.desc, a as i16) };
                 if unsafe {

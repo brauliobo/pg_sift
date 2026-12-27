@@ -496,8 +496,10 @@ pub(super) unsafe fn rank_unit_stg(
             let total: f64 = r.seg[s].lmax.iter().map(|&v| f64::from(v)).sum();
             let epoch = r.seg[s].epoch;
             let mut kids_scratch = Vec::new();
-            for i in 0..nl {
-                let l = &*p.leaves.add(i);
+            for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, nl)
+                .iter()
+                .enumerate()
+            {
                 let orc = *r.seg[s].cs.leafor.add(i);
                 let nt = *l.nterms.add(s) as usize;
                 let other = total - f64::from(r.seg[s].lmax[i]);
@@ -673,8 +675,7 @@ pub(super) unsafe fn rank_wbuf_rs(
     // SAFETY: `r.plan` is valid.
     unsafe {
         let p = &*r.plan;
-        for i in 0..(p.nmhit as usize) {
-            let h = *p.mhit.add(i);
+        for &h in sift_pg_base::guard::opt_slice(p.mhit, p.nmhit as usize) {
             if (!p.score_root.is_null() && h.score <= 0.0)
                 || (!p.filter.is_null()
                     && !sift_pg_core::sys::root::filter::sift_filter_has(p.filter.cast(), h.key))

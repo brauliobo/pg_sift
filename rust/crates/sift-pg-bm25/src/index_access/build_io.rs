@@ -85,7 +85,7 @@ fn fmt_ufile(buf: &mut [u8; 40], s: c_int, p: c_int) -> *const c_char {
     fmt_cstr_buf(buf, format_args!("sift-unique-{s}-{p}"))
 }
 
-pub(crate) unsafe fn build_run_meta_rs(run: *const c_void, out: *mut Bm25aRunMeta) {
+pub(crate) unsafe fn build_run_meta_rs(run: *const c_void, out: &mut Bm25aRunMeta) {
     // SAFETY: `run` is a valid `CSiftRun` with `nfields` flexible `sum_fdl` entries.
     unsafe {
         let r = &*run.cast::<CSiftRun>();

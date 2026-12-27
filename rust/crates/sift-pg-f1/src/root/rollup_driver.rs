@@ -202,8 +202,8 @@ pub unsafe fn sift_rs_col_f1_refresh(
     index_oid: u32,
     limit: i32,
     is_done_fn: IsDoneFn,
-    done_out: *mut i32,
-    left_out: *mut i32,
+    done_out: &mut i32,
+    left_out: &mut i32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(eb, {
@@ -255,11 +255,8 @@ pub unsafe fn sift_rs_col_f1_refresh(
         }
         let mut cl = CpgCall::default().p(0, index).b(0, true);
         ru_op(11, &mut cl)?;
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *done_out = done;
-            *left_out = n - visited;
-        }
+        *done_out = done;
+        *left_out = n - visited;
         Ok(())
     })
 }

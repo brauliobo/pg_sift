@@ -454,8 +454,8 @@ unsafe extern "C" fn list_scan_part_cb(
                     )
                 };
                 if rs == SiftStatus::Ok {
-                    for e in 0..n as usize {
-                        let cell = unsafe { &*cells.add(e) };
+                    // SAFETY: `cells` covers the input range.
+                    for cell in unsafe { sift_pg_base::guard::opt_slice(cells, n as usize) } {
                         if !cell.isnull {
                             unsafe { add_fn(add_ctx, ci, cell.p.cast(), cell.len) };
                         }

@@ -409,13 +409,11 @@ pub unsafe fn sift_touched_sub_of(
     loc: *const RelFileLocator,
     part_id: u64,
     sub: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> *mut u32 {
     // SAFETY: caller guarantees `loc` is valid when non-null and `n_out` is writable.
     unsafe {
-        if !n_out.is_null() {
-            *n_out = 0;
-        }
+        *n_out = 0;
         let Some(&loc_ref) = loc.as_ref() else {
             return ptr::null_mut();
         };
@@ -428,9 +426,7 @@ pub unsafe fn sift_touched_sub_of(
             return ptr::null_mut();
         }
         sift_pg_base::guard::write_slice(buf, indices.as_ref());
-        if !n_out.is_null() {
-            *n_out = indices.len() as u32;
-        }
+        *n_out = indices.len() as u32;
         buf
     }
 }

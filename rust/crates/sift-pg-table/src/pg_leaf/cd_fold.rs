@@ -431,7 +431,7 @@ pub unsafe fn cd_fo_apply_gran(
                 let sc = unsafe {
                     *(*(*remap).cast::<u8>().add(24).cast::<*const i16>()).add(lf as usize)
                 } as u8;
-                unsafe { sift_col_delta_patch_widen(&mut pt, sc) };
+                sift_col_delta_patch_widen(&mut pt, sc);
             }
             let (mut old, mut oldlen) = (ptr::null(), 0u32);
             if unsafe { sift_col_delta_fold_apply(rows, lf, &pt, &mut old, &mut oldlen) } {

@@ -125,8 +125,8 @@ unsafe fn journal_tagatt(
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
     let iinfo = unsafe { cm_rel_info(index) };
     let ik0 = unsafe { *(iinfo.keys) };
-    for i in 0..n {
-        let s_ptr = unsafe { *specs.add(i) };
+    // SAFETY: `specs` covers the input range.
+    for &s_ptr in unsafe { sift_pg_base::guard::opt_slice(specs, n) } {
         let sv0 = unsafe { read_spec(s_ptr, 0) };
         let nj = if sv0.has_joined { 3 } else { 1 };
         for j in 0..nj {

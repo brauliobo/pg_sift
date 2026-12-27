@@ -743,8 +743,8 @@ impl Comp<'_> {
 /// `n`, `ty_out`, and `scale_out` must be valid pointers.
 pub unsafe fn sift_vexpr_value_type(
     n: *const CSiftVexprNode,
-    ty_out: *mut u32,
-    scale_out: *mut c_int,
+    ty_out: &mut u32,
+    scale_out: &mut c_int,
 ) -> bool {
     // SAFETY: `n` is a valid AST node pointer.
     let Some(t) = (unsafe { ti_of(n, 0) }) else {
@@ -753,11 +753,8 @@ pub unsafe fn sift_vexpr_value_type(
     if !orders_infinity(&t, &t) {
         return false;
     }
-    // SAFETY: `ty_out` and `scale_out` are valid writable pointers.
-    unsafe {
-        *ty_out = t.ty;
-        *scale_out = t.scale;
-    }
+    *ty_out = t.ty;
+    *scale_out = t.scale;
     true
 }
 

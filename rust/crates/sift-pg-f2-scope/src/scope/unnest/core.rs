@@ -6,8 +6,7 @@ use core::slice;
 use sift_f2_agg::two_scope::compute_bin_mask;
 use sift_f2_agg::unnest::exec::{
     SCMP_EQ, SCMP_NE, XTestConj, XTestEngine, XTestPart, active_elem_range, coalesce_active_spans,
-    count_active_bits, drop_failed_mask, find_map_dict_code, mask_and_any, merge_heap_mask,
-    or_jnull_chunk, split_heap_mask, two_stream_date_bounds, two_stream_trunc_unit_supported,
+    find_map_dict_code, or_jnull_chunk, two_stream_date_bounds, two_stream_trunc_unit_supported,
     unnest_any_parents,
 };
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -47,138 +46,18 @@ pub unsafe fn sift_f2_unnest_bin_mask(
     true
 }
 
-/// # Safety
-/// All bitmask arrays must have at least `n.div_ceil(64)` words.
-pub unsafe fn sift_rs_unnest_drop_failed_mask(
-    held: *mut u64,
-    failed: *const u64,
-    raised: *const u64,
-    bs_mask: *mut u64,
-    heap: *mut u64,
-    n: i32,
-) -> u16 {
-    if held.is_null()
-        || failed.is_null()
-        || raised.is_null()
-        || bs_mask.is_null()
-        || heap.is_null()
-        || n <= 0
-    {
-        return 0;
-    }
-    let nu = n as usize;
-    let w = nu.div_ceil(64);
-    // SAFETY: caller guarantees each slice has at least `w` words.
-    unsafe {
-        drop_failed_mask(
-            slice::from_raw_parts_mut(held, w),
-            slice::from_raw_parts(failed, w),
-            slice::from_raw_parts(raised, w),
-            slice::from_raw_parts_mut(bs_mask, w),
-            slice::from_raw_parts_mut(heap, w),
-            nu,
-        )
-    }
-}
-
-/// # Safety
-/// `mask` must have at least `n.div_ceil(64)` words.
-pub unsafe fn sift_rs_unnest_count_active(mask: *const u64, n: i32) -> u16 {
-    if mask.is_null() || n <= 0 {
-        return 0;
-    }
-    let nu = n as usize;
-    // SAFETY: caller guarantees `mask` has at least `nu.div_ceil(64)` words.
-    count_active_bits(unsafe { slice::from_raw_parts(mask, nu.div_ceil(64)) }, nu)
-}
-
-/// # Safety
-/// `dst` and `keep` must have at least `words` entries.
-pub unsafe fn sift_rs_unnest_mask_and_any(dst: *mut u64, keep: *const u64, words: i32) -> bool {
-    if dst.is_null() || keep.is_null() || words <= 0 {
-        return false;
-    }
-    let wu = words as usize;
-    // SAFETY: caller guarantees `dst` and `keep` have `wu` words.
-    unsafe {
-        mask_and_any(
-            slice::from_raw_parts_mut(dst, wu),
-            slice::from_raw_parts(keep, wu),
-            wu,
-        )
-    }
-}
-
-/// # Safety
-/// `bs_mask`, `heap_in`, and `heap_out` must have at least `n.div_ceil(64)` words.
-pub unsafe fn sift_rs_unnest_split_heap_mask(
-    bs_mask: *mut u64,
-    heap_in: *const u64,
-    heap_out: *mut u64,
-    n: i32,
-) -> u16 {
-    if bs_mask.is_null() || heap_in.is_null() || heap_out.is_null() || n <= 0 {
-        return 0;
-    }
-    let nu = n as usize;
-    let w = nu.div_ceil(64);
-    // SAFETY: caller guarantees each slice has `w` words.
-    unsafe {
-        split_heap_mask(
-            slice::from_raw_parts_mut(bs_mask, w),
-            slice::from_raw_parts(heap_in, w),
-            slice::from_raw_parts_mut(heap_out, w),
-            nu,
-        )
-    }
-}
-
-/// # Safety
-/// `bs_mask` and `heap_in` must have at least `n.div_ceil(64)` words.
-pub unsafe fn sift_rs_unnest_merge_heap_mask(
-    bs_mask: *mut u64,
-    heap_in: *const u64,
-    n: i32,
-) -> u16 {
-    if bs_mask.is_null() || heap_in.is_null() || n <= 0 {
-        return 0;
-    }
-    let nu = n as usize;
-    let w = nu.div_ceil(64);
-    // SAFETY: caller guarantees each slice has `w` words.
-    unsafe {
-        merge_heap_mask(
-            slice::from_raw_parts_mut(bs_mask, w),
-            slice::from_raw_parts(heap_in, w),
-            nu,
-        )
-    }
-}
-
-/// # Safety
-/// `lo_out` and `hi_out` must be valid writable pointers.
-pub unsafe fn sift_rs_two_stream_date_bounds(
+pub fn sift_rs_two_stream_date_bounds(
     month_day_min: i64,
     month_day_max: i64,
     iv_month: i32,
     iv_day: i32,
     iv_time: i64,
-    lo_out: *mut i64,
-    hi_out: *mut i64,
+    lo_out: &mut i64,
+    hi_out: &mut i64,
 ) {
     let (lo, hi) = two_stream_date_bounds(month_day_min, month_day_max, iv_month, iv_day, iv_time);
-    if !lo_out.is_null() {
-        // SAFETY: caller guarantees `lo_out` is writable.
-        unsafe {
-            *lo_out = lo;
-        }
-    }
-    if !hi_out.is_null() {
-        // SAFETY: caller guarantees `hi_out` is writable.
-        unsafe {
-            *hi_out = hi;
-        }
-    }
+    *lo_out = lo;
+    *hi_out = hi;
 }
 
 /// # Safety
@@ -199,16 +78,13 @@ pub unsafe fn sift_rs_unnest_find_map_dict(
     lo: u32,
     hi: u32,
     target: u32,
-    at_out: *mut u32,
+    at_out: &mut u32,
 ) -> bool {
-    if codes.is_null() || valid.is_null() || at_out.is_null() || lo > hi {
+    if codes.is_null() || valid.is_null() || lo > hi {
         return false;
     }
     if lo == hi {
-        // SAFETY: `at_out` is writable.
-        unsafe {
-            *at_out = u32::MAX;
-        }
+        *at_out = u32::MAX;
         return true;
     }
     let hi_u = hi as usize;
@@ -222,10 +98,7 @@ pub unsafe fn sift_rs_unnest_find_map_dict(
             target,
         )
     };
-    // SAFETY: `at_out` is writable.
-    unsafe {
-        *at_out = at;
-    }
+    *at_out = at;
     ok
 }
 
@@ -236,11 +109,10 @@ pub unsafe fn sift_rs_unnest_active_elem_range(
     doc_valid: *const u64,
     offsets: *const u32,
     n_parents: u32,
-    lo_out: *mut u32,
-    hi_out: *mut u32,
+    lo_out: &mut u32,
+    hi_out: &mut u32,
 ) -> bool {
-    if held.is_null() || offsets.is_null() || lo_out.is_null() || hi_out.is_null() || n_parents == 0
-    {
+    if held.is_null() || offsets.is_null() || n_parents == 0 {
         return false;
     }
     let np = n_parents as usize;
@@ -258,11 +130,8 @@ pub unsafe fn sift_rs_unnest_active_elem_range(
     let Some((lo, hi)) = active_elem_range(h, dv, offs, np) else {
         return false;
     };
-    // SAFETY: `lo_out` and `hi_out` are writable.
-    unsafe {
-        *lo_out = lo;
-        *hi_out = hi;
-    }
+    *lo_out = lo;
+    *hi_out = hi;
     true
 }
 

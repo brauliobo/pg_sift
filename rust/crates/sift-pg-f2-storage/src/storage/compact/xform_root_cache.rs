@@ -249,14 +249,9 @@ pub(crate) unsafe extern "C" fn sift_rs_rcache_pin_release(
 
 /// Direct C-ABI export of `sift_transform_root_cache_invalidate` (`transform_root_cache.c`).
 ///
-/// # Safety
-/// `locator` may be null or a valid `RelFileLocator`.
-pub unsafe fn sift_transform_root_cache_invalidate(locator: *const CRelFileLocator) {
-    if !locator.is_null() {
-        // SAFETY: `locator` is non-null.
-        let loc = to_locator(unsafe { &*locator });
-        ROOT_CACHE.with(|c| c.borrow_mut().invalidate(loc));
-    }
+pub fn sift_transform_root_cache_invalidate(locator: &CRelFileLocator) {
+    let loc = to_locator(&*locator);
+    ROOT_CACHE.with(|c| c.borrow_mut().invalidate(loc));
 }
 
 /// Repoints a cached entry after a root relocation, or invalidates on mismatch.
@@ -347,9 +342,9 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
     ext_out: *mut *mut CExtent,
     next_out: *mut c_int,
     pin_id_out: *mut u64,
-    hit_out: *mut bool,
+    hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    if locator.is_null() || hit_out.is_null() {
+    if locator.is_null() {
         return Err(invalid_err("null lookup_ref arg"));
     }
     // SAFETY: `locator` is non-null.
@@ -373,11 +368,9 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
                     pin_id_out,
                 )?
             };
-            // SAFETY: `hit_out` is non-null.
-            unsafe { *hit_out = true };
+            *hit_out = true;
         } else {
-            // SAFETY: `hit_out` is non-null.
-            unsafe { *hit_out = false };
+            *hit_out = false;
         }
         Ok(())
     })
@@ -385,19 +378,13 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
 
 /// Computes estimated entry bytes for `sift_cache_room` before installing.
 ///
-/// # Safety
-/// `bytes_out` must be writable.
-pub(crate) unsafe fn sift_rs_rcache_est_bytes(
+pub(crate) fn sift_rs_rcache_est_bytes(
     raw_len: u64,
     nroot_ext: c_int,
-    bytes_out: *mut usize,
+    bytes_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    if bytes_out.is_null() {
-        return Err(invalid_err("null bytes_out"));
-    }
     let est = RootCache::estimate_entry_bytes(raw_len as usize, nroot_ext.max(0) as usize);
-    // SAFETY: `bytes_out` is non-null.
-    unsafe { *bytes_out = est };
+    *bytes_out = est;
     Ok(())
 }
 

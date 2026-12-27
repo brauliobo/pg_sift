@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_rs_col_group_offsets(
 pub unsafe fn sift_col_unit_ref(
     unit: *const SiftColUnitC,
     seg: *mut *mut c_void,
-    u: *mut u32,
+    u: &mut u32,
 ) -> bool {
     // SAFETY: Caller supplies valid pointers.
     unsafe {

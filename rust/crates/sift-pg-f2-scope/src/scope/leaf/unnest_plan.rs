@@ -96,11 +96,11 @@ pub(crate) unsafe fn u_pg_const_extract(
     c: *const c_void,
     kind: c_int,
     sp: *mut *const c_char,
-    slen: *mut u32,
-    im: *mut i32,
-    id: *mut i32,
-    it: *mut i64,
-    fin: *mut bool,
+    slen: &mut u32,
+    im: &mut i32,
+    id: &mut i32,
+    it: &mut i64,
+    fin: &mut bool,
 ) {
     let nu = unsafe {
         F2AggLeafArgs::default()
@@ -118,12 +118,10 @@ pub(crate) unsafe fn u_pg_const_extract(
     } else {
         a.w[0] = 5;
         unsafe { call_a(A_DATUM_OP, &mut a, ptr::null_mut()) };
-        unsafe {
-            *fin = a.b[0];
-            *im = a.s[0];
-            *id = a.s[1];
-            *it = a.i[0];
-        }
+        *fin = a.b[0];
+        *im = a.s[0];
+        *id = a.s[1];
+        *it = a.i[0];
     }
 }
 
@@ -150,32 +148,28 @@ pub(crate) unsafe fn u_pg_mcxt_ctx(cx: *mut c_void, op: c_int) -> *mut c_void {
     }
 }
 
-pub(crate) unsafe fn u_pg_globals(wm_kb: *mut u64, hm_bytes: *mut u64, exact_f: *mut bool) {
+pub(crate) unsafe fn u_pg_globals(wm_kb: &mut u64, hm_bytes: &mut u64, exact_f: &mut bool) {
     let a = unsafe { F2AggLeafArgs::default().qa(A_ENV_GLOBALS) };
-    unsafe {
-        *wm_kb = a.s[0] as u64;
-        *hm_bytes = a.u[2];
-        *exact_f = a.b[5];
-    }
+    *wm_kb = a.s[0] as u64;
+    *hm_bytes = a.u[2];
+    *exact_f = a.b[5];
 }
 
 pub(crate) use crate::host::pg_list_nth_int as u_pg_list_nth_int;
 
 pub(crate) unsafe fn u_pg_type_meta(
     typid: u32,
-    len: *mut i16,
-    byval: *mut bool,
-    align: *mut c_char,
+    len: &mut i16,
+    byval: &mut bool,
+    align: &mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default().ws_arr([4, typid]);
     let st = unsafe { call_a(A_TYPE_OP, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *len = a.s[0] as i16;
-            *byval = a.b[0];
-            *align = a.s[1] as c_char;
-        }
+        *len = a.s[0] as i16;
+        *byval = a.b[0];
+        *align = a.s[1] as c_char;
     }
     st
 }
@@ -297,7 +291,7 @@ pub(crate) unsafe fn u_pg_star_scan_keys(
     nbase: c_int,
     max_vals: c_int,
     out: *mut *mut c_void,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default()

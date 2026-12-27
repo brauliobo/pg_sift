@@ -277,9 +277,9 @@ pub unsafe fn sift_flip7_dc_alloc_lens(
     counts: *const u32,
     nelems: u32,
     cx_out: *mut *mut HostMemCtx,
-    size_out: *mut usize,
+    size_out: &mut usize,
 ) -> *mut c_void {
-    unsafe { *size_out = 0 };
+    *size_out = 0;
     let sz = core::mem::size_of::<SiftCLensC>() + (n as usize) * core::mem::size_of::<u16>();
     let (cx, p) = unsafe {
         dc_alloc_subcx(
@@ -383,13 +383,13 @@ pub unsafe fn sift_flip7_shape_range_elem_oid(typid: u32) -> u32 {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_flip7_shape_range_deser(
     d: usize,
-    empty: *mut bool,
-    lo_inf: *mut bool,
-    lo_inc: *mut bool,
-    lo_val: *mut i64,
-    hi_inf: *mut bool,
-    hi_inc: *mut bool,
-    hi_val: *mut i64,
+    empty: &mut bool,
+    lo_inf: &mut bool,
+    lo_inc: &mut bool,
+    lo_val: &mut i64,
+    hi_inf: &mut bool,
+    hi_inc: &mut bool,
+    hi_val: &mut i64,
 ) -> bool {
     let mut c_b0: bool = false;
     let mut c_b1: bool = false;
@@ -411,15 +411,13 @@ pub unsafe fn sift_flip7_shape_range_deser(
             &mut SiftErrBuf::default(),
         ) == SiftStatus::Ok
     } {
-        unsafe {
-            *empty = c_b0;
-            *lo_inf = c_b1;
-            *lo_inc = c_b2;
-            *hi_inf = c_b3;
-            *hi_inc = c_i3 != 0;
-            *lo_val = c_i1;
-            *hi_val = c_i2;
-        }
+        *empty = c_b0;
+        *lo_inf = c_b1;
+        *lo_inc = c_b2;
+        *hi_inf = c_b3;
+        *hi_inc = c_i3 != 0;
+        *lo_val = c_i1;
+        *hi_val = c_i2;
         true
     } else {
         false
@@ -428,15 +426,13 @@ pub unsafe fn sift_flip7_shape_range_deser(
 
 pub unsafe fn sift_flip7_shape_inet_info(
     d: usize,
-    is_v4: *mut bool,
-    bits: *mut c_int,
-    prefix: *mut u64,
+    is_v4: &mut bool,
+    bits: &mut c_int,
+    prefix: &mut u64,
 ) {
-    unsafe {
-        *is_v4 = true;
-        *bits = 0;
-        *prefix = 0;
-    }
+    *is_v4 = true;
+    *bits = 0;
+    *prefix = 0;
     let mut c_b0: bool = false;
     let mut c_i1: i64 = 0;
     let mut c_u1: u64 = 0;
@@ -455,11 +451,9 @@ pub unsafe fn sift_flip7_shape_inet_info(
         } else {
             u64::from_be_bytes(a) >> 2
         };
-        unsafe {
-            *is_v4 = c_b0;
-            *bits = c_i1 as c_int;
-            *prefix = pref;
-        }
+        *is_v4 = c_b0;
+        *bits = c_i1 as c_int;
+        *prefix = pref;
     }
 }
 

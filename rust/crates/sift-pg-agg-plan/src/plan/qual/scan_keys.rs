@@ -138,8 +138,7 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
             f64::from_bits(val as u64)
         };
         let (mut y, mut frac) = (0i64, false);
-        // SAFETY: out pointers are valid.
-        return Ok(unsafe { sift_rs_tb_parse_year_f64(d, &mut y, &mut frac) }.then_some((y, frac)));
+        return Ok(sift_rs_tb_parse_year_f64(d, &mut y, &mut frac).then_some((y, frac)));
     }
     if typid == NUMERICOID {
         let mut a = SiftPmLeafArgs::default();
@@ -215,19 +214,16 @@ pub fn tb_extract_year_init(
     };
     let inner = list_nth(args, 1);
     let (mut has_lo, mut has_hi, mut ylo, mut yhi) = (false, false, 0i64, 0i64);
-    // SAFETY: out pointers are writable.
-    let plan = unsafe {
-        sift_rs_tb_extract_year_plan(
-            arg_type,
-            strat,
-            y,
-            has_frac,
-            &mut has_lo,
-            &mut ylo,
-            &mut has_hi,
-            &mut yhi,
-        )
-    };
+    let plan = sift_rs_tb_extract_year_plan(
+        arg_type,
+        strat,
+        y,
+        has_frac,
+        &mut has_lo,
+        &mut ylo,
+        &mut has_hi,
+        &mut yhi,
+    );
     if plan == 0 {
         return Ok(None);
     }

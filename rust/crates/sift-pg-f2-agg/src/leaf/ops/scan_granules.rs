@@ -146,57 +146,51 @@ pub(crate) unsafe fn sift_f2e_pg_star_push_exact_exceeds_point(dim: *const c_voi
     a.b[0]
 }
 
-pub(crate) unsafe fn sift_f2e_pg_f2scan_bridge_view(s: *const c_void, out: *mut CF2ScanBridgeView) {
+pub(crate) unsafe fn sift_f2e_pg_f2scan_bridge_view(s: *const c_void, out: &mut CF2ScanBridgeView) {
     let a = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(105, 0, 0, &[s.cast_mut()]) };
     let [p0, p1, p2, p3, p4, p5, p6, ..] = a.p;
-    unsafe {
-        *out = CF2ScanBridgeView {
-            bridge: p0,
-            bridge_skipped: p1.cast(),
-            bridge_parts_skipped: p2.cast(),
-            tid_range: a.b[0],
-            tid_lo: a.u[0],
-            tid_hi: a.u[1],
-            preloaded: p3,
-            cx: p4.cast(),
-            preds: p5.cast(),
-            ext_preds: p6.cast(),
-            n_ext_preds: a.s[0],
-        };
-    }
+    *out = CF2ScanBridgeView {
+        bridge: p0,
+        bridge_skipped: p1.cast(),
+        bridge_parts_skipped: p2.cast(),
+        tid_range: a.b[0],
+        tid_lo: a.u[0],
+        tid_hi: a.u[1],
+        preloaded: p3,
+        cx: p4.cast(),
+        preds: p5.cast(),
+        ext_preds: p6.cast(),
+        n_ext_preds: a.s[0],
+    };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_f2scan_verdict_view(
     scan: *const c_void,
-    out: *mut CF2ScanVerdictView,
+    out: &mut CF2ScanVerdictView,
 ) {
     let a = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(105, 0, 0, &[scan.cast_mut()]) };
-    unsafe {
-        *out = CF2ScanVerdictView {
-            preds: a.p[5].cast(),
-            psets: a.p[8].cast(),
-            npreds: a.s[2],
-            nsink_leaves: a.s[3],
-            ext_recheck: a.b[1],
-            rowwin: a.p[9].cast(),
-        };
-    }
+    *out = CF2ScanVerdictView {
+        preds: a.p[5].cast(),
+        psets: a.p[8].cast(),
+        npreds: a.s[2],
+        nsink_leaves: a.s[3],
+        ext_recheck: a.b[1],
+        rowwin: a.p[9].cast(),
+    };
 }
 
-pub(crate) unsafe fn sift_f2e_pg_f2scan_decode_view(s: *const c_void, out: *mut CF2ScanDecodeView) {
+pub(crate) unsafe fn sift_f2e_pg_f2scan_decode_view(s: *const c_void, out: &mut CF2ScanDecodeView) {
     let a = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(105, 0, 1, &[s.cast_mut()]) };
-    unsafe {
-        let o = &mut *out;
-        o.preds = a.p[0].cast();
-        o.npreds = a.s[0];
-        o.has_sink = a.b[0];
-        o.nret = a.s[1];
-        o.ret_leaf = a.p[1].cast();
-        o.sink_leaves = a.p[2].cast();
-        o.nsink_leaves = a.s[2];
-        o.sink_dict = a.p[3].cast();
-        o.bytes_decoded = a.p[4].cast();
-    }
+    let o = &mut *out;
+    o.preds = a.p[0].cast();
+    o.npreds = a.s[0];
+    o.has_sink = a.b[0];
+    o.nret = a.s[1];
+    o.ret_leaf = a.p[1].cast();
+    o.sink_leaves = a.p[2].cast();
+    o.nsink_leaves = a.s[2];
+    o.sink_dict = a.p[3].cast();
+    o.bytes_decoded = a.p[4].cast();
 }
 
 pub(crate) unsafe fn sift_f2e_pg_f2scan_set_bscores(s: *mut c_void, bscores: *mut f32) {
@@ -290,7 +284,7 @@ pub(crate) unsafe fn sift_f2e_pg_scan_set_dyn_preds(
 pub(crate) unsafe fn sift_f2e_pg_f2scan_zones(
     s: *const c_void,
     zones_out: *mut *const CSiftColPrune,
-    nzones_out: *mut c_int,
+    nzones_out: &mut c_int,
 ) {
     let a = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(105, 0, 0, &[s.cast_mut()]) };
     unsafe {
@@ -315,24 +309,22 @@ pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
     snap: *mut c_void,
     tids: *mut u64,
     dead: *mut u64,
-    n_out: *mut c_int,
-    bytes_out: *mut u64,
-    any_dead_out: *mut bool,
+    n_out: &mut c_int,
+    bytes_out: &mut u64,
+    any_dead_out: &mut bool,
     err: *mut SiftErrBuf,
 ) {
-    unsafe {
-        *bytes_out = 0;
-        *any_dead_out = false;
-    }
+    *bytes_out = 0;
+    *any_dead_out = false;
     let n = unsafe { sift_f2e_pg_lg_nrows(lg) };
-    unsafe { *n_out = n };
+    *n_out = n;
     let mut ld = F2AggLeafArgs::ws(13, 0).ps([rel, lg]);
     ld.s[0] = 0; // SIFT_COL_TID_IDX
     ld.s[1] = 1;
     if unsafe { call_b(102, &mut ld, err) } != SiftStatus::Ok {
         return;
     }
-    unsafe { *bytes_out = ld.u[0] };
+    *bytes_out = ld.u[0];
     let mut td = F2AggLeafArgs::default().ws_arr([14, g]).ss_arr([n]).ps([
         v.cast_mut(),
         tids.cast(),
@@ -342,7 +334,7 @@ pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
         dead.cast(),
     ]);
     if unsafe { call_b(102, &mut td, err) } == SiftStatus::Ok {
-        unsafe { *any_dead_out = td.b[0] };
+        *any_dead_out = td.b[0];
     }
 }
 
@@ -371,38 +363,36 @@ pub(crate) unsafe fn sift_f2e_pg_tz_date_trunc_eq(
 
 pub(crate) unsafe fn sift_f2e_pg_time_bound_of(
     clause: *const c_void,
-    out: *mut CTimeBoundOut,
+    out: &mut CTimeBoundOut,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut a = F2AggLeafArgs::ws(4, 0).ps([clause.cast_mut()]);
     if unsafe { call_b(104, &mut a, err) } != SiftStatus::Ok || !a.b[0] {
         return false;
     }
-    unsafe {
-        *out = CTimeBoundOut {
-            vartype: a.w[0],
-            attno: a.s[0],
-            exact: a.b[1],
-            empty: a.b[2],
-            has_lo: a.b[3],
-            has_hi: a.b[4],
-            lo: a.i[0],
-            hi: a.i[1],
-            may_raise: a.b[5],
-            safe_allow_inf: a.u[0] != 0,
-            safe_lo: a.i[2],
-            safe_hi: a.i[3],
-        };
-    }
+    *out = CTimeBoundOut {
+        vartype: a.w[0],
+        attno: a.s[0],
+        exact: a.b[1],
+        empty: a.b[2],
+        has_lo: a.b[3],
+        has_hi: a.b[4],
+        lo: a.i[0],
+        hi: a.i[1],
+        may_raise: a.b[5],
+        safe_allow_inf: a.u[0] != 0,
+        safe_lo: a.i[2],
+        safe_hi: a.i[3],
+    };
     true
 }
 
 pub(crate) unsafe fn sift_f2e_pg_partbind_quals_exc(
     pb: *const c_void,
     quals_out: *mut *const CSiftPreaggQual,
-    nquals_out: *mut c_int,
+    nquals_out: &mut c_int,
     exc_out: *mut *const c_void,
-    nexc_out: *mut c_int,
+    nexc_out: &mut c_int,
 ) {
     let a = unsafe {
         sift_pg_f2_storage::storage::leaf_bridge::qb(106, 0, 1, &[ptr::null_mut(), pb.cast_mut()])
@@ -415,16 +405,14 @@ pub(crate) unsafe fn sift_f2e_pg_partbind_quals_exc(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_two_star_read_view(ctx: *mut c_void, out: *mut CTwoStarReadView) {
+pub(crate) unsafe fn sift_f2e_pg_two_star_read_view(ctx: *mut c_void, out: &mut CTwoStarReadView) {
     let a = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(106, 3, 0, &[ctx]) };
-    unsafe {
-        *out = CTwoStarReadView {
-            pred: a.p[0].cast(),
-            npred: a.s[0],
-            pred_dim: a.p[1].cast(),
-            dict: a.p[2].cast(),
-        };
-    }
+    *out = CTwoStarReadView {
+        pred: a.p[0].cast(),
+        npred: a.s[0],
+        pred_dim: a.p[1].cast(),
+        dict: a.p[2].cast(),
+    };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
@@ -432,10 +420,10 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
     k: c_int,
     src: *const SiftColValue,
     nsrc: c_int,
-    n_out: *mut u16,
+    n_out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> *const i64 {
-    unsafe { *n_out = 0 };
+    *n_out = 0;
     let mut a = F2AggLeafArgs::ws(3, 0).ps([ctx]);
     unsafe { call_b(106, &mut a, err) };
     let npred = a.s[0];
@@ -456,7 +444,7 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
         .ps([ctx]);
     unsafe { call_b(106, &mut cur, err) };
     if cur.p[0] == src.cast_mut().cast() && cur.s[0] == nsrc {
-        unsafe { *n_out = cur.w[0] as u16 };
+        *n_out = cur.w[0] as u16;
         return cur.p[1].cast();
     }
     let bytes = (nsrc as usize) * size_of::<i64>();
@@ -484,14 +472,14 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
         .ss_arr([3, k, nsrc])
         .ps([ctx, src.cast_mut().cast(), v.cast()]);
     unsafe { call_b(106, &mut wr, err) };
-    unsafe { *n_out = uniq_n };
+    *n_out = uniq_n;
     v
 }
 
 pub(crate) unsafe fn sift_f2e_pg_pull_image_view(
     p: *mut c_void,
     g: c_int,
-    out: *mut CPullImageView,
+    out: &mut CPullImageView,
 ) {
     let a = unsafe {
         F2AggLeafArgs::default()
@@ -500,14 +488,12 @@ pub(crate) unsafe fn sift_f2e_pg_pull_image_view(
             .ps([p])
             .qb(106)
     };
-    unsafe {
-        *out = CPullImageView {
-            n: a.w[0],
-            leaf: a.s[0],
-            image_kind: a.w[1],
-            poison: a.p[0].cast(),
-        };
-    }
+    *out = CPullImageView {
+        n: a.w[0],
+        leaf: a.s[0],
+        image_kind: a.w[1],
+        poison: a.p[0].cast(),
+    };
 }
 
 #[allow(clippy::too_many_arguments)]

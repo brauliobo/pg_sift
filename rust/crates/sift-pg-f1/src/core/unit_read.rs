@@ -653,14 +653,13 @@ pub unsafe fn sift_rs_cunit_find_hits(
     n: u32,
     rows: *mut u32,
     at: *mut u64,
-    found_out: *mut u32,
+    found_out: &mut u32,
 ) -> Result<(), SiftError> {
-    if v.is_null() || found_out.is_null() {
+    if v.is_null() {
         return Ok(());
     }
     if n == 0 || keys.is_null() || rows.is_null() || at.is_null() {
-        // SAFETY: `found_out` is writable.
-        unsafe { *found_out = 0 };
+        *found_out = 0;
         return Ok(());
     }
     // SAFETY: caller guarantees valid `v`, `keys[0..n]`, `rows[0..n]`, `at[0..n]`.
@@ -677,8 +676,7 @@ pub unsafe fn sift_rs_cunit_find_hits(
     } else {
         find_rows_plain(vr, sb, ks, rs, Some(ats))
     };
-    // SAFETY: `found_out` is writable.
-    unsafe { *found_out = found };
+    *found_out = found;
     Ok(())
 }
 

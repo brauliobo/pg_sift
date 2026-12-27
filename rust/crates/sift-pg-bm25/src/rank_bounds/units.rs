@@ -302,8 +302,7 @@ unsafe fn tree_present(
                 !(*p.leaves.add(node.leaf as usize)).scoring || ubp[node.leaf as usize].is_some()
             }
             EN_AND => {
-                for i in 0..(node.nchild as usize) {
-                    let ch = *node.child.add(i);
+                for &ch in sift_pg_base::guard::opt_slice(node.child, node.nchild as usize) {
                     if (*ch).kind != EN_NOT && !tree_present(p, ch, ubp) {
                         return false;
                     }

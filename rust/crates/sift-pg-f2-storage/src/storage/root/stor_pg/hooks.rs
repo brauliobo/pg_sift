@@ -118,15 +118,13 @@ pub unsafe fn sift_f2d_rel_nblocks(rel: *mut c_void) -> u32 {
     unsafe { stor_rel_info(rel, ptr::null_mut()).u32s[0] }
 }
 
-pub unsafe fn sift_f2d_snap_info(snap: *const c_void, snap_type: *mut c_int, xmin: *mut u32) {
+pub unsafe fn sift_f2d_snap_info(snap: *const c_void, snap_type: &mut c_int, xmin: &mut u32) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([4])
         .with_ptrs([snap.cast_mut()]);
     unsafe { st_fast(1, &mut r) };
-    unsafe {
-        *snap_type = r.i32s[1];
-        *xmin = r.u32s[0];
-    }
+    *snap_type = r.i32s[1];
+    *xmin = r.u32s[0];
 }
 
 pub unsafe fn sift_f2d_register_preferred_cbs(
@@ -142,14 +140,14 @@ pub unsafe fn sift_f2d_register_preferred_cbs(
 pub unsafe fn sift_f2d_xlog_write_packed_try(
     rel: *mut c_void,
     page_img: *const u8,
-    blk_out: *mut u32,
+    blk_out: &mut u32,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([6, 0])
         .with_ptrs([rel, page_img.cast_mut().cast()]);
     unsafe { crate::storage::root::stor_pg::st_op_res(1, &mut r) }?;
 
-    unsafe { *blk_out = r.u32s[0] };
+    *blk_out = r.u32s[0];
 
     Ok(())
 }
@@ -332,12 +330,10 @@ pub unsafe fn sift_f2d_mf_write_image_try(
     unsafe { st_op(1, &mut r, err) }
 }
 
-pub unsafe fn sift_f2d_inval_and_cid(inval_out: *mut u64, cid_out: *mut u32) {
+pub unsafe fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
     let g = unsafe { stor_globals() };
-    unsafe {
-        *inval_out = g.u64s[0];
-        *cid_out = g.u32s[0];
-    }
+    *inval_out = g.u64s[0];
+    *cid_out = g.u32s[0];
 }
 
 #[allow(clippy::too_many_arguments)]

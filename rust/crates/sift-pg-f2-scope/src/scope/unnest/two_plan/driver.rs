@@ -57,7 +57,7 @@ pub(crate) unsafe fn ts_fold_output(
     spine_keys: *const c_void,
     last_spine: *mut *mut c_void,
     reuse_spine: bool,
-    probed_spine: *mut bool,
+    probed_spine: &mut bool,
     arm_idx: i32,
     key: *const Datum,
     valid: u32,
@@ -106,7 +106,7 @@ pub(crate) unsafe fn ts_fold_output(
     } else {
         unsafe { sift_r3_pg_list_len(spine_keys) }
     };
-    if unsafe { *probed_spine } {
+    if *probed_spine {
         let mut mk: *mut c_void = ptr::null_mut();
         crate::try_status!(unsafe {
             t_pg_slot_ops(
@@ -202,7 +202,7 @@ pub(crate) unsafe fn ts_fold_output(
         });
         crate::try_status!(unsafe { sift_rs_two_hash_next(spine.cast(), &mut sp, err) });
         if !sp.is_null() {
-            unsafe { *probed_spine = false };
+            *probed_spine = false;
         }
     }
     SiftStatus::Ok
@@ -416,7 +416,7 @@ pub(crate) unsafe fn ts_genkeys_prep(
     bs: *const c_void,
     keys: *const *mut CSiftVec,
     keys_out: *mut *const *mut CSiftVec,
-    rej: *mut bool,
+    rej: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let bytes = unsafe { sift_agg_genkeys_bytes(codes) };
@@ -425,7 +425,7 @@ pub(crate) unsafe fn ts_genkeys_prep(
         *keys_out = keys;
     }
     if bytes >= budget {
-        unsafe { *rej = true };
+        *rej = true;
         return SiftStatus::Ok;
     }
     let mut ok = false;
@@ -441,7 +441,7 @@ pub(crate) unsafe fn ts_genkeys_prep(
         )
     });
     if !ok || unsafe { sift_agg_genkeys_bytes(codes) } > budget {
-        unsafe { *rej = true };
+        *rej = true;
     }
     SiftStatus::Ok
 }
@@ -451,9 +451,9 @@ pub(crate) unsafe fn ts_first_row_id(
     bs_raw: *const CSiftBatchSel,
     keys: *const *mut CSiftVec,
     coded: u32,
-    has_row: *mut bool,
-    id_valid: *mut bool,
-    id_out: *mut Datum,
+    has_row: &mut bool,
+    id_valid: &mut bool,
+    id_out: &mut Datum,
 ) {
     let plan = unsafe { &*plan_raw };
     let bs = unsafe { &*bs_raw };
@@ -472,7 +472,7 @@ pub(crate) unsafe fn ts_first_row_id(
         }
         found
     };
-    unsafe { *has_row = first_r.is_some() };
+    *has_row = first_r.is_some();
     if let Some(r) = first_r {
         let id = plan.base().id as usize;
         let spec = plan.base_spec();

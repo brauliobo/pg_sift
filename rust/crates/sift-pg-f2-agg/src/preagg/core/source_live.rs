@@ -539,8 +539,8 @@ pub(crate) unsafe fn live_parts_inner(
     store: *mut c_void,
     plan: *mut *const CSiftPlanSnapshot,
     filter: *const CSiftF2GranOffer,
-    total: *mut c_int,
-    count: *mut c_int,
+    total: &mut c_int,
+    count: &mut c_int,
     coverage: *mut CSiftDeltaStats,
     err: *mut SiftErrBuf,
 ) -> *mut CLivePart {

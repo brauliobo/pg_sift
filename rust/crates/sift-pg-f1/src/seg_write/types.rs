@@ -258,7 +258,7 @@ pub unsafe fn sift_colw_on_first_unit(
 pub unsafe fn sift_colw_entry_leaves(
     spec: *const SiftCPaggSpecC,
     ncols: c_int,
-    ords: *mut c_int,
+    ords: &mut c_int,
 ) -> c_int {
     // SAFETY: caller guarantees valid `spec` and `ords`.
     let spec = unsafe { &*spec };
@@ -272,7 +272,6 @@ pub unsafe fn sift_colw_entry_leaves(
             nords += 1;
         }
     }
-    // SAFETY: `ords` is valid.
-    unsafe { *ords = nords };
+    *ords = nords;
     leaves
 }

@@ -279,8 +279,7 @@ pub unsafe fn sift_gpu_wire_layout(wj: *mut CSiftGpuWireJob, job: *const CSiftVk
         let mut nchunks = 0u64;
         let mut ndead = 0u64;
         let mut data = 0u64;
-        for g in 0..(ngran as usize) {
-            let sg = &*job.gran.add(g);
+        for sg in sift_pg_base::guard::opt_slice(job.gran, ngran as usize) {
             if !sg.dead.is_null() {
                 ndead += 1;
             }
@@ -364,8 +363,7 @@ pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
         let mut pos = 0u64;
         let mut k = 0u32;
 
-        for g in 0..(ngran as usize) {
-            let sg = &*job.gran.add(g);
+        for sg in sift_pg_base::guard::opt_slice(job.gran, ngran as usize) {
             for c in 0..(ncols as usize) {
                 let ch_ptr = sg.col[c];
                 if ch_ptr.is_null() {
@@ -404,8 +402,7 @@ pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
         }
 
         let mut dead_off = dead_base;
-        for g in 0..(ngran as usize) {
-            let sg = &*job.gran.add(g);
+        for sg in sift_pg_base::guard::opt_slice(job.gran, ngran as usize) {
             let d_off = if !sg.dead.is_null() {
                 let cur = dead_off;
                 dead_off += 1024;
@@ -466,8 +463,7 @@ pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
                 wire_emit(stage, p0, p1, &mut pos, dead_ptr.cast(), 1024);
             }
         }
-        for g in 0..(ngran as usize) {
-            let sg = &*job.gran.add(g);
+        for sg in sift_pg_base::guard::opt_slice(job.gran, ngran as usize) {
             for c in 0..(ncols as usize) {
                 let ch_ptr = sg.col[c];
                 if !ch_ptr.is_null() {

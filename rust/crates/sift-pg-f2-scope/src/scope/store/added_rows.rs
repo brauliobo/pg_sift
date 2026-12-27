@@ -55,7 +55,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
     f: *const c_void,
     ks: *mut c_void,
     empty: *mut bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: initializes output flags.
     unsafe {
@@ -243,7 +243,7 @@ fn heap_offer(h: &mut Vec<i64>, cap: usize, t: i64) {
 pub unsafe fn sift_rs_f2b_added_null_time(
     sc: *mut c_void,
     key: i64,
-    has_null_out: *mut bool,
+    has_null_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -252,8 +252,7 @@ pub unsafe fn sift_rs_f2b_added_null_time(
         // SAFETY: gets `p->added`.
         let added = unsafe { sift_f2b_hook_added_rowset(p.cast()) };
         if added.is_null() {
-            // SAFETY: writes output.
-            unsafe { *has_null_out = false };
+            *has_null_out = false;
             return Ok(());
         }
         let mut nruns = 0u32;
@@ -330,7 +329,7 @@ fn read_added_keys_info(p: *const c_void) -> (u32, usize, *const u8, u32, *const
 pub unsafe fn sift_rs_f2b_added_keys(
     sc: *const c_void,
     keys: *mut *mut i64,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -351,14 +350,16 @@ pub unsafe fn sift_rs_f2b_added_keys(
             // SAFETY: `key` is the first `int64` field of `SiftScopeDirty`.
             buf.push(unsafe { *(edits_ptr.add(i * stride) as *const i64) });
         }
-        for k in 0..(ankeys as usize) {
-            // SAFETY: `key_off` has `ankeys + 1` elements.
-            let o0 = unsafe { *key_off.add(k) };
-            // SAFETY: `k + 1 <= ankeys`.
-            let o1 = unsafe { *key_off.add(k + 1) };
-            if o1 > o0 {
-                // SAFETY: `k < ankeys`.
-                buf.push(unsafe { *key_val.add(k) });
+        // SAFETY: each key has a pair of adjacent run offsets.
+        let (key_values, offsets) = unsafe {
+            (
+                crate::guard::opt_slice(key_val, ankeys as usize),
+                crate::guard::opt_slice(key_off, ankeys as usize + 1),
+            )
+        };
+        for (&key, pair) in key_values.iter().zip(offsets.windows(2)) {
+            if pair[1] > pair[0] {
+                buf.push(key);
             }
         }
         if buf.is_empty() {
@@ -390,7 +391,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
     lo: i64,
     hi: i64,
     out: *mut *mut CSiftF2ScopeAdded,
-    count_out: *mut u32,
+    count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -430,8 +431,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
             );
         }
         if ring < 0 || (ring > 0 && ring >= nrings) {
-            // SAFETY: writes sentinel.
-            unsafe { *count_out = u32::MAX };
+            *count_out = u32::MAX;
             return Ok(());
         }
         if val.is_null() {
@@ -445,21 +445,29 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         })?;
         let cap_n = n as usize;
         let mut heap: Vec<i64> = Vec::with_capacity(cap_n);
-        for r in 0..(nruns as usize) {
-            // SAFETY: `r < nruns`.
-            let run = unsafe { *runs.add(r) } as usize;
-            // SAFETY: `run_first` is valid.
-            let first = unsafe { *run_first.add(run) };
-            // SAFETY: `run + 1` is valid.
-            let last = unsafe { *run_first.add(run + 1) };
-            for i in first..last {
-                // SAFETY: `i < last`.
-                let is_null = unsafe { *vnull.add(i as usize) != 0 };
-                // SAFETY: `i < last`.
-                let v = unsafe { *val.add(i as usize) };
-                if !is_null && v >= lo && v <= hi {
-                    heap_offer(&mut heap, cap_n, v);
-                }
+        // SAFETY: key_runs returns nruns live indices into adjacent pairs of offsets.
+        let run_ids = unsafe { crate::guard::opt_slice(runs, nruns as usize) };
+        let values = || {
+            run_ids.iter().flat_map(|&run| {
+                // SAFETY: the two offsets delimit initialized value and null columns.
+                let (first, last) = unsafe {
+                    let pair = run_first.add(run as usize);
+                    (*pair, *pair.add(1))
+                };
+                let len = (last - first) as usize;
+                // SAFETY: both columns cover this run.
+                let (vs, nulls) = unsafe {
+                    (
+                        crate::guard::opt_slice(val.add(first as usize), len),
+                        crate::guard::opt_slice(vnull.add(first as usize), len),
+                    )
+                };
+                (first..last).zip(vs.iter().zip(nulls))
+            })
+        };
+        for (_, (&v, &is_null)) in values() {
+            if is_null == 0 && v >= lo && v <= hi {
+                heap_offer(&mut heap, cap_n, v);
             }
         }
         let cut = if heap.len() < cap_n {
@@ -470,48 +478,35 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         let mut picked: Vec<CSiftF2ScopeAdded> =
             Vec::with_capacity((heap.len().max(1) + 16).min(ADDED_TOP_MAX));
         let mut overflowed = false;
-        'outer: for r in 0..(nruns as usize) {
-            // SAFETY: `r < nruns`.
-            let run = unsafe { *runs.add(r) } as usize;
-            // SAFETY: `run_first` is valid.
-            let first = unsafe { *run_first.add(run) };
-            // SAFETY: `run + 1` is valid.
-            let last = unsafe { *run_first.add(run + 1) };
-            for i in first..last {
-                // SAFETY: `i < last`.
-                let is_null = unsafe { *vnull.add(i as usize) != 0 };
-                // SAFETY: `i < last`.
-                let v = unsafe { *val.add(i as usize) };
-                if !is_null && v >= cut && v >= lo && v <= hi {
-                    if picked.len() == ADDED_TOP_MAX {
-                        overflowed = true;
-                        break 'outer;
-                    }
-                    // SAFETY: `i < last`.
-                    let s_val = unsafe { *src.add(i as usize) };
-                    // SAFETY: `i < last`.
-                    let g_val = unsafe { *g.add(i as usize) };
-                    let row_val = if (s_val & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
-                        i
-                    } else {
-                        // SAFETY: `i < last`.
-                        unsafe { *row.add(i as usize) }
-                    };
-                    picked.push(CSiftF2ScopeAdded {
-                        time: v,
-                        src: s_val,
-                        g: g_val,
-                        row: row_val,
-                        pad: 0,
-                    });
+        'outer: for (i, (&v, &is_null)) in values() {
+            if is_null == 0 && v >= cut && v >= lo && v <= hi {
+                if picked.len() == ADDED_TOP_MAX {
+                    overflowed = true;
+                    break 'outer;
                 }
+                // SAFETY: `i < last`.
+                let s_val = unsafe { *src.add(i as usize) };
+                // SAFETY: `i < last`.
+                let g_val = unsafe { *g.add(i as usize) };
+                let row_val = if (s_val & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
+                    i
+                } else {
+                    // SAFETY: `i < last`.
+                    unsafe { *row.add(i as usize) }
+                };
+                picked.push(CSiftF2ScopeAdded {
+                    time: v,
+                    src: s_val,
+                    g: g_val,
+                    row: row_val,
+                    pad: 0,
+                });
             }
         }
         // SAFETY: frees `runs`.
         unsafe { host_pfree(runs as *mut c_void) };
         if overflowed {
-            // SAFETY: writes overflow sentinel.
-            unsafe { *count_out = u32::MAX };
+            *count_out = u32::MAX;
             return Ok(());
         }
         picked.sort_by_key(|a| Reverse(a.time));

@@ -161,7 +161,7 @@ pub unsafe fn sift_rs_cdc_decode_col_attnums(
 pub unsafe fn sift_rs_cdp_scan_page_postings(
     page: *const c_char,
     out: *mut *mut CPointRecInfo,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -245,7 +245,7 @@ pub unsafe fn sift_rs_cdp_visit_page(
     col: *mut CSiftColDeltaCollector,
     vis_try: CdpVisTryFn,
     collect_try: CdpCollectTryFn,
-    stats_out: *mut CVisitPageStats,
+    stats_out: &mut CVisitPageStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -302,9 +302,7 @@ pub unsafe fn sift_rs_cdp_visit_page(
                     };
                 }
             }
-            if !stats_out.is_null() {
-                *stats_out = stats;
-            }
+            *stats_out = stats;
         }
         Ok(())
     })
@@ -368,9 +366,9 @@ pub unsafe fn sift_rs_decode_head_page_stamp(
 /// `page` must be 8192 bytes; output pointers writable.
 pub unsafe fn sift_rs_decode_cd_page_prev_xids(
     page: *const c_char,
-    prev_out: *mut u32,
-    lo_out: *mut u64,
-    hi_out: *mut u64,
+    prev_out: &mut u32,
+    lo_out: &mut u64,
+    hi_out: &mut u64,
 ) {
     // SAFETY: `page` points to an 8192-byte page and output pointers are writable.
     unsafe {

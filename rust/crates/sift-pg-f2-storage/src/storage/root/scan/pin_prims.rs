@@ -18,11 +18,11 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
     want: *const bool,
     ncols: c_int,
     zone_leaf: c_int,
-    nrows_out: *mut u16,
-    data_len_out: *mut u32,
-    ok_out: *mut bool,
-    has_zone_out: *mut bool,
-    z_out: *mut CSiftZone,
+    nrows_out: &mut u16,
+    data_len_out: &mut u32,
+    ok_out: &mut bool,
+    has_zone_out: &mut bool,
+    z_out: &mut CSiftZone,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -69,7 +69,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
     last_same: bool,
     last_cf: *const c_void,
     pp_out: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

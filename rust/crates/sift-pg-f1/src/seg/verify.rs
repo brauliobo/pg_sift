@@ -620,15 +620,14 @@ pub unsafe fn sift_rs_seg_mirror_copy(
     off: u64,
     len: usize,
     dst: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` and `seg.priv_ptr` are valid.
     let pv = unsafe { &mut *(*seg).priv_ptr };
     let mut at = 0usize;
     // SAFETY: `sift_rs_mirror_find` is a Rust FFI helper.
     if pv.mirror.is_null() || !unsafe { sift_rs_mirror_find(pv.mirror, off, len, &mut at) } {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
+        *out = false;
         return Ok(());
     }
     if !pv.mirror_sound {

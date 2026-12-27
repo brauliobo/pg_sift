@@ -95,9 +95,9 @@ pub(crate) unsafe fn sift_rs_extlist_decode_page(
     n: c_int,
     out_ext: *mut CSiftExtent,
     out_pages: *mut u32,
-    got: *mut c_int,
-    np: *mut c_int,
-    next_out: *mut u32,
+    got: &mut c_int,
+    np: &mut c_int,
+    next_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -381,14 +381,13 @@ unsafe fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftErro
 /// `g` and `out_cur` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_vis_f2_current(
     g: *mut CSiftVisF2Guard,
-    out_cur: *mut bool,
+    out_cur: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let cur = unsafe { vis_f2_current_inner(&mut *g)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_cur = cur };
+        *out_cur = cur;
         Ok(())
     })
 }
@@ -461,7 +460,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
     tids: *const u64,
     nrows: u16,
     sel: *mut u64,
-    out_left: *mut u16,
+    out_left: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -577,8 +576,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             left += unsafe { *sel.add(w) }.count_ones() as u16;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_left = left };
+        *out_left = left;
         Ok(())
     })
 }

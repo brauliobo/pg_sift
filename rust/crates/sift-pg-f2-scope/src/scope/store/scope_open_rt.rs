@@ -114,13 +114,10 @@ pub(super) unsafe fn open_store(rel: *mut c_void) -> *mut CF2Store {
 }
 
 #[inline]
-pub(crate) unsafe fn schema_matches_store(
-    store: *const CF2Store,
-    meta: *const SiftScopeMetaC,
-) -> bool {
+pub(crate) unsafe fn schema_matches_store(store: *const CF2Store, meta: &SiftScopeMetaC) -> bool {
     unsafe {
         !sift_pg_store_is_table(store.cast())
-            || (*meta).hdr.schema_hash == u64::from((*(*store).schema).hash)
+            || meta.hdr.schema_hash == u64::from((*(*store).schema).hash)
     }
 }
 

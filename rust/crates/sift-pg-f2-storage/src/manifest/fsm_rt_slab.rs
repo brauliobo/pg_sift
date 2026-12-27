@@ -212,8 +212,8 @@ pub(crate) unsafe fn adopt_slabs_inner(
         return Ok(());
     }
     let rel = ctx.rel;
-    for i in 0..n as usize {
-        let e = unsafe { *ext.add(i) };
+    // SAFETY: `ext` covers the input range.
+    for &e in unsafe { sift_pg_base::guard::opt_slice(ext, n as usize) } {
         let mut x = PgXlog::start(rel, ctx.buf0)?;
         let _ = x.register_borrowed(ctx.buf0, 0)?;
         let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;

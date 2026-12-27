@@ -192,12 +192,10 @@ unsafe fn par_filter_bm_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut u64 {
     unsafe { sh.cast::<u8>().add(lay.filter_bm_off).cast() }
 }
 
-pub(crate) unsafe fn par_slot_layout(offset_out: *mut usize, size_out: *mut usize) {
+pub(crate) unsafe fn par_slot_layout(offset_out: &mut usize, size_out: &mut usize) {
     let lay = unsafe { par_layout(ptr::null_mut()) };
-    unsafe {
-        *offset_out = lay.slot_off;
-        *size_out = lay.slot_size;
-    }
+    *offset_out = lay.slot_off;
+    *size_out = lay.slot_size;
 }
 
 pub(crate) unsafe fn par_init_raw(sh: *mut c_void, nworkers: c_int, nsb: u32, morsel: u32) {
@@ -324,8 +322,8 @@ pub(crate) unsafe fn par_nplanned(sh: *const c_void) -> c_int {
 pub(crate) unsafe fn par_range_ptrs(
     sh: *mut c_void,
     next_out: *mut *const c_void,
-    morsel_out: *mut u32,
-    nsb_out: *mut u32,
+    morsel_out: &mut u32,
+    nsb_out: &mut u32,
 ) {
     let lay = unsafe { par_layout(sh) };
     unsafe {
@@ -449,7 +447,7 @@ pub(crate) unsafe fn par_claim_wbuf_raw(par: *mut CSiftPar) -> bool {
 pub(crate) unsafe fn par_dsa_alloc_try(
     area: *mut c_void,
     bytes: usize,
-    dp_out: *mut u64,
+    dp_out: &mut u64,
     addr_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -546,8 +544,8 @@ pub(crate) unsafe fn par_nattached(sh: *const c_void) -> c_int {
 pub(crate) unsafe fn par_slot_info(
     par: *const CSiftPar,
     idx: c_int,
-    nhits_out: *mut i64,
-    streaming_out: *mut bool,
+    nhits_out: &mut i64,
+    streaming_out: &mut bool,
     addr_out: *mut *const CSiftParHit,
 ) {
     unsafe {
@@ -660,7 +658,7 @@ pub(crate) unsafe fn par_stream_wait_ready(
     par: *mut CSiftPar,
     slot_idx: c_int,
     buf_out: *mut *const CSiftParHit,
-    n_out: *mut i64,
+    n_out: &mut i64,
 ) -> bool {
     unsafe {
         let sh = (*par).sh;

@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_derived_sources(
 
 pub(crate) unsafe fn sift_host_derived_preagg_spec_meta(
     spec: *const CPreaggIndexSpec,
-    out: *mut CPlanSpecMeta,
+    out: &mut CPlanSpecMeta,
 ) {
     // SAFETY: reads `CPreaggIndexSpec` fields directly (fixing C ncols mismatch too).
     unsafe {
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_host_derived_plan_collect_sources(
     preagg: *const CPreaggIndexSpec,
     plan_ptr: *mut *const c_void,
     cx: *mut c_void,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
 ) -> *mut SiftDerivedSourcePart {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
     ledger: *const SiftDerivedLedger,
     scope_root: *const SiftDerivedRecord,
     state: u8,
-    dirty: *mut SiftDerivedDirty,
+    dirty: &mut SiftDerivedDirty,
     lplanner_buf: *mut CLookupPlanner,
     spec_out: *mut *const c_void,
 ) -> c_int {
@@ -436,7 +436,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
         if state == SIFT_DERIVED_READY {
             if (*ops).kind == SIFT_AM_SCOPE {
                 if !scope_root.is_null() && (*scope_root).link.derived_gen != 0 {
-                    (*dirty).pairs_dirty = sift_host_derived_scope_pairs_changed(index, scope_root);
+                    dirty.pairs_dirty = sift_host_derived_scope_pairs_changed(index, scope_root);
                 }
             } else if (*ops).kind == SIFT_AM_PREAGG && sift_host_derived_index_has_lookup(index) {
                 let spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base)
@@ -451,7 +451,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
                     );
                     if (*lp).ready {
                         if !(*ledger).lookup_certified {
-                            (*dirty).lookup_dirty = true;
+                            dirty.lookup_dirty = true;
                         } else {
                             let mut dlp =
                                 MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
@@ -469,11 +469,11 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
                             if sift_derived_list_mvcc_ok(&dlp, (*lp).view.snapshot) {
                                 sift_derived_list_unlock(&dlp);
                             } else {
-                                (*dirty).lookup_dirty = true;
+                                dirty.lookup_dirty = true;
                             }
                         }
                     } else {
-                        (*dirty).lookup_unknown = true;
+                        dirty.lookup_unknown = true;
                     }
                 }
             }
@@ -641,7 +641,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
 pub(crate) unsafe fn sift_host_derived_read_meta_snap(
     rel: *mut c_void,
     meta_buf: *mut CColMetaPageData,
-    snap: *mut CRefreshMetaSnap,
+    snap: &mut CRefreshMetaSnap,
 ) {
     // SAFETY: reads meta page and populates snapshot.
     unsafe {
@@ -663,7 +663,7 @@ pub(crate) unsafe fn sift_host_derived_spec_prepare_lookup(
     spec: *const CPreaggIndexSpec,
     defer_busy: bool,
     build: *mut SiftDerivedBuildPrefix,
-    status_out: *mut c_int,
+    status_out: &mut c_int,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

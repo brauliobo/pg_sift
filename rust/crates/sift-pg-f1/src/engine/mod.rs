@@ -88,18 +88,15 @@ pub(crate) unsafe fn sift_rs_eng_grain_in(cells: c_int, grain: c_int) -> bool {
     }
 }
 
-/// # Safety
-/// `has_lo`, `lo`, `has_hi`, `hi` must be valid per the C-ABI contract.
-pub(crate) unsafe fn sift_rs_eng_int_bound_narrow(
+pub(crate) fn sift_rs_eng_int_bound_narrow(
     strat: c_int,
     v: i64,
-    has_lo: *mut bool,
-    lo: *mut i64,
-    has_hi: *mut bool,
-    hi: *mut i64,
+    has_lo: &mut bool,
+    lo: &mut i64,
+    has_hi: &mut bool,
+    hi: &mut i64,
 ) {
-    // SAFETY: out pointers are non-null.
-    let (hlo, rlo, hhi, rhi) = unsafe { (&mut *has_lo, &mut *lo, &mut *has_hi, &mut *hi) };
+    let (hlo, rlo, hhi, rhi) = (&mut *has_lo, &mut *lo, &mut *has_hi, &mut *hi);
     let apply_end = |is_hi: bool,
                      strict: bool,
                      h_dst: &mut bool,
@@ -142,14 +139,7 @@ pub(crate) unsafe fn sift_rs_eng_int_bound_narrow(
     }
 }
 
-/// # Safety
-/// `lo`, `hi` must be valid per the C-ABI contract.
-pub(crate) unsafe fn sift_rs_eng_strat_range(
-    strat: c_int,
-    v: i64,
-    lo: *mut i64,
-    hi: *mut i64,
-) -> bool {
+pub(crate) fn sift_rs_eng_strat_range(strat: c_int, v: i64, lo: &mut i64, hi: &mut i64) -> bool {
     let mut rlo = i64::MIN;
     let mut rhi = i64::MAX;
     if strat == BT_LESS {
@@ -170,11 +160,8 @@ pub(crate) unsafe fn sift_rs_eng_strat_range(
             rlo = v;
         }
     }
-    // SAFETY: out pointers are non-null.
-    unsafe {
-        *lo = rlo;
-        *hi = rhi;
-    }
+    *lo = rlo;
+    *hi = rhi;
     true
 }
 

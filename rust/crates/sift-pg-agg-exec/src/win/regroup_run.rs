@@ -697,8 +697,10 @@ pub unsafe fn sift_win_regroup_over(
                 }
             }
             let mut ords = Vec::with_capacity(no.max(0) as usize);
-            for k in 0..(no as usize) {
-                let ok = &*rg.ord.add(k);
+            for (k, ok) in sift_pg_base::guard::opt_slice(rg.ord, no as usize)
+                .iter()
+                .enumerate()
+            {
                 let non_c = ok.collid != 0 && !c_try(|| sift_collate_is_c(ok.collid))?;
                 ords.push(CRegroupOrdKey {
                     slot: ok.slot,

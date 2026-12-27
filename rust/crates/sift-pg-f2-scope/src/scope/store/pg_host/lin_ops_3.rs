@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
 pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     heap: *mut c_void,
     oids_out: *mut *mut u32,
-    n_out: *mut i32,
+    n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut oids: *mut c_void = ptr::null_mut();
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
 pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     derived: *mut c_void,
     scope_pred: *const c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pa_p1: *mut c_void = core::ptr::null_mut();
@@ -176,11 +176,11 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     });
     let pp = pa_p1;
     if scope_pred.is_null() {
-        unsafe { *ok_out = pp.is_null() };
+        *ok_out = pp.is_null();
         return SiftStatus::Ok;
     }
     if pp.is_null() {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let mut a1_u1: u64 = 0;
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
         )
     };
     if st1 != SiftStatus::Ok || a1_u1 == 0 {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return st1;
     }
     let mut a2_u1: u64 = 0;
@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
             err,
         )
     };
-    unsafe { *ok_out = st2 == SiftStatus::Ok && a2_u1 != 0 };
+    *ok_out = st2 == SiftStatus::Ok && a2_u1 != 0;
     st2
 }
 
@@ -214,14 +214,12 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     creating: bool,
     pred_attnos: *mut i16,
     max_attnos: i32,
-    nattnos_out: *mut i32,
-    ok_out: *mut bool,
+    nattnos_out: &mut i32,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *nattnos_out = 0;
-        *ok_out = false;
-    }
+    *nattnos_out = 0;
+    *ok_out = false;
     let specs = unsafe {
         ({
             let mut result_p1: *mut c_void = core::ptr::null_mut();
@@ -289,10 +287,8 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     for i in 0..n {
         unsafe { *pred_attnos.add(i) = *atts.add(i) as i16 };
     }
-    unsafe {
-        *nattnos_out = n as i32;
-        *ok_out = true;
-    }
+    *nattnos_out = n as i32;
+    *ok_out = true;
     SiftStatus::Ok
 }
 
@@ -321,40 +317,36 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
 pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
     _index: *mut c_void,
     part: *mut c_void,
-    vec: *mut CExtVec,
+    vec: &mut CExtVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nb = 0i32;
     let mut base: *mut CSiftExtent = ptr::null_mut();
     let st = unsafe { sift_pg_part_blocks(part, &mut nb, &mut base, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            (*vec).ext = base.cast();
-            (*vec).n = nb;
-            (*vec).cap = nb;
-        }
+        vec.ext = base.cast();
+        vec.n = nb;
+        vec.cap = nb;
     }
     st
 }
 
 pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     rel: *mut c_void,
-    is_col_or_tbl_out: *mut bool,
-    is_scoped_out: *mut bool,
-    has_deps_out: *mut bool,
+    is_col_or_tbl_out: &mut bool,
+    is_scoped_out: &mut bool,
+    has_deps_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ok = unsafe { super::pg_reads::sift_f2s_pg_w6a_bridge_rel_flags(rel) != 0 };
-    unsafe {
-        *is_col_or_tbl_out = ok;
-        *is_scoped_out = false;
-        *has_deps_out = false;
-    }
+    *is_col_or_tbl_out = ok;
+    *is_scoped_out = false;
+    *has_deps_out = false;
     if !ok {
         return SiftStatus::Ok;
     }
     let scoped = unsafe { super::pg_reads::sift_f2s_pg_f2_scoped(rel) != 0 };
-    unsafe { *is_scoped_out = scoped };
+    *is_scoped_out = scoped;
     if !scoped {
         let mut scopes: *mut c_void = ptr::null_mut();
         crate::try_status!(unsafe {
@@ -362,7 +354,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
                 scopes = super::super::lineage_api::sift_f2s_scope_dependents(rel);
             })
         });
-        unsafe { *has_deps_out = !scopes.is_null() };
+        *has_deps_out = !scopes.is_null();
         p_list_free(scopes as usize as u64);
     }
     SiftStatus::Ok
@@ -373,7 +365,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
     part_id: u64,
     desc: *const D,
     dvext_out: *mut *mut CSiftExtent,
-    ndv_out: *mut i32,
+    ndv_out: &mut i32,
     blocks_out: *mut *mut CSiftExtent,
     nblocks_out: *mut i32,
     err: *mut SiftErrBuf,

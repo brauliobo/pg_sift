@@ -263,10 +263,7 @@ pub extern "C" fn sift_maint_rel_bucket(db: u32, rel: u32) -> u32 {
 ///
 /// # Safety
 /// `v` must point to a valid `CMaintShmemView` over locked `SiftMaintShmem`.
-pub unsafe fn sift_rs_maint_idx_init(v: *const CMaintShmemView) {
-    if v.is_null() {
-        return;
-    }
+pub unsafe fn sift_rs_maint_idx_init(v: &CMaintShmemView) {
     // SAFETY: caller holds lock and `v` points to valid `SiftMaintShmem` arrays.
     unsafe {
         let view = &*v;
@@ -293,8 +290,8 @@ pub unsafe fn sift_rs_maint_idx_init(v: *const CMaintShmemView) {
 ///
 /// # Safety
 /// `v` must be valid; `0 <= i < MAINT_SLOTS`; caller holds `m->lock` exclusively.
-pub unsafe fn sift_rs_maint_idx_insert(v: *const CMaintShmemView, i: i32, db_dir_idx: i32) {
-    if v.is_null() || i < 0 || (i as usize) >= MAINT_SLOTS {
+pub unsafe fn sift_rs_maint_idx_insert(v: &CMaintShmemView, i: i32, db_dir_idx: i32) {
+    if i < 0 || (i as usize) >= MAINT_SLOTS {
         return;
     }
     let idx = i as usize;
@@ -377,8 +374,8 @@ pub unsafe fn sift_rs_maint_idx_insert(v: *const CMaintShmemView, i: i32, db_dir
 ///
 /// # Safety
 /// `v` must be valid; `0 <= i < MAINT_SLOTS`; caller holds `m->lock` exclusively.
-pub unsafe fn sift_rs_maint_idx_remove(v: *const CMaintShmemView, i: i32) -> i32 {
-    if v.is_null() || i < 0 || (i as usize) >= MAINT_SLOTS {
+pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
+    if i < 0 || (i as usize) >= MAINT_SLOTS {
         return -1;
     }
     let idx = i as usize;
@@ -488,10 +485,7 @@ pub unsafe fn sift_rs_maint_idx_remove(v: *const CMaintShmemView, i: i32) -> i32
 ///
 /// # Safety
 /// `v` must be valid; caller holds `m->lock`.
-pub unsafe fn sift_rs_maint_evict_victim(v: *const CMaintShmemView, score: u32) -> i32 {
-    if v.is_null() {
-        return -1;
-    }
+pub unsafe fn sift_rs_maint_evict_victim(v: &CMaintShmemView, score: u32) -> i32 {
     // SAFETY: caller holds `m->lock` and `v` is valid.
     unsafe {
         let view = &*v;
@@ -577,21 +571,16 @@ pub unsafe fn sift_rs_maint_tail_get(
     slots: *const CMaintTailSlot,
     db: u32,
     rel: u32,
-    out: *mut CTailCursor,
+    out: &mut CTailCursor,
 ) {
-    if out.is_null() {
-        return;
-    }
-    // SAFETY: `out` is writable.
-    unsafe { *out = CTailCursor::default() };
+    *out = CTailCursor::default();
     if slots.is_null() {
         return;
     }
     // SAFETY: caller holds `m->lock` and `slots` holds 64 entries.
     let arr = unsafe { slice::from_raw_parts(slots, MAINT_TAIL_CURSORS_CAP) };
     if let Some(found) = arr.iter().find(|s| s.rel == rel && s.db == db) {
-        // SAFETY: `out` validated non-null.
-        unsafe { *out = found.cursor };
+        *out = found.cursor;
     }
 }
 

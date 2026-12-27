@@ -84,9 +84,7 @@ unsafe fn member_write(m: &mut SiftMembershipsC, err: *mut SiftErrBuf) -> SiftSt
 ///
 /// # Safety
 /// `m` must be valid.
-pub unsafe fn sift_sbld_run_uid(m: *mut SiftMembershipsC, member: i64) -> u32 {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &mut *m };
+pub unsafe fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
     if mr.no_uid || mr.nuniq > 64 {
         return u32::from(u16::MAX);
     }
@@ -117,14 +115,12 @@ pub unsafe fn sift_sbld_run_uid(m: *mut SiftMembershipsC, member: i64) -> u32 {
 /// # Safety
 /// `m` must be valid.
 pub unsafe fn sift_sbld_run_put(
-    m: *mut SiftMembershipsC,
+    mr: &mut SiftMembershipsC,
     start: u32,
     len: u32,
     uid: u32,
     excluded: bool,
 ) -> u32 {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &mut *m };
     let idx = mr.nruns;
     // SAFETY: appends run entry to `mr.runs` in `mr.cx`.
     unsafe {
@@ -150,7 +146,7 @@ pub unsafe fn sift_sbld_run_put(
 /// # Safety
 /// `m` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_member_put(
-    m: *mut SiftMembershipsC,
+    mr: &mut SiftMembershipsC,
     ord: u32,
     run_idx: u32,
     excluded: bool,
@@ -158,8 +154,6 @@ pub unsafe fn sift_rs_f2a_sbld_member_put(
 ) -> SiftStatus {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_member(1) };
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &mut *m };
     let tagged = run_idx | if excluded { 0 } else { MEMBER_INCLUDED };
     let key = (u64::from(ord) << 32) | u64::from(tagged);
 

@@ -364,8 +364,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_export(
         at = at.add(size_of::<CSharedBind>());
         ptr::copy_nonoverlapping(dir.cast::<u8>(), at, dir_len);
         at = at.add(dir_len);
-        for i in 0..(plan.nmhit as usize) {
-            let mh = &*plan.mhit.add(i);
+        for mh in sift_pg_base::guard::opt_slice(plan.mhit, plan.nmhit as usize) {
             let sh = CSharedHit {
                 key: mh.key,
                 score: mh.score,

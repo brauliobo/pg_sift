@@ -106,7 +106,7 @@ struct KeyRun {
 /// `cx`, `g`, `def`, `ksample`, `out_nsingle`, `eb` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
     cx: *mut HostMemCtx,
-    g: *mut ColRangesC,
+    g: &mut ColRangesC,
     leaf: c_int,
     def: *const c_void,
     nr: c_int,
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
     nksample: u32,
     heavy_rows: u64,
     max_single: c_int,
-    out_nsingle: *mut c_int,
+    out_nsingle: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller guarantees `ksample` holds `nksample as usize` readable elements when non-null.
     let samples = unsafe { crate::guard::opt_slice(ksample, nksample as usize) };
@@ -195,17 +195,14 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
     }
     n += 1;
 
-    // SAFETY: `g` and `out_nsingle` are valid.
-    unsafe {
-        *g = ColRangesC {
-            n: n as c_int,
-            leaf,
-            def,
-            bound: bp,
-            single: sp,
-        };
-        *out_nsingle = nsingle as c_int;
-    }
+    *g = ColRangesC {
+        n: n as c_int,
+        leaf,
+        def,
+        bound: bp,
+        single: sp,
+    };
+    *out_nsingle = nsingle as c_int;
     Ok(())
 }
 

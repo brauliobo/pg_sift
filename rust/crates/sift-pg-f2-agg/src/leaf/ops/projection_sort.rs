@@ -178,14 +178,14 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     rel: *mut c_void,
     heap: *mut c_void,
     pk: *const c_void,
-    att_out: *mut i16,
-    type_out: *mut u32,
-    coll_out: *mut u32,
-    sortop_out: *mut u32,
-    desc_out: *mut bool,
-    nf_out: *mut bool,
-    nn_out: *mut bool,
-    opf_ok_out: *mut bool,
+    att_out: &mut i16,
+    type_out: &mut u32,
+    coll_out: &mut u32,
+    sortop_out: &mut u32,
+    desc_out: &mut bool,
+    nf_out: &mut bool,
+    nn_out: &mut bool,
+    opf_ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut a = F2AggLeafArgs::ws(1, 0).ps([root, rel, pk.cast_mut()]);
@@ -212,16 +212,14 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     if unsafe { call_a(A_TYPE_OP, &mut bf, err) } != SiftStatus::Ok {
         return false;
     }
-    unsafe {
-        *att_out = vatt as i16;
-        *type_out = vty;
-        *coll_out = coll;
-        *sortop_out = sortop;
-        *desc_out = desc;
-        *nf_out = nf;
-        *nn_out = at.b[1];
-        *opf_ok_out = opfam == bf.w[0];
-    }
+    *att_out = vatt as i16;
+    *type_out = vty;
+    *coll_out = coll;
+    *sortop_out = sortop;
+    *desc_out = desc;
+    *nf_out = nf;
+    *nn_out = at.b[1];
+    *opf_ok_out = opfam == bf.w[0];
     true
 }
 

@@ -605,7 +605,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_rollup(
 pub(crate) unsafe fn sift_rs_cseg_rollup_bytes(
     seg: *mut SiftColSegmentC,
     sample: u32,
-    out: *mut f64,
+    out: &mut f64,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is valid.
     let nsb = unsafe { (*seg).nsb };
@@ -628,8 +628,7 @@ pub(crate) unsafe fn sift_rs_cseg_rollup_bytes(
             bytes += f64::from(len) * f64::from(nsb) / f64::from(n);
         }
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = bytes };
+    *out = bytes;
     Ok(())
 }
 
@@ -666,7 +665,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_dim_cube(
 /// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_set_bytes(
     seg: *mut SiftColSegmentC,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), SiftError> {
     // SAFETY: loads preagg header.
     let h = unsafe { &*seg_pagg_header_impl(seg)? };
@@ -676,8 +675,7 @@ pub unsafe fn sift_rs_cseg_set_bytes(
     } else {
         0
     };
-    // SAFETY: `out` is valid.
-    unsafe { *out = b };
+    *out = b;
     Ok(())
 }
 
@@ -685,7 +683,7 @@ pub unsafe fn sift_rs_cseg_set_bytes(
 /// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_run_bytes(
     seg: *mut SiftColSegmentC,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), SiftError> {
     // SAFETY: loads preagg header.
     let h = unsafe { &*seg_pagg_header_impl(seg)? };
@@ -695,8 +693,7 @@ pub unsafe fn sift_rs_cseg_run_bytes(
     } else {
         0
     };
-    // SAFETY: `out` is valid.
-    unsafe { *out = b };
+    *out = b;
     Ok(())
 }
 
@@ -704,7 +701,7 @@ pub unsafe fn sift_rs_cseg_run_bytes(
 /// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_hll_bytes(
     seg: *mut SiftColSegmentC,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), SiftError> {
     // SAFETY: loads preagg header.
     let h = unsafe { &*seg_pagg_header_impl(seg)? };
@@ -714,8 +711,7 @@ pub unsafe fn sift_rs_cseg_hll_bytes(
     } else {
         0
     };
-    // SAFETY: `out` is valid.
-    unsafe { *out = b };
+    *out = b;
     Ok(())
 }
 

@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
     ncols: c_int,
     total_nrows: u64,
     write_direct: bool,
-    out_record: *mut SiftDerivedRecord,
+    out_record: &mut SiftDerivedRecord,
     out_desc: *mut SiftPartDesc,
 ) -> *const c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -564,9 +564,9 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
         if write_direct {
             let pgen = sift_manifest_new_gen(index, 1);
             pin.part_gen = pgen;
-            (*out_record).link.derived_gen = pgen;
+            out_record.link.derived_gen = pgen;
             (*(&raw mut pin._pad3).cast::<bool>()) = true;
-            (*out_record).part = sift_part_write(index, &pin);
+            out_record.part = sift_part_write(index, &pin);
             return pp;
         }
         sift_part_in_memory(index, &pin, out_desc)

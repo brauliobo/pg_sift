@@ -110,15 +110,13 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
     spec: *const c_void,
     anchor: u32,
     started: *const u64,
-    admitted_out: *mut bool,
-    has_part_out: *mut bool,
-    part_out: *mut CPartDesc,
+    admitted_out: &mut bool,
+    has_part_out: &mut bool,
+    part_out: &mut CPartDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *admitted_out = false;
-        *has_part_out = false;
-    }
+    *admitted_out = false;
+    *has_part_out = false;
     let res = (|| -> Result<(), SiftError> {
         let mut hf = HotFlushCtx {
             rel,
@@ -160,7 +158,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         false,
                     )?
                 };
-                unsafe { *admitted_out = adm };
+                *admitted_out = adm;
                 if adm {
                     hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
                     unsafe { hot_flush_commit_clear(rel, &mut hf)? };
@@ -255,7 +253,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         budgeted,
                     )?
                 };
-                unsafe { *admitted_out = adm };
+                *admitted_out = adm;
                 if adm {
                     hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
                     if unsafe { bl_dsm_fail(c"l0_hot_flush") } {
@@ -328,10 +326,8 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                 return Err(e);
             }
         }
-        unsafe {
-            *has_part_out = hf.has_part;
-            *part_out = hf.part;
-        }
+        *has_part_out = hf.has_part;
+        *part_out = hf.part;
         Ok(())
     })();
     unsafe { unit_to_status(res, err) }

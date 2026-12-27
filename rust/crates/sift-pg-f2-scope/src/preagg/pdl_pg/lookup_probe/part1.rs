@@ -141,17 +141,15 @@ pub(super) fn eval_lookup_btree(
     }
     let mut scored = unsafe { core::mem::zeroed::<sift_f2_part::lookup_dict::BtreePrefixScore>() };
     let is_unique = (rel_indflags(idx) & 4) != 0;
-    if !unsafe {
-        crate::host::sift_rs_lookup_btree_score(
-            cand.mask,
-            want,
-            is_unique,
-            partial,
-            nconst,
-            nind,
-            &mut scored,
-        )
-    } {
+    if !crate::host::sift_rs_lookup_btree_score(
+        cand.mask,
+        want,
+        is_unique,
+        partial,
+        nconst,
+        nind,
+        &mut scored,
+    ) {
         return Ok(false);
     }
     if partial {

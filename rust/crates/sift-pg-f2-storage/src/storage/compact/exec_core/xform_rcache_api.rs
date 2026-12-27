@@ -66,22 +66,17 @@ unsafe fn sift_transform_find_lineage_ref(
 }
 
 #[cfg(feature = "testing")]
-/// # Safety
-/// Output pointers must be valid writable storage.
-pub(crate) unsafe fn sift_xform_test_stats_take(
+pub(crate) fn sift_xform_test_stats_take(
     reset: bool,
-    reads: *mut u64,
-    hits: *mut u64,
-    writes: *mut u64,
-    sorts: *mut u64,
+    reads: &mut u64,
+    hits: &mut u64,
+    writes: &mut u64,
+    sorts: &mut u64,
 ) {
-    // SAFETY: caller provides valid writable out pointers.
-    unsafe {
-        *reads = XFORM_ROOT_READS.load(Ordering::Relaxed);
-        *hits = XFORM_ROOT_HITS.load(Ordering::Relaxed);
-        *writes = XFORM_ROOT_WRITES.load(Ordering::Relaxed);
-        *sorts = XFORM_FULL_SORTS.load(Ordering::Relaxed);
-    }
+    *reads = XFORM_ROOT_READS.load(Ordering::Relaxed);
+    *hits = XFORM_ROOT_HITS.load(Ordering::Relaxed);
+    *writes = XFORM_ROOT_WRITES.load(Ordering::Relaxed);
+    *sorts = XFORM_FULL_SORTS.load(Ordering::Relaxed);
     if reset {
         XFORM_ROOT_READS.store(0, Ordering::Relaxed);
         XFORM_ROOT_HITS.store(0, Ordering::Relaxed);
@@ -408,13 +403,11 @@ pub(crate) unsafe fn rcache_lookup_try(
     out: *mut CSiftTransformRootView,
     ext_out: *mut *mut CExtent,
     next_out: *mut c_int,
-    found_ref_out: *mut bool,
+    found_ref_out: &mut bool,
 ) -> Result<bool, SiftError> {
     // SAFETY: initializes optional out pointers and reads locator.
     unsafe {
-        if !found_ref_out.is_null() {
-            *found_ref_out = false;
-        }
+        *found_ref_out = false;
         if !ext_out.is_null() {
             *ext_out = ptr::null_mut();
         }
@@ -426,8 +419,7 @@ pub(crate) unsafe fn rcache_lookup_try(
     // SAFETY: reads `rel->rd_locator`.
     unsafe { sift_f2d_rel_locator(rel, &mut loc) };
     if nscopes == 0 || dir_blk == INVALID_BLOCK_NUMBER {
-        // SAFETY: invalidates cache entry for `loc`.
-        unsafe { sift_transform_root_cache_invalidate(&loc) };
+        sift_transform_root_cache_invalidate(&loc);
         return Ok(false);
     }
     let mut pin_id = 0u64;
@@ -454,23 +446,17 @@ pub(crate) unsafe fn rcache_lookup_try(
         return Err(err_from_buf(st, &eb));
     }
     if hit {
-        if !found_ref_out.is_null() {
-            // SAFETY: `found_ref_out` validated non-null.
-            unsafe { *found_ref_out = true };
-        }
+        *found_ref_out = true;
         attach_pin_hit(out, pin_id);
         return Ok(true);
     }
     let Some(sref) = find_lineage_ref_try(rel, meta_buf)? else {
-        // SAFETY: invalidates cache entry for `loc`.
-        unsafe { sift_transform_root_cache_invalidate(&loc) };
+        sift_transform_root_cache_invalidate(&loc);
         return Ok(false);
     };
     // SAFETY: writes optional outputs.
     unsafe {
-        if !found_ref_out.is_null() {
-            *found_ref_out = true;
-        }
+        *found_ref_out = true;
         if !ref_out.is_null() {
             *ref_out = sref;
         }
@@ -549,8 +535,7 @@ pub(crate) unsafe fn rcache_install_try(
     // SAFETY: registers root cache callbacks once.
     unsafe { ensure_root_cache() };
     let mut est = 0usize;
-    // SAFETY: estimates cache bytes.
-    unsafe { sift_rs_rcache_est_bytes(raw_len, nroot_ext, &mut est) }?;
+    sift_rs_rcache_est_bytes(raw_len, nroot_ext, &mut est)?;
     // SAFETY: evicts if needed to make room in cache budget.
     let _ = unsafe { sift_cache_room(est) };
     let mut loc = CRelFileLocator::default();

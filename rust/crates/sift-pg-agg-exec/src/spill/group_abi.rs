@@ -243,7 +243,7 @@ pub(crate) use crate::common::{ht_bytes, ht_next_occupied};
 pub use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext;
 
 #[inline]
-pub unsafe fn ht_wide_key(slot: *const c_void, len_out: *mut u32) -> *const u8 {
+pub unsafe fn ht_wide_key(slot: *const c_void, len_out: &mut u32) -> *const u8 {
     // SAFETY: slot holds a valid wide key pointer.
     unsafe {
         let wk: *const u8 = (*slot.cast::<CSiftAggSlot64>()).key[0] as *const u8;

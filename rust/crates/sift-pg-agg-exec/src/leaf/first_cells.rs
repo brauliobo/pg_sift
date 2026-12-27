@@ -246,7 +246,7 @@ pub unsafe fn sift_r3_first_sort_next(
     first_call: bool,
     last_io: *mut *mut c_void,
     slot: *mut c_void,
-    got_out: *mut bool,
+    got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(
@@ -263,7 +263,7 @@ pub unsafe fn sift_r3_first_sort_next(
     );
     let st = unsafe { leaf_op(LOP_FIRST_SORT_NEXT, &mut a, err) };
     if st.is_ok() {
-        unsafe {
+        {
             let [_, has_row, ..] = a.u;
             *got_out = has_row != 0
         };
@@ -275,7 +275,7 @@ pub unsafe fn sift_r3_first_tstore_get(
     pg_state: *mut c_void,
     tstore: *mut c_void,
     slot_out: *mut *mut c_void,
-    got_out: *mut bool,
+    got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[pg_state, tstore], &[], &[]);
@@ -313,7 +313,7 @@ pub unsafe fn group_filter_take_c(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
     bs: *const CSiftBatchSel,
-    taken_out: *mut u16,
+    taken_out: &mut u16,
 ) -> *const u64 {
     let mut err = SiftErrBuf::default();
     let mut take = ptr::null();
@@ -547,7 +547,7 @@ pub unsafe fn sift_r3_win_f8_add_slow(
     is_f4: bool,
     va: f64,
     vb: f64,
-    out: *mut f64,
+    out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(
@@ -563,7 +563,7 @@ pub unsafe fn sift_r3_win_f8_add_slow(
     );
     let st = unsafe { leaf_op(LOP_WIN_CB, &mut a, err) };
     if st.is_ok() {
-        unsafe {
+        {
             let [_, _, _, _, _, sum_bits, ..] = a.u;
             *out = f64::from_bits(sum_bits)
         };
@@ -662,7 +662,7 @@ pub unsafe fn sift_r3_win_var_write(
     typlen: i16,
     d: u64,
     seek: bool,
-    loc_out: *mut CSiftWinVarLoc,
+    loc_out: &mut CSiftWinVarLoc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -794,7 +794,7 @@ pub unsafe fn sift_r3_datum_copy_in(
     d: u64,
     typbyval: bool,
     typlen: i16,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -815,7 +815,7 @@ pub unsafe fn sift_r3_datum_size(
     d: u64,
     typbyval: bool,
     typlen: i16,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

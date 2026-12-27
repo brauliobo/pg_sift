@@ -281,7 +281,7 @@ pub(crate) unsafe fn facet_state_open_rs(
     findex: *mut c_void,
     mcxt: *mut c_void,
     st_out: *mut *mut c_void,
-    nsegs_out: *mut c_int,
+    nsegs_out: &mut c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: opens index state inside `SIFT_HOST_TRY`.
     unsafe {
@@ -299,7 +299,7 @@ pub(crate) unsafe fn facet_dict_terms_rs(
     findex: *mut c_void,
     fst: *mut c_void,
     cap: u64,
-    terms_out: *mut u64,
+    terms_out: &mut u64,
 ) -> Result<(), SiftError> {
     // SAFETY: sums `nterms` across immutable segment headers inside `SIFT_HOST_TRY`.
     unsafe {
@@ -334,7 +334,7 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
     fsegs_out: *mut *mut c_void,
     dirty_out: *mut bool,
     cap: c_int,
-    nseg_out: *mut c_int,
+    nseg_out: &mut c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: allocates `FctSeg` array in `chunkcx` and opens immutable segments.
     unsafe {
@@ -388,7 +388,7 @@ pub(crate) unsafe fn facet_fseg_probe_sb_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
     sb: u32,
-    rc_out: *mut c_int,
+    rc_out: &mut c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: probes segment doc chunk for `sb` inside `SIFT_HOST_TRY`.
     unsafe {
@@ -451,8 +451,8 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
     term_out: *mut *const c_char,
-    len_out: *mut c_int,
-    more_out: *mut bool,
+    len_out: &mut c_int,
+    more_out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: advances segment dict iterator inside `SIFT_HOST_TRY`.
     unsafe {
@@ -475,9 +475,9 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
 pub(crate) unsafe fn facet_fseg_term_info_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
-    is_inline_out: *mut bool,
+    is_inline_out: &mut bool,
     keys_out: *mut *const u64,
-    df_out: *mut u32,
+    df_out: &mut u32,
 ) {
     // SAFETY: reads cached `SiftTermInfo` from `FctSeg`.
     unsafe {
@@ -588,7 +588,7 @@ pub(crate) unsafe fn facet_f2_tidbridge_add_rs(
     br: *mut c_void,
     blk: u32,
     offmask: *const u64,
-    bytes_out: *mut usize,
+    bytes_out: &mut usize,
 ) -> Result<(), SiftError> {
     // SAFETY: updates `SiftTidBridge` page mask directly in Rust inside `SIFT_HOST_TRY`.
     unsafe {

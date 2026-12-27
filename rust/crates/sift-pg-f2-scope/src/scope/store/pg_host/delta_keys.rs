@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
     rb: *mut CRowBuf,
     store: *const CF2Store,
     snap: *mut c_void,
-    href_out: *mut bool,
+    href_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -340,11 +340,11 @@ pub(crate) unsafe fn sift_pg_part_dict_code(
     part: *mut c_void,
     key_leaf: i32,
     key: *const c_char,
-    code_out: *mut i32,
+    code_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut dict: *const CPartDict = ptr::null();
-    unsafe { *code_out = -1 };
+    *code_out = -1;
     let st = unsafe { sift_pg_part_dict_load(rel, part, key_leaf, &mut dict, err) };
     if st == SiftStatus::Ok && !dict.is_null() {
         unsafe {
@@ -405,7 +405,7 @@ pub(crate) unsafe fn sift_pg_dsa_alloc_copy(
     dsa: *mut c_void,
     src: *const c_void,
     len: usize,
-    dp_out: *mut u64,
+    dp_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u2: u64 = 0;
@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_setup(
     sh_sz: usize,
     parts_sz: usize,
     snap: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u3: u64 = 0;
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_setup(
             err,
         )
     };
-    unsafe { *ok_out = a_u3 != 0 };
+    *ok_out = a_u3 != 0;
     st
 }
 pub(crate) unsafe fn sift_pg_w6b_par_launch(
@@ -492,8 +492,8 @@ pub(crate) unsafe fn sift_pg_w6b_par_launch(
     idx: *mut c_void,
     nworkers: i32,
     phase: *mut c_void,
-    launched_out: *mut i32,
-    ok_out: *mut bool,
+    launched_out: &mut i32,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
@@ -514,10 +514,8 @@ pub(crate) unsafe fn sift_pg_w6b_par_launch(
         }
     } {
         Ok(a) => {
-            unsafe {
-                *ok_out = a.1 != 0;
-                *launched_out = a.0 as i32;
-            }
+            *ok_out = a.1 != 0;
+            *launched_out = a.0 as i32;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -537,7 +535,7 @@ pub(crate) unsafe fn sift_pg_w6b_lz4w_init(
 }
 pub(crate) unsafe fn sift_pg_w6b_lz4w_finish(
     w: *mut c_void,
-    len_out: *mut u64,
+    len_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -595,7 +593,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_plan<J>(
     job: *const J,
     npart: i32,
     plan_out: *mut c_void,
-    active_out: *mut bool,
+    active_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

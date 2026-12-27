@@ -124,13 +124,11 @@ pub unsafe extern "C" fn sift_star_table_est(
 /// # Safety
 /// `sh_ptr` must be valid.
 pub unsafe fn sift_star_dense_est(
-    sh_ptr: *const CSiftStarShape,
+    sh: &CSiftStarShape,
     nrows: f64,
     span: f64,
     str_bytes: f64,
 ) -> f64 {
-    // SAFETY: `sh_ptr` is valid.
-    let sh = unsafe { &*sh_ptr };
     // SAFETY: static C string for `sift_host_limit_get`.
     let limit =
         unsafe { sift_host_limit_get(c"lookup_dense_max".as_ptr(), i64::from(u32::MAX / 2)) };

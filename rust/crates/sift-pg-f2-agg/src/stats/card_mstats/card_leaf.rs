@@ -71,8 +71,7 @@ pub(super) unsafe fn sample_unheld(
             let mut matched_cols = Vec::new();
             let mut matched_leaves = Vec::new();
             let mut matched_entries = Vec::new();
-            for i in 0..(p.nexc as usize) {
-                let e = &*p.exc.add(i);
+            for e in sift_pg_base::guard::opt_slice(p.exc, p.nexc as usize) {
                 if e.granule != s.g {
                     continue;
                 }

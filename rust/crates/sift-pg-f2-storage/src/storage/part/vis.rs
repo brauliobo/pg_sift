@@ -265,9 +265,8 @@ pub unsafe fn sift_rs_part_inserts_visible(
                 return Err(err_from_buf(vst, &veb));
             }
             let mut vis = true;
-            for r in 0..usize::from(gd.nrows) {
-                // SAFETY: `r < gd.nrows`.
-                let rv = unsafe { *vers.add(r) };
+            // SAFETY: `vers` covers the input range.
+            for &rv in unsafe { sift_pg_base::guard::opt_slice(vers, usize::from(gd.nrows)) } {
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 if !unsafe {
                     sift_vis_inserted_cached(xc.as_mut_ptr().cast::<c_void>(), rv.xmin, rv.cmin)
@@ -403,8 +402,8 @@ pub unsafe fn sift_rs_part_count_visible(
     pend: *const CPendDelRec,
     npend: c_int,
     snap: *const c_void,
-    st: *mut CVisStats,
-    out_count: *mut u64,
+    st: &mut CVisStats,
+    out_count: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -415,11 +414,8 @@ pub unsafe fn sift_rs_part_count_visible(
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let mut pc = unsafe { sift_vis_part_class(&d, npend > 0, sx) };
         if pc == SIFT_VIS_PART_CLEAN {
-            // SAFETY: `st` and `out_count` are writable.
-            unsafe {
-                (*st).parts_clean += 1;
-                *out_count = d.nrows;
-            }
+            st.parts_clean += 1;
+            *out_count = d.nrows;
             return Ok(());
         }
         let mut xc = [0u64; 67];
@@ -503,8 +499,7 @@ pub unsafe fn sift_rs_part_count_visible(
             pc = unsafe { sift_vis_part_class(&d, npend > 0, sx) };
         }
         if pc == SIFT_VIS_PART_SETTLED_DV {
-            // SAFETY: `st` is writable.
-            unsafe { (*st).parts_settled_dv += 1 };
+            st.parts_settled_dv += 1;
         }
 
         let mut count = 0u64;
@@ -541,11 +536,9 @@ pub unsafe fn sift_rs_part_count_visible(
                 || (fxid_is_valid(sx) && granule_dv_settled(&d, dv_xid, sx));
 
             if gc == SIFT_VIS_GRANULE_SETTLED {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { (*st).granules_settled += 1 };
+                st.granules_settled += 1;
             } else if gc == SIFT_VIS_PER_ROW {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { (*st).granules_per_row += 1 };
+                st.granules_per_row += 1;
             }
 
             let mut vers: *mut CRowVer = ptr::null_mut();
@@ -575,8 +568,7 @@ pub unsafe fn sift_rs_part_count_visible(
             let nrows = usize::from(gd.nrows);
             if vers.is_null() && tids.is_null() && (dg.is_null() || dv_outright) {
                 if gc == SIFT_VIS_PER_ROW {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { (*st).rows_checked += nrows as u64 };
+                    (st.rows_checked += nrows as u64);
                 }
                 let ndead = if dg.is_null() {
                     0u64
@@ -596,8 +588,7 @@ pub unsafe fn sift_rs_part_count_visible(
                     sift_f2d_dv_cursor_find(dc.as_mut_ptr().cast::<c_void>(), r as c_int)
                 };
                 if gc == SIFT_VIS_PER_ROW {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { (*st).rows_checked += 1 };
+                    st.rows_checked += 1;
                 }
                 if !vers.is_null() {
                     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -631,8 +622,7 @@ pub unsafe fn sift_rs_part_count_visible(
                 pg_free(tids.cast::<c_void>());
             }
         }
-        // SAFETY: `out_count` is writable.
-        unsafe { *out_count = count };
+        *out_count = count;
         Ok(())
     })
 }

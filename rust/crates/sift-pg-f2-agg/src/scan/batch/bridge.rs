@@ -270,7 +270,7 @@ pub(crate) const fn agg_in_vec(
 pub(crate) unsafe fn morsel_next_impl(
     c: *mut CF2MorselCursor,
     par: *const CSiftSourceParState,
-    g: *mut u32,
+    g: &mut u32,
 ) -> *const CSiftParPartRef {
     // SAFETY: `par.next_unit` is an atomic u64 in DSM; `par.refs` covers `par.nrefs`.
     unsafe {

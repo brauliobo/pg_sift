@@ -70,8 +70,7 @@ impl HostStrVec {
     pub(super) fn new(max_items: u32, max_bytes: usize) -> Self {
         // SAFETY: all-zero is a valid `SiftDimStrVec`, initialized right below.
         let mut vec: CSiftDimStrVec = unsafe { zeroed() };
-        // SAFETY: `vec` is writable.
-        unsafe { sift_f2s_dim_vec_init(&mut vec, max_items, max_bytes) };
+        sift_f2s_dim_vec_init(&mut vec, max_items, max_bytes);
         Self {
             vec,
             seen: ptr::null_mut(),
@@ -309,13 +308,11 @@ impl DimInferHost for HostInfer<'_> {
 /// `input` describes live slices, `reader` is a live `F2bDimReader`, `raw` holds
 /// `max_candidates` entries and the outputs are writable.
 pub(crate) unsafe fn sift_rs_f2b_dims_infer(
-    input: *const CDimInfer,
+    i: &CDimInfer,
     reader: *mut c_void,
     raw: *mut CSiftDimCand,
-    nraw: *mut u32,
+    nraw: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes a live input.
-    let i = unsafe { &*input };
     // SAFETY: the slices are bounded by the input's lengths.
     let (cols, explicit) = unsafe {
         (
@@ -362,7 +359,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_append(
     stored: u32,
     seen: *mut c_void,
     vec: *mut CSiftDimStrVec,
-    ok: *mut bool,
+    ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes a live vector and `nleaves` leaves.
     let (leaves, held) = unsafe { (opt_slice(leaves, nleaves as usize), *vec) };
@@ -370,7 +367,6 @@ pub(crate) unsafe fn sift_rs_f2b_dims_append(
     let done = append_dim_dicts(&mut HostRows::new(reader), &mut sink, leaves, stored);
     // SAFETY: hands the grown vector back.
     unsafe { *vec = sink.vec };
-    // SAFETY: `ok` is writable.
-    unsafe { *ok = done? };
+    *ok = done?;
     Ok(())
 }

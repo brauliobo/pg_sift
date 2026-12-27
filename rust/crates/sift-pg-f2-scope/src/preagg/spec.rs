@@ -142,7 +142,7 @@ pub unsafe fn sift_rs_preagg_per_fact_rollups(
 /// Input arrays cover `nsets`, `nsets * SIFT_PREAGG_MAX_DIMS`, `ndist`; `out_cubes` covers `nsets`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
-    tmpl: *const SiftPreaggCubeDesc,
+    tmpl: &SiftPreaggCubeDesc,
     nbase_dims: c_int,
     set_ndims: *const c_int,
     set_base_idx: *const c_int,
@@ -202,10 +202,8 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
 
 /// Evaluates `synopsis_may_carry_forward` (`cost_synopsis.c`).
 ///
-/// # Safety
-/// `out_ok` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_preagg_synopsis_may_carry(
+pub fn sift_rs_preagg_synopsis_may_carry(
     ledger_n: c_int,
     has_cur: bool,
     cur_base_relnum: u32,
@@ -214,21 +212,18 @@ pub unsafe fn sift_rs_preagg_synopsis_may_carry(
     led_spec_hash: u32,
     prev_bytes: u64,
     cur_bytes: u64,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_ok` is writable.
-    unsafe {
-        *out_ok = synopsis_may_carry_forward(
-            ledger_n,
-            has_cur,
-            cur_base_relnum,
-            led_base_relnum,
-            cur_spec_hash,
-            led_spec_hash,
-            prev_bytes,
-            cur_bytes,
-        );
-    }
+    *out_ok = synopsis_may_carry_forward(
+        ledger_n,
+        has_cur,
+        cur_base_relnum,
+        led_base_relnum,
+        cur_spec_hash,
+        led_spec_hash,
+        prev_bytes,
+        cur_bytes,
+    );
     Ok(())
 }
 
@@ -241,7 +236,7 @@ pub unsafe fn sift_rs_preagg_build_concat_gmap(
     ns: u32,
     ng: u32,
     out_gmap: *mut SiftCompactLineageGranC,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `src_ngranules` covers `ns` elements.
     let sng = unsafe { opt_slice(src_ngranules, ns as usize) };
@@ -345,7 +340,7 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
     ncols: c_int,
     intern_cb: SiftCorrInternFn,
     cb_ctx: *mut core::ffi::c_void,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nc = ncols.max(0) as usize;
     // SAFETY: input arrays cover `ncorrs`, `payload_bytes`, and `nc`.
@@ -393,10 +388,7 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
             break;
         }
     }
-    // SAFETY: `out_ok` is writable.
-    unsafe {
-        *out_ok = all_ok;
-    }
+    *out_ok = all_ok;
     Ok(())
 }
 
@@ -408,7 +400,7 @@ pub(crate) unsafe fn sift_rs_preagg_build_dict_remap(
     old_d: *const SiftDictEnc,
     new_d: *const SiftDictEnc,
     remap_out: *mut u32,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `old_d` and `new_d` are valid.
     let (ov, nv) = unsafe { (borrow_one_dict(&*old_d), borrow_one_dict(&*new_d)) };

@@ -254,7 +254,7 @@ pub unsafe fn sift_r3_del_maint_request_fold_try(
     part_id: u64,
     key_lo: *const u8,
     wake: bool,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default().with_i32s([10]);
     r.i32s[2] = i32::from(wake);
@@ -263,7 +263,7 @@ pub unsafe fn sift_r3_del_maint_request_fold_try(
     r.u64s[0] = part_id;
     unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }?;
 
-    unsafe { *out = r.i32s[1] != 0 };
+    *out = r.i32s[1] != 0;
 
     Ok(())
 }
@@ -302,7 +302,7 @@ pub unsafe fn sift_r3_del_pd_append_try(
     recs: *const CPendDelRec,
     n: c_int,
     waiting: u16,
-    out_pages: *mut c_int,
+    out_pages: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe {
@@ -312,7 +312,7 @@ pub unsafe fn sift_r3_del_pd_append_try(
         )
     };
     if let Some(p) = v {
-        unsafe { *out_pages = p };
+        *out_pages = p;
     }
     st
 }
@@ -547,13 +547,13 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
     part_id: u64,
     key_lo: *const u8,
     entry_out: *mut CSiftPartitionEntry,
-    tv_out: *mut CPartTailViewBuf,
-    ver_out: *mut u64,
-    cd_appends_out: *mut u64,
-    ok_out: *mut bool,
+    tv_out: &mut CPartTailViewBuf,
+    ver_out: &mut u64,
+    cd_appends_out: &mut u64,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
+    *ok_out = false;
     let res = (|| -> Result<(), SiftError> {
         let mut read = unsafe { core::mem::zeroed::<CSiftStructRead>() };
         struct_read_push_inner(rel, &mut read, false)?;
@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
         let mut is_idx = false;
         let mut appends: u64 = 0;
         unsafe { sift_r3_del_rel_is_index_appends(rel, part_id, &mut is_idx, &mut appends) };
-        unsafe { *cd_appends_out = appends };
+        *cd_appends_out = appends;
         let (found, ver, mut ent) = unsafe { mf_find_entry_inner(rel, part_id, key_lo)? };
         unsafe {
             *ver_out = ver;
@@ -615,22 +615,22 @@ pub(crate) unsafe fn sift_r3_del_cdi_remap_free(rm: *mut CSiftCdRemapMap) {
 pub(crate) unsafe fn sift_r3_del_rel_is_index_appends(
     rel: *mut c_void,
     part_id: u64,
-    is_idx_out: *mut bool,
-    appends_out: *mut u64,
+    is_idx_out: &mut bool,
+    appends_out: &mut u64,
 ) {
     let mut r = SiftF2DuReq::default().with_i32s([6]).with_ptrs([rel]);
     unsafe { du_fast(1, &mut r) };
     let is_idx = r.i32s[1] != 0;
-    unsafe { *is_idx_out = is_idx };
+    *is_idx_out = is_idx;
     if is_idx {
         let mut ar = SiftF2DuReq::default()
             .with_i32s([4])
             .with_ptrs([rel])
             .with_u64s([part_id]);
         unsafe { du_fast(4, &mut ar) };
-        unsafe { *appends_out = ar.u64s[0] };
+        *appends_out = ar.u64s[0];
     } else {
-        unsafe { *appends_out = 0 };
+        *appends_out = 0;
     }
 }
 
@@ -658,7 +658,7 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
     settled: u32,
     recs: *const CPendDelRec,
     n: c_int,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe {
@@ -681,7 +681,7 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
         )
     };
     if let Some(blk) = v {
-        unsafe { *out = blk };
+        *out = blk;
     }
     st
 }
@@ -694,7 +694,7 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
     recs: *const CPendDelRec,
     n: c_int,
     waiting: u16,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pages: c_int = 0;
@@ -718,7 +718,7 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
         )
     };
     if let Some(blk) = v {
-        unsafe { *out = blk };
+        *out = blk;
     }
     st
 }
@@ -762,7 +762,7 @@ pub(crate) unsafe fn sift_r3_del_commit_edit_try(
     entry: *const CSiftPartitionEntry,
     tv: *const CPartTailViewBuf,
     ed: *const CDelCommitEdit,
-    committed_out: *mut bool,
+    committed_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ed_r = unsafe { &*ed };
@@ -787,7 +787,7 @@ pub(crate) unsafe fn sift_r3_del_commit_edit_try(
         Ok(())
     };
     let is_committed = res.is_ok() || unsafe { ptr::read_volatile(&committed) };
-    unsafe { *committed_out = is_committed };
+    *committed_out = is_committed;
     let _ = err_from_buf;
     unsafe { unit_to_status(res, err) }
 }

@@ -115,7 +115,7 @@ pub unsafe fn sift_r3_pg_proj_ctx_choose_env(
     c: *const crate::proj::ctx_key::CSiftAggProjCtx,
     cost_out: *mut sift_pg_agg_exec::f2_proj::CSiftAggProjCost,
     base_order_out: *mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,
-    ncols_out: *mut c_int,
+    ncols_out: &mut c_int,
 ) {
     let h: *const CSiftAggProjHost = unsafe { rd_off(c.cast(), 0) };
     let store = unsafe { (*h).store };
@@ -147,8 +147,8 @@ pub unsafe fn sift_r3_pg_proj_ctx_choose_env(
 
 pub unsafe fn sift_r3_pg_proj_rest_stage_and_slabs(
     c: *const crate::proj::ctx_key::CSiftAggProjCtx,
-    rows_io: *mut f64,
-    bytes_io: *mut f64,
+    rows_io: &mut f64,
+    bytes_io: &mut f64,
     err: *mut SiftErrBuf,
 ) {
     let h: *const CSiftAggProjHost = unsafe { rd_off(c.cast(), 0) };
@@ -157,7 +157,7 @@ pub unsafe fn sift_r3_pg_proj_rest_stage_and_slabs(
     if unsafe { f2_op_err(4, &mut sr, err) } != SiftStatus::Ok {
         return;
     }
-    unsafe { *rows_io += sr.u64s[0] as f64 };
+    (*rows_io += sr.u64s[0] as f64);
     let plan: *const c_void = unsafe { rd_off(c.cast(), 24) };
     let npart: c_int = unsafe { rd_off(plan, 84) };
     let parts_arr: *const CSiftPartitionEntry = unsafe { rd_off(plan, 88) };
@@ -182,10 +182,8 @@ pub unsafe fn sift_r3_pg_proj_rest_stage_and_slabs(
             if unsafe { f2_op_err(5, &mut str_r, err) } != SiftStatus::Ok {
                 return;
             }
-            unsafe {
-                *rows_io += str_r.u64s[1] as f64;
-                *bytes_io += (str_r.u64s[2] as f64) * BLCKSZ as f64;
-            }
+            *rows_io += str_r.u64s[1] as f64;
+            *bytes_io += (str_r.u64s[2] as f64) * BLCKSZ as f64;
         }
     }
 }
@@ -270,7 +268,7 @@ pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
     store: *const c_void,
     td: *mut c_void,
     sk: *const c_void,
-    out: *mut CKeyScanMeta,
+    out: &mut CKeyScanMeta,
     err: *mut SiftErrBuf,
 ) {
     let flags: c_int = unsafe { rd_off(sk, 0) };

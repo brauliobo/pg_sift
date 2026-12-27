@@ -76,10 +76,10 @@ pub unsafe extern "C" fn sift_f2_journal_init_page(
 /// `rel` must be valid; `out_hdr` and `out_present` writable; `err` null or writable.
 pub(crate) unsafe fn sift_rs_journal_read_header(
     rel: *mut HostRel,
-    out_hdr: *mut SiftKeyJrnlHeader,
+    out_hdr: &mut SiftKeyJrnlHeader,
     out_present: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    if out_hdr.is_null() || out_present.is_null() {
+    if out_present.is_null() {
         return Err(SiftError::InvalidParam {
             msg: "sift_rs_journal_read_header: output pointers must not be null".to_owned(),
         });

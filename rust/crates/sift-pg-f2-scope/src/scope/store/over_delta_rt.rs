@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
     a_ptr: *mut CScopeRowSetFull,
     p_ptr: *mut CScopeParts,
     slot: i32,
-    key_out: *mut CSiftSlabCacheKey,
+    key_out: &mut CSiftSlabCacheKey,
 ) -> bool {
     let p = unsafe { &*p_ptr };
     let s_ptr = unsafe { p.s.add(slot as usize) };
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
         excl_leaf: p.excl_leaf,
         pad4: 0,
     };
-    unsafe { *key_out = key };
+    *key_out = key;
     let mut pin: *mut SiftCachePin = ptr::null_mut();
     let c =
         unsafe { sift_scope_slab_cache_get(&key, p.snap, sift_pg_vis_snap_xmin(p.snap), &mut pin) };
@@ -520,7 +520,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
     tv_ptr: *const CSiftPartTailView,
     px: *const c_void,
     cx: *mut c_void,
-    rows: *mut u64,
+    rows: &mut u64,
     max_rows: u64,
 ) -> bool {
     let p = unsafe { &*p_ptr };
@@ -615,8 +615,8 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                 if matched == 0 {
                     true
                 } else {
-                    unsafe { *rows += matched };
-                    if unsafe { *rows } > max_rows {
+                    *rows += matched;
+                    if *rows > max_rows {
                         false
                     } else {
                         unsafe {
@@ -716,8 +716,8 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
         unsafe { sift_pg_w5a_rowbuf_free(rb) };
         return true;
     }
-    unsafe { *rows += matched };
-    if unsafe { *rows } > max_rows || !unsafe { sift_f2s_rows_exact(p_ptr, rb) } {
+    *rows += matched;
+    if *rows > max_rows || !unsafe { sift_f2s_rows_exact(p_ptr, rb) } {
         unsafe {
             sift_pg_w4_xs_fallback(if *rows > max_rows {
                 c"overlay row limit exceeded".as_ptr()

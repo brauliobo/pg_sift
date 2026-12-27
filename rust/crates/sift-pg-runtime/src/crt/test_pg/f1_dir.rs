@@ -717,8 +717,8 @@ pub(super) fn run_dir_check(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u
     let hwm = s.meta_u32(52);
     let nchain = s.nchain;
     let mut set = HashSet::new();
-    for i in 0..nchain.max(0) as usize {
-        let blk = unsafe { *s.chain.add(i) };
+    // SAFETY: `s.chain` covers the input range.
+    for &blk in unsafe { sift_pg_base::guard::opt_slice(s.chain, nchain.max(0) as usize) } {
         if blk < FIRST_DATA_BLKNO || blk >= hwm {
             unsafe { sift_dir_free(snap) };
             let _ = close_rel(idx, PG_ACCESS_SHARE_LOCK, err);

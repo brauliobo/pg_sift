@@ -174,13 +174,12 @@ pub(crate) unsafe fn sift_rs_opt_verify_block(
     lens: *const u32,
     cnt: u32,
     pay_end: u64,
-    off_io: *mut u64,
+    off_io: &mut u64,
 ) -> bool {
-    if off_io.is_null() || (cnt > 0 && lens.is_null()) {
+    if cnt > 0 && lens.is_null() {
         return false;
     }
-    // SAFETY: `off_io` checked non-null.
-    let mut off = unsafe { *off_io };
+    let mut off = *off_io;
     if roff != off {
         return false;
     }
@@ -194,7 +193,6 @@ pub(crate) unsafe fn sift_rs_opt_verify_block(
             off += lu;
         }
     }
-    // SAFETY: `off_io` checked non-null.
-    unsafe { *off_io = off };
+    *off_io = off;
     true
 }

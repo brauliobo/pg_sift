@@ -43,12 +43,12 @@ pub(super) unsafe fn sift_f2s3_trk_reg_xact_cbs(
 pub(super) unsafe fn sift_f2s3_trk_note_info(
     index: *mut c_void,
     new_tid: *const c_void,
-    track_on_out: *mut bool,
-    loc_out: *mut CRelFileLocator,
-    tid_u64_out: *mut u64,
-    subid_out: *mut u32,
-    cid_out: *mut u32,
-    work_mem_kb_out: *mut usize,
+    track_on_out: &mut bool,
+    loc_out: &mut CRelFileLocator,
+    tid_u64_out: &mut u64,
+    subid_out: &mut u32,
+    cid_out: &mut u32,
+    work_mem_kb_out: &mut usize,
 ) {
     let mut c = leaf::RootNoteTid::default();
     unsafe {
@@ -73,9 +73,9 @@ pub(super) unsafe fn sift_f2s3_trk_note_info(
 pub(super) unsafe fn sift_f2s3_trk_take_info(
     index: *mut c_void,
     new_tid: *const c_void,
-    loc_out: *mut CRelFileLocator,
-    tid_u64_out: *mut u64,
-    cid_out: *mut u32,
+    loc_out: &mut CRelFileLocator,
+    tid_u64_out: &mut u64,
+    cid_out: &mut u32,
 ) {
     let mut c = leaf::RootTakeTid::default();
     unsafe {
@@ -170,8 +170,8 @@ pub(crate) unsafe fn sift_f2s3_trk_install_try(
 pub(super) unsafe fn sift_f2s3_trk_swap_witness_try(
     heap: *mut c_void,
     index: *mut c_void,
-    w0_out: *mut u32,
-    w1_out: *mut u32,
+    w0_out: &mut u32,
+    w1_out: &mut u32,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -220,16 +220,14 @@ pub(crate) unsafe fn sift_f2s3_trk_trigger_whole_try(
     heap: *mut c_void,
     index: *mut c_void,
     check_on_deaf: bool,
-    witness_out: *mut CTrackWitness,
-    ok_out: *mut bool,
+    witness_out: &mut CTrackWitness,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { hear_whole_info(heap, index, err) } {
         Ok((whole, w, deaf, track_on)) => {
-            unsafe {
-                *witness_out = w;
-                *ok_out = (!check_on_deaf || (track_on && !deaf)) && whole;
-            }
+            *witness_out = w;
+            *ok_out = (!check_on_deaf || (track_on && !deaf)) && whole;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -461,8 +459,8 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
 pub(super) unsafe fn sift_f2s3_trk_catmemo_begin(
     heap: *mut c_void,
     index: *mut c_void,
-    heap_oid_out: *mut u32,
-    index_oid_out: *mut u32,
+    heap_oid_out: &mut u32,
+    index_oid_out: &mut u32,
 ) -> u64 {
     let mut c = leaf::RootBeginMemo::default();
     unsafe {
@@ -481,7 +479,7 @@ pub(super) unsafe fn sift_f2s3_trk_readiness_info_try(
     index: *mut c_void,
     heap: *mut c_void,
     snap: *mut c_void,
-    info_out: *mut CTrackReadinessInfo,
+    info_out: &mut CTrackReadinessInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -550,7 +548,7 @@ pub(super) unsafe fn sift_f2s3_trk_inline_seal_try(
     heap: *mut c_void,
     witness: CTrackWitness,
     track_xid: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -566,10 +564,10 @@ pub(super) unsafe fn sift_f2s3_trk_inline_seal_try(
 pub(super) unsafe fn sift_f2s3_trk_seal_ask_try(
     index: *mut c_void,
     heap: *mut c_void,
-    index_oid_out: *mut u32,
-    now_out: *mut i64,
-    nap_us_out: *mut i64,
-    eligible_out: *mut bool,
+    index_oid_out: &mut u32,
+    now_out: &mut i64,
+    nap_us_out: &mut i64,
+    eligible_out: &mut bool,
     do_enqueue: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -578,7 +576,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_ask_try(
     }
     let mut c = leaf::RootSealEligibility::default();
     let st = unsafe { leaf::f2r_seal_eligibility(index, heap, &mut c, err) };
-    unsafe {
+    {
         *eligible_out = c.eligible;
         if c.eligible {
             *index_oid_out = c.oid;
@@ -592,9 +590,9 @@ pub(super) unsafe fn sift_f2s3_trk_seal_ask_try(
 pub(super) unsafe fn sift_f2s3_trk_state_try(
     index: *mut c_void,
     heap_out: *mut *mut c_void,
-    indisvalid_out: *mut bool,
-    state_flags_out: *mut u32,
-    track_witness_out: *mut u32,
+    indisvalid_out: &mut bool,
+    state_flags_out: &mut u32,
+    track_witness_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

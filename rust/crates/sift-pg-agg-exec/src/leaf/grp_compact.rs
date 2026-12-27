@@ -534,8 +534,10 @@ pub unsafe fn sift_rs_group_compact_batch_run(
                 let naggs = (*(*g).spec).naggs as usize;
                 for k in 0..n as usize {
                     let r = (*g).sel[k];
-                    for j in 0..naggs {
-                        let wo = *c.word.add(j);
+                    for (j, &wo) in sift_pg_base::guard::opt_slice(c.word, naggs)
+                        .iter()
+                        .enumerate()
+                    {
                         if wo >= 0 {
                             crate::try_status!(compact_state_fold_rs(
                                 g,

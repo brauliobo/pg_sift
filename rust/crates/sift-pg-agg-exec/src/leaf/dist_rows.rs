@@ -440,7 +440,7 @@ pub unsafe fn sift_r3_dist_gflat_add_batch(
     gid: *const u32,
     val: *const u64,
     m: u32,
-    done_out: *mut u32,
+    done_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -261,8 +261,10 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
             let cd_bloom = pg_alloc_cur(alloc_n * size_of::<u64>(), true).cast::<u64>();
             let mut cands = Vec::with_capacity(n);
             let plan = *plan_p;
-            for i in 0..n {
-                let p = &*parts.part.add(i);
+            for (i, p) in sift_pg_base::guard::opt_slice(parts.part, n)
+                .iter()
+                .enumerate()
+            {
                 let seg = *parts.part_seg.add(i) as usize;
                 let pdel = *parts.seg_pdel.add(seg);
                 let meets_pend = sift_proj_part_meets_pend(

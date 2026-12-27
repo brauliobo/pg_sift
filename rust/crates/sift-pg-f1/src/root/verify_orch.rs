@@ -329,16 +329,16 @@ pub(crate) unsafe fn vfy_step_segment_impl(
     parts: *const SiftDirPartC,
     nparts: c_int,
     hashes: bool,
-    ndocs_io: *mut u64,
-    nscope_io: *mut u64,
-    cbs: *const VfyHostCbs,
+    ndocs_io: &mut u64,
+    nscope_io: &mut u64,
+    cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     // SAFETY: reads entry and callbacks.
     let (ent, cb) = unsafe { (&*e, &*cbs) };
     host_try(|eb| unsafe { sift_cpg_lock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK, eb) })?;
     let res = (|| -> Result<(), SiftError> {
         unsafe { host_mcxt_reset(segcx) }?;
-        let mut nscope_cnt = unsafe { *nscope_io };
+        let mut nscope_cnt = *nscope_io;
         if ent.kind == SIFT_SEG_IMMUTABLE {
             let seg = unsafe { cseg_open_impl(index, e, segcx) }?;
             let step = (|| -> Result<(), SiftError> {
@@ -362,8 +362,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     )));
                 }
                 if !is_sc {
-                    // SAFETY: `ndocs_io` is writable.
-                    unsafe { *ndocs_io += ent.ndocs };
+                    *ndocs_io += ent.ndocs;
                 }
                 for k in 0..(nparts.max(0) as usize) {
                     // SAFETY: `k < nparts`.
@@ -451,8 +450,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                 )?;
             }
         }
-        // SAFETY: updates `nscope_io`.
-        unsafe { *nscope_io = nscope_cnt };
+        *nscope_io = nscope_cnt;
         unsafe { host_mcxt_reset(segcx) }
     })();
     // SAFETY: always releases share lock on maintenance page.
@@ -470,7 +468,7 @@ pub(crate) unsafe fn vfy_step_scope_impl(
     nscope: c_int,
     scope_leaf: *const c_int,
     scope_cols: *const *const bool,
-    cbs: *const VfyHostCbs,
+    cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     // SAFETY: reads `cbs` and `sc->ncols`.
     let (cb, ncols, ns) = unsafe { (&*cbs, (*sc).ncols as usize, nscope.max(0) as usize) };
@@ -505,8 +503,7 @@ pub(crate) unsafe fn vfy_step_scope_impl(
             so += 1;
         }
         let partial = scope_partial(scope_cols, so, ncols);
-        // SAFETY: compares entity and scope row hashes.
-        if !unsafe { vfy_scope_same_impl(&e, &s, so as c_int, partial) } {
+        if !(vfy_scope_same_impl(&e, &s, so as c_int, partial)) {
             return Err(corrupt(format!(
                 "The values of row ({blk},{off}) in the scope segments differ from those of the segments of the entities."
             )));
@@ -529,10 +526,8 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
     batch: *mut SiftColBatchC,
     segs: *const SiftSegEntry,
     nsegs: c_int,
-    cbs: *const VfyHostCbs,
+    cb: &VfyHostCbs,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads callbacks.
-    let cb = unsafe { &*cbs };
     for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_TOMB || (e.flags & SIFT_SEG_SCOPE) != 0 {
             continue;

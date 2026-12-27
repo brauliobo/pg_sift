@@ -238,11 +238,11 @@ pub(crate) unsafe fn u_pg_json_exc(
     mode: c_int,
     cls: c_int,
     fin: f64,
-    res_out: *mut c_int,
+    res_out: &mut c_int,
     iout: *mut i64,
     fout: *mut f64,
     tout: *mut *const c_char,
-    tlen: *mut u32,
+    tlen: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default()
@@ -254,9 +254,7 @@ pub(crate) unsafe fn u_pg_json_exc(
     let st = unsafe { call_c(203, &mut a, err) };
     if st == SiftStatus::Ok && mode != 1 {
         unsafe {
-            if !res_out.is_null() {
-                *res_out = a.s[1];
-            }
+            *res_out = a.s[1];
             if a.s[1] == 1 {
                 if mode == 2 && !iout.is_null() {
                     *iout = a.i[0];
@@ -267,9 +265,7 @@ pub(crate) unsafe fn u_pg_json_exc(
                         if !tout.is_null() {
                             *tout = a.p[2].cast();
                         }
-                        if !tlen.is_null() {
-                            *tlen = a.w[3];
-                        }
+                        *tlen = a.w[3];
                     } else if !iout.is_null() {
                         *iout = a.i[0];
                     }
@@ -288,7 +284,7 @@ pub(crate) unsafe fn u_pg_member_meta(
     path_out: *mut *mut c_void,
     nm_out: *mut *const c_void,
     key_out: *mut *const c_char,
-    klen_out: *mut c_int,
+    klen_out: &mut c_int,
 ) {
     let a = unsafe { crate::host::qc(203, 4, jmember, &[spec.cast_mut().cast()]) };
     let path = a.p[0];
@@ -387,8 +383,8 @@ pub(crate) unsafe fn u_pg_json_arr_len(
     len: u32,
     cx: *mut c_void,
     raise: bool,
-    n_out: *mut i64,
-    ok_out: *mut bool,
+    n_out: &mut i64,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::ws(0, if raise { 31 } else { 30 })
@@ -396,10 +392,8 @@ pub(crate) unsafe fn u_pg_json_arr_len(
         .ps([pay.cast_mut().cast(), cx]);
     let st = unsafe { call_c(203, &mut a, err) };
     if st == SiftStatus::Ok && !raise {
-        unsafe {
-            *n_out = a.i[0];
-            *ok_out = a.b[0];
-        }
+        *n_out = a.i[0];
+        *ok_out = a.b[0];
     }
     st
 }

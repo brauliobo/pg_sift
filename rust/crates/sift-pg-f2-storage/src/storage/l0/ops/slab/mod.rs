@@ -318,7 +318,7 @@ fn hot_result_to_append(hot: u32) -> Option<c_int> {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_l0_slab_eff_limits(max_pages: *mut u32, flush_rows: *mut u32) {
+pub unsafe fn sift_l0_slab_eff_limits(max_pages: &mut u32, flush_rows: &mut u32) {
     // SAFETY: reads `l0_slab_flush_rows` limit via `sift_host_limit_get`.
     let lim = unsafe {
         sift_host_limit_get(
@@ -327,11 +327,8 @@ pub unsafe fn sift_l0_slab_eff_limits(max_pages: *mut u32, flush_rows: *mut u32)
         )
     } as u32;
     if lim < SIFT_L0_SLAB_FLUSH_ROWS {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *max_pages = SIFT_L0_SLAB_MAX_PAGES;
-            *flush_rows = lim;
-        }
+        *max_pages = SIFT_L0_SLAB_MAX_PAGES;
+        *flush_rows = lim;
         return;
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -345,17 +342,11 @@ pub unsafe fn sift_l0_slab_eff_limits(max_pages: *mut u32, flush_rows: *mut u32)
         } else {
             2
         };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *max_pages = (SIFT_L0_SLAB_MAX_PAGES * scale).min(SIFT_L0_SLAB_ADAPT_MAX_PAGES);
-            *flush_rows = SIFT_L0_SLAB_FLUSH_ROWS * scale * 2;
-        }
+        *max_pages = (SIFT_L0_SLAB_MAX_PAGES * scale).min(SIFT_L0_SLAB_ADAPT_MAX_PAGES);
+        *flush_rows = SIFT_L0_SLAB_FLUSH_ROWS * scale * 2;
     } else {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *max_pages = SIFT_L0_SLAB_WATCHDOG_PAGES;
-            *flush_rows = SIFT_L0_SLAB_FLUSH_ROWS * 4;
-        }
+        *max_pages = SIFT_L0_SLAB_WATCHDOG_PAGES;
+        *flush_rows = SIFT_L0_SLAB_FLUSH_ROWS * 4;
     }
 }
 

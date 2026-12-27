@@ -540,15 +540,14 @@ pub unsafe fn sift_tbl_rowlock_find_locked(
     rel: *mut c_void,
     tid: u64,
     mode: c_int,
-    si_out: *mut c_int,
+    si_out: &mut c_int,
     tag_out: *mut *mut u8,
 ) -> *mut RowLockEntry {
     // SAFETY: reads relation locator and computes stripe.
     let k = key_of(unsafe { sift_r3_t1_rel_loc(rel) }, tid);
     // SAFETY: pure stripe hash.
     let si = unsafe { sift_r3_t1_stripe_of(&k) };
-    // SAFETY: caller provides writable `si_out`.
-    unsafe { *si_out = si };
+    *si_out = si;
     let rows = tier1_ready();
     if rows.is_null() {
         return ptr::null_mut();
@@ -621,8 +620,7 @@ pub unsafe fn sift_tbl_rowlock_clear_lockers(rel: *mut c_void) {
 pub unsafe fn sift_tbl_rowlock_is_escalated(rel: *mut c_void) -> bool {
     // SAFETY: reads relation locator and queries escalation state.
     let loc = unsafe { sift_r3_t1_rel_loc(rel) };
-    // SAFETY: checks escalation table.
-    unsafe { sift_esc_rel_is_escalated(&loc) }
+    sift_esc_rel_is_escalated(&loc)
 }
 
 /// Drops all row-lock and escalation entries for `loc`.

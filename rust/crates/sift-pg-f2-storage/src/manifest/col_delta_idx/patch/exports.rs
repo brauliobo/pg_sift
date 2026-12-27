@@ -246,8 +246,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                         for (c, ov) in orig_views.iter_mut().enumerate().take(nc) {
                             *ov = *views.add(c);
                         }
-                        for c in 0..nc {
-                            let pc = *parent.add(c);
+                        for &pc in sift_pg_base::guard::opt_slice(parent, nc) {
                             if pc >= 0 && (pc as usize) < nc {
                                 let pci = pc as usize;
                                 let v_pc = &*views.add(pci);

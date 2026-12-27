@@ -124,7 +124,7 @@ unsafe fn alloc_copy_slice<T: Copy>(src: &[T], min_one: bool) -> *mut T {
 /// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_dir_read_io(
-    host: *const SiftDerivedIoHostC,
+    host: &SiftDerivedIoHostC,
     root_blk: u32,
     root_gen: u64,
     nrecords: u32,
@@ -137,8 +137,8 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
     sink_ctx: *mut c_void,
     sink_put: Option<SiftRecPutTryFn>,
     ledger: *mut SiftDerivedLedger,
-    pages_read_out: *mut u64,
-    epoch_pages_read_out: *mut u64,
+    pages_read_out: &mut u64,
+    epoch_pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `host` and `ledger` are valid.
     let (mut h, rec_ptr) = unsafe { (CPageHost(*host), (*ledger).records) };
@@ -195,12 +195,8 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
             led.has_batch_cd = res.has_batch_cd;
             led.gens_valid = true;
         }
-        if !pages_read_out.is_null() {
-            *pages_read_out = res.pages_read;
-        }
-        if !epoch_pages_read_out.is_null() {
-            *epoch_pages_read_out = res.epoch_pages_read;
-        }
+        *pages_read_out = res.pages_read;
+        *epoch_pages_read_out = res.epoch_pages_read;
     }
     Ok(())
 }
@@ -227,7 +223,7 @@ pub struct SiftCursorNodeOutC {
 /// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
-    host: *const SiftDerivedIoHostC,
+    host: &SiftDerivedIoHostC,
     blk: u32,
     root_gen: u64,
     shape: *mut DirShape,
@@ -241,7 +237,7 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
     v3_branch_out: *mut DerivedBranchEntry,
     v2_branch_out: *mut u32,
     leaf_out: *mut SiftDerivedRecord,
-    node_out: *mut SiftCursorNodeOutC,
+    node_out: &mut SiftCursorNodeOutC,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `host`, `shape`, `ledger` are readable.
     let (mut h, sh, lm) = unsafe { (CPageHost(*host), *shape, (*ledger).header.link_mode) };
@@ -334,7 +330,7 @@ pub(crate) unsafe fn sift_rs_derived_lower_io(
     ledger: *mut SiftDerivedLedger,
     get_fn: SiftRecGetTryFn,
     target_gen: u64,
-    pos_out: *mut c_int,
+    pos_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `ledger` is valid.
     let (n, hv, hp, hg) = unsafe {
@@ -373,7 +369,7 @@ pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
     get_fn: SiftRecGetTryFn,
     src_gen: u64,
     granule: u32,
-    pos_out: *mut c_int,
+    pos_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `ledger` is readable.
     let n = unsafe { (*ledger).n.max(0) as usize };
@@ -382,10 +378,7 @@ pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
         get_fn,
     };
     let pos = granule_record_pos_io(&mut r, n, src_gen, granule)?;
-    // SAFETY: `pos_out` is writable.
-    unsafe {
-        *pos_out = pos as c_int;
-    }
+    *pos_out = pos as c_int;
     Ok(())
 }
 
@@ -398,7 +391,7 @@ pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
     b: *const SiftDerivedLedger,
     get_fn: SiftRecGetTryFn,
     payloads_only: bool,
-    same_out: *mut bool,
+    same_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `a` and `b` are readable.
     let n = unsafe { (*a).n.max(0) as usize };
@@ -415,10 +408,7 @@ pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
     } else {
         ledgers_same_records_io(&mut ra, &mut rb, n)?
     };
-    // SAFETY: `same_out` is writable.
-    unsafe {
-        *same_out = same;
-    }
+    *same_out = same;
     Ok(())
 }
 
@@ -534,10 +524,8 @@ impl From<sift_f2_derived::host_io::ledger_queries::FinishSourceOutcome> for Sif
 
 /// Computes accounting updates for `sift_derived_finish_source` (`ledger.c`).
 ///
-/// # Safety
-/// `out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_derived_finish_source(
+pub(crate) fn sift_rs_derived_finish_source(
     is_preagg: bool,
     link_mode: u8,
     src_gen: u64,
@@ -552,7 +540,7 @@ pub(crate) unsafe fn sift_rs_derived_finish_source(
     build_yielded: bool,
     yield_granule: u32,
     budget_hit: bool,
-    out: *mut SiftFinishSourceOutC,
+    out: &mut SiftFinishSourceOutC,
 ) -> Result<(), sift_host::SiftError> {
     let r = compute_finish_source(
         is_preagg,
@@ -570,10 +558,7 @@ pub(crate) unsafe fn sift_rs_derived_finish_source(
         yield_granule,
         budget_hit,
     );
-    // SAFETY: `out` is writable.
-    unsafe {
-        *out = SiftFinishSourceOutC::from(r);
-    }
+    *out = SiftFinishSourceOutC::from(r);
     Ok(())
 }
 
@@ -587,7 +572,7 @@ pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
     start_pos: c_int,
     src_gen: u64,
     by_granule: bool,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `previous` is readable.
     let n = unsafe { (*previous).n.max(0) as usize };
@@ -596,19 +581,14 @@ pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
         get_fn,
     };
     let ok = records_unsettled_carry_ok(&mut r, n, start_pos.max(0) as usize, src_gen, by_granule)?;
-    // SAFETY: `out_ok` is writable.
-    unsafe {
-        *out_ok = ok;
-    }
+    *out_ok = ok;
     Ok(())
 }
 
 /// Evaluates `sift_derived_reclaim_pre` coarse checks (`idle_tail.c`).
 ///
-/// # Safety
-/// Output pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_derived_reclaim_pre_coarse(
+pub(crate) fn sift_rs_derived_reclaim_pre_coarse(
     blocks: u32,
     is_preagg: bool,
     reusable: u64,
@@ -618,9 +598,9 @@ pub(crate) unsafe fn sift_rs_derived_reclaim_pre_coarse(
     min_blocks: u64,
     pre_bloat_pct: u64,
     free_pct: u64,
-    clean_out: *mut bool,
-    need_bloat_out: *mut bool,
-    q_bloat_out: *mut bool,
+    clean_out: &mut bool,
+    need_bloat_out: &mut bool,
+    q_bloat_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let (c, nb, qb) = eval_reclaim_pre_coarse(
         blocks,
@@ -633,31 +613,23 @@ pub(crate) unsafe fn sift_rs_derived_reclaim_pre_coarse(
         pre_bloat_pct,
         free_pct,
     );
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *clean_out = c;
-        *need_bloat_out = nb;
-        *q_bloat_out = qb;
-    }
+    *clean_out = c;
+    *need_bloat_out = nb;
+    *q_bloat_out = qb;
     Ok(())
 }
 
 /// Evaluates `sift_derived_fresh_tail` (`idle_tail.c`).
 ///
-/// # Safety
-/// `out_fresh` must be valid.
-pub(crate) unsafe fn sift_rs_derived_is_fresh_tail(
+pub(crate) fn sift_rs_derived_is_fresh_tail(
     nblocks: u32,
     blocks_before: u32,
     high_water: u32,
     post_free: u64,
     min_blocks: u64,
-    out_fresh: *mut bool,
+    out_fresh: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_fresh` is writable.
-    unsafe {
-        *out_fresh = is_fresh_tail(nblocks, blocks_before, high_water, post_free, min_blocks);
-    }
+    *out_fresh = is_fresh_tail(nblocks, blocks_before, high_water, post_free, min_blocks);
     Ok(())
 }
 
@@ -677,7 +649,7 @@ pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
     free_pct: u64,
     move_blocks: u64,
     cut_out: *mut u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let res = eval_tail_cut_final(
         eff_hw,
@@ -704,10 +676,8 @@ pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
 
 /// Computes `plan_set_full_part` dirty rows & reasons (`dirty_plan.c`).
 ///
-/// # Safety
-/// `dirty_rows_out`, `reasons_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_derived_full_part_dirty_rows(
+pub(crate) fn sift_rs_derived_full_part_dirty_rows(
     has_old: bool,
     src_nrows: u64,
     src_ndead: u64,
@@ -715,8 +685,8 @@ pub(crate) unsafe fn sift_rs_derived_full_part_dirty_rows(
     lookup_dirty_granules: u32,
     rebuild_reasons: u16,
     patched: bool,
-    dirty_rows_out: *mut u64,
-    reasons_out: *mut u16,
+    dirty_rows_out: &mut u64,
+    reasons_out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     let (dr, r) = compute_full_part_dirty_rows(
         has_old,
@@ -727,10 +697,7 @@ pub(crate) unsafe fn sift_rs_derived_full_part_dirty_rows(
         rebuild_reasons,
         patched,
     );
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *dirty_rows_out = dr;
-        *reasons_out = r;
-    }
+    *dirty_rows_out = dr;
+    *reasons_out = r;
     Ok(())
 }

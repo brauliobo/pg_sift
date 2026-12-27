@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_f2b_hook_exclude_absorbed_info(
     s_ptr: *const c_void,
     g: u32,
     r_ptr: *mut SiftScopeRowsFullC,
-    v: *mut i32,
+    v: &mut i32,
     a: *mut *const u16,
     na: *mut u32,
     t: *mut *const u16,

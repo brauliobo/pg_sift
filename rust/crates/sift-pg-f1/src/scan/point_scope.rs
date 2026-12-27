@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
     src: *mut c_void,
     out_tids: *mut u64,
     max: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

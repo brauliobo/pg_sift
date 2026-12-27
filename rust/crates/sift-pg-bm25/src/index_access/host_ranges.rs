@@ -103,7 +103,7 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_perform_try(
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
     sort: *mut c_void,
     ptr_out: *mut *const u8,
-    len_out: *mut usize,
+    len_out: &mut usize,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

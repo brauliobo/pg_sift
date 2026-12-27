@@ -666,14 +666,14 @@ pub(crate) unsafe fn pos_cursor_poslen(c: *const CSiftPostingCursor) -> u64 {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pos_cursor_view(
     c: *mut CSiftPostingCursor,
-    post_off: *mut u64,
-    poslen: *mut u64,
-    df: *mut u32,
-    nck: *mut u32,
-    flags: *mut u8,
+    post_off: &mut u64,
+    poslen: &mut u64,
+    df: &mut u32,
+    nck: &mut u32,
+    flags: &mut u8,
     inline_pos: *mut *const u8,
     sr: *mut *mut c_void,
-    posoff: *mut u64,
+    posoff: &mut u64,
     cache_slot: *mut *mut *mut RsPosCache,
     mcxt: *mut *mut c_void,
 ) {

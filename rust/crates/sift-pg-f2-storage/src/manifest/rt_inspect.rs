@@ -302,9 +302,7 @@ pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut c_void) -> bool {
             let (l0_count, l0_bytes, settled) = tally_l0_backlog(parts);
             if l0_count > 0 {
                 let mut is_due = false;
-                unsafe {
-                    sift_f2i_pg_compact_l0_due_try(l0_count, l0_bytes, settled, &mut is_due)
-                }?;
+                sift_f2i_pg_compact_l0_due_try(l0_count, l0_bytes, settled, &mut is_due)?;
                 if is_due {
                     due = true;
                     return Ok(false);

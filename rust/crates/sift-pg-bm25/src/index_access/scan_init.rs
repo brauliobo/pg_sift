@@ -321,8 +321,8 @@ pub(crate) unsafe fn fb_begin_rs(
     node: *mut c_void,
     estate: *mut c_void,
     eflags: c_int,
-    nclause_out: *mut c_int,
-    need_max_out: *mut bool,
+    nclause_out: &mut c_int,
+    need_max_out: &mut bool,
     pg_handles_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {

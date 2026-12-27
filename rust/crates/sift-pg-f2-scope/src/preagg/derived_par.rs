@@ -50,13 +50,12 @@ pub(crate) extern "C" fn sift_derived_par_dirty_layout(
 pub(crate) unsafe fn sift_derived_par_dirty_record_cap(
     dirty: *const SiftPreaggDirtyRange,
     ndirty: c_int,
-    cap: *mut u32,
+    cap: &mut u32,
 ) -> bool {
     // SAFETY: `dirty` covers `ndirty` entries per the caller contract.
     let ranges = unsafe { opt_slice(dirty, ndirty.max(0) as usize) };
     let found = dirty_record_cap(ranges.iter().map(|r| (r.first, r.end)));
-    // SAFETY: `cap` is writable per the caller contract.
-    unsafe { *cap = found.unwrap_or(0) };
+    *cap = found.unwrap_or(0);
     found.is_some()
 }
 
@@ -70,7 +69,7 @@ pub(crate) unsafe fn sift_derived_par_build_shape(
     granular: bool,
     lookup: bool,
     dict_leaves: bool,
-    shape: *mut SiftDerivedBuildShape,
+    shape: &mut SiftDerivedBuildShape,
 ) -> bool {
     // SAFETY: `parts` covers `n` entries per the caller contract.
     let parts = unsafe { opt_slice(parts, n.max(0) as usize) };
@@ -85,26 +84,21 @@ pub(crate) unsafe fn sift_derived_par_build_shape(
         splittable: p.part.ngranules > 0 && !p.patched && p.part.dv_blk == INVALID_BLOCK_NUMBER,
     });
     let found = build_shape(spec, sources, requested);
-    // SAFETY: `shape` is writable per the caller contract.
-    unsafe { *shape = found.unwrap_or_default() };
+    *shape = found.unwrap_or_default();
     found.is_some()
 }
 
 /// Returns the bytes of the shared part area and stores the range buffer size.
 ///
-/// # Safety
-/// `shape` is readable and `range_bytes` writable.
-pub(crate) unsafe fn sift_derived_par_build_bytes(
-    shape: *const SiftDerivedBuildShape,
+pub(crate) fn sift_derived_par_build_bytes(
+    shape: &SiftDerivedBuildShape,
     n: u32,
     share: u64,
     budget: u64,
-    range_bytes: *mut u64,
+    range_bytes: &mut u64,
 ) -> u64 {
-    // SAFETY: both pointers are valid per the caller contract.
-    let (ranges, total) = build_bytes(unsafe { *shape }, n, share, budget);
-    // SAFETY: `range_bytes` is writable.
-    unsafe { *range_bytes = ranges };
+    let (ranges, total) = build_bytes(*shape, n, share, budget);
+    *range_bytes = ranges;
     total
 }
 
@@ -147,15 +141,12 @@ pub(crate) unsafe fn sift_derived_par_scan_part(
     action as c_int
 }
 
-/// # Safety
-/// `scan` is readable.
-pub(crate) unsafe fn sift_derived_par_splits_ranges(
-    scan: *const SiftDerivedRefreshScan,
+pub(crate) fn sift_derived_par_splits_ranges(
+    scan: &SiftDerivedRefreshScan,
     ndirty: c_int,
     candidate_granules: u64,
 ) -> bool {
-    // SAFETY: `scan` is readable per the caller contract.
-    unsafe { &*scan }.splits_ranges(ndirty, candidate_granules)
+    scan.splits_ranges(ndirty, candidate_granules)
 }
 
 /// Returns whether work is left; rewrites `next` when the resume point moved.

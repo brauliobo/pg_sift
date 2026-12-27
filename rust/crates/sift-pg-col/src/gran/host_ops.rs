@@ -36,7 +36,7 @@ pub unsafe fn sift_r3_gp_fsst_read_table(
     src: *const u8,
     len: u32,
     out_fsst: *mut *mut c_void,
-    out_nsym: *mut u32,
+    out_nsym: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut tmp = core::mem::MaybeUninit::<sift_pg_core::codec::SiftFsst>::uninit();
@@ -202,10 +202,8 @@ pub unsafe fn sift_r3_gpw_buf_zero_try(
 }
 
 #[inline]
-pub unsafe fn sift_r3_gpw_buf_reset(b: *mut CPartBuf) {
-    if !b.is_null() {
-        unsafe { (*b).len = 0 };
-    }
+pub fn sift_r3_gpw_buf_reset(b: &mut CPartBuf) {
+    b.len = 0;
 }
 pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
     sec: *mut CPartBuf,
@@ -265,7 +263,7 @@ pub unsafe fn sift_r3_gpw_col_stats_finish_try(
     nc: c_int,
     dicts: *const *mut c_void,
     ng: c_int,
-    len_out: *mut u64,
+    len_out: &mut u64,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

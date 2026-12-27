@@ -130,12 +130,12 @@ pub(crate) unsafe fn classify_date_span_rs(
     npred_u: c_int,
     span_lo: c_int,
     span_hi: c_int,
-    split: *const CSiftPreaggMonthDaySplit,
-    skip_month_out: *mut bool,
-    prefer_month_out: *mut bool,
-    try_combine_out: *mut bool,
+    split: &CSiftPreaggMonthDaySplit,
+    skip_month_out: &mut bool,
+    prefer_month_out: &mut bool,
+    try_combine_out: &mut bool,
 ) {
-    if o.is_null() || split.is_null() {
+    if o.is_null() {
         return;
     }
     // SAFETY: `o` and `split` checked non-null.
@@ -185,15 +185,9 @@ pub(crate) unsafe fn classify_date_span_rs(
             &blo[..nb],
             &bhi[..nb],
         );
-        if !skip_month_out.is_null() {
-            *skip_month_out = dec.skip_month;
-        }
-        if !prefer_month_out.is_null() {
-            *prefer_month_out = dec.prefer_month;
-        }
-        if !try_combine_out.is_null() {
-            *try_combine_out = dec.try_combine;
-        }
+        *skip_month_out = dec.skip_month;
+        *prefer_month_out = dec.prefer_month;
+        *try_combine_out = dec.try_combine;
     }
 }
 
@@ -208,12 +202,12 @@ pub(crate) unsafe fn try_combine_month_day_rs(
     lo_idx: c_int,
     hi_idx: c_int,
     date_leaf: c_int,
-    split: *const CSiftPreaggMonthDaySplit,
+    split: &CSiftPreaggMonthDaySplit,
     miss_reason: *mut *const c_char,
     miss_fixable: *mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if m.is_null() || o.is_null() || split.is_null() {
+    if m.is_null() || o.is_null() {
         return false;
     }
     // SAFETY: pointers checked non-null.

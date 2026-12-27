@@ -457,7 +457,7 @@ pub(super) unsafe fn errctx_set(p0: *const c_void) -> u64 {
 
 pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
     relid: u32,
-    out_kind: *mut c_char,
+    out_kind: &mut c_char,
     buf: *mut c_char,
     cap: usize,
 ) -> bool {
@@ -469,9 +469,7 @@ pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
         } else {
             ptr::null_mut()
         };
-        if !out_kind.is_null() {
-            *out_kind = get_rel_relkind(relid);
-        }
+        *out_kind = get_rel_relkind(relid);
         if schema.is_null() {
             if !name.is_null() {
                 super::pg_syms::pfree(name.cast());
@@ -745,8 +743,7 @@ pub(super) unsafe fn ops_in_pend_del(p0: *const c_void) -> u64 {
         let n = smgrGetPendingDeletes(false, &mut files);
         let mut found = false;
         if n > 0 && !files.is_null() {
-            for k in 0..(n as usize) {
-                let f = &*files.add(k);
+            for f in sift_pg_base::guard::opt_slice(files, n as usize) {
                 if f.spc_oid == target.spc_oid
                     && f.db_oid == target.db_oid
                     && f.rel_number == target.rel_number

@@ -638,8 +638,7 @@ pub unsafe fn sift_win_carry_open(
             let slots = mcxt_alloc(cx, nv * size_of::<c_int>())?.cast::<c_int>();
             let typids = mcxt_alloc(cx, nv * size_of::<u32>())?.cast::<u32>();
             let mut cand: CSiftAggInput = ptr::read(in_p.cast::<CSiftAggInput>());
-            for i in 0..nv {
-                let v = *vars.add(i);
+            for (i, &v) in sift_pg_base::guard::opt_slice(vars, nv).iter().enumerate() {
                 let f = node_fields(0, v)?;
                 let vtype = f[3] as u32;
                 let vtypmod = f[4] as i32;

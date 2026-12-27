@@ -66,7 +66,7 @@ pub unsafe fn sift_sdim_search(
     s: *const SiftScopeShapeC,
     d: *const SiftScopeDimC,
     key: *const i64,
-    found: *mut bool,
+    found: &mut bool,
 ) -> u32 {
     // SAFETY: `s` and `d` are valid.
     let (sr, dr) = unsafe { (&*s, &*d) };
@@ -80,16 +80,14 @@ pub unsafe fn sift_sdim_search(
         // SAFETY: compares `nk` keys.
         match unsafe { key_cmp(rec_key(rec), key, nk) } {
             Ordering::Equal => {
-                // SAFETY: `found` is valid.
-                unsafe { *found = true };
+                *found = true;
                 return mid;
             }
             Ordering::Less => lo = mid + 1,
             Ordering::Greater => hi = mid,
         }
     }
-    // SAFETY: `found` is valid.
-    unsafe { *found = false };
+    *found = false;
     lo
 }
 

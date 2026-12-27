@@ -16,6 +16,7 @@ use super::{
     blk_cnt, ef_highs, ef_l, ef_lows, get_varint_n, get_varint_padded, ld_upto8, ld32, sift_tid,
     tid_blk, tid_gid, tid_off,
 };
+use crate::guard::{opt_slice, opt_slice_mut};
 
 unsafe fn ef_hdr(
     p: *const u8,
@@ -122,10 +123,9 @@ unsafe fn ef_rank(b: &EfBlk, h: u64) -> (u32, u64) {
     (k, pos)
 }
 
-unsafe fn ls_slice(c: *mut SiftCur, target: u32) -> Result<(), *const c_char> {
-    // SAFETY: `c` is a valid LIST cursor.
+unsafe fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), *const c_char> {
+    // SAFETY: The LIST block and cursor buffers are valid.
     unsafe {
-        let ls = &mut (*c).u.ls;
         let b = ls.cb;
         let mut k = ls.ck;
         let mut pos = ls.cpos;
@@ -151,55 +151,59 @@ unsafe fn ls_slice(c: *mut SiftCur, target: u32) -> Result<(), *const c_char> {
     Ok(())
 }
 
-unsafe fn ls_at(c: *mut SiftCur, i: &mut u32, target: u32) -> Result<u64, *const c_char> {
-    // SAFETY: `c` is a valid LIST cursor.
+unsafe fn ls_at(
+    ls: &mut super::SiftCurLs,
+    no_tf: bool,
+    i: &mut u32,
+    target: u32,
+) -> Result<u64, *const c_char> {
+    // SAFETY: The LIST block and cursor buffers are valid.
     unsafe {
-        if !(*c).u.ls.t.is_null() {
-            return Ok(*(*c).u.ls.t.add(*i as usize));
+        if !ls.t.is_null() {
+            return Ok(*ls.t.add(*i as usize));
         }
-        while *i >= (*c).u.ls.bi + (*c).u.ls.bn {
-            let mut start = (*c).u.ls.bi + (*c).u.ls.bn;
-            if (*c).u.ls.ck < (*c).u.ls.cb.cnt {
-                start = (*c).u.ls.cstart + (*c).u.ls.ck;
-            } else if start >= (*c).u.ls.n {
+        while *i >= ls.bi + ls.bn {
+            let mut start = ls.bi + ls.bn;
+            if ls.ck < ls.cb.cnt {
+                start = ls.cstart + ls.ck;
+            } else if start >= ls.n {
                 return Ok(u64::MAX);
             } else {
-                let mut cb = (*c).u.ls.cb;
+                let mut cb = ls.cb;
                 ef_hdr(
-                    (*c).u.ls.p,
-                    (*c).u.ls.end,
-                    (*c).u.ls.lim,
-                    (*c).u.ls.prev,
-                    blk_cnt((*c).u.ls.n, start),
-                    (*c).tf.is_null(),
+                    ls.p,
+                    ls.end,
+                    ls.lim,
+                    ls.prev,
+                    blk_cnt(ls.n, start),
+                    no_tf,
                     &mut cb,
                 )?;
-                (*c).u.ls.cb = cb;
-                (*c).u.ls.p = cb.end;
-                (*c).u.ls.prev = cb.x0 + cb.u - 1;
-                (*c).u.ls.cstart = start;
-                (*c).u.ls.ck = 0;
-                (*c).u.ls.cpos = 0;
-                (*c).u.ls.cw = SIFT_LIST_SLICE;
+                ls.cb = cb;
+                ls.p = cb.end;
+                ls.prev = cb.x0 + cb.u - 1;
+                ls.cstart = start;
+                ls.ck = 0;
+                ls.cpos = 0;
+                ls.cw = SIFT_LIST_SLICE;
             }
-            let last_gid =
-                (((*c).u.ls.cb.x0 + (*c).u.ls.cb.u - 1) >> (*c).u.ls.ob) >> SIFT_GROUP_SHIFT;
+            let last_gid = ((ls.cb.x0 + ls.cb.u - 1) >> ls.ob) >> SIFT_GROUP_SHIFT;
             if *i <= start && last_gid < u64::from(target) {
-                (*c).u.ls.ck = (*c).u.ls.cb.cnt;
-                (*c).u.ls.bi = (*c).u.ls.cstart + (*c).u.ls.cb.cnt;
-                (*c).u.ls.bn = 0;
-                *i = (*c).u.ls.bi;
-                if *i >= (*c).u.ls.n {
+                ls.ck = ls.cb.cnt;
+                ls.bi = ls.cstart + ls.cb.cnt;
+                ls.bn = 0;
+                *i = ls.bi;
+                if *i >= ls.n {
                     return Ok(u64::MAX);
                 }
                 continue;
             }
-            ls_slice(c, target)?;
-            if *i < (*c).u.ls.bi {
-                *i = (*c).u.ls.bi;
+            ls_slice(ls, target)?;
+            if *i < ls.bi {
+                *i = ls.bi;
             }
         }
-        Ok((*c).u.ls.blk[(*i - (*c).u.ls.bi) as usize])
+        Ok(ls.blk[(*i - ls.bi) as usize])
     }
 }
 
@@ -221,13 +225,15 @@ pub unsafe extern "C" fn sift_rs_ls_seek(
         if (*c).state == 1 && (*c).g.gid >= target {
             return &(*c).g;
         }
-        let mut i = (*c).u.ls.i;
-        let n = (*c).u.ls.n;
-        if !(*c).u.ls.t.is_null() {
-            i = gallop_tid((*c).u.ls.t, n, i, target);
+        let no_tf = (*c).tf.is_null();
+        let ls = &mut (*c).u.ls;
+        let mut i = ls.i;
+        let n = ls.n;
+        if !ls.t.is_null() {
+            i = gallop_tid(ls.t, n, i, target);
         }
         while i < n {
-            let tid = match ls_at(c, &mut i, target) {
+            let tid = match ls_at(ls, no_tf, &mut i, target) {
                 Ok(v) => v,
                 Err(msg) => {
                     set_err(err_out, msg);
@@ -243,7 +249,7 @@ pub unsafe extern "C" fn sift_rs_ls_seek(
             return cur_ended(c);
         }
         let base = i;
-        let first_tid = match ls_at(c, &mut i, target) {
+        let first_tid = match ls_at(ls, no_tf, &mut i, target) {
             Ok(v) => v,
             Err(msg) => {
                 set_err(err_out, msg);
@@ -251,17 +257,13 @@ pub unsafe extern "C" fn sift_rs_ls_seek(
             }
         };
         let gid = tid_gid(first_tid);
-        let mut b = GroupBuilder::new((*c).u.ls.w, (*c).buf);
+        let mut b = GroupBuilder::new(ls.w, (*c).buf);
         loop {
-            let is_raw = !(*c).u.ls.t.is_null();
+            let is_raw = !ls.t.is_null();
             let (t_ptr, o, end) = if is_raw {
-                ((*c).u.ls.t, 0u32, n)
+                (ls.t, 0u32, n)
             } else {
-                (
-                    (*c).u.ls.blk.as_ptr(),
-                    (*c).u.ls.bi,
-                    (*c).u.ls.bi + (*c).u.ls.bn,
-                )
+                (ls.blk.as_ptr(), ls.bi, ls.bi + ls.bn)
             };
             while i < end {
                 let x = *t_ptr.add((i - o) as usize);
@@ -279,7 +281,7 @@ pub unsafe extern "C" fn sift_rs_ls_seek(
             if i < end || i == n {
                 break;
             }
-            let next_tid = match ls_at(c, &mut i, target) {
+            let next_tid = match ls_at(ls, no_tf, &mut i, target) {
                 Ok(v) => v,
                 Err(msg) => {
                     set_err(err_out, msg);
@@ -291,7 +293,7 @@ pub unsafe extern "C" fn sift_rs_ls_seek(
             }
         }
         b.flush();
-        (*c).u.ls.i = i;
+        ls.i = i;
         cur_found(c, gid, b.w, b.pages, (*c).buf, base, i - base)
     }
 }
@@ -664,40 +666,39 @@ pub unsafe extern "C" fn sift_rs_cur_tids_init(
 pub unsafe extern "C" fn sift_rs_sort_and_kids(kid: *mut *mut SiftCur, est: *mut u64, k: c_int) {
     let ku = k.max(0) as usize;
     // SAFETY: `kid` and `est` have `ku` elements.
-    unsafe {
-        for i in 1..ku {
-            let xk = *kid.add(i);
-            let xe = *est.add(i);
-            let mut lo = 0usize;
-            let mut hi = i;
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if *est.add(mid) > xe {
-                    hi = mid;
-                } else {
-                    lo = mid + 1;
-                }
-            }
-            let shift = i - lo;
-            if shift > 0 {
-                ptr::copy(kid.add(lo), kid.add(lo + 1), shift);
-                ptr::copy(est.add(lo), est.add(lo + 1), shift);
-            }
-            *kid.add(lo) = xk;
-            *est.add(lo) = xe;
+    let (kids, estimates) = unsafe { (opt_slice_mut(kid, ku), opt_slice_mut(est, ku)) };
+    for i in 1..ku {
+        let pos = estimates[..i].partition_point(|&e| e <= estimates[i]);
+        if pos < i {
+            kids[pos..=i].rotate_right(1);
+            estimates[pos..=i].rotate_right(1);
         }
     }
 }
 
 #[inline]
-unsafe fn or_cur_gid(k: *const SiftCur) -> i64 {
-    // SAFETY: `k` is valid.
-    unsafe {
-        match (*k).state {
-            1 => i64::from((*k).g.gid),
-            0 => -1,
-            _ => i64::MAX,
+fn or_cur_gid(k: &SiftCur) -> i64 {
+    match k.state {
+        1 => i64::from(k.g.gid),
+        0 => -1,
+        _ => i64::MAX,
+    }
+}
+
+unsafe fn sift_down(heap: &mut [*mut SiftCur], mut idx: usize) {
+    // SAFETY: each occupied heap slot points to a live cursor.
+    let gid = |p: *mut SiftCur| or_cur_gid(unsafe { &*p });
+    let mut child = idx * 2 + 1;
+    while child < heap.len() {
+        if child + 1 < heap.len() && gid(heap[child + 1]) < gid(heap[child]) {
+            child += 1;
         }
+        if gid(heap[child]) >= gid(heap[idx]) {
+            break;
+        }
+        heap.swap(idx, child);
+        idx = child;
+        child = idx * 2 + 1;
     }
 }
 
@@ -705,25 +706,9 @@ unsafe fn or_cur_gid(k: *const SiftCur) -> i64 {
 ///
 /// # Safety
 /// `hp[..n]` must hold valid `SiftCur` pointers and `i < n`.
-pub unsafe extern "C" fn sift_rs_or_sift_down(hp: *mut *mut SiftCur, n: c_int, mut i: c_int) {
-    let nu = n.max(0) as usize;
-    let mut idx = i.max(0) as usize;
-    // SAFETY: `hp[..nu]` are valid cursor pointers.
-    unsafe {
-        while idx * 2 + 1 < nu {
-            let mut child = idx * 2 + 1;
-            if child + 1 < nu && or_cur_gid(*hp.add(child + 1)) < or_cur_gid(*hp.add(child)) {
-                child += 1;
-            }
-            if or_cur_gid(*hp.add(child)) >= or_cur_gid(*hp.add(idx)) {
-                break;
-            }
-            ptr::swap(hp.add(idx), hp.add(child));
-            idx = child;
-            i = idx as c_int;
-        }
-    }
-    let _ = i;
+pub unsafe extern "C" fn sift_rs_or_sift_down(hp: *mut *mut SiftCur, n: c_int, i: c_int) {
+    // SAFETY: the first n heap entries are initialized cursor pointers.
+    unsafe { sift_down(opt_slice_mut(hp, n.max(0) as usize), i.max(0) as usize) }
 }
 
 /// Builds a min-heap in `hp` of all non-exhausted cursors in `kid[..k]`, returning heap length.
@@ -738,17 +723,15 @@ pub unsafe extern "C" fn sift_rs_or_heap_build(
     let mut n = 0usize;
     // SAFETY: `kid[..k]` and `hp[..k]` are valid.
     unsafe {
-        for i in 0..k.max(0) as usize {
-            let c = *kid.add(i);
+        for &c in opt_slice(kid, k.max(0) as usize) {
             if (*c).state != 2 {
-                *hp.add(n) = c;
+                hp.add(n).write(c);
                 n += 1;
             }
         }
-        let mut idx = n / 2;
-        while idx > 0 {
-            idx -= 1;
-            sift_rs_or_sift_down(hp, n as c_int, idx as c_int);
+        let heap = opt_slice_mut(hp, n);
+        for idx in (0..n / 2).rev() {
+            sift_down(heap, idx);
         }
     }
     n as c_int

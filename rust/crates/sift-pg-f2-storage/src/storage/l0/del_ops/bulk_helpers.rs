@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_del_combine_recs(
     keep_out: *mut *mut CPendDelRec,
     nkeep_out: *mut c_int,
     running_out: *mut *mut bool,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -133,7 +133,7 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     wait: u16,
     budget_spent: bool,
     out_ptr: *mut *mut CPendDelRec,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -141,8 +141,7 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
         // SAFETY: `done` holds `nu` booleans.
         let nun = count_unresolved(unsafe { raw_slice(done, nu) });
         if nun == 0 {
-            // SAFETY: writes empty output count.
-            unsafe { *out_n = 0 };
+            *out_n = 0;
             return Ok(());
         }
         let keep_all =
@@ -173,10 +172,10 @@ pub unsafe fn sift_rs_del_locate_part(
     mk_out: *mut *mut CDvMark,
     dead_out: *mut *const CDvImage,
     rm: *const c_void,
-    ngranules_out: *mut u32,
+    ngranules_out: &mut u32,
     grows_out: *mut *mut u16,
     unaborted_out: *mut bool,
-    nm_out: *mut c_int,
+    nm_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -254,7 +253,7 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
     d: *const CPartDesc,
     append: *const CDvAppend,
     updated: *mut CPartDesc,
-    nupdated: *mut c_int,
+    nupdated: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

@@ -125,13 +125,11 @@ unsafe fn fill_desc(in_: &CGranuleIn, start: u64, len: u32, crc: u32, nulls: boo
 /// # Safety
 /// Called via granule trampoline for `sift_granule_has_wide_str`.
 pub(crate) unsafe fn sift_rs_granule_has_wide_str(
-    in_: *const CGranuleIn,
-    wide_out: *mut bool,
+    ir: &CGranuleIn,
+    wide_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: `in_` is readable.
-        let ir = unsafe { &*in_ };
         let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
         for col in unsafe { sift_pg_base::guard::opt_slice(ir.cols, ir.ncols as usize) } {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -140,8 +138,7 @@ pub(crate) unsafe fn sift_rs_granule_has_wide_str(
             let pay = unsafe { sift_chunk_payload(col, n) };
             bytes += pay + (n as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
         }
-        // SAFETY: `wide_out` is writable.
-        unsafe { *wide_out = bytes >= SIFT_CHUNK_WIDE_STR_MIN };
+        *wide_out = bytes >= SIFT_CHUNK_WIDE_STR_MIN;
         Ok(())
     })
 }

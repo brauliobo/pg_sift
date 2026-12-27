@@ -305,15 +305,14 @@ pub fn pg_expr_mut(
 pub unsafe fn sift_rs_pb_walk_step(
     ctx: *mut c_void,
     node: *mut c_void,
-    stop_out: *mut bool,
+    stop_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `ctx` is a live `PlannerWalkContext` on the stack of `pg_expr_walk`/`pg_query_walk`.
         let w = unsafe { &mut *ctx.cast::<PlannerWalkContext<'_>>() };
         let stop = (w.f)(node)?;
-        // SAFETY: `stop_out` is a valid stack pointer in `pb_walk_cb`.
-        unsafe { *stop_out = stop };
+        *stop_out = stop;
         Ok(())
     })
 }

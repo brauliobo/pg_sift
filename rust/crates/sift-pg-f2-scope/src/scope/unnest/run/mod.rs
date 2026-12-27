@@ -538,7 +538,7 @@ pub(crate) unsafe fn unnest_batch_inner(
             return SiftStatus::Ok;
         }
     }
-    if u.ntests > 0 && !unsafe { drop_failed(u, c_int::from(n)) } {
+    if u.ntests > 0 && !drop_failed(u, usize::from(n)) {
         return SiftStatus::Ok;
     }
     // SAFETY: `u.stats` is valid.

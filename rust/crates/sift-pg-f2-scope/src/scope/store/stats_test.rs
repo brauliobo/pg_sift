@@ -52,9 +52,9 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
     mode: *const c_char,
     built: bool,
     last: *const CScopeBuildStatsIn,
-    d_full: *mut i32,
-    d_parts: *mut i32,
-    d_combined: *mut i32,
+    d_full: &mut i32,
+    d_parts: &mut i32,
+    d_combined: &mut i32,
 ) {
     let mode_s = cstr_opt(mode).unwrap_or("none");
     // SAFETY: `last` is a valid pointer to `SiftScopeBuildStats`.
@@ -82,12 +82,9 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
     };
     let ireason = cstr_opt(l.internal_rebuild_reason);
     let (df, dp, dc) = TELEMETRY.with(|t| t.borrow_mut().note(mode_s, built, &snap, ireason));
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *d_full = df;
-        *d_parts = dp;
-        *d_combined = dc;
-    }
+    *d_full = df;
+    *d_parts = dp;
+    *d_combined = dc;
 }
 
 /// Increments `validated_calls` (`sift_f2_scope_note_validated`).

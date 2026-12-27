@@ -183,8 +183,7 @@ pub unsafe fn elem_eval_cols_inner(ee_ptr: *const c_void) -> Result<u64, SiftErr
     unsafe {
         let ee = &*ee_ptr.cast::<SiftAggElemEval>();
         let mut cols = 0u64;
-        for k in 0..ee.nsteps as usize {
-            let st = &*ee.step.add(k);
+        for st in sift_pg_base::guard::opt_slice(ee.step, ee.nsteps as usize) {
             if st.pg.is_null() {
                 for v in 0..st.nvec as usize {
                     cols |= 1u64 << (st.ecol[v] as u32);
@@ -237,8 +236,7 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
                 return Ok(false);
             }
             let mut cmask: u8 = 0x3F;
-            for k in 0..ee.nsteps as usize {
-                let st = &*ee.step.add(k);
+            for st in sift_pg_base::guard::opt_slice(ee.step, ee.nsteps as usize) {
                 if !st.pg.is_null() {
                     return Ok(false);
                 }

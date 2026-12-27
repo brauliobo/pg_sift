@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_rs_fold_store_free(ptr: *mut c_void) {
 pub unsafe fn sift_rs_fold_store_want_add(
     ptr: *mut c_void,
     tid: u64,
-    added_out: *mut bool,
+    added_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -140,10 +140,7 @@ pub unsafe fn sift_rs_fold_store_want_add(
             return Ok(());
         };
         let added = store.want_add(tid)?;
-        if !added_out.is_null() {
-            // SAFETY: `added_out` is writable.
-            unsafe { *added_out = added };
-        }
+        *added_out = added;
         Ok(())
     })
 }
@@ -158,16 +155,13 @@ pub unsafe fn sift_rs_fold_store_lookup(
     pg_out: *mut u64,
     g_out: *mut u32,
     r_out: *mut u16,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller guarantees `ptr` and output pointers are valid.
         let Some(store) = (unsafe { ptr.cast::<PgFoldStore>().as_mut() }) else {
-            if !found_out.is_null() {
-                // SAFETY: `found_out` is writable when non-null.
-                unsafe { *found_out = false };
-            }
+            *found_out = false;
             return Ok(());
         };
         let res = store.lookup_placed(tid)?;
@@ -196,8 +190,8 @@ pub unsafe fn sift_rs_fold_store_leaf_keys(
     leaf_id: u32,
     want_out: *mut u64,
     cap: c_int,
-    n_out: *mut c_int,
-    next_out: *mut u32,
+    n_out: &mut c_int,
+    next_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -213,11 +207,8 @@ pub unsafe fn sift_rs_fold_store_leaf_keys(
         let (keys, next) = store.leaf_keys(leaf_id)?;
         let n = keys.len().min(dst.len());
         dst[..n].copy_from_slice(&keys[..n]);
-        // SAFETY: `n_out` and `next_out` are writable.
-        unsafe {
-            *n_out = n as c_int;
-            *next_out = next;
-        }
+        *n_out = n as c_int;
+        *next_out = next;
         Ok(())
     })
 }
@@ -240,7 +231,7 @@ pub unsafe fn sift_rs_fold_store_leaf_apply(
     leaf_id: u32,
     placed: *const CPlaced,
     nplaced: c_int,
-    twice_out: *mut bool,
+    twice_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -255,8 +246,7 @@ pub unsafe fn sift_rs_fold_store_leaf_apply(
         };
         let mut rows: Vec<PlacedRow> = raw.iter().map(placed_row).collect();
         let twice = store.leaf_apply_placed(leaf_id, &mut rows)?;
-        // SAFETY: `twice_out` is writable.
-        unsafe { *twice_out = twice };
+        *twice_out = twice;
         Ok(())
     })
 }

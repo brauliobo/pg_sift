@@ -192,8 +192,8 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
     entity_id: i64,
     homes: *mut i64,
     max: u32,
-    nhomes: *mut u32,
-    kind_out: *mut u32,
+    nhomes: &mut u32,
+    kind_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: queries route sections.
@@ -202,17 +202,14 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
     // SAFETY: looks up entity in `ent_route`.
     let st = unsafe { ent_route_lookup_inner(ent_route, entity_id, homes, max, &mut n, err) };
     if st.is_ok() {
-        // SAFETY: output pointers are valid.
-        unsafe {
-            *nhomes = n;
-            *kind_out = if n == 0 {
-                0
-            } else if n == 1 {
-                1
-            } else {
-                2
-            };
-        }
+        *nhomes = n;
+        *kind_out = if n == 0 {
+            0
+        } else if n == 1 {
+            1
+        } else {
+            2
+        };
     }
     st
 }
@@ -284,8 +281,8 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
 /// `m`, `max_part_gen`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
     m: *const c_void,
-    max_part_gen: *mut u64,
-    ok_out: *mut bool,
+    max_part_gen: &mut u64,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: queries route sections.
@@ -294,16 +291,12 @@ pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
     // SAFETY: opens `ent_route` view.
     match unsafe { ent_route_view_open_inner(ent_route, &mut v, err) } {
         Ok(true) => {
-            // SAFETY: output pointers are valid.
-            unsafe {
-                *max_part_gen = v.h.max_part_gen;
-                *ok_out = true;
-            }
+            *max_part_gen = v.h.max_part_gen;
+            *ok_out = true;
             SiftStatus::Ok
         }
         Ok(false) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = false };
+            *ok_out = false;
             SiftStatus::Ok
         }
         Err(st) => st,

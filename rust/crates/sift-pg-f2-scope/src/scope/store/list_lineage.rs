@@ -323,10 +323,8 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
 
 /// Validates and steps one derived granule-link record (`collect_part_records`).
 ///
-/// # Safety
-/// `take_out` and `bytes_out` must be valid writable pointers.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_preagg_step_gran(
+pub(crate) fn sift_rs_f2b_preagg_step_gran(
     g: u32,
     phys_hi: u32,
     desc_ngranules: u32,
@@ -334,8 +332,8 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_step_gran(
     rec_span: u32,
     rec_nbytes: u64,
     rec_part_ngranules: u32,
-    take_out: *mut u32,
-    bytes_out: *mut u64,
+    take_out: &mut u32,
+    bytes_out: &mut u64,
 ) -> bool {
     match step_preagg_gran_record(
         g,
@@ -347,11 +345,8 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_step_gran(
         rec_part_ngranules,
     ) {
         Some((take, bytes)) => {
-            // SAFETY: output pointers are valid.
-            unsafe {
-                *take_out = take;
-                *bytes_out = bytes;
-            }
+            *take_out = take;
+            *bytes_out = bytes;
             true
         }
         None => false,

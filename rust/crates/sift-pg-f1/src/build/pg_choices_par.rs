@@ -222,8 +222,10 @@ unsafe fn say_same_layout(heap: *mut c_void, index: *mut c_void) -> Result<(), S
                         }
                     {
                         let mut cols = String::new();
-                        for i in 0..om.natts as usize {
-                            let a = unsafe { *om.indkey.add(i) };
+                        // SAFETY: `om.indkey` covers the input range.
+                        for &a in
+                            unsafe { sift_pg_base::guard::opt_slice(om.indkey, om.natts as usize) }
+                        {
                             if a <= 0 {
                                 continue;
                             }

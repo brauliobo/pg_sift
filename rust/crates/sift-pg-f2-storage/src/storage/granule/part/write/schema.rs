@@ -421,7 +421,7 @@ pub unsafe extern "C" fn sift_granule_xid_bounds(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_exc_classify_col(c: *const CColIn, nv: c_int, n_entries: *mut u32) -> u16 {
+pub unsafe fn sift_exc_classify_col(c: *const CColIn, nv: c_int, n_entries: &mut u32) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let col = unsafe { &*c };
     let mut cf = 0u16;
@@ -452,8 +452,7 @@ pub unsafe fn sift_exc_classify_col(c: *const CColIn, nv: c_int, n_entries: *mut
             cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *n_entries = n };
+    *n_entries = n;
     if n > 0 { cf | SIFT_EXC_CLS_VALID } else { 0 }
 }
 

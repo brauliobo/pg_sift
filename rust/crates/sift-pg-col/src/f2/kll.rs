@@ -138,7 +138,7 @@ unsafe fn sift_r3_kll_part_read_section(
     part: *const c_void,
     data_out: *mut *mut u8,
     len_out: *mut u64,
-    part_gen_out: *mut u64,
+    part_gen_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `part` is a valid `CSiftPart`; `SEC_KLL = 0x020C`.
@@ -667,7 +667,7 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
     rel: *mut c_void,
     part: *const c_void,
     desc: *const CPartDesc,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -732,8 +732,7 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
             // SAFETY: `sec.data` was allocated by `sift_part_read_section`.
             unsafe { sift_host_free(sec.data.cast()) };
         }
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = ok };
+        *ok_out = ok;
         Ok(())
     })
 }

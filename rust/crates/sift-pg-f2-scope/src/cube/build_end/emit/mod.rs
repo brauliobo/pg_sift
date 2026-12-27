@@ -649,9 +649,8 @@ unsafe fn build_end_emit(
             }
             if status.is_ok() {
                 let mut any = false;
-                for q in 0..(nrings as usize) {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let rq = unsafe { &*kr.ring.add(q) };
+                // SAFETY: `kr.ring` covers the input range.
+                for rq in unsafe { sift_pg_base::guard::opt_slice(kr.ring, nrings as usize) } {
                     any |= rq.n > 0 || rq.invalid;
                 }
                 if any {

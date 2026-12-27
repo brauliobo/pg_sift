@@ -120,7 +120,7 @@ pub unsafe fn sift_dictseen_exact(
     d: *mut CSiftDictSeen,
     emit: *const c_void,
     arg: *mut c_void,
-    count: *mut u64,
+    count: &mut u64,
 ) -> bool {
     let mut exact = false;
     // SAFETY: runs under `pg_rs_call`.

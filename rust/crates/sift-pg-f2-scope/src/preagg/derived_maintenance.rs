@@ -285,7 +285,7 @@ unsafe extern "C" fn ready_tail_catch(arg: *mut c_void) {
 pub unsafe fn sift_host_derived_move_ready_tail(
     index: *mut c_void,
     skip_gen_from: u64,
-    has_relocate_out: *mut bool,
+    has_relocate_out: &mut bool,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -534,7 +534,7 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
     info: *const c_void,
     build: *mut c_void,
     synced_ver_out: *mut u64,
-    consumer_out: *mut c_int,
+    consumer_out: &mut c_int,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -640,7 +640,7 @@ pub unsafe fn sift_host_derived_wants_restart_open(
     index: *mut c_void,
     heap_out: *mut *mut c_void,
     locks_out: *mut *mut c_void,
-    heapoid_out: *mut u32,
+    heapoid_out: &mut u32,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -685,7 +685,7 @@ pub unsafe fn sift_host_derived_wants_restart_close(
 
 /// Closes a maintenance step and records history (`sift_host_derived_step_close`).
 pub unsafe fn sift_host_derived_step_close(
-    open: *const CStepOpen,
+    open: &CStepOpen,
     base_buf: *mut c_void,
     step: c_int,
     start_ts: i64,
@@ -693,7 +693,7 @@ pub unsafe fn sift_host_derived_step_close(
     fresh_tail: bool,
     have_meta_after: bool,
     meta_after_buf: *const CColMetaPageData,
-    blocks_after_out: *mut u32,
+    blocks_after_out: &mut u32,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -709,9 +709,7 @@ pub unsafe fn sift_host_derived_step_close(
         } else {
             sift_fsm_shrink_block(o.index, m_after.shrink_blocked) as u16
         };
-        if !blocks_after_out.is_null() {
-            *blocks_after_out = blocks_after;
-        }
+        *blocks_after_out = blocks_after;
         let wal_now = sift_host_derived_wal_bytes();
         let wal_delta = wal_now.saturating_sub(wal_before) as i64;
         let trig = if !sift_maint_step_active() {

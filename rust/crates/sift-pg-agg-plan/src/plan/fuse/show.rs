@@ -371,8 +371,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
             _ => 0,
         };
         let mut n_i32 = 0i32;
-        // SAFETY: `n_i32` is writable.
-        if !unsafe { sift_rs_json_len_int4_const(ctype, raw, &mut n_i32) } {
+        if !sift_rs_json_len_int4_const(ctype, raw, &mut n_i32) {
             return Ok(());
         }
         let mut sa = SiftPmLeafArgs::default();

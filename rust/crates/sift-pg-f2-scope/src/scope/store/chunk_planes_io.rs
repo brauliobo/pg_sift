@@ -276,12 +276,11 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
     old_off: u64,
     old_len: u32,
     align_page: bool,
-    off_out: *mut u64,
+    off_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let (out_len, has_mark, has_mark_reused, ref_reused) = super::scope_write_meta(out);
     if ref_reused && (old_off & SIFT_SCOPE_EXTENT_BIT) != 0 {
-        // SAFETY: caller provides writable `off_out`.
-        unsafe { *off_out = old_off };
+        *off_out = old_off;
         return Ok(());
     }
     let old_has_cow = if old.is_null() {
@@ -299,8 +298,7 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
             SEC_SCOPE_COW_CHUNK,
         )?
     {
-        // SAFETY: `off_out` is writable.
-        unsafe { *off_out = out_len };
+        *off_out = out_len;
         return Ok(());
     }
     // SAFETY: updates optional testing counters.
@@ -342,8 +340,7 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
             sift_f2b_hook_write_mark(out.cast(), off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)
         }?;
     }
-    // SAFETY: caller provides writable `off_out`.
-    unsafe { *off_out = off };
+    *off_out = off;
     Ok(())
 }
 

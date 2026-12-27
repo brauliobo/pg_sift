@@ -581,8 +581,10 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                     let gm = unsafe { &*nx.p[0].cast::<CSiftColDeltaGranMap>() };
                     if gm.granule_id >= g_base && gm.granule_id < g_base + ngrans {
                         let dst = unsafe { cur.add((gm.granule_id - g_base) as usize) };
-                        for k in 0..gm.npatches as usize {
-                            let pt = unsafe { &*gm.patches.add(k) };
+                        // SAFETY: `gm.patches` covers the input range.
+                        for pt in unsafe {
+                            sift_pg_base::guard::opt_slice(gm.patches, gm.npatches as usize)
+                        } {
                             if i32::from(pt.attnum) - 1 == leaf {
                                 unsafe {
                                     sift_rs_unit_zone_apply_patch(dst, pt.flags, pt.val_bits as i64)

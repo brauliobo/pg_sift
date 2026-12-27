@@ -208,22 +208,16 @@ pub(crate) unsafe fn sift_rs_f1_vac_batch_add_runs(
 /// `batch`, `sb_lo_out`, and `sb_hi_out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_vac_batch_prepare_drain(
     batch: *mut c_void,
-    sb_lo_out: *mut u32,
-    sb_hi_out: *mut u32,
+    sb_lo_out: &mut u32,
+    sb_hi_out: &mut u32,
 ) -> bool {
     if batch.is_null() {
         return false;
     }
     // SAFETY: `batch` is a valid `F1VacBatch`.
     let (any, lo, hi) = unsafe { &mut *batch.cast::<F1VacBatch>() }.prepare_drain();
-    if !sb_lo_out.is_null() {
-        // SAFETY: caller provides writable `sb_lo_out`.
-        unsafe { *sb_lo_out = lo };
-    }
-    if !sb_hi_out.is_null() {
-        // SAFETY: caller provides writable `sb_hi_out`.
-        unsafe { *sb_hi_out = hi };
-    }
+    *sb_lo_out = lo;
+    *sb_hi_out = hi;
     any
 }
 
@@ -431,24 +425,21 @@ pub(crate) unsafe fn sift_rs_f1_vac_note_and_live(
 ///
 /// # Safety
 /// `batch` and `out` must be valid.
-pub(crate) unsafe fn sift_rs_f1_vac_summary(batch: *const c_void, out: *mut CF1VacSummary) {
-    if batch.is_null() || out.is_null() {
+pub(crate) unsafe fn sift_rs_f1_vac_summary(batch: *const c_void, out: &mut CF1VacSummary) {
+    if batch.is_null() {
         return;
     }
     // SAFETY: `batch` is readable and `out` is writable.
     let b = unsafe { &*batch.cast::<F1VacBatch>() };
-    // SAFETY: caller provides writable `out`.
-    unsafe {
-        *out = CF1VacSummary {
-            newest_kept: b.newest_kept,
-            batches: b.batches,
-            removed: b.removed,
-            cleared: b.cleared,
-            live: b.live,
-            dead: b.dead,
-            group_dead: b.group_dead,
-        };
-    }
+    *out = CF1VacSummary {
+        newest_kept: b.newest_kept,
+        batches: b.batches,
+        removed: b.removed,
+        cleared: b.cleared,
+        live: b.live,
+        dead: b.dead,
+        group_dead: b.group_dead,
+    };
 }
 
 /// Maintenance runtime state helpers (replacing `vac_pg.c` global variables).
@@ -642,14 +633,13 @@ pub(crate) unsafe fn sift_rs_f1_tidset_has(set: *const c_void, addr: u64) -> boo
 ///
 /// # Safety
 /// `set` and `out` must be valid.
-pub(crate) unsafe fn sift_rs_f1_tidset_next(set: *mut c_void, out: *mut i64) -> bool {
-    if set.is_null() || out.is_null() {
+pub(crate) unsafe fn sift_rs_f1_tidset_next(set: *mut c_void, out: &mut i64) -> bool {
+    if set.is_null() {
         return false;
     }
     // SAFETY: `set` is a valid `F1ValidateTidSet`.
     if let Some(v) = unsafe { &mut *set.cast::<F1ValidateTidSet>() }.next_addr() {
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = v as i64 };
+        *out = v as i64;
         true
     } else {
         false

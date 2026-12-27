@@ -130,15 +130,13 @@ pub unsafe fn cc_cd_fits_read_try(
     rel: *mut c_void,
     entry: *const c_void,
     a_p: *const CSiftColDeltaAnchor,
-    rows_out: *mut u64,
-    ok_out: *mut bool,
+    rows_out: &mut u64,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
     let a = unsafe { &*a_p };
-    unsafe {
-        *ok_out = false;
-        *rows_out = 0;
-    }
+    *ok_out = false;
+    *rows_out = 0;
     if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
         let mut d = CSiftColDeltaDiskReader {
             rel,
@@ -162,10 +160,8 @@ pub unsafe fn cc_cd_fits_read_try(
             )
         })?;
         if why.is_null() {
-            unsafe {
-                *rows_out = rows;
-                *ok_out = true;
-            }
+            *rows_out = rows;
+            *ok_out = true;
         }
     } else {
         let mut ent: *mut CSiftColDeltaDirEntry = ptr::null_mut();
@@ -185,10 +181,8 @@ pub unsafe fn cc_cd_fits_read_try(
             if !db.is_null() {
                 unsafe { crate::host::pg_free(db.cast()) };
             }
-            unsafe {
-                *rows_out = rows;
-                *ok_out = true;
-            }
+            *rows_out = rows;
+            *ok_out = true;
         }
     }
     Ok(())
@@ -210,19 +204,17 @@ pub unsafe fn gc_g_key(
     g: u32,
     uc: *mut bool,
     rh: *mut u32,
-    k: *mut GKey,
+    k: &mut GKey,
 ) {
     let (locator, part_gen, header_blk) = unsafe { pin_key_base(rel, pin, uc, rh) };
     let s = unsafe { &*store.cast::<CSiftF2Store>() };
-    unsafe {
-        *k = GKey {
-            locator,
-            part_gen,
-            header_blk,
-            granule_id: g,
-            schema_hash: s.schema_hash,
-        };
-    }
+    *k = GKey {
+        locator,
+        part_gen,
+        header_blk,
+        granule_id: g,
+        schema_hash: s.schema_hash,
+    };
 }
 
 #[allow(unused_imports)]
@@ -311,7 +303,7 @@ unsafe extern "C" fn f2_gc_idle_cb(ent: *mut c_void, idle: bool) {
     unsafe { crate::f2::gcache::sift_rs_gc_granule_idle(&e.key, idle) };
 }
 
-pub unsafe fn gc_g_victim(k: *mut GKey) -> bool {
+pub unsafe fn gc_g_victim(k: &mut GKey) -> bool {
     let e = unsafe { lru_first_entry() };
     if !e.is_null() {
         unsafe { *k = (*e).key };

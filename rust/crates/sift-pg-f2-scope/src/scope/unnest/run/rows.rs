@@ -7,10 +7,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::f2::scope::unnest::core::{
-    sift_rs_unnest_count_active, sift_rs_unnest_drop_failed_mask, sift_rs_unnest_mask_and_any,
-    sift_rs_unnest_merge_heap_mask, sift_rs_unnest_split_heap_mask,
-};
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::col_index;
 use crate::host::sift_agg_unnest_cardinality;
@@ -30,6 +26,9 @@ use crate::shared::CSiftPredStr;
 use crate::shared::CSiftPredValue;
 use crate::shared::CSiftVec;
 use crate::shared::SiftColPred;
+use sift_f2_agg::unnest::exec::{
+    count_active_bits, drop_failed_mask, mask_and_any, merge_heap_mask, split_heap_mask,
+};
 
 use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_IN};
 
@@ -353,14 +352,7 @@ pub(crate) unsafe fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bo
             keep.as_mut_ptr(),
         );
     }
-    // SAFETY: direct Rust `sift_rs_unnest_mask_and_any`.
-    unsafe {
-        sift_rs_unnest_mask_and_any(
-            u.bs.mask.as_mut_ptr(),
-            keep.as_ptr(),
-            (c_int::from(b.n) + 63) / 64,
-        )
-    }
+    mask_and_any(&mut u.bs.mask, &keep, usize::from(b.n).div_ceil(64))
 }
 
 unsafe fn ensure_parent_match(
@@ -483,8 +475,7 @@ pub(crate) unsafe fn star_filter(
             if !unsafe { fact_keys(u, d, b, false, &mut pr) } {
                 continue;
             }
-            // SAFETY: counts active bits in `u.bs.mask`.
-            let nact = unsafe { sift_rs_unnest_count_active(u.bs.mask.as_ptr(), c_int::from(b.n)) };
+            let nact = count_active_bits(&u.bs.mask, usize::from(b.n));
             if nact == 0 {
                 *keep_out = false;
                 return SiftStatus::Ok;
@@ -513,8 +504,7 @@ pub(crate) unsafe fn star_filter(
             }
         }
     }
-    // SAFETY: counts remaining active bits.
-    *keep_out = unsafe { sift_rs_unnest_count_active(u.bs.mask.as_ptr(), c_int::from(b.n)) } != 0;
+    *keep_out = count_active_bits(&u.bs.mask, usize::from(b.n)) != 0;
     SiftStatus::Ok
 }
 
@@ -573,15 +563,7 @@ pub(crate) unsafe fn restrict_quals(
 ) -> SiftStatus {
     let mut heap = [0u64; VEC_WORDS];
     let mut cardinality = [0i64; VEC_LEN + UN_VEC_PAD / size_of::<i64>()];
-    // SAFETY: splits heap mask via Rust helper.
-    let active = unsafe {
-        sift_rs_unnest_split_heap_mask(
-            u.bs.mask.as_mut_ptr(),
-            u.heap.as_ptr(),
-            heap.as_mut_ptr(),
-            c_int::from(b.n),
-        )
-    };
+    let active = split_heap_mask(&mut u.bs.mask, &u.heap, &mut heap, usize::from(b.n));
     u.bs.n_active = active;
     u.bs.all_active = active == u.bs.n_raw;
     u.bs.has_sel = false;
@@ -606,10 +588,7 @@ pub(crate) unsafe fn restrict_quals(
         // SAFETY: evaluates PG batch quals under `SIFT_HOST_TRY`.
         crate::try_status!(unsafe { u_pg_bq_filter(u.bq, &mut u.bs, err) });
     }
-    // SAFETY: merges heap mask via Rust helper.
-    let final_act = unsafe {
-        sift_rs_unnest_merge_heap_mask(u.bs.mask.as_mut_ptr(), heap.as_ptr(), c_int::from(b.n))
-    };
+    let final_act = merge_heap_mask(&mut u.bs.mask, &heap, usize::from(b.n));
     u.bs.n_active = final_act;
     u.bs.all_active = final_act == u.bs.n_raw;
     u.bs.has_sel = false;
@@ -617,20 +596,15 @@ pub(crate) unsafe fn restrict_quals(
     SiftStatus::Ok
 }
 
-/// # Safety
-/// `u` must be valid.
-pub(crate) unsafe fn drop_failed(u: &mut CUnRun, n: c_int) -> bool {
-    // SAFETY: direct Rust `sift_rs_unnest_drop_failed_mask`.
-    let active = unsafe {
-        sift_rs_unnest_drop_failed_mask(
-            u.held.as_mut_ptr(),
-            u.failed.as_ptr(),
-            u.raised.as_ptr(),
-            u.bs.mask.as_mut_ptr(),
-            u.heap.as_mut_ptr(),
-            n,
-        )
-    };
+pub(crate) fn drop_failed(u: &mut CUnRun, n: usize) -> bool {
+    let active = drop_failed_mask(
+        &mut u.held,
+        &u.failed,
+        &u.raised,
+        &mut u.bs.mask,
+        &mut u.heap,
+        n,
+    );
     u.bs.n_active = active;
     u.bs.all_active = active == u.bs.n_raw;
     u.bs.has_sel = false;

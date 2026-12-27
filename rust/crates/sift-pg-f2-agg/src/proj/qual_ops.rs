@@ -169,11 +169,9 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 cr.u64s[0] as i64
             };
             let (mut lv, mut hv, mut ls, mut hs) = (0i64, 0i64, false, false);
-            if !unsafe {
-                sift_r3_rs_range_bound_limits(
-                    v, upper, sr.i32s[1], &mut lv, &mut hv, &mut ls, &mut hs,
-                )
-            } {
+            if !sift_r3_rs_range_bound_limits(
+                v, upper, sr.i32s[1], &mut lv, &mut hv, &mut ls, &mut hs,
+            ) {
                 return false;
             }
             let values = unsafe { f2_palloc_in(ptr::null_mut(), 96, true, err) }.cast::<u8>();

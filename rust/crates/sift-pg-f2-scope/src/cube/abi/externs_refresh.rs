@@ -378,9 +378,9 @@ pub unsafe fn sift_f2a_bld_mem_used(vb: *mut RustScopeBuild) -> usize {
 #[inline]
 pub unsafe fn sift_f2a_bld_env_info(
     vb: *const RustScopeBuild,
-    used_out: *mut usize,
-    budget_out: *mut usize,
-    soft_out: *mut usize,
+    used_out: &mut usize,
+    budget_out: &mut usize,
+    soft_out: &mut usize,
 ) -> bool {
     unsafe {
         let env = (*vb).spec.envelope;
@@ -555,10 +555,10 @@ pub unsafe fn sift_f2a_bld_testing_log_fanout(vb: *const c_void, l0_nentries: u3
 #[inline]
 pub unsafe fn sift_f2a_bld_source_active(
     vb: *const RustScopeBuild,
-    active_gen: *mut u64,
-    active_part_id: *mut u64,
-    has_source: *mut bool,
-    has_write_owners: *mut bool,
+    active_gen: &mut u64,
+    active_part_id: &mut u64,
+    has_source: &mut bool,
+    has_write_owners: &mut bool,
 ) {
     unsafe {
         let src = (*vb).spec.source;

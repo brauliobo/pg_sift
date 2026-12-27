@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_rs_f2b_range_resume_match(
     loc: CRelFileLocator,
     ord: i32,
     meta_gen: u64,
-    start_member_out: *mut i64,
+    start_member_out: &mut i64,
     stamps_16_out: *mut u8,
 ) -> bool {
     let found = RANGE_RESUME.with(|r| r.borrow().match_start(to_loc(loc), ord, meta_gen));
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_rs_f2b_am_root_cache_get(
     hdr_len: usize,
     root_out: *mut u8,
     root_len: usize,
-    found_out: *mut bool,
+    found_out: &mut bool,
 ) -> bool {
     SCOPE_ROOT_CACHE.with(|c| {
         let cache = c.borrow();
@@ -283,13 +283,13 @@ pub(crate) unsafe fn sift_rs_f2b_layout_apply_base_bins(
     has_base_bins: bool,
     meta_bin_meas: SiftMeasMaskC,
     meta_bin_cuts: *const [f64; 2],
-    cfg_bin_meas: *mut SiftMeasMaskC,
+    cfg_bin_meas: &mut SiftMeasMaskC,
     cfg_bin_cuts: *mut [f64; 2],
 ) {
     let nb = base_nmeas as usize;
     // SAFETY: slices cover `nb` entries; `cfg_bin_meas` writable.
     unsafe {
-        let mut bm = (*cfg_bin_meas).to_wire();
+        let mut bm = cfg_bin_meas.to_wire();
         let mc = opt_slice(meta_bin_cuts, nb);
         let cc = opt_slice_mut(cfg_bin_cuts, nb);
         apply_layout_base_bins(nb, has_base_bins, meta_bin_meas.to_wire(), mc, &mut bm, cc);
@@ -325,9 +325,9 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
     ctx: *mut c_void,
     lookup_cb: BridgeCovLookupFn,
     covered_out: *mut *mut u64,
-    ncovered_out: *mut u32,
-    unnamed_rows_out: *mut u64,
-    ok_out: *mut bool,
+    ncovered_out: &mut u32,
+    unnamed_rows_out: &mut u64,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: slices bounded by caller counts.
     let (ret, live_sl, named_sl) = unsafe {

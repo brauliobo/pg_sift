@@ -456,19 +456,17 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
     gone: *const SiftDsetGoneC,
     l2: *const SiftKeySubStateC,
     p: *mut SiftCubeKeyPlanC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if ctx_v.is_null() {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     // SAFETY: `ctx_v`, `l2`, `p` are valid.
     let (ctx, l2r, pr) = unsafe { (&mut *ctx_v, &*l2, &mut *p) };
     if ctx.parts.is_empty() {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     let np = ctx.parts.len();
@@ -504,8 +502,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
                     // SAFETY: frees encoded bytes.
                     unsafe { pfree(pc.bytes.cast::<c_void>()) };
                 }
-                // SAFETY: `ok_out` is valid.
-                unsafe { *ok_out = false };
+                *ok_out = false;
                 return SiftStatus::Ok;
             }
             if e.st.all.row_count == 0 {
@@ -613,8 +610,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
         pr.patched_pcontrib = patched;
         pr.npatched_pcontrib = patched_vec.len() as u32;
     }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     SiftStatus::Ok
 }
 

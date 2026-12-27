@@ -190,13 +190,13 @@ pub(crate) unsafe fn sift_f2s3_chk_chunk_decode_try(
 pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     ck: *const CChunk,
     f: *mut CFsstChunk,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;
     let st =
         unsafe { crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(ck, f, &mut ok, err) };
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     if st == SiftStatus::Ok && ok {
         let nn = unsafe { (*ck).nnonnull as u32 };
         return unsafe {
@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(
     buf: *const c_char,
     len: u64,
     st_out: *mut CDynStats,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::codec::shred_dyn::{
@@ -354,10 +354,10 @@ pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(
 
 pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
     rel: *mut c_void,
-    ro_out: *mut bool,
-    leaks_out: *mut bool,
-    complete_out: *mut bool,
-    hw_out: *mut u32,
+    ro_out: &mut bool,
+    leaks_out: &mut bool,
+    complete_out: &mut bool,
+    hw_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::manifest::fsm_rt_release::meta_pool_drain_inner;

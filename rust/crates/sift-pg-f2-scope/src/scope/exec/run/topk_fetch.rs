@@ -180,8 +180,11 @@ pub unsafe fn topk_run(
             *nulls.add(k) = rn;
         }
         let mut lf = 0usize;
-        for j in 0..nk {
-            let kc = unsafe { &*scan_spec.key.add(j) };
+        // SAFETY: `scan_spec.key` covers the input range.
+        for (j, kc) in unsafe { sift_pg_base::guard::opt_slice(scan_spec.key, nk) }
+            .iter()
+            .enumerate()
+        {
             unsafe {
                 *rn.add(j) = kc.attno != SCOPE_COL_KEY;
                 *rv.add(j) = if kc.attno == SCOPE_COL_KEY {
@@ -378,8 +381,11 @@ pub unsafe fn topk_run(
         }
         let mut outs: Vec<(usize, *mut c_void, i16, bool)> = Vec::new();
         if ret_st == SiftStatus::Ok {
-            for j in 0..nk {
-                let kc = unsafe { &*scan_spec.key.add(j) };
+            // SAFETY: `scan_spec.key` covers the input range.
+            for (j, kc) in unsafe { sift_pg_base::guard::opt_slice(scan_spec.key, nk) }
+                .iter()
+                .enumerate()
+            {
                 let Some((kind, eidx)) = scope_col_decode(kc.attno) else {
                     continue;
                 };

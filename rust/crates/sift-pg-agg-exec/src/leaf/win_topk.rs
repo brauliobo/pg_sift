@@ -331,7 +331,7 @@ pub unsafe fn sift_r3_ps_varstr_cmp(
     vb: *const u8,
     blen: i32,
     collid: u32,
-    cmp_out: *mut i32,
+    cmp_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -356,7 +356,7 @@ pub unsafe fn sift_r3_ps_datum_cmp(
     collid: u32,
     va: u64,
     vb: u64,
-    cmp_out: *mut i32,
+    cmp_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

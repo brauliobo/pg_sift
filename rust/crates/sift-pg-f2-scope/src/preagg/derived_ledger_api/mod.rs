@@ -158,7 +158,7 @@ pub fn record_range_slice(
 pub(crate) unsafe fn sift_derived_record_cmp(
     ledger: *const SiftDerivedLedger,
     a: *const SiftDerivedRecord,
-    b: *const SiftDerivedRecord,
+    b: &SiftDerivedRecord,
 ) -> c_int {
     // SAFETY: caller guarantees valid pointers.
     let (lm, ra, rb) = unsafe { ((*ledger).header.link_mode, &*a, &*b) };
@@ -482,7 +482,7 @@ pub(crate) unsafe fn derived_same_records(
 /// # Safety
 /// `next` and `prev` must be valid.
 pub(crate) unsafe fn derived_cert_changed(
-    next: *const SiftDerivedLedger,
+    next: &SiftDerivedLedger,
     prev: *const SiftDerivedLedger,
 ) -> bool {
     // SAFETY: `next` and `prev` are valid.
@@ -493,14 +493,7 @@ pub(crate) unsafe fn derived_cert_changed(
 
 /// Evaluates `sift_derived_cursor_before` in safe Rust.
 ///
-/// # Safety
-/// `cursor` must be valid.
-pub(crate) unsafe fn derived_cursor_before(
-    cursor: *const SiftDerivedResumeCursor,
-    src_gen: u64,
-) -> bool {
-    // SAFETY: `cursor` is valid.
-    let c = unsafe { &*cursor };
+pub(crate) fn derived_cursor_before(c: &SiftDerivedResumeCursor, src_gen: u64) -> bool {
     cursor_is_before(
         &WireResume {
             src_gen: c.src_gen,
@@ -649,8 +642,8 @@ pub(crate) unsafe fn derived_finish_source(
     before_scanned: u64,
     merged: bool,
     next_cursor: *mut SiftDerivedResumeCursor,
-    yielded: *mut bool,
-    more: *mut bool,
+    yielded: &mut bool,
+    more: &mut bool,
 ) {
     // SAFETY: zero live `Drop` locals; computes post-source accounting in Rust.
     unsafe {

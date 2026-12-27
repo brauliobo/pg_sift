@@ -63,8 +63,10 @@ unsafe fn fill_stage_cols(
         let sr = &*s;
         let ncols = sr.ncols.max(0) as usize;
         if !sr.cur_batch.is_null() && (*sr.cur_batch).load_leaves.is_some() {
-            for i in 0..ncols {
-                let c = &*sr.cols.add(i);
+            for (i, c) in sift_pg_base::guard::opt_slice(sr.cols, ncols)
+                .iter()
+                .enumerate()
+            {
                 if !c.lane
                     && c.stage == stage
                     && !col_is_elided(c.non_filter_use, c.fclause_reads, sr.batch_filter_all_true)
@@ -74,8 +76,10 @@ unsafe fn fill_stage_cols(
                 }
             }
         }
-        for i in 0..ncols {
-            let c = &*sr.cols.add(i);
+        for (i, c) in sift_pg_base::guard::opt_slice(sr.cols, ncols)
+            .iter()
+            .enumerate()
+        {
             if !c.lane
                 && c.stage == stage
                 && !col_is_elided(c.non_filter_use, c.fclause_reads, sr.batch_filter_all_true)

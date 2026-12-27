@@ -95,8 +95,8 @@ pub unsafe fn sift_rs_fsm_pop_list_head(
     page: *mut u8,
     cls: u16,
     out_ext: *mut SiftFsmExtent,
-    out_emptied: *mut bool,
-    out_next_blk: *mut u32,
+    out_emptied: &mut bool,
+    out_next_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `page` is writable `BLCKSZ` and outputs are writable.
     let buf = unsafe { page_mut(page, "sift_rs_fsm_pop_list_head") }?;
@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_fsm_compact_queue(
     page: *mut u8,
     eligible: *mut bool,
     eligible_len: usize,
-    out_more: *mut bool,
+    out_more: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `page` is writable `BLCKSZ` and `eligible` holds `eligible_len` writable bools.
     let (buf, elig) = unsafe {
@@ -158,8 +158,7 @@ pub unsafe fn sift_rs_fsm_compact_queue(
         )
     };
     let more = compact_queue_page_buf(buf, elig)?;
-    // SAFETY: `out_more` is writable.
-    unsafe { *out_more = more };
+    *out_more = more;
     Ok(())
 }
 
@@ -234,15 +233,12 @@ pub unsafe fn sift_rs_fsm_index_slabs(
     has_free_bits: *mut u64,
     has_partial_bits: *mut u64,
     words: u32,
-    out_lowest_free: *mut i32,
-    out_lowest_partial: *mut i32,
+    out_lowest_free: &mut i32,
+    out_lowest_partial: &mut i32,
 ) {
     if n == 0 {
-        // SAFETY: outputs valid per caller contract.
-        unsafe {
-            *out_lowest_free = -1;
-            *out_lowest_partial = -1;
-        }
+        *out_lowest_free = -1;
+        *out_lowest_partial = -1;
         return;
     }
     // SAFETY: caller provides valid arrays of length `n` and bitmap words of length `words`.

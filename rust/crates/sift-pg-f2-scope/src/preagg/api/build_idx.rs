@@ -115,7 +115,7 @@ pub unsafe fn sift_uncommitted_guard_track_part(
 pub unsafe fn sift_preagg_write_payload(
     index: *mut c_void,
     part_in: *mut CPartIn,
-    record: *mut SiftDerivedRecord,
+    record: &mut SiftDerivedRecord,
     build: *mut SiftDerivedBuildPrefix,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -123,18 +123,18 @@ pub unsafe fn sift_preagg_write_payload(
         (*part_in).bulk_tail = true;
         let pgen = sift_manifest_new_gen(index, 1);
         (*part_in).part_gen = pgen;
-        (*record).link.derived_gen = pgen;
+        record.link.derived_gen = pgen;
         (*(&raw mut (*part_in)._pad3).cast::<bool>()) = true;
-        (*record).part = sift_part_write(index, part_in);
+        record.part = sift_part_write(index, part_in);
         #[cfg(feature = "testing")]
         {
-            sift_preagg_refresh_stats.payload_bytes_written += (*record).part.nbytes as i64;
+            sift_preagg_refresh_stats.payload_bytes_written += record.part.nbytes as i64;
         }
         let out = (*build).ledger.output.cast::<CDerivedOutput>();
         let armed = derived_build_guard_armed(build);
         if out.is_null() || ((*out).pending.is_null() && armed) {
             let guard = derived_build_guard_ptr(build);
-            sift_uncommitted_guard_track_part(guard, &(*record).part, SIFT_DERIVED_PART_ID);
+            sift_uncommitted_guard_track_part(guard, &record.part, SIFT_DERIVED_PART_ID);
         }
     }
 }

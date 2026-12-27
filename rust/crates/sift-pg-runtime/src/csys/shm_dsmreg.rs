@@ -573,11 +573,10 @@ pub(crate) unsafe fn sift_rs_dsm_list(
     i: c_int,
     name_out: *mut c_char,
     size_out: *mut u64,
-    out_has_more: *mut bool,
+    out_has_more: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides writable `out_has_more`.
-    unsafe { *out_has_more = false };
+    *out_has_more = false;
     let (d, idx) = match resolve_dsm_slot(dir_get(err), i) {
         Ok(Some(v)) => v,
         Ok(None) => return SiftStatus::Ok,
@@ -619,8 +618,7 @@ pub(crate) unsafe fn sift_rs_dsm_list(
         // SAFETY: `name_out` is valid.
         unsafe { *name_out = 0 };
     }
-    // SAFETY: caller provided writable `out_has_more`.
-    unsafe { *out_has_more = true };
+    *out_has_more = true;
     SiftStatus::Ok
 }
 
@@ -765,12 +763,11 @@ pub(crate) fn sift_rs_dsm_test_leak_user() -> bool {
 /// `was_out`, `ok_out`, and `err` must be valid.
 pub(crate) unsafe fn sift_rs_dsm_test_magic(
     magic: u32,
-    was_out: *mut u32,
-    ok_out: *mut bool,
+    was_out: &mut u32,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides writable `ok_out`.
-    unsafe { *ok_out = false };
+    *ok_out = false;
     let d = match dir_segment_get(err) {
         Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
         Ok(ptr) => ptr,

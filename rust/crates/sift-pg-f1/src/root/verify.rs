@@ -132,7 +132,7 @@ pub(crate) unsafe fn vfy_row_hash_impl(
     row: *const c_void,
     key: u64,
     kept: *const bool,
-    out_rh: *mut RowHashC,
+    out_rh: &mut RowHashC,
 ) {
     // SAFETY: `sc_ptr` is valid.
     let sc = unsafe { &*sc_ptr };
@@ -162,24 +162,12 @@ pub(crate) unsafe fn vfy_row_hash_impl(
             }
         }
     }
-    // SAFETY: `out_rh` is non-null.
-    unsafe { *out_rh = rh };
+    *out_rh = rh;
 }
 
 /// Checks whether scope row `s` matches entity row `e`.
 ///
-/// # Safety
-/// `e`, `s` must be valid pointers.
-pub(crate) unsafe fn vfy_scope_same_impl(
-    e: *const RowHashC,
-    s: *const RowHashC,
-    so: c_int,
-    partial: bool,
-) -> bool {
-    // SAFETY: `e` and `s` are valid non-null pointers.
-    let er = unsafe { &*e };
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &*s };
+pub(crate) fn vfy_scope_same_impl(er: &RowHashC, sr: &RowHashC, so: c_int, partial: bool) -> bool {
     if !partial {
         if er.strovf {
             er.rest == sr.rest

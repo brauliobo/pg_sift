@@ -309,28 +309,24 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                         }
                         p.zone[idx].nvals = n as c_int;
                         p.nzone += 1;
-                    } else if unsafe {
-                        sift_rs_eng_strat_range(
-                            strat,
-                            vals[0],
-                            &mut p.zone[idx].lo,
-                            &mut p.zone[idx].hi,
-                        )
-                    } {
+                    } else if sift_rs_eng_strat_range(
+                        strat,
+                        vals[0],
+                        &mut p.zone[idx].lo,
+                        &mut p.zone[idx].hi,
+                    ) {
                         p.nzone += 1;
                     }
                 }
                 if strat != 0 && att == p.heap_att {
-                    unsafe {
-                        sift_rs_eng_int_bound_narrow(
-                            strat,
-                            vals[0],
-                            &mut p.bound.has_lo,
-                            &mut p.bound.lo,
-                            &mut p.bound.has_hi,
-                            &mut p.bound.hi,
-                        );
-                    }
+                    sift_rs_eng_int_bound_narrow(
+                        strat,
+                        vals[0],
+                        &mut p.bound.has_lo,
+                        &mut p.bound.lo,
+                        &mut p.bound.has_hi,
+                        &mut p.bound.hi,
+                    );
                     p.bounded.push(q);
                 } else if qleaf >= 0
                     && p.collid == 0

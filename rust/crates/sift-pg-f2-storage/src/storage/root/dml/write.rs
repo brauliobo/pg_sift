@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
     ng: u32,
     batch_granules: u32,
     runs_out: *mut GranuleScanRunC,
-    skipped_out: *mut u32,
+    skipped_out: &mut u32,
 ) -> c_int {
     let sl = unsafe { opt_slice(skip, ng as usize) };
     let (runs, skipped) = plan_granule_scan_runs(sl, batch_granules);
@@ -129,9 +129,7 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
     for (i, r) in runs.iter().take(cnt).enumerate() {
         unsafe { *runs_out.add(i) = *r };
     }
-    if !skipped_out.is_null() {
-        unsafe { *skipped_out = skipped };
-    }
+    *skipped_out = skipped;
     cnt as c_int
 }
 

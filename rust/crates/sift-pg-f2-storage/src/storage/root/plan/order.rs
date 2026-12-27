@@ -257,14 +257,7 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
                     let catalog_only = rows < F2_AUTO_MIN_SAMPLE;
                     let mut ent = -1i32;
                     let mut tm = -1i32;
-                    sift_f2rs_auto_order_pick(
-                        sum.as_ptr(),
-                        nc,
-                        rows,
-                        catalog_only,
-                        &mut ent,
-                        &mut tm,
-                    );
+                    sift_f2rs_auto_order_pick(&sum, rows, catalog_only, &mut ent, &mut tm);
                     if catalog_only && (ent < 0 || tm < 0) {
                         deferred = true;
                     } else if ent >= 0 || tm >= 0 {

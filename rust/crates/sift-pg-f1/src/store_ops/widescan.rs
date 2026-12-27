@@ -375,8 +375,7 @@ unsafe fn colw_filter_impl(
             unsafe {
                 let acc = sel_copy_impl(unit, &*sel)?;
                 ptr::write_bytes((*acc).bits, 0, (*acc).nwords as usize);
-                for i in 0..(p.nvals as usize) {
-                    let v = &*p.vals.add(i);
+                for v in sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) {
                     let one = pair_cmp(unit, col, SIFT_COLOP_EQ as c_int, v.v as i64, v.lo, &*sel)?;
                     bits_or((*acc).bits, (*one).bits, (*acc).nwords as usize);
                 }
@@ -425,14 +424,13 @@ pub unsafe fn sift_rs_colw_filter(
     unit: *const SiftColUnitC,
     p: *const SiftColPredC,
     sel: *mut SiftColSelC,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller provides valid pointers.
         let r = unsafe { colw_filter_impl(unit, &*p, sel)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
+        *out = r;
         Ok(())
     })
 }
@@ -559,9 +557,8 @@ unsafe fn colw_prune_impl(
             unsafe { cseg_zone_try(seg, p.col + 1, u, &mut z1, eb) }
         })?;
         let mut any = false;
-        for i in 0..(nvals as usize) {
-            // SAFETY: `p.vals` holds `nvals` entries.
-            let v = unsafe { &*p.vals.add(i) };
+        // SAFETY: `p.vals` covers the input range.
+        for v in unsafe { sift_pg_base::guard::opt_slice(p.vals, nvals as usize) } {
             if wide_zone_keeps(
                 z0.min, z0.max, z0.nvals, z0.nnull, z0.flags, z1.min, z1.max, z1.flags, cmp_op,
                 v.v as i64, v.lo,

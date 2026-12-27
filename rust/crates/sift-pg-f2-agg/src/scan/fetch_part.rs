@@ -538,8 +538,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
             }
             let mut mn = i64::MAX;
             let mut mx = i64::MIN;
-            for g in 0..ng as usize {
-                let zg = unsafe { &*z.add(g) };
+            // SAFETY: `z` covers the input range.
+            for zg in unsafe { sift_pg_base::guard::opt_slice(z, ng as usize) } {
                 if (zg.flags & SIFT_ZONE_NONE) != 0 {
                     break 'body false;
                 }

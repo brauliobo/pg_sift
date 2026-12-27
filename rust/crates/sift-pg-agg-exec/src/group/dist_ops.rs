@@ -435,8 +435,7 @@ pub unsafe fn free_ptr_table(
     }
     // SAFETY: frees non-null elements and releases `table`.
     unsafe {
-        for k in 0..n {
-            let p = *table.add(k);
+        for &p in sift_pg_base::guard::opt_slice(table, n) {
             if !p.is_null() {
                 free_elem(p);
             }
@@ -456,8 +455,7 @@ pub unsafe fn sum_ptr_table_bytes(
     let mut bytes = 0u64;
     // SAFETY: sums non-null element sizes across `table[0..n]`.
     unsafe {
-        for k in 0..n {
-            let p = *table.add(k);
+        for &p in sift_pg_base::guard::opt_slice(table, n) {
             if !p.is_null() {
                 bytes += bytes_of(p);
             }

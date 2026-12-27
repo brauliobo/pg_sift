@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_visible(
     ctx: *mut c_void,
     start_key: u64,
     chain: bool,
-    found_out: *mut bool,
+    found_out: &mut bool,
     all_dead_out: *mut bool,
 ) -> Result<(), SiftError> {
     let (found, dead) = run_fetch_visible::<SiftError>(start_key, chain, |cur, ch| {
@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_visible(
 pub(crate) unsafe fn sift_rs_f1_latest_tid(
     ctx: *mut c_void,
     key: u64,
-    out_key: *mut u64,
+    out_key: &mut u64,
 ) -> Result<(), SiftError> {
     let latest = run_get_latest_tid::<SiftError>(key, |cur| {
         let mut io = CF1ScanIo {
@@ -110,8 +110,7 @@ pub(crate) unsafe fn sift_rs_f1_latest_tid(
         call_io(ctx, OP_LATEST_TID_STEP, &mut io)?;
         Ok(io.b0.then_some(io.b))
     })?;
-    // SAFETY: caller provides writable `out_key`.
-    unsafe { *out_key = latest };
+    *out_key = latest;
     Ok(())
 }
 
@@ -124,8 +123,8 @@ pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
     bottomup_freespace: c_int,
     items: *mut CF1IndexDelItem,
     nitems: c_int,
-    final_out: *mut c_int,
-    horizon_out: *mut u32,
+    final_out: &mut c_int,
+    horizon_out: &mut u32,
 ) -> Result<(), SiftError> {
     // SAFETY: caller provides `nitems` writable `CF1IndexDelItem` entries.
     let slice = unsafe { opt_slice_mut(items, nitems.max(0) as usize) };
@@ -154,11 +153,8 @@ pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
         dst.freespace = src.freespace;
         dst.knowndeletable = src.knowndeletable;
     }
-    // SAFETY: caller provides writable `final_out` and `horizon_out`.
-    unsafe {
-        *final_out = final_n as c_int;
-        *horizon_out = horizon;
-    }
+    *final_out = final_n as c_int;
+    *horizon_out = horizon;
     Ok(())
 }
 
@@ -168,11 +164,11 @@ pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
 pub(crate) unsafe fn sift_rs_f1_build_chain(
     ctx: *mut c_void,
     start_key: u64,
-    kind_out: *mut c_int,
-    root_out: *mut u64,
-    last_out: *mut u64,
-    verdict_out: *mut c_int,
-    broken_out: *mut bool,
+    kind_out: &mut c_int,
+    root_out: &mut u64,
+    last_out: &mut u64,
+    verdict_out: &mut c_int,
+    broken_out: &mut bool,
 ) -> Result<(), SiftError> {
     let (kind, root, last, verdict, broken) = run_build_chain::<SiftError>(
         start_key,
@@ -200,13 +196,10 @@ pub(crate) unsafe fn sift_rs_f1_build_chain(
             Ok((io.i0, io.b0.then_some(io.b)))
         },
     )?;
-    // SAFETY: caller provides writable output pointers.
-    unsafe {
-        *kind_out = kind;
-        *root_out = root;
-        *last_out = last;
-        *verdict_out = verdict;
-        *broken_out = broken;
-    }
+    *kind_out = kind;
+    *root_out = root;
+    *last_out = last;
+    *verdict_out = verdict;
+    *broken_out = broken;
     Ok(())
 }

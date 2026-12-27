@@ -7,9 +7,9 @@ use super::*;
 pub unsafe fn sift_scope_fold_repair(
     repair: *mut SiftScopeCubeAccC,
     src: *mut SiftScopeCubeAccC,
-    all: *mut SiftScopeCubeAccC,
+    all: &mut SiftScopeCubeAccC,
     loss: *const SiftScopeSubLossC,
-    seen: *mut SiftMeasMaskC,
+    seen: &mut SiftMeasMaskC,
 ) {
     // SAFETY: all pointers are valid.
     let (rr, sr, ar, lr, seen_r) =
@@ -108,7 +108,7 @@ pub unsafe fn sift_scope_fold_repair(
 /// # Safety
 /// `all`, `repair`, and `loss` must be valid.
 pub unsafe fn sift_scope_apply_repair(
-    all: *mut SiftScopeCubeAccC,
+    all: &mut SiftScopeCubeAccC,
     repair: *mut SiftScopeCubeAccC,
     loss: *const SiftScopeSubLossC,
     seen: SiftMeasMaskC,
@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
     excl: *mut SiftKeySubStateC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `old` and `nd` are valid.
@@ -496,8 +496,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
     // SAFETY: frees view copy if allocated.
     unsafe { pfree(owned.cast::<c_void>()) };
     crate::try_status!(status);
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     SiftStatus::Ok
 }
 
@@ -510,7 +509,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     r: *const SiftScopeL2RootC,
     ord: u32,
     l2: *mut SiftKeySubStateC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `old`, `r`, `ok_out` are valid.
@@ -599,8 +598,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             crate::try_status!(st);
         }
         l2r.excl = ke;
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
 
@@ -688,7 +686,6 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             sift_f2a_scope_excl_merge_key(old.cast::<c_void>(), ord, l2r.shape, &mut l2r.excl, err)
         });
     }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     SiftStatus::Ok
 }

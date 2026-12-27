@@ -243,8 +243,7 @@ pub unsafe fn vcal_date_trunc_impl(
         let count = usize::from(n).min(VEC_LEN);
         let mut offs = [0i64; VEC_LEN];
         let mut local_in = [0i64; VEC_LEN];
-        for i in 0..count {
-            let av = *a.add(i);
+        for (i, &av) in sift_pg_base::guard::opt_slice(a, count).iter().enumerate() {
             if cal_bit(chk, i) && !cal_is_special_ts(av) {
                 offs[i] = zone_offset_at(zone, av);
                 local_in[i] = av + offs[i];

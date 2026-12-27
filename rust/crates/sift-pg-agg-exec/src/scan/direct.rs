@@ -515,8 +515,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                     let mut es_info = [0u64; 2];
                     let _ = fast(24, p_u64(a.p1), p_u64(es_info.as_mut_ptr()), 0);
                     let snap = u64_p::<c_void>(es_info[0]);
-                    for k in 0..(st.nsources as usize) {
-                        let s = &*st.sources.add(k);
+                    for s in sift_pg_base::guard::opt_slice(st.sources, st.nsources as usize) {
                         let (rel, is_tbl) = if !s.index.is_null() {
                             (s.index, false)
                         } else {

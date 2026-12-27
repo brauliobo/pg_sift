@@ -230,8 +230,10 @@ unsafe fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
     let mut dead = false;
     // SAFETY: `p.leaves` is valid.
     unsafe {
-        for i in 0..(p.nleaves as usize) {
-            let l = &*p.leaves.add(i);
+        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize)
+            .iter()
+            .enumerate()
+        {
             if !l.scoring {
                 continue;
             }
@@ -656,8 +658,7 @@ pub(crate) unsafe fn rank_seed_units_rs(
                         }
                         continue;
                     }
-                    for g in 0..(t.ngb as usize) {
-                        let gb = &*t.gb.add(g);
+                    for gb in sift_pg_base::guard::opt_slice(t.gb, t.ngb as usize) {
                         push_seed(
                             &mut ent,
                             gb_seed_entry(seg, hlb, t, s, gb.bound, gb.gid, &gb.blk_bound),

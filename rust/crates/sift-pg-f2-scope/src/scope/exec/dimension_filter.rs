@@ -97,8 +97,8 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
     join_idx: i32,
     pk: i64,
     attr_idx: i32,
-    val_out: *mut Datum,
-    null_out: *mut bool,
+    val_out: &mut Datum,
+    null_out: &mut bool,
 ) -> bool {
     if ext.is_null() {
         return false;
@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
     rvals: *mut Datum,
     rnulls: *mut bool,
     inexact: *mut bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = ScopeSpecInfo::default();
@@ -301,10 +301,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
             });
             // SAFETY: `inexact` is valid.
             if unsafe { *inexact } {
-                // SAFETY: `ok_out` is writable.
-                unsafe {
-                    *ok_out = false;
-                }
+                *ok_out = false;
                 return SiftStatus::Ok;
             }
         } else if gm.join < 0 {
@@ -329,10 +326,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
                 };
             if !found {
                 if !gm.left_join {
-                    // SAFETY: `ok_out` is writable.
-                    unsafe {
-                        *ok_out = false;
-                    }
+                    *ok_out = false;
                     return SiftStatus::Ok;
                 }
                 val = gm.null_val;
@@ -345,10 +339,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
             *rnulls.add(s as usize) = isnull;
         }
     }
-    // SAFETY: `ok_out` is writable.
-    unsafe {
-        *ok_out = true;
-    }
+    *ok_out = true;
     SiftStatus::Ok
 }
 

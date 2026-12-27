@@ -214,8 +214,10 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let mut slot_base = 0u32;
         let mut rows = 0u64;
 
-        for i in 0..n {
-            let s = &*lin.sources.add(i);
+        for (i, s) in sift_pg_base::guard::opt_slice(lin.sources, n)
+            .iter()
+            .enumerate()
+        {
             let m = sift_derived_record(previous, s.src_gen);
             if m.is_null() || ((*m).link.flags & SIFT_DERIVED_HAS_WHERE_EXC) != 0 {
                 sift_transform_preagg_corrs_free(&mut corrs_buf);

@@ -242,7 +242,7 @@ fn col_meta_base_size(m: &CColMetaPageData) -> usize {
 pub(super) unsafe fn sift_host_derived_meta_info(
     index: *mut c_void,
     meta: *const CColMetaPageData,
-    out: *mut CDerivedMetaInfo,
+    out: &mut CDerivedMetaInfo,
 ) {
     // SAFETY: `meta` and `out` are valid.
     unsafe {

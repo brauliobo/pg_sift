@@ -178,8 +178,7 @@ pub unsafe fn sift_xstamp_make(w_ptr: *mut CSiftXWait) -> SiftXStampC {
     unsafe { sift_xstamp_pack(w.top, w.xid.as_ptr(), kept as c_int) }
 }
 
-pub unsafe fn sift_xstamp_settle(s_ptr: *mut SiftXStampC) -> bool {
-    let s = unsafe { &mut *s_ptr };
+pub unsafe fn sift_xstamp_settle(s: &mut SiftXStampC) -> bool {
     if !xid_is_normal(s.next) {
         return false;
     }
@@ -468,8 +467,7 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
             }
             let zl = ((*ctx).nleaf.max(0) as usize).min(2);
             let mut cnt = 0usize;
-            for i in 0..ns {
-                let seg = *segs.add(i);
+            for &seg in sift_pg_base::guard::opt_slice(segs, ns) {
                 let (schema, _, nsb, _, _) = cseg_meta_query(seg);
                 for u in 0..nsb {
                     let mut ra = SiftF1PgArgs::sub(16).p(0, seg).n(2, u);

@@ -110,21 +110,19 @@ pub unsafe fn vis_dirty_point_try(
     row: u16,
     entry: *const c_void,
     mut mver: u64,
-    retry_out: *mut bool,
-    vis_out: *mut bool,
+    retry_out: &mut bool,
+    vis_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
     let tids = unsafe { gbuf_tids_res(gb.cast())? };
     let tid = unsafe { *tids.add(usize::from(row)) };
-    unsafe {
-        *retry_out = false;
-        *vis_out = false;
-    }
+    *retry_out = false;
+    *vis_out = false;
     if !unsafe { dirty_ins_res(vr, gb.cast(), row, entry.cast(), tid)? } {
         return Ok(());
     }
     if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
-        unsafe { *retry_out = true };
+        *retry_out = true;
         return Ok(());
     }
     let mut guarded = false;
@@ -136,7 +134,7 @@ pub unsafe fn vis_dirty_point_try(
         };
         if guarded {
             if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
-                unsafe { *retry_out = true };
+                *retry_out = true;
                 false
             } else {
                 unsafe { dirty_dead_res(vr, gb.cast(), row, entry.cast(), 0, tid)? }
@@ -145,11 +143,11 @@ pub unsafe fn vis_dirty_point_try(
             unsafe { dirty_dead_res(vr, gb.cast(), row, entry.cast(), 0, tid)? }
         }
     };
-    if !unsafe { *retry_out } && !dead {
+    if !*retry_out && !dead {
         if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
-            unsafe { *retry_out = true };
+            *retry_out = true;
         } else {
-            unsafe { *vis_out = true };
+            *vis_out = true;
         }
     }
     Ok(())
@@ -190,7 +188,7 @@ pub unsafe fn pdel_build_in_try(
     pd_head: u32,
     cx: *mut c_void,
     idx_out: *mut *mut c_void,
-    bytes_out: *mut usize,
+    bytes_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let vr = unsafe { &*vis.cast::<CSiftTblVis>() };
     let old = unsafe { sift_r3_mcxt_switch(cx) };
@@ -258,8 +256,11 @@ unsafe extern "C" fn filt_gran_cb(
             }
         }
         let tids = unsafe { gbuf_tids_res(gb)? };
-        for r in 0..usize::from(g.nrows) {
-            let tid = unsafe { *tids.add(r) };
+        // SAFETY: `tids` covers the input range.
+        for (r, &tid) in unsafe { sift_pg_base::guard::opt_slice(tids, usize::from(g.nrows)) }
+            .iter()
+            .enumerate()
+        {
             let off = (tid & 0xFFFF) as u32;
             if (tid >> 16) != u64::from(f.vb) || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK {
                 continue;
@@ -463,11 +464,11 @@ pub unsafe fn locate_visible_try(
     mver: *mut u64,
     waiting: *mut bool,
     packed: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok =
         unsafe { locate_visible_res(rel, store, tid, vis, hold_gb, loc, mver, waiting, packed)? };
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     Ok(())
 }
 

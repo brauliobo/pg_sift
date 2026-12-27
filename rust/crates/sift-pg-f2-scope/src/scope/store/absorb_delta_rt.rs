@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
     p_ptr: *mut c_void,
     s_ptr: *mut CScopeSlot,
     g: u32,
-    bm: *mut i32,
+    bm: &mut i32,
     nc: *mut u32,
     cells: *mut *const CSiftScopeAbsorbedCell,
 ) {
@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
     p_ptr: *mut CScopeParts,
     r_ptr: *mut SiftScopeRowsFullC,
     m: i32,
-    att: *mut i16,
+    att: &mut i16,
     mp: *mut *mut u64,
     np: *mut *mut u8,
 ) {
@@ -328,8 +328,8 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                     if status != SiftStatus::Ok {
                         break;
                     }
-                    for ci in 0..(gn as usize) {
-                        let cell = unsafe { *gcells.add(ci) };
+                    // SAFETY: `gcells` covers the input range.
+                    for &cell in unsafe { sift_pg_base::guard::opt_slice(gcells, gn as usize) } {
                         let mut okc = false;
                         Phase::CountableCol.visit();
                         if (cell.flags & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT)) == 0 {

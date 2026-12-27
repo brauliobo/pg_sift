@@ -340,9 +340,8 @@ pub unsafe fn gid_compact_sel(
         return unsafe { to_sel(out.as_mut_ptr(), m, n) };
     }
     let mut nv = 0usize;
-    for k in 0..usize::from(n) {
-        // SAFETY: `sel` covers `n`.
-        let r = unsafe { *sel.add(k) };
+    // SAFETY: `sel` covers the input range.
+    for &r in unsafe { sift_pg_base::guard::opt_slice(sel, usize::from(n)) } {
         let ru = usize::from(r);
         let ok0 = m0.is_null()
             // SAFETY: `m0` covers word `ru >> 6`.

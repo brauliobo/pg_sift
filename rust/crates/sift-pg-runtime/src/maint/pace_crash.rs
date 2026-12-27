@@ -606,8 +606,7 @@ pub extern "C" fn sift_f2_pace_pages(npages: u64) {
     }
     PACE.with(|p| {
         let mut s = p.borrow_mut();
-        // SAFETY: `&mut s.charged` is valid.
-        s.owed += unsafe { sift_rs_f2_pace_units(&mut s.charged, npages) };
+        s.owed += sift_rs_f2_pace_units(&mut s.charged, npages);
     });
     sift_f2_pace_pay();
 }

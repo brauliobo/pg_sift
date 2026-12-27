@@ -332,12 +332,12 @@ pub unsafe fn sift_rs_maint_merge_next(
 pub unsafe fn sift_rs_maint_scope_merge_step(
     index: *mut c_void,
     force: bool,
-    out_prog: *mut bool,
+    out_prog: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let p = scope_merge_step_impl(index, force)?;
-        unsafe { *out_prog = p };
+        *out_prog = p;
         Ok(())
     })
 }

@@ -79,7 +79,7 @@ pub(super) unsafe fn orphan_slot_find_locked(shm: *mut OrphanShmC, db: u32) -> *
 pub(crate) unsafe fn still_orphan_rs(
     trigger: u32,
     funcoid: u32,
-    out: *mut bool,
+    out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let c = crate::pg_value!(unsafe {
@@ -96,7 +96,7 @@ pub(crate) unsafe fn still_orphan_rs(
             break;
         }
     }
-    unsafe { *out = res };
+    *out = res;
     SiftStatus::Ok
 }
 

@@ -343,8 +343,8 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     tids_ptr: *mut u64,
     n_in: u32,
     gran_out: *mut *mut u32,
-    ngran_out: *mut u32,
-    ok_out: *mut bool,
+    ngran_out: &mut u32,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

@@ -498,13 +498,13 @@ pub(crate) unsafe fn map_budget_dir_rejects_rs(
     pp: *const c_void,
     cube: c_int,
     slot: u32,
-    rspec: *const CSiftPreaggReadSpec,
+    rspec: &CSiftPreaggReadSpec,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rej = false;
     let _ = crate::ffi_guard!(err, {
-        if ce.is_null() || rspec.is_null() {
+        if ce.is_null() {
             return Ok(());
         }
         // SAFETY: pointers checked non-null.

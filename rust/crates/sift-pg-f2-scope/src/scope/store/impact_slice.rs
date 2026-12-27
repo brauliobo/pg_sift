@@ -170,22 +170,19 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_take(
     nparts: u32,
     blcksz: u64,
     cap: u64,
-    bytes_out: *mut u64,
+    bytes_out: &mut u64,
 ) -> u32 {
     // SAFETY: `nbytes` covers `nparts`.
     let sl = unsafe { opt_slice(nbytes, nparts as usize) };
     let (take, bytes) = plan_input_slice_take(sl, blcksz, cap);
-    // SAFETY: `bytes_out` writable.
-    unsafe { *bytes_out = bytes };
+    *bytes_out = bytes;
     take
 }
 
 /// Accumulates one sliced input part into `acc` and returns its base granule offset.
 ///
-/// # Safety
-/// `acc` must be valid and writable.
-pub(crate) unsafe fn sift_rs_f2b_input_slice_accum(
-    acc: *mut InputSliceAccC,
+pub(crate) fn sift_rs_f2b_input_slice_accum(
+    a: &mut InputSliceAccC,
     part_gen: u64,
     nrows: u64,
     nbytes: u64,
@@ -193,8 +190,6 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_accum(
     part_id: u64,
     page_payload: u64,
 ) -> u32 {
-    // SAFETY: `acc` valid and writable.
-    let a = unsafe { &mut *acc };
     let mut sum = InputSliceSummary {
         rows: a.rows,
         pages: a.pages,

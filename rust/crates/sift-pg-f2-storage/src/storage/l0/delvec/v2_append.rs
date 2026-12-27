@@ -500,13 +500,12 @@ pub unsafe fn sift_r3_dv_read_coverage(
     bits_out: *mut *mut u64,
     nwords_out: *mut u32,
     stream_len_out: *mut u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let ok = dv_read_coverage_impl(rel, d, bits_out, nwords_out, stream_len_out)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *ok_out = ok };
+        *ok_out = ok;
         Ok(())
     })
 }

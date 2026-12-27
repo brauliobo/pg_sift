@@ -805,12 +805,12 @@ pub unsafe fn sift_bm25_keys_unique(
     keys: *mut c_void,
     values: *const u64,
     isnull: *const bool,
-    out_key: *mut u64,
+    out_key: &mut u64,
 ) -> bool {
     let idx = unsafe { bm25a_doc_keys_index(keys) };
     pg_call(idx, || {
         if let Some(v) = keys_unique_impl(keys, values, isnull)? {
-            unsafe { *out_key = v };
+            *out_key = v;
             Ok(true)
         } else {
             Ok(false)

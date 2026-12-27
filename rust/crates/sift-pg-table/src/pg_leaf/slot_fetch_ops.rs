@@ -301,8 +301,8 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
     gb: *mut c_void,
     r: u16,
     po: *mut *mut c_void,
-    go: *mut u32,
-    to: *mut u64,
+    go: &mut u32,
+    to: &mut u64,
 ) {
     let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
     let mut tids: *const u64 = ptr::null();
@@ -503,14 +503,14 @@ pub unsafe fn ft_store_locked_step_try(
     loc_p: *mut c_void,
     sl: *mut c_void,
     locked: bool,
-    so: *mut c_int,
+    so: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
     let loc = unsafe { &mut *loc_p.cast::<CSiftF2Loc>() };
     let mut tids: *const u64 = ptr::null();
     host_try(|eb| unsafe { sift_r3_gbuf_tids(loc.gb, &mut tids, eb) })?;
     let tid = unsafe { *tids.add(usize::from(loc.row)) };
-    unsafe { *so = -1 };
+    *so = -1;
     let mut sio = CSiftF2PgIo {
         a: 4,
         ..Default::default()
@@ -520,7 +520,7 @@ pub unsafe fn ft_store_locked_step_try(
     let cur_cx = unsafe { sift_r3_mcxt_current() };
     if !locked {
         if try_store_delta_point(f, rel, store, loc, sl, cur_cx)? {
-            unsafe { *so = 1 };
+            *so = 1;
         } else {
             crate::pg_leaf::check_interrupts()?;
             let v = unsafe { sift_vis_f2_manifest_now(rel) };
@@ -536,7 +536,7 @@ pub unsafe fn ft_store_locked_step_try(
                 v,
                 ptr::null_mut(),
             )? {
-                unsafe { *so = 0 };
+                *so = 0;
             }
         }
     } else {
@@ -570,7 +570,7 @@ pub unsafe fn ft_store_locked_step_try(
                 ..Default::default()
             },
         );
-        unsafe { *so = inner? };
+        *so = inner?;
     }
     Ok(())
 }

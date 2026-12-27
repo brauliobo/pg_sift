@@ -136,13 +136,13 @@ unsafe fn pg_tsort_get_bytes(
 }
 
 #[inline]
-unsafe fn pg_semi_snapshot_ok(snap: *mut c_void, xmax_out: *mut u64) -> bool {
+unsafe fn pg_semi_snapshot_ok(snap: *mut c_void, xmax_out: &mut u64) -> bool {
     let mut a = crate::index_access::host_system::Bm25aCall::default();
     a.i[0] = 1;
     a.p[0] = snap;
     let _ =
         unsafe { crate::index_access::host_system::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
-    unsafe { *xmax_out = a.u[0] };
+    *xmax_out = a.u[0];
     a.b[0]
 }
 unsafe extern "C" fn pg_semi_vis_eq(vis: *const c_void, snap: *mut c_void) -> bool {
@@ -386,7 +386,7 @@ pub unsafe fn sift_semi_cache_get(
     snapshot: *mut c_void,
     into: *mut c_void,
     set: *mut *mut i64,
-    nset: *mut c_int,
+    nset: &mut c_int,
 ) -> bool {
     let mut xmax: u64 = 0;
     let mut src: *const i64 = ptr::null();

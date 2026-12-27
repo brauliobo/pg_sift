@@ -315,8 +315,8 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
     nretired: u32,
     p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
-    exact_grans_out: *mut u64,
-    after_part_grans_out: *mut u64,
+    exact_grans_out: &mut u64,
+    after_part_grans_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `old` and `p` are valid.
@@ -412,11 +412,8 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
             });
         }
     }
-    // SAFETY: writes output metrics.
-    unsafe {
-        *exact_grans_out = exact_grans;
-        *after_part_grans_out = after_part_grans;
-    }
+    *exact_grans_out = exact_grans;
+    *after_part_grans_out = after_part_grans;
     SiftStatus::Ok
 }
 
@@ -449,7 +446,7 @@ pub unsafe fn sift_dset_gone_dirty(dirty: *const SiftScopeDirtyC) -> SiftDsetGon
 }
 
 unsafe fn sub_cube_dsets_exact(
-    dst: *mut SiftScopeCubeAccC,
+    dr: &mut SiftScopeCubeAccC,
     gone: *const SiftDsetGoneC,
     month: i32,
     part_id: u64,
@@ -459,8 +456,6 @@ unsafe fn sub_cube_dsets_exact(
     if loss.dsets == 0 {
         return SiftStatus::Ok;
     }
-    // SAFETY: `dst` is valid.
-    let dr = unsafe { &mut *dst };
     for d in 0..u32::from(dr.shape.ndsets) {
         if ((loss.dsets >> d) & 1) == 0 {
             continue;

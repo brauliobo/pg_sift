@@ -341,8 +341,7 @@ unsafe fn merge_to_run_status(
             crate::try_status!(sift_rs_r3_run_finish(out, &raw mut mo.io, eb));
             let nf = (*rd).nf as usize;
             let out_fdl = out.add(1).cast::<u64>();
-            for i in 0..(nruns as usize) {
-                let r = *runs.add(i);
+            for &r in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
                 (*out).sum_dl += (*r).sum_dl;
                 let r_fdl = r.add(1).cast::<u64>();
                 for f in 0..nf {
@@ -640,8 +639,7 @@ pub unsafe fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) {
 pub unsafe fn sift_runs_splittable(runs: *mut *mut CSiftRun, nruns: c_int) -> bool {
     // SAFETY: checks trailer and fileset on every run.
     unsafe {
-        for i in 0..(nruns as usize) {
-            let r = *runs.add(i);
+        for &r in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
             if (*r).trailer == 0 || (*r).fileset.is_null() {
                 return false;
             }

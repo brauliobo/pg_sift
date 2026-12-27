@@ -488,14 +488,14 @@ pub unsafe fn cc_adopt_cached(cx: *mut c_void) {
 pub unsafe fn cc_rel_info(
     rel: *mut c_void,
     entry: *const c_void,
-    loc_out: *mut RelFileLocator,
+    loc_out: &mut RelFileLocator,
     rh_out: *mut u32,
-    pid_out: *mut u64,
-    mg_out: *mut u64,
-    rec_out: *mut bool,
-    tb_out: *mut bool,
-    blk_out: *mut u32,
-    app_out: *mut u64,
+    pid_out: &mut u64,
+    mg_out: &mut u64,
+    rec_out: &mut bool,
+    tb_out: &mut bool,
+    blk_out: &mut u32,
+    app_out: &mut u64,
 ) {
     let mut cloc = CRelFileLocator::default();
     let mut flags = 0u8;
@@ -778,7 +778,7 @@ pub unsafe fn cc_pd_load_try(
     }
 }
 
-pub unsafe fn cc_tv_info(tv: *const c_void, seq_out: *mut u64) {
+pub unsafe fn cc_tv_info(tv: *const c_void, seq_out: &mut u64) {
     unsafe { *seq_out = (*tv.cast::<CSiftPartTailView>()).tail_seq };
 }
 
@@ -855,7 +855,7 @@ pub unsafe fn cc_cd_follow_try(
     tv: *const c_void,
     cx: *mut c_void,
     log: *mut c_void,
-    ext_out: *mut bool,
+    ext_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -906,7 +906,7 @@ pub unsafe fn cc_cd_follow_try(
         if ext {
             unsafe { sift_cache_resync_context(cx) };
         }
-        unsafe { *ext_out = ext };
+        *ext_out = ext;
         Ok(())
     })
 }

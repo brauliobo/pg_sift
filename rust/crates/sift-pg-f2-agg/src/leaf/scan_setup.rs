@@ -303,7 +303,7 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
     preds: *const CColPred,
     npreds: c_int,
     skip_io: *mut *const u64,
-    nskip_io: *mut c_int,
+    nskip_io: &mut c_int,
     plan_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
@@ -327,18 +327,15 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
         }
     }
     if cover && (star.is_null() || unsafe { sift_agg_preagg_star_ok(spec) }) {
-        let mut cr = SiftF2AsPgReq::sub(19)
-            .i(1, npreds)
-            .i(2, unsafe { *nskip_io })
-            .ps(&[
-                pa,
-                rel,
-                rel,
-                snap,
-                router,
-                preds.cast_mut().cast(),
-                skip_io.cast(),
-            ]);
+        let mut cr = SiftF2AsPgReq::sub(19).i(1, npreds).i(2, *nskip_io).ps(&[
+            pa,
+            rel,
+            rel,
+            snap,
+            router,
+            preds.cast_mut().cast(),
+            skip_io.cast(),
+        ]);
         if unsafe { f2_op_err(11, &mut cr, err) } == SiftStatus::Ok {
             unsafe {
                 *nskip_io = cr.i32s[2];
@@ -353,7 +350,7 @@ pub unsafe fn sift_f2as_pg_agg_par_attach(
     rel: *mut c_void,
     snap: *mut c_void,
     first: *const c_int,
-    o: *mut CSiftStoreScanOpts,
+    o: &mut CSiftStoreScanOpts,
     err: *mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::sub(0)
@@ -370,8 +367,8 @@ pub unsafe fn sift_f2as_pg_agg_par_attach(
         if !par.is_null() {
             let cbs = unsafe { cbs_main() };
             unsafe {
-                (*o).pinwin = sift_agg_par_window(par);
-                (*o).pinwin_done = cbs[9]; // f2as_table_par_done
+                o.pinwin = sift_agg_par_window(par);
+                o.pinwin_done = cbs[9]; // f2as_table_par_done
             }
         }
     }

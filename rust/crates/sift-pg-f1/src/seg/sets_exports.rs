@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_rs_cseg_set(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
-    len: *mut u32,
+    len: &mut u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `seg` and `len` are valid.
@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_rs_cseg_presence(
     col: c_int,
     u: u32,
     p: *mut SiftCPresenceC,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -59,8 +59,7 @@ pub(crate) unsafe fn sift_rs_cseg_presence(
         // SAFETY: reads small-set blob.
         let blob = unsafe { cseg_set_impl(seg, col, u, &mut blen)? };
         if blob.is_null() {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
+            *out = false;
             return Ok(());
         }
         // SAFETY: zero-init `SiftCSetC` and open blob.
@@ -88,20 +87,17 @@ pub(crate) unsafe fn sift_rs_cseg_presence(
                 unsafe { host_alloc(ptr::null_mut(), (cs.n as usize).max(1) * 8, 8, false) }.cast();
             // SAFETY: `pr.keys` has `cs.n` slots.
             unsafe { sift_cset_members(&cs, pr.keys) };
-            // SAFETY: `out` is valid.
-            unsafe { *out = true };
+            *out = true;
             return Ok(());
         }
         if cs.kind != SIFT_CSET_PRES_K {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
+            *out = false;
             return Ok(());
         }
         pr.wbase = cs.base / 64;
         pr.nwords = cs.nbits / 64;
         pr.words = cs.data;
-        // SAFETY: `out` is valid.
-        unsafe { *out = true };
+        *out = true;
         Ok(())
     })
 }

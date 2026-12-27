@@ -272,10 +272,10 @@ pub unsafe fn sift_rs_net_split_extents(
     add_ext: *const CSiftExtent,
     nadd: c_int,
     list_out: *mut CSiftExtent,
-    nlist_out: *mut c_int,
+    nlist_out: &mut c_int,
     rel_out: *mut CSiftExtent,
-    nrel_out: *mut c_int,
-    blocks_out: *mut u64,
+    nrel_out: &mut c_int,
+    blocks_out: &mut u64,
 ) -> bool {
     let mut left = keep_pages;
     let mut nlist = 0usize;
@@ -308,11 +308,9 @@ pub unsafe fn sift_rs_net_split_extents(
         nlist += 1;
         blocks += u64::from(ex.nblocks);
     }
-    unsafe {
-        *nlist_out = nlist as c_int;
-        *nrel_out = nrel as c_int;
-        *blocks_out = blocks;
-    }
+    *nlist_out = nlist as c_int;
+    *nrel_out = nrel as c_int;
+    *blocks_out = blocks;
     nlist <= SIFT_MAX_EXTENTS
 }
 

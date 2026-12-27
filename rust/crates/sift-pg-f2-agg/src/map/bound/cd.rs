@@ -136,7 +136,7 @@ pub(crate) unsafe fn map_cd_filter_rs(
     stored: *const CMapPreaggStored,
     cd: *const CSiftPreaggCubeDesc,
     pb: *const CMapBind,
-    att_bloom_out: *mut u64,
+    att_bloom_out: &mut u64,
     inputs_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) {

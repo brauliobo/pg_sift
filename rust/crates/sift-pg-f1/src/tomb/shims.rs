@@ -157,17 +157,15 @@ pub(crate) fn sift_f1lt_sync_batch_end(scope: *mut c_void) {
 
 pub(crate) unsafe fn sift_f1lt_clog_committed_try(
     xid: u32,
-    known_out: *mut bool,
-    committed_out: *mut bool,
+    known_out: &mut bool,
+    committed_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF1PgArgs::sub(0).n(1, xid);
     let st = pg_op(11, &mut a, err);
     if st.is_ok() {
-        unsafe {
-            *known_out = a.b[0];
-            *committed_out = a.b[1];
-        }
+        *known_out = a.b[0];
+        *committed_out = a.b[1];
     }
     st
 }
@@ -194,15 +192,13 @@ pub(crate) fn sift_f1lt_has_top_xid() -> bool {
 
 pub(crate) unsafe fn sift_f1lt_snap_info(
     snap: *const c_void,
-    snap_type_out: *mut c_int,
-    curcid_out: *mut u32,
+    snap_type_out: &mut c_int,
+    curcid_out: &mut u32,
 ) {
     let mut a = SiftF1PgArgs::default().p(0, snap.cast_mut());
     pg_query(6, &mut a);
-    unsafe {
-        *snap_type_out = a.i[0] as c_int;
-        *curcid_out = a.n[0];
-    }
+    *snap_type_out = a.i[0] as c_int;
+    *curcid_out = a.n[0];
 }
 
 pub(crate) fn sift_f1lt_xid_in_mvcc_snap(xid: u32, snap: *const c_void) -> bool {

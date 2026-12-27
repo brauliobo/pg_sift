@@ -3,9 +3,9 @@ use super::*;
 pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
     ops: *const c_void,
     plan: *const CPlanSnapshot,
-    nparts_out: *mut c_int,
+    nparts_out: &mut c_int,
     cd_parts_out: *mut *mut u32,
-    ncd_out: *mut c_int,
+    ncd_out: &mut c_int,
 ) -> bool {
     // SAFETY: inspects `CPlanSnapshot.tails`.
     unsafe {
@@ -110,8 +110,8 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
     base_rel: *mut c_void,
     hydrate: bool,
     count_hydration: bool,
-    manifest_ver_out: *mut u64,
-    total_rows_out: *mut u64,
+    manifest_ver_out: &mut u64,
+    total_rows_out: &mut u64,
 ) -> *const c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

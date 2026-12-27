@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_f2s_read_members(
 pub(crate) unsafe fn sift_f2s_merge_pairs(
     base: *mut SiftScopePairMapC,
     edits: *const SiftScopePairMapC,
-    changed: *const CConnKeysFull,
+    ch: &CConnKeysFull,
     multiset: bool,
 ) -> *mut SiftScopePairMapC {
     Phase::MergePairs.visit();
@@ -150,7 +150,6 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
         })
     };
     let pairs = unsafe { sift_scope_spool_new(mem.as_mut_ptr().cast(), SIFT_RUN_INDEXED) };
-    let ch = unsafe { &*changed };
     for pass in 0..2 {
         let pm: *const SiftScopePairMapC = if pass == 0 { base } else { edits };
         let nm = unsafe { (*pm).nmembers };

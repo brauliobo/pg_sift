@@ -466,7 +466,7 @@ pub(crate) unsafe extern "C" fn sift_mpost_build_layout(
 pub unsafe fn sift_mpost_local_to_global(
     pl: *const SiftMpostLayoutC,
     lg: u32,
-    global_out: *mut u32,
+    global_out: &mut u32,
 ) -> bool {
     // SAFETY: records phase visit and borrows `pl`.
     let plr = unsafe {
@@ -484,8 +484,7 @@ pub unsafe fn sift_mpost_local_to_global(
         } else if lg >= sp.local_base + sp.ngranules {
             l = m + 1;
         } else {
-            // SAFETY: `global_out` is valid.
-            unsafe { *global_out = sp.global_base + (lg - sp.local_base) };
+            *global_out = sp.global_base + (lg - sp.local_base);
             return true;
         }
     }

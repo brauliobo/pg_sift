@@ -176,7 +176,7 @@ pub unsafe fn pr_spans_try(
     hc: bool,
     d_raw: *const c_void,
     sp_raw: *mut c_void,
-    o: *mut c_int,
+    o: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let d = unsafe { &*d_raw.cast::<CSiftPartDesc>() };
     let e = unsafe { &*e_raw.cast::<CSiftPartitionEntry>() };
@@ -217,12 +217,12 @@ pub unsafe fn pr_spans_try(
         unsafe { sift_f2_pin_unhold(held) };
     }
     if ns >= 0 {
-        unsafe { *o = ns };
+        *o = ns;
     } else {
         let sp = unsafe { &mut *sp_raw.cast::<CSiftF2Spans>() };
         sp.items = sp.local.as_mut_ptr();
         sp.local[0] = [0, ng];
-        unsafe { *o = c_int::from(ng > 0) };
+        *o = c_int::from(ng > 0);
     }
     Ok(())
 }
@@ -486,8 +486,8 @@ pub unsafe fn pr_rows_try(
                         let mut ss = Vec::with_capacity(nrows);
                         let mut ln = Vec::with_capacity(nrows);
                         let col_s = unsafe { *gb.col_s.add(phu) };
-                        for r in 0..nrows {
-                            let sc = unsafe { *col_s.add(r) };
+                        // SAFETY: `col_s` covers the input range.
+                        for &sc in unsafe { sift_pg_base::guard::opt_slice(col_s, nrows) } {
                             ss.push(sc.p);
                             ln.push(sc.len);
                         }
@@ -583,7 +583,7 @@ unsafe extern "C" fn sp_flush_slab_cb(
 pub unsafe fn sp_freeze_required_try(
     rel: *mut c_void,
     st: *mut c_void,
-    o: *mut bool,
+    o: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let guard = crate::types::StructReadGuard::begin(rel)?;
     let rd = guard.as_ref();
@@ -595,7 +595,7 @@ pub unsafe fn sp_freeze_required_try(
             sift_manifest_walk_close(&mut w);
         }
     }
-    unsafe { *o = fr };
+    *o = fr;
     Ok(())
 }
 
@@ -638,7 +638,7 @@ pub unsafe fn sp_freeze_parts(par_raw: *mut c_void, view_raw: *const c_void, mut
 
 pub unsafe fn sp_read_root_try(
     rel: *mut c_void,
-    o: *mut CScanRoot,
+    o: &mut CScanRoot,
 ) -> Result<(), sift_host::SiftError> {
     let m = crate::pg_leaf::read_col_meta(rel)?;
     unsafe {
@@ -695,7 +695,7 @@ pub unsafe fn sp_next_partition_try(
     rt: CScanRoot,
     c_raw: *mut c_void,
     w_raw: *mut c_void,
-    o: *mut bool,
+    o: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let c = unsafe { &mut *c_raw.cast::<CUnitCursor>() };
     let w = unsafe { &mut *w_raw.cast::<CSiftScanWork>() };
@@ -708,7 +708,7 @@ pub unsafe fn sp_next_partition_try(
         lv += 1;
     }
     if lv > usize::from(rt.level) {
-        unsafe { *o = false };
+        *o = false;
         return Ok(());
     }
     while lv > 0 {
@@ -727,7 +727,7 @@ pub unsafe fn sp_next_partition_try(
     )?;
     unsafe { sift_source_begin(&mut c.source, ptr::from_ref(&e).cast()) };
     c.open = true;
-    unsafe { *o = true };
+    *o = true;
     Ok(())
 }
 

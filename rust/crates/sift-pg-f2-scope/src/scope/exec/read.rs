@@ -30,7 +30,7 @@ pub unsafe fn sift_rs_scope_read_months(
     w: *const ScopeMonthWindowC,
     add_row: *const c_void,
     add_arg: *mut c_void,
-    keys_read: *mut u64,
+    keys_read: &mut u64,
     inexact: *mut bool,
     fallback: *mut *const core::ffi::c_char,
     ok_out: *mut bool,
@@ -45,10 +45,7 @@ pub unsafe fn sift_rs_scope_read_months(
         }
         return SiftStatus::Ok;
     }
-    // SAFETY: `keys_read` is writable.
-    unsafe {
-        *keys_read = (*keys_read).wrapping_add(1);
-    }
+    *keys_read = keys_read.wrapping_add(1);
     let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
     unsafe { read_spec_info(sp, sc, &mut info) };
@@ -235,10 +232,10 @@ pub unsafe fn sift_rs_scope_read_merged(
     w: *const ScopeMonthWindowC,
     add_row: *const c_void,
     add_arg: *mut c_void,
-    keys_read: *mut u64,
-    merged_keys: *mut i64,
+    keys_read: &mut u64,
+    merged_keys: &mut i64,
     inexact: *mut bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ak_ptr: *mut i64 = ptr::null_mut();
@@ -259,10 +256,7 @@ pub unsafe fn sift_rs_scope_read_merged(
     } else {
         &[]
     };
-    // SAFETY: `merged_keys` is writable.
-    unsafe {
-        *merged_keys = 0;
-    }
+    *merged_keys = 0;
     // SAFETY: `flat_need` is pure read-only check.
     let flat = unsafe { flat_need(q) };
     // SAFETY: initialized when `any` becomes true.
@@ -320,10 +314,7 @@ pub unsafe fn sift_rs_scope_read_merged(
             j += 1;
             (k, false)
         };
-        // SAFETY: `keys_read` is writable.
-        unsafe {
-            *keys_read = (*keys_read).wrapping_add(1);
-        }
+        *keys_read = keys_read.wrapping_add(1);
         // SAFETY: populated by `pg_scope_read_cube_cb`.
         let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
         let mut got = false;
@@ -361,10 +352,7 @@ pub unsafe fn sift_rs_scope_read_merged(
             continue;
         }
         if c.row_count > 0 {
-            // SAFETY: `merged_keys` is writable.
-            unsafe {
-                *merged_keys += 1;
-            }
+            *merged_keys += 1;
         }
         if flat {
             // SAFETY: flattens leaves in-place (non-throwing).

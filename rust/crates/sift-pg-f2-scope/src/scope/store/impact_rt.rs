@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
     ledger_ptr: *const c_void,
     plan: *const c_void,
     out: *mut CSiftScopeImpactPlan,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

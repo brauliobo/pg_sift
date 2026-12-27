@@ -249,28 +249,20 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
     sd: *const SiftScopeDimC,
     nk: u32,
     dim_slot: *const i32,
-    desc: *const TwoScopeCollectDescC,
+    d: &TwoScopeCollectDescC,
     filters: *const TwoScopeDimFilterC,
     nfilters: i32,
     out_groups: *mut TwoEmitGroupC,
-    ngroups_out: *mut u32,
+    ngroups_out: &mut u32,
     handle_out: *mut *mut c_void,
 ) -> bool {
-    if cube.is_null()
-        || sd.is_null()
-        || dim_slot.is_null()
-        || desc.is_null()
-        || out_groups.is_null()
-        || ngroups_out.is_null()
-    {
+    if cube.is_null() || sd.is_null() || dim_slot.is_null() || out_groups.is_null() {
         return false;
     }
     // SAFETY: caller guarantees valid `cube`, `sd`, `desc`, and `dim_slot[SIFT_SCOPE_DIMS_CAP]`.
     let c = unsafe { &*cube };
     // SAFETY: caller guarantees valid `sd`.
     let dim = unsafe { &*sd };
-    // SAFETY: caller guarantees valid `desc`.
-    let d = unsafe { &*desc };
     let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
     // SAFETY: `dim_slot` has `SIFT_SCOPE_DIMS_CAP` entries.
     let dslot_in = unsafe { slice::from_raw_parts(dim_slot, SIFT_SCOPE_DIMS_CAP) };
@@ -410,10 +402,7 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
             out_groups.add(idx).write(cg);
         }
     }
-    // SAFETY: `ngroups_out` is a valid writable pointer.
-    unsafe {
-        *ngroups_out = ng as u32;
-    }
+    *ngroups_out = ng as u32;
     if !handle_out.is_null() {
         let boxed = Box::new(TwoScopeCollectorHandle { collector });
         // SAFETY: `handle_out` is a valid writable pointer.
@@ -432,7 +421,7 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
 /// All pointers must be valid for their declared lengths.
 pub unsafe fn sift_rs_two_scope_ent_month_match(
     handle: *mut TwoScopeCollectorHandle,
-    ec: *const SiftScopeCubeAccC,
+    c: &SiftScopeCubeAccC,
     esd: *const SiftScopeDimC,
     enk: u32,
     edim_slot: *const i32,
@@ -441,21 +430,13 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
     nfilters: i32,
     ei_plus_1: u32,
     out_matched_idx: *mut u32,
-    nmatched_out: *mut u32,
+    nmatched_out: &mut u32,
 ) -> bool {
-    if handle.is_null()
-        || ec.is_null()
-        || esd.is_null()
-        || edim_slot.is_null()
-        || out_matched_idx.is_null()
-        || nmatched_out.is_null()
-    {
+    if handle.is_null() || esd.is_null() || edim_slot.is_null() || out_matched_idx.is_null() {
         return false;
     }
     // SAFETY: `handle` was returned by `sift_rs_two_scope_collect_dim_groups`.
     let st = unsafe { &mut *handle };
-    // SAFETY: caller guarantees valid `ec`, `esd`, and `edim_slot`.
-    let c = unsafe { &*ec };
     // SAFETY: caller guarantees valid `esd`.
     let dim = unsafe { &*esd };
     let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
@@ -501,10 +482,7 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
             Err(_) => return false,
         }
     }
-    // SAFETY: `nmatched_out` is writable.
-    unsafe {
-        *nmatched_out = nmatched as u32;
-    }
+    *nmatched_out = nmatched as u32;
     true
 }
 
@@ -560,12 +538,10 @@ pub unsafe extern "C" fn sift_rs_two_scope_build_group_acc(
 ///
 /// # Safety
 /// `v` must be a valid `CSiftVec` with `data` and `valid` sized for at least `n` rows.
-pub unsafe fn sift_rs_two_scope_replicate_key_row0(v: *mut CSiftVec, n: u32) {
-    if v.is_null() || n == 0 {
+pub unsafe fn sift_rs_two_scope_replicate_key_row0(vec: &mut CSiftVec, n: u32) {
+    if n == 0 {
         return;
     }
-    // SAFETY: caller guarantees `v` is valid.
-    let vec = unsafe { &mut *v };
     let nwords = (n as usize).div_ceil(64);
     if vec.valid.is_null() {
         return;
@@ -613,16 +589,9 @@ unsafe fn splat_first<T: Copy>(data: *mut c_void, count: usize) {
 /// # Safety
 /// `cube` and `desc` must be valid pointers.
 pub unsafe fn sift_rs_two_scope_cube_slots_exact(
-    cube: *const SiftScopeCubeAccC,
-    desc: *const TwoScopeCollectDescC,
+    c: &SiftScopeCubeAccC,
+    d: &TwoScopeCollectDescC,
 ) -> bool {
-    if cube.is_null() || desc.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `cube` and `desc`.
-    let c = unsafe { &*cube };
-    // SAFETY: caller guarantees valid `desc`.
-    let d = unsafe { &*desc };
     let nmeas = u32::from(c.shape.nmeas);
     if c.leaf.is_null() || d.avg_slot < 0 || (d.avg_slot as u32) >= nmeas {
         return false;
@@ -665,18 +634,16 @@ pub unsafe fn sift_rs_two_scope_cube_slots_exact(
 /// `cube`, `desc`, and `out_group` must be valid pointers.
 pub unsafe fn sift_rs_two_scope_build_flat_group(
     cube: *const SiftScopeCubeAccC,
-    desc: *const TwoScopeCollectDescC,
+    d: &TwoScopeCollectDescC,
     need_dist_ent: bool,
     dset_filter_meas: i32,
     out_group: *mut TwoEmitGroupC,
 ) -> i32 {
-    if cube.is_null() || desc.is_null() || out_group.is_null() {
+    if cube.is_null() || out_group.is_null() {
         return -1;
     }
     // SAFETY: caller guarantees valid `cube` and `desc`.
     let c = unsafe { &*cube };
-    // SAFETY: caller guarantees valid `desc`.
-    let d = unsafe { &*desc };
     let nmeas = u32::from(c.shape.nmeas);
     if c.leaf.is_null() || d.avg_slot < 0 || (d.avg_slot as u32) >= nmeas {
         return -1;

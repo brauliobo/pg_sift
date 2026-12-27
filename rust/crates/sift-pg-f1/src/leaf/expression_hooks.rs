@@ -312,7 +312,7 @@ pub(crate) unsafe fn star_attr_pushes_try(
 
 pub(crate) unsafe fn expr_type_try(
     e: *const c_void,
-    base_out: *mut u32,
+    base_out: &mut u32,
     typmod_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -36,24 +36,20 @@ use crate::consts::{MJ_SRC_ATTR, MJ_SRC_KDIM, MJ_SRC_LDIM};
 
 /// Safe Rust-backed range bound encoder (`range_qual.c:bound_test`).
 ///
-/// # Safety
-/// `lo_out`, `hi_out`, `lo_strict_out`, `hi_strict_out` must be valid per the C-ABI contract.
-pub(crate) unsafe fn sift_r3_rs_range_bound_limits(
+pub(crate) fn sift_r3_rs_range_bound_limits(
     v: i64,
     upper: bool,
     strategy: c_int,
-    lo_out: *mut i64,
-    hi_out: *mut i64,
-    lo_strict_out: *mut bool,
-    hi_strict_out: *mut bool,
+    lo_out: &mut i64,
+    hi_out: &mut i64,
+    lo_strict_out: &mut bool,
+    hi_strict_out: &mut bool,
 ) -> bool {
     if let Some((lo, hi, ls, hs)) = range_bound_limits(v, upper, strategy) {
-        unsafe {
-            *lo_out = lo;
-            *hi_out = hi;
-            *lo_strict_out = ls;
-            *hi_strict_out = hs;
-        }
+        *lo_out = lo;
+        *hi_out = hi;
+        *lo_strict_out = ls;
+        *hi_strict_out = hs;
         true
     } else {
         false
@@ -62,21 +58,17 @@ pub(crate) unsafe fn sift_r3_rs_range_bound_limits(
 
 /// Safe Rust-backed dynamic JSONB integer range mapper (`zones_dyn.c`).
 ///
-/// # Safety
-/// `is_eq_out`, `lo_out`, `hi_out` must be valid per the C-ABI contract.
-pub(crate) unsafe fn sift_r3_rs_dyn_int_range(
+pub(crate) fn sift_r3_rs_dyn_int_range(
     strategy: c_int,
     v: i64,
-    is_eq_out: *mut bool,
-    lo_out: *mut i64,
-    hi_out: *mut i64,
+    is_eq_out: &mut bool,
+    lo_out: &mut i64,
+    hi_out: &mut i64,
 ) -> bool {
     if let Some((is_eq, lo, hi)) = dyn_int_range(strategy, v) {
-        unsafe {
-            *is_eq_out = is_eq;
-            *lo_out = lo;
-            *hi_out = hi;
-        }
+        *is_eq_out = is_eq;
+        *lo_out = lo;
+        *hi_out = hi;
         true
     } else {
         false

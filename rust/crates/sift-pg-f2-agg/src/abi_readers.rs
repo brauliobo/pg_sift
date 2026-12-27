@@ -400,14 +400,13 @@ pub(crate) unsafe fn residual_has_zones_sec(o: *const elem_month::CSiftF2GranOff
 #[inline]
 pub(crate) unsafe fn spec_count_star_simple(
     spec_p: *const c_void,
-    constant_groups_out: *mut bool,
+    constant_groups_out: &mut bool,
 ) -> bool {
     use sift_abi::agg::SAGG_COUNT_STAR;
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is a valid `SiftAggSpec`.
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    // SAFETY: `constant_groups_out` is writable.
-    unsafe { *constant_groups_out = s.constant_groups };
+    *constant_groups_out = s.constant_groups;
     if s.nkeys != 0 || s.naggs != 1 || !s.vqual.is_null() || !s.ext.is_null() {
         return false;
     }
@@ -425,7 +424,7 @@ pub(crate) unsafe fn spec_count_star_simple(
 pub(crate) unsafe fn totals_spec_header(
     spec_p: *const c_void,
     naggs_out: *mut core::ffi::c_int,
-    constant_groups_out: *mut bool,
+    constant_groups_out: &mut bool,
 ) -> bool {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is valid.
@@ -606,19 +605,16 @@ pub(crate) unsafe fn fcol_at(
 #[inline]
 pub(crate) unsafe fn cells_call_info(
     a_p: *const c_void,
-    kind_out: *mut u32,
-    is_float_out: *mut bool,
+    kind_out: &mut u32,
+    is_float_out: &mut bool,
 ) {
     use sift_abi::agg::SAGG_C_F64;
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
     // SAFETY: `a_p` is valid.
     let a = unsafe { &*a_p.cast::<CSiftAggCall>() };
-    // SAFETY: outputs are writable.
-    unsafe {
-        *kind_out = a.kind;
-        *is_float_out =
-            sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(a.arg.typid) == SAGG_C_F64;
-    }
+    *kind_out = a.kind;
+    *is_float_out =
+        sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(a.arg.typid) == SAGG_C_F64;
 }
 
 /// Reads `SiftAggSpec::key[i]` `dim` and `slot` directly.

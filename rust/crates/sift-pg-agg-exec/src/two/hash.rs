@@ -357,10 +357,10 @@ pub unsafe fn sift_rs_two_hash_next(
 pub unsafe fn sift_rs_two_hash_collect(
     h_ptr: *mut CTwoHash,
     rows: *mut *mut i64,
-    n_io: *mut u32,
-    cap_io: *mut u32,
+    n_io: &mut u32,
+    cap_io: &mut u32,
     cx: *mut HostMemCtx,
-    found_out: *mut u32,
+    found_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: collects all matching spine row indices for current probe.

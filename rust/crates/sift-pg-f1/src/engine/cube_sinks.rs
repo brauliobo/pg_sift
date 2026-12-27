@@ -645,7 +645,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_net(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
-    out_res: *mut c_int,
+    out_res: &mut c_int,
 ) -> Result<(), SiftError> {
     let n = npred.max(0) as usize;
     let ps = if n > 0 {
@@ -674,7 +674,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_net(
     if let Some(e) = ctx.err {
         return Err(e);
     }
-    unsafe { *out_res = res };
+    *out_res = res;
     Ok(())
 }
 
@@ -688,7 +688,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_keep_except(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
-    out_keep: *mut bool,
+    out_keep: &mut bool,
 ) -> Result<(), SiftError> {
     let mut keep = false;
     for p in unsafe { sift_pg_base::guard::opt_slice(preds, npred.max(0) as usize) } {
@@ -702,7 +702,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_keep_except(
             }
         }
     }
-    unsafe { *out_keep = keep };
+    *out_keep = keep;
     Ok(())
 }
 

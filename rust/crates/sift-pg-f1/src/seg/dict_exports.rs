@@ -26,18 +26,16 @@ use crate::table::col::dict_order::sift_cdict_str;
 pub unsafe fn sift_rs_cseg_dict_stored(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `seg` is valid and non-null per caller contract.
     if unsafe { (*(*(*seg).schema).cols.add(col as usize)).store } != SIFT_COLS_STR {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = 0 };
+        *out = 0;
         return Ok(());
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_region`.
     let (_, len) = unsafe { seg_dict_region(seg, col)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = len };
+    *out = len;
     Ok(())
 }
 
@@ -221,7 +219,7 @@ pub unsafe extern "C" fn sift_rs_cseg_dict_counted(
 pub unsafe fn sift_rs_cseg_dict_hashed(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `seg` is valid and non-null per caller contract.
     let ok = if unsafe { (*(*(*seg).schema).cols.add(col as usize)).store } != SIFT_COLS_STR {
@@ -232,8 +230,7 @@ pub unsafe fn sift_rs_cseg_dict_hashed(
         // SAFETY: `l` is valid and non-null per caller contract.
         !l.is_null() && unsafe { (*l).hash_at } != 0
     };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = ok };
+    *out = ok;
     Ok(())
 }
 

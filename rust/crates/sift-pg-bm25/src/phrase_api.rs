@@ -471,7 +471,7 @@ pub(crate) unsafe extern "C" fn doc_pass(
 ///
 /// # Safety
 /// `p`, `doc`, and `score` must be valid.
-pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut c_void, score: *mut f32) -> bool {
+pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut c_void, score: &mut f32) -> bool {
     let mut ptr: *const c_char = ptr::null();
     let mut len: c_int = 0;
     // SAFETY: `p`, `doc`, and `score` are valid.

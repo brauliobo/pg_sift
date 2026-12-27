@@ -194,13 +194,13 @@ pub unsafe fn sift_merge_gran_clean(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_merge_sources_sliced(
-    lin: *const CSiftCompactLineageView,
+    lin: &CSiftCompactLineageView,
     previous: *const SiftDerivedLedger,
 ) -> bool {
     // SAFETY: `lin` and `previous` are valid.
     unsafe {
-        for i in 0..(*lin).hdr.nsources {
-            let s = &*(*lin).sources.add(i as usize);
+        for i in 0..lin.hdr.nsources {
+            let s = &*lin.sources.add(i as usize);
             let m = sift_derived_record(previous, s.src_gen);
             if m.is_null()
                 || record_is_slice(&*m)
@@ -232,7 +232,7 @@ pub unsafe fn sift_merge_build_gran_runs(
     previous: *const SiftDerivedLedger,
     lplan: *mut CMergeLookupPlan,
     runs: *mut CMergeGranRun,
-    any_rewrite_out: *mut bool,
+    any_rewrite_out: &mut bool,
 ) -> c_int {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -723,7 +723,7 @@ pub(crate) unsafe fn sift_preagg_read_run(
     index: *mut c_void,
     runs: *mut c_void,
     ncols: c_int,
-    rows: *mut u64,
+    rows: &mut u64,
 ) -> *const c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_STREAM_READ_RUN);
     // SAFETY: zero live `Drop` locals across PG calls.

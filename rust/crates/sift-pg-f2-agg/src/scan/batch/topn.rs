@@ -427,8 +427,7 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
         let cand = (*s).dev.cand;
         let mut gens = Vec::with_capacity(ncand);
         let mut grans = Vec::with_capacity(ncand);
-        for i in 0..ncand {
-            let c = &*cand.add(i);
+        for c in sift_pg_base::guard::opt_slice(cand, ncand) {
             gens.push(c.part_gen);
             grans.push(c.granule);
         }

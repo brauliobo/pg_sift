@@ -82,8 +82,8 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     read_sec: RouteReadSecFn,
     zstd_decomp: RouteZstdDecompFn,
     crc32c: RouteCrc32cFn,
-    ok_out: *mut bool,
-    rawlen_out: *mut u64,
+    ok_out: &mut bool,
+    rawlen_out: &mut u64,
     handle_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let opened = SafeRouteReader::open(sec_len, |off, dst| {

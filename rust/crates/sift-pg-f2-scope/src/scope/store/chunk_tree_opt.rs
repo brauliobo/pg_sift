@@ -446,11 +446,11 @@ fn opt_dir_read(
 /// `r` and `b` must be valid pointers.
 pub(crate) unsafe fn sift_scope_ctree_opt_blob_valid(
     r_ptr: *const CScopeChunkReader,
-    b_ptr: *const CScopePackedRange,
+    b_ptr: &CScopePackedRange,
     raw_lim: u64,
     packed_len: u64,
 ) -> bool {
-    if r_ptr.is_null() || b_ptr.is_null() {
+    if r_ptr.is_null() {
         return false;
     }
     // SAFETY: `r_ptr` and `b_ptr` are valid.

@@ -201,13 +201,13 @@ unsafe fn f2as_dyn_extract_int(
     aout: *mut i16,
     kout: *mut *const c_char,
     lout: *mut u32,
-    cg: *mut bool,
+    cg: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut e = unsafe { sift_f2_agg_strip_relabel_node(n) };
     let mut gk: *const c_char = ptr::null();
     let mut cw_expr: *mut c_void = ptr::null_mut();
-    unsafe { *cg = false };
+    *cg = false;
     if !e.is_null() {
         let mut er = SiftF2AsPgReq::default().p(0, e.cast_mut());
         if unsafe { sift_f2as_node_info(&mut er, err) } == SiftStatus::Ok && er.i32s[1] == 9 {
@@ -224,7 +224,7 @@ unsafe fn f2as_dyn_extract_int(
             if !unsafe { f2as_dyn_typeof_num(cw_expr, 0, &mut gk, err) } {
                 return false;
             }
-            unsafe { *cg = true };
+            *cg = true;
             e = unsafe { sift_f2_agg_strip_relabel_node(er.p[5]) };
         }
     }
@@ -468,7 +468,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                 _ => ev.u64s[0] as i64,
             };
             let (mut is_eq, mut lo, mut hi) = (false, 0i64, 0i64);
-            if !unsafe { sift_r3_rs_dyn_int_range(sr.i32s[1], v, &mut is_eq, &mut lo, &mut hi) } {
+            if !sift_r3_rs_dyn_int_range(sr.i32s[1], v, &mut is_eq, &mut lo, &mut hi) {
                 continue;
             }
             let mut guarded = cg;

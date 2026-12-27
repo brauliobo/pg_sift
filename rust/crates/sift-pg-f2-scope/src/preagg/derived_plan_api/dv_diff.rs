@@ -592,7 +592,7 @@ pub(super) unsafe fn plan_step_part(
     pp: *mut SiftDerivedPartPlan,
     out: *mut CDerivedDirtyPlan,
     matched_gens: *mut c_int,
-    in_window_done: *mut c_int,
+    in_window_done: &mut c_int,
 ) {
     // SAFETY: delegates to `plan_defer_budget_part` or `plan_one_part` + `plan_accum_part`.
     unsafe {

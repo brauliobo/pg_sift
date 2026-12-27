@@ -484,8 +484,10 @@ unsafe fn prepare_batch(w: &mut CSiftWindowExec) {
             norm_col(w, nk + k, &**w.batch.ord.add(k));
         }
         if w.fb.is_null() {
-            for f in 0..nf {
-                let vp = *w.batch.arg.add(f);
+            for (f, &vp) in sift_pg_base::guard::opt_slice(w.batch.arg, nf)
+                .iter()
+                .enumerate()
+            {
                 if !vp.is_null() {
                     norm_col(w, nk + no + f, &*vp);
                 }
@@ -561,8 +563,7 @@ pub unsafe fn sift_rs_window_create(
 
         let mut fbytes = (ncols as u64) * ((VEC_LEN * 8 + VEC_WORDS * 8) as u64)
             + ((VEC_LEN + SIFT_SEL_SLACK) * 2) as u64;
-        for f in 0..nf {
-            let fn_spec = &*sp.funcs.add(f);
+        for fn_spec in sift_pg_base::guard::opt_slice(sp.funcs, nf) {
             if fn_spec.kind == SWIN_LAG {
                 fbytes += u64::from(fn_spec.offset) * (size_of::<CSiftWinVal>() as u64 + 1);
             }
@@ -608,8 +609,10 @@ pub unsafe fn sift_rs_window_create(
         }
 
         let max_off = sift_host_limit_get(c"win_offset".as_ptr(), SIFT_WIN_MAX_OFFSET) as u32;
-        for f in 0..nf {
-            let fn_spec = &*sp.funcs.add(f);
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(sp.funcs, nf)
+            .iter()
+            .enumerate()
+        {
             if fn_spec.kind == SWIN_LEAD {
                 w.max_lead = w.max_lead.max(fn_spec.offset);
             }

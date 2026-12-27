@@ -212,7 +212,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
 unsafe fn lazy_open_stored_rs(
     m: *mut CMapPreagg,
     cand: *mut CMapLazyStored,
-    idx_out: *mut c_int,
+    idx_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: `m` and `cand` valid.
@@ -282,7 +282,7 @@ pub(super) unsafe fn fold_raw_span_rs(
 unsafe fn load_range_zone_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
-    z_out: *mut SiftZone,
+    z_out: &mut SiftZone,
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: `m`, `o`, `z_out` valid.
@@ -330,10 +330,10 @@ pub(super) unsafe fn open_month_day_recs_rs(
     o: *const CSiftF2GranOffer,
     date_leaf: c_int,
     month_stored: *mut *mut c_void,
-    month_idx: *mut c_int,
+    month_idx: &mut c_int,
     month_rec: *mut *const SiftDerivedRecord,
     day_stored: *mut *mut c_void,
-    day_idx: *mut c_int,
+    day_idx: &mut c_int,
     day_rec: *mut *const SiftDerivedRecord,
     miss_reason: *mut *const c_char,
     miss_fixable: *mut bool,
@@ -657,10 +657,10 @@ unsafe fn try_combine_range_month_day_rs(
 pub(super) unsafe fn date_classify_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
-    span_leaf_out: *mut c_int,
-    skip_month_out: *mut bool,
-    prefer_month_out: *mut bool,
-    combined_out: *mut bool,
+    span_leaf_out: &mut c_int,
+    skip_month_out: &mut bool,
+    prefer_month_out: &mut bool,
+    combined_out: &mut bool,
     miss_reason: *mut *const c_char,
     miss_fixable: *mut bool,
     err: *mut SiftErrBuf,

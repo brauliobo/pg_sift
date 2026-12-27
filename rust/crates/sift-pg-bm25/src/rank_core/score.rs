@@ -94,8 +94,7 @@ unsafe fn attr_codes(
                     wk.attab[ab.unk as usize] = 1;
                     // SAFETY: `at.set` holds `at.nset` i64s.
                     unsafe {
-                        for i in 0..(at.nset as usize) {
-                            let sv = *at.set.add(i);
+                        for &sv in sift_pg_base::guard::opt_slice(at.set, at.nset as usize) {
                             if sv >= ab.base {
                                 let code = attr_code(ab, sv);
                                 if code <= top {
@@ -148,15 +147,13 @@ unsafe fn tighten_dirty_block(
     // SAFETY: `p.leaves`, `p.seg`, `rs.term`, and `wk` are valid.
     unsafe {
         let seg = *p.seg.add(rs.s);
-        for i in 0..(p.nleaves as usize) {
-            let l = &*p.leaves.add(i);
+        let leaves = sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize);
+        for (l, &first) in leaves.iter().zip(&rs.first) {
             if !l.scoring {
                 continue;
             }
             let nt = *l.nterms.add(rs.s) as usize;
-            let first = rs.first[i];
-            for j in 0..nt {
-                let t = &mut rs.term[first + j];
+            for t in &mut rs.term[first..first + nt] {
                 if !t.act
                     || !term_has(t, b)
                     || t.post_off == u64::MAX

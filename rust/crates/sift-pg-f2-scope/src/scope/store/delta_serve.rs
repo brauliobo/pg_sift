@@ -595,7 +595,7 @@ pub unsafe fn sift_rs_f2b_scope_key_cube(
     q: *const CSiftScopeQueryNeeds,
     out: *mut c_void,
     exact: *mut bool,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -623,15 +623,14 @@ pub unsafe fn sift_rs_f2b_scope_window_cube(
     lo: i64,
     hi: i64,
     out: *mut c_void,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `q` is valid.
         let qv = unsafe { &*q };
         let has = window_cube_impl(sc, key, qv, lo, hi, out)?;
-        // SAFETY: writes output.
-        unsafe { *has_out = has };
+        *has_out = has;
         Ok(())
     })
 }
@@ -646,7 +645,7 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
     ring: i32,
     missing: i32,
     last: *const CSiftScopeNewest,
-    rank_out: *mut bool,
+    rank_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -654,8 +653,7 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
         // SAFETY: checks `p->added != NULL`.
         unsafe { sift_f2b_hook_delta_added_rank_info(sc.cast(), &mut has_added) };
         if !has_added {
-            // SAFETY: writes output.
-            unsafe { *rank_out = false };
+            *rank_out = false;
             return Ok(());
         }
         let mut cube = CubeBuf::zeroed();
@@ -681,8 +679,7 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             }
         })?;
         if !has_cube {
-            // SAFETY: writes output.
-            unsafe { *rank_out = false };
+            *rank_out = false;
             return Ok(());
         }
         let (mut has_time, mut time_min, mut time_max) = (false, 0i64, 0i64);
@@ -704,8 +701,7 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
         };
         let rank =
             ring != 0 || missing > 0 || last.is_null() || (has_time && time_max >= last_time);
-        // SAFETY: writes output.
-        unsafe { *rank_out = rank };
+        *rank_out = rank;
         Ok(())
     })
 }

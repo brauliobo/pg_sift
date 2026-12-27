@@ -169,8 +169,7 @@ pub unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void) 
 pub unsafe extern "C" fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool) {
     let mut seq = 0u64;
     let db = my_db_id();
-    // SAFETY: `&mut seq` is writable.
-    if relid == 0 || !unsafe { sift_rs_vac_holds_end(db, relid, succeeded, keep_hold, &mut seq) } {
+    if relid == 0 || !sift_rs_vac_holds_end(db, relid, succeeded, keep_hold, &mut seq) {
         return;
     }
     let m = sift_maint_table();
@@ -197,8 +196,7 @@ pub fn sift_maint_wake_quiet() {
 
 fn drain_release_one() -> bool {
     let mut db = 0u32;
-    // SAFETY: `&mut db` is writable.
-    if !unsafe { sift_rs_drain_stack_pop(&mut db) } {
+    if !sift_rs_drain_stack_pop(&mut db) {
         return false;
     }
     if db != 0 {

@@ -431,8 +431,10 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
             }
         }
         let nkeys = sr.nkeys.max(0) as usize;
-        for i in 0..nkeys {
-            let k = &*sr.key.add(i);
+        for (i, k) in sift_pg_base::guard::opt_slice(sr.key, nkeys)
+            .iter()
+            .enumerate()
+        {
             if !map_key_bin(spec, i as c_int).is_null() {
                 break;
             }
@@ -474,8 +476,10 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
                 }
             }
         }
-        for i in 0..nkeys {
-            let k = &*sr.key.add(i);
+        for (i, k) in sift_pg_base::guard::opt_slice(sr.key, nkeys)
+            .iter()
+            .enumerate()
+        {
             if k.derive == 0
                 && k.src == SAGG_SRC_ATTR
                 && !sift_pg_map_cells_month_key_ok(spec, i as c_int)
@@ -545,10 +549,10 @@ pub(crate) unsafe fn map_layout_req_dims_ok_rs(
     spec: *const CSiftAggSpec,
     base: *mut c_void,
     schema: *const CSiftColSchema,
-    layout: *const CMapBindLayout,
+    layout: &CMapBindLayout,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if spec.is_null() || schema.is_null() || layout.is_null() {
+    if spec.is_null() || schema.is_null() {
         return true;
     }
     // SAFETY: pointers checked non-null.
@@ -799,8 +803,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
             }
             let naggs = sr.naggs.max(0) as usize;
             let mut plan_aggs = Vec::with_capacity(naggs);
-            for j in 0..naggs {
-                let a = &*sr.agg.add(j);
+            for a in sift_pg_base::guard::opt_slice(sr.agg, naggs) {
                 plan_aggs.push(PlanMapAgg {
                     kind: a.kind,
                     arg_src: a.arg.src,
@@ -918,8 +921,7 @@ pub(crate) unsafe fn map_enum_bind_dispatch_rs(
         let na = spec.naggs.max(0) as usize;
         let mut kinds = Vec::with_capacity(na);
         let mut fcl = Vec::with_capacity(na);
-        for j in 0..na {
-            let a = &*spec.agg.add(j);
+        for a in sift_pg_base::guard::opt_slice(spec.agg, na) {
             kinds.push(a.kind);
             fcl.push(a.fclause);
         }

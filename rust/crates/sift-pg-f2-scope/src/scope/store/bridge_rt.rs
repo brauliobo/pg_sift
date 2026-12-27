@@ -297,8 +297,7 @@ pub(super) unsafe fn bridge_input_extents(
         ok = (ext.n + nblocks + ndv + 1) as usize <= SIFT_BRIDGE_MAX_EXTENTS;
         if ok {
             unsafe {
-                for j in 0..nblocks.max(0) as usize {
-                    let e = *blocks.add(j);
+                for &e in sift_pg_base::guard::opt_slice(blocks, nblocks.max(0) as usize) {
                     pg_rs_call(rel, |e2| {
                         sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks, e2)
                     });
@@ -308,8 +307,7 @@ pub(super) unsafe fn bridge_input_extents(
                         sift_pg_w6a_ext_vec_add(ext, desc.header_blk, 1, e2)
                     });
                 }
-                for j in 0..ndv.max(0) as usize {
-                    let e = *dvext.add(j);
+                for &e in sift_pg_base::guard::opt_slice(dvext, ndv.max(0) as usize) {
                     pg_rs_call(rel, |e2| {
                         sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks, e2)
                     });

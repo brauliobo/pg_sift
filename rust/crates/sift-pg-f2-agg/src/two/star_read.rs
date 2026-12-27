@@ -109,10 +109,9 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     spec: *mut CSiftPreaggReadSpec,
-    key: *mut u64,
+    key: &mut u64,
 ) -> *const CSiftPreaggReadSpec {
-    // SAFETY: `key` is valid.
-    unsafe { *key = 0 };
+    *key = 0;
     if ctx.is_null() || o.is_null() || cd.is_null() || spec.is_null() {
         return ptr::null();
     }

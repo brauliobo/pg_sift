@@ -300,7 +300,7 @@ unsafe fn free_member_cubes(cubes: *mut SiftScopeCubeAccC, has: &[bool], n: usiz
 /// `m` and `out` must be valid.
 pub(crate) unsafe fn sift_rs_f2a_inspect_roots_with_ring(
     m: *const SiftScopeMetaC,
-    out: *mut i32,
+    out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `m` is valid.
@@ -316,7 +316,6 @@ pub(crate) unsafe fn sift_rs_f2a_inspect_roots_with_ring(
             n += 1;
         }
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = n };
+    *out = n;
     SiftStatus::Ok
 }

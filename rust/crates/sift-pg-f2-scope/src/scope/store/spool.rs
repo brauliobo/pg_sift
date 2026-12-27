@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_scope_spool_spilled(s: *const ScopeSpool) -> bool {
 /// `s` and `n` must be valid pointers.
 pub(crate) unsafe fn sift_scope_spool_rows(
     s: *mut ScopeSpool,
-    n: *mut u32,
+    n: &mut u32,
 ) -> *mut CSiftScopeMemberKey {
     // SAFETY: `s` and `n` are valid.
     unsafe {

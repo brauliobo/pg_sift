@@ -668,7 +668,7 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
     }
 }
 
-pub(crate) unsafe fn sift_cd_pg_slab_page_check(pg: *const c_char, is_data: *mut bool) -> bool {
+pub(crate) unsafe fn sift_cd_pg_slab_page_check(pg: *const c_char, is_data: &mut bool) -> bool {
     unsafe {
         let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg)
             == SIFT_PT_L0_SLAB
@@ -704,8 +704,7 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
             let sl = &*data.cast::<CL0SlabPageData>();
             if (sl.flags & SIFT_L0_SLAB_HEAPREF) != 0 {
                 let refs = data.add(size_of::<CL0SlabPageData>()).cast::<CL0HeapRef>();
-                for r in 0..usize::from(sl.page_rows) {
-                    let hr = &*refs.add(r);
+                for hr in sift_pg_base::guard::opt_slice(refs, usize::from(sl.page_rows)) {
                     if crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, hr.xmin, 0) {
                         let bno = u64::from(hr.ctid.block());
                         on_tid(arg, (bno << 16) | u64::from(hr.ctid.ip_posid));

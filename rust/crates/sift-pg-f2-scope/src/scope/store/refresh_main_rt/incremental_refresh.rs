@@ -408,7 +408,7 @@ pub(super) unsafe fn cap_maint_reader_lru(m: &mut SiftScopeMetaC) {
 
 /// Replaces `sift_scope_storage_refresh` (`src/col/f2/scope/refresh.c`).
 pub(crate) unsafe fn sift_scope_storage_refresh(
-    storage_ptr: *const CScopeStorageFull,
+    storage: &CScopeStorageFull,
     heap: *mut c_void,
     store: *mut CF2Store,
     cfg: *const CScopeCfgFull,
@@ -419,7 +419,6 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
     building: bool,
     frontier: u64,
 ) -> i32 {
-    let storage = unsafe { &*storage_ptr };
     let (cx, parent) = unsafe {
         crate::f2::scope::store::common::mcxt_create_switch(
             storage.summaries,

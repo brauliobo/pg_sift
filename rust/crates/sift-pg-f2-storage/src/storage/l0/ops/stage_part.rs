@@ -613,13 +613,11 @@ pub unsafe fn sift_r3_stage_queue_update(
 pub unsafe fn sift_r3_stage_take_update(
     st: *mut c_void,
     mut tid: u64,
-    by: *mut CStageBy,
-    out: *mut bool,
+    by: &mut CStageBy,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ok = take_update(st_updates_slot(st).cast(), &mut tid, unsafe { &mut *by })?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = ok };
+    let ok = take_update(st_updates_slot(st).cast(), &mut tid, &mut *by)?;
+    *out = ok;
     Ok(())
 }
 
@@ -627,18 +625,13 @@ pub unsafe fn sift_r3_stage_take_update(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_pop_update(
     st: *mut c_void,
-    tid: *mut u64,
-    by: *mut CStageBy,
-    out: *mut bool,
+    tid: &mut u64,
+    by: &mut CStageBy,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *tid = 0 };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ok = take_update(st_updates_slot(st).cast(), unsafe { &mut *tid }, unsafe {
-        &mut *by
-    })?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = ok };
+    *tid = 0;
+    let ok = take_update(st_updates_slot(st).cast(), &mut *tid, &mut *by)?;
+    *out = ok;
     Ok(())
 }
 

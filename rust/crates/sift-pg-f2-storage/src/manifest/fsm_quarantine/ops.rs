@@ -21,7 +21,7 @@ pub unsafe fn sift_rs_fsm_queue_select(
     rel: *mut c_void,
     head: u32,
     minimum: u64,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_f2_pg_phase_visit(PV_QUEUE_SELECT) };
@@ -32,8 +32,7 @@ pub unsafe fn sift_rs_fsm_queue_select(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { queue_load_inner(rel, head, &mut forest)? };
     if forest.trees[0].dir.rank == u32::MAX {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_ok = false };
+        *out_ok = false;
         return Ok(());
     }
     let mut first = forest.trees[(forest.n - 1) as usize];
@@ -73,8 +72,7 @@ pub unsafe fn sift_rs_fsm_queue_select(
                 unsafe { repair_path(rel, first)? };
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_ok = true };
+        *out_ok = true;
         return Ok(());
     }
     Err(corrupt_err(
@@ -191,12 +189,11 @@ pub unsafe fn sift_rs_fsm_quarantine_lag(
     rel: *mut c_void,
     held: u64,
     standby_lag: u64,
-    out_lag: *mut u64,
+    out_lag: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let lag = unsafe { quarantine_lag_inner(rel, held, standby_lag)? };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out_lag = lag };
+    *out_lag = lag;
     Ok(())
 }
 
@@ -261,14 +258,13 @@ pub(crate) unsafe fn quarantine_peek_inner(
 /// `rel` and `out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_quarantine_peek(
     rel: *mut c_void,
-    out: *mut CSiftFsmQuarantinePeek,
+    out: &mut CSiftFsmQuarantinePeek,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let p = unsafe { quarantine_peek_inner(rel)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = p };
+        *out = p;
         Ok(())
     })
 }
@@ -365,14 +361,13 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut c_void) -> Result<c_int, SiftE
 /// `rel` and `out_blk` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_tail_blocker(
     rel: *mut c_void,
-    out_blk: *mut c_int,
+    out_blk: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let b = unsafe { tail_blocker_inner(rel)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_blk = b };
+        *out_blk = b;
         Ok(())
     })
 }
@@ -384,7 +379,7 @@ pub unsafe fn sift_rs_fsm_tail_blocker(
 pub unsafe fn sift_rs_fsm_shrink_block(
     rel: *mut c_void,
     shrink_blocked: u16,
-    out_blk: *mut c_int,
+    out_blk: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -418,8 +413,7 @@ pub unsafe fn sift_rs_fsm_shrink_block(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             res = unsafe { tail_blocker_inner(rel)? };
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_blk = res };
+        *out_blk = res;
         Ok(())
     })
 }

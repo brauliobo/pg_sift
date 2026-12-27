@@ -595,7 +595,7 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
                 .to_str()
                 .unwrap_or("");
             let mut w = crate::pg_leaf::scan::CSiftScanWork::default();
-            unsafe { sift_rs_test_last_scan_work(&mut w) };
+            sift_rs_test_last_scan_work(&mut w);
             let val = match s {
                 "estimate" => {
                     let est = unsafe { sift_tbl_f2_parallelscan_estimate(rel) };
@@ -632,7 +632,7 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize) {
     let mut w = crate::pg_leaf::scan::CSiftScanWork::default();
-    unsafe { sift_rs_test_last_scan_work(&mut w) };
+    sift_rs_test_last_scan_work(&mut w);
     let s = format!(
         "windows={} refs={} units={} claims={} reads={} skipped={} rewinds={} rescans={}",
         w.windows, w.parts, w.units, w.claims, w.reads, w.skipped, w.rewinds, w.rescans

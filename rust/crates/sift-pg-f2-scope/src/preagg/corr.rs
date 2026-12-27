@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
     nfilters: c_int,
     out_data: *mut *mut c_void,
     out_len: *mut u64,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: output pointers and input slices are valid per caller contract.
     let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) = unsafe {
@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
 /// Input bundles cover their caller-supplied counts; active PG memory context.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_preagg_contrib_patch_sections(
-    prior: *const SiftContribPatchInputC,
+    prior: &SiftContribPatchInputC,
     added: *const SiftContribPatchInputC,
     nadded: c_int,
     retired: *const SiftContribPatchInputC,
@@ -428,7 +428,7 @@ pub(crate) unsafe fn sift_rs_preagg_combine_cell(
     dst: *mut u8,
     src: *const u8,
     subtract: bool,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `cd`, `dst`, `src`, `out_ok` are valid per caller contract.
     let (c_cd, ok_p) = unsafe { (&*cd, &mut *out_ok) };
@@ -458,26 +458,21 @@ pub(crate) unsafe fn sift_rs_preagg_combine_cell(
 
 /// Returns the per-cube wire size of a `SiftPreaggCostSynopsis` tail (`cost_synopsis.c`).
 ///
-/// # Safety
-/// `out_sz` must be valid.
-pub(crate) unsafe fn sift_rs_preagg_synopsis_cube_wire_size(
+pub(crate) fn sift_rs_preagg_synopsis_cube_wire_size(
     version: u16,
     ncubes: u16,
     tail_len: usize,
-    out_sz: *mut usize,
+    out_sz: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_sz` is writable.
-    unsafe {
-        *out_sz = synopsis_cube_wire_size(
-            version,
-            ncubes,
-            tail_len,
-            size_of::<SiftPreaggCostSynopsisHdrC>(),
-            40,
-            48,
-            size_of::<SiftPreaggCostSynopsisCubeC>(),
-        );
-    }
+    *out_sz = synopsis_cube_wire_size(
+        version,
+        ncubes,
+        tail_len,
+        size_of::<SiftPreaggCostSynopsisHdrC>(),
+        40,
+        48,
+        size_of::<SiftPreaggCostSynopsisCubeC>(),
+    );
     Ok(())
 }
 

@@ -174,7 +174,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     added_set: *const c_void,
     read_bloom: u64,
     out: *mut CSiftHandoffRemap,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut absorbed_buf = [0u64; 16]; // SiftScopeAbsorbed <= 128 bytes
     let mut max_gen = 0u64;
@@ -413,8 +413,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     gen_swaps.sort_unstable();
     gen_swaps.dedup();
     if nremapped_g == 0 {
-        // SAFETY: writes output.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
 
@@ -445,8 +444,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 break;
             }
             if pf < cur || u64::from(pf) + u64::from(cnt) > u64::from(np.ngranules) {
-                // SAFETY: writes output.
-                unsafe { *ok_out = false };
+                *ok_out = false;
                 return Ok(());
             }
             any_cov = true;

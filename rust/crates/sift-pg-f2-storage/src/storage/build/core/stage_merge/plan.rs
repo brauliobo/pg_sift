@@ -18,8 +18,7 @@ pub(crate) unsafe fn stage_merge_fanin_impl(
     unsafe {
         let mut bytes = 0u64;
         let full_spec = &*f2rel_spec(st.f);
-        for i in 0..k as usize {
-            let s = &*slices.add(i);
+        for s in sift_pg_base::guard::opt_slice(slices, k as usize) {
             let sp = if s.keys_only { &st.key_spec } else { full_spec };
             bytes += cursor_bytes(sp, s) as u64;
         }

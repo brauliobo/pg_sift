@@ -444,8 +444,10 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             }
         }
         let nkeys = spec.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize;
-        for i in 0..nkeys {
-            let k = &*spec.key.add(i);
+        for (i, k) in sift_pg_base::guard::opt_slice(spec.key, nkeys)
+            .iter()
+            .enumerate()
+        {
             let bin = map_key_bin(mr.spec, i as c_int);
             if !bin.is_null() {
                 let ks = *(*u.pipe).key_slot.add(i) as usize;
@@ -558,8 +560,10 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 ptr::null(),
             );
         }
-        for i in 0..nkeys {
-            let k = &*spec.key.add(i);
+        for (i, k) in sift_pg_base::guard::opt_slice(spec.key, nkeys)
+            .iter()
+            .enumerate()
+        {
             if k.derive == 0
                 && k.src == SAGG_SRC_ATTR
                 && !sift_pg_map_cells_month_key_ok(mr.spec, i as c_int)
@@ -597,8 +601,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 return false;
             }
             mr.dim_ctx.ldim_req = lreq;
-            for i in 0..nkeys {
-                let k = &*spec.key.add(i);
+            for k in sift_pg_base::guard::opt_slice(spec.key, nkeys) {
                 if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == mr.dim_ctx.ldim {
                     mr.dim_ctx.ldim_pay_used |= 1u32 << (k.slot as u32);
                 }
@@ -649,8 +652,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
         }
         if mr.dim_ctx.kdim >= 0 {
             let npay = (*u.x).dim[mr.dim_ctx.kdim as usize].npay;
-            for i in 0..nkeys {
-                let k = &*spec.key.add(i);
+            for k in sift_pg_base::guard::opt_slice(spec.key, nkeys) {
                 if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == mr.dim_ctx.kdim {
                     if k.slot < 0 || k.slot >= SIFT_STAR_MAX_PAY as c_int || k.slot >= npay {
                         return false;

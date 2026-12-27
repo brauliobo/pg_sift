@@ -108,10 +108,10 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
     c: *const CScopeCfgFull,
     base_meas: i32,
     ms: *const c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = true };
+    *ok_out = true;
     let cfg = unsafe { &*c };
     let n = p_list_len(ms as usize as u64);
     for i in 0..n {
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
             || cfg.map_meas.is_null()
             || (sl - base_meas) >= i32::from(unsafe { (*cfg.map_meas).n })
         {
-            unsafe { *ok_out = false };
+            *ok_out = false;
             break;
         }
         let m = unsafe { &(*cfg.map_meas).entry[(sl - base_meas) as usize] };
@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
                     != CStr::from_ptr(key_str).to_bytes()
             }
         {
-            unsafe { *ok_out = false };
+            *ok_out = false;
             break;
         }
     }

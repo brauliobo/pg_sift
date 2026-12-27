@@ -35,24 +35,22 @@ pub(crate) unsafe fn sift_pg_pp_note_stat(which: c_int) {
     }
 }
 
-pub(crate) unsafe fn sift_pg_pp_env(o: *mut CPgEnvState) {
+pub(crate) unsafe fn sift_pg_pp_env(o: &mut CPgEnvState) {
     let a = unsafe { F2AggLeafArgs::default().qa(A_ENV_GLOBALS) };
-    unsafe {
-        *o = CPgEnvState {
-            inval: a.u[0],
-            cid: a.w[0],
-            dbid: a.w[1],
-            preagg_am: a.w[2],
-            gran_rows: a.w[3],
-            point_max_vals: a.w[4],
-            work_mem_bytes: a.u[1] as usize,
-            enable_scan: a.b[0],
-            agg_force: a.b[1],
-            arms_noted: a.b[2],
-            serializable: a.b[3],
-            in_recovery: a.b[4],
-        };
-    }
+    *o = CPgEnvState {
+        inval: a.u[0],
+        cid: a.w[0],
+        dbid: a.w[1],
+        preagg_am: a.w[2],
+        gran_rows: a.w[3],
+        point_max_vals: a.w[4],
+        work_mem_bytes: a.u[1] as usize,
+        enable_scan: a.b[0],
+        agg_force: a.b[1],
+        arms_noted: a.b[2],
+        serializable: a.b[3],
+        in_recovery: a.b[4],
+    };
 }
 
 pub(crate) unsafe fn pg_string_value(node: *mut c_void) -> *const c_char {

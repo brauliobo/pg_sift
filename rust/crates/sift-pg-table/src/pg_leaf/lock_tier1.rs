@@ -139,13 +139,13 @@ pub fn lrow_isolation_xact_snap() -> bool {
     let _ = lock_op(8, &mut io);
     io.b0
 }
-pub unsafe fn lrow_cur_xid_try(out: *mut u32) -> Result<(), sift_host::SiftError> {
+pub fn lrow_cur_xid_try(out: &mut u32) -> Result<(), sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         a: 0,
         ..Default::default()
     };
     lock_op(8, &mut io)?;
-    unsafe { *out = io.u0 as u32 };
+    *out = io.u0 as u32;
     Ok(())
 }
 pub unsafe fn lrow_latest_snap_try(out: *mut *mut c_void) -> Result<(), sift_host::SiftError> {
@@ -167,8 +167,8 @@ pub unsafe fn lrow_state_and_res_try(
     initial: *const c_void,
     cid: u32,
     tmfd: *mut c_void,
-    part_id: *mut u64,
-    res: *mut c_int,
+    part_id: &mut u64,
+    res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let rs = unsafe { row_state_at_inner(rel, tid, initial)? };
     unsafe {
@@ -180,10 +180,10 @@ pub unsafe fn lrow_state_and_res_try(
 }
 pub unsafe fn lrow_part_count_try(
     rel: *mut c_void,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let n = unsafe { row_part_count_inner(rel)? };
-    unsafe { *out = n };
+    *out = n;
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
@@ -194,14 +194,14 @@ pub unsafe fn lrow_2pc_probe_try(
     tid: u64,
     mode: c_int,
     tmfd: *mut c_void,
-    res: *mut c_int,
+    res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let r = if unsafe { sift_esc_prepared_locks_possible(rel) } {
         unsafe { lock_2pc_probe(dbid, relid, tid, mode, tmfd)? }
     } else {
         TM_OK
     };
-    unsafe { *res = r };
+    *res = r;
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
@@ -213,10 +213,10 @@ pub unsafe fn lrow_locked_result_try(
     delta_snap: *mut c_void,
     tmfd: *mut c_void,
     locked: *mut c_void,
-    res: *mut c_int,
+    res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let r = unsafe { row_locked_result_inner(rel, tid, cid, raised, delta_snap, tmfd, locked)? };
-    unsafe { *res = r };
+    *res = r;
     Ok(())
 }
 pub unsafe fn lrow_drop_overflow_try(
@@ -246,7 +246,7 @@ pub unsafe fn lrow_drop_overflow_try(
             unsafe { mx_read_try(&mut members, mx) }?;
         }
         let mut cur = 0u32;
-        unsafe { lrow_cur_xid_try(&mut cur) }?;
+        lrow_cur_xid_try(&mut cur)?;
         let lowered = unsafe { sift_mx_lowered(&members, cur, keep_mode) };
         if lowered != mx {
             let e2 = unsafe {

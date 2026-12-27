@@ -377,8 +377,8 @@ fn compute_point_kept(
             }
         }
         let mut gcover = 0.0f64;
-        for j in 0..nl {
-            let lj = unsafe { &*ls.add(j) };
+        // SAFETY: `ls` covers the input range.
+        for lj in unsafe { sift_pg_base::guard::opt_slice(ls, nl) } {
             if lj.gord_gcol == leaf_idx {
                 gcover = gcover.max((lj.gord_grp_rows / inp.rel_tuples.max(1.0)).min(1.0));
             }

@@ -77,15 +77,8 @@ pub(crate) unsafe fn sift_derived_parallel_admission(
     parallel_admission(parts.iter().map(|p| p.part.nbytes), full, cap, workers)
 }
 
-/// # Safety
-/// `run` is writable.
-pub(crate) unsafe fn sift_derived_run_carried(
-    run: *mut SiftDerivedRun,
-    disp: u8,
-    outside_window: bool,
-) {
-    // SAFETY: `run` is writable per the caller contract.
-    unsafe { &mut *run }.carried(disp, outside_window);
+pub(crate) fn sift_derived_run_carried(run: &mut SiftDerivedRun, disp: u8, outside_window: bool) {
+    run.carried(disp, outside_window);
 }
 
 /// Stores where the next step resumes and the dirtiness status reports meanwhile.
@@ -347,8 +340,8 @@ pub(crate) unsafe fn sift_derived_step_post_refresh(
     step_done: bool,
     pre: *const SiftDerivedPreReclaim,
     blocks_not_grown: bool,
-    carry_tail_out: *mut bool,
-    check_fresh_out: *mut bool,
+    carry_tail_out: &mut bool,
+    check_fresh_out: &mut bool,
 ) {
     // SAFETY: `pre` is readable and outputs are writable.
     let res = eval_step_post_refresh(
@@ -360,11 +353,8 @@ pub(crate) unsafe fn sift_derived_step_post_refresh(
         reclaim(unsafe { *pre }),
         blocks_not_grown,
     );
-    // SAFETY: outputs are writable.
-    unsafe {
-        *carry_tail_out = res.carry_tail;
-        *check_fresh_out = res.check_fresh_tail;
-    }
+    *carry_tail_out = res.carry_tail;
+    *check_fresh_out = res.check_fresh_tail;
 }
 
 #[allow(clippy::too_many_arguments)]

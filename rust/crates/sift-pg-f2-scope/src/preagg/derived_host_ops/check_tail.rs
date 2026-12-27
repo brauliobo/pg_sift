@@ -27,7 +27,7 @@ pub(crate) unsafe fn sift_host_derived_part_extents_cost(
     }
 }
 
-pub(crate) unsafe fn sift_host_derived_part_tail_info(part: *const CPart, out: *mut CPartTailInfo) {
+pub(crate) unsafe fn sift_host_derived_part_tail_info(part: *const CPart, out: &mut CPartTailInfo) {
     // SAFETY: reads `CPart` fields.
     unsafe {
         let p = &*part;
@@ -76,8 +76,8 @@ pub(crate) unsafe fn sift_host_derived_reclaimable_blocks(
     index: *mut c_void,
     hw: u32,
     top: u32,
-    reusable_out: *mut u64,
-    has_pending_out: *mut bool,
+    reusable_out: &mut u64,
+    has_pending_out: &mut bool,
 ) -> u64 {
     // SAFETY: direct calls.
     unsafe {
@@ -95,9 +95,9 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
     use_blocks_as_hw: bool,
     blocks: u32,
     meta_out: *mut CColMetaPageData,
-    hw_out: *mut u32,
-    nblocks_out: *mut u32,
-    coarse_out: *mut CTailCoarse,
+    hw_out: &mut u32,
+    nblocks_out: &mut u32,
+    coarse_out: &mut CTailCoarse,
 ) {
     // SAFETY: direct calls.
     unsafe {
@@ -170,8 +170,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         );
         sift_host_derived_crash_tail_move_post_p2();
         let hz = ReadNextFullTransactionId();
-        for i in 0..np {
-            let mv = &*moves.add(i);
+        for mv in sift_pg_base::guard::opt_slice(moves, np) {
             sift_fsm_release(index, mv.freed.cast(), mv.nfreed, hz);
         }
     }
@@ -195,8 +194,8 @@ pub(crate) unsafe fn sift_host_derived_reclaim_pacer_defer(
 pub(crate) unsafe fn sift_host_derived_tail_shrink(
     index: *mut c_void,
     aggressive: bool,
-    standby_skipped_out: *mut bool,
-    lock_skipped_out: *mut bool,
+    standby_skipped_out: &mut bool,
+    lock_skipped_out: &mut bool,
 ) -> u64 {
     // SAFETY: direct call.
     unsafe {
@@ -209,9 +208,9 @@ pub(crate) unsafe fn sift_host_derived_tail_shrink(
 
 pub(crate) unsafe fn sift_host_derived_check_read_meta(
     index: *mut c_void,
-    guarded_out: *mut bool,
+    guarded_out: &mut bool,
     meta_buf: *mut CColMetaPageData,
-    totals_out: *mut CCheckMetaTotals,
+    totals_out: &mut CCheckMetaTotals,
 ) {
     // SAFETY: reads meta under horizon guard.
     unsafe {
@@ -243,9 +242,9 @@ pub(crate) unsafe fn sift_host_derived_check_close_base(
 pub(crate) unsafe fn sift_host_derived_check_part_open(
     index: *mut c_void,
     desc: *const SiftPartDesc,
-    ng_out: *mut u32,
-    nrows_out: *mut u64,
-    has_dv_out: *mut bool,
+    ng_out: &mut u32,
+    nrows_out: &mut u64,
+    has_dv_out: &mut bool,
 ) -> *mut c_void {
     // SAFETY: opens derived part.
     unsafe {
@@ -265,7 +264,7 @@ pub(crate) unsafe fn sift_host_derived_check_route_sec(
     index: *mut c_void,
     part: *mut c_void,
     data_out: *mut *const c_void,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) {
     // SAFETY: verifies routing section presence.
     unsafe {
@@ -390,8 +389,7 @@ unsafe extern "C" fn collect_base_part_cb(
         let c = &*arg.cast::<CollectBaseCtx>();
         let mut np = 0;
         let parts = sift_manifest_read_parts(base, entry, &mut np);
-        for p in 0..(np as usize) {
-            let pd = &*parts.add(p);
+        for pd in sift_pg_base::guard::opt_slice(parts, np as usize) {
             for i in 0..(c.ngens as usize) {
                 if !*c.found.add(i) && *c.gens.add(i) == pd.part_gen {
                     *c.found.add(i) = true;
@@ -439,7 +437,7 @@ pub(crate) unsafe fn sift_host_derived_check_open_base_dir(
     base_rel: *mut c_void,
     desc: *const SiftPartDesc,
     part_id: u32,
-    ng_out: *mut u32,
+    ng_out: &mut u32,
     dir_out: *mut *const c_void,
 ) {
     // SAFETY: opens base part and reads granule dir.
@@ -481,9 +479,9 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
     remap_out: *mut *const c_void,
     dicts_out: *mut *const c_void,
     local_out: *mut *const c_void,
-    has_pred_out: *mut bool,
-    bpart_ng_out: *mut u32,
-    bpart_nrows_out: *mut u64,
+    has_pred_out: &mut bool,
+    bpart_ng_out: &mut u32,
+    bpart_nrows_out: &mut u64,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -508,13 +506,13 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
 }
 
 pub(crate) unsafe fn sift_host_derived_dv_dicts_need_dpart(
-    r: *const SiftDerivedRecord,
+    r: &SiftDerivedRecord,
     spec: *const CPreaggIndexSpec,
     local: *const c_void,
 ) -> bool {
     // SAFETY: checks dict_leaves against local bitmapset.
     unsafe {
-        if ((*r).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
+        if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
             return false;
         }
         let dl = (*spec).dict_leaves;

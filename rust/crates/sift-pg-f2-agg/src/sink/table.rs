@@ -259,9 +259,12 @@ unsafe fn table_granule(
             let tag = unsafe { host_alloc_in(ptr::null_mut(), (bn as usize).max(1), 1, false) }
                 .cast::<u8>();
             if !img.is_null() && !tag.is_null() {
-                for r in 0..bn as usize {
-                    // SAFETY: `r < bn`.
-                    let isnull = unsafe { *cv.isnull.add(r) };
+                // SAFETY: `cv.isnull` covers the input range.
+                for (r, &isnull) in
+                    unsafe { sift_pg_base::guard::opt_slice(cv.isnull, bn as usize) }
+                        .iter()
+                        .enumerate()
+                {
                     // SAFETY: writes `CSiftStrCell` and `tag`.
                     unsafe {
                         *img.add(r) = CSiftStrCell {
@@ -422,9 +425,11 @@ unsafe fn table_granule(
             if cv.tag.is_null() {
                 continue;
             }
-            for r in 0..bn as usize {
-                // SAFETY: `r < bn`.
-                let tg = unsafe { *cv.tag.add(r) };
+            // SAFETY: `cv.tag` covers the input range.
+            for (r, &tg) in unsafe { sift_pg_base::guard::opt_slice(cv.tag, bn as usize) }
+                .iter()
+                .enumerate()
+            {
                 if tg != 0 && tg != SIFT_COLTAG_JNULL {
                     // SAFETY: poisons row `r`.
                     unsafe { *p_poison.add(r >> 6) |= 1u64 << (r & 63) };

@@ -519,7 +519,7 @@ unsafe extern "C" fn ft_tx_sub(ev: c_int, _m: u32, _p: u32, _a: *mut c_void) {
 
 pub unsafe fn ft_flush_host_pending_try(
     rel: *mut c_void,
-    any: *mut bool,
+    any: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let s = unsafe { sift_stage_peek(rel) };
     let hp = if s.is_null() {
@@ -527,7 +527,7 @@ pub unsafe fn ft_flush_host_pending_try(
     } else {
         unsafe { *s.cast::<u8>().add(584).cast::<u64>() }
     };
-    unsafe { *any = hp > 0 };
+    *any = hp > 0;
     host_try(|eb| unsafe { sift_r3_stage_flush_host_pending(rel, eb) })
 }
 
@@ -640,9 +640,9 @@ pub unsafe fn ft_attempt_try(
     s: *mut c_void,
     sl: *mut c_void,
     l: bool,
-    ro: *mut c_int,
+    ro: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { *ro = ft_attempt(fetch_rs_mut(f_sh), tid, s, sl, l)? };
+    *ro = ft_attempt(fetch_rs_mut(f_sh), tid, s, sl, l)?;
     Ok(())
 }
 
@@ -651,7 +651,7 @@ pub unsafe fn ft_attempt_locked_try(
     tid: u64,
     s: *mut c_void,
     sl: *mut c_void,
-    ro: *mut c_int,
+    ro: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
     let mut holds = false;
@@ -675,7 +675,7 @@ pub unsafe fn ft_attempt_locked_try(
             ..Default::default()
         },
     );
-    unsafe { *ro = res? };
+    *ro = res?;
     Ok(())
 }
 

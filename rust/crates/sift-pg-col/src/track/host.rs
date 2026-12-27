@@ -31,7 +31,7 @@ use crate::{pg_rs_call, pg_rs_call_out};
 pub unsafe fn sift_r3_th_direct_parents(
     relid: u32,
     out_oids: *mut *mut u32,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -114,23 +114,23 @@ pub unsafe fn sift_r3_th_alloc_want(
 
 pub unsafe fn sift_r3_th_tracks_addresses(
     index: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = false };
+    *out = false;
     let ops = match unsafe { cm_col_ops(index, err) } {
         Ok(o) => o,
         Err(st) => return st,
     };
 
     let format_flags = unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
-    unsafe { *out = format_flags.tracks_addresses };
+    *out = format_flags.tracks_addresses;
     SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_th_track_ctid(
     index: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ops = match unsafe { cm_col_ops(index, err) } {
@@ -235,8 +235,8 @@ pub unsafe fn sift_r3_th_depend_index(
             err,
         )
     });
-    for i in 0..n as usize {
-        let oid = unsafe { *arr.add(i) };
+    // SAFETY: `arr` covers the input range.
+    for &oid in unsafe { sift_pg_base::guard::opt_slice(arr, n as usize) } {
         let mut qk = crate::ks_host::KsRelation::default();
         crate::try_status!(unsafe { crate::ks_host::sift_ks_relation(oid, &mut qk, err) });
         if qk.found && qk.kind == b'i' {
@@ -285,8 +285,8 @@ pub unsafe fn sift_r3_th_ric_find_origin(
         &[]
     };
     let mut run_st = SiftStatus::Ok;
-    for i in 0..n {
-        let oid = unsafe { *oids.add(i) };
+    // SAFETY: `oids` covers the input range.
+    for &oid in unsafe { sift_pg_base::guard::opt_slice(oids, n) } {
         if oid == copy || seen_slice.contains(&oid) {
             continue;
         }
@@ -352,16 +352,16 @@ pub unsafe fn sift_r3_th_close_rel_share(rel: *mut c_void) {
 
 pub unsafe fn sift_r3_th_out_of_service(
     rel: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if unsafe { crate::host::agg::sift_index_quarantined(rel) } {
-        unsafe { *out = true };
+        *out = true;
         return SiftStatus::Ok;
     }
     match unsafe { cm_peek_format(rel, err) } {
         Ok((status, _, _)) => {
-            unsafe { *out = status != SIFT_FMT_KNOWN as u64 };
+            *out = status != SIFT_FMT_KNOWN as u64;
             SiftStatus::Ok
         }
         Err(st) => st,

@@ -46,7 +46,7 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     cols_cap: c_int,
     limit_vals_out: *mut i64,
     limit_nulls_out: *mut bool,
-    limit_n_out: *mut c_int,
+    limit_n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Bm25aCall::new([
@@ -129,7 +129,7 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
     best: *mut c_void,
     tlist: *mut c_void,
     clauses: *mut c_void,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     levels: *mut u32,
     pseudo: *mut bool,
     rscore: *mut bool,
@@ -149,7 +149,7 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
     a.i[0] = i64::from(cap);
     let st = unsafe { bm25a_leaf_fb(27, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *n_out = a.i[1] as c_int };
+        *n_out = a.i[1] as c_int;
     }
     st
 }
@@ -157,11 +157,11 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
 pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
     root: *mut c_void,
     rel: *mut c_void,
-    seq_total_out: *mut f64,
-    rel_tuples_out: *mut f64,
-    rel_rows_out: *mut f64,
-    cpu_op_out: *mut f64,
-    cpu_tuple_out: *mut f64,
+    seq_total_out: &mut f64,
+    rel_tuples_out: &mut f64,
+    rel_rows_out: &mut f64,
+    cpu_op_out: &mut f64,
+    cpu_tuple_out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -212,8 +212,8 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
     dist: *mut SiftPartBuf,
     ncells_out: *mut u32,
     cflags_out: *mut u8,
-    probes_out: *mut u64,
-    ok_out: *mut bool,
+    probes_out: &mut u64,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller guarantees valid `cd`, `plan`, `budget`, `cells`, `dist`, and outs.
     let (cd_r, sk_r, cols_r, dict_storage, sel_opt, opts, unfolded, slack, dist_base) = unsafe {
@@ -299,9 +299,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
     // SAFETY: `budget`, `cells`, `dist`, `ncells_out`, `cflags_out`, `probes_out`, `ok_out` are valid.
     unsafe {
         (*budget).unfolded = unfolded_mut;
-        if !probes_out.is_null() {
-            *probes_out = probes;
-        }
+        *probes_out = probes;
         if let Some((nc, cf)) = res {
             if !cells_bytes.is_empty() && !part_buf_append(&mut *cells, &cells_bytes) {
                 *ok_out = false;
@@ -418,7 +416,7 @@ pub unsafe fn sift_rs_preagg_stream_begin_granule(
     dicts: *const *const SiftDictEnc,
     selected: *const bool,
     member_rows_out: *mut u64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `handle`, `cols`, `dicts`, `selected` are valid for this call.
     unsafe {
@@ -451,9 +449,9 @@ pub unsafe fn sift_rs_preagg_stream_fold_rows(
     cap: u64,
     can_spill: bool,
     rows_out: *mut u64,
-    next_row_out: *mut c_int,
-    status_out: *mut c_int,
-    probes_out: *mut u64,
+    next_row_out: &mut c_int,
+    status_out: &mut c_int,
+    probes_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `handle`, `cols`, `dicts`, `selected`, and output pointers are valid.
     unsafe {
@@ -462,9 +460,7 @@ pub unsafe fn sift_rs_preagg_stream_fold_rows(
         let step = with_stream_inputs(cols, ncols, nrows, dicts, selected, |cr, dv, sel, nr| {
             st.fold_granule_rows(&CAbiHost, cr, dv, sr, nr, sel, cap, can_spill)
         });
-        if !probes_out.is_null() {
-            *probes_out = st.take_probes();
-        }
+        *probes_out = st.take_probes();
         if !rows_out.is_null() {
             *rows_out = st.rows;
         }
@@ -492,7 +488,7 @@ pub unsafe fn sift_rs_preagg_stream_fold_rows(
 /// `handle`, `ok_out` must be valid.
 pub unsafe fn sift_rs_preagg_stream_end_granule(
     handle: *mut StreamFoldState,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `handle` and `ok_out` are valid.
     unsafe {
@@ -614,7 +610,7 @@ pub unsafe fn sift_rs_preagg_image_intern(
     len: u32,
     code_out: *mut u32,
     prov_n_out: *mut u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `handle` and `bytes[..len]` are valid.
     unsafe {
@@ -657,7 +653,7 @@ pub unsafe fn sift_rs_preagg_image_codes(
     dict: *const SiftDictEnc,
     codes_out: *mut u32,
     prov_out: *mut SiftDictEnc,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nr = nrows.max(0) as usize;
     // SAFETY: `col` arrays and `codes_out` cover `nr` elements; `selected`/`dict`/`handle` are optional.
@@ -761,7 +757,7 @@ pub unsafe fn sift_rs_preagg_image_finish_leaf(
     handle: *mut PreaggImageSet,
     leaf: c_int,
     dict_out: *mut *const SiftDictEnc,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `handle`, `dict_out`, and `ok_out` are valid.
     unsafe {

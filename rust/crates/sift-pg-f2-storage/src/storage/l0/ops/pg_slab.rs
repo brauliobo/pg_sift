@@ -65,7 +65,7 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
     release: *const CExtent,
     nrelease: c_int,
     committed_out: *mut bool,
-    is_table_out: *mut bool,
+    is_table_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

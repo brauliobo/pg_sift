@@ -457,7 +457,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     pair_data: u64,
     old_ctree: *mut c_void,
     out: *mut c_void,
-    bytes_out: *mut u64,
+    bytes_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut old_em_start = 0u64;
     let mut old_em_off = 0u64;
@@ -510,8 +510,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     };
     if ctx.try_reuse_whole_em(section_len)? {
         let total = ctx.finish(section_len, len, section_len, pair_data)?;
-        // SAFETY: caller provides writable `bytes_out`.
-        unsafe { *bytes_out = total };
+        *bytes_out = total;
         return Ok(());
     }
     if !old_spans.is_empty() {
@@ -552,8 +551,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         section_len,
         pair_data,
     )?;
-    // SAFETY: caller provides writable `bytes_out`.
-    unsafe { *bytes_out = total };
+    *bytes_out = total;
     Ok(())
 }
 

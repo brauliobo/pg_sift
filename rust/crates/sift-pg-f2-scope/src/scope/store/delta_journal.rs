@@ -184,15 +184,14 @@ pub(crate) unsafe fn sift_rs_f2b_dj_read_hdr(
     rel: *mut c_void,
     part: *const c_void,
     out: *mut CScopeDeltaJournalHdr,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `out` is a writable `ScopeDeltaJournalHdr *`.
         let out_ref = unsafe { &mut *out };
         let ok = read_dj_hdr_inner(rel, part, out_ref)?;
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = ok };
+        *ok_out = ok;
         Ok(())
     })
 }
@@ -206,20 +205,18 @@ pub(crate) unsafe fn sift_rs_f2b_dj_open(
     part: *const c_void,
     m: *mut c_void,
     flags: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut hdr = CScopeDeltaJournalHdr::default();
         if !read_dj_hdr_inner(rel, part, &mut hdr)? {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
+            *ok_out = false;
             return Ok(());
         }
         let raw = decode_dj_payload_palloc(rel, part, &hdr)?;
         if raw.is_null() {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
+            *ok_out = false;
             return Ok(());
         }
         let mut ok = false;
@@ -227,8 +224,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_open(
             // SAFETY: `sift_f2b_hook_dj_open_attach` opens base ctree + overlay inside `SIFT_HOST_TRY`.
             unsafe { sift_f2b_hook_dj_open_attach(rel, &raw const hdr, raw, m, flags, &mut ok, eb) }
         })?;
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = ok };
+        *ok_out = ok;
         Ok(())
     })
 }
@@ -294,11 +290,10 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
     ref_out: *mut c_void,
     summary: *mut c_void,
     started: u64,
-    wrote_out: *mut bool,
+    wrote_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if raw.is_null() || raw_len == 0 {
-        // SAFETY: `wrote_out` is writable.
-        unsafe { *wrote_out = false };
+        *wrote_out = false;
         return Ok(());
     }
     let mut base_gen = 0u64;
@@ -316,8 +311,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         );
     }
     if !ok || base_blk == INVALID_BLOCK_NUMBER || base_gen == 0 {
-        // SAFETY: `wrote_out` is writable.
-        unsafe { *wrote_out = false };
+        *wrote_out = false;
         return Ok(());
     }
 
@@ -376,8 +370,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
     if sec_len > (SIFT_SCOPE_DJ_INLINE_CAP as u64)
         || (base_nbytes > 0 && sec_len * 100 > u64::from(base_nbytes) * 15 && sec_len > 2048)
     {
-        // SAFETY: `wrote_out` is writable.
-        unsafe { *wrote_out = false };
+        *wrote_out = false;
         return Ok(());
     }
 
@@ -423,7 +416,6 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
             )
         }
     })?;
-    // SAFETY: `wrote_out` is writable.
-    unsafe { *wrote_out = true };
+    *wrote_out = true;
     Ok(())
 }

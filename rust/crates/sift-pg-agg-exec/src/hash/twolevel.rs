@@ -219,8 +219,7 @@ pub(crate) unsafe fn upsert_batch(
             let mut found = false;
             table::upsert_inline(bucket, hash, keys.add(i), &mut found, slots.add(i))?;
             if (*bucket).gen_id != generation {
-                for j in 0..i {
-                    let prev = *hashes.add(j);
+                for (j, &prev) in sift_pg_base::guard::opt_slice(hashes, i).iter().enumerate() {
                     if tlht_bucket_of(prev) == b {
                         *slots.add(j) = sift_ht_find(bucket, prev, keys.add(j));
                     }

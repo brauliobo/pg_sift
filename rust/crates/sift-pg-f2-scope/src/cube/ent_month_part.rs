@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_em_live(a: *const SiftEntityMonthAccC) -> bool {
 /// `a` and `aborted_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_aborted(
     a: *mut SiftEntityMonthAccC,
-    aborted_out: *mut bool,
+    aborted_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: checks PG interrupts.
@@ -125,13 +125,11 @@ pub unsafe fn sift_rs_f2a_em_aborted(
         if flag.load(AtomicOrd::Relaxed) != 0 {
             // SAFETY: drops accumulator.
             crate::try_status!(unsafe { sift_f2a_em_drop(a, err) });
-            // SAFETY: `aborted_out` is valid.
-            unsafe { *aborted_out = true };
+            *aborted_out = true;
             return SiftStatus::Ok;
         }
     }
-    // SAFETY: `aborted_out` is valid.
-    unsafe { *aborted_out = false };
+    *aborted_out = false;
     SiftStatus::Ok
 }
 
@@ -316,7 +314,7 @@ unsafe fn em_part_row(
 /// `a`, `k`, and `r` must be valid.
 pub unsafe fn sift_rs_f2a_em_add_row_key(
     a: *mut SiftEntityMonthAccC,
-    k: *const EmKeyC,
+    k: &EmKeyC,
     r: *const crate::f2::cube::abi::SiftScopeRowsC,
     row: u32,
     map: *const SiftScopeDictMapC,
@@ -325,8 +323,7 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
     // SAFETY: `a`, `k`, `r` are valid.
     let (ar, rr) = unsafe { (&mut *a, &*r) };
     let used = em_mem_used(ar);
-    // SAFETY: copies key.
-    let mut key = unsafe { *k };
+    let mut key = *k;
     if ar.drop_part_id {
         key.part_id = 0;
     }
@@ -781,11 +778,10 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
     gidx: u32,
     want_filter: bool,
     dual: bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = false };
+    *ok_out = false;
     // SAFETY: checks liveness.
     if !unsafe { sift_em_live(a) } {
         return SiftStatus::Ok;
@@ -834,7 +830,6 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
             sift_f2a_em_add_row_map(a, mem, rb, r, map, u8::from(excl), err)
         });
     }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     SiftStatus::Ok
 }

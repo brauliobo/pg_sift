@@ -210,15 +210,14 @@ pub(crate) unsafe fn sift_r3_gp_cc_strs_bytes_try(
     blob: *const u8,
     blen: u32,
     nstr: u32,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut total = 0u32;
     // SAFETY: forwards directly to Rust `sift_rs_cc_strs_bytes`.
     let st = unsafe { sift_rs_cc_strs_bytes(blob, blen as usize, nstr, &mut total, err) };
     if st == SiftStatus::Ok {
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = total as usize };
+        *out = total as usize;
     }
     st
 }

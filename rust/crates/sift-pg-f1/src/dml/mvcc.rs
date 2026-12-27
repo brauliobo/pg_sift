@@ -171,12 +171,11 @@ pub unsafe fn sift_tbl_del_state(st: *const c_void, key: u64, del_out: *mut CSif
 ///
 /// # Safety
 /// `st` and `succ_out` must be valid pointers.
-pub unsafe fn sift_tbl_hot_next(st: *const c_void, key: u64, succ_out: *mut u64) -> bool {
+pub unsafe fn sift_tbl_hot_next(st: *const c_void, key: u64, succ_out: &mut u64) -> bool {
     let mut del = CSiftTblDel::default();
     // SAFETY: `st` is valid.
     unsafe { sift_tbl_del_state(st, key, &mut del) };
-    // SAFETY: `succ_out` is writable.
-    unsafe { *succ_out = del.succ };
+    *succ_out = del.succ;
     del.hot
 }
 
@@ -187,12 +186,11 @@ pub unsafe fn sift_tbl_hot_next(st: *const c_void, key: u64, succ_out: *mut u64)
 pub unsafe fn sift_tbl_inserted_visible(
     snapshot: *mut c_void,
     rv_ptr: *const CSiftTblRowVer,
-    dead_out: *mut bool,
+    dead_out: &mut bool,
 ) -> bool {
     // SAFETY: `rv_ptr` and `dead_out` are valid.
     let rv = unsafe { &*rv_ptr };
-    // SAFETY: `dead_out` is writable.
-    unsafe { *dead_out = false };
+    *dead_out = false;
     let mut stype = 0i32;
     let mut curcid = 0u32;
     // SAFETY: reads `snapshot->snapshot_type` and `curcid`.
@@ -204,24 +202,21 @@ pub unsafe fn sift_tbl_inserted_visible(
         return true;
     }
     if (rv.flags & SIFT_TBL_REC_DEAD) != 0 {
-        // SAFETY: `dead_out` is writable.
-        unsafe { *dead_out = true };
+        *dead_out = true;
         return stype == SNAPSHOT_ANY;
     }
     match stype {
         SNAPSHOT_ANY => true,
         SNAPSHOT_MVCC => {
             let status = sift_t1_xid_mvcc_status(rv.xmin, snapshot, true);
-            // SAFETY: `dead_out` is writable.
-            unsafe { *dead_out = status == DIRTY_XID_ABORTED };
+            *dead_out = status == DIRTY_XID_ABORTED;
             sift_t1_xid_mvcc_visible(status, rv.cmin, snapshot)
         }
         SNAPSHOT_SELF => {
             if sift_t1_xid_self_visible(rv.xmin) {
                 return true;
             }
-            // SAFETY: checks whether xid is still in progress.
-            unsafe { *dead_out = !sift_t1_xid_in_progress(rv.xmin) };
+            *dead_out = !sift_t1_xid_in_progress(rv.xmin);
             false
         }
         SNAPSHOT_DIRTY | SNAPSHOT_NON_VACUUMABLE => {
@@ -235,8 +230,7 @@ pub unsafe fn sift_tbl_inserted_visible(
                 sift_t1_snap_set_dirty(snapshot, rv.xmin, 0, tok);
             }
             let aborted = status == DIRTY_XID_ABORTED;
-            // SAFETY: `dead_out` is writable.
-            unsafe { *dead_out = aborted };
+            *dead_out = aborted;
             !aborted
         }
         _ => sift_t1_invariant_fail(c"sift_table: unsupported snapshot type".as_ptr()),
@@ -479,7 +473,7 @@ pub(crate) unsafe fn sift_rs_f1_tbl_vers_bsearch(
     sbs: *const u32,
     nsb: u32,
     sb: u32,
-    u_out: *mut u32,
+    u_out: &mut u32,
 ) -> bool {
     if nsb == 0 || sbs.is_null() {
         return false;
@@ -490,8 +484,7 @@ pub(crate) unsafe fn sift_rs_f1_tbl_vers_bsearch(
         return false;
     }
     if let Ok(idx) = slice.binary_search(&sb) {
-        // SAFETY: `u_out` is writable.
-        unsafe { *u_out = idx as u32 };
+        *u_out = idx as u32;
         true
     } else {
         false

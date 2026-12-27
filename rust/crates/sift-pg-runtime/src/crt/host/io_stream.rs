@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_r3_host_wt_spare_take(
     wt: *mut c_void,
     want: u32,
     min: u32,
-    out_start: *mut u32,
+    out_start: &mut u32,
     out_got: *mut u32,
 ) -> bool {
     unsafe {
@@ -65,8 +65,8 @@ pub(crate) unsafe fn sift_r3_host_wt_spare_take(
 pub(crate) unsafe fn sift_r3_host_wt_bulk_take(
     wt: *mut c_void,
     want: u32,
-    out_start: *mut u32,
-    out_overflow: *mut bool,
+    out_start: &mut u32,
+    out_overflow: &mut bool,
 ) {
     unsafe {
         let wt = &mut *wt.cast::<super::pg_syms::CSiftWriteTarget>();
@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_r3_host_wt_shared_take(
     wt: *mut c_void,
     want: u32,
     min: u32,
-    out_start: *mut u32,
+    out_start: &mut u32,
     out_got: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -56,7 +56,7 @@ pub unsafe fn sift_quar_meta_flagged(index: *mut c_void) -> bool {
 pub unsafe fn quar_host_meta_flagged_try(
     index: *mut c_void,
     live_now: bool,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !live_now {
@@ -108,7 +108,7 @@ pub unsafe fn quar_host_meta_flagged_try(
                 return st2;
             }
         }
-        unsafe { *out = flagged };
+        *out = flagged;
         return SiftStatus::Ok;
     }
     let mut r = SiftCorePgReq::default();
@@ -116,7 +116,7 @@ pub unsafe fn quar_host_meta_flagged_try(
     r.b[1] = true;
     let st = unsafe { core_op_err(76, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = (r.u32s[2] & SIFT_META_QUARANTINED) != 0 };
+        *out = (r.u32s[2] & SIFT_META_QUARANTINED) != 0;
     }
     st
 }

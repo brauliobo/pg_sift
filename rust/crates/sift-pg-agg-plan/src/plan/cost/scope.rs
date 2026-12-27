@@ -38,14 +38,9 @@ pub unsafe fn sift_rs_price_partitioned_scan(
     cpu_operator_cost: f64,
     startup_out: *mut f64,
     total_out: *mut f64,
-    rows_out: *mut f64,
+    rows_out: &mut f64,
 ) -> bool {
-    if leaves.is_null()
-        || nleaves == 0
-        || startup_out.is_null()
-        || total_out.is_null()
-        || rows_out.is_null()
-    {
+    if leaves.is_null() || nleaves == 0 || startup_out.is_null() || total_out.is_null() {
         return false;
     }
     // SAFETY: caller guarantees `leaves` has `nleaves` readable entries.

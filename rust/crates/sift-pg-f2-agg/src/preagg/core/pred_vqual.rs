@@ -50,8 +50,7 @@ unsafe fn vq_arm_span(
             lo: i64::MIN,
             hi: i64::MAX,
         };
-        for i in 0..n {
-            let p = &*kids.add(i);
+        for p in sift_pg_base::guard::opt_slice(kids, n) {
             if p.kind != PQ_PRED || p.attno <= 0 {
                 return None;
             }
@@ -117,8 +116,10 @@ unsafe fn vq_find_leaf(
         }
         let ncols = (*or.schema).ncols.max(0) as usize;
         let cols = (*or.schema).cols.cast::<SiftColDef>();
-        for c in 0..ncols {
-            let d = &*cols.add(c);
+        for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols)
+            .iter()
+            .enumerate()
+        {
             if c_int::from(d.attno) == idx_att
                 && d.parent < 0
                 && d.lane == 0

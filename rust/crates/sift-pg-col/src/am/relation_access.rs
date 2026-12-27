@@ -392,7 +392,7 @@ pub unsafe fn sift_r3_col_reset_test_workers() {
 pub unsafe fn sift_r3_col_quarantine_skips_try(
     index: *mut c_void,
     skip_kind: c_int,
-    out_skip: *mut bool,
+    out_skip: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -194,8 +194,8 @@ pub unsafe fn sift_r3_pg_sort_plan_limit_vals(
     root: *mut c_void,
     q: *const c_void,
     guess: i64,
-    n_out: *mut i64,
-    off_out: *mut i64,
+    n_out: &mut i64,
+    off_out: &mut i64,
     err: *mut SiftErrBuf,
 ) {
     let mut qr = SiftF2AsPgReq::default().p(0, q.cast_mut());
@@ -236,19 +236,17 @@ pub unsafe fn sift_r3_pg_sort_plan_limit_vals(
             ov = nr.u64s[0] as i64;
         }
     }
-    unsafe {
-        *n_out = nv;
-        *off_out = ov;
-    }
+    *n_out = nv;
+    *off_out = ov;
 }
 
 pub unsafe fn sift_r3_pg_sort_exec_limit_vals(
     limit_expr: *mut c_void,
     offset_expr: *mut c_void,
     econtext: *mut c_void,
-    has_limit_out: *mut bool,
-    n_out: *mut i64,
-    off_out: *mut i64,
+    has_limit_out: &mut bool,
+    n_out: &mut i64,
+    off_out: &mut i64,
     err: *mut SiftErrBuf,
 ) {
     let mut ir = SiftF2AsPgReq::default().p(0, limit_expr);
@@ -262,9 +260,9 @@ pub unsafe fn sift_r3_pg_sort_exec_limit_vals(
     if unsafe { sift_f2as_eval_expr(&mut ev, err) } != SiftStatus::Ok {
         return;
     }
-    unsafe { *has_limit_out = !ev.b[0] };
+    *has_limit_out = !ev.b[0];
     if !ev.b[0] {
-        unsafe { *n_out = ev.u64s[0] as i64 };
+        *n_out = ev.u64s[0] as i64;
         ir.p[0] = offset_expr;
         if unsafe { sift_f2as_init_expr(&mut ir, err) } != SiftStatus::Ok {
             return;
@@ -273,7 +271,7 @@ pub unsafe fn sift_r3_pg_sort_exec_limit_vals(
         if unsafe { sift_f2as_eval_expr(&mut ev, err) } != SiftStatus::Ok {
             return;
         }
-        unsafe { *off_out = if ev.b[0] { 0 } else { ev.u64s[0] as i64 } };
+        *off_out = if ev.b[0] { 0 } else { ev.u64s[0] as i64 };
     }
 }
 
@@ -290,7 +288,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_step(
     pps: *const c_void,
     ncols: c_int,
     row_out: *mut CSiftCell,
-    tid_out: *mut u64,
+    tid_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut nr = SiftF2AsPgReq::default().p(0, cur);
@@ -354,7 +352,7 @@ pub unsafe fn sift_r3_pg_sort_call_vet(
     unsafe { sift_f2as_vet(&mut r, err) == SiftStatus::Ok && r.b[0] }
 }
 
-pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: *mut CProjHostView) {
+pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CProjHostView) {
     let h = unsafe { &*h_p.cast::<CSiftAggProjHost>() };
     let mut has_pred = false;
     if !h.derived.is_null() {
@@ -385,10 +383,10 @@ pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
     h: *const c_void,
     q: *const sift_pg_agg_exec::f2_proj::CSiftAggProjQuery,
     ctx_out: *mut *mut c_void,
-    cv_out: *mut CProjCtxView,
+    cv_out: &mut CProjCtxView,
     ch_out: *mut sift_pg_agg_exec::f2_proj::CSiftAggProjChoice,
     src_out: *mut *const c_void,
-    sv_out: *mut CProjSrcView,
+    sv_out: &mut CProjSrcView,
     err: *mut SiftErrBuf,
 ) -> bool {
     let ctx = unsafe { f2_palloc_in(ptr::null_mut(), 152, true, err) };
@@ -442,7 +440,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
 pub unsafe fn sift_r3_pg_sort_served_gens(
     ctx: *const c_void,
     src: *const c_void,
-    nskip: *mut c_int,
+    nskip: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> *mut u64 {
     let mut r = SiftF2AsPgReq::default()
@@ -451,7 +449,7 @@ pub unsafe fn sift_r3_pg_sort_served_gens(
     if unsafe { sift_f2as_served_gens(&mut r, err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
-    unsafe { *nskip = r.i32s[1] };
+    *nskip = r.i32s[1];
     r.p[2].cast()
 }
 
@@ -459,8 +457,8 @@ pub unsafe fn sift_r3_pg_sort_part_spec_new(
     store: *const c_void,
     spec: *const sift_pg_agg_exec::f2_proj::CSiftProjSpec,
     cols: *const sift_pg_agg_exec::f2_proj::CSiftProjColumns,
-    nlay_out: *mut c_int,
-    first_kind_out: *mut u32,
+    nlay_out: &mut c_int,
+    first_kind_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let pps = unsafe { f2_palloc_in(ptr::null_mut(), 2536, false, err) };
@@ -584,7 +582,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
     preds: *const sift_pg_agg_exec::f2_proj::CSiftProjPred,
     npreds: c_int,
     seek_cx: *mut HostMemCtx,
-    seeked_out: *mut bool,
+    seeked_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let mut cr = SiftF2AsPgReq::default().p(0, read).p(1, pps.cast_mut());

@@ -173,8 +173,8 @@ pub(crate) fn uniq_persist_load_impl(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_uniq_persist_store(
-    loc: *const CRelFileLocator,
-    id: *const CUniqPartId,
+    loc_r: &CRelFileLocator,
+    id_r: &CUniqPartId,
     bloom: *const u64,
     nblocks: u32,
     ntags: u32,
@@ -184,10 +184,6 @@ pub(crate) unsafe fn sift_uniq_persist_store(
     if u_ptr.is_null() || bloom.is_null() || bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES {
         return;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let loc_r = unsafe { &*loc };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let id_r = unsafe { &*id };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let u = unsafe { &mut *u_ptr };
     let sh = &mut u.shard[uniq_shard_of(loc_r, id_r)];

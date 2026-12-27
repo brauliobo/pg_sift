@@ -150,22 +150,20 @@ pub(crate) unsafe fn sift_pg_w6b_lz4r_close(r: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_build_span(
+pub(crate) fn sift_pg_w6b_build_span(
     total: u32,
     who: i32,
     np: i32,
-    first_out: *mut u32,
-    end_out: *mut u32,
+    first_out: &mut u32,
+    end_out: &mut u32,
 ) {
     let (tot, w, n) = (u64::from(total), who as u64, np as u64);
     let size = tot / n;
     let extra = tot % n;
     let first = size * w + extra.min(w);
     let end = first + size + u64::from(w < extra);
-    unsafe {
-        *first_out = first as u32;
-        *end_out = end as u32;
-    }
+    *first_out = first as u32;
+    *end_out = end as u32;
 }
 
 #[inline]

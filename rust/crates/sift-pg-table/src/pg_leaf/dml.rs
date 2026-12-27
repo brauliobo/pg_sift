@@ -105,19 +105,17 @@ use crate::pg_leaf::cd_exec::CSiftColDeltaPlan;
 pub unsafe fn dml_rel_ctx(
     rel: *mut c_void,
     relid: *mut u32,
-    sub: *mut u32,
-    is_temp: *mut bool,
-    vm_rmgr: *mut bool,
+    sub: &mut u32,
+    is_temp: &mut bool,
+    vm_rmgr: &mut bool,
 ) {
     let mut flags = 0u8;
     unsafe { sift_f2_pg_rel_info(rel, ptr::null_mut(), relid, ptr::null_mut(), &mut flags) };
     let mut io = crate::pg_leaf::CSiftF2PgIo::default();
     let _ = d_op(3, &mut io);
-    unsafe {
-        *sub = io.b;
-        *is_temp = (flags & 1) != 0;
-        *vm_rmgr = (flags & (1 << 5)) != 0;
-    }
+    *sub = io.b;
+    *is_temp = (flags & 1) != 0;
+    *vm_rmgr = (flags & (1 << 5)) != 0;
 }
 
 unsafe extern "C" fn dml_xact_cb(ev: c_int, _a: *mut c_void) {
@@ -379,10 +377,10 @@ pub unsafe fn dml_tid_next_try(
     store: *mut c_void,
     tid_p: *mut c_void,
     ep: u64,
-    exh: *mut bool,
+    exh: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let p = unsafe { &mut (*tbl_extra(store)).pool };
-    unsafe { *exh = false };
+    *exh = false;
     if sift_tbl_vm_idle_leases.load(Ordering::Relaxed) > 0 {
         unsafe { sift_tbl_vm_lease_wake(rel, store) };
     }
@@ -399,9 +397,9 @@ pub unsafe fn dml_tid_next_try(
                 .min(SIFT_TBL_VBLOCK_RESERVE);
             dml_tid_refill(rel, p, u64::from(p.refill_vblocks), 1)?
         };
-        unsafe { *exh = exhausted };
+        *exh = exhausted;
     }
-    if !unsafe { *exh } {
+    if !*exh {
         if p.ensure_nrows > 0 {
             p.ensure_nrows -= 1;
         }
@@ -427,10 +425,10 @@ pub unsafe fn dml_tid_ensure_try(
     store: *mut c_void,
     nr: u64,
     ep: u64,
-    exh: *mut bool,
+    exh: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let p = unsafe { &mut (*tbl_extra(store)).pool };
-    unsafe { *exh = false };
+    *exh = false;
     if sift_tbl_vm_idle_leases.load(Ordering::Relaxed) > 0 {
         unsafe { sift_tbl_vm_lease_wake(rel, store) };
     }
@@ -445,7 +443,7 @@ pub unsafe fn dml_tid_ensure_try(
         let nd = sift_batch_vblocks(nr, 1);
         unsafe { sift_tbl_vm_lease_open(rel) };
         let ex = dml_tid_refill(rel, p, nd.max(SIFT_TBL_VBLOCK_BULK_RESERVE.min(nd * 2)), nd)?;
-        unsafe { *exh = ex };
+        *exh = ex;
     } else if left < nr {
         p.ensure_nrows = nr;
         p.ensure_epoch = ep;

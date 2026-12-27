@@ -348,7 +348,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
     pcxt_or_toc: *mut c_void,
     coord: *mut c_void,
     mode: c_int,
-    size_out: *mut usize,
+    size_out: &mut usize,
 ) -> Result<(), SiftError> {
     // SAFETY: runs DSM estimate/init/reinit/worker setup inside `SIFT_HOST_TRY`.
     unsafe {
@@ -363,9 +363,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                     a.i[1] = 0;
                 })
                 .i[2] as c_int;
-                if !size_out.is_null() {
-                    *size_out = sift_par_estimate(nw);
-                }
+                *size_out = sift_par_estimate(nw);
                 return;
             }
             let res = csc_op20(4, |a| {
@@ -429,7 +427,7 @@ pub(crate) unsafe fn cscan_iter_next_rs(
     pg_handles: *mut c_void,
     need_heap: bool,
     pm_out: *mut CSiftPageMatch,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: runs iterator and optional prefetch ring buffer inside `SIFT_HOST_TRY`.
     unsafe {
@@ -475,7 +473,7 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
     pg_handles: *mut c_void,
     blk: u32,
     offmask: *mut u64,
-    vm_sb_io: *mut u32,
+    vm_sb_io: &mut u32,
     allvis: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -503,10 +501,10 @@ pub(crate) unsafe fn cscan_rank_next_rs(
     nread: i64,
     nkept: i64,
     want: i64,
-    blk_out: *mut u32,
-    off_out: *mut u16,
-    score_out: *mut f32,
-    ok_out: *mut bool,
+    blk_out: &mut u32,
+    off_out: &mut u16,
+    score_out: &mut f32,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: calls `sift_rank_feedback` + `sift_rank_next` directly inside `SIFT_HOST_TRY`.
     unsafe {
@@ -541,7 +539,7 @@ pub(crate) unsafe fn cscan_count_rs(
     empty: bool,
     grouped: bool,
     gcounts_out: *mut CSiftGroupCounts,
-    scalar_out: *mut i64,
+    scalar_out: &mut i64,
 ) -> Result<(), SiftError> {
     // SAFETY: runs grouped or scalar count directly in Rust inside `SIFT_HOST_TRY`.
     unsafe {
@@ -586,8 +584,8 @@ pub(crate) unsafe fn cscan_count_rs(
 
 pub(crate) unsafe fn cscan_epq_eval_doc_rs(
     pg_handles: *mut c_void,
-    score_out: *mut f32,
-    ok_out: *mut bool,
+    score_out: &mut f32,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: fetches doc text in `tmpcx` and runs `sift_plan_eval_doc` inside `SIFT_HOST_TRY`.
     unsafe {
@@ -617,7 +615,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
     mask: *const u64,
     held: usize,
     out_ptr: *mut *mut c_void,
-    out_int: *mut c_int,
+    out_int: &mut c_int,
     out_bool: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

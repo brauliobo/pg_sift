@@ -449,8 +449,7 @@ pub(crate) fn part_rows_writer_append_impl(
             unsafe { sift_granule_xid_bounds(rows.xmin.add(from as usize), cnt, &mut gi) };
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let gold = unsafe { sift_r3_mcxt_switch(w.granule_cx) };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_gpw_buf_reset(&mut w.granule) };
+            sift_r3_gpw_buf_reset(&mut w.granule);
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let rc = unsafe {
                 sift_r3_gpw_granule_encode_buf_try(

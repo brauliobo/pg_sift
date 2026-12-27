@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
     old: *const c_void,
     sn: *mut c_void,
     d: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
 pub(crate) unsafe fn sift_pg_fuse_pm_view(
     h: *mut c_void,
     fs: *const CFuseScope,
-    out: *mut SiftScopePairMapC,
+    out: &mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

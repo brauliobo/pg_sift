@@ -327,8 +327,7 @@ unsafe extern "C" fn locate_remapped_cb(
                     continue;
                 }
                 sift_cd_pg_misc_hook(1, 1, ptr::null());
-                for p in 0..list.nparts as usize {
-                    let d = &*list.parts.add(p);
+                for d in sift_pg_base::guard::opt_slice(list.parts, list.nparts as usize) {
                     if d.part_gen == hit.part_gen {
                         let mut ok = false;
                         let mut oeb = SiftErrBuf::zeroed();

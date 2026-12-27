@@ -80,7 +80,7 @@ pub(crate) unsafe fn bm25a_analyze_tokens_try(
     doc: *const u8,
     len: c_int,
     toks_out: *mut *const SiftTokenC,
-    ntok_out: *mut c_int,
+    ntok_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -95,14 +95,14 @@ pub(crate) unsafe fn bm25a_key_equal_try(
     collation: u32,
     va: u64,
     vb: u64,
-    out_eq: *mut bool,
+    out_eq: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Bm25aCall::default();
     a.u = [u64::from(typid), u64::from(collation), va, vb, 0, 0];
     let st = unsafe { bm25a_leaf_funcs(10, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_eq = a.b[0] };
+        *out_eq = a.b[0];
     }
     st
 }

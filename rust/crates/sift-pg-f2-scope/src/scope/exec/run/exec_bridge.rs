@@ -373,8 +373,11 @@ pub unsafe fn bin_band_emit_leaf(
         }
         let mut v = vec![0usize; ncols.max(1)];
         let mut n = vec![false; ncols.max(1)];
-        for i in 0..ncols {
-            let ci = unsafe { *sp.col.add(i) };
+        // SAFETY: `sp.col` covers the input range.
+        for (i, &ci) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
+            .iter()
+            .enumerate()
+        {
             let dec = scope_col_decode(ci);
             if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
                 let (bv, bn) = unsafe { list_const(sp.bin_band_vals, b as i32) };

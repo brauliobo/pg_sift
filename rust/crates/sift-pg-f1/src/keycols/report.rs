@@ -48,14 +48,13 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
     index: *mut c_void,
     in_segs: *const SiftSegEntry,
     n: c_int,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: `index` is valid per caller contract.
         if !unsafe { try_lock_for_report(index)? } {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
+            *out = false;
             return Ok(());
         }
         let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
@@ -65,8 +64,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
             .is_some()
             && !pagg.keyauto
         {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
+            *out = false;
             return Ok(());
         }
         // SAFETY: creates temporary merge context.
@@ -139,8 +137,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_chosen`.
             unsafe { set_chosen(index, &list)? };
         }
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = added };
+        *out = added;
         Ok(())
     })
 }

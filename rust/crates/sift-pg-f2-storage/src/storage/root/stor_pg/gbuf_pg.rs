@@ -551,11 +551,11 @@ pub unsafe fn sift_r3_gb_pin_build_try(
 pub unsafe fn sift_r3_gb_rel_key_info(
     rel: *mut c_void,
     store: *const c_void,
-    spc_out: *mut u32,
-    db_out: *mut u32,
-    relnum_out: *mut u32,
-    relid_out: *mut u32,
-    shash_out: *mut u32,
+    spc_out: &mut u32,
+    db_out: &mut u32,
+    relnum_out: &mut u32,
+    relid_out: &mut u32,
+    shash_out: &mut u32,
 ) {
     let mut loc = CRelFileLocator {
         spc_oid: 0,
@@ -568,13 +568,11 @@ pub unsafe fn sift_r3_gb_rel_key_info(
     } else {
         unsafe { stor_store_info(store, 0).u32s[0] }
     };
-    unsafe {
-        *spc_out = loc.spc_oid;
-        *db_out = loc.db_oid;
-        *relnum_out = loc.rel_number;
-        *relid_out = ri.u32s[1];
-        *shash_out = shash;
-    }
+    *spc_out = loc.spc_oid;
+    *db_out = loc.db_oid;
+    *relnum_out = loc.rel_number;
+    *relid_out = ri.u32s[1];
+    *shash_out = shash;
 }
 
 pub unsafe fn sift_r3_gb_stats_pin(hit: bool) {

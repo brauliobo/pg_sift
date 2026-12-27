@@ -150,9 +150,9 @@ unsafe fn rel_locator(index: *mut c_void, in_rec_out: *mut bool) -> CRelFileLoca
 pub unsafe fn sift_f2s3_jrnl_shm_lookup(
     index: *mut c_void,
     lineage: u64,
-    out: *mut JrnlShmCache,
-    seq_out: *mut u64,
-    can_publish: *mut bool,
+    out: &mut JrnlShmCache,
+    seq_out: &mut u64,
+    can_publish: &mut bool,
 ) -> bool {
     unsafe {
         *seq_out = 0;
@@ -201,7 +201,7 @@ pub unsafe fn sift_f2s3_jrnl_shm_publish(
     index: *mut c_void,
     lineage: u64,
     seq0: u64,
-    val: *const JrnlShmCache,
+    val: &JrnlShmCache,
 ) {
     unsafe {
         let mut in_rec = false;
@@ -223,9 +223,9 @@ pub unsafe fn sift_f2s3_jrnl_shm_publish(
         fence(Ordering::Release);
         ptr::write_volatile(&raw mut (*slot).locator, loc_rel);
         ptr::write_volatile(&raw mut (*slot).lineage, lineage);
-        ptr::write_volatile(&raw mut (*slot).max_xid, (*val).max_xid);
-        ptr::write_volatile(&raw mut (*slot).max_trim, (*val).max_trim);
-        ptr::write_volatile(&raw mut (*slot).attrs, (*val).attrs);
+        ptr::write_volatile(&raw mut (*slot).max_xid, val.max_xid);
+        ptr::write_volatile(&raw mut (*slot).max_trim, val.max_trim);
+        ptr::write_volatile(&raw mut (*slot).attrs, val.attrs);
         fence(Ordering::Release);
         (*slot).seq.store(seq0 + 2, Ordering::Release);
     }
@@ -312,7 +312,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
     heap: *mut c_void,
     atts_out: *mut *mut i16,
     oids_out: *mut *mut u32,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -372,7 +372,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
 pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
     journal_oid: u32,
     heap: *mut c_void,
-    att_out: *mut i16,
+    att_out: &mut i16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -509,7 +509,7 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
     k1_out: *mut i16,
     sig_out: *mut u32,
     max_out: c_int,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     ovf_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -632,7 +632,7 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
     spec: *const JournalMapSpec,
     covered_out: *mut bool,
     hash_out: *mut i64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

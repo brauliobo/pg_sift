@@ -158,8 +158,8 @@ pub(crate) unsafe fn sift_preagg_quantile_sketch_column(
 pub(crate) unsafe fn sift_preagg_quantile_granules(
     record: *const SiftDerivedRecord,
     ngranules: u32,
-    first: *mut u32,
-    end: *mut u32,
+    first: &mut u32,
+    end: &mut u32,
 ) -> bool {
     // SAFETY: `record` is readable per the caller contract.
     let Ok(record) = decode_c_record(unsafe { &*record }) else {
@@ -171,11 +171,8 @@ pub(crate) unsafe fn sift_preagg_quantile_granules(
     } else {
         (0, ngranules)
     };
-    // SAFETY: both outputs are writable per the caller contract.
-    unsafe {
-        *first = g0;
-        *end = g1;
-    }
+    *first = g0;
+    *end = g1;
     g1 <= ngranules
 }
 
@@ -186,8 +183,8 @@ pub(crate) unsafe fn sift_preagg_quantile_granules(
 pub(crate) unsafe fn sift_preagg_quantile_record(
     record: *const SiftDerivedRecord,
     granule_links: bool,
-    granule: *mut u32,
-    members: *mut c_int,
+    granule: &mut u32,
+    members: &mut c_int,
 ) -> bool {
     // SAFETY: `record` is null or readable per the caller contract.
     let Some(r) = (unsafe { record.as_ref() }) else {
@@ -202,11 +199,8 @@ pub(crate) unsafe fn sift_preagg_quantile_record(
     } else {
         1
     };
-    // SAFETY: both counters are writable per the caller contract.
-    unsafe {
-        *granule += step;
-        *members += c_int::from(is_global_member(l.flags));
-    }
+    *granule += step;
+    *members += c_int::from(is_global_member(l.flags));
     step > 0
 }
 
@@ -254,24 +248,19 @@ pub(crate) unsafe fn sift_preagg_global_tally_add(
     tally.add(r.part.nrows, r.part.nbytes, is_global_member(r.link.flags));
 }
 
-/// # Safety
-/// `tally` is readable.
-pub(crate) unsafe fn sift_preagg_global_incremental(
-    tally: *const SiftGlobalTally,
+pub(crate) fn sift_preagg_global_incremental(
+    tally: &SiftGlobalTally,
     old_members: c_int,
     repacked: c_int,
     has_prior: bool,
 ) -> bool {
-    // SAFETY: `tally` is readable per the caller contract.
-    unsafe { &*tally }.incremental(old_members, repacked, has_prior)
+    tally.incremental(old_members, repacked, has_prior)
 }
 
 /// How the root follows: see `SiftGlobalStep`.
 ///
-/// # Safety
-/// `tally` is readable.
-pub(crate) unsafe fn sift_preagg_global_step(
-    tally: *const SiftGlobalTally,
+pub(crate) fn sift_preagg_global_step(
+    tally: &SiftGlobalTally,
     incremental: bool,
     has_prior: bool,
     merge_only: bool,
@@ -285,16 +274,9 @@ pub(crate) unsafe fn sift_preagg_global_step(
         old_members,
         deltas,
     };
-    // SAFETY: `tally` is readable per the caller contract.
-    unsafe { &*tally }.step(state) as c_int
+    tally.step(state) as c_int
 }
 
-/// # Safety
-/// `tally` is readable.
-pub(crate) unsafe fn sift_preagg_global_merge_inputs(
-    tally: *const SiftGlobalTally,
-    incremental: bool,
-) -> c_int {
-    // SAFETY: `tally` is readable per the caller contract.
-    unsafe { &*tally }.merge_inputs(incremental)
+pub(crate) fn sift_preagg_global_merge_inputs(tally: &SiftGlobalTally, incremental: bool) -> c_int {
+    tally.merge_inputs(incremental)
 }

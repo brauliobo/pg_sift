@@ -26,7 +26,7 @@ pub(crate) unsafe fn buffile_read_maybe_eof(
     dst: *mut u8,
     len: usize,
     eof_ok: bool,
-    nread_out: *mut usize,
+    nread_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_out(
@@ -164,7 +164,7 @@ pub unsafe fn sift_r3_rows_text_datum(
     p: *const u8,
     len: u32,
     sbuf: *mut u8,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(
@@ -174,7 +174,7 @@ pub unsafe fn sift_r3_rows_text_datum(
     );
     let st = unsafe { leaf_op(LOP_ROWS_DATUM, &mut a, err) };
     if st.is_ok() {
-        unsafe {
+        {
             let [_, _, text_datum, ..] = a.u;
             *out = text_datum
         };
@@ -190,8 +190,8 @@ pub unsafe fn sift_r3_rows_key_datum(
     v: *const CSiftVec,
     row: u16,
     sbuf: *mut u8,
-    val_out: *mut u64,
-    isnull_out: *mut bool,
+    val_out: &mut u64,
+    isnull_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -230,7 +230,7 @@ pub unsafe fn sift_r3_rows_datum_f4_wide(d: u64) -> f64 {
 pub unsafe fn sift_r3_rows_text_worst_bytes(
     worst: u64,
     ptr_out: *mut *const u8,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) {
     let len = unsafe {
         leaf_q(
@@ -240,7 +240,7 @@ pub unsafe fn sift_r3_rows_text_worst_bytes(
             0,
         )
     };
-    unsafe { *len_out = len as u32 };
+    *len_out = len as u32;
 }
 
 unsafe extern "C" {
@@ -298,11 +298,11 @@ pub unsafe fn sift_r3_th_plan_rows(ps: *const c_void) -> f64 {
 pub unsafe fn sift_r3_th_eval_spine_row(
     h: *mut CTwoHash,
     slot: *mut c_void,
-    hash_out: *mut u64,
+    hash_out: &mut u64,
     tup_out: *mut *mut c_void,
-    tlen_out: *mut u32,
-    bytes_out: *mut usize,
-    keep_out: *mut bool,
+    tlen_out: &mut u32,
+    bytes_out: &mut usize,
+    keep_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[h.cast(), slot], &[], &[]);
@@ -474,11 +474,11 @@ pub unsafe fn sift_r3_th_spill_rewind(sp: *mut c_void, p: u32, err: *mut SiftErr
 pub unsafe fn sift_r3_th_spill_get(
     sp: *mut c_void,
     p: u32,
-    hash_out: *mut u64,
+    hash_out: &mut u64,
     buf_io: *mut *mut u8,
     cap_io: *mut u32,
-    len_out: *mut u32,
-    got_out: *mut bool,
+    len_out: &mut u32,
+    got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

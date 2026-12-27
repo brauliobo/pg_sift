@@ -80,8 +80,8 @@ pub struct SiblingMatchOutFfi {
 /// # Safety
 /// `inp`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_sibling_match_cube(
-    inp: *const SiblingMatchInFfi,
-    out: *mut SiblingMatchOutFfi,
+    inp: &SiblingMatchInFfi,
+    out: &mut SiblingMatchOutFfi,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -125,8 +125,7 @@ pub(crate) unsafe fn sift_rs_f2b_sibling_match_cube(
             };
             match_sibling_preagg_cube(&cd, &target)
         };
-        // SAFETY: `out` is valid and writable.
-        unsafe {
+        {
             let o = &mut *out;
             if let Some(m) = res {
                 o.matched = true;

@@ -591,20 +591,17 @@ pub(super) fn request_worker_impl(index: *mut c_void, kind: u32) -> Result<bool,
     let mut retry_at = 0i64;
     let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
     let bo_lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
-    // SAFETY: `&mut retry_at` is writable.
-    let started = unsafe {
-        sift_rs_maint_eval_request_worker(
-            now,
-            req_at,
-            flags,
-            nap,
-            stays,
-            p0,
-            bo_lim,
-            oa.u[0] != 0,
-            &mut retry_at,
-        )
-    };
+    let started = sift_rs_maint_eval_request_worker(
+        now,
+        req_at,
+        flags,
+        nap,
+        stays,
+        p0,
+        bo_lim,
+        oa.u[0] != 0,
+        &mut retry_at,
+    );
     if !started {
         if retry_at > 0 {
             // SAFETY: `index` is valid.
@@ -682,18 +679,15 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
                 worked = true;
                 yielded = step_yields()?;
             }
-            // SAFETY: out pointers are writable.
-            if !unsafe {
-                sift_rs_maint_stay_next_nap(
-                    &mut look,
-                    &mut idle,
-                    worked,
-                    r,
-                    left,
-                    yielded,
-                    &mut nap_ms,
-                )
-            } {
+            if !sift_rs_maint_stay_next_nap(
+                &mut look,
+                &mut idle,
+                worked,
+                r,
+                left,
+                yielded,
+                &mut nap_ms,
+            ) {
                 break;
             }
             let mut na = super::maint_args(&[], &[7], &[14, nap_ms]);

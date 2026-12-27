@@ -183,11 +183,11 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     p: *const c_char,
     len: u32,
     meas_mask: SiftMeasMaskC,
-    row_count_out: *mut u64,
+    row_count_out: &mut u64,
     nnull_out: *mut u64,
     zflags_out: *mut u16,
-    nmeas_out: *mut u16,
-    ok_out: *mut bool,
+    nmeas_out: &mut u16,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sec = SiftScopeSectionC {
@@ -214,15 +214,11 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         Err(st) => return st,
     };
     if !hdr_ok {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
-    // SAFETY: output pointers are valid.
-    unsafe {
-        *row_count_out = h.row_count;
-        *nmeas_out = h.nleaf_aggs;
-    }
+    *row_count_out = h.row_count;
+    *nmeas_out = h.nleaf_aggs;
     if (h.flags & SIFT_SCUBE_LZ4) == 0 {
         let ok = h.comp_len == h.raw_len
             && get_leaf_nn(
@@ -234,13 +230,11 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
                 nnull_out,
                 zflags_out,
             );
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = ok };
+        *ok_out = ok;
         return SiftStatus::Ok;
     }
     if h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     crate::try_status!(require_lz4(err));
@@ -257,8 +251,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
             nnull_out,
             zflags_out,
         );
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     SiftStatus::Ok
 }
 

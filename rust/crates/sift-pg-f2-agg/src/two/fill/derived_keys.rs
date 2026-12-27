@@ -163,8 +163,7 @@ unsafe fn entity_key_matches(
             }
             let np = u.ps.npred as usize;
             let mut preds = Vec::with_capacity(np);
-            for k in 0..np {
-                let p = &*u.ps.pred.add(k);
+            for p in sift_pg_base::guard::opt_slice(u.ps.pred, np) {
                 let (isnull, overflow, val_i64) = if p.nvals > 0 && !p.vals.is_null() {
                     let v0 = &*p.vals;
                     (v0.isnull, v0.overflow, v0.v.i)

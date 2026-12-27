@@ -406,8 +406,7 @@ pub(super) unsafe fn bindable_quals(
                     let cols = (*schema)
                         .cols
                         .cast::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef>();
-                    for k in 0..np {
-                        let p = *preds.add(k);
+                    for (k, &p) in sift_pg_base::guard::opt_slice(preds, np).iter().enumerate() {
                         let att = c_int::from((*cols.add(p.col as usize)).attno);
                         if !sift_f2e_pg_bms_is_member(k as c_int, implied)
                             || (att > 0 && param_atts.contains(&att))

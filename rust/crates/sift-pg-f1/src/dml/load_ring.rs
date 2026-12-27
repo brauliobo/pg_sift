@@ -625,15 +625,13 @@ pub(crate) fn par_run_groups_rs(
     rel: *mut c_void,
     parts: c_int,
 ) -> Result<Vec<CSiftSegEntry>, SiftError> {
-    let ng = unsafe {
-        sift_rs_f1_load_share_units(
-            r.units,
-            rows.len(),
-            load_parallel_bytes_rs(),
-            parts,
-            &mut r.per,
-        )
-    };
+    let ng = sift_rs_f1_load_share_units(
+        r.units,
+        rows.len(),
+        load_parallel_bytes_rs(),
+        parts,
+        &mut r.per,
+    );
     r.xid = if r.vers {
         crate::table::f2::pg::current_xid()?
     } else {

@@ -90,8 +90,7 @@ pub unsafe extern "C" fn sift_mstats_add_int(
     a.nonnull += repeat;
     a.min_i64 = a.min_i64.min(v);
     a.max_i64 = a.max_i64.max(v);
-    // SAFETY: `a.ndv` is valid.
-    unsafe { sift_mstats_ndv_add_hash(&mut a.ndv, sift_mstats_hash_i64(v)) };
+    sift_mstats_ndv_add_hash(&mut a.ndv, sift_mstats_hash_i64(v));
     ss_add(a, v as u64, repeat);
     for _ in 0..repeat {
         a.hist.add_f64(v as f64);
@@ -118,8 +117,7 @@ pub unsafe fn sift_mstats_add_str(
     a.nonnull += repeat;
     // SAFETY: `p` is readable for `len` bytes.
     let h = unsafe { sift_mstats_hash_bytes(p, len) };
-    // SAFETY: `a.ndv` is valid.
-    unsafe { sift_mstats_ndv_add_hash(&mut a.ndv, h) };
+    sift_mstats_ndv_add_hash(&mut a.ndv, h);
     ss_add(a, h, repeat);
 }
 
@@ -168,8 +166,7 @@ pub unsafe fn sift_mstats_add_joint_hashes(
         }
     };
     let combined = mix64(ha ^ hb.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-    // SAFETY: `br.joints[j].ndv` is valid.
-    unsafe { sift_mstats_ndv_add_hash(&mut br.joints[j].ndv, combined) };
+    sift_mstats_ndv_add_hash(&mut br.joints[j].ndv, combined);
 }
 
 /// # Safety
@@ -343,8 +340,7 @@ pub unsafe extern "C" fn sift_mstats_finish(
         let ndv = if a.exact {
             u64::from(a.exact_ndv)
         } else {
-            // SAFETY: `a.ndv` is valid.
-            unsafe { sift_mstats_ndv_estimate(&a.ndv) }
+            sift_mstats_ndv_estimate(&a.ndv)
         };
         mc.nonnull_rows = a.nonnull;
         mc.est_ndv = ndv
@@ -399,8 +395,7 @@ pub unsafe extern "C" fn sift_mstats_finish(
     }
 
     for (j, slot) in joints.iter_mut().enumerate().take(nj) {
-        // SAFETY: `br.joints[j].ndv` is valid.
-        let jndv = unsafe { sift_mstats_ndv_estimate(&br.joints[j].ndv) };
+        let jndv = sift_mstats_ndv_estimate(&br.joints[j].ndv);
         *slot = SiftMStatsJoint {
             col_a: br.joints[j].col_a,
             col_b: br.joints[j].col_b,
@@ -505,8 +500,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
                     joints.len() - 1
                 }
             };
-            // SAFETY: valid references.
-            unsafe { sift_mstats_ndv_merge(&mut joint_ndvs[idx], &jndv) };
+            sift_mstats_ndv_merge(&mut joint_ndvs[idx], &jndv);
         }
     }
 
@@ -537,8 +531,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
             let mut ndv = SiftMStatsNdv::zeroed();
             // SAFETY: `msi` is valid.
             if unsafe { sift_mstats_col_ndv(msi, c as i32, &mut ndv) } {
-                // SAFETY: valid references.
-                unsafe { sift_mstats_ndv_merge(&mut col_ndvs[c], &ndv) };
+                sift_mstats_ndv_merge(&mut col_ndvs[c], &ndv);
                 has_ndv = true;
             }
             // SAFETY: `pm_storage[i]` has `SIFT_MSTATS_MCV_MAX` entries.
@@ -589,8 +582,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
             cols[c].flags |= SIFT_MCOL_IS_HASH;
         }
         if has_ndv {
-            // SAFETY: `col_ndvs[c]` is valid.
-            let est = unsafe { sift_mstats_ndv_estimate(&col_ndvs[c]) };
+            let est = sift_mstats_ndv_estimate(&col_ndvs[c]);
             cols[c].flags |= SIFT_MCOL_HAS_NDV;
             cols[c].est_ndv = est
                 .max(if nonnull > 0 { 1 } else { 0 })
@@ -640,7 +632,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
     for j in 0..joints.len() {
         // SAFETY: `joint_ndvs[j]` is valid.
         joints[j].est_ndv =
-            unsafe { sift_mstats_ndv_estimate(&joint_ndvs[j]) }.min(u64::from(u32::MAX)) as u32;
+            sift_mstats_ndv_estimate(&joint_ndvs[j]).min(u64::from(u32::MAX)) as u32;
         joints[j].ndv_off = off as u32;
         off += SIFT_MSTATS_NDV_REGS;
     }

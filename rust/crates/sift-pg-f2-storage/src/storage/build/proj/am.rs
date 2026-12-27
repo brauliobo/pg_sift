@@ -49,19 +49,17 @@ unsafe fn sift_r3_pa_rowbuf_sort_try(
     Ok(())
 }
 
-unsafe fn sift_r3_pa_rowbuf_info(rb: *const c_void, n_out: *mut c_int, mem_out: *mut u64) {
+unsafe fn sift_r3_pa_rowbuf_info(rb: *const c_void, n_out: &mut c_int, mem_out: &mut u64) {
     let r = unsafe { &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>() };
-    unsafe {
-        *n_out = r.n;
-        *mem_out = r.mem_bytes;
-    }
+    *n_out = r.n;
+    *mem_out = r.mem_bytes;
 }
 
 unsafe fn sift_r3_pa_rowbuf_row(
     rb: *const c_void,
     r: c_int,
     ncols: c_int,
-    tid_out: *mut u64,
+    tid_out: &mut u64,
     key_out: *mut u8,
     cells_out: *mut CCell,
 ) {

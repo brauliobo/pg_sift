@@ -702,10 +702,10 @@ pub(crate) unsafe fn pg_cache_register(
 #[inline]
 pub(crate) unsafe fn pg_dir_segs(
     snap: *const c_void,
-    nsegs_out: *mut c_int,
+    nsegs_out: &mut c_int,
 ) -> *const SiftSegEntry {
     let c = unsafe { call_op_ok(36, 0, |c| c.p[0] = snap.cast_mut()) };
-    unsafe { *nsegs_out = c.i[1] as c_int };
+    *nsegs_out = c.i[1] as c_int;
     c.p[1].cast()
 }
 
@@ -718,7 +718,7 @@ pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
 #[inline]
 pub(crate) unsafe fn pg_seg_index_nfields_pg(
     index: *mut c_void,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     #[cfg(feature = "host-pg")]
@@ -726,7 +726,7 @@ pub(crate) unsafe fn pg_seg_index_nfields_pg(
         let mut cfg = SiftAnalyzerConfig::zeroed();
         let st = unsafe { pg_analyzer_cfg_from_index(index, &raw mut cfg, err) };
         if st == SiftStatus::Ok {
-            unsafe { *out = c_int::from(cfg.nfields) };
+            *out = c_int::from(cfg.nfields);
         }
         st
     }

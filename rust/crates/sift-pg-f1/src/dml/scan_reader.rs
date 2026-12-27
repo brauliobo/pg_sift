@@ -96,8 +96,8 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     nseg: i32,
     cursor: *mut CSiftTblCursor,
     ordinal: u32,
-    seg_idx_out: *mut i32,
-    page_idx_out: *mut u32,
+    seg_idx_out: &mut i32,
+    page_idx_out: &mut u32,
 ) -> bool {
     if nseg <= 0 || segs.is_null() {
         return false;
@@ -126,11 +126,8 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     if c.index < 0 || (c.index as usize) >= seg_slice.len() {
         return false;
     }
-    // SAFETY: outputs are writable.
-    unsafe {
-        *seg_idx_out = c.index;
-        *page_idx_out = ordinal - c.first;
-    }
+    *seg_idx_out = c.index;
+    *page_idx_out = ordinal - c.first;
     true
 }
 
@@ -176,9 +173,9 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
     ndocs: u64,
     stat_target: i32,
     ranges_out: *mut u64,
-    nranges_out: *mut i32,
-    total_v_out: *mut u64,
-    keep_out: *mut u32,
+    nranges_out: &mut i32,
+    total_v_out: &mut u64,
+    keep_out: &mut u32,
 ) {
     let n = nseg.max(0) as usize;
     // SAFETY: `segs` (when `n > 0`) and `ranges_out` are valid per caller contract.
@@ -211,12 +208,9 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
     }
     let denom = ANALYZE_ROWS_PER_TARGET * 300.0 * (stat_target.max(1) as f64);
     let keep = ((ndocs as f64) / denom) as u64;
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *nranges_out = nranges as i32;
-        *total_v_out = total_v;
-        *keep_out = keep.max(1) as u32;
-    }
+    *nranges_out = nranges as i32;
+    *total_v_out = total_v;
+    *keep_out = keep.max(1) as u32;
 }
 
 /// Maps logical group vblock ordinal `n` to physical vblock using `ranges[0..2*nranges]`.
@@ -227,7 +221,7 @@ pub(crate) unsafe fn sift_rs_f1_analyze_group_vblock(
     ranges: *const u64,
     nranges: i32,
     mut n: u64,
-    vblock_out: *mut u32,
+    vblock_out: &mut u32,
 ) -> bool {
     if nranges <= 0 || ranges.is_null() {
         return false;
@@ -237,8 +231,7 @@ pub(crate) unsafe fn sift_rs_f1_analyze_group_vblock(
     for i in 0..(nranges as usize) {
         let len = sl[2 * i + 1] - sl[2 * i];
         if n < len {
-            // SAFETY: `vblock_out` is writable.
-            unsafe { *vblock_out = (sl[2 * i] + n) as u32 };
+            *vblock_out = (sl[2 * i] + n) as u32;
             return true;
         }
         n -= len;
@@ -248,17 +241,15 @@ pub(crate) unsafe fn sift_rs_f1_analyze_group_vblock(
 
 /// Computes ANALYZE chunk `[cur, end)` and weight for group chunk `c`.
 ///
-/// # Safety
-/// Output pointers must be writable.
-pub(crate) unsafe fn sift_rs_f1_analyze_group_block(
+pub(crate) fn sift_rs_f1_analyze_group_block(
     an_p: u64,
     ndpages: u32,
     an_m: u64,
     an_v: u64,
     c: u64,
-    cur_out: *mut u64,
-    end_out: *mut u64,
-    weight_out: *mut f64,
+    cur_out: &mut u64,
+    end_out: &mut u64,
+    weight_out: &mut f64,
 ) {
     let g = an_p.saturating_sub(ndpages as u64).max(1);
     let from = c.saturating_mul(an_v) / g;
@@ -271,12 +262,9 @@ pub(crate) unsafe fn sift_rs_f1_analyze_group_block(
         let pick = from + c.wrapping_mul(2_654_435_761) % (to - from);
         (pick, pick + 1, (to - from) as f64)
     };
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *cur_out = cur;
-        *end_out = end;
-        *weight_out = weight;
-    }
+    *cur_out = cur;
+    *end_out = end;
+    *weight_out = weight;
 }
 
 /// Builds the Fibonacci-hashed thinning bitmask for an ANALYZE group vblock.
@@ -347,7 +335,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
     rel: *mut c_void,
     st: *const c_void,
     first: *const CSiftTblDel,
-    xid_out: *mut u32,
+    xid_out: &mut u32,
 ) -> bool {
     // SAFETY: `first` is valid.
     let mut del = unsafe { *first };
@@ -357,16 +345,14 @@ pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
             // SAFETY: checks removability via PG global vis horizon.
             && unsafe { sift_tbl_xid_removable(rel, del.xid) };
         if !gone {
-            // SAFETY: `xid_out` is writable.
-            unsafe { *xid_out = latest };
+            *xid_out = latest;
             return false;
         }
         if latest == 0 || sift_t1_xid_follows(del.xid, latest) {
             latest = del.xid;
         }
         if !del.hot {
-            // SAFETY: `xid_out` is writable.
-            unsafe { *xid_out = latest };
+            *xid_out = latest;
             return true;
         }
         let succ = del.succ;
@@ -482,7 +468,7 @@ pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
     total_len: u32,
     attno: i32,
     ptr_out: *mut *const u8,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) -> bool {
     if base.is_null() || total_len < 6 {
         return false;
@@ -703,10 +689,10 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
 /// `dict` and all output pointers must be valid.
 pub(crate) unsafe fn sift_rs_f1_wide_dict_view(
     dict: *const RsWideDict,
-    nd_out: *mut u32,
+    nd_out: &mut u32,
     off_ptr_out: *mut *const u32,
     bytes_ptr_out: *mut *const u8,
-    nbytes_out: *mut usize,
+    nbytes_out: &mut usize,
 ) {
     // SAFETY: `dict` and outputs are valid.
     let d = unsafe { &*dict };
