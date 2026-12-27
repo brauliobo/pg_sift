@@ -296,7 +296,10 @@ unsafe fn string_append(
         let need = oldlen + seplen + len;
         let room = ((s.aux as u64) >> 8) as usize;
         if need > PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize) {
-            return Err(SiftError::limit("string_agg result is over 1 GB", ""));
+            return Err(SiftError::limit(
+                "string_agg result is over 1 GB",
+                "Aggregate fewer rows per group or use shorter input values.",
+            ));
         }
         if need > room.max(SIFT_TSLOT_INLINE_MAX) {
             let grow =

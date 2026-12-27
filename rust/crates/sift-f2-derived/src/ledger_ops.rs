@@ -473,9 +473,8 @@ pub fn encode_epoch_leaf_payload<C: Lz4Codec + ?Sized>(
         return Ok((raw_epochs.len(), 0));
     }
     if !allow_lz4 || count > EPOCH_TREE_LZ4_CAP {
-        return Err(SiftError::unsupported(
+        return Err(SiftError::invariant(
             "EpochTree leaf exceeds uncompressed capacity without LZ4",
-            String::new(),
         ));
     }
     let clen = codec.lz4_compress(raw_epochs, dst)?;

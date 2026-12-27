@@ -128,11 +128,10 @@ pub unsafe fn sift_rs_key_order_parse(
                         format!("Name at most {max_cols} columns in key_order."),
                     ));
                 }
-                return Err(SiftError::limit(
+                return Err(SiftError::limit_with_detail(
                     format!("key_order lists more than {max_cols} columns"),
-                    String::new(),
-                )
-                .with_detail(format!("SIFT_KEY_ORDER_MAX is {max_cols}.")));
+                    format!("SIFT_KEY_ORDER_MAX is {max_cols}."),
+                ));
             }
             let Some((name, flags)) = parse_key_order_item(&bytes[start..pos], table)? else {
                 *syntax_err_out = KEY_ORDER_SYNTAX.as_ptr();

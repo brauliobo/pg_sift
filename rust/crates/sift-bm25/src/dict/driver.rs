@@ -95,9 +95,12 @@ impl DictWriterState {
         hlen += used;
         let total = (hlen as u64) + (self.blk.len() as u64);
         if total > u64::from(max_block_bytes) {
-            return Err(SiftError::limit(format!(
+            return Err(SiftError::limit_with_detail(
+                format!(
                     "sift: a dictionary block takes {total} bytes, over the {max_block_bytes} that its header holds"
-                ), String::new()).with_detail(format!("The block holds {} terms.", self.nblk)));
+                ),
+                format!("The block holds {} terms.", self.nblk),
+            ));
         }
         hdr[0] = (total & 0xff) as u8;
         hdr[1] = ((total >> 8) & 0xff) as u8;

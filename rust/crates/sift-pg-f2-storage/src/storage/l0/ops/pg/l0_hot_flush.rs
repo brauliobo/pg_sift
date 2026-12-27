@@ -239,7 +239,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         if bl_dsm_fail(c"l0_hot_flush") {
                             return Err(SiftError::limit(
                                 "sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)",
-                                String::new(),
+                                "Reset sift.test_dsm_fail.",
                             ));
                         }
                         if !shm.is_null() {

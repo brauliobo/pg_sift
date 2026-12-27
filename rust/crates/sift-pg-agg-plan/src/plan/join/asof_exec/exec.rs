@@ -472,7 +472,7 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                                         format!(
                                             "could not identify a less-than operator for type {tn}"
                                         ),
-                                        "",
+                                        "Create a default btree operator class for the type.",
                                     ));
                                 }
                             }

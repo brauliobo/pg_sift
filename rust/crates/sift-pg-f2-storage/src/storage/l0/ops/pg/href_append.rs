@@ -570,7 +570,7 @@ pub(crate) unsafe fn alloc_head_pages(
                 "sift test: the pages of a new slab were taken and its append failed ({})",
                 fail_tag.to_string_lossy()
             ),
-            String::new(),
+            "Reset sift.test_dsm_fail.",
         ));
     }
     let mut xr = SiftF2BlReq::default().with_i32s([1, 3, 0]).ptrs((rel, x));

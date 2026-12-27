@@ -286,6 +286,18 @@ impl SiftError {
 
     #[cold]
     #[inline(never)]
+    pub fn limit_with_detail(msg: impl Into<String>, detail: impl Into<String>) -> Self {
+        let detail = detail.into();
+        debug_assert!(!detail.is_empty(), "54000 limit errors require a detail");
+        Self::new(SiftErrorKind::Limit {
+            msg: msg.into(),
+            detail,
+            hint: String::new(),
+        })
+    }
+
+    #[cold]
+    #[inline(never)]
     pub fn unsupported(msg: impl Into<String>, hint: impl Into<String>) -> Self {
         let hint = hint.into();
         debug_assert!(!hint.is_empty(), "0A000 unsupported errors require a hint");

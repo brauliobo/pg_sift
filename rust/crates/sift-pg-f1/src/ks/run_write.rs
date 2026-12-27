@@ -293,13 +293,12 @@ fn append_missing(
             sift_ks_cdict_info(fresh, &mut finfo);
             let max_codes = sift_ks_limit_codes(SIFT_KEYSTORE_MAX_CODES as i64) as u64;
             if u64::from(lo) + u64::from(finfo.n) > max_codes {
-                return Err(limit_err(
+                return Err(sift_host::SiftError::limit_with_detail(
                     format!(
                         "scope key store \"{}\" cannot hold more than {max_codes} keys",
                         rel_name(ks.rel)
                     ),
                     format!("It has {lo} and the batch needs {} more.", finfo.n),
-                    "",
                 ));
             }
             let n = finfo.n;

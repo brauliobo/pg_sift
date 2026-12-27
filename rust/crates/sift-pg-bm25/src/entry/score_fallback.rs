@@ -31,7 +31,7 @@ fn collect_qnode(
         if depth >= MAX_COLLECT_DEPTH {
             return Err(SiftError::limit(
                 "sift query exceeds maximum nesting depth",
-                String::new(),
+                "Nest fewer groups.",
             ));
         }
         let node = &*node_ptr;

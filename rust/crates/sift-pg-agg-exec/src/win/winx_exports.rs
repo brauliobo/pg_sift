@@ -35,7 +35,7 @@ pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError>
         if has_lead && !sift_winx_lead_fits(s) {
             return Err(SiftError::limit(
                 "window: LEAD looks more rows ahead than work_mem holds",
-                String::new(),
+                "Raise work_mem or use a smaller LEAD offset.",
             ));
         }
         let lcap = if has_lead { (max_lead + 1) as usize } else { 0 };

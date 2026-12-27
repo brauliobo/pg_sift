@@ -104,7 +104,10 @@ thread_local! {
 }
 #[inline]
 fn limit_err(msg: impl Into<String>) -> SiftError {
-    SiftError::limit(msg, String::new())
+    SiftError::limit(
+        msg,
+        "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).",
+    )
 }
 fn arena_get() -> Result<*mut ArenaC, SiftError> {
     let cached = ALOCAL.with(|c| c.borrow().arena);

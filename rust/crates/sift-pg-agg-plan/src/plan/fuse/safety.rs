@@ -560,7 +560,7 @@ pub unsafe fn sift_rs_fuse_run(
             return Ok(());
         }
         let Some(cb_fn) = cb else {
-            return Err(SiftError::prereq("null fuse host cb", ""));
+            return Err(SiftError::invariant("null fuse host cb"));
         };
         let mut host = PgFuseHost {
             cb: cb_fn,

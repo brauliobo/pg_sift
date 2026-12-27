@@ -236,10 +236,10 @@ impl<'a> Parser<'a> {
         SiftError::syntax(format!("sift query: {} at position {loc}", msg.into()))
     }
 
-    fn limit_err(&self, loc: usize, msg: impl Into<String>) -> SiftError {
+    fn limit_err(&self, loc: usize, msg: impl Into<String>, hint: &str) -> SiftError {
         SiftError::limit(
             format!("sift query: {} at position {loc}", msg.into()),
-            String::new(),
+            hint,
         )
     }
 
@@ -454,6 +454,7 @@ impl<'a> Parser<'a> {
                             "regular expression longer than {} bytes",
                             self.lim.max_regex_bytes
                         ),
+                        "Use a shorter regular expression.",
                     ));
                 }
             }
@@ -539,6 +540,7 @@ impl<'a> Parser<'a> {
                     "boost must be between 0 and {}",
                     fmt_limit_g(self.lim.max_boost)
                 ),
+                "Use a smaller boost value.",
             ));
         }
         Ok(f)
@@ -550,6 +552,7 @@ impl<'a> Parser<'a> {
             return Err(self.limit_err(
                 self.tok.loc,
                 format!("more than {} terms", self.lim.max_leaves),
+                "Search fewer terms or split the query.",
             ));
         }
         let kind = match self.tok.kind {
@@ -626,17 +629,21 @@ impl<'a> Parser<'a> {
         let mut n = match self.tok.kind {
             TokKind::LBrace => {
                 if depth >= self.lim.max_depth {
-                    return Err(
-                        self.limit_err(open, format!("nesting deeper than {}", self.lim.max_depth))
-                    );
+                    return Err(self.limit_err(
+                        open,
+                        format!("nesting deeper than {}", self.lim.max_depth),
+                        "Nest fewer groups.",
+                    ));
                 }
                 self.parse_braces(open)?
             }
             TokKind::LParen => {
                 if depth >= self.lim.max_depth {
-                    return Err(
-                        self.limit_err(open, format!("nesting deeper than {}", self.lim.max_depth))
-                    );
+                    return Err(self.limit_err(
+                        open,
+                        format!("nesting deeper than {}", self.lim.max_depth),
+                        "Nest fewer groups.",
+                    ));
                 }
                 self.next_token()?;
                 if self.tok.kind == TokKind::RParen {
@@ -675,6 +682,7 @@ impl<'a> Parser<'a> {
                 return Err(self.limit_err(
                     at,
                     format!("combined boost exceeds {}", fmt_limit_g(self.lim.max_boost)),
+                    "Use a smaller boost value.",
                 ));
             }
             n.boost = b as f32;
@@ -776,13 +784,14 @@ pub fn parse_query_bytes_with_limits(
     utf8: bool,
 ) -> Result<Query, SiftError> {
     if src.len() > lim.query_bytes {
-        return Err(
-            SiftError::limit("sift query is too long", String::new()).with_detail(format!(
+        return Err(SiftError::limit_with_detail(
+            "sift query is too long",
+            format!(
                 "The query has {} bytes, the maximum is {}.",
                 src.len(),
                 lim.query_bytes
-            )),
-        );
+            ),
+        ));
     }
     let mut p = Parser::new(src, nleaves, lim, utf8);
     p.next_token()?;

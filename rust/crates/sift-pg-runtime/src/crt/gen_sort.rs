@@ -124,7 +124,7 @@ impl GenSortHost for SortRunHost<'_> {
         if s1_exec_q(4, self.s.raw_file, 0, 0, 0, 3)?[0] != 0 {
             return Err(SiftError::prereq(
                 "could not rewind percentile spill file",
-                "",
+                "Check the temporary file storage of the server.",
             ));
         }
         Ok(())

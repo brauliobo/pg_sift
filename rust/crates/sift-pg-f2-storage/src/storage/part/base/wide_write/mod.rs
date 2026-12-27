@@ -63,7 +63,7 @@ impl WideSpool {
             if self.mem.len() + src.len() > MAX_ALLOC_SIZE {
                 return Err(limit_err(
                     "wide part temporary spool buffer exceeds maximum allocation size",
-                    "",
+                    "Store shorter values, or write fewer rows at a time.",
                 ));
             }
             self.mem.extend_from_slice(src);

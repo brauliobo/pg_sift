@@ -98,7 +98,7 @@ fn analyze_words<H: AnalyzeHooks>(
                 "sift query: phrase longer than {} terms at position {}",
                 lim.max_phrase, raw.loc
             ),
-            String::new(),
+            "Search a shorter phrase.",
         ));
     }
     let mut n = QNode::new(QKind::Phrase, raw.loc);
@@ -296,7 +296,7 @@ fn analyze_node<H: AnalyzeHooks>(
                     fmt_limit_g(lim.max_boost),
                     raw.loc
                 ),
-                String::new(),
+                "Use a smaller boost value.",
             ));
         }
     }
@@ -480,13 +480,7 @@ fn assign_leaves(
     }
     if n.children.is_empty() && !matches!(n.kind, QKind::Nothing | QKind::All) {
         if (*next_leaf as usize) >= max_leaves {
-            return Err(SiftError::limit(
-                format!(
-                    "sift query: more than {max_leaves} terms at position {}",
-                    n.loc
-                ),
-                String::new(),
-            ));
+            return Err(too_many_terms(max_leaves, n.loc));
         }
         n.leafno = *next_leaf;
         *next_leaf += 1;

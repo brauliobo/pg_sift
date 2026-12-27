@@ -488,9 +488,12 @@ pub(crate) fn col_f8_key(f: f64) -> i64 {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn scope_alloc_t<T>(len: usize, zero: bool) -> Result<*mut T, SiftError> {
-    let bytes = len
-        .checked_mul(core::mem::size_of::<T>())
-        .ok_or_else(|| limit_err("allocation size overflow", ""))?;
+    let bytes = len.checked_mul(core::mem::size_of::<T>()).ok_or_else(|| {
+        limit_err(
+            "allocation size overflow",
+            "Split the operation into smaller batches.",
+        )
+    })?;
     scope_alloc(bytes, zero).map(|p| p.cast::<T>())
 }
 #[cfg(feature = "host-pg")]

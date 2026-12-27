@@ -252,6 +252,7 @@ SELECT count(*) FROM items WHERE body @@> '"alpha beta gamma"';
 
 SELECT count(*) FROM items WHERE body @@> '"alpha beta gamma delta"';
 ERROR:  sift query: phrase longer than 3 terms at position 1
+HINT:  Search a shorter phrase.
 CONTEXT:  sift index "public.items_idx"
 RESET sift.test_limits;
 SELECT count(*) FROM items WHERE body @@> repeat('alpha ', 20);

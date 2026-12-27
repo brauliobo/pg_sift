@@ -256,7 +256,7 @@ impl F1GScanNavHost for PgGScanNavHost {
     }
     fn unit_gone_err(&mut self, ordinal: u32, sb: u32) -> Self::Err {
         match self.call(PromoteGscanOp::GopUnitGone as c_int, 0, ordinal, sb) {
-            Ok(_) => SiftError::prereq("sift_table: unit is gone", ""),
+            Ok(_) => SiftError::invariant("sift_table: unit is gone"),
             Err(e) => e,
         }
     }

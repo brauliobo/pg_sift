@@ -277,8 +277,9 @@ impl RsDistinct {
         if (key.len() as u64) + 4 + DIST_SORT_EXTRA > PG_MAX_ALLOC_SIZE as u64 {
             return Err(sift_host::SiftError::limit(
                 "a COUNT(DISTINCT) value is over 1 GB",
-                String::new(),
-            ));
+                "Count shorter values.",
+            )
+            .with_detail("A spilled value is written as one record."));
         }
         let n = 4 + key.len();
         self.rec_tmp.clear();

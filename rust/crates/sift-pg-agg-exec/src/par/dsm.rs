@@ -207,7 +207,7 @@ pub(crate) fn admit(sh: &mut CSiftAggParShape, plan_window: usize) -> Result<usi
     if available < min_pool || available - min_pool < private_bytes {
         return Err(SiftError::limit(
             "parallel aggregate cannot fit its shared state and participants in memory budget",
-            String::new(),
+            "Raise work_mem or reduce max_parallel_workers_per_gather.",
         ));
     }
     let (strategy, n_aggs, mut radix_nparts) = (sh.strategy, sh.n_aggs, sh.radix_nparts);

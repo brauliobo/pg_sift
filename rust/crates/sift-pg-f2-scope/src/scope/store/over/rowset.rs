@@ -111,9 +111,12 @@ unsafe fn host_repalloc(p: *mut c_void, bytes: usize) -> Result<*mut c_void, Sif
     }
 }
 fn regrow_col<T>(slot: &mut *mut T, cap: usize) -> Result<(), SiftError> {
-    let bytes = cap
-        .checked_mul(size_of::<T>())
-        .ok_or_else(|| SiftError::limit("rowset column size overflow", ""))?;
+    let bytes = cap.checked_mul(size_of::<T>()).ok_or_else(|| {
+        SiftError::limit(
+            "rowset column size overflow",
+            "Select fewer rows of the scope.",
+        )
+    })?;
     let next = if slot.is_null() {
         host_palloc(bytes, false)?
     } else {

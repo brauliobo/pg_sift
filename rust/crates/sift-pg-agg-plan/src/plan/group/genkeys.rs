@@ -185,7 +185,7 @@ fn key_native_code(
             let entry = rk.code_mut(bytes, hash_bytes).map_err(|_| {
                 SiftError::limit(
                     "an aggregate key column has more distinct raw values than one interner holds",
-                    "",
+                    "Group by fewer keys, or run the statement with sift.enable_agg = off.",
                 )
             })?;
             *entry
