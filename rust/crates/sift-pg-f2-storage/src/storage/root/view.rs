@@ -45,6 +45,8 @@ pub struct CSiftColDefView {
     pub name: *const c_char,
 }
 #[cfg(feature = "testing")]
+use core::sync::atomic::{AtomicU64, Ordering};
+#[cfg(feature = "testing")]
 use sift_pg_base::abi::agg_types::CSiftExecDictStats;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -245,6 +247,11 @@ pub unsafe extern "C" fn sift_f2_decode_payloads(
         (*cv).xplen = xl.cast_const();
     }
 }
+#[cfg(feature = "testing")]
+fn note_str_view_alloc() {
+    let n = unsafe { AtomicU64::from_ptr(&raw mut sift_exec_dict_stats.str_view_allocs) };
+    n.fetch_add(1, Ordering::Relaxed);
+}
 unsafe fn strs_view(
     memo: *const c_void,
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -271,10 +278,7 @@ unsafe fn strs_view(
             sift_free(d.cast::<c_void>());
         }
         #[cfg(feature = "testing")]
-        {
-            sift_exec_dict_stats.str_view_allocs =
-                sift_exec_dict_stats.str_view_allocs.wrapping_add(1);
-        }
+        note_str_view_alloc();
         {
             let sp = sift_alloc(nu * size_of::<*const c_char>()).cast::<*const c_char>();
             let sl = sift_alloc(nu * size_of::<u32>()).cast::<u32>();
@@ -376,10 +380,7 @@ unsafe fn sparse_view(
             (*cv).f = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_f8);
         } else if !codes || !sparse_codes(v, c, n, rows, nrows, sn, &mut *(cv)) {
             #[cfg(feature = "testing")]
-            {
-                sift_exec_dict_stats.str_view_allocs =
-                    sift_exec_dict_stats.str_view_allocs.wrapping_add(1);
-            }
+            note_str_view_alloc();
             let sv = sift_alloc(nru * size_of::<CStrCell>()).cast::<CStrCell>();
             let sp = sift_alloc0(nu * size_of::<*const c_char>()).cast::<*const c_char>();
             let sl = sift_alloc0(nu * size_of::<u32>()).cast::<u32>();

@@ -5,7 +5,7 @@
 #
 #   scripts/ci/build.sh OUT FLAVOR...        FLAVOR: testing (the test library), release, hardened, asan (the test library with ASan+UBSan), sb8 (the 8-page flavour of scripts/run/scaling-gate.sh)
 #   scripts/ci/build.sh --check NAME         the result of a check the testing build ran (isa-baseline, tools-build), from the staged root SIFT_ROOT: the plan's jobs of that name
-#   scripts/ci/build.sh --rust FLAVOR        libsift_rs.a of one flavor alone, into the cache of scripts/build/rust.sh: FLAVOR above, embed (the SQLite and tools host) or scalar (embed without vector code)
+#   scripts/ci/build.sh --rust FLAVOR        libsift_rs.a of one flavor alone, into the cache of scripts/build/rust.sh: FLAVOR above, embed (the SQLite and tools host), scalar (embed without vector code) or tsan (testing under ThreadSanitizer, needs rust-src)
 #   scripts/ci/build.sh --rust-matrix        the flavors of --rust the jobs of a run link, from the outputs of the `changes` job: rust=[...] and rust_arm=[...]
 #   scripts/ci/build.sh --selftest           every flavor has its environment, an unknown one is refused, a build that fails ends with status 1 and the compiler's error
 #
@@ -55,6 +55,7 @@ rust_flavor() { # FLAVOR
 				"RUSTC_SANCOV=-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=3 -Cllvm-args=-sanitizer-coverage-trace-pc -Cllvm-args=-sanitizer-coverage-trace-compares"
 			)
 			;;
+		tsan) vars="SIFT_TESTING=1 SIFT_RUST_HOST_FEATURE=host-pg SIFT_RUST_TSAN=1" ;;
 		*) vars=$(flavor_env "$1") || return ;;
 	esac
 	# the includes of the root Makefile that decide the flags of the archive, without PostgreSQL
@@ -76,6 +77,7 @@ rust_flavor() { # FLAVOR
 rust_matrix() {
 	local x86=() arm=()
 	[[ ${BUILDS//'[]'/} == '' && ${CASSERT:-[]} == '[]' && ${SANITIZERS:-} != true ]] || x86+=(testing)
+	[[ ${SANITIZERS:-} != true ]] || x86+=(tsan)
 	[[ ${BUILDS//'[]'/} == '' ]] || x86+=(scaling)
 	[[ ${BUILDS:-} != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=(release)
 	[[ ${BUILDS:-} != *'"sb8"'* ]] || x86+=(sb8)

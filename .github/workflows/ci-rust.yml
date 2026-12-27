@@ -54,6 +54,10 @@ jobs:
         if: ${{ steps.rust.outputs.cache-hit != 'true' }}
         run: python3 scripts/build/cargo-mtimes.py --restore rust/target
 
+      - name: Install the standard library sources
+        if: ${{ matrix.flavor == 'tsan' && steps.rust.outputs.cache-hit != 'true' }}
+        run: rustup component add rust-src
+
       - name: Build libsift_rs.a
         run: scripts/ci/build.sh --rust ${{ matrix.flavor }}
 

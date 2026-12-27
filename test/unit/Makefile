@@ -18,6 +18,7 @@ OUT     ?= /tmp/sift-unit
 MODE    ?= plain
 B        = $(OUT)/$(MODE)
 SIFT_TESTING := 1
+SIFT_RUST_TSAN := $(if $(filter tsan,$(MODE)),1)
 $(eval $(call sift_rs_harness,$(B),host-pg))
 
 TESTS    =
