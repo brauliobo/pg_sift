@@ -458,9 +458,3 @@ pub unsafe fn sift_agg_par_node_explain(
         sift_rs_par_summary_to_explain(&raw const ps, ex);
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_par_node_exec: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_agg_par_node_end as *const ::core::ffi::c_void,
-    sift_agg_par_node_next as *const ::core::ffi::c_void,
-    sift_agg_par_node_rows as *const ::core::ffi::c_void,
-]);

@@ -221,7 +221,6 @@ pub unsafe extern "C" fn sift_f2_index_datum(
     }
     ok
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_table_datum(
     def: *const CColDef,

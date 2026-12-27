@@ -475,7 +475,6 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
         false
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_move_idle_tail(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,

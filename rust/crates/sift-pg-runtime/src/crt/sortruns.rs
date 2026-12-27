@@ -159,7 +159,7 @@ pub unsafe fn sift_srun_init(s: *mut CSortRunSet, cxt: *mut sift_abi::HostMemCtx
         };
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_srun_cur_init(
+pub unsafe fn sift_rs_r3_srun_cur_init(
     c: *mut CSortRunCur,
     run: *const CSortRun,
     recsz: u32,
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_init(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_srun_cur_peek(
+pub unsafe fn sift_rs_r3_srun_cur_peek(
     c: *mut CSortRunCur,
     out_rec: *mut *const c_void,
     err: *mut SiftErrBuf,
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_peek(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_srun_cur_chunk(
+pub unsafe fn sift_rs_r3_srun_cur_chunk(
     c: *mut CSortRunCur,
     out_n: *mut u32,
     out_rec: *mut *const c_void,
@@ -340,7 +340,7 @@ fn merge_last(s: *mut CSortRunSet, err: *mut SiftErrBuf) -> SiftStatus {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_srun_add(
+pub unsafe fn sift_rs_r3_srun_add(
     s: *mut CSortRunSet,
     recs: *const c_void,
     n: u64,
@@ -410,7 +410,6 @@ pub unsafe extern "C" fn sift_rs_r3_srun_add(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srun_reset(s: *mut CSortRunSet) {
     unsafe {
         let (n, owner) = ((*s).nruns as usize, (*s).resowner);
@@ -424,7 +423,7 @@ pub unsafe extern "C" fn sift_srun_reset(s: *mut CSortRunSet) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_srun_range(
+pub unsafe fn sift_rs_r3_srun_range(
     s: *const CSortRunSet,
     lo: u64,
     hi: u64,

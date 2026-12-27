@@ -106,7 +106,6 @@ pub(crate) unsafe fn sift_rs_dsm_test_fails(name: *const c_char) -> bool {
         test_dsm_fail_matches(spec, tbl, is_bg)
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_dsm_why() -> *const c_char {
     DSM_LOCAL.with(|c| c.borrow().why.as_ptr() as *const c_char)
 }
@@ -355,7 +354,7 @@ pub unsafe fn sift_rs_dsm_unmap(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_dsm_find_build(
+pub unsafe fn sift_rs_dsm_find_build(
     name: *const c_char,
     build: *const c_char,
     size_out: *mut usize,

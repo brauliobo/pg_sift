@@ -34,7 +34,6 @@ static HELD: RefCell<Vec<*mut c_void>> = const { RefCell::new(Vec::new()) };
 fn release_unpin(e: *mut c_void) {
     unsafe { sift_l0_hot_unpin(e.cast()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_l0_hot_release_held_on_exit() {
     HELD.with(|c| {
         let mut h = c.borrow_mut();

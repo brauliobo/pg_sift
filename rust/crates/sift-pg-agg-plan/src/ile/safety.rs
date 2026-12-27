@@ -307,7 +307,6 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
     sift_rs_rls_memo_put(root.cast(), parse, has);
     Ok(has)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }

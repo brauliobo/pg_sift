@@ -498,10 +498,3 @@ pub unsafe fn sift_approx_fold_vec_plain(
         }
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_group_cube_approx: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_agg_linear_fits as *const ::core::ffi::c_void,
-        sift_agg_linear_sum as *const ::core::ffi::c_void,
-        sift_stats_index_advice as *const ::core::ffi::c_void,
-    ]);

@@ -539,7 +539,6 @@ pub(crate) unsafe fn walk_units_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn walk_units(
     rel: *mut HostRel,
     s: *mut HostF2Scan,

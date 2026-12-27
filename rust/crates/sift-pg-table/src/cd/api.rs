@@ -185,7 +185,6 @@ pub unsafe fn sift_cddir_read_entries_cov(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_chain_extents(
     c: *const CSiftColDeltaChain,
     n: *mut c_int,
@@ -223,7 +222,6 @@ pub unsafe fn sift_cddir_cov_promote_entries(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_chain_entries(
     a: *const CSiftColDeltaAnchor,
     r: *const CSiftColDeltaPageReader,

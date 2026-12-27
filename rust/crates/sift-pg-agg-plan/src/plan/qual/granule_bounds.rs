@@ -580,13 +580,3 @@ pub unsafe extern "C" fn sift_agg_ranges_of(
         Ok(a.flag0)
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_qual_granule_bounds: sift_pg_base::FnTable<6> =
-    sift_pg_base::FnTable([
-        sift_agg_bind_param_node as *const ::core::ffi::c_void,
-        sift_agg_bind_params as *const ::core::ffi::c_void,
-        sift_agg_bounds_of as *const ::core::ffi::c_void,
-        sift_agg_null_range_of as *const ::core::ffi::c_void,
-        sift_agg_or_ranges_of as *const ::core::ffi::c_void,
-        sift_agg_ranges_of as *const ::core::ffi::c_void,
-    ]);

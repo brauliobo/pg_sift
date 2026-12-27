@@ -624,7 +624,6 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_new(
     spec: *const CSiftAggSpec,
     inputs: *mut sift_abi::PgList,
@@ -700,11 +699,3 @@ pub(super) unsafe fn new_fold(
         res
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_two_direct: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_agg_rows_given_k as *const ::core::ffi::c_void,
-    sift_agg_rows_totals_new as *const ::core::ffi::c_void,
-    sift_two_fold_arm_projection_raises as *const ::core::ffi::c_void,
-    sift_two_fold_direct_inputs as *const ::core::ffi::c_void,
-    sift_two_fold_new as *const ::core::ffi::c_void,
-]);

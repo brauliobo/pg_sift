@@ -11,11 +11,9 @@ use crate::leaf::cd_maint::{
     cd_is_serializable, cdf_compact_stage_try, cdf_conflict_in_try,
     cdf_flush_part_try as sift_r3_cdf_flush_part_try, cdf_item_part_id, cdf_stage_event_try,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_cd_reencodes() -> i64 {
     REENCODES.swap(0, Ordering::Relaxed) as i64
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_cd_partlist_reads() -> i64 {
     PARTLIST_READS.swap(0, Ordering::Relaxed) as i64
 }

@@ -517,7 +517,6 @@ fn sip_std_merge(ri: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_rel_paths(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,

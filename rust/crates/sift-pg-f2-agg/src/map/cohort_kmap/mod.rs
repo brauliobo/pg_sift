@@ -36,7 +36,6 @@ fn datum_day_i64(typid: u32, v: i64) -> Option<f64> {
         _ => None,
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_two_whole_month_days(lo_day: f64, hi_day: f64) -> f64 {
     whole_month_days(lo_day, hi_day)
 }
@@ -69,7 +68,6 @@ pub(crate) fn bounds_date_range(
     }
     None
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_plan_is_month_only(
     definition: *const CSiftPreaggIndexSpecPrefix,
 ) -> bool {
@@ -89,7 +87,6 @@ pub unsafe extern "C" fn sift_preagg_plan_is_month_only(
     plan_kinds_month_only(&kinds[..nk])
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
     root: *mut c_void,
     rel: *mut sift_abi::HostRel,
@@ -356,7 +353,6 @@ unsafe fn cohort_eval_arm(
         arm_best >= 0.0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
     specs: *const *const CSiftAggSpec,
     nspecs: c_int,

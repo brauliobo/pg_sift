@@ -93,7 +93,6 @@ pub(crate) unsafe fn sift_scope_dirty_rows(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_entity_month_cube(
     m: *const SiftScopeMetaC,
     entity_id: i64,
@@ -274,7 +273,6 @@ pub unsafe fn sift_scope_rmask_members(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_stream_range(
     out: *mut SiftScopeWriteC,
     section: *const SiftScopeSectionC,
@@ -317,7 +315,6 @@ pub(crate) unsafe fn sift_scpool_copy_blocks(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scpool_init(
     p: *mut SiftScopePoolC,
     mcxt: *mut HostMemCtx,
@@ -325,7 +322,6 @@ pub unsafe extern "C" fn sift_scpool_init(
 ) {
     unsafe { rs_void(|eb| crate::f2::cube::pool::sift_rs_f2a_scpool_init(p, mcxt, limit, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scpool_read(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
         rs_void(|eb| {

@@ -671,7 +671,6 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
         Ok(gran_remaps(gm))
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_map_remap_tids(
     map: *const CSiftColDeltaPartMap,
     g: u32,

@@ -39,7 +39,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 /* ---- SQL entrypoint replacing `approx_quantile` ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     scalar: bool,

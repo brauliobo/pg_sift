@@ -21,7 +21,6 @@ unsafe fn alloc_in_cx(cx: *mut HostMemCtx, bytes: usize) -> *mut c_void {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, false, &mut eb) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_sketch_merge(
     sk: *mut SiftPreaggSketch,
     spec: *const SiftPreaggSketchSpec,

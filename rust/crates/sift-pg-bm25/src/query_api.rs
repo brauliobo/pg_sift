@@ -145,7 +145,6 @@ fn raise_query_array_too_long(total_bytes: i64, max_bytes: i64) -> ! {
     );
     unsafe { bm25_raise(SiftStatus::ErrLimit, &eb) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mut SiftQuery {
     unsafe {
         let lim = read_bm25_limits();
@@ -197,7 +196,6 @@ pub unsafe fn sift_query_parse_any(
         q
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_analyze(
     raw: *const SiftQuery,
     a: *mut RsAnalyzer,
@@ -243,7 +241,6 @@ pub(crate) unsafe extern "C" fn sift_query_weigh(
     check_bm25(st, &eb);
     raw
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char {
     unsafe {
         let mut out = ptr::null_mut();
@@ -253,7 +250,6 @@ pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char 
         out
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_leaf_match(
     leaf: *const SiftQNode,
     term: *const c_char,
@@ -308,7 +304,6 @@ pub(crate) unsafe extern "C" fn sift_doc_recheck(q: *const SiftQuery, d: *mut Rs
     check_bm25(st, &eb);
     matched
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_match_doc(
     q: *const SiftQuery,
     a: *mut RsAnalyzer,
@@ -327,7 +322,6 @@ pub unsafe extern "C" fn sift_query_match_doc(
         matched
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_recheck_doc(
     q: *const SiftQuery,
     a: *mut RsAnalyzer,

@@ -56,7 +56,6 @@ fn arms_select(n: c_int, scan: &mut CAggScan, mask: &[u64; VEC_WORDS], na: u16) 
 fn predicates(clause: &CSiftClause) -> &[CSiftPred] {
     &clause.pred[..clause.npred.max(0) as usize]
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_arms_mask(
     ctx: *mut c_void,
     arm: c_int,
@@ -148,7 +147,6 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
         finish_out(ret_out, err, n)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_arms_consume(
     ctx: *mut c_void,
     arm: c_int,
@@ -172,7 +170,6 @@ pub unsafe extern "C" fn sift_r3_rs_arms_consume(
         err_status(err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_arms_sink(
     arg: *mut c_void,
     b_ptr: *const CF2Batch,

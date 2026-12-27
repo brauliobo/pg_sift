@@ -556,7 +556,6 @@ pub unsafe fn sift_rs_col_amcostestimate(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_init() {
     scan_init_pg()
 }

@@ -1,5 +1,8 @@
 #ifndef SIFT_BM25_FFI_H
 #define SIFT_BM25_FFI_H
+extern void (*const sift_vtbl_bm25_host[])(void);
+extern void (*const sift_vtbl_bm25_host_pg[])(void);
+extern void (*const sift_vtbl_bm25_host_pg_testing[])(void);
 #include "postgres.h"
 #include "access/genam.h"
 #include "nodes/execnodes.h"
@@ -30,24 +33,24 @@ typedef struct SiftDocKeys
 	FmgrInfo	hash[INDEX_MAX_KEYS];	/* UNIQUE: the extended hash of the column's type, fn_oid InvalidOid when it has none */
 } SiftDocKeys;
 extern void sift_bm25_doc_keys(Relation index, SiftDocKeys *keys, MemoryContext cx);
-extern text *sift_bm25_keys_doc(SiftDocKeys *keys, const Datum *values, const bool *isnull, MemoryContext cx);
+#define sift_bm25_keys_doc ((text *(*)(SiftDocKeys *keys, const Datum *values, const bool *isnull, MemoryContext cx)) sift_vtbl_bm25_host_pg[17])
 #define SIFT_UNIQUE_TERM_BYTES 9
-extern int	sift_bm25_unique_terms(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, uint64 key, uint32 *dl, SiftTermFreq **out);
+#define sift_bm25_unique_terms ((int (*)(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, uint64 key, uint32 *dl, SiftTermFreq **out)) sift_vtbl_bm25_host_pg[18])
 #define SIFT_STRATEGY_KEY_EQUAL	3
 extern IndexAmRoutine *sift_am_routine(int strategies, int support, bool multicol);
-extern IndexBuildResult *sift_ambuild(Relation heap, Relation index, struct IndexInfo *indexInfo);
-extern void sift_ambuildempty(Relation index);
-extern char *sift_ambuildphasename(int64 phase);
-extern bool sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap, IndexUniqueCheck checkUnique, bool indexUnchanged, struct IndexInfo *indexInfo);
+#define sift_ambuild ((IndexBuildResult *(*)(Relation heap, Relation index, struct IndexInfo *indexInfo)) sift_vtbl_bm25_host_pg[7])
+#define sift_ambuildempty ((void (*)(Relation index)) sift_vtbl_bm25_host_pg[8])
+#define sift_ambuildphasename ((char *(*)(int64 phase)) sift_vtbl_bm25_host_pg[9])
+#define sift_aminsert ((bool (*)(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap, IndexUniqueCheck checkUnique, bool indexUnchanged, struct IndexInfo *indexInfo)) sift_vtbl_bm25_host_pg[14])
 extern IndexBulkDeleteResult *sift_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
 extern IndexBulkDeleteResult *sift_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
-extern void sift_amcostestimate(struct PlannerInfo *root, struct IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity, double *indexCorrelation, double *indexPages);
+#define sift_amcostestimate ((void (*)(struct PlannerInfo *root, struct IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity, double *indexCorrelation, double *indexPages)) sift_vtbl_bm25_host_pg[10])
 extern void sift_planner_init(void);	/* hooks + custom scan methods, from _PG_init */
-extern IndexScanDesc sift_ambeginscan(Relation index, int nkeys, int norderbys);
-extern void sift_amrescan(IndexScanDesc scan, ScanKey keys, int nkeys, ScanKey orderbys, int norderbys);
-extern int64 sift_amgetbitmap(IndexScanDesc scan, TIDBitmap *tbm);
-extern bool sift_amgettuple(IndexScanDesc scan, ScanDirection dir);
-extern void sift_amendscan(IndexScanDesc scan);
+#define sift_ambeginscan ((IndexScanDesc (*)(Relation index, int nkeys, int norderbys)) sift_vtbl_bm25_host_pg[6])
+#define sift_amrescan ((void (*)(IndexScanDesc scan, ScanKey keys, int nkeys, ScanKey orderbys, int norderbys)) sift_vtbl_bm25_host_pg[15])
+#define sift_amgetbitmap ((int64 (*)(IndexScanDesc scan, TIDBitmap *tbm)) sift_vtbl_bm25_host_pg[12])
+#define sift_amgettuple ((bool (*)(IndexScanDesc scan, ScanDirection dir)) sift_vtbl_bm25_host_pg[13])
+#define sift_amendscan ((void (*)(IndexScanDesc scan)) sift_vtbl_bm25_host_pg[11])
 typedef enum SiftPushdown
 {
 	SIFT_PUSHDOWN_OFF,
@@ -104,7 +107,7 @@ extern PGDLLIMPORT int sift_test_build_worker_postings;
 #endif
 typedef bool (*SiftToastRead)(void *arg, uint8 *dst, int len);
 typedef void (*SiftToastWrite)(void *arg, const uint8 *src, int len);
-extern bool sift_toast_decode(ToastCompressionId codec, int len, uint8 *history, uint8 *chunk, SiftToastRead read, void *input, SiftToastWrite write, void *output);
+#define sift_toast_decode ((bool (*)(ToastCompressionId codec, int len, uint8 *history, uint8 *chunk, SiftToastRead read, void *input, SiftToastWrite write, void *output)) sift_vtbl_bm25_host[86])
 #ifdef SIFT_TESTING
 #define SIFT_FACET_STATS(X) \
 	X(binds) X(chunks) X(dict_chunks) X(superblocks) X(opens) X(docs) X(terms) \
@@ -167,7 +170,7 @@ extern int64 sift_attr_datum(Oid type, Datum d);
 extern Datum sift_attr_to_datum(Oid type, int64 value);
 extern bool sift_index_matches_key(IndexOptInfo *index, Node *expr);
 extern bool sift_match_clause(Node *clause, IndexOptInfo *index, Expr **query);
-extern bool sift_bm25_call_quiet(Oid fid, List *args, const Query *in);
+#define sift_bm25_call_quiet ((bool (*)(Oid fid, List *args, const Query *in)) sift_vtbl_bm25_host_pg[16])
 extern void sift_finish_plan(PlannedStmt *stmt, bool scans);
 extern bool sift_bm25_scans_only(Path *path);
 extern bool sift_is_score_expr(Node *expr, Index relid, bool *is_max);
@@ -284,9 +287,9 @@ typedef struct SiftBuildPart
 #define PHASE_MERGE		4
 #define PHASE_WRITE		5
 #ifdef SIFT_TESTING
-extern void mem_watch(MemoryContext cxt);
+#define mem_watch ((void (*)(MemoryContext cxt)) sift_vtbl_bm25_host_pg_testing[2])
 struct SiftMemTracker;
-extern void mem_watch_tracker(struct SiftMemTracker *tracker);
+#define mem_watch_tracker ((void (*)(struct SiftMemTracker *tracker)) sift_vtbl_bm25_host_pg_testing[3])
 #define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
 static inline bool
 sift_test_merge_participant(void)

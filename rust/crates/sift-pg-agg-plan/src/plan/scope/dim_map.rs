@@ -90,7 +90,6 @@ pub unsafe fn sift_agg_scope_add_dim_group(p: *mut CScopePlan) -> c_int {
         slot
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_add_dim_filter(
     p: *mut CScopePlan,
     flt: CScopeDimFilter,

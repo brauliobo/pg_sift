@@ -32,6 +32,7 @@ pub unsafe fn sift_apc_bsort_alloc(
 pub unsafe fn sift_apc_bsort_pfree(ptr: *mut c_void) {
     unsafe { mcxt_pfree(ptr) };
 }
+pub use sift_pg_base::pg::externs::sift_pg_minimal_slot;
 unsafe extern "C" {
     pub fn sift_apc_bsort_ctx_new(
         parent: *mut c_void,
@@ -63,11 +64,6 @@ unsafe extern "C" {
     pub fn sift_apc_rank_toast_raw_size(
         d: usize,
         out: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_apc_rank_slot_new(
-        desc: *mut c_void,
-        out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_apc_rank_slot_drop(slot: *mut HostSlot);

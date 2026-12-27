@@ -126,7 +126,6 @@ pub unsafe fn sift_dv_encode(
         added as u32
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u32 {
     unsafe {
         if avail < 2 || e.is_null() {
@@ -179,7 +178,6 @@ pub unsafe fn sift_dv_head_rows(e: *const CSiftTomb) -> u32 {
     let desc_slot = to_rs_tomb(unsafe { *e.add(1) });
     RsDvDesc::from_bytes(&desc_slot.body_payload()).count
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mut CSiftDvRec) {
     unsafe {
         if nslots < 2 || e.is_null() || r.is_null() {

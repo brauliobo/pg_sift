@@ -460,7 +460,6 @@ unsafe fn push_offsets(final_rel: *mut c_void) -> Result<(), SiftError> {
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topn_upper_paths(
     root: *mut HostPlannerInfo,
     stage: c_int,

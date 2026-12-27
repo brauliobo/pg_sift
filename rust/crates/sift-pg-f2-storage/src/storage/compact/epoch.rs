@@ -136,7 +136,6 @@ const fn hash_i64(v: i64) -> u32 {
     x ^= x >> 33;
     x as u32
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_parse(
     spec: *const c_char,
     kind: *mut u32,
@@ -230,7 +229,6 @@ pub unsafe extern "C" fn sift_epoch_of_row(
         epoch_of(&to_rust_cut(cr), v)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_of_granule(
     cut: *const SiftCompactCut,
     z: *const SiftZone,
@@ -281,7 +279,6 @@ pub unsafe extern "C" fn sift_epoch_of_granule(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_of_part(
     p: *const SiftPartDesc,
     cut: *const SiftCompactCut,
@@ -334,7 +331,6 @@ pub unsafe extern "C" fn sift_epoch_of_part(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_part_aged(
     p: *const SiftPartDesc,
     cut: *const SiftCompactCut,
@@ -368,7 +364,6 @@ pub unsafe extern "C" fn sift_epoch_part_aged(
         epoch_of(&rc, pr.time_max[s]) < epoch_of(&rc, cr.at)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_bounds_hold(
     cut: *const SiftCompactCut,
     dirty_time: u16,
@@ -534,7 +529,6 @@ unsafe fn epoch_ensure_raw(
         out_idx
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_sink_init(
     es: *mut SiftEpochSink,
     cx: *mut HostMemCtx,
@@ -605,7 +599,6 @@ pub(crate) unsafe fn sift_epoch_sink_preagg(
         sr.preagg
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_split_rb(
     cut: *const SiftCompactCut,
     spec: *const SiftPartSpecView,
@@ -652,13 +645,11 @@ pub unsafe extern "C" fn sift_epoch_split_rb(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hyb_epochs_init(he: *mut SiftHybEpochs) {
     if !he.is_null() {
         unsafe { ptr::write_bytes(he, 0, 1) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hyb_epochs_find(he: *const SiftHybEpochs, epoch_id: i64) -> c_int {
     unsafe {
         let Some(her) = he.as_ref() else {
@@ -675,7 +666,6 @@ pub unsafe extern "C" fn sift_hyb_epochs_find(he: *const SiftHybEpochs, epoch_id
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hyb_epochs_ensure(he: *mut SiftHybEpochs, epoch_id: i64) -> c_int {
     unsafe {
         let Some(her) = he.as_mut() else {

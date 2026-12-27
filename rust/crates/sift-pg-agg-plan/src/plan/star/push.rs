@@ -323,7 +323,6 @@ fn period_push(d: &CSiftStarDim) -> CSiftStarPush {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_push(d_ptr: *const CSiftStarDim, k: c_int) -> CSiftStarPush {
     unsafe {
         let d = &*d_ptr;

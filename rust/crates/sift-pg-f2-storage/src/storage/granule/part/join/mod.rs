@@ -261,7 +261,6 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_join_fill(
     arg: *mut c_void,
     mut off: u64,

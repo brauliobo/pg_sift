@@ -392,11 +392,9 @@ pub unsafe fn sift_rs_row_pack_build(
         st
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_row_pack_set_policy(pct: c_int) -> c_int {
     SHARE_PERCENT.swap(pct, Ordering::Relaxed)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_row_pack_get_stats(
     reset: bool,
     blocks_out: *mut u64,

@@ -517,7 +517,7 @@ pub(crate) fn sift_f2s_lineage_consumer_set_version(slot: i32, snap_version: u64
 pub(crate) fn sift_f2s_lineage_consumer_end(slot: i32) {
     consumer_slot_update(slot, false, 0);
 }
-pub unsafe extern "C" fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool {
+pub unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool {
     unsafe {
         let s = bridge_get(false);
         if s.is_null() {

@@ -102,7 +102,6 @@ fn exec_late_shared() -> *mut u64 {
 
 /// Increments a test-only late execution counter (`sift_exec_late_stat_add`).
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_exec_late_stat_add(id: c_int, n: u64) {
     let shared = exec_late_shared();
     // SAFETY: `shared` is null or points to `SIFT_EL_COUNT` DSM u64s.
@@ -114,7 +113,6 @@ pub extern "C" fn sift_exec_late_stat_add(id: c_int, n: u64) {
 /// # Safety
 /// `out` must point to at least `SIFT_EL_COUNT` writable `i64` entries.
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_exec_late_stats_read_all(reset: bool, out: *mut i64) {
     let shared = exec_late_shared();
     // SAFETY: `shared` is null or DSM segment; `out` has `SIFT_EL_COUNT` writable `i64`s.

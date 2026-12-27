@@ -163,7 +163,6 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_view(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_dir_units(dir: *const c_void) -> u64 {
     unsafe {
         let mut nsegs: c_int = 0;

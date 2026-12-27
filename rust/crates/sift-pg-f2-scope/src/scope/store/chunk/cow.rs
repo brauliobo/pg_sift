@@ -89,7 +89,6 @@ fn span_index(spans: &[CScopeCowSpan], off: u64) -> usize {
     sift_f2b_phase_visit_cow_span_index();
     spans.partition_point(|s| s.off + s.len <= off)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_scope_cow_size(n: u32) -> u64 {
     (size_of::<CScopeCowDir>() as u64) + u64::from(n) * (size_of::<CScopeCowSpan>() as u64)
 }
@@ -301,7 +300,6 @@ pub(crate) unsafe fn sift_scope_cow_has_range(
     }
     pos == end
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_cow_key(
     dir: *const CScopeCowDir,
     off: u64,

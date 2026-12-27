@@ -58,7 +58,6 @@ pub unsafe fn sift_alloc_page(index: *mut HostRel, ptype: u32, generation: u64) 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_recycle(index: *mut HostRel) -> c_int {
     unsafe { sift_pg_base::pg::frame::pg_result_out(index, 0, |r| sift_rs_f1_recycle(index, r)) }
 }
@@ -93,7 +92,7 @@ pub unsafe extern "C" fn sift_dir_read_memo(index: *mut HostRel) -> *mut c_void 
         })
     }
 }
-pub unsafe extern "C" fn sift_dir_corpus_stats(
+pub unsafe fn sift_dir_corpus_stats(
     index: *mut HostRel,
     ndocs: *mut u64,
     sum_dl: *mut u64,
@@ -134,7 +133,7 @@ pub unsafe extern "C" fn sift_store_meta_peek(
         })
     }
 }
-pub unsafe extern "C" fn sift_store_meta_upgrade_bm25_f21(index: *mut HostRel) -> bool {
+pub unsafe fn sift_store_meta_upgrade_bm25_f21(index: *mut HostRel) -> bool {
     unsafe {
         pg_result_out(index, false, |c| {
             sift_rs_f1_store_meta_upgrade_bm25_f21(index, c)

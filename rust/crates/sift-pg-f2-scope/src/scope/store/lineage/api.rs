@@ -199,7 +199,6 @@ pub(crate) unsafe fn sift_f2s_handoff_build_object(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut sift_abi::HostRel) -> bool {
     let mut ret_val = false;
     unsafe { crate::pg_status(rel, |eb| sift_rs_f2b_prebuildable(rel, &mut ret_val, eb)) };
@@ -235,7 +234,6 @@ pub unsafe fn sift_f2s_lineage_fold_add(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_lineage_parse_bytes(
     raw: *mut u8,
     len: u64,
@@ -306,7 +304,7 @@ pub unsafe fn sift_f2s_lineage_attach_run(
         });
     }
 }
-pub unsafe extern "C" fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void) {
+pub unsafe fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void) {
     unsafe { crate::pg_result(rel, || sift_rs_f2b_lineage_abort(rel, prep)) };
 }
 pub(crate) unsafe fn sift_f2s_lineage_has_folded(
@@ -359,7 +357,7 @@ pub(crate) unsafe fn sift_f2s_foreach_summary(
     }
     ret_val
 }
-pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
+pub unsafe fn sift_f2s_commit_lineage_cas(
     rel: *mut sift_abi::HostRel,
     new_ref: *mut CSiftManifestScopeRef,
     old_ref: *const CSiftManifestScopeRef,

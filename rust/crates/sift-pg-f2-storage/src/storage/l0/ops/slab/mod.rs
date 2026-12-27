@@ -336,7 +336,6 @@ pub unsafe fn sift_r3_l0_page_batch_at(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64 {
     unsafe { pg_result_out(p_0, 0, |out| sift_r3_l0_slab_rows(p_0, p_1, p_2, out)) }
 }
@@ -596,9 +595,3 @@ unsafe extern "C" fn dd_batch_cb(ctx: *mut c_void, b: *const c_void) {
         }
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_ops_slab_mod: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_l0_slab_rows as *const ::core::ffi::c_void,
-        sift_l0_slab_stamp as *const ::core::ffi::c_void,
-    ]);

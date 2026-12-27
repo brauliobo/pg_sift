@@ -28,23 +28,23 @@ rs_unsafe fn sift_f2_locate_published_if(
     loc: *mut CSiftF2Loc,
 ) -> bool;
 rs_safe fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32;
-c_safe fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u32;
-c_safe fn sift_batch_route(nslots: c_int, published: bool, row_triggers: bool) -> c_int;
-c_safe fn sift_batch_row_bytes(ncols: c_int, nstr: c_int, string_bytes: u32) -> u64;
-c_safe fn sift_batch_vblocks(nrows: u64, unit: u64) -> u64;
-c_unsafe fn sift_f2_def_hint(d: *const c_void) -> u8;
-c_unsafe fn sift_f2_def_kind(d: *const c_void) -> i32;
-c_unsafe fn sift_f2_def_map_key(d: *const c_void) -> bool;
+rs_safe fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u32;
+rs_safe fn sift_batch_route(nslots: c_int, published: bool, row_triggers: bool) -> c_int;
+rs_safe fn sift_batch_row_bytes(ncols: c_int, nstr: c_int, string_bytes: u32) -> u64;
+rs_safe fn sift_batch_vblocks(nrows: u64, unit: u64) -> u64;
+rs_unsafe fn sift_f2_def_hint(d: *const c_void) -> u8;
+rs_unsafe fn sift_f2_def_kind(d: *const c_void) -> i32;
+rs_unsafe fn sift_f2_def_map_key(d: *const c_void) -> bool;
 c_unsafe fn sift_f2_def_top_key(
     d: *const c_void,
     key: *mut *const c_char,
     len: *mut c_int,
 ) -> bool;
 c_unsafe fn sift_f2_gbuf_hold(gb: *mut c_void) -> *mut c_void;
-c_unsafe fn sift_f2_gbuf_track_xact(gb: *mut c_void);
+rs_unsafe fn sift_f2_gbuf_track_xact(gb: *mut c_void);
 c_unsafe fn sift_f2_gbuf_unhold(gb: *mut c_void);
-c_unsafe fn sift_f2_gbuf_untrack_xact(gb: *mut c_void);
-c_unsafe fn sift_f2_locate_checked(
+rs_unsafe fn sift_f2_gbuf_untrack_xact(gb: *mut c_void);
+rs_unsafe fn sift_f2_locate_checked(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
     tid: u64,
@@ -53,7 +53,7 @@ c_unsafe fn sift_f2_locate_checked(
     loc: *mut CSiftF2Loc,
     version: *mut u64,
 ) -> bool;
-c_unsafe fn sift_f2_locate_order(rel: *mut HostRel, store: *mut crate::types::CSiftF2Store, tid: u64) -> u64;
+rs_unsafe fn sift_f2_locate_order(rel: *mut HostRel, store: *mut crate::types::CSiftF2Store, tid: u64) -> u64;
 c_unsafe fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta;
 c_unsafe fn sift_f2_par_plan_stream(
     scan: *mut c_void,
@@ -72,7 +72,7 @@ c_unsafe fn sift_f2_pin_exc(
     pin: *mut c_void,
     nexc: *mut c_int,
 ) -> *const CVariantExcSummary;
-c_unsafe fn sift_f2_pin_hold_ref(pin: *mut c_void) -> *mut c_void;
+rs_unsafe fn sift_f2_pin_hold_ref(pin: *mut c_void) -> *mut c_void;
 c_unsafe fn sift_f2_pin_unhold(pin: *mut c_void);
 c_unsafe fn sift_f2_pin_zones(rel: *mut HostRel, pin: *mut c_void, leaf: c_int) -> *const c_void;
 c_unsafe fn sift_f2_scan_morsel(scan: *mut c_void, r: *const c_void, first: u32, n: u32);
@@ -93,7 +93,7 @@ c_unsafe fn sift_f2_slab_desc_read(
     mcxt: *mut HostMemCtx,
 ) -> bool;
 c_unsafe fn sift_f2_spec_key_sig(spec: *const sift_pg_base::abi::CSiftPartSpec) -> u32;
-c_unsafe fn sift_f2_tail_relocate_ex(
+rs_unsafe fn sift_f2_tail_relocate_ex(
     rel: *mut HostRel,
     store: *const crate::types::CSiftF2Store,
     horizon: u64,
@@ -103,7 +103,7 @@ c_unsafe fn sift_f2_tail_relocate_ex(
     skip_gen_from: u64,
     lock_skipped: *mut bool,
 ) -> bool;
-c_unsafe fn sift_f2_tid_scan_view(scan: *const c_void) -> *const c_void;
+rs_unsafe fn sift_f2_tid_scan_view(scan: *const c_void) -> *const c_void;
 c_unsafe fn sift_f2s3_chk_mcxt_create_try(
     name: *const c_char,
     out: *mut *mut HostMemCtx,

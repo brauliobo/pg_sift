@@ -141,7 +141,6 @@ pub unsafe fn sift_cf_cc_filter_live(
         handled
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_cc_filter(
     cc: *const c_void,
     t: *const SiftCfTest,
@@ -167,26 +166,22 @@ unsafe extern "C" fn dyn_part_mcxt_cb(arg: *mut c_void) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_create(cfg: *const CSiftDynConfig) -> *mut c_void {
     unsafe {
         let rs = sift_rs_dyn_builder_create(cfg);
         wrap_mcxt_handle(rs, dyn_builder_mcxt_cb).cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_free(b: *mut c_void) {
     if !b.is_null() {
         unsafe { dyn_builder_mcxt_cb(b) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_begin_row(b: *mut c_void) {
     if !b.is_null() {
         unsafe { sift_rs_dyn_builder_begin_row(handle_rs(b)) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_end_row(b: *mut c_void) {
     if !b.is_null() {
         unsafe { sift_rs_dyn_builder_end_row(handle_rs(b)) };
@@ -197,7 +192,6 @@ pub unsafe fn sift_dyn_builder_put_null(b: *mut c_void, key: *const c_char, klen
         unsafe { sift_rs_dyn_builder_put_null(handle_rs(b), key, klen) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_put_bool(
     b: *mut c_void,
     key: *const c_char,
@@ -208,7 +202,6 @@ pub unsafe extern "C" fn sift_dyn_builder_put_bool(
         unsafe { sift_rs_dyn_builder_put_bool(handle_rs(b), key, klen, v) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_put_i64(
     b: *mut c_void,
     key: *const c_char,
@@ -219,7 +212,6 @@ pub unsafe extern "C" fn sift_dyn_builder_put_i64(
         unsafe { sift_rs_dyn_builder_put_i64(handle_rs(b), key, klen, v) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_put_f64(
     b: *mut c_void,
     key: *const c_char,
@@ -230,7 +222,6 @@ pub unsafe extern "C" fn sift_dyn_builder_put_f64(
         unsafe { sift_rs_dyn_builder_put_f64(handle_rs(b), key, klen, v) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_put_str(
     b: *mut c_void,
     key: *const c_char,
@@ -308,7 +299,6 @@ pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(b: *mut c_void, jb: *mut c_v
         check_pg_st(st, &eb);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_finish(b: *mut c_void) -> *mut c_void {
     unsafe {
         if b.is_null() {
@@ -318,20 +308,17 @@ pub unsafe extern "C" fn sift_dyn_builder_finish(b: *mut c_void) -> *mut c_void 
         wrap_mcxt_handle(rs, dyn_part_mcxt_cb).cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_part_free(p: *mut c_void) {
     if !p.is_null() {
         unsafe { dyn_part_mcxt_cb(p) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_part_stats(p: *const c_void) -> CSiftDynStats {
     unsafe { sift_rs_dyn_part_stats(handle_rs(p)) }
 }
 pub unsafe fn sift_dyn_part_attno(p: *const c_void) -> i16 {
     unsafe { sift_rs_dyn_part_attno(handle_rs(p)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_find_subcol(
     p: *const c_void,
     key: *const c_char,
@@ -339,11 +326,9 @@ pub unsafe extern "C" fn sift_dyn_find_subcol(
 ) -> c_int {
     unsafe { sift_rs_dyn_find_subcol(handle_rs(p), key, klen) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_subcol_type_mask(p: *const c_void, subcol: c_int) -> u16 {
     unsafe { sift_rs_dyn_subcol_type_mask(handle_rs(p), subcol) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_subcol_zone(
     p: *const c_void,
     subcol: c_int,
@@ -351,7 +336,6 @@ pub unsafe extern "C" fn sift_dyn_subcol_zone(
 ) -> *const CSiftDynZone {
     unsafe { sift_rs_dyn_subcol_zone(handle_rs(p), subcol, g) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_get_value(
     p: *const c_void,
     row: u32,
@@ -387,7 +371,6 @@ unsafe fn dyn_serialize_common(
         out.cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_serialize(p: *const c_void, len_out: *mut u64) -> *mut c_void {
     unsafe { dyn_serialize_common(p, false, len_out) }
 }
@@ -397,7 +380,6 @@ pub unsafe extern "C" fn sift_dyn_serialize_zones(
 ) -> *mut c_void {
     unsafe { dyn_serialize_common(p, true, len_out) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_deserialize(buf: *const c_void, len: u64) -> *mut c_void {
     unsafe {
         let rs = sift_rs_dyn_deserialize(buf.cast(), len);

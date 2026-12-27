@@ -1,5 +1,8 @@
 #ifndef SIFT_AGG_VEC_H
 #define SIFT_AGG_VEC_H
+extern void (*const sift_vtbl_agg_exec_host[])(void);
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_core_host[])(void);
 #include "core/host.h"
 typedef struct SiftConjunctInit
 {
@@ -173,17 +176,17 @@ typedef struct SiftSbbfOps
 	uint64		(*probe_word) (const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 mask);
 } SiftSbbfOps;
 extern const SiftSbbfOps sift_sbbf_ops_scalar;
-extern const SiftSbbfOps *sift_sbbf_ops_for(SiftSimdLevel level);
-extern void sift_sbbf_insert_scalar(void *blocks, uint32 nblocks, uint64 hash);
-extern bool sift_sbbf_probe_scalar(const void *blocks, uint32 nblocks, uint64 hash);
-extern void sift_sbbf_insert_atomic(void *blocks, uint32 nblocks, uint64 hash);
+#define sift_sbbf_ops_for ((const SiftSbbfOps *(*)(SiftSimdLevel level)) sift_vtbl_core_host[95])
+#define sift_sbbf_insert_scalar ((void (*)(void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[94])
+#define sift_sbbf_probe_scalar ((bool (*)(const void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[100])
+#define sift_sbbf_insert_atomic ((void (*)(void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[93])
 extern void sift_sbbf_insert(void *blocks, uint32 nblocks, uint64 hash);
-extern bool sift_sbbf_probe(const void *blocks, uint32 nblocks, uint64 hash);
-extern uint16 sift_sbbf_probe_batch_at(const SiftSbbfOps *ops, const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n);
-extern bool sift_sbbf_probe_any(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n);
-extern bool sift_sbbf_probe_all(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n);
-extern uint32 sift_sbbf_blocks_for(uint64 n_keys, uint32 bits_per_key);
-extern double sift_sbbf_fpr(uint64 n_keys, uint32 nblocks);
+#define sift_sbbf_probe ((bool (*)(const void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[96])
+#define sift_sbbf_probe_batch_at ((uint16 (*)(const SiftSbbfOps *ops, const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n)) sift_vtbl_core_host[99])
+#define sift_sbbf_probe_any ((bool (*)(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n)) sift_vtbl_core_host[98])
+#define sift_sbbf_probe_all ((bool (*)(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n)) sift_vtbl_core_host[97])
+#define sift_sbbf_blocks_for ((uint32 (*)(uint64 n_keys, uint32 bits_per_key)) sift_vtbl_core_host[91])
+#define sift_sbbf_fpr ((double (*)(uint64 n_keys, uint32 nblocks)) sift_vtbl_core_host[92])
 typedef enum SiftCmpOp
 {
 	SCMP_EQ = 0,
@@ -246,9 +249,9 @@ typedef struct SiftAggKernels
 #define SIFT_GRAN_ROWS		8192
 extern PGDLLIMPORT const SiftAggKernels *sift_aggk;
 extern const SiftAggKernels sift_aggkern_scalar;
-extern const SiftAggKernels *sift_aggkern_for(SiftSimdLevel level);
-extern void sift_aggkern_init(void);
-extern void sift_aggk_hash_init(void);
+#define sift_aggkern_for ((const SiftAggKernels *(*)(SiftSimdLevel level)) sift_vtbl_agg_exec_host[4])
+#define sift_aggkern_init ((void (*)(void)) sift_vtbl_agg_exec_host[5])
+#define sift_aggk_hash_init ((void (*)(void)) sift_vtbl_agg_exec_host[2])
 static inline uint64
 sift_aggk_hash1(uint64 x)
 {
@@ -256,8 +259,8 @@ sift_aggk_hash1(uint64 x)
 	x = (x ^ (x >> 29)) * UINT64CONST(0xBF58476D1CE4E5B9);
 	return x ^ (x >> 32);
 }
-extern uint64 sift_aggk_hash_bytes(const void *p, uint32 len);
-extern uint64 sift_aggk_hash_lenpfx(const void *p, uint32 len);
+#define sift_aggk_hash_bytes ((uint64 (*)(const void *p, uint32 len)) sift_vtbl_agg_exec_host[1])
+#define sift_aggk_hash_lenpfx ((uint64 (*)(const void *p, uint32 len)) sift_vtbl_agg_exec_host[3])
 #define SIFT_HASH_RADIX(h, bits)	((uint32) ((h) >> (64 - (bits))))
 #define SIFT_STREAM_NO_LIMIT	UINT64_MAX
 typedef struct SiftStreamBatch
@@ -326,8 +329,8 @@ typedef struct SiftStreamExec
 extern void sift_stream_init(SiftStreamExec *se, int nkeys, int nvals, bool descending, bool rows_mode, uint64 offset, uint64 limit,
 							 void (*emit_group) (void *, const SiftStreamGroup *), void (*emit_row) (void *, const SiftStreamRow *),
 							 void *arg);
-extern void sift_stream_add_source(SiftStreamExec *se, SiftStreamNext next, void *src);
-extern void sift_stream_free(SiftStreamExec *se);
+#define sift_stream_add_source ((void (*)(SiftStreamExec *se, SiftStreamNext next, void *src)) sift_vtbl_agg_exec_host_pg[179])
+#define sift_stream_free ((void (*)(SiftStreamExec *se)) sift_vtbl_agg_exec_host_pg[180])
 #define SIFT_VEXPR_MAX_REGS		16
 #define SIFT_VEXPR_MAX_MASKS	16
 #define SIFT_VEXPR_MAX_OPS		1024
@@ -496,10 +499,10 @@ typedef struct SiftVexprOut
 	const uint64 *true_bits;
 	const uint64 *known_bits;
 } SiftVexprOut;
-extern bool sift_vexpr_compile(const SiftVexprNode *root, SiftVexprProg *out);
-extern SiftVexprCtx *sift_vexpr_ctx_new(MemoryContext cxt);
-extern void sift_vexpr_ctx_free(SiftVexprCtx *ctx);
-extern void sift_vexpr_eval(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out);
+#define sift_vexpr_compile ((bool (*)(const SiftVexprNode *root, SiftVexprProg *out)) sift_vtbl_agg_exec_host_pg[213])
+#define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_host_pg[215])
+#define sift_vexpr_ctx_free ((void (*)(SiftVexprCtx *ctx)) sift_vtbl_agg_exec_host_pg[214])
+#define sift_vexpr_eval ((void (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)) sift_vtbl_agg_exec_host_pg[216])
 extern uint16 sift_vexpr_filter(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, uint64 *active, uint16 n);
 static inline SiftStrView
 sift_vstr_make(const char *p, uint32 len)

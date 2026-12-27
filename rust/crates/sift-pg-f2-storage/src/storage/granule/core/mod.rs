@@ -104,7 +104,6 @@ pub unsafe extern "C" fn sift_exc_reader_close(er: *mut CExcReader) {
         ptr::write_bytes(er, 0, 1);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: *const bool) {
     unsafe {
         if v.is_null() || want.is_null() {
@@ -136,7 +135,6 @@ pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: 
 pub extern "C" fn sift_xid_to_fxid(xid: u32) -> u64 {
     unsafe { sift_f2d_gran_xid_to_fxid(xid) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colin_slice(c: *const CColIn, from: c_int) -> CColIn {
     unsafe {
         let (mut s, off) = (*c, from as isize);

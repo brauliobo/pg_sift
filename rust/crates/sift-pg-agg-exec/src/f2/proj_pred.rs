@@ -314,7 +314,6 @@ fn seek_key_col(spec: &CSiftProjSpec, ks: &CSiftKeySpec, p: &CSiftProjPred) -> O
     }
     None
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
     pps: *const CSiftProjPartSpec,
     spec: *const CSiftProjSpec,

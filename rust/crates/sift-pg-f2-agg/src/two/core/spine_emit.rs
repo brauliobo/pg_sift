@@ -318,7 +318,6 @@ pub(crate) unsafe fn two_preagg_put_month_key(
         sift_two_put_int(v, n, val);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_const_keys(
     ctx: *mut CTwoPreaggCtx,
     err: *mut SiftErrBuf,

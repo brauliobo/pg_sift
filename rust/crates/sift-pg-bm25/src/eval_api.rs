@@ -65,7 +65,6 @@ pub unsafe extern "C" fn sift_iter_next(it: *mut CSiftMatchIter, out: *mut CSift
     unsafe { checked_call(|eb| sift_rs_r3_iter_next(it, out, &mut ok, eb)) };
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_eval_pages(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
@@ -129,7 +128,6 @@ pub unsafe fn sift_eval_pages_ranges(
     };
     n
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_eval_count_ranges(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
@@ -153,7 +151,6 @@ pub unsafe extern "C" fn sift_eval_count_ranges(
     };
     n
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_eval_count(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
@@ -287,7 +284,6 @@ pub unsafe extern "C" fn sift_plan_bind_bridge(
     };
     p
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_bind_shared(
     st_in: *mut CSiftIndexState,
     queries: *mut *mut CSiftQuery,
@@ -312,7 +308,6 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
     };
     p
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) -> *mut c_void {
     let mut r = ptr::null_mut();
     unsafe { checked_call(|eb| sift_rs_r3_plan_export(p, len, &mut r, eb)) };

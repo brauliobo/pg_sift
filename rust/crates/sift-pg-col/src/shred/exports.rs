@@ -27,7 +27,6 @@ use core::{ptr, slice};
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_shred::jsonb::shred_held_int as rs_shred_held_int;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_reset_keys(sh: *mut CSiftShred) {
     if sh.is_null() {
         return;
@@ -40,7 +39,6 @@ pub unsafe extern "C" fn sift_shred_reset_keys(sh: *mut CSiftShred) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_free(sh: *mut CSiftShred) {
     if sh.is_null() {
         return;
@@ -50,7 +48,6 @@ pub unsafe extern "C" fn sift_shred_free(sh: *mut CSiftShred) {
         ctx_delete(mcxt);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_leave(sh: *mut CSiftShred) {
     unsafe {
         let sh = &mut *sh;
@@ -63,14 +60,12 @@ pub unsafe extern "C" fn sift_shred_leave(sh: *mut CSiftShred) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_full(sh: *const CSiftShred) -> bool {
     unsafe {
         let sh = &*sh;
         sh.nframes > 0 && (*sh.frames.add((sh.nframes - 1) as usize)).truncated
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_object_keys(sh: *const CSiftShred) -> c_int {
     unsafe {
         let sh = &*sh;
@@ -81,7 +76,6 @@ pub unsafe extern "C" fn sift_shred_object_keys(sh: *const CSiftShred) -> c_int 
         if (*n).kind == N_OBJ { (*n).nmembers } else { 0 }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_object_key(
     sh: *const CSiftShred,
     i: c_int,
@@ -94,7 +88,6 @@ pub unsafe extern "C" fn sift_shred_object_key(
         m.key
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_wants_number(sh: *const CSiftShred) -> bool {
     unsafe {
         let t = peek_target(&*sh);
@@ -201,7 +194,6 @@ pub unsafe fn sift_shred_pay(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_expand_parents(
     doc: *const CSiftShredDoc,
     g: c_int,

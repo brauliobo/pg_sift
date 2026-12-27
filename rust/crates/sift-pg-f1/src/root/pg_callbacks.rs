@@ -343,7 +343,6 @@ pub(crate) unsafe fn pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError>
     let r = unsafe { pg_leaf!(RootMemory; i32s_0: 3, p0: s.cast_mut(), b0: true).try_run()? };
     Ok(r.p2.cast())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a3_cb(
     id: u32,
     a: *mut c_void,
@@ -373,7 +372,6 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb(
         0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
     id: u32,
     a: *mut c_void,

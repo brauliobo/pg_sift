@@ -478,7 +478,6 @@ pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
     unsafe {
         if s.is_null() {
@@ -502,15 +501,12 @@ pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
 pub unsafe fn sift_bsort_stats(s: *const CSiftBlockSort) -> *const CSiftBsStats {
     unsafe { ptr::addr_of!((*s).stats) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
     unsafe { (*s).tape.nruns > 0 }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
     unsafe { (*s).total_rows }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_spilled_bytes(s: *const CSiftBlockSort) -> u64 {
     unsafe { (*s).spilled_bytes }
 }

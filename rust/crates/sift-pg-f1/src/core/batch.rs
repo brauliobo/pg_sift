@@ -76,7 +76,6 @@ fn regrow_in(mcxt: *mut HostMemCtx, ptr: *mut u8, bytes: usize) -> *mut u8 {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_create(
     mcxt: *mut HostMemCtx,
     schema: *const SiftColSchema,
@@ -116,7 +115,6 @@ pub unsafe extern "C" fn sift_cbatch_create(
         b
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_reset(b: *mut SiftColBatchC, sb: u32) {
     unsafe {
         if b.is_null() {

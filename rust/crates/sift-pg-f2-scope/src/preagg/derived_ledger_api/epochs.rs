@@ -225,7 +225,6 @@ unsafe fn read_ledger(
         sift_host_derived_chain_read_full(index, meta.cast(), ledger, stream);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_ledger_read(
     index: *mut sift_abi::HostRel,
     meta: *const c_void,
@@ -397,7 +396,6 @@ pub(crate) unsafe extern "C" fn sift_derived_ledger_write_below(
         sift_host_derived_ledger_write_below_pg(index, ledger, previous, parts, below, reuse_syn);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_ledger_write(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,

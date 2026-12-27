@@ -364,17 +364,3 @@ unsafe extern "C" {
     pub fn sift_srcfold_nsets(quals: *const c_void) -> c_int;
     pub fn sift_srcfold_nranges(quals: *const c_void, set: c_int) -> c_int;
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_col_fold_driver: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([
-    sift_srcfold_arms as *const ::core::ffi::c_void,
-    sift_srcfold_batch as *const ::core::ffi::c_void,
-    sift_srcfold_count_chunk as *const ::core::ffi::c_void,
-    sift_srcfold_drain as *const ::core::ffi::c_void,
-    sift_srcfold_finish as *const ::core::ffi::c_void,
-    sift_srcfold_heap_quals as *const ::core::ffi::c_void,
-    sift_srcfold_new as *const ::core::ffi::c_void,
-    sift_srcfold_open as *const ::core::ffi::c_void,
-    sift_srcfold_run as *const ::core::ffi::c_void,
-    sift_srcfold_scankey_quals as *const ::core::ffi::c_void,
-    sift_srcfold_unmatched as *const ::core::ffi::c_void,
-]);

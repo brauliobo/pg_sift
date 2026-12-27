@@ -90,7 +90,6 @@ pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     let mut a = TestArgs::new((data.cast_mut(), hex_out), &[2, len as u64], &[]);
     unsafe { pg_t(2, &mut a, err) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool) {
     let (mut df, mut dp, mut dc) = (0i32, 0i32, 0i32);
     unsafe {
@@ -258,7 +257,6 @@ pub(crate) fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
     n
 }
 /* ---- Master SQL Dispatcher (28 Functions) ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_test_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     which: i32,

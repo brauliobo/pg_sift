@@ -61,12 +61,12 @@ rs_unsafe fn sift_f2_pg_xlog_register_try(
     out_page: *mut *mut u8) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_f2_pg_xlog_start_try(rel: *mut HostRel,
     x: *mut CSiftXlog) -> Result<(), sift_host::SiftError>;
-c_unsafe fn sift_f2_vacuum_progress_begin(rel: *mut HostRel);
-c_safe fn sift_f2_vacuum_progress_dead(ids: u64, bytes: u64, max_bytes: u64, cycles: u32);
-c_safe fn sift_f2_vacuum_progress_end();
-c_safe fn sift_f2_vacuum_progress_indexes(nindexes: c_int, processed: c_int);
-c_safe fn sift_f2_vacuum_progress_phase(phase: c_int);
-c_safe fn sift_f2_vacuum_progress_scanned(done: c_int, nunits: c_int);
+rs_unsafe fn sift_f2_vacuum_progress_begin(rel: *mut HostRel);
+rs_safe fn sift_f2_vacuum_progress_dead(ids: u64, bytes: u64, max_bytes: u64, cycles: u32);
+rs_safe fn sift_f2_vacuum_progress_end();
+rs_safe fn sift_f2_vacuum_progress_indexes(nindexes: c_int, processed: c_int);
+rs_safe fn sift_f2_vacuum_progress_phase(phase: c_int);
+rs_safe fn sift_f2_vacuum_progress_scanned(done: c_int, nunits: c_int);
 c_unsafe fn sift_fsm_alloc(rel: *mut HostRel, nblocks: u32) -> CSiftExtent;
 c_unsafe fn sift_fsm_alloc_meta_page(rel: *mut HostRel) -> u32;
 c_unsafe fn sift_fsm_alloc_stream(
@@ -80,13 +80,13 @@ rs_unsafe fn sift_fsm_meta_has_spare(rel: *mut HostRel) -> bool;
 c_unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator);
 c_unsafe fn sift_fsm_reclaim(rel: *mut HostRel) -> u64;
 rs_unsafe fn sift_fsm_reclaim_exclusive(rel: *mut HostRel, keep_empty: bool) -> u64;
-c_unsafe fn sift_fsm_release_quiet(
+rs_unsafe fn sift_fsm_release_quiet(
     rel: *mut HostRel,
     ext: *const CSiftExtent,
     n: c_int,
     safexid: u64,
 );
-c_unsafe fn sift_fsm_stats_fast(rel: *mut HostRel) -> CSiftFsmStats;
+rs_unsafe fn sift_fsm_stats_fast(rel: *mut HostRel) -> CSiftFsmStats;
 rs_unsafe fn sift_fsm_tail_shrink(rel: *mut HostRel, relocated: bool) -> CSiftTailShrinkResult;
 c_unsafe fn sift_manifest_batch_expect(
     batch: *mut c_void,
@@ -121,7 +121,7 @@ rs_try fn sift_mf_pg_page_expect_snap_try(
 c_unsafe fn sift_page_init_part(page: *mut u8, ptype: u32, generation: u64, part_id: u32);
 c_unsafe fn sift_page_seal(page: *mut u8);
 c_unsafe fn sift_page_sum_ok(page: *const u8) -> bool;
-c_unsafe fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet);
+rs_unsafe fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet);
 rs_unsafe fn sift_part_tail_commit_heads(
     rel: *mut HostRel,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
@@ -213,7 +213,7 @@ c_unsafe fn sift_source_next(
     cursor: *mut CSiftSourceCursor,
     page: *mut CSiftSourcePage,
 ) -> bool;
-c_unsafe fn sift_standby_recycled(
+rs_unsafe fn sift_standby_recycled(
     rel: *mut HostRel,
     blk: u32,
     stamp: u64,

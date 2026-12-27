@@ -7,7 +7,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 host_table! {
 l0 L0Host;
 rs_unsafe fn sift_cache_adopt_in_raw(cx: *mut sift_abi::HostMemCtx, parent: *mut sift_abi::HostMemCtx);
-c_unsafe fn sift_del_bulk(
+rs_unsafe fn sift_del_bulk(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -24,18 +24,18 @@ c_unsafe fn sift_del_route(
     p_4: c_int,
     p_5: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> u32;
-c_unsafe fn sift_del_route_finish(
+rs_unsafe fn sift_del_route_finish(
     p_0: *mut HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: *const sift_pg_base::abi::CSiftPartSpec,
     p_4: u32,
 );
-c_unsafe fn sift_dv_consolidate(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> c_int;
-c_unsafe fn sift_dv_find(g: *const CDvGran, row: u16, dead: *mut bool) -> *const CDvXmaxEntry;
+rs_unsafe fn sift_dv_consolidate(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> c_int;
+rs_unsafe fn sift_dv_find(g: *const CDvGran, row: u16, dead: *mut bool) -> *const CDvXmaxEntry;
 c_unsafe fn sift_dv_mask64(g: *const CDvGran, snap: *mut sift_abi::HostSnap, words128: *mut u64) -> u16;
-c_unsafe fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool;
-c_unsafe fn sift_dv_settle_part(
+rs_unsafe fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool;
+rs_unsafe fn sift_dv_settle_part(
     rel: *mut HostRel,
     part_id: u32,
     d: *mut CPartDesc,
@@ -43,12 +43,12 @@ c_unsafe fn sift_dv_settle_part(
     release: *mut *mut CSiftExtent,
     nrelease: *mut c_int,
 );
-c_unsafe fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize;
-c_unsafe fn sift_f2_gbuf_load_maint(rel: *mut HostRel, gb_p: *mut c_void) -> *mut c_void;
-c_unsafe fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void;
-c_unsafe fn sift_f2_gbuf_row_of(gb_p: *mut c_void, tid: u64) -> c_int;
-c_unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void);
-c_unsafe fn sift_f2_pin_cache_off(off: bool);
+rs_unsafe fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize;
+rs_unsafe fn sift_f2_gbuf_load_maint(rel: *mut HostRel, gb_p: *mut c_void) -> *mut c_void;
+rs_unsafe fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void;
+rs_unsafe fn sift_f2_gbuf_row_of(gb_p: *mut c_void, tid: u64) -> c_int;
+rs_unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void);
+rs_unsafe fn sift_f2_pin_cache_off(off: bool);
 c_unsafe fn sift_l0_dir_pages(
     rel: *mut HostRel,
     part_id: u64,
@@ -56,7 +56,7 @@ c_unsafe fn sift_l0_dir_pages(
     visit: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
     ctx: *mut c_void,
 );
-c_unsafe fn sift_l0_lock_range(
+rs_unsafe fn sift_l0_lock_range(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -69,11 +69,11 @@ c_unsafe fn sift_l0_slab_flush(
     key_lo: *const u8,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> bool;
-c_unsafe fn sift_l0_slab_is_dir(rel: *mut HostRel, part_id: u64, blk: u32) -> bool;
+rs_unsafe fn sift_l0_slab_is_dir(rel: *mut HostRel, part_id: u64, blk: u32) -> bool;
 c_unsafe fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64;
 c_unsafe fn sift_part_spec_stamp(spec: *mut c_void);
 rs_unsafe fn sift_pdel_idx_free(px: *mut c_void);
-c_unsafe fn sift_pend_del_stamp(
+rs_unsafe fn sift_pend_del_stamp(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
@@ -150,8 +150,8 @@ c_try fn sift_r3_pin_open(
 rs_unsafe fn sift_r3_pin_tidx(rel: *mut HostRel,
     pin_p: *mut c_void,
     out: *mut *const c_void) -> Result<(), sift_host::SiftError>;
-c_unsafe fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx);
-c_unsafe fn sift_r3_rb_ctx_reset(cx: *mut sift_abi::HostMemCtx);
+rs_unsafe fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx);
+rs_unsafe fn sift_r3_rb_ctx_reset(cx: *mut sift_abi::HostMemCtx);
 rs_try fn sift_r3_row_key(
     spec: *const c_void,
     cells: *const c_void,
@@ -170,7 +170,7 @@ c_try fn sift_r3_stage_add(
     by: CStageBy,
     cells: *const u8,
     elem: *const *const u8);
-c_unsafe fn sift_r3_stage_add_batch(rel: *mut HostRel, st: *mut sift_abi::HostTransactionStage, n: c_int, keys: *const [u8; sift_abi::format::SIFT_BOUND_BYTES],
+rs_unsafe fn sift_r3_stage_add_batch(rel: *mut HostRel, st: *mut sift_abi::HostTransactionStage, n: c_int, keys: *const [u8; sift_abi::format::SIFT_BOUND_BYTES],
     tids: *const u64,
     by: CStageBy,
     cells: *const u8,
@@ -219,11 +219,11 @@ rs_unsafe fn sift_r3_stage_rows_among(rel: *mut HostRel,
     n: c_int,
     held: *mut bool) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_rowbuf_free(rb: *mut CRowBuf);
-c_unsafe fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64);
+rs_unsafe fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64);
 rs_unsafe fn sift_stage_bulk_budget() -> u64;
-c_unsafe fn sift_stage_conflict_in(rel: *mut HostRel, pages: *mut u32, n: c_int);
-c_unsafe fn sift_stage_delete_sub(st: *const sift_abi::HostTransactionStage, tid: u64) -> u32;
-c_unsafe fn sift_stage_find_delete(
+rs_unsafe fn sift_stage_conflict_in(rel: *mut HostRel, pages: *mut u32, n: c_int);
+rs_unsafe fn sift_stage_delete_sub(st: *const sift_abi::HostTransactionStage, tid: u64) -> u32;
+rs_unsafe fn sift_stage_find_delete(
     rel: *mut HostRel,
     tid: u64,
     xmax: *mut u32,
@@ -232,10 +232,10 @@ c_unsafe fn sift_stage_find_delete(
     succ: *mut u64,
 ) -> bool;
 c_unsafe fn sift_stage_has_pending(rel: *mut HostRel) -> bool;
-c_unsafe fn sift_stage_host_dropped(st: *mut sift_abi::HostTransactionStage, bytes: u64);
-c_unsafe fn sift_stage_host_staged(st: *mut sift_abi::HostTransactionStage, bytes: u64);
-c_unsafe fn sift_stage_peek(rel: *mut HostRel) -> *const sift_abi::HostTransactionStage;
+rs_unsafe fn sift_stage_host_dropped(st: *mut sift_abi::HostTransactionStage, bytes: u64);
+rs_unsafe fn sift_stage_host_staged(st: *mut sift_abi::HostTransactionStage, bytes: u64);
+rs_unsafe fn sift_stage_peek(rel: *mut HostRel) -> *const sift_abi::HostTransactionStage;
 c_unsafe fn sift_stage_rows(rel: *mut HostRel) -> u64;
-c_unsafe fn sift_stage_set_bulk(st: *mut sift_abi::HostTransactionStage, flush_rows: u32, budget_bytes: u64);
+rs_unsafe fn sift_stage_set_bulk(st: *mut sift_abi::HostTransactionStage, flush_rows: u32, budget_bytes: u64);
 rs_safe fn st_dels(st: *const sift_abi::HostTransactionStage) -> *mut CStageDel;
 }

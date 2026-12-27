@@ -270,7 +270,6 @@ pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_cha
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_collect_blockers(
     rel: *mut sift_abi::HostRel,
     out: *mut usize,
@@ -533,7 +532,6 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
         Ok(0)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize {
     unsafe {
         if which == 8 {

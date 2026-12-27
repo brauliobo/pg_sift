@@ -70,7 +70,6 @@ pub unsafe extern "C" fn sift_rank_end(r: *mut RankHandle) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rank_parallel(r: *mut RankHandle, par: *mut c_void) {
     unsafe { checked_call(|eb| sift_rs_r3_rank_parallel((*r).rs, par, eb)) };
 }
@@ -89,7 +88,6 @@ pub unsafe fn sift_rank_reopen(r: *mut RankHandle) {
 pub unsafe extern "C" fn sift_rank_feedback(r: *mut RankHandle, read: i64, kept: i64, want: i64) {
     unsafe { sift_rs_r3_rank_feedback((*r).rs, read, kept, want) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rank_dead_tid(r: *mut RankHandle, tid: *mut CItemPointerData) {
     unsafe { checked_call(|eb| sift_rs_r3_rank_dead_tid((*r).rs, tid, eb)) };
 }

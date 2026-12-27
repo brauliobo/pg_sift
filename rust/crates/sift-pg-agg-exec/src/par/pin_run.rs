@@ -738,9 +738,3 @@ pub unsafe fn par_quals_apply(
         true
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_par_pin_run: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_agg_pin_begin as *const ::core::ffi::c_void,
-    sift_agg_pinrun_end as *const ::core::ffi::c_void,
-    sift_agg_pinrun_window as *const ::core::ffi::c_void,
-]);

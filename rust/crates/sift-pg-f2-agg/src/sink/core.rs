@@ -183,7 +183,7 @@ unsafe fn pull_vectors(p: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_pull_begin(
+pub unsafe fn sift_r3_rs_pull_begin(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     spec: *const CSiftF2PullSpec,
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin(
         finish_out(out, err, _res)
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_pull_begin_units(
+pub unsafe fn sift_r3_rs_pull_begin_units(
     index: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     spec: *const CSiftF2PullSpec,
@@ -240,13 +240,13 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin_units(
         finish_out(out, err, _res)
     }
 }
-pub unsafe extern "C" fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
+pub unsafe fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
     if p.is_null() {
         return ptr::null();
     }
     unsafe { p.byte_add(OFF_STATS) }
 }
-pub unsafe extern "C" fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         'body: {
             if p.is_null() {
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBu
         err_status(err)
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_pull_unit(
+pub unsafe fn sift_r3_rs_pull_unit(
     p: *mut c_void,
     ref_p: *const c_void,
     first: u32,

@@ -22,7 +22,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_codecs_train(
     rows: *const CRows,
     tier: c_int,
@@ -36,7 +35,6 @@ pub unsafe extern "C" fn sift_part_codecs_train(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_p1_summary_begin(
     f: *const CF2Rel,
     budget: usize,
@@ -59,7 +57,6 @@ pub unsafe extern "C" fn sift_p1_summary_observe_rowbuf(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_p1_summary_serialize(
     sum: *const CP1WorkerSummary,
     out_len: *mut usize,
@@ -70,7 +67,6 @@ pub unsafe extern "C" fn sift_p1_summary_serialize(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_p1_build_shared_codecs(
     f: *const CF2Rel,
     tier: c_int,
@@ -85,7 +81,6 @@ pub unsafe extern "C" fn sift_p1_build_shared_codecs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shared_codecs_serialize(
     sc: *const CBuildSharedCodecs,
     out_len: *mut usize,
@@ -96,7 +91,6 @@ pub unsafe extern "C" fn sift_shared_codecs_serialize(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shared_codecs_deserialize(
     f: *const CF2Rel,
     blob: *const c_void,
@@ -148,7 +142,6 @@ pub unsafe extern "C" fn sift_stage_del_hash_build(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_skip_add(
     w: *mut c_void,
     g: u32,
@@ -161,7 +154,6 @@ pub unsafe extern "C" fn sift_stream_skip_add(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_skip_finish(
     w: *mut c_void,
     aux: *const c_void,

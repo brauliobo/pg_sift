@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_f2_maint_request_settle(
         let _ = maint_request_opts(rel, req);
     }
 }
-pub unsafe extern "C" fn sift_f2_maint_request_tier(
+pub unsafe fn sift_f2_maint_request_tier(
     rel: *mut HostRel,
     kind: c_int,
     tier: c_int,
@@ -311,7 +311,6 @@ pub unsafe extern "C" fn sift_f2_maint_request_tier(
 ) -> bool {
     unsafe { sift_f2_vac_request_parts(rel, kind, tier, 0, part_id, key_lo, false, 0) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_request(
     rel: *mut HostRel,
     kind: c_int,
@@ -331,7 +330,6 @@ pub unsafe extern "C" fn sift_f2_maint_request(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_wake(
     rel: *mut HostRel,
     kind: c_int,
@@ -646,11 +644,3 @@ pub unsafe fn sift_f2_vac_planned_groups(
         runs
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_compact_exec_core_vac_req_plan_api: sift_pg_base::FnTable<
-    3,
-> = sift_pg_base::FnTable([
-    sift_f2_maint_request_settle as *const ::core::ffi::c_void,
-    sift_f2_queue_refresh as *const ::core::ffi::c_void,
-    sift_f2_queue_refresh_wake as *const ::core::ffi::c_void,
-]);

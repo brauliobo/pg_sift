@@ -424,7 +424,6 @@ unsafe fn post_open_mode(
         c
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_open(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
@@ -453,7 +452,6 @@ pub unsafe fn sift_post_open_blob(
 ) -> *mut CSiftPostingCursor {
     unsafe { post_attach(info, mcxt, blob, ptr::null_mut(), false) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_open_verified(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
@@ -636,7 +634,6 @@ pub(crate) unsafe fn sift_post_clone(
         c
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_cursor(c: *mut CSiftPostingCursor) -> *mut SiftCur {
     unsafe { &raw mut (*c).cur }
 }

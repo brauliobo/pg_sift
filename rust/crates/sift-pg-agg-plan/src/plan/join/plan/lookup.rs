@@ -605,12 +605,3 @@ pub extern "C" fn sift_agg_lookup_paths(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_join_plan_lookup: sift_pg_base::FnTable<5> =
-    sift_pg_base::FnTable([
-        sift_agg_join_add_key_expr_mode as *const ::core::ffi::c_void,
-        sift_agg_join_expr_role as *const ::core::ffi::c_void,
-        sift_agg_join_role as *const ::core::ffi::c_void,
-        sift_agg_join_unique_on_keys as *const ::core::ffi::c_void,
-        sift_agg_lookup_paths as *const ::core::ffi::c_void,
-    ]);

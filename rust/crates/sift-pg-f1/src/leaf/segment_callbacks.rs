@@ -74,7 +74,6 @@ pub(crate) unsafe fn seg_rs_call_out<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> Si
     unsafe { seg_rs_call(seg, |eb| f(&mut out, eb)) };
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b1_cb_void(
     id: u32,
     a: *mut c_void,
@@ -114,7 +113,6 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b1_cb_u64(
     id: u32,
     a: *const c_void,

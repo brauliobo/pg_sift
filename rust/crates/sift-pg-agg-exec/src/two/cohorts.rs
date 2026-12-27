@@ -203,7 +203,6 @@ fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), SiftErro
     }
     Ok(counts)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_bind_plan_hash(
     st: *const c_void,
     a_idx: c_int,
@@ -268,7 +267,6 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<b
         Ok(false)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_arm_star_open(ist: *mut c_void, plan: *const c_void) -> bool {
     let mut ok = false;
     pg_run_void(|| unsafe {
@@ -858,8 +856,3 @@ pub unsafe fn sift_two_run_preagg_cohorts(
         res
     });
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_two_cohorts: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_two_arm_star_open as *const ::core::ffi::c_void,
-    sift_two_bind_plan_hash as *const ::core::ffi::c_void,
-]);

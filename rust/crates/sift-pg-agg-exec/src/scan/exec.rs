@@ -251,7 +251,6 @@ pub unsafe extern "C" fn exec_agg_path_avgs_ok(
     });
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_use_postgres(st: *mut c_void) {
     pg_run_void(|| unsafe { crate::abi::pg_leaves::c_try(|| sift_scan_pg_fallback(st)) });
 }

@@ -20,7 +20,6 @@ pub unsafe fn sift_rowbuf_new_named(spec: *const CPartSpec, name: *const c_char)
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_new(spec: *const CPartSpec) -> *mut CRowBuf {
     unsafe { sift_rowbuf_new_named(spec, c"sift row buffer".as_ptr()) }
 }

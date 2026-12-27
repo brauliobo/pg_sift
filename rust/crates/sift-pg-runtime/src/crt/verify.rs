@@ -341,7 +341,7 @@ fn referenced_blocks(
         Ok(m.set)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
+pub unsafe fn sift_rs_r3_store_immutable_extents(
     index: *mut HostRel,
     s: *const CSegEntry,
     out_nextents: *mut i32,
@@ -404,7 +404,7 @@ pub(crate) unsafe fn sift_rs_r3_store_extent_map(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
+pub unsafe fn sift_rs_r3_store_segment_blocks_since(
     index: *mut HostRel,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     before: *const c_void,
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_store_orphans(
+pub unsafe fn sift_rs_r3_store_orphans(
     index: *mut HostRel,
     seen: *mut *mut c_void,
     out_bms: *mut *mut c_void,
@@ -572,7 +572,7 @@ unsafe fn read_verify_snap_info(
     let (segs, nsegs, _, _, ver, next_gen, hwm) = unsafe { read_verify_snap_info_full(snap) };
     (segs, nsegs, ver, next_gen, hwm)
 }
-pub unsafe extern "C" fn sift_rs_r3_store_block_extents(
+pub unsafe fn sift_rs_r3_store_block_extents(
     set: *const c_void,
     out_n: *mut i32,
     out_ext: *mut *mut CExtent,

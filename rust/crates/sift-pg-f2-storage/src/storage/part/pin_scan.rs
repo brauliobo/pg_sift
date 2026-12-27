@@ -141,7 +141,6 @@ unsafe fn pin_keep(pin: &mut CSiftF2PartPin, read_ptr: *mut c_void, len: u64) ->
         kept.cast::<c_void>()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_exc_has(
     ex: *const CVariantExcSummary,
     nex: c_int,
@@ -168,7 +167,7 @@ pub unsafe fn sift_rs_f2_scan_pin(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
+pub unsafe fn sift_f2_exc_blocks_pred(
     rel: *mut HostRel,
     pin: *mut c_void,
     part: *const sift_pg_col::host::types::CSiftPart,

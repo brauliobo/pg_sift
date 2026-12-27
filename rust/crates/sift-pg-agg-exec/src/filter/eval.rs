@@ -590,7 +590,6 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_clause_union_rows(
     clauses: *const CSiftClause,
     vecs: *const *mut CSiftVec,

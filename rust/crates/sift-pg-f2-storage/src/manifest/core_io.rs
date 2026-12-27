@@ -104,7 +104,6 @@ pub unsafe fn sift_rs_ios_next_range(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_crc32c(data: *const u8, len: usize) -> u32 {
     if data.is_null() || len == 0 {
         return crc32c(&[]);

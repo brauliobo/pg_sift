@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_dv_join_keeps_sketch(
     }
 }
 /* ---- 2. batch.c ---- */
-pub extern "C" fn sift_batch_route(nslots: c_int, published: bool, row_triggers: bool) -> c_int {
+pub fn sift_batch_route(nslots: c_int, published: bool, row_triggers: bool) -> c_int {
     if published {
         SIFT_BATCH_STAGED_PUBLISHED
     } else if row_triggers {
@@ -178,7 +178,7 @@ pub extern "C" fn sift_batch_route(nslots: c_int, published: bool, row_triggers:
         SIFT_BATCH_DIRECT
     }
 }
-pub extern "C" fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u32 {
+pub fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u32 {
     let granule = unsafe { sift_f2d_granule_rows() };
     let mut rows = budget_bytes / row_bytes.max(1);
     if rows >= granule {
@@ -187,10 +187,10 @@ pub extern "C" fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u3
     let floor = (2 * granule).min(rows.max(SIFT_BATCH_RESET_ROWS));
     rows.max(floor).min(8 * granule) as u32
 }
-pub extern "C" fn sift_batch_row_bytes(ncols: c_int, nstr: c_int, string_bytes: u32) -> u64 {
+pub fn sift_batch_row_bytes(ncols: c_int, nstr: c_int, string_bytes: u32) -> u64 {
     60 + (ncols as u64) * 18 + (nstr as u64) * (u64::from(string_bytes) + 1)
 }
-pub extern "C" fn sift_batch_vblocks(nrows: u64, unit: u64) -> u64 {
+pub fn sift_batch_vblocks(nrows: u64, unit: u64) -> u64 {
     let blocks = nrows.div_ceil(SIFT_BATCH_VBLOCK_ROWS);
     blocks.div_ceil(unit) * unit
 }

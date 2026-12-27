@@ -13,13 +13,13 @@ c_unsafe fn sift_scube_widen(
     a: *mut crate::f2::storage::cube::core::SiftScopeCubeAccC,
     to: *const crate::f2::storage::cube::core::SiftScopeShapeC,
 );
-c_unsafe fn sift_scube_dset_append(
+rs_unsafe fn sift_scube_dset_append(
     a: *mut crate::f2::storage::cube::core::SiftScopeCubeAccC,
     d: u32,
     ids: *const i64,
     n: u32,
 );
-c_unsafe fn sift_scope_key_cube_mask_stored(
+rs_unsafe fn sift_scope_key_cube_mask_stored(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     month: i32,

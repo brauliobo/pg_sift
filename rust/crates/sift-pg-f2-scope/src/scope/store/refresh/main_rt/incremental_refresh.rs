@@ -711,7 +711,7 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
 pub unsafe fn sift_f2_scope_refresh(rel: *mut sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel, refresh_due) }
 }
-pub unsafe extern "C" fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32 {
+pub unsafe fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel, refresh_merged) }
 }
 #[cfg(feature = "testing")]

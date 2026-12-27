@@ -247,7 +247,6 @@ pub unsafe fn dist_mm_offer(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_distinct_create(
     ar_raw: *mut c_void,
     spec: *const CSiftParDistinctSpec,

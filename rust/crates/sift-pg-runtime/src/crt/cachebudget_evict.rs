@@ -242,7 +242,7 @@ fn make_room(need: usize, keep_from: u64, err: *mut SiftErrBuf) -> Result<bool, 
         Ok(fits)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_cache_room(
+pub unsafe fn sift_rs_r3_cache_room(
     need: usize,
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
@@ -255,10 +255,7 @@ pub unsafe extern "C" fn sift_rs_r3_cache_room(
         Err(st) => st,
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_cache_commit(
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_cache_commit(out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     let keep_from = CACHE.with(|c| c.borrow().clock_now);
     match make_room(0, keep_from, err) {
         Ok(ok) => {
@@ -358,7 +355,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_reclaim_for_admit(err: *mut SiftErrBuf) ->
     trim_reclaimed();
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if CACHE.with(|c| c.borrow().cache_root.is_null()) {
             let _ = sift_shm_backend_cache_reserve(0);

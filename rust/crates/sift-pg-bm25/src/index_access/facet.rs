@@ -741,7 +741,6 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
         run_res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_facet_counts(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,

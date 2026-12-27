@@ -1,5 +1,13 @@
 #ifndef SIFT_COL_HLL_H
 #define SIFT_COL_HLL_H
+extern void (*const sift_vtbl_col_host[])(void);
+extern void (*const sift_vtbl_col_kern[])(void);
+extern void (*const sift_vtbl_core_host[])(void);
+extern void (*const sift_vtbl_f1_kernels[])(void);
+extern void (*const sift_vtbl_f1_wide[])(void);
+extern void (*const sift_vtbl_f2_storage_host[])(void);
+extern void (*const sift_vtbl_f2_storage_kern[])(void);
+extern void (*const sift_vtbl_runtime_host[])(void);
 typedef struct SiftColSchema SiftColSchema;
 typedef struct SiftColDef SiftColDef;
 #include "core/sift.h"
@@ -56,12 +64,12 @@ typedef struct SiftCcPolicy
 	uint16		encs;			/* bit (1 << tag) per allowed lightweight encoding when explicit_encs */
 	uint8		fast_decode;	/* a rule that picks: LZ4 (which decodes five times faster) unless zstd is a quarter smaller on a stream of at least SIFT_CC_ZSTD_MIN_RAW bytes, or half the size of a shorter one */
 } SiftCcPolicy;
-extern const char *sift_cc_policy_parse(const char *spec, SiftCcPolicy *p);
-extern const char *sift_cc_policy_validate_list(const char *spec);
-extern const char *sift_cc_policy_for_column(const char *spec, const char *colname, SiftCcPolicy *p);
-extern const char *sift_cc_policy_for_columns(const char *spec, const char *const *colnames, int ncols, SiftCcPolicy *policies, SiftCcPolicy *def_out);
-extern char *sift_cc_policy_name(const SiftCcPolicy *p);
-extern void sift_cc_policy_default(SiftCcPolicy *p);
+#define sift_cc_policy_parse ((const char *(*)(const char *spec, SiftCcPolicy *p)) sift_vtbl_core_host[24])
+#define sift_cc_policy_validate_list ((const char *(*)(const char *spec)) sift_vtbl_core_host[25])
+#define sift_cc_policy_for_column ((const char *(*)(const char *spec, const char *colname, SiftCcPolicy *p)) sift_vtbl_core_host[21])
+#define sift_cc_policy_for_columns ((const char *(*)(const char *spec, const char *const *colnames, int ncols, SiftCcPolicy *policies, SiftCcPolicy *def_out)) sift_vtbl_core_host[22])
+#define sift_cc_policy_name ((char *(*)(const SiftCcPolicy *p)) sift_vtbl_core_host[23])
+#define sift_cc_policy_default ((void (*)(SiftCcPolicy *p)) sift_vtbl_core_host[20])
 typedef struct SiftCcInfo
 {
 	uint32		n;
@@ -72,51 +80,49 @@ typedef struct SiftCcInfo
 	uint8		inner;			/* tag of the lightweight encoding under a wrapper */
 	uint32		bytes;			/* length of the blob */
 } SiftCcInfo;
-extern void sift_cc_encode(StringInfo out, SiftCcKind kind, const int64 *keys, uint32 n, const uint64 *nulls, const SiftCcPolicy *pol,
-						   SiftCcInfo *info);
+#define sift_cc_encode ((void (*)(StringInfo out, SiftCcKind kind, const int64 *keys, uint32 n, const uint64 *nulls, const SiftCcPolicy *pol, SiftCcInfo *info)) sift_vtbl_runtime_host[18])
 typedef struct SiftCc SiftCc;
-extern SiftCc *sift_cc_open(MemoryContext mcxt, const uint8 *blob, Size len, bool verify);
-extern SiftCc *sift_cc_open_rows(MemoryContext mcxt, const uint8 *blob, Size len, bool verify, uint32 nrows);	/* the same, for a blob of exactly nrows values */
-extern void sift_cc_close(SiftCc *c);			/* frees what open allocated */
-extern SiftCcKind sift_cc_kind(const SiftCc *c);
-extern uint32 sift_cc_nrows(const SiftCc *c);
-extern int64 sift_cc_min(const SiftCc *c);
-extern int64 sift_cc_max(const SiftCc *c);
-extern uint8 sift_cc_tag(const SiftCc *c);		/* tag of the root node under any wrapper */
-extern void sift_cc_decode(const SiftCc *c, int64 *dst);
-extern void sift_cc_decode_head(const SiftCc *c, uint32 w, int64 *dst);
-extern void sift_cc_decode_u32(const SiftCc *c, uint32 *dst);
-extern void sift_cc_decode_f8(const SiftCc *c, double *dst);
-extern void sift_cc_decode_range(const SiftCc *c, uint32 start, uint32 n, int64 *dst);
-extern void sift_cc_decode_sel(const SiftCc *c, const uint32 *idx, uint32 m, int64 *dst);
-extern int64 sift_cc_get(const SiftCc *c, uint32 row);
-extern int	sift_cc_order(const SiftCc *c);
-extern bool sift_cc_decode_off32(const SiftCc *c, uint32 *dst);
-extern void sift_cc_filter(const SiftCc *c, int64 lo, int64 hi, uint64 *bits);
-extern uint64 sift_cc_sum(const SiftCc *c, const uint64 *bits, int64 *sum);
+#define sift_cc_open ((SiftCc *(*)(MemoryContext mcxt, const uint8 *blob, Size len, bool verify)) sift_vtbl_runtime_host[30])
+#define sift_cc_open_rows ((SiftCc *(*)(MemoryContext mcxt, const uint8 *blob, Size len, bool verify, uint32 nrows)) sift_vtbl_runtime_host[31])	/* the same, for a blob of exactly nrows values */
+#define sift_cc_close ((void (*)(SiftCc *c)) sift_vtbl_runtime_host[0])			/* frees what open allocated */
+#define sift_cc_kind ((SiftCcKind (*)(const SiftCc *c)) sift_vtbl_runtime_host[26])
+#define sift_cc_nrows ((uint32 (*)(const SiftCc *c)) sift_vtbl_runtime_host[29])
+#define sift_cc_min ((int64 (*)(const SiftCc *c)) sift_vtbl_runtime_host[28])
+#define sift_cc_max ((int64 (*)(const SiftCc *c)) sift_vtbl_runtime_host[27])
+#define sift_cc_tag ((uint8 (*)(const SiftCc *c)) sift_vtbl_runtime_host[36])		/* tag of the root node under any wrapper */
+#define sift_cc_decode ((void (*)(const SiftCc *c, int64 *dst)) sift_vtbl_runtime_host[1])
+#define sift_cc_decode_head ((void (*)(const SiftCc *c, uint32 w, int64 *dst)) sift_vtbl_runtime_host[7])
+#define sift_cc_decode_u32 ((void (*)(const SiftCc *c, uint32 *dst)) sift_vtbl_runtime_host[16])
+#define sift_cc_decode_f8 ((void (*)(const SiftCc *c, double *dst)) sift_vtbl_runtime_host[5])
+#define sift_cc_decode_range ((void (*)(const SiftCc *c, uint32 start, uint32 n, int64 *dst)) sift_vtbl_runtime_host[11])
+#define sift_cc_decode_sel ((void (*)(const SiftCc *c, const uint32 *idx, uint32 m, int64 *dst)) sift_vtbl_runtime_host[12])
+#define sift_cc_get ((int64 (*)(const SiftCc *c, uint32 row)) sift_vtbl_runtime_host[24])
+#define sift_cc_order ((int (*)(const SiftCc *c)) sift_vtbl_runtime_host[33])
+#define sift_cc_decode_off32 ((bool (*)(const SiftCc *c, uint32 *dst)) sift_vtbl_runtime_host[9])
+#define sift_cc_filter ((void (*)(const SiftCc *c, int64 lo, int64 hi, uint64 *bits)) sift_vtbl_runtime_host[21])
+#define sift_cc_sum ((uint64 (*)(const SiftCc *c, const uint64 *bits, int64 *sum)) sift_vtbl_runtime_host[34])
 #define SIFT_CC_CAP32(n)	((((uint64) (n) + 31) / 32) * 32 + SIFT_COL_PAD / 4)
 extern void sift_cc_encode_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, SiftCcScan *scan);
-extern bool sift_cc_encode_strs_dict(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, const void *cdict);
-extern void sift_cc_decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes);
+#define sift_cc_encode_strs_dict ((bool (*)(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, const void *cdict)) sift_vtbl_runtime_host[20])
+#define sift_cc_decode_strs ((void (*)(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes)) sift_vtbl_runtime_host[14])
 extern void sift_cc_decode_strs_dict(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes, const void *ddict);
 extern uint32 sift_cc_strs_bytes(const uint8 *blob, Size len, uint32 n);
 extern void sift_cc_decode_strs_into(const uint8 *blob, Size len, uint32 n, uint32 *off, char *bytes, Size capacity);
-extern void sift_cc_encode_bits(StringInfo out, const uint64 *words, uint32 nbits, const SiftCcPolicy *pol);
-extern void sift_cc_decode_bits(const uint8 *blob, Size len, uint32 nbits, uint64 *words);
-extern bool sift_cc_open_rows_a(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, bool verify, uint32 nrows, SiftCc **cc);
-extern bool sift_cc_decode_a(SiftArena *a, SiftErr *err, const SiftCc *c, int64 *dst);
-extern bool sift_cc_decode_head_a(SiftArena *a, SiftErr *err, const SiftCc *c, uint32 w, int64 *dst);
-extern bool sift_cc_decode_u32_a(SiftArena *a, SiftErr *err, const SiftCc *c, uint32 *dst);
-extern bool sift_cc_decode_f8_a(SiftArena *a, SiftErr *err, const SiftCc *c, double *dst);
-extern bool sift_cc_decode_sel_a(SiftArena *a, SiftErr *err, const SiftCc *c, const uint32 *idx, uint32 m, int64 *dst);
-extern bool sift_cc_get_a(SiftArena *a, SiftErr *err, const SiftCc *c, uint32 row, int64 *key);
-extern bool sift_cc_decode_off32_a(SiftArena *a, SiftErr *err, const SiftCc *c, uint32 *dst, bool *fits);
-extern bool sift_cc_filter_a(SiftArena *a, SiftErr *err, const SiftCc *c, int64 lo, int64 hi, uint64 *bits);
-extern bool sift_cc_filter_member_a(SiftArena *a, SiftErr *err, const SiftCc *c, const uint64 *member, uint32 nmember, uint64 *bits);
-extern bool sift_cc_sum_a(SiftArena *a, SiftErr *err, const SiftCc *c, const uint64 *bits, int64 *sum, uint64 *count);
-extern bool sift_cc_decode_strs_dict_a(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off,
-									   char **bytes, const void *ddict);
-extern bool sift_cc_decode_bits_a(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, uint32 nbits, uint64 *words);
+#define sift_cc_encode_bits ((void (*)(StringInfo out, const uint64 *words, uint32 nbits, const SiftCcPolicy *pol)) sift_vtbl_runtime_host[19])
+#define sift_cc_decode_bits ((void (*)(const uint8 *blob, Size len, uint32 nbits, uint64 *words)) sift_vtbl_runtime_host[3])
+#define sift_cc_open_rows_a ((bool (*)(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, bool verify, uint32 nrows, SiftCc **cc)) sift_vtbl_runtime_host[32])
+#define sift_cc_decode_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, int64 *dst)) sift_vtbl_runtime_host[2])
+#define sift_cc_decode_head_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, uint32 w, int64 *dst)) sift_vtbl_runtime_host[8])
+#define sift_cc_decode_u32_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, uint32 *dst)) sift_vtbl_runtime_host[17])
+#define sift_cc_decode_f8_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, double *dst)) sift_vtbl_runtime_host[6])
+#define sift_cc_decode_sel_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, const uint32 *idx, uint32 m, int64 *dst)) sift_vtbl_runtime_host[13])
+#define sift_cc_get_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, uint32 row, int64 *key)) sift_vtbl_runtime_host[25])
+#define sift_cc_decode_off32_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, uint32 *dst, bool *fits)) sift_vtbl_runtime_host[10])
+#define sift_cc_filter_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, int64 lo, int64 hi, uint64 *bits)) sift_vtbl_runtime_host[22])
+#define sift_cc_filter_member_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, const uint64 *member, uint32 nmember, uint64 *bits)) sift_vtbl_runtime_host[23])
+#define sift_cc_sum_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, const uint64 *bits, int64 *sum, uint64 *count)) sift_vtbl_runtime_host[35])
+#define sift_cc_decode_strs_dict_a ((bool (*)(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes, const void *ddict)) sift_vtbl_runtime_host[15])
+#define sift_cc_decode_bits_a ((bool (*)(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, uint32 nbits, uint64 *words)) sift_vtbl_runtime_host[4])
 typedef struct SiftCcKernels
 {
 	void		(*unpack32) (const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *dst);
@@ -149,8 +155,8 @@ typedef struct SiftCcKernels
 									uint32 k0, uint32 n, double *out);
 } SiftCcKernels;
 extern PGDLLIMPORT const SiftCcKernels *sift_cck;
-extern const SiftCcKernels *sift_cc_kernels_for(SiftSimdLevel level);
-extern void sift_cc_kernels_init(void);
+#define sift_cc_kernels_for ((const SiftCcKernels *(*)(SiftSimdLevel level)) sift_vtbl_f2_storage_kern[0])
+#define sift_cc_kernels_init ((void (*)(void)) sift_vtbl_f2_storage_kern[1])
 static inline uint32
 get32(const uint8 *p)
 {
@@ -175,13 +181,13 @@ typedef struct SiftHll
 	uint32	   *e;				/* register << 6 | rank */
 	uint8	   *r;				/* the register array once dense, else NULL */
 } SiftHll;
-extern void sift_hll_simd_init(void);
-extern void sift_hll_init(SiftHll *h, MemoryContext cxt);
-extern void sift_hll_add(SiftHll *h, uint64 hash);
-extern void sift_hll_merge_blob(SiftHll *h, const uint8 *blob);
-extern void sift_hll_merge(SiftHll *h, const SiftHll *o);
-extern int64 sift_hll_estimate(SiftHll *h);
-extern uint32 sift_hll_encode_buf(SiftHll *h, uint8 *out, uint32 cap);
+#define sift_hll_simd_init ((void (*)(void)) sift_vtbl_core_host[56])
+#define sift_hll_init ((void (*)(SiftHll *h, MemoryContext cxt)) sift_vtbl_core_host[52])
+#define sift_hll_add ((void (*)(SiftHll *h, uint64 hash)) sift_vtbl_core_host[47])
+#define sift_hll_merge_blob ((void (*)(SiftHll *h, const uint8 *blob)) sift_vtbl_core_host[55])
+#define sift_hll_merge ((void (*)(SiftHll *h, const SiftHll *o)) sift_vtbl_core_host[54])
+#define sift_hll_estimate ((int64 (*)(SiftHll *h)) sift_vtbl_core_host[50])
+#define sift_hll_encode_buf ((uint32 (*)(SiftHll *h, uint8 *out, uint32 cap)) sift_vtbl_core_host[49])
 static inline bool
 sift_hll_encode(SiftHll *h, StringInfo out)
 {
@@ -195,9 +201,9 @@ sift_hll_encode(SiftHll *h, StringInfo out)
 	out->data[out->len] = '\0';
 	return true;
 }
-extern bool sift_hll_check(const uint8 *blob, uint32 len);
-extern uint64 sift_hll_hash_i64(int64 v);
-extern bool sift_hll_leaf_ok(const SiftColSchema *s, const SiftColDef *d);
+#define sift_hll_check ((bool (*)(const uint8 *blob, uint32 len)) sift_vtbl_core_host[48])
+#define sift_hll_hash_i64 ((uint64 (*)(int64 v)) sift_vtbl_core_host[51])
+#define sift_hll_leaf_ok ((bool (*)(const SiftColSchema *s, const SiftColDef *d)) sift_vtbl_core_host[53])
 #define SIFT_SHRED_MAX_SPEC_BYTES	(64 * 1024)
 #define SIFT_SHRED_MAX_COLS			SIFT_F2_MAX_COLS
 #define SIFT_SHRED_MAX_GROUPS		256
@@ -261,8 +267,8 @@ typedef struct SiftShredSpec
 	uint64		fingerprint;	/* sift_term_hash64 of canonical */
 	SiftShredNode *root;
 } SiftShredSpec;
-extern SiftShredSpec *sift_shred_spec_parse(const char *text);
-extern const char *sift_shred_spec_deparse(const SiftShredSpec *spec);
+#define sift_shred_spec_parse ((SiftShredSpec *(*)(const char *text)) sift_vtbl_runtime_host[37])
+#define sift_shred_spec_deparse ((const char *(*)(const SiftShredSpec *spec)) sift_vtbl_f2_storage_host[12])
 typedef union SiftShredVal
 {
 	int64		i;				/* bool, int2, int4, int8 */
@@ -360,22 +366,22 @@ typedef struct SiftShred
 	const char *(*pay_fn) (const void *ev, uint32 *len);	/* the bytes of that value in a palloc'd buffer the shredder frees, called only for the slot it makes OVERFLOW */
 } SiftShred;
 extern SiftShred *sift_shred_create(const SiftShredSpec *spec, const SiftShredLimits *limits, bool cached);
-extern void sift_shred_reset_keys(SiftShred *sh);
-extern void sift_shred_free(SiftShred *sh);
+#define sift_shred_reset_keys ((void (*)(SiftShred *sh)) sift_vtbl_col_host[12])
+#define sift_shred_free ((void (*)(SiftShred *sh)) sift_vtbl_col_host[7])
 extern void sift_shred_begin(SiftShred *sh);
 extern SiftShredKey sift_shred_key(SiftShred *sh, const char *key, int len);
 extern bool sift_shred_enter(SiftShred *sh, bool is_array);
-extern void sift_shred_leave(SiftShred *sh);
-extern bool sift_shred_full(const SiftShred *sh);
-extern int	sift_shred_object_keys(const SiftShred *sh);
-extern const char *sift_shred_object_key(const SiftShred *sh, int i, int *len);
-extern bool sift_shred_wants_number(const SiftShred *sh);
+#define sift_shred_leave ((void (*)(SiftShred *sh)) sift_vtbl_col_host[9])
+#define sift_shred_full ((bool (*)(const SiftShred *sh)) sift_vtbl_col_host[8])
+#define sift_shred_object_keys ((int (*)(const SiftShred *sh)) sift_vtbl_col_host[11])
+#define sift_shred_object_key ((const char *(*)(const SiftShred *sh, int i, int *len)) sift_vtbl_col_host[10])
+#define sift_shred_wants_number ((bool (*)(const SiftShred *sh)) sift_vtbl_col_host[13])
 extern void sift_shred_null(SiftShred *sh);
 extern void sift_shred_bool(SiftShred *sh, bool b);
 extern void sift_shred_string(SiftShred *sh, const char *s, int len);
 extern void sift_shred_number(SiftShred *sh, const char *text, int len);
 extern void sift_shred_finish(SiftShred *sh);
-extern void sift_shred_expand_parents(const SiftShredDoc *doc, int g, uint32 *parent);
+#define sift_shred_expand_parents ((void (*)(const SiftShredDoc *doc, int g, uint32 *parent)) sift_vtbl_col_host[6])
 typedef struct SiftShredKernels
 {
 	void		(*state_counts) (const uint8 *state, uint32 n, uint32 counts[4]);
@@ -384,8 +390,8 @@ typedef struct SiftShredKernels
 	bool		(*minmax_f64) (const uint8 *state, const double *val, uint32 n, double *min, double *max);
 } SiftShredKernels;
 extern PGDLLIMPORT const SiftShredKernels *sift_shred_kern;
-extern const SiftShredKernels *sift_shred_kernels_for(SiftSimdLevel level);
-extern void sift_shred_init(void);		/* registers the dispatch rebind; called from _PG_init */
+#define sift_shred_kernels_for ((const SiftShredKernels *(*)(SiftSimdLevel level)) sift_vtbl_col_kern[1])
+#define sift_shred_init ((void (*)(void)) sift_vtbl_col_kern[0])		/* registers the dispatch rebind; called from _PG_init */
 extern const SiftShredKernels sift_shred_kernels_scalar;
 #define SIFT_COL_PAD			64
 #define SIFT_COL_SELWORDS		8	/* bit vectors are padded to 512 bits */
@@ -432,8 +438,8 @@ typedef struct SiftColKernels
 	void		(*anc_match32) (const uint32 *a, uint32 n, uint32 base, uint32 c, uint32 bmin, uint32 bmax, uint64 *bits);
 } SiftColKernels;
 extern PGDLLIMPORT const SiftColKernels *sift_colk;
-extern const SiftColKernels *sift_col_kernels_for(SiftSimdLevel level);
-extern void sift_col_kernels_init(void);
+#define sift_col_kernels_for ((const SiftColKernels *(*)(SiftSimdLevel level)) sift_vtbl_f1_kernels[0])
+#define sift_col_kernels_init ((void (*)(void)) sift_vtbl_f1_kernels[1])
 #include "core/host.h"
 typedef __int128 sift_w128 __attribute__((aligned(8)));
 typedef unsigned __int128 sift_wu128 __attribute__((aligned(8)));
@@ -468,9 +474,9 @@ typedef enum SiftW128Status
 	SIFT_W128_INEXACT = 2,		/* a fraction digit other than 0 past the scale: not an integer after the shift */
 	SIFT_W128_BAD = 3			/* not "[+-]digits[.digits]" */
 } SiftW128Status;
-extern SiftW128Status sift_col_decimal_to_w128(const char *txt, int scale, sift_w128 *out);
+#define sift_col_decimal_to_w128 ((SiftW128Status (*)(const char *txt, int scale, sift_w128 *out)) sift_vtbl_f1_wide[0])
 #define SIFT_COL_W128_TEXT		48
-extern int	sift_col_w128_to_decimal(sift_w128 v, int scale, char *buf);
+#define sift_col_w128_to_decimal ((int (*)(sift_w128 v, int scale, char *buf)) sift_vtbl_f1_wide[4])
 static inline sift_w128
 sift_col_interval_total(int64 time, int32 day, int32 month)
 {
@@ -494,7 +500,7 @@ sift_col_interval_raw(sift_w128 total, int64 md, int64 *time, int32 *day, int32 
 #define SIFT_NIMG_DSCALE_MAX	16383		/* NUMERIC_DSCALE_MAX */
 #define SIFT_NIMG_MAXLEN(ndigits)	(1 + 3 + ((ndigits) + 1) / 2 + 1)
 #define SIFT_NIMG_TEXT_MAX		(1 + SIFT_NIMG_EXP_MAX + 1 + SIFT_NIMG_DSCALE_MAX + 1)
-extern uint32 sift_col_numimg_from_text(const char *txt, uint8 *out, int32 *dscale);
-extern uint32 sift_col_numimg_to_text(const uint8 *img, uint32 len, int32 dscale, char *buf, uint32 cap);
-extern bool sift_col_numimg_valid(const uint8 *img, uint32 len);
+#define sift_col_numimg_from_text ((uint32 (*)(const char *txt, uint8 *out, int32 *dscale)) sift_vtbl_f1_wide[1])
+#define sift_col_numimg_to_text ((uint32 (*)(const uint8 *img, uint32 len, int32 dscale, char *buf, uint32 cap)) sift_vtbl_f1_wide[2])
+#define sift_col_numimg_valid ((bool (*)(const uint8 *img, uint32 len)) sift_vtbl_f1_wide[3])
 #endif /* SIFT_COL_HLL_H */

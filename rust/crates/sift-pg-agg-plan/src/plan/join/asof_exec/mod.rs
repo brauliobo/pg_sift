@@ -192,7 +192,7 @@ fn sorted_input(
     }
     Ok(true)
 }
-pub extern "C" fn sift_agg_asof_paths(
+pub fn sift_agg_asof_paths(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut sift_abi::HostRelOptInfo,
     outerrel: *mut sift_abi::HostRelOptInfo,

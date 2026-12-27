@@ -144,7 +144,6 @@ pub unsafe fn sift_cddir_entry_of_page(blk: u32, page: *const c_char) -> CSiftCo
     unsafe { sift_col_delta_page_summary(page, &mut seen) };
     entry_of_batch(blk, &seen)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_page_init(
     page: *mut c_char,
     page_gen: u64,
@@ -209,7 +208,6 @@ unsafe fn upgrade_dir_mask(page: *mut c_char) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_page_append_batch(
     page: *mut c_char,
     ents: *const CSiftColDeltaDirEntry,
@@ -253,7 +251,6 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
         sift_r3_cdd_page_set_used_and_seal(page, used as u32);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_page_widen_last(
     page: *mut c_char,
     b_ptr: *const CSiftColDeltaBatch,
@@ -320,7 +317,6 @@ const ERR_ENT: &CStr = c"an entry of the directory is not one of this format";
 pub const ERR_SPAN: &CStr = c"a page of the directory does not hold the pages its anchor counts";
 pub const ERR_SHORT: &CStr = c"the directory of a chain is shorter than its anchor says";
 pub const ERR_LONG: &CStr = c"the directory of a chain is longer than its anchor says";
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_char {
     unsafe {
         let (mut layout_ok, mut ptype, mut pflags, mut used) = (false, 0u8, 0u8, 0u32);
@@ -407,7 +403,6 @@ pub(super) unsafe fn cdd_page_data_ptr(page: *const c_char) -> *const u8 {
     }
     dp
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_page_span(
     page: *const c_char,
     npages: c_int,

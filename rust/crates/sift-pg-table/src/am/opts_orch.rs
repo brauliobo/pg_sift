@@ -313,7 +313,6 @@ pub unsafe extern "C" fn sift_tbl_f1_option_default(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_set_option_rs(
     relid: u32,
     name: *const c_char,
@@ -381,7 +380,6 @@ pub unsafe extern "C" fn sift_tbl_set_option_rs(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: *const c_char) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -427,7 +425,6 @@ pub unsafe extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: *const c_cha
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_opt_stored_rs(
     relid: u32,
     name: *const c_char,

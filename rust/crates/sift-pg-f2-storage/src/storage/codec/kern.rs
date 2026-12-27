@@ -73,7 +73,6 @@ pub static sift_cc_kernels_scalar: SiftCcKernels = SiftCcKernels {
 #[unsafe(no_mangle)]
 pub static sift_cck: AtomicPtr<SiftCcKernels> =
     AtomicPtr::new((&raw const sift_cc_kernels_scalar).cast_mut());
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cc_kernels_for(level: i32) -> *const SiftCcKernels {
     let detected = unsafe { sift_cpu.detected };
     #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
@@ -107,7 +106,6 @@ unsafe extern "C" fn cc_rebind(cpu: *const sift_pg_base::abi::engine::CSiftCpu) 
     let active = unsafe { (*cpu).active };
     sift_cck.store(sift_cc_kernels_for(active).cast_mut(), Ordering::Release);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cc_kernels_init() {
     unsafe { sift_cpu_register(cc_rebind) };
 }

@@ -139,10 +139,7 @@ pub fn path_has_sift(root: u64, p: u64, allow_base_rel: bool) -> Result<bool, Si
     }
     Ok(false)
 }
-pub extern "C" fn sift_agg_path_has_sift_op(
-    root: *mut sift_abi::HostPlannerInfo,
-    p: *const c_void,
-) -> bool {
+pub fn sift_agg_path_has_sift_op(root: *mut sift_abi::HostPlannerInfo, p: *const c_void) -> bool {
     pg_call_ret(false, || path_has_sift(u64_pm(root), u64_p(p), false))
 }
 #[repr(C)]
@@ -326,7 +323,6 @@ pub fn cb_mutate_remap_outer(ctx: *mut c_void, n: u64) -> Result<u64, SiftError>
     }
     join_host::mutate(n, ctx as usize as u64, 0, &[]).map(|v| v[0])
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_batch_agg_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,

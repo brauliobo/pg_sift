@@ -592,12 +592,3 @@ pub unsafe extern "C" fn sift_agg_explain_dist_sweep(
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_sweep_exec: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
-    sift_agg_explain_dist_sweep as *const ::core::ffi::c_void,
-    sift_agg_sweep_begin as *const ::core::ffi::c_void,
-    sift_agg_sweep_done as *const ::core::ffi::c_void,
-    sift_agg_sweep_end as *const ::core::ffi::c_void,
-    sift_agg_sweep_next as *const ::core::ffi::c_void,
-    sift_agg_sweep_spills as *const ::core::ffi::c_void,
-]);

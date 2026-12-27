@@ -33,7 +33,6 @@ pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> i64 {
     let c4 = (code[4].wrapping_sub(b'0') & 0x3F) as i64;
     c0 + (c1 << 6) + (c2 << 12) + (c3 << 18) + (c4 << 24)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_cb_void(
     id: u32,
     a: *mut c_void,
@@ -91,7 +90,6 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_cb_u64(
     id: u32,
     a: *mut c_void,
@@ -133,7 +131,6 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_ext_cb(
     a: *mut c_void,
     w: *const c_char,
@@ -166,7 +163,6 @@ pub unsafe extern "C" fn sift_rs_b2_ext_cb(
         r.n += 1;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_tally_cb(
     a: *mut c_void,
     w: *const c_char,
@@ -196,7 +192,6 @@ pub unsafe extern "C" fn sift_rs_b2_tally_cb(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(
     tid: *mut sift_abi::ffi::CItemPointerData,
     arg: *mut c_void,
@@ -375,7 +370,6 @@ pub(crate) fn seg_set_xstamp_entry(e: &mut SiftSegEntry, st: SiftXStampC) {
         e.sum_dl = 0;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,

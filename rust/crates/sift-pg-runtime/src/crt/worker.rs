@@ -202,7 +202,6 @@ fn workers_cap(tier: i32) -> i32 {
     }
     cap
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_legacy_active() -> i32 {
     slots_taken()
 }
@@ -367,7 +366,6 @@ pub(crate) fn release_held_slots() {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
     let need_hook = WORKER.with(|c| !core::mem::replace(&mut c.borrow_mut().held_hooked, true));
     if need_hook {
@@ -395,12 +393,10 @@ pub fn sift_worker_queue_enter() {
     WORKER.with(|c| c.borrow_mut().queue_tier = SIFT_TIER_P0);
     sift_r3_host_worker_queue_enter_io();
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_queue_tier(tier: i32) {
     WORKER.with(|c| c.borrow_mut().queue_tier = tier);
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_queue_leave() {
     WORKER.with(|c| c.borrow_mut().queue_tier = NOT_A_QUEUE_WORKER);
 }

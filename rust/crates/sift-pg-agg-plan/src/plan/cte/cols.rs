@@ -13,11 +13,10 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::run;
 use crate::plan::host::scope::shape::checks;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 
 use sift_abi::pg::{INT4OID, JSONBOID, NUMERICOID};
 use sift_host::SiftError;
-use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::rewrites::planner::add_derive_rs;
 use sift_pg_agg_abi::agg::CSiftAggSpec;

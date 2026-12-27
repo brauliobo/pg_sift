@@ -491,7 +491,6 @@ pub fn input_layout(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_input_layout(
     sp: *const CScopeSpec,
     n_ps: c_int,

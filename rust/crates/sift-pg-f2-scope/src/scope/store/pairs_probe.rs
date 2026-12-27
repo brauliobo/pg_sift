@@ -35,7 +35,6 @@ use super::pair_pages_rt::sift_f2b_hook_pair_bytes;
 use super::pair_pages_rt::sift_f2b_hook_pair_fold_run;
 use crate::scope::store::dims::lin_rt::sift_f2b_hook_gen_map_find;
 /* ---- 1. pairs.c ---- */
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2s_int_type(oid: u32) -> bool {
     oid == INT2OID || oid == INT4OID || oid == INT8OID
 }
@@ -48,7 +47,6 @@ pub(crate) unsafe fn sift_f2s_pair_bytes(pm: *const c_void) -> usize {
     unsafe { sift_f2b_hook_pair_bytes(pm.cast()) }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_pair_fold(pm: *const c_void, begin: bool) {
     unsafe { sift_f2b_hook_pair_fold_run(pm.cast(), begin) };
 }

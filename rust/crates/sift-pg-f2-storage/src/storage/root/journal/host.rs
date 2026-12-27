@@ -44,7 +44,6 @@ pub(crate) fn jrnl_test_add_rs(tag: c_int, delta: u64) {
         _ => {}
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2s3_jrnl_test_read_rs(which: c_int, reset: bool) -> i64 {
     let val = match which {
         0 => {
@@ -91,7 +90,6 @@ fn hash_locator(loc: &CRelFileLocator) -> usize {
     h ^= h >> 27;
     (h as usize) & (SIFT_KJ_SHM_SLOTS - 1)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_shm_init_rs(ptr: *mut c_void) {
     unsafe {
         sift_f2s3_jrnl_visit(24, 1);

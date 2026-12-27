@@ -23,18 +23,15 @@ thread_local! {
 pub fn sift_epq_ack_scope_id() -> u64 {
     EPQ.with(|cell| cell.borrow().current_scope())
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_epq_reset_xact() {
     EPQ.with(|cell| cell.borrow_mut().reset_xact());
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_epq_scope_alloc() -> u64 {
     EPQ.with(|cell| cell.borrow_mut().alloc_scope())
 }
 pub fn sift_rs_epq_scope_enter(scope_id: u64) -> u64 {
     EPQ.with(|cell| cell.borrow_mut().enter_scope(scope_id))
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_epq_scope_leave(scope_id: u64, prev_scope_id: u64) {
     EPQ.with(|cell| cell.borrow_mut().leave_scope(scope_id, prev_scope_id));
 }
@@ -55,7 +52,6 @@ pub unsafe fn sift_rs_epq_ack_record(
     };
     EPQ.with(|cell| cell.borrow_mut().record(l, tid, cid, s.into()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epq_ack_matches(
     loc: *const RelFileLocator,
     tid: u64,

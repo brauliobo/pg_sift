@@ -4,9 +4,9 @@ use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::sched::{sift_maint_reap, sift_maint_request_seq};
 use super::step_drain::{DRAIN_HOOKED, SIFT_GOAL_ANY, SIFT_STEP_DONE, VAC_HOOKED};
 use super::{
-    ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES,
-    fetch_shmem_ptrs, leaf_q, my_db_id, my_proc_num, now_ts, pg_call, recovery_in_progress, rel_id,
-    server_host_ptr, sift_dsm_code_id,
+    ACCESS_SHARE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, fetch_shmem_ptrs, leaf_q,
+    my_db_id, my_proc_num, now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr,
+    sift_dsm_code_id,
 };
 use crate::crt::dispatch::sift_xact_touch;
 use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
@@ -39,6 +39,7 @@ use sift_pg_agg_plan::plan::maint::step::{
     sift_rs_vac_holds_has, sift_rs_vac_holds_promote_subxact, sift_rs_vac_holds_push,
     sift_rs_vac_holds_set_seq,
 };
+use sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK;
 /* ---- 2. Vacuum rel-hold PG hooks ---- */
 fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
     if sift_rs_vac_holds_empty() {
@@ -69,7 +70,6 @@ fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
         wa.execute()
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_rel_hold_xact_cb(kind: c_int, my_sub: u32, parent_sub: u32) {
     if sift_rs_vac_holds_empty() {
         return;
@@ -81,7 +81,6 @@ pub extern "C" fn sift_rs_maint_rel_hold_xact_cb(kind: c_int, my_sub: u32, paren
         _ => rel_hold_release_matching(false, my_sub),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(
     m: *mut sift_abi::HostMaintTable,
     relid: u32,
@@ -195,7 +194,6 @@ fn drain_release_one() -> bool {
     }
     db != 0
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_drain_exit_cb() {
     let mut released = false;
     while drain_release_one() {
@@ -215,7 +213,6 @@ fn terminate_sift_workers(db: u32) -> c_int {
     });
     n
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
     unsafe {
         pg_call(|| {
@@ -345,7 +342,6 @@ pub fn sift_maint_check_worker_build() {
         let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_startup_rescan_main() {
     let m = init_bgw_signals_and_table(1);
     if m.is_null() {
@@ -480,7 +476,7 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
         let rns = unsafe { CStr::from_ptr(rn) }.to_string_lossy().into_owned();
         let mut ca = pg::RelationClose {
             arg0: (idx),
-            number1: i64::from(ACCESS_SHARE_LOCK),
+            number1: ACCESS_SHARE_LOCK,
         };
         let _ = ca.execute();
         return Err(err_sqlstate(
@@ -492,7 +488,7 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
     }
     let mut ca = pg::RelationClose {
         arg0: (idx),
-        number1: i64::from(ACCESS_SHARE_LOCK),
+        number1: ACCESS_SHARE_LOCK,
     };
     ca.execute()?;
     Ok(ops.cast())

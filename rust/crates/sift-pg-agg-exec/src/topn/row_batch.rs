@@ -544,9 +544,3 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
         })
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_topn_row_batch: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_agg_row_batch_end as *const ::core::ffi::c_void,
-    sift_agg_row_batch_new as *const ::core::ffi::c_void,
-    sift_agg_row_batch_next as *const ::core::ffi::c_void,
-]);

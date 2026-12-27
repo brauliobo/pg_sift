@@ -83,19 +83,19 @@ typedef struct B3RefFetchEnv {
 	IndexFetchTableData *fetch;
 	BlockNumber nblocks;
 } B3RefFetchEnv;
-extern uint64 sift_rs_b3_cb_u64(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b);
-extern void sift_rs_b3_cb_void(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b);
+#define sift_rs_b3_cb_u64 ((uint64 (*)(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b)) sift_vtbl_f1_host_pg[53])
+#define sift_rs_b3_cb_void ((void (*)(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b)) sift_vtbl_f1_host_pg[54])
 extern uint64 sift_rs_f1_wbuf_lookup_cache_oldest(void *ctx);
 extern bool sift_rs_f1_wbuf_lookup_cache_evict(void *ctx);
 extern uint64 sift_rs_f1_wbuf_sets_cache_oldest(void *ctx);
 extern bool sift_rs_f1_wbuf_sets_cache_evict(void *ctx);
 extern void sift_rs_f1_arena_rebuild_release_cb(void);
-extern SiftStatus sift_rs_rollup_tx_body(const void *req, const char **name_slot, void *rcx, uint64 *gen_out, bool *ok_out, SiftErrBuf *eb);
-extern SiftStatus sift_rs_f1_next(SiftAggSource *, SiftAggBatch *, bool *, SiftErrBuf *);
-extern SiftStatus sift_rs_f1_open(EState *, const SiftAggInput *, const SiftAggVexpr *, bool, SiftAggSource **, SiftErrBuf *);
-extern SiftStatus sift_rs_f1_source_open(MemoryContext, Snapshot, const SiftAggInput *, const SiftAggVexpr *, const SiftF1Scan *, SiftAggSource **, SiftErrBuf *);
-extern void sift_b3_f1_granules(SiftAggSource *, SiftAggGranCounts *);
-extern void sift_b3_f1_close(SiftAggSource *);
+#define sift_rs_rollup_tx_body ((SiftStatus (*)(const void *req, const char **name_slot, void *rcx, uint64 *gen_out, bool *ok_out, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[94])
+#define sift_rs_f1_next ((SiftStatus (*)(SiftAggSource *, SiftAggBatch *, bool *, SiftErrBuf *)) sift_vtbl_f1_host_pg[72])
+#define sift_rs_f1_open ((SiftStatus (*)(EState *, const SiftAggInput *, const SiftAggVexpr *, bool, SiftAggSource **, SiftErrBuf *)) sift_vtbl_f1_host_pg[73])
+#define sift_rs_f1_source_open ((SiftStatus (*)(MemoryContext, Snapshot, const SiftAggInput *, const SiftAggVexpr *, const SiftF1Scan *, SiftAggSource **, SiftErrBuf *)) sift_vtbl_f1_host_pg[84])
+#define sift_b3_f1_granules ((void (*)(SiftAggSource *, SiftAggGranCounts *)) sift_vtbl_f1_host_pg[2])
+#define sift_b3_f1_close ((void (*)(SiftAggSource *)) sift_vtbl_f1_host_pg[1])
 extern bool sift_b3_f1_owns_rel(Oid, bool), sift_b3_f1_schema(Oid, bool, SiftStoreSchema *),
 	sift_b3_f1_stats(Oid, bool, SiftStoreStats *), sift_b3_f1_leaf_holds(Oid, bool, int, int),
 	sift_f1_src_fetch(SiftAggSource *, uint64, const AttrNumber *, int, Datum *, bool *);

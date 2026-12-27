@@ -106,7 +106,7 @@ request!(
     err | sift_pg_maint_guc_malloc(&raw mut a.value1, a.value2, err)
 );
 request!(Horizon { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_maint_horizon(a.arg0, &raw mut a.value0, err));
-request!(IndexClose { arg0: *mut c_void, number1: i64 } |a, err| sift_pg_maint_index_close(a.arg0, a.number1, err));
+request!(IndexClose { arg0: *mut c_void, number1: i32 } |a, err| sift_pg_index_close(a.arg0, a.number1, err));
 request!(
     IndexGetRelation {
         number1: i64,
@@ -197,8 +197,8 @@ request!(
     } | a,
     err | sift_pg_maint_rel_must_exist(&raw mut a.value1, a.value2, err)
 );
-request!(RelationClose { arg0: *mut c_void, number1: i64 } |a, err| sift_pg_maint_relation_close(a.arg0, a.number1, err));
-request!(RelationGetNumberOfBlocks { arg0: *mut c_void, value1: u64 } |a, err| sift_pg_maint_relation_get_number_of_blocks(a.arg0, &raw mut a.value1, err));
+request!(RelationClose { arg0: *mut c_void, number1: i32 } |a, err| sift_pg_relation_close(a.arg0, a.number1, err));
+request!(RelationGetNumberOfBlocks { arg0: *mut c_void, value1: u32 } |a, err| sift_pg_rel_nblocks(a.arg0, &raw mut a.value1, err));
 request!(RelationGetRelid { arg0: *mut c_void, number1: i64, value0: u64, value1: u64, value2: u64 } |a, err| sift_pg_maint_relation_get_relid(a.arg0, &raw mut a.number1, &raw mut a.value0, &raw mut a.value1, &raw mut a.value2, err));
 request!(RequireWritable { arg0: *mut c_void } |a, err| sift_pg_maint_require_writable(a.arg0, err));
 request!(ResultRow { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, value0: u64 } |a, err| sift_pg_maint_result_row(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err));

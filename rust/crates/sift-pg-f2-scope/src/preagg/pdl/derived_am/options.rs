@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
         Ok(changed)
     })
 }
-pub unsafe extern "C" fn sift_derived_restore_bases(
+pub unsafe fn sift_derived_restore_bases(
     heap: *mut sift_abi::HostRel,
     base: *mut c_void,
     changed: *mut c_void,

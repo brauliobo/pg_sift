@@ -394,7 +394,6 @@ pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
         arena_cv_broadcast(a.cast());
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
     let (a, gc_stmt) = ALOCAL.with(|c| {
         let st = c.borrow();

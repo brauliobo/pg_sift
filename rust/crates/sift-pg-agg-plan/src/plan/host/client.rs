@@ -286,6 +286,14 @@ pub(crate) fn list_ptr(l: *const sift_abi::PgList, idx: i64) -> u64 {
     unsafe { pg::pg_list_nth_ptr(l.cast(), idx as usize).expect("valid list index") as u64 }
 }
 #[inline]
+pub(crate) fn ptr_list_ptrs<'a>(l: *const sift_abi::PgList) -> &'a [*mut c_void] {
+    let n = list_length(l) as usize;
+    if n == 0 {
+        return &[];
+    }
+    unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<*mut c_void>(), n) }
+}
+#[inline]
 pub(crate) fn ptr_list_slice<'a>(l: *const sift_abi::PgList) -> &'a [u64] {
     let n = list_length(l) as usize;
     if n == 0 {

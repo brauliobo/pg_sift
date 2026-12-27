@@ -621,8 +621,3 @@ unsafe fn gkept_extend(
 }
 mod part;
 pub(crate) use part::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f1_scan_gmem: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_rs_gkept_evict_pick as *const ::core::ffi::c_void,
-    sift_rs_gkept_oldest as *const ::core::ffi::c_void,
-]);

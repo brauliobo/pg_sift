@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
         _ => ZoneVerdict::ZMaybe,
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_find_cal_dim(
+pub unsafe fn sift_agg_preagg_find_cal_dim(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     raw_leaf: c_int,

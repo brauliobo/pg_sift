@@ -209,7 +209,6 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
         Ok(out.cast::<c_char>())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_check_keys(rel: *mut HostRel) -> *mut c_char {
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
@@ -304,9 +303,3 @@ pub static sift_fn_tbl_22_heap: sift_pg_base::FnTable<5> = sift_pg_base::FnTable
     sift_f2s3_chk_heap_recheck_slice_rs as *const core::ffi::c_void,
     sift_f2s3_chk_heap_recheck_clear_rs as *const core::ffi::c_void,
 ]);
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_root_check_heap: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_f2_check_heap as *const ::core::ffi::c_void,
-        sift_f2_check_keys as *const ::core::ffi::c_void,
-    ]);

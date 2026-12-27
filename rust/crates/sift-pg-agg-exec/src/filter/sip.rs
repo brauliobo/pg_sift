@@ -101,11 +101,9 @@ unsafe fn sip_blocks_slice_mut<'a>(sip: *mut CSiftSipFilter, n_blocks: u32) -> &
         opt_slice_mut(ptr, (n_blocks as usize) * 8)
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_sip_budget_for_kb(work_mem_kb: u64) -> u64 {
     sip_budget_for_kb(work_mem_kb)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_create(
     cxt: *mut HostMemCtx,
     key_type: u32,
@@ -124,13 +122,11 @@ pub unsafe extern "C" fn sift_sip_create(
     }
     sip
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_free(sip: *mut CSiftSipFilter) {
     if !sip.is_null() {
         unsafe { sift_host_free(sip) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_insert_i64(sip: *mut CSiftSipFilter, key: i64) {
     let Some(f) = (unsafe { sip.as_mut() }) else {
         return;
@@ -165,7 +161,6 @@ pub unsafe fn sift_sip_insert_hash(sip: *mut CSiftSipFilter, hash: u64) {
     let blocks = unsafe { sip_blocks_slice_mut(sip, n_blocks) };
     sbbf_insert_words(blocks, n_blocks, hash);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_fpr(sip: *const CSiftSipFilter) -> f64 {
     let Some(f) = (unsafe { sip.as_ref() }) else {
         return 1.0;
@@ -178,7 +173,6 @@ pub unsafe extern "C" fn sift_sip_fpr(sip: *const CSiftSipFilter) -> f64 {
     let blocks = unsafe { sip_blocks_slice(sip, f.n_blocks) };
     sbbf_measure_fpr(blocks, f.n_blocks)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_finalize(sip: *mut CSiftSipFilter) {
     let Some(f) = (unsafe { sip.as_ref() }) else {
         return;
@@ -197,7 +191,6 @@ pub unsafe extern "C" fn sift_sip_finalize(sip: *mut CSiftSipFilter) {
     );
     f.state_flags.store(flags, Ordering::Release);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_merge_atomic(
     dst: *mut CSiftSipFilter,
     src: *const CSiftSipFilter,
@@ -230,7 +223,6 @@ pub unsafe extern "C" fn sift_sip_merge_atomic(
         d_ref.hash_only.store(true, Ordering::Relaxed);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_probe_granule(
     sip: *const CSiftSipFilter,
     zmin: i64,
@@ -271,7 +263,6 @@ fn record_rows(st: Option<&mut CSiftSipStats>, rows_in: u16, rows_out: u16) -> u
     }
     rows_out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_probe_vec(
     sip: *const CSiftSipFilter,
     keys: *const CSiftVec,
@@ -364,7 +355,6 @@ unsafe fn set_adapt_op_disabled(op: *mut CSiftAdaptOp, disabled: bool) {
         o.disabled = disabled;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_probe_vec_adapt(
     sip: *const CSiftSipFilter,
     ps: *mut CSiftSipProbeState,
@@ -405,7 +395,6 @@ pub unsafe extern "C" fn sift_sip_probe_vec_adapt(
         left
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sip_adapt_granule_end(ps: *mut CSiftSipProbeState) {
     let Some(st) = (unsafe { ps.as_mut() }) else {
         return;

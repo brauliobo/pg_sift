@@ -68,8 +68,8 @@ typedef struct DropCbCtx {
 } DropCbCtx;
 static SnapshotData f1a3_probe_snap;
 static SnapshotData f1a3_dirty_snap;
-extern uint64 sift_rs_f1a3_cb(uint32 id, void *a, void *b, void *c, void *d, uint64 u);
-extern SiftStatus sift_rs_f1a3_cb_try(uint32 id, void *a, void *b, void *c, void *d, uint64 u, uint64 *out, SiftErrBuf *err);
+#define sift_rs_f1a3_cb ((uint64 (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u)) sift_vtbl_f1_host_pg[89])
+#define sift_rs_f1a3_cb_try ((SiftStatus (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u, uint64 *out, SiftErrBuf *err)) sift_vtbl_f1_host_pg[90])
 void sift_col_make_row(SiftColRel *r, ItemPointer tid, const Datum *values, const bool *isnull, SiftColRow *row, MemoryContext mcxt)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);

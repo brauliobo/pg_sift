@@ -28,7 +28,7 @@
 #include "col/f2/part/ffi.h"
 #include "core/runtime.h"
 #include "core/ffi.h"
-extern void sift_exec_late_stats_read_all(bool reset, int64 *out);
+#define sift_exec_late_stats_read_all ((void (*)(bool reset, int64 *out)) sift_vtbl_f2_agg_host_testing[1])
 #ifdef SIFT_TESTING
 SiftExecDictStats sift_exec_dict_stats;
 PreaggLookupPlanStats sift_preagg_lookup_plan_stats;
@@ -302,7 +302,6 @@ SiftStatus sift_pg_f2agg_list_nth_oid(void *p_0, uint32 *w_0, int32 s_0, SiftErr
 	(void) ((*w_0) = list_nth_oid((List *) p_0, s_0));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_pg_f2agg_list_free(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(list_free((List *) p_0)); }
 SiftStatus sift_pg_f2agg_lappend(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = lappend((List *) (*p_0), p_1))); }
 SiftStatus sift_pg_f2agg_lappend_oid(void **p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = lappend_oid((List *) (*p_0), (Oid) w_1))); }
 SiftStatus sift_pg_f2agg_lappend_int(void **p_0, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = lappend_int((List *) (*p_0), s_0))); }

@@ -29,7 +29,6 @@ pub extern "C" fn sift_agg_unforced(c: f64) -> f64 {
     }
 }
 /// Mirrors `jpiEqual=8, jpiNotEqual=9, jpiLess=10, jpiGreater=11, jpiLessOrEqual=12, jpiGreaterOrEqual=13`.
-#[unsafe(no_mangle)]
 pub extern "C" fn jsonpath_cmp_op(t: c_int) -> c_int {
     use sift_abi::agg::SCMP_EQ;
     use sift_abi::agg::SCMP_GE;

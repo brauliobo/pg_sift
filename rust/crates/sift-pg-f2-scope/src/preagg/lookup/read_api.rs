@@ -428,7 +428,7 @@ unsafe fn derived_list_open_impl(
         dlp
     }
 }
-pub unsafe extern "C" fn sift_derived_list_open(
+pub unsafe fn sift_derived_list_open(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
@@ -585,10 +585,7 @@ pub unsafe fn sift_derived_list_raw_cube(
 pub unsafe extern "C" fn sift_derived_list_close(dlp: *mut SiftDerivedListPart) {
     unsafe { MemoryContextDelete((*dlp).cx.cast()) };
 }
-pub unsafe extern "C" fn sift_derived_list_granule_dependent(
-    dlp: *const SiftDerivedListPart,
-    g: u32,
-) -> bool {
+pub unsafe fn sift_derived_list_granule_dependent(dlp: *const SiftDerivedListPart, g: u32) -> bool {
     unsafe {
         if !dlp.is_null() && !(*dlp).deps_loaded {
             sift_derived_list_load_deps(dlp.cast_mut());

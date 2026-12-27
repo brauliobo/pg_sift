@@ -171,7 +171,6 @@ pub(crate) unsafe fn sift_proj_merge_new(
         m
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_push(
     m: *mut SiftProjMerge,
     src: CSiftProjStream,
@@ -202,7 +201,6 @@ pub unsafe extern "C" fn sift_rs_proj_merge_push(
         *mr.head.add(i) = h;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_step(
     m: *mut SiftProjMerge,
     src_out: *mut CSiftProjStream,
@@ -224,7 +222,6 @@ pub unsafe extern "C" fn sift_rs_proj_merge_step(
         1
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_advance(
     m: *mut SiftProjMerge,
     has_row: bool,
@@ -269,7 +266,6 @@ pub unsafe extern "C" fn sift_rs_proj_merge_advance(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_take(
     m: *mut SiftProjMerge,
     tid: *mut u64,

@@ -239,7 +239,6 @@ pub(crate) fn decode_toast_stream(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_toast_decode(
     codec: c_int,
     len: c_int,

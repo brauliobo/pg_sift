@@ -825,11 +825,3 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_exec_unconditional(
         )
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_fuse_exec_safety: sift_pg_base::FnTable<4> =
-    sift_pg_base::FnTable([
-        agg_lookup_skip_unsafe as *const ::core::ffi::c_void,
-        sift_agg_fuse_plan_exec_unconditional as *const ::core::ffi::c_void,
-        sift_agg_fuse_plan_may_raise as *const ::core::ffi::c_void,
-        sift_agg_fuse_session_dependent as *const ::core::ffi::c_void,
-    ]);

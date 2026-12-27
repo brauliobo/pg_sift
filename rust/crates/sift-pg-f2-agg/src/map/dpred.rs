@@ -598,7 +598,6 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     }
     implied
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
     stored: *const c_void,
     base: *mut c_void,

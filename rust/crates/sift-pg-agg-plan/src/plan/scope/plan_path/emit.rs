@@ -487,7 +487,6 @@ pub fn add_path_parts(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_plan_path(
     root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,

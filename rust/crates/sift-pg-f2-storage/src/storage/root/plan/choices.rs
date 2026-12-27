@@ -180,7 +180,6 @@ unsafe fn emit_choice(
     sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     rel: *mut sift_abi::HostRel,
     rsi: *mut c_void,

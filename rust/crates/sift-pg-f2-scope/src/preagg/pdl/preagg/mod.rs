@@ -565,9 +565,3 @@ pub unsafe extern "C" fn sift_preagg_cond_parse_expr(
     }
 }
 /* ---- Bridge helpers (formerly f2_preagg_pg_bridge.c) ---- */
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_preagg_pdl_pg_preagg_core_mod: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_preagg_cond_parse_expr as *const ::core::ffi::c_void,
-        sift_preagg_index_granularity as *const ::core::ffi::c_void,
-    ]);

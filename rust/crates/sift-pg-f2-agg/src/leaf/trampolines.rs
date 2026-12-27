@@ -69,7 +69,6 @@ pub(crate) unsafe fn sift_derived_list_close_mvcc_cache(mvcc_cache: *mut c_void)
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_sink(arg: *mut c_void, b: *const CF2Batch) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_agg_sink(arg, b, eb)) };
 }
@@ -181,7 +180,7 @@ pub unsafe fn sift_f2_store_par_plan(s: *mut c_void, out: *mut c_void) {
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_store_par_stream(
+pub unsafe fn sift_f2_store_par_stream(
     s: *mut c_void,
     bytes: usize,
     emit: *const c_void,

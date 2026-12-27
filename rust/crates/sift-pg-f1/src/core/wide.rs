@@ -5,7 +5,6 @@ use sift_f1_col::wide_codec::{
     NumImgDigits, SIFT_W128_BAD, SIFT_W128_OK, decimal_to_w128, numimg_digits, numimg_from_text,
     numimg_to_text, numimg_valid, w128_to_decimal,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_decimal_to_w128(
     txt: *const c_char,
     scale: c_int,
@@ -25,7 +24,6 @@ pub unsafe extern "C" fn sift_col_decimal_to_w128(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_w128_to_decimal(
     v: SiftW128C,
     scale: c_int,
@@ -37,7 +35,6 @@ pub unsafe extern "C" fn sift_col_w128_to_decimal(
     let dst = unsafe { slice::from_raw_parts_mut(buf.cast::<u8>(), 48) };
     w128_to_decimal(v.to_i128(), scale, dst) as c_int
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numimg_from_text(
     txt: *const c_char,
     out: *mut u8,
@@ -57,14 +54,12 @@ pub unsafe extern "C" fn sift_col_numimg_from_text(
         img.len() as u32
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numimg_valid(img: *const u8, len: u32) -> bool {
     if img.is_null() || len == 0 {
         return false;
     }
     numimg_valid(unsafe { slice::from_raw_parts(img, len as usize) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numimg_to_text(
     img: *const u8,
     len: u32,

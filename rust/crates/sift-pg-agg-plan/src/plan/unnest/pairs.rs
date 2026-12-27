@@ -431,7 +431,6 @@ pub unsafe extern "C" fn sift_un_setup(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_pairs_new(
     cx: *mut sift_abi::HostMemCtx,
     pipe: *mut CSiftAggPipe,
@@ -736,9 +735,3 @@ pub unsafe fn sift_un_late_row_gate(
         late_row_gate_inner(pipe, di, read, lazy, on, lazy_out)
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_unnest_pairs: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_un_month_column as *const ::core::ffi::c_void,
-        sift_un_setup as *const ::core::ffi::c_void,
-    ]);

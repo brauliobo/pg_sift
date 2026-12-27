@@ -560,7 +560,6 @@ pub(crate) fn maintain_rs(
     r.blocks_after = crate::table::f2::pg::blocks(rel)?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_maintain(
     rel: *mut sift_abi::HostRel,
     background: bool,

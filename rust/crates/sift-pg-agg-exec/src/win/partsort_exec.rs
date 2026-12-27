@@ -600,7 +600,6 @@ unsafe fn spill_batch(ps: &mut CPartSort, m_out: &mut u16, err: *mut SiftErrBuf)
     }
     SiftStatus::Ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ps_next(
     ps_ptr: *mut CPartSort,
     out: *mut CSiftAggBatch,

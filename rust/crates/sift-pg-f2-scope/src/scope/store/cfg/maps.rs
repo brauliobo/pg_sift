@@ -27,7 +27,7 @@ pub(crate) use crate::scope::store::cfg::rt::{
     sift_f2b_hook_cfg_nscopes as sift_f2s_nscopes,
     sift_f2b_hook_cfg_supported as sift_f2s_supported,
 };
-pub unsafe extern "C" fn sift_f2s_kept(
+pub unsafe fn sift_f2s_kept(
     store: *const sift_pg_table::types::CSiftF2Store,
     sp: *const c_void,
     leaf: i32,

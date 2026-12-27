@@ -182,7 +182,6 @@ fn record_granule_span(r: &SiftDerivedRecord) -> u32 {
         r.part.ngranules
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_for_each_part(
     rel: *mut sift_abi::HostRel,
     part_fn: SiftDerivedPartFn,

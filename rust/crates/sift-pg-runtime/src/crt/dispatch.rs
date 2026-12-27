@@ -131,7 +131,6 @@ pub extern "C" fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void) {
         arg,
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_xact_keep_for_statement(fn_ptr: CXactCb) {
     let Some(target) = fn_ptr else { return };
     let start = sift_r3_host_stmt_start_ts();

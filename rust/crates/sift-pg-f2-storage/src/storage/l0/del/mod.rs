@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_pend_del_read_live(
         })
     }
 }
-pub unsafe extern "C" fn sift_pend_del_stamp(
+pub unsafe fn sift_pend_del_stamp(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_pend_del_stamp(
         })
     }
 }
-pub unsafe extern "C" fn sift_del_bulk(
+pub unsafe fn sift_del_bulk(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -346,9 +346,3 @@ pub(crate) unsafe fn sift_r3_del_next_forced_blocker_try(
         )
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_del_ops_mod: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_pd_apply as *const ::core::ffi::c_void,
-        sift_pend_del_read_live as *const ::core::ffi::c_void,
-    ]);

@@ -415,11 +415,9 @@ fn time_hot_cut(time_unit: i64) -> i64 {
     }
     (now / USECS_PER_DAY - SIFT_HOT_WINDOW_DAYS) * USECS_PER_DAY / time_unit
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_hot_cut(f: *const c_void) -> i64 {
     time_hot_cut(unsafe { (*f.cast::<CSiftF2Rel>()).time_unit[0] })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rel_cut(f: *const c_void) -> CCompactCut {
     let fr = unsafe { &*f.cast::<CSiftF2Rel>() };
     let tu = fr.time_unit[0];
@@ -461,15 +459,3 @@ pub unsafe extern "C" fn sift_f2_store_cut(s: *const c_void) -> CCompactCut {
         }
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_part_prune_time_bounds: sift_pg_base::FnTable<8> =
-    sift_pg_base::FnTable([
-        sift_f2_entry_meets_time as *const ::core::ffi::c_void,
-        sift_f2_granule_spans as *const ::core::ffi::c_void,
-        sift_f2_hot_cut as *const ::core::ffi::c_void,
-        sift_f2_l0_bounds_wanted as *const ::core::ffi::c_void,
-        sift_f2_part_meets_time as *const ::core::ffi::c_void,
-        sift_f2_store_cut as *const ::core::ffi::c_void,
-        sift_f2_time_window as *const ::core::ffi::c_void,
-        sift_f2_time_window_leaf as *const ::core::ffi::c_void,
-    ]);

@@ -77,7 +77,6 @@ pub fn bump_chain_cache_pages() {
     CHAIN_CACHE_PAGES.fetch_add(1, Ordering::Relaxed);
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_chain_cache_pages() -> i64 {
     CHAIN_CACHE_PAGES.load(Ordering::Relaxed) as i64
 }

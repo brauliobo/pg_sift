@@ -19,18 +19,13 @@ pub unsafe extern "C" fn sift_live_check(l_ptr: *const CSiftLiveBridge) {
         }
     }
 }
-pub unsafe extern "C" fn sift_live_copy(
-    l_ptr: *const CSiftLiveBridge,
-    b: u64,
-    len: u64,
-    out: *mut u8,
-) {
+pub unsafe fn sift_live_copy(l_ptr: *const CSiftLiveBridge, b: u64, len: u64, out: *mut u8) {
     unsafe {
         let l = *l_ptr;
         pg_rs_call(l.index, |eb| live_copy_rs(&l, b, len, out, eb));
     }
 }
-pub unsafe extern "C" fn sift_live_dirty(l_ptr: *const CSiftLiveBridge, out: *mut u8) {
+pub unsafe fn sift_live_dirty(l_ptr: *const CSiftLiveBridge, out: *mut u8) {
     unsafe {
         let l = *l_ptr;
         pg_rs_call(l.index, |eb| {
@@ -84,7 +79,7 @@ pub unsafe extern "C" fn sift_live_bits(
         live_bits_unpack_rs(raw.as_ptr(), sh, n, out, nwords);
     }
 }
-pub unsafe extern "C" fn sift_live_clear(
+pub unsafe fn sift_live_clear(
     l_ptr: *const CSiftLiveBridge,
     sbidx: u32,
     dead: *const u64,
@@ -107,7 +102,7 @@ pub unsafe extern "C" fn sift_live_clear(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_live2_write(
+pub unsafe fn sift_live2_write(
     wt: *mut sift_abi::HostWriteTarget,
     generation: u64,
     nsb: u32,
@@ -237,10 +232,7 @@ pub unsafe extern "C" fn sift_live2_write(
         });
     }
 }
-pub unsafe extern "C" fn sift_live2_header(
-    l_ptr: *const CSiftLiveBridge,
-    h: *mut SiftLive2HeaderDataC,
-) {
+pub unsafe fn sift_live2_header(l_ptr: *const CSiftLiveBridge, h: *mut SiftLive2HeaderDataC) {
     unsafe {
         let l = *l_ptr;
         pg_rs_call(l.index, |eb| {
@@ -259,7 +251,7 @@ pub unsafe extern "C" fn sift_live2_header(
         });
     }
 }
-pub unsafe extern "C" fn sift_live2_dirty(
+pub unsafe fn sift_live2_dirty(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     out: *mut u8,
@@ -277,7 +269,7 @@ pub unsafe extern "C" fn sift_live2_dirty(
         });
     }
 }
-pub unsafe extern "C" fn sift_live2_region(
+pub unsafe fn sift_live2_region(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     sbidx: u32,
@@ -314,7 +306,7 @@ pub unsafe extern "C" fn sift_live2_region(
         start
     }
 }
-pub unsafe extern "C" fn sift_live2_dead_fields(
+pub unsafe fn sift_live2_dead_fields(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     out: *mut u64,
@@ -336,7 +328,7 @@ pub unsafe extern "C" fn sift_live2_dead_fields(
         true
     }
 }
-pub unsafe extern "C" fn sift_live2_clear(
+pub unsafe fn sift_live2_clear(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     sbidx: u32,
@@ -360,7 +352,7 @@ pub unsafe extern "C" fn sift_live2_clear(
         });
     }
 }
-pub unsafe extern "C" fn sift_live2_dead(
+pub unsafe fn sift_live2_dead(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     slot: u32,
@@ -384,7 +376,7 @@ pub unsafe extern "C" fn sift_live2_dead(
         v
     }
 }
-pub unsafe extern "C" fn sift_live2_dead_all(
+pub unsafe fn sift_live2_dead_all(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     out: *mut u32,
@@ -396,7 +388,7 @@ pub unsafe extern "C" fn sift_live2_dead_all(
         });
     }
 }
-pub unsafe extern "C" fn sift_live2_set_dead(
+pub unsafe fn sift_live2_set_dead(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     slot: u32,
@@ -459,7 +451,7 @@ pub unsafe extern "C" fn sift_live2_set_dead(
         });
     }
 }
-pub unsafe extern "C" fn sift_live2_bounds_header(
+pub unsafe fn sift_live2_bounds_header(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     bh: *mut SiftLive2BoundsHdrC,
@@ -473,7 +465,7 @@ pub unsafe extern "C" fn sift_live2_bounds_header(
         has
     }
 }
-pub unsafe extern "C" fn sift_live2_bounds_read(
+pub unsafe fn sift_live2_bounds_read(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     out: *mut *mut c_void,
@@ -555,7 +547,7 @@ fn live2_write_bhdr(
     live2_copy_into_edit(&e, off, bytes);
     e.end(true, eb)
 }
-pub unsafe extern "C" fn sift_live2_set_bounds(
+pub unsafe fn sift_live2_set_bounds(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     entries: *const c_void,

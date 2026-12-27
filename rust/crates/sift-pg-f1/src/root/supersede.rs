@@ -289,7 +289,6 @@ fn tid_parts(tid: &CItemPointerData) -> (u32, u16) {
     let t = *tid;
     ((u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo), t.ip_posid)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_tomb_hold_tid(
     index: *mut sift_abi::HostRel,
     tid: *const CItemPointerData,

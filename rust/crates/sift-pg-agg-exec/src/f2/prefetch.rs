@@ -43,7 +43,6 @@ pub unsafe fn sift_pf_survivor_spans(
 pub fn sift_pf_window_wanted(window_index: u32, dense: bool) -> bool {
     window_index == 0 || dense
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pf_free(plan: *mut CSiftPfPlan) {
     if plan.is_null() {
         return;
@@ -55,7 +54,6 @@ pub unsafe extern "C" fn sift_pf_free(plan: *mut CSiftPfPlan) {
         sift_host_free(plan);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pf_plan(
     range: SiftPfRangeFn,
     ctx: *mut c_void,
@@ -135,7 +133,6 @@ pub unsafe extern "C" fn sift_pf_plan(
         plan_p
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pf_batch(plan: *mut CSiftPfPlan, max: u32, pages: *mut u64) -> u32 {
     unsafe {
         let p = &mut *plan;

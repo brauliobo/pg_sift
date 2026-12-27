@@ -160,7 +160,6 @@ unsafe fn eligible_impl(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool {
     let mut ok = false;
     unsafe {
@@ -567,7 +566,6 @@ unsafe fn level_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_scope_level(
     outer_spec: *const CSiftAggSpec,
     outer_group: *mut c_void,

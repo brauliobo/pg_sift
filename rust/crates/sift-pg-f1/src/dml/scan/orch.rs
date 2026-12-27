@@ -174,7 +174,6 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     scan: *mut c_void,
     liverows: *mut f64,

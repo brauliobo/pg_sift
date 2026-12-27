@@ -83,12 +83,10 @@ pub(crate) fn sift_shm_host_comb_backoff(tries: i32) {
 pub(crate) fn sift_shm_host_usleep_10() {
     unsafe { crate::crt::host::pg_syms::pg_usleep(10) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_registry() -> *mut c_void {
     crate::crt::host::leaf::queries::shm_tid_reg() as usize as *mut c_void
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_manifest_test_postwal_fault() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_postwal_fault(eb)) };
 }
@@ -157,7 +155,6 @@ unsafe fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
     };
     loc
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut HostRel) -> bool {
     unsafe {
         if sift_r3_host_recovery_in_progress() || !sift_struct_epoch_attach() {
@@ -188,7 +185,6 @@ pub(crate) unsafe fn sift_crt_struct_epoch_leave_loc(loc: *const RelFileLocator)
         }
     }
 }
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_release_hold(loc: *const RelFileLocator) {
     unsafe {
         let info = epoch_info();
@@ -201,7 +197,6 @@ pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_release_hold(loc: *const R
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_epoch_leave(rel: *mut HostRel) {
     unsafe {
         let loc = rel_locator(rel);
@@ -221,7 +216,6 @@ pub unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64 {
     let info = epoch_info();
     unsafe { sift_rs_struct_epoch_advance(info.clock, persisted) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
     unsafe {
         let info = epoch_info();

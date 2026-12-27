@@ -170,7 +170,6 @@ pub unsafe fn sift_r3_pend_del_unpair(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_read(
     p_0: *mut sift_abi::HostRel,
     p_1: u64,
@@ -420,10 +419,3 @@ pub unsafe fn sift_r3_pend_del_passthrough(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_del_ops_pend_stamp: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_pdel_idx_build as *const ::core::ffi::c_void,
-        sift_pdel_idx_release as *const ::core::ffi::c_void,
-        sift_pend_del_read as *const ::core::ffi::c_void,
-    ]);

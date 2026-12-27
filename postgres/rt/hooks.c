@@ -122,8 +122,8 @@ static int	test_masks = 0;
 StaticAssertDecl(sizeof(QuarEntry) == 264 && offsetof(QuarEntry, reason) == 44 && offsetof(QuarEntry, refused_scans) == 256, "QuarEntry ABI");
 StaticAssertDecl(BLCKSZ - MAXALIGN(SizeOfPageHeaderData) == 8168 && SIFT_OFFMASK_WORDS == 8 && offsetof(SiftVis, heap_pages) + sizeof(int64) == sizeof(SiftVis), "SiftVis ABI");
 extern Datum sift_rs_core_cb(uint32 id, void *a, uint64 b);
-extern bytea *sift_rs_amoptions(Datum reloptions, bool validate);
-extern SiftStatus sift_rs_vis_stream_next(SiftVis *v, BlockNumber *out_blk, uint64 *out_seq, SiftErrBuf *err);
+#define sift_rs_amoptions ((bytea *(*)(Datum reloptions, bool validate)) sift_vtbl_runtime_host_pg[96])
+#define sift_rs_vis_stream_next ((SiftStatus (*)(SiftVis *v, BlockNumber *out_blk, uint64 *out_seq, SiftErrBuf *err)) sift_vtbl_runtime_host_pg[115])
 static const relopt_parse_elt sift_relopt_tab[] = {
 	SIFT_MAINT_RELOPTS,
 	{"k1", RELOPT_TYPE_REAL, offsetof(SiftOptions, k1)}, {"b", RELOPT_TYPE_REAL, offsetof(SiftOptions, b)},

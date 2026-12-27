@@ -158,7 +158,7 @@ impl Drop for DirectTopkHost {
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_scope_topk_paths(
+pub unsafe fn sift_agg_scope_topk_paths(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -230,7 +230,7 @@ unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) ->
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_scope_route_key(
+pub unsafe fn sift_agg_scope_route_key(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,

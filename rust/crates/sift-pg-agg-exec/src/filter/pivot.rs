@@ -131,7 +131,6 @@ pub unsafe fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const CSiftBatchS
         fm.rows_valid = false;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fmasks_bits(m: *const CSiftFilterMasks, f: c_int) -> *const u64 {
     if m.is_null() || f < 0 {
         return ptr::null();

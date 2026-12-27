@@ -251,7 +251,6 @@ pub fn val_run_scan_leaf(
     crate::f2::tuple::delete_build(handle)?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tbl_drop_restore(
     heap_oid: u32,
     idx_oid: u32,
@@ -350,7 +349,6 @@ pub fn prepare_drop_indexes_leaf(stmt: *const c_void, sess: *mut c_void) -> Resu
     pg_list_free(drop_list);
     res
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_prepare_drop_indexes_rs(stmt: *const c_void, sess: *mut c_void) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || prepare_drop_indexes_leaf(stmt, sess));

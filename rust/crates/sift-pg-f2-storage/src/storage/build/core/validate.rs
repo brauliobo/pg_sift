@@ -505,13 +505,12 @@ pub unsafe extern "C" fn sift_r3_f2_validation_capture(
         check_host(sift_r3_val_capture_try(scan, ctx, out, &mut eb), &eb)
     })
 }
-pub unsafe extern "C" fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
+pub unsafe fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
     unsafe { sift_r3_f2_validation_heap_blocks(heap) }
 }
 pub(crate) unsafe fn sift_r3_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
     unsafe { sift_r3_val_heap_blocks(heap) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_validate_worker(p_0: *mut c_void, p_1: *mut c_void) {
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {

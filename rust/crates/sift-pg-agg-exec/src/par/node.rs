@@ -687,10 +687,3 @@ pub unsafe fn rebal_morsels(
     Ok(())
 }
 pub use crate::par::node_exec::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_par_node: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
-    sift_agg_par_node_begin as *const ::core::ffi::c_void,
-    sift_agg_par_node_estimate as *const ::core::ffi::c_void,
-    sift_agg_par_node_lookup_rows as *const ::core::ffi::c_void,
-    sift_agg_par_node_summary as *const ::core::ffi::c_void,
-]);

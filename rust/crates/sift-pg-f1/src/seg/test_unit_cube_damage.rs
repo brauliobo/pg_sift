@@ -76,7 +76,6 @@ fn census_odd_units(
         i64::from(c.odd)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_cube_damage(
     sc: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,

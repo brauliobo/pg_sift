@@ -41,7 +41,6 @@ pub unsafe extern "C" fn sift_f2_init_rel(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
     unsafe {
         let items = PENDING_HASHES.with(|c| {
@@ -86,7 +85,6 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(
     event: c_int,
     my_subid: u32,
@@ -116,7 +114,6 @@ pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(
         });
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
     let (mut relid, mut subid) = (0u32, 0u32);
     unsafe { sift_f2s3_relops_cur_ids(index, &mut relid, &mut subid) };

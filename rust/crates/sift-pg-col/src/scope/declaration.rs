@@ -513,7 +513,6 @@ pub unsafe fn scope_relation_rs(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_relation(
     heap: *mut HostRel,
     index: *mut HostRel,

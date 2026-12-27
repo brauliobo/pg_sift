@@ -291,7 +291,6 @@ unsafe fn alloc_dict_arrays(
         Some((off, bytes))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cdict_parse(
     mcxt: *mut HostMemCtx,
     data: *const c_void,

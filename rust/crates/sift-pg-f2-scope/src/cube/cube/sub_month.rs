@@ -238,7 +238,6 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scube_group(
     a: *const SiftScopeCubeAccC,
     dim: u32,
@@ -255,7 +254,6 @@ pub unsafe extern "C" fn sift_scube_group(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_smonth_init(t: *mut SiftScopeMonthTableC) {
     if !t.is_null() {
         unsafe { ptr::write_bytes(t, 0, 1) };
@@ -273,7 +271,6 @@ pub(crate) unsafe fn sift_smonth_clear(t: *mut SiftScopeMonthTableC) {
         tr.bytes = (tr.cap as usize) * size_of::<SiftScopeMonthEntryC>();
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
     unsafe {
         sift_smonth_clear(t);
@@ -341,7 +338,6 @@ pub unsafe fn sift_rs_f2a_smonth_get(
     }
 }
 pub(crate) use self::sift_rs_f2a_smonth_get as smonth_get_inner;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_smonth_find(
     t: *const SiftScopeMonthTableC,
     month_id: i32,

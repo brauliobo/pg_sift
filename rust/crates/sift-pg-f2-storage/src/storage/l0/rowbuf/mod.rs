@@ -177,11 +177,11 @@ pub(crate) fn spec_int_keys(spec: &CPartSpec) -> c_int {
     }
 }
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_ctx_reset(cx: *mut sift_abi::HostMemCtx) {
+pub unsafe fn sift_r3_rb_ctx_reset(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::f2::storage::common::pg_mcxt_reset(cx) };
 }
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx) {
+pub unsafe fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::f2::storage::common::pg_mcxt_delete(cx) };
 }
 #[inline]

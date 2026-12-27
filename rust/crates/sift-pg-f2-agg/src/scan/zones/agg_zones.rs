@@ -518,7 +518,6 @@ pub(crate) unsafe fn zone_tests_impl(
         zones
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_zone_tests(
     spec: *const CSiftAggSpec,
     host: *mut c_void,

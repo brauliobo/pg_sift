@@ -765,7 +765,6 @@ pub unsafe fn sift_agg_par_local_cap(env: *const c_void, bgt: u64) -> u64 {
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut c_void) -> *mut CSiftAggGroup {
     unsafe {
         pwt_pg_entry(|| {

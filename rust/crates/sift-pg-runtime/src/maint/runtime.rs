@@ -81,7 +81,6 @@ fn note_dynamic_async(m: *mut sift_abi::HostMaintTable, async_on: bool, src: u64
         unsafe { (*p[72].cast::<AtomicU32>()).store(u32::from(async_on), Ordering::Relaxed) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut sift_abi::HostMaintTable) {
     let (async_on, maxw, nap) = RT.with(|r| {
         let s = r.borrow();
@@ -95,7 +94,6 @@ pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut sift_abi::HostM
     }
     RT.with(|r| r.borrow_mut().table_made_here = true);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
     unsafe {
         let (cur, tried) = RT.with(|r| {
@@ -403,7 +401,6 @@ pub fn sift_maint_other_bgworkers() -> c_int {
         count_other_bgworkers()
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_active_workers() -> c_int {
     let m = sift_maint_table();
     if m.is_null() {
@@ -548,7 +545,6 @@ pub unsafe extern "C" fn sift_maint_enqueue_here(req: *const CMaintReq) -> u32 {
     }
     res
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_wake_here() {
     let m = sift_maint_table();
     let mode = maint_mode_of(m);

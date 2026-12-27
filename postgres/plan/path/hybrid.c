@@ -46,7 +46,7 @@ static inline bool agg_node_colls_det(const Node *n) {
 #define AP_M(T, x) ((T *) (x))
 #define AP_U2P(x) ((void *) (uintptr_t) (x))
 extern SiftStatus sift_rs_pl_cte_call(uint16_t op, const uint64_t *a, uint32_t na, uint64_t *o, SiftErrBuf *err);
-extern void sift_rs_union_ix_cache_inval_cb(void);
+#define sift_rs_union_ix_cache_inval_cb ((void (*)(void)) sift_vtbl_agg_plan_host_pg[404])
 static bool ap_union_inval_reg = false;
 static void ap_union_ix_inval_cb(Datum a pg_attribute_unused(), int cid pg_attribute_unused(), uint32 hv pg_attribute_unused()) { sift_rs_union_ix_cache_inval_cb(); }
 typedef struct ApAdaptiveCx {

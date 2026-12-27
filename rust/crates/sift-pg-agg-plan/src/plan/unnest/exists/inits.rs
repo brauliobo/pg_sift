@@ -466,7 +466,6 @@ pub fn exists_has_subplan_param_inner(
     }
     walk(n, par_param)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_has_subplan_param(
     n: *const c_void,
     sp: *const c_void,

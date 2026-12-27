@@ -98,7 +98,6 @@ fn new_row(f: &mut SiftFilter) -> Option<&mut [u64; SIFT_OFFMASK_WORDS]> {
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_filter_create(mcxt: *mut HostMemCtx) -> *mut SiftFilter {
     unsafe {
         let f_ptr = host_alloc_typed::<SiftFilter>(mcxt, 1, true);
@@ -152,7 +151,6 @@ pub unsafe extern "C" fn sift_rs_filter_add_tbm_page(
         filt.tuples += offs_sl.len() as i64;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_filter_add_page(f: *mut SiftFilter, blk: u32, offmask: *const u64) {
     unsafe {
         let (Some(filt), Some(mask_arr)) = (
@@ -173,7 +171,6 @@ pub unsafe extern "C" fn sift_filter_add_page(f: *mut SiftFilter, blk: u32, offm
         filt.exact_pages += 1;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_filter_sb(f: *const SiftFilter, sb: u32) -> *const SiftFilterSB {
     unsafe {
         let Some(filt) = f.as_ref() else {
@@ -211,7 +208,6 @@ pub unsafe fn sift_filter_has(f: *const SiftFilter, key: u64) -> bool {
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_filter_block(
     f: *const SiftFilter,
     fs: *const SiftFilterSB,

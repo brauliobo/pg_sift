@@ -70,7 +70,6 @@ const fn mem_fits(limit: usize, held: usize, extra: usize) -> bool {
 fn share(raw: usize, participants: i32, operators: i32) -> usize {
     raw / (participants.max(1) as usize) / (operators.max(1) as usize)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_note_freed(freed: usize) {
     let total = IDLE_FREED.with(|c| {
         let next = c.get().wrapping_add(freed);
@@ -177,7 +176,7 @@ pub unsafe extern "C" fn sift_mem_init_slice(
         sift_r3_host_memtrack_begin(t);
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_mem_init(
+pub unsafe fn sift_rs_r3_mem_init(
     t: *mut CMemTracker,
     name: *const c_char,
     parent_cx: *mut sift_abi::HostMemCtx,

@@ -1,5 +1,8 @@
 #ifndef SIFT_AGG_FFI_H
 #define SIFT_AGG_FFI_H
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
+extern void (*const sift_vtbl_agg_plan_ile[])(void);
 #include "postgres.h"
 #include "nodes/pathnodes.h"
 #include "agg/ext.h"
@@ -60,7 +63,7 @@ extern bool sift_agg_join_unique_on_keys(PlannerInfo *root, const SiftAggJoinDim
 extern int	sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v);
 extern int	sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
 extern bool sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe);
-extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
+#define sift_agg_join_add_dim ((bool (*)(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode)) sift_vtbl_agg_plan_host_pg[137])
 static inline int
 sift_agg_join_type_code(JoinType jt)
 {
@@ -184,7 +187,7 @@ StaticAssertDecl(sizeof(AggAcc) == 32, "an accumulator is 32 bytes");
 extern void sift_agg_rescan_child(PlanState *node, PlanState *child);
 extern void sift_agg_rescan_propagate(CustomScanState *node);
 extern bool agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
-extern bool agg_builtin_fid_raises(Oid fid, List *args, Oid result, Oid inputcollid, bool unfolded, int in_body, bool unrun, bool unplanned, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
+#define agg_builtin_fid_raises ((bool (*)(Oid fid, List *args, Oid result, Oid inputcollid, bool unfolded, int in_body, bool unrun, bool unplanned, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)) sift_vtbl_agg_plan_host_pg[0])
 extern bool agg_volatile_call_quiet(const char *src, List *args);
 extern bool agg_rte_raises_itself(const RangeTblEntry *rte);
 extern bool agg_type_user_compared(Oid type);
@@ -203,7 +206,7 @@ extern bool agg_int_const_in(Node *n, int64 lo, int64 hi, bool null_ok);
 extern bool agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, List *rtable);
 extern bool agg_interval_day_bounds(Node *n, List *rtable, List *queries, int64 *min_days, int64 *max_days);
 extern void sift_agg_live_register(void);
-extern void sift_agg_pct_positions(double fraction, int64 n, int64 *lo, int64 *hi);
+#define sift_agg_pct_positions ((void (*)(double fraction, int64 n, int64 *lo, int64 *hi)) sift_vtbl_agg_exec_host_pg[57])
 static inline bool
 sift_agg_guc_independent_io_type(Oid t)
 {
@@ -233,7 +236,7 @@ typedef struct Lit
 	bool		b;
 } Lit;
 extern bool jsonb_lit(const JsonbValue *v, Lit *lit);
-extern int	jsonpath_cmp_op(JsonPathItemType t);
+#define jsonpath_cmp_op ((int (*)(JsonPathItemType t)) sift_vtbl_agg_exec_host_pg[12])
 extern bool jsonpath_lit(JsonPathItem *v, const Jsonb *vars, Lit *lit);
 extern char *jsonpath_key(JsonPathItem *v);
 extern const Jsonb *jsonpath_vars(Node *vars, bool *ok);
@@ -307,7 +310,7 @@ typedef struct SiftAggGpu
 	int			nskip;
 	const struct SiftScanRowMask *cpu_rows;
 } SiftAggGpu;
-extern void sift_agg_gpu_explain(const SiftAggGpu *gpu, ExplainState *es);
+#define sift_agg_gpu_explain ((void (*)(const SiftAggGpu *gpu, ExplainState *es)) sift_vtbl_agg_exec_host_pg[18])
 extern void sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags);
 extern List *sift_agg_part_prune_pack(const SiftAggSpec *spec);
 extern void sift_agg_part_prune_unpack(List *packed, SiftAggSpec *spec);
@@ -336,10 +339,10 @@ typedef struct SiftAggLinear
 extern bool sift_agg_linear_fits(const SiftAggLinear *lin, int64 lo, int64 hi);
 extern bool sift_agg_linear_sum(const SiftAggLinear *lin, SiftI128 sum, int64 n, SiftI128 *out);
 extern bool sift_agg_preagg_star_ok(const SiftAggSpec *spec);
-extern void sift_agg_sketch_acc(const uint8 *blob, MemoryContext cx, AggAcc *out);
+#define sift_agg_sketch_acc ((void (*)(const uint8 *blob, MemoryContext cx, AggAcc *out)) sift_vtbl_agg_exec_host_pg[80])
 typedef struct SiftDimTry SiftDimTry;
 typedef struct SiftKeyedDim SiftKeyedDim;
-extern char *sift_dimcache_keyed_identity(const PlanState *scan, const List *params);
+#define sift_dimcache_keyed_identity ((char *(*)(const PlanState *scan, const List *params)) sift_vtbl_agg_plan_host_pg[339])
 typedef struct SiftAggSweepLead
 {
 	int			key;			/* the key of the groups a row is routed by; -1: the argument of aggregate agg */
@@ -390,7 +393,7 @@ typedef struct SiftAggExplainStats
 	int64		dict_shared_hits, dict_shared_misses;	/* VERBOSE: the segment dictionaries the backend copied from shared memory, and parsed itself, while the node ran (agg/ffi.h) */
 	uint64		dict_mat_elems, xtest_elems_tested, dim_probes;	/* VERBOSE: unnest work counters */
 } SiftAggExplainStats;
-extern void sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned);
+#define sift_agg_explain ((void (*)(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned)) sift_vtbl_agg_plan_host_pg[79])
 extern void sift_agg_explain_heap_checks(ExplainState *es, uint64 blocks, uint64 dead, const uint64 *why);
 typedef struct SiftAggSplitQuals
 {
@@ -401,18 +404,15 @@ typedef struct SiftAggSplitQuals
 extern bool sift_agg_json_check_safe(const AggPlan *p, const SiftAggCol *c);
 extern bool sift_agg_json_check_vatt_safe(const AggPlan *p, int attno);
 extern Node *sift_agg_strip_safe_json_casts(AggPlan *p, Node *node);
-extern const char *sift_agg_jsonb_srf_want_type(Oid funcid);
-extern bool sift_agg_jsonb_expr_typeof_checked(PlannerInfo *root, const RelOptInfo *fact, Index fact_varno, const Expr *expr, const char *want_type);
+#define sift_agg_jsonb_srf_want_type ((const char *(*)(Oid funcid)) sift_vtbl_agg_plan_host_pg[160])
+#define sift_agg_jsonb_expr_typeof_checked ((bool (*)(PlannerInfo *root, const RelOptInfo *fact, Index fact_varno, const Expr *expr, const char *want_type)) sift_vtbl_agg_plan_host_pg[159])
 extern PGDLLIMPORT const CustomScanMethods sift_agg_sip_plan_methods;
-extern void sift_agg_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
+#define sift_agg_sip_rel_paths ((void (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)) sift_vtbl_agg_plan_ile[41])
 extern Plan *sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 extern int sift_agg_sip_read_attrs(Relation heap, const List *exprs, Index relid, AttrNumber *atts);
 extern CustomScan *sift_agg_sip_plan_init(RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, const CustomScanMethods *methods, int priv_a, int priv_b);
 extern void sift_agg_sip_begin_attrs(Relation rel, const CustomScan *cs, AttrNumber **attnos, int *nattrs, Datum **fvals, bool **fnull);
-extern TupleTableSlot *sift_agg_sip_emit_row(TupleTableSlot *slot, SiftAggSource *src, const SiftAggBatch *b, uint16 *pos,
-											 const AttrNumber *attnos, int nattrs, Datum *fvals, bool *fnull,
-											 const int *slots, const SiftAggInCol *cols, MemoryContext per_tuple_mcx,
-											 uint64 *fetches);
+#define sift_agg_sip_emit_row ((TupleTableSlot *(*)(TupleTableSlot *slot, SiftAggSource *src, const SiftAggBatch *b, uint16 *pos, const AttrNumber *attnos, int nattrs, Datum *fvals, bool *fnull, const int *slots, const SiftAggInCol *cols, MemoryContext per_tuple_mcx, uint64 *fetches)) sift_vtbl_agg_plan_host_pg[268])
 typedef struct SiftAggExec
 {
 	PlanState  *ps;
@@ -439,8 +439,8 @@ typedef struct SiftAggRelSource
 } SiftAggRelSource;
 extern bool sift_agg_base_rel_ok(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_agg_source_usable(const SiftAggRelSource *s);
-extern void sift_agg_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total);
-extern void sift_agg_source_filter_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total);
+#define sift_agg_source_scan_price ((void (*)(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total)) sift_vtbl_agg_plan_host_pg[271])
+#define sift_agg_source_filter_price ((void (*)(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, AttrNumber key, Cost *open, Cost *total)) sift_vtbl_agg_plan_host_pg[270])
 extern AttrNumber sift_agg_table_lead(Oid relid);
 extern void sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total);
 extern SiftAggRelSource *sift_agg_rel_sources_alloc(PlannerInfo *root, RelOptInfo *rel, int *n);
@@ -456,8 +456,8 @@ extern void sift_agg_test_item_gate(void);
 #define sift_agg_test_wait() ((void) 0)
 #endif
 #define SIFT_GATHER_NONE	UINT32_MAX
-extern size_t sift_gather_width(SiftVecType t);
-extern void sift_vec_gather(SiftVec *out, uint64 *out_valid, void *out_data, const SiftVec *src, const uint32 *idx, uint32 n);
+#define sift_gather_width ((size_t (*)(SiftVecType t)) sift_vtbl_agg_exec_host_pg[108])
+#define sift_vec_gather ((void (*)(SiftVec *out, uint64 *out_valid, void *out_data, const SiftVec *src, const uint32 *idx, uint32 n)) sift_vtbl_agg_exec_host_pg[212])
 static inline Node *
 sift_cscan_create_state(Size size, const CustomExecMethods *methods, const CustomScan *cscan, const TupleTableSlotOps *slot_ops)
 {
@@ -480,12 +480,12 @@ sift_cscan_rescan(CustomScanState *node)
 	ExecScanReScan(&node->ss);
 }
 typedef struct SiftSpillSet SiftSpillSet;
-extern SiftSpillSet *sift_spill_create(MemoryContext cx, uint32 nparts);
+#define sift_spill_create ((SiftSpillSet *(*)(MemoryContext cx, uint32 nparts)) sift_vtbl_agg_exec_host_pg[173])
 extern void sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint32 len);
-extern void sift_spill_rewind(SiftSpillSet *s, uint32 part);
+#define sift_spill_rewind ((void (*)(SiftSpillSet *s, uint32 part)) sift_vtbl_agg_exec_host_pg[176])
 extern bool sift_spill_get(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *cap, uint32 *len);
 extern void sift_spill_drop(SiftSpillSet *s, uint32 part);
-extern void sift_spill_free(SiftSpillSet *s);
+#define sift_spill_free ((void (*)(SiftSpillSet *s)) sift_vtbl_agg_exec_host_pg[175])
 typedef struct SiftAggVet
 {
 	Relation	heap;
@@ -543,7 +543,7 @@ typedef struct SiftAggStreamSpec
 	SiftAggStreamAgg *agg;
 } SiftAggStreamSpec;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_stream_plan_methods;
-extern void sift_agg_stream_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+#define sift_agg_stream_upper_paths ((void (*)(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)) sift_vtbl_agg_exec_host_pg[81])
 #define SIFT_STATS(X) \
 	X(SCANS, "scans", "Custom Scan (SiftAgg) scans that ended (the arms of one fused pass are one)") \
 	X(WORKERS, "workers_launched", "parallel workers those scans launched") \
@@ -589,7 +589,7 @@ typedef enum SiftStat
 	SIFT_STAT_COUNT
 } SiftStat;
 extern int64 sift_stat_v[SIFT_STAT_COUNT];
-extern void sift_stats_share(SiftStat s, int64 n);
+#define sift_stats_share ((void (*)(SiftStat s, int64 n)) sift_vtbl_agg_exec_host_pg[178])
 static inline void
 sift_stat_add(SiftStat s, int64 n)
 {
@@ -666,31 +666,31 @@ typedef struct SiftAggFirstKeys
 	bool		sort_nulls_first[SIFT_AGG_FIRST_MAX_COLS];
 } SiftAggFirstKeys;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_first_plan_methods;
-extern void sift_agg_first_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+#define sift_agg_first_upper_paths ((void (*)(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)) sift_vtbl_agg_plan_host_pg[92])
 #include "access/tupdesc.h"
 #include "utils/sortsupport.h"
 #include "varatt.h"
 typedef struct SiftBlockSort SiftBlockSort;
 typedef int (*SiftBsRawCmp) (const uint8 *a, uint32 alen, uint64 ak0,
 							 const uint8 *b, uint32 blen, uint64 bk0, void *arg);
-extern SiftBlockSort *sift_bsort_begin_raw(MemoryContext parent, uint64 budget, int64 bound, bool random_access, bool parallel_safe, SiftBsRawCmp cmp, void *cmp_arg);
-extern void sift_bsort_put_raw(SiftBlockSort *s, uint64 k0, const void *data, uint32 len);
-extern bool sift_bsort_next_raw(SiftBlockSort *s, const uint8 **out, uint32 *out_len);
+#define sift_bsort_begin_raw ((SiftBlockSort *(*)(MemoryContext parent, uint64 budget, int64 bound, bool random_access, bool parallel_safe, SiftBsRawCmp cmp, void *cmp_arg)) sift_vtbl_agg_plan_host_pg[314])
+#define sift_bsort_put_raw ((void (*)(SiftBlockSort *s, uint64 k0, const void *data, uint32 len)) sift_vtbl_agg_plan_host_pg[322])
+#define sift_bsort_next_raw ((bool (*)(SiftBlockSort *s, const uint8 **out, uint32 *out_len)) sift_vtbl_agg_plan_host_pg[320])
 extern SiftBlockSort *sift_bsort_begin_tuple(MemoryContext parent, TupleDesc desc, int nkeys,
 											 const AttrNumber *attnos, const Oid *sortops,
 											 const Oid *collations, const bool *nulls_first,
 											 uint64 budget, int64 bound, bool random_access);
 extern void sift_bsort_put_slot(SiftBlockSort *s, TupleTableSlot *slot);
 extern bool sift_bsort_get_slot(SiftBlockSort *s, bool forward, TupleTableSlot *slot);
-extern void sift_bsort_finish(SiftBlockSort *s);
-extern bool sift_bsort_skip(SiftBlockSort *s, int64 n);
-extern void sift_bsort_rescan(SiftBlockSort *s);
-extern void sift_bsort_mark(SiftBlockSort *s);
-extern void sift_bsort_restore(SiftBlockSort *s);
-extern void sift_bsort_end(SiftBlockSort *s);
-extern bool sift_bsort_spilled(const SiftBlockSort *s);
-extern uint64 sift_bsort_nrows(const SiftBlockSort *s);
-extern uint64 sift_bsort_spilled_bytes(const SiftBlockSort *s);
+#define sift_bsort_finish ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[317])
+#define sift_bsort_skip ((bool (*)(SiftBlockSort *s, int64 n)) sift_vtbl_agg_plan_host_pg[326])
+#define sift_bsort_rescan ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[324])
+#define sift_bsort_mark ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[319])
+#define sift_bsort_restore ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[325])
+#define sift_bsort_end ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[316])
+#define sift_bsort_spilled ((bool (*)(const SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[327])
+#define sift_bsort_nrows ((uint64 (*)(const SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[321])
+#define sift_bsort_spilled_bytes ((uint64 (*)(const SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[328])
 typedef enum SiftCutKind
 {
 	SIFT_CUT_NONE,
@@ -703,9 +703,9 @@ typedef struct SiftCut
 	SiftCutKind kind;
 	int32		n;
 } SiftCut;
-extern void sift_agg_cut_mark(Aggref *a, SiftCut cut);
+#define sift_agg_cut_mark ((void (*)(Aggref *a, SiftCut cut)) sift_vtbl_agg_plan_host_pg[61])
 extern void sift_agg_cut_desc(StringInfo buf, const Aggref *a);
-extern void sift_agg_rank_sorts(PlannedStmt *stmt);
+#define sift_agg_rank_sorts ((void (*)(PlannedStmt *stmt)) sift_vtbl_agg_plan_host_pg[222])
 extern PGDLLIMPORT const CustomScanMethods sift_agg_rank_plan_methods;
 typedef enum RankKeyKind
 {

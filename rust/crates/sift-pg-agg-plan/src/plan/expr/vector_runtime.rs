@@ -526,7 +526,6 @@ unsafe fn run_str_match(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn vx_ext_op_run(
     bcx: *mut HostMemCtx,
@@ -704,12 +703,3 @@ pub unsafe extern "C" fn vx_ext_op_run(
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_expr_vector_runtime: sift_pg_base::FnTable<5> =
-    sift_pg_base::FnTable([
-        sift_agg_numeric_from_i128 as *const ::core::ffi::c_void,
-        vx_ext_cast_to_datum as *const ::core::ffi::c_void,
-        vx_ext_cmp_numeric as *const ::core::ffi::c_void,
-        vx_ext_cmp_str as *const ::core::ffi::c_void,
-        vx_ext_num_arith as *const ::core::ffi::c_void,
-    ]);

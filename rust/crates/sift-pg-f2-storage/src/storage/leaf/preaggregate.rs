@@ -1,6 +1,9 @@
 use crate::storage::leaf::F2AggLeafArgs;
 use core::ffi::c_void;
+use shared::sift_pg_f2scan_f2_pin_unhold;
+use shared::sift_pg_index_rescan;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::externs as shared;
 sift_pg_base::pg_leaf_calls! {
     slots p: *mut c_void = [p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, p_9];
     slots u: u64 = [u_0, u_1, u_2, u_3, u_4, u_5, u_6, _u_7];
@@ -54,7 +57,7 @@ sift_pg_base::pg_leaf_calls! {
         (102, 6, _) => sift_pg_f2store_f2_pin_zones(p_0 out, p_1, s_0),
         (102, 7, _) => sift_pg_f2store_f2_pin_range_zone(p_0 out, p_1 out, i_0 out, i_1 out, i_2 out, i_3 out, w_0 out, w_1 out, w_2 out, s_0 out, b_0 out),
         (102, 8, _) => sift_pg_f2store_f2_pin_hold(p_0 out, p_1 out, p_2 out, p_3 out, w_1 out, s_0 out, b_0 out),
-        (102, 9, _) => sift_pg_f2store_f2_pin_unhold(p_0),
+        (102, 9, _) => shared::sift_pg_f2scan_f2_pin_unhold(p_0),
         (102, 10, _) => sift_pg_f2store_f2_exc_has(p_0, w_1, s_0, s_1, b_0 out),
         (102, 11, _) => sift_pg_f2store_l0_slab_rows(p_0, u_0 out, w_1, s_0),
         (102, 12, _) => sift_pg_f2store_lazy_granule_open_desc(p_0 out, p_1 out, p_2 out, w_1 out),
@@ -149,8 +152,8 @@ sift_pg_base::pg_leaf_calls! {
         (104, 1, 4) => sift_pg_f2store_agg_elem_eval_where_mask(p_0, p_1, p_2, p_3, s_1, b_0 out),
         (104, 1, _) => sift_pg_f2store_agg_elem_eval_where_eq_str(p_0, p_1 out, w_1 out, s_1, b_0 out),
         (104, 2, 0) => sift_pg_f2store_un_emit_derive_pairs(p_0, w_1),
-        (104, 2, 1) => sift_pg_f2store_un_emit_pg_pairs(p_0, s_1),
-        (104, 2, 2) => sift_pg_f2store_un_emit_arith_pairs(p_0, w_1, s_1),
+        (104, 2, 1) => shared::sift_pg_f2scan_un_emit_pg_pairs(p_0, s_1),
+        (104, 2, 2) => shared::sift_pg_f2scan_un_emit_arith_pairs(p_0, w_1, s_1),
         (104, 2, 3) => sift_pg_f2store_agg_pgexpr_derive(p_0, p_1, p_2, p_3),
         (104, 2, 4) => sift_pg_f2store_agg_pgexpr_vars(p_0, p_1 out, b_0 out),
         (104, 2, 5) => sift_pg_f2store_agg_pgexpr_of(p_0 out, p_1, p_2, p_3),
@@ -225,7 +228,7 @@ sift_pg_base::pg_leaf_calls! {
         (107, 0, 13) => sift_pg_f2store_preagg_cd_granule_digest(p_0, p_1, p_2, p_3 out, u_0),
         (107, 0, 14) => sift_pg_f2store_preagg_packed_dv(p_0 out, p_1, p_2, p_3, u_0, u_1),
         (107, 0, 16) => sift_pg_f2store_f2_deletes_heard(p_0, p_1, p_2, b_0 out),
-        (107, 0, 17) => sift_pg_f2store_stage_flush(p_0),
+        (107, 0, 17) => shared::sift_pg_f2scan_stage_flush(p_0),
         (107, 0, 18) => sift_pg_f2store_agg_note_preagg_used(u_0),
         (107, 0, 20) => sift_pg_f2store_derived_cursor_open(p_0 out, p_1, p_2),
         (107, 0, 24) => sift_pg_f2store_agg_qual_plan_optional(p_0, p_1, p_2, p_3, s_1 out, b_0 out),
@@ -261,7 +264,7 @@ sift_pg_base::pg_leaf_calls! {
         (107, _, 1) => sift_pg_f2store_derived_scalar_datum(p_0, p_1, p_2, p_3, p_4, s_1, b_0 out),
         (107, _, _) => sift_pg_f2store_leaf_b_pp_walk_q(p_0, p_1, p_2, p_3, u_0, b_0),
         (108, 0, 0) => sift_pg_f2store_agg_member_vatt(p_0, p_1, s_1 out, b_0 out),
-        (108, 0, 1) => sift_pg_f2store_agg_bq_filter(p_0, p_1),
+        (108, 0, 1) => shared::sift_pg_f2exec_agg_bq_filter(p_0, p_1),
         (108, 0, 2) => sift_pg_f2store_agg_derived_eval(p_0, p_1),
         (108, 0, 3) => sift_pg_f2store_agg_refuse_nan(p_0, p_1),
         (108, 0, 4) => sift_pg_f2store_load_leaves(p_0, p_1, p_2, s_1),
@@ -291,18 +294,18 @@ sift_pg_base::pg_leaf_calls! {
         (108, 1, 12) => sift_pg_f2store_agg_preagg_try_part(p_0, p_1, p_2, b_0 out),
         (108, 1, 13) => sift_pg_f2store_ntids(p_0, p_1, p_2, u_0 out, b_0 out),
         (108, 1, 14) => sift_pg_f2store_agg_derive_batch(p_0, p_1, p_2, p_3, s_1),
-        (108, 1, 15) => sift_pg_f2store_agg_vet_end(p_0),
+        (108, 1, 15) => shared::sift_pg_f2scan_agg_vet_end(p_0),
         (108, 1, 16) => sift_pg_f2store_agg_group_update(p_0, p_1, p_2, p_3),
         (108, 1, 17) => sift_pg_f2store_agg_pipe_run(p_0, p_1, p_2),
         (108, 1, 18) => sift_pg_f2store_sift_agg_batch_fn(p_0, p_1, p_2, p_3, p_4),
-        (108, 1, 19) => sift_pg_f2store_agg_star_scan_end(p_0, p_1),
+        (108, 1, 19) => shared::sift_pg_f2scan_agg_star_scan_end(p_0, p_1),
         (108, 1, 20) => sift_pg_f2store_agg_test_wait(),
-        (108, 1, 21) => sift_pg_f2store_agg_preagg_attach(p_0, p_1, p_2),
+        (108, 1, 21) => shared::sift_pg_f2scan_agg_preagg_attach(p_0, p_1, p_2),
         (108, 1, 22) => sift_pg_f2store_agg_preagg_set_group(p_0, p_1),
         (108, 1, 23) => sift_pg_f2store_agg_par_end(p_0),
         (108, 1, 24) => sift_pg_f2store_agg_pinrun_end(p_0),
         (108, 1, 25) => sift_pg_f2store_pin_win_drain(p_0, p_1, p_2, p_3),
-        (108, 1, 26) => sift_pg_f2store_index_rescan(p_0, p_1, s_1),
+        (108, 1, 26) => shared::sift_pg_index_rescan(p_0, p_1, s_1),
         (108, 1, 27) => sift_pg_f2store_f2_scan_sink(p_0, p_1, p_2, s_1),
         (108, 1, 28) => sift_pg_f2store_f2_scan_morsel(p_0, p_1, u_0, s_1),
         (108, 1, 29) => sift_pg_f2store_vx_affine_check(p_0, p_1, p_2),
@@ -331,7 +334,7 @@ sift_pg_base::pg_leaf_calls! {
         (108, _, 16) => sift_pg_f2store_f2_store_part_next(p_0, p_1, b_0 out),
         (108, _, 17) => sift_pg_f2store_f2_store_scan_morsel_begin(p_0, p_1),
         (108, _, 18) => sift_pg_f2store_f2_store_scan_morsel(p_0, p_1, p_2, p_3, w_1, w_2),
-        (108, _, 19) => sift_pg_f2store_f2_store_scan_close(p_0),
+        (108, _, 19) => shared::sift_pg_f2scan_f2_store_scan_close(p_0),
         (108, _, 20) => sift_pg_f2store_struct_epoch_hold(p_0, p_2),
         (108, _, 21) => sift_pg_f2store_agg_vexpr_filter(p_0, p_1, p_2, p_3, u_0 out),
         (108, _, 22) => sift_pg_f2store_es_query_cxt(p_0 out, p_1 out, p_2 out),
@@ -434,7 +437,7 @@ leaf_request!(GranuleTids, sift_pg_f2store_granule_tids, in arg0: *mut c_void, i
 leaf_request!(Hdr(oid0: u32, arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2store_hdr, in arg0: *mut c_void, in arg1: *mut c_void, out value0: u64, out oid0: u32, out oid1: u32);
 leaf_request!(HorizonReadGuard(arg0: *mut c_void), sift_pg_f2store_horizon_read_guard, in arg0: *mut c_void, out flag0: bool);
 leaf_request!(I64SortUnique(oid1: u32, arg0: *mut c_void), sift_pg_f2store_i64_sort_unique, in arg0: *mut c_void, out value0: u64, in oid1: u32);
-leaf_request!(IndexRescan(arg0: *mut c_void), sift_pg_f2store_index_rescan, in arg0: *mut c_void, in arg1: *mut c_void, in index1: i32);
+leaf_request!(IndexRescan(arg0: *mut c_void), sift_pg_index_rescan, in arg0: *mut c_void, in arg1: *mut c_void, in index1: i32);
 leaf_request!(KeyDim(index0: i32, arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2store_key_dim, out arg0: *mut c_void, out arg1: *mut c_void, out arg2: *mut c_void, out arg3: *mut c_void, out arg4: *mut c_void, out arg5: *mut c_void, out arg6: *mut c_void, out arg7: *mut c_void, out arg8: *mut c_void, out arg9: *mut c_void, out value0: u64, out value1: u64, out value2: u64, out oid0: u32, out oid1: u32, out oid2: u32, out index0: i32, out index1: i32, out index2: i32, out index3: i32, out flag0: bool, out flag1: bool, out flag2: bool);
 leaf_request!(Kind(oid0: u32, index0: i32, index1: i32, index2: i32, arg0: *mut c_void), sift_pg_f2store_kind, out arg0: *mut c_void, out arg1: *mut c_void, out number0: i64, out oid0: u32, out oid1: u32, out oid2: u32, out oid3: u32, out index0: i32, out index1: i32, out index2: i32, out flag0: bool, out flag1: bool, out flag2: bool, out cost0: f64);
 leaf_request!(L0SlabRows(oid1: u32, index0: i32, arg0: *mut c_void), sift_pg_f2store_l0_slab_rows, in arg0: *mut c_void, out value0: u64, in oid1: u32, in index0: i32);
@@ -520,7 +523,7 @@ leaf_request!(ColDefIsWide(arg0: *mut c_void), sift_pg_f2store_col_def_is_wide, 
 leaf_request!(F2ExcHas(oid1: u32, index0: i32, index1: i32, arg0: *mut c_void), sift_pg_f2store_f2_exc_has, in arg0: *mut c_void, in oid1: u32, in index0: i32, in index1: i32, out flag0: bool);
 leaf_request!(F2Grans(arg0: *mut c_void), sift_pg_f2store_f2_grans, in arg0: *mut c_void, in flag0: bool);
 leaf_request!(F2Grans1050(index1: i32, value0: u64, flag1: bool, arg0: *mut c_void), sift_pg_f2store_f2_grans_105_0, in arg0: *mut c_void, in value0: u64, in index1: i32, in flag0: bool, in flag1: bool);
-leaf_request!(F2PinUnhold(arg0: *mut c_void), sift_pg_f2store_f2_pin_unhold, in arg0: *mut c_void);
+leaf_request!(F2PinUnhold(arg0: *mut c_void), sift_pg_f2scan_f2_pin_unhold, in arg0: *mut c_void);
 leaf_request!(F2Rel(arg0: *mut c_void), sift_pg_f2store_f2_rel, in arg0: *mut c_void, out flag0: bool);
 leaf_request!(Grans(arg0: *mut c_void, value0: u64), sift_pg_f2store_grans, in arg0: *mut c_void, in value0: u64);
 leaf_request!(GranuleFilterCompressedLiveEx(oid0: u32, index1: i32, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void), sift_pg_f2store_granule_filter_compressed_live_ex, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void, out oid0: u32, in index1: i32, out flag0: bool);

@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_uniq_persist_store(
         sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
     }
 }
-pub unsafe extern "C" fn sift_uniq_persist_stats(stores: *mut u64, hits: *mut u64) {
+pub unsafe fn sift_uniq_persist_stats(stores: *mut u64, hits: *mut u64) {
     let u_ptr = uniq_pool_get();
     unsafe {
         if !u_ptr.is_null() {

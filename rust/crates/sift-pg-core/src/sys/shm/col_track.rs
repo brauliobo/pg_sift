@@ -112,7 +112,6 @@ pub extern "C" fn sift_rs_ioss_remove(w: *mut c_void) {
         }
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ioss_take_for_ps(
     target_ps: *mut c_void,
     get_ps: unsafe extern "C" fn(*const c_void) -> *mut c_void,

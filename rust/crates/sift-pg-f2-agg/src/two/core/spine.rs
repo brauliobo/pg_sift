@@ -52,7 +52,6 @@ fn agg_key_bin(spec: &CSiftAggSpec, key: c_int) -> Option<&CSiftAggBin> {
     }
     None
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_alloc_key_vec(
     ctx: *mut CTwoPreaggCtx,
     i: c_int,
@@ -395,7 +394,6 @@ unsafe fn init_one_two_jexpr(
         slot_idx as c_int
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
     ctx: *mut CTwoPreaggCtx,
     out: *mut bool,
@@ -640,7 +638,6 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
         finish_out(out, err, ok)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_spine_close(
     ctx: *mut CTwoPreaggCtx,
     err: *mut SiftErrBuf,

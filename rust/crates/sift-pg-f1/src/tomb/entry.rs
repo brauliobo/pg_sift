@@ -92,10 +92,7 @@ pub unsafe extern "C" fn sift_lane_bulkdelete(
     }
     removed
 }
-pub unsafe extern "C" fn sift_lane_flag_sealed(
-    index: *mut sift_abi::HostRel,
-    entry: *const CSiftSegEntry,
-) {
+pub unsafe fn sift_lane_flag_sealed(index: *mut sift_abi::HostRel, entry: *const CSiftSegEntry) {
     unsafe {
         pg_rs_call(index, |eb| {
             sift_rs_f1_lane_flag_chains(index, entry, false, eb)
@@ -112,7 +109,6 @@ pub unsafe fn sift_lane_flag_sealed_pages(
         })
     };
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_lane_seal(
     index: *mut sift_abi::HostRel,
@@ -142,7 +138,7 @@ pub unsafe extern "C" fn sift_lane_seal(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_lane_seal_ex(
+pub unsafe fn sift_lane_seal_ex(
     index: *mut sift_abi::HostRel,
     force: bool,
     hdrsize: usize,
@@ -194,7 +190,7 @@ pub unsafe extern "C" fn sift_lane_rotate(
         })
     }
 }
-pub unsafe extern "C" fn sift_lane_rotate_ex(
+pub unsafe fn sift_lane_rotate_ex(
     index: *mut sift_abi::HostRel,
     hdrsize: usize,
     format: u16,
@@ -220,7 +216,7 @@ pub unsafe extern "C" fn sift_lane_rotate_ex(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_lane_refresh(
+pub unsafe fn sift_lane_refresh(
     index: *mut sift_abi::HostRel,
     hash: u32,
     what: *const c_char,
@@ -280,7 +276,7 @@ pub unsafe extern "C" fn sift_lane_extents(
         ext
     }
 }
-pub unsafe extern "C" fn sift_lane_verify(
+pub unsafe fn sift_lane_verify(
     index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
     hdrsize: usize,
@@ -294,14 +290,12 @@ pub unsafe extern "C" fn sift_lane_verify(
     };
 }
 /* ---- F1 Tombstone & Journal entrypoints ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_sync(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
     unsafe {
         let dir = *(*t).dir;
         pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, false));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_sync_header(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
     unsafe {
         let dir = *(*t).dir;
@@ -335,7 +329,6 @@ pub unsafe fn sift_tomb_any(t: *const CSiftTombLog, lo: u64, hi: u64) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_hot_pred(
     t: *const CSiftTombLog,
     key: u64,

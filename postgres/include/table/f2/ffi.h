@@ -1,5 +1,7 @@
 #ifndef SIFT_TABLE_F2_FFI_H
 #define SIFT_TABLE_F2_FFI_H
+extern void (*const sift_vtbl_table_f2[])(void);
+extern void (*const sift_vtbl_table_host_pg[])(void);
 #include "postgres.h"
 #include "access/multixact.h"
 #include "access/tableam.h"
@@ -137,7 +139,7 @@ extern void sift_esc_init(void);
 #ifdef SIFT_TESTING
 extern int	sift_test_esc_buckets;
 #endif
-extern void sift_rowlock_spill_reset(void);
+#define sift_rowlock_spill_reset ((void (*)(void)) sift_vtbl_table_host_pg[12])
 #include "col/ffi.h"
 #include "col/f2/part/ffi.h"
 #include "col/f2/preagg/v2.h"
@@ -187,7 +189,7 @@ typedef struct SiftF2ColMap
 extern void sift_tbl_f2_flush_all_slabs(Relation rel);
 extern void sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt);
 extern void sift_tbl_f2_ddl_after(Relation rel, Node *parsetree);
-extern void sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store);
+#define sift_tbl_f2_apply_key_order ((void (*)(Relation rel, SiftF2Store *store)) sift_vtbl_table_host_pg[30])
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_headered_strings;
 #endif
@@ -208,7 +210,7 @@ struct SiftTblVis
 };
 extern void sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap);
 extern SiftPendDelIndex *sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap);
-extern int sift_tbl_f2_fetch_filter_page(IndexFetchTableData *fetch, Snapshot snap, BlockNumber vblock, uint64 *offmask);
+#define sift_tbl_f2_fetch_filter_page ((int (*)(IndexFetchTableData *fetch, Snapshot snap, BlockNumber vblock, uint64 *offmask)) sift_vtbl_table_host_pg[33])
 extern uint64 sift_tbl_f2_nvblocks(Relation rel);
 extern const TableAmRoutine sift_tbl_v2_methods;
 extern const SiftTableFormatOps sift_tbl_v2_ops;
@@ -223,45 +225,44 @@ extern void sift_tbl_f2_relation_estimate_size(Relation rel, int32 *attr_widths,
 extern double sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struct IndexInfo *index_info, bool allow_sync, bool anyvisible, bool progress,
 												 BlockNumber start_blockno, BlockNumber numblocks, IndexBuildCallback callback, void *callback_state, TableScanDesc scan);
 extern void sift_tbl_f2_index_validate_scan(Relation table_rel, Relation index_rel, struct IndexInfo *index_info, Snapshot snapshot, struct ValidateIndexState *state);
-extern TableScanDesc sift_tbl_f2_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key, ParallelTableScanDesc pscan, uint32 flags);
+#define sift_tbl_f2_scan_begin ((TableScanDesc (*)(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key, ParallelTableScanDesc pscan, uint32 flags)) sift_vtbl_table_host_pg[43])
 extern void sift_tbl_f2_scan_end(TableScanDesc scan);
-extern void sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key, bool set_params, bool allow_strat, bool allow_sync, bool allow_pagemode);
-extern bool sift_tbl_f2_scan_getnextslot(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot);
-extern void sift_tbl_f2_scan_set_tidrange(TableScanDesc scan, ItemPointer mintid, ItemPointer maxtid);
-extern bool sift_tbl_f2_scan_getnextslot_tidrange(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot);
-extern Size sift_tbl_f2_parallelscan_estimate(Relation rel);
+#define sift_tbl_f2_scan_rescan ((void (*)(TableScanDesc scan, struct ScanKeyData *key, bool set_params, bool allow_strat, bool allow_sync, bool allow_pagemode)) sift_vtbl_table_host_pg[47])
+#define sift_tbl_f2_scan_getnextslot ((bool (*)(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot)) sift_vtbl_table_host_pg[45])
+#define sift_tbl_f2_scan_set_tidrange ((void (*)(TableScanDesc scan, ItemPointer mintid, ItemPointer maxtid)) sift_vtbl_table_host_pg[51])
+#define sift_tbl_f2_scan_getnextslot_tidrange ((bool (*)(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot)) sift_vtbl_table_host_pg[46])
+#define sift_tbl_f2_parallelscan_estimate ((Size (*)(Relation rel)) sift_vtbl_table_host_pg[39])
 extern Size sift_tbl_f2_parallelscan_initialize(Relation rel, ParallelTableScanDesc pscan);
 extern void sift_tbl_f2_parallelscan_reinitialize(Relation rel, ParallelTableScanDesc pscan);
 extern struct IndexFetchTableData *sift_tbl_f2_index_fetch_begin(Relation rel SIFT_TAM_FLAGS_PARAM);
 extern void sift_tbl_f2_index_fetch_reset(struct IndexFetchTableData *data);
 extern void sift_tbl_f2_index_fetch_end(struct IndexFetchTableData *data);
-extern bool sift_tbl_f2_index_fetch_tuple(struct IndexFetchTableData *scan, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot, bool *call_again, bool *all_dead);
-extern uint64 sift_tbl_f2_fetch_order(struct IndexFetchTableData *scan, const ItemPointerData *tid);
-extern bool sift_tbl_f2_fetch_row_scoped(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot);
+#define sift_tbl_f2_index_fetch_tuple ((bool (*)(struct IndexFetchTableData *scan, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot, bool *call_again, bool *all_dead)) sift_vtbl_table_host_pg[38])
+#define sift_tbl_f2_fetch_order ((uint64 (*)(struct IndexFetchTableData *scan, const ItemPointerData *tid)) sift_vtbl_table_host_pg[34])
+#define sift_tbl_f2_fetch_row_scoped ((bool (*)(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot)) sift_vtbl_table_host_pg[35])
 extern bool sift_tbl_f2_tuple_tid_valid(TableScanDesc scan, ItemPointer tid);
-extern void sift_tbl_f2_tuple_get_latest_tid(TableScanDesc scan, ItemPointer tid);
-extern bool sift_tbl_f2_tuple_satisfies_snapshot(Relation rel, TupleTableSlot *slot, Snapshot snapshot);
-extern TransactionId sift_tbl_f2_index_delete_tuples(Relation rel, TM_IndexDeleteOp *delstate);
+#define sift_tbl_f2_tuple_get_latest_tid ((void (*)(TableScanDesc scan, ItemPointer tid)) sift_vtbl_table_host_pg[53])
+#define sift_tbl_f2_tuple_satisfies_snapshot ((bool (*)(Relation rel, TupleTableSlot *slot, Snapshot snapshot)) sift_vtbl_table_host_pg[55])
+#define sift_tbl_f2_index_delete_tuples ((TransactionId (*)(Relation rel, TM_IndexDeleteOp *delstate)) sift_vtbl_table_host_pg[36])
 #if PG_VERSION_NUM >= 180000
-extern bool sift_tbl_f2_scan_bitmap_next_tuple(TableScanDesc scan, TupleTableSlot *slot, bool *recheck, uint64 *lossy_pages, uint64 *exact_pages);
+#define sift_tbl_f2_scan_bitmap_next_tuple ((bool (*)(TableScanDesc scan, TupleTableSlot *slot, bool *recheck, uint64 *lossy_pages, uint64 *exact_pages)) sift_vtbl_table_host_pg[44])
 #endif
-extern bool sift_tbl_f2_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *scanstate);
-extern bool sift_tbl_f2_scan_sample_next_tuple(TableScanDesc scan, struct SampleScanState *scanstate, TupleTableSlot *slot);
+#define sift_tbl_f2_scan_sample_next_block ((bool (*)(TableScanDesc scan, struct SampleScanState *scanstate)) sift_vtbl_table_host_pg[48])
+#define sift_tbl_f2_scan_sample_next_tuple ((bool (*)(TableScanDesc scan, struct SampleScanState *scanstate, TupleTableSlot *slot)) sift_vtbl_table_host_pg[49])
 extern void sift_tbl_f2_tuple_insert(Relation rel, TupleTableSlot *slot, CommandId cid, SiftTamOptions options, struct BulkInsertStateData *bistate);
 extern void sift_tbl_f2_tuple_insert_speculative(Relation rel, TupleTableSlot *slot, CommandId cid, SiftTamOptions options, struct BulkInsertStateData *bistate, uint32 specToken);
 extern void sift_tbl_f2_tuple_complete_speculative(Relation rel, TupleTableSlot *slot, uint32 specToken, bool succeeded);
 extern void sift_tbl_f2_multi_insert(Relation rel, TupleTableSlot **slots, int nslots, CommandId cid, SiftTamOptions options, struct BulkInsertStateData *bistate);
-extern TM_Result sift_tbl_f2_tuple_delete(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snapshot crosscheck, bool wait, TM_FailureData *tmfd, bool changingPart);
-extern TM_Result sift_tbl_f2_tuple_update(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, Snapshot snapshot, Snapshot crosscheck, bool wait,
-										  TM_FailureData *tmfd, LockTupleMode *lockmode, TU_UpdateIndexes *update_indexes);
-extern TM_Result sift_tbl_f2_tuple_lock(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot, CommandId cid, LockTupleMode mode, LockWaitPolicy wait_policy, uint8 flags, TM_FailureData *tmfd);
+#define sift_tbl_f2_tuple_delete ((TM_Result (*)(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snapshot crosscheck, bool wait, TM_FailureData *tmfd, bool changingPart)) sift_vtbl_table_host_pg[52])
+#define sift_tbl_f2_tuple_update ((TM_Result (*)(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, Snapshot snapshot, Snapshot crosscheck, bool wait, TM_FailureData *tmfd, LockTupleMode *lockmode, TU_UpdateIndexes *update_indexes)) sift_vtbl_table_host_pg[56])
+#define sift_tbl_f2_tuple_lock ((TM_Result (*)(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot, CommandId cid, LockTupleMode mode, LockWaitPolicy wait_policy, uint8 flags, TM_FailureData *tmfd)) sift_vtbl_table_host_pg[54])
 extern void sift_tbl_f2_finish_bulk_insert(Relation rel, SiftTamOptions options);
 extern void sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy);
 extern void sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy, bool explicit_maintain);
 extern void sift_tbl_f2_fold_col_deltas(Relation rel, const char *operation);
-extern bool sift_tbl_f2_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream);
+#define sift_tbl_f2_scan_analyze_next_block ((bool (*)(TableScanDesc scan, ReadStream *stream)) sift_vtbl_table_host_pg[41])
 extern bool sift_tbl_f2_scan_analyze_next_tuple(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *liverows, double *deadrows, TupleTableSlot *slot);
-extern double sift_tbl_f2_rewrite_rows(Relation OldTable, Relation NewTable, TransactionId OldestXmin);
+#define sift_tbl_f2_rewrite_rows ((double (*)(Relation OldTable, Relation NewTable, TransactionId OldestXmin)) sift_vtbl_table_host_pg[40])
 extern Datum sift_upgrade_table(PG_FUNCTION_ARGS);
 #include "lib/stringinfo.h"
 #include "storage/itemptr.h"
@@ -276,7 +277,7 @@ extern void sift_col_delta_ops_make(SiftColDeltaOps *ops, void *ctx, bool (*visi
 extern uint64 sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftPartDesc *part, SiftTblVis *vis, uint64 manifest_ver, uint64 inputs);
 extern SiftColDeltaPartMap *sift_col_delta_load_part_map_view(Relation rel, const SiftPartitionEntry *entry, const struct SiftPartTailView *tv, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver);
 typedef struct SiftColDeltaScan SiftColDeltaScan;
-extern const struct SiftPlanSnapshot *sift_col_delta_scan_set_view(SiftColDeltaScan *ds, const struct SiftPlanSnapshot *view);
+#define sift_col_delta_scan_set_view ((const struct SiftPlanSnapshot *(*)(SiftColDeltaScan *ds, const struct SiftPlanSnapshot *view)) sift_vtbl_table_host_pg[9])
 extern void sift_col_delta_check(Relation rel, const SiftPartitionEntry *entry);
 extern bool sift_col_delta_read_captured_chain(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftColDeltaPrune *prune, SiftColDeltaChain *chain);
 extern SiftColDeltaPartMap *sift_col_delta_load_map_pruned(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv,
@@ -354,13 +355,13 @@ StaticAssertDecl(sizeof(SiftColDeltaDirEntry) == 32, "SiftColDeltaDirEntry must 
 StaticAssertDecl(offsetof(SiftColDeltaDirEntry, part_gen) == 8, "SiftColDeltaDirEntry.part_gen must sit at byte 8");
 StaticAssertDecl(offsetof(SiftColDeltaDirEntry, attnum_bloom) == 24, "SiftColDeltaDirEntry.attnum_bloom must sit at byte 24");
 StaticAssertDecl(sizeof(SiftColDeltaDirHdr) + SIFT_CDDIR_MAX_ENTRIES * sizeof(SiftColDeltaDirEntry) <= SIFT_PAGE_PAYLOAD, "a full directory page must fit a page");
-extern void sift_cddir_page_widen_last(Page page, const SiftColDeltaBatch *b);
-extern void sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before);
-extern void sift_cddir_page_append_batch(Page page, const SiftColDeltaDirEntry *ents, int n, uint32 expect_prev_total, FullTransactionId min_xid, FullTransactionId max_xid);
-extern const char *sift_cddir_page_check(const char *page);
-extern const char *sift_cddir_page_span(const char *page, int npages, bool newest, int *lo, int *hi);
+#define sift_cddir_page_widen_last ((void (*)(Page page, const SiftColDeltaBatch *b)) sift_vtbl_table_host_pg[5])
+#define sift_cddir_page_init ((void (*)(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before)) sift_vtbl_table_host_pg[3])
+#define sift_cddir_page_append_batch ((void (*)(Page page, const SiftColDeltaDirEntry *ents, int n, uint32 expect_prev_total, FullTransactionId min_xid, FullTransactionId max_xid)) sift_vtbl_table_host_pg[1])
+#define sift_cddir_page_check ((const char *(*)(const char *page)) sift_vtbl_table_host_pg[2])
+#define sift_cddir_page_span ((const char *(*)(const char *page, int npages, bool newest, int *lo, int *hi)) sift_vtbl_table_host_pg[4])
 extern const char *sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
-extern const char *sift_cddir_chain_entries(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir);
+#define sift_cddir_chain_entries ((const char *(*)(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir)) sift_vtbl_table_host_pg[0])
 typedef struct SiftColDeltaDiskReader
 {
 	Relation	rel;
@@ -437,7 +438,7 @@ typedef struct SiftRowPackCol
 } SiftRowPackCol;
 StaticAssertDecl(sizeof(SiftRowPackCol) == 16, "SiftRowPackCol must be 16 bytes");
 typedef struct SiftRowPackBlk SiftRowPackBlk;
-extern SiftRowPackBlk *sift_row_pack_read_block(Relation rel, const SiftPart *part, uint32 blk);
+#define sift_row_pack_read_block ((SiftRowPackBlk *(*)(Relation rel, const SiftPart *part, uint32 blk)) sift_vtbl_table_host_pg[11])
 extern void sift_tbl_f2_cost_hook_init(void);
 typedef struct SiftVacOrphanBatch SiftVacOrphanBatch;
 extern bool sift_tbl_vacuum_orphan_batch_take(SiftVacOrphanBatch *batch, ItemPointer itemptr);
@@ -458,7 +459,7 @@ typedef struct SiftScanWork
 	Size		peak;
 } SiftScanWork;
 typedef struct SiftTblF2Prune SiftTblF2Prune;
-extern void sift_tbl_f2_scan_set_prune(TableScanDesc scan, const SiftTblF2Prune *prune);
+#define sift_tbl_f2_scan_set_prune ((void (*)(TableScanDesc scan, const SiftTblF2Prune *prune)) sift_vtbl_table_host_pg[50])
 extern const TupleTableSlotOps *sift_f2_slot_ops(void);
 extern Datum sift_f2_slot_getattr_single(TupleTableSlot *slot, int attnum, bool *isnull);
 extern Datum sift_f2_slot_patch_datum(const SiftF2Store *store, Form_pg_attribute att, SiftCellKind kind, uint8 scale, const SiftColDeltaPatch *p, MemoryContext cx);
@@ -525,7 +526,7 @@ StaticAssertDecl(offsetof(SiftTblF2Parallel, lock) == 24, "parallel scan lock of
 StaticAssertDecl(sizeof(SiftTblF2Parallel) <= 256 * 1024, "parallel scan scheduling exceeds 256 KiB");
 StaticAssertDecl(sizeof(UnitCursor) + sizeof(ScanWindow) + 2 * BLCKSZ <= 64 * 1024, "scan scheduling exceeds 64 KiB");
 struct SiftF2Store;
-extern TransactionId sift_vm_horizon_xid(FullTransactionId fx, FullTransactionId next);
+#define sift_vm_horizon_xid ((TransactionId (*)(FullTransactionId fx, FullTransactionId next)) sift_vtbl_table_f2[6])
 typedef struct SiftVmOrphanPrep SiftVmOrphanPrep;
 extern bool sift_tbl_vm_orphan_prep_reaped(ItemPointer itemptr, const SiftVmOrphanPrep *prep);
 extern void sift_tbl_vm_orphan_dropping(Oid relid);

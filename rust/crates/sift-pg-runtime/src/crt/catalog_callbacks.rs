@@ -134,7 +134,6 @@ pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
         unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *mut c_void {
     let mut r = EntryReloptions::default();
     r.u64s_0 = reloptions;

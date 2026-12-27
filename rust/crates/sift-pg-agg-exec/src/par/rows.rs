@@ -473,7 +473,6 @@ pub unsafe fn sift_par_rows_excludes(
         sift_bound_key_i64(best, r.sp.desc[0]) < bound
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_rows_create(
     ar_raw: *mut c_void,
     spec: *const CSiftParRowsSpec,

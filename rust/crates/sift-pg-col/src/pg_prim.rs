@@ -350,8 +350,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-pub use crate::pg::externs::sift_host_pg_buffile_read;
-pub use crate::pg::externs::sift_host_pg_buffile_write;
+pub use crate::pg::externs::{sift_host_buffile_read_exact, sift_host_buffile_write};
 pub unsafe fn register_box_drop<T>(
     cx: *mut HostMemCtx,
     raw: *mut T,

@@ -345,7 +345,6 @@ pub unsafe extern "C" fn sift_ts_stem(ts: *mut c_void, w: *mut c_char, n: c_int)
         ts_stem_impl(cfg, w, n)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
     map: *const c_char,
     input: *const c_char,

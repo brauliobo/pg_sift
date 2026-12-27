@@ -65,11 +65,9 @@ pub static sift_kernels_scalar: SiftBm25Kernels = SiftBm25Kernels {
 #[unsafe(no_mangle)]
 pub static sift_kern: AtomicPtr<SiftBm25Kernels> =
     AtomicPtr::new((&raw const sift_kernels_scalar).cast_mut());
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kern_ub_accum(ub: *mut f32, bounds: *const u8, w: f32, n: c_int) {
     unsafe { ub_accum_scalar_rs(ub, bounds, w, n) }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_kernels_for(level: u32) -> *const SiftBm25Kernels {
     let detected = sift_cpu.detected.load(Ordering::Relaxed);
     let _flags = sift_cpu.flags.load(Ordering::Relaxed);
@@ -119,11 +117,9 @@ unsafe extern "C" fn kernels_rebind(cpu: *const CSiftCpu) {
     };
     sift_kern.store(chosen.cast_mut(), Ordering::Release);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_kernels_init() {
     unsafe { sift_cpu_register(kernels_rebind) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kern_bm25_init(bm: *mut SiftBm25, k1: f32, b: f32, avgdl: f32) {
     unsafe {
         (*bm).k1 = k1;
@@ -133,15 +129,12 @@ pub unsafe extern "C" fn sift_kern_bm25_init(bm: *mut SiftBm25, k1: f32, b: f32,
         (*bm).c1 = (k1 * b) / avgdl;
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_kern_idf(ndocs: f64, df: f64) -> f32 {
     bm25_idf(ndocs, df)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_kern_term_weight(boost: f32, idf: f32, k1: f32) -> f32 {
     bm25_term_weight(boost, idf, k1)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kern_bound_u8(ref_bm: *const SiftBm25, tf: u32, dl: u32) -> u8 {
     let r = unsafe { &*ref_bm };
     let params = Bm25Params {
@@ -153,7 +146,6 @@ pub unsafe extern "C" fn sift_kern_bound_u8(ref_bm: *const SiftBm25, tf: u32, dl
     };
     bound_u8(&params, tf, dl)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_kern_ub_weight(
     w: f32,
     avgdl_now: f64,
@@ -162,7 +154,6 @@ pub extern "C" fn sift_kern_ub_weight(
 ) -> f32 {
     ub_weight(w, avgdl_now, avgdl_ref, nterms.max(0) as usize)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kern_tf_encode(
     l1: *mut u8,
     nib: *mut u8,
@@ -195,7 +186,6 @@ pub unsafe extern "C" fn sift_kern_tf_encode(
         );
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kern_topk_init(
     t: *mut SiftTopK,
     buf: *mut SiftHit,
@@ -216,7 +206,6 @@ pub unsafe extern "C" fn sift_kern_topk_init(
         (*t).floor = f32::NEG_INFINITY;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kern_topk_theta(t: *const SiftTopK) -> f32 {
     unsafe {
         let tk = &*t;
@@ -236,7 +225,6 @@ pub unsafe extern "C" fn sift_kern_topk_theta(t: *const SiftTopK) -> f32 {
 fn hit_better(a: &SiftHit, b: &SiftHit) -> bool {
     a.score > b.score || (a.score == b.score && a.key < b.key)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kern_topk_push(t: *mut SiftTopK, s: f32, key: u64) {
     unsafe {
         let tk = &mut *t;
@@ -247,7 +235,6 @@ pub unsafe extern "C" fn sift_kern_topk_push(t: *mut SiftTopK, s: f32, key: u64)
         tk.n = n as i64;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kern_topk_sort(t: *mut SiftTopK) -> i64 {
     unsafe {
         let tk = &mut *t;

@@ -659,8 +659,3 @@ pub unsafe fn sift_pg_extract_query_ir(
     out
 }
 pub use crate::plan::ir::extract_grain::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_ir_extract: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_pg_path_less_disabled as *const ::core::ffi::c_void,
-    sift_pg_path_more_disabled as *const ::core::ffi::c_void,
-]);

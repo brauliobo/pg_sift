@@ -664,7 +664,6 @@ pub unsafe extern "C" fn sift_api_check_desc(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_api_percent(part: u64, whole: u64) -> usize {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {

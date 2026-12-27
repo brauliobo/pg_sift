@@ -363,7 +363,6 @@ pub unsafe fn sift_tbl_f2_record_delete(
         });
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
     rel: *mut sift_abi::HostRel,

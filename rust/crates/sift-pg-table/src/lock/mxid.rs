@@ -85,7 +85,6 @@ pub unsafe fn sift_rs_mx_held_mode(s: *const CSiftMxMembers, is_cur: IsCurXidFn)
         mxid::mx_held_mode(&members, |x| is_cur(x))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_mx_lower_filter(
     s: *const CSiftMxMembers,
     xid: u32,

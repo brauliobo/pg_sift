@@ -55,15 +55,15 @@ typedef struct Bm25VerifyWrap {
 	void *rs_vctx;
 	SiftErrCtx errctx;
 } Bm25VerifyWrap;
-extern Node *bm25_returning_lookup_rs(Node *node, List **seen, List *tlist);
+#define bm25_returning_lookup_rs ((Node *(*)(Node *node, List **seen, List *tlist)) sift_vtbl_bm25_host_pg[1])
 extern void bm25_v_step_store_rs(void *arg);
-extern void bm25_heap_check_tramp_rs(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive, void *state);
+#define bm25_heap_check_tramp_rs ((void (*)(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive, void *state)) sift_vtbl_bm25_host_pg[0])
 extern void bm25_v_step_seg(void *arg);
 extern void bm25_v_step_totals(void *arg);
 extern void bm25_v_step_heap(void *arg);
 #ifdef SIFT_TESTING
-extern bool bm25_mem_watch_gone_cb(void *arg);
-extern void bm25_test_merge_term_cb(uint32 nterms, uint64 df);
+#define bm25_mem_watch_gone_cb ((bool (*)(void *arg)) sift_vtbl_bm25_host_pg_testing[0])
+#define bm25_test_merge_term_cb ((void (*)(uint32 nterms, uint64 df)) sift_vtbl_bm25_host_pg_testing[1])
 #endif
 static void v_after_store(void *arg) { (void) arg; }
 static const SiftF1VerifyOps bm25_vops = {.tracker_name = "bm25_verify",

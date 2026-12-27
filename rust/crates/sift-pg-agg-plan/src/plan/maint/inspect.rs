@@ -331,7 +331,6 @@ unsafe fn atomic_max_u64(dst: *mut u64, val: u64) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_rss_check(
     m: *mut sift_abi::HostMaintTable,
     report_out: *mut CRssReleaseReport,

@@ -25,7 +25,6 @@ pub unsafe extern "C" fn sift_col_am_oid() -> u32 {
     let c_res = unsafe { access::sift_cm_am_oid() };
     c_res as u32
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_is_index(idx: *mut HostRel) -> bool {
     let info = unsafe { cm_rel_info(idx) };
     info.is_col
@@ -46,7 +45,6 @@ pub unsafe extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rel(idx: *mut HostRel) -> *mut c_void {
     unsafe {
         let info = cm_rel_info(idx);
@@ -63,7 +61,6 @@ pub unsafe extern "C" fn sift_col_rel(idx: *mut HostRel) -> *mut c_void {
 pub unsafe extern "C" fn sift_col_rel_built(idx: *mut HostRel) -> *const c_void {
     unsafe { cm_rel_info(idx) }.cache
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ops(idx: *mut HostRel) -> *const c_void {
     unsafe {
         let info = cm_rel_info(idx);
@@ -79,7 +76,6 @@ pub unsafe extern "C" fn sift_col_ops(idx: *mut HostRel) -> *const c_void {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_format_major(idx: *mut HostRel) -> u16 {
     unsafe {
         let ops = sift_col_ops(idx);
@@ -262,7 +258,6 @@ pub unsafe extern "C" fn sift_col_att_expr(idx: *mut HostRel, attno: c_int) -> *
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_end(started: bool) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_plan_end(started))

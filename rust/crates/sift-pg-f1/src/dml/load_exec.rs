@@ -817,11 +817,9 @@ pub(crate) fn load_finish_rs(rel: *mut sift_abi::HostRel) -> Result<(), SiftErro
     let _ = drop_load_rs(ld);
     res
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_load_worker_rs(_seg: *mut c_void, toc: *mut c_void) {
     unsafe { tbl_pg_void(ptr::null_mut(), || worker_main_rs(toc, false)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_load_ring_worker_rs(_seg: *mut c_void, toc: *mut c_void) {
     unsafe { tbl_pg_void(ptr::null_mut(), || worker_main_rs(toc, true)) };
 }

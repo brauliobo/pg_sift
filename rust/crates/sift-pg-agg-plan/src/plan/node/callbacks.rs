@@ -31,7 +31,6 @@ pub unsafe extern "C" fn sift_ca_agg_begin(
 ) {
     rs_void(|| exec_begin_run(node, estate, eflags));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_group_next(arg: *mut c_void, slot: *mut c_void) -> bool {
     rs_out(|| {
         let snap = crate::plan::node::snapshot::aggregate(arg)?;
@@ -176,7 +175,6 @@ pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut c_void) -> *mut c_void {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_batch_next(
     ctx: *mut c_void,
     out: *mut CSiftPipeBatch,

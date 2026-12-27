@@ -562,26 +562,22 @@ pub(super) fn request_derived_index(
     res
 }
 /* ---- C-ABI Exports & Trampolines ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_validate_base(value: *const c_char) {
     pg_call(|| {
         let _ = derived_base_names_rs(value)?;
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_owed_refresh(indexoid: u32) {
     {
         let _ = sift_derived_step(indexoid);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_demand_reset() {
     {
         sift_derived_demand_reset()
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_demand_end_sub(is_abort: bool, my_sub: u32, parent_sub: u32) {
     {
         sift_derived_demand_end_sub(is_abort, my_sub, parent_sub)

@@ -1,7 +1,6 @@
 use super::*;
 use sift_pg_base::host_result;
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_read(
     p_0: *mut sift_abi::HostRel,
     p_1: u64,
@@ -31,7 +30,6 @@ pub unsafe extern "C" fn sift_l0_slab_read(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_read_cols(
     p_0: *mut sift_abi::HostRel,
     p_1: u64,

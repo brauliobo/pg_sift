@@ -20,7 +20,6 @@ use sift_abi::pg::TEXTOID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_spec_scan(
     scan: *const SiftF1ScanC,
     spec: *const c_void,

@@ -884,7 +884,6 @@ pub unsafe fn sift_agg_key_equality(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_one_table(s: *const c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || run_one_table_fn(p2u(s))) }

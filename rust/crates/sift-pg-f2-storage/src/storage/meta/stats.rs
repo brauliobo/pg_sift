@@ -97,7 +97,6 @@ fn ndv_estimate(s: &SiftNdvSketch) -> u64 {
     }
     (e + 0.5) as u64
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_stats_size(ncols: u16, with_nulls: bool) -> u64 {
     let nc = u64::from(ncols);
     (core::mem::size_of::<SiftColStatsHdr>() as u64)

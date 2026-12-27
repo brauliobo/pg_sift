@@ -24,12 +24,12 @@ typedef struct MtDerivedParts {
 } MtDerivedParts;
 #ifdef SIFT_TESTING
 extern Datum sift_f2s3_test_stats_sql_rs(FunctionCallInfo fcinfo, int32 which, bool reset);
-extern int32 sift_f2s3_loc_cache_count_rs(void);
+#define sift_f2s3_loc_cache_count_rs ((int32 (*)(void)) sift_vtbl_f2_storage_host_pg[205])
 #endif
-extern Datum sift_f2s3_inspect_breakdown_rs(FunctionCallInfo fcinfo, Oid relid, bool exact);
-extern Datum sift_f2s3_inspect_sections_rs(FunctionCallInfo fcinfo, Oid relid, bool exact);
-extern Datum sift_f2s3_inspect_shrink_detail_rs(FunctionCallInfo fcinfo, Oid relid, bool *isnull);
-extern Datum sift_f2s3_inspect_granules_rs(FunctionCallInfo fcinfo, Oid relid);
+#define sift_f2s3_inspect_breakdown_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[197])
+#define sift_f2s3_inspect_sections_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[199])
+#define sift_f2s3_inspect_shrink_detail_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool *isnull)) sift_vtbl_f2_storage_host_pg[200])
+#define sift_f2s3_inspect_granules_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid)) sift_vtbl_f2_storage_host_pg[198])
 PG_FUNCTION_INFO_V1(sift_index_size_breakdown);
 Datum sift_index_size_breakdown(PG_FUNCTION_ARGS)
 {

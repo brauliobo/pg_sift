@@ -8,7 +8,6 @@ const SHRINK_BLOCK_NAMES: [&[u8]; 7] = [
     b"meta_slab_pinned\0",
     b"below_threshold\0",
 ];
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_shrink_block_name(why: u32) -> *const c_char {
     let idx = (why as usize).min(SHRINK_BLOCK_NAMES.len() - 1);
     SHRINK_BLOCK_NAMES[idx].as_ptr().cast::<c_char>()
@@ -155,7 +154,6 @@ fn explore(p: &mut CAdaptivePipeline) {
     p.next.copy_within(first..at, first + 1);
     p.next[first] = want;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_init(p: *mut CAdaptivePipeline) {
     unsafe {
         core::ptr::write_bytes(p, 0, 1);
@@ -163,7 +161,6 @@ pub unsafe extern "C" fn sift_apipe_init(p: *mut CAdaptivePipeline) {
         (*p).next_explore_at = SIFT_APIPE_EXPLORE_GRAN;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_add(
     p: *mut CAdaptivePipeline,
     op_idx: u16,
@@ -188,7 +185,6 @@ pub unsafe extern "C" fn sift_apipe_add(
     p.n_ops = slot + 1;
     slot
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_start(p: *mut CAdaptivePipeline) {
     let p = unsafe { &mut *p };
     let n_ops = p.n_ops as usize;
@@ -211,7 +207,6 @@ pub unsafe extern "C" fn sift_apipe_start(p: *mut CAdaptivePipeline) {
     }
     make_next(p);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_record(
     p: *mut CAdaptivePipeline,
     slot: u16,
@@ -243,7 +238,6 @@ pub unsafe extern "C" fn sift_apipe_record(
         op.early_exits = op.early_exits.wrapping_add(1);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_granule_done(p: *mut CAdaptivePipeline, survived: bool) {
     let p = unsafe { &mut *p };
     let sv = if survived { 1.0 } else { 0.0 };
@@ -265,14 +259,12 @@ pub unsafe extern "C" fn sift_apipe_granule_done(p: *mut CAdaptivePipeline, surv
         p.next_explore_at = p.next_explore_at.wrapping_add(SIFT_APIPE_EXPLORE_GRAN);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_order(p: *const CAdaptivePipeline, n: *mut u16) -> *const u16 {
     unsafe {
         *n = (*p).n_active;
         (*p).next.as_ptr()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_dense(p: *const CAdaptivePipeline) -> bool {
     unsafe { (*p).gran_survival >= SIFT_APIPE_DENSE_SURVIVAL }
 }

@@ -272,7 +272,6 @@ pub unsafe extern "C" fn sift_tgv_two_begin(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut PgCustomScanState) -> *mut c_void {
     unsafe {
         two_pg_ptr_call(|eb| {
@@ -429,8 +428,3 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_two_exec: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_agg_two_input_states as *const ::core::ffi::c_void,
-    sift_two_open_fold as *const ::core::ffi::c_void,
-]);

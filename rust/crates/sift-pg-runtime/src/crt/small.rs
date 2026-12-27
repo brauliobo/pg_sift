@@ -26,7 +26,6 @@ thread_local! {
     static OPCLASS_MEMO: RefCell<[(u32, u64, u32); 8]> = const { RefCell::new([(0, 0, 0); 8]) };
     static FOLLOW_REFRESHING: Cell<bool> = const { Cell::new(false) };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_wait_event(w: u32) -> u32 {
     let idx = (w as usize).min(SIFT_WAIT_COUNT - 1);
     let cur = WAIT_IDS.with(|c| c.borrow()[idx]);

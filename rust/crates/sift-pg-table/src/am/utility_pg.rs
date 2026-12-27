@@ -86,7 +86,6 @@ pub fn rewrite_source_impl(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError
 pub unsafe fn sift_tbl_rewrite_source(rel: *mut sift_abi::HostRel) -> u32 {
     unsafe { tbl_pg_val(rel, || rewrite_source_impl(rel)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_alter_table_deps(parse: *mut c_void, named: u32, lock: c_int) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -97,7 +96,6 @@ pub unsafe extern "C" fn sift_check_alter_table_deps(parse: *mut c_void, named: 
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_derived_ddl_entry(fcinfo: *mut sift_abi::HostCallInfo) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -142,7 +140,6 @@ impl Drop for UtilityFinallyGuard {
         UTIL_STATE.with(|c| *c.borrow_mut() = self.prev_state);
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_utility_run_entry(
     pstmt: *mut c_void,
@@ -204,7 +201,6 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_wake_oids(oids: *const u32, n: c_int) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {

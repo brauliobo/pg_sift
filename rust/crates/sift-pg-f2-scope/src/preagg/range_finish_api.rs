@@ -404,7 +404,6 @@ pub(crate) unsafe fn sift_preagg_spec_mark_inputs(spec: *mut c_void, base: *cons
         *info.input_leaves_ptr = leaves;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_finish(
     index: *mut sift_abi::HostRel,
     opaque: *const c_void,

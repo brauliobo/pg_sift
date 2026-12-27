@@ -505,7 +505,6 @@ pub unsafe extern "C" fn sift_tbl_f1_paths_check(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCallInfo) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -578,7 +577,6 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCallInfo) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {

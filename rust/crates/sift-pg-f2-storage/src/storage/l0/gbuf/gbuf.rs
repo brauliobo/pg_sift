@@ -205,7 +205,7 @@ fn cell_alone(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
     let gb = CGbufPtr(gb_p.cast());
     unsafe {
         let hold = gb.cache_hold();
@@ -216,11 +216,11 @@ pub unsafe extern "C" fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
     }
     gb_p
 }
-pub unsafe extern "C" fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize {
+pub unsafe fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize {
     let gb = CGbufPtr(gb_p.cast_mut().cast());
     unsafe { sift_r3_p1_ctx_mem_allocated(gb.cx().cast()) }
 }
-pub unsafe extern "C" fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
+pub unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
     let gb = CGbufPtr(gb_p.cast());
     unsafe {
         *gb.refcnt() -= 1;
@@ -237,7 +237,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_tidx(p_0: *mut HostRel, p_1: *mut c_void) -> *const c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null(), |out| {
@@ -308,7 +307,7 @@ pub unsafe fn sift_f2_gbuf_row_next(gb_p: *mut c_void, tid: u64, after: c_int) -
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_gbuf_row_of(gb_p: *mut c_void, tid: u64) -> c_int {
+pub unsafe fn sift_f2_gbuf_row_of(gb_p: *mut c_void, tid: u64) -> c_int {
     unsafe { sift_f2_gbuf_row_next(gb_p, tid, -1) }
 }
 pub unsafe fn sift_r3_gbuf_row_next(

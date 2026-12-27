@@ -252,7 +252,6 @@ pub unsafe fn sift_rs_f2a_emit_begin_section(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_emit_end_section(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,

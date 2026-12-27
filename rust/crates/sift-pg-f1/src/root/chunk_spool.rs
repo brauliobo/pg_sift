@@ -5,7 +5,7 @@ use crate::col::pg_prim::{
     sift_cpg_buffile_seek, sift_cpg_buffile_tell, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
     sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_register_drop,
     sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_strinfo_enlarge, sift_cpg_strinfo_init,
-    sift_host_pg_buffile_write, sift_host_pg_mcxt_reset,
+    sift_host_buffile_write, sift_host_pg_mcxt_reset,
 };
 use crate::common::host_out;
 use crate::core::batch::SiftColRowRefC;
@@ -91,12 +91,16 @@ fn put_chunk(file: *mut c_void, data: *const u8, len: u32) -> Result<(), SiftErr
         if file.is_null() {
             return Ok(());
         }
-        sift_pg_base::host_result!(sift_host_pg_buffile_write(
-            file,
+        sift_pg_base::host_result!(sift_host_buffile_write(
+            file.cast(),
             (&raw const len).cast(),
             size_of::<u32>()
         ))?;
-        sift_pg_base::host_result!(sift_host_pg_buffile_write(file, data.cast(), len as usize))
+        sift_pg_base::host_result!(sift_host_buffile_write(
+            file.cast(),
+            data.cast(),
+            len as usize
+        ))
     }
 }
 fn create_spool_inner(

@@ -122,7 +122,6 @@ fn invalidate_rel_impl(relid: u32) {
 pub unsafe extern "C" fn sift_r3_pin_cache_evict_all(_ctx: *mut c_void) {
     invalidate_rel_impl(0);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
     unsafe {
         if hashvalue == 0 {
@@ -140,7 +139,7 @@ pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
         f2_locate_invalidate_hits(hashvalue);
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_cache_off(off: bool) {
+pub unsafe fn sift_f2_pin_cache_off(off: bool) {
     PIN_CACHE.with(|c| c.borrow_mut().cache_off = off);
 }
 pub unsafe fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
@@ -293,7 +292,6 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_open(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,

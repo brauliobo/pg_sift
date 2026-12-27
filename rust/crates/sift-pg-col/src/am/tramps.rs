@@ -195,11 +195,9 @@ const COL_AM_FNS: [*const c_void; 11] = [
     route_ambeginscan as *const c_void,
     route_amcanreturn as *const c_void,
 ];
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_am_fns(fns: *mut *mut c_void) {
     unsafe { crate::common::write_fn_table(fns, &COL_AM_FNS) };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_opt_validator_fn(id: c_int) -> *const c_void {
     match id {
         1 => sift_col_validate_compression as *const c_void,

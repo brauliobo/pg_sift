@@ -65,7 +65,6 @@ pub unsafe extern "C" fn sift_tbl_f2_relation_estimate_size(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_rewrite_rows(
     old_tbl: *mut c_void,
     new_tbl: *mut c_void,
@@ -77,7 +76,6 @@ pub unsafe extern "C" fn sift_tbl_f2_rewrite_rows(
         })
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_copy_for_cluster_rs(
     old_tbl: *mut c_void,
@@ -229,7 +227,6 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_complete_speculative(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
     rel: *mut sift_abi::HostRel,
     tid: *mut c_void,
@@ -242,7 +239,6 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
         })
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
     rel: *mut sift_abi::HostRel,
@@ -269,7 +265,6 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
         })
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
     rel: *mut sift_abi::HostRel,
@@ -309,7 +304,6 @@ pub unsafe extern "C" fn sift_tbl_f2_parallelscan_reinitialize(
     unsafe { crate::f2::scan_prune::sift_rs_tbl_f2_parallelscan_reinitialize(pscan) }
 }
 /* ---- scan entrypoints ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_parallelscan_estimate(rel: *mut sift_abi::HostRel) -> usize {
     unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::scan::sc_par_estimate_try(rel)) }
 }
@@ -320,7 +314,6 @@ pub unsafe extern "C" fn sift_tbl_f2_parallelscan_initialize(
 ) -> usize {
     unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::scan::sc_par_init_try(rel, pscan)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_begin(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -342,7 +335,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_end(scan: *mut sift_abi::HostScan) {
         crate::common::tbl_pg_void(rel.cast(), || crate::leaf::scan::sc_end_try(scan))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_rescan(
     scan: *mut sift_abi::HostScan,
     _key: *mut c_void,
@@ -356,7 +348,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_rescan(
         crate::common::tbl_pg_void(rel.cast(), || crate::leaf::scan::sc_rescan_try(scan))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
     scan: *mut sift_abi::HostScan,
     dir: c_int,
@@ -369,7 +360,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
     scan: *mut sift_abi::HostScan,
     mintid: *const CItemPointerData,
@@ -384,7 +374,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot_tidrange(
     scan: *mut sift_abi::HostScan,
     dir: c_int,
@@ -392,7 +381,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot_tidrange(
 ) -> bool {
     unsafe { sift_tbl_f2_scan_getnextslot(scan, dir, slot) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_block(
     scan: *mut sift_abi::HostScan,
     stream: *mut c_void,
@@ -404,7 +392,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_block(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_tuple_rs(
     scan: *mut sift_abi::HostScan,
     liverows: *mut f64,

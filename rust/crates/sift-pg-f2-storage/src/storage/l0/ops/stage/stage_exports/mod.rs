@@ -71,13 +71,10 @@ pub unsafe fn sift_stage_tid_invalidate(st: *mut sift_abi::HostTransactionStage)
 pub unsafe fn sift_stage_bulk_budget() -> u64 {
     unsafe { sift_r3_stg_bulk_budget() }
 }
-pub unsafe extern "C" fn sift_stage_host_dropped(
-    st: *mut sift_abi::HostTransactionStage,
-    bytes: u64,
-) {
+pub unsafe fn sift_stage_host_dropped(st: *mut sift_abi::HostTransactionStage, bytes: u64) {
     host_mem_set(st, bytes);
 }
-pub unsafe extern "C" fn sift_stage_set_bulk(
+pub unsafe fn sift_stage_set_bulk(
     st: *mut sift_abi::HostTransactionStage,
     flush_rows: u32,
     budget_bytes: u64,
@@ -87,7 +84,7 @@ pub unsafe extern "C" fn sift_stage_set_bulk(
         *st_bulk_budget_mut(st) = budget_bytes;
     }
 }
-pub unsafe extern "C" fn sift_stage_peek(
+pub unsafe fn sift_stage_peek(
     rel: *mut sift_abi::HostRel,
 ) -> *const sift_abi::HostTransactionStage {
     stage_of(rel).cast_const()
@@ -340,13 +337,3 @@ pub unsafe extern "C" fn sift_r3_stage_add(
         }
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_ops_stage_exports_mod: sift_pg_base::FnTable<6> =
-    sift_pg_base::FnTable([
-        sift_part_spec_stamp as *const ::core::ffi::c_void,
-        sift_r3_stage_subxact_cb as *const ::core::ffi::c_void,
-        sift_r3_stage_xact_cb as *const ::core::ffi::c_void,
-        sift_stage_epoch as *const ::core::ffi::c_void,
-        sift_stage_has_pending as *const ::core::ffi::c_void,
-        sift_stage_rows as *const ::core::ffi::c_void,
-    ]);

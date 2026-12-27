@@ -1,5 +1,7 @@
 #ifndef SIFT_PREAGG_V2_H
 #define SIFT_PREAGG_V2_H
+extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
 #include <math.h>
 #include "core/runtime.h"
 #include "core/ffi.h"
@@ -508,8 +510,8 @@ typedef struct SiftPreaggDecl
 struct SiftColSchema;
 extern bool sift_preagg_decl_disabled(const char *opt);
 extern const char *sift_preagg_decl_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl, bool *off);
-extern const char *sift_preagg_buckets_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl);
-extern bool sift_preagg_decl_any(const SiftPreaggDecl *decl);
+#define sift_preagg_buckets_parse ((const char *(*)(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl)) sift_vtbl_f2_scope_host_pg[72])
+#define sift_preagg_decl_any ((bool (*)(const SiftPreaggDecl *decl)) sift_vtbl_f2_scope_host_pg[83])
 extern bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf);
 typedef struct SiftPreaggPlan
 {
@@ -541,16 +543,13 @@ typedef struct SiftPreaggShare
 	SiftPreaggBudget budget;
 } SiftPreaggShare;
 extern SiftPreaggBuild *sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget);
-extern bool sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, const bool *selected, uint64 granule_bytes);
+#define sift_preagg_v2_add_selected ((bool (*)(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, const bool *selected, uint64 granule_bytes)) sift_vtbl_f2_scope_host_pg[124])
 extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes);
-extern void *sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len);
-extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
-									 const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
-									 uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist,
-									 uint64 *len);
+#define sift_preagg_v2_finish ((void *(*)(SiftPreaggBuild *b, uint64 *len)) sift_vtbl_f2_storage_host_pg[296])
+#define sift_preagg_v2_assemble ((void *(*)(int ncubes, const SiftPreaggCubeDesc *cube, const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags, uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 *len)) sift_vtbl_f2_scope_host_pg[125])
 struct SiftPart;
-extern void *sift_preagg_v2_join(Relation rel, struct SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len);
-extern bool sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *cd);
+#define sift_preagg_v2_join ((void *(*)(Relation rel, struct SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len)) sift_vtbl_f2_scope_host_pg[126])
+#define sift_preagg_cube_declared ((bool (*)(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *cd)) sift_vtbl_f2_scope_host_pg[81])
 typedef struct SiftPreaggSpan
 {
 	uint32		refs;
@@ -571,9 +570,9 @@ typedef struct SiftPreaggPart
 	SiftPreaggWireLayout wire_layout;
 	SiftPreaggRead *read;
 } SiftPreaggPart;
-extern SiftPreaggPart *sift_preagg_part_open(Relation rel, const struct SiftPart *part);
+#define sift_preagg_part_open ((SiftPreaggPart *(*)(Relation rel, const struct SiftPart *part)) sift_vtbl_f2_scope_host_pg[113])
 extern SiftPreaggPart *sift_preagg_part_open_section(Relation rel, const struct SiftPart *part, uint16 tag);
-extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual);
+#define sift_preagg_part_open_embedded ((SiftPreaggPart *(*)(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual)) sift_vtbl_f2_scope_host_pg[114])
 extern uint32 sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube);
 extern bool sift_preagg_gran_nulls_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGranNulls *out);
 struct SiftPreaggReadSpec;
@@ -593,14 +592,14 @@ typedef struct SiftPreaggGran
 	uint64		read_key;		/* the bounds the cells were read under, 0 for every cell */
 	struct SiftPreaggSoaGran *soa;
 } SiftPreaggGran;
-extern void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
-extern void sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
+#define sift_preagg_gran_read ((void (*)(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)) sift_vtbl_f2_scope_host_pg[99])
+#define sift_preagg_gran_read_view ((void (*)(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)) sift_vtbl_f2_scope_host_pg[102])
 extern void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
 extern void sift_preagg_gran_read_projected_owned(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
-extern uint8 *sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len);
-extern uint8 *sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref);
-extern uint8 *sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *ref);
-extern void sift_preagg_gran_dist_batch_read(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *const *refs, int n, const uint8 **out);
+#define sift_preagg_dist_span_read ((uint8 *(*)(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len)) sift_vtbl_f2_scope_host_pg[87])
+#define sift_preagg_dist_read ((uint8 *(*)(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref)) sift_vtbl_f2_scope_host_pg[86])
+#define sift_preagg_gran_dist_read ((uint8 *(*)(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *ref)) sift_vtbl_f2_scope_host_pg[96])
+#define sift_preagg_gran_dist_batch_read ((void (*)(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *const *refs, int n, const uint8 **out)) sift_vtbl_f2_scope_host_pg[95])
 #include "col/f2/preagg/v2_compact.h"
 #include "col/f2/meta.h"
 #include "core/limits.h"
@@ -723,11 +722,11 @@ sift_rowbuf_visit_wide(const SiftRowBuf *rb, int r0, int r1, SiftRowBufWideVisit
 				visit(rb, c, r, rb->xpay[c][r], rb->xplen[c][r], arg);
 	}
 }
-extern SiftRowBuf *sift_rowbuf_new(const SiftPartSpec *spec);
+#define sift_rowbuf_new ((SiftRowBuf *(*)(const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[321])
 extern void sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId subxid, const uint8 *key, const SiftCell *cells, const SiftCell *const *elem);
 typedef struct SiftColRemap SiftColRemap;
-extern SiftCell sift_rowbuf_cell(const SiftRowBuf *rb, int c, int r);
-extern bool sift_rowbuf_sort(SiftRowBuf *rb, const SiftPartSpec *spec);
+#define sift_rowbuf_cell ((SiftCell (*)(const SiftRowBuf *rb, int c, int r)) sift_vtbl_f2_storage_host_pg[320])
+#define sift_rowbuf_sort ((bool (*)(SiftRowBuf *rb, const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[322])
 typedef struct SiftClusterGate
 {
 	uint32		probes;

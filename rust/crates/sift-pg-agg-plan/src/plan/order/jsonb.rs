@@ -447,7 +447,6 @@ impl JsonOrderHost for OrderBridge {
         read(|out, err| unsafe { sift_json_order_rows(p as *mut _, has_casts, out, err) })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_cast_order_ok(p: *mut c_void) -> bool {
     unsafe {
         pg_result_out(ptr::null_mut(), false, |ok| {

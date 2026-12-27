@@ -746,11 +746,3 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(
         })
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_tail_topn_rows: sift_pg_base::FnTable<4> =
-    sift_pg_base::FnTable([
-        sift_agg_rows_explain as *const ::core::ffi::c_void,
-        sift_agg_rows_index_price as *const ::core::ffi::c_void,
-        sift_agg_rows_source_scan_price as *const ::core::ffi::c_void,
-        sift_agg_rows_store_path as *const ::core::ffi::c_void,
-    ]);

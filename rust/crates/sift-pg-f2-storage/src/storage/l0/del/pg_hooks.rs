@@ -44,7 +44,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::host_result;
 /* ---- Direct C-ABI export replacing `sift_pd_xlog_redo` ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pd_xlog_redo(r_ptr: *mut c_void) {
     unsafe {
         crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {

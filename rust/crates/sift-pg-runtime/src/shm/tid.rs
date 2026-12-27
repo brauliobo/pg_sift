@@ -673,7 +673,7 @@ fn tid_floor_scan_slot(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_shm_tid_lease_floor(
+pub unsafe fn sift_rs_shm_tid_lease_floor(
     locator: *const RelFileLocator,
     next_vblock: u64,
     floor: *mut u64,

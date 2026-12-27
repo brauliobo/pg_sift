@@ -192,7 +192,6 @@ fn add_one(t: &mut SiftTDigest, x: f64) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_init(
     td: *mut SiftTDigest,
     cxt: *mut HostMemCtx,
@@ -222,7 +221,6 @@ pub unsafe extern "C" fn sift_tdigest_init(
         buf: ptr::null_mut(),
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_free(td: *mut SiftTDigest) {
     unsafe {
         let Some(t) = td.as_mut() else {
@@ -241,13 +239,11 @@ pub unsafe extern "C" fn sift_tdigest_free(td: *mut SiftTDigest) {
         t.nbuf = 0;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_add(td: *mut SiftTDigest, x: f64) {
     if let Some(t) = unsafe { td.as_mut() } {
         add_one(t, x);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_add_batch_f64(
     td: *mut SiftTDigest,
     vals: *const f64,
@@ -289,7 +285,6 @@ pub unsafe extern "C" fn sift_tdigest_add_batch_f64(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const SiftTDigest) {
     unsafe {
         let (Some(d), Some(s)) = (dst.as_mut(), src.as_ref()) else {
@@ -306,11 +301,9 @@ pub unsafe extern "C" fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const S
         store_tdigest(d, &rs_d);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_count(td: *const SiftTDigest) -> u64 {
     unsafe { td.as_ref() }.map_or(0, |t| t.meta().total_count_u64())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> f64 {
     unsafe {
         let Some(t) = td.as_mut() else {
@@ -323,7 +316,6 @@ pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> 
         eval_quantile(&t.meta(), cents, q)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 {
     unsafe {
         let Some(t) = td.as_mut() else {
@@ -336,7 +328,6 @@ pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 
         eval_disc(&t.meta(), cents, q)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usize {
     let Some(t) = (unsafe { td.as_mut() }) else {
         return 0;
@@ -346,7 +337,6 @@ pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usiz
     }
     TD_WIRE_HDR_BYTES + (t.ncents as usize) * size_of::<SiftTDigestCentroid>()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_encode(
     td: *mut SiftTDigest,
     dst: *mut u8,
@@ -363,7 +353,6 @@ pub unsafe extern "C" fn sift_tdigest_encode(
         encode_wire(&t.meta(), cents, out)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_decode(
     td: *mut SiftTDigest,
     src: *const u8,

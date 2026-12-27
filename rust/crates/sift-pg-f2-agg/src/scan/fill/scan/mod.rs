@@ -459,7 +459,6 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
     arg: *mut c_void,
     d: *const CSiftPartDesc,
@@ -657,7 +656,6 @@ pub(crate) unsafe fn configure_scan_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_configure_scan(
     s: *mut CAggScan,
     scan: *mut c_void,

@@ -189,7 +189,6 @@ pub(super) struct ListVisitCtx {
     rsi: *mut c_void,
     paired: bool,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
     rel: *mut sift_abi::HostRel,
     part_id: u64,

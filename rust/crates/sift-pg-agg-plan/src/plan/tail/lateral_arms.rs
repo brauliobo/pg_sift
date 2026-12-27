@@ -486,7 +486,6 @@ pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_short_mutator(
     n: *mut c_void,
     fn_ptr: *mut c_void,

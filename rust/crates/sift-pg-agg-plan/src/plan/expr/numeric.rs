@@ -47,7 +47,6 @@ pub unsafe fn sift_vn_derive_restore(d: *mut CSiftAggDerive) {
     }
     dr.src = dr.cond[0];
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vn_prefix_of(
     a: *const CSiftAggDerive,
     b: *const CSiftAggDerive,

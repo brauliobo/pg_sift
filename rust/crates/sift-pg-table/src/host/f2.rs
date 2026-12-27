@@ -6,7 +6,7 @@ f2 F2Host;
 #[allow(non_snake_case)]
 rs_unsafe fn MemoryContextGetParent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
 c_unsafe fn sift_am_oid_is_derived(am: u32) -> bool;
-c_unsafe fn sift_derived_restore_bases(
+rs_unsafe fn sift_derived_restore_bases(
     heap: *mut HostRel,
     base: *mut c_void,
     changed: *mut c_void,
@@ -16,7 +16,7 @@ rs_unsafe fn sift_f2_pred_nleaves(
     defs: *const sift_pg_base::abi::sift_types::SiftColDef,
     p: *const SiftColPred,
 ) -> c_int;
-c_unsafe fn sift_f2_pred_refuse(
+rs_unsafe fn sift_f2_pred_refuse(
     d: *const sift_pg_base::abi::sift_types::SiftColDef,
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
@@ -25,19 +25,19 @@ c_unsafe fn sift_f2_pred_refuse(
     sel: *mut u64,
 );
 c_unsafe fn sift_f2_pred_sets_new(cx: *mut HostMemCtx, n: c_int) -> *mut CSiftPredSet;
-c_unsafe fn sift_f2_store_par_stream(
+rs_unsafe fn sift_f2_store_par_stream(
     s: *mut c_void,
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
 ) -> usize;
-c_unsafe fn sift_f2_undecided(
+rs_unsafe fn sift_f2_undecided(
     d: *const sift_pg_base::abi::sift_types::SiftColDef,
     p: *const SiftColPred,
 ) -> bool;
-c_unsafe fn sift_f2s_kept(store: *const crate::types::CSiftF2Store, sp: *const c_void, leaf: i32) -> bool;
-c_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
-c_unsafe fn sift_f2s_pair_types(member: u32, key: u32) -> bool;
+rs_unsafe fn sift_f2s_kept(store: *const crate::types::CSiftF2Store, sp: *const c_void, leaf: i32) -> bool;
+rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
+rs_unsafe fn sift_f2s_pair_types(member: u32, key: u32) -> bool;
 c_unsafe fn sift_preagg_decl_any(decl: *const SiftPreaggDecl) -> bool;
 c_unsafe fn sift_preagg_decl_parse(
     opt: *const c_char,
@@ -46,7 +46,7 @@ c_unsafe fn sift_preagg_decl_parse(
     decl: *mut SiftPreaggDecl,
     off: *mut bool,
 ) -> *const c_char;
-c_try fn sift_r3_rs_num64_datum(
+rs_try fn sift_r3_rs_num64_datum(
     key: i64,
     scale: u8,
     out: *mut u64);

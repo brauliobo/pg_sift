@@ -367,7 +367,6 @@ pub unsafe fn sift_r3_granule_filter_compressed_live_ex(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_cc_filter_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -396,7 +395,6 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cfstr_bits_live_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -414,7 +412,6 @@ pub unsafe extern "C" fn sift_cfstr_bits_live_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_filter_compressed_live_a(
     a: *mut CArena,
     err: *mut CArenaErr,

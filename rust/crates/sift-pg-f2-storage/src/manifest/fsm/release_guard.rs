@@ -102,7 +102,7 @@ pub unsafe fn sift_rs_fsm_release_guard(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_fsm_release_quiet(
+pub unsafe fn sift_fsm_release_quiet(
     rel: *mut HostRel,
     ext: *const CSiftExtent,
     n: c_int,
@@ -290,7 +290,6 @@ pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
     g: *mut CSiftUncommittedGuard,
     d: *const u8,

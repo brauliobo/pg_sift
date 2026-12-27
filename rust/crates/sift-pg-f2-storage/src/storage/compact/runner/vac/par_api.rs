@@ -84,13 +84,11 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
         u64::from(nblocks).min(u64::from(nvm) * u64::from(SIFT_VM_BLOCKS_PER_PAGE)) as u32
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_build(ds: *mut c_void, heap: *mut HostRel) {
     unsafe {
         let _ = sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, PG_MAX_BLOCK_NUMBER);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_par_worker_run(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -218,10 +216,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
         });
     }
 }
-pub unsafe extern "C" fn sift_maint_window(
-    rel: *mut HostRel,
-    window: *mut CSiftMaintWindow,
-) -> bool {
+pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow) -> bool {
     unsafe {
         run_pg_call_out(rel, false, || {
             let (mut max_maint, mut max_par, mut blocked, mut is_index, mut relid) =

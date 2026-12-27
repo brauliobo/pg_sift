@@ -236,7 +236,6 @@ fn page_note_key(h: &mut SiftColPageHeadC, key: &WbufKeyC) {
         h.kmax = h.kmax.max(key.v);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wbuf_put_piece(
     page: *mut u8,
     tid: *const CItemPointerData,

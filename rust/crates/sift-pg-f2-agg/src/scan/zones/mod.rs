@@ -360,7 +360,7 @@ unsafe fn zone_admits(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_zone_admits(
+pub unsafe fn sift_f2_zone_admits(
     rel: *mut HostRel,
     schema: *const SiftColSchema,
     pin: *mut c_void,
@@ -406,11 +406,7 @@ unsafe fn tree_leaves(z: &CSiftColPrune, leaves: *mut bool) {
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_prune_leaves(
-    zones: *const CSiftColPrune,
-    nzones: c_int,
-    leaves: *mut bool,
-) {
+pub unsafe fn sift_f2_prune_leaves(zones: *const CSiftColPrune, nzones: c_int, leaves: *mut bool) {
     if zones.is_null() || leaves.is_null() || nzones <= 0 {
         return;
     }
@@ -418,7 +414,7 @@ pub unsafe extern "C" fn sift_f2_prune_leaves(
         unsafe { tree_leaves(&*zones.add(i), leaves) };
     }
 }
-pub unsafe extern "C" fn sift_f2_zones_leaves(s: *const sift_abi::HostF2Scan, leaves: *mut bool) {
+pub unsafe fn sift_f2_zones_leaves(s: *const sift_abi::HostF2Scan, leaves: *mut bool) {
     if s.is_null() {
         return;
     }
@@ -458,7 +454,7 @@ unsafe fn any_zone_excludes(
     false
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_zones_exclude(
+pub unsafe fn sift_f2_zones_exclude(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,

@@ -285,7 +285,6 @@ pub(crate) fn dead_share_finish_impl(
 pub unsafe extern "C" fn sift_col_row_key_on(index: *mut sift_abi::HostRel) -> bool {
     row_key_on_impl(index)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_on(index: *mut sift_abi::HostRel) -> bool {
     unsafe {
         if crate::host::sift_index_quarantined(index) {

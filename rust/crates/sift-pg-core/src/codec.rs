@@ -205,7 +205,6 @@ pub unsafe extern "C" fn sift_fsst_encode(
         o as u32
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_encode_safe_prefix(
     t: *const SiftFsst,
     prefix: *const c_char,
@@ -335,7 +334,6 @@ unsafe fn decode_checked(
     *outp = o;
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_decode(
     t: *const SiftFsst,
     inp: *const u8,
@@ -357,7 +355,6 @@ pub unsafe extern "C" fn sift_fsst_decode(
         o.offset_from(out) as u32
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_decode_strs(
     t: *const SiftFsst,
     enc: *const u8,

@@ -100,7 +100,6 @@ fn kll_to_rust(s: &SiftKll) -> Option<Kll> {
     }
     Kll::decode(&buf).ok()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_quantiles(
     s: *const SiftKll,
     ps: *const f64,
@@ -136,14 +135,12 @@ pub unsafe extern "C" fn sift_kll_wire_size(s: *const SiftKll) -> u32 {
     let nitems = sk.lvl[usize::from(sk.nlevels)] - sk.lvl[0];
     KLL_WIRE_HDR_LEN as u32 + kll_align8(2 * u32::from(sk.nlevels)) + 8 * nitems
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_encode(s: *const SiftKll, out: *mut u8, cap: u32) -> u32 {
     if s.is_null() || out.is_null() {
         return 0;
     }
     unsafe { kll_encode_slice(&*s, slice::from_raw_parts_mut(out, cap as usize)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_check(blob: *const u8, len: u32) -> bool {
     if blob.is_null() {
         return false;
@@ -151,7 +148,6 @@ pub unsafe extern "C" fn sift_kll_check(blob: *const u8, len: u32) -> bool {
     let bytes = unsafe { slice::from_raw_parts(blob, len as usize) };
     Kll::check_blob(bytes).is_ok()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_decode(
     s: *mut SiftKll,
     blob: *const u8,
@@ -289,7 +285,6 @@ pub unsafe fn sift_kll_sec_find(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_spec_col_is(
     c: *const SiftKllSpecCol,
     name: *const c_char,
@@ -363,7 +358,6 @@ fn kll_spec_err_cstr(msg: &str) -> *const c_char {
         _ => c"invalid sketches option".as_ptr(),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_spec_parse(
     opt: *const c_char,
     cols: *mut SiftKllSpecCol,

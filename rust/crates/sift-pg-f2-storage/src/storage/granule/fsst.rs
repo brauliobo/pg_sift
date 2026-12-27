@@ -142,7 +142,6 @@ pub unsafe extern "C" fn sift_rs_fsst_chunk_open(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
     unsafe {
         if f.is_null() {

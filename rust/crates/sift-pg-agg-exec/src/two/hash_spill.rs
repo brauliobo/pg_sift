@@ -397,7 +397,6 @@ unsafe fn join_spilled_set(
     }
     SiftStatus::Ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_hash_join_spilled(
     h_ptr: *mut CTwoHash,
     cell_slot: *mut c_void,

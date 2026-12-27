@@ -45,7 +45,6 @@ fn lookup_trigger_index(tg_oid: u32) -> Result<(u32, [u32; 2], bool), SiftError>
     })?;
     Ok((idx, [h0, h1], live))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_rows_memo_inval(is_indexrelid: bool, hashvalue: u32) {
     let m = unsafe { &mut *ROW_MEMO.0.get() };
     let slot = usize::from(is_indexrelid);
@@ -99,7 +98,6 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         body_res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
     ev: *const TrackTriggerEventC,
     eb: *mut SiftErrBuf,

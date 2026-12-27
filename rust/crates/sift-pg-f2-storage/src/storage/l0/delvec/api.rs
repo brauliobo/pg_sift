@@ -24,7 +24,6 @@ pub unsafe fn sift_dv_row_deleted(g: *const CDvGran, row: u16, xc: *mut CXidCach
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_mask64(
     g: *const CDvGran,
     snap: *mut sift_abi::HostSnap,
@@ -58,7 +57,6 @@ pub unsafe fn sift_dv_settle(dv: *const CDv, horizon: u64, stripped: *mut u64) -
         out
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_extents(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
@@ -74,7 +72,7 @@ pub unsafe fn sift_dv_extents_push(
 ) {
     unsafe { pg_result(rel, || sift_r3_dv_extents_push(rel, d, v, n)) };
 }
-pub unsafe extern "C" fn sift_dv_settle_part(
+pub unsafe fn sift_dv_settle_part(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
     d: *mut CPartDesc,
@@ -166,7 +164,6 @@ pub unsafe fn sift_dv_image_merge(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvd_deserialize(
     bytes: *const c_char,
     len: u32,
@@ -230,7 +227,7 @@ pub unsafe extern "C" fn sift_dv_dirty_granules(
         })
     }
 }
-pub unsafe extern "C" fn sift_dv_consolidate(
+pub unsafe fn sift_dv_consolidate(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -251,15 +248,3 @@ pub unsafe extern "C" fn sift_dvd_serialize(
         p
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_delvec_api: sift_pg_base::FnTable<8> =
-    sift_pg_base::FnTable([
-        sift_dv_dirty_granules as *const ::core::ffi::c_void,
-        sift_dv_part_ndead as *const ::core::ffi::c_void,
-        sift_dv_read as *const ::core::ffi::c_void,
-        sift_dv_refresh_desc as *const ::core::ffi::c_void,
-        sift_dv_stream_len as *const ::core::ffi::c_void,
-        sift_dv_visible_rows as *const ::core::ffi::c_void,
-        sift_dvd_deserialize_packed as *const ::core::ffi::c_void,
-        sift_dvd_serialize as *const ::core::ffi::c_void,
-    ]);

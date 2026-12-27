@@ -273,7 +273,6 @@ fn fold_mstats_col(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
     cs: *mut F2ColCardStats,
     srcs: *const CF2CardMStatsSrc,

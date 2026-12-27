@@ -20,7 +20,6 @@ use sift_codec::f8_from_key;
 use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cfound_put(
     view: *mut SiftColBatchC,
     leaf: c_int,
@@ -55,7 +54,6 @@ pub unsafe fn sift_cbatch_kinds_exact(b: *const SiftColBatchC) -> bool {
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
     b: *mut SiftColBatchC,
     row: *const SiftColRowC,
@@ -112,7 +110,6 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_value(
     b: *const SiftColBatchC,
     col: c_int,
@@ -155,7 +152,6 @@ pub unsafe extern "C" fn sift_cbatch_value(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *mut SiftColRowC) {
     unsafe {
         if b.is_null() || row.is_null() {
@@ -250,7 +246,6 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_row_free(row: *mut SiftColRowC) {
     unsafe {
         if row.is_null() {
@@ -514,7 +509,6 @@ fn batch_copy_rows_inner(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cbatch_add_scoped_rows(
     dst: *mut SiftColBatchC,
     rref: *const SiftColRowRefC,
@@ -600,7 +594,6 @@ fn batch_copy_run(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cbatch_merge(
     dst: *mut SiftColBatchC,
     src: *const *mut SiftColBatchC,

@@ -584,7 +584,6 @@ unsafe fn bind_granule_rs(
         false
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,

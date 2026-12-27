@@ -107,8 +107,8 @@ int64_t		sift_limit_eff[SIFT_LIM_COUNT] = {
 };
 R3_G0(char *sift_r3_test_limits_val);
 #endif
-extern void sift_crt_struct_epoch_release_hold(const RelFileLocator *);
-extern bool sift_crt_limits_parse(const char *, const void *, const int64 *, size_t, int64 *, char *, size_t, char *, size_t);
+#define sift_crt_struct_epoch_release_hold ((void (*)(const RelFileLocator *)) sift_vtbl_runtime_host_pg[26])
+#define sift_crt_limits_parse ((bool (*)(const char *, const void *, const int64 *, size_t, int64 *, char *, size_t, char *, size_t)) sift_vtbl_runtime_host_pg_testing[2])
 /* ---- Preserved SHM/DSA/FC/Quota cross-module C leaves ---- */
 SiftStatus sift_crt_pg_agg_name(const Aggref *agg, uint64 *name, SiftErrBuf *err) { SIFT_LEAF_TRY(*name = (uintptr_t) get_func_name(agg->aggfnoid)); }
 #define CRT_TRY SiftStatus status; SIFT_HOST_TRY(err, status) {

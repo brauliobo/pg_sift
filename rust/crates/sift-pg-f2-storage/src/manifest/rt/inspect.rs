@@ -286,7 +286,6 @@ pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> 
         Ok(due)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_quarantine_info(
     index: *mut sift_abi::HostRel,
     sqlerrcode: *mut c_int,
@@ -320,7 +319,6 @@ pub unsafe extern "C" fn sift_f2_quarantine_info(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_preagg_bytes(secs: *const CSecDirEntry, nsec: i32) -> u64 {
     let slice = unsafe { opt_slice(secs, nsec.max(0) as usize) };
     preagg_section_bytes(slice)

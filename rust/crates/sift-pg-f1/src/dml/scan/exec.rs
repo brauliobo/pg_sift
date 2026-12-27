@@ -536,7 +536,6 @@ pub(crate) fn scan_next_stored_rs(
     Ok(found)
 }
 /* ---- Index fetch, visibility filter, chains, tuple ops ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(rel: *mut sift_abi::HostRel) -> *mut c_void {
     unsafe {
         tbl_pg_ptr(rel, || {
@@ -809,7 +808,6 @@ pub(crate) fn filter_page_vers_rs(
     )?;
     Ok(a)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_filter_page(
     fetch: *mut c_void,
     snap: *mut sift_abi::HostSnap,
@@ -867,7 +865,6 @@ pub unsafe fn sift_tbl_filter_page_vers(
 ) -> c_int {
     unsafe { tbl_pg_val(rel, || filter_page_vers_rs(rel, ss, vblock, offmask, chain)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_chains(rel: *mut sift_abi::HostRel) -> *const c_void {
     unsafe {
         tbl_pg_cptr(rel, || {

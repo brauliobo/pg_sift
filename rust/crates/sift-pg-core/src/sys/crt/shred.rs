@@ -31,11 +31,3 @@ pub extern "C" fn sift_rs_shred_recheck_input_fn(shred_ty: c_int) -> u32 {
 pub extern "C" fn sift_rs_shred_save_sqlstate(code_tag: c_int) -> c_int {
     recheck_save_sqlstate(code_tag)
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_core_sys_crt_shred_host_ops: sift_pg_base::FnTable<4> =
-    sift_pg_base::FnTable([
-        sift_rs_shred_arr_elem_meta as *const ::core::ffi::c_void,
-        sift_rs_shred_arr_is_int as *const ::core::ffi::c_void,
-        sift_rs_shred_recheck_input_fn as *const ::core::ffi::c_void,
-        sift_rs_shred_save_sqlstate as *const ::core::ffi::c_void,
-    ]);

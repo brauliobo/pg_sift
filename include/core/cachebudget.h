@@ -1,5 +1,9 @@
 #ifndef SIFT_CACHEBUDGET_H
 #define SIFT_CACHEBUDGET_H
+extern void (*const sift_vtbl_runtime_crt[])(void);
+extern void (*const sift_vtbl_runtime_crt_host[])(void);
+extern void (*const sift_vtbl_runtime_host_pg[])(void);
+extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
 #include <stdbool.h>
 #include <stdint.h>
 #include "core/bounds/gen.h"
@@ -182,7 +186,7 @@ extern void sift_cache_resync_context(MemoryContext cx);
 #define sift_cache_delete_context(cx) MemoryContextDelete(cx)
 #define sift_cache_free(ptr) pfree(ptr)
 #else
-extern void sift_cache_delete_context(MemoryContext cx);
+#define sift_cache_delete_context ((void (*)(MemoryContext cx)) sift_vtbl_runtime_host_pg[12])
 extern void sift_cache_retire_context(MemoryContext cx);
 extern void sift_cache_free(void *ptr);
 #endif
@@ -191,7 +195,7 @@ extern uint64 sift_cache_tick(void);
 extern void sift_cache_register(const SiftCacheKind *kind);
 extern bool sift_cache_room(Size need);
 extern bool sift_cache_commit(void);
-extern void sift_cache_discard_all(void);
+#define sift_cache_discard_all ((void (*)(void)) sift_vtbl_runtime_crt_host[0])
 extern Size sift_cache_total_bytes(void);
 extern Size sift_cache_limit_bytes(void);
 extern Size sift_cache_scan_bytes(void);
@@ -269,7 +273,7 @@ extern void sift_mem_release_os(Size freed_bytes);
 extern void sift_mem_reset_release(MemoryContext cx);
 extern void sift_mem_delete_release(MemoryContext cx);
 extern void sift_mem_trim_os(void);
-extern void sift_mem_note_freed(Size freed);
+#define sift_mem_note_freed ((void (*)(Size freed)) sift_vtbl_runtime_crt[27])
 extern void sift_mem_trim_if_free(Size min_free_bytes);
 typedef struct SiftRssReleaseReport SiftRssReleaseReport;
 static inline void
@@ -281,8 +285,8 @@ sift_budget_check(Size bytes, int budget_kb, const char *what, const char *setti
 						errhint("Raise %s%s%s.", setting, hint ? ", or " : "", hint ? hint : "")));
 }
 #ifdef SIFT_TESTING
-extern void sift_mem_assert_within(SiftMemTracker *t);
-extern void sift_mem_assert_sample(SiftMemTracker *t);
+#define sift_mem_assert_within ((void (*)(SiftMemTracker *t)) sift_vtbl_runtime_host_pg_testing[8])
+#define sift_mem_assert_sample ((void (*)(SiftMemTracker *t)) sift_vtbl_runtime_host_pg_testing[7])
 #define sift_mem_assert_sampled(t) \
 	do { if (((t)->sample_cnt++ & (t)->sample_mask) == 0) sift_mem_assert_sample(t); } while (0)
 #else

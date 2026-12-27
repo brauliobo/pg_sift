@@ -235,7 +235,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
         sr.ledger_ready
     }
 }
-pub unsafe extern "C" fn sift_preagg_stored_ensure_ledger(stored: *mut CSiftPreaggStored) -> bool {
+pub unsafe fn sift_preagg_stored_ensure_ledger(stored: *mut CSiftPreaggStored) -> bool {
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |eb| {
             stored_ensure_ledger_inner(stored, eb)

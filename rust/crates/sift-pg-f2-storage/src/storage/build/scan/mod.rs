@@ -500,7 +500,6 @@ pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut c_void) {
         pg_op(36, &mut op)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_plan_get(
     rel: *mut sift_abi::HostRel,
     s: *const sift_abi::HostF2Scan,
@@ -515,19 +514,6 @@ pub unsafe extern "C" fn sift_f2_scan_plan_get(
         Ok(op.p0.cast())
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_build_scan_mod: sift_pg_base::FnTable<9> =
-    sift_pg_base::FnTable([
-        compile_preds as *const ::core::ffi::c_void,
-        load_rest as *const ::core::ffi::c_void,
-        sift_f2_first_reaching as *const ::core::ffi::c_void,
-        sift_f2_last_overlapping as *const ::core::ffi::c_void,
-        sift_f2_part_cfilt as *const ::core::ffi::c_void,
-        sift_f2_part_wanted as *const ::core::ffi::c_void,
-        sift_f2_scan_count as *const ::core::ffi::c_void,
-        sift_f2_scan_plan_get as *const ::core::ffi::c_void,
-        sift_f2_select_entry as *const ::core::ffi::c_void,
-    ]);
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_build_scan: sift_pg_base::FnTable<5> =
     sift_pg_base::FnTable([

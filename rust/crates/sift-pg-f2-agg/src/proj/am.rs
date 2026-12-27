@@ -419,7 +419,6 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_proj_am_explain(
     idx: *mut HostRel,
     es: *mut sift_abi::PgExplainState,

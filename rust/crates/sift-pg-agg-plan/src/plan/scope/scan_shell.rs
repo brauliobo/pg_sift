@@ -76,7 +76,6 @@ pub fn jpar_barrier_event() -> Result<u32, SiftError> {
     JPAR_GUARDS.with(|g| g.borrow_mut().ev = ev);
     Ok(ev)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_jpar_guard_exit() {
     unsafe {
         loop {

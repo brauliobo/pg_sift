@@ -234,7 +234,6 @@ pub(crate) unsafe fn derived_reclaim_after(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_reclaim(
     index: *mut sift_abi::HostRel,
     claim: *const c_void,

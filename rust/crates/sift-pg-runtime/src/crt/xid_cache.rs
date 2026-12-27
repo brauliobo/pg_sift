@@ -45,7 +45,6 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     let epoch = ((next >> 32) as u32).wrapping_add(u32::from(xid < next_xid));
     (u64::from(epoch) << 32) | u64::from(xid)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut sift_abi::HostSnap) {
     unsafe {
         core::ptr::write_bytes(c, 0, 1);
@@ -72,7 +71,6 @@ pub unsafe extern "C" fn sift_xid_cache_status(c: *mut CXidCache, xid: u32) -> i
         i32::from(c.last_status)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xid_horizon_init(
     c: *mut CXidHorizonCache,
     horizon: CFullTransactionId,
@@ -85,7 +83,6 @@ pub unsafe extern "C" fn sift_xid_horizon_init(
         (*c).horizon = horizon;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xid_horizon_status(c: *mut CXidHorizonCache, xid: u32) -> i32 {
     if !txid_is_normal(xid) {
         return SIFT_H_COMMITTED_OLD;

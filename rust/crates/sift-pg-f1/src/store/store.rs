@@ -78,7 +78,6 @@ fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
         store_corrupt(index, detail)
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dir_memo_oldest() -> u64 {
     DIR_MEMO.with(|cell| {
         let c = cell.borrow();
@@ -90,7 +89,6 @@ pub extern "C" fn sift_rs_f1_dir_memo_oldest() -> u64 {
             .unwrap_or(u64::MAX)
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dir_memo_evict() -> bool {
     DIR_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -466,7 +464,6 @@ pub unsafe fn sift_rs_f1_check_dir_payload(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_cap(meta: *const c_void) -> i32 {
     let flags = unsafe { ptr::read_unaligned(meta.byte_add(20).cast::<u32>()) };
     if (flags & SIFT_COL_META_FLAG) != 0 {

@@ -466,14 +466,3 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
         sc
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_scope_store_scope_open_rt_scope_handle: sift_pg_base::FnTable<7> =
-    sift_pg_base::FnTable([
-        sift_f2_scope_close as *const ::core::ffi::c_void,
-        sift_f2_scope_excl_ok as *const ::core::ffi::c_void,
-        sift_f2_scope_need as *const ::core::ffi::c_void,
-        sift_f2_scope_open_plan as *const ::core::ffi::c_void,
-        sift_f2_scope_plan_keymap as *const ::core::ffi::c_void,
-        sift_f2_scope_ring_of as *const ::core::ffi::c_void,
-        sift_f2_scope_rings as *const ::core::ffi::c_void,
-    ]);

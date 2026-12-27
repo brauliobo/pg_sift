@@ -55,7 +55,6 @@ fn col_acc_mut(b: &mut SiftMStatsBuilder, c: i32, repeat: u64) -> Option<&mut MC
     }
     b.col.get_mut(c as usize)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_add_int(
     b: *mut SiftMStatsBuilder,
     c: i32,
@@ -377,7 +376,6 @@ pub unsafe extern "C" fn sift_mstats_finish(
         out.cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_merge(
     blobs: *const *const c_void,
     lens: *const u64,

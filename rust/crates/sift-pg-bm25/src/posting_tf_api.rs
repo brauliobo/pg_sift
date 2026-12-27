@@ -161,7 +161,6 @@ unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const 
     g
 }
 static EMPTY_LIST: [u8; 3] = [SIFT_LIST as u8, 0, 0];
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
     unsafe {
         if !(*c).stream.is_null() && sift_rs_ps_is_list((*c).stream) {
@@ -235,7 +234,6 @@ unsafe fn fill_uniform_bounds_free(c: &mut CSiftPostingCursor, gids: *mut u32, l
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_bounds(
     c: *mut CSiftPostingCursor,
     n: *mut c_int,
@@ -467,7 +465,6 @@ unsafe fn decode_tf_and_note(
         );
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor, tf: *mut u8) {
     unsafe {
         let g = &raw const (*c).cur.g;
@@ -548,7 +545,6 @@ pub(crate) unsafe extern "C" fn sift_post_block_tf(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
     unsafe {
         if !sift_rs_post_check_mem(

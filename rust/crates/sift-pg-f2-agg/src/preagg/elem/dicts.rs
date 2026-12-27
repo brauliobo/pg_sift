@@ -8,10 +8,10 @@ use core::ffi::{c_int, c_void};
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_I32, SVEC_STRVIEW};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-pub extern "C" fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
+pub fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
     fn_id >= SAGG_E_EACH
 }
-pub extern "C" fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool {
+pub fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool {
     sift_agg_preagg_fn_map(fn_id)
         || fn_id == SAGG_E_RECORDSET
         || fn_id == SAGG_E_ELEMS_TEXT
@@ -27,22 +27,13 @@ fn find_leaf_in(leaves: &[u16], count: u8, leaf: c_int) -> c_int {
     }
     -1
 }
-pub unsafe extern "C" fn sift_agg_preagg_find_dim(
-    cd: *const CSiftPreaggCubeDesc,
-    leaf: c_int,
-) -> c_int {
+pub unsafe fn sift_agg_preagg_find_dim(cd: *const CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
     unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.dim_leaf, cdr.ndims, leaf))
 }
-pub unsafe extern "C" fn sift_agg_preagg_find_meas(
-    cd: *const CSiftPreaggCubeDesc,
-    leaf: c_int,
-) -> c_int {
+pub unsafe fn sift_agg_preagg_find_meas(cd: *const CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
     unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.meas_leaf, cdr.nmeasures, leaf))
 }
-pub unsafe extern "C" fn sift_agg_preagg_find_dist(
-    cd: *const CSiftPreaggCubeDesc,
-    leaf: c_int,
-) -> c_int {
+pub unsafe fn sift_agg_preagg_find_dist(cd: *const CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
     unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.dist_leaf, cdr.ndistinct, leaf))
 }
 fn make_key_dict(o: &CSiftF2GranOffer, pd: &CSiftPartDict) -> CSiftKeyDict {
@@ -166,7 +157,6 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
     v: *mut CSiftVec,
     dict: *const CSiftKeyDict,

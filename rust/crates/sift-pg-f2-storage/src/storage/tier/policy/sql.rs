@@ -362,7 +362,6 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_sql_clear_policy(relid: u32) -> bool {
     run_pg_out(ptr::null_mut(), false, || {
         require_superuser("clear a tier policy")?;
@@ -547,7 +546,6 @@ fn may_read_policy(relid: u32) -> bool {
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(6, &mut op) };
     op.b0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut c_void) {
     unsafe {
         run_pg(ptr::null_mut(), || {

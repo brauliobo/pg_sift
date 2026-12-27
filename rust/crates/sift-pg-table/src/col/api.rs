@@ -54,7 +54,6 @@ pub const SIFT_COLT_END: u8 = 23;
 const SIFT_TBL_F2_MAX_COLS: i64 = 1600;
 use sift_abi::col::SIFT_COL_MAX_WIDE_SCALE;
 use sift_pg_base::abi::consts_shared::SIFT_SCOPE_MAX;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ident_take(
     pp: *mut *const c_char,
     stops: *const c_char,
@@ -377,7 +376,6 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
         s
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cschema_create(
     mcxt: *mut HostMemCtx,
     defs: *const SiftColDef,
@@ -435,7 +433,6 @@ pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
         buf
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cschema_serialize(s: *const SiftColSchema, out: *mut c_void) {
     unsafe {
         if s.is_null() || out.is_null() {
@@ -448,7 +445,6 @@ pub unsafe extern "C" fn sift_cschema_serialize(s: *const SiftColSchema, out: *m
         let _ = si_append(out, &buf);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cschema_parse(
     mcxt: *mut HostMemCtx,
     data: *const c_void,

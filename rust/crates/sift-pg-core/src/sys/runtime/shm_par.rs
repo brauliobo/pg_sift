@@ -70,14 +70,12 @@ pub struct CShmErrLatch {
     pub state: AtomicU32,
     pub first: CShmErr,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errlatch_init(latch: *mut CShmErrLatch) {
     if latch.is_null() {
         return;
     }
     unsafe { (*latch).state.store(LATCH_IDLE, Ordering::Relaxed) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errlatch_post(latch: *mut CShmErrLatch, err: *const CShmErr) -> bool {
     if latch.is_null() || err.is_null() {
         return false;
@@ -100,14 +98,12 @@ pub unsafe extern "C" fn sift_errlatch_post(latch: *mut CShmErrLatch, err: *cons
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errlatch_peek(latch: *const CShmErrLatch) -> bool {
     if latch.is_null() {
         return false;
     }
     unsafe { (*latch).state.load(Ordering::Relaxed) != LATCH_IDLE }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errlatch_get(latch: *const CShmErrLatch, err: *mut CShmErr) -> bool {
     if latch.is_null() || err.is_null() {
         return false;
@@ -120,7 +116,6 @@ pub unsafe extern "C" fn sift_errlatch_get(latch: *const CShmErrLatch, err: *mut
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_err_fill(
     err: *mut CShmErr,
     code: u32,
@@ -250,7 +245,6 @@ unsafe fn topk_store_into(tk: *mut CParTopK, i: u32, cand: *const c_void) -> boo
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_topk_init(
     tk: *mut CParTopK,
     a: *mut CShmArena,
@@ -299,7 +293,6 @@ pub unsafe extern "C" fn sift_par_topk_init(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_topk_offer(tk: *mut CParTopK, cand: *const c_void) -> bool {
     if tk.is_null() || cand.is_null() {
         return false;
@@ -327,7 +320,6 @@ pub unsafe extern "C" fn sift_par_topk_offer(tk: *mut CParTopK, cand: *const c_v
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_topk_merge(
     heap: *const *mut CParTopK,
     nw: c_int,
@@ -415,20 +407,17 @@ pub unsafe extern "C" fn sift_par_topk_merge(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_init(b: *mut CAtomicBound, key: u64) {
     if !b.is_null() {
         unsafe { (*b).key.store(key, Ordering::Relaxed) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_load(b: *const CAtomicBound) -> u64 {
     if b.is_null() {
         return 0;
     }
     unsafe { (*b).key.load(Ordering::Relaxed) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_raise(b: *mut CAtomicBound, key: u64) {
     if b.is_null() {
         return;
@@ -436,7 +425,6 @@ pub unsafe extern "C" fn sift_bound_raise(b: *mut CAtomicBound, key: u64) {
     let atom = unsafe { &(*b).key };
     let _ = atomic_raise_u64(atom, key);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_bound_key_i64(v: i64, desc: bool) -> u64 {
     let up = (v as u64) ^ (1u64 << 63);
     if desc { up } else { !up }
@@ -445,7 +433,6 @@ pub fn sift_bound_i64(key: u64, desc: bool) -> i64 {
     let up = if desc { key } else { !key };
     (up ^ (1u64 << 63)) as i64
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_bound_key_f32(v: f32) -> u64 {
     let u = v.to_bits();
     let k = if (u & 0x8000_0000) != 0 {
@@ -455,7 +442,6 @@ pub extern "C" fn sift_bound_key_f32(v: f32) -> u64 {
     };
     u64::from(k)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_bound_f32(key: u64) -> f32 {
     let u = key as u32;
     let bits = if (u & 0x8000_0000) != 0 {
@@ -554,9 +540,7 @@ unsafe fn radix_line_copy(dst: *mut u8, src: *const u8) {
     }
     unsafe { ptr::copy_nonoverlapping(src, dst, RADIX_LINE) };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_radix_simd_init() {}
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_radix_publish() {
     #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
     {
@@ -565,7 +549,6 @@ pub extern "C" fn sift_radix_publish() {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_init(o: *mut CRadixOut, a: *mut CShmArena) {
     if o.is_null() || a.is_null() {
         return;
@@ -613,7 +596,6 @@ unsafe fn radix_stream_reserve(o: *mut CRadixOut, p: usize, len: u32) -> *mut u8
         b.add(1).cast::<u8>().add(off as usize)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_reserve_flush(
     o: *mut CRadixOut,
     p: u32,
@@ -650,7 +632,6 @@ pub unsafe extern "C" fn sift_radix_reserve_flush(
         (*o).line[pi].0.as_mut_ptr().cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_scan(
     o: *const CRadixOut,
     p: u32,

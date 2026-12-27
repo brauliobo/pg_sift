@@ -699,8 +699,3 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
         sift_cpg_ereport_msg(NOTICE_ELEVEL, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), eb)
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_col_names_host: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_col_suggest_spec as *const ::core::ffi::c_void,
-    sift_names_rewrite_expr as *const ::core::ffi::c_void,
-]);

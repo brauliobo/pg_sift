@@ -44,7 +44,6 @@ fn table_bytes(sh: &CSiftStarShape, cap: u32, nrows: u32, arena_cap: u64, ht_cap
         ht_cap,
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_init(
     d_ptr: *mut CSiftStarDim,
     shape_ptr: *const CSiftStarShape,
@@ -342,7 +341,6 @@ fn leave_dense(d: &mut CSiftStarDim) -> bool {
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_add(
     d_ptr: *mut CSiftStarDim,
     row_ptr: *const CSiftStarRow,
@@ -571,7 +569,6 @@ pub unsafe fn sift_rs_star_dim_finish(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_view(
     view_ptr: *mut CSiftStarDim,
     table_ptr: *const CSiftStarDim,

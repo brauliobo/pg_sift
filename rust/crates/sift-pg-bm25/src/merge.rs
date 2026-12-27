@@ -31,7 +31,6 @@ pub struct SiftMergePolicy {
     pub subtier_ratio: bool,
     pub queue: *mut SiftMergeQueue,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_merge_same_tier(
     pol: *const SiftMergePolicy,
     e: *const SiftSegEntry,

@@ -20,7 +20,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 /* ---- Segment Writer C-ABI entrypoints ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_segw_begin(
     wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
@@ -59,7 +58,6 @@ pub unsafe fn sift_segw_add_docs_attrs(
         checked_call(|eb| sift_rs_r3_segw_add_docs_attrs(w, keys, dl, fdl, values, nulls, n, eb))
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_segw_add_docs(
     w: *mut CSiftSegmentWriter,
     keys: *const u64,
@@ -72,7 +70,6 @@ pub unsafe extern "C" fn sift_segw_add_docs(
 pub unsafe fn sift_segw_finish_docs(w: *mut CSiftSegmentWriter) {
     unsafe { checked_call(|eb| sift_rs_r3_segw_finish_docs(w, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_segw_begin_term(
     w: *mut CSiftSegmentWriter,
     term: *const c_char,
@@ -84,7 +81,6 @@ pub unsafe extern "C" fn sift_segw_begin_term(
     };
     pw
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_segw_end_term(w: *mut CSiftSegmentWriter) {
     unsafe { checked_call(|eb| sift_rs_r3_segw_end_term(w, eb)) };
 }
@@ -178,12 +174,10 @@ pub unsafe fn sift_segw_adopt_range(
 ) {
     unsafe { checked_call(|eb| sift_rs_r3_segw_adopt_range(w, post, ent, nterms, ref_p, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_segw_finish(w: *mut CSiftSegmentWriter, entry: *mut SiftSegEntry) {
     unsafe { checked_call(|eb| sift_rs_r3_segw_finish(w, entry, eb)) };
 }
 /* ---- Segment Reader & DocMap C-ABI entrypoints ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
@@ -220,7 +214,6 @@ pub unsafe extern "C" fn indexed(seg: *mut CSiftSegment, dc: *const CSiftDocChun
     unsafe { checked_call(|eb| sift_rs_r3_indexed(seg, dc, &mut dm, eb)) };
     dm
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_docs_next(
     seg: *mut CSiftSegment,
     sb: u32,
@@ -233,13 +226,11 @@ pub unsafe extern "C" fn sift_seg_docs_next(
 pub unsafe fn sift_seg_docs(seg: *mut CSiftSegment, sb: u32, dc: &mut CSiftDocChunk) -> bool {
     unsafe { sift_seg_docs_next(seg, sb, dc) && (*dc).sb == sb }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_sb_dirty(seg: *mut CSiftSegment, sb: u32) -> bool {
     let mut ok = false;
     unsafe { checked_call(|eb| sift_rs_r3_seg_sb_dirty(seg, sb, &mut ok, eb)) };
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_page(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,

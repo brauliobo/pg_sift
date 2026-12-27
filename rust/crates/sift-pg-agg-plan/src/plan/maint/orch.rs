@@ -72,7 +72,6 @@ pub fn maint_written_bytes() -> u64 {
 pub fn sift_rs_maint_add_written(bytes: u64) {
     MAINT_WRITTEN.fetch_add(bytes, Ordering::Relaxed);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_register(ops: *const c_void) {
     MOPS_REG.with(|r| {
         let mut reg = r.borrow_mut();

@@ -483,7 +483,6 @@ pub unsafe fn sift_rs_stream_add_source(
     }
     SiftStatus::Ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
     unsafe {
         let s = &mut *se;

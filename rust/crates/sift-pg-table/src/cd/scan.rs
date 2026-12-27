@@ -163,7 +163,6 @@ pub unsafe fn sift_col_delta_scan_reset(ds: *mut SiftColDeltaScanRs) {
         sp.valid = false;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_scan_set_view(
     ds: *mut SiftColDeltaScanRs,
     view: *const c_void,

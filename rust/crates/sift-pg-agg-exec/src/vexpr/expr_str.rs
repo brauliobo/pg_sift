@@ -121,7 +121,6 @@ fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {
         typbyval: false,
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_derive(
     d: *const CSiftAggDerive,
     src: *const CSiftVec,
@@ -252,7 +251,6 @@ pub unsafe extern "C" fn sift_vx_derive(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_affine_check_range(
     key: *const CSiftVec,
     bs: *const CSiftBatchSel,

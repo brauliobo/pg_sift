@@ -98,7 +98,6 @@ pub extern "C" fn sift_progress_requests(count: u64) {
         samp.io[IO_REQUESTS] = reqs;
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_progress_begin(index: *mut sift_abi::HostRel, job: i32) -> bool {
     let pc = sift_r3_host_prog_phase_count();
     let _ = start_frame(index, job, pc);
@@ -145,7 +144,6 @@ pub fn sift_progress_wait(event: u32) {
 pub extern "C" fn sift_progress_spill(spilling: bool) {
     set_active_participant_state(spilling, PROGRESS_SPILLING);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_progress_phase(index: *mut sift_abi::HostRel, phase: *const c_char) {
     let ok = PROG.with(|c| {
         let st = c.borrow();
@@ -226,7 +224,6 @@ pub extern "C" fn sift_progress_end_more(began: bool, more: bool) {
     });
     release_frame(true);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_end(began: bool) {
     sift_progress_end_more(began, false);
 }

@@ -178,7 +178,6 @@ pub unsafe fn sift_agg_fuse_run_bounded(estate: *const sift_abi::PgExecutorState
     }
     false
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_fuse_reg_gone(estate: *mut sift_abi::PgExecutorState) {
     FUSE_REGS.with(|r| r.borrow_mut().retain(|(e, _)| *e != estate.cast()));
 }
@@ -273,7 +272,6 @@ pub unsafe fn fuse_dependencies(qd: *mut c_void) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(
     ps: *mut c_void,
     ctx: *mut c_void,
@@ -664,15 +662,3 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
     consumed
 }
 pub use crate::plan::fuse::show::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_fuse_scope: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
-    sift_agg_fuse_arm_add as *const ::core::ffi::c_void,
-    sift_agg_fuse_dispatch as *const ::core::ffi::c_void,
-    sift_agg_fuse_explain as *const ::core::ffi::c_void,
-    sift_agg_fuse_keep as *const ::core::ffi::c_void,
-    sift_agg_fuse_lead as *const ::core::ffi::c_void,
-    sift_agg_fuse_reg as *const ::core::ffi::c_void,
-    sift_agg_fuse_run_active as *const ::core::ffi::c_void,
-    sift_agg_fuse_run_enter as *const ::core::ffi::c_void,
-    sift_agg_fuse_run_leave as *const ::core::ffi::c_void,
-]);

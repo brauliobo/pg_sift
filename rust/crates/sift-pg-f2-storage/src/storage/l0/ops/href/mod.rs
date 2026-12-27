@@ -232,7 +232,6 @@ pub unsafe fn sift_l0_href_seal(pg: *mut c_char) {
         sift_r3_pf_page_seal(pg);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_href_io_init(h: *mut c_void, rel: *mut HostRel, part_id: u32) {
     unsafe { sift_r3_l0h_href_io_init(h, rel, part_id) };
 }

@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_rs_r3_horizon(
 ) -> SiftStatus {
     unsafe { sift_r3_host_horizon_compute(index, out_fxid, err) }
 }
-pub unsafe extern "C" fn sift_rs_r3_horizon_vac_acquire(
+pub unsafe fn sift_rs_r3_horizon_vac_acquire(
     index: *mut HostRel,
     pin_existing: bool,
     err: *mut SiftErrBuf,
@@ -260,7 +260,6 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_read_guard(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool) {
     if guarded {
         unsafe { sift_horizon_vacuum_read_end(index) };

@@ -28,9 +28,9 @@ rs_unsafe fn sift_cdi_locate_published(
     tail: *mut CSiftPartTailView,
     range: *const c_void,
 ) -> bool;
-c_unsafe fn sift_defaults_add(d: *mut CSchemaDefaults, v: *const CDefaultVal) -> c_int;
-c_unsafe fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attnum: i16) -> c_int;
-c_unsafe fn sift_defaults_check(
+rs_unsafe fn sift_defaults_add(d: *mut CSchemaDefaults, v: *const CDefaultVal) -> c_int;
+rs_unsafe fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attnum: i16) -> c_int;
+rs_unsafe fn sift_defaults_check(
     part: *const CSchemaDefaults,
     catalog: *const CSchemaDefaults,
     bad_attnum: *mut i16,
@@ -40,15 +40,15 @@ c_unsafe fn sift_defaults_decode(
     len: u64,
     out: *mut *mut CSchemaDefaults,
 ) -> c_int;
-c_unsafe fn sift_defaults_encode(
+rs_unsafe fn sift_defaults_encode(
     d: *mut CSchemaDefaults,
     out: *mut *mut u8,
     len: *mut u64,
 ) -> c_int;
 c_unsafe fn sift_defaults_free(d: *mut CSchemaDefaults);
-c_safe fn sift_defaults_new() -> *mut CSchemaDefaults;
+rs_safe fn sift_defaults_new() -> *mut CSchemaDefaults;
 c_safe fn sift_defaults_status_text(st: c_int) -> *const c_char;
-c_unsafe fn sift_f2_exc_blocks_pred(
+rs_unsafe fn sift_f2_exc_blocks_pred(
     rel: *mut HostRel,
     pin: *mut c_void,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -59,7 +59,7 @@ c_unsafe fn sift_f2_exc_blocks_pred(
     g: u32,
     col: c_int,
 ) -> bool;
-c_unsafe fn sift_f2_forget_file(p_0: *mut HostRel);
+rs_unsafe fn sift_f2_forget_file(p_0: *mut HostRel);
 rs_unsafe fn sift_f2_granule_spans(
     p_0: *mut HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
@@ -139,16 +139,16 @@ c_unsafe fn sift_f2_time_window(
     npreds: c_int,
     w: *mut CF2TimeWin,
 ) -> bool;
-c_unsafe fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64;
+rs_unsafe fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64;
 rs_unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool;
 rs_unsafe fn sift_f2d_read_next_fxid() -> u64;
-c_unsafe fn sift_granule_state_digest_col_patch(
+rs_unsafe fn sift_granule_state_digest_col_patch(
     cols: *mut *mut sift_f2_part::granule_state::GranuleColDigest,
     ncols: *mut u32,
     cap: *mut u32,
     p: *const sift_pg_base::abi::sift_types::CSiftColDeltaPatch,
 );
-c_unsafe fn sift_granule_state_digest_finish(any: bool, h0: *mut u64, h1: *mut u64);
+rs_unsafe fn sift_granule_state_digest_finish(any: bool, h0: *mut u64, h1: *mut u64);
 c_unsafe fn sift_part_open(p_0: *mut HostRel, p_1: u32, p_2: u64, p_3: u32) -> *mut sift_pg_col::host::types::CSiftPart;
 c_unsafe fn sift_part_read_section(
     rel: *mut HostRel,
@@ -175,7 +175,7 @@ rs_unsafe fn sift_r3_f2_validation_capture(
 ) -> SiftStatus;
 rs_unsafe fn sift_r3_mcxt_current() -> *mut HostMemCtx;
 rs_unsafe fn sift_r3_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx;
-c_unsafe fn sift_r3_part_open(
+rs_unsafe fn sift_r3_part_open(
     rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
@@ -194,7 +194,7 @@ c_try fn sift_r3_part_read_section(
     tag: u16,
     len_out: *mut u64,
     out: *mut *mut c_void);
-c_unsafe fn sift_r3_part_read_section_bytes(
+rs_unsafe fn sift_r3_part_read_section_bytes(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,

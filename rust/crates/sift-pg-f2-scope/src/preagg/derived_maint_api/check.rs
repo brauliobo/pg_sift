@@ -364,7 +364,6 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         sift_horizon_read_unguard(index, guarded);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_check(ck: *mut c_void, indexoid: u32) {
     unsafe { sift_host_derived_check_run_steps(ck, indexoid, check_storage_cb) };
 }

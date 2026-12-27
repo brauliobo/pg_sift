@@ -53,7 +53,6 @@ unsafe fn row_emit(
     }
     unsafe { fn_cb(arg, row) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_distinct_each(
     d_raw: *const c_void,
     fn_cb: EachRowFn,
@@ -228,7 +227,6 @@ pub unsafe fn sift_par_distinct_each_input(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_distinct_bits_or(
     bits: *const *const u64,
     nbits: c_int,

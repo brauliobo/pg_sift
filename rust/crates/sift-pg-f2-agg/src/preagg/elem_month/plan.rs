@@ -349,7 +349,7 @@ pub unsafe fn sift_agg_preagg_cal_start_date(d0: i32, stride: i64, ok: *mut bool
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mut bool) -> i32 {
+pub unsafe fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mut bool) -> i32 {
     unsafe {
         let d0 = pag_month_first_day(month_id);
         match cal_start_date_inner(d0, SIFT_DATEBIN_MONTH) {
@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mu
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_star_vec_type(
+pub unsafe fn sift_agg_preagg_star_vec_type(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     pay: c_int,
 ) -> u32 {

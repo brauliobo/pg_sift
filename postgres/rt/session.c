@@ -118,15 +118,15 @@ static const R3ResLabels crt_res_labels[SIFT_RESOURCE_COUNT] = {
 	SIFT_RESOURCES(X)
 #undef X
 };
-extern bool sift_crt_dispatch_rel_is_plain(Oid);
-extern SiftWorkerMain sift_crt_start_worker(const void *);
-extern void sift_crt_worker_connected(const char *, const char *);
-extern void sift_crt_census_stmt_begin(void);
-extern void sift_crt_census_stmt_abort(void);
-extern void sift_crt_census_stmt_end(const char *);
-extern SiftStatus sift_crt_rescan_relation(Oid, bool *, SiftErrBuf *);
-extern SiftStatus sift_crt_status_candidate(void *, void *, bool *, SiftErrBuf *);
-extern bool sift_crt_reads_apply_meta(SiftMetaReads *, const void *, int, SiftMetaReads *);
+#define sift_crt_dispatch_rel_is_plain ((bool (*)(Oid)) sift_vtbl_runtime_host_pg[21])
+#define sift_crt_start_worker ((SiftWorkerMain (*)(const void *)) sift_vtbl_runtime_host_pg[24])
+#define sift_crt_worker_connected ((void (*)(const char *, const char *)) sift_vtbl_runtime_host_pg[27])
+#define sift_crt_census_stmt_begin ((void (*)(void)) sift_vtbl_runtime_host_pg[19])
+#define sift_crt_census_stmt_abort ((void (*)(void)) sift_vtbl_runtime_host_pg[18])
+#define sift_crt_census_stmt_end ((void (*)(const char *)) sift_vtbl_runtime_host_pg[20])
+#define sift_crt_rescan_relation ((SiftStatus (*)(Oid, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[23])
+#define sift_crt_status_candidate ((SiftStatus (*)(void *, void *, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[25])
+#define sift_crt_reads_apply_meta ((bool (*)(SiftMetaReads *, const void *, int, SiftMetaReads *)) sift_vtbl_runtime_host_pg[22])
 #define CRT_TRY SiftStatus status; SIFT_HOST_TRY(err, status) {
 #define CRT_BEGIN(proto) extern proto; proto { CRT_TRY
 #define CRT_FINISH } SIFT_HOST_CATCH(); return status;

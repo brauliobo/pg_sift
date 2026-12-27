@@ -44,7 +44,6 @@ pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut HostRel, index: *mut H
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_connect_alter(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {

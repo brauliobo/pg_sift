@@ -548,7 +548,6 @@ pub unsafe fn sift_scope_fill_fk_leaf(f: *const SiftScopeFillHeadC, scope: c_int
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
     st.maps[scope as usize].fk_leaf
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_hook_journals(
     f: *const SiftScopeFillHeadC,
     scope: c_int,
@@ -556,7 +555,6 @@ pub unsafe extern "C" fn sift_rs_scope_hook_journals(
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
     st.maps[scope as usize].njournals as c_int
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_hook_stamp(
     f: *const SiftScopeFillHeadC,
     scope: c_int,

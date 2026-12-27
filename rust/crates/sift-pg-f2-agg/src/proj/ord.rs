@@ -396,7 +396,6 @@ pub(crate) unsafe fn f2_scan_prepare_err(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut sift_abi::HostF2Scan, s: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

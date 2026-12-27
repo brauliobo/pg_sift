@@ -493,7 +493,6 @@ unsafe fn redo_vm_clear(r: *mut c_void) -> Result<(), SiftError> {
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cf2_vm_redo(r: *mut c_void) {
     pg_call_res(ptr::null_mut(), || unsafe {
         if redo_is(r, SIFT_XLOG_VM_SET) {
@@ -511,7 +510,6 @@ pub unsafe extern "C" fn sift_rs_cf2_vm_redo(r: *mut c_void) {
         }
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cf2_vm_desc(out_buf: *mut c_void, r: *mut c_void) {
     unsafe {
         let (has_blk, mut data, mut len) = redo_get(r);
@@ -582,7 +580,6 @@ pub unsafe extern "C" fn sift_rs_cf2_vm_desc(out_buf: *mut c_void, r: *mut c_voi
 }
 /* ---- SIFT_TESTING SQL dispatch ---- */
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cf2_test_sql(
     which: u32,
     relid: u32,

@@ -145,7 +145,6 @@ pub unsafe extern "C" fn sift_maint_test_watch_attempt(w_ptr: *mut c_void, part_
         w.part_attempts[k] += 1;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
     let gate = unsafe { *sift_core_test_guc_var(84).cast::<i32>() };
     if gate == 0 {

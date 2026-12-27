@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes(
         ))
     }
 }
-pub unsafe extern "C" fn sift_f2s_release_made_quiet(
+pub unsafe fn sift_f2s_release_made_quiet(
     rel: *mut HostRel,
     refs: *mut CSiftManifestScopeRef,
     nrefs: i32,

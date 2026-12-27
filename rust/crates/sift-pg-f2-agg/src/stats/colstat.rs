@@ -193,7 +193,6 @@ pub unsafe extern "C" fn sift_agg_vis_part_all_visible(
         sift_agg_vis_range_all_visible(m, heap, d, pd.tid_min, pd.tid_max, 256)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_part_visible(
     m: *mut c_void,
     v: *const c_void,

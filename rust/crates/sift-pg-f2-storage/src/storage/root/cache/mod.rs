@@ -369,7 +369,6 @@ pub unsafe fn sift_plan_card_replace(
         apply_plan_actions(&acts[..n], more);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_evict_all() {
     loop {
         let s = find_victim(true, false);
@@ -646,7 +645,6 @@ pub unsafe extern "C" fn sift_plan_cache_get_meta(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_get(
     rel: *mut HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -700,16 +698,3 @@ pub unsafe fn sift_plan_snapshot_account(s: *mut CSiftPlanSnapshot) {
         }
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_root_cache_mod: sift_pg_base::FnTable<9> =
-    sift_pg_base::FnTable([
-        sift_f2_manifest_meta as *const ::core::ffi::c_void,
-        sift_plan_cache_evict_all as *const ::core::ffi::c_void,
-        sift_plan_cache_forget as *const ::core::ffi::c_void,
-        sift_plan_cache_get as *const ::core::ffi::c_void,
-        sift_plan_cache_get_meta as *const ::core::ffi::c_void,
-        sift_plan_cache_get_plan as *const ::core::ffi::c_void,
-        sift_plan_cache_matches as *const ::core::ffi::c_void,
-        sift_plan_cache_open_cached as *const ::core::ffi::c_void,
-        sift_plan_cache_peek_route as *const ::core::ffi::c_void,
-    ]);

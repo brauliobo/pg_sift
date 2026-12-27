@@ -235,7 +235,6 @@ pub(crate) unsafe fn doc_cache_get_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
     vet: *mut c_void,
     stats: *mut CSiftAggScanStats,
@@ -259,7 +258,7 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
     }
     out
 }
-pub unsafe extern "C" fn sift_f2_agg_dict_resolve_cached(
+pub unsafe fn sift_f2_agg_dict_resolve_cached(
     cache_dict: *mut *const CSiftGranuleDict,
     cache_gen: *mut u64,
     cache_code: *mut u32,

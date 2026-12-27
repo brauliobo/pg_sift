@@ -313,7 +313,6 @@ pub unsafe fn sift_rs_f2_locate_cached_read(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_f2_gcache_refs() -> i64 {
     GC.with(|c| {
         let st = c.borrow();

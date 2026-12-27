@@ -198,7 +198,6 @@ fn run_s1(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_s1_call(
     entry: u32,
     io: *mut S1Io,

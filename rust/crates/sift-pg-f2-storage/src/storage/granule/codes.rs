@@ -19,7 +19,6 @@ use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_select;
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_part_dict(
     v: *const CGranuleView,
     col: c_int,

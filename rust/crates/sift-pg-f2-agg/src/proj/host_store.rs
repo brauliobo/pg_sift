@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_store_par_stream(
         finish_out(out, err, _res)
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_f2_store_compile_quals(
+pub unsafe fn sift_r3_rs_f2_store_compile_quals(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     quals: *const c_void,
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_store_compile_quals(
     };
     err_status(err)
 }
-pub unsafe extern "C" fn sift_r3_rs_f2_store_bind_quals(
+pub unsafe fn sift_r3_rs_f2_store_bind_quals(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     q: *mut CSiftStoreQuals,

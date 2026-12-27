@@ -696,8 +696,3 @@ pub fn sift_rs_win_finish_total_cost(
         cpu_operator_cost,
     )
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_unnest_leaf: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_agg_shift_date as *const ::core::ffi::c_void,
-    sift_agg_unnest_group_of as *const ::core::ffi::c_void,
-]);

@@ -487,7 +487,6 @@ pub(crate) unsafe fn f1_source_open_impl(
         Ok(s)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_source_open(
     parent: *mut HostMemCtx,
     snap: *mut sift_abi::HostSnap,
@@ -506,7 +505,6 @@ pub unsafe extern "C" fn sift_rs_f1_source_open(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_open(
     estate: *const sift_abi::PgExecutorState,
     in_ptr: *const c_void,

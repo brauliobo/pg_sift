@@ -826,7 +826,6 @@ pub fn scan_explain(node: u64, st: &ScopeScanRt, ancestors: u64, es: u64) -> Res
     )?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_scan_cb(
     op: u32,
     node: *mut c_void,

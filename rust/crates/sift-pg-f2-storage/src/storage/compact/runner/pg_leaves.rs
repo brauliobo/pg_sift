@@ -347,7 +347,6 @@ unsafe fn register_cleanup<T>(
 pub(crate) unsafe fn sift_f2c_hyb_cdict_register(cx: *mut HostMemCtx, cdict: *mut c_void) {
     unsafe { register_cleanup(cx, HybCdictCb { cdict }, hyb_cdict_free) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_find_lineage_ref(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,

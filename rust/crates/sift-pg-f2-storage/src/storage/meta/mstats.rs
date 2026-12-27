@@ -252,7 +252,6 @@ pub unsafe extern "C" fn sift_mstats_open(
         ptr::null()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_col_get(ms: *const SiftMStatsC, c: i32) -> SiftMStatsCol {
     if ms.is_null() || c < 0 {
         return SiftMStatsCol::default();
@@ -283,7 +282,6 @@ pub unsafe fn sift_mstats_col_ndv(ms: *const SiftMStatsC, c: i32, out: &mut Sift
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_col_mcvs(
     ms: *const SiftMStatsC,
     c: i32,
@@ -308,7 +306,6 @@ pub unsafe extern "C" fn sift_mstats_col_mcvs(
         n
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_col_hist(
     ms: *const SiftMStatsC,
     c: i32,

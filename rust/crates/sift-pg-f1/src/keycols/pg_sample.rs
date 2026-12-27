@@ -481,8 +481,3 @@ pub unsafe extern "C" fn sift_col_auto_paths(
         })
     };
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f1_keycols_pg_sample: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    keycols_col_stats as *const ::core::ffi::c_void,
-    sift_col_auto_paths as *const ::core::ffi::c_void,
-]);

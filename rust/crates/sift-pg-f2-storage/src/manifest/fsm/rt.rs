@@ -405,7 +405,6 @@ pub(crate) fn alloc_inner(
         Ok(out)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_alloc(rel: *mut sift_abi::HostRel, nblocks: u32) -> CSiftExtent {
     pg_call_res(rel, || alloc_inner(rel, nblocks))
 }

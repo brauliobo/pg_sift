@@ -518,7 +518,6 @@ fn with_insp_rel<T: Default>(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_inspect_breakdown_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
@@ -536,7 +535,6 @@ pub unsafe extern "C" fn sift_f2s3_inspect_breakdown_rs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
@@ -571,7 +569,6 @@ pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
@@ -595,7 +592,6 @@ pub unsafe extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
@@ -617,7 +613,6 @@ pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_index_stats(index: *mut HostRel, st: *mut CSiftIndexStats) {
     unsafe {
         let cx = sift_f2s3_tail_mcxt_current();

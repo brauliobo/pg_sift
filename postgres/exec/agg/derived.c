@@ -198,7 +198,6 @@ SiftStatus sift_pg_f2exec_scan_key_init(void *p_0, void *p_1, uint64 u_0, uint32
 		ScanKeyInit(&key, 1, BTEqualStrategyNumber, (Oid) w_1, (Datum) u_0), index_rescan((IndexScanDesc) p_0, &key, 1, NULL, 0), (*b_0) = index_getnext_slot((IndexScanDesc) p_0, ForwardScanDirection, (TupleTableSlot *) p_1);
 	); }
 SiftStatus sift_pg_f2exec_index_beginscan(void **p_0, void *p_1, void *p_2, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_index_beginscan((Relation) (*p_0), (Relation) p_1, (Snapshot) p_2, s_1))); }
-SiftStatus sift_pg_f2exec_index_endscan(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(index_endscan((IndexScanDesc) p_0)); }
 SiftStatus sift_pg_f2exec_agg_input_init_rel(void *p_0, void *p_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		SiftAggInput *inp = (SiftAggInput *) p_0;
 		if (b_0)
@@ -398,7 +397,6 @@ SiftStatus sift_pg_f2exec_int_key(void **p_0, int64 *i_0, uint64 *u_0, uint32 *w
 	); }
 SiftStatus sift_pg_f2exec_int_key_202_1(int64 *i_0, uint64 u_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*i_0) = sift_int_key((Oid) w_1, (Datum) u_0))); }
 SiftStatus sift_pg_f2exec_agg_pgexpr_exec(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_pgexpr_exec((const Node *) p_0))); }
-SiftStatus sift_pg_f2exec_agg_pgexpr_item(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_pgexpr_item((const SiftAggSpec *) p_0, (const SiftAggDerive *) p_1, (SiftAggPgItem *) p_2)); }
 SiftStatus sift_pg_f2exec_agg_pgexpr_reset_cache(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_pgexpr_reset_cache((SiftAggPgExpr *) p_0)); }
 SiftStatus sift_pg_f2exec_agg_pgexpr_open(void **p_0, void *p_1, void *p_2, void *p_3, void *p_4, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_pgexpr_open(
 							  (MemoryContext) (*p_0), (PlanState *) p_1,
@@ -421,7 +419,6 @@ SiftStatus sift_pg_f2exec_agg_star_scan_keys(void **p_0, void *p_1, void *p_2, i
 														   s_1, s_2, s_3)));
 }
 SiftStatus sift_pg_f2exec_sink(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftAggPipe *) p_0)->sink(((SiftAggPipe *) p_0)->sink_arg, (const SiftBatchSel *) p_1, ((SiftAggPipe *) p_0)->keyvec, ((SiftAggPipe *) p_0)->argvec)); }
-SiftStatus sift_pg_f2exec_agg_vet_begin(void *p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_vet_begin((SiftAggVet *) p_0, (Relation) p_1, (Snapshot) p_2, (SiftAggScanStats *) p_3)); }
 SiftStatus sift_pg_f2exec_agg_bq_open(void **p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_bq_open(
 							  CurrentMemoryContext, ((UnRun *) (*p_0))->spec->vqual, (const SiftAggInput *) p_1,
 							  (const SiftVec *(*)(void *, const SiftAggInCol *) ) p_2, p_3,

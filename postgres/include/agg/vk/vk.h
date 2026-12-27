@@ -1,5 +1,6 @@
 #ifndef SIFT_AGGVK_H
 #define SIFT_AGGVK_H
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -178,21 +179,21 @@ typedef struct SiftVkCaps
 	uint64_t	vram_bytes, vram_budget_free, table_bytes, cache_bytes;
 	uint32_t	pci_bus, pci_dev;
 } SiftVkCaps;
-extern int	sift_vk_list_devices(SiftVkDevInfo *out, int max, int *chosen, const char *device, bool allow_software, char *err, size_t errlen);
-extern SiftVk *sift_vk_open(const char *device, bool allow_software, uint64_t cache_bytes, char *err, size_t errlen);
-extern void sift_vk_close(SiftVk *vk);
-extern const SiftVkCaps *sift_vk_caps(const SiftVk *vk);
-extern const char *sift_vk_error(const SiftVk *vk);
-extern bool sift_vk_usable(const SiftVk *vk);
-extern bool sift_vk_set_cache(SiftVk *vk, uint64_t bytes);
-extern bool sift_vk_fit_cache(SiftVk *vk, uint64_t tables);
-extern double sift_vk_resident_share(SiftVk *vk, const SiftVkKey *keys, uint32_t n);
-extern void sift_vk_test_inject(SiftVk *vk, SiftVkStatus status);
-extern bool sift_vk_job_is_fast(const SiftVkJob *job, uint32_t shared_bytes);
-extern void sift_vk_test_nofast(SiftVk *vk, bool on);
-extern void sift_vk_test_verify_tabs(SiftVk *vk, bool on);
-extern bool sift_vk_test_dcol(SiftVk *vk, const SiftVkKey *k, int64_t *vals, uint8_t *valid);
-extern SiftVkStatus sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkResult *res);
+#define sift_vk_list_devices ((int (*)(SiftVkDevInfo *out, int max, int *chosen, const char *device, bool allow_software, char *err, size_t errlen)) sift_vtbl_agg_exec_host_pg[223])
+#define sift_vk_open ((SiftVk *(*)(const char *device, bool allow_software, uint64_t cache_bytes, char *err, size_t errlen)) sift_vtbl_agg_exec_host_pg[224])
+#define sift_vk_close ((void (*)(SiftVk *vk)) sift_vtbl_agg_exec_host_pg[219])
+#define sift_vk_caps ((const SiftVkCaps *(*)(const SiftVk *vk)) sift_vtbl_agg_exec_host_pg[218])
+#define sift_vk_error ((const char *(*)(const SiftVk *vk)) sift_vtbl_agg_exec_host_pg[220])
+#define sift_vk_usable ((bool (*)(const SiftVk *vk)) sift_vtbl_agg_exec_host_pg[232])
+#define sift_vk_set_cache ((bool (*)(SiftVk *vk, uint64_t bytes)) sift_vtbl_agg_exec_host_pg[227])
+#define sift_vk_fit_cache ((bool (*)(SiftVk *vk, uint64_t tables)) sift_vtbl_agg_exec_host_pg[221])
+#define sift_vk_resident_share ((double (*)(SiftVk *vk, const SiftVkKey *keys, uint32_t n)) sift_vtbl_agg_exec_host_pg[225])
+#define sift_vk_test_inject ((void (*)(SiftVk *vk, SiftVkStatus status)) sift_vtbl_agg_exec_host_pg[229])
+#define sift_vk_job_is_fast ((bool (*)(const SiftVkJob *job, uint32_t shared_bytes)) sift_vtbl_agg_exec_host_pg[222])
+#define sift_vk_test_nofast ((void (*)(SiftVk *vk, bool on)) sift_vtbl_agg_exec_host_pg[230])
+#define sift_vk_test_verify_tabs ((void (*)(SiftVk *vk, bool on)) sift_vtbl_agg_exec_host_pg[231])
+#define sift_vk_test_dcol ((bool (*)(SiftVk *vk, const SiftVkKey *k, int64_t *vals, uint8_t *valid)) sift_vtbl_agg_exec_host_pg[228])
+#define sift_vk_run ((SiftVkStatus (*)(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkResult *res)) sift_vtbl_agg_exec_host_pg[226])
 #define SIFT_VK_AK_COUNT_STAR	0u
 #define SIFT_VK_AK_COUNT		1u
 #define SIFT_VK_AK_SUM_I		2u

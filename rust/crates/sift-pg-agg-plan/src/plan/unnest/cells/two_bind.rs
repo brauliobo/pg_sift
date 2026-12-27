@@ -429,7 +429,6 @@ fn inspect_dead_dim_plan(
     out.lookup_relid = rr.execute()?.u64s[0] as u32;
     Ok(true)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
     dim_ptr: *const CSiftAggXDim,
     ps: *mut c_void,

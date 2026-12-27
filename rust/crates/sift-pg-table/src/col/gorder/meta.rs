@@ -260,7 +260,6 @@ fn cmp_bytes(a: &[u8], b: &[u8]) -> c_int {
         Ordering::Greater => 1,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cgord_str_order(
     a: *const c_char,
     la: u32,

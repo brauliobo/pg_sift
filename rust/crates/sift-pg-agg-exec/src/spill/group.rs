@@ -371,7 +371,6 @@ unsafe fn set_from_shape(shape: *const c_void) -> *mut CAggSet {
             .cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_group_own_flush(
     sh: *const c_void,
     ht: *const c_void,
@@ -497,7 +496,6 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
         sift_r3_sp_hbytes_free(out_ptr, err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_group_own_merge(
     sh: *const c_void,
     m: *mut c_void,
@@ -717,7 +715,6 @@ pub(crate) unsafe fn native_values_reset(
         native_group_reset_state(g, AGG_RESET_SPILL)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_group_own_begin(
     sh: *const c_void,
     err: *mut SiftErrBuf,
@@ -729,7 +726,6 @@ pub unsafe extern "C" fn sift_rs_group_own_begin(
         values_reset(g, err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_group_own_held(sh: *const c_void) -> u64 {
     unsafe {
         let set = set_from_shape(sh);

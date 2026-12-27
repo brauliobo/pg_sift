@@ -37,7 +37,6 @@ pub unsafe extern "C" fn sift_tbl_f2_key_leaf_c(
 pub extern "C" fn sift_tbl_v2_init() {
     crate::am::ops_upgrade::sift_rs_tbl_v2_init();
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f2_upgrade_run(relid: u32) -> bool {
     unsafe {
         crate::common::tbl_pg_out(ptr::null_mut(), false, |out| {
@@ -144,7 +143,6 @@ pub unsafe extern "C" fn sift_tbl_blob_reclaim(
 pub unsafe extern "C" fn sift_tbl_f2_nvblocks(rel: *mut sift_abi::HostRel) -> u64 {
     unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::page_smp::virtual_blocks(rel)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_block(
     scan: *mut sift_abi::HostScan,
     scanstate: *mut c_void,
@@ -156,7 +154,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_block(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
     scan: *mut sift_abi::HostScan,
     scanstate: *mut c_void,
@@ -171,7 +168,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
     scan: *mut sift_abi::HostScan,
     slot: *mut sift_abi::HostSlot,

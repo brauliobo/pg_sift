@@ -1,6 +1,10 @@
 use crate::storage::leaf::F2AggLeafArgs;
 use core::ffi::c_void;
+use shared::sift_pg_f2agg_mem_end;
+use shared::sift_pg_index_close;
+use shared::sift_pg_relation_close;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::externs as shared;
 sift_pg_base::pg_leaf_calls! {
     slots p: *mut c_void = [p_0, p_1, p_2, p_3, p_4, p_5, p_6, _p_7, _p_8, _p_9];
     slots u: u64 = [u_0, u_1, u_2, u_3, u_4, _u_5, _u_6, _u_7];
@@ -16,7 +20,7 @@ sift_pg_base::pg_leaf_calls! {
         (1, 3, _) => sift_pg_f2agg_cache_create_context(p_0 out, p_1),
         (1, _, _) => sift_pg_f2agg_cache_create_context_in(p_0 out, p_1),
         (3, 0, _) => sift_pg_f2agg_mem_init(p_0, p_1, p_2, s_0, s_1, s_2, b_0),
-        (3, 1, _) => sift_pg_f2agg_mem_end(p_0),
+        (3, 1, _) => shared::sift_pg_f2agg_mem_end(p_0),
         (3, 2, _) => sift_pg_f2agg_mem_would_exceed(p_0, u_0, b_0 out),
         (3, 3, _) => sift_pg_f2agg_mem_alloc(p_0 out, u_0),
         (3, 4, _) => sift_pg_f2agg_mem_pressure(p_0, w_0 out, b_0),
@@ -29,7 +33,7 @@ sift_pg_base::pg_leaf_calls! {
         (10, 1, _) => sift_pg_f2agg_list_nth(p_0 out, s_0),
         (10, 2, _) => sift_pg_f2agg_list_nth_int(p_0, s_0 out),
         (10, 3, _) => sift_pg_f2agg_list_nth_oid(p_0, w_0 out, s_0),
-        (10, 4, _) => sift_pg_f2agg_list_free(p_0),
+        (10, 4, _) => shared::sift_pg_list_free(p_0),
         (10, 5, _) => sift_pg_f2agg_lappend(p_0 out, p_1),
         (10, 6, _) => sift_pg_f2agg_lappend_oid(p_0 out, w_1),
         (10, 7, _) => sift_pg_f2agg_lappend_int(p_0 out, s_0),
@@ -68,8 +72,8 @@ sift_pg_base::pg_leaf_calls! {
         (20, 3, _) => sift_pg_f2agg_try_relation_open(p_0 out, w_1, s_0),
         (20, 4, _) => sift_pg_f2agg_try_index_open(p_0 out, w_1, s_0),
         (20, 6, _) => sift_pg_table_close(p_0, s_0),
-        (20, 7, _) => sift_pg_index_close(p_0, s_0),
-        (20, 8, _) => sift_pg_relation_close(p_0, s_0),
+        (20, 7, _) => shared::sift_pg_index_close(p_0, s_0),
+        (20, 8, _) => shared::sift_pg_relation_close(p_0, s_0),
         (20, _, _) => sift_pg_f2agg_try_index_open_nowait(p_0 out, w_1, s_0, b_0 out),
         (21, 0, _) => sift_pg_f2agg_relation_get_descr(p_0 out, p_1 out, p_2 out, p_3 out, u_0 out, w_0 out, w_1 out, w_2 out, w_3 out, w_4 out, w_5 out, s_0 out, s_1 out, s_2 out, b_0 out, b_1 out, b_2 out, b_3 out, b_4 out, f_0 out),
         (21, 1, _) => sift_pg_f2agg_catalog(p_0 out, p_1 out, p_2 out, b_0 out, b_1 out, b_2 out),

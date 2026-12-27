@@ -1,5 +1,7 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
+pub(super) use sift_pg_base::pg::externs::sift_pg_index_close;
+pub(super) use sift_pg_base::pg::externs::sift_pg_relation_close;
 unsafe extern "C" {
     pub(super) fn sift_pg_maint_push_active_snapshot(err: *mut SiftErrBuf) -> SiftStatus;
     #[link_name = "sift_pg_pop_active_snapshot"]
@@ -7,16 +9,6 @@ unsafe extern "C" {
     pub(super) fn sift_pg_maint_maint_storage_failed(
         p_0: *mut c_void,
         p_1: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_relation_close(
-        p_0: *mut c_void,
-        i_1: i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_index_close(
-        p_0: *mut c_void,
-        i_1: i64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_pg_maint_require_writable(

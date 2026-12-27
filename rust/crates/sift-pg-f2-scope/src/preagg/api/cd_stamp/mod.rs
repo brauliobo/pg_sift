@@ -505,10 +505,3 @@ pub(crate) unsafe fn read_derived_part_section(
         (part, data)
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_preagg_api_cd_stamp_mod: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_preagg_cd_granule_digest as *const ::core::ffi::c_void,
-        sift_preagg_cd_prior_granule as *const ::core::ffi::c_void,
-        sift_preagg_cd_read as *const ::core::ffi::c_void,
-    ]);

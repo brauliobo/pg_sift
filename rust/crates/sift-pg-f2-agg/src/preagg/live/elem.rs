@@ -344,7 +344,6 @@ pub(crate) unsafe fn elem_live_subtract_inner(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
     stored: *mut CLiveStored,
     record: *const SiftDerivedRecord,

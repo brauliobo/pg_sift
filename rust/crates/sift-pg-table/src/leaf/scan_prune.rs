@@ -738,7 +738,6 @@ pub unsafe extern "C" fn sift_rs_f2_par_reg_take(
         }
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_par_reg_gone(ps: *mut c_void) {
     PAR_REG.with(|m| {
         m.borrow_mut().remove(&(ps as usize));
@@ -809,7 +808,6 @@ pub unsafe extern "C" fn sift_rs_epq_reg_left_clear(ps: *mut c_void) -> *const c
         }
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_epq_reg_gone(ps: *mut c_void) {
     let ent = EPQ_MT_REG.with(|m| m.borrow_mut().remove(&(ps as usize)));
     if let Some(e) = ent {

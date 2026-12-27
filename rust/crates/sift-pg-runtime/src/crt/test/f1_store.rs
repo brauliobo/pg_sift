@@ -134,7 +134,6 @@ pub(crate) fn close_rel(
     let mut a = pg_leaf!(TestRelation; n0: 1, p0: rel, i0: mode);
     crate::crt::test::checked(unsafe { a.call(err) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_open_index_am(
     relid: u32,
     mode: c_int,

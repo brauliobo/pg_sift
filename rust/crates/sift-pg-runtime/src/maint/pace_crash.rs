@@ -303,7 +303,6 @@ pub unsafe fn sift_f2_pace_capture(out: *mut CParPace) -> bool {
         true
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_helper_exit_cb() {
     if PACE.with(|p| p.borrow().par_paced) {
         sift_f2_pace_reset();

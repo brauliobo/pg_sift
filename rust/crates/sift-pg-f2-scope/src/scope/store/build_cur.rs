@@ -344,7 +344,6 @@ pub fn sift_rs_f2b_btree_memo_put(
         );
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_btree_memo_inval(hashvalue: u32) {
     BTREE_MEMO.with(|m| {
         m.borrow_mut()

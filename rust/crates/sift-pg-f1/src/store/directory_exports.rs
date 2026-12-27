@@ -15,7 +15,6 @@ pub unsafe extern "C" fn sift_dir_publish(
 ) {
     unsafe { store_update(index, chg, true, wt) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_update(
     index: *mut sift_abi::HostRel,
     fn_cb: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
@@ -308,7 +307,6 @@ pub(crate) fn f1c_test_fault_error(after: bool, updates: i32) {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_dir_test_chain_point() {
     let mut kind = 0;
     let mut updates = 0;
@@ -317,7 +315,6 @@ pub extern "C" fn sift_store_dir_test_chain_point() {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_dir_test_leave(publish: bool) {
     let mut updates = 0;
     if unsafe { sift_rs_f1_dir_test_leave(publish, &mut updates) } == 1 {
@@ -332,7 +329,6 @@ pub fn sift_store_dir_test_books() {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_dir_test_point(after: bool) {
     let mut kind = 0;
     let mut msg_kind = 0;

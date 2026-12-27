@@ -261,7 +261,6 @@ unsafe fn check_derived_preagg(
     let pc = aux_part_c(&pag);
     unsafe { sift_f2rs_aux_check_builtin(&pc, SEC_PREAGG, sec.add(off as usize), len, &AUX_HOOKS) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_aux_schema(
     p: *const CSiftAuxPart,
     sec: *const u8,
@@ -293,18 +292,15 @@ pub unsafe extern "C" fn sift_aux_schema(
     }
     ptr::null()
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_aux_checked(tag: u16) -> bool {
     sift_f2rs_aux_checked(tag)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_aux_check_absent(p: *const CSiftAuxPart, tag: u16) -> *const c_char {
     unsafe {
         let pc = aux_part_c(&*p);
         sift_f2rs_aux_check_absent(&pc, tag)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_aux_check(
     p: *const CSiftAuxPart,
     tag: u16,

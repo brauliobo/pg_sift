@@ -46,7 +46,7 @@ pub struct F2AggHost {
         *mut bool,
         *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus,
-    pub sift_rs_r3_mem_init: unsafe extern "C" fn(
+    pub sift_rs_r3_mem_init: unsafe fn(
         *mut sift_pg_base::abi::engine::CMemTracker,
         *const core::ffi::c_char,
         *mut sift_abi::HostMemCtx,

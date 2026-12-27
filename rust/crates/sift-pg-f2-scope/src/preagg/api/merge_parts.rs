@@ -33,7 +33,6 @@ use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
 use sift_pg_base::pg::frame::pg_rs_call;
 /* ---- 2. Merge & dictionary union replacing col/f2/preagg/merge.c ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_merge_dictionary(
     source: *const *const SiftPartDictC,
     n: c_int,
@@ -386,7 +385,6 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
 unsafe extern "C" fn read_part_cb(arg: *const c_void, at: c_int) -> CPreaggMergePart {
     unsafe { *arg.cast::<CPreaggMergePart>().add(at as usize) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_merge_parts(
     parts: *const CPreaggMergePart,
     n: c_int,

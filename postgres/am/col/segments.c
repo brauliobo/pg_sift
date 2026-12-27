@@ -82,11 +82,11 @@ typedef struct ScopeSrcC {
 	AttrNumber	a, b;
 	SiftKeyMap *km, *kma;
 } ScopeSrcC;
-extern int	sift_rs_scope_hook_journals(const SiftScopeFillHead *f, int scope);
-extern SiftConnStamp sift_rs_scope_hook_stamp(const SiftScopeFillHead *f, int scope, int journal);
-extern void sift_rs_b1_cb_void(uint32 id, void *a, void *b, uint32 u0, uint32 u1, uint32 u2);
-extern uint64 sift_rs_b1_cb_u64(uint32 id, const void *a, const void *b, int64 i0, uint64 u0, void *c);
-extern SiftConnStamp sift_rs_conn_fill_stamp_cb(const SiftColFill *hook, int i);
+#define sift_rs_scope_hook_journals ((int (*)(const SiftScopeFillHead *f, int scope)) sift_vtbl_f1_host_pg[97])
+#define sift_rs_scope_hook_stamp ((SiftConnStamp (*)(const SiftScopeFillHead *f, int scope, int journal)) sift_vtbl_f1_host_pg[98])
+#define sift_rs_b1_cb_void ((void (*)(uint32 id, void *a, void *b, uint32 u0, uint32 u1, uint32 u2)) sift_vtbl_f1_host_pg[46])
+#define sift_rs_b1_cb_u64 ((uint64 (*)(uint32 id, const void *a, const void *b, int64 i0, uint64 u0, void *c)) sift_vtbl_f1_host_pg[45])
+#define sift_rs_conn_fill_stamp_cb ((SiftConnStamp (*)(const SiftColFill *hook, int i)) sift_vtbl_f1_host_pg[64])
 static bool option_holds(Datum options, const char *name, const char *value) {
 	ListCell   *lc;
 	foreach(lc, untransformRelOptions(options)) {

@@ -732,7 +732,6 @@ SiftStatus sift_table_pg_next_tid(IndexScanDesc indexscandesc, bool *out_ok, uin
 		*out_key = t ? sift_key_from_tid(t) : 0;
 		*out_ok = t != NULL;
 	); }
-SiftStatus sift_table_pg_end_index_scan(IndexScanDesc indexscandesc, SiftErrBuf *err) { SIFT_LEAF_TRY(index_endscan(indexscandesc)); }
 SiftStatus sift_table_pg_heap_sort(TupleDesc in_descriptor, AttrNumber *attrnumber, Oid *in_oid, Oid *in_oid2, int in_number, Tuplesortstate **out_sort, TupleTableSlot **out_slot, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
@@ -748,7 +747,6 @@ SiftStatus sift_table_pg_put_slot(Tuplesortstate *in_sort, TupleTableSlot *in_sl
 			ExecForceStoreHeapTuple(in_tuple, in_slot, false);
 		tuplesort_puttupleslot(in_sort, in_slot);
 	); }
-SiftStatus sift_table_pg_minimal_slot(TupleDesc in_descriptor, TupleTableSlot **out_slot, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_slot = MakeSingleTupleTableSlot(in_descriptor, &TTSOpsMinimalTuple)); }
 SiftStatus sift_table_pg_get_slot(Tuplesortstate *in_sort, TupleTableSlot *in_slot, bool *out_ok, HeapTuple *out_tuple, bool *out_owned, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		bool ok = tuplesort_gettupleslot(in_sort, true, false, in_slot, NULL), sf = false;
 		*out_tuple = ok ? ExecFetchSlotHeapTuple(in_slot, false, &sf) : NULL;

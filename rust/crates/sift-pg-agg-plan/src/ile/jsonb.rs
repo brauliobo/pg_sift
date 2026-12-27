@@ -661,7 +661,6 @@ pub unsafe fn sift_agg_jsonb_rte_path_checked(
         })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,

@@ -294,7 +294,6 @@ struct TouchedSet {
     status: SiftStatus,
     err: SiftErrBuf,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2a_cow_touched_member_cb(
     pm: *const SiftScopePairMapC,
     m: i64,
@@ -314,7 +313,6 @@ pub unsafe extern "C" fn sift_f2a_cow_touched_member_cb(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2a_cow_add_key_cb(ctx: *mut c_void, _member: i64, key: i64) {
     let ts = unsafe { &mut *ctx.cast::<TouchedSet>() };
     ts.seen.insert(key);
@@ -380,7 +378,6 @@ struct NodeEntCtx {
     status: SiftStatus,
     err: SiftErrBuf,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64, _key: i64) {
     unsafe {
         let c = &mut *ctx.cast::<NodeEntCtx>();

@@ -84,7 +84,6 @@ unsafe fn exception_granules(
         g
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_wide_extents(
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,

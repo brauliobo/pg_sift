@@ -474,7 +474,6 @@ fn agg_kind_of(b: &mut CSiftGpuEmit, kind: u32, is_float: bool) -> u8 {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_emit_init(e: *mut CSiftGpuEmit) {
     unsafe {
         ptr::write_bytes(e, 0, 1);
@@ -485,7 +484,6 @@ pub unsafe extern "C" fn sift_gpu_emit_init(e: *mut CSiftGpuEmit) {
         b.col_reg.fill(-1);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_emit_agg(
     e: *mut CSiftGpuEmit,
     q_raw: *const c_void,

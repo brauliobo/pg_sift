@@ -1,5 +1,4 @@
 use crate::storage::build::core::stage_cursor::*;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_cursor_open(
     p_0: *mut sift_abi::HostMemCtx,
     p_1: *const CStageSlice,
@@ -49,7 +48,6 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_cursor_close(p_0: *mut CStageSliceCursor) {
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
@@ -150,7 +148,6 @@ pub unsafe fn sift_r3_f2_stage_cursor_emit(
         stage_cursor_emit_impl(cur, dst_rb, del_out, has_del_out)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_cursor_advance(p_0: *mut CStageSliceCursor) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {

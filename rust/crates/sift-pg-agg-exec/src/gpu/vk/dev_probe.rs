@@ -486,7 +486,6 @@ pub fn drop_instance(vk: &mut SiftVk) {
     vk.inst = VK_NULL;
     sigs_restore(&old);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_list_devices(
     out: *mut SiftVkDevInfo,
     max: c_int,

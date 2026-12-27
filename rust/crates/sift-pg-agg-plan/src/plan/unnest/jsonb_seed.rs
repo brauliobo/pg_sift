@@ -571,7 +571,6 @@ pub unsafe fn unnest_column_inner(
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_column(
     p: *mut c_void,
     e: *const c_void,

@@ -53,18 +53,15 @@ fn par_hit_before(a: &CSiftParHit, b: &CSiftParHit) -> bool {
         a.key < b.key
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_par_estimate(nworkers: c_int) -> usize {
     let (mut off, mut sz) = (0usize, 0usize);
     par_slot_layout(&mut off, &mut sz);
     sift_rs_par_estimate(off, sz, nworkers)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_init(sh: *mut c_void, nworkers: c_int, nsb: u32) {
     let morsel = sift_rs_par_morsel_size(i64::from(nsb), nworkers + 1);
     unsafe { par_init_raw(sh, nworkers, nsb, morsel) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_reinit(
     sh: *mut c_void,
     area: *mut c_void,
@@ -76,7 +73,6 @@ pub unsafe extern "C" fn sift_par_reinit(
         sift_par_init(sh, nworkers, nsb);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_set_bind(
     sh: *mut c_void,
     area: *mut c_void,
@@ -89,7 +85,6 @@ pub unsafe extern "C" fn sift_par_set_bind(
 pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize) -> *const c_void {
     unsafe { par_get_bind_raw(par, len) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_attach(par: *mut CSiftPar) {
     unsafe {
         let slot = par_attach_raw(par);
@@ -116,7 +111,6 @@ pub unsafe extern "C" fn sift_par_next_range(arg: *mut c_void, lo: *mut u32, hi:
 pub unsafe fn sift_par_units_claim(par: *mut CSiftPar) -> bool {
     unsafe { sift_rs_par_cas_claim(par_atomic_ptr((*par).sh, 1).cast()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_next_units(
     par: *mut CSiftPar,
     nunit: i64,
@@ -260,7 +254,6 @@ pub unsafe fn sift_par_filter_attach(
         f
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_publish(par: *mut CSiftPar, hits: *const CSiftParHit, n: i64) {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -272,7 +265,6 @@ pub unsafe extern "C" fn sift_par_publish(par: *mut CSiftPar, hits: *const CSift
         check_r3(st, &eb);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_finish(par: *mut CSiftPar) -> bool {
     unsafe { (*par).slot != LATE && par_finish_raw(par, false) }
 }
@@ -316,7 +308,6 @@ pub(crate) unsafe fn par_collect_status(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_collect(par: *mut CSiftPar, n: *mut i64) -> *mut CSiftParHit {
     let mut hits = ptr::null_mut();
     unsafe { checked_call(|eb| par_collect_status(par, n, &mut hits, eb)) };

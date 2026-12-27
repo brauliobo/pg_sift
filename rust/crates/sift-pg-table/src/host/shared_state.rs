@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CRelFileLocator;
 host_table! {
 sys_b SysBHost;
-c_unsafe fn sift_rs_shm_tid_lease_floor(
+rs_unsafe fn sift_rs_shm_tid_lease_floor(
     locator: *const sift_shm::RelFileLocator,
     next_vblock: u64,
     floor: *mut u64,
@@ -95,14 +95,14 @@ rs_unsafe fn sift_tbl_vm_fractions(
     allfrozen: *mut u32,
     allvisfrac: *mut f64,
 );
-c_safe fn sift_tbl_vm_lease_evict_cb();
-c_safe fn sift_tbl_vm_lease_exit_cb();
+rs_safe fn sift_tbl_vm_lease_evict_cb();
+rs_safe fn sift_tbl_vm_lease_exit_cb();
 c_safe fn sift_tbl_vm_lease_inval_cb(hashvalue: u32);
 rs_unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel);
 rs_unsafe fn sift_tbl_vm_lease_release(rel: *mut sift_abi::HostRel);
 rs_unsafe fn sift_tbl_vm_lease_set(rel: *mut sift_abi::HostRel, lo: u64);
 rs_unsafe fn sift_tbl_vm_lease_wake(rel: *mut sift_abi::HostRel, store: *mut crate::types::CSiftF2Store);
-c_safe fn sift_tbl_vm_lease_xact_cb(ev: c_int);
+rs_safe fn sift_tbl_vm_lease_xact_cb(ev: c_int);
 #[cfg(feature = "testing")]
 rs_safe fn sift_tid_dyn_test_disable(disable: bool);
 c_safe fn sift_vacuum_rewrite_budget(aggressive: bool) -> u64;

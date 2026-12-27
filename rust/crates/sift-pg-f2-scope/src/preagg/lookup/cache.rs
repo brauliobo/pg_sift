@@ -238,7 +238,7 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
         let _ = MemoryContextSwitchTo(old);
     }
 }
-pub unsafe extern "C" fn sift_derived_cache_entity(
+pub unsafe fn sift_derived_cache_entity(
     c: *mut sift_abi::HostLookupCache,
     fk: i64,
     out: *mut *const c_void,
@@ -301,7 +301,6 @@ pub(crate) unsafe fn sift_derived_cache_end_scans(c: *mut sift_abi::HostLookupCa
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_cache_close(c: *mut sift_abi::HostLookupCache, lock: c_int) {
     unsafe {
         if c.is_null() {

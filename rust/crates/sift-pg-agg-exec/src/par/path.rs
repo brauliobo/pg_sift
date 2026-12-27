@@ -154,7 +154,6 @@ pub unsafe fn read_rows(
         ))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_granule_rows(
     r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,

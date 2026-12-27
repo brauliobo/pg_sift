@@ -40,7 +40,6 @@ pub struct SiftRsFoldIdx {
     pub wcx: *mut sift_abi::HostMemCtx,
     pub win_map: *mut c_void,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_patch_bits(p: *const CSiftColDeltaPatch) -> i64 {
     unsafe {
         let Some(patch) = p.as_ref() else {

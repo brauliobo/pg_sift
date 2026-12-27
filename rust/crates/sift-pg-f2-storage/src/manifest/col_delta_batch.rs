@@ -17,7 +17,6 @@ use core::{ptr, slice};
 use sift_f2_manifest::col_delta::{
     SIFT_CD_ATT_TID_REMAP, SiftColDeltaColHdr, SiftColDeltaEntryHdr, cd_att_bit, cd_tid_bit,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_rec_rows(rec: *const u8) -> u32 {
     unsafe {
         if rec.is_null() {
@@ -32,7 +31,6 @@ pub unsafe extern "C" fn sift_col_delta_rec_rows(rec: *const u8) -> u32 {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_recs_init(
     it: *mut CSiftColDeltaRecs,
     p: *const u8,
@@ -46,7 +44,6 @@ pub unsafe extern "C" fn sift_col_delta_recs_init(
         iter.hdrs_only = false;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_recs_init_hdrs(
     it: *mut CSiftColDeltaRecs,
     p: *const u8,
@@ -94,7 +91,6 @@ pub(crate) unsafe fn sift_col_delta_recs_patch(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_decode_move(
     it: *const CSiftColDeltaRecs,
     rec: *const u8,
@@ -260,7 +256,6 @@ unsafe fn recs_row(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_recs_next(
     it: *mut CSiftColDeltaRecs,
     rec: *mut *const u8,
@@ -299,7 +294,6 @@ const ERR_PAD: &[u8] = b"the padding of a batch is not zero\0";
 const fn cstr_ptr(s: &'static [u8]) -> *const c_char {
     s.as_ptr().cast::<c_char>()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_batch_check(
     rec: *const u8,
     avail: u32,
@@ -453,7 +447,6 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
         ptr::null()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_run_init(r: *mut CSiftColDeltaRun) {
     if let Some(run) = unsafe { r.as_mut() } {
         run.nrows = 0;
@@ -678,7 +671,6 @@ unsafe fn run_take(r: &mut CSiftColDeltaRun, out: *mut u8) -> u32 {
         total as u32
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_run_feed(
     r: *mut CSiftColDeltaRun,
     rec: *const u8,

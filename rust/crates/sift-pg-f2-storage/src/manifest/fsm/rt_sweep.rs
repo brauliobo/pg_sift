@@ -448,7 +448,6 @@ pub(crate) fn sweep_orphans_inner(rel: *mut sift_abi::HostRel) -> Result<u64, Si
         sweep_locked_inner(rel)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_sweep_orphans(rel: *mut sift_abi::HostRel) -> u64 {
     if !unsafe { sift_f2_pg_rel_can_sweep(rel) } {
         return 0;

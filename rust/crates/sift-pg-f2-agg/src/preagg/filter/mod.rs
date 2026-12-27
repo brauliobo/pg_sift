@@ -136,7 +136,7 @@ fn fcol_dim(spec: *const c_void, fc: &CFcolInfo, ndims: c_int) -> bool {
     }
     fc.attno > 0 && (scalar_ok || fc.typid == UUIDOID || fc.typid == BYTEAOID)
 }
-pub unsafe extern "C" fn sift_agg_preagg_fcols_cubeable(spec: *const c_void) -> bool {
+pub unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const c_void) -> bool {
     unsafe {
         let mut nfcols: c_int = 0;
         let mut nfilters: c_int = 0;

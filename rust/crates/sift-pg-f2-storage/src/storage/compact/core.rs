@@ -140,7 +140,6 @@ const _: () = assert!(core::mem::size_of::<SiftHybClassItem>() == 120);
 const _: () = assert!(core::mem::offset_of!(SiftHybClassItem, epoch_id) == 24);
 const _: () = assert!(core::mem::offset_of!(SiftHybClassItem, lo) == 40);
 const _: () = assert!(core::mem::offset_of!(SiftHybClassItem, hi) == 80);
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hyb_class_close(items: *mut SiftHybClassItem, n: u32, kb: u8) {
     let n = n as usize;
     if n == 0 || items.is_null() {

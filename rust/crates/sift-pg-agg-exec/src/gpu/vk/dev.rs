@@ -345,7 +345,6 @@ fn release_dev(vk: &mut SiftVk) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_close(vk: *mut SiftVk) {
     if vk.is_null() {
         return;
@@ -360,7 +359,6 @@ pub unsafe extern "C" fn sift_vk_close(vk: *mut SiftVk) {
     let acc = b.accounted;
     account(&mut b, -acc);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_open(
     device: *const c_char,
     allow_software: bool,
@@ -475,7 +473,6 @@ pub unsafe extern "C" fn sift_vk_open(
         Box::into_raw(vk)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_test_dcol(
     vk: *mut SiftVk,
     k: *const SiftVkKey,

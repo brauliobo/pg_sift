@@ -69,7 +69,6 @@ unsafe extern "C" fn drop_union_probe_rt(ptr: *mut c_void) {
         drop(unsafe { Box::from_raw(ptr.cast::<UnionSemiProbeRt>()) });
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_union_ix_cache_inval_cb() {
     union_ix_cache_inval();
 }

@@ -352,7 +352,6 @@ pub extern "C" fn sift_agg_dim_rel_ok(
 pub extern "C" fn sift_agg_in_target(rel: *const c_void, v: *const c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(11, &[u64_p(rel), u64_p(v)])? != 0))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_for_clauses(
     root: *mut c_void,
     base: *mut c_void,
@@ -498,7 +497,6 @@ pub extern "C" fn sift_agg_rels_have_index(
         Ok(call_join(23, &[u64_pm(root), u64_pm(relids)])? != 0)
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool {
     pg_call_ret(false, || {
         let ep = pg_cost_gucs()?.planner_epoch;
@@ -530,7 +528,6 @@ pub extern "C" fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) 
         Ok(v)
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_test_try_fact_calls(reset: bool) -> i64 {
     test_try_fact_calls(reset)
 }
@@ -709,15 +706,3 @@ pub extern "C" fn sift_agg_join_cut_rels(r: *mut c_void, o: *mut c_void) -> *mut
         Ok(p_u64(join_cut_rels(u64_pm(r), u64_pm(o))?))
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_shm_agg_join_exports: sift_pg_base::FnTable<8> =
-    sift_pg_base::FnTable([
-        sift_agg_dim_rel_ok as *const ::core::ffi::c_void,
-        sift_agg_ec_equates as *const ::core::ffi::c_void,
-        sift_agg_join_key_op as *const ::core::ffi::c_void,
-        sift_agg_join_path_info as *const ::core::ffi::c_void,
-        sift_agg_join_test_try_fact_calls as *const ::core::ffi::c_void,
-        sift_agg_join_whole_input as *const ::core::ffi::c_void,
-        sift_agg_key_types_agree as *const ::core::ffi::c_void,
-        sift_agg_std_ec_ops as *const ::core::ffi::c_void,
-    ]);

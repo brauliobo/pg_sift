@@ -113,7 +113,6 @@ pub unsafe extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -220,7 +219,7 @@ pub(crate) unsafe fn set_rel_priv_denied(
         set_pg_err(eb, ERRCODE_INSUFFICIENT_PRIVILEGE, &msg, Some(&det), None)
     }
 }
-pub unsafe extern "C" fn require_inspect_access(relid: u32) {
+pub unsafe fn require_inspect_access(relid: u32) {
     unsafe {
         if !sift_may_inspect_rel(relid) {
             sift_require_acl(relid, (1 << 1) | (1 << 14));
@@ -299,7 +298,6 @@ pub(crate) unsafe fn inspect_expect_inner(
         st
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inspect_expect(
     relid: u32,
     want: *const c_char,

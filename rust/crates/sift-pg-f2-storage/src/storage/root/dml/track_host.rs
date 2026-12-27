@@ -541,7 +541,6 @@ pub(super) unsafe fn trk_trigger_rust(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2r_sql_rs(
     id: c_int,
     fcinfo: *mut sift_abi::HostCallInfo,

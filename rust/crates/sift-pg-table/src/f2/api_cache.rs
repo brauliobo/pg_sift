@@ -64,7 +64,6 @@ pub unsafe fn sift_tbl_f2_predicate_scan(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
     rel: *mut sift_abi::HostRel,
     slot: *mut sift_abi::HostSlot,

@@ -251,10 +251,7 @@ pub unsafe fn sift_r3_gbuf_ensure_chunks(
     unsafe { *out = n };
     Ok(())
 }
-pub unsafe extern "C" fn sift_f2_gbuf_load_maint(
-    rel: *mut HostRel,
-    gb_p: *mut c_void,
-) -> *mut c_void {
+pub unsafe fn sift_f2_gbuf_load_maint(rel: *mut HostRel, gb_p: *mut c_void) -> *mut c_void {
     unsafe { pg_result(rel, || sift_r3_gbuf_load_maint(rel, gb_p)) };
     gb_p
 }

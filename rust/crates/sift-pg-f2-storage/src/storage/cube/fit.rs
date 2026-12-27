@@ -225,7 +225,6 @@ fn encode_tstride_block(out: &mut Vec<u8>, st: &[SiftTimeStrideC]) {
     out.extend_from_slice(&bits[..pos.div_ceil(8) as usize]);
 }
 #[cfg(feature = "host-pg")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tstride_write(
     out: *mut StringInfoDataC,
     ngranules: u32,
@@ -340,7 +339,6 @@ fn decode_tstride_block(src: &[u8], out: &mut [SiftTimeStrideC]) -> Option<u32> 
     }
     Some(n as u32)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tstride_read(
     p: *const c_char,
     len: u64,

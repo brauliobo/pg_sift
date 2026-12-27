@@ -630,10 +630,3 @@ pub unsafe extern "C" fn sift_agg_month_invariant_derive(
         month_invariant_derive_inner(spec, derive_idx)
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_unnest_month_shift: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_agg_month_expr_derive as *const ::core::ffi::c_void,
-        sift_agg_month_expr_jexpr as *const ::core::ffi::c_void,
-        sift_agg_month_invariant_derive as *const ::core::ffi::c_void,
-    ]);

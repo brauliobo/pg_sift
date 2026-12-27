@@ -649,7 +649,6 @@ pub(crate) unsafe fn sift_key_plan_build_in(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_plan_build(
     spec: *const SiftKeySpec,
     preds: *const SiftKeyPredC,

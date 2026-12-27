@@ -183,7 +183,6 @@ pub fn scalar_dim(
         Ok(d)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_scalar_dim(
     p: *const CScopePlan,
     n: *const c_void,

@@ -370,7 +370,6 @@ unsafe extern "C" fn cdict_order_cb(octx: *const c_void, rows: u64) -> *const u3
         d.sorted
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_view(d: *const SiftCDictC, id: u64, view: *mut SiftColDictC) {
     if d.is_null() || view.is_null() {
         return;

@@ -526,10 +526,3 @@ pub unsafe fn sift_mf_anchor_put(
         sift_f2d_anchor_lru_put(loc, ent.part_id, ent.manifest_gen, ent.manifest_blk, &a);
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_tier_build_anchor: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_tier_check_remote as *const ::core::ffi::c_void,
-        sift_tier_host_pf_open as *const ::core::ffi::c_void,
-        sift_tier_host_prime as *const ::core::ffi::c_void,
-    ]);

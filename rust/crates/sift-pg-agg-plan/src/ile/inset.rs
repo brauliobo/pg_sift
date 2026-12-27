@@ -22,7 +22,6 @@ pub fn inset_index_impl(
 ) -> Result<(), SiftError> {
     unsafe { host_result!(sift_rs_agg_inset_index(keep, s)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_inset_index(
     keep: *mut sift_abi::HostMemCtx,
     s: *mut CSiftAggInSet,

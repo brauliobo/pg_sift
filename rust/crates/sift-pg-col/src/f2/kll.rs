@@ -567,8 +567,3 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_col_f2_kll: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_f2_kll_columns as *const ::core::ffi::c_void,
-    sift_f2_kll_validate as *const ::core::ffi::c_void,
-]);

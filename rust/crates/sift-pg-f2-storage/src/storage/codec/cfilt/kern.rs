@@ -183,7 +183,6 @@ fn hpack_tail_test(
         out[w] = m;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_for(
     c: *const SiftCfFor,
     t: *const SiftCfTest,
@@ -312,7 +311,6 @@ pub unsafe extern "C" fn sift_cf_for(
     }
     finish_live(out_slice, live, cf.n)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> SiftCfResult {
     unsafe {
         if c.is_null() {

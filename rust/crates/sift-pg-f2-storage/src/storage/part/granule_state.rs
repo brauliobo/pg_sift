@@ -86,7 +86,7 @@ pub unsafe fn sift_granule_state_digest_patch(
         }
     }
 }
-pub unsafe extern "C" fn sift_granule_state_digest_col_patch(
+pub unsafe fn sift_granule_state_digest_col_patch(
     cols: *mut *mut GranuleColDigest,
     ncols: *mut u32,
     cap: *mut u32,
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_granule_state_digest_col_patch(
         sift_granule_state_digest_patch(&mut slot.hash_lo, &mut slot.hash_hi, p);
     }
 }
-pub unsafe extern "C" fn sift_granule_state_digest_finish(any: bool, h0: *mut u64, h1: *mut u64) {
+pub unsafe fn sift_granule_state_digest_finish(any: bool, h0: *mut u64, h1: *mut u64) {
     if h0.is_null() || h1.is_null() {
         return;
     }

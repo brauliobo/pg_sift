@@ -253,7 +253,6 @@ pub unsafe fn sift_rs_dyn_subcol_zone(
         .and_then(|gv| gv.get(g as usize))
         .map_or(ptr::null(), ptr::from_ref)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_zone_may_match_i64(
     z: *const CSiftDynZone,
     lo: i64,
@@ -274,7 +273,6 @@ pub unsafe fn sift_dyn_skip_may_match_i64(z: *const CSiftDynZone, val: i64) -> b
         ((*z).bloom & bits) == bits
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_skip_may_match_str(
     z: *const CSiftDynZone,
     s: *const c_char,

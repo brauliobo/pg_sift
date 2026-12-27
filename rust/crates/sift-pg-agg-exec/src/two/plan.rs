@@ -289,7 +289,6 @@ unsafe fn compile_two_path(
         build_two_path(t, output_rel, having, groups, eb)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_upper_paths(
     root: *mut HostPlannerInfo,
     stage: c_int,

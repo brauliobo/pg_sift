@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_vis_count(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_vis_begin(
+pub unsafe fn sift_rs_vis_begin(
     v: *mut CSiftVis,
     heap: *mut HostRel,
     snapshot: *mut sift_abi::HostSnap,
@@ -308,7 +308,7 @@ pub unsafe fn sift_rs_vis_sb_mask(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_vis_range_allvisible(
+pub unsafe fn sift_rs_vis_range_allvisible(
     v: *mut CSiftVis,
     lo: u32,
     hi: u32,
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_rs_vis_range_allvisible(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_vis_blocks_allvisible(
+pub unsafe fn sift_rs_vis_blocks_allvisible(
     v: *mut CSiftVis,
     blocks: *const u32,
     n: u32,
@@ -443,7 +443,6 @@ pub unsafe fn sift_rs_vis_filter_mask(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_vis_stream_next(
     v: *mut CSiftVis,
     out_blk: *mut u32,
@@ -483,7 +482,7 @@ pub unsafe extern "C" fn sift_rs_vis_stream_next(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_vis_stream_begin(
+pub unsafe fn sift_rs_vis_stream_begin(
     v: *mut CSiftVis,
     next: SiftVisNextFn,
     arg: *mut c_void,
@@ -564,7 +563,7 @@ fn stream_take(v: &mut CSiftVis, err: *mut SiftErrBuf) -> Result<i32, SiftStatus
     v.stream_buffer = INVALID_BUFFER;
     Ok(buf)
 }
-pub unsafe extern "C" fn sift_rs_vis_filter_page(
+pub unsafe fn sift_rs_vis_filter_page(
     v: *mut CSiftVis,
     blk: u32,
     offmask: *mut u64,

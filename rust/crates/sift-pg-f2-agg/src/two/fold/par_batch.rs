@@ -362,7 +362,6 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx, err: *mu
         batch.bytes = 0;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
     arg: *mut c_void,
     err: *mut SiftErrBuf,

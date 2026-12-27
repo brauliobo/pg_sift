@@ -651,7 +651,6 @@ pub unsafe extern "C" fn sift_agg_explain_rows_counted(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_stream_keys(
     ints: *const c_void,
     keys: *const sift_abi::PgList,

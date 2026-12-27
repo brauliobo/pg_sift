@@ -224,7 +224,7 @@ fn rec_fits(cap: u32, flags: u8, cols: &[CSiftColDeltaCol]) -> u32 {
     }
     rec_bytes
 }
-pub unsafe extern "C" fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn) -> c_int {
+pub unsafe fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn) -> c_int {
     if !sift_r3_col_delta_enabled() {
         return SIFT_CD_DISABLED;
     }
@@ -255,17 +255,13 @@ pub unsafe extern "C" fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn)
     }
     SIFT_CD_OK
 }
-pub unsafe extern "C" fn sift_col_delta_payload_bytes(
-    cols: *const CSiftColDeltaCol,
-    ncols: c_int,
-) -> u32 {
+pub unsafe fn sift_col_delta_payload_bytes(cols: *const CSiftColDeltaCol, ncols: c_int) -> u32 {
     if ncols <= 0 || cols.is_null() {
         return 0;
     }
     let s = unsafe { slice::from_raw_parts(cols, ncols as usize) };
     payload_bytes_slice(s)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_encode(
     dst: *mut u8,
     cap: u32,
@@ -358,7 +354,6 @@ pub unsafe extern "C" fn sift_col_delta_encode(
         rec_bytes
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_decode_col(
     mut p: *const u8,
     end: *const u8,
@@ -571,7 +566,6 @@ pub(super) unsafe fn record_check(
         ptr::null()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_rec_check(rec: *const u8, avail: u32) -> *const c_char {
     unsafe { record_check(rec, avail, ptr::null_mut()) }
 }

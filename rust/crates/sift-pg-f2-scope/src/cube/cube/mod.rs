@@ -459,7 +459,6 @@ pub(crate) unsafe fn sift_scube_free_tables(a: *mut SiftScopeCubeAccC) {
         ar.dset = [ptr::null_mut(); SIFT_SCOPE_DSETS_CAP];
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scube_free(a: *mut SiftScopeCubeAccC) {
     unsafe {
         sift_scube_free_tables(a);

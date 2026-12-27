@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_agg_lateral_register(
 
 /* ---- 3. Window EXPLAIN tlist rewrite (agg/win/ffi.h) ---- */
 
-pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
+pub unsafe fn sift_agg_window_finish_tlist(plan: *mut c_void) {
     rs_void(|| {
         let chk = ca::Custom {
             state: plan,
@@ -584,7 +584,6 @@ fn builtin_fid_raises_core(
     Ok(qa.flag3)
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn agg_builtin_fid_raises(
     fid: u32,
@@ -624,7 +623,7 @@ pub unsafe extern "C" fn sift_agg_preagg_star_ok(spec: *const CSiftAggSpec) -> b
     unsafe { agg_preagg_star_ok_inner(spec) }
 }
 
-pub unsafe extern "C" fn sift_agg_spec_cubeable(
+pub unsafe fn sift_agg_spec_cubeable(
     spec: *const CSiftAggSpec,
     sketches: bool,
     paths: bool,
@@ -759,13 +758,3 @@ pub unsafe extern "C" fn sift_agg_numeric_paths(
         Ok(paths)
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_node_misc: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
-    sift_agg_exec_context as *const ::core::ffi::c_void,
-    sift_agg_fifo_clear as *const ::core::ffi::c_void,
-    sift_agg_fifo_get as *const ::core::ffi::c_void,
-    sift_agg_fifo_open as *const ::core::ffi::c_void,
-    sift_agg_fifo_put as *const ::core::ffi::c_void,
-    sift_agg_lateral_register as *const ::core::ffi::c_void,
-    sift_agg_preagg_star_ok as *const ::core::ffi::c_void,
-]);

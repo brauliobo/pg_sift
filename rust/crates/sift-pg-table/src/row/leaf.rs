@@ -575,7 +575,6 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
     Ok(())
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_char {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {

@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_page_block(
 ) -> u32 {
     unsafe { page_block(&*sr, lpage, &mut *hint) }
 }
-pub unsafe extern "C" fn sift_rs_r3_sr_init(
+pub unsafe fn sift_rs_r3_sr_init(
     sr_ptr: *mut CStreamReader,
     index: *mut HostRel,
     extents: *const CExtent,
@@ -255,7 +255,7 @@ fn sr_bytes(
 pub unsafe extern "C" fn sift_sr_point(sr: *mut CStreamReader) {
     unsafe { (*sr).miss_page = -9 };
 }
-pub unsafe extern "C" fn sift_rs_r3_sr_get(
+pub unsafe fn sift_rs_r3_sr_get(
     sr_ptr: *mut CStreamReader,
     off: u64,
     mut len: usize,
@@ -332,7 +332,6 @@ pub unsafe extern "C" fn sift_rs_r3_sr_get(
 unsafe extern "C" fn sr_no_more(_arg: *mut c_void, _off: *mut u64, _len: *mut u64) -> bool {
     false
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_ahead(
     sr_ptr: *mut CStreamReader,
     next: CSrAheadFn,
@@ -403,7 +402,7 @@ pub unsafe extern "C" fn sift_sr_release(sr_ptr: *mut CStreamReader) {
 pub unsafe extern "C" fn sift_sr_set_strategy(sr: *mut CStreamReader, bas: *mut c_void) {
     unsafe { (*sr).bas = bas };
 }
-pub unsafe extern "C" fn sift_rs_r3_sr_read_ranges(
+pub unsafe fn sift_rs_r3_sr_read_ranges(
     sr: *const CStreamReader,
     r: *const CSrRange,
     n: i32,

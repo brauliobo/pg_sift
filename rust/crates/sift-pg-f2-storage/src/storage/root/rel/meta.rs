@@ -41,7 +41,6 @@ const fn meta_size(m: &SiftColMetaPageData) -> usize {
         base
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
     page_data: *const u8,
     is_derived: bool,
@@ -196,7 +195,6 @@ pub(crate) unsafe fn upgrade_minor_inner(
     unsafe { sift_f2s3_meta_upgrade_apply_try(rel, target_minor, add_compat_flags) }?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_upgrade_minor(
     rel: *mut HostRel,
     target_minor: u16,
@@ -229,7 +227,6 @@ pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
     if event == XACT_EVENT_PRE_COMMIT {
         let items = PENDING_SEALS.with(|c| core::mem::take(&mut c.borrow_mut().0));

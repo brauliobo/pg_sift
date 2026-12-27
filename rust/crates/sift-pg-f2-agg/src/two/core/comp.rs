@@ -117,7 +117,6 @@ pub(crate) unsafe extern "C" fn two_preagg_gran_set_skip(
 ) -> bool {
     unsafe { gran_set_contains(arg, o) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_payload_equal(
     dim: *const CSiftStarDim,
     left: u32,

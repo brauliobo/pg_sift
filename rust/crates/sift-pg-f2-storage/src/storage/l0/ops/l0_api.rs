@@ -30,7 +30,6 @@ pub unsafe fn sift_l0_slab_flush_at(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_flush(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -39,18 +38,13 @@ pub unsafe extern "C" fn sift_l0_slab_flush(
 ) -> bool {
     unsafe { sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
 }
-pub unsafe extern "C" fn sift_l0_slab_is_dir(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    blk: u32,
-) -> bool {
+pub unsafe fn sift_l0_slab_is_dir(rel: *mut sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| {
             sift_r3_l0_slab_is_dir(rel, part_id, blk, ok)
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_dir_pages(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -64,7 +58,7 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
         });
     }
 }
-pub unsafe extern "C" fn sift_l0_lock_range(
+pub unsafe fn sift_l0_lock_range(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,

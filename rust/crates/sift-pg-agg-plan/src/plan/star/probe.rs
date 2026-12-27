@@ -55,7 +55,6 @@ unsafe fn sift_agg2_probe_numeric_wire(
 static STAR_DICT_HASH_BYTES: AtomicU64 = AtomicU64::new(0);
 
 /// Reads (and optionally resets) the testing dict-hash byte counter (`sift_rs_star_dict_hash_bytes`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_star_dict_hash_bytes(reset: bool) -> u64 {
     if reset {
         STAR_DICT_HASH_BYTES.swap(0, Ordering::Relaxed)

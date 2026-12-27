@@ -368,10 +368,7 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
 pub unsafe fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> bool {
     pg_call_ret(true, || unsafe { cells_may_raise_inner(spec) })
 }
-pub unsafe extern "C" fn sift_agg_elem_filter_only(
-    spec_ptr: *const CSiftAggSpec,
-    ee: *const c_void,
-) -> u64 {
+pub unsafe fn sift_agg_elem_filter_only(spec_ptr: *const CSiftAggSpec, ee: *const c_void) -> u64 {
     pg_call_ret(0, || unsafe {
         let spec = &*spec_ptr;
         let mut other = elem_eval_cols_inner(ee)?;
@@ -569,10 +566,3 @@ pub unsafe extern "C" fn sift_agg_elem_cells_ok(
         elem_cells_ok_f2_inner(spec, ee, &mut *dims, false, false)
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_unnest_cells_vqual: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_agg_cells_vqual_absent_leaf as *const ::core::ffi::c_void,
-        sift_agg_elem_cells_ok as *const ::core::ffi::c_void,
-        sift_agg_elem_cells_ok_f2 as *const ::core::ffi::c_void,
-    ]);

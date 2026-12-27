@@ -1,6 +1,6 @@
 use super::*;
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_stage_add_batch(
+pub unsafe fn sift_r3_stage_add_batch(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTransactionStage,
     n: c_int,

@@ -172,11 +172,9 @@ pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) 
         set_ptr
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_iin_set_new(p: *const SiftColPred) -> *mut SiftIinSet {
     unsafe { iin_set_new_in(ptr::null_mut(), p) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
     if set.is_null() {
         return;
@@ -189,7 +187,6 @@ pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
         host_free_ptr(set);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_iin_test(
     set: *const SiftIinSet,
     s: *const c_char,
@@ -211,7 +208,6 @@ pub unsafe extern "C" fn sift_f2_iin_test(
         if hit { SIFT_LIKE_YES } else { SIFT_LIKE_NO }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_iin_dict(
     p: *const SiftColPred,
     n: u32,

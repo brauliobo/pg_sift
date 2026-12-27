@@ -447,7 +447,6 @@ unsafe extern "C" fn drop_gspill_cb(p: *mut c_void) {
 unsafe extern "C" fn drop_gspill_iter_cb(p: *mut c_void) {
     unsafe { gspill_iter_drop_mem_inner(p) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_new(
     shape: *const CSiftRadixShape,
     buffer_budget: u64,
@@ -463,7 +462,6 @@ pub unsafe extern "C" fn sift_gspill_new(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut c_void, ht: *const CSiftSaltedHT) {
     unsafe {
         rs_void(|| {
@@ -518,7 +516,6 @@ pub fn gspill_iter_begin_res(
         Ok(it)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_iter_begin(
     sp: *mut c_void,
     budget: u64,
@@ -536,7 +533,6 @@ pub fn gspill_iter_next_res(it: *mut c_void) -> Result<*const CSiftSaltedHT, Sif
         Ok(out)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_iter_next(it: *mut c_void) -> *const CSiftSaltedHT {
     rs_out(|| gspill_iter_next_res(it))
 }
@@ -547,7 +543,6 @@ pub fn gspill_iter_end_res(it: *mut c_void) {
         owned_drop(slot);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_iter_end(it: *mut c_void) {
     gspill_iter_end_res(it);
 }
@@ -560,7 +555,6 @@ pub fn gspill_free_res(sp: *mut c_void) {
         sift_r3_mcxt_delete(cxt);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_free(sp: *mut c_void) {
     gspill_free_res(sp);
 }

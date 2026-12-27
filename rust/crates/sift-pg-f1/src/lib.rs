@@ -27,6 +27,7 @@ pub mod dml;
 #[cfg(feature = "host-pg")]
 pub mod engine;
 pub mod host;
+mod host_callbacks;
 #[cfg(feature = "host-pg")]
 pub mod keycols;
 #[cfg(feature = "host-pg")]

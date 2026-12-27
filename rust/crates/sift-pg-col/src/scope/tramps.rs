@@ -202,7 +202,6 @@ pub unsafe extern "C" fn sift_scope_stale(
 pub unsafe extern "C" fn sift_scope_stale_end(st: *mut c_void) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_scope_stale_end(st)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_journal_drop_unused() {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_scope_journal_drop_unused()) };
 }
@@ -223,7 +222,6 @@ pub unsafe extern "C" fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_v
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
     unsafe {
         pg_result_out(ptr::null_mut(), false, |o| {

@@ -501,7 +501,6 @@ unsafe extern "C" fn gpu_explain_emit_cb(
 ) -> SiftStatus {
     unsafe { explain_text(a, label, val, err) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_gpu_explain(
     gpu: *const CSiftAggGpu,
     es: *mut sift_abi::PgExplainState,

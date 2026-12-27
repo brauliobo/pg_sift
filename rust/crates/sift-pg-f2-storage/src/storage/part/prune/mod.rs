@@ -554,10 +554,3 @@ pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2K
 pub mod time_bounds;
 pub use time_bounds as ext;
 pub use time_bounds::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_part_prune_mod: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_f2_key_set as *const ::core::ffi::c_void,
-        sift_f2_key_set_union as *const ::core::ffi::c_void,
-        sift_f2_part_overlaps as *const ::core::ffi::c_void,
-    ]);

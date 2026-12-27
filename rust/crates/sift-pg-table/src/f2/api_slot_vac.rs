@@ -34,7 +34,6 @@ pub unsafe extern "C" fn sift_f2_slot_getattr_single(
     }
 }
 /* ---- index / point fetch ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
     rel: *mut sift_abi::HostRel,
 ) -> *mut c_void {
@@ -62,7 +61,6 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_end(data: *mut c_void) {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
     data: *mut c_void,
     snap: *mut sift_abi::HostSnap,
@@ -76,7 +74,6 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
     scan: *mut c_void,
     tid: *const CItemPointerData,
@@ -95,7 +92,6 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_fetch_order(
     scan: *mut c_void,
     tid: *const CItemPointerData,

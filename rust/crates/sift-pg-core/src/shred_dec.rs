@@ -25,7 +25,6 @@ unsafe fn to_shred_dec(d: &SiftShredDec) -> ShredDec<'_> {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_dec_parse(
     s: *const c_char,
     len: c_int,
@@ -88,7 +87,6 @@ pub unsafe extern "C" fn sift_shred_dec_integral(d: *const SiftShredDec, mag: *m
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_dec_float(
     d: *const SiftShredDec,
     text: *const c_char,

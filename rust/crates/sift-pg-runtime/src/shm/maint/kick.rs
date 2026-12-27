@@ -206,7 +206,6 @@ unsafe fn pool_needs_fast(
             .any(|ws| ws.state != 0 && ws.pool == SIFT_MPOOL_FAST && (db == 0 || ws.db == db))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_reserve(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -249,7 +248,6 @@ pub(crate) unsafe fn sift_maint_spawn_reserved(
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_kick(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -486,7 +484,6 @@ pub(crate) unsafe fn sift_maint_kick_but(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_request(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -564,7 +561,6 @@ unsafe fn dispatch_one(
         kick
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_handoff(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -610,7 +606,6 @@ pub unsafe extern "C" fn sift_maint_worker_handoff(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_dispatch(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,

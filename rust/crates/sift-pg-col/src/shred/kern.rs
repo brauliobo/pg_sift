@@ -66,7 +66,6 @@ pub static sift_shred_kernels_scalar: SiftShredKernels = SiftShredKernels {
 #[unsafe(no_mangle)]
 pub static sift_shred_kern: AtomicPtr<SiftShredKernels> =
     AtomicPtr::new((&raw const sift_shred_kernels_scalar).cast_mut());
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_kernels_for(level: i32) -> *const SiftShredKernels {
     let detected = unsafe { sift_cpu.detected };
     if level > detected {
@@ -103,7 +102,6 @@ unsafe extern "C" fn shred_rebind(cpu: *const sift_pg_core::sys::runtime::cpu_ap
     sift_shred_kern.store(sift_shred_kernels_for(active).cast_mut(), Ordering::Release);
 }
 static SHRED_INIT_DONE: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_init() {
     if !SHRED_INIT_DONE.swap(true, Ordering::AcqRel) {
         unsafe { sift_cpu_register(shred_rebind) };

@@ -383,7 +383,6 @@ pub fn sift_memtrack_define_test_gucs() {
         true,
     );
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_btree_test_gucs() {
     let ints: &[(u32, &str, i32, i32)] = &[
         (102, "sift.test_col_build_btree", 0, -1),

@@ -250,7 +250,6 @@ unsafe fn run_share(
         pg_free(sub);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_par_run_shares(
     rel: *mut sift_abi::HostRel,
     sh_raw: *mut c_void,

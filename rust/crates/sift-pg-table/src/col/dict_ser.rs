@@ -591,7 +591,6 @@ pub unsafe fn sift_cdict_blocks_extra(
         blocks_est.saturating_sub(compact_est)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_serialize(
     d: *mut SiftCDictC,
     pol: *const SiftCcPolicyC,

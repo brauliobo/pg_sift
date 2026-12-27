@@ -259,7 +259,7 @@ request!(
     Limit { value0: u64 } | a,
     err | sift_pg_plan_limit(&raw mut a.value0, err)
 );
-request!(ListFree { arg0: *mut c_void } |a, err| sift_pg_plan_list_free(a.arg0.cast(), err));
+request!(ListFree { arg0: *mut c_void } |a, err| sift_pg_list_free(a.arg0.cast(), err));
 request!(ListFreeDeep { arg0: *mut c_void } |a, err| sift_pg_plan_list_free_deep(a.arg0, err));
 request!(ListMake1 { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_plan_list_make1(a.arg0, &raw mut a.value0, err));
 request!(ListMake5 { arg0: *mut c_void, number1: i64, number2: i64, number3: i64, value0: u64 } |a, err| sift_pg_plan_list_make5(&raw mut a.arg0, a.number1, a.number2, a.number3, a.value0, err));

@@ -639,7 +639,6 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut HostRel, store: *mut c_void) {
     unsafe {
         tbl_pg_void(rel, || {

@@ -87,7 +87,6 @@ pub unsafe fn sift_lane_swap_active(dir: *mut u8, sealed: u64, fresh: *const CSi
         *nsegs_p = (nsegs + 1) as u16;
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_edit_regions(
     page: *const u8,

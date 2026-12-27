@@ -64,7 +64,6 @@ fn to_rust_cost_input(c: &CSiftGpuCostIn) -> GpuCostInput {
         parallel_workers: c.parallel_workers.max(0) as u32,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_cost_cpu_ms(input: *const CSiftGpuCostIn) -> f64 {
     if input.is_null() {
         return 0.0;
@@ -72,7 +71,6 @@ pub unsafe extern "C" fn sift_gpu_cost_cpu_ms(input: *const CSiftGpuCostIn) -> f
     let rs = to_rust_cost_input(unsafe { &*input });
     gpu_cost_cpu_ms(&rs)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_cost_gpu_ms(input: *const CSiftGpuCostIn) -> f64 {
     if input.is_null() {
         return 0.0;

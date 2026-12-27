@@ -479,7 +479,6 @@ pub unsafe fn sift_fused_bytes(f: *const CSiftFusedDistinct) -> u64 {
 ///
 /// # Safety
 /// `f` must be null or valid writable; `stats` must be null or valid for the lifetime of `f`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fused_set_stats(f: *mut CSiftFusedDistinct, stats: *mut SiftDuStats) {
     // SAFETY: null-checked valid pointer.
     if let Some(fd) = unsafe { f.as_mut() } {
@@ -491,7 +490,6 @@ pub unsafe extern "C" fn sift_fused_set_stats(f: *mut CSiftFusedDistinct, stats:
 ///
 /// # Safety
 /// `cx` must be null or a valid host `MemoryContext`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fused_create_ex(
     cx: *mut HostMemCtx,
     budget_bytes: u64,
@@ -659,7 +657,6 @@ pub unsafe extern "C" fn sift_fused_add_batch(
 ///
 /// # Safety
 /// `f` and `it` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fused_iter_init_ex(
     f: *mut CSiftFusedDistinct,
     it: *mut CSiftFusedIter,
@@ -710,7 +707,6 @@ pub unsafe extern "C" fn sift_fused_iter_init(
 ///
 /// # Safety
 /// `f`, `it`, `gid_out`, `val_out`, and `mask_out` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fused_iter_next(
     f: *mut CSiftFusedDistinct,
     it: *mut CSiftFusedIter,
@@ -807,11 +803,3 @@ pub unsafe extern "C" fn sift_fused_free(f: *mut CSiftFusedDistinct) {
         }
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_hash_fused: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_fused_add_batch as *const ::core::ffi::c_void,
-    sift_fused_free as *const ::core::ffi::c_void,
-    sift_fused_iter_init as *const ::core::ffi::c_void,
-    sift_fused_iter_next as *const ::core::ffi::c_void,
-    sift_fused_set_budget as *const ::core::ffi::c_void,
-]);

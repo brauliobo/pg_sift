@@ -756,10 +756,3 @@ pub unsafe extern "C" fn sift_agg_fact_paths(
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_rewrites_partition: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_agg_fact_paths as *const ::core::ffi::c_void,
-        sift_agg_partition_paths as *const ::core::ffi::c_void,
-        sift_agg_top_attno_of as *const ::core::ffi::c_void,
-    ]);

@@ -563,7 +563,6 @@ fn rank_walk(p: *mut c_void, bound: bool, parallel: bool) -> Result<*mut c_void,
     }
     Ok(p)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
     crate::plan::bridge::support::pg_call(|| {
         let mut si = [0u64; 3];
@@ -588,10 +587,3 @@ pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_ir_emit_cost: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_agg_plan_bound_scan as *const ::core::ffi::c_void,
-        sift_agg_plan_read_share as *const ::core::ffi::c_void,
-        sift_agg_rank_sorts as *const ::core::ffi::c_void,
-    ]);

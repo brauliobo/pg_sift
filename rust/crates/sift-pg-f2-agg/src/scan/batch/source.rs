@@ -266,7 +266,6 @@ fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
         *st.att_first.add(attno as usize)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_source_open(
     estate: *mut sift_abi::PgExecutorState,
     in_p: *const CSiftAggInput,
@@ -468,7 +467,6 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
     estate: *mut sift_abi::PgExecutorState,
     in_p: *const CSiftAggInput,

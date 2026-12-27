@@ -550,11 +550,9 @@ pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_expr_grain(e: *const c_void) -> u32 {
     unsafe { scope_pg_call(0, || expr_grain(e)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_shift_ts_safe(ts: i64, iv: PgInterval, out: *mut i64) -> c_int {
     match shift_ts_safe(ts, iv.month, iv.day, iv.time) {
         Some(v) => {

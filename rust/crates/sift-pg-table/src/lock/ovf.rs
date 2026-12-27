@@ -621,7 +621,6 @@ pub unsafe fn sift_rowlock_count(t: *mut c_void, si: c_int) -> CSiftRowLockCount
         n
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
     out_table: *mut i64,
     out_chunks: *mut i64,
@@ -660,7 +659,6 @@ unsafe extern "C" fn count_flag_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bo
     }
     false
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_test_rowlock_flag_count(flag: u16) -> i64 {
     let rows = crate::lock::esc::sift_lock_shm_attach();
     if rows.is_null() {

@@ -63,7 +63,7 @@ fn reorder_and_cluster(
         a = b.max(a + 1);
     }
 }
-pub extern "C" fn sift_cost_class_ns(c: c_int) -> f64 {
+pub fn sift_cost_class_ns(c: c_int) -> f64 {
     let cls = match c {
         0 => CostClass::Const,
         1 => CostClass::BoolBits,
@@ -77,7 +77,7 @@ pub extern "C" fn sift_cost_class_ns(c: c_int) -> f64 {
     };
     cost_class_ns(cls)
 }
-pub unsafe extern "C" fn sift_afilt_init(
+pub unsafe fn sift_afilt_init(
     af: *mut SiftAdaptiveFilter,
     init: *const SiftConjunctInit,
     n: c_int,
@@ -216,16 +216,16 @@ pub unsafe fn sift_afilt_reset(
         bufs.cur.copy_from_slice(bufs.order);
     }
 }
-pub unsafe extern "C" fn sift_afilt_order(af: *const SiftAdaptiveFilter) -> *const c_int {
+pub unsafe fn sift_afilt_order(af: *const SiftAdaptiveFilter) -> *const c_int {
     unsafe { af.as_ref() }.map_or(ptr::null(), |f| f.cur.cast_const())
 }
-pub unsafe extern "C" fn sift_afilt_sample_cpu(af: *const SiftAdaptiveFilter) -> bool {
+pub unsafe fn sift_afilt_sample_cpu(af: *const SiftAdaptiveFilter) -> bool {
     let Some(f) = (unsafe { af.as_ref() }) else {
         return false;
     };
     f.granules_seen < AFILT_WARMUP || f.granules_seen.is_multiple_of(AFILT_SAMPLE)
 }
-pub unsafe extern "C" fn sift_afilt_record(
+pub unsafe fn sift_afilt_record(
     af: *mut SiftAdaptiveFilter,
     slot: c_int,
     rows_in: u32,
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_afilt_record(
         s.total_rows_out += u64::from(rows_out);
     }
 }
-pub unsafe extern "C" fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int) {
+pub unsafe fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int) {
     unsafe {
         let Some(af_ref) = af.as_mut() else {
             return;
@@ -274,13 +274,13 @@ pub unsafe extern "C" fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c
         (*af_ref.st.add(slot as usize)).total_skipped += 1;
     }
 }
-pub unsafe extern "C" fn sift_afilt_dense(af: *const SiftAdaptiveFilter) -> bool {
+pub unsafe fn sift_afilt_dense(af: *const SiftAdaptiveFilter) -> bool {
     let Some(f) = (unsafe { af.as_ref() }) else {
         return false;
     };
     f.window.count_ones() * 2 >= AFILT_WINDOW
 }
-pub unsafe extern "C" fn sift_afilt_granule_done(af: *mut SiftAdaptiveFilter, survived: bool) {
+pub unsafe fn sift_afilt_granule_done(af: *mut SiftAdaptiveFilter, survived: bool) {
     let Some(af_ref) = (unsafe { af.as_mut() }) else {
         return;
     };

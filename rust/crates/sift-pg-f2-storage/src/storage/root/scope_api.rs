@@ -330,7 +330,6 @@ pub unsafe fn sift_prefix_derive(
 ) -> bool {
     unsafe { sift_rs_prefix_derive((*col).s, (*col).slen, (*col).isnull, (*col).tag, n, cx) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_promo_prefix_infer(
     col: *const CSiftColIn,
     n: c_int,

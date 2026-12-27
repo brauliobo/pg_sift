@@ -375,9 +375,3 @@ pub unsafe fn sift_rs_scope_precheck(
         res
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f1_scope_floor_sample: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_rs_scope_floor_lower_cb as *const ::core::ffi::c_void,
-    sift_rs_scope_floor_put_cb as *const ::core::ffi::c_void,
-    sift_scope_floor_get as *const ::core::ffi::c_void,
-]);

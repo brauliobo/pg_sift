@@ -67,7 +67,6 @@ unsafe extern "C" fn spill_drop_cb(p: *mut c_void) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut CSiftSpillSet {
     unsafe {
         pwt_pg_entry(|| {
@@ -98,7 +97,6 @@ pub unsafe fn sift_spill_total_bytes(s: *const CSiftSpillSet) -> u64 {
 pub unsafe extern "C" fn sift_spill_drop(s: *mut CSiftSpillSet, part: u32) {
     unsafe { sift_rs_spill_drop_part((*s).rs, part) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spill_rewind(s: *mut CSiftSpillSet, part: u32) {
     unsafe { pwt_pg_entry(|| (*s).rewind(part)) }
 }
@@ -110,7 +108,6 @@ impl CSiftSpillSet {
         result
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spill_free(s: *mut CSiftSpillSet) {
     unsafe {
         pwt_pg_entry(|| {
@@ -241,7 +238,6 @@ pub struct CSiftParWords {
     own: *mut c_void,
     rs: *mut c_void,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_words_new(
     cx: *mut HostMemCtx,
     sh: *const c_void,
@@ -256,11 +252,9 @@ pub unsafe extern "C" fn sift_par_words_new(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_words_reset(w: *mut CSiftParWords) {
     unsafe { sift_rs_par_words_reset((*w).rs) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_words_sink(
     arg: *mut c_void,
     bs: *const CSiftBatchSel,
@@ -275,7 +269,6 @@ pub unsafe fn sift_par_words_halted(w: *const CSiftParWords) -> bool {
 pub unsafe fn sift_par_words_refused(w: *const CSiftParWords, err: *mut c_void) -> bool {
     unsafe { sift_rs_par_words_refused((*w).rs, err) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_words_out(w: *const CSiftParWords, out: *mut c_void) {
     unsafe { sift_rs_par_words_out((*w).rs, out) };
 }
@@ -382,7 +375,6 @@ pub unsafe extern "C" fn sift_agg_gsink_drain(
 }
 /* ---- SiftTextArena ---- */
 use crate::group::abi::CSiftTextArena;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tarena_resize(
     ar: *mut CSiftTextArena,
     p: *mut c_void,
@@ -626,7 +618,6 @@ pub unsafe extern "C" fn sift_host_realloc_huge(
 ) -> *mut c_void {
     unsafe { crate::abi::vec::host_realloc_huge(p, new_bytes, err) }.unwrap_or(ptr::null_mut())
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn group_int_datum(typid: u32, x: i64) -> u64 {
     use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
     match typid {
@@ -637,15 +628,3 @@ pub extern "C" fn group_int_datum(typid: u32, x: i64) -> u64 {
         _ => x as u64,
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_abi_handles: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
-    group_int_datum as *const ::core::ffi::c_void,
-    sift_agg_gsink_drain as *const ::core::ffi::c_void,
-    sift_agg_gsink_full as *const ::core::ffi::c_void,
-    sift_agg_gsink_new as *const ::core::ffi::c_void,
-    sift_agg_vexpr_cover as *const ::core::ffi::c_void,
-    sift_agg_vexpr_dup as *const ::core::ffi::c_void,
-    sift_spill_drop as *const ::core::ffi::c_void,
-    sift_tarena_resize as *const ::core::ffi::c_void,
-    sift_win_carry_put as *const ::core::ffi::c_void,
-]);

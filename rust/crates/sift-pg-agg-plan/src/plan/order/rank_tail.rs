@@ -2,7 +2,7 @@ use super::rank::{
     RankKeyState, RankState, sift_apc_rank_apply_cmp, sift_apc_rank_cxt_delete,
     sift_apc_rank_cxt_mem, sift_apc_rank_cxt_new, sift_apc_rank_cxt_reset, sift_apc_rank_detoast,
     sift_apc_rank_pfree, sift_apc_rank_slot_drop, sift_apc_rank_slot_getattr,
-    sift_apc_rank_slot_new, sift_apc_rank_toast_raw_size, sift_apc_rank_work_mem_bytes,
+    sift_apc_rank_toast_raw_size, sift_apc_rank_work_mem_bytes, sift_pg_minimal_slot,
 };
 use crate::c::sift_host_check_interrupts;
 use crate::hooks::check_status;
@@ -318,12 +318,12 @@ pub unsafe fn rank_tie_sort(
             err,
         ))?;
         let (mut slot_a, mut slot_b) = (ptr::null_mut(), ptr::null_mut());
-        let s1 = sift_apc_rank_slot_new(st.desc, &mut slot_a, err);
+        let s1 = sift_pg_minimal_slot(st.desc, &mut slot_a, err);
         if s1 != SiftStatus::Ok {
             sift_apc_rank_cxt_delete(groupcxt);
             return Err(s1);
         }
-        let s2 = sift_apc_rank_slot_new(st.desc, &mut slot_b, err);
+        let s2 = sift_pg_minimal_slot(st.desc, &mut slot_b, err);
         if s2 != SiftStatus::Ok {
             sift_apc_rank_slot_drop(slot_a.cast());
             sift_apc_rank_cxt_delete(groupcxt);

@@ -138,7 +138,6 @@ pub unsafe fn sift_vm_dirty_scan_words(
         add_bits(d, (b / 64) as u32, clear << (b % 64));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_free(ds: *mut CVmDirtySet) {
     unsafe {
         let d = &mut *ds;
@@ -190,7 +189,6 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
         n
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_overlaps(ds: *const CVmDirtySet, lo: u32, hi: u32) -> bool {
     unsafe { overlaps_impl(&*ds, lo, hi, u64::MAX) }
 }
@@ -202,9 +200,3 @@ pub(crate) unsafe fn sift_vm_dirty_overlaps_bloom(
 ) -> bool {
     unsafe { overlaps_impl(&*ds, lo, hi, bloom) }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_compact_vacuum_vm: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_vm_dirty_free as *const ::core::ffi::c_void,
-        sift_vm_dirty_overlaps as *const ::core::ffi::c_void,
-    ]);

@@ -166,7 +166,6 @@ pub(crate) unsafe fn slab_wanted_impl(
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_wanted(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,

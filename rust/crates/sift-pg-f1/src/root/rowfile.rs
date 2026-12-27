@@ -5,7 +5,7 @@ use crate::col::compress::{
 use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
     sift_cpg_buffile_read_maybe_eof, sift_cpg_buffile_seek, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_switch, sift_host_pg_buffile_write,
+    sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_switch, sift_host_buffile_write,
 };
 use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -125,8 +125,8 @@ impl RowFileHost for PgRowFileHost {
     }
     fn file_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         unsafe {
-            sift_pg_base::host_result!(sift_host_pg_buffile_write(
-                self.file,
+            sift_pg_base::host_result!(sift_host_buffile_write(
+                self.file.cast(),
                 data.as_ptr().cast(),
                 data.len()
             ))

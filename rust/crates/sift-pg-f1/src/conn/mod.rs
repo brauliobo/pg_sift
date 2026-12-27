@@ -258,7 +258,7 @@ pub(crate) unsafe fn conn_changed_impl(
     }
 }
 /* ---------- FFI entrypoints ---------- */
-pub extern "C" fn sift_conn_why_name(why: c_int) -> *const c_char {
+pub fn sift_conn_why_name(why: c_int) -> *const c_char {
     const CONNECTION_REASON_NAMES: [&core::ffi::CStr; 9] = [
         c"ok",
         c"no journal",
@@ -276,7 +276,7 @@ pub extern "C" fn sift_conn_why_name(why: c_int) -> *const c_char {
         .unwrap_or(c"ok")
         .as_ptr()
 }
-pub unsafe extern "C" fn sift_conn_has(k: *const SiftConnKeysC, key: i64) -> bool {
+pub unsafe fn sift_conn_has(k: *const SiftConnKeysC, key: i64) -> bool {
     let kr = unsafe { &*k };
     if kr.n == 0 || kr.keys.is_null() {
         return false;
@@ -284,7 +284,6 @@ pub unsafe extern "C" fn sift_conn_has(k: *const SiftConnKeysC, key: i64) -> boo
     let sl = unsafe { core::slice::from_raw_parts(kr.keys, kr.n as usize) };
     sl.binary_search(&key).is_ok()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_keys_free(k: *mut SiftConnKeysC) {
     let kr = unsafe { &mut *k };
     unsafe {
@@ -313,7 +312,6 @@ pub unsafe extern "C" fn sift_conn_tags_add(t: *mut SiftConnTagsC, keys: *const 
         journal_tag_set(&mut tr.page_tags, tag);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_tags_lazy(
     att: i16,
     fill: Option<unsafe extern "C" fn(*mut SiftConnTagsC, *mut c_void)>,

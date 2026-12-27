@@ -26,11 +26,11 @@ rs_unsafe fn sift_f2s_bridge_begin(
 c_unsafe fn sift_f2s_bridge_finish(slot: i32, committed: bool);
 c_unsafe fn sift_f2s_bridge_needed(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2s_bridge_prune(rel: *mut sift_abi::HostRel);
-c_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
+rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
 c_unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize;
 rs_unsafe fn sift_rs_f2b_ctree_verify(rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, err: *mut SiftErrBuf) -> SiftStatus;
 c_unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap;
-c_unsafe fn sift_f2s_pair_edits(
+rs_unsafe fn sift_f2s_pair_edits(
     rel: *mut sift_abi::HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
@@ -41,7 +41,7 @@ c_unsafe fn sift_f2s_pair_edits(
     out: *mut *mut i64,
     nout: *mut u32,
 ) -> bool;
-c_unsafe fn sift_f2s_pairs_unchanged(
+rs_unsafe fn sift_f2s_pairs_unchanged(
     rel: *mut sift_abi::HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
@@ -72,14 +72,14 @@ rs_unsafe fn sift_scope_plan_synopsis_read_meta(
     syn_out: *mut CScopePlanSynopsis,
     has_syn_out: *mut bool,
 ) -> sift_f2_manifest::wire::SiftColMetaPageData;
-c_unsafe fn sift_f2s_commit_lineage_cas(
+rs_unsafe fn sift_f2s_commit_lineage_cas(
     rel: *mut sift_abi::HostRel,
     new_ref: *mut sift_abi::ffi::CSiftManifestScopeRef,
     old_ref: *const sift_abi::ffi::CSiftManifestScopeRef,
     rel_ext: *mut c_void,
     nrel: i32,
 );
-c_unsafe fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void);
+rs_unsafe fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void);
 rs_unsafe fn sift_f2s_lineage_attach_run(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -115,13 +115,13 @@ rs_unsafe fn sift_scope_plan_synopsis_find_key(
     scope_key: i64,
 ) -> *const sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey;
 rs_unsafe fn sift_scope_plan_synopsis_may_have_key(syn: *const CScopePlanSynopsis, scope_key: i64) -> bool;
-c_unsafe fn sift_f2s_lineage_free(log: *mut CSiftLineageLog);
+rs_unsafe fn sift_f2s_lineage_free(log: *mut CSiftLineageLog);
 rs_unsafe fn sift_rs_f2b_lineage_read(
     rel: *mut sift_abi::HostRel,
     log: *mut CSiftLineageLog,
     ok_out: *mut bool) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_f2_scope_refresh(rel: *mut sift_abi::HostRel) -> i32;
-c_unsafe fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32;
+rs_unsafe fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32;
 rs_unsafe fn sift_f2_scope_build_member_router_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
@@ -160,7 +160,7 @@ rs_unsafe fn sift_f2_scope_probe_members(
     nmembers: u32,
     keep: *mut bool,
 ) -> bool;
-c_unsafe fn sift_f2s_release_made_quiet(
+rs_unsafe fn sift_f2s_release_made_quiet(
     rel: *mut sift_abi::HostRel,
     refs: *mut sift_abi::ffi::CSiftManifestScopeRef,
     nrefs: i32,
@@ -173,7 +173,7 @@ rs_unsafe fn sift_f2_scope_layout_storage(
 rs_unsafe fn sift_f2_scope_keymap(rel: *mut sift_abi::HostRel, ord: i32) -> *mut sift_pg_base::abi::engine::CSiftKeyMap;
 rs_unsafe fn sift_f2_scope_reads_any(rel: *mut sift_abi::HostRel, leaves: *const i16, n: i32) -> bool;
 c_unsafe fn sift_f2_scoped(rel: *mut sift_abi::HostRel) -> bool;
-c_unsafe fn sift_f2s_write_sections(
+rs_unsafe fn sift_f2s_write_sections(
     rel: *mut sift_abi::HostRel,
     ord: i32,
     sec: *const c_void,

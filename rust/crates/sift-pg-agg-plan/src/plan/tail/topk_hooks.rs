@@ -495,7 +495,6 @@ pub unsafe extern "C" fn sift_agg_rows_count_of(q: *const c_void) -> *mut c_void
 pub unsafe extern "C" fn sift_agg_topk_of(q: *const c_void) -> u32 {
     unsafe { run_pg(0, || topk_of_impl(p2u(q))) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
     unsafe { run_pg(0, || limit_of_impl(p2u(q))) }
 }
@@ -522,7 +521,7 @@ pub unsafe fn sift_agg_topk_paths(
         })
     };
 }
-pub unsafe extern "C" fn sift_agg_subquery_ordered(
+pub unsafe fn sift_agg_subquery_ordered(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     rti: u32,

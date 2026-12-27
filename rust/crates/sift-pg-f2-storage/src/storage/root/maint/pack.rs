@@ -277,7 +277,6 @@ unsafe fn pack_batch(
         Ok(packed)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
     unsafe {
         pg_rs_call_out(rel, 0, |out, eb| {

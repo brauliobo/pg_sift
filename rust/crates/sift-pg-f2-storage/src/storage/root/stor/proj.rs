@@ -199,7 +199,6 @@ unsafe fn derived_proj_spec_inner(
         Ok(reason.is_none())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_proj_spec(
     index: *mut HostRel,
     base: *const c_void,

@@ -533,7 +533,6 @@ fn matchsel_impl(fcinfo: *mut HostCallInfo) -> Result<f64, SiftError> {
     }
 }
 /* ---- C-ABI entrypoints called by bm25_pg_query.c trampolines ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_parse_query(
     fcinfo: *mut HostCallInfo,
     out_text: *mut *mut c_void,
@@ -553,7 +552,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_parse_query(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_field_query(
     fcinfo: *mut HostCallInfo,
     out_text: *mut *mut c_void,
@@ -630,7 +628,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_highlight(
     fcinfo: *mut HostCallInfo,
     out_text: *mut *mut c_void,
@@ -674,7 +671,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_score_only(
         ))
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_call_quiet(
     fid: u32,
     args: *mut c_void,

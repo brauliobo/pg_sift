@@ -580,7 +580,6 @@ pub unsafe extern "C" fn sift_rs_col_vet(
 ) -> SiftStatus {
     unsafe { vet_pg_try(unit, sel, out, err) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_unit_bridge_may(
     unit: *const SiftColUnitC,
     bridge: *const c_void,

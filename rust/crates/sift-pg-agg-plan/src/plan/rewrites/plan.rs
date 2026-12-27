@@ -309,15 +309,12 @@ pub fn compile_on_impl(p: *mut CAggPlan, extra: u64, group_exprs: u64) -> Result
     }
     Ok(ok)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pl_rest_ds_has_var(p: *const CAggPlan, e: *const c_void) -> bool {
     unsafe { run_pg(false, || scan_tlist_has(p, p2u(e))) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pl_rest_ds_add_var(p: *mut CAggPlan, e: *mut c_void) {
     unsafe { run_pg((), || add_scan_var(p, p2u(e))) };
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
     root: *mut sift_abi::HostPlannerInfo,
@@ -554,7 +551,7 @@ pub unsafe extern "C" fn sift_agg_scan_paths(
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_upper_paths(
+pub unsafe fn sift_agg_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     stage: u32,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -573,12 +570,3 @@ pub unsafe extern "C" fn sift_agg_upper_paths(
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_rewrites_plan_core: sift_pg_base::FnTable<5> =
-    sift_pg_base::FnTable([
-        sift_agg_compile_on as *const ::core::ffi::c_void,
-        sift_agg_group_methods as *const ::core::ffi::c_void,
-        sift_agg_index_owned as *const ::core::ffi::c_void,
-        sift_agg_plan_rel as *const ::core::ffi::c_void,
-        sift_agg_scan_paths as *const ::core::ffi::c_void,
-    ]);

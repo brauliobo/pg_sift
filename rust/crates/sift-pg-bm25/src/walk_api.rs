@@ -552,7 +552,6 @@ unsafe extern "C" fn walk_term_cb(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_walk(
     seg: *mut CSiftSegment,
     ref_p: *const CSiftScoreRef,

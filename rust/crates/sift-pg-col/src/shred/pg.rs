@@ -472,7 +472,6 @@ pub unsafe fn sift_rs_shred_array(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_array_elem_ok(elem: u32) -> bool {
     matches!(elem, TEXTOID | VARCHAROID | INT2OID | INT4OID | INT8OID)
 }

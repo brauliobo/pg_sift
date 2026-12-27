@@ -454,7 +454,6 @@ pub unsafe fn sift_r3_dv_write_delta(
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_dv_write_delta_try(rel, d, append, eb)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_stream_untailed(
     p_0: *mut HostRel,
     p_1: u32,

@@ -114,7 +114,6 @@ pub(crate) unsafe fn sift_f2s_fuse_srcs_close(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_par_leader(
     fz: *mut c_void,
     sfs: *mut sift_abi::PgSharedFileSet,
@@ -142,7 +141,6 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_worker(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_par_cleanup(fuse_shm: *mut c_void, dsa: *mut c_void) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
@@ -265,7 +263,7 @@ pub(crate) unsafe fn sift_scope_storage_publish(
     }
     ret_val
 }
-pub unsafe extern "C" fn sift_f2s_write_sections(
+pub unsafe fn sift_f2s_write_sections(
     rel: *mut sift_abi::HostRel,
     ord: i32,
     sec: *const c_void,
@@ -562,7 +560,6 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
     }
     ret_val
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_part_blocks(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

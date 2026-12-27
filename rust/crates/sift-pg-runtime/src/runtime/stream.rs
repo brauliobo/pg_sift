@@ -134,7 +134,6 @@ fn fail_invariant(msg: &str) -> (SiftStatus, SiftErrBuf) {
 ///
 /// # Safety
 /// `wt` and `h` must be valid; `ext` holds `n` extents when `n > 0`; `extra` holds `extralen` bytes when `extralen > 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_write_seghdr(
     wt: *mut sift_abi::HostWriteTarget,
     h: *const c_void,
@@ -202,7 +201,6 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
 ///
 /// # Safety
 /// `sw` must point to a valid `SiftStreamWriter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sw_align(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     align: usize,

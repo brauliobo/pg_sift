@@ -28,7 +28,6 @@ pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
     let p = PgCostParams::from(snapshot_cost_params());
     topk_offset_cost(n, k, page, &p)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_cost(
     inp: *const CSiftAggCostIn,
     startup: *mut f64,

@@ -36,7 +36,6 @@ pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut c_void, idx: *mut
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_fill_none(
     idx: *mut HostRel,
     fcinfo: *mut sift_abi::HostCallInfo,

@@ -8,7 +8,6 @@ use sift_sketches::sbbf::SBBF_SALT;
 use sift_sketches::sbbf::{
     SBBF_BLOCK_BYTES, bit_mask, block_of, blocks_for, fpr, hash_bytes, hash_i64, nblocks,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bits_scatter_valid(
     row_bits: *mut u64,
     dense_bits: *const u64,
@@ -69,7 +68,6 @@ pub unsafe extern "C" fn sift_sbbf_hash_bytes(p: *const c_void, len: u32) -> u64
     let bytes = unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) };
     hash_bytes(bytes)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_insert_scalar(blocks: *mut c_void, nblocks: u32, hash: u64) {
     unsafe {
         if blocks.is_null() || nblocks == 0 {
@@ -83,7 +81,6 @@ pub unsafe extern "C" fn sift_sbbf_insert_scalar(blocks: *mut c_void, nblocks: u
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe_scalar(
     blocks: *const c_void,
     nblocks: u32,
@@ -372,7 +369,6 @@ pub static sift_sbbf_ops_neon: SiftSbbfOps = SiftSbbfOps {
     insert: sift_sbbf_insert_scalar,
     probe_word: sbbf_probe_word_scalar,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_ops_for(level: u32) -> *const SiftSbbfOps {
     let snap = sift_simd::cpu_state().snapshot();
     #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
@@ -408,7 +404,6 @@ pub fn sift_sbbf_init() {}
 pub unsafe extern "C" fn sift_sbbf_insert(blocks: *mut c_void, nblocks: u32, hash: u64) {
     unsafe { (sbbf_active_ops().insert)(blocks, nblocks, hash) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_insert_atomic(blocks: *mut c_void, nblocks: u32, hash: u64) {
     unsafe {
         if blocks.is_null() || nblocks == 0 {
@@ -424,11 +419,9 @@ pub unsafe extern "C" fn sift_sbbf_insert_atomic(blocks: *mut c_void, nblocks: u
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe(blocks: *const c_void, nblocks: u32, hash: u64) -> bool {
     unsafe { (sbbf_active_ops().probe_word)(blocks, nblocks, &hash, 1) != 0 }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe_batch_at(
     ops: *const SiftSbbfOps,
     blocks: *const c_void,
@@ -510,7 +503,6 @@ pub unsafe fn sift_sbbf_probe_all_at(
     }
     unsafe { sbbf_probe_groups(&*ops, blocks, nblocks, hashes, nhashes, true) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe_any(
     blocks: *const c_void,
     nblocks: u32,
@@ -519,7 +511,6 @@ pub unsafe extern "C" fn sift_sbbf_probe_any(
 ) -> bool {
     unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, hashes, n, false) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe_all(
     blocks: *const c_void,
     nblocks: u32,
@@ -532,11 +523,9 @@ pub unsafe extern "C" fn sift_sbbf_probe_all(
 pub extern "C" fn sift_sbbf_nblocks(ndistinct: u32, bits_per_key: u32) -> u32 {
     nblocks(ndistinct, bits_per_key)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_blocks_for(n_keys: u64, bits_per_key: u32) -> u32 {
     blocks_for(n_keys, bits_per_key)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_fpr(n_keys: u64, nblocks: u32) -> f64 {
     fpr(n_keys, nblocks)
 }

@@ -4,7 +4,6 @@ use crate::col::setsum::{
     bloom_has, exact_at, pres_word, runs_last, runs_nr, runs_start, runs_wl, runs_ws,
 };
 use crate::host_helpers::host_limit;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftCSetC) -> bool {
     unsafe {
         if blob.is_null() || s.is_null() || (len as usize) < SIFT_CSET_HDR {
@@ -280,7 +279,6 @@ pub unsafe fn sift_cset_members(s: *const SiftCSetC, out: *mut i64) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cset_matches(s: *const SiftCSetC, keys: *const i64, nd: u32) -> bool {
     unsafe {
         if s.is_null() || (nd > 0 && keys.is_null()) {

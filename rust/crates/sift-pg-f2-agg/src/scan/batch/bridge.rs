@@ -685,7 +685,6 @@ pub(crate) unsafe fn eval_rows_impl(
         total
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_index_open(
     estate: *mut sift_abi::PgExecutorState,
     in_p: *const CSiftAggInput,

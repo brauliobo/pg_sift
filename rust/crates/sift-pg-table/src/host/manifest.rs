@@ -90,7 +90,7 @@ c_unsafe fn sift_cdi_walk_group(
     fn_ptr: SiftCdGroupCellFn,
     ctx: *mut c_void,
 );
-c_unsafe fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn) -> c_int;
+rs_unsafe fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn) -> c_int;
 rs_unsafe fn sift_col_delta_apply_cells(
     cells: *mut c_void,
     gm: *const CSiftColDeltaGranMap,
@@ -98,7 +98,7 @@ rs_unsafe fn sift_col_delta_apply_cells(
 );
 c_unsafe fn sift_col_delta_batch_add(b: *mut CSiftColDeltaBatch, next: u64, rec: *const u8);
 c_unsafe fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch);
-c_unsafe fn sift_col_delta_batch_split(
+rs_unsafe fn sift_col_delta_batch_split(
     b: *mut CSiftColDeltaBatch,
     room: u32,
     next: u64,
@@ -126,17 +126,17 @@ rs_unsafe fn sift_col_delta_chain_read_pruned(
     prune: *const c_void,
     out: *mut CSiftColDeltaChain,
 ) -> *const c_char;
-c_unsafe fn sift_col_delta_check_link(page: *const u8, depth: c_int, prev: u32) -> *const c_char;
-c_unsafe fn sift_col_delta_collect_record(
+rs_unsafe fn sift_col_delta_check_link(page: *const u8, depth: c_int, prev: u32) -> *const c_char;
+rs_unsafe fn sift_col_delta_collect_record(
     c: *mut CSiftColDeltaCollector,
     rec: *const u8,
     h: *const sift_f2_manifest::col_delta::SiftColDeltaEntryHdr,
 );
-c_unsafe fn sift_col_delta_collected(c: *const CSiftColDeltaCollector) -> u64;
-c_unsafe fn sift_col_delta_collector_free(c: *mut CSiftColDeltaCollector);
-c_safe fn sift_col_delta_collector_new() -> *mut CSiftColDeltaCollector;
-c_unsafe fn sift_col_delta_collector_page(c: *mut CSiftColDeltaCollector, depth: u16);
-c_unsafe fn sift_col_delta_collector_set_cut(c: *mut CSiftColDeltaCollector, cut: u64);
+rs_unsafe fn sift_col_delta_collected(c: *const CSiftColDeltaCollector) -> u64;
+rs_unsafe fn sift_col_delta_collector_free(c: *mut CSiftColDeltaCollector);
+rs_safe fn sift_col_delta_collector_new() -> *mut CSiftColDeltaCollector;
+rs_unsafe fn sift_col_delta_collector_page(c: *mut CSiftColDeltaCollector, depth: u16);
+rs_unsafe fn sift_col_delta_collector_set_cut(c: *mut CSiftColDeltaCollector, cut: u64);
 c_unsafe fn sift_col_delta_decode_col(
     p: *const u8,
     end: *const u8,
@@ -167,7 +167,7 @@ c_unsafe fn sift_col_delta_gran_map(
     m: *const CSiftColDeltaPartMap,
     granule_id: u32,
 ) -> *const CSiftColDeltaGranMap;
-c_unsafe fn sift_col_delta_judge(
+rs_unsafe fn sift_col_delta_judge(
     loc: *const c_void,
     tid: u64,
     cid: u32,
@@ -184,15 +184,15 @@ rs_unsafe fn sift_col_delta_page_init(
     chain_pages: u16,
 );
 rs_unsafe fn sift_col_delta_part_map_context(cx: *mut HostMemCtx) -> *mut HostMemCtx;
-c_unsafe fn sift_col_delta_part_map_hold_in(cx: *mut HostMemCtx, map: *mut CSiftColDeltaPartMap);
-c_unsafe fn sift_col_delta_part_map_merge(
+rs_unsafe fn sift_col_delta_part_map_hold_in(cx: *mut HostMemCtx, map: *mut CSiftColDeltaPartMap);
+rs_unsafe fn sift_col_delta_part_map_merge(
     old: *mut CSiftColDeltaPartMap,
     old_goes: bool,
     c: *mut CSiftColDeltaCollector,
     part_gen: u64,
     ngranules: u32,
 ) -> *mut CSiftColDeltaPartMap;
-c_unsafe fn sift_col_delta_part_map_share(
+rs_unsafe fn sift_col_delta_part_map_share(
     map_cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
 ) -> *mut CSiftColDeltaPartMap;
@@ -205,7 +205,7 @@ c_unsafe fn sift_col_delta_patches_of(
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
 );
-c_unsafe fn sift_col_delta_payload_bytes(cols: *const CSiftColDeltaCol, ncols: c_int) -> u32;
+rs_unsafe fn sift_col_delta_payload_bytes(cols: *const CSiftColDeltaCol, ncols: c_int) -> u32;
 c_unsafe fn sift_col_delta_rec_check(rec: *const u8, avail: u32) -> *const c_char;
 c_unsafe fn sift_col_delta_rec_rows(rec: *const u8) -> u32;
 c_unsafe fn sift_col_delta_recs_init(it: *mut CSiftColDeltaRecs, p: *const u8, end: *const u8);
@@ -232,16 +232,16 @@ rs_unsafe fn sift_col_delta_stage_add(
     subxid: u32,
     rec: *const u8,
 ) -> *mut CSiftStageColDelta;
-c_unsafe fn sift_col_delta_stage_book(
+rs_unsafe fn sift_col_delta_stage_book(
     st: *mut CSiftColDeltaStage,
     it: *const CSiftStageColDelta,
     bytes: i64,
     items: c_int,
 );
 rs_unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32;
-c_unsafe fn sift_col_delta_stage_compact(st: *mut CSiftColDeltaStage);
+rs_unsafe fn sift_col_delta_stage_compact(st: *mut CSiftColDeltaStage);
 rs_unsafe fn sift_col_delta_stage_drop_sub(st: *mut CSiftColDeltaStage, sub: u32);
-c_unsafe fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage);
+rs_unsafe fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage);
 c_unsafe fn sift_col_delta_stage_holds_in(stage: *const c_void, lo: u64, hi: u64) -> bool;
 rs_unsafe fn sift_col_delta_stage_normalize_top(st: *mut CSiftColDeltaStage, top_xid: u32);
 }

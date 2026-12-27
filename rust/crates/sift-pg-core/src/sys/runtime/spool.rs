@@ -250,7 +250,6 @@ pub fn sift_spool_resident(sref: CSiftSpoolRef) -> usize {
 pub unsafe fn sift_spool_limit_resident(sp: *mut c_void, bytes: usize) {
     unsafe { (*sp.cast::<CSiftSpool>()).resident_blocks = spool_limit_resident_blocks(bytes) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_len(sp: *const c_void) -> u64 {
     unsafe { (*sp.cast::<CSiftSpool>()).sref.len }
 }
@@ -265,7 +264,6 @@ pub unsafe extern "C" fn sift_spool_temp_bytes(sp: *const c_void) -> u64 {
 pub unsafe extern "C" fn sift_spool_spilled(sp: *const c_void) -> bool {
     unsafe { !(*sp.cast::<CSiftSpool>()).file.is_null() }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut c_void {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -288,11 +286,9 @@ pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut c_void {
         raw
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_begin() -> *mut c_void {
     unsafe { sift_spool_budget(sift_host_mem_budget_bytes(BUDGET_MAINT_MEM, 1, 1) / SPOOL_SHARES) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_void {
     unsafe {
         let raw = sift_spool_budget((*pool).budget);
@@ -392,7 +388,6 @@ pub unsafe extern "C" fn sift_spool_delete(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, len: usize) {
     unsafe {
         if len == 0 {
@@ -462,11 +457,9 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, 
         sp.sref.len += len as u64;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_rewind(sp: *mut c_void) {
     unsafe { raise_on_err(|eb| spool_rewind_try(sp, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_read(sp: *mut c_void, dst: *mut c_void, len: usize) {
     unsafe { raise_on_err(|eb| spool_read_try(sp, dst.cast::<u8>(), len, eb)) };
 }
@@ -501,7 +494,6 @@ pub unsafe fn sift_spool_seek(sp: *mut c_void, pos: u64) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_close(sp: *mut c_void) {
     let sp_t = sp.cast::<CSiftSpool>();
     unsafe {
@@ -537,13 +529,3 @@ pub(crate) unsafe fn sift_rs_cpu_parse_level(name: *const c_char, have_neon: boo
     };
     cpu_parse_level(opt, have_neon)
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_core_sys_runtime_spool: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
-    sift_spool_arena_init as *const ::core::ffi::c_void,
-    sift_spool_arena_size as *const ::core::ffi::c_void,
-    sift_spool_arena_used as *const ::core::ffi::c_void,
-    sift_spool_begin as *const ::core::ffi::c_void,
-    sift_spool_delete as *const ::core::ffi::c_void,
-    sift_spool_open as *const ::core::ffi::c_void,
-    sift_spool_shared as *const ::core::ffi::c_void,
-]);

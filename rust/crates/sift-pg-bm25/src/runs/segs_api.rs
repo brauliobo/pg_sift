@@ -429,7 +429,6 @@ unsafe extern "C" fn dump_postings_cb(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_run_from_segment(
     seg: *mut CSiftSegment,
     _ref_p: *const CSiftScoreRef,

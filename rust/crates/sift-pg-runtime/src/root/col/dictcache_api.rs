@@ -32,7 +32,7 @@ const PTS_UNIT: u32 = u32::MAX - 4;
 const GORDH_UNIT: u32 = u32::MAX - 5;
 const SLOTS_UNIT: u32 = u32::MAX - 6;
 #[cfg(feature = "testing")]
-pub extern "C" fn sift_stream_dict_count(delta: c_int) {
+pub fn sift_stream_dict_count(delta: c_int) {
     if delta > 0 {
         sift_stream_dict_stats
             .parsed

@@ -139,7 +139,6 @@ fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
     sw.execute()?;
     Ok((cx, sw.arg1))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
     unsafe {
         pg_call(|| {
@@ -276,7 +275,6 @@ struct VacCleanupState {
     keep_hold: bool,
     vac_succeeded: bool,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
     unsafe {
         pg_call(|| {
@@ -394,7 +392,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 ..Default::default()
             };
             ba.execute()?;
-            (*vc.stats).num_pages = ba.value1 as u32;
+            (*vc.stats).num_pages = ba.value1;
             (*vc.stats).estimated_count = false;
             if (*vc.stats).num_index_tuples == 0.0 {
                 for i in 0..(nsegs.max(0) as usize) {
@@ -415,7 +413,6 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
     unsafe {
         pg_call(|| {
@@ -474,14 +471,12 @@ pub unsafe extern "C" fn sift_mops_vacuumcleanup(
     }
 }
 /* ---- Parallel VACUUM Owed Pre-Commit & Online Cut ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_owed_space_cb(arg: *mut c_void) {
     unsafe {
         let r = &*arg.cast::<OwedRun>();
         (r.space)(r.index, r.arg, r.message_level);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
     let due = VAC_OWED.with(|v| core::mem::take(&mut *v.borrow_mut()));
     if event != XACT_EVENT_PRE_COMMIT || due.is_empty() {
@@ -617,7 +612,6 @@ fn online_shrink_impl(
     a.execute()?;
     Ok(a.value1)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
     ops: *const sift_abi::HostMaintOps,
     index: *mut HostRel,

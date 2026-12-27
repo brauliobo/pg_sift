@@ -708,11 +708,3 @@ unsafe fn watermark_ahead_for(rel: *mut HostRel, ord: i32, m: *const SiftScopeMe
             )
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_scope_store_cur_rt_pair_currency: sift_pg_base::FnTable<4> =
-    sift_pg_base::FnTable([
-        sift_f2_scope_current as *const ::core::ffi::c_void,
-        sift_f2_scope_current_nowait as *const ::core::ffi::c_void,
-        sift_f2s_fresh_snapshot as *const ::core::ffi::c_void,
-        sift_f2s_readiness as *const ::core::ffi::c_void,
-    ]);

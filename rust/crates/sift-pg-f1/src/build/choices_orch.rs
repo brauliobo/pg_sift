@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
     nrows: c_int,
     all: bool,
     slug: *const c_char,
-    refusal_cb: unsafe extern "C" fn(
+    refusal_cb: unsafe fn(
         i: c_int,
         rslug: *mut *const c_char,
         text: *mut *const c_char,

@@ -160,7 +160,6 @@ pub fn sift_new_relation_format_major() -> u16 {
 pub extern "C" fn sift_new_relation_format_minor() -> u16 {
     sift_r3_host_meta_format_version().min(sift_r3_host_meta_format_write_ceiling()) as u16
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_memo_inval(rel: *mut HostRel) {
     let (mut oid, mut loc, mut rk, mut pers, mut hs): (u32, CRelFileLocator, c_char, c_char, bool) =
         (0, CRelFileLocator::default(), 0, 0, false);
@@ -263,7 +262,7 @@ fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16)
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_meta_resolve_major(
+pub unsafe fn sift_rs_r3_meta_resolve_major(
     rel: *mut HostRel,
     out_major: *mut u16,
     err: *mut SiftErrBuf,
@@ -276,7 +275,7 @@ pub unsafe extern "C" fn sift_rs_r3_meta_resolve_major(
         Err(st) => st,
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_meta_resolve_minor(
+pub unsafe fn sift_rs_r3_meta_resolve_minor(
     rel: *mut HostRel,
     out_minor: *mut u16,
     err: *mut SiftErrBuf,

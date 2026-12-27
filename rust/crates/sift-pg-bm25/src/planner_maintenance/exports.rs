@@ -62,7 +62,6 @@ pub unsafe extern "C" fn sift_wbuf_seal(index: *mut sift_abi::HostRel, force: bo
 pub unsafe extern "C" fn sift_wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> u64 {
     unsafe { call_val(index, 0, || wbuf::wbuf_seal_vacuum(index)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_aminsert(
     index: *mut sift_abi::HostRel,
     values: *mut usize,
@@ -155,7 +154,6 @@ pub unsafe extern "C" fn sift_wbuf_bulkdelete(
     }
 }
 /* ---- Wbuf PG callback adapters ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usize) {
     unsafe { wbuf_open::init_open_table_raw(ptr_dsm.cast(), bytes) };
 }
@@ -184,7 +182,6 @@ pub(crate) unsafe extern "C" fn bm25_wbuf_fill_stage_cb(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_wbuf_page_skip_cb(arg: *mut c_void, page: *mut c_void) -> bool {
     unsafe {
         let rel = (*arg.cast::<RsPgWbufReader>()).st.index;
@@ -194,7 +191,6 @@ pub unsafe extern "C" fn bm25_wbuf_page_skip_cb(arg: *mut c_void, page: *mut c_v
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_wbuf_collect_docs_cb(
     arg: *mut c_void,
     page: *mut c_void,
@@ -209,7 +205,6 @@ pub unsafe extern "C" fn bm25_wbuf_collect_docs_cb(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_wbuf_flag_doc_cb(page: *mut c_void, off: usize) {
     unsafe {
         let base = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);

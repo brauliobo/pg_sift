@@ -41,7 +41,6 @@ use sift_plan_ir::cte::read_eval_driver::run_quiet_own_raises_ok;
 use sift_plan_ir::cte::read_eval_driver::run_reader_conds;
 use sift_plan_ir::cte::read_eval_driver::run_record_lat_fence;
 use sift_plan_ir::cte::window_driver::run_window_subquery_props;
-use sift_plan_ir::pg_ast::PgPtr;
 use sift_vec::cte_plan::left_engine::run_left_spine_ok;
 use sift_vec::cte_plan::pg::PgAstHost;
 use sift_vec::cte_plan::read_engine::ReadEngine;

@@ -451,7 +451,6 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         current
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_source_current(
     index: *mut HostRel,
     base: *const c_void,
@@ -603,7 +602,6 @@ pub(crate) unsafe fn sift_preagg_validate_lookup(
     }
 }
 /* ---- 2. Bridge section helpers (formerly col/f2/preagg/pg_bridge.c) ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_values(
     dref: *const crate::shared::SiftPreaggDistRef,
     bytes: *const u8,
@@ -700,7 +698,6 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_read(
         raw
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_family_meta_read(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -745,10 +742,3 @@ pub(crate) unsafe fn sift_preagg_family_meta_ensure_compat(index: *mut HostRel) 
 }
 mod cond;
 pub use crate::preagg::api::am::cond::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_preagg_api_am_bridge_mod: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_preagg_cell_counts_read as *const ::core::ffi::c_void,
-        sift_preagg_family_meta_read as *const ::core::ffi::c_void,
-        sift_preagg_packed_dv as *const ::core::ffi::c_void,
-    ]);

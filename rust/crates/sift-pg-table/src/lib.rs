@@ -25,3 +25,4 @@ pub mod lock;
 pub mod row;
 pub mod types;
 pub use ffi_exports as compat;
+mod host_callbacks;

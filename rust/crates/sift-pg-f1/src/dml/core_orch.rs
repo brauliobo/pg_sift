@@ -146,7 +146,6 @@ pub unsafe fn sift_tbl_ovf_piece(page: *const u8, gen_id: u64) -> u32 {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_page_rec(
     page: *const u8,
     gen_id: u64,

@@ -469,11 +469,9 @@ fn add_entry(br: &mut SiftTidBridge, key: u64, has: u32, score: f32, loc: SiftTi
         br.npending += 1;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_bytes(br: *const SiftTidBridge) -> usize {
     unsafe { br.as_ref() }.map_or(0, bridge_bytes)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_create(
     mcxt: *mut HostMemCtx,
     mem_budget_bytes: usize,
@@ -493,7 +491,6 @@ pub unsafe extern "C" fn sift_tidbridge_create(
         br_ptr
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_reset(br: *mut SiftTidBridge) {
     unsafe {
         let Some(br) = br.as_mut() else {
@@ -518,7 +515,6 @@ pub unsafe extern "C" fn sift_tidbridge_reset(br: *mut SiftTidBridge) {
         clear_build(br);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_add_tid(br: *mut SiftTidBridge, key: u64) {
     if let Some(br) = unsafe { br.as_mut() } {
         add_entry(br, key, 0, 0.0, SiftTidRowLoc::default());
@@ -578,7 +574,6 @@ pub unsafe fn sift_tidbridge_add_page_mask(br: *mut SiftTidBridge, blk: u32, off
         br.hot_page = rec;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_add_score(br: *mut SiftTidBridge, key: u64, score: f32) {
     unsafe {
         if let Some(br) = br.as_mut() {
@@ -592,7 +587,6 @@ pub unsafe extern "C" fn sift_tidbridge_add_score(br: *mut SiftTidBridge, key: u
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_add_rowloc(
     br: *mut SiftTidBridge,
     key: u64,

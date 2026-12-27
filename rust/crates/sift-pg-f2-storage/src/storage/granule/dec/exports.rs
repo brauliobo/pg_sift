@@ -1,5 +1,4 @@
 use super::*;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_close(c: *mut CChunk) {
     if !c.is_null() {
         chunk_close_impl(unsafe { &mut *c });
@@ -225,7 +224,6 @@ where
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_open_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -239,7 +237,6 @@ pub unsafe extern "C" fn sift_chunk_open_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_close_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -252,7 +249,6 @@ pub unsafe extern "C" fn sift_chunk_close_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_ints_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -267,7 +263,6 @@ pub unsafe extern "C" fn sift_granule_ints_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_f8_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -282,7 +277,6 @@ pub unsafe extern "C" fn sift_granule_f8_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_strs_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -296,7 +290,6 @@ pub unsafe extern "C" fn sift_granule_strs_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_str_codes_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -315,7 +308,6 @@ pub unsafe extern "C" fn sift_granule_str_codes_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_tags_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -330,7 +322,6 @@ pub unsafe extern "C" fn sift_granule_tags_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_chunk_len_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -344,7 +335,6 @@ pub unsafe extern "C" fn sift_granule_chunk_len_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_nonnull_rows_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -362,7 +352,6 @@ pub unsafe extern "C" fn sift_granule_nonnull_rows_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_ints_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -381,7 +370,6 @@ pub unsafe extern "C" fn sift_granule_point_ints_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_f8_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -400,7 +388,6 @@ pub unsafe extern "C" fn sift_granule_point_f8_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_strs_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -418,7 +405,6 @@ pub unsafe extern "C" fn sift_granule_point_strs_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_str_codes_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -439,7 +425,6 @@ pub unsafe extern "C" fn sift_granule_point_str_codes_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_str_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -458,7 +443,6 @@ pub unsafe extern "C" fn sift_granule_point_str_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_tag_a(
     a: *mut CArena,
     err: *mut CArenaErr,

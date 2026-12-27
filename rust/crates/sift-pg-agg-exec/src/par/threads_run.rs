@@ -794,9 +794,3 @@ pub static par_kind_group: CParKind = CParKind {
     drains: true,
     merges: true,
 };
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_par_threads_run: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_agg_par_begin as *const ::core::ffi::c_void,
-    sift_agg_par_end as *const ::core::ffi::c_void,
-    sift_agg_par_window as *const ::core::ffi::c_void,
-]);

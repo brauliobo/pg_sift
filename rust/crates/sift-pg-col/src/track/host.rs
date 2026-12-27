@@ -331,7 +331,6 @@ pub unsafe fn sift_r3_th_lock_not_avail(
 ) -> SiftStatus {
     unsafe { sift_r3_raise_err_try(4, msg, detail, hint, err) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_find(index: *mut HostRel, row: bool) -> *mut c_void {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
@@ -339,7 +338,6 @@ pub unsafe extern "C" fn sift_col_hear_find(index: *mut HostRel, row: bool) -> *
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_read(
     heapoid: u32,
     index: *mut HostRel,
@@ -421,7 +419,6 @@ pub unsafe extern "C" fn sift_col_hear_defer_swap(origin: u32, copy: *mut c_void
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut HostRel) -> *const c_char {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(heap, ptr::null(), |out| {

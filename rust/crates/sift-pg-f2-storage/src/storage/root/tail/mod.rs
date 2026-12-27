@@ -274,7 +274,7 @@ impl<'t> Host<'t> for RelocateHost {
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
+pub unsafe fn sift_f2_tail_relocate_ex(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     horizon: u64,
@@ -318,7 +318,6 @@ pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_tail_relocate(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -449,12 +448,3 @@ pub unsafe extern "C" fn sift_tail_pick_cut(
         })
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_root_tail_mod: sift_pg_base::FnTable<5> =
-    sift_pg_base::FnTable([
-        sift_f2_tail_relocate as *const ::core::ffi::c_void,
-        sift_tail_collect as *const ::core::ffi::c_void,
-        sift_tail_pick as *const ::core::ffi::c_void,
-        sift_tail_pick_cut as *const ::core::ffi::c_void,
-        sift_tail_slab_run_start as *const ::core::ffi::c_void,
-    ]);

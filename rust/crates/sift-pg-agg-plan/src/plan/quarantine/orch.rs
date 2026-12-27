@@ -568,10 +568,3 @@ pub unsafe fn sift_rs_quar_orch_should_skip_run(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_quarantine_orch: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_index_known_out as *const ::core::ffi::c_void,
-        sift_index_out as *const ::core::ffi::c_void,
-        sift_quarantine_planned as *const ::core::ffi::c_void,
-    ]);

@@ -185,7 +185,7 @@ use crate::proj::qual_store::{
     sift_r3_pg_proj_am_base_index, sift_r3_pg_proj_am_indexes, sift_r3_pg_proj_am_pick,
     sift_r3_pg_proj_index_advice, sift_r3_pg_store_num64_datum,
 };
-pub unsafe extern "C" fn sift_r3_rs_num64_datum(
+pub unsafe fn sift_r3_rs_num64_datum(
     key: i64,
     scale: u8,
     out: *mut u64,
@@ -247,9 +247,3 @@ pub unsafe fn sift_r3_rs_proj_index_advice(
     unsafe { sift_r3_pg_proj_index_advice(root, rel, table, err) };
     crate::common::err_status(err)
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_source_store_schema_ops: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_f2_attr_num64 as *const ::core::ffi::c_void,
-        sift_f2_store_attr_leaves as *const ::core::ffi::c_void,
-    ]);

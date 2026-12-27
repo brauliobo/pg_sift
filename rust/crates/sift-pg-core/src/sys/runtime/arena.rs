@@ -186,7 +186,6 @@ fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut c_void {
         p
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_arena_create(cx: *mut c_void, cap: usize) -> *mut CShmArena {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -208,7 +207,6 @@ pub unsafe extern "C" fn sift_arena_create(cx: *mut c_void, cap: usize) -> *mut 
         a
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut c_void {
     unsafe {
         let sc = sift_util_scope_get();
@@ -219,7 +217,6 @@ pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut c_vo
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut c_void {
     unsafe {
         let sc = sift_util_scope_get();
@@ -230,7 +227,6 @@ pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut c_void {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut c_void {
     unsafe {
         let sc = sift_util_scope_get();
@@ -241,7 +237,6 @@ pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut c_void {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_free(p: *mut c_void) {
     unsafe {
         let addr = p as usize;

@@ -454,7 +454,6 @@ pub unsafe extern "C" fn sift_agg_order_push_paths(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,

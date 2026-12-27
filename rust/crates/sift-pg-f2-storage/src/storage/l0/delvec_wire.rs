@@ -50,7 +50,6 @@ pub unsafe fn sift_dv_cov_check_stream(
         Err(_) => c"the v2 deletion vector coverage bitmap checksum does not match".as_ptr(),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvd_base_crc(bytes: *const c_char, base_len: u32) -> u32 {
     if bytes.is_null() || (base_len as usize) < SIFT_DV_HDR_SIZE {
         return 0;

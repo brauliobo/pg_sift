@@ -1,5 +1,9 @@
 #ifndef SIFT_COL_H
 #define SIFT_COL_H
+extern void (*const sift_vtbl_core_host[])(void);
+extern void (*const sift_vtbl_f1_host[])(void);
+extern void (*const sift_vtbl_f1_host_pg[])(void);
+extern void (*const sift_vtbl_table_host[])(void);
 #include "core/sift.h"
 #include "col/hll.h"
 #include "col/hll.h"
@@ -504,7 +508,7 @@ extern void sift_col_shape_test(const SiftColDef *def, Oid typid, int op, Datum 
 extern bool sift_col_shape_apply(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel);
 /* A TID of the bridge may be one of a row of the unit: a unit of one superblock (not key-cut) holds one only when the bridge has a TID in that superblock */
 struct SiftTidBridge;
-extern bool sift_col_unit_bridge_may(const SiftColUnit *unit, const struct SiftTidBridge *bridge);
+#define sift_col_unit_bridge_may ((bool (*)(const SiftColUnit *unit, const struct SiftTidBridge *bridge)) sift_vtbl_f1_host_pg[18])
 extern void sift_col_read(const SiftColUnit *unit, int col, const SiftColSel *sel, SiftColVec *vec);
 /* One entry of the head of a sorted run (col/f1/portable.h): the key of a row and its heap address (block << 16 | offset) */
 typedef struct SiftCHeadEnt
@@ -559,7 +563,7 @@ typedef struct SiftFsst
 } SiftFsst;
 extern void sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n, uint32 *permille);
 extern uint32 sift_fsst_encode(const SiftFsst *t, const char *s, uint32 len, uint8 *out);
-extern uint32 sift_fsst_encode_safe_prefix(const SiftFsst *t, const char *prefix, uint32 plen, uint8 *out, uint32 *raw_len);
+#define sift_fsst_encode_safe_prefix ((uint32 (*)(const SiftFsst *t, const char *prefix, uint32 plen, uint8 *out, uint32 *raw_len)) sift_vtbl_core_host[46])
 extern uint32 sift_fsst_encode_table(const SiftFsst *t, uint8 *out, uint32 cap);
 static inline void
 sift_fsst_put_table(StringInfo s, const SiftFsst *t)
@@ -569,8 +573,8 @@ sift_fsst_put_table(StringInfo s, const SiftFsst *t)
 	sift_sb_append(s, buf, (int) n);
 }
 extern uint32 sift_fsst_read_table(SiftFsst *t, const uint8 *p, uint32 avail);
-extern bool sift_fsst_decode_strs(const SiftFsst *t, const uint8 *enc, const uint32 *off, uint32 n, uint8 *out, uint64 cap, uint32 *outoff);
-extern uint32 sift_fsst_decode(const SiftFsst *t, const uint8 *in, uint32 inlen, uint8 *out);
+#define sift_fsst_decode_strs ((bool (*)(const SiftFsst *t, const uint8 *enc, const uint32 *off, uint32 n, uint8 *out, uint64 cap, uint32 *outoff)) sift_vtbl_core_host[45])
+#define sift_fsst_decode ((uint32 (*)(const SiftFsst *t, const uint8 *in, uint32 inlen, uint8 *out)) sift_vtbl_core_host[44])
 #define SIFT_KLL_K_MAX			1024
 #define SIFT_KLL_MIN_LEVEL_CAP	8
 #define SIFT_KLL_MAX_LEVELS		48
@@ -595,17 +599,17 @@ typedef struct SiftKll
 	uint32		lvl[SIFT_KLL_MAX_LEVELS + 1];	/* level h is items[lvl[h] .. lvl[h + 1]); the used items end at the end of the array */
 	double	   *items;
 } SiftKll;
-extern bool sift_kll_init(SiftKll *s, uint16 k, MemoryContext cxt);
-extern bool sift_kll_init_seeded(SiftKll *s, uint16 k, uint64 seed, MemoryContext cxt);
-extern void sift_kll_free(SiftKll *s);
-extern bool sift_kll_add(SiftKll *s, double v);
-extern void sift_kll_merge(SiftKll *dst, const SiftKll *src);
-extern uint64 sift_kll_weight(const SiftKll *s);
-extern uint32 sift_kll_size(const SiftKll *s);
-extern bool sift_kll_quantiles(const SiftKll *s, const double *ps, uint32 np, double *out);
-extern uint32 sift_kll_encode(const SiftKll *s, uint8 *out, uint32 cap);
-extern bool sift_kll_check(const uint8 *blob, uint32 len);
-extern bool sift_kll_decode(SiftKll *s, const uint8 *blob, uint32 len, MemoryContext cxt);
+#define sift_kll_init ((bool (*)(SiftKll *s, uint16 k, MemoryContext cxt)) sift_vtbl_core_host[62])
+#define sift_kll_init_seeded ((bool (*)(SiftKll *s, uint16 k, uint64 seed, MemoryContext cxt)) sift_vtbl_core_host[63])
+#define sift_kll_free ((void (*)(SiftKll *s)) sift_vtbl_core_host[61])
+#define sift_kll_add ((bool (*)(SiftKll *s, double v)) sift_vtbl_core_host[57])
+#define sift_kll_merge ((void (*)(SiftKll *dst, const SiftKll *src)) sift_vtbl_core_host[64])
+#define sift_kll_weight ((uint64 (*)(const SiftKll *s)) sift_vtbl_core_host[69])
+#define sift_kll_size ((uint32 (*)(const SiftKll *s)) sift_vtbl_core_host[66])
+#define sift_kll_quantiles ((bool (*)(const SiftKll *s, const double *ps, uint32 np, double *out)) sift_vtbl_core_host[65])
+#define sift_kll_encode ((uint32 (*)(const SiftKll *s, uint8 *out, uint32 cap)) sift_vtbl_core_host[60])
+#define sift_kll_check ((bool (*)(const uint8 *blob, uint32 len)) sift_vtbl_core_host[58])
+#define sift_kll_decode ((bool (*)(SiftKll *s, const uint8 *blob, uint32 len, MemoryContext cxt)) sift_vtbl_core_host[59])
 typedef struct SiftKllSpecCol
 {
 	const char *name;			/* in the text of the option: inside the double quotes of a quoted name, whose "" is a quote */
@@ -614,8 +618,8 @@ typedef struct SiftKllSpecCol
 	bool		kll;			/* false: a column of an hll group */
 	bool		quoted;
 } SiftKllSpecCol;
-extern bool sift_kll_spec_col_is(const SiftKllSpecCol *c, const char *name);
-extern const char *sift_kll_spec_parse(const char *opt, SiftKllSpecCol *cols, uint32 cap, uint32 *n);
+#define sift_kll_spec_col_is ((bool (*)(const SiftKllSpecCol *c, const char *name)) sift_vtbl_core_host[67])
+#define sift_kll_spec_parse ((const char *(*)(const char *opt, SiftKllSpecCol *cols, uint32 cap, uint32 *n)) sift_vtbl_core_host[68])
 /*
  * col/like/simd.h - LIKE '%needle%' and ILIKE '%needle%' on the bytes of a string column: a substring search over 32 bytes (AVX2) or 16 (NEON) at a time, with a scalar body that gives the same
  * answers, and a scan of the strings of a dictionary or of a decoded block of strings in one pass over their bytes.
@@ -651,11 +655,11 @@ typedef struct SiftLikeNeedle
 	uint32		tw_per;
 } SiftLikeNeedle;
 extern void sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uint32 len, bool fold);
-extern int64 sift_like_find(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
-extern uint32 sift_like_dict(const SiftLikeNeedle *nd, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *match, uint64 *maybe);
+#define sift_like_find ((int64 (*)(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)) sift_vtbl_core_host[71])
+#define sift_like_dict ((uint32 (*)(const SiftLikeNeedle *nd, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *match, uint64 *maybe)) sift_vtbl_core_host[70])
 /* Whether a block has a byte above 0x7F */
-extern bool sift_like_has_high(const uint8 *p, size_t len);
-extern bool sift_like_fold_ascii(const uint8 *src, uint8 *dst, size_t len);
+#define sift_like_has_high ((bool (*)(const uint8 *p, size_t len)) sift_vtbl_core_host[73])
+#define sift_like_fold_ascii ((bool (*)(const uint8 *src, uint8 *dst, size_t len)) sift_vtbl_core_host[72])
 typedef enum SiftLikeShape
 {
 	SIFT_LIKE_OTHER,
@@ -671,7 +675,7 @@ typedef struct SiftLikeSimdOps
 	bool		(*fold_ascii) (const uint8 *src, uint8 *dst, size_t len);
 } SiftLikeSimdOps;
 extern const SiftLikeSimdOps *sift_like_simd;
-extern const SiftLikeSimdOps *sift_like_simd_for(SiftSimdLevel level);
+#define sift_like_simd_for ((const SiftLikeSimdOps *(*)(SiftSimdLevel level)) sift_vtbl_core_host[74])
 extern void sift_like_simd_init(void);
 #endif							/* SIFT_LIKE_SIMD_H */
 #ifdef SIFT_TESTING
@@ -739,9 +743,9 @@ sift_cdict_intern(SiftCDict *d, const char *s, uint32 len)
 }
 extern int64 sift_cdict_find(SiftCDict *d, const char *s, uint32 len);
 extern uint32 sift_cdict_match(SiftCDict *d, SiftColOp op, const SiftColValue *c, int nvals, uint64 *lut);
-extern int	sift_cstr_cmp(const char *a, uint32 alen, const char *b, uint32 blen);
-extern const char *sift_cdict_str(const SiftCDict *d, uint32 code, uint32 *len);
-extern void sift_cdict_view(const SiftCDict *d, uint64 id, SiftColDict *view);
+#define sift_cstr_cmp ((int (*)(const char *a, uint32 alen, const char *b, uint32 blen)) sift_vtbl_table_host[10])
+#define sift_cdict_str ((const char *(*)(const SiftCDict *d, uint32 code, uint32 *len)) sift_vtbl_table_host[1])
+#define sift_cdict_view ((void (*)(const SiftCDict *d, uint64 id, SiftColDict *view)) sift_vtbl_table_host[2])
 typedef uint32 SiftCTestKind;
 typedef struct SiftCTest
 {
@@ -763,8 +767,8 @@ typedef struct SiftCTest
 	const struct SiftCStrSet *strset;	/* STRS: the constants of an IN or NOT IN list longer than SIFT_CSTRSET_MIN, sorted */
 } SiftCTest;
 typedef struct SiftCStrSet SiftCStrSet;
-extern void sift_ctest_make(const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t);
-extern void sift_ctest_make_strs(const SiftColPred *p, SiftCTest *t);
+#define sift_ctest_make ((void (*)(const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t)) sift_vtbl_f1_host[13])
+#define sift_ctest_make_strs ((void (*)(const SiftColPred *p, SiftCTest *t)) sift_vtbl_f1_host[14])
 typedef struct SiftListLookupDecl
 {
 	char	   *list_path;
@@ -796,7 +800,7 @@ typedef struct SiftColSchema
 	int16	   *children;		/* [ncols - ngroups] */
 	uint32		hash;			/* of ids, kinds, stores, type OIDs, attnos, parents, paths (not flags) */
 } SiftColSchema;
-extern SiftColSchema *sift_rs_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n, SiftErrBuf *err);
+#define sift_rs_cschema_create ((SiftColSchema *(*)(MemoryContext mcxt, const SiftColDef *defs, int n, SiftErrBuf *err)) sift_vtbl_table_host[13])
 static inline SiftColSchema *
 sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
 {
@@ -806,9 +810,9 @@ sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
 	return s;
 }
-extern void sift_cschema_serialize(const SiftColSchema *s, StringInfo out);
-extern SiftColSchema *sift_cschema_parse(MemoryContext mcxt, const void *data, Size len);
-extern char *sift_rs_ident_take(const char **pp, const char *stops, SiftErrBuf *err);
+#define sift_cschema_serialize ((void (*)(const SiftColSchema *s, StringInfo out)) sift_vtbl_table_host[5])
+#define sift_cschema_parse ((SiftColSchema *(*)(MemoryContext mcxt, const void *data, Size len)) sift_vtbl_table_host[4])
+#define sift_rs_ident_take ((char *(*)(const char **pp, const char *stops, SiftErrBuf *err)) sift_vtbl_table_host[14])
 static inline char *
 sift_ident_take(const char **pp, const char *stops)
 {
@@ -818,6 +822,5 @@ sift_ident_take(const char **pp, const char *stops)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
 	return res;
 }
-extern const char *sift_cpagg_leaf_list(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf,
-									bool (*ok) (const SiftColSchema *, const SiftColDef *), const char *bad);
+#define sift_cpagg_leaf_list ((const char *(*)(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf, bool (*ok) (const SiftColSchema *, const SiftColDef *), const char *bad)) sift_vtbl_f1_host[12])
 #endif							/* SIFT_COL_H */

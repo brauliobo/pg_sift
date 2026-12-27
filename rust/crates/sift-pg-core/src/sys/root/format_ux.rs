@@ -95,7 +95,6 @@ fn with_ux_line(
     };
     write_buf(buf, len, &text)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fmt_duration(
     buf: *mut c_char,
     len: usize,
@@ -105,19 +104,16 @@ pub unsafe extern "C" fn sift_fmt_duration(
     write_duration(&mut s, usecs);
     write_buf(buf, len, &s)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fmt_bytes(buf: *mut c_char, len: usize, bytes: u64) -> *const c_char {
     let mut s = String::new();
     write_bytes(&mut s, bytes);
     write_buf(buf, len, &s)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fmt_count(buf: *mut c_char, len: usize, n: u64) -> *const c_char {
     let mut s = String::new();
     write_count(&mut s, n);
     write_buf(buf, len, &s)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fmt_ratio(
     buf: *mut c_char,
     len: usize,
@@ -128,7 +124,6 @@ pub unsafe extern "C" fn sift_fmt_ratio(
     let _ = write_ratio(&mut s, heap_bytes, bytes);
     write_buf(buf, len, &s)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fmt_size_summary(
     buf: *mut c_char,
     len: usize,
@@ -140,7 +135,6 @@ pub unsafe extern "C" fn sift_fmt_size_summary(
     write_size_summary(&mut s, bytes, rows, heap_bytes);
     write_buf(buf, len, &s)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_ux_should_emit_build(
     elapsed_us: i64,
     rows: u64,
@@ -155,11 +149,9 @@ pub extern "C" fn sift_ux_should_emit_build(
         quiet_build_notice(),
     )
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_ux_should_emit_timing(elapsed_us: i64) -> bool {
     took_long(elapsed_us, quiet_build_notice())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ux_build_line(
     buf: *mut c_char,
     len: usize,
@@ -167,7 +159,6 @@ pub unsafe extern "C" fn sift_ux_build_line(
 ) -> *const c_char {
     with_ux_line(buf, len, op, format_build_line)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ux_vacuum_line(
     buf: *mut c_char,
     len: usize,
@@ -175,7 +166,6 @@ pub unsafe extern "C" fn sift_ux_vacuum_line(
 ) -> *const c_char {
     with_ux_line(buf, len, op, format_vacuum_line)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ux_maintain_line(
     buf: *mut c_char,
     len: usize,
@@ -183,7 +173,6 @@ pub unsafe extern "C" fn sift_ux_maintain_line(
 ) -> *const c_char {
     with_ux_line(buf, len, op, format_maintain_line)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ux_upgrade_line(
     buf: *mut c_char,
     len: usize,
@@ -191,7 +180,6 @@ pub unsafe extern "C" fn sift_ux_upgrade_line(
 ) -> *const c_char {
     with_ux_line(buf, len, op, format_upgrade_line)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ux_check_line(
     buf: *mut c_char,
     len: usize,

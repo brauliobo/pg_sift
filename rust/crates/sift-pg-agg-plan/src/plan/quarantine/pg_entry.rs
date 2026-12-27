@@ -323,7 +323,6 @@ pub unsafe fn quar_host_qset_lock(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_qset_add(loc: *const RelFileLocator) {
     if !unsafe { sift_rs_qset_add(loc) } {
         unsafe {

@@ -777,7 +777,6 @@ pub(crate) unsafe fn colb_btree_scan(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_build_define_gucs() {
     {
         {
@@ -785,7 +784,6 @@ pub unsafe extern "C" fn sift_col_build_define_gucs() {
         }
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut c_void, toc: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {

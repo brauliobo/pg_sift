@@ -780,7 +780,6 @@ pub fn const_lists_equal(a: *const c_void, b: *const c_void) -> Result<bool, Sif
     }
     Ok(true)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_const_lists_equal(
     a: *const c_void,
     b: *const c_void,

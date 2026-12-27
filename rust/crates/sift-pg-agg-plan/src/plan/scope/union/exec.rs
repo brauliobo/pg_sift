@@ -89,7 +89,6 @@ pub fn inner_var_bad_walk(
     }
     Ok(false)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut sift_abi::HostRelOptInfo,
@@ -412,7 +411,6 @@ pub fn union_has_member(
         ))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_union_probe_cb(
     op: u32,
     a: *mut c_void,

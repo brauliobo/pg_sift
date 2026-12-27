@@ -83,7 +83,6 @@ pub unsafe extern "C" fn sift_f2_build_commit_ranged(bs: *mut sift_abi::HostF2Bu
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_stream_push_cursor_row(
     w: *mut c_void,
     cur: *mut CStageSliceCursor,
@@ -94,13 +93,6 @@ pub unsafe extern "C" fn sift_part_stream_push_cursor_row(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_stream_abort(w: *mut c_void) {
     unsafe { sift_r3_part_stream_abort(w) };
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_build_core_stream_api: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_f2_build_drop as *const ::core::ffi::c_void,
-        sift_part_stream_abort as *const ::core::ffi::c_void,
-    ]);

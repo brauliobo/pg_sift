@@ -57,7 +57,6 @@ unsafe fn decode_record_columns(
         Some(n)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_merge_records(
     dst: *mut u8,
     cap: u32,

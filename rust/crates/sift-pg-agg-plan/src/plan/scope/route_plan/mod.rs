@@ -171,7 +171,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_scope_route_cx_gone(cx: *mut c_void) {
     scope_route_cache_clear_cx(cx as usize);
 }
@@ -655,7 +654,6 @@ fn host_ext(
     }
     Ok(out)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_same(
     a: *const CSiftAggScopeRoute,
     b: *const CSiftAggScopeRoute,
@@ -795,13 +793,3 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
         })
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_scope_route_plan_mod: sift_pg_base::FnTable<6> =
-    sift_pg_base::FnTable([
-        sift_agg_route_keys as *const ::core::ffi::c_void,
-        sift_agg_scope_route_begin as *const ::core::ffi::c_void,
-        sift_agg_scope_route_bind_star as *const ::core::ffi::c_void,
-        sift_agg_scope_route_clear_star as *const ::core::ffi::c_void,
-        sift_agg_scope_route_same as *const ::core::ffi::c_void,
-        sift_agg_scope_router as *const ::core::ffi::c_void,
-    ]);

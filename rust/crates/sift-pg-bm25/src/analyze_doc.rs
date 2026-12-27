@@ -121,7 +121,6 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
         run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_spare_terms(
     a: *mut RsAnalyzer,
     n: usize,

@@ -1,5 +1,8 @@
 #ifndef SIFT_CORE_PG_H
 #define SIFT_CORE_PG_H
+extern void (*const sift_vtbl_runtime_crt_host[])(void);
+extern void (*const sift_vtbl_runtime_host_pg[])(void);
+extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
 #include "postgres.h"
 #include "storage/ipc.h"
 extern PGDLLIMPORT int sift_shared_cache_kb;
@@ -12,11 +15,11 @@ typedef enum SiftMemAdmitState
 } SiftMemAdmitState;
 extern Size sift_shm_server_memory_limit(void);
 extern Size sift_shm_server_memory_used(void);
-extern SiftMemAdmitState sift_shm_mem_pressure(Size extra);
+#define sift_shm_mem_pressure ((SiftMemAdmitState (*)(Size extra)) sift_vtbl_runtime_crt_host[60])
 extern bool sift_shm_mem_admit(Size bytes);
 extern void sift_shm_mem_release(Size bytes);
 #ifdef SIFT_TESTING
-extern Size sift_shm_backend_cache_reserved(void);
+#define sift_shm_backend_cache_reserved ((Size (*)(void)) sift_vtbl_runtime_host_pg_testing[14])
 #endif
 #ifdef SIFT_TEST_CHECK_H
 #include "utils/dsa.h"
@@ -468,8 +471,8 @@ typedef struct SiftErrCtx
 	const char *what;			/* the frozen line: "index" or "table", and the name ("schema.name", empty: not frozen), kept in the scope so that no context it outlives holds it */
 	char		name[2 * NAMEDATALEN + 2];
 } SiftErrCtx;
-extern void sift_errctx_push(SiftErrCtx *ctx, Oid relid);
-extern void sift_errctx_pop(SiftErrCtx *ctx);
+#define sift_errctx_push ((void (*)(SiftErrCtx *ctx, Oid relid)) sift_vtbl_runtime_host_pg[33])
+#define sift_errctx_pop ((void (*)(SiftErrCtx *ctx)) sift_vtbl_runtime_host_pg[32])
 extern void sift_errctx_push_diagnostic(SiftErrCtx *ctx, Oid relid);
 static inline void
 sift_errctx_segment(SiftErrCtx *ctx, uint64 gen)
@@ -477,9 +480,9 @@ sift_errctx_segment(SiftErrCtx *ctx, uint64 gen)
 	ctx->segment = gen;
 	ctx->segmented = true;
 }
-extern void sift_errctx_freeze(const void *owner);
-extern void sift_errctx_thaw(const void *owner);
-extern const char *sift_errctx_frozen_name(Oid relid);
+#define sift_errctx_freeze ((void (*)(const void *owner)) sift_vtbl_runtime_host_pg[30])
+#define sift_errctx_thaw ((void (*)(const void *owner)) sift_vtbl_runtime_host_pg[34])
+#define sift_errctx_frozen_name ((const char *(*)(Oid relid)) sift_vtbl_runtime_host_pg[31])
 extern char *sift_errctx_name(Oid relid);
 extern void sift_lane_alter_refuse(Relation index, const char *what);
 static inline const char *

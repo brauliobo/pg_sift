@@ -183,7 +183,6 @@ fn kll_compress(s: &mut SiftKll) {
         kll_compact_level(s, h);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_init_seeded(
     s: *mut SiftKll,
     k: u16,
@@ -229,11 +228,9 @@ pub unsafe extern "C" fn sift_kll_init_seeded(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_init(s: *mut SiftKll, k: u16, cxt: *mut HostMemCtx) -> bool {
     unsafe { sift_kll_init_seeded(s, k, 0, cxt) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_free(s: *mut SiftKll) {
     if s.is_null() {
         return;
@@ -252,7 +249,6 @@ pub unsafe extern "C" fn sift_kll_free(s: *mut SiftKll) {
         sk.tmp_cap = 0;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_size(s: *const SiftKll) -> u32 {
     if s.is_null() {
         return 0;
@@ -260,7 +256,6 @@ pub unsafe extern "C" fn sift_kll_size(s: *const SiftKll) -> u32 {
     let sk = unsafe { &*s };
     sk.lvl[usize::from(sk.nlevels)] - sk.lvl[0]
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_weight(s: *const SiftKll) -> u64 {
     if s.is_null() {
         return 0;
@@ -272,7 +267,6 @@ pub unsafe extern "C" fn sift_kll_weight(s: *const SiftKll) -> u64 {
     }
     w
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_add(s: *mut SiftKll, mut v: f64) -> bool {
     unsafe {
         if s.is_null() || v.is_nan() {
@@ -309,7 +303,6 @@ pub unsafe extern "C" fn sift_kll_add(s: *mut SiftKll, mut v: f64) -> bool {
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) {
     unsafe {
         if dst.is_null() || src.is_null() {

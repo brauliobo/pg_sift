@@ -28,7 +28,6 @@ pub extern "C" fn sift_rs_lat_memo_gone(glob: *mut c_void) {
 pub fn sift_agg_lateral_memo_note_dim_plan() {
     LAT_MEMO.with(|m| m.borrow_mut().note_dim_plan());
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_lat_memo_take_stats(reset: bool, out: *mut i64) {
     let (a, b, c, d) = LAT_MEMO.with(|m| m.borrow_mut().take_stats(reset));
     let dst = unsafe { crate::guard::opt_slice_mut(out, 4) };

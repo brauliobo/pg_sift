@@ -411,7 +411,6 @@ unsafe extern "C" fn stream_scan_entry(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_stream_can_add(
     arms: *mut PgList,
     id_attnos: *mut PgList,
@@ -423,7 +422,6 @@ pub unsafe extern "C" fn sift_rs_two_stream_can_add(
 ) -> SiftStatus {
     unsafe { ts_can_add_inner(arms, id_attnos, cand, cand_id, cx, ok_out, err) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_stream_cov(
     spec: *const c_void,
     inputs: *mut c_void,

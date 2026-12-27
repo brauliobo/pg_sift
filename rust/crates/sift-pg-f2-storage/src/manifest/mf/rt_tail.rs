@@ -260,7 +260,6 @@ pub unsafe fn sift_part_tail_read_chain(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_read_ver(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
@@ -323,7 +322,6 @@ pub fn part_tail_read_inner(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_read(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
@@ -693,7 +691,6 @@ pub unsafe extern "C" fn sift_plan_tail_stats(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_has_l0(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,

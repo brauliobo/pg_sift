@@ -12,7 +12,7 @@ use crate::crt::verify::{
 };
 use crate::crt::{CRelFileLocator, pg_rs_call};
 use crate::pg::externs::{
-    sift_host_pg_blk_read_copy, sift_host_pg_buffile_read, sift_host_pg_buffile_write,
+    sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_pg_blk_read_copy,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -328,7 +328,6 @@ pub unsafe extern "C" fn sift_store_extent_map(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_verify(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_rs_r3_store_verify(index, eb)) };
 }
@@ -393,7 +392,7 @@ pub(crate) unsafe fn sift_r3_host_srun_buffile_write(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_host_pg_buffile_write(file, data.cast(), len, err) }
+    unsafe { sift_host_buffile_write(file.cast(), data.cast(), len, err) }
 }
 pub(crate) unsafe fn sift_r3_host_srun_buffile_seek_block(
     file: *mut c_void,
@@ -408,7 +407,7 @@ pub(crate) unsafe fn sift_r3_host_srun_buffile_read_exact(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_host_pg_buffile_read(file, dst.cast(), len, err) }
+    unsafe { sift_host_buffile_read_exact(file.cast(), dst.cast(), len, err) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_srun_buffile_close_quiet(file: *mut c_void) {
@@ -610,11 +609,9 @@ pub unsafe extern "C" fn sift_meta_peek_format(rel: *mut HostRel) -> CMetaPeek {
     unsafe { pg_rs_call(rel, |eb| sift_r3_host_meta_peek_block0(rel, &mut peek, eb)) };
     peek
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_is_f2(rel: *mut HostRel) -> bool {
     unsafe { sift_meta_peek_format(rel).major == SIFT_FORMAT2_MAJOR }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_resolve_major(rel: *mut HostRel) -> u16 {
     unsafe {
         pg_rs_call_out(rel, 0u16, |out, eb| {

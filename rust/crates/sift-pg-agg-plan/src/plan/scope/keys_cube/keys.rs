@@ -439,7 +439,6 @@ pub unsafe extern "C" fn sift_agg_scope_bin_filter(
 ) -> bool {
     unsafe { scope_pg_call(false, || bin_filter(p, n, meas, mask)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_runtime_stable_expr(r: *mut c_void) -> bool {
     unsafe { scope_pg_call(false, || runtime_stable_expr(r)) }
 }
@@ -783,7 +782,7 @@ pub fn route_members(
         Ok(n as i32)
     }
 }
-pub unsafe extern "C" fn sift_agg_scope_route_member(
+pub unsafe fn sift_agg_scope_route_member(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,

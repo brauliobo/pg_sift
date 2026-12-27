@@ -391,7 +391,6 @@ pub fn sift_colz_thread_init() {
     });
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_colz_cctx_release() {
     #[cfg(feature = "host-pg")]
     ZSTD_TLS.with(|cell| {
@@ -415,7 +414,6 @@ pub extern "C" fn sift_colz_cctx_release() {
     });
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_colz_cctx_bytes() -> usize {
     #[cfg(feature = "host-pg")]
     {
@@ -427,7 +425,6 @@ pub extern "C" fn sift_colz_cctx_bytes() -> usize {
     }
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_colz_thread_fini() {
     sift_colz_cctx_release();
     #[cfg(feature = "host-pg")]
@@ -527,7 +524,6 @@ pub unsafe fn decode_zstd(dctx: *mut c_void, src: &[u8], dst: *mut u8, rawlen: u
 
 /// # Safety
 /// `src` must be readable for `clen` bytes and `dst` writable for `rawlen` bytes.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colz_decompress(
     alg: c_int,
     src: *const c_void,
@@ -682,7 +678,6 @@ pub unsafe extern "C" fn sift_colz_zstd_free_cdict(cdict: *mut c_void) {
 
 /// # Safety
 /// `cx` must be a valid host `MemoryContext`; `dict` must outlive the returned DDict.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colz_zstd_create_ddict(
     cx: *mut c_void,
     dict: *const c_void,
@@ -746,7 +741,6 @@ pub unsafe extern "C" fn sift_colz_compress_zdict(
 
 /// # Safety
 /// `ddict` must be valid; `src[..slen]` readable; `dst[..dlen]` writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colz_decompress_zdict(
     ddict: *const c_void,
     src: *const c_void,

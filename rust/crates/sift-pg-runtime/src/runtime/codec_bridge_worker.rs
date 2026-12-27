@@ -16,7 +16,6 @@ use sift_pg_f2_storage::storage::codec::core::{
 };
 use sift_pg_f2_storage::storage::codec::shred_spec::{CSiftShredSpec, sift_rs_shred_spec_parse};
 const SHRED_LIMIT_HINT: &str = "Reduce the number or length of shredded paths in the paths option.";
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_open_rows_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -51,7 +50,6 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
     }
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -64,7 +62,6 @@ pub unsafe extern "C" fn sift_cc_decode_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_head_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -78,7 +75,6 @@ pub unsafe extern "C" fn sift_cc_decode_head_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_u32_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -91,7 +87,6 @@ pub unsafe extern "C" fn sift_cc_decode_u32_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_f8_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -104,7 +99,6 @@ pub unsafe extern "C" fn sift_cc_decode_f8_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_sel_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -119,7 +113,6 @@ pub unsafe extern "C" fn sift_cc_decode_sel_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_get_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -129,7 +122,6 @@ pub unsafe extern "C" fn sift_cc_get_a(
 ) -> bool {
     unsafe { cc_call_a(a, err, c, |rs, eb| sift_rs_cc_get(rs, row, key, eb)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_off32_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -143,7 +135,6 @@ pub unsafe extern "C" fn sift_cc_decode_off32_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_filter_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -158,7 +149,6 @@ pub unsafe extern "C" fn sift_cc_filter_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_filter_member_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -175,7 +165,6 @@ pub unsafe extern "C" fn sift_cc_filter_member_a(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_sum_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -197,7 +186,6 @@ pub unsafe extern "C" fn sift_cc_sum_a(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -246,7 +234,6 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
     }
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_bits_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
@@ -299,7 +286,6 @@ unsafe fn shred_spec_parse_common(text: *const c_char, one_level: bool) -> *mut 
         spec
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_spec_parse(text: *const c_char) -> *mut CSiftShredSpec {
     unsafe { shred_spec_parse_common(text, false) }
 }

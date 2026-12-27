@@ -660,7 +660,6 @@ fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut bool) -> b
     }
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_win_run(
     sp: *const CSiftParWinSpec,
     it: *const CSiftParWinItem,

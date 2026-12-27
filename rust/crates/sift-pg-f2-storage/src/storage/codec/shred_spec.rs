@@ -142,7 +142,6 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
         Ok(out)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_spec_deparse(spec: *const CSiftShredSpec) -> *const c_char {
     if spec.is_null() {
         return ptr::null();

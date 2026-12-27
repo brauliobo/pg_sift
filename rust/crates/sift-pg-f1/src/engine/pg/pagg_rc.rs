@@ -40,7 +40,6 @@ use sift_pg_base::pg_leaf;
 fn oid_is_int(t: u32) -> bool {
     t == INT2OID || t == INT4OID || t == INT8OID
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut HostRel, spec: *mut SiftCPaggSpecC) {
     unsafe {
         pg_result(ptr::null_mut(), || {

@@ -163,9 +163,7 @@ fn put(h: &mut SiftHll, reg: u32, rank: u32) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_hll_simd_init() {}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_init(h: *mut SiftHll, cxt: *mut HostMemCtx) {
     if h.is_null() {
         return;
@@ -183,7 +181,6 @@ pub unsafe extern "C" fn sift_hll_init(h: *mut SiftHll, cxt: *mut HostMemCtx) {
         );
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_add(h: *mut SiftHll, hash: u64) {
     if h.is_null() {
         return;
@@ -197,7 +194,6 @@ pub unsafe extern "C" fn sift_hll_add(h: *mut SiftHll, hash: u64) {
     };
     unsafe { put(&mut *h, reg, rank) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_merge(h: *mut SiftHll, o: *const SiftHll) {
     unsafe {
         if h.is_null() || o.is_null() {
@@ -220,7 +216,6 @@ pub unsafe extern "C" fn sift_hll_merge(h: *mut SiftHll, o: *const SiftHll) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_merge_blob(h: *mut SiftHll, blob: *const u8) {
     unsafe {
         if h.is_null() || blob.is_null() {
@@ -248,7 +243,6 @@ pub unsafe extern "C" fn sift_hll_merge_blob(h: *mut SiftHll, blob: *const u8) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
     unsafe {
         if h.is_null() {
@@ -289,7 +283,6 @@ pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
         estimate_from_rank_counts(&cnt) as i64
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap: u32) -> u32 {
     unsafe {
         if h.is_null() || out.is_null() {
@@ -361,7 +354,6 @@ pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap:
         total as u32
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_check(blob: *const u8, len: u32) -> bool {
     if blob.is_null() || (len as usize) < HLL_HDR_LEN {
         return false;
@@ -372,7 +364,6 @@ pub unsafe extern "C" fn sift_hll_check(blob: *const u8, len: u32) -> bool {
 pub fn sift_hll_hash_i32(v: i32) -> u64 {
     hash_i32(&CAbiHost, v)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_hll_hash_i64(v: i64) -> u64 {
     hash_i64(&CAbiHost, v)
 }
@@ -383,7 +374,6 @@ pub unsafe fn sift_hll_hash_bytes(p: *const c_void, len: c_int) -> u64 {
     let bytes = unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) };
     hash_bytes(&CAbiHost, bytes)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_leaf_ok(_s: *const c_void, d: *const SiftColDef) -> bool {
     unsafe {
         if d.is_null() {

@@ -505,7 +505,6 @@ SiftStatus sift_pg_f2store_preagg_packed_dv(void **p_0, void *p_1, void *p_2, vo
 																  (const SiftGranuleDesc *) p_3)));
 }
 SiftStatus sift_pg_f2store_f2_deletes_heard(void *p_0, void *p_1, void *p_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_f2_deletes_heard((Relation) p_0, (Relation) p_1, (Snapshot) p_2))); }
-SiftStatus sift_pg_f2store_stage_flush(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_stage_flush((Relation) p_0)); }
 SiftStatus sift_pg_f2store_agg_note_preagg_used(uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_note_preagg_used((Oid) u_0)); }
 SiftStatus sift_pg_f2store_derived_cursor_open(void **p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_derived_cursor_open((Relation) (*p_0), (const SiftColMetaPageData *) p_1,
 															(SiftDerivedLedger *) p_2)));

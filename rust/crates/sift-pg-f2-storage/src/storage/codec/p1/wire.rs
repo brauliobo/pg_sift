@@ -305,7 +305,6 @@ fn shared_codecs_deserialize_impl(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shared_codecs_free(sc: *mut CBuildSharedCodecs) {
     if !sc.is_null() {
         unsafe { sift_r3_p1_mem_delete_release((*sc).cx) };

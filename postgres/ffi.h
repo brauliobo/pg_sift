@@ -9,6 +9,26 @@
 #include "core/sift.h"
 #include "core/pg.h"
 #include "core/span.h"
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
+extern void (*const sift_vtbl_bm25_host[])(void);
+extern void (*const sift_vtbl_bm25_host_pg[])(void);
+extern void (*const sift_vtbl_bm25_host_pg_testing[])(void);
+extern void (*const sift_vtbl_col_host_pg[])(void);
+extern void (*const sift_vtbl_core_host_pg[])(void);
+extern void (*const sift_vtbl_f1_host[])(void);
+extern void (*const sift_vtbl_f1_host_pg[])(void);
+extern void (*const sift_vtbl_f1_host_pg_testing[])(void);
+extern void (*const sift_vtbl_f2_agg_host[])(void);
+extern void (*const sift_vtbl_f2_agg_host_testing[])(void);
+extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
+extern void (*const sift_vtbl_f2_scope_host_pg_testing[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg_testing[])(void);
+extern void (*const sift_vtbl_runtime_host_pg[])(void);
+extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
+extern void (*const sift_vtbl_table_host_pg[])(void);
+extern void (*const sift_vtbl_table_host_pg_testing[])(void);
 typedef struct SiftFfiFrame
 {
 	struct SiftFfiFrame *prev;
@@ -35,8 +55,6 @@ extern SysScanDesc sift_host_oid_scan_begin(Oid relid, Oid idxid, AttrNumber att
 extern SiftStatus sift_host_pg_mcxt_reset(MemoryContext cx, SiftErrBuf *err);
 extern SiftStatus sift_host_pg_mcxt_delete(MemoryContext cx, SiftErrBuf *err);
 extern SiftStatus sift_host_pg_mcxt_create_small(MemoryContext parent, const char *name, MemoryContext *out, SiftErrBuf *err);
-extern SiftStatus sift_host_pg_buffile_write(BufFile *f, const void *data, Size len, SiftErrBuf *err);
-extern SiftStatus sift_host_pg_buffile_read(BufFile *f, void *dst, Size len, SiftErrBuf *err);
 extern SiftStatus sift_host_pg_blk_read_copy(Relation rel, BlockNumber blk, BufferAccessStrategy bas, void *dst, SiftErrBuf *err);
 extern bool sift_pg_xid_precedes(TransactionId a, TransactionId b);
 extern bool sift_pg_xid_follows(TransactionId a, TransactionId b);

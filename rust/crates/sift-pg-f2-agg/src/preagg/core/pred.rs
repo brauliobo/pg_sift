@@ -362,7 +362,7 @@ pub(crate) unsafe fn compile_qual_inner(
         true
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_compile_qual(
+pub unsafe fn sift_agg_preagg_compile_qual(
     clause: *const c_void,
     q: *mut CSiftPreaggQual,
     nleaves: *mut c_int,

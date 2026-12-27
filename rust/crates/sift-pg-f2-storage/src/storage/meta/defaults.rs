@@ -117,7 +117,7 @@ fn is_dropped(d: &CSchemaDefaults, attnum: i16) -> bool {
     let arr = unsafe { slice::from_raw_parts(d.dropped, d.ndropped as usize) };
     arr.binary_search(&attnum).is_ok()
 }
-pub extern "C" fn sift_defaults_new() -> *mut CSchemaDefaults {
+pub fn sift_defaults_new() -> *mut CSchemaDefaults {
     unsafe {
         pg_alloc(
             ptr::null_mut(),
@@ -145,10 +145,7 @@ pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
         pg_free(d.cast::<c_void>());
     }
 }
-pub unsafe extern "C" fn sift_defaults_add(
-    d: *mut CSchemaDefaults,
-    v: *const CDefaultVal,
-) -> c_int {
+pub unsafe fn sift_defaults_add(d: *mut CSchemaDefaults, v: *const CDefaultVal) -> c_int {
     unsafe {
         let (dr, vr) = (&mut *d, &*v);
         let max_bytes = sift_f2d_limit_defaults_total_bytes();
@@ -209,7 +206,7 @@ unsafe fn grow_pg_array<T>(arr: &mut *mut T, cap: &mut c_int) {
         };
     }
 }
-pub unsafe extern "C" fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attnum: i16) -> c_int {
+pub unsafe fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attnum: i16) -> c_int {
     unsafe {
         let dr = &mut *d;
         if !attnum_ok(i64::from(attnum)) {
@@ -232,7 +229,7 @@ pub unsafe extern "C" fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attn
         SIFT_DEFAULTS_OK
     }
 }
-pub unsafe extern "C" fn sift_defaults_encode(
+pub unsafe fn sift_defaults_encode(
     d: *mut CSchemaDefaults,
     out: *mut *mut u8,
     len: *mut u64,
@@ -502,7 +499,7 @@ fn val_equal(a: &CDefaultVal, b: &CDefaultVal) -> bool {
     let sb = unsafe { slice::from_raw_parts(b.s, b.slen as usize) };
     sa == sb
 }
-pub unsafe extern "C" fn sift_defaults_check(
+pub unsafe fn sift_defaults_check(
     part: *const CSchemaDefaults,
     catalog: *const CSchemaDefaults,
     bad_attnum: *mut i16,

@@ -70,13 +70,11 @@ fn map_policy_err(err: &SiftError) -> *const c_char {
         _ => ERR_UNKNOWN.as_ptr(),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_default(p: *mut SiftCcPolicy) {
     if !p.is_null() {
         unsafe { ptr::write(p, SiftCcPolicy::from(CcPolicy::auto())) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_parse(
     spec: *const c_char,
     p: *mut SiftCcPolicy,
@@ -102,7 +100,6 @@ pub unsafe extern "C" fn sift_cc_policy_parse(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_validate_list(spec: *const c_char) -> *const c_char {
     if spec.is_null() {
         return ptr::null();
@@ -115,7 +112,6 @@ pub unsafe extern "C" fn sift_cc_policy_validate_list(spec: *const c_char) -> *c
         Err(ref e) => map_policy_err(e),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_for_columns(
     spec: *const c_char,
     colnames: *const *const c_char,
@@ -165,7 +161,6 @@ pub unsafe extern "C" fn sift_cc_policy_for_columns(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_for_column(
     spec: *const c_char,
     colname: *const c_char,
@@ -173,7 +168,6 @@ pub unsafe extern "C" fn sift_cc_policy_for_column(
 ) -> *const c_char {
     unsafe { sift_cc_policy_for_columns(spec, &colname, 1, p, ptr::null_mut()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_name(p: *const SiftCcPolicy) -> *mut c_char {
     unsafe {
         let pol = if p.is_null() {

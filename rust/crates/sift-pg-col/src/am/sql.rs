@@ -627,7 +627,6 @@ unsafe fn sql_track_old_rows(
         st
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
     id: i32,
     fcinfo: *mut HostCallInfo,

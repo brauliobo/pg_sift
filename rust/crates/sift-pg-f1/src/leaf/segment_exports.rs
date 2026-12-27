@@ -88,7 +88,6 @@ pub unsafe extern "C" fn sift_cseg_net_build(seg: *mut SiftColSegmentC) -> *mut 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_verify_super(seg: *mut SiftColSegmentC) {
     unsafe {
         crate::leaf::segment_callbacks::seg_result(seg, || {
@@ -114,7 +113,6 @@ pub unsafe extern "C" fn sift_cseg_unit_room(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
@@ -129,7 +127,6 @@ pub unsafe extern "C" fn sift_cseg_open(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_close(seg: *mut SiftColSegmentC) {
     unsafe {
         seg_rs_call(seg, |eb| {
@@ -198,7 +195,6 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_verify(seg: *mut SiftColSegmentC) -> u64 {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, 0u64, |o| {

@@ -24,7 +24,6 @@ struct CWorkerExtra {
     slot: c_int,
     claim: u64,
 }
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_start_worker(
     p0: *const c_void,
 ) -> crate::crt::worker::CWorkerMainFn {
@@ -33,7 +32,6 @@ pub(crate) unsafe extern "C" fn sift_crt_start_worker(
     worker_par::sift_crt_worker_started(ex.slot, ex.claim, ex.kind);
     f
 }
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1: *const c_char) {
     unsafe {
         misc::sift_bgw_check_build();
@@ -60,7 +58,6 @@ pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1:
         }
     }
 }
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_rescan_relation(
     relid: u32,
     is_derived: *mut bool,
@@ -68,7 +65,6 @@ pub(crate) unsafe extern "C" fn sift_crt_rescan_relation(
 ) -> SiftStatus {
     unsafe { crate::crt::host::leaf::op::rescan_one_body(relid, is_derived, err) }
 }
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     candidate: *mut c_void,
     row: *mut c_void,

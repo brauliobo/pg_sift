@@ -89,20 +89,17 @@ struct PgListPrefix {
     _max_length: c_int,
     elements: *mut usize,
 }
-pub unsafe extern "C" fn sift_r3_pg_list_len(list: *const sift_abi::PgList) -> c_int {
+pub unsafe fn sift_r3_pg_list_len(list: *const sift_abi::PgList) -> c_int {
     if list.is_null() {
         0
     } else {
         unsafe { (*list.cast::<PgListPrefix>()).length }
     }
 }
-pub unsafe extern "C" fn sift_r3_pg_list_nth(
-    list: *const sift_abi::PgList,
-    i: c_int,
-) -> *mut c_void {
+pub unsafe fn sift_r3_pg_list_nth(list: *const sift_abi::PgList, i: c_int) -> *mut c_void {
     unsafe { *(*list.cast::<PgListPrefix>()).elements.add(i as usize) as *mut c_void }
 }
-pub unsafe extern "C" fn sift_r3_pg_list_append_in(
+pub unsafe fn sift_r3_pg_list_append_in(
     cx: *mut HostMemCtx,
     list: *mut sift_abi::PgList,
     elem: *mut c_void,

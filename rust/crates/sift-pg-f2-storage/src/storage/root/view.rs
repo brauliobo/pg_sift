@@ -208,7 +208,6 @@ fn cell_kind_of(store: u8) -> u32 {
         SIFT_CELL_F8
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_payloads(
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
@@ -503,7 +502,6 @@ pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: 
         sift_col_numeric_exception(pay, len)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_view(
     d: *const CSiftColDefView,
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -615,7 +613,6 @@ unsafe extern "C" fn decode_view_a_cb(arg: *mut c_void) {
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_view_a(
     a: *mut c_void,
     err: *mut c_void,
@@ -642,7 +639,6 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
     };
     unsafe { sift_f2d_arena_try_call(a, err, decode_view_a_cb, (&raw mut args).cast::<c_void>()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_keyp(v: *const c_void, c: c_int, n: c_int) -> *mut bool {
     unsafe {
         let kp = sift_alloc0(n.max(0) as usize).cast::<bool>();

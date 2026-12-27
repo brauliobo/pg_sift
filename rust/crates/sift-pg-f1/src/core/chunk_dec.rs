@@ -9,7 +9,6 @@ use crate::core::{
 use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcChunk, f8_from_key};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_decode(
     c: *const SiftCChunkC,
     dst: *mut i64,
@@ -55,7 +54,6 @@ pub unsafe fn sift_rs_cchunk_decode_u32(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
     c: *const SiftCChunkC,
     ndict: u32,
@@ -112,7 +110,6 @@ pub unsafe fn sift_rs_cchunk_decode_f8(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_decode_sel(
     c: *const SiftCChunkC,
     idx: *const u32,

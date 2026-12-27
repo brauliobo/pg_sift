@@ -183,7 +183,6 @@ pub(crate) unsafe fn stream_close(p: &mut CPartStream, err: *mut SiftErrBuf) {
     }
     p.cur = ptr::null_mut();
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
     p_ptr: *mut c_void,
     tid_out: *mut u64,

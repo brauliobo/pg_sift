@@ -47,7 +47,6 @@ pub(super) fn syntax_error(expected: &str) -> Result<(), SiftError> {
         None,
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_is_bypass_suffix(p: *const c_char) -> bool {
     let mut ok = false;
     pg_call(|| unsafe { crate::host::sift_rs_lookup_is_bypass_suffix(p, &mut ok) });

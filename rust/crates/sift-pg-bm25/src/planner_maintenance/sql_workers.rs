@@ -122,7 +122,6 @@ fn worker_open_rs(relid: u32) -> Result<*mut sift_abi::HostRel, SiftError> {
         Ok(idx)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut c_void, toc: *mut c_void) {
     unsafe {
         crate::index_access::pg_call(ptr::null_mut(), || {

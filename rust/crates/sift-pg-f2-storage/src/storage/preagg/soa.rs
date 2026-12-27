@@ -88,7 +88,6 @@ pub(crate) unsafe fn sift_preagg_soa_try_skip(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_soa_put_bitmap(flags: *const u8, n: u32, out: *mut SiftPartBuf) {
     unsafe {
         let n = n as usize;
@@ -101,7 +100,6 @@ pub unsafe extern "C" fn sift_soa_put_bitmap(flags: *const u8, n: u32, out: *mut
         let _ = part_buf_append(&mut *out, &tmp);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_soa_encode_u64(
     vals: *const u64,
     n: u32,
@@ -123,7 +121,6 @@ pub unsafe extern "C" fn sift_soa_encode_u64(
         codec
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_soa_decode_u64(
     codec: u8,
     data: *const u8,

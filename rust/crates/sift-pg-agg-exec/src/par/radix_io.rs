@@ -561,7 +561,6 @@ unsafe fn sink_send(mqh: *mut c_void, d: &[u8]) -> Result<(), SiftError> {
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_sink_new(
     mqh: *mut c_void,
     consume: SiftRadixConsumeFn,
@@ -583,7 +582,6 @@ pub unsafe extern "C" fn sift_radix_sink_new(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_sink_put(s: *mut CSiftRadixSink, rec: *const c_void, len: u32) {
     unsafe {
         pwt_pg_entry(|| {
@@ -598,7 +596,6 @@ pub unsafe extern "C" fn sift_radix_sink_put(s: *mut CSiftRadixSink, rec: *const
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_sink_finish(s: *mut CSiftRadixSink) {
     unsafe {
         pwt_pg_entry(|| {
@@ -612,7 +609,6 @@ pub unsafe extern "C" fn sift_radix_sink_finish(s: *mut CSiftRadixSink) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_drain(
     mqh: *mut *mut c_void,
     n: c_int,

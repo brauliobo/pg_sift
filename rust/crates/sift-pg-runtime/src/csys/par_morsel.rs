@@ -40,7 +40,6 @@ pub use sift_pg_f2_scope::shared::{CParArenas, CParCfg, CParOps, CParRange, CPar
 pub(crate) use sift_pg_f2_scope::shared::{
     FallbackItemFn, FeedSlotFn, FinishFn, MayFeedFn, OverflowDrainFn, ReleaseSlotFn, SealFn,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_morsel_size(n_parts: u32) -> usize {
     offset_of!(CMorselQueue, part_start)
         .saturating_add(((n_parts as usize) + 1).saturating_mul(core::mem::size_of::<u32>()))
@@ -595,7 +594,7 @@ fn leader_prepare(r: &ParRun) {
 fn leader_phase2(r: &ParRun) {
     r.phase2_loop(0);
 }
-pub unsafe extern "C" fn sift_rs_par_run(
+pub unsafe fn sift_rs_par_run(
     cfg: *const CParCfg,
     ops: *const CParOps,
     ctx: *mut c_void,

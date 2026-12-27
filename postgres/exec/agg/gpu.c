@@ -344,8 +344,6 @@ SiftStatus sift_pg_f2store_agg_elem_eval_where_eq_str(void *p_0, void **p_1, uin
 																   (const char **) p_1, w_1)));
 }
 SiftStatus sift_pg_f2store_un_emit_derive_pairs(void *p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_un_emit_derive_pairs((const SiftUnEmit *) p_0, w_1)); }
-SiftStatus sift_pg_f2store_un_emit_pg_pairs(void *p_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_un_emit_pg_pairs((const SiftUnEmit *) p_0, s_1)); }
-SiftStatus sift_pg_f2store_un_emit_arith_pairs(void *p_0, uint32 w_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_un_emit_arith_pairs((const SiftUnEmit *) p_0, s_1, w_1)); }
 SiftStatus sift_pg_f2store_agg_pgexpr_derive(void *p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_pgexpr_derive((SiftAggPgExpr *) p_0, (const SiftVec *const *) p_1,
 										 (const SiftBatchSel *) p_2, (SiftVxOut *) p_3));
 }

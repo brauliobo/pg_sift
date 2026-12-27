@@ -584,15 +584,12 @@ pub unsafe extern "C" fn sift_bgw_check_build() {
 pub unsafe fn sift_build_guard_init() {
     crate::crt::host::leaf::op_par::init_build_guard();
 }
-#[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_crt_census_stmt_begin() {
     sift_rs_r3_census_stmt_begin();
 }
-#[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_crt_census_stmt_abort() {
     sift_rs_r3_census_stmt_abort();
 }
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_census_stmt_end(query: *const c_char) {
     unsafe { sift_rs_r3_census_stmt_end(query) };
 }
@@ -608,7 +605,6 @@ pub unsafe fn sift_limits_init() {
     crate::crt::host::leaf::op_par::init_limits();
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_limits_parse(
     nv: *const c_char,
     rows: *const CLimitRow,

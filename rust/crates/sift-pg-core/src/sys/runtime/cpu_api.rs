@@ -119,7 +119,6 @@ unsafe extern "C" fn simd_assign(newval: c_int, _extra: *mut c_void) {
     SIMD_GUC.store(newval, Ordering::Relaxed);
     apply_level();
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cpu_init() {
     let flags = detect_flags();
     sift_cpu.flags.store(flags, Ordering::Relaxed);
@@ -128,11 +127,9 @@ pub extern "C" fn sift_cpu_init() {
     unsafe { sift_host_register_simd_guc(SIMD_GUC.as_ptr(), SIFT_SIMD_AUTO, simd_assign) };
     apply_level();
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cpu_parse_level(name: *const c_char) -> c_int {
     unsafe { sift_rs_cpu_parse_level(name, HAVE_NEON_BOOL) }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cpu_set_level(level: c_int) {
     SIMD_GUC.store(level, Ordering::Relaxed);
     apply_level();

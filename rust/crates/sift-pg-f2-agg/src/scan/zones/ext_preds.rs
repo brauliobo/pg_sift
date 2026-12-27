@@ -783,7 +783,6 @@ unsafe fn agg_ext_preds(
         *nout = n;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_ext_preds(
     spec: *const CSiftAggSpec,
     rel: *mut HostRel,

@@ -472,7 +472,6 @@ pub unsafe extern "C" fn sift_conn_changed_by(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_changed(
     heap: *mut HostRel,
     index: *mut HostRel,

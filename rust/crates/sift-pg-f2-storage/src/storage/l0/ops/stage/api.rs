@@ -18,10 +18,7 @@ pub unsafe extern "C" fn sift_stage_get(
         })
     }
 }
-pub unsafe extern "C" fn sift_stage_host_staged(
-    st: *mut sift_abi::HostTransactionStage,
-    bytes: u64,
-) {
+pub unsafe fn sift_stage_host_staged(st: *mut sift_abi::HostTransactionStage, bytes: u64) {
     unsafe { pg_result(ptr::null_mut(), || sift_r3_stage_host_staged(st, bytes)) };
 }
 pub unsafe extern "C" fn sift_stage_delete(
@@ -63,10 +60,6 @@ pub unsafe extern "C" fn sift_stage_flush(rel: *mut sift_abi::HostRel) {
 pub unsafe fn sift_stage_flush_all() {
     unsafe { pg_result(ptr::null_mut(), || sift_r3_stage_flush_all()) };
 }
-pub unsafe extern "C" fn sift_stage_conflict_in(
-    rel: *mut sift_abi::HostRel,
-    pages: *mut u32,
-    n: c_int,
-) {
+pub unsafe fn sift_stage_conflict_in(rel: *mut sift_abi::HostRel, pages: *mut u32, n: c_int) {
     unsafe { pg_result(rel, || sift_r3_stage_conflict_in(rel, pages, n)) };
 }

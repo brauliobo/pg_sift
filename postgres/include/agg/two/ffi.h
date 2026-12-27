@@ -1,5 +1,7 @@
 #ifndef SIFT_AGG_TWO_FFI_H
 #define SIFT_AGG_TWO_FFI_H
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 #include <math.h>
 #include "core/scan_types.h"
 #include "postgres.h"
@@ -74,14 +76,14 @@ typedef struct SiftTournOps
 	void		(*frontier_next) (void *src, SiftTournament *t, const SiftTopNSchedTok *tok);
 	void		(*scan) (void *src, SiftTournament *t, const SiftTopNSchedTok *tok);
 } SiftTournOps;
-extern SiftTournament *sift_tourn_create(MemoryContext cxt, const SiftTournSpec *spec, uint64 max_bytes, SiftMorselQueue *queue);
-extern void sift_tourn_free(SiftTournament *t);
+#define sift_tourn_create ((SiftTournament *(*)(MemoryContext cxt, const SiftTournSpec *spec, uint64 max_bytes, SiftMorselQueue *queue)) sift_vtbl_agg_exec_host_pg[191])
+#define sift_tourn_free ((void (*)(SiftTournament *t)) sift_vtbl_agg_exec_host_pg[193])
 extern void sift_tourn_page_frontier(SiftTournament *t, uint32 capacity);
-extern bool sift_tourn_push(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1);
-extern bool sift_tourn_offer(SiftTournament *t, const SiftTopNWinRow *row);
+#define sift_tourn_push ((bool (*)(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1)) sift_vtbl_agg_exec_host_pg[197])
+#define sift_tourn_offer ((bool (*)(SiftTournament *t, const SiftTopNWinRow *row)) sift_vtbl_agg_exec_host_pg[195])
 extern void sift_tourn_run(SiftTournament *t, const SiftTournOps *ops, void *src);
-extern void sift_tourn_finish(SiftTournament *t);
-extern bool sift_tourn_next(SiftTournament *t, SiftTopNWinRow *row);
+#define sift_tourn_finish ((void (*)(SiftTournament *t)) sift_vtbl_agg_exec_host_pg[192])
+#define sift_tourn_next ((bool (*)(SiftTournament *t, SiftTopNWinRow *row)) sift_vtbl_agg_exec_host_pg[194])
 typedef struct SiftAggTopNSpec
 {
 	Oid			indexoid;		/* the index, or the sift_table when is_table */
@@ -130,8 +132,8 @@ typedef struct SiftAggTopNSource
 	bool		global_order;	/* the winners are read off an order of the key the store keeps (the order arrays of Format 1), not off its parts */
 } SiftAggTopNSource;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_topn_plan_methods;
-extern void sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-extern int64 sift_agg_topn_bound(const Node *limit, const Node *offset);
+#define sift_agg_topn_upper_paths ((void (*)(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)) sift_vtbl_agg_exec_host_pg[92])
+#define sift_agg_topn_bound ((int64 (*)(const Node *limit, const Node *offset)) sift_vtbl_agg_exec_host_pg[91])
 #define SIFT_AGG_ROWS_ALL		PG_UINT32_MAX
 extern void sift_agg_rows_explain(ExplainState *es, const SiftAggSpec *spec);
 extern uint32 sift_agg_rows_given_k(const List *count, ExprContext *ec);
@@ -160,7 +162,7 @@ extern bool sift_agg_row_batch_next(SiftAggRowBatch *b, SiftAggRows *rows, const
 typedef struct TwoHash TwoHash;
 typedef void (*SiftTwoPairFn) (void *arg, TupleTableSlot *cell, TupleTableSlot *spine);
 extern void sift_two_hash_join_spilled(TwoHash *h, TupleDesc cell_desc, SiftTwoPairFn emit, void *arg);
-extern void sift_two_hash_probe(TwoHash *h, TupleTableSlot *cell);
+#define sift_two_hash_probe ((void (*)(TwoHash *h, TupleTableSlot *cell)) sift_vtbl_agg_exec_host_pg[209])
 extern TupleTableSlot *sift_two_hash_next(TwoHash *h);
 typedef enum TwoDimKind
 {
@@ -170,7 +172,7 @@ typedef enum TwoDimKind
 	TWO_DIM_SEMI = 3,
 	TWO_DIM_ANTI = 4
 } TwoDimKind;
-extern void sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+#define sift_agg_two_upper_paths ((void (*)(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)) sift_vtbl_agg_exec_host_pg[94])
 extern PGDLLIMPORT const CustomScanMethods sift_agg_two_plan_methods;
 extern List *sift_agg_two_input_states(const CustomScanState *node);
 struct SiftTwoExtPlan;
@@ -186,8 +188,8 @@ extern TwoFold *sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List 
                                    ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, struct TwoHash *shared_hash,
                                    TwoFold *existing_fold, const struct SiftTwoCoverage *cov, int *streamed);
 extern bool sift_two_fold_arm_projection_raises(PlanState *arm);
-extern SiftAggSpec *sift_two_fold_outer_spec(const SiftAggSpec *spec, const struct SiftTwoExtPlan *plan, bool left_spine, MemoryContext cx);
-extern TwoFold *sift_two_fold_new(const SiftAggSpec *spec, List *inputs, ExprContext *econtext, MemoryContext cx, TupleDesc desc);
+#define sift_two_fold_outer_spec ((SiftAggSpec * (*)(const SiftAggSpec *spec, const struct SiftTwoExtPlan *plan, bool left_spine, MemoryContext cx)) sift_vtbl_agg_exec_host_pg[207])
+#define sift_two_fold_new ((TwoFold * (*)(const SiftAggSpec *spec, List *inputs, ExprContext *econtext, MemoryContext cx, TupleDesc desc)) sift_vtbl_agg_exec_host_pg[206])
 extern SiftAggGroup *sift_two_fold_group(TwoFold *f);
 extern void sift_two_fold_add_dist_pieces(TwoFold *f, uint64 rewrite_ids);
 typedef struct TwoState
@@ -237,9 +239,9 @@ typedef struct TwoState
 	const char *fallback_reason;
 } TwoState;
 struct SiftTwoExtPlan;
-extern void sift_two_bind_plan_hash(const TwoState *st, int a, TwoHash *hash, struct SiftTwoExtPlan *plan);
+#define sift_two_bind_plan_hash ((void (*)(const TwoState *st, int a, TwoHash *hash, struct SiftTwoExtPlan *plan)) sift_vtbl_agg_exec_host_pg[201])
 struct SiftAggState;
-extern bool sift_two_arm_star_open(struct SiftAggState *ist, const struct SiftTwoExtPlan *plan);
+#define sift_two_arm_star_open ((bool (*)(struct SiftAggState *ist, const struct SiftTwoExtPlan *plan)) sift_vtbl_agg_exec_host_pg[200])
 extern TwoFold *sift_two_open_fold(TwoState *st);
 typedef struct TwoArm
 {
@@ -431,18 +433,13 @@ typedef struct SiftTwoSharedArm
 	bool		needs_stream;
 	bool		handled;
 } SiftTwoSharedArm;
-extern bool sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer_inputs,
-									 const SiftAggSpec *inner, const List *sub_tlist,
-									 const List *inner_tlist, int id_attno, int unused_left_dim,
-									 bool allow_vqual, bool allow_month,
-									 const List *spine_cell_keys, const List *spine_join_keys,
-									 SiftTwoExtPlan *out);
+#define sift_agg_two_ext_plan_f2 ((bool (*)(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner, const List *sub_tlist, const List *inner_tlist, int id_attno, int unused_left_dim, bool allow_vqual, bool allow_month, const List *spine_cell_keys, const List *spine_join_keys, SiftTwoExtPlan *out)) sift_vtbl_agg_plan_host_pg[298])
 extern void sift_agg_two_classify_mapping_dim(SiftTwoExtPlan *ext, uint32 key_lookup_dims);
-extern int sift_two_unused_left_dim(const SiftAggExt *x, const List *states);
-extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact, SiftTwoDeadLookup *lookup, MemoryContext cx);
+#define sift_two_unused_left_dim ((int (*)(const SiftAggExt *x, const List *states)) sift_vtbl_agg_plan_host_pg[430])
+#define sift_two_bind_dead_lookup_plan ((void (*)(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact, SiftTwoDeadLookup *lookup, MemoryContext cx)) sift_vtbl_agg_plan_host_pg[429])
 #define SIFT_UN_ELEMS_MAX	16
 typedef struct SiftUnPairs SiftUnPairs;
-extern SiftUnPairs *sift_un_pairs_new(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint32 eused);
+#define sift_un_pairs_new ((SiftUnPairs *(*)(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint32 eused)) sift_vtbl_agg_plan_host_pg[443])
 typedef enum SiftUnFnAt
 {
 	SIFT_UN_FN_JOIN,			/* of a lateral relation: when a key, condition or group first reads the element, else once the pair passed the conditions of the join (late_row) */

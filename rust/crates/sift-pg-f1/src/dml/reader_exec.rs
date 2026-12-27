@@ -93,7 +93,6 @@ pub(crate) struct SiftF1TblRs {
     pub win_hi: u32,
     pub last: c_int,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut sift_abi::HostRel) -> *mut c_void {
     unsafe {
         tbl_pg_ptr(rel, || {

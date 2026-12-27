@@ -150,7 +150,6 @@ pub(crate) fn decode_chunk_i64_inner(cr: &SiftCChunkC, dst: &mut [i64]) -> Resul
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_strs(
     c: *const SiftCChunkC,
     mcxt: *mut HostMemCtx,
@@ -191,7 +190,6 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
     c: *const SiftCChunkC,
     mcxt: *mut HostMemCtx,
@@ -270,7 +268,6 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftCChunkC) -> bool {
     if p.is_null() || c.is_null() || (len as usize) < CHUNK_HEAD || ((p as usize) & 7) != 0 {
         return false;
@@ -464,7 +461,6 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
     unsafe { *c = chunk };
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cchunk_ovf_tag(c: *const SiftCChunkC, slot: u32) -> u8 {
     unsafe {
         if c.is_null() {
@@ -485,7 +481,6 @@ pub unsafe extern "C" fn sift_cchunk_ovf_tag(c: *const SiftCChunkC, slot: u32) -
         (byte >> ((k % 2) * 4)) & 0xF
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cchunk_tags(c: *const SiftCChunkC, dst: *mut u8) -> bool {
     unsafe {
         if c.is_null() || dst.is_null() {
@@ -529,7 +524,6 @@ pub unsafe extern "C" fn sift_cchunk_tags(c: *const SiftCChunkC, dst: *mut u8) -
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cchunk_tag_bits(c: *const SiftCChunkC, tag: u8, bits: *mut u64) {
     unsafe {
         if c.is_null() || bits.is_null() {

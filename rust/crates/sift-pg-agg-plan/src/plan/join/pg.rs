@@ -429,7 +429,6 @@ where
     }
     Ok(0)
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_join_cscan_plan(
     kind: u32,
@@ -466,7 +465,6 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
         })
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_join_cscan_exec(
     kind: u32,
@@ -493,7 +491,6 @@ pub unsafe extern "C" fn sift_rs_join_cscan_exec(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
     kind: u32,
     ctx: *mut c_void,

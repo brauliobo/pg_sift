@@ -67,7 +67,7 @@ pub(crate) unsafe fn sift_scube_bytes(a: *const SiftScopeCubeAccC) -> usize {
         n
     }
 }
-pub unsafe extern "C" fn sift_scube_dset_append(
+pub unsafe fn sift_scube_dset_append(
     a: *mut SiftScopeCubeAccC,
     d: u32,
     mut ids: *const i64,

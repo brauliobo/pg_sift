@@ -263,7 +263,6 @@ pub unsafe fn sift_cset_keys(c: *const SiftCPaggColC, out: *mut i64) -> u32 {
         m as u32
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cset_build(
     keys: *const i64,
     nd: u32,
@@ -443,7 +442,6 @@ fn encode_runs(lo: i64, off: &[u64], max_bytes: usize) -> Option<Vec<u8>> {
     }
     Some(buf)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cset_build_pres(
     c: *const SiftCPaggColC,
     max_bytes: usize,

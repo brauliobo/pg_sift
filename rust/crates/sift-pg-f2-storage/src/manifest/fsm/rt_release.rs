@@ -257,7 +257,6 @@ fn release_unpublished_batch(
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_unpublished(
     rel: *mut sift_abi::HostRel,
     ext: *mut CSiftExtent,
@@ -389,7 +388,6 @@ pub(crate) fn meta_pool_drain_inner(rel: *mut sift_abi::HostRel) -> Result<(), S
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_meta_pool_drain(rel: *mut sift_abi::HostRel) {
     pg_call_res(rel, || meta_pool_drain_inner(rel));
 }
@@ -539,7 +537,6 @@ pub(crate) fn reclaim_rel_inner(
     ctx_lock_inner(&mut cg.0)?;
     reclaim_locked_inner(&mut cg.0, ptr::null_mut())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_reclaim(rel: *mut sift_abi::HostRel) -> u64 {
     pg_call_res(rel, || reclaim_rel_inner(rel, false, false))
 }

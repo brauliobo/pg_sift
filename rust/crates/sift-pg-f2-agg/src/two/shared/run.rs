@@ -110,7 +110,6 @@ pub(super) unsafe fn probe_one(
         ctx.bound = false;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_solo_probe_cb(
     arg: *mut c_void,
     o: *const CSiftF2GranOffer,
@@ -272,7 +271,6 @@ pub(super) unsafe fn two_preagg_pull(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
     outer_spec: *const CSiftAggSpec,
     outer_group: *mut c_void,
@@ -516,7 +514,6 @@ pub(super) unsafe fn shared_record_cov(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
     arg: *mut c_void,
     o: *const CSiftF2GranOffer,

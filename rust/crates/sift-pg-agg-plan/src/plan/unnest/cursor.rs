@@ -38,13 +38,10 @@ unsafe fn borrow_unnest_in<'a>(input: *const CSiftUnnestIn) -> UnnestSlices<'a> 
         }
     }
 }
-pub unsafe extern "C" fn sift_unnest_done(
-    input: *const CSiftUnnestIn,
-    cur: *const CSiftUnnestCursor,
-) -> bool {
+pub unsafe fn sift_unnest_done(input: *const CSiftUnnestIn, cur: *const CSiftUnnestCursor) -> bool {
     unsafe { (*cur).parent >= (*(*input).lay).n_parents }
 }
-pub unsafe extern "C" fn sift_unnest_expand(
+pub unsafe fn sift_unnest_expand(
     input: *const CSiftUnnestIn,
     cur: *mut CSiftUnnestCursor,
     parent_idx: *mut u32,
@@ -76,7 +73,7 @@ pub unsafe extern "C" fn sift_unnest_expand(
         fb,
     )
 }
-pub unsafe extern "C" fn sift_unnest_any(
+pub unsafe fn sift_unnest_any(
     lay_ptr: *const CSiftArrayLayout,
     hits: *const u64,
     parent_mask: *const u64,
@@ -108,7 +105,7 @@ pub unsafe fn sift_unnest_count_bits(bits: *const u64, lo: u32, hi: u32) -> u32 
     let b = unsafe { opt_slice(bits, words) };
     unnest_count_bits(b, lo, hi)
 }
-pub unsafe extern "C" fn sift_unnest_weights(
+pub unsafe fn sift_unnest_weights(
     input: *const CSiftUnnestIn,
     weight: *mut u32,
     fallback: *mut u64,
@@ -133,7 +130,7 @@ pub unsafe extern "C" fn sift_unnest_weights(
         fb,
     )
 }
-pub unsafe extern "C" fn sift_unnest_elem_mask(
+pub unsafe fn sift_unnest_elem_mask(
     input: *const CSiftUnnestIn,
     out: *mut u64,
     lo: *mut u32,
@@ -161,7 +158,7 @@ pub unsafe extern "C" fn sift_unnest_elem_mask(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_unnest_count_codes(
+pub unsafe fn sift_unnest_count_codes(
     code0: *const u32,
     valid0: *const u64,
     code1: *const u32,
@@ -196,7 +193,7 @@ pub unsafe extern "C" fn sift_unnest_count_codes(
         unnest_count_codes(c0, v0, c1, v1, ncodes1, sel_s, lo, hi, cells_s);
     }
 }
-pub unsafe extern "C" fn sift_unnest_semi(
+pub unsafe fn sift_unnest_semi(
     input: *const CSiftUnnestIn,
     hit_out: *mut u64,
     fallback: *mut u64,
@@ -220,7 +217,7 @@ pub unsafe extern "C" fn sift_unnest_semi(
         fb,
     )
 }
-pub unsafe extern "C" fn sift_unnest_float_int(bits: c_int, f: f64, out: *mut i64) -> bool {
+pub unsafe fn sift_unnest_float_int(bits: c_int, f: f64, out: *mut i64) -> bool {
     let Some(v) = unnest_float_to_int(bits, f) else {
         return false;
     };

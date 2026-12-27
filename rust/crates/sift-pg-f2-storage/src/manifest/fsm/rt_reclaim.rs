@@ -151,7 +151,6 @@ pub(crate) fn ctx_horizon_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_ctx_horizon(c: *mut CFsmCtx) {
     unsafe {
         let rel = (*c).rel;
@@ -470,7 +469,6 @@ pub(crate) fn reclaim_batch_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_reclaim_batch(c: *mut CFsmCtx) {
     unsafe {
         let rel = (*c).rel;

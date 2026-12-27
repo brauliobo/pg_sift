@@ -260,7 +260,6 @@ pub unsafe extern "C" fn sift_store_init_meta_ex(
 ) {
     unsafe { crate::crt::host::leaf::op_io::wt_init_meta(wt, k1, b, hash, flags, ptr::null()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_init_meta(
     wt: *mut HostWriteTarget,
     opts: *const c_void,

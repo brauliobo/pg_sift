@@ -42,7 +42,6 @@ fn idx_is_wide(r: &SiftF1IdxC, leaf: c_int) -> bool {
     let idx = leaf as usize;
     unsafe { (*(*r.lay).leaf.add(idx)).wide && !*r.raw.add(idx) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_colsource(
     impl_ptr: *mut c_void,
 ) -> *mut crate::abi::src::SiftColSourceC {

@@ -26,7 +26,6 @@ struct HtChunkHdr {
 }
 use crate::abi::inline::WideKeyHdr;
 const WIDE_KEY_BYTES_OFF: usize = size_of::<WideKeyHdr>();
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_match16_scalar(ctrl: *const u8, b: u8) -> u32 {
     let bytes = unsafe { slice::from_raw_parts(ctrl, SIFT_HT_GROUP_WIDTH) };
     let mut m = 0u32;
@@ -51,7 +50,6 @@ unsafe fn match16_fast(ctrl: *const u8, b: u8) -> u32 {
         sift_ht_match16_scalar(ctrl, b)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_match16(ctrl: *const u8, b: u8) -> u32 {
     unsafe { match16_fast(ctrl, b) }
 }
@@ -86,7 +84,6 @@ pub unsafe extern "C" fn sift_ht_next_occupied_avx2(ht: *const CSiftSaltedHT, mu
         cap
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hash_bytes(p: *const c_void, len: u32) -> u64 {
     let slice_b = if len == 0 || p.is_null() {
         &[]
@@ -571,7 +568,6 @@ pub(crate) unsafe fn init(
         ht_alloc(t, cap)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_destroy(ht: *mut CSiftSaltedHT) {
     if ht.is_null() {
         return;
@@ -740,7 +736,6 @@ fn probe_inline_slot(t: &CSiftSaltedHT, hash: u64, key_v: [u64; 2]) -> (*mut CSi
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_find(
     ht: *const CSiftSaltedHT,
     hash: u64,

@@ -86,7 +86,6 @@ pub(crate) unsafe fn find_keyed_inner(
         Ok(found as u32)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_addr_idx_make(keys: *const u64, n: u32) -> *mut SiftAddrIdxC {
     unsafe {
         if n == 0 || keys.is_null() {

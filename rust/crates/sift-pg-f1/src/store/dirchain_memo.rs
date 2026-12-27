@@ -41,7 +41,6 @@ fn memo_bytes(segs_len: usize, leaf_len: usize, inner_len: usize, blocks_len: us
         + inner_len * size_of::<CSiftDirInner>()
         + blocks_len * size_of::<u32>()
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dirchain_memo_oldest() -> u64 {
     CHAIN_MEMO.with(|cell| {
         let c = cell.borrow();
@@ -51,7 +50,6 @@ pub extern "C" fn sift_rs_f1_dirchain_memo_oldest() -> u64 {
             .map_or(u64::MAX, |e| e.used)
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dirchain_memo_evict() -> bool {
     CHAIN_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();

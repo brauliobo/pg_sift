@@ -19,7 +19,6 @@ pub(crate) unsafe fn sift_f2s_cfg(
 ) {
     unsafe { crate::pg_status(rel, |eb| sift_rs_f2b_cfg(rel, store, ord, sc.cast(), eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_validate_dims(value: *const c_char) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
@@ -27,7 +26,6 @@ pub unsafe extern "C" fn sift_scope_validate_dims(value: *const c_char) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_validate_ring_cols(value: *const c_char) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
@@ -35,7 +33,6 @@ pub unsafe extern "C" fn sift_scope_validate_ring_cols(value: *const c_char) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_validate_measures(value: *const c_char) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {

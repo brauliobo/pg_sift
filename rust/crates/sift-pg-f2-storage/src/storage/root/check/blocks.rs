@@ -156,7 +156,6 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_check_blocks(rel: *mut HostRel) {
     unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_blocks_impl(rel))) };
 }

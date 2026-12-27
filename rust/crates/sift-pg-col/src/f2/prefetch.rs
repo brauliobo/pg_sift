@@ -385,7 +385,6 @@ pub unsafe fn sift_f2_prefetch_spans(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_prefetch_cols(
     rel: *mut HostRel,
     part: *const c_void,

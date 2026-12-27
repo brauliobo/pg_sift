@@ -332,7 +332,6 @@ pub(crate) fn preagg_index_uses_part_partials_rs(
     }
 }
 /* ---- C-ABI Exports ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_measures(value: *const c_char) {
     pg_call(|| {
         let mut decl = PreaggDecl::default();
@@ -349,14 +348,12 @@ pub unsafe extern "C" fn sift_preagg_validate_measures(value: *const c_char) {
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_dims(value: *const c_char) {
     pg_call(|| {
         let _ = dimension_names(value)?;
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_unnest(value: *const c_char) {
     if !value.is_null() && unsafe { cstr_to_str(value) }.trim().is_empty() {
         pg_call(|| {
@@ -369,7 +366,6 @@ pub unsafe extern "C" fn sift_preagg_validate_unnest(value: *const c_char) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char) {
     unsafe {
         if value.is_null() {
@@ -396,7 +392,6 @@ pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
     pg_call(|| {
         let items = option_items(value)?;
@@ -430,7 +425,6 @@ pub unsafe extern "C" fn sift_preagg_index_base_error(
         }
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_prepare(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

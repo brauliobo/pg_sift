@@ -523,22 +523,3 @@ pub unsafe extern "C" fn sift_agg_star_close(r: *mut CSiftAggStarRun) {
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_star_run_exports: sift_pg_base::FnTable<15> =
-    sift_pg_base::FnTable([
-        sift_agg_star_attach as *const ::core::ffi::c_void,
-        sift_agg_star_attr_pushes as *const ::core::ffi::c_void,
-        sift_agg_star_begin as *const ::core::ffi::c_void,
-        sift_agg_star_dim_ps as *const ::core::ffi::c_void,
-        sift_agg_star_dim_states as *const ::core::ffi::c_void,
-        sift_agg_star_dim_try as *const ::core::ffi::c_void,
-        sift_agg_star_elem_pushes as *const ::core::ffi::c_void,
-        sift_agg_star_fact as *const ::core::ffi::c_void,
-        sift_agg_star_found_col as *const ::core::ffi::c_void,
-        sift_agg_star_joins_none as *const ::core::ffi::c_void,
-        sift_agg_star_next_raw as *const ::core::ffi::c_void,
-        sift_agg_star_one_pass as *const ::core::ffi::c_void,
-        sift_agg_star_open as *const ::core::ffi::c_void,
-        sift_agg_star_open_raw as *const ::core::ffi::c_void,
-        sift_agg_star_scan_end as *const ::core::ffi::c_void,
-    ]);

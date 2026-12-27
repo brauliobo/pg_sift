@@ -453,7 +453,7 @@ pub unsafe fn sift_rs_col_delta_stage_compact(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage) {
+pub unsafe fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage) {
     let stage = unsafe { &mut *st };
     if !stage.records.is_null() {
         unsafe { sift_r3_mcxt_delete(stage.records) };

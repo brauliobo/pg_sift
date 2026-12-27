@@ -28,7 +28,6 @@ pub unsafe fn sift_xwait_note(w: *mut SiftXWaitC, x: u32) -> bool {
     wr.n = n as c_int;
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xstamp_pack(top: u32, xid: *const u32, n: c_int) -> SiftXStampC {
     let xs = unsafe { crate::guard::opt_slice(xid, n.max(0) as usize) };
     let s = xstamp_pack(top, xs);
@@ -38,7 +37,6 @@ pub unsafe extern "C" fn sift_xstamp_pack(top: u32, xid: *const u32, n: c_int) -
         open: s.open,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xstamp_union(a: *mut SiftXStampC, b: *const SiftXStampC) -> bool {
     if a.is_null() || b.is_null() {
         return false;

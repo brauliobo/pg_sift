@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_rs_r3_part_unlock_pair(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_part_lock_acquire(
+pub unsafe fn sift_rs_r3_part_lock_acquire(
     rel: *mut HostRel,
     part_id: u32,
     kind: i32,

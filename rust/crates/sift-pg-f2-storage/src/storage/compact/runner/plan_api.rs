@@ -78,7 +78,6 @@ pub unsafe extern "C" fn sift_compact_candidates(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_plan_cut(
     parts: *const CSiftPartDesc,
     nparts: c_int,
@@ -103,7 +102,6 @@ pub unsafe extern "C" fn sift_compact_plan_cut(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_plan(
     parts: *const CSiftPartDesc,
     nparts: c_int,
@@ -147,7 +145,6 @@ pub unsafe extern "C" fn sift_compact_plan_chained_cut(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_plan_rewrites_cut(
     parts: *const CSiftPartDesc,
     nparts: c_int,

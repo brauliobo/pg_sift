@@ -345,7 +345,6 @@ pub(crate) unsafe fn sift_r3_host_reads_meta_update(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_reads_apply_meta(
     reads: *mut CMetaReads,
     items: *const CReadsPendingItem,
@@ -455,7 +454,6 @@ pub unsafe fn sift_horizon_removable(index: *mut HostRel, xid: CFullTransactionI
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon(index: *mut HostRel) -> CFullTransactionId {
     let v = unsafe { pg_rs_call_out(index, 0u64, |out, eb| sift_rs_r3_horizon(index, out, eb)) };
     CFullTransactionId { value: v }
@@ -466,7 +464,6 @@ pub unsafe extern "C" fn sift_horizon_vacuum_read_begin(index: *mut HostRel) {
 pub unsafe extern "C" fn sift_horizon_vacuum_read_pin(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_rs_r3_horizon_vac_acquire(index, true, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_read_guard(index: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {

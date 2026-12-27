@@ -239,7 +239,6 @@ pub(crate) fn admit(sh: &mut CSiftAggParShape, plan_window: usize) -> Result<usi
     sh.radix_nparts = radix_nparts;
     Ok(bytes - pool + (max_chunks as usize) * SIFT_RADIX_CHUNK_SIZE)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_par_dsm_block(chunk: *mut c_void) -> *mut c_void {
     line_align(chunk as usize) as *mut c_void
 }

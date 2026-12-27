@@ -124,9 +124,9 @@ StaticAssertDecl(sizeof(SiftU64Set) == 1080, "SiftU64Set size must match pg_host
 extern bool sift_f2_index_datum(const SiftColDef *d, Oid typid, int16 attlen, bool byval,
 								const ColView *cv, int row, MemoryContext cx, Datum *value);
 extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int row, Datum *val, Form_pg_attribute att);
-extern bool sift_rs_f2b_journal_row_cb(void *arg, TupleTableSlot *slot);
-extern void sift_rs_f2b_lin_visit_cb(void *arg);
-extern void sift_rs_f2b_preagg_floor_cb(void *arg);
+#define sift_rs_f2b_journal_row_cb ((bool (*)(void *arg, TupleTableSlot *slot)) sift_vtbl_f2_scope_host_pg[144])
+#define sift_rs_f2b_lin_visit_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[145])
+#define sift_rs_f2b_preagg_floor_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[147])
 static bool pg_settled_rec_cb(void *ctx, TransactionId xmin, CommandId cid pg_attribute_unused()) { return sift_xid_horizon_status(ctx, xmin) == SIFT_H_COMMITTED_OLD; }
 static void pg_map_peak_cb(void *arg)
 {

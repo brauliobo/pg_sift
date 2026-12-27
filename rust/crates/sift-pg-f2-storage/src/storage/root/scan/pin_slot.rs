@@ -156,7 +156,6 @@ pub unsafe extern "C" fn sift_pin_win_drain(
         pg_mcxt_delete(cx);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_end(w: *mut PinWin) {
     unsafe {
         let cx = (*w).cx;
@@ -164,7 +163,6 @@ pub unsafe extern "C" fn sift_pin_win_end(w: *mut PinWin) {
     }
 }
 /* ---- Thread-safe pure Rust slot filter & decode ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_slot_filter_a(
     sl: *const c_void,
     a: *mut c_void,

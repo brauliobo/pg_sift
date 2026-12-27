@@ -524,7 +524,6 @@ impl VmSweepHost for PgVmHost {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_vm_horizon_xid(fx: CFullTransactionId, next: CFullTransactionId) -> u32 {
     vm_horizon_xid(fx.value, next.value)
 }

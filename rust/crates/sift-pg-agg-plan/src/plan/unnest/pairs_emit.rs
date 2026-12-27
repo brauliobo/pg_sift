@@ -704,18 +704,3 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
         })
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_unnest_pairs_emit: sift_pg_base::FnTable<11> =
-    sift_pg_base::FnTable([
-        sift_un_emit_arith_pairs as *const ::core::ffi::c_void,
-        sift_un_emit_cells as *const ::core::ffi::c_void,
-        sift_un_emit_chunk as *const ::core::ffi::c_void,
-        sift_un_emit_chunk_batched as *const ::core::ffi::c_void,
-        sift_un_emit_derive_pairs as *const ::core::ffi::c_void,
-        sift_un_emit_late_row as *const ::core::ffi::c_void,
-        sift_un_emit_late_row_stage as *const ::core::ffi::c_void,
-        sift_un_emit_pairs as *const ::core::ffi::c_void,
-        sift_un_emit_pg_pairs as *const ::core::ffi::c_void,
-        sift_un_pair_buf_flush as *const ::core::ffi::c_void,
-        sift_un_pair_buf_push as *const ::core::ffi::c_void,
-    ]);

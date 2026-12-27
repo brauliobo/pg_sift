@@ -631,7 +631,6 @@ pub fn manifest_commit_inner(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_commit(
     rel: *mut sift_abi::HostRel,
     edit: *const CSiftManifestEdit,

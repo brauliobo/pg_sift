@@ -9,7 +9,6 @@ use sift_pg_core::sys::simd::col_kern::{
 /// C-ABI mirror of `SiftCpu` in `src/core/cpu.h` (aliased to shared `CSiftCpu`).
 pub type SiftCpuC = CSiftCpu;
 pub use sift_pg_col::colk::{SIFT_COLK_STORAGE, sift_col_kernels_scalar};
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_kernels_for(level: c_int) -> *const SiftColKernels {
     let det = sift_cpu.detected.load(Ordering::Relaxed);
     let eff = (level.max(0) as u32).min(det.max(0) as u32);
@@ -30,7 +29,6 @@ unsafe extern "C" fn col_kernels_rebind(cpu: *const SiftCpuC) {
         SIFT_COLK_STORAGE.store(sift_col_kernels_for(active).cast_mut(), Ordering::Release);
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_kernels_init() {
     unsafe { sift_cpu_register(col_kernels_rebind) };
 }

@@ -589,7 +589,6 @@ pub unsafe fn open_scan_run_inner(
         close_res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const c_void) -> bool {
     unsafe { sift_ordered_eligible(a) }
 }

@@ -337,7 +337,6 @@ pub unsafe fn fast_shape(job: *const SiftVkJob, shared_bytes: u32, fs: *mut Fast
         j.mode != SIFT_VK_DENSE || out.sc[SC_WORDS] != 0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_job_is_fast(job: *const SiftVkJob, shared_bytes: u32) -> bool {
     let mut fs = FastShape::default();
     unsafe { fast_shape(job, shared_bytes, &mut fs) }

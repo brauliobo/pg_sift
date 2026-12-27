@@ -35,7 +35,6 @@ use sift_pg_agg_exec::abi::vec::SIFT_HT_NO_EXT;
 use sift_pg_agg_exec::generic::eval::CAggGen;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_simd::agg::hash1 as aggk_hash1;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_shape_merge(
     sh: *const CSiftRadixShape,
     _dst: *mut CSiftAggSlot64,
@@ -670,7 +669,6 @@ pub unsafe extern "C" fn sift_agg_group_next(
 ) -> bool {
     rs_out(|| unsafe { group_next_run(g, values, isnull) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_tables_next(
     g: *mut CSiftAggGroup,
     values: *mut usize,

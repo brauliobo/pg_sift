@@ -183,7 +183,6 @@ pub unsafe fn sift_rs_conn_keyset_load(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_keyset_has_one(set: *const c_void, k: i64) -> bool {
     let st = unsafe { &*set.cast::<KeySetState>() };
     match &st.data {

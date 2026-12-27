@@ -7,7 +7,6 @@ use sift_f1_col::f1_c_logic::{
     MeasColsMut, MeasColsRef, RollupDimRef, hist_subtract_groups, merge_slice_room,
     par_participants, rollup_find_finish, rollup_find_pop, rollup_is_done, rollup_subtract_tuples,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_par_participants(
     rows: f64,
     cols: c_int,

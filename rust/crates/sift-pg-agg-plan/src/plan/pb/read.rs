@@ -33,7 +33,6 @@ pub fn pg_cost_params() -> PgCostParams {
 pub fn clamp_row_est(nrows: f64) -> f64 {
     if nrows <= 1.0 { 1.0 } else { nrows.round() }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_fetch_cost(is_table: bool) -> f64 {
     fetch_cost(is_table, &pg_cost_params())
 }

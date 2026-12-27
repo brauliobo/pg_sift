@@ -417,7 +417,6 @@ pub unsafe fn par_next_inner(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_next(
     r: *mut CSiftAggParRun,
     v: *mut u64,

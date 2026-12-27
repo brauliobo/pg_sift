@@ -198,7 +198,6 @@ pub fn row_pack_read_block_rs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_row_pack_read_block(
     rel: *mut sift_abi::HostRel,
     part: *const c_void,
@@ -354,7 +353,6 @@ pub unsafe fn sift_row_version_at(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
     scan: *mut sift_abi::PgList,
     tid: *mut CItemPointerData,
@@ -517,7 +515,6 @@ pub unsafe fn sift_row_dead_to_all(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_index_delete_tuples(
     rel: *mut sift_abi::HostRel,
     delstate: *mut c_void,

@@ -121,7 +121,6 @@ pub unsafe fn sift_agg_ldim_keys_unique(dim: *const CSiftStarDim) -> bool {
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
     dim: *const CSiftStarDim,
     pay: c_int,

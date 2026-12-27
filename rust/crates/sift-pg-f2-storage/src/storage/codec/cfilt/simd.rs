@@ -245,7 +245,6 @@ static CF_SIMD_NEON: SiftCfSimdOps = SiftCfSimdOps {
 #[unsafe(no_mangle)]
 pub static sift_cf_simd: AtomicPtr<SiftCfSimdOps> =
     AtomicPtr::new((&raw const CF_SIMD_SCALAR).cast_mut());
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cf_simd_for(level: i32) -> *const SiftCfSimdOps {
     let (detected, flags) = unsafe { (sift_cpu.detected, sift_cpu.flags) };
     let eff = level.min(detected);

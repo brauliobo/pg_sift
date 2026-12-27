@@ -232,7 +232,6 @@ pub(crate) unsafe fn derived_list_bind_part_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_derived_list_bind_part(
     lctx: *mut CSiftDerivedListBindCtx,
     o: *const CSiftF2GranOffer,
@@ -259,7 +258,6 @@ pub unsafe extern "C" fn sift_rs_derived_list_bind_part(
         finish_out(out, err, res)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_open_stored(
     ctx: *mut CTwoPreaggCtx,
     err: *mut SiftErrBuf,
@@ -366,7 +364,6 @@ unsafe fn close_validations_rs(validations: *mut PgList, err: *mut SiftErrBuf) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_derived_list_close_validations(
     validations: *mut PgList,
     err: *mut SiftErrBuf,
@@ -408,7 +405,6 @@ pub(super) unsafe fn detach_derived_cubes(
         ctx.derived_shared = false;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_close_stored(
     ctx: *mut CTwoPreaggCtx,
     err: *mut SiftErrBuf,
@@ -498,7 +494,6 @@ pub(crate) unsafe fn sift_derived_list_elem_leaf(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_gran_ok(
     derived: *const SiftDerivedListPart,
     pbind: *const CSiftPreaggPredBind,
@@ -599,7 +594,6 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
         sift_f2pg_two_rdep_check(lookup, slot, cache, err) && !err_failed(err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_derived_list_granule_current(
     lctx: *mut CSiftDerivedListBindCtx,
     lookup: *mut SiftDerivedListPart,

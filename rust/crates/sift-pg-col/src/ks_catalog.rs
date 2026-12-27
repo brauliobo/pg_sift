@@ -41,7 +41,6 @@ const KS_TAM_FNS: [*const c_void; 14] = [
     vs_refuse_1 as *const c_void,
     vs_refuse_ibld as *const c_void,
 ];
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_tam_fns(fns: *mut *mut c_void) {
     unsafe { crate::common::write_fn_table(fns, &KS_TAM_FNS) };
 }
@@ -607,19 +606,3 @@ pub unsafe fn sift_keystore_follow_names(heapoid: u32) {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_follow_names(heapoid))
     };
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_col_ks_catalog: sift_pg_base::FnTable<13> = sift_pg_base::FnTable([
-    sift_keystore_close as *const ::core::ffi::c_void,
-    sift_keystore_ensure_all as *const ::core::ffi::c_void,
-    sift_keystore_find as *const ::core::ffi::c_void,
-    sift_keystore_find_code as *const ::core::ffi::c_void,
-    sift_keystore_finish_drops as *const ::core::ffi::c_void,
-    sift_keystore_intern as *const ::core::ffi::c_void,
-    sift_keystore_is_store as *const ::core::ffi::c_void,
-    sift_keystore_need as *const ::core::ffi::c_void,
-    sift_keystore_note_drop as *const ::core::ffi::c_void,
-    sift_keystore_open as *const ::core::ffi::c_void,
-    sift_keystore_refresh as *const ::core::ffi::c_void,
-    sift_keystore_string as *const ::core::ffi::c_void,
-    sift_keystore_word_codes as *const ::core::ffi::c_void,
-]);

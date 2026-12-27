@@ -4,6 +4,7 @@
 pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard, try_status};
 #[cfg(feature = "host-pg")]
 pub mod hooks;
+mod host_callbacks;
 #[cfg(feature = "host-pg")]
 pub mod ile;
 pub mod pg;

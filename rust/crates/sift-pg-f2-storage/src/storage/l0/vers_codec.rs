@@ -59,7 +59,6 @@ const fn vers_v2_indices_off(palette_n: u32) -> u64 {
     (core::mem::size_of::<SiftVersV2Hdr>() as u64)
         + (palette_n as u64) * (core::mem::size_of::<SiftRowVer>() as u64)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_encode(
     rows: *const SiftRowVer,
     nrows: u64,
@@ -153,7 +152,6 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_validate_hdr(
     hdr_bytes: *const c_void,
     sec_len: u64,
@@ -189,7 +187,6 @@ pub unsafe extern "C" fn sift_vers_v2_validate_hdr(
     unsafe { sift_pg_base::guard::write_opt(out_hdr, h) };
     ptr::null()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_validate(
     sec: *const c_void,
     len: u64,
@@ -236,7 +233,6 @@ pub unsafe extern "C" fn sift_vers_v2_validate(
     }
     ptr::null()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_decode_slice(
     palette: *const SiftRowVer,
     palette_n: u32,
@@ -307,7 +303,6 @@ pub unsafe extern "C" fn sift_vers_v2_decode_slice(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_maybe_compact(
     allow_compact: bool,
     vers: *mut SiftPartBuf,

@@ -1,5 +1,8 @@
 #ifndef SIFT_COL_F2_PART_FFI_H
 #define SIFT_COL_F2_PART_FFI_H
+extern void (*const sift_vtbl_f2_agg_leaf[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_storage_root[])(void);
 #include "core/store/ops.h"
 typedef struct SiftParPartRef SiftParPartRef;
 #include "postgres.h"
@@ -122,7 +125,7 @@ typedef struct SiftF2Store
 	SiftPartSpec spec;
 	void	   *host_data;		/* sift_col: SiftColRel; sift_table: SiftTblF2Extra */
 } SiftF2Store;
-extern SiftF2Store *sift_f2_store_open(Relation rel);
+#define sift_f2_store_open ((SiftF2Store *(*)(Relation rel)) sift_vtbl_f2_storage_host_pg[170])
 extern SiftF2Store *sift_f2_store_from_oid(Oid relid);
 extern SiftCompactCut sift_f2_store_cut(const SiftF2Store *s);
 extern void sift_f2_rel_invalidate(Oid relid);
@@ -376,17 +379,17 @@ typedef struct SiftF2GranuleBuf
 	bool		on_xact_list;
 	int			ext_holds;
 } SiftF2GranuleBuf;
-extern SiftF2PartPin *sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
+#define sift_f2_pin_open ((SiftF2PartPin *(*)(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[146])
 extern const SiftDv *sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin);
 extern const SiftDvGran *sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g);
-extern const SiftTidIndexEntry *sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin);
+#define sift_f2_pin_tidx ((const SiftTidIndexEntry *(*)(Relation rel, SiftF2PartPin *pin)) sift_vtbl_f2_storage_host_pg[147])
 extern void sift_f2_pin_release(SiftF2PartPin *pin);
-extern SiftF2PartPin *sift_f2_pin_hold(SiftF2PartPin *pin);
-extern void sift_f2_pin_unhold(SiftF2PartPin *pin);
-extern SiftF2GranuleBuf *sift_f2_gbuf_hold(SiftF2GranuleBuf *gb);
+#define sift_f2_pin_hold ((SiftF2PartPin *(*)(SiftF2PartPin *pin)) sift_vtbl_f2_storage_host_pg[145])
+#define sift_f2_pin_unhold ((void (*)(SiftF2PartPin *pin)) sift_vtbl_f2_storage_host_pg[148])
+#define sift_f2_gbuf_hold ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[113])
 extern SiftF2GranuleBuf *sift_f2_gbuf_hold_ref(SiftF2GranuleBuf *gb);
-extern void sift_f2_gbuf_unhold(SiftF2GranuleBuf *gb);
-extern SiftF2GranuleBuf *sift_f2_gbuf_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
+#define sift_f2_gbuf_unhold ((void (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[118])
+#define sift_f2_gbuf_load ((SiftF2GranuleBuf *(*)(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)) sift_vtbl_f2_storage_host_pg[115])
 extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
 extern SiftF2GranuleBuf *sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
 typedef struct SiftF2Loc
@@ -443,11 +446,11 @@ typedef struct SiftAggTotalsBuilder SiftAggTotalsBuilder;
 extern SiftAggTotalsBuilder *sift_part_agg_totals_begin(int nc, const SiftColIn *cols, uint32 ng_hint);
 extern void sift_part_agg_totals_add_granule(SiftAggTotalsBuilder *b, uint32 g, int cnt, int nc, const SiftColIn *gcols);
 extern void *sift_part_agg_totals_finish(SiftAggTotalsBuilder *b, uint32 ngranules, uint64 *len_out);
-extern SiftF2PartPin *sift_f2_scan_pin(Relation rel, const SiftPartDesc *d, uint32 part_id);
-extern const SiftVariantExcSummary *sift_f2_pin_exc(Relation rel, SiftF2PartPin *pin, int *nexc);
-extern bool sift_f2_exc_has(const SiftVariantExcSummary *ex, int nex, uint32 g, int col);
-extern const struct SiftRangeZone *sift_f2_pin_range_zone(Relation rel, SiftF2PartPin *pin, uint32 g, int col, Oid type);
-extern const SiftZone *sift_f2_pin_zones(Relation rel, SiftF2PartPin *pin, int leaf);
+#define sift_f2_scan_pin ((SiftF2PartPin * (*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_storage_root[24])
+#define sift_f2_pin_exc ((const SiftVariantExcSummary * (*)(Relation rel, SiftF2PartPin *pin, int *nexc)) sift_vtbl_f2_storage_storage_root[20])
+#define sift_f2_exc_has ((bool (*)(const SiftVariantExcSummary *ex, int nex, uint32 g, int col)) sift_vtbl_f2_storage_host_pg[111])
+#define sift_f2_pin_range_zone ((const struct SiftRangeZone * (*)(Relation rel, SiftF2PartPin *pin, uint32 g, int col, Oid type)) sift_vtbl_f2_storage_storage_root[22])
+#define sift_f2_pin_zones ((const SiftZone * (*)(Relation rel, SiftF2PartPin *pin, int leaf)) sift_vtbl_f2_storage_storage_root[23])
 struct SiftPointDir;
 extern const struct SiftPointDir *sift_f2_pin_point(Relation rel, SiftF2PartPin *pin);
 struct SiftDynPart;
@@ -497,16 +500,16 @@ typedef enum SiftVisClass
 	SIFT_VIS_GRANULE_SETTLED,	/* the same, judged for one granule */
 	SIFT_VIS_PER_ROW			/* the inserters and deleters are asked one row at a time */
 } SiftVisClass;
-extern FullTransactionId sift_vis_snap_xmin(Snapshot snap);
+#define sift_vis_snap_xmin ((FullTransactionId (*)(Snapshot snap)) sift_vtbl_f2_storage_host_pg[432])
 extern SiftVisClass sift_vis_part_class(const SiftPartDesc *d, bool has_pend_del, FullTransactionId snap_xmin);
 extern SiftVisClass sift_vis_granule_class(const SiftPartDesc *d, const SiftGranuleDesc *g, FullTransactionId dv_xid_max, bool pend_hit, FullTransactionId snap_xmin);
-extern bool sift_vis_part_inserts_settled(const SiftPartDesc *d, FullTransactionId snap_xmin);
-extern bool sift_vis_inserted(uint32 xmin, uint32 cmin, Snapshot snap);
-extern bool sift_vis_deleted(TransactionId xmax, CommandId cmax, Snapshot snap);
-extern bool sift_vis_inserted_cached(SiftXidCache *c, uint32 xmin, uint32 cmin);
-extern bool sift_vis_deleted_cached(SiftXidCache *c, TransactionId xmax, CommandId cmax);
+#define sift_vis_part_inserts_settled ((bool (*)(const SiftPartDesc *d, FullTransactionId snap_xmin)) sift_vtbl_f2_storage_host_pg[431])
+#define sift_vis_inserted ((bool (*)(uint32 xmin, uint32 cmin, Snapshot snap)) sift_vtbl_f2_storage_host_pg[429])
+#define sift_vis_deleted ((bool (*)(TransactionId xmax, CommandId cmax, Snapshot snap)) sift_vtbl_f2_storage_host_pg[426])
+#define sift_vis_inserted_cached ((bool (*)(SiftXidCache *c, uint32 xmin, uint32 cmin)) sift_vtbl_f2_storage_host_pg[430])
+#define sift_vis_deleted_cached ((bool (*)(SiftXidCache *c, TransactionId xmax, CommandId cmax)) sift_vtbl_f2_storage_host_pg[427])
 extern bool sift_part_inserts_visible(Relation rel, const SiftPart *part, Snapshot snap);
-extern bool sift_part_try_seal(Relation rel, uint32 part_id, SiftPartDesc *d, SiftXidHorizonCache *hc);
+#define sift_part_try_seal ((bool (*)(Relation rel, uint32 part_id, SiftPartDesc *d, SiftXidHorizonCache *hc)) sift_vtbl_f2_storage_storage_root[28])
 #define SIFT_PART_IDX_MIN_PARTS	16
 typedef struct SiftPartGenIndex
 {
@@ -810,8 +813,8 @@ typedef struct SiftF2PullStats
 	int64		aio_blocks;
 } SiftF2PullStats;
 typedef struct SiftF2Pull SiftF2Pull;
-extern SiftF2Pull *sift_f2_pull_begin(Relation rel, Snapshot snap, const SiftF2PullSpec *spec);
-extern const SiftF2ExtBatch *sift_f2_pull_next(SiftF2Pull *p);
+#define sift_f2_pull_begin ((SiftF2Pull * (*)(Relation rel, Snapshot snap, const SiftF2PullSpec *spec)) sift_vtbl_f2_agg_leaf[0])
+#define sift_f2_pull_next ((const SiftF2ExtBatch * (*)(SiftF2Pull *p)) sift_vtbl_f2_agg_leaf[2])
 struct SiftPendDelIndex;
-extern void sift_f2_pull_end(SiftF2Pull *p);
+#define sift_f2_pull_end ((void (*)(SiftF2Pull *p)) sift_vtbl_f2_agg_leaf[1])
 #endif /* SIFT_COL_F2_PART_FFI_H */

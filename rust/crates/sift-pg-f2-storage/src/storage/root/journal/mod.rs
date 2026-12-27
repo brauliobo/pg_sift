@@ -465,7 +465,6 @@ pub(crate) fn hold_edit_impl(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_xact_cb_rs(event: c_int) {
     if event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE {
         unsafe { sift_f2_journal_flush() };
@@ -479,7 +478,6 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_xact_cb_rs(event: c_int) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_subxact_cb_rs(
     event: c_int,
     mysubid: u32,

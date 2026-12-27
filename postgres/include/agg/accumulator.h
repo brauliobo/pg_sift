@@ -1,5 +1,8 @@
 #ifndef SIFT_AGG_ACCUMULATOR_H
 #define SIFT_AGG_ACCUMULATOR_H
+extern void (*const sift_vtbl_agg_exec_host[])(void);
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 #include <math.h>
 #include "utils/float.h"
 #include "agg/ffi.h"
@@ -355,7 +358,7 @@ typedef struct SiftAggPipeGate
 	const bool *derive_on;		/* the derivations of the caller computed for the pairs (agg/unnest/cells_two.h; NULL: all) */
 } SiftAggPipeGate;
 extern SiftAggKeyExpr *sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e);
-extern void sift_agg_pipe_eval_expr(SiftAggPipe *p, SiftAggPipeBatch *b, Expr *e);
+#define sift_agg_pipe_eval_expr ((void (*)(SiftAggPipe *p, SiftAggPipeBatch *b, Expr *e)) sift_vtbl_agg_exec_host_pg[62])
 struct SiftAggPipe
 {
 	const SiftAggSpec *spec;
@@ -408,15 +411,15 @@ struct SiftAggPipe
 	uint64		rows_out;
 	uint64		dim_probes;		/* total active rows probed via sift_star_probe */
 };
-extern SiftAggPipe *sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype);
+#define sift_agg_pipe_new ((SiftAggPipe *(*)(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype)) sift_vtbl_agg_exec_host_pg[64])
 extern void sift_agg_pipe_take_emit(SiftAggPipe *p, SiftAggBatchFn *emit, void **emit_arg);
-extern SiftAggPipe *sift_agg_pipe_clone(MemoryContext cx, const SiftAggPipe *p, SiftAggBatchFn sink, void *sink_arg);
-extern const SiftAggCol *sift_agg_vec_col(const SiftAggSpec *spec, int v);
+#define sift_agg_pipe_clone ((SiftAggPipe *(*)(MemoryContext cx, const SiftAggPipe *p, SiftAggBatchFn sink, void *sink_arg)) sift_vtbl_agg_exec_host_pg[61])
+#define sift_agg_vec_col ((const SiftAggCol *(*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[305])
 extern bool sift_agg_key_takes_nan(const SiftAggSpec *spec, int i);
-extern int	sift_agg_vec_fclause(const SiftAggSpec *spec, int v);
-extern int	sift_agg_pipe_dim_slot(const SiftAggPipe *p, int dim, int pay);
+#define sift_agg_vec_fclause ((int (*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[306])
+#define sift_agg_pipe_dim_slot ((int (*)(const SiftAggPipe *p, int dim, int pay)) sift_vtbl_agg_plan_host_pg[200])
 extern void sift_agg_pipe_semi_reset(SiftAggPipe *p);
-extern void sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs);
+#define sift_agg_pipe_run ((void (*)(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)) sift_vtbl_agg_exec_host_pg[65])
 extern void sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void *), void *arg);
 extern void sift_agg_pipe_run_gated(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, const SiftAggPipeGate *g);
 extern void sift_agg_pipe_finish(SiftAggPipe *p);
@@ -494,8 +497,8 @@ typedef struct SiftFusedIter
 	size_t		idx;
 	bool		drain;
 } SiftFusedIter;
-extern SiftFusedDistinct *sift_fused_create_ex(MemoryContext cx, uint64 budget_bytes, uint64 radix_cap);
-extern void sift_fused_set_stats(SiftFusedDistinct *f, void *stats);
+#define sift_fused_create_ex ((SiftFusedDistinct *(*)(MemoryContext cx, uint64 budget_bytes, uint64 radix_cap)) sift_vtbl_agg_exec_host[8])
+#define sift_fused_set_stats ((void (*)(SiftFusedDistinct *f, void *stats)) sift_vtbl_agg_exec_host[14])
 #define FUSED_RADIX_CAP (UINT64CONST(1) << 16)
 static inline SiftFusedDistinct *
 sift_fused_create(MemoryContext cx, uint64 budget_bytes)
@@ -509,8 +512,8 @@ sift_fused_create(MemoryContext cx, uint64 budget_bytes)
 extern void sift_fused_set_budget(SiftFusedDistinct *f, uint64 budget_bytes);
 extern uint32 sift_fused_add_batch(SiftFusedDistinct *f, const uint32 *gids, const uint64 *vals, const uint64 *masks, uint32 n);
 extern void sift_fused_iter_init(SiftFusedDistinct *f, SiftFusedIter *it, bool drain);
-extern void sift_fused_iter_init_ex(SiftFusedDistinct *f, SiftFusedIter *it, bool drain, uint64 final_scratch_limit);
-extern bool sift_fused_iter_next(SiftFusedDistinct *f, SiftFusedIter *it, uint32 *gid, uint64 *val, uint64 *mask);
+#define sift_fused_iter_init_ex ((void (*)(SiftFusedDistinct *f, SiftFusedIter *it, bool drain, uint64 final_scratch_limit)) sift_vtbl_agg_exec_host[11])
+#define sift_fused_iter_next ((bool (*)(SiftFusedDistinct *f, SiftFusedIter *it, uint32 *gid, uint64 *val, uint64 *mask)) sift_vtbl_agg_exec_host[12])
 extern void sift_fused_free(SiftFusedDistinct *f);
 static inline void
 sift_fused_each(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)

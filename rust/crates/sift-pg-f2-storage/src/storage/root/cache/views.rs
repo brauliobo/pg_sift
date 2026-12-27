@@ -60,7 +60,6 @@ pub unsafe extern "C" fn sift_plan_card_put(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_scope_map_get(
     snap: *const CSiftPlanSnapshot,
     ord: c_int,
@@ -234,10 +233,3 @@ pub unsafe fn sift_plan_preagg_set_cov(
         );
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_root_cache_views: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_plan_card_built as *const ::core::ffi::c_void,
-        sift_plan_card_get as *const ::core::ffi::c_void,
-        sift_plan_card_put as *const ::core::ffi::c_void,
-    ]);

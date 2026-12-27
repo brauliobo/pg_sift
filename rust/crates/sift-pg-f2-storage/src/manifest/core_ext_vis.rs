@@ -168,7 +168,6 @@ pub unsafe fn sift_rs_extlist_read(
     }
 }
 /* ---- vis.c ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_f2_begin(
     g: *mut CSiftVisF2Guard,
     index: *mut HostRel,

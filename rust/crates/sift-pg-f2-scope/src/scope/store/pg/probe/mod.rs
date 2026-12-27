@@ -112,7 +112,6 @@ pub(crate) unsafe fn sift_pg_w5b_bms_to_bloom(attrs: *mut c_void) -> u64 {
     p_bms_free(attrs as usize as u64);
     bloom
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,

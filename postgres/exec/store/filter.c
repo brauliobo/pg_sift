@@ -533,7 +533,6 @@ SiftStatus sift_pg_f2store_f2_pin_hold(void **p_0, void **p_1, void **p_2, void 
 					  (void) 0;
 				  });
 	); }
-SiftStatus sift_pg_f2store_f2_pin_unhold(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_pin_unhold((SiftF2PartPin *) p_0)); }
 SiftStatus sift_pg_f2store_f2_exc_has(void *p_0, uint32 w_1, int32 s_0, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_f2_exc_has((const SiftVariantExcSummary *) p_0, s_0, w_1, s_1))); }
 SiftStatus sift_pg_f2store_l0_slab_rows(void *p_0, uint64 *u_0, uint32 w_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = sift_l0_slab_rows((Relation) p_0, (int32) s_0, (BlockNumber) w_1))); }
 SiftStatus sift_pg_f2store_lazy_granule_open_desc(void **p_0, void **p_1, void **p_2, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(SiftLazyGranule lg; sift_lazy_granule_open_desc((Relation) (*p_0), (const SiftPart *) (*p_1),
@@ -766,10 +765,10 @@ static inline bool group_set_needs_check(const SiftAggGroup *g, const AggSet *se
 	return agg_set_bytes(set) != ht_bytes || (!was_near && near) || (g->spilled && near);
 }
 static inline bool group_row_takes(const SiftAggGroup *g, const SiftAggCall *a, uint16 r) { return a->fclause == 0 || !g->filters_active || ((sift_fmasks_bits(g->fmasks, a->fclause - 1)[r >> 6] >> (r & 63)) & 1) != 0; }
-extern SiftStatus sift_rs_group_own_flush(const void *sh, const void *ht, void *put_fn, void *arg, SiftErrBuf *err);
-extern SiftStatus sift_rs_group_own_merge(const void *sh, void *m, const uint8 *rec, SiftErrBuf *err);
-extern SiftStatus sift_rs_group_own_begin(const void *sh, SiftErrBuf *err);
-extern uint64 sift_rs_group_own_held(const void *sh);
+#define sift_rs_group_own_flush ((SiftStatus (*)(const void *sh, const void *ht, void *put_fn, void *arg, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[164])
+#define sift_rs_group_own_merge ((SiftStatus (*)(const void *sh, void *m, const uint8 *rec, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[166])
+#define sift_rs_group_own_begin ((SiftStatus (*)(const void *sh, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[163])
+#define sift_rs_group_own_held ((uint64 (*)(const void *sh)) sift_vtbl_agg_exec_host_pg[165])
 static void r3_own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *b pg_attribute_unused(), SiftRecPut p, void *a) { SIFT_RS_CALL(NULL, sift_rs_group_own_flush(sh, ht, (void *) p, a, &_sift_eb)); }
 static void r3_own_merge(const SiftRadixShape *sh, SiftRecMerge *m, const uint8 *rec) { SIFT_RS_CALL(NULL, sift_rs_group_own_merge(sh, m, rec, &_sift_eb)); }
 static void r3_own_begin(const SiftRadixShape *sh) { SIFT_RS_CALL(NULL, sift_rs_group_own_begin(sh, &_sift_eb)); }

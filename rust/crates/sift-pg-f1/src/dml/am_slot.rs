@@ -97,7 +97,6 @@ fn slot_lazy_drop(sl: *mut sift_abi::HostSlot) {
         ss.g = ptr::null_mut();
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_release(sl: *mut sift_abi::HostSlot) {
     unsafe {
         slot_lazy_drop(sl);
@@ -110,7 +109,6 @@ pub unsafe extern "C" fn sift_rs_f1_slot_release(sl: *mut sift_abi::HostSlot) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_clear(sl: *mut sift_abi::HostSlot) {
     unsafe {
         slot_lazy_drop(sl);
@@ -191,7 +189,6 @@ fn slot_getsomeattrs_impl(sl: *mut sift_abi::HostSlot, natts_req: c_int) -> Resu
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_getsomeattrs(sl: *mut sift_abi::HostSlot, natts: c_int) {
     unsafe { tbl_pg_void(ptr::null_mut(), || slot_getsomeattrs_impl(sl, natts)) };
 }
@@ -264,7 +261,6 @@ fn slot_getsysattr_impl(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(
     sl: *mut sift_abi::HostSlot,
     attnum: c_int,
@@ -272,7 +268,6 @@ pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(
 ) -> usize {
     unsafe { tbl_pg_val(ptr::null_mut(), || slot_getsysattr_impl(sl, attnum, isnull)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_is_curr(sl: *mut sift_abi::HostSlot) -> bool {
     let mut isnull = false;
     let xmin = unsafe { sift_rs_f1_slot_getsysattr(sl, MIN_XID_ATTNUM, &mut isnull) } as u32;
@@ -296,7 +291,6 @@ fn slot_realize_impl(sl: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_mat(sl: *mut sift_abi::HostSlot) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -306,7 +300,6 @@ pub unsafe extern "C" fn sift_rs_f1_slot_mat(sl: *mut sift_abi::HostSlot) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: *mut c_void, src: *mut c_void) {
     unsafe {
         sift_rs_f1_slot_clear(dst.cast());
@@ -320,7 +313,6 @@ pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: *mut c_void, src: *mut c_void)
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: *mut sift_abi::HostSlot) -> *mut c_void {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
@@ -334,7 +326,6 @@ pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: *mut sift_abi::HostSlot) -> *m
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_mtup(
     sl: *mut sift_abi::HostSlot,
     extra: u32,
@@ -603,7 +594,6 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_est_size(
 }
 /* ---- SIFT_TESTING SQL helpers ---- */
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     which: c_int,
     fcinfo: *mut sift_abi::HostCallInfo,

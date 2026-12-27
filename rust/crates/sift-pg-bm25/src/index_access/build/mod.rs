@@ -728,7 +728,6 @@ fn ambuild_impl(
     }
 }
 /* ---- Direct C-linkage entrypoints (non-dlsym) + worker entrypoint ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -736,7 +735,6 @@ pub unsafe extern "C" fn sift_ambuild(
 ) -> *mut c_void {
     pg_call(index, || ambuild_impl(heap, index, info))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ambuildempty(index: *mut HostRel) {
     unsafe {
         pg_call(index, || {
@@ -748,7 +746,6 @@ pub unsafe extern "C" fn sift_ambuildempty(index: *mut HostRel) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_ambuildphasename(phase: i64) -> *mut c_char {
     match build_phase_name(phase) {
         Some("initializing") => c"initializing".as_ptr().cast_mut(),
@@ -759,7 +756,6 @@ pub extern "C" fn sift_ambuildphasename(phase: i64) -> *mut c_char {
         _ => ptr::null_mut(),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_build_worker(
     seg: *mut c_void,
     toc: *mut c_void,

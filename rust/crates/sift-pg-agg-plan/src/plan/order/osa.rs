@@ -294,7 +294,6 @@ pub unsafe extern "C" fn sift_agg_osa_shippable(a: *const c_void) -> bool {
         Ok(ca.flag0)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_osa_hold_pair(
     arg: *mut c_void,
     sid: u32,
@@ -330,7 +329,6 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
     unsafe {
         rs_void(|| {
@@ -526,7 +524,6 @@ pub unsafe extern "C" fn agg_osa_take(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_release(ga: *mut c_void) {
     unsafe {
         rs_void(|| {

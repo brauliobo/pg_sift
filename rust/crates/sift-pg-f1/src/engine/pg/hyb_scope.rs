@@ -480,7 +480,6 @@ pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut HostRel) -> c_int {
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut HostRel, ord: c_int) -> c_int {
     let mut col = 0;
     unsafe {

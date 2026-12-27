@@ -1,4 +1,6 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
+pub use sift_pg_base::pg::externs::sift_pg_index_endscan;
+pub use sift_pg_base::pg::externs::sift_pg_minimal_slot;
 unsafe extern "C" {
     pub fn sift_table_pg_build_callback(
         in_relation: *mut sift_abi::HostRel,
@@ -145,10 +147,6 @@ unsafe extern "C" {
         out_key: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_table_pg_end_index_scan(
-        indexscandesc: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_table_pg_heap_sort(
         in_descriptor: *mut c_void,
         attrnumber: *mut c_void,
@@ -163,11 +161,6 @@ unsafe extern "C" {
         in_sort: *mut c_void,
         in_slot: *mut c_void,
         in_tuple: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_table_pg_minimal_slot(
-        in_descriptor: *mut c_void,
-        out_slot: *mut *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_get_slot(
@@ -342,7 +335,7 @@ pg_call!(begin_index_scan(
     in_relation2: *mut sift_abi::HostRel
 ) -> *mut c_void => sift_table_pg_begin_index_scan);
 pg_call!(next_tid(indexscandesc: *mut c_void) -> NextTid { ok: bool, key: u64 } => sift_table_pg_next_tid);
-pg_call!(end_index_scan(indexscandesc: *mut c_void) => sift_table_pg_end_index_scan);
+pg_call!(end_index_scan(indexscandesc: *mut c_void) => sift_pg_index_endscan);
 pg_call!(heap_sort(
     in_descriptor: *mut c_void,
     attrnumber: *mut c_void,
@@ -355,7 +348,7 @@ pg_call!(put_slot(
     in_slot: *mut c_void,
     in_tuple: *mut c_void
 ) => sift_table_pg_put_slot);
-pg_call!(minimal_slot(in_descriptor: *mut c_void) -> *mut sift_abi::HostSlot => sift_table_pg_minimal_slot);
+pg_call!(minimal_slot(in_descriptor: *mut c_void) -> *mut sift_abi::HostSlot => sift_pg_minimal_slot);
 pg_call!(get_slot(
     in_sort: *mut c_void,
     in_slot: *mut c_void

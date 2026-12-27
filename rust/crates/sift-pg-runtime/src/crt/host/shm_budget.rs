@@ -255,7 +255,6 @@ pub extern "C" fn sift_shm_server_memory_used() -> usize {
         unsafe { (*l).committed.load(Ordering::Relaxed) as usize }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_mem_pressure(extra: usize) -> c_int {
     let limit = sift_shm_server_memory_limit();
     if limit == 0 {
@@ -333,7 +332,6 @@ pub fn sift_shm_mem_admitted() -> usize {
     BUDGET.with(|c| c.borrow().local_admitted.max(0) as usize)
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_backend_cache_reserved() -> usize {
     BUDGET.with(|c| c.borrow().local_backend_cache)
 }

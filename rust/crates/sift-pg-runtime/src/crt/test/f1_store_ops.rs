@@ -485,7 +485,6 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         _ => Err(ct_err("unknown f1_store test id", err)),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_relocate_test(rel: *mut sift_abi::HostRel, recut: u64) -> bool {
     let mut moved = false;
     unsafe {

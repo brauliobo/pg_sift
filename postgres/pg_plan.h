@@ -1,5 +1,6 @@
 #ifndef SIFT_HOST_PG_AGG_PLAN_PG_H
 #define SIFT_HOST_PG_AGG_PLAN_PG_H
+extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 #include "postgres/ffi.h"
 #include "agg/ffi.h"
 #ifndef SIFT_U64_PTR
@@ -33,7 +34,7 @@ typedef struct S1Io
 	double		f[4];
 	uint64		out[4];
 } S1Io;
-extern SiftStatus sift_rs_s1_call(uint32 entry, S1Io *io, SiftErrBuf *err);
+#define sift_rs_s1_call ((SiftStatus (*)(uint32 entry, S1Io *io, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[399])
 typedef struct ApPlannerSettings
 {
 	void *current_context;

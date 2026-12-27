@@ -15,7 +15,6 @@ pub unsafe fn sift_bm25_unique_term(key: u64, term: *mut c_char) {
         ptr::copy_nonoverlapping(bytes.as_ptr(), term.add(1).cast::<u8>(), 8);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_unique_terms(
     an: *mut RsAnalyzer,
     terms: *const SiftTermFreq,

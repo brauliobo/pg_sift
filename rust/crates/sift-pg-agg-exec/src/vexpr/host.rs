@@ -139,14 +139,12 @@ unsafe extern "C" fn ht_rebind_cb(cpu: *const CSiftCpu) {
     let use_avx2 = false;
     sift_rs_ht_set_simd(use_simd, use_avx2);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_ht_simd_init() {
     if HT_SIMD_INIT_DONE.swap(true, Ordering::AcqRel) {
         return;
     }
     unsafe { sift_cpu_register(ht_rebind_cb) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_init_ex(
     ht: *mut CSiftSaltedHT,
     min_slots: u32,
@@ -156,7 +154,6 @@ pub unsafe extern "C" fn sift_ht_init_ex(
 ) {
     pg_run_void(|| unsafe { table::init(ht, min_slots, wide_key, ext_stride, ext_dist_off) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_init(ht: *mut CSiftSaltedHT, min_slots: u32) {
     unsafe { sift_ht_init_ex(ht, min_slots, false, 0, SIFT_HT_NO_EXT) };
 }
@@ -227,7 +224,6 @@ pub unsafe fn sift_ht_init_str(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_shrink_to(ht: *mut CSiftSaltedHT, min_slots: u32) {
     pg_run_void(|| unsafe {
         if (*ht).count != 0 {
@@ -238,7 +234,6 @@ pub unsafe extern "C" fn sift_ht_shrink_to(ht: *mut CSiftSaltedHT, min_slots: u3
         table::shrink_to(&mut *ht, min_slots)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_reserve(ht: *mut CSiftSaltedHT, n: u32) {
     pg_run_void(|| unsafe { table::reserve(&mut *ht, n) });
 }
@@ -252,11 +247,9 @@ pub unsafe fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
         table::reserve_batch(&mut *ht, n)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_presize(ht: *mut CSiftSaltedHT, n: u32) {
     unsafe { sift_ht_reserve(ht, n) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_upsert(
     ht: *mut CSiftSaltedHT,
     hash: u64,
@@ -327,7 +320,6 @@ pub unsafe fn sift_ht_upsert_batch(
         Ok(t.count - before)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_init(
     tl: *mut CSiftTwoLevelHT,
     shape: *const CSiftRadixShape,
@@ -342,11 +334,9 @@ pub unsafe fn sift_tlht_init_from_ht(
 ) {
     pg_run_void(|| unsafe { twolevel::init_from_ht(tl, shape, src) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_convert(tl: *mut CSiftTwoLevelHT) {
     pg_run_void(|| unsafe { twolevel::convert(&mut *tl) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_upsert(
     tl: *mut CSiftTwoLevelHT,
     hash: u64,
@@ -359,7 +349,6 @@ pub unsafe extern "C" fn sift_tlht_upsert(
         Ok(out)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_upsert_batch(
     tl: *mut CSiftTwoLevelHT,
     hashes: *const u64,
@@ -369,7 +358,6 @@ pub unsafe extern "C" fn sift_tlht_upsert_batch(
 ) {
     pg_run_void(|| unsafe { twolevel::upsert_batch(&mut *tl, hashes, keys, n, slots) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_evict_coldest(
     tl: *mut CSiftTwoLevelHT,
     sp: *mut c_void,
@@ -399,7 +387,6 @@ unsafe fn spill_bucket(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_flush_to_spill(
     tl: *mut CSiftTwoLevelHT,
     sp: *mut c_void,

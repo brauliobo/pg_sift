@@ -121,7 +121,7 @@ unsafe fn validate_rdep_tail(
         }
     }
 }
-pub unsafe extern "C" fn sift_deps_sec_validate_header(
+pub unsafe fn sift_deps_sec_validate_header(
     sec: *const c_void,
     len: u64,
     ngranules: u32,
@@ -198,7 +198,6 @@ pub unsafe extern "C" fn sift_deps_sec_validate(
 ) -> *const c_char {
     unsafe { sift_deps_sec_validate_spec(sec, len, ngranules, 0) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_deps_sec_validate_spec(
     sec: *const c_void,
     len: u64,

@@ -351,7 +351,7 @@ pub unsafe fn tid_scan_open_res(
         Ok(raw)
     }
 }
-pub unsafe extern "C" fn sift_f2_tid_scan_view(scan: *const c_void) -> *const c_void {
+pub unsafe fn sift_f2_tid_scan_view(scan: *const c_void) -> *const c_void {
     unsafe { (*scan.cast::<TidScan>()).view.cast() }
 }
 pub unsafe fn tid_scan_visit_res(
@@ -454,7 +454,7 @@ pub unsafe fn sift_f2_locate_ordinal(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_locate_order(
+pub unsafe fn sift_f2_locate_order(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,

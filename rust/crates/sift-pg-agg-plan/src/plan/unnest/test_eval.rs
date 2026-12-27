@@ -172,7 +172,6 @@ pub unsafe fn elem_eval_cols_inner(ee_ptr: *const c_void) -> Result<u64, SiftErr
 pub unsafe fn sift_agg_elem_eval_cols(ee: *const c_void) -> u64 {
     pg_call_ret(0, || unsafe { elem_eval_cols_inner(ee) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
     ee_ptr: *const c_void,
     col: c_int,
@@ -767,17 +766,3 @@ pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
         Ok(r.execute()?.u64s[0] != 0)
     })
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_unnest_test_eval: sift_pg_base::FnTable<10> =
-    sift_pg_base::FnTable([
-        sift_agg_elem_eval as *const ::core::ffi::c_void,
-        sift_agg_elem_eval_open as *const ::core::ffi::c_void,
-        sift_agg_elem_eval_where_eq_str as *const ::core::ffi::c_void,
-        sift_agg_elem_leaf_pred as *const ::core::ffi::c_void,
-        sift_agg_ext_required_elems as *const ::core::ffi::c_void,
-        sift_agg_row_test_one as *const ::core::ffi::c_void,
-        sift_agg_row_tests_bind_dims as *const ::core::ffi::c_void,
-        sift_agg_row_tests_eval as *const ::core::ffi::c_void,
-        sift_agg_row_tests_eval_mask as *const ::core::ffi::c_void,
-        sift_agg_row_tests_open_exec as *const ::core::ffi::c_void,
-    ]);

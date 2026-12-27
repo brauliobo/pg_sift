@@ -389,7 +389,6 @@ pub(crate) unsafe fn sift_colp_build_impl(
         build_result(heap_tuples, index_tuples)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colp_merge(
     index: *mut HostRel,
     in_segs: *const SiftSegEntry,
@@ -408,7 +407,6 @@ pub unsafe extern "C" fn sift_colp_merge(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_merge_worker(_seg: *mut c_void, toc: *mut c_void) {
     unsafe {
         run_worker(toc, |rwb| {
@@ -416,7 +414,6 @@ pub unsafe extern "C" fn sift_rs_col_merge_worker(_seg: *mut c_void, toc: *mut c
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_build_worker(_seg: *mut c_void, toc: *mut c_void) {
     unsafe {
         run_worker(toc, |rwb| {

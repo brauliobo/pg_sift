@@ -100,10 +100,7 @@ pub(crate) unsafe fn sift_derived_progress_copied(build: *mut SiftDerivedBuildPr
         sift_progress_build_reused(rows, 0);
     }
 }
-pub unsafe extern "C" fn sift_derived_progress_carried(
-    build: *mut SiftDerivedBuildPrefix,
-    rows: u64,
-) {
+pub unsafe fn sift_derived_progress_carried(build: *mut SiftDerivedBuildPrefix, rows: u64) {
     if rows == 0 {
         return;
     }

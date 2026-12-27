@@ -390,9 +390,3 @@ pub unsafe fn sift_rs_group_merge_acc(
         }
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_group_driver_mod: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_agg_group_add_rows as *const ::core::ffi::c_void,
-        sift_agg_spec_count_only as *const ::core::ffi::c_void,
-    ]);

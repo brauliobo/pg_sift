@@ -548,11 +548,9 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_scan_arms(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_b3_f1_granules(base: *mut c_void, out: *mut SiftAggGranCountsC) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_granules(base, out)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_b3_f1_close(base: *mut c_void) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_close(base)) };
 }

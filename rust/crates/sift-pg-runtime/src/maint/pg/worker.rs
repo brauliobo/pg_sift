@@ -200,9 +200,9 @@ unsafe extern "C" {
         i_1: i64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_relation_get_number_of_blocks(
+    pub(super) fn sift_pg_rel_nblocks(
         p_0: *mut c_void,
-        u_1: *mut u64,
+        u_1: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_pg_maint_mem_init_sub(

@@ -365,18 +365,3 @@ pub unsafe extern "C" fn sift_vn_rewrite_target_opts(
 ) -> *mut c_void {
     call_expr(52, [p2u(target), 0, 0, 0, 0, 0], i64::from(rewrite), 0)[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_s1_exports: sift_pg_base::FnTable<12> = sift_pg_base::FnTable([
-    sift_agg_clause_bind as *const ::core::ffi::c_void,
-    sift_agg_clause_make_params as *const ::core::ffi::c_void,
-    sift_agg_derive_vec_type as *const ::core::ffi::c_void,
-    sift_agg_pgexpr_bind as *const ::core::ffi::c_void,
-    sift_agg_pgexpr_eval as *const ::core::ffi::c_void,
-    sift_agg_pgexpr_exec as *const ::core::ffi::c_void,
-    sift_agg_pgexpr_item_at as *const ::core::ffi::c_void,
-    sift_agg_pgexpr_of as *const ::core::ffi::c_void,
-    sift_agg_pgexpr_plan_ok as *const ::core::ffi::c_void,
-    sift_agg_pgexpr_reset_cache as *const ::core::ffi::c_void,
-    sift_agg_pgexpr_sourceless as *const ::core::ffi::c_void,
-    sift_vn_rewrite_aggs_opts as *const ::core::ffi::c_void,
-]);

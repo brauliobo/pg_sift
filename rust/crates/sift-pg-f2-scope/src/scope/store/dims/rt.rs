@@ -789,7 +789,6 @@ pub(crate) unsafe fn sift_f2s_dims_seed(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_dims_of(
     cfg_ptr: *mut CScopeCfgFull,
     store_ptr: *const CF2Store,

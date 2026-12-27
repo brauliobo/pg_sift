@@ -47,15 +47,15 @@ typedef struct FuseRegSlot {
 	SiftAggFuseReg reg;
 } FuseRegSlot;
 planner_hook_type cte_prev_planner_hook;
-extern void *sift_rs_plan_statement(void *parse, void *pctx);
-extern void *sift_rs_plan_length_vars_node(void *node, void *plan);
-extern bool sift_rs_plan_grain_walker_node(void *node, void *ctx);
-extern bool sift_rs_plan_distinct_walker_node(void *node, void *ctx);
-extern bool sift_rs_plan_fuse_visit_deps_node(void *ps, void *ctx);
-extern void sift_rs_plan_fuse_reg_gone(void *estate);
-extern void sift_rs_plan_jpar_guard_exit(void);
+#define sift_rs_plan_statement ((void *(*)(void *parse, void *pctx)) sift_vtbl_agg_plan_host_pg[398])
+#define sift_rs_plan_length_vars_node ((void *(*)(void *node, void *plan)) sift_vtbl_agg_plan_host_pg[397])
+#define sift_rs_plan_grain_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[395])
+#define sift_rs_plan_distinct_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[392])
+#define sift_rs_plan_fuse_visit_deps_node ((bool (*)(void *ps, void *ctx)) sift_vtbl_agg_plan_host_pg[394])
+#define sift_rs_plan_fuse_reg_gone ((void (*)(void *estate)) sift_vtbl_agg_plan_host_pg[393])
+#define sift_rs_plan_jpar_guard_exit ((void (*)(void)) sift_vtbl_agg_plan_host_pg[396])
 #ifdef SIFT_TESTING
-extern uint64 sift_rs_star_dict_hash_bytes(bool reset);
+#define sift_rs_star_dict_hash_bytes ((uint64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[403])
 #endif
 static uint64 f64_u64(double v) {
 	uint64		b = 0;
@@ -210,7 +210,6 @@ SiftStatus sift_pg_plan_spill_free(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(s
 SiftStatus sift_pg_plan_gj_bits_set(void *p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_gj_bits_set(p_0, u_0)); }
 SiftStatus sift_pg_plan_gj_bits_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_gj_bits_close(p_0)); }
 SiftStatus sift_pg_plan_sift_star_unmatched_fn(void *p_0, void *p_1, void *p_2, int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftStarUnmatchedFn) p_0) (p_1, (int) i_1, p_2)); }
-SiftStatus sift_pg_plan_list_free(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(list_free(p_0)); }
 SiftStatus sift_pg_plan_agg_unnest_array_rte(void *p_0, void *p_1, void *p_2, int64 *i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_agg_unnest_array_rte(p_0, p_1);
 		(*u_0) = exprType(p_0);

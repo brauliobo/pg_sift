@@ -523,11 +523,3 @@ pub unsafe extern "C" fn sift_col_sel_count(sel: *mut SiftColSelC) -> u32 {
 pub unsafe extern "C" fn sift_col_sel_idx(sel: *const SiftColSelC, idx: *mut u32) -> u32 {
     unsafe { bits_to_idx((*sel).bits, (*sel).nwords, 0, idx) }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f1_scan_source_ops: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_col_def as *const ::core::ffi::c_void,
-    sift_col_sel_count as *const ::core::ffi::c_void,
-    sift_col_sel_idx as *const ::core::ffi::c_void,
-    sift_col_source_meta as *const ::core::ffi::c_void,
-    sift_col_unit_split as *const ::core::ffi::c_void,
-]);

@@ -79,7 +79,6 @@ pub unsafe fn sift_rs_agg_inset_index(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_inset_filter(
     s: *const CSiftAggInSet,
     col: *const CSiftVec,

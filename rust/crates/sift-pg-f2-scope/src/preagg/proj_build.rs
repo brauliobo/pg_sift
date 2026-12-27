@@ -44,7 +44,7 @@ fn sort_keeps(s: &SiftProjSpec, cols: &[SiftProjColumn], c: usize) -> bool {
     }
     keep
 }
-pub unsafe extern "C" fn sift_proj_layout_width(
+pub unsafe fn sift_proj_layout_width(
     s: *const SiftProjSpec,
     cols: *const SiftProjColumns,
 ) -> c_int {

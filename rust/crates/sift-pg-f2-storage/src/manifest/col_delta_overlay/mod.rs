@@ -101,7 +101,7 @@ pub unsafe fn sift_rs_col_delta_collector_new(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_col_delta_collector_free(c: *mut CSiftColDeltaCollector) {
+pub unsafe fn sift_col_delta_collector_free(c: *mut CSiftColDeltaCollector) {
     unsafe {
         let col = &mut *c;
         while !col.strs.is_null() {
@@ -115,16 +115,13 @@ pub unsafe extern "C" fn sift_col_delta_collector_free(c: *mut CSiftColDeltaColl
         sift_r3_pfree(c);
     }
 }
-pub unsafe extern "C" fn sift_col_delta_collected(c: *const CSiftColDeltaCollector) -> u64 {
+pub unsafe fn sift_col_delta_collected(c: *const CSiftColDeltaCollector) -> u64 {
     unsafe { (*c).n }
 }
-pub unsafe extern "C" fn sift_col_delta_collector_page(c: *mut CSiftColDeltaCollector, depth: u16) {
+pub unsafe fn sift_col_delta_collector_page(c: *mut CSiftColDeltaCollector, depth: u16) {
     unsafe { (*c).seq = u32::from(depth) << 16 };
 }
-pub unsafe extern "C" fn sift_col_delta_collector_set_cut(
-    c: *mut CSiftColDeltaCollector,
-    cut: u64,
-) {
+pub unsafe fn sift_col_delta_collector_set_cut(c: *mut CSiftColDeltaCollector, cut: u64) {
     unsafe { (*c).cur_cut = cut };
 }
 unsafe fn collector_keep(

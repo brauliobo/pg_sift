@@ -89,7 +89,6 @@ pub unsafe fn sift_l0_shm_unload(shm: *mut CL0ShardShm) {
     fence(Ordering::SeqCst);
     unsafe { (*shm).dir_blk.store(INVALID_BLOCK_NUMBER, Ordering::SeqCst) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_hot_init(t: *mut c_void, tranche: c_int) {
     unsafe {
         sift_r3_l0s_shm_lock_init(t, tranche);

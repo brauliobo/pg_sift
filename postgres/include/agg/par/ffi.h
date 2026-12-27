@@ -1,5 +1,7 @@
 #ifndef SIFT_AGG_PAR_FFI_H
 #define SIFT_AGG_PAR_FFI_H
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 #include "postgres.h"
 #include "miscadmin.h"
 #include "agg/engine.h"
@@ -74,7 +76,7 @@ typedef struct SiftParGroupHooks
 	void	   *arg;
 } SiftParGroupHooks;
 typedef struct SiftParGroup SiftParGroup;
-extern SiftParGroup *sift_par_group_create(SiftParArenas *ar, const SiftParGroupSpec *spec, bool high_card, uint64 rows_bound, const SiftParGroupHooks *hooks, SiftErr *err);
+#define sift_par_group_create ((SiftParGroup *(*)(SiftParArenas *ar, const SiftParGroupSpec *spec, bool high_card, uint64 rows_bound, const SiftParGroupHooks *hooks, SiftErr *err)) sift_vtbl_agg_exec_host_pg[141])
 extern const SiftParOps sift_par_group_ops;
 typedef struct SiftAggParNode SiftAggParNode;
 typedef struct SiftAggParSummary
@@ -144,10 +146,10 @@ typedef struct SiftParWordShape
 	int8		v_slot[SIFT_PAR_WORD_AGGS];	/* aggregate j: the sum of its arguments, or -1 */
 } SiftParWordShape;
 typedef struct SiftParWords SiftParWords;
-extern SiftParWords *sift_par_words_new(MemoryContext cx, const SiftParWordShape *sh, uint32 cap);
-extern void sift_par_words_reset(SiftParWords *w);
-extern void sift_par_words_sink(void *w, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
-extern void sift_par_words_out(const SiftParWords *w, SiftParGroupBatch *out);
+#define sift_par_words_new ((SiftParWords *(*)(MemoryContext cx, const SiftParWordShape *sh, uint32 cap)) sift_vtbl_agg_exec_host_pg[151])
+#define sift_par_words_reset ((void (*)(SiftParWords *w)) sift_vtbl_agg_exec_host_pg[153])
+#define sift_par_words_sink ((void (*)(void *w, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)) sift_vtbl_agg_exec_host_pg[154])
+#define sift_par_words_out ((void (*)(const SiftParWords *w, SiftParGroupBatch *out)) sift_vtbl_agg_exec_host_pg[152])
 typedef struct SiftParCol
 {
 	const int64 *v;
@@ -196,7 +198,7 @@ typedef struct SiftParWinItem
 	SiftWinVal *res;			/* out: n * nfuncs values, the function f of row o at o * nfuncs + f */
 	bool	   *res_nulls;		/* out: nfuncs NULL flags per row */
 } SiftParWinItem;
-extern bool sift_par_win_run(const SiftParWinSpec *sp, const SiftParWinItem *it, SiftErr *err);
+#define sift_par_win_run ((bool (*)(const SiftParWinSpec *sp, const SiftParWinItem *it, SiftErr *err)) sift_vtbl_agg_exec_host_pg[150])
 typedef struct SiftAggParScan SiftAggParScan;
 extern SiftAggParScan *sift_agg_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg);
 extern SiftPinWin *sift_agg_par_window(SiftAggParScan *p);
@@ -208,8 +210,8 @@ typedef struct ParSrc
 	int			at;
 	int			cond[SIFT_AGG_MAX_CASE];
 } ParSrc;
-extern bool par_src_ints(const ParSrc *s, const struct ParLoad *ld, uint64 flip, uint64 *out);
-extern void par_src_strs(const ParSrc *s, const struct ParLoad *ld, SiftStrRef *out);
+#define par_src_ints ((bool (*)(const ParSrc *s, const struct ParLoad *ld, uint64 flip, uint64 *out)) sift_vtbl_agg_exec_host_pg[13])
+#define par_src_strs ((void (*)(const ParSrc *s, const struct ParLoad *ld, SiftStrRef *out)) sift_vtbl_agg_exec_host_pg[14])
 typedef struct SiftAggGSink SiftAggGSink;
 typedef void (*SiftAggGSinkFold) (void *arg, const SiftParGroupRow *row);
 extern SiftAggGSink *sift_agg_gsink_new(MemoryContext cx, const SiftParGroupSpec *gs, int nthreads, size_t bytes);
@@ -247,7 +249,7 @@ typedef struct SiftParRowsHooks
 	void	   *arg;
 } SiftParRowsHooks;
 typedef struct SiftParRows SiftParRows;
-extern SiftParRows *sift_par_rows_create(SiftParArenas *ar, const SiftParRowsSpec *spec, const SiftParRowsHooks *hooks, SiftErr *err);
+#define sift_par_rows_create ((SiftParRows *(*)(SiftParArenas *ar, const SiftParRowsSpec *spec, const SiftParRowsHooks *hooks, SiftErr *err)) sift_vtbl_agg_exec_host_pg[143])
 extern const SiftParOps sift_par_rows_ops;
 #define SIFT_TS_NULL_WORD		UINT64_MAX
 #define SIFT_TS_SIGN			(UINT64CONST(1) << 63)
@@ -268,7 +270,7 @@ typedef struct SiftTsShape
 	int			ncols;
 	SiftParGroupSpec gs;
 } SiftTsShape;
-extern bool sift_tseries_batch(const SiftTsShape *sh, const SiftParCol *col, const uint64 *active, uint32 nact, int n, SiftArena *a, SiftErr *err, SiftParGroupBatch *out);
+#define sift_tseries_batch ((bool (*)(const SiftTsShape *sh, const SiftParCol *col, const uint64 *active, uint32 nact, int n, SiftArena *a, SiftErr *err, SiftParGroupBatch *out)) sift_vtbl_agg_exec_host_pg[199])
 typedef struct SiftAggPinRun SiftAggPinRun;
 typedef struct SiftAggPinCol
 {
@@ -286,14 +288,14 @@ typedef struct SiftAggParOwner
 	SiftMemGrant grant;
 	ParallelContext *launch;
 } SiftAggParOwner;
-extern SiftAggGroup *sift_agg_par_local_group(void *local);
-extern double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const struct SiftAggAggPrice *scan);
+#define sift_agg_par_local_group ((SiftAggGroup *(*)(void *local)) sift_vtbl_agg_exec_host_pg[40])
+#define sift_agg_granule_rows ((double (*)(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const struct SiftAggAggPrice *scan)) sift_vtbl_agg_exec_host_pg[19])
 typedef struct SiftAggParDistOut SiftAggParDistOut;
 typedef struct SiftAggParDist SiftAggParDist;
-extern bool sift_par_star_shape(const SiftAggSpec *spec, SiftParWordShape *sh);
+#define sift_par_star_shape ((bool (*)(const SiftAggSpec *spec, SiftParWordShape *sh)) sift_vtbl_agg_exec_host_pg[146])
 typedef struct SiftParStar SiftParStar;
-extern SiftParStar *sift_par_star_new(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe, int nthreads);
-extern bool sift_par_star_batch(SiftParStar *st, int worker, const SiftParCol *fact, const uint64 *active, int n, SiftErr *err, SiftParGroupBatch *out);
+#define sift_par_star_new ((SiftParStar *(*)(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe, int nthreads)) sift_vtbl_agg_exec_host_pg[145])
+#define sift_par_star_batch ((bool (*)(SiftParStar *st, int worker, const SiftParCol *fact, const uint64 *active, int n, SiftErr *err, SiftParGroupBatch *out)) sift_vtbl_agg_exec_host_pg[144])
 typedef struct ParEnv
 {
 	const SiftAggSpec *spec;
@@ -361,11 +363,11 @@ typedef struct SiftUnSlot
 	uint64	   *ebits;
 	MemoryContext strings;
 } SiftUnSlot;
-extern void sift_un_slot_pairs(SiftUnPairs *p, const SiftUnSlot *sl, bool left, const SiftParWords *halt);
-extern bool sift_par_unnest_shape(const SiftAggSpec *spec, SiftParWordShape *sh);
+#define sift_un_slot_pairs ((void (*)(SiftUnPairs *p, const SiftUnSlot *sl, bool left, const SiftParWords *halt)) sift_vtbl_agg_exec_host_pg[211])
+#define sift_par_unnest_shape ((bool (*)(const SiftAggSpec *spec, SiftParWordShape *sh)) sift_vtbl_agg_exec_host_pg[149])
 typedef struct SiftParUnnest SiftParUnnest;
-extern SiftParUnnest *sift_par_unnest_new(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe, bool left, int nthreads, int ncols, int nel, uint32 eused);
-extern bool sift_par_unnest_batch(SiftParUnnest *un, int worker, const SiftUnSlot *sl, SiftErr *err, SiftParGroupBatch *out);
+#define sift_par_unnest_new ((SiftParUnnest *(*)(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe, bool left, int nthreads, int ncols, int nel, uint32 eused)) sift_vtbl_agg_exec_host_pg[148])
+#define sift_par_unnest_batch ((bool (*)(SiftParUnnest *un, int worker, const SiftUnSlot *sl, SiftErr *err, SiftParGroupBatch *out)) sift_vtbl_agg_exec_host_pg[147])
 typedef struct SiftParDistinctSpec
 {
 	uint8		kw;				/* the words of the key (0 with no text: no key) */
@@ -397,7 +399,7 @@ typedef struct SiftParDistinctHooks
 	void	   *arg;
 } SiftParDistinctHooks;
 typedef struct SiftParDistinct SiftParDistinct;
-extern SiftParDistinct *sift_par_distinct_create(SiftParArenas *ar, const SiftParDistinctSpec *spec, const SiftParDistinctHooks *hooks, SiftErr *err);
+#define sift_par_distinct_create ((SiftParDistinct *(*)(SiftParArenas *ar, const SiftParDistinctSpec *spec, const SiftParDistinctHooks *hooks, SiftErr *err)) sift_vtbl_agg_exec_host_pg[139])
 extern const SiftParOps sift_par_distinct_ops;
 typedef struct SiftParDistinctRow
 {
@@ -409,8 +411,8 @@ typedef struct SiftParDistinctRow
 	uint64		distinct;
 	SiftStrRef	mm[SIFT_PAR_DISTINCT_MM_MAX];	/* the text of each minimum or maximum: p NULL when no row had one */
 } SiftParDistinctRow;
-extern void sift_par_distinct_each(const SiftParDistinct *d, void (*fn) (void *arg, const SiftParDistinctRow *row), void *arg);
-extern uint64 sift_par_distinct_bits_or(const uint64 *const *bits, int nbits, uint32 nwords, int t, int nthreads, uint64 *out);
+#define sift_par_distinct_each ((void (*)(const SiftParDistinct *d, void (*fn) (void *arg, const SiftParDistinctRow *row), void *arg)) sift_vtbl_agg_exec_host_pg[140])
+#define sift_par_distinct_bits_or ((uint64 (*)(const uint64 *const *bits, int nbits, uint32 nwords, int t, int nthreads, uint64 *out)) sift_vtbl_agg_exec_host_pg[138])
 #define PAR_SIGN_FLIP	(UINT64CONST(1) << 63)
 struct ParKind;
 typedef struct ParShape
@@ -517,10 +519,10 @@ typedef struct SiftKeyTab
 	uint32		direct_n;
 	uint64		direct_lo;
 } SiftKeyTab;
-extern uint64 sift_key_hash(const SiftKeyShape *sh, const uint64 *w, const uint8 *p, uint32 len);
-extern bool sift_keytab_init(SiftKeyTab *t, SiftArena *a, SiftKeyShape sh, bool borrow);
-extern bool sift_keytab_init_direct(SiftKeyTab *t, SiftArena *a, SiftKeyShape sh, int64 lo, uint32 n);
-extern uint32 sift_keytab_intern_hashed(SiftKeyTab *t, const SiftTabKey *k);
+#define sift_key_hash ((uint64 (*)(const SiftKeyShape *sh, const uint64 *w, const uint8 *p, uint32 len)) sift_vtbl_agg_exec_host_pg[131])
+#define sift_keytab_init ((bool (*)(SiftKeyTab *t, SiftArena *a, SiftKeyShape sh, bool borrow)) sift_vtbl_agg_exec_host_pg[132])
+#define sift_keytab_init_direct ((bool (*)(SiftKeyTab *t, SiftArena *a, SiftKeyShape sh, int64 lo, uint32 n)) sift_vtbl_agg_exec_host_pg[133])
+#define sift_keytab_intern_hashed ((uint32 (*)(SiftKeyTab *t, const SiftTabKey *k)) sift_vtbl_agg_exec_host_pg[134])
 #include "nodes/execnodes.h"
 #include "agg/star/ffi.h"
 typedef struct SiftAggState
@@ -567,7 +569,7 @@ typedef struct SiftAggState
 	int64		dict_shared0[2];	/* the backend's counts of shared dictionaries hit and missed when the node began */
 } SiftAggState;
 extern void exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es);
-extern void exec_agg_use_postgres(SiftAggState *st);
+#define exec_agg_use_postgres ((void (*)(SiftAggState *st)) sift_vtbl_agg_exec_host_pg[3])
 extern void exec_agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
 extern void exec_agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
 extern void exec_agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate);
@@ -580,7 +582,7 @@ sift_agg_datebin(const SiftAggBin *bin)
 	return (SiftDateBin) {.stride_us = bin->stride_us,.origin = bin->origin,.date_source = bin->date_source,
 		.out_date = bin->out_date,.stride_status = bin->status};
 }
-extern void sift_datebin_raise(SiftDateBinStatus s);
+#define sift_datebin_raise ((void (*)(SiftDateBinStatus s)) sift_vtbl_agg_plan_host_pg[338])
 typedef struct SiftWinCarry SiftWinCarry;
 extern void sift_win_carry_put(SiftWinCarry *c, const SiftAggBatch *b);
 typedef struct SiftWinPsKey
@@ -627,6 +629,6 @@ typedef struct SiftAggWindowSpec
 	SiftWinPsSpec ps;
 } SiftAggWindowSpec;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_window_plan_methods;
-extern void sift_agg_window_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+#define sift_agg_window_upper_paths ((void (*)(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)) sift_vtbl_agg_exec_host_pg[100])
 typedef struct SiftAggWindowRun SiftAggWindowRun;
 #endif /* SIFT_AGG_PAR_FFI_H */

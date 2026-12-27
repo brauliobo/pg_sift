@@ -427,9 +427,3 @@ pub unsafe extern "C" fn sift_agg_json_array_length_raise(
         ))
     });
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_fuse_show: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_agg_json_array_length as *const ::core::ffi::c_void,
-    sift_agg_json_array_length_raise as *const ::core::ffi::c_void,
-    sift_agg_scope_repair_reason as *const ::core::ffi::c_void,
-]);

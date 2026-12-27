@@ -71,11 +71,9 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
     *d_parts = dp;
     *d_combined = dc;
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_scope_note_validated() {
     TELEMETRY.with(|t| t.borrow_mut().validated_calls += 1);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_scope_note_qual() {
     TELEMETRY.with(|t| t.borrow_mut().qual_calls += 1);
 }
@@ -117,7 +115,6 @@ pub fn sift_f2_scope_note_par_workers(nworkers: i32) {
         TELEMETRY.with(|t| t.borrow_mut().refresh.parallel_workers_launched += i64::from(nworkers));
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_scope_note_map_sort_put() {
     TELEMETRY.with(|t| t.borrow_mut().map_sort_puts += 1);
 }

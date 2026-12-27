@@ -25,7 +25,7 @@ pub struct CF2ScanVerdictView {
     pub ext_recheck: bool,
     pub rowwin: *mut CSiftF2RowWin,
 }
-pub unsafe extern "C" fn sift_f2_row_verdict(
+pub unsafe fn sift_f2_row_verdict(
     schema: *const SiftColSchema,
     s: *const sift_abi::HostF2Scan,
     views: *const CColView,
@@ -69,10 +69,7 @@ unsafe fn load_verdict_view(s: *const sift_abi::HostF2Scan) -> CF2ScanVerdictVie
     unsafe { sift_f2e_pg_f2scan_verdict_view(s, &mut sv) };
     sv
 }
-pub unsafe extern "C" fn sift_f2_heap_verdict(
-    s: *const sift_abi::HostF2Scan,
-    decided: *const bool,
-) -> u32 {
+pub unsafe fn sift_f2_heap_verdict(s: *const sift_abi::HostF2Scan, decided: *const bool) -> u32 {
     unsafe {
         if s.is_null() {
             return V_MAYBE;
@@ -86,7 +83,7 @@ pub unsafe extern "C" fn sift_f2_heap_verdict(
         if sv.nsink_leaves == 0 { V_YES } else { V_MAYBE }
     }
 }
-pub unsafe extern "C" fn sift_f2_scan_few_rows(active: *const u64, n: c_int) -> bool {
+pub unsafe fn sift_f2_scan_few_rows(active: *const u64, n: c_int) -> bool {
     if active.is_null() || n <= 0 {
         return true;
     }
@@ -113,11 +110,7 @@ fn nth_row(words: &[u64], mut k: u32) -> i32 {
     }
     -1
 }
-pub unsafe extern "C" fn sift_f2_scan_window(
-    s: *mut sift_abi::HostF2Scan,
-    active: *mut u64,
-    n: c_int,
-) -> u32 {
+pub unsafe fn sift_f2_scan_window(s: *mut sift_abi::HostF2Scan, active: *mut u64, n: c_int) -> u32 {
     unsafe {
         if s.is_null() || active.is_null() || n <= 0 {
             return 0;
@@ -180,7 +173,7 @@ pub unsafe extern "C" fn sift_f2_scan_window(
         keep
     }
 }
-pub unsafe extern "C" fn sift_f2_scan_rows_to(active: *const u64, n: c_int) -> c_int {
+pub unsafe fn sift_f2_scan_rows_to(active: *const u64, n: c_int) -> c_int {
     if active.is_null() || n <= 0 {
         return 0;
     }

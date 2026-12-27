@@ -1,5 +1,6 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
+pub(super) use sift_pg_base::pg::externs::sift_pg_list_free;
 unsafe extern "C" {
     pub(super) fn sift_pg_plan_hybrid_b_chunk(
         p_0: *mut c_void,
@@ -164,10 +165,6 @@ unsafe extern "C" {
         p_1: *mut c_void,
         p_2: *mut c_void,
         i_1: i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_pg_plan_list_free(
-        p_0: *mut sift_abi::PgList,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_pg_plan_agg_unnest_array_rte(

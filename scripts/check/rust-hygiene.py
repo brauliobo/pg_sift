@@ -82,7 +82,7 @@ class Source:
         self.callbacks = {
             (table, slot): function
             for table, body in re.findall(r"pub static (sift_vtbl_\w+):[^;]+?\(\[(.*?)\]\);", text, re.S)
-            for slot, function in enumerate(re.findall(r"(\w+) as \*const", body))
+            for slot, function in enumerate(re.findall(r"(\w+)\s+as\s+\*const", body))
         }
         self.path, norm, self.lines, self.words, self.anchors = path, [], [], [], []
         self.nlines, self.cfg_test_lines, self.has_forbid_unsafe = len(text.splitlines()), [], False
@@ -507,7 +507,7 @@ def check_hygiene(tree, paths, sources):
                 print(f"{src.path}: {table}[{slot}] requires an extern C function for {function}", file=sys.stderr)
                 ok = False
     used = set()
-    for header in (tree / "postgres/callbacks").glob("*.h"):
+    for header in (p for base in ("postgres", "include") for p in (tree / base).rglob("*.[ch]")):
         for line, text in enumerate(header.read_text().splitlines(), 1):
             match = re.match(r"#define (\w+) .* (sift_vtbl_\w+)\[(\d+)\]", text)
             if match:

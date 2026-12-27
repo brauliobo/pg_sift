@@ -65,7 +65,6 @@ pub const fn sift_hybrid_tid_of_core(key: u64) -> CItemPointerData {
         ip_posid: off,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_match_page_next(
     pm: *mut CSiftPageMatch,
     word: *mut c_int,

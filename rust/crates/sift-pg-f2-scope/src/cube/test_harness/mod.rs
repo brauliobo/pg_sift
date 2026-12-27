@@ -708,7 +708,6 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
     name: *const c_char,
     seed: i64,

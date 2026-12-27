@@ -210,7 +210,6 @@ unsafe fn eval_rdep_dirty_bm(
         dirty_bm
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
     src: *const SiftDerivedListPart,
     g: u32,

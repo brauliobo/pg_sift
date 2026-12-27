@@ -658,7 +658,6 @@ pub unsafe fn sift_compact_adopt_deletes(
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_test_delete_first(
     rel: *mut HostRel,
     part_id: u64,
@@ -712,7 +711,6 @@ pub unsafe fn sift_compact_test_delete_meanwhile(
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_test_delete_aborted(
     rel: *mut HostRel,
     part_id: u64,

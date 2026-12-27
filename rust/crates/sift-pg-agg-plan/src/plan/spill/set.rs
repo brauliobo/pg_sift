@@ -487,7 +487,6 @@ pub unsafe fn gspill_flush_inner(sp: *mut c_void, err: *mut SiftErrBuf) -> SiftS
     let s = unsafe { &mut *sp.cast::<RsGroupSpill>() };
     s.top.flush(&mut s.open_files, &mut s.bytes, err)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const c_void) -> u32 {
     unsafe { (*sp.cast::<RsGroupSpill>()).top.nparts }
 }

@@ -227,7 +227,6 @@ fn am_endscan_impl(scan: *mut c_void) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ambeginscan(
     index: *mut sift_abi::HostRel,
     nkeys: c_int,
@@ -235,7 +234,6 @@ pub unsafe extern "C" fn sift_ambeginscan(
 ) -> *mut c_void {
     pg_call(index, || am_beginscan_impl(index, nkeys, norderbys))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_amrescan(
     scan: *mut c_void,
     keys: *const c_void,
@@ -245,15 +243,12 @@ pub unsafe extern "C" fn sift_amrescan(
 ) {
     pg_call(core::ptr::null_mut(), || am_rescan_impl(scan, keys));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_amgettuple(scan: *mut c_void, _dir: c_int) -> bool {
     pg_call(core::ptr::null_mut(), || am_gettuple_impl(scan))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_amgetbitmap(scan: *mut c_void, tbm: *mut c_void) -> i64 {
     pg_call(core::ptr::null_mut(), || am_getbitmap_impl(scan, tbm))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_amendscan(scan: *mut c_void) {
     pg_call(core::ptr::null_mut(), || am_endscan_impl(scan));
 }

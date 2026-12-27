@@ -549,10 +549,3 @@ pub unsafe extern "C" fn sift_transform_root_free(v: *mut CSiftTransformRootView
         *v = zeroed();
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_compact_exec_core_xform_rcache_api: sift_pg_base::FnTable<
-    2,
-> = sift_pg_base::FnTable([
-    sift_transform_read_root as *const ::core::ffi::c_void,
-    sift_transform_root_free as *const ::core::ffi::c_void,
-]);

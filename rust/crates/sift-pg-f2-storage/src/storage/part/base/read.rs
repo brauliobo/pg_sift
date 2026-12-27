@@ -329,7 +329,6 @@ pub unsafe extern "C" fn sift_part_section(
         ptr::null()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_page_block(
     part: *const sift_pg_col::host::types::CSiftPart,
     page: u64,
@@ -598,7 +597,7 @@ pub unsafe fn sift_r3_part_read_section_prefix(
         part_read_section_bytes_impl(rel, part, sec, 0, len, dst)
     }
 }
-pub unsafe extern "C" fn sift_r3_part_read_section_bytes(
+pub unsafe fn sift_r3_part_read_section_bytes(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,

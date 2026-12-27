@@ -76,11 +76,7 @@ pub unsafe fn sift_dv_ndead(dv: *const CDv) -> u64 {
         n
     }
 }
-pub unsafe extern "C" fn sift_dv_find(
-    g: *const CDvGran,
-    row: u16,
-    dead: *mut bool,
-) -> *const CDvXmaxEntry {
+pub unsafe fn sift_dv_find(g: *const CDvGran, row: u16, dead: *mut bool) -> *const CDvXmaxEntry {
     unsafe {
         let g = &*g;
         let mut lo: c_int = 0;
@@ -106,7 +102,7 @@ pub unsafe extern "C" fn sift_dv_find(
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
+pub unsafe fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
     let (dv_blk, flags, dv_max_xid) = unsafe {
         (
             *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
@@ -251,7 +247,6 @@ pub unsafe fn sift_r3_dv_visible_rows(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_conflict_out(
     p_0: *const CDvGran,
     p_1: *mut c_void,

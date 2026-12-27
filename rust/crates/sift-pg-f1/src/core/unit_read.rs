@@ -235,7 +235,6 @@ fn unit_parse_inner(
         unit_parse_chunks(rec, avail, len, sr, vr, chunks, pos)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cunit_parse(
     rec: *const u8,
     len: u32,
@@ -244,7 +243,6 @@ pub unsafe extern "C" fn sift_cunit_parse(
 ) -> bool {
     unit_parse_inner(rec, len, len, schema, v, true)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cunit_parse_head(
     rec: *const u8,
     avail: u32,
@@ -254,7 +252,6 @@ pub unsafe extern "C" fn sift_cunit_parse_head(
 ) -> bool {
     unit_parse_inner(rec, avail, len, schema, v, false)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_chunk(
     v: *const SiftCUnitViewC,
     col: c_int,
@@ -286,7 +283,6 @@ pub unsafe extern "C" fn sift_rs_cunit_chunk(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_page_block(
     v: *const SiftCUnitViewC,
     sb: u32,
@@ -368,7 +364,6 @@ pub unsafe fn sift_rs_cunit_page_offmask_at(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_page_offmask(
     v: *const SiftCUnitViewC,
     p: u32,
@@ -395,7 +390,6 @@ fn row_page_inner(v: &SiftCUnitViewC, row: u32) -> u32 {
     }
     lo
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_row_page(
     v: *const SiftCUnitViewC,
     row: u32,
@@ -431,7 +425,6 @@ pub unsafe fn sift_cunit_row_page_from(v: *const SiftCUnitViewC, p: u32, row: u3
         row_page_inner(vr, row)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keys(
     v: *const SiftCUnitViewC,
     sb: u32,

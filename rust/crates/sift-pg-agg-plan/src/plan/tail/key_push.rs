@@ -730,7 +730,6 @@ pub unsafe fn sift_agg_implied_qual(
 ) -> *mut c_void {
     u2p(unsafe { run_pg(0u64, || implied_qual_impl(p2u(root), p2u(clause))) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_normalize_or_membership(q: *mut c_void) {
     if !unsafe { crate::plan::bridge::ast_helpers::sift_agg_query_has_or(q) } {
         return;

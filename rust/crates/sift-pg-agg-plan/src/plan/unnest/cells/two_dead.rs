@@ -209,7 +209,6 @@ pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -
         }
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_unused_left_dim(
     x_ptr: *const CSiftAggExt,
     states: *const c_void,
@@ -582,9 +581,3 @@ pub unsafe fn sift_agg_two_filter_dims_ok(
     })
 }
 /* ---- Dead lookup plan inspection & binding ---- */
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_unnest_cells_two_dead: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_agg_two_classify_mapping_dim as *const ::core::ffi::c_void,
-        sift_two_unused_left_dim as *const ::core::ffi::c_void,
-    ]);

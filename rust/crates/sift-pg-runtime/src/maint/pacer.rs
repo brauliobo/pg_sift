@@ -149,7 +149,6 @@ fn telemetry_counters_init(t: &PacerTelemetry) {
         slot_counters_init(&s.fg, &s.w);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_pacer_tel_init_cb(raw: *mut c_void) {
     unsafe {
         let aligned = ((raw as usize + 63) & !63) as *mut PacerTelemetry;
@@ -341,7 +340,6 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
         share_pm: w.share_pm.load(Ordering::Relaxed) as c_int,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pacer_snapshot(out: *mut CPacerSnapshot) {
     unsafe {
         let t = telemetry();
@@ -503,7 +501,6 @@ pub extern "C" fn sift_pacer_clear_starved(tier: u32, db: u32, now: i64) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_pacer_should_yield(tier: u32, db: u32, now: i64) -> bool {
     let t = telemetry();
     let Some((_, w)) = slot_ptrs(t, db, false) else {
@@ -727,7 +724,6 @@ pub extern "C" fn sift_maint_ring_open() {
     });
     PACER_LOC.with(|l| l.borrow_mut().ring_cached = true);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_pacer_wal_rate_kbps() -> c_int {
     let (rate, qrel) = worker_opt_and_qrel(true);
     let t = telemetry();
@@ -769,7 +765,6 @@ pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -
     out
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pacer_test_state(ewma_us: *mut u64, base_us: *mut u64) {
     unsafe {
         let t = telemetry();
@@ -783,7 +778,6 @@ pub unsafe extern "C" fn sift_pacer_test_state(ewma_us: *mut u64, base_us: *mut 
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_pacer_test_note_foreground(usecs: i64) {
     let fire = PACER_LOC.with(|l| {
         let mut loc = l.borrow_mut();
@@ -799,7 +793,6 @@ pub extern "C" fn sift_pacer_test_note_foreground(usecs: i64) {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_pacer_test_reset() {
     let t = telemetry();
     telemetry_counters_init(t);

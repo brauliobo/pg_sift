@@ -240,7 +240,6 @@ fn zone_tree(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srczone_preds(
     z: *mut SiftSrcZoneTestsC,
     cxt: *mut HostMemCtx,

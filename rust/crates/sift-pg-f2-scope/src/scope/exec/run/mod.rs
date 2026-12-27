@@ -541,7 +541,6 @@ unsafe fn finish_run(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_run(
     st_ptr: *mut PgCustomScanState,
     estate: *mut PgExecutorState,

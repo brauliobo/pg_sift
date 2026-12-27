@@ -89,7 +89,7 @@ pub unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
         ptr::write_bytes(s.cast::<u8>(), 0, cache.stride);
     }
 }
-pub unsafe extern "C" fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut SiftCacheSlot {
+pub unsafe fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut SiftCacheSlot {
     #[cfg(feature = "testing")]
     {
         sift_test_victim_visits.fetch_add(1, Ordering::Relaxed);
@@ -106,14 +106,12 @@ pub unsafe extern "C" fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut Sif
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_cache_oldest(ctx: *mut c_void) -> u64 {
     unsafe {
         let s = sift_pin_cache_victim(ctx.cast::<SiftPinCache>());
         if s.is_null() { u64::MAX } else { (*s).used }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_cache_evict_one(ctx: *mut c_void) -> bool {
     unsafe {
         let c = ctx.cast::<SiftPinCache>();
@@ -190,7 +188,7 @@ pub unsafe fn sift_pin_cache_claim(c: *mut SiftPinCache) -> *mut SiftCacheSlot {
         s
     }
 }
-pub unsafe extern "C" fn sift_pin_cache_replace(
+pub unsafe fn sift_pin_cache_replace(
     c: *mut SiftPinCache,
     same: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool,
     key: *const c_void,
@@ -200,7 +198,7 @@ pub unsafe extern "C" fn sift_pin_cache_replace(
         sift_pin_cache_claim(c)
     }
 }
-pub unsafe extern "C" fn sift_pin_cache_touch(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
+pub unsafe fn sift_pin_cache_touch(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
     if c.is_null() || s.is_null() {
         return;
     }

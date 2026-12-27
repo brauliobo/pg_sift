@@ -126,7 +126,6 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
         st
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(
     arg: *mut c_void,
     slot: *mut sift_abi::HostSlot,

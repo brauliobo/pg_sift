@@ -49,7 +49,6 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     unsafe { sift_rs_f2a_scube_read_ext(ptr::null(), s, off, len, need, a, ok_out, err) }
 }
 #[cfg(feature = "host-pg")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scube_read(
     p: *const c_char,
     len: u32,

@@ -304,7 +304,6 @@ pub unsafe extern "C" fn sift_rs_f2b_group_journals_by_heap(
         gh.len() as u32
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f2b_plan_journal_fill(
     indkeys: *const [i16; 2],

@@ -217,7 +217,6 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
     }
 }
 /* ---- Direct infallible C-ABI exports ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const c_void {
     unsafe { shared.byte_add(size_of::<CSharedBind>()) }
 }

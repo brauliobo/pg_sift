@@ -13,6 +13,7 @@ def run_selftest(run_check, scratch_dir):
             "typedef enum SiftStatus { SIFT_OK = 0 } SiftStatus;\n"
             "typedef struct __attribute__((aligned(64))) SiftDemoRec { uint64_t id; uint32_t flags; uint32_t kind; } SiftDemoRec;\n"
             "typedef struct SiftSmall { uint64_t a; uint64_t b; } SiftSmall;\n"
+            "#define demo_slot ((bool (*)(uint32_t x)) sift_vtbl_demo[0])\n"
             "extern SiftStatus demo_leaf(uint64_t x, bool *out, void *err);\n"
             "extern bool demo_ok(const SiftDemoRec *r, int32_t x, size_t n);\n"
             "extern SiftStatus demo_exp(uint64_t a, SiftSmall v, int32_t *out);\n"
@@ -35,6 +36,7 @@ def run_selftest(run_check, scratch_dir):
         assert not f and not stale and st["consts"] == 6 and st["structs"] == 2 and st["sigs"] == 3, f"clean failed: {f} {st}"
 
         rs.write_text(
+            'pub unsafe extern "C" fn demo_slot(x: u64) -> bool { true }\n'
             "pub const SIFT_FLAG_A: u32 = 1 << 6;\npub const SIFT_DEMO_TWO: u32 = 3;\n"
             "/// C-ABI mirror of `SiftDemoRec` (`src/demo.h`).\n#[repr(C)]\npub struct CSiftDemoRec { pub flags: u32, pub kind: u32, pub id: u64 }\n"
             "/// C-ABI mirror of `SiftSmall` (`src/demo.h`).\n#[repr(C)]\npub struct CSiftSmall { pub a: u64 }\n"
@@ -46,7 +48,7 @@ def run_selftest(run_check, scratch_dir):
         )
         f, _, _ = run_check(root, use_cache=False, check_sigs=True)
         got = {(x["kind"], x["symbol"]) for x in f}
-        for want in (("sig_arg", "demo_leaf (import)"), ("const", "SIFT_FLAG_A"), ("const", "SIFT_DEMO_TWO"), ("struct_size", "CSiftDemoRec (C: SiftDemoRec)"),
+        for want in (("sig_arg", "demo_slot (callback)"), ("sig_arg", "demo_leaf (import)"), ("const", "SIFT_FLAG_A"), ("const", "SIFT_DEMO_TWO"), ("struct_size", "CSiftDemoRec (C: SiftDemoRec)"),
                      ("struct_align", "CSiftDemoRec (C: SiftDemoRec)"), ("struct_offset", "CSiftDemoRec.id (C: SiftDemoRec.id)"),
                      ("assert_size", "CSiftDemoRec (C: SiftDemoRec)"), ("sig_argc", "demo_bad_argc (import)"),
                      ("sig_arg", "demo_bad_width (import)"), ("sig_arg", "demo_bad_ptr (import)"),

@@ -20,3 +20,4 @@ macro_rules! st_try {
         }
     }};
 }
+mod host_callbacks;

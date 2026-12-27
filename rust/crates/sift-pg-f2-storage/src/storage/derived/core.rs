@@ -195,7 +195,6 @@ pub unsafe fn sift_proj_dv_unchanged(base: *const SiftPartDesc, link: *const Pro
         l.src_dv_gen == dv_gen && u64::from(l.src_ndead) == b.ndead && !open_to_tail
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_vis_class(in_ptr: *const SiftProjVisIn) -> u32 {
     let Some(i) = (unsafe { in_ptr.as_ref() }) else {
         return 0;
@@ -210,7 +209,6 @@ pub unsafe extern "C" fn sift_proj_vis_class(in_ptr: *const SiftProjVisIn) -> u3
         dirty_vm: i.dirty_vm,
     }))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_serve_part(in_ptr: *const SiftProjServeIn) -> SiftProjPartServe {
     unsafe {
         let Some(i) = in_ptr.as_ref() else {
@@ -330,7 +328,6 @@ pub struct SiftDepsRefIter {
     pub pool_bytes: *const c_char,
 }
 const _: () = assert!(core::mem::size_of::<SiftDepsRefIter>() == 56);
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_deps_pool_parse(
     sec: *const c_void,
@@ -399,7 +396,6 @@ pub unsafe extern "C" fn sift_deps_pool_parse(
         ptr::null()
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_deps_ref_iter_init(
     it: *mut SiftDepsRefIter,
@@ -460,7 +456,6 @@ unsafe fn deps_pool_lookup(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_deps_ref_iter_next(
     it: *mut SiftDepsRefIter,
     rec: *mut SiftDepsRefRec,

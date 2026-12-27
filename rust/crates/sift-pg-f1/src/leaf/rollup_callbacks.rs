@@ -106,7 +106,6 @@ unsafe fn rollup_remember_done(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b3_cb_void(
     id: u32,
     p0: *mut c_void,
@@ -145,7 +144,6 @@ pub unsafe extern "C" fn sift_rs_b3_cb_void(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b3_cb_u64(
     id: u32,
     p0: *mut c_void,
@@ -469,7 +467,6 @@ crate::col::maintenance_request!(AggregateHash { arg0: *mut c_void, value0: u64 
     }
     st
 });
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
     fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
@@ -517,7 +514,6 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
         st
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
     fcinfo: *mut HostCallInfo,
     eb: *mut SiftErrBuf,
@@ -583,7 +579,6 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
     fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
@@ -637,7 +632,6 @@ unsafe extern "C" fn rollup_is_done_rs_cb(index: *mut HostRel, seg_gen: u64, has
         ) != 0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_caps(
     index: *mut HostRel,
     add: crate::root::rollup_orch::ChoiceFn,

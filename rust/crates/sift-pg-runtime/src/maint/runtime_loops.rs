@@ -130,7 +130,6 @@ pub fn sift_maint_set_phase(phase: u32) {
         step_progress(phase);
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_written(bytes: u64) {
     sift_rs_maint_acct_note_written(bytes);
 }
@@ -149,7 +148,6 @@ pub extern "C" fn sift_maint_aux_workers(change: c_int) {
         step_progress_current();
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_note_tail_deferred(db: u32) {
     let m = sift_maint_table();
     if unsafe { sift_maint_db_mark_tail_deferred(m, db) } {
@@ -161,7 +159,6 @@ pub extern "C" fn sift_maint_note_tail_deferred(db: u32) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_begin() -> bool {
     if !sift_rs_maint_acct_begin(wal_bytes_now()) {
         return false;
@@ -170,7 +167,6 @@ pub extern "C" fn sift_maint_step_begin() -> bool {
     sift_f2_pace_begin();
     true
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_end() {
     let mut peak: c_int = 0;
     let was = sift_rs_maint_acct_end(&mut peak);
@@ -191,11 +187,9 @@ pub extern "C" fn sift_maint_step_active() -> bool {
 pub fn sift_maint_step_progressed() -> bool {
     sift_rs_maint_acct_progressed()
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_bytes() -> u64 {
     sift_rs_maint_acct_step_bytes(wal_bytes_now())
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_spent(budget: u64) -> bool {
     if !sift_rs_maint_acct_active() {
         return false;
@@ -207,7 +201,6 @@ pub extern "C" fn sift_maint_step_spent(budget: u64) -> bool {
         || sift_maint_step_cap_yield()
         || (sift_rs_maint_acct_progressed() && sift_worker_should_yield(my_db_id()))
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_can_write_est(
     budget: u64,
     bytes: u64,
@@ -342,7 +335,6 @@ pub extern "C" fn sift_rs_maint_launcher_exit_cb() {
         unsafe { (*fetch_shmem_ptrs(tbl)[5].cast::<AtomicU32>()).store(0, Ordering::Relaxed) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_paced_step(
     claim: *const CMaintClaim,
     arg: *mut c_void,

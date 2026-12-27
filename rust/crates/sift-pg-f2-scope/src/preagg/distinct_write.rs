@@ -13,7 +13,6 @@ use sift_f2_preagg::wire::{
     SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW,
     SIFT_PDIST_U32_LIST, put_varint, varint_len, zigzag,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_distinct_add(
     a: *mut SiftPreaggDistinct,
     v: i64,
@@ -254,7 +253,6 @@ pub(crate) fn sift_preagg_set_next_pass(sw: &mut SiftPreaggSetWriter) -> bool {
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_distinct_retract(
     out: *mut SiftPartBuf,
     ref_ptr: *const SiftPreaggDistRef,
@@ -305,7 +303,6 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_distinct_write(
     dist: *mut SiftPartBuf,
     a: *mut SiftPreaggDistinct,

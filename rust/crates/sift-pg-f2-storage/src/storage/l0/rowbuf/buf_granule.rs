@@ -377,11 +377,10 @@ fn add_granule_rows(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_cell(rb: *const CRowBuf, c: c_int, idx: c_int) -> CCell {
     rowbuf_cell_impl(unsafe { &*rb }, c as usize, idx as usize)
 }
-pub unsafe extern "C" fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64) {
+pub unsafe fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64) {
     unsafe {
         let rb = &mut *rb;
         let ru = r as usize;

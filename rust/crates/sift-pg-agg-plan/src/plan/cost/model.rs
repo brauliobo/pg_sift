@@ -416,7 +416,7 @@ impl CardQuerySource for BorrowedCardQuery<'_> {
         self.payload_cols
     }
 }
-pub unsafe extern "C" fn sift_rs_card_estimate(
+pub unsafe fn sift_rs_card_estimate(
     s: *const SiftCardStatsView,
     q: *const SiftCardQuery,
     out: *mut SiftCardEst,

@@ -182,7 +182,6 @@ pub fn sift_rs_drain_stack_pop(db_out: &mut u32) -> bool {
     })
 }
 use crate::hooks::sift_maint_db_mark_rescan;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rescan_database(m: *mut sift_abi::HostMaintTable, db: u32) {
     if m.is_null() {
         return;

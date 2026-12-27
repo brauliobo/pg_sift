@@ -190,7 +190,6 @@ pub unsafe extern "C" fn sift_agg_vec_type(
     dst.scale = scale;
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_bind(
     input: *mut CSiftAggInput,
     estate: *mut sift_abi::PgExecutorState,
@@ -367,11 +366,9 @@ unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *mut c_void, mode: i64) 
 pub unsafe extern "C" fn sift_agg_input_init_info(inp: *mut CSiftAggInput, ix: *const c_void) {
     unsafe { input_init_mode(inp, ix.cast_mut(), 0) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_init_rel(inp: *mut CSiftAggInput, index: *mut HostRel) {
     unsafe { input_init_mode(inp, index.cast(), 1) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_init_table(inp: *mut CSiftAggInput, tbl: *mut c_void) {
     unsafe { input_init_mode(inp, tbl, 2) };
 }
@@ -432,7 +429,6 @@ pub unsafe extern "C" fn sift_agg_vexpr_compile(
     }
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_quals(
     cxt: *mut HostMemCtx,
     clauses: *const sift_abi::PgList,
@@ -475,7 +471,6 @@ pub struct CSiftAggBatchFull {
     pub tag: *const u64,
     pub raises: *const *const u64,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_filter(
     ctx: *mut c_void,
     quals: *const sift_abi::PgList,
@@ -513,18 +508,3 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
         left
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_expr_lower_mod: sift_pg_base::FnTable<11> =
-    sift_pg_base::FnTable([
-        sift_agg_input_add_text as *const ::core::ffi::c_void,
-        sift_agg_input_add_value as *const ::core::ffi::c_void,
-        sift_agg_input_add_var as *const ::core::ffi::c_void,
-        sift_agg_input_attno as *const ::core::ffi::c_void,
-        sift_agg_input_bind as *const ::core::ffi::c_void,
-        sift_agg_input_init_info as *const ::core::ffi::c_void,
-        sift_agg_input_init_rel as *const ::core::ffi::c_void,
-        sift_agg_input_init_table as *const ::core::ffi::c_void,
-        sift_agg_vexpr_compile as *const ::core::ffi::c_void,
-        sift_agg_vexpr_filter as *const ::core::ffi::c_void,
-        sift_agg_vexpr_quals as *const ::core::ffi::c_void,
-    ]);

@@ -271,7 +271,6 @@ pub(crate) unsafe fn sift_rs_unit_allvisible(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unit_allvisible_vm(
     cu: *mut ColUnitC,
     out: *mut *const u64,

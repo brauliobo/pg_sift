@@ -88,7 +88,6 @@ fn refresh_segment(index: *mut HostRel, rgen: u64) -> Result<u64, SiftError> {
     unl?;
     Ok(seg_gen)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_rollup_tx_body(
     req: *const RollupReqC,
     name_slot: *mut *const c_char,
@@ -151,7 +150,6 @@ pub fn sift_rs_col_rollup_worker_main() -> Result<(), SiftError> {
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
     index_oid: u32,
     out_n: *mut i32,

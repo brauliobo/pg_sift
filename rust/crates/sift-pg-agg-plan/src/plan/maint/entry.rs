@@ -17,7 +17,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 #[repr(C, align(8))]
 struct MaintenanceErrorContext([u8; 256]);
 /* ---- Maintenance orchestration entrypoints ---- */
-pub unsafe extern "C" fn sift_mops_of(index: *mut sift_abi::HostRel) -> *const c_void {
+pub unsafe fn sift_mops_of(index: *mut sift_abi::HostRel) -> *const c_void {
     let mut ops = ptr::null();
     unsafe { pg_result(index, || sift_rs_mops_of(index, &mut ops)) };
     ops
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_mops_self_promote(
         })
     };
 }
-pub unsafe extern "C" fn sift_mops_rewrite_ex(
+pub unsafe fn sift_mops_rewrite_ex(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     promoted: *mut c_int,
@@ -230,21 +230,3 @@ pub unsafe extern "C" fn sift_quarantine_run(
         true
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_maint_entry: sift_pg_base::FnTable<14> =
-    sift_pg_base::FnTable([
-        promote_locked as *const ::core::ffi::c_void,
-        sift_index_quarantined as *const ::core::ffi::c_void,
-        sift_maint_inputs as *const ::core::ffi::c_void,
-        sift_mops_after_seal as *const ::core::ffi::c_void,
-        sift_mops_make_room as *const ::core::ffi::c_void,
-        sift_mops_merge_step as *const ::core::ffi::c_void,
-        sift_mops_promote as *const ::core::ffi::c_void,
-        sift_mops_rewrite as *const ::core::ffi::c_void,
-        sift_mops_self_promote as *const ::core::ffi::c_void,
-        sift_quarantine_cost as *const ::core::ffi::c_void,
-        sift_quarantine_reason as *const ::core::ffi::c_void,
-        sift_quarantine_run as *const ::core::ffi::c_void,
-        sift_quarantine_skips as *const ::core::ffi::c_void,
-        sift_quarantine_stopped as *const ::core::ffi::c_void,
-    ]);

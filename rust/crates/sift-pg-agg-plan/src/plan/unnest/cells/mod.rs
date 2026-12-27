@@ -264,7 +264,6 @@ pub fn cells_pgexpr_ok_inner(e: *const c_void) -> Result<bool, SiftError> {
     sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(!agg_node_may_raise(stripped)?)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cells_pgexpr_ok(e: *const c_void) -> bool {
     pg_call_ret(false, || cells_pgexpr_ok_inner(e))
 }

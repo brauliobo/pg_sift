@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_rs_fast_intent_set(
         -1
     }
 }
-pub unsafe extern "C" fn sift_fast_intent_restore(s: *mut c_void, slot: i32, mode: i32) {
+pub unsafe fn sift_fast_intent_restore(s: *mut c_void, slot: i32, mode: i32) {
     unsafe {
         let v = layout_view(s);
         let p = mine_proc(&v);
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_fast_intent_restore(s: *mut c_void, slot: i32, mod
         }
     }
 }
-pub unsafe extern "C" fn sift_fast_intent_release_all(s: *mut c_void) {
+pub unsafe fn sift_fast_intent_release_all(s: *mut c_void) {
     unsafe {
         let v = layout_view(s);
         let p = mine_proc(&v);
@@ -197,22 +197,14 @@ pub unsafe extern "C" fn sift_fast_intent_release_all(s: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn sift_esc_coarse_enter(
-    s: *mut c_void,
-    loc: *const RelFileLocator,
-    part_id: u64,
-) {
+pub unsafe fn sift_esc_coarse_enter(s: *mut c_void, loc: *const RelFileLocator, part_id: u64) {
     unsafe {
         let v = layout_view(s);
         let st = stripe_of(loc, part_id);
         (*v.esc_coarse_active[st]).fetch_add(1, Ordering::AcqRel);
     }
 }
-pub unsafe extern "C" fn sift_esc_coarse_leave(
-    s: *mut c_void,
-    loc: *const RelFileLocator,
-    part_id: u64,
-) {
+pub unsafe fn sift_esc_coarse_leave(s: *mut c_void, loc: *const RelFileLocator, part_id: u64) {
     unsafe {
         let v = layout_view(s);
         let st = stripe_of(loc, part_id);
@@ -241,7 +233,7 @@ unsafe fn slot_read(i: *const CFastIntent) -> (RelFileLocator, u32, u64, u32) {
         }
     }
 }
-pub unsafe extern "C" fn sift_fast_intent_conflict(
+pub unsafe fn sift_fast_intent_conflict(
     s: *mut c_void,
     loc: *const RelFileLocator,
     part_id: u64,
@@ -324,7 +316,7 @@ unsafe fn holder_in_the_way(
         0
     }
 }
-pub unsafe extern "C" fn sift_esc_in_the_way(
+pub unsafe fn sift_esc_in_the_way(
     s: *mut c_void,
     loc: *const RelFileLocator,
     part_id: u64,
@@ -343,7 +335,7 @@ pub unsafe extern "C" fn sift_esc_in_the_way(
         }
     }
 }
-pub unsafe extern "C" fn sift_esc_dir_reap(s: *mut c_void, si: u32) {
+pub unsafe fn sift_esc_dir_reap(s: *mut c_void, si: u32) {
     let siu = (si as usize) & (SIFT_ESC_STRIPES - 1);
     unsafe {
         let v = layout_view(s);
@@ -379,7 +371,7 @@ pub unsafe extern "C" fn sift_esc_dir_reap(s: *mut c_void, si: u32) {
         sift_shm_host_lwlock_rel(v.esc_lock[siu]);
     }
 }
-pub unsafe extern "C" fn sift_esc_dir_drop(s: *mut c_void, loc: *const RelFileLocator, db: u32) {
+pub unsafe fn sift_esc_dir_drop(s: *mut c_void, loc: *const RelFileLocator, db: u32) {
     if s.is_null() {
         return;
     }
@@ -414,7 +406,7 @@ pub unsafe fn sift_esc_buckets(s: *const c_void) -> u32 {
     }
     sift_fi_host_esc_buckets_default()
 }
-pub unsafe extern "C" fn sift_esc_dir_cap(s: *const c_void) -> u32 {
+pub unsafe fn sift_esc_dir_cap(s: *const c_void) -> u32 {
     let cap = unsafe { sift_esc_buckets(s) };
     let test_cap = sift_fi_host_test_esc_buckets();
     if test_cap > 0 {
@@ -437,7 +429,7 @@ pub unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry {
         base.add((si as usize) * buckets)
     }
 }
-pub unsafe extern "C" fn sift_fast_intent_set(
+pub unsafe fn sift_fast_intent_set(
     s: *mut c_void,
     loc: *const RelFileLocator,
     part_id: u64,

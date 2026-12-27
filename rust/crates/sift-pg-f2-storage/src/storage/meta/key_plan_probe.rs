@@ -301,7 +301,6 @@ fn range_tighten(s: &SiftKeySpec, r: &mut SiftMarkRangeC, lo: Option<&Bound>, hi
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_plan_row_bound(
     spec: *const SiftKeySpec,
     plan: *mut SiftKeyPlanC,

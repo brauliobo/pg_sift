@@ -74,7 +74,6 @@ pub unsafe fn sift_rs_col_delta_batch_split(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch) {
     let batch = unsafe { &mut *b };
     if !batch.bytes.is_null() {
@@ -226,7 +225,6 @@ fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> *const c_cha
     }
     ptr::null()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
     page: *const u8,
     seen: *mut CSiftColDeltaBatch,
@@ -253,7 +251,6 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_char {
     let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
     if !page_layout_ok(buf) {
@@ -429,11 +426,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_col_delta_check_link(
-    page: *const u8,
-    depth: c_int,
-    prev: u32,
-) -> *const c_char {
+pub unsafe fn sift_col_delta_check_link(page: *const u8, depth: c_int, prev: u32) -> *const c_char {
     let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
     let h = decode_cd_page_hdr(buf);
     if c_int::from(h.chain_pages) != depth {
@@ -517,7 +510,6 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {
     let ch = unsafe { &mut *c };
     if !ch.arena.is_null() {

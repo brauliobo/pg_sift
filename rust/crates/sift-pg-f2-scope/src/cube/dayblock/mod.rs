@@ -41,7 +41,6 @@ pub const SIFT_DAYBLOCK_KNOWN: u8 =
 pub static sift_test_scope_force_dense: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 use crate::f2::cube::cube::floor_div as floor_div64;
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_scope_day_of(ts: i64) -> i32 {
     floor_div64(ts, SIFT_AGG_USECS_PER_DAY) as i32
 }
@@ -73,7 +72,6 @@ pub fn sift_day_time_ok(ts: i64) -> bool {
 pub(crate) fn sift_scope_year_of(month_id: i32) -> i32 {
     2000 + floor_div64(i64::from(month_id), 12) as i32
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_scope_month_start(month_id: i32) -> i64 {
     if month_id >= scope_month_of(i64::MAX) {
         i64::MAX
@@ -88,7 +86,6 @@ pub fn sift_scope_month_end(month_id: i32) -> i64 {
         sift_scope_month_first(month_id + 1)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sday_init(t: *mut SiftScopeDayTableC) {
     if !t.is_null() {
         unsafe { ptr::write_bytes(t, 0, 1) };
@@ -103,7 +100,6 @@ pub(crate) unsafe fn sift_sday_clear(t: *mut SiftScopeDayTableC) {
         * (size_of::<SiftScopeDayEntryC>()
             + usize::from(tr.shape.nmeas) * size_of::<SiftScopeLeafAggC>());
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sday_free(t: *mut SiftScopeDayTableC) {
     unsafe {
         sift_sday_clear(t);
@@ -113,7 +109,6 @@ pub unsafe extern "C" fn sift_sday_free(t: *mut SiftScopeDayTableC) {
         ptr::write_bytes(t, 0, 1);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sday_sort(ct: *const SiftScopeDayTableC) {
     unsafe {
         let t = &mut *ct.cast_mut();

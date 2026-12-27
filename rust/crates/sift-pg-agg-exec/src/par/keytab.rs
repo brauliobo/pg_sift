@@ -41,7 +41,6 @@ pub struct CSiftKeyTab {
     pub direct_n: u32,
     pub direct_lo: u64,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_hash(
     sh: *const CSiftKeyShape,
     w: *const u64,
@@ -101,7 +100,6 @@ fn ents_alloc(t: &mut CSiftKeyTab, ecap: u32) -> bool {
     }
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keytab_init(
     t: *mut CSiftKeyTab,
     a: *mut CSiftArena,
@@ -129,7 +127,6 @@ pub unsafe extern "C" fn sift_keytab_init(
         ents_alloc(tab, KEYTAB_FIRST) && slots_alloc(tab, 2 * KEYTAB_FIRST)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keytab_init_direct(
     t: *mut CSiftKeyTab,
     a: *mut CSiftArena,
@@ -205,7 +202,6 @@ unsafe fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
         id
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keytab_intern_hashed(
     t: *mut CSiftKeyTab,
     k: *const CSiftTabKey,

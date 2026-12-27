@@ -340,7 +340,6 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
         step
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_derived_step(indexoid: u32) -> c_int {
     unsafe { derived_step_impl(indexoid, ptr::null_mut()) }
 }

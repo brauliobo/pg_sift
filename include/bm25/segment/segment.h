@@ -1,5 +1,6 @@
 #ifndef SIFT_SEGMENT_H
 #define SIFT_SEGMENT_H
+extern void (*const sift_vtbl_bm25_host[])(void);
 #include "core/host.h"
 #include "core/cachebudget.h"
 #define SIFT_ATTR_MAXCOLS	8
@@ -177,25 +178,25 @@ extern PGDLLIMPORT int sift_test_blob_max;
 #endif
 #define sift_blob_max(fmt64)	((fmt64) ? SIFT_BLOB_MAX_64 : SIFT_BLOB_MAX)
 typedef struct SiftPostingWriter SiftPostingWriter;
-extern SiftPostingWriter *sift_postw_begin(SiftStreamWriter *sw, const SiftScoreRef *ref, MemoryContext mcxt);
-extern void sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n, const uint8 *pos, const uint32 *poslen);
+#define sift_postw_begin ((SiftPostingWriter *(*)(SiftStreamWriter *sw, const SiftScoreRef *ref, MemoryContext mcxt)) sift_vtbl_bm25_host[50])
+#define sift_postw_add ((void (*)(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n, const uint8 *pos, const uint32 *poslen)) sift_vtbl_bm25_host[49])
 typedef Size (*SiftPositionRead)(void *arg, uint8 *dst, Size cap);
 typedef void (*SiftPostingHeader)(void *arg, const SiftTermInfo *info);
-extern const uint8 *sift_postw_end_term_mem(SiftPostingWriter *w, SiftTermInfo *info, MemoryContext mcxt);
+#define sift_postw_end_term_mem ((const uint8 *(*)(SiftPostingWriter *w, SiftTermInfo *info, MemoryContext mcxt)) sift_vtbl_bm25_host[51])
 typedef struct SiftPostingCursor SiftPostingCursor;
-extern SiftPostingCursor *sift_post_open(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt);
-extern SiftPostingCursor *sift_post_open_verified(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt);
-extern sift_cur *sift_post_cursor(SiftPostingCursor *c);
-extern void sift_post_rewind(SiftPostingCursor *c);
+#define sift_post_open ((SiftPostingCursor *(*)(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt)) sift_vtbl_bm25_host[43])
+#define sift_post_open_verified ((SiftPostingCursor *(*)(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt)) sift_vtbl_bm25_host[44])
+#define sift_post_cursor ((sift_cur *(*)(SiftPostingCursor *c)) sift_vtbl_bm25_host[40])
+#define sift_post_rewind ((void (*)(SiftPostingCursor *c)) sift_vtbl_bm25_host[48])
 typedef struct SiftGroupBounds
 {
 	uint32		gid;
 	uint8		bound;
 	uint8		blk_bound[SIFT_BLKS_PER_SB];
 } SiftGroupBounds;
-extern const SiftGroupBounds *sift_post_bounds(SiftPostingCursor *c, int *n);
-extern void sift_post_group_tf(SiftPostingCursor *c, uint8 *tf);
-extern bool sift_post_has_positions(const SiftPostingCursor *c);
+#define sift_post_bounds ((const SiftGroupBounds *(*)(SiftPostingCursor *c, int *n)) sift_vtbl_bm25_host[38])
+#define sift_post_group_tf ((void (*)(SiftPostingCursor *c, uint8 *tf)) sift_vtbl_bm25_host[41])
+#define sift_post_has_positions ((bool (*)(const SiftPostingCursor *c)) sift_vtbl_bm25_host[42])
 typedef struct SiftPosBuf
 {
 	uint32	   *v;
@@ -203,11 +204,11 @@ typedef struct SiftPosBuf
 	uint32		cap;
 	MemoryContext mcxt;
 } SiftPosBuf;
-extern void sift_post_positions(SiftPostingCursor *c, uint32 rank, SiftPosBuf *out);
+#define sift_post_positions ((void (*)(SiftPostingCursor *c, uint32 rank, SiftPosBuf *out)) sift_vtbl_bm25_host[47])
 typedef struct SiftPosReader SiftPosReader;
-extern SiftPosReader *sift_post_pos_reader(SiftPostingCursor *c, MemoryContext mcxt);
-extern const uint8 *sift_post_pos_next(SiftPosReader *r, uint32 *len);
-extern void sift_post_check(SiftPostingCursor *c);
+#define sift_post_pos_reader ((SiftPosReader *(*)(SiftPostingCursor *c, MemoryContext mcxt)) sift_vtbl_bm25_host[46])
+#define sift_post_pos_next ((const uint8 *(*)(SiftPosReader *r, uint32 *len)) sift_vtbl_bm25_host[45])
+#define sift_post_check ((void (*)(SiftPostingCursor *c)) sift_vtbl_bm25_host[39])
 #endif							/* SIFT_POSTING_H */
 typedef struct SiftDocSBRef
 {
@@ -234,11 +235,11 @@ typedef struct SiftSegmentWriter SiftSegmentWriter;
 extern PGDLLIMPORT int sift_test_segfmt;
 extern PGDLLIMPORT int sift_test_dead_windows;
 #endif
-extern SiftSegmentWriter *sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget);
-extern void sift_segw_add_docs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n);
-extern SiftPostingWriter *sift_segw_begin_term(SiftSegmentWriter *w, const char *term, int len);
-extern void sift_segw_end_term(SiftSegmentWriter *w);
-extern void sift_segw_finish(SiftSegmentWriter *w, SiftSegEntry *entry);
+#define sift_segw_begin ((SiftSegmentWriter *(*)(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget)) sift_vtbl_bm25_host[79])
+#define sift_segw_add_docs ((void (*)(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n)) sift_vtbl_bm25_host[78])
+#define sift_segw_begin_term ((SiftPostingWriter *(*)(SiftSegmentWriter *w, const char *term, int len)) sift_vtbl_bm25_host[80])
+#define sift_segw_end_term ((void (*)(SiftSegmentWriter *w)) sift_vtbl_bm25_host[81])
+#define sift_segw_finish ((void (*)(SiftSegmentWriter *w, SiftSegEntry *entry)) sift_vtbl_bm25_host[82])
 typedef struct SiftSegment
 {
 	Relation	index;
@@ -254,8 +255,8 @@ typedef struct SiftSegment
 	uint8		fmt;			/* segment format: SIFT_SEGFMT_* */
 	bool		uncached;		/* read once by a maintenance pass: what it reads is not kept by the backend (bm25/segcache.c) */
 } SiftSegment;
-extern SiftSegment *sift_seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
-extern void sift_seg_close(SiftSegment *seg);	/* releases buffers only */
+#define sift_seg_open ((SiftSegment *(*)(Relation index, const SiftSegEntry *entry, MemoryContext mcxt)) sift_vtbl_bm25_host[72])
+#define sift_seg_close ((void (*)(SiftSegment *seg)) sift_vtbl_bm25_host[63])	/* releases buffers only */
 typedef struct SiftDocChunk
 {
 	uint32		sb;
@@ -296,14 +297,14 @@ typedef struct SiftDocDirStats
 } SiftDocDirStats;
 extern SiftDocDirStats sift_docdir_stats;
 #endif
-extern bool sift_seg_docs_next(SiftSegment *seg, uint32 sb, SiftDocChunk *dc);
-extern bool sift_seg_page(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *present, const uint16 **dl);
-extern void sift_seg_page_live(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *live);
-extern bool sift_seg_sb_dirty(SiftSegment *seg, uint32 sb);
-extern int	sift_seg_live_mask(SiftSegment *seg, uint32 sb, int page, uint64 *mask);
-extern uint64 sift_seg_live_docs(SiftSegment *seg);
-extern int64 sift_seg_live_rank(SiftSegment *seg, SiftKey key);
-extern bool sift_seg_delete_key(SiftSegment *seg, SiftKey key);
+#define sift_seg_docs_next ((bool (*)(SiftSegment *seg, uint32 sb, SiftDocChunk *dc)) sift_vtbl_bm25_host[68])
+#define sift_seg_page ((bool (*)(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *present, const uint16 **dl)) sift_vtbl_bm25_host[73])
+#define sift_seg_page_live ((void (*)(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *live)) sift_vtbl_bm25_host[74])
+#define sift_seg_sb_dirty ((bool (*)(SiftSegment *seg, uint32 sb)) sift_vtbl_bm25_host[75])
+#define sift_seg_live_mask ((int (*)(SiftSegment *seg, uint32 sb, int page, uint64 *mask)) sift_vtbl_bm25_host[70])
+#define sift_seg_live_docs ((uint64 (*)(SiftSegment *seg)) sift_vtbl_bm25_host[69])
+#define sift_seg_live_rank ((int64 (*)(SiftSegment *seg, SiftKey key)) sift_vtbl_bm25_host[71])
+#define sift_seg_delete_key ((bool (*)(SiftSegment *seg, SiftKey key)) sift_vtbl_bm25_host[67])
 #define SIFT_DF_CLASSES 9
 typedef struct SiftDfClassStats
 {
@@ -351,7 +352,7 @@ typedef struct SiftSegStats
 } SiftSegStats;
 typedef void (*SiftWalkVisit) (void *arg, const char *term, int len, const SiftTermInfo *info,
 							   const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n);
-extern void sift_seg_walk(SiftSegment *seg, const SiftScoreRef *ref, bool verify, SiftSegStats *st, SiftWalkVisit visit, void *arg);
+#define sift_seg_walk ((void (*)(SiftSegment *seg, const SiftScoreRef *ref, bool verify, SiftSegStats *st, SiftWalkVisit visit, void *arg)) sift_vtbl_bm25_host[77])
 typedef struct SiftSegSink
 {
 	void		(*docs) (void *arg, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n);
@@ -360,12 +361,12 @@ typedef struct SiftSegSink
 							 const uint32 *poslen, int n);
 	bool		field_posting_dl;
 } SiftSegSink;
-extern void sift_seg_stream(SiftSegment *seg, Size budget, const SiftSegSink *sink, void *arg);
+#define sift_seg_stream ((void (*)(SiftSegment *seg, Size budget, const SiftSegSink *sink, void *arg)) sift_vtbl_bm25_host[76])
 typedef struct SiftSegCursor SiftSegCursor;
 typedef struct SiftSegReaders SiftSegReaders;
-extern SiftSegCursor *sift_seg_cursor(SiftSegment *seg, SiftSegReaders *readers, const char *lo, int lolen);
-extern bool sift_seg_cursor_doc(SiftSegCursor *c, SiftKey *key, uint16 *dl, const uint16 **fdl);
-extern void sift_seg_cursor_close(SiftSegCursor *c);
+#define sift_seg_cursor ((SiftSegCursor *(*)(SiftSegment *seg, SiftSegReaders *readers, const char *lo, int lolen)) sift_vtbl_bm25_host[64])
+#define sift_seg_cursor_doc ((bool (*)(SiftSegCursor *c, SiftKey *key, uint16 *dl, const uint16 **fdl)) sift_vtbl_bm25_host[66])
+#define sift_seg_cursor_close ((void (*)(SiftSegCursor *c)) sift_vtbl_bm25_host[65])
 extern PGDLLIMPORT int sift_prefix_gather_kb;
 #define SIFT_MAX_BM25_FIELDS	16
 typedef struct SiftFieldDlRef
@@ -475,16 +476,16 @@ typedef struct SiftPar
 	dsa_area   *area;
 	int			slot;
 } SiftPar;
-extern Size sift_par_estimate(int nworkers);
-extern void sift_par_init(SiftParShared *sh, int nworkers, uint32 nsb);
-extern void sift_par_reinit(SiftParShared *sh, dsa_area *area, int nworkers, uint32 nsb);
-extern void sift_par_set_bind(SiftParShared *sh, dsa_area *area, const void *data, Size len);
+#define sift_par_estimate ((Size (*)(int nworkers)) sift_vtbl_bm25_host[29])
+#define sift_par_init ((void (*)(SiftParShared *sh, int nworkers, uint32 nsb)) sift_vtbl_bm25_host[31])
+#define sift_par_reinit ((void (*)(SiftParShared *sh, dsa_area *area, int nworkers, uint32 nsb)) sift_vtbl_bm25_host[34])
+#define sift_par_set_bind ((void (*)(SiftParShared *sh, dsa_area *area, const void *data, Size len)) sift_vtbl_bm25_host[35])
 extern const void *sift_par_get_bind(const SiftPar *par, Size *len);
-extern void sift_par_attach(SiftPar *par);
+#define sift_par_attach ((void (*)(SiftPar *par)) sift_vtbl_bm25_host[27])
 extern bool sift_par_next_range(void *arg, uint32 *lo, uint32 *hi);
-extern bool sift_par_next_units(SiftPar *par, int64 nunit, int64 *lo, int64 *hi);
-extern void sift_par_publish(SiftPar *par, const SiftParHit *hits, int64 n);
-extern bool sift_par_finish(SiftPar *par);
-extern SiftParHit *sift_par_collect(SiftPar *par, int64 *n);
+#define sift_par_next_units ((bool (*)(SiftPar *par, int64 nunit, int64 *lo, int64 *hi)) sift_vtbl_bm25_host[32])
+#define sift_par_publish ((void (*)(SiftPar *par, const SiftParHit *hits, int64 n)) sift_vtbl_bm25_host[33])
+#define sift_par_finish ((bool (*)(SiftPar *par)) sift_vtbl_bm25_host[30])
+#define sift_par_collect ((SiftParHit *(*)(SiftPar *par, int64 *n)) sift_vtbl_bm25_host[28])
 #endif							/* SIFT_PARALLEL_H */
 #endif							/* SIFT_SEGMENT_H */

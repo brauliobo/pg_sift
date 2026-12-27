@@ -277,7 +277,6 @@ pub(crate) fn mcxt_create(
     )?;
     Ok(a)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_subxact_cb(arg: *mut c_void) {
     let kind = unsafe { *(arg.cast::<i32>()) };
     match kind {
@@ -291,7 +290,6 @@ pub unsafe extern "C" fn sift_rs_pdl_subxact_cb(arg: *mut c_void) {
         _ => {}
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_expr_walk_node(
     kind: i32,
     node: *mut c_void,
@@ -308,7 +306,6 @@ pub unsafe extern "C" fn sift_rs_pdl_expr_walk_node(
         _ => false,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_expr_mut_node(
     kind: i32,
     node: *mut c_void,
@@ -320,7 +317,6 @@ pub unsafe extern "C" fn sift_rs_pdl_expr_mut_node(
         node
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_owner_cb(arg: *mut c_void) {
     let kind = unsafe { *(arg.cast::<i32>()) };
     if kind == 0 {

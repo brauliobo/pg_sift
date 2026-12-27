@@ -86,7 +86,7 @@ pub unsafe fn sift_stage_del_index_add(st: *mut HostTransactionStage, i: c_int) 
         del_htab_insert(htab, i as usize, tid);
     }
 }
-pub unsafe extern "C" fn sift_stage_find_delete(
+pub unsafe fn sift_stage_find_delete(
     rel: *mut HostRel,
     tid: u64,
     xmax: *mut u32,
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_stage_find_delete(
         true
     }
 }
-pub unsafe extern "C" fn sift_stage_delete_sub(st: *const HostTransactionStage, tid: u64) -> u32 {
+pub unsafe fn sift_stage_delete_sub(st: *const HostTransactionStage, tid: u64) -> u32 {
     let i = del_row(st, tid);
     if i < 0 {
         0

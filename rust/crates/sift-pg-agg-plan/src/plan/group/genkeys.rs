@@ -749,13 +749,3 @@ pub(crate) const EMPTY_KEY_VECTOR: CSiftVec = CSiftVec {
     typlen: 0,
     typbyval: false,
 };
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_group_genkeys: sift_pg_base::FnTable<6> =
-    sift_pg_base::FnTable([
-        sift_agg_genkeys_apply as *const ::core::ffi::c_void,
-        sift_agg_genkeys_intern as *const ::core::ffi::c_void,
-        sift_agg_genkeys_is as *const ::core::ffi::c_void,
-        sift_agg_genkeys_new as *const ::core::ffi::c_void,
-        sift_agg_genkeys_slice as *const ::core::ffi::c_void,
-        sift_agg_genkeys_typid as *const ::core::ffi::c_void,
-    ]);

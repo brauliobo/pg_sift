@@ -1,5 +1,8 @@
 #ifndef SIFT_AGG_GEN_GEN_H
 #define SIFT_AGG_GEN_GEN_H
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_agg_plan_host[])(void);
+extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 #include "postgres.h"
 #include "agg/planning.h"
 #include "agg/vec.h"
@@ -66,11 +69,11 @@ extern void sift_agg_explain_groups(const SiftAggSpec *spec, const SiftAggOrder 
 typedef Datum (*SiftTopKValue) (void *ctx, int item, bool *isnull);
 typedef int (*SiftTopKCompare) (void *ctx, int item, Datum worst, bool isnull, SortSupport order);
 typedef struct SiftGTopK SiftGTopK;
-extern SiftGTopK *sift_gtopk_new(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const SiftAggTopKItem *items, bool ties);
-extern void sift_gtopk_put(SiftGTopK *t, const Datum *values, const bool *isnull);
-extern void sift_gtopk_finish(SiftGTopK *t);
-extern uint32 sift_gtopk_count(const SiftGTopK *t);
-extern bool sift_gtopk_next(SiftGTopK *t, const Datum **values, const bool **isnull);
+#define sift_gtopk_new ((SiftGTopK *(*)(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const SiftAggTopKItem *items, bool ties)) sift_vtbl_agg_exec_host_pg[115])
+#define sift_gtopk_put ((void (*)(SiftGTopK *t, const Datum *values, const bool *isnull)) sift_vtbl_agg_exec_host_pg[117])
+#define sift_gtopk_finish ((void (*)(SiftGTopK *t)) sift_vtbl_agg_exec_host_pg[114])
+#define sift_gtopk_count ((uint32 (*)(const SiftGTopK *t)) sift_vtbl_agg_exec_host_pg[113])
+#define sift_gtopk_next ((bool (*)(SiftGTopK *t, const Datum **values, const bool **isnull)) sift_vtbl_agg_exec_host_pg[116])
 typedef struct SiftMom
 {
 	int64		n;
@@ -103,7 +106,7 @@ typedef struct SiftTextArena
 	MemoryContext chunks;
 	uint64		cap;
 } SiftTextArena;
-extern void *sift_tarena_resize(SiftTextArena *ar, void *p, Size room, Size need);
+#define sift_tarena_resize ((void * (*)(SiftTextArena *ar, void *p, Size room, Size need)) sift_vtbl_agg_exec_host_pg[181])
 typedef int (*SiftTextCmpFn) (void *arg, const char *a, uint32 alen, const char *b, uint32 blen);
 typedef struct AggDictSlot
 {
@@ -283,14 +286,14 @@ struct SiftAggGroup
 	SiftAggRowPrepareFn row_prepare; /* called once before the first diverted row of a slice (rows.c) */
 	void	   *row_prepare_arg;
 };
-extern Datum group_int_datum(Oid typid, int64 x);
+#define group_int_datum ((Datum (*)(Oid typid, int64 x)) sift_vtbl_agg_exec_host_pg[10])
 typedef bool (*GroupAccFn) (const SiftAggGroup *g, uint32 mask, const AggAcc *acc);
-extern bool group_acc_may_overflow(const SiftAggGroup *g, uint32 mask, const AggAcc *acc);
-extern bool group_raise_overflow(const SiftAggGroup *g, uint32 mask, const AggAcc *acc);
+#define group_acc_may_overflow ((bool (*)(const SiftAggGroup *g, uint32 mask, const AggAcc *acc)) sift_vtbl_agg_exec_host_pg[4])
+#define group_raise_overflow ((bool (*)(const SiftAggGroup *g, uint32 mask, const AggAcc *acc)) sift_vtbl_agg_exec_host_pg[11])
 extern bool group_ht_any(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn);
 extern bool group_bulk_any(const SiftAggGroup *g, GroupAccFn fn);
-extern bool group_tables_next(SiftAggGroup *g, Datum *values, bool *isnull);
-extern void sift_rs_rows_text_at(const SiftVec *v, uint16 row, const uint8 **ptr_out, uint32 *len_out);
+#define group_tables_next ((bool (*)(SiftAggGroup *g, Datum *values, bool *isnull)) sift_vtbl_agg_plan_host_pg[14])
+#define sift_rs_rows_text_at ((void (*)(const SiftVec *v, uint16 row, const uint8 **ptr_out, uint32 *len_out)) sift_vtbl_agg_exec_host_pg[168])
 static inline bool
 is_valid(const SiftVec *v, uint16 r)
 {
@@ -518,7 +521,7 @@ typedef struct AggGen
 	uint32		mem_checks;
 } AggGen;
 extern void agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r);
-extern Datum agg_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull);
+#define agg_gen_datum ((Datum (*)(AggGen *gen, int j, AggAcc *acc, bool *isnull)) sift_vtbl_agg_exec_host_pg[1])
 extern void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull);
 typedef struct AggGenSort AggGenSort;
 extern void agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count);
@@ -545,20 +548,20 @@ typedef struct SiftTDigest
 	uint32		cap_buf;
 	double	   *buf;
 } SiftTDigest;
-extern void sift_tdigest_init(SiftTDigest *td, MemoryContext cxt, double compression);
-extern void sift_tdigest_free(SiftTDigest *td);
-extern void sift_tdigest_add(SiftTDigest *td, double x);
-extern void sift_tdigest_add_batch_f64(SiftTDigest *td, const double *vals, const uint64 *valid, uint16 n);
-extern void sift_tdigest_merge(SiftTDigest *dst, const SiftTDigest *src);
-extern uint64 sift_tdigest_count(const SiftTDigest *td);
-extern double sift_tdigest_quantile(SiftTDigest *td, double q);
-extern double sift_tdigest_disc(SiftTDigest *td, double q);
-extern size_t sift_tdigest_encoded_size(SiftTDigest *td);
-extern size_t sift_tdigest_encode(SiftTDigest *td, uint8 *dst, size_t cap);
-extern bool sift_tdigest_decode(SiftTDigest *td, const uint8 *src, size_t len);
-extern bool sift_agg_osa_eligible(const Aggref *a);
-extern void agg_osa_hold(AggGen *gen, AggGenAgg *ga);
-extern void agg_osa_release(AggGenAgg *ga);
+#define sift_tdigest_init ((void (*)(SiftTDigest *td, MemoryContext cxt, double compression)) sift_vtbl_agg_plan_host[8])
+#define sift_tdigest_free ((void (*)(SiftTDigest *td)) sift_vtbl_agg_plan_host[7])
+#define sift_tdigest_add ((void (*)(SiftTDigest *td, double x)) sift_vtbl_agg_plan_host[0])
+#define sift_tdigest_add_batch_f64 ((void (*)(SiftTDigest *td, const double *vals, const uint64 *valid, uint16 n)) sift_vtbl_agg_plan_host[1])
+#define sift_tdigest_merge ((void (*)(SiftTDigest *dst, const SiftTDigest *src)) sift_vtbl_agg_plan_host[9])
+#define sift_tdigest_count ((uint64 (*)(const SiftTDigest *td)) sift_vtbl_agg_plan_host[2])
+#define sift_tdigest_quantile ((double (*)(SiftTDigest *td, double q)) sift_vtbl_agg_plan_host[10])
+#define sift_tdigest_disc ((double (*)(SiftTDigest *td, double q)) sift_vtbl_agg_plan_host[4])
+#define sift_tdigest_encoded_size ((size_t (*)(SiftTDigest *td)) sift_vtbl_agg_plan_host[6])
+#define sift_tdigest_encode ((size_t (*)(SiftTDigest *td, uint8 *dst, size_t cap)) sift_vtbl_agg_plan_host[5])
+#define sift_tdigest_decode ((bool (*)(SiftTDigest *td, const uint8 *src, size_t len)) sift_vtbl_agg_plan_host[3])
+#define sift_agg_osa_eligible ((bool (*)(const Aggref *a)) sift_vtbl_agg_exec_host_pg[36])
+#define agg_osa_hold ((void (*)(AggGen *gen, AggGenAgg *ga)) sift_vtbl_agg_plan_host_pg[7])
+#define agg_osa_release ((void (*)(AggGenAgg *ga)) sift_vtbl_agg_plan_host_pg[8])
 #include "access/parallel.h"
 #include "core/scan_types.h"
 #include "port/atomics.h"
@@ -627,19 +630,19 @@ StaticAssertDecl(offsetof(SiftParCoord, next_free_chunk) - offsetof(SiftParCoord
 				 offsetof(SiftParCoord, total_groups_out) - offsetof(SiftParCoord, total_rows_scanned) >= PG_CACHE_LINE_SIZE &&
 				 offsetof(SiftParCoord, parts) % PG_CACHE_LINE_SIZE == 0,
 				 "the hot words of the coordinator are on lines of their own");
-extern SiftParCoord *sift_par_coord_init(void *raw, dsm_segment *seg, uint32 max_chunks, int n_workers, uint32 total_granules, uint32 local_cap);
-extern SiftParCoord *sift_par_coord_init_custom(void *raw, dsm_segment *seg, uint32 n_parts_radix, uint32 max_chunks, int n_workers, uint32 local_cap);
-extern void sift_par_coord_reset(SiftParCoord *c);
-extern shm_mq_handle *sift_par_worker_attach(SiftParCoord *c, dsm_segment *seg);
-extern shm_mq_handle **sift_par_leader_queues(SiftParCoord *c, dsm_segment *seg, ParallelContext *pcxt);
+#define sift_par_coord_init ((SiftParCoord * (*)(void *raw, dsm_segment *seg, uint32 max_chunks, int n_workers, uint32 total_granules, uint32 local_cap)) sift_vtbl_agg_exec_host_pg[135])
+#define sift_par_coord_init_custom ((SiftParCoord * (*)(void *raw, dsm_segment *seg, uint32 n_parts_radix, uint32 max_chunks, int n_workers, uint32 local_cap)) sift_vtbl_agg_exec_host_pg[136])
+#define sift_par_coord_reset ((void (*)(SiftParCoord *c)) sift_vtbl_agg_exec_host_pg[137])
+#define sift_par_worker_attach ((shm_mq_handle * (*)(SiftParCoord *c, dsm_segment *seg)) sift_vtbl_agg_exec_host_pg[155])
+#define sift_par_leader_queues ((shm_mq_handle ** (*)(SiftParCoord *c, dsm_segment *seg, ParallelContext *pcxt)) sift_vtbl_agg_exec_host_pg[142])
 typedef struct SiftRadixLocal SiftRadixLocal;
 typedef struct SiftRadixSpillReader SiftRadixSpillReader;
 typedef void (*SiftRadixConsume) (void *arg, const void *rec, uint32 len);
 typedef struct SiftRadixSink SiftRadixSink;
-extern SiftRadixSink *sift_radix_sink_new(shm_mq_handle *mqh, SiftRadixConsume consume, void *arg);
-extern void sift_radix_sink_put(SiftRadixSink *s, const void *rec, uint32 len);
-extern void sift_radix_sink_finish(SiftRadixSink *s);
-extern void sift_radix_drain(shm_mq_handle **mqh, int n, SiftRadixConsume consume, void *arg);
+#define sift_radix_sink_new ((SiftRadixSink *(*)(shm_mq_handle *mqh, SiftRadixConsume consume, void *arg)) sift_vtbl_agg_exec_host_pg[161])
+#define sift_radix_sink_put ((void (*)(SiftRadixSink *s, const void *rec, uint32 len)) sift_vtbl_agg_exec_host_pg[162])
+#define sift_radix_sink_finish ((void (*)(SiftRadixSink *s)) sift_vtbl_agg_exec_host_pg[160])
+#define sift_radix_drain ((void (*)(shm_mq_handle **mqh, int n, SiftRadixConsume consume, void *arg)) sift_vtbl_agg_exec_host_pg[159])
 #define SIFT_AGG_PAR_DSM_MAGIC		0x53365041U
 #define SIFT_PAR_LOCAL_GROUPS		65536U			/* the slots the coordinator of the partitions is told for a local table (agg/par/par.h): a participant of this node makes its own */
 #define SIFT_PAR_MIN_SHARE_BYTES	SIFT_PAR_BUDGET_MIN_SLICE
@@ -832,7 +835,7 @@ typedef struct SiftAggParShape
 	uint32		consumers;
 } SiftAggParShape;
 extern SiftAggParDsmHdr *sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, const uint32 *granules);
-extern SiftAggParDsmHdr *sift_agg_par_dsm_block(void *chunk);
+#define sift_agg_par_dsm_block ((SiftAggParDsmHdr *(*)(void *chunk)) sift_vtbl_agg_exec_host_pg[38])
 extern void sift_agg_par_dsm_reinit(SiftAggParDsmHdr *hdr, const uint32 *granules);
 typedef union SiftAggParDistTotal
 {
@@ -873,9 +876,9 @@ typedef struct SiftAggParRun
 	SiftExecDictStats dict_stats0;
 #endif
 } SiftAggParRun;
-extern uint64 sift_agg_par_worker_budget(const SiftAggParDsmHdr *hdr);
-extern uint64 sift_agg_par_share(const SiftAggParDsmHdr *hdr);
-extern bool sift_agg_par_next(SiftAggParRun *r, Datum *values, bool *isnull);
+#define sift_agg_par_worker_budget ((uint64 (*)(const SiftAggParDsmHdr *hdr)) sift_vtbl_agg_exec_host_pg[51])
+#define sift_agg_par_share ((uint64 (*)(const SiftAggParDsmHdr *hdr)) sift_vtbl_agg_exec_host_pg[49])
+#define sift_agg_par_next ((bool (*)(SiftAggParRun *r, Datum *values, bool *isnull)) sift_vtbl_agg_exec_host_pg[41])
 #ifdef SIFT_TESTING
 extern void sift_agg_test_checkpoint(const SiftAggParRun *r, bool handoff);
 #endif

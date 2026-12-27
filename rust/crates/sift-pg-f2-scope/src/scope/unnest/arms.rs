@@ -321,7 +321,6 @@ unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const c_void)
         all_done
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
     cohort: *mut c_void,
     arms: *const c_void,

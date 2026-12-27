@@ -781,8 +781,3 @@ unsafe fn sift_fsm_note_orphans(loc: *const RelFileLocator) {
 #[cfg(not(feature = "host-pg"))]
 #[inline]
 unsafe fn sift_fsm_note_orphans(_loc: *const RelFileLocator) {}
-#[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_shm_shm_lease: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_lease_page_take as *const ::core::ffi::c_void,
-    sift_lease_take_try as *const ::core::ffi::c_void,
-]);

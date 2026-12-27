@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rust_abi_includes import c_header_bases, c_inc_args, include_contexts, scan_c_source_files, scan_includes
+from rust_abi_includes import callback_prototypes, c_header_bases, c_inc_args, include_contexts, scan_c_source_files, scan_includes
 from rust_abi_selftest import run_selftest
 from rust_abi_tramp import check_trampolines, leaf_imports
 
@@ -277,12 +277,13 @@ def scan_rs_extern_fns(clean, rel, crate, nls):
             lm = re.search(r'link_name\s*=\s*"([^"]+)"', fm.group(1))
             items.append(("import", rel, crate, line_of(m.end() + fm.start()), lm.group(1) if lm else fm.group(2), body[fm.end():cp], tail[2:].strip() if tail.startswith("->") else "()"))
             pos = semi + 1
-    for fm in re.finditer(r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)+)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?extern\s+"C(?:-unwind)?"\s+fn\s+([A-Za-z_]\w*)\s*\(', clean):
+    for fm in re.finditer(r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?extern\s+"C(?:-unwind)?"\s+fn\s+([A-Za-z_]\w*)\s*\(', clean):
         attrs = fm.group(1)
-        if ("no_mangle" not in attrs and "export_name" not in attrs) or (cp := find_balanced(clean, fm.end() - 1, "(", ")")) < 0 or (br := clean.find("{", cp)) < 0: continue
+        if (cp := find_balanced(clean, fm.end() - 1, "(", ")")) < 0 or (br := clean.find("{", cp)) < 0: continue
         tail = clean[cp + 1:br].strip()
         em = re.search(r'export_name\s*=\s*"([^"]+)"', attrs)
-        items.append(("export", rel, crate, line_of(fm.start()), em.group(1) if em else fm.group(2), clean[fm.end():cp], tail[2:].strip() if tail.startswith("->") else "()"))
+        kind = "export" if "no_mangle" in attrs or em else "callback"
+        items.append((kind, rel, crate, line_of(fm.start()), em.group(1) if em else fm.group(2), clean[fm.end():cp], tail[2:].strip() if tail.startswith("->") else "()"))
     return items
 
 def scan_rust_workspace(rust_dir):
@@ -701,6 +702,7 @@ def scan_c_sigs(src_dir, c_struct_sizes, extra=()):
     c_typedefs, c_enums, c_structs_set, cleaned_files = {}, set(), set(), []
     sources = scan_c_source_files(src_dir)
     for rel, raw in [*sources, *extra]:
+        raw = callback_prototypes(raw)
         clean = re.sub(r"(?m)^[ \t]*#[^\n]*", "", re.sub(r"\\\r?\n", " ", strip_c(raw)))
         for m in re.finditer(r"\btypedef\s+enum(?:\s+\w+)?\s*\{[^}]*\}\s*([A-Za-z_]\w*)\s*;", clean, re.S): c_enums.add(m.group(1))
         for m in re.finditer(r"\benum\s+([A-Za-z_]\w*)\s*\{", clean): c_enums.add(m.group(1))

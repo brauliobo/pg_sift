@@ -14,7 +14,6 @@ const NUM_ABOVE: u32 = 2;
 const NUM_BELOW: u32 = 3;
 const NUM_NAN: u32 = 4;
 use sift_abi::pg::VARHDRSZ;
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_numeric_typmod_scale(typmod: i32) -> c_int {
     (((typmod - VARHDRSZ) & 0x7ff) ^ 1024) - 1024
 }

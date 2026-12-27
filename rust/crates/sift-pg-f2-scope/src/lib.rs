@@ -50,3 +50,4 @@ fn nullable_mut<T>(values: &mut [T]) -> *mut T {
 fn check_status(status: sift_abi::SiftStatus) -> Result<(), sift_abi::SiftStatus> {
     if status.is_ok() { Ok(()) } else { Err(status) }
 }
+mod host_callbacks;

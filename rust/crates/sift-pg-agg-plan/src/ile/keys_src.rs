@@ -203,7 +203,6 @@ fn source_price_impl(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_scan_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -216,7 +215,6 @@ pub unsafe extern "C" fn sift_agg_source_scan_price(
         source_price_impl(root, rel, s, key, false, unsafe { &mut *(open) }, total)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_filter_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,

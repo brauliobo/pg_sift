@@ -147,7 +147,6 @@ pub unsafe fn sift_rs_mf_batch_state(
         h.state.created.as_ptr()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_expect(
     batch: *mut c_void,
     input: *const SiftPartDesc,
@@ -194,7 +193,6 @@ pub(crate) unsafe fn sift_manifest_batch_packed_next(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_retire(
     batch: *mut c_void,
     ext: *const CSiftExtent,

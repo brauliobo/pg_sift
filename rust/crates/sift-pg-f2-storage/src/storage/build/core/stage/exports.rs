@@ -203,7 +203,6 @@ pub unsafe fn sift_r3_f2_stage_plan_claims(
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_flush_work(
     p_0: *mut CF2Stage,
     p_1: *mut CRowBuf,
@@ -416,7 +415,6 @@ pub unsafe fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) {
         sift_r3_p1_mem_release_os(freed);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_next(
     p_0: *const CF2Stage,
     p_1: *mut CStageSliceIter,
@@ -440,7 +438,6 @@ pub unsafe fn sift_r3_stage_next(
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_spill_bucket_name(
     buf: *mut c_char,
     len: usize,
@@ -449,7 +446,6 @@ pub unsafe extern "C" fn sift_stage_spill_bucket_name(
 ) {
     unsafe { sift_r3_stage_spill_bucket_name(buf, len, bucket_id, worker_id) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_claim_order(
     st: *const CF2Stage,
     order: *mut u32,
@@ -470,11 +466,9 @@ pub unsafe fn sift_f2_stage_cursor_cmp_tail(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_own_fds(budget: usize, k: c_int) -> c_int {
     crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_own_fds(budget, k)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_merge_fanin(
     st: *const CF2Stage,
     slices: *const CStageSlice,

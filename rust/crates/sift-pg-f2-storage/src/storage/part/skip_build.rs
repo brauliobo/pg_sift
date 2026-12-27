@@ -515,7 +515,6 @@ fn granule_all_null(c: &CColIn, n: usize) -> bool {
     }
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
     unsafe {
         if pp.is_null() {

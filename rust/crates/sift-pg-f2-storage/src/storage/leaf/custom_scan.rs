@@ -1,6 +1,11 @@
 use crate::storage::leaf::F2AggLeafArgs;
 use core::ffi::c_void;
+use shared::sift_pg_f2exec_agg_bq_filter;
+use shared::sift_pg_f2scan_agg_pgexpr_item;
+use shared::sift_pg_f2scan_agg_vet_begin;
+use shared::sift_pg_index_endscan;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::externs as shared;
 sift_pg_base::pg_leaf_calls! {
     slots p: *mut c_void = [p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, p_9];
     slots u: u64 = [u_0, u_1, _u_2, _u_3, _u_4, _u_5, _u_6, _u_7];
@@ -35,13 +40,13 @@ sift_pg_base::pg_leaf_calls! {
         (200, 9, 13) => sift_pg_tuplesort_end(p_0),
         (200, 9, 14) => sift_pg_f2exec_table_slot_create(p_0 out),
         (200, 9, 15) => sift_pg_f2exec_make_single_tuple_table_slot(p_0 out, b_0),
-        (200, 9, 16) => sift_pg_f2exec_exec_drop_single_tuple_table_slot(p_0),
+        (200, 9, 16) => sift_pg_exec_drop_slot(p_0),
         (200, 9, 17) => sift_pg_f2exec_exec_copy_slot(p_0, p_1, b_0),
         (200, 9, 18) => sift_pg_f2exec_tts_ops_eq(p_0, p_1, b_0 out),
         (200, 9, 19) => sift_pg_f2exec_exec_qual(p_0, p_1, b_0 out),
         (200, 9, 20) => sift_pg_f2exec_reset_expr_context(p_0),
         (200, 9, 21) => sift_pg_f2exec_ecxt_scantuple(p_0, p_1),
-        (200, 9, 22) => sift_pg_f2exec_exec_clear_tuple(p_0),
+        (200, 9, 22) => sift_pg_exec_clear_tuple(p_0),
         (200, 9, 23) => sift_pg_f2exec_exec_store_virtual_tuple(p_0 out),
         (200, 9, 24) => sift_pg_f2exec_exec_store_all_null_tuple(p_0 out),
         (200, 9, 25) => sift_pg_f2exec_buffer_is_valid(s_1),
@@ -131,7 +136,7 @@ sift_pg_base::pg_leaf_calls! {
         (201, _, 15) => sift_pg_f2exec_spool_budget(p_0 out, p_1, u_0, s_1),
         (201, _, 16) => sift_pg_f2exec_scan_key_init(p_0, p_1, u_0, w_1, b_0 out),
         (201, _, 17) => sift_pg_f2exec_index_beginscan(p_0 out, p_1, p_2, s_1),
-        (201, _, _) => sift_pg_f2exec_index_endscan(p_0),
+        (201, _, _) => shared::sift_pg_index_endscan(p_0),
         (202, 0, 0) => sift_pg_f2exec_agg_range_join_periods(p_0, p_1, p_2, p_3, b_0 out, f_0 out, f_1 out),
         (202, 0, 1) => sift_pg_f2exec_agg_input_init_rel(p_0, p_1, b_0),
         (202, 0, 2) => sift_pg_f2exec_agg_bounds_of(p_0, p_1, p_2, w_1, s_1 out),
@@ -169,7 +174,7 @@ sift_pg_base::pg_leaf_calls! {
         (202, 1, 3) => sift_pg_f2exec_int_key(p_0 out, i_0 out, u_0 out, w_0 out, s_1 out, b_0 out),
         (202, 1, _) => sift_pg_f2exec_int_key_202_1(i_0 out, u_0, w_1),
         (202, _, 0) => sift_pg_f2exec_agg_pgexpr_exec(p_0, b_0 out),
-        (202, _, 1) => sift_pg_f2exec_agg_pgexpr_item(p_0, p_1, p_2),
+        (202, _, 1) => shared::sift_pg_f2scan_agg_pgexpr_item(p_0, p_1, p_2),
         (202, _, 2) => sift_pg_f2exec_agg_pgexpr_reset_cache(p_0),
         (202, _, 3) => sift_pg_f2exec_agg_pgexpr_open(p_0 out, p_1, p_2, p_3, p_4, s_1),
         (202, _, 4) => sift_pg_f2exec_agg_pgexpr_eval_one(p_0, p_1),
@@ -177,9 +182,9 @@ sift_pg_base::pg_leaf_calls! {
         (202, _, _) => sift_pg_f2exec_set_covers_i64(p_0, i_0, i_1, w_1, b_0 out),
         (203, 0, 0) => sift_pg_f2exec_agg_star_scan_keys(p_0 out, p_1, p_2, s_1, s_2, s_3 out),
         (203, 0, 1) => sift_pg_f2exec_sink(p_0, p_1),
-        (203, 0, 2) => sift_pg_f2exec_agg_vet_begin(p_0, p_1, p_2, p_3),
+        (203, 0, 2) => shared::sift_pg_f2scan_agg_vet_begin(p_0, p_1, p_2, p_3),
         (203, 0, 3) => sift_pg_f2exec_agg_bq_open(p_0 out, p_1, p_2, p_3),
-        (203, 0, 4) => sift_pg_f2exec_agg_bq_filter(p_0, p_1),
+        (203, 0, 4) => shared::sift_pg_f2exec_agg_bq_filter(p_0, p_1),
         (203, 0, 5) => sift_pg_f2exec_agg_elem_eval(p_0, p_1, p_2, p_3, w_1, w_2),
         (203, 0, 6) => sift_pg_f2exec_agg_elem_col_vec(p_0, p_1, p_2, p_3, p_4 out, w_1, w_2, s_1),
         (203, 0, 7) => sift_pg_f2exec_f2_agg_zone_tests(p_0 out, p_1, p_2, p_3, s_1 out),
@@ -261,7 +266,7 @@ leaf_request!(AggLateKeep(oid1: u32, arg0: *mut c_void, arg1: *mut c_void, arg2:
 leaf_request!(AggOrRangesOf(oid1: u32, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void), sift_pg_f2exec_agg_or_ranges_of, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in oid1: u32, out flag0: bool);
 leaf_request!(AggPgexprEvalOne(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_agg_pgexpr_eval_one, in arg0: *mut c_void, in arg1: *mut c_void);
 leaf_request!(AggPgexprExec(arg0: *mut c_void), sift_pg_f2exec_agg_pgexpr_exec, in arg0: *mut c_void, out flag0: bool);
-leaf_request!(AggPgexprItem(arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void), sift_pg_f2exec_agg_pgexpr_item, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void);
+leaf_request!(AggPgexprItem(arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void), sift_pg_f2scan_agg_pgexpr_item, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void);
 leaf_request!(AggPgexprOpen(index1: i32, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void), sift_pg_f2exec_agg_pgexpr_open, out arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void, in arg4: *mut c_void, in index1: i32);
 leaf_request!(AggPgexprResetCache(arg0: *mut c_void), sift_pg_f2exec_agg_pgexpr_reset_cache, in arg0: *mut c_void);
 leaf_request!(AggPipeGated(flag0: bool, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void), sift_pg_f2exec_agg_pipe_gated, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void, in arg4: *mut c_void, in flag0: bool);
@@ -280,7 +285,7 @@ leaf_request!(AggStarElemPushes(arg0: *mut c_void, arg1: *mut c_void, arg2: *mut
 leaf_request!(AggStarOpen(arg0: *mut c_void), sift_pg_f2exec_agg_star_open, in arg0: *mut c_void, out flag0: bool);
 leaf_request!(AggStarScanKeys(index1: i32, index2: i32, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void), sift_pg_f2exec_agg_star_scan_keys, out arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in index1: i32, in index2: i32, out index3: i32);
 leaf_request!(AggVecPutDatum(oid1: u32, index1: i32, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void), sift_pg_f2exec_agg_vec_put_datum, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void, out value0: u64, in oid1: u32, in index1: i32, out flag0: bool);
-leaf_request!(AggVetBegin(arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void), sift_pg_f2exec_agg_vet_begin, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void);
+leaf_request!(AggVetBegin(arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void), sift_pg_f2scan_agg_vet_begin, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void);
 leaf_request!(AggVetFetchTid(arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, value0: u64), sift_pg_f2exec_agg_vet_fetch_tid, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in value0: u64, out flag0: bool);
 leaf_request!(Analyze(arg0: *mut c_void), sift_pg_f2exec_analyze, in arg0: *mut c_void, out flag0: bool);
 leaf_request!(BatchIterInit(value0: u64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void), sift_pg_f2exec_batch_iter_init, out arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void, in arg4: *mut c_void, in value0: u64, out flag0: bool);
@@ -295,8 +300,8 @@ leaf_request!(DerivedCacheOpen(arg0: *mut c_void, arg1: *mut c_void, arg2: *mut 
 leaf_request!(DerivedListMatchesView(oid1: u32, arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_derived_list_matches_view, in arg0: *mut c_void, in arg1: *mut c_void, in oid1: u32, out flag0: bool);
 leaf_request!(DerivedListOpenQuery(arg0: *mut c_void, arg1: *mut c_void), sift_pg_open_derived_list, out arg0: *mut c_void, in arg1: *mut c_void);
 leaf_request!(EcxtScantuple(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_ecxt_scantuple, in arg0: *mut c_void, in arg1: *mut c_void);
-leaf_request!(ExecClearTuple(arg0: *mut c_void), sift_pg_f2exec_exec_clear_tuple, in arg0: *mut c_void);
-leaf_request!(ExecDropSingleTupleTableSlot(arg0: *mut c_void), sift_pg_f2exec_exec_drop_single_tuple_table_slot, in arg0: *mut c_void);
+leaf_request!(ExecClearTuple(arg0: *mut c_void), sift_pg_exec_clear_tuple, in arg0: *mut c_void);
+leaf_request!(ExecDropSingleTupleTableSlot(arg0: *mut c_void), sift_pg_exec_drop_slot, in arg0: *mut c_void);
 leaf_request!(ExecEvalExpr(oid0: u32, arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_exec_eval_expr, in arg0: *mut c_void, in arg1: *mut c_void, out value0: u64, out oid0: u32, out flag0: bool, out flag1: bool);
 leaf_request!(ExecEvalExprSwitchContext(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_exec_eval_expr_switch_context, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, out value0: u64, out flag0: bool);
 leaf_request!(ExecInitExpr(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_exec_init_expr, out arg0: *mut c_void, in arg1: *mut c_void);
@@ -317,7 +322,7 @@ leaf_request!(F2SReadMembers(arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_
 leaf_request!(FreeExprContext(arg0: *mut c_void), sift_pg_f2exec_free_expr_context, in arg0: *mut c_void);
 leaf_request!(HorizonVacuumReadBegin(index1: i32, index2: i32, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void), sift_pg_f2exec_horizon_vacuum_read_begin, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in index1: i32, in index2: i32, out flag0: bool);
 leaf_request!(IndexBeginscan(index1: i32, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void), sift_pg_f2exec_index_beginscan, out arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in index1: i32);
-leaf_request!(IndexEndscan(arg0: *mut c_void), sift_pg_f2exec_index_endscan, in arg0: *mut c_void);
+leaf_request!(IndexEndscan(arg0: *mut c_void), sift_pg_index_endscan, in arg0: *mut c_void);
 leaf_request!(IntKey(oid0: u32, index1: i32, arg0: *mut c_void), sift_pg_f2exec_int_key, out arg0: *mut c_void, out number0: i64, out value0: u64, out oid0: u32, out index1: i32, out flag0: bool);
 leaf_request!(IntKey2021(oid1: u32, value0: u64), sift_pg_f2exec_int_key_202_1, out number0: i64, in value0: u64, in oid1: u32);
 leaf_request!(KeyValue(value0: u64, arg0: *mut c_void), sift_pg_f2exec_key_value, in arg0: *mut c_void, in value0: u64);

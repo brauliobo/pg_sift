@@ -768,7 +768,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_vac_remap_stats_take(
     checks_out: *mut u64,
     dv_reads_out: *mut u64,

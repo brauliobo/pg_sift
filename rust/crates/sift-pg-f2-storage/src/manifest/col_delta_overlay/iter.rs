@@ -12,7 +12,6 @@ use core::ptr;
 use core::sync::atomic::Ordering as AtomicOrdering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
     m: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
@@ -95,7 +94,6 @@ pub unsafe fn sift_rs_col_delta_part_map_share(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
     mut map: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
@@ -181,7 +179,6 @@ pub unsafe extern "C" fn sift_col_delta_patches_all(
 ) {
     unsafe { iter_init(&mut *it, gm, SIFT_COL_DELTA_MAP_LAYERS, 0, true) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_patches_of(
     it: *mut CSiftColDeltaPatchIter,
     gm: *const CSiftColDeltaGranMap,
@@ -300,10 +297,3 @@ pub unsafe fn sift_rs_col_delta_apply_cells(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_manifest_col_delta_overlay_iter: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_col_delta_gran_map as *const ::core::ffi::c_void,
-        sift_col_delta_patches_all as *const ::core::ffi::c_void,
-        sift_col_delta_patches_of as *const ::core::ffi::c_void,
-    ]);

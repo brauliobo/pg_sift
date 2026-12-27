@@ -1,5 +1,6 @@
 #ifndef SIFT_CPU_H
 #define SIFT_CPU_H
+extern void (*const sift_vtbl_core_host[])(void);
 typedef enum SiftSimdLevel
 {
 	SIFT_SIMD_SCALAR = 0,
@@ -38,11 +39,11 @@ extern PGDLLIMPORT SiftCpu sift_cpu;
 	__attribute__((target("avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vpopcntdq,avx512vbmi,avx512vbmi2,bmi,bmi2,popcnt")))
 #endif
 typedef void (*SiftDispatchRebind) (const SiftCpu *cpu);
-extern void sift_cpu_init(void);
+#define sift_cpu_init ((void (*)(void)) sift_vtbl_core_host[26])
 extern void sift_cpu_register(SiftDispatchRebind fn);
 extern const char *sift_simd_level_name(SiftSimdLevel level);
-extern int	sift_cpu_parse_level(const char *name);
-extern void sift_cpu_set_level(SiftSimdLevel level);
+#define sift_cpu_parse_level ((int (*)(const char *name)) sift_vtbl_core_host[27])
+#define sift_cpu_set_level ((void (*)(SiftSimdLevel level)) sift_vtbl_core_host[28])
 #include <stdint.h>
 #define SIFT_FIB64	UINT64_C(0x9E3779B97F4A7C15)	/* 2^64 / golden ratio: the good bits are the top ones */
 #define SIFT_FOLD64	UINT64_C(0xD6E8FEB86659FD93)	/* the multiplier that follows a xor in a fold */

@@ -513,7 +513,6 @@ fn entry_unsettled(rel: *mut sift_abi::HostRel, e: &SiftPartitionEntry) -> Resul
         || e.pend_del_blk != INVALID_BLOCK_NUMBER
         || (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_split(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -598,7 +597,6 @@ pub(crate) fn split_empty_inner(
     })?;
     Ok(first_id)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_merge(
     rel: *mut sift_abi::HostRel,
     keep_id: u64,

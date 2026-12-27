@@ -421,11 +421,3 @@ pub unsafe fn sift_rs_tid_hash_check(
 }
 mod hash_probe;
 pub use hash_probe::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_part_tid_mod: sift_pg_base::FnTable<4> =
-    sift_pg_base::FnTable([
-        sift_tid_hash_build as *const ::core::ffi::c_void,
-        sift_tid_hash_build_add as *const ::core::ffi::c_void,
-        sift_tid_hash_build_begin as *const ::core::ffi::c_void,
-        sift_tid_hash_build_end as *const ::core::ffi::c_void,
-    ]);

@@ -59,7 +59,6 @@ fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
         SIFT_AGG_FSUM_F8_SAFE_TOP
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_acc_may_overflow(
     g_raw: *const c_void,
     _mask: u32,

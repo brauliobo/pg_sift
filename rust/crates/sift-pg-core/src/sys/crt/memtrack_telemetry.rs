@@ -203,7 +203,6 @@ pub unsafe fn sift_rs_memt_dump_kinds(
         run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_parse_rss_anon_kb(buf: *const u8, len: usize) -> i64 {
     parse_rss_anon_kb(unsafe { opt_slice(buf, len) })
 }

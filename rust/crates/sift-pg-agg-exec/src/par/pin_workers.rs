@@ -93,7 +93,6 @@ pub unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut u8
     unsafe { (*a).alloc(n, align, false).cast() }
 }
 /* ---- 1. Direct exports for star & unnest shapes / pair expansion ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_star_shape(
     sp: *const CSiftAggSpec,
     sh: *mut CSiftParWordShape,
@@ -122,7 +121,6 @@ pub unsafe extern "C" fn sift_par_star_shape(
         sift_par_word_shape(sp.cast(), SAGG_SRC_DIM, false, sh.cast())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_unnest_shape(
     spec: *const CSiftAggSpec,
     sh: *mut CSiftParWordShape,
@@ -140,7 +138,6 @@ pub unsafe extern "C" fn sift_par_unnest_shape(
         x.unnest && x.ndims == 0 && sift_par_word_shape(spec.cast(), SAGG_SRC_ELEM, true, sh.cast())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_slot_pairs(
     p: *mut c_void,
     sl: *const CSiftUnSlot,

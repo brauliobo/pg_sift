@@ -431,7 +431,6 @@ fn length_lane(funcid: u32, args: *const c_void) -> c_int {
     }
     0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
     n: *mut c_void,
     p: *mut c_void,

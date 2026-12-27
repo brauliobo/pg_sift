@@ -1,5 +1,8 @@
 #ifndef SIFT_AGG_PLANNING_H
 #define SIFT_AGG_PLANNING_H
+extern void (*const sift_vtbl_agg_exec_host[])(void);
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 #include "agg/vec.h"
 #include "core/limits.h"
 #if defined(__x86_64__)
@@ -66,9 +69,9 @@ typedef struct SiftSaltedHT
 	struct SiftHtChunk *arena;
 	bool		inline_ext;
 } SiftSaltedHT;
-extern uint32 sift_ht_match16_scalar(const uint8 *ctrl, uint8 b);
-extern uint32 sift_ht_match16(const uint8 *ctrl, uint8 b);
-extern void sift_ht_simd_init(void);
+#define sift_ht_match16_scalar ((uint32 (*)(const uint8 *ctrl, uint8 b)) sift_vtbl_agg_exec_host_pg[124])
+#define sift_ht_match16 ((uint32 (*)(const uint8 *ctrl, uint8 b)) sift_vtbl_agg_exec_host_pg[123])
+#define sift_ht_simd_init ((void (*)(void)) sift_vtbl_agg_exec_host_pg[128])
 extern bool sift_ht_use_simd;
 #if defined(__x86_64__)
 extern bool sift_ht_use_avx2;
@@ -115,21 +118,21 @@ sift_ht_match16_fast(const uint8 *ctrl, uint8 b)
 #define SIFT_HT_MASK_NEXT(m)	((uint32) __builtin_ctz(m))
 #define SIFT_HT_MASK_CLEAR(m)	((m) &= (m) - 1)
 #endif
-extern void sift_ht_init(SiftSaltedHT *ht, uint32 min_slots);
-extern void sift_ht_init_ex(SiftSaltedHT *ht, uint32 min_slots, bool wide_key, uint32 ext_stride, uint32 ext_dist_off);
+#define sift_ht_init ((void (*)(SiftSaltedHT *ht, uint32 min_slots)) sift_vtbl_agg_exec_host_pg[121])
+#define sift_ht_init_ex ((void (*)(SiftSaltedHT *ht, uint32 min_slots, bool wide_key, uint32 ext_stride, uint32 ext_dist_off)) sift_vtbl_agg_exec_host_pg[122])
 extern bool sift_text_bytes_equal(Oid collid);
-extern void sift_ht_destroy(SiftSaltedHT *ht);
+#define sift_ht_destroy ((void (*)(SiftSaltedHT *ht)) sift_vtbl_agg_exec_host_pg[119])
 static inline uint64
 sift_ht_bytes(const SiftSaltedHT *ht)
 {
 	return (uint64) ht->capacity * (sizeof(SiftAggSlot64) + 1) + (uint64) ht->ext_cap * ht->ext_stride + ht->arena_cap;
 }
-extern void sift_ht_shrink_to(SiftSaltedHT *ht, uint32 min_slots);
-extern void sift_ht_reserve(SiftSaltedHT *ht, uint32 n);
-extern void sift_ht_presize(SiftSaltedHT *ht, uint32 n);
-extern SiftAggSlot64 *sift_ht_upsert(SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key, bool *found);
-extern SiftAggSlot64 *sift_ht_find(const SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key);
-extern uint64 sift_hash_bytes(const void *p, uint32 len);
+#define sift_ht_shrink_to ((void (*)(SiftSaltedHT *ht, uint32 min_slots)) sift_vtbl_agg_exec_host_pg[127])
+#define sift_ht_reserve ((void (*)(SiftSaltedHT *ht, uint32 n)) sift_vtbl_agg_exec_host_pg[126])
+#define sift_ht_presize ((void (*)(SiftSaltedHT *ht, uint32 n)) sift_vtbl_agg_exec_host_pg[125])
+#define sift_ht_upsert ((SiftAggSlot64 *(*)(SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key, bool *found)) sift_vtbl_agg_exec_host_pg[129])
+#define sift_ht_find ((SiftAggSlot64 *(*)(const SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key)) sift_vtbl_agg_exec_host_pg[120])
+#define sift_hash_bytes ((uint64 (*)(const void *p, uint32 len)) sift_vtbl_agg_exec_host_pg[118])
 static inline uint32
 sift_ht_next_occupied(const SiftSaltedHT *ht, uint32 pos)
 {
@@ -222,14 +225,14 @@ typedef struct SiftRecMerge
 } SiftRecMerge;
 #define sift_spill_arena_limit() ((uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize) / 2)
 typedef struct SiftGroupSpill SiftGroupSpill;
-extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget);
-extern void sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht);
-extern uint32 sift_gspill_nparts(const SiftGroupSpill *sp);
+#define sift_gspill_new ((SiftGroupSpill *(*)(const SiftRadixShape *shape, uint64 buffer_budget)) sift_vtbl_agg_plan_host_pg[345])
+#define sift_gspill_put_ht ((void (*)(SiftGroupSpill *sp, const SiftSaltedHT *ht)) sift_vtbl_agg_plan_host_pg[347])
+#define sift_gspill_nparts ((uint32 (*)(const SiftGroupSpill *sp)) sift_vtbl_agg_plan_host_pg[346])
 typedef struct SiftGroupSpillIter SiftGroupSpillIter;
-extern SiftGroupSpillIter *sift_gspill_iter_begin(SiftGroupSpill *sp, uint64 budget, bool consume);
-extern const SiftSaltedHT *sift_gspill_iter_next(SiftGroupSpillIter *it);
-extern void sift_gspill_iter_end(SiftGroupSpillIter *it);
-extern void sift_gspill_free(SiftGroupSpill *sp);
+#define sift_gspill_iter_begin ((SiftGroupSpillIter *(*)(SiftGroupSpill *sp, uint64 budget, bool consume)) sift_vtbl_agg_plan_host_pg[342])
+#define sift_gspill_iter_next ((const SiftSaltedHT *(*)(SiftGroupSpillIter *it)) sift_vtbl_agg_plan_host_pg[344])
+#define sift_gspill_iter_end ((void (*)(SiftGroupSpillIter *it)) sift_vtbl_agg_plan_host_pg[343])
+#define sift_gspill_free ((void (*)(SiftGroupSpill *sp)) sift_vtbl_agg_plan_host_pg[341])
 #define SIFT_TWOLEVEL_BITS		8
 #define SIFT_TWOLEVEL_BUCKETS	(1U << SIFT_TWOLEVEL_BITS)
 #define SIFT_TWOLEVEL_THRESHOLD	98304U	/* ~100K groups auto-conversion threshold */
@@ -247,14 +250,14 @@ typedef struct SiftTwoLevelHT
 	uint64		count;
 	uint32		evictions;
 } SiftTwoLevelHT;
-extern void sift_tlht_init(SiftTwoLevelHT *tl, const SiftRadixShape *shape, uint32 min_slots);
-extern void sift_tlht_convert(SiftTwoLevelHT *tl);
-extern SiftAggSlot64 *sift_tlht_upsert(SiftTwoLevelHT *tl, uint64 hash, const SiftInlineKey16 *key, bool *found);
-extern void sift_tlht_upsert_batch(SiftTwoLevelHT *tl, const uint64 *hashes, const SiftInlineKey16 *keys, uint32 n, SiftAggSlot64 **slots);
-extern uint32 sift_tlht_evict_coldest(SiftTwoLevelHT *tl, SiftGroupSpill *sp, uint64 target_bytes);
-extern void sift_tlht_flush_to_spill(SiftTwoLevelHT *tl, SiftGroupSpill *sp, bool only_spilled);
-extern uint64 sift_tlht_bytes(const SiftTwoLevelHT *tl);
-extern void sift_tlht_destroy(SiftTwoLevelHT *tl);
+#define sift_tlht_init ((void (*)(SiftTwoLevelHT *tl, const SiftRadixShape *shape, uint32 min_slots)) sift_vtbl_agg_exec_host_pg[188])
+#define sift_tlht_convert ((void (*)(SiftTwoLevelHT *tl)) sift_vtbl_agg_exec_host_pg[184])
+#define sift_tlht_upsert ((SiftAggSlot64 *(*)(SiftTwoLevelHT *tl, uint64 hash, const SiftInlineKey16 *key, bool *found)) sift_vtbl_agg_exec_host_pg[189])
+#define sift_tlht_upsert_batch ((void (*)(SiftTwoLevelHT *tl, const uint64 *hashes, const SiftInlineKey16 *keys, uint32 n, SiftAggSlot64 **slots)) sift_vtbl_agg_exec_host_pg[190])
+#define sift_tlht_evict_coldest ((uint32 (*)(SiftTwoLevelHT *tl, SiftGroupSpill *sp, uint64 target_bytes)) sift_vtbl_agg_exec_host_pg[186])
+#define sift_tlht_flush_to_spill ((void (*)(SiftTwoLevelHT *tl, SiftGroupSpill *sp, bool only_spilled)) sift_vtbl_agg_exec_host_pg[187])
+#define sift_tlht_bytes ((uint64 (*)(const SiftTwoLevelHT *tl)) sift_vtbl_agg_exec_host_pg[183])
+#define sift_tlht_destroy ((void (*)(SiftTwoLevelHT *tl)) sift_vtbl_agg_exec_host_pg[185])
 static inline void
 sift_i128_add(SiftI128 *a, SiftI128 b)
 {
@@ -430,7 +433,7 @@ typedef struct SiftMatchKeys
 	SiftPageMatch pm;
 	int			word;
 } SiftMatchKeys;
-extern bool sift_match_page_next(SiftPageMatch *pm, int *word, SiftKey *key);
+#define sift_match_page_next ((bool (*)(SiftPageMatch *pm, int *word, SiftKey *key)) sift_vtbl_agg_plan_host_pg[365])
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_agg_plan_methods;
 typedef struct SiftAggInSet
@@ -446,8 +449,8 @@ typedef struct SiftAggInSet
 	uint32		table_mask;
 	bool		has_empty;		/* the value that marks a free slot is in the set */
 } SiftAggInSet;
-extern void sift_agg_inset_index(MemoryContext keep, SiftAggInSet *s);
-extern uint16 sift_agg_inset_filter(const SiftAggInSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left);
+#define sift_agg_inset_index ((void (*)(MemoryContext keep, SiftAggInSet *s)) sift_vtbl_agg_plan_host_pg[136])
+#define sift_agg_inset_filter ((uint16 (*)(const SiftAggInSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left)) sift_vtbl_agg_exec_host_pg[30])
 #include "catalog/pg_type_d.h"
 #include "access/attnum.h"
 #include "nodes/execnodes.h"
@@ -617,7 +620,7 @@ struct SiftAggSource
 	void		(*raise) (SiftAggSource *s, int col, uint64 tag);
 	void		(*granules) (SiftAggSource *s, SiftAggGranCounts *out);
 };
-extern uint16 sift_agg_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out);
+#define sift_agg_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)) sift_vtbl_agg_plan_host_pg[309])
 extern SiftAggVexpr *sift_agg_vexpr_dup(MemoryContext cx, const SiftAggVexpr *quals);
 extern void sift_agg_vexpr_cover(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b);
 typedef struct SiftBatchIter
@@ -758,12 +761,12 @@ extern void sift_agg_arm_candidate_priced(const char *arm, const SiftRefusalCand
 extern void sift_agg_arm_candidate_refused(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape);
 extern void *sift_agg_arms_save(void);
 extern void sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask, double scan_cost, double normal_cost);
-extern bool sift_agg_arms_noted(void);
+#define sift_agg_arms_noted ((bool (*)(void)) sift_vtbl_agg_plan_host_pg[23])
 extern bool sift_explain_refusals;
 extern void agg_explain_begin(void);
-extern void agg_refusals_begin(void);
+#define agg_refusals_begin ((void (*)(void)) sift_vtbl_agg_plan_host_pg[10])
 struct PlannedStmt;
-extern void agg_explain_planned(const struct PlannedStmt *ps);
+#define agg_explain_planned ((void (*)(const struct PlannedStmt *ps)) sift_vtbl_agg_plan_host_pg[2])
 extern List *agg_explain_take(void);
 extern void sift_agg_note_preagg_used(Oid index_oid);
 #define SIFT_SIP_EXACT_MAX		64
@@ -799,17 +802,17 @@ typedef struct SiftSipStats
 	uint64		rows_in;
 	uint64		rows_out;
 } SiftSipStats;
-extern uint64 sift_sip_budget_for_kb(uint64 work_mem_kb);
+#define sift_sip_budget_for_kb ((uint64 (*)(uint64 work_mem_kb)) sift_vtbl_agg_exec_host[18])
 static inline uint64
 sift_sip_budget_bytes(void)
 {
 	return sift_sip_budget_for_kb((uint64) work_mem);
 }
-extern SiftSipFilter *sift_sip_create(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes);
-extern void sift_sip_free(SiftSipFilter *sip);
-extern void sift_sip_insert_i64(SiftSipFilter *sip, int64 key);
-extern void sift_sip_finalize(SiftSipFilter *sip);
-extern void sift_sip_merge_atomic(SiftSipFilter *dst, const SiftSipFilter *src);
+#define sift_sip_create ((SiftSipFilter *(*)(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes)) sift_vtbl_agg_exec_host[19])
+#define sift_sip_free ((void (*)(SiftSipFilter *sip)) sift_vtbl_agg_exec_host[22])
+#define sift_sip_insert_i64 ((void (*)(SiftSipFilter *sip, int64 key)) sift_vtbl_agg_exec_host[23])
+#define sift_sip_finalize ((void (*)(SiftSipFilter *sip)) sift_vtbl_agg_exec_host[20])
+#define sift_sip_merge_atomic ((void (*)(SiftSipFilter *dst, const SiftSipFilter *src)) sift_vtbl_agg_exec_host[24])
 static inline uint32
 sift_sip_flags(const SiftSipFilter *sip)
 {
@@ -821,8 +824,8 @@ sift_sip_is_empty(const SiftSipFilter *sip)
 	const uint32 f = sift_sip_flags(sip);
 	return (f & SIFT_SIP_FLAG_READY) && (f & SIFT_SIP_FLAG_EMPTY);
 }
-extern bool sift_sip_probe_granule(const SiftSipFilter *sip, int64 zmin, int64 zmax, SiftSipStats *st);
-extern uint16 sift_sip_probe_vec(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mask, SiftSipStats *st);
+#define sift_sip_probe_granule ((bool (*)(const SiftSipFilter *sip, int64 zmin, int64 zmax, SiftSipStats *st)) sift_vtbl_agg_exec_host[25])
+#define sift_sip_probe_vec ((uint16 (*)(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mask, SiftSipStats *st)) sift_vtbl_agg_exec_host[26])
 typedef struct SiftSipProbeState
 {
 	SiftSipStats stats;
@@ -837,9 +840,9 @@ typedef struct SiftSipProbeState
 	bool		reprobing;
 	SiftAdaptOp *op;			/* the conjunct of the scan's pipeline that stands for the probe, told when it is stopped; NULL if none */
 } SiftSipProbeState;
-extern uint16 sift_sip_probe_vec_adapt(const SiftSipFilter *sip, SiftSipProbeState *ps, const SiftVec *keys, uint64 *io_mask);
-extern void sift_sip_adapt_granule_end(SiftSipProbeState *ps);
-extern double sift_sip_fpr(const SiftSipFilter *sip);
+#define sift_sip_probe_vec_adapt ((uint16 (*)(const SiftSipFilter *sip, SiftSipProbeState *ps, const SiftVec *keys, uint64 *io_mask)) sift_vtbl_agg_exec_host[27])
+#define sift_sip_adapt_granule_end ((void (*)(SiftSipProbeState *ps)) sift_vtbl_agg_exec_host[17])
+#define sift_sip_fpr ((double (*)(const SiftSipFilter *sip)) sift_vtbl_agg_exec_host[21])
 extern bool sift_refuse_notice;
 extern bool sift_refuse_count;
 #endif /* SIFT_AGG_PLANNING_H */

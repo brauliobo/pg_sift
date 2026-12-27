@@ -37,7 +37,7 @@
 #include "core/span.h"
 #include "core/scan_types.h"
 #include "postgres/callbacks/am.h"
-extern bool sift_maint_stay_begin(Oid indexoid, SiftWorkerKind kind);
+#define sift_maint_stay_begin ((bool (*)(Oid indexoid, SiftWorkerKind kind)) sift_vtbl_runtime_host_pg[72])
 typedef struct FailureNoteCb {
 	const ErrorData *err;
 	bool p0_drain;
@@ -49,15 +49,15 @@ extern void bm25_stage_subxact(bool commit, bool aborting, uint32 mine, uint32 p
 extern int32 bm25_run_step(Relation index, bool propagate, StepFn fn, const void *arg, ErrorData **rethrow);
 extern void bm25_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
 extern void bm25_join_paths(PlannerInfo *root, RelOptInfo *join, RelOptInfo *outer, RelOptInfo *inner, JoinType kind, JoinPathExtraData *extra);
-extern SiftStatus sift_rs_bm25_sql_entry(int32 id, FunctionCallInfo fcinfo, uint64 *out, bool *isnull, SiftErrBuf *err);
-extern void sift_rs_bm25_merge_worker(dsm_segment *seg, shm_toc *toc);
-extern void sift_rs_bm25_upper_paths(PlannerInfo *r, int st, RelOptInfo *in, RelOptInfo *out, void *ex, int qlevel, bool is_base_rel);
-extern void sift_rs_bm25_score_planner_prep(Query *parse, bool enable_scan, bool has_am);
-extern void sift_rs_bm25_stage_xact(int kind, int *speculating);
-extern void bm25_wbuf_dsm_init_cb(void *base, Size stride);
-extern bool bm25_wbuf_page_skip_cb(void *arg, Page page);
-extern int bm25_wbuf_collect_docs_cb(void *arg, Page page, Size *offs, ItemPointerData *tids);
-extern void bm25_wbuf_flag_doc_cb(Page page, Size off);
+#define sift_rs_bm25_sql_entry ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, uint64 *out, bool *isnull, SiftErrBuf *err)) sift_vtbl_bm25_host_pg[22])
+#define sift_rs_bm25_merge_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_bm25_host_pg[20])
+#define sift_rs_bm25_upper_paths ((void (*)(PlannerInfo *r, int st, RelOptInfo *in, RelOptInfo *out, void *ex, int qlevel, bool is_base_rel)) sift_vtbl_bm25_host_pg[24])
+#define sift_rs_bm25_score_planner_prep ((void (*)(Query *parse, bool enable_scan, bool has_am)) sift_vtbl_bm25_host_pg[21])
+#define sift_rs_bm25_stage_xact ((void (*)(int kind, int *speculating)) sift_vtbl_bm25_host_pg[23])
+#define bm25_wbuf_dsm_init_cb ((void (*)(void *base, Size stride)) sift_vtbl_bm25_host_pg[3])
+#define bm25_wbuf_page_skip_cb ((bool (*)(void *arg, Page page)) sift_vtbl_bm25_host_pg[5])
+#define bm25_wbuf_collect_docs_cb ((int (*)(void *arg, Page page, Size *offs, ItemPointerData *tids)) sift_vtbl_bm25_host_pg[2])
+#define bm25_wbuf_flag_doc_cb ((void (*)(Page page, Size off)) sift_vtbl_bm25_host_pg[4])
 extern void bm25_bd_imm_cb(Relation i, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *s, IndexBulkDeleteResult *st);
 extern void bm25_refresh_dead_cb(Relation i);
 extern Plan *bm25_plan_scan_cb(PlannerInfo *r, RelOptInfo *rel, CustomPath *b, List *tl, List *cl, List *cp);

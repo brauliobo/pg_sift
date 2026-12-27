@@ -93,7 +93,6 @@ pub fn par_barrier_event() -> Result<u32, SiftError> {
     PAR_BARRIER_EV.store(created, Ordering::Relaxed);
     Ok(created)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_worker_budget(hdr: *const CSiftAggParDsmHdr) -> u64 {
     unsafe {
         pwt_pg_entry(|| {
@@ -103,7 +102,6 @@ pub unsafe extern "C" fn sift_agg_par_worker_budget(hdr: *const CSiftAggParDsmHd
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_share(hdr: *const CSiftAggParDsmHdr) -> u64 {
     unsafe {
         let h = &*hdr;
@@ -617,8 +615,3 @@ pub unsafe extern "C" fn ts_relief_cb(arg: *mut c_void) {
     }
 }
 pub use crate::par::exec_strat::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_par_exec: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_agg_par_share as *const ::core::ffi::c_void,
-    sift_agg_par_worker_budget as *const ::core::ffi::c_void,
-]);

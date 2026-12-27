@@ -61,11 +61,11 @@ static inline void sift_colop_prior(SiftColOp op, double unit, double null_pass,
 	*cost = null_test ? 0.1 : p.shape == SIFT_PS_SUBSTRING ? 15.0 : unit;
 }
 static inline bool sift_f2_bridge_needs_tix(bool pending_deletes, const SiftTidBridge *br, bool tid_range) { return pending_deletes || br != NULL || tid_range; }
-extern void sift_rs_store_invalidate(uint32 hv);
+#define sift_rs_store_invalidate ((void (*)(uint32 hv)) sift_vtbl_f2_storage_host_pg[344])
 extern uint64 sift_rs_store_oldest(void *ctx);
 extern bool sift_rs_store_evict_one(void *ctx);
-extern void sift_rs_store_att_bump(Datum a, int c, uint32 h);
-extern void sift_rs_store_idx_bump(Datum a, int c, uint32 h);
+#define sift_rs_store_att_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[342])
+#define sift_rs_store_idx_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[343])
 extern int sift_rs_order_lead_att(Oid relid, bool is_table);
 extern bool sift_rs_preagg_keeps_cubes(Oid relid, bool is_table);
 extern double sift_rs_preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *quals);
@@ -99,7 +99,7 @@ extern bool sift_rs_cd_host_needs_vet(const SiftF2Store *store, const SiftColMet
 extern void sift_rs_cd_host_load_options(Relation rel, SiftF2Store *s, MemoryContext cx);
 extern void sift_rs_cd_host_reset_shred(Relation rel, const SiftF2Store *store);
 extern int sift_rs_cd_host_key_leaf(const SiftF2Store *s, int attno, const char *key, int len);
-extern void sift_rs_cd_remap_builds_take(int64 *misses_out, int64 *builds_out);
+#define sift_rs_cd_remap_builds_take ((void (*)(int64 *misses_out, int64 *builds_out)) sift_vtbl_f2_storage_host_pg[324])
 const SiftDictOps sift_f2_dict_ops = {.has_dict32 = sift_rs_dict_has_dict32};
 static const SiftCacheKind store_cache_kind = {"f2_store_cache", sift_rs_store_oldest, sift_rs_store_evict_one};
 static SiftF2Invalidator invalidators[16];

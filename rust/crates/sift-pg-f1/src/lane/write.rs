@@ -651,7 +651,7 @@ pub unsafe extern "C" fn sift_lane_grow(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_lane_link(
+pub unsafe fn sift_lane_link(
     index: *mut sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,

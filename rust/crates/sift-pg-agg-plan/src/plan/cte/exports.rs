@@ -13,7 +13,7 @@ fn pl_call(op: u16, args: &[u64]) -> u64 {
     }
     out[0]
 }
-pub unsafe extern "C" fn sift_agg_adaptive_branch(r: *mut c_void) -> u32 {
+pub unsafe fn sift_agg_adaptive_branch(r: *mut c_void) -> u32 {
     pl_call(1, &[p2u(r)]) as u32
 }
 pub unsafe fn sift_agg_derived_col(
@@ -104,7 +104,6 @@ pub unsafe extern "C" fn sift_agg_read_of(
 ) -> bool {
     pl_call(26, &[p2u(p), p2u(e), u64::from(n), p2u(o)]) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_resolve_column(
     c: *mut c_void,
     e: *mut c_void,
@@ -172,7 +171,6 @@ pub unsafe extern "C" fn sift_cte_dimension_candidate(c: *mut c_void, t: *mut c_
 pub unsafe extern "C" fn sift_cte_fact_has_competing_index(s: *mut c_void, p: *mut c_void) -> bool {
     pl_call(45, &[p2u(s), p2u(p)]) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cte_float_agg_ok(a: *mut c_void, q: *mut c_void, qa: bool) -> bool {
     pl_call(46, &[p2u(a), p2u(q), u64::from(qa)]) != 0
 }
@@ -386,12 +384,4 @@ pub static sift_fn_tbl_5_exports: sift_pg_base::FnTable<7> = sift_pg_base::FnTab
     sift_cte_probe_once_end as *const core::ffi::c_void,
     sift_cte_probe_once_open as *const core::ffi::c_void,
     sift_cte_restore_join_origins as *const core::ffi::c_void,
-]);
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_cte_exports: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_agg_plan_index as *const ::core::ffi::c_void,
-    sift_agg_plan_table as *const ::core::ffi::c_void,
-    sift_cte_float_agg_ok as *const ::core::ffi::c_void,
-    sift_cte_folded_cache as *const ::core::ffi::c_void,
-    sift_cte_readers_raise_alike as *const ::core::ffi::c_void,
 ]);

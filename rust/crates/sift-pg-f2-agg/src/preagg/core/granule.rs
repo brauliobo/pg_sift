@@ -727,7 +727,6 @@ unsafe fn read_and_fold_inner(
         done && !has_err(err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_try_granule(
     arg: *mut c_void,
     o: *const CSiftF2GranOffer,

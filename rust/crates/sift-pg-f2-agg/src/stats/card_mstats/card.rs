@@ -135,7 +135,6 @@ pub(super) struct CardSample {
 const fn maxalign(v: usize) -> usize {
     (v + 7) & !7
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_card_view_size(ncols: u32, nparts: u32, nsample: u32) -> usize {
     card_view_alloc_size(
         ncols,
@@ -572,7 +571,6 @@ unsafe fn build_view(
         v
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_card_build_full(
     rel: *mut HostRel,
     is_table: bool,
@@ -617,7 +615,6 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_card_view(
     relid: u32,
     is_table: bool,
@@ -885,10 +882,3 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
     }
     result
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_stats_card_mstats_card: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_f2_agg_card_view as *const ::core::ffi::c_void,
-        sift_f2_card_build_full as *const ::core::ffi::c_void,
-        sift_f2_card_view_size as *const ::core::ffi::c_void,
-    ]);

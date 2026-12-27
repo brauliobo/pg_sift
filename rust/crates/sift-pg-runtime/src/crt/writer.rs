@@ -280,7 +280,7 @@ fn sw_start_page(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_sw_write(
+pub unsafe fn sift_rs_r3_sw_write(
     sw_ptr: *mut CStreamWriter,
     data: *const c_void,
     mut len: usize,
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_rs_r3_sw_write(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_sw_finish(
+pub unsafe fn sift_rs_r3_sw_finish(
     sw_ptr: *mut CStreamWriter,
     out_nextents: *mut i32,
     out_ext: *mut *mut CExtent,

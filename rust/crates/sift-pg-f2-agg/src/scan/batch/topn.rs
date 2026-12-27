@@ -684,7 +684,6 @@ pub(super) unsafe fn expand_partition(
         let _ = sift_host_pg_mcxt_reset((*s).pcx, err);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_topn_open(
     estate: *mut sift_abi::PgExecutorState,
     spec: *const CSiftAggTopNSpec,

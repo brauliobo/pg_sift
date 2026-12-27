@@ -163,7 +163,6 @@ fn log_key_impl(
     crate::f2::pg::log_change(rel, newrow, key, info)?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_wal_set_active(active: bool) {
     RMGR_REGISTERED.store(active, Ordering::Relaxed);
 }
@@ -237,11 +236,9 @@ pub unsafe fn sift_tbl_log_change(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_wal_rm_identify(info: u8) -> *const c_char {
     sift_rs_tbl_wal_identify(info)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_wal_rm_desc(buf: *mut c_void, record: *mut c_void) {
     unsafe {
         let (info, data, len) = record_info(record);
@@ -253,7 +250,6 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_desc(buf: *mut c_void, record: *mut c_v
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_wal_rm_decode(ctx: *mut c_void, buf: *mut c_void) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {

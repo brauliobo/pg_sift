@@ -164,7 +164,6 @@ fn plain_dir_end(rec: &[u8], np: u32, ncols: i32) -> u64 {
     }
     ((pos + 3) & !3u64) + 8 * (ncols.max(0) as u64)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cunit_head_need(
     rec: *const u8,
     avail: u32,
@@ -372,7 +371,6 @@ pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<()
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keyed_load(
     v: *const SiftCUnitViewC,
     err: *mut SiftErrBuf,
@@ -420,7 +418,6 @@ pub unsafe fn sift_rs_cunit_page_offsets(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
     v: *const SiftCUnitViewC,
     w: *mut SiftCKeyedWalkC,
@@ -504,7 +501,6 @@ pub(crate) unsafe fn keyed_get(p: *const u8, avail: u64, bitpos: u64, bits: u32)
         ((w >> (bitpos & 7)) & mask) as u32
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
     w: *mut SiftCKeyedWalkC,
     blk_out: *mut u32,
@@ -557,7 +553,6 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_end(
     w: *const SiftCKeyedWalkC,
     err: *mut SiftErrBuf,

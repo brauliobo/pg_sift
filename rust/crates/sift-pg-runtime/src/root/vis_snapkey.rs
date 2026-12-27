@@ -38,7 +38,7 @@ unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
     };
     sa == sb
 }
-pub unsafe extern "C" fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize {
+pub unsafe fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize {
     if snap.is_null() {
         return 0;
     }
@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) ->
     unsafe { pg_snap_read(snap, &mut f) };
     ((f.xcnt as usize) + (snap_nsub(&f) as usize)) * size_of::<u32>()
 }
-pub unsafe extern "C" fn sift_snap_vis_copy(
+pub unsafe fn sift_snap_vis_copy(
     snap: *const sift_abi::HostSnap,
     xids: *mut u32,
 ) -> SiftSnapVisKey {
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_snap_vis_copy(
         }
     }
 }
-pub unsafe extern "C" fn sift_snap_vis_equal(
+pub unsafe fn sift_snap_vis_equal(
     k: *const SiftSnapVisKey,
     snap: *const sift_abi::HostSnap,
 ) -> bool {

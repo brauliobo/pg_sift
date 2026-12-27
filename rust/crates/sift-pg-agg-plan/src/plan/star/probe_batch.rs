@@ -564,10 +564,3 @@ pub unsafe extern "C" fn sift_star_expand(
 pub unsafe fn sift_star_cursor_done(cur_ptr: *const CSiftStarCursor, n: u16) -> bool {
     unsafe { (*cur_ptr).row >= u32::from(n) }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_star_probe_batch: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_star_cursor_free as *const ::core::ffi::c_void,
-        sift_star_cursor_init as *const ::core::ffi::c_void,
-        sift_star_expand as *const ::core::ffi::c_void,
-    ]);

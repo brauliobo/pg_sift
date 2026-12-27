@@ -533,7 +533,6 @@ fn pw_check(st: SiftStatus, eb: &SiftErrBuf) {
         unsafe { pg_raise_err(st, eb) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_postw_begin(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     ref_p: *const CSiftScoreRef,
@@ -580,7 +579,6 @@ pub(crate) unsafe fn sift_postw_expect(w: *mut CSiftPostingWriter, df: u64) {
 pub(crate) unsafe fn sift_postw_spool(w: *mut CSiftPostingWriter, term_bytes: usize) {
     unsafe { sift_rs_pw_set_opt((*w).rs, 5, term_bytes as u64) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_postw_add(
     w: *mut CSiftPostingWriter,
     keys: *const u64,
@@ -594,7 +592,6 @@ pub unsafe extern "C" fn sift_postw_add(
     let st = unsafe { postw_add_status(w, keys, tf, dl, n, pos, poslen, &mut eb) };
     pw_check(st, &eb);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_postw_end_term_mem(
     w: *mut CSiftPostingWriter,
     info: *mut SiftTermInfo,

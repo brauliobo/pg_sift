@@ -62,7 +62,7 @@ typedef struct TailPrefArg {
 #ifdef SIFT_TESTING
 int sift_test_check_index_passes = 0, sift_test_check_heap_passes = 0, sift_test_check_rechecks = 0,
 	sift_test_check_owner_walks = 0;
-extern int64 sift_f2s3_jrnl_test_read_rs(int32 which, bool reset);
+#define sift_f2s3_jrnl_test_read_rs ((int64 (*)(int32 which, bool reset)) sift_vtbl_f2_storage_host_pg[203])
 PG_FUNCTION_INFO_V1(sift_test_journal_slot_probes);
 PG_FUNCTION_INFO_V1(sift_test_journal_lookup_stats);
 Datum sift_test_journal_slot_probes(PG_FUNCTION_ARGS) { PG_RETURN_INT64(sift_f2s3_jrnl_test_read_rs(0, PG_GETARG_BOOL(0))); }
@@ -81,8 +81,7 @@ extern SiftConnWhy sift_f2s3_jrnl_ops_changed(Relation heap, Relation index, con
 extern bool sift_f2s3_jrnl_ops_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp,
 										 Snapshot snap);
 extern bool sift_f2s3_jrnl_ops_state(Relation index, uint64 *lineage, uint64 *records);
-extern void sift_rs_opt_plan_dir(uint32 dm, uint32 dnf, uint32 dnr, uint32 gm, uint32 gnf, uint32 gnr,
-								 SiftScopeOptDirHdr *out);
+#define sift_rs_opt_plan_dir ((void (*)(uint32 dm, uint32 dnf, uint32 dnr, uint32 gm, uint32 gnf, uint32 gnr, SiftScopeOptDirHdr *out)) sift_vtbl_f2_storage_host_pg[340])
 void sift_scope_meta_fit(const SiftScopeMeta *m, SiftScopeCubeAcc *a)
 {
 	const SiftScopeMapMeasures *maps = &m->map_meas;

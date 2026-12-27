@@ -157,7 +157,6 @@ pub unsafe extern "C" fn sorted_by_score(
 pub unsafe extern "C" fn scan_limit(root: *mut sift_abi::HostPlannerInfo, ranked: bool) -> i64 {
     unsafe { call_val(ptr::null_mut(), 0, || plan_match::scan_limit(root, ranked)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut sift_abi::PgNode,
@@ -310,7 +309,6 @@ pub unsafe extern "C" fn mem_sample() {
     unsafe { call_void(ptr::null_mut(), seg_test::mem_sample_rs) };
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn mem_watch(cx: *mut c_void) {
     unsafe {
         call_void(ptr::null_mut(), || {
@@ -319,7 +317,6 @@ pub unsafe extern "C" fn mem_watch(cx: *mut c_void) {
     };
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut CSiftMemTrackerHead) {
     unsafe {
         let cx = (*tracker).root_cx;
@@ -329,12 +326,10 @@ pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut CSiftMemTrackerHead) {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_mem_watch_gone_cb(arg: *mut c_void) -> bool {
     seg_test::mem_watch_gone_rs(arg)
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_test_merge_term_cb(nterms: u32, df: u64) {
     unsafe { call_void(ptr::null_mut(), || seg_test::test_merge_term_rs(nterms, df)) };
 }

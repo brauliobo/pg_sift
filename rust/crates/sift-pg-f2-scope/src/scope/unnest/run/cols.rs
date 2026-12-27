@@ -438,7 +438,6 @@ pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
         st.cache.misses[i] += now.cache[4 + i] - since.cache[4 + i];
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut c_void) {
     unsafe {
         if u_ptr.is_null() {

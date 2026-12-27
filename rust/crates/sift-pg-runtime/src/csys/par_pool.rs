@@ -485,16 +485,13 @@ pub unsafe extern "C" fn sift_par_pool_start(
 pub(crate) unsafe fn sift_rs_par_pool_wait(err: *mut SiftErrBuf) -> SiftStatus {
     pool_wait_impl(true, err)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_par_pool_drain() {
     let _ = pool_wait_impl(false, ptr::null_mut());
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_par_pool_busy() -> bool {
     pool().busy_flag.load(Ordering::Acquire)
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_par_pool_live() -> c_int {
     pool().mu.lock().unwrap_or_else(|e| e.into_inner()).live
 }

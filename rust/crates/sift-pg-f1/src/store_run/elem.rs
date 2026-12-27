@@ -180,7 +180,6 @@ pub unsafe fn sift_f1_image_spec(
 pub unsafe fn sift_f1_source_units(base: *const c_void) -> u64 {
     unsafe { (*(base as *const SiftF1SrcC)).units_read }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_source_elems(base: *mut c_void) -> *const *const SiftF1ElemBatchC {
     unsafe { core::ptr::addr_of!((*(base as *const SiftF1SrcC)).elem_batch).cast() }
 }

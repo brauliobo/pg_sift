@@ -390,7 +390,7 @@ unsafe fn call_sink(
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_call_sink(s: *mut sift_abi::HostF2Scan, b: *const CF2Batch) {
+pub unsafe fn sift_f2_call_sink(s: *mut sift_abi::HostF2Scan, b: *const CF2Batch) {
     unsafe {
         let state = s.cast::<ScanState>();
         let mut r = SiftF2AsPgReq::default()

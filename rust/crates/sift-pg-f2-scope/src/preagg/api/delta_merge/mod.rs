@@ -357,7 +357,6 @@ pub(crate) unsafe fn sift_preagg_v2_subtract_cols(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_subtract(
     cd: *const SiftPreaggCubeDesc,
     gran: *mut CPreaggGran,
@@ -477,7 +476,6 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_repatch(
     cd: *const SiftPreaggCubeDesc,
     gran: *mut CPreaggGran,

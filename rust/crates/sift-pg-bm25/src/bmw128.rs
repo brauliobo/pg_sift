@@ -33,7 +33,6 @@ pub struct SiftLive2BoundEntryC {
     pub pad: u32,
     pub blk: [u8; LIVE2_BLKS_PER_SB],
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_bounds_checksum(
     entries: *const SiftLive2BoundEntryC,
     nentries: u32,

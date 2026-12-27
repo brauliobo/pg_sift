@@ -164,7 +164,6 @@ pub fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int {
         SHARE_UPDATE_EXCLUSIVE_LOCK
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_relation_step(
     rel: *mut sift_abi::HostRel,
     claim: *const CMaintClaim,

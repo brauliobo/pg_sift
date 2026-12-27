@@ -301,7 +301,6 @@ pub unsafe fn sift_f2_integer_leaf(d: *const c_void) -> bool {
     };
     is_integer_leaf(col_type, path_empty, lane, kind, flags)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(index, false, |out, eb| {

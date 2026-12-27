@@ -45,7 +45,6 @@ const F_REGEXNESEL: u64 = 1821;
 const F_ICREGEXEQSEL: u64 = 1820;
 const F_ICREGEXNESEL: u64 = 1823;
 pub use sift_pg_agg_exec::abi::cost::CSiftAggAggPrice;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_price_cost(
     price: *const CSiftAggAggPrice,
     groups: f64,

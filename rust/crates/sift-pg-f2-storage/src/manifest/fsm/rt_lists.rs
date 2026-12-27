@@ -130,7 +130,6 @@ pub(crate) fn push_free_run_step_inner(
         Ok(before - n)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_ctx_try(
     c: *mut CFsmCtx,
     fn_ptr: unsafe extern "C" fn(*mut CFsmCtx, *mut c_void),

@@ -177,7 +177,6 @@ fn reserve_test_key(stripe: i32, n: u32, xid: u32) -> bool {
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_uniq_shm_fill(stripe: i32, n: i32, xid: u32) -> i32 {
     let mut made = 0i32;
     while made < n && reserve_test_key(stripe, made as u32, xid) {
@@ -187,7 +186,6 @@ pub unsafe extern "C" fn sift_rs_test_uniq_shm_fill(stripe: i32, n: i32, xid: u3
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_uniq_shm_reserve_one(stripe: i32, xid: u32) -> bool {
     static NEXT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(1 << 20);
     let id = NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);

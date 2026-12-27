@@ -88,7 +88,6 @@ pub fn read_parts_vec(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_manifest_read_parts_impl(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
@@ -185,7 +184,6 @@ pub fn read_col_delta_inner(
     }
     Ok(a)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_read_col_delta(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
@@ -231,7 +229,6 @@ pub fn read_scopes_inner(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_read_scopes(
     rel: *mut sift_abi::HostRel,
     meta: *const SiftColMetaPageData,
@@ -305,7 +302,6 @@ pub(crate) unsafe fn sift_manifest_find_tier_batch(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64 {
     unsafe {
         pg_call_res(rel, || {
@@ -388,12 +384,10 @@ pub fn new_gen_inner(rel: *mut sift_abi::HostRel, n: u32) -> Result<u64, SiftErr
         sift_mf_pg_lease_take_gen_try(rel, n, gen_chunk_cb, output, eb)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_manifest_new_gen_impl(rel: *mut sift_abi::HostRel, n: u32) -> u64 {
     pg_call_res(rel, || new_gen_inner(rel, n))
 }
 /* ---- Streaming SourceCursor (`source.h`) ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_source_begin(
     cursor: *mut CSiftSourceCursor,
     entry: *const SiftPartitionEntry,
@@ -414,7 +408,6 @@ pub unsafe extern "C" fn sift_source_begin(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_source_close(cursor: *mut CSiftSourceCursor) {
     unsafe {
         if !cursor.is_null() {
@@ -487,7 +480,6 @@ pub(crate) fn source_next_inner(
         Ok(more)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_source_next(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,

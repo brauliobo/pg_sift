@@ -150,7 +150,6 @@ fn istr_zone(nulls: *const u64, ovf: *const u64, n: u32, off: &[u32], bytes: &[u
         z
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_zone(
     c: *const SiftCChunkC,
     store: u32,
@@ -483,7 +482,6 @@ fn chunk_encode_istr_vec(
         Ok(z)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_str_inline(
     b: *const SiftColBatchC,
     col: c_int,
@@ -638,7 +636,6 @@ fn unit_put_directory_keyed(out: &mut Vec<u8>, keys: &[u64], body: Option<&mut V
     put_packed_vec(dst, &off, w2);
     pad_vec(dst, 4);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_encode(
     b: *const SiftColBatchC,
     dictmap: *const *mut u32,

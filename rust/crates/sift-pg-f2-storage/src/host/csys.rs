@@ -18,7 +18,7 @@ c_unsafe fn sift_dsm_try_warm(name: *const c_char, size: usize, init: SiftDsmIni
 c_safe fn sift_dsm_why() -> *const c_char;
 c_safe fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_char;
 rs_unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool);
-c_unsafe fn sift_rs_vis_begin(
+rs_unsafe fn sift_rs_vis_begin(
     v: *mut sift_pg_base::abi::engine::CSiftVis,
     heap: *mut sift_abi::HostRel,
     snapshot: *mut sift_abi::HostSnap,
@@ -26,28 +26,28 @@ c_unsafe fn sift_rs_vis_begin(
     dir_version: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_rs_vis_blocks_allvisible(
+rs_unsafe fn sift_rs_vis_blocks_allvisible(
     v: *mut sift_pg_base::abi::engine::CSiftVis,
     blocks: *const u32,
     n: u32,
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_rs_vis_filter_page(
+rs_unsafe fn sift_rs_vis_filter_page(
     v: *mut sift_pg_base::abi::engine::CSiftVis,
     blk: u32,
     offmask: *mut u64,
     out_left: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_rs_vis_range_allvisible(
+rs_unsafe fn sift_rs_vis_range_allvisible(
     v: *mut sift_pg_base::abi::engine::CSiftVis,
     lo: u32,
     hi: u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_rs_vis_stream_begin(
+rs_unsafe fn sift_rs_vis_stream_begin(
     v: *mut sift_pg_base::abi::engine::CSiftVis,
     next: sift_pg_base::abi::engine::SiftVisNextFn,
     arg: *mut c_void,

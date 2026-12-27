@@ -503,9 +503,3 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
         ok
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_qual_scan_bounds: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_agg_cells_vqual_dict_var as *const ::core::ffi::c_void,
-        sift_agg_time_bound_of as *const ::core::ffi::c_void,
-    ]);

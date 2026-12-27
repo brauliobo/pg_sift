@@ -47,7 +47,6 @@ unsafe extern "C" fn um_try_granule(arg: *mut c_void, offer: *const c_void) -> b
         st == SiftStatus::Ok && hit
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
@@ -114,7 +113,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
     scan: *mut c_void,
     router: *const c_void,
@@ -146,7 +144,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
     scan: *mut c_void,
     lookup: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
@@ -182,7 +179,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         st
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
     scan: *mut c_void,
     into: *mut c_void,
@@ -220,7 +216,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
         st
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_end(
     scan: *mut c_void,
     err: *mut SiftErrBuf,

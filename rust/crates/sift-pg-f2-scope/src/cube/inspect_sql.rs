@@ -56,7 +56,6 @@ unsafe fn inspect_row(
         f2a_op(17, &mut ea, err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     fcinfo: *mut sift_abi::HostCallInfo,
     section_sizes: bool,
@@ -128,7 +127,6 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     let _ = unsafe { f2a_op(17, &mut ca, &mut ig) };
     res
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
     runs: *const F2aRemapRunC,
     nruns: u32,
@@ -151,7 +149,6 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
         0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_remap_mmask_step(
     runs: *const F2aRemapRunC,
     nruns: u32,

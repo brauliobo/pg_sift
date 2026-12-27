@@ -197,7 +197,6 @@ pub(crate) unsafe fn sift_preagg_soa_gran_lead_keys(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
     cd: *const SiftPreaggCubeDesc,
     wire: *const c_void,
@@ -363,7 +362,6 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_into(
     cd: *const SiftPreaggCubeDesc,
     wire: *const c_void,

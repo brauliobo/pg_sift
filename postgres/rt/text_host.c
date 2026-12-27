@@ -20,7 +20,7 @@
 #endif
 #define ULL(x)			((unsigned long long) (x))
 #define WBUF_LEN		(SIFT_MAX_TERM_BYTES + 1)
-extern void *sift_rs_analyzer_ts(const SiftAnalyzer *a);
+#define sift_rs_analyzer_ts ((void *(*)(const SiftAnalyzer *a)) sift_vtbl_bm25_host[60])
 static inline void analyzer_ts_begin(SiftAnalyzer *a) {
 #if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
 	void	   *ts = sift_rs_analyzer_ts(a);

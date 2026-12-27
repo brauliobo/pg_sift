@@ -90,7 +90,6 @@ pub unsafe fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef 
         CSiftStrRef { p, len }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn par_src_ints(
     s_raw: *const c_void,
     ld_raw: *const c_void,
@@ -199,7 +198,6 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn par_src_strs(
     s_raw: *const c_void,
     ld_raw: *const c_void,

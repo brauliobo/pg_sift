@@ -355,16 +355,13 @@ pub unsafe fn sift_uniq_shm_release(locator: *const CRelFileLocator) {
     let loc = unsafe { *locator };
     owned_release_where(0, |o| o.locator == loc);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_on_exit() {
     owned_release_where(0, |_| true);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_on_xact_end() {
     owned_release_where(0, |_| true);
     OWNED.with(|c| c.borrow_mut().clear());
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_on_subxact(
     is_abort: bool,
     my_subid: u32,
@@ -523,7 +520,6 @@ pub unsafe fn sift_r3_uniq_shm_reserve(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(
     out: *mut i64,
     err: *mut SiftErrBuf,
@@ -543,7 +539,6 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_test_sweep(
     stripe: c_int,
     err: *mut SiftErrBuf,

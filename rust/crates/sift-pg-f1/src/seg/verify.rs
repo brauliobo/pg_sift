@@ -588,7 +588,6 @@ pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<()
     }
 }
 /// Direct pure C-ABI export for `sift_cseg_mirror_for`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_mirror_for(
     seg: *const SiftColSegmentC,
     nextents: u32,

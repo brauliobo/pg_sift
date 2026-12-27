@@ -510,7 +510,7 @@ pub(crate) unsafe fn sift_f2s_all_pair_edits(
         sift_f2s_mem_translate(p.sc.cast(), out, nout, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS)
     }
 }
-pub unsafe extern "C" fn sift_f2s_pair_edits(
+pub unsafe fn sift_f2s_pair_edits(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
@@ -564,7 +564,7 @@ pub unsafe extern "C" fn sift_f2s_pair_edits(
         true
     }
 }
-pub unsafe extern "C" fn sift_f2s_pairs_unchanged(
+pub unsafe fn sift_f2s_pairs_unchanged(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,

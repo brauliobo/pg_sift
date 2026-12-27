@@ -169,7 +169,6 @@ pub unsafe fn sift_preagg_v2_cube_elems(b: *const CPreaggBuild) -> *const u64 {
 pub unsafe fn sift_preagg_v2_member_rows(b: *const CPreaggBuild) -> u64 {
     unsafe { b.as_ref() }.map_or(0, |bld| bld.member_rows)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_finish(b: *mut CPreaggBuild, len: *mut u64) -> *mut c_void {
     unsafe { sift_preagg_v2_finish_ng(b, (*b).ng, len) }
 }

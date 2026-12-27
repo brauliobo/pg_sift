@@ -628,8 +628,3 @@ pub use sift_two_fold_empty as sift_rs_two_fold_empty;
 pub use sift_two_fold_group as sift_rs_two_fold_group;
 pub use sift_two_fold_partials as sift_rs_two_fold_partials;
 pub use sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_set_stream_parallel_batches;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_two_fold: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_two_fold_add_dist_pieces as *const ::core::ffi::c_void,
-    sift_two_fold_group as *const ::core::ffi::c_void,
-]);

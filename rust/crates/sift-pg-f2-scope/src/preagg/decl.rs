@@ -190,7 +190,6 @@ pub(crate) unsafe fn sift_preagg_bucket_check(
         Err(e) => host_alloc_cstr(&e.to_string()),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_buckets_parse(
     opt: *const c_char,
     schema: *const SiftColSchema,
@@ -221,7 +220,6 @@ pub unsafe extern "C" fn sift_preagg_buckets_parse(
         Err(msg) => host_alloc_cstr(&msg),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_decl_any(decl: *const SiftPreaggDecl) -> bool {
     let d = unsafe { &*decl };
     d.ndims > 0 || d.ndist > 0 || d.nrdims > 0 || d.nbuckets > 0
@@ -237,7 +235,7 @@ pub unsafe extern "C" fn sift_preagg_decl_distinct(
     let n = (d.ndist.max(0) as usize).min(d.dist.len());
     d.dist[..n].contains(&leaf)
 }
-pub unsafe extern "C" fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool {
+pub unsafe fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool {
     let Some(d) = (unsafe { decl.as_ref() }) else {
         return false;
     };
@@ -245,7 +243,6 @@ pub unsafe extern "C" fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf:
     let nr = (d.nrdims.max(0) as usize).min(d.rdim.len());
     d.dim[..nd].contains(&leaf) || d.rdim[..nr].contains(&leaf)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cube_declared(
     decl: *const SiftPreaggDecl,
     cd: *const SiftPreaggCubeDesc,

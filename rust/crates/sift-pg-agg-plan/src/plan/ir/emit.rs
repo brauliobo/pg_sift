@@ -696,7 +696,6 @@ pub fn plan_statement_impl(
         Ok(best)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_statement(
     parse: *mut c_void,
     pctx: *mut c_void,

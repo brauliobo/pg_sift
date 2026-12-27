@@ -1,5 +1,7 @@
 #ifndef SIFT_HOST_PG_F2_ROOT_PG_H
 #define SIFT_HOST_PG_F2_ROOT_PG_H
+extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
 #include "postgres.h"
 #include "utils/timestamp.h"
 #include "access/heapam.h"
@@ -92,7 +94,7 @@ extern bool sift_vm_rmgr_active(void);
 extern uint64 sift_r3_pin_cache_oldest(void *ctx);
 extern bool sift_r3_pin_cache_evict_one(void *ctx);
 extern void sift_r3_pin_cache_evict_all(void *ctx);
-extern void sift_r3_pin_cache_invalidate(uint32 hashvalue);
+#define sift_r3_pin_cache_invalidate ((void (*)(uint32 hashvalue)) sift_vtbl_f2_storage_host_pg[311])
 extern void sift_r3_gbuf_on_xact_end(void);
 extern void sift_r3_gbuf_on_subxact(bool is_commit, SubTransactionId mySubid, SubTransactionId parentSubid);
 extern void sift_r3_pin_hold_gone_cb(void *pin);
@@ -241,18 +243,18 @@ typedef struct BlHrefCur {
 	HeapTupleData htup;
 } BlHrefCur;
 extern void sift_rs_f2_build_worker(dsm_segment *seg, shm_toc *toc);
-extern void sift_rs_f2_validate_worker(dsm_segment *seg, shm_toc *toc);
+#define sift_rs_f2_validate_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_storage_host_pg[334])
 extern SiftStatus sift_r3_build_cb(void *arg, ItemPointer tid, Datum *values, bool *isnull, bool tupleIsAlive, SiftErrBuf *err);
 extern SiftStatus sift_r3_build_sample_row(void *sample, ItemPointer tid, Datum *values, bool *isnull, int range, SiftErrBuf *err);
-extern void sift_r3_l0_hot_release_held_on_exit(void);
+#define sift_r3_l0_hot_release_held_on_exit ((void (*)(void)) sift_vtbl_f2_storage_host_pg[310])
 extern SiftStatus sift_r3_stage_xact_cb(int kind, SiftErrBuf *err);
 extern SiftStatus sift_r3_stage_subxact_cb(bool is_commit, SubTransactionId mySubid, SubTransactionId parentSubid, SiftErrBuf *err);
 extern void sift_r3_sf_layout_on_xact_end(void);
 extern void sift_r3_sf_layout_on_subxact(bool is_commit, SubTransactionId mySubid, SubTransactionId parentSubid);
-extern void sift_rs_l0_apply_page(char *page, const void *rec, const char *batch);
-extern void sift_f2_scope_fuse_par_leader(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa, const SiftF2BuildRange *ranges, const SiftF2BuildRangeOut *range_out, int nranges, bool concurrent);
+#define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[336])
+#define sift_f2_scope_fuse_par_leader ((void (*)(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa, const SiftF2BuildRange *ranges, const SiftF2BuildRangeOut *range_out, int nranges, bool concurrent)) sift_vtbl_f2_scope_host_pg[34])
 extern void sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa);
-extern void sift_f2_scope_fuse_par_cleanup(void *fuse_shm, dsa_area *dsa);
+#define sift_f2_scope_fuse_par_cleanup ((void (*)(void *fuse_shm, dsa_area *dsa)) sift_vtbl_f2_scope_host_pg[33])
 extern void sift_pg_f2_bl_fast1(SiftF2BlReq *r);
 extern void sift_pg_f2_bl_fast2(SiftF2BlReq *r);
 extern SiftStatus sift_pg_f2_bl_op1(SiftF2BlReq *r, SiftErrBuf *err);

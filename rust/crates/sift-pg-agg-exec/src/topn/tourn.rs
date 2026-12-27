@@ -32,7 +32,6 @@ unsafe extern "C" {
     fn sift_tourn_note_winners(count: u64);
     fn sift_tourn_note_finish(tokens: u64, winners: u64);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_create(
     cxt: *mut c_void,
     spec: *const SiftTournSpec,
@@ -55,7 +54,6 @@ pub unsafe extern "C" fn sift_tourn_create(
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
     if t.is_null() {
         return;
@@ -76,7 +74,6 @@ pub unsafe extern "C" fn sift_tourn_page_frontier(t: *mut CSiftTournament, capac
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_push(
     t: *mut CSiftTournament,
     kind: u32,
@@ -115,7 +112,6 @@ pub unsafe extern "C" fn sift_tourn_push(
         accepted
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_offer(
     t: *mut CSiftTournament,
     row: *const SiftTopNWinRow,
@@ -150,13 +146,11 @@ pub unsafe fn sift_tourn_rewind(t: *mut CSiftTournament, skip: u64) {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_tourn_rewind((*t).rs, skip))
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_finish(t: *mut CSiftTournament) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_tourn_finish((*t).rs))
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_next(
     t: *mut CSiftTournament,
     row: *mut SiftTopNWinRow,
@@ -254,9 +248,3 @@ pub unsafe extern "C" fn sift_tourn_run(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_topn_tourn: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_tourn_page_frontier as *const ::core::ffi::c_void,
-    sift_tourn_push as *const ::core::ffi::c_void,
-    sift_tourn_run as *const ::core::ffi::c_void,
-]);

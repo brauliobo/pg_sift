@@ -60,3 +60,8 @@ def include_contexts(hdr, users, limit=24):
             if user.endswith(".h") and user not in seen:
                 seen.add(user); found.setdefault((f'"{user}"',)); queue.append((user, before + after))
     return [c for c in found if c][:limit]
+
+CALLBACK = re.compile(r"^#define (\w+) \(\((.+?)\(\*\)\s*(\(.*\))\) sift_vtbl_\w+\[\d+\]\)", re.M)
+
+def callback_prototypes(text):
+    return CALLBACK.sub(r"extern \2 \1\3;", text)

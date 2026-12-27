@@ -449,7 +449,7 @@ pub unsafe extern "C" fn sift_keymap_bytes(
 ) -> *const c_char {
     unsafe { sift_cdict_str((*m).extra.cast(), (-1 - code) as u32, len) }
 }
-pub unsafe extern "C" fn sift_keymap_member_hash(m: *mut CSiftKeyMap, code: i64) -> u64 {
+pub unsafe fn sift_keymap_member_hash(m: *mut CSiftKeyMap, code: i64) -> u64 {
     unsafe {
         if code < 0 {
             let mut len = 0u32;
@@ -621,19 +621,3 @@ pub static sift_fn_tbl_3_keymap: sift_pg_base::FnTable<9> = sift_pg_base::FnTabl
     sift_keymap_datum as *const core::ffi::c_void,
     sift_keymap_batch_codes as *const core::ffi::c_void,
 ]);
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_scope_keymap: sift_pg_base::FnTable<12> =
-    sift_pg_base::FnTable([
-        sift_keymap_bytes as *const ::core::ffi::c_void,
-        sift_keymap_column_refusal as *const ::core::ffi::c_void,
-        sift_keymap_find_bytes as *const ::core::ffi::c_void,
-        sift_keymap_forget as *const ::core::ffi::c_void,
-        sift_keymap_hold as *const ::core::ffi::c_void,
-        sift_keymap_release as *const ::core::ffi::c_void,
-        sift_keymap_transient as *const ::core::ffi::c_void,
-        sift_scope_key_code as *const ::core::ffi::c_void,
-        sift_scope_key_datum as *const ::core::ffi::c_void,
-        sift_scope_key_eq_init as *const ::core::ffi::c_void,
-        sift_scope_keystore_needs as *const ::core::ffi::c_void,
-        sift_scope_keystores as *const ::core::ffi::c_void,
-    ]);

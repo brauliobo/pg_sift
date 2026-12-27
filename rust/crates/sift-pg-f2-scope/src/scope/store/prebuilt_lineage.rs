@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2s_lineage_free(log: *mut CSiftLineageLog) {
+pub unsafe fn sift_f2s_lineage_free(log: *mut CSiftLineageLog) {
     if log.is_null() {
         return;
     }

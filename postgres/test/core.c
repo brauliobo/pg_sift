@@ -92,7 +92,7 @@ uint32_t	sift_ring_test_start;
 uint64_t	sift_backend_visits[SIFT_RESOURCE_COUNT];
 uint64		sift_lease_block0_x_locks[SIFT_B0_SITES];
 extern void sift_rs_core_test_cb(uint32 id, void *p0, void *p1, int64 i0, uint64 u0);
-extern int64 sift_rs_parse_rss_anon_kb(const uint8 *buf, size_t len);
+#define sift_rs_parse_rss_anon_kb ((int64 (*)(const uint8 *buf, size_t len)) sift_vtbl_core_host_pg[8])
 void	   *sift_core_test_guc_var(uint32 id);
 static void *volatile leak_sink;
 static char *crash_point_setting = NULL;

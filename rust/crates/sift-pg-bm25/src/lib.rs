@@ -61,6 +61,7 @@ pub mod par_api;
 pub mod planner_maintenance;
 #[cfg(feature = "host-pg")]
 pub use {index_access as pg_a, planner_maintenance as pg_b};
+mod host_callbacks;
 pub mod phrase_api;
 pub mod pos_api;
 pub mod pos_driver;

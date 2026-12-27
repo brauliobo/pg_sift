@@ -791,7 +791,6 @@ unsafe fn distinct_path(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_window_upper_paths(
     root: *mut HostPlannerInfo,
     stage: c_int,

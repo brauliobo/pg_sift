@@ -743,7 +743,7 @@ pub(crate) unsafe fn cost_facts(
         entry
     }
 }
-pub unsafe extern "C" fn sift_agg_derived_preagg_share(
+pub unsafe fn sift_agg_derived_preagg_share(
     heap: *mut HostRel,
     index: *mut HostRel,
     base: *mut c_void,
@@ -772,7 +772,6 @@ pub(crate) unsafe fn catalog_def_inner(
         catalog_definition(heap, index, base, store, &mut local, &mut covered, err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derived_preagg_catalog_def(
     heap: *mut HostRel,
     index: *mut HostRel,

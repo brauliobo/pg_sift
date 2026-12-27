@@ -348,7 +348,6 @@ pub unsafe extern "C" fn sift_col_merge_from(
     unsafe { merge_segments_slice(idx, in_segs, n, &sl) };
     made
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_merge_switch(
     index: *mut HostRel,

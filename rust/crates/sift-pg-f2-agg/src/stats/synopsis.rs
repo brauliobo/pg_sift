@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_stats(
         true
     }
 }
-pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg_meta(
+pub unsafe fn sift_col_plan_synopsis_has_preagg_meta(
     rel: *mut HostRel,
     known_out: *mut bool,
 ) -> bool {
@@ -536,7 +536,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg_meta(
         (syn.hdr.flags & SIFT_CSYN_HAS_PREAGG) != 0
     }
 }
-pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg(
+pub unsafe fn sift_col_plan_synopsis_has_preagg(
     rel: *mut HostRel,
     plan: *const c_void,
     known_out: *mut bool,

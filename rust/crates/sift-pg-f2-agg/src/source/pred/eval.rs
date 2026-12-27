@@ -10,7 +10,7 @@ use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
-pub unsafe extern "C" fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
+pub unsafe fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
     unsafe {
         if p.is_null() {
             return false;
@@ -203,7 +203,7 @@ fn icontains_undecided(p: &SiftColPred) -> bool {
             || sift_like_has_high((*p.vals).v.s.cast::<u8>(), (*p.vals).len as usize)
     }
 }
-pub unsafe extern "C" fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> bool {
+pub unsafe fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> bool {
     unsafe {
         if d.is_null() || p.is_null() {
             return true;
@@ -336,7 +336,7 @@ unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r
         str_verdict_in(ps, p, s, len)
     }
 }
-pub unsafe extern "C" fn sift_f2_pred_row(
+pub unsafe fn sift_f2_pred_row(
     d: *const SiftColDef,
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
@@ -419,7 +419,7 @@ pub unsafe extern "C" fn sift_f2_pred_row(
         if cmp_op(pr.op, ord) { V_YES } else { V_NO }
     }
 }
-pub unsafe extern "C" fn sift_f2_pred_int_refuse(
+pub unsafe fn sift_f2_pred_int_refuse(
     d: *const SiftColDef,
     p: *const SiftColPred,
     cv: *const CColView,
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_f2_pred_int_refuse(
         true
     }
 }
-pub unsafe extern "C" fn sift_f2_pred_refuse(
+pub unsafe fn sift_f2_pred_refuse(
     d: *const SiftColDef,
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
@@ -497,7 +497,6 @@ pub unsafe extern "C" fn sift_f2_pred_refuse(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_net_lane_preds(
     defs: *const SiftColDef,
     preds: *mut SiftColPred,

@@ -6,31 +6,26 @@ pub use sift_col_am::range::{
 };
 use sift_col_am::range::{range_apart, range_span};
 pub type SiftBoundAt = unsafe extern "C" fn(refs: *const c_void, i: u32) -> *const SiftBound;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_clear(b: *mut SiftBound) {
     if let Some(b) = unsafe { b.as_mut() } {
         b.clear();
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_push_key_i64(b: *mut SiftBound, v: i64, flags: c_uint) -> bool {
     unsafe { b.as_mut() }.is_some_and(|b| b.push_key_i64(v, flags))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_push_key_null(b: *mut SiftBound, flags: c_uint) -> bool {
     unsafe { b.as_mut() }.is_some_and(|b| b.push_key_null(flags))
 }
 pub unsafe fn sift_bound_push_i64(b: *mut SiftBound, v: i64) -> bool {
     unsafe { b.as_mut() }.is_some_and(|b| b.push_key_i64(v, 0))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_push_tid(b: *mut SiftBound, tid: u64) -> bool {
     unsafe { b.as_mut() }.is_some_and(|b| b.push_tid(tid))
 }
 pub unsafe fn sift_bound_set_tid(b: *mut SiftBound, tid: u64) -> bool {
     unsafe { b.as_mut() }.is_some_and(|b| b.set_tid(tid))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_pack(b: *const SiftBound, out: *mut u8) {
     unsafe {
         if let Some(b) = b.as_ref() {
@@ -39,7 +34,6 @@ pub unsafe extern "C" fn sift_bound_pack(b: *const SiftBound, out: *mut u8) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_unpack(input: *const u8, b: *mut SiftBound) -> bool {
     unsafe {
         let (Some(out), raw) = (b.as_mut(), opt_slice(input, SIFT_BOUND_BYTES)) else {
@@ -73,11 +67,9 @@ pub unsafe fn sift_bound_tid(b: *const SiftBound, tid: *mut u64) -> bool {
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_cmp(a: *const SiftBound, b: *const SiftBound) -> c_int {
     unsafe { (&*a).cmp_bytes(&*b) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_depth(a: *const SiftBound, b: *const SiftBound) -> u32 {
     unsafe { (&*a).common_depth(&*b) }
 }
@@ -93,7 +85,6 @@ fn bound_prefix_next(src: SiftBound) -> Option<SiftBound> {
         bytes: next.bytes,
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_prefix_next(p: *const SiftBound, out: *mut SiftBound) -> bool {
     unsafe {
         let (Some(src), Some(dst)) = (p.as_ref(), out.as_mut()) else {
@@ -108,18 +99,15 @@ pub unsafe extern "C" fn sift_bound_prefix_next(p: *const SiftBound, out: *mut S
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_range_overlap(a: *const SiftRange, b: *const SiftRange) -> bool {
     unsafe { (&*a).overlaps(&*b) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_range_contains(r: *const SiftRange, key: *const SiftBound) -> bool {
     unsafe { (&*r).contains(&*key) }
 }
 pub unsafe fn sift_key_range_equal(a: *const SiftKeyRange, b: *const SiftKeyRange) -> bool {
     unsafe { (&*a).equal(&*b) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_prefix_range(
     prefix: *const SiftBound,
     ncomp: u32,
@@ -140,7 +128,6 @@ pub unsafe extern "C" fn sift_prefix_range(
         dst.hi = bound_prefix_next(*src).unwrap_or_else(SiftBound::empty);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_range_span(
     refs: *const c_void,
     at: SiftBoundAt,
@@ -160,7 +147,6 @@ pub unsafe extern "C" fn sift_range_span(
         *l_out = l;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_range_apart(
     r: *const SiftRange,
     weight: *const u64,

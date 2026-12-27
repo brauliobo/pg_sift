@@ -45,7 +45,6 @@ unsafe fn analyzer_ts_begin_local(a: *mut RsAnalyzer) {
 fn max_fields_limit() -> c_int {
     unsafe { sift_host_limit_get(c"fields".as_ptr(), SIFT_MAX_FIELDS as i64) as c_int }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -67,7 +66,6 @@ pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_set_synthetic(
     cfg: *mut SiftAnalyzerConfig,
     prefix_len: c_int,
@@ -141,7 +139,6 @@ pub unsafe fn sift_analyzer_config_with_fields(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_from_options(
     opts: *const c_void,
     cfg: *mut SiftAnalyzerConfig,
@@ -151,7 +148,6 @@ pub unsafe extern "C" fn sift_analyzer_config_from_options(
         sift_analyzer_config_with_fields(opts, s.fields, cfg);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_create(
     cfg: *const SiftAnalyzerConfig,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -173,7 +169,6 @@ pub unsafe extern "C" fn sift_analyzer_create(
         a
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_field_dl(
     terms: *const SiftTermFreq,
     nterms: c_int,
@@ -211,7 +206,6 @@ pub unsafe extern "C" fn sift_analyze_tokens(
     check_bm25(st, &eb);
     ntok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_next(
     a: *mut RsAnalyzer,
     ts: *mut SiftTokenStream,
@@ -229,7 +223,6 @@ pub unsafe extern "C" fn sift_analyze_next(
     check_bm25(st, &eb);
     has_next
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_doc(
     a: *mut RsAnalyzer,
     text: *const c_char,

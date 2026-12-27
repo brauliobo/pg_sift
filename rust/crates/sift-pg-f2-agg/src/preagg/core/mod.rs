@@ -110,7 +110,7 @@ pub(crate) const fn vec_cell_size(t: u32) -> usize {
         _ => 8,
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_row_dim(d: *const SiftColDef) -> bool {
+pub unsafe fn sift_agg_preagg_row_dim(d: *const SiftColDef) -> bool {
     if d.is_null() {
         return false;
     }
@@ -700,14 +700,6 @@ pub(crate) unsafe fn bind_cube(
         }
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_preagg_core_mod: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_agg_preagg_begin as *const ::core::ffi::c_void,
-    sift_agg_preagg_end as *const ::core::ffi::c_void,
-    sift_agg_preagg_finish as *const ::core::ffi::c_void,
-    sift_agg_preagg_set_group as *const ::core::ffi::c_void,
-    sift_agg_preagg_set_star as *const ::core::ffi::c_void,
-]);
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_agg_preagg_core: sift_pg_base::FnTable<22> = sift_pg_base::FnTable([
     plan::sift_agg_preagg_base_scan_rows as *const ::core::ffi::c_void,

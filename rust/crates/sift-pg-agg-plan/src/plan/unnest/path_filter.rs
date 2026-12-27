@@ -730,7 +730,6 @@ fn collect_path_bound(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_path_bounds(x_ptr: *const CSiftAggExt) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || unsafe {
         let (x, mut bounds) = (&*x_ptr, ptr::null_mut());

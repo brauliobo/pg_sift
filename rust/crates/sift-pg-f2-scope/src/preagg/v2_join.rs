@@ -39,7 +39,7 @@ pub unsafe fn sift_preagg_same_cube(
         && ca.bin_cut[0].to_bits() == cb.bin_cut[0].to_bits()
         && ca.bin_cut[1].to_bits() == cb.bin_cut[1].to_bits()
 }
-pub unsafe extern "C" fn sift_preagg_copy_sketches(
+pub unsafe fn sift_preagg_copy_sketches(
     cd: *const SiftPreaggCubeDesc,
     group: *mut SiftPreaggGroupHdr,
     sec: *const c_char,

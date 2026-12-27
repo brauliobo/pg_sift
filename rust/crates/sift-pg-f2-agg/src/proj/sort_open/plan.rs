@@ -269,7 +269,6 @@ unsafe fn shape_ok_inner(
         ordered || ulim
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_shape_ok(
     root: *mut c_void,
     rel: *mut c_void,
@@ -580,7 +579,6 @@ impl SortPlanCtx {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_pathlist(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,

@@ -442,7 +442,7 @@ unsafe fn try_fact(
         )
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
+pub unsafe fn sift_agg_unnest_apply_rel(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     rte_ptr: *mut c_void,

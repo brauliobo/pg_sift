@@ -1,56 +1,33 @@
 #ifndef SIFT_CALLBACKS_AM_H
 #define SIFT_CALLBACKS_AM_H
 #include "datatype/timestamp.h"
-extern void (*const sift_vtbl_agg_exec_abi_handles[])(void);
-extern void (*const sift_vtbl_agg_exec_abi_host_shims[])(void);
-extern void (*const sift_vtbl_agg_exec_pipe_exec[])(void);
-extern void (*const sift_vtbl_agg_exec_vexpr_dkey[])(void);
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 extern void (*const sift_vtbl_agg_plan_ile[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_expr_lower_mod[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_group_driver_mod[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_maint_entry[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_node_datum[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_node_pipe_exports[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_pb_exports_mod[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_pb_exports_part3[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_qual_exports[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_qual_granule_bounds[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_quarantine_orch[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_quarantine_pg_ops[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_s1_exports[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_scope_keymap[])(void);
-extern void (*const sift_vtbl_agg_plan_plan_star_run_exports[])(void);
 extern void (*const sift_vtbl_bm25_index_access_doc[])(void);
 extern void (*const sift_vtbl_bm25_planner_maintenance_exports[])(void);
 extern void (*const sift_vtbl_bm25_planner_maintenance_exports_plan[])(void);
 extern void (*const sift_vtbl_col_am[])(void);
-extern void (*const sift_vtbl_col_fold_driver[])(void);
 extern void (*const sift_vtbl_col_gran[])(void);
-extern void (*const sift_vtbl_col_ks_catalog[])(void);
-extern void (*const sift_vtbl_col_names_host[])(void);
+extern void (*const sift_vtbl_col_host_pg[])(void);
 extern void (*const sift_vtbl_col_scope[])(void);
-extern void (*const sift_vtbl_col_shred_jsonb_values[])(void);
 extern void (*const sift_vtbl_col_track[])(void);
-extern void (*const sift_vtbl_core_sys_crt_shred_host_ops[])(void);
+extern void (*const sift_vtbl_core_host_pg[])(void);
 extern void (*const sift_vtbl_f1_build[])(void);
 extern void (*const sift_vtbl_f1_conn[])(void);
-extern void (*const sift_vtbl_f1_dml_core_fetch[])(void);
 extern void (*const sift_vtbl_f1_engine[])(void);
+extern void (*const sift_vtbl_f1_host_pg[])(void);
 extern void (*const sift_vtbl_f1_ks[])(void);
 extern void (*const sift_vtbl_f1_lane[])(void);
 extern void (*const sift_vtbl_f1_leaf[])(void);
 extern void (*const sift_vtbl_f1_maint[])(void);
 extern void (*const sift_vtbl_f1_root[])(void);
-extern void (*const sift_vtbl_f1_scan_gmem[])(void);
-extern void (*const sift_vtbl_f1_scan_source_ops[])(void);
-extern void (*const sift_vtbl_f1_scope_floor_sample[])(void);
 extern void (*const sift_vtbl_f1_seg[])(void);
 extern void (*const sift_vtbl_f1_store[])(void);
-extern void (*const sift_vtbl_f1_store_ops_mod[])(void);
 extern void (*const sift_vtbl_f1_tomb[])(void);
 extern void (*const sift_vtbl_f1_track[])(void);
+extern void (*const sift_vtbl_f2_agg_host[])(void);
 extern void (*const sift_vtbl_f2_agg_leaf[])(void);
-extern void (*const sift_vtbl_f2_agg_source_store_schema_ops[])(void);
 extern void (*const sift_vtbl_f2_scope_preagg[])(void);
 extern void (*const sift_vtbl_f2_scope_preagg_derived_maint_api[])(void);
 extern void (*const sift_vtbl_f2_scope_preagg_pdl_pg_derived_am_part1[])(void);
@@ -58,14 +35,11 @@ extern void (*const sift_vtbl_f2_scope_preagg_pdl_pg_derived_bind[])(void);
 extern void (*const sift_vtbl_f2_scope_preagg_pdl_pg_lookup_core[])(void);
 extern void (*const sift_vtbl_f2_scope_preagg_pdl_pg_lookup_ddl[])(void);
 extern void (*const sift_vtbl_f2_scope_scope_store[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
 extern void (*const sift_vtbl_f2_storage_manifest[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_part_marks_mod[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_part_tid_mod[])(void);
 extern void (*const sift_vtbl_f2_storage_storage_root[])(void);
 extern void (*const sift_vtbl_f2_storage_storage_root_journal[])(void);
 extern void (*const sift_vtbl_f2_storage_storage_root_rel[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_root_stor_pg_gbuf_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_storage_store_mod[])(void);
 extern void (*const sift_vtbl_runtime_crt[])(void);
 extern void (*const sift_vtbl_runtime_crt_host[])(void);
 extern void (*const sift_vtbl_runtime_csys[])(void);
@@ -83,39 +57,39 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define score_exprs ((List * (*)(PlannerInfo *root, RelOptInfo *rel)) sift_vtbl_bm25_planner_maintenance_exports_plan[2])
 #define score_outputs ((List * (*)(PlannerInfo *root, RelOptInfo *rel, List *tlist)) sift_vtbl_bm25_planner_maintenance_exports_plan[3])
 #define score_walker ((bool (*)(Node *node, ScoreRefs *refs)) sift_vtbl_bm25_planner_maintenance_exports_plan[4])
-#define sift_agg_bq_filter ((void (*)(SiftAggBq *bq, SiftBatchSel *bs)) sift_vtbl_agg_plan_plan_qual_exports[1])
-#define sift_agg_bq_limit_text_pruning ((void (*)(SiftAggBq *bq, int safe_prefix, int nquals)) sift_vtbl_agg_plan_plan_qual_exports[2])
-#define sift_agg_bq_open ((SiftAggBq * (*)(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered)) sift_vtbl_agg_plan_plan_qual_exports[3])
-#define sift_agg_bq_open_uncast ((SiftAggBq * (*)(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered)) sift_vtbl_agg_plan_plan_qual_exports[4])
-#define sift_agg_clause_bind ((bool (*)(MemoryContext cx, const List *quals, const SiftAggSpec *spec, SiftClause *out)) sift_vtbl_agg_plan_plan_s1_exports[0])
-#define sift_agg_derive_vec_type ((SiftVecType (*)(const SiftAggSpec *s, const SiftAggDerive *d)) sift_vtbl_agg_plan_plan_s1_exports[2])
-#define sift_agg_group_add_rows ((void (*)(SiftAggGroup *g, uint64 n)) sift_vtbl_agg_plan_plan_group_driver_mod[0])
-#define sift_agg_input_bind ((void (*)(SiftAggInput *in, EState *estate)) sift_vtbl_agg_plan_plan_expr_lower_mod[4])
-#define sift_agg_input_init_rel ((void (*)(SiftAggInput *in, Relation index)) sift_vtbl_agg_plan_plan_expr_lower_mod[6])
-#define sift_agg_input_init_table ((void (*)(SiftAggInput *in, Relation tbl)) sift_vtbl_agg_plan_plan_expr_lower_mod[7])
-#define sift_agg_json_exception_raise ((void (*)(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx)) sift_vtbl_agg_plan_plan_pb_exports_part3[4])
-#define sift_agg_json_exception_read ((SiftAggJsonExc (*)(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx, SiftAggJsonValue *out)) sift_vtbl_agg_plan_plan_pb_exports_part3[5])
-#define sift_agg_json_payload_member ((bool (*)(const char *payload, uint32 len, const List *keys, MemoryContext cx, const char **out, uint32 *outlen)) sift_vtbl_agg_plan_plan_qual_exports[16])
-#define sift_agg_key_takes_nan ((bool (*)(const SiftAggSpec *spec, int i)) sift_vtbl_agg_exec_pipe_exec[1])
-#define sift_agg_live_register ((void (*)(void)) sift_vtbl_agg_exec_abi_host_shims[0])
-#define sift_agg_pgexpr_bind ((SiftAggPgExpr * (*)(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, SiftAggBqCol col, void *arg, const SiftVec **in)) sift_vtbl_agg_plan_plan_s1_exports[3])
-#define sift_agg_pgexpr_sourceless ((bool (*)(const SiftAggSpec *s, const SiftAggDerive *d)) sift_vtbl_agg_plan_plan_s1_exports[10])
-#define sift_agg_pipe_finish ((void (*)(SiftAggPipe *p)) sift_vtbl_agg_exec_pipe_exec[3])
-#define sift_agg_pipe_run ((void (*)(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)) sift_vtbl_agg_exec_pipe_exec[4])
-#define sift_agg_pipe_take_emit ((void (*)(SiftAggPipe *p, SiftAggBatchFn *emit, void **emit_arg)) sift_vtbl_agg_plan_plan_node_pipe_exports[1])
-#define sift_agg_ranges_of ((bool (*)(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)) sift_vtbl_agg_plan_plan_qual_granule_bounds[5])
-#define sift_agg_refuse_nan ((void (*)(const SiftVec *v, const SiftBatchSel *bs)) sift_vtbl_agg_plan_plan_node_datum[0])
-#define sift_agg_spec_count_only ((bool (*)(const SiftAggSpec *spec)) sift_vtbl_agg_plan_plan_group_driver_mod[1])
-#define sift_agg_star_attach ((void (*)(const SiftAggStarRun *r, SiftAggPipe *p)) sift_vtbl_agg_plan_plan_star_run_exports[0])
-#define sift_agg_star_attr_pushes ((int (*)(const SiftAggStarRun *r, int *att, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push)) sift_vtbl_agg_plan_plan_star_run_exports[1])
-#define sift_agg_star_found_col ((bool (*)(const SiftAggStarRun *r, int d, SiftAggCol *col)) sift_vtbl_agg_plan_plan_star_run_exports[8])
-#define sift_agg_star_joins_none ((bool (*)(const SiftAggStarRun *r)) sift_vtbl_agg_plan_plan_star_run_exports[9])
-#define sift_agg_star_scan_end ((void (*)(SiftAggStarRun *r, SiftAggPipe *p)) sift_vtbl_agg_plan_plan_star_run_exports[14])
-#define sift_agg_vec_fclause ((int (*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_plan_node_pipe_exports[2])
-#define sift_agg_vexpr_cover ((void (*)(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b)) sift_vtbl_agg_exec_abi_handles[4])
-#define sift_agg_vexpr_dup ((SiftAggVexpr * (*)(MemoryContext cx, const SiftAggVexpr *quals)) sift_vtbl_agg_exec_abi_handles[5])
-#define sift_agg_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)) sift_vtbl_agg_plan_plan_expr_lower_mod[9])
-#define sift_agg_vexpr_quals ((bool (*)(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)) sift_vtbl_agg_plan_plan_expr_lower_mod[10])
+#define sift_agg_bq_filter ((void (*)(SiftAggBq *bq, SiftBatchSel *bs)) sift_vtbl_agg_plan_host_pg[31])
+#define sift_agg_bq_limit_text_pruning ((void (*)(SiftAggBq *bq, int safe_prefix, int nquals)) sift_vtbl_agg_plan_host_pg[32])
+#define sift_agg_bq_open ((SiftAggBq * (*)(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered)) sift_vtbl_agg_plan_host_pg[33])
+#define sift_agg_bq_open_uncast ((SiftAggBq * (*)(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered)) sift_vtbl_agg_plan_host_pg[34])
+#define sift_agg_clause_bind ((bool (*)(MemoryContext cx, const List *quals, const SiftAggSpec *spec, SiftClause *out)) sift_vtbl_agg_plan_host_pg[51])
+#define sift_agg_derive_vec_type ((SiftVecType (*)(const SiftAggSpec *s, const SiftAggDerive *d)) sift_vtbl_agg_plan_host_pg[65])
+#define sift_agg_group_add_rows ((void (*)(SiftAggGroup *g, uint64 n)) sift_vtbl_agg_plan_host_pg[121])
+#define sift_agg_input_bind ((void (*)(SiftAggInput *in, EState *estate)) sift_vtbl_agg_plan_host_pg[132])
+#define sift_agg_input_init_rel ((void (*)(SiftAggInput *in, Relation index)) sift_vtbl_agg_plan_host_pg[134])
+#define sift_agg_input_init_table ((void (*)(SiftAggInput *in, Relation tbl)) sift_vtbl_agg_plan_host_pg[135])
+#define sift_agg_json_exception_raise ((void (*)(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx)) sift_vtbl_agg_plan_host_pg[147])
+#define sift_agg_json_exception_read ((SiftAggJsonExc (*)(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx, SiftAggJsonValue *out)) sift_vtbl_agg_plan_host_pg[148])
+#define sift_agg_json_payload_member ((bool (*)(const char *payload, uint32 len, const List *keys, MemoryContext cx, const char **out, uint32 *outlen)) sift_vtbl_agg_plan_host_pg[153])
+#define sift_agg_key_takes_nan ((bool (*)(const SiftAggSpec *spec, int i)) sift_vtbl_agg_exec_host_pg[32])
+#define sift_agg_live_register ((void (*)(void)) sift_vtbl_agg_exec_host_pg[35])
+#define sift_agg_pgexpr_bind ((SiftAggPgExpr * (*)(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, SiftAggBqCol col, void *arg, const SiftVec **in)) sift_vtbl_agg_plan_host_pg[190])
+#define sift_agg_pgexpr_sourceless ((bool (*)(const SiftAggSpec *s, const SiftAggDerive *d)) sift_vtbl_agg_plan_host_pg[197])
+#define sift_agg_pipe_finish ((void (*)(SiftAggPipe *p)) sift_vtbl_agg_exec_host_pg[63])
+#define sift_agg_pipe_run ((void (*)(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)) sift_vtbl_agg_exec_host_pg[65])
+#define sift_agg_pipe_take_emit ((void (*)(SiftAggPipe *p, SiftAggBatchFn *emit, void **emit_arg)) sift_vtbl_agg_plan_host_pg[202])
+#define sift_agg_ranges_of ((bool (*)(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)) sift_vtbl_agg_plan_host_pg[221])
+#define sift_agg_refuse_nan ((void (*)(const SiftVec *v, const SiftBatchSel *bs)) sift_vtbl_agg_plan_host_pg[229])
+#define sift_agg_spec_count_only ((bool (*)(const SiftAggSpec *spec)) sift_vtbl_agg_plan_host_pg[272])
+#define sift_agg_star_attach ((void (*)(const SiftAggStarRun *r, SiftAggPipe *p)) sift_vtbl_agg_plan_host_pg[274])
+#define sift_agg_star_attr_pushes ((int (*)(const SiftAggStarRun *r, int *att, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push)) sift_vtbl_agg_plan_host_pg[275])
+#define sift_agg_star_found_col ((bool (*)(const SiftAggStarRun *r, int d, SiftAggCol *col)) sift_vtbl_agg_plan_host_pg[283])
+#define sift_agg_star_joins_none ((bool (*)(const SiftAggStarRun *r)) sift_vtbl_agg_plan_host_pg[284])
+#define sift_agg_star_scan_end ((void (*)(SiftAggStarRun *r, SiftAggPipe *p)) sift_vtbl_agg_plan_host_pg[289])
+#define sift_agg_vec_fclause ((int (*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[306])
+#define sift_agg_vexpr_cover ((void (*)(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b)) sift_vtbl_agg_exec_host_pg[98])
+#define sift_agg_vexpr_dup ((SiftAggVexpr * (*)(MemoryContext cx, const SiftAggVexpr *quals)) sift_vtbl_agg_exec_host_pg[99])
+#define sift_agg_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)) sift_vtbl_agg_plan_host_pg[309])
+#define sift_agg_vexpr_quals ((bool (*)(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)) sift_vtbl_agg_plan_host_pg[310])
 #define sift_agg_xdim_key_col ((SiftAggCol (*)(const SiftAggXDim *xd, int k)) sift_vtbl_agg_plan_ile[8])
 #define sift_alp_put ((void (*)(StringInfo s, const StringInfoData *blob, const double *vals, const int64 *keys, int nn, uint32 npatch)) sift_vtbl_f2_storage_storage_root[0])
 #define sift_am_oid_is_derived ((bool (*)(Oid am)) sift_vtbl_f2_scope_preagg_pdl_pg_derived_bind[6])
@@ -153,7 +127,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_col_dead_begin ((SiftColDead * (*)(Relation index, struct SiftTombLog *log, Relation old_rel)) sift_vtbl_f1_track[4])
 #define sift_col_dead_end ((void (*)(SiftColDead *d)) sift_vtbl_f1_track[5])
 #define sift_col_dead_note_row ((void (*)(SiftColDead *d, TupleTableSlot *old, AttrNumber upto)) sift_vtbl_f1_track[6])
-#define sift_col_def ((const SiftColDef * (*)(const SiftColSource *src, int col)) sift_vtbl_f1_scan_source_ops[0])
+#define sift_col_def ((const SiftColDef * (*)(const SiftColSource *src, int col)) sift_vtbl_f1_host_pg[7])
 #define sift_col_def_typid ((Oid (*)(TupleDesc desc, const SiftColDef *def)) sift_vtbl_runtime_root_col[9])
 #define sift_col_dict_full ((void (*)(const void *gctx, SiftColDict *self)) sift_vtbl_f1_leaf[12])
 #define sift_col_dir_read ((SiftDirSnapshot * (*)(Relation index, bool scope)) sift_vtbl_f1_leaf[13])
@@ -228,24 +202,24 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_col_row_key_notnull ((bool (*)(Relation heap, AttrNumber att)) sift_vtbl_f1_root[11])
 #define sift_col_row_key_on ((bool (*)(Relation index)) sift_vtbl_f1_root[12])
 #define sift_col_row_key_unique ((Oid (*)(Relation heap, AttrNumber att)) sift_vtbl_f1_root[13])
-#define sift_col_sel_count ((uint32 (*)(SiftColSel *sel)) sift_vtbl_f1_scan_source_ops[1])
-#define sift_col_sel_idx ((uint32 (*)(const SiftColSel *sel, uint32 *idx)) sift_vtbl_f1_scan_source_ops[2])
+#define sift_col_sel_count ((uint32 (*)(SiftColSel *sel)) sift_vtbl_f1_host_pg[13])
+#define sift_col_sel_idx ((uint32 (*)(const SiftColSel *sel, uint32 *idx)) sift_vtbl_f1_host_pg[14])
 #define sift_col_shape_apply ((bool (*)(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel)) sift_vtbl_runtime_root_col[4])
 #define sift_col_shape_op ((int (*)(const SiftColDef *def, StrategyNumber s)) sift_vtbl_table_col_am[1])
 #define sift_col_shape_test ((void (*)(const SiftColDef *def, Oid typid, int op, Datum operand, MemoryContext mcxt, SiftColWTest *t)) sift_vtbl_runtime_root_col[5])
 #define sift_col_shape_values ((void (*)(const SiftColDef *def, Datum d, SiftColValue *v)) sift_vtbl_runtime_root_col[6])
-#define sift_col_shred_create_for ((SiftColShredAdapter * (*)(MemoryContext mcxt, TupleDesc desc, int natts, const char *paths)) sift_vtbl_col_shred_jsonb_values[0])
+#define sift_col_shred_create_for ((SiftColShredAdapter * (*)(MemoryContext mcxt, TupleDesc desc, int natts, const char *paths)) sift_vtbl_col_host_pg[18])
 #define sift_col_shred_keep_payloads ((void (*)(SiftColShredAdapter *a)) sift_vtbl_runtime_root_col[2])
-#define sift_col_shred_row ((void (*)(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt)) sift_vtbl_col_shred_jsonb_values[1])
-#define sift_col_shred_row_rc ((void (*)(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt, struct SiftShredRecheck *rc)) sift_vtbl_col_shred_jsonb_values[2])
+#define sift_col_shred_row ((void (*)(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt)) sift_vtbl_col_host_pg[19])
+#define sift_col_shred_row_rc ((void (*)(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt, struct SiftShredRecheck *rc)) sift_vtbl_col_host_pg[20])
 #define sift_col_sketch_columns ((uint32 (*)(const char *sketches, SiftKllSpecCol *cols)) sift_vtbl_col_am[9])
-#define sift_col_source_meta ((const struct SiftMetaPageData * (*)(const SiftColSource *src)) sift_vtbl_f1_scan_source_ops[3])
+#define sift_col_source_meta ((const struct SiftMetaPageData * (*)(const SiftColSource *src)) sift_vtbl_f1_host_pg[15])
 #define sift_col_stats ((void (*)(Relation index, SiftIndexStats *st)) sift_vtbl_f1_maint[18])
 #define sift_col_stmt_cid ((CommandId (*)(void)) sift_vtbl_f1_root[0])
 #define sift_col_stmt_finish ((void (*)(QueryDesc *queryDesc)) sift_vtbl_f1_root[1])
 #define sift_col_stmt_loaded ((void (*)(void)) sift_vtbl_f1_root[2])
 #define sift_col_stmt_start ((void (*)(QueryDesc *queryDesc)) sift_vtbl_f1_root[3])
-#define sift_col_suggest_spec ((char * (*)(Relation heap, AttrNumber attno, const char *col, int count, int *ncols, int *ngroups, const SiftColSample *sample)) sift_vtbl_col_names_host[0])
+#define sift_col_suggest_spec ((char * (*)(Relation heap, AttrNumber attno, const char *col, int count, int *ncols, int *ngroups, const SiftColSample *sample)) sift_vtbl_col_host_pg[21])
 #define sift_col_track_ctid ((bool (*)(Relation index)) sift_vtbl_col_am[10])
 #define sift_col_track_delete_trigger ((void (*)(Oid trigger)) sift_vtbl_f1_track[8])
 #define sift_col_track_index_live ((bool (*)(Oid indexoid)) sift_vtbl_col_am[12])
@@ -255,7 +229,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_col_track_rebaseline ((bool (*)(Relation index, Relation heap)) sift_vtbl_f1_track[10])
 #define sift_col_track_trigger_index ((Oid (*)(Oid trigger)) sift_vtbl_col_track[4])
 #define sift_col_unit_net_rows ((int (*)(const SiftColUnit *unit)) sift_vtbl_f1_store[8])
-#define sift_col_unit_split ((void (*)(SiftColSource *src, const SiftColUnit *unit)) sift_vtbl_f1_scan_source_ops[4])
+#define sift_col_unit_split ((void (*)(SiftColSource *src, const SiftColUnit *unit)) sift_vtbl_f1_host_pg[19])
 #define sift_col_updates_supersede ((bool (*)(void)) sift_vtbl_f1_root[4])
 #define sift_col_validate_compression ((void (*)(const char *value)) sift_vtbl_col_am[63])
 #define sift_col_w128_numeric ((Datum (*)(sift_w128 v, int scale)) sift_vtbl_runtime_root_col[24])
@@ -313,7 +287,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_cwbuf_pend ((bool (*)(Relation index, SiftCWbufHint *hint, const SiftColSchema *schema, const SiftColRow *row, TransactionId xmin, bool ref, bool *crossed)) sift_vtbl_f1_leaf[27])
 #define sift_cwbuf_pending ((bool (*)(Oid *index)) sift_vtbl_f1_leaf[28])
 #define sift_cwbuf_summary ((void (*)(Relation index, const SiftSegEntry *entry, uint64 *nrows, uint64 *npages)) sift_vtbl_f1_leaf[29])
-#define sift_datebin_raise ((void (*)(SiftDateBinStatus s)) sift_vtbl_agg_plan_plan_pb_exports_part3[15])
+#define sift_datebin_raise ((void (*)(SiftDateBinStatus s)) sift_vtbl_agg_plan_host_pg[338])
 #define sift_default_btree_opclass ((Oid (*)(Oid type)) sift_vtbl_runtime_crt_host[34])
 #define sift_depend ((void (*)(const ObjectAddress *dependent, const ObjectAddress *referenced, DependencyType type)) sift_vtbl_runtime_crt[8])
 #define sift_derived_alter_options ((void (*)(Relation heap, Relation index, bool rebind, bool tuning)) sift_vtbl_f2_scope_preagg_pdl_pg_derived_am_part1[0])
@@ -341,7 +315,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_errctx_name ((char * (*)(Oid relid)) sift_vtbl_runtime_crt_host[23])
 #define sift_errctx_push_diagnostic ((void (*)(SiftErrCtx *ctx, Oid relid)) sift_vtbl_runtime_crt[17])
 #define sift_extension_lock ((void (*)(Relation rel)) sift_vtbl_runtime_crt_host[25])
-#define sift_f1_att_leaf ((const SiftSrcLeaf * (*)(const SiftSrcLayout *lay, int att)) sift_vtbl_f1_store_ops_mod[0])
+#define sift_f1_att_leaf ((const SiftSrcLeaf * (*)(const SiftSrcLayout *lay, int att)) sift_vtbl_f1_host_pg[34])
 #define sift_f1_cube_begin ((SiftF1UnitSink * (*)(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx)) sift_vtbl_f1_engine[0])
 #define sift_f1_cube_set_group ((void (*)(SiftF1UnitSink *sink, struct SiftAggGroup *g)) sift_vtbl_f1_engine[1])
 #define sift_f1_dict_count_begin ((SiftF1UnitSink * (*)(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx, SiftF1UnitSink *next)) sift_vtbl_f1_engine[2])
@@ -369,19 +343,19 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_f1_src_tid_pages ((const SiftFilter * (*)(SiftF1Src *s)) sift_vtbl_f1_engine[16])
 #define sift_f1_tbl_owns ((bool (*)(Oid relid)) sift_vtbl_f1_store[19])
 #define sift_f1_verify_run ((void (*)(SiftCheck *ck, Relation index, bool heapallindexed, const SiftF1VerifyOps *ops, void *ctx, SiftDirSnapshot **snap_p, const SiftSegEntry **seg_p, MemoryContext *cxt_out, Snapshot *snap_out, SiftErrCtx *errctx)) sift_vtbl_f1_store[41])
-#define sift_f2_attr_num64 ((bool (*)(Form_pg_attribute att, uint8 *scale)) sift_vtbl_f2_agg_source_store_schema_ops[0])
-#define sift_f2_cell_of_datum ((void (*)(const SiftF2Store *store, Form_pg_attribute att, Datum d, MemoryContext row_cx, bool spill, SiftCell *c)) sift_vtbl_f2_storage_storage_store_mod[0])
-#define sift_f2_gbuf_hold ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_storage_root_stor_pg_gbuf_pg[0])
-#define sift_f2_gbuf_hold_ref ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_storage_root_stor_pg_gbuf_pg[1])
-#define sift_f2_gbuf_load_lazy ((SiftF2GranuleBuf * (*)(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent)) sift_vtbl_f2_storage_storage_root_stor_pg_gbuf_pg[2])
-#define sift_f2_gbuf_open_sliced ((SiftF2GranuleBuf * (*)(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent)) sift_vtbl_f2_storage_storage_root_stor_pg_gbuf_pg[3])
+#define sift_f2_attr_num64 ((bool (*)(Form_pg_attribute att, uint8 *scale)) sift_vtbl_f2_agg_host[36])
+#define sift_f2_cell_of_datum ((void (*)(const SiftF2Store *store, Form_pg_attribute att, Datum d, MemoryContext row_cx, bool spill, SiftCell *c)) sift_vtbl_f2_storage_host_pg[100])
+#define sift_f2_gbuf_hold ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[113])
+#define sift_f2_gbuf_hold_ref ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[114])
+#define sift_f2_gbuf_load_lazy ((SiftF2GranuleBuf * (*)(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent)) sift_vtbl_f2_storage_host_pg[116])
+#define sift_f2_gbuf_open_sliced ((SiftF2GranuleBuf * (*)(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent)) sift_vtbl_f2_storage_host_pg[117])
 #define sift_f2_journal_bind_lock ((SiftJournalIdentity (*)(Relation heap, Relation index, AttrNumber referenced_key, const char *context)) sift_vtbl_f2_storage_storage_root_journal[0])
-#define sift_f2_key_marks_add_granule ((void (*)(SiftF2KeyMarksStream *s, const SiftColIn *gcols, int nrows)) sift_vtbl_f2_storage_storage_part_marks_mod[0])
-#define sift_f2_key_marks_begin ((SiftF2KeyMarksStream * (*)(const SiftColIn *cols, const uint16 *sort_cols, const uint8 *sort_flags, int nsort)) sift_vtbl_f2_storage_storage_part_marks_mod[1])
-#define sift_f2_key_marks_cap_subgran ((void (*)(SiftF2KeyMarksStream *s, uint64 max_sub_bytes)) sift_vtbl_f2_storage_storage_part_marks_mod[2])
-#define sift_f2_key_marks_enable_subgran ((void (*)(SiftF2KeyMarksStream *s, uint16 time_col)) sift_vtbl_f2_storage_storage_part_marks_mod[3])
-#define sift_f2_key_marks_finish ((void * (*)(SiftF2KeyMarksStream *s, int ng, uint64 *len)) sift_vtbl_f2_storage_storage_part_marks_mod[4])
-#define sift_f2_kind_of_attribute ((SiftCellKind (*)(Form_pg_attribute att)) sift_vtbl_f2_storage_storage_store_mod[1])
+#define sift_f2_key_marks_add_granule ((void (*)(SiftF2KeyMarksStream *s, const SiftColIn *gcols, int nrows)) sift_vtbl_f2_storage_host_pg[123])
+#define sift_f2_key_marks_begin ((SiftF2KeyMarksStream * (*)(const SiftColIn *cols, const uint16 *sort_cols, const uint8 *sort_flags, int nsort)) sift_vtbl_f2_storage_host_pg[124])
+#define sift_f2_key_marks_cap_subgran ((void (*)(SiftF2KeyMarksStream *s, uint64 max_sub_bytes)) sift_vtbl_f2_storage_host_pg[125])
+#define sift_f2_key_marks_enable_subgran ((void (*)(SiftF2KeyMarksStream *s, uint16 time_col)) sift_vtbl_f2_storage_host_pg[126])
+#define sift_f2_key_marks_finish ((void * (*)(SiftF2KeyMarksStream *s, int ng, uint64 *len)) sift_vtbl_f2_storage_host_pg[127])
+#define sift_f2_kind_of_attribute ((SiftCellKind (*)(Form_pg_attribute att)) sift_vtbl_f2_storage_host_pg[131])
 #define sift_f2_rel ((SiftF2Rel * (*)(Relation index)) sift_vtbl_f2_storage_storage_root_rel[20])
 #define sift_f2_say_table_vacuum ((void (*)(const SiftF2TableTrace *t, Relation rel, int elevel, uint64 removed, uint32 batches, double live, double dead)) sift_vtbl_f2_storage_manifest[84])
 #define sift_f2_store_compile_quals ((void (*)(Relation rel, const SiftF2Store *store, const List *quals, List *jsonqual, MemoryContext cx, SiftStoreQuals *out)) sift_vtbl_f2_agg_leaf[6])
@@ -394,9 +368,9 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_finish_plan ((void (*)(PlannedStmt *stmt, bool scans)) sift_vtbl_bm25_planner_maintenance_exports_plan[10])
 #define sift_fsm_mark_clean_init ((void (*)(Relation rel)) sift_vtbl_f2_storage_manifest[40])
 #define sift_horizon ((FullTransactionId (*)(Relation index)) sift_vtbl_runtime_crt_host[45])
-#define sift_index_known_out ((bool (*)(Relation index)) sift_vtbl_agg_plan_plan_quarantine_orch[0])
+#define sift_index_known_out ((bool (*)(Relation index)) sift_vtbl_agg_plan_host_pg[348])
 #define sift_index_matches_key ((bool (*)(IndexOptInfo *index, Node *expr)) sift_vtbl_bm25_planner_maintenance_exports_plan[11])
-#define sift_index_quarantined ((bool (*)(Relation index)) sift_vtbl_agg_plan_plan_maint_entry[1])
+#define sift_index_quarantined ((bool (*)(Relation index)) sift_vtbl_agg_plan_host_pg[350])
 #define sift_index_set_state ((void (*)(Oid index, IndexStateFlagsAction action)) sift_vtbl_runtime_crt[11])
 #define sift_inspect_expect ((void (*)(Oid relid, const char *want, const char *use)) sift_vtbl_runtime_crt_host[84])
 #define sift_inspect_lock_busy ((bool (*)(const LOCKTAG *tag, LOCKMODE mode)) sift_vtbl_runtime_crt_host[75])
@@ -407,14 +381,14 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_ixscan_init ((void (*)(SiftIxScan *s, Relation rel, Relation ix, Snapshot snap, int nkeys, const AttrNumber *atts, int natts)) sift_vtbl_col_am[67])
 #define sift_ixscan_next_slot ((TupleTableSlot * (*)(SiftIxScan *s)) sift_vtbl_col_am[70])
 #define sift_ixscan_rescan ((void (*)(SiftIxScan *s, ScanKey keys)) sift_vtbl_col_am[71])
-#define sift_keymap_column_refusal ((const char * (*)(Oid typid, Oid collation)) sift_vtbl_agg_plan_plan_scope_keymap[1])
-#define sift_keymap_hold ((void (*)(SiftKeyMap *m)) sift_vtbl_agg_plan_plan_scope_keymap[4])
-#define sift_keymap_release ((void (*)(SiftKeyMap *m)) sift_vtbl_agg_plan_plan_scope_keymap[5])
-#define sift_keymap_transient ((SiftKeyMap * (*)(Relation rel, AttrNumber att)) sift_vtbl_agg_plan_plan_scope_keymap[6])
-#define sift_keystore_ensure_all ((void (*)(List *needs, Relation index)) sift_vtbl_col_ks_catalog[1])
-#define sift_keystore_finish_drops ((bool (*)(void)) sift_vtbl_col_ks_catalog[4])
-#define sift_keystore_is_store ((bool (*)(Oid relid)) sift_vtbl_col_ks_catalog[6])
-#define sift_keystore_note_drop ((void (*)(Oid heapoid)) sift_vtbl_col_ks_catalog[8])
+#define sift_keymap_column_refusal ((const char * (*)(Oid typid, Oid collation)) sift_vtbl_agg_plan_host_pg[352])
+#define sift_keymap_hold ((void (*)(SiftKeyMap *m)) sift_vtbl_agg_plan_host_pg[355])
+#define sift_keymap_release ((void (*)(SiftKeyMap *m)) sift_vtbl_agg_plan_host_pg[356])
+#define sift_keymap_transient ((SiftKeyMap * (*)(Relation rel, AttrNumber att)) sift_vtbl_agg_plan_host_pg[357])
+#define sift_keystore_ensure_all ((void (*)(List *needs, Relation index)) sift_vtbl_col_host_pg[57])
+#define sift_keystore_finish_drops ((bool (*)(void)) sift_vtbl_col_host_pg[60])
+#define sift_keystore_is_store ((bool (*)(Oid relid)) sift_vtbl_col_host_pg[62])
+#define sift_keystore_note_drop ((void (*)(Oid heapoid)) sift_vtbl_col_host_pg[64])
 #define sift_lane_alter_refuse ((void (*)(Relation index, const char *what)) sift_vtbl_f1_lane[2])
 #define sift_lane_bulkdelete ((int64 (*)(Relation index, const SiftSegEntry *entry, Size hdrsize, Size minrec, Page scratch, SiftLaneCollect collect, SiftLaneFlag flag, void *arg, IndexBulkDeleteCallback cb, void *cbstate, IndexBulkDeleteResult *stats)) sift_vtbl_f1_tomb[1])
 #define sift_lane_extents ((SiftExtent * (*)(Relation index, const SiftSegEntry *entry, int *n)) sift_vtbl_f1_tomb[2])
@@ -437,7 +411,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_log_pages ((void (*)(Relation index, Buffer *bufs, Page *srcs, int n)) sift_vtbl_runtime_crt_host[41])
 #define sift_maint_f1_has_sealed ((bool (*)(Relation index)) sift_vtbl_runtime_maint[3])
 #define sift_maint_file_is_new ((bool (*)(Relation rel)) sift_vtbl_f1_store[31])
-#define sift_maint_inputs ((SiftMaintInputs (*)(Relation index, const SiftSegEntry *in, int n)) sift_vtbl_agg_plan_plan_maint_entry[2])
+#define sift_maint_inputs ((SiftMaintInputs (*)(Relation index, const SiftSegEntry *in, int n)) sift_vtbl_agg_plan_host_pg[361])
 #define sift_maint_kind_backoff_ms ((int64 (*)(const SiftMetaPageData *meta, bool p0_drain)) sift_vtbl_runtime_maint[4])
 #define sift_maint_lock ((bool (*)(Relation index, bool wait)) sift_vtbl_runtime_maint[0])
 #define sift_maint_options_written ((void (*)(Relation index)) sift_vtbl_runtime_maint[1])
@@ -459,19 +433,19 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_mem_trim_os ((void (*)(void)) sift_vtbl_runtime_crt[29])
 #define sift_meta_peek_format ((SiftMetaPeek (*)(Relation rel)) sift_vtbl_runtime_crt_host[8])
 #define sift_meta_resolve_major ((uint16 (*)(Relation rel)) sift_vtbl_runtime_crt_host[9])
-#define sift_mops_after_seal ((void (*)(const SiftMaintOps *ops, Relation index, bool allow_self_promote)) sift_vtbl_agg_plan_plan_maint_entry[3])
+#define sift_mops_after_seal ((void (*)(const SiftMaintOps *ops, Relation index, bool allow_self_promote)) sift_vtbl_agg_plan_host_pg[366])
 #define sift_mops_bulkdelete ((IndexBulkDeleteResult * (*)(const SiftMaintOps *ops, IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state)) sift_vtbl_runtime_maint[54])
-#define sift_mops_make_room ((bool (*)(const SiftMaintOps *ops, Relation index)) sift_vtbl_agg_plan_plan_maint_entry[4])
-#define sift_mops_merge_step ((bool (*)(const SiftMaintOps *ops, Relation index, bool wait)) sift_vtbl_agg_plan_plan_maint_entry[5])
+#define sift_mops_make_room ((bool (*)(const SiftMaintOps *ops, Relation index)) sift_vtbl_agg_plan_host_pg[367])
+#define sift_mops_merge_step ((bool (*)(const SiftMaintOps *ops, Relation index, bool wait)) sift_vtbl_agg_plan_host_pg[368])
 #define sift_mops_open_maintain ((Relation (*)(const SiftMaintOps *ops, Oid indexoid)) sift_vtbl_runtime_maint[9])
-#define sift_mops_promote ((int (*)(const SiftMaintOps *ops, Relation index, bool wait, int limit)) sift_vtbl_agg_plan_plan_maint_entry[6])
+#define sift_mops_promote ((int (*)(const SiftMaintOps *ops, Relation index, bool wait, int limit)) sift_vtbl_agg_plan_host_pg[369])
 #define sift_mops_reclaim_space ((void (*)(const SiftMaintOps *ops, Relation index, int elevel)) sift_vtbl_runtime_maint[55])
-#define sift_mops_rewrite ((int (*)(const SiftMaintOps *ops, Relation index)) sift_vtbl_agg_plan_plan_maint_entry[7])
-#define sift_mops_self_promote ((void (*)(const SiftMaintOps *ops, Relation index)) sift_vtbl_agg_plan_plan_maint_entry[8])
+#define sift_mops_rewrite ((int (*)(const SiftMaintOps *ops, Relation index)) sift_vtbl_agg_plan_host_pg[371])
+#define sift_mops_self_promote ((void (*)(const SiftMaintOps *ops, Relation index)) sift_vtbl_agg_plan_host_pg[372])
 #define sift_mops_sql_merge ((Datum (*)(const SiftMaintOps *ops, PG_FUNCTION_ARGS)) sift_vtbl_runtime_maint[52])
 #define sift_mops_sql_promote ((Datum (*)(const SiftMaintOps *ops, PG_FUNCTION_ARGS)) sift_vtbl_runtime_maint[53])
 #define sift_mops_vacuumcleanup ((IndexBulkDeleteResult * (*)(const SiftMaintOps *ops, IndexVacuumInfo *info, IndexBulkDeleteResult *stats)) sift_vtbl_runtime_maint[56])
-#define sift_names_rewrite_expr ((char * (*)(const char *text, const char *from, const char *to)) sift_vtbl_col_names_host[1])
+#define sift_names_rewrite_expr ((char * (*)(const char *text, const char *from, const char *to)) sift_vtbl_col_host_pg[69])
 #define sift_open_target ((Relation (*)(Oid relid, LOCKMODE lock, AclMode any_of)) sift_vtbl_runtime_crt_host[90])
 #define sift_par_end ((void (*)(SiftParLeader *ldr)) sift_vtbl_runtime_crt_host[106])
 #define sift_par_enter ((SiftParLeader * (*)(bool concurrent)) sift_vtbl_runtime_crt_host[107])
@@ -482,12 +456,12 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_par_worker_end ((void (*)(SiftParWorker *w)) sift_vtbl_runtime_crt_host[112])
 #define sift_prefix_get_head ((Size (*)(const char *b, const char *end, SiftPromoPrefix *cx)) sift_vtbl_f2_storage_storage_root[13])
 #define sift_prefix_put_head ((void (*)(StringInfo s, const SiftPromoPrefix *cx)) sift_vtbl_f2_storage_storage_root[14])
-#define sift_quarantine_cost ((bool (*)(Relation index, double index_pages, Cost *startup, Cost *total, Selectivity *selectivity, double *correlation, double *pages)) sift_vtbl_agg_plan_plan_maint_entry[9])
-#define sift_quarantine_net ((void (*)(Relation index, uint32 meta_flags)) sift_vtbl_agg_plan_plan_quarantine_pg_ops[1])
-#define sift_quarantine_planned ((void (*)(Relation index)) sift_vtbl_agg_plan_plan_quarantine_orch[2])
-#define sift_quarantine_run ((bool (*)(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg)) sift_vtbl_agg_plan_plan_maint_entry[11])
-#define sift_quarantine_skips ((bool (*)(Relation index, SiftQuarSkip kind)) sift_vtbl_agg_plan_plan_maint_entry[12])
-#define sift_quarantine_stopped ((void (*)(Relation index, SiftQuarSkip kind)) sift_vtbl_agg_plan_plan_maint_entry[13])
+#define sift_quarantine_cost ((bool (*)(Relation index, double index_pages, Cost *startup, Cost *total, Selectivity *selectivity, double *correlation, double *pages)) sift_vtbl_agg_plan_host_pg[377])
+#define sift_quarantine_net ((void (*)(Relation index, uint32 meta_flags)) sift_vtbl_agg_plan_host_pg[378])
+#define sift_quarantine_planned ((void (*)(Relation index)) sift_vtbl_agg_plan_host_pg[379])
+#define sift_quarantine_run ((bool (*)(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg)) sift_vtbl_agg_plan_host_pg[381])
+#define sift_quarantine_skips ((bool (*)(Relation index, SiftQuarSkip kind)) sift_vtbl_agg_plan_host_pg[382])
+#define sift_quarantine_stopped ((void (*)(Relation index, SiftQuarSkip kind)) sift_vtbl_agg_plan_host_pg[383])
 #define sift_rel_label ((const char * (*)(Oid relid)) sift_vtbl_runtime_crt[13])
 #define sift_relopt_alias_notice ((void (*)(const char *old, const char *new)) sift_vtbl_runtime_crt[14])
 #define sift_relopt_removed_notice ((void (*)(const char *name)) sift_vtbl_runtime_crt[15])
@@ -516,8 +490,8 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_rs_f2b_pending_journal_add ((void (*)(uint32 index_oid, uint32 subxid)) sift_vtbl_f2_scope_scope_store[35])
 #define sift_rs_f2b_pending_journal_forget ((void (*)(uint32 index_oid)) sift_vtbl_f2_scope_scope_store[36])
 #define sift_rs_f2b_pending_journal_subxact ((void (*)(bool is_abort, uint32 subxid, uint32 parent_subxid)) sift_vtbl_f2_scope_scope_store[37])
-#define sift_rs_gkept_evict_pick ((MemoryContext (*)(bool *evicted)) sift_vtbl_f1_scan_gmem[0])
-#define sift_rs_gkept_oldest ((uint64 (*)(void)) sift_vtbl_f1_scan_gmem[1])
+#define sift_rs_gkept_evict_pick ((MemoryContext (*)(bool *evicted)) sift_vtbl_f1_host_pg[91])
+#define sift_rs_gkept_oldest ((uint64 (*)(void)) sift_vtbl_f1_host_pg[92])
 #define sift_rs_ks_cache_evict ((bool (*)(void)) sift_vtbl_f1_ks[5])
 #define sift_rs_ks_cache_oldest ((uint64 (*)(void)) sift_vtbl_f1_ks[6])
 #define sift_rs_ks_drop_subxact ((void (*)(int event, SubTransactionId sub, SubTransactionId parent)) sift_vtbl_f1_ks[0])
@@ -525,14 +499,14 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_rs_ks_layout_xact ((SiftStatus (*)(int event, SiftErrBuf *err)) sift_vtbl_f1_ks[2])
 #define sift_rs_ks_run_cache_bytes ((Size (*)(Size cdict_struct_bytes, uint32 n_codes, uint32 str_bytes)) sift_vtbl_f1_ks[4])
 #define sift_rs_maint_worker_step ((SiftStatus (*)(Oid indexoid, bool last, int *out_res, SiftErrBuf *eb)) sift_vtbl_f1_maint[20])
-#define sift_rs_scope_floor_lower_cb ((void (*)(SiftMetaPageData *meta, const SiftDirectoryData *dir, const SiftScopeStamps *mine)) sift_vtbl_f1_scope_floor_sample[0])
-#define sift_rs_scope_floor_put_cb ((void (*)(SiftMetaPageData *meta, const SiftScopeStamps *fs)) sift_vtbl_f1_scope_floor_sample[1])
+#define sift_rs_scope_floor_lower_cb ((void (*)(SiftMetaPageData *meta, const SiftDirectoryData *dir, const SiftScopeStamps *mine)) sift_vtbl_f1_host_pg[95])
+#define sift_rs_scope_floor_put_cb ((void (*)(SiftMetaPageData *meta, const SiftScopeStamps *fs)) sift_vtbl_f1_host_pg[96])
 #define sift_rs_scope_probe_arm ((void (*)(int fail_at)) sift_vtbl_col_scope[0])
 #define sift_rs_scope_probe_open_close ((SiftStatus (*)(void *index, int scope, int *counted, SiftErrBuf *eb)) sift_vtbl_col_scope[1])
-#define sift_rs_shred_arr_elem_meta ((void (*)(Oid elem_oid, bool float8_byval, int16 *typlen_out, bool *typbyval_out, char *typalign_out)) sift_vtbl_core_sys_crt_shred_host_ops[0])
-#define sift_rs_shred_arr_is_int ((bool (*)(Oid elem_oid)) sift_vtbl_core_sys_crt_shred_host_ops[1])
-#define sift_rs_shred_recheck_input_fn ((Oid (*)(int shred_ty)) sift_vtbl_core_sys_crt_shred_host_ops[2])
-#define sift_rs_shred_save_sqlstate ((int (*)(int code_tag)) sift_vtbl_core_sys_crt_shred_host_ops[3])
+#define sift_rs_shred_arr_elem_meta ((void (*)(Oid elem_oid, bool float8_byval, int16 *typlen_out, bool *typbyval_out, char *typalign_out)) sift_vtbl_core_host_pg[9])
+#define sift_rs_shred_arr_is_int ((bool (*)(Oid elem_oid)) sift_vtbl_core_host_pg[10])
+#define sift_rs_shred_recheck_input_fn ((Oid (*)(int shred_ty)) sift_vtbl_core_host_pg[11])
+#define sift_rs_shred_save_sqlstate ((int (*)(int code_tag)) sift_vtbl_core_host_pg[12])
 #define sift_rs_sj_groups_evict_all ((void (*)(void)) sift_vtbl_col_scope[2])
 #define sift_rs_sj_groups_evict_one ((bool (*)(void)) sift_vtbl_col_scope[3])
 #define sift_rs_sj_groups_fill ((SiftStatus (*)(void *tags, void *arg, SiftErrBuf *eb)) sift_vtbl_col_scope[4])
@@ -545,19 +519,19 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_scope_columns ((void (*)(Relation index, const char *key_name, int *kept, int *all)) sift_vtbl_f1_leaf[6])
 #define sift_scope_f2_stamps ((bool (*)(Relation user, int scope, SiftConnStamp *stamps, int max_stamps)) sift_vtbl_f2_scope_scope_store[3])
 #define sift_scope_fact_oid ((Oid (*)(Relation owner)) sift_vtbl_col_scope[7])
-#define sift_scope_floor_get ((void (*)(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out)) sift_vtbl_f1_scope_floor_sample[2])
+#define sift_scope_floor_get ((void (*)(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out)) sift_vtbl_f1_host_pg[100])
 #define sift_scope_floor_stale ((bool (*)(SiftScopeStale *st)) sift_vtbl_col_scope[8])
 #define sift_scope_groups ((int64 * (*)(Relation heap, Relation index, int ord, SiftKeyMap *km, Snapshot snap, const int64 *keys, uint32 nkeys, uint32 *n)) sift_vtbl_f1_leaf[7])
 #define sift_scope_hop_index ((Oid (*)(Relation heap, Relation index, const SiftScopeSpec *s, int hop, Relation *rel, AttrNumber *a, AttrNumber *b)) sift_vtbl_col_scope[10])
 #define sift_scope_journal_read_stamp ((SiftConnStamp (*)(Relation rel, const SiftConnStamp *stamp, Snapshot snap)) sift_vtbl_col_am[47])
 #define sift_scope_journals_validate ((void (*)(void)) sift_vtbl_col_scope[13])
-#define sift_scope_keystore_needs ((List * (*)(List *keys, Relation rel, AttrNumber member, AttrNumber key)) sift_vtbl_agg_plan_plan_scope_keymap[10])
+#define sift_scope_keystore_needs ((List * (*)(List *keys, Relation rel, AttrNumber member, AttrNumber key)) sift_vtbl_agg_plan_host_pg[409])
 #define sift_scope_paid ((uint64 (*)(Relation index, const struct SiftMetaPageData *meta, int ord)) sift_vtbl_f1_store[20])
-#define sift_scope_parse ((SiftScopeSpecs * (*)(const char *text, const char **err)) sift_vtbl_agg_plan_plan_pb_exports_mod[25])
+#define sift_scope_parse ((SiftScopeSpecs * (*)(const char *text, const char **err)) sift_vtbl_agg_plan_host_pg[414])
 #define sift_scope_refuse ((void (*)(const char *what, double limit, uint64 entries, uint64 rows, bool estimated, double before, double added)) sift_vtbl_f1_build[0])
 #define sift_scope_relation_index ((Oid (*)(Relation heap, Relation index, const SiftScopeSpec *s, Relation *rel, AttrNumber *member, AttrNumber *scope_key)) sift_vtbl_col_scope[14])
 #define sift_scope_report ((void (*)(Relation index, const struct SiftColRel *r, int s, uint64 rows, uint64 entries, uint64 before, uint64 added)) sift_vtbl_f1_build[1])
-#define sift_scope_specs ((SiftScopeSpecs * (*)(Relation index)) sift_vtbl_agg_plan_plan_pb_exports_mod[26])
+#define sift_scope_specs ((SiftScopeSpecs * (*)(Relation index)) sift_vtbl_agg_plan_host_pg[415])
 #define sift_scope_stale ((bool (*)(SiftScopeStale *st, const struct SiftColSegment *seg)) sift_vtbl_col_scope[16])
 #define sift_scope_stale_begin ((SiftScopeStale * (*)(Relation index, MemoryContext mcxt)) sift_vtbl_col_scope[17])
 #define sift_scope_stale_end ((void (*)(SiftScopeStale *st)) sift_vtbl_col_scope[18])
@@ -566,17 +540,17 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_scope_time_leaf ((int (*)(const SiftColDef *defs, int n)) sift_vtbl_col_scope[23])
 #define sift_scope_users ((List * (*)(Oid index)) sift_vtbl_col_scope[24])
 #define sift_skip_join ((bool (*)(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_storage_root[15])
-#define sift_srcfold_arms ((void (*)(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, const SiftSrcFoldArgs *common, SiftSrcOpen open, void *open_arg)) sift_vtbl_col_fold_driver[0])
-#define sift_srcfold_batch ((void (*)(SiftSrcFold *f, const SiftAggBatch *b)) sift_vtbl_col_fold_driver[1])
-#define sift_srcfold_count_chunk ((void (*)(struct SiftAggScanStats *stats, const struct SiftTidBridge *bridge)) sift_vtbl_col_fold_driver[2])
-#define sift_srcfold_drain ((void (*)(SiftSrcFold *f, SiftAggSource *src)) sift_vtbl_col_fold_driver[3])
-#define sift_srcfold_finish ((void (*)(SiftSrcFold *f)) sift_vtbl_col_fold_driver[4])
-#define sift_srcfold_heap_quals ((List * (*)(Relation host, const List *indexqual)) sift_vtbl_col_fold_driver[5])
-#define sift_srcfold_new ((SiftSrcFold * (*)(const SiftSrcFoldArgs *a, MemoryContext cx)) sift_vtbl_col_fold_driver[6])
-#define sift_srcfold_open ((SiftAggSource * (*)(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)) sift_vtbl_col_fold_driver[7])
-#define sift_srcfold_run ((void (*)(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)) sift_vtbl_col_fold_driver[8])
-#define sift_srcfold_scankey_quals ((List * (*)(Relation index, ScanKey keys, int nkeys)) sift_vtbl_col_fold_driver[9])
-#define sift_srcfold_unmatched ((void (*)(SiftSrcFold *f)) sift_vtbl_col_fold_driver[10])
+#define sift_srcfold_arms ((void (*)(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, const SiftSrcFoldArgs *common, SiftSrcOpen open, void *open_arg)) sift_vtbl_col_host_pg[82])
+#define sift_srcfold_batch ((void (*)(SiftSrcFold *f, const SiftAggBatch *b)) sift_vtbl_col_host_pg[83])
+#define sift_srcfold_count_chunk ((void (*)(struct SiftAggScanStats *stats, const struct SiftTidBridge *bridge)) sift_vtbl_col_host_pg[84])
+#define sift_srcfold_drain ((void (*)(SiftSrcFold *f, SiftAggSource *src)) sift_vtbl_col_host_pg[85])
+#define sift_srcfold_finish ((void (*)(SiftSrcFold *f)) sift_vtbl_col_host_pg[86])
+#define sift_srcfold_heap_quals ((List * (*)(Relation host, const List *indexqual)) sift_vtbl_col_host_pg[87])
+#define sift_srcfold_new ((SiftSrcFold * (*)(const SiftSrcFoldArgs *a, MemoryContext cx)) sift_vtbl_col_host_pg[88])
+#define sift_srcfold_open ((SiftAggSource * (*)(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)) sift_vtbl_col_host_pg[89])
+#define sift_srcfold_run ((void (*)(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)) sift_vtbl_col_host_pg[90])
+#define sift_srcfold_scankey_quals ((List * (*)(Relation index, ScanKey keys, int nkeys)) sift_vtbl_col_host_pg[91])
+#define sift_srcfold_unmatched ((void (*)(SiftSrcFold *f)) sift_vtbl_col_host_pg[92])
 #define sift_store_commute_opexpr ((bool (*)(OpExpr *q, Node **lp, Node **rp)) sift_vtbl_runtime_crt_host[97])
 #define sift_store_extent_map ((void (*)(Relation index, SiftExtentVisit visit, void *arg)) sift_vtbl_runtime_crt_host[11])
 #define sift_store_free_stats ((SiftFreeStats (*)(Relation index)) sift_vtbl_f1_store[5])
@@ -605,8 +579,8 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_tbl_pop_new_format ((void (*)(void)) sift_vtbl_runtime_crt[34])
 #define sift_tbl_push_new_format ((void (*)(uint16 major)) sift_vtbl_runtime_crt[35])
 #define sift_tbl_read_rows ((void (*)(Oid relid, bool missing_index_ok, SiftTblOptionVisit visit, void *arg)) sift_vtbl_table_am[1])
-#define sift_tbl_refresh ((void (*)(Relation rel, SiftTblRel *st)) sift_vtbl_f1_dml_core_fetch[0])
-#define sift_tbl_refresh_full ((void (*)(Relation rel, SiftTblRel *st)) sift_vtbl_f1_dml_core_fetch[1])
+#define sift_tbl_refresh ((void (*)(Relation rel, SiftTblRel *st)) sift_vtbl_f1_host_pg[114])
+#define sift_tbl_refresh_full ((void (*)(Relation rel, SiftTblRel *st)) sift_vtbl_f1_host_pg[115])
 #define sift_tbl_require ((void (*)(Relation rel)) sift_vtbl_table_am[9])
 #define sift_tbl_rmgr_active ((bool (*)(void)) sift_vtbl_table_am[19])
 #define sift_tbl_slot_old_key ((HeapTuple (*)(Relation rel, TupleTableSlot *old)) sift_vtbl_table_am[2])
@@ -614,12 +588,12 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_tbl_v2_init ((void (*)(void)) sift_vtbl_table_f2[2])
 #define sift_tbl_vacuum_orphan_batch_take ((bool (*)(SiftVacOrphanBatch *batch, ItemPointer itemptr)) sift_vtbl_table_am[16])
 #define sift_tbl_vm_orphan_prep_reaped ((bool (*)(ItemPointer itemptr, const SiftVmOrphanPrep *prep)) sift_vtbl_table_f2[5])
-#define sift_tbl_wbuf_page ((BlockNumber (*)(Relation rel, SiftTblSeg *seg, uint32 idx)) sift_vtbl_f1_dml_core_fetch[2])
-#define sift_text_qual_of ((bool (*)(const Node *clause, Index relid, SiftTextQual *q, const Var **column)) sift_vtbl_agg_plan_plan_pb_exports_mod[27])
-#define sift_tid_hash_build ((char * (*)(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len)) sift_vtbl_f2_storage_storage_part_tid_mod[0])
-#define sift_tid_hash_build_add ((void (*)(SiftTidHashBuild *b, const uint64 *tids, uint32 n)) sift_vtbl_f2_storage_storage_part_tid_mod[1])
-#define sift_tid_hash_build_begin ((void (*)(SiftTidHashBuild *b, uint64 nrows, uint32 ng, uint64 *len)) sift_vtbl_f2_storage_storage_part_tid_mod[2])
-#define sift_tid_hash_build_end ((char * (*)(SiftTidHashBuild *b, const SiftGranuleDesc *dir, uint32 ng)) sift_vtbl_f2_storage_storage_part_tid_mod[3])
+#define sift_tbl_wbuf_page ((BlockNumber (*)(Relation rel, SiftTblSeg *seg, uint32 idx)) sift_vtbl_f1_host_pg[118])
+#define sift_text_qual_of ((bool (*)(const Node *clause, Index relid, SiftTextQual *q, const Var **column)) sift_vtbl_agg_plan_host_pg[428])
+#define sift_tid_hash_build ((char * (*)(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len)) sift_vtbl_f2_storage_host_pg[384])
+#define sift_tid_hash_build_add ((void (*)(SiftTidHashBuild *b, const uint64 *tids, uint32 n)) sift_vtbl_f2_storage_host_pg[385])
+#define sift_tid_hash_build_begin ((void (*)(SiftTidHashBuild *b, uint64 nrows, uint32 ng, uint64 *len)) sift_vtbl_f2_storage_host_pg[386])
+#define sift_tid_hash_build_end ((char * (*)(SiftTidHashBuild *b, const SiftGranuleDesc *dir, uint32 ng)) sift_vtbl_f2_storage_host_pg[387])
 #define sift_tomb_append ((void (*)(Relation rel, SiftTombLog *t, uint64 key, TransactionId xid, CommandId cid, SiftTombKind kind, uint16 flags, uint64 succ)) sift_vtbl_f1_tomb[19])
 #define sift_tomb_append_many ((void (*)(Relation rel, SiftTombLog *t, const SiftTomb *ents, int n)) sift_vtbl_f1_tomb[20])
 #define sift_tomb_each_begin ((void (*)(SiftTombEach *e, const SiftTombLog *t, MemoryContext cxt)) sift_vtbl_f1_tomb[6])
@@ -652,7 +626,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_vacuum_rewrite_budget ((uint64 (*)(bool aggressive)) sift_vtbl_runtime_maint[60])
 #define sift_vacuum_rewrite_cap ((uint64 (*)(void)) sift_vtbl_runtime_maint[61])
 #define sift_vacuum_say_deferred ((void (*)(int message_level, uint64 written)) sift_vtbl_runtime_maint[62])
-#define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_vexpr_dkey[3])
+#define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_host_pg[215])
 #define sift_vis_begin ((void (*)(SiftVis *v, Relation heap, Snapshot snapshot, Relation index, uint32 dir_version)) sift_vtbl_runtime_csys[18])
 #define sift_vis_count ((void (*)(Relation heap, BlockNumber nblocks, BlockNumber *visible, BlockNumber *clean)) sift_vtbl_runtime_csys[19])
 #define sift_vis_end ((void (*)(SiftVis *v)) sift_vtbl_runtime_csys[15])

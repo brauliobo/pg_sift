@@ -693,7 +693,6 @@ pub unsafe fn sift_vexpr_value_type(
     *scale_out = t.scale;
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_compile(
     root: *const CSiftVexprNode,
     out: *mut CSiftVexprProg,

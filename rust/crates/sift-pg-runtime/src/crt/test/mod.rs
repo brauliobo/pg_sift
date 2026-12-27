@@ -336,7 +336,6 @@ pub unsafe extern "C" fn sift_rs_core_test_cb(
         _ => {}
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
     id: u32,
     p0: *mut c_void,

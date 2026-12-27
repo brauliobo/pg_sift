@@ -128,7 +128,6 @@ pub unsafe fn sift_seg_release_sb(seg: *mut CSiftSegment) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_close(seg: *mut CSiftSegment) {
     unsafe {
         seg_sr_release(&raw mut (*seg).sr);

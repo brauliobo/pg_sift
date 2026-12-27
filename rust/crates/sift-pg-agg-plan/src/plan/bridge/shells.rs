@@ -336,11 +336,9 @@ pub unsafe extern "C" fn sift_asof_close(s: *mut CSiftAsofStream) {
     unsafe { sift_host_free(s) };
 }
 /* ---- Star join engine shells ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_star_dim_finish(d, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
     unsafe {
         let lazy = (*d).lazy;
@@ -519,10 +517,3 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
     }
 }
 pub use crate::plan::bridge::shells_spill::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_bridge_shells: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_asof_open as *const ::core::ffi::c_void,
-        sift_asof_probe as *const ::core::ffi::c_void,
-        sift_star_probe as *const ::core::ffi::c_void,
-    ]);

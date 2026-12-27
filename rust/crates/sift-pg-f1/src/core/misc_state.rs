@@ -56,7 +56,6 @@ pub fn wbuf_xst_forget() {
     });
 }
 static MADE_RING_FN: Mutex<Option<extern "C" fn() -> u32>> = Mutex::new(None);
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_set_made_ring_fn(f: extern "C" fn() -> u32) {
     *MADE_RING_FN.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
 }

@@ -566,7 +566,6 @@ pub(crate) unsafe fn two_preagg_try_granule_rs(
         ok && !err_failed(err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_try_granule(
     arg: *mut c_void,
     o: *const CSiftF2GranOffer,

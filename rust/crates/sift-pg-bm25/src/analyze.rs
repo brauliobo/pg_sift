@@ -195,7 +195,6 @@ fn builtin_stemmer(name: &[u8]) -> Option<u8> {
         None
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_term_hash64(term: *const c_char, len: c_int) -> u64 {
     if len <= 0 || term.is_null() {
         return term_hash64(&[]);
@@ -203,7 +202,6 @@ pub unsafe extern "C" fn sift_term_hash64(term: *const c_char, len: c_int) -> u6
     let bytes = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
     term_hash64(bytes)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_term_hash(term: *const c_char, len: c_int) -> u32 {
     if len <= 0 || term.is_null() {
         return term_hash(&[]);
@@ -211,7 +209,6 @@ pub unsafe extern "C" fn sift_term_hash(term: *const c_char, len: c_int) -> u32 
     let bytes = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
     term_hash(bytes)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_stem_en(w: *mut c_char, len: c_int) -> c_int {
     if len <= 0 || w.is_null() {
         return len.max(0);
@@ -225,11 +222,9 @@ pub unsafe fn sift_analyze_stemmer(name: *const c_char) -> u32 {
     let bytes = unsafe { c_str_bytes(name) };
     u32::from(builtin_stemmer(bytes).unwrap_or(SIFT_STEM_TS))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_default(cfg: *mut SiftAnalyzerConfig) {
     unsafe { sift_analyzer_config_set(cfg, true, true, u32::from(SIFT_STEM_NONE)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_set(
     cfg: *mut SiftAnalyzerConfig,
     case_fold: bool,
@@ -369,7 +364,6 @@ pub unsafe extern "C" fn sift_rs_analyzer_drop(a: *mut c_void) {
         let _ = unsafe { Box::from_raw(a.cast::<RsAnalyzer>()) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_analyzer_ts(a: *const RsAnalyzer) -> *mut c_void {
     unsafe { a.as_ref() }.map_or(ptr::null_mut(), |an| an.ts)
 }
@@ -409,7 +403,6 @@ pub unsafe extern "C" fn sift_analyzer_field(
     }
     0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_set_positions(a: *mut RsAnalyzer, on: bool) {
     if let Some(an) = unsafe { a.as_mut() } {
         an.inner.set_positions(on);
@@ -421,7 +414,6 @@ pub(crate) unsafe fn sift_analyzer_set_build_budget(a: *mut RsAnalyzer, budget: 
         an.build_budget = budget;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_reset(a: *mut RsAnalyzer) {
     let Some(an) = (unsafe { a.as_mut() }) else {
         return;
@@ -497,7 +489,6 @@ pub unsafe fn sift_rs_term_encode_field(
     unsafe { sift_pg_base::guard::write_slice(dst.cast::<u8>(), enc.as_ref()) };
     enc.len() as c_int
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_begin(
     ts: *mut SiftTokenStream,
     text: *const c_char,

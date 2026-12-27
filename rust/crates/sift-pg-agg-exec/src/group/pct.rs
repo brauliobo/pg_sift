@@ -1,7 +1,6 @@
 use crate::vexpr::ordered_set_scan::osa_round_pair;
 use sift_agg_group::osa::{pct_cont_positions, pct_disc_position};
 use sift_pg_core::sys::crt::osa_order::{osa_lerp, osa_prop};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pct_positions(fraction: f64, n: i64, lo: *mut i64, hi: *mut i64) {
     let (l, h) = pct_cont_positions(fraction, n.max(1) as usize);
     unsafe {

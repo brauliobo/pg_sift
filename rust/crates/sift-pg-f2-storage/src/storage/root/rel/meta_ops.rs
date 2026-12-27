@@ -106,7 +106,6 @@ pub(crate) fn read_meta_inline_inner(
         Ok(copy)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read(rel: *mut HostRel) -> SiftColMetaPageData {
     pg_call_res(rel, || read_meta_inner(rel))
 }
@@ -116,7 +115,6 @@ pub unsafe extern "C" fn sift_col_meta_read_now(
 ) -> bool {
     pg_call_res(rel, || read_meta_now_inner(rel, meta))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read_inline(
     rel: *mut HostRel,
     inline_entries: *mut *mut CSiftPartitionEntry,

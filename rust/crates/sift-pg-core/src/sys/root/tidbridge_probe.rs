@@ -171,7 +171,6 @@ fn place_side(br: &mut SiftTidBridge) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_probe_sb(
     br: *const SiftTidBridge,
     sb: u32,
@@ -184,7 +183,6 @@ pub unsafe extern "C" fn sift_tidbridge_probe_sb(
         find_sb(sbs, sb).map_or(ptr::null(), |idx| &raw const sbs[idx])
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_probe_tid(
     br: *const SiftTidBridge,
     key: u64,
@@ -202,7 +200,6 @@ pub unsafe extern "C" fn sift_tidbridge_probe_tid(
         to_c_probe(st)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_rowloc(
     br: *const SiftTidBridge,
     key: u64,
@@ -224,7 +221,6 @@ pub unsafe extern "C" fn sift_tidbridge_rowloc(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_block_mask(
     br: *const SiftTidBridge,
     bsb: *const SiftTidBridgeSB,
@@ -252,7 +248,6 @@ pub unsafe extern "C" fn sift_tidbridge_block_mask(
         active
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_finalize(br: *mut SiftTidBridge) {
     unsafe {
         let Some(br) = br.as_mut() else {
@@ -286,7 +281,6 @@ pub unsafe extern "C" fn sift_tidbridge_finalize(br: *mut SiftTidBridge) {
         clear_build(br);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_from_docids(
     mcxt: *mut HostMemCtx,
     docids: *const u64,
@@ -310,7 +304,6 @@ pub unsafe extern "C" fn sift_tidbridge_from_docids(
         br
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_granule_may_match(
     br: *const SiftTidBridge,
     tid_min: u64,
@@ -334,7 +327,6 @@ pub unsafe extern "C" fn sift_tidbridge_granule_may_match(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_probe_vec(
     br: *const SiftTidBridge,
     tid: *const u64,

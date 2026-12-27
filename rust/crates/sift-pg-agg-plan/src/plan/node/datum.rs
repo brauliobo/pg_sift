@@ -480,8 +480,3 @@ pub extern "C" fn sift_agg_result_vec_type(typid: u32) -> u32 {
 pub unsafe extern "C" fn sift_agg_result_put(typid: u32, data: *mut c_void, r: u16, d: usize) {
     rs_void(|| result_put_res(typid, data, r, d));
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_node_datum: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_agg_refuse_nan as *const ::core::ffi::c_void,
-    sift_agg_vec_put_datum as *const ::core::ffi::c_void,
-]);

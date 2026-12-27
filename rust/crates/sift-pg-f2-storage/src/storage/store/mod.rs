@@ -458,7 +458,6 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_invalidate(hashvalue: u32) {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     STORE_XACT.with(|t| t.borrow_mut().invalidate(hashvalue));
@@ -498,21 +497,18 @@ pub unsafe extern "C" fn sift_rs_store_evict_one(_ctx: *mut c_void) -> bool {
     drop_slot_ctx(d.ctx, d.tick);
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_att_bump(_a: usize, _c: c_int, _h: u32) {
     STORE_FAST.with(|f| {
         let mut b = f.borrow_mut();
         b.att_gen = b.att_gen.wrapping_add(1);
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_idx_bump(_a: usize, _c: c_int, _h: u32) {
     STORE_FAST.with(|f| {
         let mut b = f.borrow_mut();
         b.idx_gen = b.idx_gen.wrapping_add(1);
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_open(rel: *mut sift_abi::HostRel) -> *mut CSiftF2Store {
     run_store(rel, ptr::null_mut(), || store_open_impl(rel))
 }
@@ -707,12 +703,3 @@ pub(crate) unsafe fn sift_f2_unnamed_path_ids(
         })
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_store_mod: sift_pg_base::FnTable<5> =
-    sift_pg_base::FnTable([
-        sift_f2_cell_of_datum as *const ::core::ffi::c_void,
-        sift_f2_kind_of_attribute as *const ::core::ffi::c_void,
-        sift_f2_leaf_is_path as *const ::core::ffi::c_void,
-        sift_f2_path_key_leaves as *const ::core::ffi::c_void,
-        sift_f2_store_from_oid as *const ::core::ffi::c_void,
-    ]);

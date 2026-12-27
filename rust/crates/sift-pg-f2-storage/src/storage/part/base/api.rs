@@ -138,7 +138,6 @@ pub unsafe extern "C" fn sift_part_write(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_in_memory(
     rel: *mut sift_abi::HostRel,
     input: *const crate::f2::storage::granule::part::write_abi::CPartIn,
@@ -150,7 +149,6 @@ pub unsafe extern "C" fn sift_part_in_memory(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_open_desc(
     rel: *mut sift_abi::HostRel,
     d: *const crate::f2::storage::abi::base::CPartDesc,
@@ -185,10 +183,3 @@ pub unsafe fn sift_part_move_tail(
 ) -> super::format_abi::CPartMove {
     unsafe { sift_part_move_tail_guarded(rel, part, cut, to, nto, ptr::null_mut()) }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_part_base_api: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_part_blocks as *const ::core::ffi::c_void,
-        sift_part_read_bytes as *const ::core::ffi::c_void,
-        sift_part_read_ranges as *const ::core::ffi::c_void,
-    ]);

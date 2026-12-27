@@ -130,7 +130,6 @@ pub unsafe fn sift_datebin_init(b: *mut CSiftDateBin, stride: *const CSiftInterv
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_datebin_one(
     b: *const CSiftDateBin,
     mut ts: i64,
@@ -176,7 +175,6 @@ pub unsafe extern "C" fn sift_datebin_one(
         st
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_datebin_batch(
     b: *const CSiftDateBin,
     bs: *const CSiftBatchSel,
@@ -212,7 +210,6 @@ pub unsafe extern "C" fn sift_datebin_batch(
         SDB_OK
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_datebin_message(s: u32) -> *const c_char {
     match s {
         SDB_ORIGIN_RANGE => c"origin out of range".as_ptr(),

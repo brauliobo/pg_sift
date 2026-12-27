@@ -235,7 +235,6 @@ pub(crate) unsafe fn sift_rs_store_ops_register(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_ops_unregister(ops: *const CStoreOps) {
     STORE_OPS.with(|cell| {
         let mut reg = cell.borrow_mut();
@@ -260,7 +259,6 @@ pub extern "C" fn sift_store_ops_may_own(relam: u32, is_table: bool) -> bool {
     }
     STORE_OPS.with(|cell| cell.borrow().any_am)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_ops_any() -> bool {
     STORE_OPS.with(|cell| cell.borrow().len > 0)
 }

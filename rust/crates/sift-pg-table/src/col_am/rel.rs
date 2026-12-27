@@ -231,7 +231,6 @@ pub extern "C" fn sift_rs_col_plan_memo_reset(_arg: *mut c_void) {
     });
     am_leaf_plan.store(0, Ordering::Relaxed);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_plan_begin() -> bool {
     if am_leaf_plan.load(Ordering::Relaxed) != 0 {
         return false;

@@ -497,7 +497,7 @@ const REFUSAL_ROWS: [RefusalCRow; 25] = [
     },
 ];
 const _: () = assert!(REFUSAL_ROWS.len() == RefusalSlug::ALL.len());
-pub unsafe extern "C" fn sift_agg_refusal_row(
+pub unsafe fn sift_agg_refusal_row(
     i: c_int,
     slug: *mut *const c_char,
     text: *mut *const c_char,

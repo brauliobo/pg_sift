@@ -301,14 +301,14 @@ fn rewrite_output_budget(spent: u64) -> u64 {
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_vac_output_budget() -> u64 {
+pub unsafe fn sift_f2_vac_output_budget() -> u64 {
     if sift_maint_step_active() {
         rewrite_output_budget(0)
     } else {
         u64::MAX
     }
 }
-pub unsafe extern "C" fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
+pub unsafe fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
     unsafe {
         let pages = output.div_ceil(SIFT_BLCKSZ) + 1;
         sift_maint_step_can_write_est(
@@ -365,7 +365,7 @@ pub unsafe fn sift_f2_vac_stage_chunk(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_vac_compact_group(
+pub unsafe fn sift_f2_vac_compact_group(
     rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,

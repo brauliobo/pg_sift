@@ -197,7 +197,6 @@ pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char 
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_check_disk_full(nblocks: u32) {
     unsafe {
         if crate::crt::host::leaf::q_rt::test_disk_check(i64::from(nblocks)) != 0 {
@@ -266,7 +265,6 @@ pub unsafe extern "C" fn sift_extension_prepare(rel: *mut HostRel) {
 pub unsafe extern "C" fn sift_extension_lock(rel: *mut HostRel) {
     unsafe { pg_rs_call(rel, |eb| sift_rs_r3_extension_lock(rel, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extend_zeroed_to_bas(
     rel: *mut HostRel,
     nblocks: u32,
@@ -278,7 +276,6 @@ pub unsafe extern "C" fn sift_extend_zeroed_to_bas(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) -> c_int {
     unsafe {
         pg_rs_call_out(rel, 0, |out, eb| {
@@ -347,7 +344,6 @@ pub(crate) unsafe fn sift_r3_host_check_dispatch_rel(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const PgErrorData) -> bool {
     unsafe { crate::crt::host::leaf::q_rt::subxact_must_rethrow(e) != 0 }
 }
@@ -374,7 +370,6 @@ pub unsafe extern "C" fn sift_check_step(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_relation(ck: *mut CCheck, relid: u32, heapallindexed: bool) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

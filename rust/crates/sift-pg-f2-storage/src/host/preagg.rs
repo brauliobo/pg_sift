@@ -24,12 +24,12 @@ c_unsafe fn sift_preagg_v2_add_granule(
     dicts: *const *const SiftDictEnc,
     granule_bytes: u64,
 ) -> bool;
-c_unsafe fn sift_preagg_v2_finish_ng(
+rs_unsafe fn sift_preagg_v2_finish_ng(
     b: *mut crate::f2::storage::preagg::v2_stage::CPreaggBuild,
     ng: u32,
     len: *mut u64,
 ) -> *mut c_void;
-c_unsafe fn sift_preagg_v2_grow(b: *mut crate::f2::storage::preagg::v2_stage::CPreaggBuild, new_ng: u32);
+rs_unsafe fn sift_preagg_v2_grow(b: *mut crate::f2::storage::preagg::v2_stage::CPreaggBuild, new_ng: u32);
 rs_unsafe fn sift_preagg_cell_merge(
     cd: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
     out: *mut c_void,
@@ -63,14 +63,14 @@ c_unsafe fn sift_preagg_cube_declared(
     decl: *const SiftPreaggDecl,
     cd: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
 ) -> bool;
-c_unsafe fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool;
+rs_unsafe fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool;
 c_unsafe fn sift_preagg_decl_distinct(decl: *const SiftPreaggDecl, leaf: c_int) -> bool;
-c_unsafe fn sift_derived_progress_carried(build: *mut SiftDerivedBuildPrefix, rows: u64);
-c_unsafe fn sift_drop_add_tally(
+rs_unsafe fn sift_derived_progress_carried(build: *mut SiftDerivedBuildPrefix, rows: u64);
+rs_unsafe fn sift_drop_add_tally(
     total: *mut crate::f2::storage::compact::core::SiftDropResult,
     part: *const crate::f2::storage::compact::core::SiftDropResult,
 );
-c_unsafe fn sift_drop_flag_parts(
+rs_unsafe fn sift_drop_flag_parts(
     parts: *const crate::f2::storage::abi::SiftPartDesc,
     np: c_int,
     gens: *const u64,
@@ -78,7 +78,7 @@ c_unsafe fn sift_drop_flag_parts(
     expired: bool,
     out: *mut crate::f2::storage::abi::SiftPartDesc,
 );
-c_unsafe fn sift_drop_newest_xid(
+rs_unsafe fn sift_drop_newest_xid(
     parts: *const crate::f2::storage::abi::SiftPartDesc,
     np: c_int,
     gens: *const u64,
@@ -94,9 +94,9 @@ rs_unsafe fn sift_drop_vm_ranges(
 ) -> c_int;
 rs_unsafe fn sift_derived_range_has_dirty(bits: *const u64, start: u32, span: u32) -> bool;
 rs_safe fn record_range_slice(r: &mut SiftDerivedRecord, sub_start: u32, sub_len: u32, prorate_rows: bool) -> bool;
-c_unsafe fn sift_derived_append(build: *mut c_void, record: *const SiftDerivedRecord);
-c_unsafe fn sift_derived_append_carried(build: *mut c_void, record: *const SiftDerivedRecord);
-c_unsafe fn sift_derived_carry_records(
+rs_unsafe fn sift_derived_append(build: *mut c_void, record: *const SiftDerivedRecord);
+rs_unsafe fn sift_derived_append_carried(build: *mut c_void, record: *const SiftDerivedRecord);
+rs_unsafe fn sift_derived_carry_records(
     previous: *const SiftDerivedLedger,
     s: *const SiftDerivedSourcePart,
     pos: *mut c_int,
@@ -107,7 +107,7 @@ c_unsafe fn sift_derived_get(
     i: c_int,
     r: *mut SiftDerivedRecord,
 ) -> *mut SiftDerivedRecord;
-c_unsafe fn sift_derived_granule_record(
+rs_unsafe fn sift_derived_granule_record(
     ledger: *const SiftDerivedLedger,
     src_gen: u64,
     g: u32,
@@ -145,7 +145,7 @@ rs_unsafe fn sift_pag_plan_derived(
 ) -> bool;
 rs_unsafe fn pg_memctx_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx;
 c_unsafe fn sift_derived_cache_close(c: *mut sift_abi::HostLookupCache, lock: c_int);
-c_unsafe fn sift_derived_cache_entity(c: *mut sift_abi::HostLookupCache, fk: i64, out: *mut *const c_void) -> bool;
+rs_unsafe fn sift_derived_cache_entity(c: *mut sift_abi::HostLookupCache, fk: i64, out: *mut *const c_void) -> bool;
 rs_unsafe fn sift_derived_cache_prefetch_entities(
     c: *mut sift_abi::HostLookupCache,
     fk: *const c_void,
@@ -157,7 +157,7 @@ rs_unsafe fn sift_derived_cache_prefetch_entities(
 c_unsafe fn sift_gran_deps_add_fk(buf: *mut SiftGranDepsBuf, fk: i64);
 c_unsafe fn sift_gran_deps_add_map(buf: *mut SiftGranDepsBuf, map_hash: i64);
 c_unsafe fn sift_gran_deps_finish(buf: *mut SiftGranDepsBuf, hdr: *mut SiftDerivedGranDeps) -> u64;
-c_safe fn sift_lookup_spec_sig(lk_attr: i16, key0: i16, key1: i16) -> u32;
+rs_safe fn sift_lookup_spec_sig(lk_attr: i16, key0: i16, key1: i16) -> u32;
 rs_unsafe fn sift_map_key_hash(
     spec_sig: u32,
     p0: *const c_char,
@@ -167,30 +167,30 @@ rs_unsafe fn sift_map_key_hash(
     p2: *const c_char,
     len2: u32,
 ) -> u64;
-c_unsafe fn sift_deps_sec_validate_header(
+rs_unsafe fn sift_deps_sec_validate_header(
     sec: *const c_void,
     len: u64,
     ngranules: u32,
     expected_spec: u64,
 ) -> *const c_char;
-c_unsafe fn sift_derived_list_dirty_view(
+rs_unsafe fn sift_derived_list_dirty_view(
     cache: *mut sift_abi::HostLookupCache,
     h: *const crate::f2::storage::lookup::raw_map::CDerivedListHdr,
 ) -> *const SiftLookupDirtyView;
 c_unsafe fn sift_derived_list_mvcc_ok(dlp: *const SiftDerivedListPart, snap: *mut sift_abi::HostSnap) -> bool;
-c_unsafe fn sift_derived_list_prepare(
+rs_unsafe fn sift_derived_list_prepare(
     index: *mut sift_abi::HostRel,
 ) -> crate::f2::storage::lookup::route::CDerivedListBuildView;
 c_unsafe fn sift_derived_list_unlock(dlp: *const SiftDerivedListPart);
 c_unsafe fn sift_derived_list_view_end(view: *mut crate::f2::storage::lookup::route::CDerivedListBuildView);
-c_unsafe fn sift_host_lookup_base_part_pruned(
+rs_unsafe fn sift_host_lookup_base_part_pruned(
     base: *const c_void,
     part: *const crate::f2::storage::abi::SiftPartDesc,
     part_id: u32,
     fk: c_int,
     dirty: *const SiftLookupDirtyView,
 ) -> bool;
-c_unsafe fn sift_host_lookup_begin_open(
+rs_unsafe fn sift_host_lookup_begin_open(
     source: *const c_void,
     ncols: c_int,
     view: *mut crate::f2::storage::lookup::route::CDerivedListBuildView,
@@ -198,17 +198,17 @@ c_unsafe fn sift_host_lookup_begin_open(
     owns_cache_out: *mut bool,
     schema_out: *mut *const c_void,
 ) -> *mut sift_abi::HostLookupCache;
-c_unsafe fn sift_host_lookup_cache_meta(
+rs_unsafe fn sift_host_lookup_cache_meta(
     cache: *mut sift_abi::HostLookupCache,
     out: *mut crate::f2::storage::lookup::build_read::CLookupCacheMeta,
 );
-c_unsafe fn sift_host_lookup_cache_reset_scratch(cache: *mut sift_abi::HostLookupCache);
-c_unsafe fn sift_host_lookup_schema_date_col(schema: *const c_void, ncols: c_int, cols: *const SiftColIn) -> c_int;
-c_unsafe fn sift_host_lookup_spec_cache(
+rs_unsafe fn sift_host_lookup_cache_reset_scratch(cache: *mut sift_abi::HostLookupCache);
+rs_unsafe fn sift_host_lookup_schema_date_col(schema: *const c_void, ncols: c_int, cols: *const SiftColIn) -> c_int;
+rs_unsafe fn sift_host_lookup_spec_cache(
     spec: *const c_void,
     view: *mut crate::f2::storage::lookup::route::CDerivedListBuildView,
 ) -> *mut sift_abi::HostLookupCache;
-c_unsafe fn sift_host_lookup_spec_dirty_view(
+rs_unsafe fn sift_host_lookup_spec_dirty_view(
     spec: *const c_void,
     view: *const crate::f2::storage::lookup::route::CDerivedListBuildView,
     h: *const crate::f2::storage::lookup::raw_map::CDerivedListHdr,
@@ -225,13 +225,13 @@ rs_unsafe fn sift_lookup_rdep_dirty_granules(
     nchanged_out: *mut u32,
 ) -> bool;
 c_unsafe fn sift_derived_list_close(dlp: *mut SiftDerivedListPart);
-c_unsafe fn sift_derived_list_granule_dependent(dlp: *const SiftDerivedListPart, g: u32) -> bool;
+rs_unsafe fn sift_derived_list_granule_dependent(dlp: *const SiftDerivedListPart, g: u32) -> bool;
 c_unsafe fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPart);
 c_unsafe fn sift_derived_list_matches_view(
     part: *const SiftDerivedListPart,
     view: *const crate::f2::storage::lookup::route::CDerivedListBuildView,
 ) -> bool;
-c_unsafe fn sift_derived_list_open(
+rs_unsafe fn sift_derived_list_open(
     rel: *mut sift_abi::HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
 ) -> *mut SiftDerivedListPart;
@@ -308,7 +308,7 @@ rs_unsafe fn sift_derived_list_stamps_current(
 c_unsafe fn sift_preagg_index_granularity(index: *mut sift_abi::HostRel) -> c_int;
 #[cfg(feature = "testing")]
 rs_unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32);
-c_unsafe fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan);
+rs_unsafe fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan);
 c_unsafe fn sift_preagg_v2_plan(
     rows: *const SiftRows,
     dicts: *const *const SiftDictEnc,
@@ -317,7 +317,7 @@ c_unsafe fn sift_preagg_v2_plan(
     plan: *mut SiftPreaggPlan,
 ) -> bool;
 c_unsafe fn sift_proj_columns_of_store(rel: *mut sift_abi::HostRel, store: *const core::ffi::c_void) -> SiftProjColumnsC;
-c_unsafe fn sift_proj_layout_width(
+rs_unsafe fn sift_proj_layout_width(
     s: *const crate::f2::storage::derived::core::SiftProjSpec,
     cols: *const crate::f2::storage::derived::core::SiftProjColumns,
 ) -> c_int;
@@ -327,7 +327,7 @@ c_unsafe fn sift_proj_part_spec(
     cols: *const crate::f2::storage::derived::core::SiftProjColumns,
     out: *mut c_void,
 );
-c_unsafe fn sift_preagg_cube_nulls(
+rs_unsafe fn sift_preagg_cube_nulls(
     cd: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
     cells: *const c_char,
     n: u32,
@@ -339,7 +339,7 @@ c_unsafe fn sift_preagg_soa_gran_pack(
     ncells: u32,
     out: *mut crate::f2::storage::abi::SiftPartBuf,
 );
-c_unsafe fn sift_preagg_soa_should_use(ncubes: c_int, ng: u32, first: *const *mut u32) -> bool;
+rs_unsafe fn sift_preagg_soa_should_use(ncubes: c_int, ng: u32, first: *const *mut u32) -> bool;
 c_unsafe fn sift_preagg_v2_assemble(
     ncubes: c_int,
     cube: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
@@ -389,7 +389,7 @@ c_unsafe fn sift_preagg_soa_gran_unpack_projected(
     ncells_out: *mut u32,
     pruned_all_out: *mut bool,
 ) -> bool;
-c_unsafe fn sift_preagg_copy_sketches(
+rs_unsafe fn sift_preagg_copy_sketches(
     cd: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
     group: *mut crate::f2::storage::preagg::types::SiftPreaggGroupHdr,
     sec: *const c_char,

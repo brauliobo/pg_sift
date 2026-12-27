@@ -834,10 +834,3 @@ pub fn route_unpack_inner(l: u64) -> Result<*mut CSiftAggScopeRoute, SiftError> 
 pub unsafe extern "C" fn sift_agg_scope_route_unpack(l: *const c_void) -> *mut CSiftAggScopeRoute {
     unsafe { scope_pg_call(ptr::null_mut(), || route_unpack_inner(p2u(l))) }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_scope_route_plan_plan: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_agg_scope_plan_route_share as *const ::core::ffi::c_void,
-        sift_agg_scope_route_pack as *const ::core::ffi::c_void,
-        sift_agg_scope_route_unpack as *const ::core::ffi::c_void,
-    ]);

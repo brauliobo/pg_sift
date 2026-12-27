@@ -132,7 +132,6 @@ pub(crate) unsafe fn sift_derived_order_prefix(
         (0..n).take_while(same).count() as c_int
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_same_base(
     a: *const SiftDerivedLinkHeader,
     b: *const SiftDerivedLinkHeader,

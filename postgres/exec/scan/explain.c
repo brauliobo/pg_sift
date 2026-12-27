@@ -84,8 +84,8 @@ static inline void sift_agg_budget_init(SiftAggBudget *b, uint64 total) {
 	b->total = total;
 }
 static int probed_dim_init_depth = 0;
-extern bool sift_ca_agg_batch_next(void *c, SiftPipeBatch *o);
-extern bool sift_ca_agg_group_next(void *a, TupleTableSlot *s);
+#define sift_ca_agg_batch_next ((bool (*)(void *c, SiftPipeBatch *o)) sift_vtbl_agg_plan_host_pg[329])
+#define sift_ca_agg_group_next ((bool (*)(void *a, TupleTableSlot *s)) sift_vtbl_agg_plan_host_pg[330])
 SiftStatus sift_ca_state(bool *flag0, void **arg0, void **arg1, void **arg2, void **arg3, void **arg4, void **arg5, void **arg6) {
 	SiftAggState *st = (SiftAggState *)(*arg0);
 	ExprContext *ecx = st->css.ss.ps.ps_ExprContext;

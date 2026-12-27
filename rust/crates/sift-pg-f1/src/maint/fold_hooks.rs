@@ -6,7 +6,7 @@ use crate::col::pg_prim::{
     sift_cpg_buffile_seek, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_maint_lock,
     sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
     sift_cpg_mem_budget, sift_cpg_palloc, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks,
-    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_xid_state, sift_host_pg_buffile_write,
+    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_xid_state, sift_host_buffile_write,
     sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
 };
 use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_head_rows};
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_r3_fold_spill(
             sift_cpg_mcxt_switch(old);
             sift_pg_base::try_status!(st);
         }
-        sift_host_pg_buffile_write(f.spill, f.keys.cast(), (n as usize) * 8, eb)
+        sift_host_buffile_write(f.spill.cast(), f.keys.cast(), (n as usize) * 8, eb)
     }
 }
 pub(crate) unsafe fn sift_r3_fold_unspill(

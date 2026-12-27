@@ -168,7 +168,6 @@ pub unsafe extern "C" fn sift_r3_gbuf_hold_gone_cb(gb: *mut c_void) {
         sift_f2_gbuf_unref(gb);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_hold(pin: *mut c_void) -> *mut c_void {
     unsafe {
         resowner_op(pin, false, 2);
@@ -177,7 +176,7 @@ pub unsafe extern "C" fn sift_f2_pin_hold(pin: *mut c_void) -> *mut c_void {
     }
     pin
 }
-pub unsafe extern "C" fn sift_f2_pin_hold_ref(pin: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_f2_pin_hold_ref(pin: *mut c_void) -> *mut c_void {
     unsafe {
         resowner_op(pin, false, 2);
         *pin.byte_add(PIN_REF).cast::<u32>() += 1;
@@ -190,14 +189,12 @@ pub unsafe fn sift_f2_pin_disown(pin: *mut c_void) {
         resowner_op(pin, false, 1);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_unhold(pin: *mut c_void) {
     unsafe {
         sift_f2_pin_disown(pin);
         sift_f2_pin_release(pin);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: *mut c_void) -> *mut c_void {
     unsafe {
         resowner_op(gb, true, 2);
@@ -213,7 +210,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: *mut c_void) -> *mut c_void {
         sift_f2_gbuf_hold(g)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_unhold(gb: *mut c_void) {
     unsafe {
         *gb.byte_add(GB_EXT_HOLDS).cast::<i32>() -= 1;
@@ -330,7 +326,7 @@ fn ensure_xact_hooks() {
     r.i32s[2] = 3;
     st_fast(1, &mut r);
 }
-pub unsafe extern "C" fn sift_f2_gbuf_track_xact(gb: *mut c_void) {
+pub unsafe fn sift_f2_gbuf_track_xact(gb: *mut c_void) {
     unsafe {
         ensure_xact_hooks();
         let p = gb.cast::<u8>();
@@ -341,7 +337,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_track_xact(gb: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_gbuf_untrack_xact(gb: *mut c_void) {
+pub unsafe fn sift_f2_gbuf_untrack_xact(gb: *mut c_void) {
     unsafe {
         let p = gb.cast::<u8>();
         if *p.add(GB_ON_XACT).cast::<bool>() {
@@ -735,7 +731,6 @@ pub unsafe fn sift_f2_gbuf_load_cols(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_load(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -797,15 +792,3 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
         gb
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_root_stor_pg_gbuf_pg: sift_pg_base::FnTable<8> =
-    sift_pg_base::FnTable([
-        sift_f2_gbuf_hold as *const ::core::ffi::c_void,
-        sift_f2_gbuf_hold_ref as *const ::core::ffi::c_void,
-        sift_f2_gbuf_load_lazy as *const ::core::ffi::c_void,
-        sift_f2_gbuf_open_sliced as *const ::core::ffi::c_void,
-        sift_r3_gbuf_hold_gone_cb as *const ::core::ffi::c_void,
-        sift_r3_gbuf_on_subxact as *const ::core::ffi::c_void,
-        sift_r3_gbuf_on_xact_end as *const ::core::ffi::c_void,
-        sift_r3_pin_hold_gone_cb as *const ::core::ffi::c_void,
-    ]);

@@ -8,7 +8,7 @@ typedef struct TgvPairElemMap {
 	int ncols, map[SIFT_AGG_XELEM_COLS];
 	bool ok;
 } TgvPairElemMap;
-extern TupleTableSlot *sift_tgv_two_next(ScanState *ss);
+#define sift_tgv_two_next ((TupleTableSlot *(*)(ScanState *ss)) sift_vtbl_agg_exec_host_pg[182])
 void * sift_tgv_two_state_tail(void *st) { return (void *)&((TwoState *)st)->spec; }
 static bool tgv_same_pe(const Node *a, Index ra, const Node *b, Index rb) {
 	Node *m;

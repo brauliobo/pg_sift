@@ -302,7 +302,6 @@ pub(crate) unsafe fn sift_rs_maint_claim_next(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_claim(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -312,7 +311,6 @@ pub unsafe extern "C" fn sift_maint_claim(
 ) -> bool {
     unsafe { sift_rs_maint_claim_next(m, host, db, allow_cold, false, out) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_complete(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -634,11 +632,9 @@ unsafe fn purge_impl(
 pub unsafe fn sift_maint_db_purge(m: *mut sift_abi::HostMaintTable, db: u32) {
     unsafe { purge_impl(m, db, 0, u64::MAX, core::ptr::null()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_purge(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32) {
     unsafe { purge_impl(m, db, rel, u64::MAX, core::ptr::null()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_purge_vacuum(
     m: *mut sift_abi::HostMaintTable,
     db: u32,

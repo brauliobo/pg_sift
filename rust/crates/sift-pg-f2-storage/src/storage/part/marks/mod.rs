@@ -641,15 +641,3 @@ pub unsafe extern "C" fn sift_f2_key_plan(
 }
 pub mod column_stats;
 pub use column_stats::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_part_marks_mod: sift_pg_base::FnTable<8> =
-    sift_pg_base::FnTable([
-        sift_f2_key_marks_add_granule as *const ::core::ffi::c_void,
-        sift_f2_key_marks_begin as *const ::core::ffi::c_void,
-        sift_f2_key_marks_cap_subgran as *const ::core::ffi::c_void,
-        sift_f2_key_marks_enable_subgran as *const ::core::ffi::c_void,
-        sift_f2_key_marks_finish as *const ::core::ffi::c_void,
-        sift_f2_key_plan as *const ::core::ffi::c_void,
-        sift_f2_store_rel as *const ::core::ffi::c_void,
-        sift_part_key_marks as *const ::core::ffi::c_void,
-    ]);

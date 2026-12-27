@@ -174,7 +174,6 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_cells_to(
     g: *mut c_void,
     f: *mut SiftPreaggFcols,

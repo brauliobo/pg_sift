@@ -301,7 +301,6 @@ pub unsafe extern "C" fn sift_par_launch(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -342,11 +341,9 @@ pub unsafe extern "C" fn sift_par_worker_end(w: *mut c_void) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_init(b: *mut c_void) {
     unsafe { crate::crt::host::leaf::q_rt::par_bar_init(b) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_await(m: *mut CParMember, np: c_int, ev: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -354,7 +351,6 @@ pub unsafe extern "C" fn sift_par_barrier_await(m: *mut CParMember, np: c_int, e
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_arrive(m: *mut CParMember, ev: u32) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
@@ -362,7 +358,6 @@ pub unsafe extern "C" fn sift_par_barrier_arrive(m: *mut CParMember, ev: u32) ->
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_lead(m: *mut CParMember, ev: u32) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_par_barrier_lead(m, ev, eb)) };
 }
@@ -415,7 +410,6 @@ pub(crate) fn sift_crt_dispatch_subxact(ev: c_int, sub: u32, parent: u32) {
 pub(crate) fn sift_crt_dispatch_syscache(cacheid: c_int, hashval: u32) {
     sift_rs_r3_dispatch_syscache(cacheid, hashval);
 }
-#[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_crt_dispatch_rel_is_plain(relid: u32) -> bool {
     sift_rs_r3_dispatch_rel_is_plain(relid)
 }

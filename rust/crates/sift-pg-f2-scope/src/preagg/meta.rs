@@ -480,7 +480,6 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
         buf.cast::<c_void>()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_family_meta_decode(
     raw: *const c_void,
     len: u64,
@@ -599,7 +598,6 @@ pub unsafe fn sift_preagg_family_meta_synth(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_family_meta_accum(
     dst: *mut SiftPreaggFamilyMeta,
     src: *const SiftPreaggFamilyMeta,
@@ -633,7 +631,6 @@ pub unsafe extern "C" fn sift_preagg_family_meta_accum(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_family_meta_scale(fm: *mut SiftPreaggFamilyMeta, factor: f64) {
     if fm.is_null() {
         return;

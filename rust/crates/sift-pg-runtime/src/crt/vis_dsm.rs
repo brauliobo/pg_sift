@@ -753,7 +753,6 @@ pub(crate) unsafe fn dsm_host_raise_invariant(
 
 /* ---- Direct C-ABI exports moved from shm_dsmreg_pg.c ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_code_id() -> *const c_char {
     unsafe { dsm_host_code_id() }
 }

@@ -256,7 +256,6 @@ pub extern "C" fn sift_tbl_track_reindex_build(oid: u32, concurrent: bool) {
 pub extern "C" fn sift_tbl_defer_derived_build(oid: u32) -> bool {
     sift_rs_util_defer_add(oid)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_wake_reindexed_cb(event: c_int) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -361,11 +360,9 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
 pub unsafe extern "C" fn sift_concurrent_validation_arm(heap: *mut sift_abi::HostRel) {
     unsafe { tbl_pg_void(heap, || val_arm_leaf(heap)) };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_val_forget_cb(handle: *mut c_void) {
     sift_rs_util_val_forget(handle);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_val_validate_scan(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

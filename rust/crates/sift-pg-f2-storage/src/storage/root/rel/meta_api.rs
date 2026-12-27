@@ -242,7 +242,6 @@ pub(crate) fn set_probed_inner(rel: *mut HostRel, witness: u32, xid: u32) -> Res
     )
     .map(|_| ())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_set_probed(rel: *mut HostRel, witness: u32, xid: u32) {
     crate::f2::manifest::pg_io::pg_call_res(rel, || set_probed_inner(rel, witness, xid));
 }
@@ -521,7 +520,6 @@ fn prepare_build_arg(
         tail_backed: c.modern,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_init(
     rel: *mut HostRel,
     am: i32,

@@ -391,7 +391,6 @@ pub unsafe fn members_column_inner(
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_col_vec(
     e_ptr: *const CSiftAggXElem,
     c: c_int,

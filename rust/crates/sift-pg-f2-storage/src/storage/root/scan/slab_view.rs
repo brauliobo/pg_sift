@@ -107,7 +107,6 @@ unsafe fn kept_rows(rel: *mut HostRel, d: &CSiftPartDesc, part_id: u64) -> *mut 
             .unwrap_or(ptr::null_mut())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_part(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -317,7 +316,6 @@ unsafe fn slab_view_impl(
         Ok(if !view.is_null() { view } else { snap })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_view(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,

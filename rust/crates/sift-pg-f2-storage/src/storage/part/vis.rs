@@ -48,7 +48,6 @@ fn granule_dv_settled(d: &CPartDesc, dv_xid_max: u64, snap_xmin: u64) -> bool {
     !fxid_is_valid(dv_xid_max)
         || ((d.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 && older(dv_xid_max, snap_xmin))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_snap_xmin(snap: *const HostSnap) -> u64 {
     if snap.is_null() {
         return 0;
@@ -62,7 +61,6 @@ pub unsafe extern "C" fn sift_vis_snap_xmin(snap: *const HostSnap) -> u64 {
     let next = unsafe { sift_f2d_read_next_fxid() };
     sift_f2d_xid_fxid_at(next, xmin)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_part_inserts_settled(
     d: *const CPartDesc,
     snap_xmin: u64,
@@ -123,11 +121,9 @@ pub unsafe extern "C" fn sift_vis_granule_class(
         SIFT_VIS_GRANULE_SETTLED
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_inserted(xmin: u32, cmin: u32, snap: *const HostSnap) -> bool {
     !xid_is_normal(xmin) || unsafe { sift_f2d_xid_snapshot_sees(snap, xmin, cmin, true) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const HostSnap) -> bool {
     let mut snap_type: c_int = -1;
     let mut xmin: u32 = 0;
@@ -137,11 +133,9 @@ pub unsafe extern "C" fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const Hos
     }
     !xid_is_normal(xmax) || unsafe { sift_f2d_xid_snapshot_sees(snap, xmax, cmax, false) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_inserted_cached(c: *mut c_void, xmin: u32, cmin: u32) -> bool {
     !xid_is_normal(xmin) || unsafe { sift_f2d_xid_visible_cached(c, xmin, cmin, true) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_deleted_cached(c: *mut c_void, xmax: u32, cmax: u32) -> bool {
     if unsafe { sift_f2d_xid_cache_snap_type(c) } == SNAPSHOT_ANY {
         return false;
@@ -461,9 +455,3 @@ pub unsafe fn sift_rs_part_count_visible(
     *out_count = count;
     Ok(())
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_part_vis: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_vis_part_inserts_settled as *const ::core::ffi::c_void,
-        sift_vis_snap_xmin as *const ::core::ffi::c_void,
-    ]);

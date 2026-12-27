@@ -40,7 +40,6 @@ pub fn sift_rs_tbl_f2_fetch_cost(
         SIFT_TBL_COST_UNIT_US,
     )
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f2_fetch_cost_eval(
     is_index_only: bool,
     nrows: f64,

@@ -94,8 +94,8 @@ pub use crate::plan::order::host::{
     sift_apc_rank_cxt_delete, sift_apc_rank_cxt_mem, sift_apc_rank_cxt_new,
     sift_apc_rank_cxt_reset, sift_apc_rank_detoast, sift_apc_rank_exec_child, sift_apc_rank_pfree,
     sift_apc_rank_rstat_skip, sift_apc_rank_slot_drop, sift_apc_rank_slot_getattr,
-    sift_apc_rank_slot_new, sift_apc_rank_store_tuple, sift_apc_rank_toast_raw_size,
-    sift_apc_rank_work_mem_bytes,
+    sift_apc_rank_store_tuple, sift_apc_rank_toast_raw_size, sift_apc_rank_work_mem_bytes,
+    sift_pg_minimal_slot,
 };
 pub fn kind_from_u32(v: u32) -> RankKeyKind {
     match v {

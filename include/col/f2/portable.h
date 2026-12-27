@@ -1,5 +1,9 @@
 #ifndef SIFT_COL_F2_PORTABLE_H
 #define SIFT_COL_F2_PORTABLE_H
+extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_host[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg_testing[])(void);
 #include "core/host.h"
 #include "agg/vec.h"
 #include "core/sift.h"
@@ -54,13 +58,13 @@ typedef struct SiftMStats
 	const uint8 *joints;		/* njoints * SiftMStatsJoint */
 } SiftMStats;
 extern const char *sift_mstats_open(const void *blob, uint64 len, uint16 ncols, uint32 ngranules, SiftMStats *ms);
-extern SiftMStatsCol sift_mstats_col_get(const SiftMStats *ms, int c);
-extern int	sift_mstats_col_mcvs(const SiftMStats *ms, int c, SiftMStatsMcv *out, int max_out);
-extern int	sift_mstats_col_hist(const SiftMStats *ms, int c, int64 *fences_out);
-extern void *sift_mstats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *len);
+#define sift_mstats_col_get ((SiftMStatsCol (*)(const SiftMStats *ms, int c)) sift_vtbl_f2_storage_host[6])
+#define sift_mstats_col_mcvs ((int (*)(const SiftMStats *ms, int c, SiftMStatsMcv *out, int max_out)) sift_vtbl_f2_storage_host[8])
+#define sift_mstats_col_hist ((int (*)(const SiftMStats *ms, int c, int64 *fences_out)) sift_vtbl_f2_storage_host[7])
+#define sift_mstats_merge ((void *(*)(const void *const *blobs, const uint64 *lens, int n, uint64 *len)) sift_vtbl_f2_storage_host[9])
 typedef struct SiftMStatsBuilder SiftMStatsBuilder;
 extern SiftMStatsBuilder *sift_mstats_begin(uint16 ncols);
-extern void sift_mstats_add_int(SiftMStatsBuilder *b, int c, int64 v, uint64 repeat);
+#define sift_mstats_add_int ((void (*)(SiftMStatsBuilder *b, int c, int64 v, uint64 repeat)) sift_vtbl_f2_storage_host[5])
 extern void *sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, uint64 *len);
 #define SIFT_AUX_SKIP_MIN_ROWS		16384
 #define SIFT_AUX_EXPLICIT_SKIP_CAP	(UINT64_C(64) << 20)	/* safety cap for user-declared skip_index, exempt from auto 0.5-1% cap */
@@ -104,7 +108,7 @@ typedef struct SiftColStats
 	const uint8 *recs;
 	const uint8 *nulls;			/* NULL: the counts are not there */
 } SiftColStats;
-extern uint64 sift_col_stats_size(uint16 ncols, bool with_nulls);
+#define sift_col_stats_size ((uint64 (*)(uint16 ncols, bool with_nulls)) sift_vtbl_f2_storage_host[1])
 typedef struct SiftColStatsBuilder SiftColStatsBuilder;
 extern SiftColStatsBuilder *sift_col_stats_begin(uint16 ncols);
 typedef enum SiftPredShape
@@ -158,8 +162,8 @@ typedef struct SiftLazyFilter
 	void	   *ctx;
 	SiftLfStats stats;
 } SiftLazyFilter;
-extern void sift_lf_init(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConjunctInit *init, int n, bool io_cold);
-extern SiftLfResult sift_lf_granule(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active);
+#define sift_lf_init ((void (*)(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConjunctInit *init, int n, bool io_cold)) sift_vtbl_f2_storage_host_pg[244])
+#define sift_lf_granule ((SiftLfResult (*)(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)) sift_vtbl_f2_storage_host_pg[243])
 typedef enum SiftTailKind
 {
 	TAIL_PART = 0,				/* a base part with its deletion vector */
@@ -198,9 +202,9 @@ typedef struct SiftPfPlan
 } SiftPfPlan;
 #define SIFT_PF_WINDOW_GRANULES	8		/* the granules a scan asks of the storage ahead of itself when it has no key range to read whole spans of: a window, so that a selective scan reads little more than it uses */
 typedef bool (*SiftPfRange) (void *ctx, uint32 g, uint64 *off, uint32 *len);
-extern SiftPfPlan *sift_pf_plan(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_payload, const uint32 spans[][2], int nspans);
-extern uint32 sift_pf_batch(SiftPfPlan *plan, uint32 max, uint64 *pages);
-extern void sift_pf_free(SiftPfPlan *plan);
+#define sift_pf_plan ((SiftPfPlan *(*)(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_payload, const uint32 spans[][2], int nspans)) sift_vtbl_agg_exec_host_pg[158])
+#define sift_pf_batch ((uint32 (*)(SiftPfPlan *plan, uint32 max, uint64 *pages)) sift_vtbl_agg_exec_host_pg[156])
+#define sift_pf_free ((void (*)(SiftPfPlan *plan)) sift_vtbl_agg_exec_host_pg[157])
 #define SIFT_KEY_COLS_MAX		8		/* SIFT_KEY_ORDER_MAX of core/range.h */
 #define SIFT_KEY_BYTES_MAX		40
 typedef enum SiftKeyKind
@@ -319,8 +323,8 @@ typedef struct SiftKeyPlan
 	int			prefix_cols;	/* the columns the ranges pin by an equality: how deep the plan went */
 	bool		range_col;		/* and the next one is confined by a range */
 } SiftKeyPlan;
-extern void sift_key_plan_build(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, SiftKeyPlan *plan);
-extern void sift_key_plan_row_bound(const SiftKeySpec *spec, SiftKeyPlan *plan, int op, const SiftKeyVal *vals, int n);
+#define sift_key_plan_build ((void (*)(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, SiftKeyPlan *plan)) sift_vtbl_f2_storage_host[3])
+#define sift_key_plan_row_bound ((void (*)(const SiftKeySpec *spec, SiftKeyPlan *plan, int op, const SiftKeyVal *vals, int n)) sift_vtbl_f2_storage_host[4])
 typedef enum SiftCfResult
 {
 	SIFT_CF_FALSE,				/* no value passes: out is not written */
@@ -383,9 +387,9 @@ typedef struct SiftCfDeltaVert
 	SiftCfBounds range;
 	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfDeltaVert;
-extern SiftCfResult sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out);
-extern SiftCfResult sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out);
-extern SiftCfResult sift_cf_dict(const SiftCfDict *c, uint64 *out);
+#define sift_cf_for ((SiftCfResult (*)(const SiftCfFor *c, const SiftCfTest *t, uint64 *out)) sift_vtbl_f2_storage_host_pg[8])
+#define sift_cf_delta_vert ((SiftCfResult (*)(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out)) sift_vtbl_f2_storage_host_pg[6])
+#define sift_cf_dict ((SiftCfResult (*)(const SiftCfDict *c, uint64 *out)) sift_vtbl_f2_storage_host_pg[7])
 #ifdef SIFT_TESTING
 typedef enum SiftCfiltStatId
 {
@@ -401,11 +405,11 @@ typedef enum SiftCfiltStatId
 	SIFT_CFSTAT_COUNT
 } SiftCfiltStatId;
 typedef void (*SiftCfiltStatHook) (SiftCfiltStatId id, uint64 delta);
-extern void sift_cfilt_stat_add(SiftCfiltStatId id, uint64 delta);
-extern void sift_cfilt_stat_set_hook(SiftCfiltStatHook hook);
-extern void sift_cfilt_stat_read_local(uint64 out[SIFT_CFSTAT_COUNT], bool reset);
-extern void sift_cfilt_stat_framed_begin(void);
-extern void sift_cfilt_stat_framed_end(void);
+#define sift_cfilt_stat_add ((void (*)(SiftCfiltStatId id, uint64 delta)) sift_vtbl_f2_storage_host_pg_testing[0])
+#define sift_cfilt_stat_set_hook ((void (*)(SiftCfiltStatHook hook)) sift_vtbl_f2_storage_host_pg_testing[4])
+#define sift_cfilt_stat_read_local ((void (*)(uint64 out[SIFT_CFSTAT_COUNT], bool reset)) sift_vtbl_f2_storage_host_pg_testing[3])
+#define sift_cfilt_stat_framed_begin ((void (*)(void)) sift_vtbl_f2_storage_host_pg_testing[1])
+#define sift_cfilt_stat_framed_end ((void (*)(void)) sift_vtbl_f2_storage_host_pg_testing[2])
 #define SIFT_CFSTAT_ADD(id, n)	sift_cfilt_stat_add((id), (n))
 #define SIFT_CFSTAT_FRAMED_BEGIN()	sift_cfilt_stat_framed_begin()
 #define SIFT_CFSTAT_FRAMED_END()	sift_cfilt_stat_framed_end()

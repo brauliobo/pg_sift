@@ -45,7 +45,6 @@ fn mode_from_u32(v: u32) -> PacerMode {
         _ => PacerMode::Deferred,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pacer_decide(load: *const CPaceLoad) -> CPaceDecision {
     if load.is_null() {
         return CPaceDecision {
@@ -66,7 +65,6 @@ pub unsafe extern "C" fn sift_pacer_decide(load: *const CPaceLoad) -> CPaceDecis
         share_pm: d.share_pm,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pacer_delay_ms(
     d: *const CPaceDecision,
     tier: u32,

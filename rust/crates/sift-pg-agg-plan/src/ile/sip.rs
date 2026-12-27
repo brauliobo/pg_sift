@@ -204,7 +204,6 @@ pub fn sip_emit_row_impl(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_emit_row(
     slot: *mut sift_abi::HostSlot,
     src: *mut CSiftAggSource,

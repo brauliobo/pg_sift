@@ -105,7 +105,7 @@ unsafe fn listed<'a>(
     };
     (parts, positions(parts.iter().map(|p| p.part_gen), gens))
 }
-pub unsafe extern "C" fn sift_drop_flag_parts(
+pub unsafe fn sift_drop_flag_parts(
     parts: *const SiftPartDesc,
     np: c_int,
     gens: *const u64,
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_drop_flag_parts(
         }
     }
 }
-pub unsafe extern "C" fn sift_drop_newest_xid(
+pub unsafe fn sift_drop_newest_xid(
     parts: *const SiftPartDesc,
     np: c_int,
     gens: *const u64,
@@ -156,10 +156,7 @@ pub unsafe fn sift_drop_vm_ranges(
         n
     }
 }
-pub unsafe extern "C" fn sift_drop_add_tally(
-    total: *mut SiftDropResult,
-    part: *const SiftDropResult,
-) {
+pub unsafe fn sift_drop_add_tally(total: *mut SiftDropResult, part: *const SiftDropResult) {
     let (t, p) = unsafe { (&mut *total, &*part) };
     t.parts_dropped += p.parts_dropped;
     t.rows_dropped += p.rows_dropped;
@@ -187,7 +184,6 @@ pub struct SiftCell {
     pub xp: *const c_char,
     pub xplen: u32,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_cell_value(
     cell: *const SiftCell,
     kind: c_int,

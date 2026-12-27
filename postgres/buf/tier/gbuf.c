@@ -82,7 +82,7 @@ void sift_f2d_view_fail_numeric_exc(void) { SIFT_INVARIANT(false, "a number a nu
 PG_FUNCTION_INFO_V1(sift_approx_percentile);
 PG_FUNCTION_INFO_V1(sift_approx_quantiles);
 PG_FUNCTION_INFO_V1(sift_proj_handler);
-extern Datum sift_rs_approx_quantile_sql(FunctionCallInfo fcinfo, bool scalar);
+#define sift_rs_approx_quantile_sql ((Datum (*)(FunctionCallInfo fcinfo, bool scalar)) sift_vtbl_f2_storage_host_pg[323])
 Datum sift_approx_percentile(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, true); }
 Datum sift_approx_quantiles(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, false); }
 static const relopt_parse_elt st_proj_relopt_tab[] = {SIFT_DERIVED_RELOPTS(SiftProjOptions, common), {"include", RELOPT_TYPE_ENUM, offsetof(SiftProjOptions, include)}};
@@ -97,11 +97,11 @@ bytea * st_proj_options(Datum opts, bool validate) {
 }
 Datum sift_proj_handler(PG_FUNCTION_ARGS) { PG_RETURN_POINTER(sift_derived_routine(&sift_proj_derived_ops)); }
 #ifdef SIFT_TESTING
-extern void sift_rs_vac_remap_stats_take(uint64 *checks_out, uint64 *dv_reads_out);
-extern SiftStatus sift_r3_uniq_shm_test_active(int64 *out, SiftErrBuf *err);
-extern SiftStatus sift_r3_uniq_shm_test_sweep(int stripe, SiftErrBuf *err);
-extern int32 sift_rs_test_uniq_shm_fill(int32 stripe, int32 n, uint32 xid);
-extern bool sift_rs_test_uniq_shm_reserve_one(int32 stripe, uint32 xid);
+#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[352])
+#define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[318])
+#define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[319])
+#define sift_rs_test_uniq_shm_fill ((int32 (*)(int32 stripe, int32 n, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[13])
+#define sift_rs_test_uniq_shm_reserve_one ((bool (*)(int32 stripe, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[14])
 const void * sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n) {
 	*tab = st_proj_relopt_tab;
 	*n = lengthof(st_proj_relopt_tab);

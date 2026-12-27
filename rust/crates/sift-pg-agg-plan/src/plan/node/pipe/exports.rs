@@ -8,7 +8,6 @@ use sift_agg_vexpr::pipe::{PIPE_MAX_DIMS, run_finish, run_pipe};
 use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_vec::VEC_WORDS;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_dim_slot(
     p: *const CSiftAggPipe,
     dim: c_int,
@@ -34,7 +33,6 @@ pub unsafe extern "C" fn sift_agg_pipe_semi_reset(p: *mut CSiftAggPipe) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vec_col(
     spec: *const CSiftAggSpec,
     v: c_int,
@@ -88,7 +86,6 @@ pub unsafe extern "C" fn sift_agg_vec_col(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vec_fclause(spec: *const CSiftAggSpec, v: c_int) -> c_int {
     unsafe {
         let Some(sp) = spec.as_ref() else {
@@ -165,10 +162,3 @@ pub fn pipe_is_pure(p: &CSiftAggPipe, no_gate_ptr: *const c_void) -> bool {
 pub unsafe fn sift_rs_pipe_is_pure(p: *const CSiftAggPipe, no_gate: *const c_void) -> bool {
     unsafe { p.as_ref() }.is_some_and(|pr| pipe_is_pure(pr, no_gate))
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_node_pipe_exports: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_agg_pipe_semi_reset as *const ::core::ffi::c_void,
-        sift_agg_pipe_take_emit as *const ::core::ffi::c_void,
-        sift_agg_vec_fclause as *const ::core::ffi::c_void,
-    ]);

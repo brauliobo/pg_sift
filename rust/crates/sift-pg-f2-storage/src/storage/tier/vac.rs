@@ -70,7 +70,6 @@ pub(crate) unsafe fn sift_rs_vac_fsm_reusable(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
     dir: *const c_char,
     data_dir: *const c_char,

@@ -205,7 +205,6 @@ pub(super) fn par_finish_leader(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc: *mut c_void) {
     unsafe {
         pg_call(|| {

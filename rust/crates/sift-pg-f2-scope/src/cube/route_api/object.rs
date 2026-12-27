@@ -13,7 +13,6 @@ use super::super::object::{
 use super::{rs_out, rs_void};
 use core::ffi::c_char;
 use core::ptr;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_meta_close(m: *mut SiftScopeMetaC) {
     unsafe { rs_void(|eb| sift_rs_f2a_scope_meta_close(m, eb)) };
 }
@@ -44,7 +43,6 @@ pub unsafe fn sift_scope_meta_open_ex(
         sift_scope_meta_open_range(m, &s, flags)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_meta_open(
     m: *mut SiftScopeMetaC,
     base: *const c_char,
@@ -64,7 +62,6 @@ pub unsafe fn sift_scope_l2_find_ord(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_l2_find(
     m: *const SiftScopeMetaC,
     scope_key: i64,
@@ -72,7 +69,6 @@ pub unsafe extern "C" fn sift_scope_l2_find(
 ) -> *const SiftScopeL2RootC {
     unsafe { sift_scope_l2_find_ord(m, scope_key, out, ptr::null_mut()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_gidx_part(
     m: *const SiftScopeMetaC,
     gidx: u32,
@@ -85,7 +81,6 @@ pub unsafe extern "C" fn sift_scope_gidx_part(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_node_refs(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
@@ -93,7 +88,6 @@ pub unsafe extern "C" fn sift_scope_node_refs(
 ) -> u32 {
     unsafe { rs_out(0u32, |o, eb| sift_rs_f2a_scope_node_refs(m, n, out, o, eb)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_key_refs(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -101,7 +95,7 @@ pub unsafe extern "C" fn sift_scope_key_refs(
 ) -> u32 {
     unsafe { rs_out(0u32, |o, eb| sift_rs_f2a_scope_key_refs(m, r, out, o, eb)) }
 }
-pub unsafe extern "C" fn sift_scope_key_cube_mask_stored(
+pub unsafe fn sift_scope_key_cube_mask_stored(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     month: i32,
@@ -114,7 +108,6 @@ pub unsafe extern "C" fn sift_scope_key_cube_mask_stored(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_key_cube(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -127,7 +120,6 @@ pub unsafe extern "C" fn sift_scope_key_cube(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_node_cube(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,

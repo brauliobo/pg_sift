@@ -85,7 +85,6 @@ use crate::manifest::core_f2_wrap_f2r::{
     sift_f2r_pg_page_init, sift_f2r_pg_recycled_failed_before, sift_f2r_pg_rel_meta_ident,
     sift_f2r_pg_xlog_catch_rel,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ios_next_block_cb(
     ios_raw: *mut c_void,
     meta: *mut CSiftIoBufMeta,
@@ -252,7 +251,6 @@ pub unsafe extern "C" fn sift_ios_end(ios: *mut CSiftExtentReadStream) {
     s.stream = ptr::null_mut();
     s.bas = ptr::null_mut();
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_ios_exec_slices(
     rel: *mut sift_abi::HostRel,
@@ -320,7 +318,6 @@ pub unsafe extern "C" fn sift_page_init_part(
         (*page.add(SIFT_PAGE_SPECIAL_OFFSET).cast::<CSiftPageOpaque>()).part_id = part_id;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blk_pin(rel: *mut sift_abi::HostRel, blk: u32) -> i32 {
     pg_call_res(rel, || {
         if blk == INVALID_BLOCK_NUMBER {
@@ -421,7 +418,7 @@ pub fn standby_recycled_inner(
     }
     Ok(!unsafe { sift_f2r_pg_recycled_failed_before(rel, blk, stamp) })
 }
-pub unsafe extern "C" fn sift_standby_recycled(
+pub unsafe fn sift_standby_recycled(
     rel: *mut sift_abi::HostRel,
     blk: u32,
     stamp: u64,
@@ -528,7 +525,6 @@ pub(crate) fn store_open_meta_inner(
     }?;
     Ok(hdr.cast::<c_void>())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_open_meta(
     rel: *mut sift_abi::HostRel,
     page: *const u8,
@@ -540,7 +536,6 @@ pub unsafe extern "C" fn sift_store_open_meta(
         store_open_meta_inner(rel, page, am, min_size, for_write)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_seal(page: *mut u8, struct_size: usize) {
     unsafe { sift_rs_f2_meta_seal(page, struct_size) };
 }
@@ -592,7 +587,6 @@ pub unsafe extern "C" fn sift_xlog_done(x: *mut CSiftXlog) {
     let xl = unsafe { &mut *x };
     pg_call_res(xl.index, || xlog_done_inner(xl));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xlog_catch_release(x: *mut CSiftXlog, holdoff: u32, extra: i32) {
     unsafe { sift_f2r_pg_xlog_catch_rel(x, holdoff, extra) };
 }

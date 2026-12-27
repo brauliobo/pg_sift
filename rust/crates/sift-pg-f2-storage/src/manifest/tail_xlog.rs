@@ -30,7 +30,7 @@ const fn anchor_sane(a: &SiftColDeltaAnchor) -> bool {
             a.npages == 0
         }
 }
-pub unsafe extern "C" fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet) {
+pub unsafe fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet) {
     unsafe {
         let buf = &mut *page.cast::<[u8; BLCKSZ]>();
         let r = &*rec;

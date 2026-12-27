@@ -146,7 +146,6 @@ pub(crate) unsafe fn sift_derived_record_cmp(
         rb.granule,
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_get(
     ledger: *const SiftDerivedLedger,
     i: c_int,
@@ -227,7 +226,6 @@ unsafe fn record_at(
         copy
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_record(
     ledger: *const SiftDerivedLedger,
     src_gen: u64,
@@ -237,7 +235,7 @@ pub unsafe extern "C" fn sift_derived_record(
         record_at(ledger, i, src_gen)
     }
 }
-pub unsafe extern "C" fn sift_derived_granule_record(
+pub unsafe fn sift_derived_granule_record(
     ledger: *const SiftDerivedLedger,
     src_gen: u64,
     g: u32,
@@ -356,13 +354,10 @@ pub(super) unsafe fn append_record(
         }
     }
 }
-pub unsafe extern "C" fn sift_derived_append(build: *mut c_void, record: *const SiftDerivedRecord) {
+pub unsafe fn sift_derived_append(build: *mut c_void, record: *const SiftDerivedRecord) {
     unsafe { append_record(build.cast(), record, false) };
 }
-pub unsafe extern "C" fn sift_derived_append_carried(
-    build: *mut c_void,
-    record: *const SiftDerivedRecord,
-) {
+pub unsafe fn sift_derived_append_carried(build: *mut c_void, record: *const SiftDerivedRecord) {
     unsafe { append_record(build.cast(), record, true) };
 }
 pub(crate) unsafe fn derived_same_records(
@@ -491,7 +486,7 @@ pub(crate) unsafe fn derived_copy_granule_suffix(
         }
     }
 }
-pub unsafe extern "C" fn sift_derived_carry_records(
+pub unsafe fn sift_derived_carry_records(
     previous: *const SiftDerivedLedger,
     s: *const SiftDerivedSourcePart,
     pos: *mut c_int,
@@ -582,9 +577,3 @@ pub(crate) unsafe fn derived_finish_source(
         *more |= out.set_more;
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_preagg_derived_ledger_api_mod: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_derived_get as *const ::core::ffi::c_void,
-        sift_derived_record as *const ::core::ffi::c_void,
-    ]);

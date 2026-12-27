@@ -625,7 +625,6 @@ fn dv_write_streams_body_impl(
         flush_q(&q, &mut nq)
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_dvb_new(
     ops: *const CDvOps,
     ngranules: u32,
@@ -645,7 +644,6 @@ pub extern "C" fn sift_dvb_new(
         flags: SIFT_DV_FLAG_ALL_SETTLED,
     }))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder, p_1: *const CDvGran) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || sift_r3_dvb_gran(p_0, p_1))
@@ -661,7 +659,6 @@ pub unsafe fn sift_r3_dvb_raw(
 ) -> Result<(), SiftError> {
     unsafe { dvb_raw_impl(&mut *b, &*src, bytes) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder, p_1: *mut u32) -> *mut c_char {
     unsafe {
         pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
@@ -682,7 +679,6 @@ pub unsafe fn sift_r3_dvb_finish(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvd_serialize_packed(
     p_0: *const CDv,
     p_1: *const CGranuleDesc,
@@ -709,7 +705,6 @@ pub unsafe fn sift_r3_dvd_serialize(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_write_streams_body(
     p_0: *mut sift_abi::HostRel,
     p_1: u32,

@@ -162,7 +162,6 @@ pub unsafe fn sift_f2_stream_put(s_raw: *mut c_void, key: u64) -> bool {
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut c_void, put: SiftStreamPutFn) {
     unsafe {
         let st_p = {
@@ -192,7 +191,6 @@ pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut c_void, put: SiftStrea
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_finish(s_raw: *mut c_void) {
     unsafe {
         let st_p = (*s_raw.cast::<CF2Scan>()).stream;

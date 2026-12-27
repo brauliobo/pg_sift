@@ -226,7 +226,6 @@ pub unsafe fn l0_write_batch_to_page(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_l0_apply_page(
     page: *mut c_char,
     rec_raw: *const c_void,

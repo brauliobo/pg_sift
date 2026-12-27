@@ -99,7 +99,6 @@ pub(crate) unsafe fn conn_fill_batch_rs(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_conn_fill_stamp_cb(
     hook: *const SiftColFillC,
     i: c_int,

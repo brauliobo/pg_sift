@@ -3,7 +3,6 @@ use crate::cube::route_api::{rs_out, rs_void};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dayblock_pack_month(
     key_ord: u32,
     month_id: i32,
@@ -22,7 +21,6 @@ pub unsafe extern "C" fn sift_dayblock_pack_month(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dayblock_unpack_to_table(
     bytes: *const c_char,
     entry: *const SiftScopeDayBlockEntryC,
@@ -36,7 +34,6 @@ pub unsafe extern "C" fn sift_dayblock_unpack_to_table(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_add_cube(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
@@ -52,7 +49,6 @@ pub unsafe extern "C" fn sift_em_add_cube(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_begin(
     mcxt: *mut HostMemCtx,
     shape: SiftScopeShapeC,
@@ -68,7 +64,6 @@ pub unsafe extern "C" fn sift_em_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_finish(
     a: *mut SiftEntityMonthAccC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -79,7 +74,6 @@ pub unsafe extern "C" fn sift_em_finish(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_merge_sections(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
@@ -93,7 +87,6 @@ pub unsafe extern "C" fn sift_em_merge_sections(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_nentries(sec: *const SiftScopeSectionC) -> u32 {
     unsafe {
         rs_out(0u32, |o, eb| {
@@ -101,7 +94,6 @@ pub unsafe extern "C" fn sift_em_nentries(sec: *const SiftScopeSectionC) -> u32 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_emit_begin_section(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
@@ -116,7 +108,6 @@ pub unsafe extern "C" fn sift_emit_begin_section(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l1_days_read(
     bytes: *const c_char,
     len: u32,
@@ -128,13 +119,11 @@ pub unsafe extern "C" fn sift_l1_days_read(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l1_days_write(days: *const SiftScopeDayTableC, out: *mut c_void) {
     unsafe {
         rs_void(|eb| crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_write(days, out, eb))
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l1_excl_read(
     bytes: *const c_char,
     len: u32,
@@ -150,7 +139,6 @@ pub unsafe extern "C" fn sift_l1_excl_read(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l1_excl_write(
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
@@ -163,7 +151,6 @@ pub unsafe extern "C" fn sift_l1_excl_write(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_check(s: *const SiftScopeSectionC) -> bool {
     unsafe {
         rs_out(false, |o, eb| {
@@ -171,11 +158,9 @@ pub unsafe extern "C" fn sift_mpost_check(s: *const SiftScopeSectionC) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_close(a: *mut SiftMpostAccC) {
     unsafe { rs_void(|eb| crate::f2::cube::mpost::sift_rs_f2a_mpost_close(a, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_finish(
     a: *mut SiftMpostAccC,
     parts: *const SiftScopePartMapEntryC,
@@ -192,7 +177,6 @@ pub unsafe extern "C" fn sift_mpost_finish(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_finish_ver(
     a: *mut SiftMpostAccC,
     parts: *const SiftScopePartMapEntryC,
@@ -210,7 +194,6 @@ pub unsafe extern "C" fn sift_mpost_finish_ver(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_init(
     a: *mut SiftMpostAccC,
     mcxt: *mut HostMemCtx,
@@ -218,7 +201,6 @@ pub unsafe extern "C" fn sift_mpost_init(
 ) {
     unsafe { rs_void(|eb| crate::f2::cube::mpost::sift_rs_f2a_mpost_init(a, mcxt, budget, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_lookup_parts(
     old: *const SiftScopeMetaC,
     parts: *const SiftScopePartMapEntryC,
@@ -248,7 +230,6 @@ pub unsafe extern "C" fn sift_mpost_lookup_parts(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_merge_sources(
     job: *const c_void,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
@@ -262,7 +243,6 @@ pub unsafe extern "C" fn sift_mpost_merge_sources(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_note(
     a: *mut SiftMpostAccC,
     part_id: u64,
@@ -273,7 +253,6 @@ pub unsafe extern "C" fn sift_mpost_note(
         rs_void(|eb| crate::f2::cube::mpost::sift_rs_f2a_mpost_note(a, part_id, member, gidx, eb))
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_refresh_merge(
     old: *const SiftScopeMetaC,
     fresh: *const SiftScopeMetaC,

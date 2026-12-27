@@ -42,7 +42,6 @@ fn decode_footer(b: &[u8], off: usize) -> COptStreamFooter {
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_opt_plan_dir(
     dset_magic: u32,
     dset_nframes: u32,

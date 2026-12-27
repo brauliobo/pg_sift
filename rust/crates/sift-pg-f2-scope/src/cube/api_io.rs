@@ -32,7 +32,6 @@ pub(crate) unsafe fn sift_scube_add_row(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scube_add_rows(
     a: *mut SiftScopeCubeAccC,
     r: *const SiftScopeRowsC,
@@ -49,14 +48,12 @@ pub unsafe extern "C" fn sift_scube_add_rows(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
     unsafe { rs_void(|eb| crate::f2::cube::cube::sift_rs_f2a_scube_init(a, shape, eb)) };
 }
 pub unsafe extern "C" fn sift_scube_widen(a: *mut SiftScopeCubeAccC, to: *const SiftScopeShapeC) {
     unsafe { rs_void(|eb| crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(a, to, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scube_write(out: *mut c_void, a: *const SiftScopeCubeAccC) {
     unsafe { rs_void(|eb| crate::f2::cube::cubewire::sift_rs_f2a_scube_write(out, a, eb)) };
 }
@@ -77,7 +74,6 @@ pub(crate) unsafe fn sift_sday_add_rows(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sday_merge_cube(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
@@ -108,7 +104,6 @@ pub(crate) unsafe fn sift_smonth_add_rows(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_smonth_get(
     t: *mut SiftScopeMonthTableC,
     month_id: i32,
@@ -120,7 +115,6 @@ pub unsafe extern "C" fn sift_smonth_get(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_smonth_merge_cube(
     t: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
@@ -314,7 +308,6 @@ pub unsafe fn sift_scube_view(
 ) {
     unsafe { rs_void(|eb| crate::f2::cube::cube::sift_rs_f2a_scube_view(a, shape, leaf, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spm_range_hits(
     pm: *const SiftScopePairMapC,
     lo: i64,
@@ -326,10 +319,3 @@ pub unsafe extern "C" fn sift_spm_range_hits(
         })
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_cube_api_io: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
-    sift_scpool_stream_and_close as *const ::core::ffi::c_void,
-    sift_scube_widen as *const ::core::ffi::c_void,
-    sift_spm_key_of as *const ::core::ffi::c_void,
-    sift_v3_part_at as *const ::core::ffi::c_void,
-]);

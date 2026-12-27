@@ -7,7 +7,6 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_pg_base::abi::consts::SIFT_GATHER_NONE;
 use sift_vec::VEC_WORDS;
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_gather_width(t: u32) -> usize {
     match t {
         SVEC_BOOL => 1,
@@ -17,7 +16,6 @@ pub extern "C" fn sift_gather_width(t: u32) -> usize {
         _ => 8,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vec_gather(
     out: *mut CSiftVec,
     out_valid: *mut u64,

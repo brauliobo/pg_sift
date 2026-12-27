@@ -3,6 +3,7 @@ use crate::abi::pg_types::{
     CBufferUsageHead, CMallinfo2, CRelFileLocator, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb,
     PgSyscacheCb, PgXactCb,
 };
+pub use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 use core::ffi::{c_char, c_int, c_long, c_void};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
@@ -261,18 +262,6 @@ unsafe extern "C" {
         dst: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_host_pg_buffile_read(
-        f: *mut c_void,
-        dst: *mut c_void,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_pg_buffile_write(
-        f: *mut c_void,
-        data: *const c_void,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     #[link_name = "sift_pg_try_call"]
     pub fn sift_host_try_thunk(
         thunk: unsafe extern "C" fn(*mut c_void),
@@ -333,4 +322,70 @@ pub unsafe fn pg_usleep(microsec: c_long) {
     #[cfg(feature = "testing")]
     SLEEP_COUNT.set(SLEEP_COUNT.get() + 1);
     unsafe { pg_usleep_raw(microsec) }
+}
+unsafe extern "C" {
+    pub fn sift_pg_f2agg_mem_end(arg0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_pg_f2exec_agg_bq_filter(
+        arg0: *mut c_void,
+        arg1: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_f2scan_agg_pgexpr_item(
+        arg0: *mut c_void,
+        arg1: *mut c_void,
+        arg2: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_f2scan_agg_preagg_attach(
+        arg0: *mut c_void,
+        arg1: *mut c_void,
+        arg2: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_f2scan_agg_star_scan_end(
+        arg0: *mut c_void,
+        arg1: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_f2scan_agg_vet_begin(
+        arg0: *mut c_void,
+        arg1: *mut c_void,
+        arg2: *mut c_void,
+        arg3: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_f2scan_agg_vet_end(arg0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_pg_f2scan_f2_pin_unhold(arg0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_pg_f2scan_f2_store_scan_close(
+        arg0: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_f2scan_stage_flush(arg0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_pg_f2scan_un_emit_arith_pairs(
+        arg0: *mut c_void,
+        arg1: u32,
+        arg2: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_f2scan_un_emit_pg_pairs(
+        arg0: *mut c_void,
+        arg1: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_index_close(arg0: *mut c_void, arg1: i32, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_pg_index_endscan(arg0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_pg_index_rescan(
+        arg0: *mut c_void,
+        arg1: *mut c_void,
+        arg2: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_list_free(arg0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_pg_minimal_slot(
+        desc: *mut c_void,
+        out: *mut *mut sift_abi::HostSlot,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_pg_relation_close(arg0: *mut c_void, arg1: i32, err: *mut SiftErrBuf)
+    -> SiftStatus;
 }

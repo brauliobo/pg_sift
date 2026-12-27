@@ -16,7 +16,6 @@ struct SharedRouteEntry {
 thread_local! {
     static SHARED_ROUTES: RefCell<Vec<SharedRouteEntry>> = const { RefCell::new(Vec::new()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_free(mut r: *mut CSiftAggScopeRoute) {
     unsafe {
         while !r.is_null() {

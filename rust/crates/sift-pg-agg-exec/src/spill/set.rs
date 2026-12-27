@@ -162,11 +162,9 @@ pub unsafe fn sift_rs_spill_drop_mem(p: *mut c_void) {
         drop(s);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_spill_nparts_of(p: *const c_void) -> u32 {
     unsafe { (*p.cast::<RsSpillSet>()).nparts }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_spill_put(
     p: *mut c_void,
     part: u32,
@@ -268,7 +266,6 @@ pub(crate) unsafe fn spill_rewind(p: *mut c_void, part: u32) -> Result<(), sift_
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_spill_get(
     p: *mut c_void,

@@ -661,17 +661,3 @@ pub unsafe extern "C" fn sift_agg_price_distinct_sorts(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg((), || price_distinct_sorts_impl(p2u(root), p2u(out))) };
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_rewrites_path_build: sift_pg_base::FnTable<10> =
-    sift_pg_base::FnTable([
-        sift_agg_add_path as *const ::core::ffi::c_void,
-        sift_agg_collect_params as *const ::core::ffi::c_void,
-        sift_agg_explain_count as *const ::core::ffi::c_void,
-        sift_agg_explain_index as *const ::core::ffi::c_void,
-        sift_agg_make_parallel_path as *const ::core::ffi::c_void,
-        sift_agg_make_path as *const ::core::ffi::c_void,
-        sift_agg_plan_scan as *const ::core::ffi::c_void,
-        sift_agg_postgres_path as *const ::core::ffi::c_void,
-        sift_agg_scan_tlist as *const ::core::ffi::c_void,
-        sift_agg_stage_target as *const ::core::ffi::c_void,
-    ]);

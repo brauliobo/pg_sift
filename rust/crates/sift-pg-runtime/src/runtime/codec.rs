@@ -342,7 +342,6 @@ pub unsafe fn sift_cc_rs_handle(c: *const c_void) -> *mut c_void {
         unsafe { (*c.cast::<CSiftCc>()).rs }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_open(
     mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
@@ -351,7 +350,6 @@ pub unsafe extern "C" fn sift_cc_open(
 ) -> *mut c_void {
     unsafe { cc_open_common(mcxt, blob, len, verify, false, 0) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_open_rows(
     mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
@@ -361,7 +359,6 @@ pub unsafe extern "C" fn sift_cc_open_rows(
 ) -> *mut c_void {
     unsafe { cc_open_common(mcxt, blob, len, verify, true, nrows) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_close(c: *mut c_void) {
     if c.is_null() {
         return;
@@ -378,31 +375,24 @@ pub unsafe extern "C" fn sift_cc_close(c: *mut c_void) {
         sift_host_free(c);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_kind(c: *const c_void) -> i32 {
     unsafe { cc_query_rs(c, |rs| sift_rs_cc_kind(rs)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_nrows(c: *const c_void) -> u32 {
     unsafe { cc_query_rs(c, |rs| sift_rs_cc_nrows(rs)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_min(c: *const c_void) -> i64 {
     unsafe { cc_query_rs(c, |rs| sift_rs_cc_min(rs)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_max(c: *const c_void) -> i64 {
     unsafe { cc_query_rs(c, |rs| sift_rs_cc_max(rs)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_tag(c: *const c_void) -> u8 {
     unsafe { cc_query_rs(c, |rs| sift_rs_cc_tag(rs)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_order(c: *const c_void) -> c_int {
     unsafe { cc_query_rs(c, |rs| sift_rs_cc_order(rs)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_encode(
     out: *mut c_void,
     kind: i32,
@@ -423,7 +413,6 @@ pub unsafe extern "C" fn sift_cc_encode(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode(c: *const c_void, dst: *mut i64) {
     unsafe {
         cc_call_rs(c, |rs, eb| {
@@ -431,7 +420,6 @@ pub unsafe extern "C" fn sift_cc_decode(c: *const c_void, dst: *mut i64) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_head(c: *const c_void, w: u32, dst: *mut i64) {
     unsafe {
         cc_call_rs(c, |rs, eb| {
@@ -439,7 +427,6 @@ pub unsafe extern "C" fn sift_cc_decode_head(c: *const c_void, w: u32, dst: *mut
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_u32(c: *const c_void, dst: *mut u32) {
     unsafe {
         cc_call_rs(c, |rs, eb| {
@@ -447,7 +434,6 @@ pub unsafe extern "C" fn sift_cc_decode_u32(c: *const c_void, dst: *mut u32) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_f8(c: *const c_void, dst: *mut f64) {
     unsafe {
         cc_call_rs(c, |rs, eb| {
@@ -455,7 +441,6 @@ pub unsafe extern "C" fn sift_cc_decode_f8(c: *const c_void, dst: *mut f64) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_range(c: *const c_void, start: u32, n: u32, dst: *mut i64) {
     unsafe {
         cc_call_rs(c, |rs, eb| {
@@ -463,7 +448,6 @@ pub unsafe extern "C" fn sift_cc_decode_range(c: *const c_void, start: u32, n: u
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_sel(
     c: *const c_void,
     idx: *const u32,
@@ -476,13 +460,11 @@ pub unsafe extern "C" fn sift_cc_decode_sel(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_get(c: *const c_void, row: u32) -> i64 {
     let mut key = 0i64;
     unsafe { cc_call_rs(c, |rs, eb| sift_rs_cc_get(rs, row, &mut key, eb)) };
     key
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_off32(c: *const c_void, dst: *mut u32) -> bool {
     let mut fits = false;
     unsafe {
@@ -505,11 +487,9 @@ pub unsafe fn sift_cc_filter_live(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_filter(c: *const c_void, lo: i64, hi: i64, bits: *mut u64) {
     unsafe { sift_cc_filter_live(c, lo, hi, ptr::null(), bits) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_sum(c: *const c_void, bits: *const u64, sum: *mut i64) -> u64 {
     unsafe {
         let (mut cnt, mut s) = (0u64, 0i64);
@@ -551,7 +531,6 @@ pub unsafe extern "C" fn sift_cc_encode_strs(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_encode_strs_dict(
     out: *mut c_void,
     off: *const u32,
@@ -632,7 +611,6 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_strs(
     mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
@@ -675,7 +653,6 @@ pub unsafe extern "C" fn sift_cc_decode_strs_into(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_encode_bits(
     out: *mut c_void,
     words: *const u64,
@@ -691,7 +668,6 @@ pub unsafe extern "C" fn sift_cc_encode_bits(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_bits(
     blob: *const u8,
     len: usize,

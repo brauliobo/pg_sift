@@ -198,7 +198,6 @@ pub(super) unsafe fn bind_lock_identity(
         Ok(id)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_resolve(
     heap: *mut HostRel,
     index: *mut HostRel,

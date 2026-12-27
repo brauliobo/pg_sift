@@ -164,7 +164,6 @@ pub unsafe extern "C" fn sift_tbl_f1_check(ck: *mut c_void, rel: *mut sift_abi::
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_verify_rs(relid: u32) -> i64 {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
@@ -444,7 +443,6 @@ fn text_datum(s: &str) -> Result<usize, SiftError> {
         cs.as_ptr().cast_mut().cast(),
     )?)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -545,7 +543,6 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -595,7 +592,6 @@ pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut sift_abi::HostCallIn
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_space_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
@@ -636,7 +632,6 @@ pub unsafe extern "C" fn sift_table_space_rs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_maintain_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,

@@ -311,7 +311,6 @@ pub(crate) unsafe fn sift_pos_skip(
     }
     q
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_has_positions(c: *const c_void) -> bool {
     unsafe { pos_cursor_poslen(c.cast::<CSiftPostingCursor>()) > 0 }
 }
@@ -375,13 +374,11 @@ pub(super) unsafe fn post_positions_rs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_positions(c: *mut c_void, rank: u32, out: *mut SiftPosBuf) {
     let mut eb = SiftErrBuf::default();
     let st = unsafe { post_positions_rs(c, rank, out, &mut eb) };
     raise_r3_if_err(st, &eb);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_pos_reader(
     c: *mut c_void,
     mcxt: *mut HostMemCtx,
@@ -407,7 +404,6 @@ pub unsafe extern "C" fn sift_post_pos_reader(
         r
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u32) -> *const u8 {
     unsafe {
         let mut rec = ptr::null();

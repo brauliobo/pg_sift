@@ -215,7 +215,6 @@ fn pool_max() -> u32 {
     let k = pg_inv_pool_max();
     if k > 0 { k } else { POOL_MAX_BLOCKS }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_create(
     budget: usize,
     mcxt: *mut HostMemCtx,
@@ -268,7 +267,6 @@ pub(crate) unsafe fn sift_inv_unpark(b: *mut CSiftInvBuf) {
 pub(crate) unsafe fn sift_inv_set_build_limit(b: *mut CSiftInvBuf, bytes: usize, fill: usize) {
     unsafe { sift_rs_ib_lifecycle((*b).rs, 2, bytes, fill) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
     unsafe {
         let f21 = sift_rs_ib_stat((*b).rs, 6) != 0;
@@ -290,7 +288,6 @@ pub unsafe fn sift_inv_small_doc(b: *const CSiftInvBuf) -> usize {
 pub(crate) unsafe fn sift_inv_after(b: *const CSiftInvBuf, tid: *const CItemPointerData) -> bool {
     unsafe { sift_rs_ib_after((*b).rs, tid_to_key(tid)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_empty(b: *const CSiftInvBuf) -> bool {
     unsafe { sift_rs_ib_stat((*b).rs, 7) != 0 }
 }
@@ -376,7 +373,6 @@ pub(crate) unsafe fn sift_inv_add_attrs(
 ) -> bool {
     unsafe { inv_add_common(b, tid, terms, nterms, dl, attrs, nulls, false) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_add(
     b: *mut CSiftInvBuf,
     tid: *const CItemPointerData,
@@ -487,7 +483,6 @@ pub(crate) unsafe fn sift_inv_write_tracked(
         check_r3(st, &eb);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_write(
     b: *mut CSiftInvBuf,
     wt: *mut HostWriteTarget,
@@ -548,7 +543,6 @@ unsafe fn spill_to_inner(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
     unsafe {
         let run = {

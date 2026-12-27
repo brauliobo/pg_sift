@@ -14,7 +14,6 @@ pub static sift_aggkern_scalar: SiftAggKernels = sift_aggkern_neon;
 pub static sift_aggk: AtomicPtr<SiftAggKernels> =
     AtomicPtr::new((&raw const sift_aggkern_scalar).cast_mut());
 static AGGKERN_INIT_DONE: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_aggkern_for(level: c_int) -> *const SiftAggKernels {
     let det = sift_cpu.detected.load(Ordering::Relaxed);
     let eff = (level.max(0) as u32).min(det.max(0) as u32);
@@ -45,14 +44,12 @@ unsafe extern "C" fn aggkern_rebind(cpu: *const CSiftCpu) {
         sift_aggk.store(sift_aggkern_for(active).cast_mut(), Ordering::Release);
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_aggkern_init() {
     if AGGKERN_INIT_DONE.swap(true, Ordering::Relaxed) {
         return;
     }
     unsafe { sift_cpu_register(aggkern_rebind) };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_aggk_hash_init() {}
 #[inline(always)]
 fn word_at(bytes: &[u8]) -> u64 {
@@ -73,7 +70,6 @@ pub(crate) fn agg_hash_lenpfx(bytes: &[u8]) -> u64 {
     let rest = if bytes.len() > 4 { &bytes[4..] } else { &[] };
     hash_core(w0, rest, len.wrapping_add(4))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_aggk_hash_bytes(p: *const c_void, len: u32) -> u64 {
     let bytes = if len == 0 || p.is_null() {
         &[]
@@ -82,7 +78,6 @@ pub unsafe extern "C" fn sift_aggk_hash_bytes(p: *const c_void, len: u32) -> u64
     };
     agg_hash_bytes(bytes)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_aggk_hash_lenpfx(p: *const c_void, len: u32) -> u64 {
     let bytes = if len == 0 || p.is_null() {
         &[]

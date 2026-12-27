@@ -104,7 +104,6 @@ unsafe extern "C" fn per_reset_cb(ctx: *mut c_void) {
     let s = unsafe { &*ctx.cast::<PeriodicStep>() };
     let _ = leaf::reset_context(s.calls);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_periodic_ranges(
     keep: *mut sift_abi::HostMemCtx,
     clause: *const c_void,
@@ -831,7 +830,6 @@ pub unsafe extern "C" fn sift_agg_text_open(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_text_chunk(arg: *mut c_void, bridge: *mut *const c_void) -> bool {
     unsafe {
         ile_pg_entry!(false, {

@@ -333,7 +333,6 @@ pub fn job_release(vk: &mut SiftVk) {
         s.held = false;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_resident_share(
     vk: *mut SiftVk,
     keys: *const SiftVkKey,
@@ -438,7 +437,6 @@ fn resize_cache(vk: &mut SiftVk, n: u32) -> bool {
     buf_free(vk, &mut prev);
     bind_buffers(vk)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_set_cache(vk: *mut SiftVk, bytes: u64) -> bool {
     let v = unsafe { &mut *vk };
     let n = cache_slabs(v, bytes);
@@ -449,7 +447,6 @@ pub unsafe extern "C" fn sift_vk_set_cache(vk: *mut SiftVk, bytes: u64) -> bool 
     v.caps.cache_bytes = u64::from(n) * SLAB_BYTES;
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_fit_cache(vk: *mut SiftVk, tables: u64) -> bool {
     let v = unsafe { &mut *vk };
     let ceiling = v.caps.cache_bytes;

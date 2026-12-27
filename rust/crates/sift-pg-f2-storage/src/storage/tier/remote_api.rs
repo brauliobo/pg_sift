@@ -88,7 +88,6 @@ pub(crate) unsafe fn sift_tier_upload_opts(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_check_object(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -101,7 +100,6 @@ pub unsafe extern "C" fn sift_tier_check_object(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_remote_open(
     via: *const CTierVia,
     key: *const c_char,
@@ -115,7 +113,6 @@ pub unsafe extern "C" fn sift_tier_remote_open(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_remote_read(
     via: *const CTierVia,
     r: *mut CTierRemote,
@@ -130,7 +127,6 @@ pub unsafe extern "C" fn sift_tier_remote_read(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_remote_read_ranges(
     via: *const CTierVia,
     r: *mut CTierRemote,
@@ -310,7 +306,6 @@ pub(crate) unsafe fn curl_perform_status(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_curl_perform(
     c: *mut CSiftCurl,
     r: *mut CSiftCurlReq,

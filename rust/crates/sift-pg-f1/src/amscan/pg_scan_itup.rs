@@ -739,7 +739,6 @@ pub unsafe extern "C" fn sift_col_amrescan(
 pub unsafe extern "C" fn sift_col_amendscan(scan: *mut sift_abi::HostIndexScan) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amendscan(scan, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {

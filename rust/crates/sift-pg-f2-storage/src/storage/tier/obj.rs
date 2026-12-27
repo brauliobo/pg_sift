@@ -289,7 +289,6 @@ pub unsafe fn sift_tier_object_key_ver(
     }
     bytes.len() as i32
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_ref_key(
     out: *mut c_char,
     cap: usize,

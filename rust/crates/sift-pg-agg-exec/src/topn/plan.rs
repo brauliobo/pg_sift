@@ -77,7 +77,6 @@ pub unsafe extern "C" fn sift_agg_topn_desc(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topn_bound(limit: *const c_void, offset: *const c_void) -> i64 {
     unsafe {
         pwt_pg_entry(|| {

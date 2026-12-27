@@ -230,7 +230,6 @@ fn pool_free(p: &mut SiftScopePoolC) {
     p.len = 0;
     p.owned_len = 0;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scpool_close(p: *mut SiftScopePoolC) {
     unsafe {
         let pr = &mut *p;

@@ -492,11 +492,3 @@ pub unsafe extern "C" fn sift_agg_part_prune_start_share(
         share
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_scan_prune: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_agg_part_prune_at_start as *const ::core::ffi::c_void,
-    sift_agg_part_prune_exec as *const ::core::ffi::c_void,
-    sift_agg_part_prune_pack as *const ::core::ffi::c_void,
-    sift_agg_part_prune_start_share as *const ::core::ffi::c_void,
-    sift_agg_part_prune_unpack as *const ::core::ffi::c_void,
-]);

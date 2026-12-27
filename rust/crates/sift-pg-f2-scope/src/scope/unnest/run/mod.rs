@@ -627,7 +627,6 @@ pub(crate) unsafe fn unnest_pull_end_inner(u: &mut CUnRun, err: *mut SiftErrBuf)
     unsafe { sift_r3_rs_pull_end(u.pull, err) }
 }
 /* ---- Public `#[unsafe(no_mangle)]` entrypoints ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_batch(
     u: *mut c_void,
     b: *const c_void,
@@ -635,7 +634,6 @@ pub unsafe extern "C" fn sift_rs_unnest_batch(
 ) -> SiftStatus {
     unsafe { unnest_batch_inner(&mut *u.cast::<CUnRun>(), &*b.cast::<CSiftF2ExtBatch>(), err) }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_unnest_open_run(
     u: *mut c_void,
@@ -757,7 +755,6 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
         st
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_agg_unnest_run(
     u_ptr: *mut c_void,

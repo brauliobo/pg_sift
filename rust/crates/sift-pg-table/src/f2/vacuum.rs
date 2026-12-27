@@ -529,7 +529,6 @@ pub unsafe fn sift_rs_f2_vac_select_dead(
         dead.len() as u32
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_rs_f2_vac_relstats_dirty(
     relpages: i32,

@@ -284,7 +284,7 @@ pub unsafe fn sift_r3_f2_build_end(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_f2_forget_file(p_0: *mut sift_abi::HostRel) {
+pub unsafe fn sift_f2_forget_file(p_0: *mut sift_abi::HostRel) {
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_f2_forget_file(p_0, eb)

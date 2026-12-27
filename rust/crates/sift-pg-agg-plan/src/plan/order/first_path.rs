@@ -358,7 +358,6 @@ fn make_first_path(
     ma.execute()?;
     Ok(Some((ma.arg3, rows, ca.index1)))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_first_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     stage: u32,

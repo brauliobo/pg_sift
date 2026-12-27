@@ -286,7 +286,6 @@ pub(crate) fn dir_parts_srf_rs(
     srf_init(fcinfo, err)?;
     Ok(np)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_dir_parts_srf(
     fcinfo: *mut sift_abi::HostCallInfo,
     index: *mut sift_abi::HostRel,

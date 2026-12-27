@@ -85,7 +85,6 @@ pub unsafe fn sift_seg_live_rows(
     unsafe { checked_call(|eb| sift_rs_r3_seg_live_rows(seg, sb, legacy, &mut g, eb)) };
     g
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_live_mask(
     seg: *mut CSiftSegment,
     sb: u32,
@@ -96,7 +95,6 @@ pub unsafe extern "C" fn sift_seg_live_mask(
     unsafe { checked_call(|eb| sift_rs_r3_seg_live_mask(seg, sb, page, mask, &mut n, eb)) };
     n
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_page_live(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
@@ -117,13 +115,11 @@ pub unsafe fn sift_seg_lookup(
     };
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_live_rank(seg: *mut CSiftSegment, key: u64) -> i64 {
     let mut r = -1i64;
     unsafe { checked_call(|eb| sift_rs_r3_seg_live_rank(seg, key, &mut r, eb)) };
     r
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_delete_key(seg: *mut CSiftSegment, key: u64) -> bool {
     let mut ok = false;
     unsafe { checked_call(|eb| sift_rs_r3_seg_delete_key(seg, key, &mut ok, eb)) };
@@ -132,7 +128,6 @@ pub unsafe extern "C" fn sift_seg_delete_key(seg: *mut CSiftSegment, key: u64) -
 pub unsafe fn count_dead(seg: *mut CSiftSegment, h: *const CSiftLive2HeaderData, dead: *mut u32) {
     unsafe { checked_call(|eb| sift_rs_r3_count_dead(seg, h, dead, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_live_docs(seg: *mut CSiftSegment) -> u64 {
     let mut n = 0u64;
     unsafe { checked_call(|eb| sift_rs_r3_seg_live_docs(seg, &mut n, eb)) };
@@ -143,7 +138,6 @@ pub unsafe fn sift_seg_readers(budget: usize, depth: c_int) -> *mut c_void {
     unsafe { checked_call(|eb| sift_rs_r3_seg_readers(budget, depth, (&raw mut p).cast(), eb)) };
     p
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_stream(
     seg: *mut CSiftSegment,
     budget: usize,
@@ -152,7 +146,6 @@ pub unsafe extern "C" fn sift_seg_stream(
 ) {
     unsafe { checked_call(|eb| sift_rs_r3_seg_stream(seg, budget, sink, arg, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_cursor(
     seg: *mut CSiftSegment,
     pool: *mut c_void,
@@ -174,7 +167,6 @@ pub unsafe extern "C" fn sift_seg_cursor(
     };
     c
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_cursor_doc(
     c: *mut c_void,
     key: *mut u64,

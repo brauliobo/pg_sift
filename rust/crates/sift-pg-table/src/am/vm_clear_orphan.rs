@@ -177,7 +177,6 @@ fn vm_lock_writer(rel: *mut sift_abi::HostRel, stripe: u32) -> Result<(), SiftEr
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_vm_clear_release_cb(is_top_level: bool) {
     let snapshot = VM_CLEAR.with(|cell| cell.borrow_mut().take_release_snapshot(is_top_level));
     for (loc, mut mask) in snapshot {

@@ -820,7 +820,6 @@ pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_stream_specs(
     specs: *const *const c_void,
     n: i32,

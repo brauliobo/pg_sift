@@ -93,7 +93,6 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
     base: *mut c_void,
     entry: *const CSiftPartitionEntry,

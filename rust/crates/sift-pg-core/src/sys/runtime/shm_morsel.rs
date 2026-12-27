@@ -268,7 +268,6 @@ unsafe fn morsel_mark_empty(q: *mut CMorselQueue, l: u32) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_morsel_claim(
     q: *mut CMorselQueue,
     participant: u32,

@@ -439,7 +439,6 @@ pub unsafe extern "C" fn sift_cache_commit() -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_discard_all() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_cache_discard_all(eb)) };
 }

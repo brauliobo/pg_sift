@@ -78,7 +78,6 @@ pub fn quals_in_order_inner(
     }
     Ok(ordered)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_quals_in_order(
     root: *mut sift_abi::HostPlannerInfo,
     infos: *mut c_void,

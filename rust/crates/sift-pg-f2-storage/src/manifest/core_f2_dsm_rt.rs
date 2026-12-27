@@ -322,7 +322,6 @@ unsafe extern "C" fn recycled_init_cb(raw: *mut c_void, _area: *mut c_void) {
         sift_cf2_rt_spin_init(raw);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_standby_recycled_attach() {
     if RECYCLED_TRIED.load(Ordering::Relaxed) || !unsafe { RecoveryInProgress() } {
         return;
@@ -415,7 +414,6 @@ pub(crate) fn orphan_hints_life() -> u32 {
         unsafe { (*p).life as u32 }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_orphan_hints_failed() -> bool {
     HINTS_PTR.load(Ordering::Relaxed).is_null() && HINTS_TRIED.load(Ordering::Relaxed)
 }
@@ -424,7 +422,6 @@ thread_local! {
         const { Cell::new((PgHash::null(), core::ptr::null_mut())) };
     static SWEPT_TICK: Cell<u64> = const { Cell::new(0) };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_swept_clean_oldest() -> u64 {
     if SWEPT_CLEAN.get().0.initialized() {
         SWEPT_TICK.get()
@@ -432,7 +429,6 @@ pub extern "C" fn sift_rs_swept_clean_oldest() -> u64 {
         u64::MAX
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_swept_clean_evict() -> bool {
     let (table, cx) = SWEPT_CLEAN.take();
     if !table.initialized() {

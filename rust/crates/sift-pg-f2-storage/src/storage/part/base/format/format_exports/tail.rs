@@ -83,7 +83,6 @@ pub unsafe fn sift_r3_part_in_memory(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_open(
     p_0: *mut sift_abi::HostRel,
     p_1: u32,
@@ -96,7 +95,7 @@ pub unsafe extern "C" fn sift_part_open(
         })
     }
 }
-pub unsafe extern "C" fn sift_r3_part_open(
+pub unsafe fn sift_r3_part_open(
     rel: *mut sift_abi::HostRel,
     header_blk: u32,
     part_gen: u64,

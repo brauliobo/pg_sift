@@ -561,7 +561,6 @@ fn spine_key_in_outer(
     Ok(-1)
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
     outer_ptr: *const CSiftAggSpec,
     outer_inputs: *const c_void,

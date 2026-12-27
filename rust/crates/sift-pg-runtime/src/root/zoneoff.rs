@@ -43,7 +43,6 @@ unsafe fn changes_after(tz: *const c_void, unix_secs: i64) -> bool {
         false
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn zone_open(cxt: *mut HostMemCtx, tz: *const c_void) -> *mut ZoneOff {
     unsafe {
         let z_ptr = (host_alloc_in(cxt, size_of::<ZoneOff>(), align_of::<ZoneOff>(), true))
@@ -121,9 +120,3 @@ pub unsafe fn zone_local_offset(z: *const ZoneOff, local: i64) -> i64 {
         zone_local_offset_in(from, off, local)
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_root_zoneoff: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    zone_cover as *const ::core::ffi::c_void,
-    zone_is_utc as *const ::core::ffi::c_void,
-    zone_open as *const ::core::ffi::c_void,
-]);

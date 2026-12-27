@@ -85,7 +85,7 @@ pub unsafe fn sift_f2_cfilt_apply_res(
         true
     }
 }
-pub unsafe extern "C" fn sift_f2_colview_decoded_bytes(
+pub unsafe fn sift_f2_colview_decoded_bytes(
     cv: *const CColView,
     n: c_int,
     rows: *const u16,
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_f2_colview_decoded_bytes(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_scan_decode_pred_views(
+pub unsafe fn sift_f2_scan_decode_pred_views(
     s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
     v: *const c_void,
@@ -223,7 +223,7 @@ unsafe fn load_decode_view(s: *const sift_abi::HostF2Scan) -> CF2ScanDecodeView 
     unsafe { sift_f2e_pg_f2scan_decode_view(s, &mut dv) };
     dv
 }
-pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
+pub unsafe fn sift_f2_scan_decode_payload_views(
     s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
     v: *const c_void,

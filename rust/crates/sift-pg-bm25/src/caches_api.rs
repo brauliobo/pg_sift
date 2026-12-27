@@ -173,7 +173,6 @@ unsafe fn merge_pick_dead_inner(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_merge_pick_dead(
     index: *mut HostRel,
     pol: *const SiftMergePolicy,
@@ -204,7 +203,6 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
     check_r3(st, &eb);
     picked
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_merge_pick(
     index: *mut HostRel,
     pol: *const SiftMergePolicy,

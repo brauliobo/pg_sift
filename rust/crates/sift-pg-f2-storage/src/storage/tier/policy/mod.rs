@@ -237,7 +237,6 @@ pub unsafe extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: *mut c_void) {
         unsafe { pg_mcxt_reset(cx as *mut sift_abi::HostMemCtx) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_policies_inval_cb(_hashvalue: u32) {
     POLICY_SESSION.with(|s| s.borrow_mut().note_invalidation());
 }
@@ -393,7 +392,6 @@ pub unsafe fn sift_ttl_policy_of(rel: *mut HostRel, out: *mut CSiftTtlPolicy) ->
         Ok(op.b1)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_refs_forget(locator: *const CRelFileLocator) {
     if let Some(loc) = unsafe { locator.as_ref() } {
         refs_cache_forget(loc.spc_oid, loc.db_oid, loc.rel_number, false);
@@ -426,7 +424,6 @@ pub(crate) unsafe fn tier_policy_by_id_impl(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_policy_by_id(
     rel: *mut HostRel,
     policy_id: u32,
@@ -479,7 +476,6 @@ pub(crate) fn tier_raise_err(st: c_int, err: &SiftTierErrC, what: &str) -> Resul
     let emsg = unsafe { CStr::from_ptr(err.msg.as_ptr()) }.to_string_lossy();
     pg_ereport(PG_ERROR, code, &format!("sift: {what}: {emsg}"), None)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_raise(st: c_int, err: *const SiftTierErrC, what: *const c_char) {
     unsafe {
         run_pg(ptr::null_mut(), || {
@@ -514,7 +510,6 @@ fn rel_refs_header(rel: *mut HostRel) -> Result<(u32, u32, u32, usize, u64), Sif
     tier_op(9, &mut mo)?;
     Ok((spc, db, rnum, mo.u0 as usize, mo.u1))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_backend(p: *const CSiftTierPolicy) -> *mut CTierBackend {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
         open_or_raise(
@@ -580,7 +575,6 @@ pub(crate) unsafe fn tier_cache_try_impl(
         Ok(or.cache)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cache(p: *const CSiftTierPolicy) -> *mut c_void {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
         open_or_raise(
@@ -619,14 +613,12 @@ pub(crate) unsafe fn tier_refs_impl(
         Ok(cached)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_refs(
     rel: *mut HostRel,
     n: *mut c_int,
 ) -> *const SiftTierPartRefC {
     run_pg_out(rel, ptr::null(), || unsafe { tier_refs_impl(rel, n) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_ref_find(
     rel: *mut HostRel,
     part_gen: u64,
@@ -733,7 +725,6 @@ pub(crate) unsafe fn sift_tier_time_slot(
         -1
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cutoff(
     store: *const CSiftF2Store,
     slot: c_int,

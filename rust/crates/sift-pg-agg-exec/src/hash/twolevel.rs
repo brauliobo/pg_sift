@@ -207,7 +207,6 @@ pub(crate) unsafe fn upsert_batch(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_bytes(tl: *const CSiftTwoLevelHT) -> u64 {
     let Some(t) = (unsafe { tl.as_ref() }) else {
         return 0;
@@ -276,7 +275,6 @@ pub unsafe fn sift_rs_tlht_finish_evict_bucket(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_destroy(tl: *mut CSiftTwoLevelHT) {
     unsafe {
         if tl.is_null() {

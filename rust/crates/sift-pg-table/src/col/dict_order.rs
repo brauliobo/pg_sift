@@ -13,7 +13,6 @@ use sift_pg_core::shred::{sift_like_find, sift_like_needle_borrow};
 const DICT_SORT_AFTER: u32 = 16;
 const DICT_SORT_AFTER_SHARED: u32 = 1;
 const DICT_SORT_MIN: u32 = 1024;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cstr_cmp(
     a: *const c_char,
     alen: u32,
@@ -344,7 +343,6 @@ pub unsafe extern "C" fn sift_cdict_match(
         to - from
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_str(
     d: *const SiftCDictC,
     code: u32,

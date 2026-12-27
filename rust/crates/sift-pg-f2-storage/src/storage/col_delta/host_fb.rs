@@ -321,7 +321,6 @@ unsafe fn restore_rows_impl(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_restore_updates(
     index: *mut HostRel,
     st: *mut HostTransactionStage,

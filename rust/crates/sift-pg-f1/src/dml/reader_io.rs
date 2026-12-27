@@ -633,7 +633,6 @@ pub unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut sift_abi::HostRel, pa: *mu
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut sift_abi::HostRel, out_st: *mut c_void) {
     unsafe {
         tbl_pg_void(rel, || {

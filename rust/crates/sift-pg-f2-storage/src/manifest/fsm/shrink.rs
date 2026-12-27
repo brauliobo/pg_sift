@@ -28,7 +28,6 @@ use crate::manifest::fm::{
     sift_r3_fsm_try_lock_truncate_try, sift_r3_fsm_unlock_access_excl,
 };
 pub use sift_pg_table::types::CSiftTailShrinkResult;
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_fsm_tail_policy() -> *const c_char {
     if !sift_f2_pg_standby_streams() {
         return c"allowed".as_ptr();

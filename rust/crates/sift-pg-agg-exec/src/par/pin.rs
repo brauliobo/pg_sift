@@ -53,7 +53,6 @@ pub struct CSiftParStar {
     nthreads: c_int,
     w: [*mut StarW; SIFT_PAR_MAX_THREADS],
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_star_batch(
     st: *mut CSiftParStar,
     worker: c_int,
@@ -84,7 +83,6 @@ pub unsafe extern "C" fn sift_par_star_batch(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_star_new(
     cx: *mut HostMemCtx,
     sh: *const CSiftParWordShape,
@@ -259,7 +257,6 @@ pub struct CSiftParUnnest {
     nthreads: c_int,
     w: [UnnestSlot; SIFT_PAR_MAX_THREADS],
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_unnest_new(
     cx: *mut HostMemCtx,
     sh: *const CSiftParWordShape,
@@ -295,7 +292,6 @@ pub unsafe extern "C" fn sift_par_unnest_new(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_unnest_batch(
     un: *mut CSiftParUnnest,
     w: c_int,

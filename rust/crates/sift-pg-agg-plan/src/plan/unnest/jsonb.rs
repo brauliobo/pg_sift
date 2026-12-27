@@ -445,10 +445,3 @@ pub unsafe fn table_column(
         Ok(0)
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_unnest_jsonb: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_agg_unnest_array_ok as *const ::core::ffi::c_void,
-        sift_agg_unnest_array_rte as *const ::core::ffi::c_void,
-        sift_agg_unnest_exists_rte as *const ::core::ffi::c_void,
-    ]);

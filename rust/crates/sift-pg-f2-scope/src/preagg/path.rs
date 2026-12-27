@@ -131,7 +131,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_filter_kind(d: *const SiftColDef) ->
     let col = c_col_to_safe_meta(dr);
     filter_kind(&col).map_or(0, |k| k as u32)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_paths_validate(
     base: *const SiftColSchema,
     spec: *const SiftPreaggPathSpec,
@@ -218,7 +217,6 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
         ptr::null()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_sketch_path(
     base: *const SiftColSchema,
     group: c_int,

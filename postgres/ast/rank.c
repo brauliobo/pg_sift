@@ -661,7 +661,6 @@ SiftStatus sift_apc_rank_detoast(MemoryContext cx, Datum d, Datum *out, SiftErrB
 		MemoryContextSwitchTo(old);
 	); }
 SiftStatus sift_apc_rank_toast_raw_size(Datum d, Size *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = toast_raw_datum_size(d)); }
-SiftStatus sift_apc_rank_slot_new(TupleDesc desc, TupleTableSlot **out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple)); }
 void sift_apc_rank_slot_drop(TupleTableSlot *slot) {
 	if (slot)
 	    ExecDropSingleTupleTableSlot(slot);

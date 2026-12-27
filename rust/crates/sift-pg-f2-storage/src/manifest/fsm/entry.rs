@@ -226,7 +226,7 @@ pub unsafe fn sift_fsm_meta_short_below(
     };
     out
 }
-pub unsafe extern "C" fn sift_fsm_stats_fast(rel: *mut sift_abi::HostRel) -> CSiftFsmStats {
+pub unsafe fn sift_fsm_stats_fast(rel: *mut sift_abi::HostRel) -> CSiftFsmStats {
     let mut st = CSiftFsmStats::default();
     unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_fsm_stats_fast(rel, &mut st)) };
     st

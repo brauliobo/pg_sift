@@ -457,7 +457,6 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     };
     cb_sql_stream(StreamPlanOp::TrySrcAddPath as u32, &mut add)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_stream_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,

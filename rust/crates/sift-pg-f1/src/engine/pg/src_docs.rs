@@ -470,7 +470,6 @@ pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, 
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u64) {
     unsafe {
         pg_result(ptr::null_mut(), || {

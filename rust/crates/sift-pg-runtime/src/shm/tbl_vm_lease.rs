@@ -162,14 +162,14 @@ pub unsafe fn sift_rs_vm_fractions(
 pub unsafe fn sift_tbl_vm_active(rel: *mut sift_abi::HostRel) -> bool {
     unsafe { sift_pg_vml_is_active(rel) }
 }
-pub extern "C" fn sift_tbl_vm_lease_exit_cb() {
+pub fn sift_tbl_vm_lease_exit_cb() {
     for l in &drain_lease_queue(false) {
         release_shm(l);
     }
     unsafe { sift_pg_vml_cx_drop() };
     sync_idle();
 }
-pub extern "C" fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
+pub fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
     unsafe {
         if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
             return;
@@ -222,7 +222,7 @@ pub extern "C" fn sift_tbl_vm_lease_inval_cb(hashvalue: u32) {
         }
     });
 }
-pub extern "C" fn sift_tbl_vm_lease_evict_cb() {
+pub fn sift_tbl_vm_lease_evict_cb() {
     unsafe {
         for l in &drain_lease_queue(true) {
             sift_pg_vml_reset_run(l.relid, &l.loc);

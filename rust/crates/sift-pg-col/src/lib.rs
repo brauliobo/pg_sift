@@ -51,3 +51,4 @@ pub use ks_catalog as ks_host_b;
 pub use sift_pg_base::pg::frame::{
     pg_rs_call, pg_rs_call_out, sift_ffi_frame_pop, sift_ffi_frame_push,
 };
+mod host_callbacks;

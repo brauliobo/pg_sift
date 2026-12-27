@@ -159,7 +159,6 @@ unsafe fn col_clustering_inner(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,

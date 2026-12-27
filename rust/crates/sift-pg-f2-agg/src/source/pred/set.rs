@@ -14,14 +14,12 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 #[cfg(not(feature = "testing"))]
 #[inline]
 fn pred_phase_visit(_which: c_int) {}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pred_sets_new(cx: *mut HostMemCtx, n: c_int) -> *mut CSiftPredSet {
     unsafe {
         let budget = sift_f2e_pg_pred_budget_default();
         sift_f2_pred_sets_alloc(cx, n, budget)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pred_sets_alloc(
     cx: *mut HostMemCtx,
     n: c_int,
@@ -157,7 +155,6 @@ fn unique_ints(vals: &mut [i64]) -> usize {
     }
     n
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pred_i64_set(
     ps: *mut CSiftPredSet,
     p: *const SiftColPred,
@@ -296,7 +293,6 @@ pub(crate) unsafe fn pred_in_i64_inner(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_in_i64(
     ps: *mut CSiftPredSet,
     p: *const SiftColPred,

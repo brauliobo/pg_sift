@@ -450,11 +450,3 @@ pub unsafe extern "C" fn sift_agg_explain_groups(
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_group_order: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_agg_explain_groups as *const ::core::ffi::c_void,
-    sift_agg_order_end as *const ::core::ffi::c_void,
-    sift_agg_order_next as *const ::core::ffi::c_void,
-    sift_agg_order_run as *const ::core::ffi::c_void,
-    sift_agg_order_sweep as *const ::core::ffi::c_void,
-]);

@@ -98,7 +98,6 @@ use crate::storage::root::dml::prims::{
     sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try, sift_f2s3_hp_vm_check_try,
     sift_f2s3_hp_vm_contains,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
     entries: *const ProbeEntryC,
     n: c_int,
@@ -120,7 +119,6 @@ pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_hp_same_tid_end_rs(
     entries: *const ProbeEntryC,
     start: c_int,
@@ -504,7 +502,6 @@ impl HeapVisibilityProbe {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_heap_probe_ended(
     heap: *mut HostRel,
     tid: u64,

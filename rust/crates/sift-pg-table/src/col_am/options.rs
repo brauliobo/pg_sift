@@ -273,7 +273,6 @@ fn check_opt_syntax_err(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_init_relopts(kind: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {

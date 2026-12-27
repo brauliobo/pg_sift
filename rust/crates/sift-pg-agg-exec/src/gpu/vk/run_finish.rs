@@ -450,7 +450,6 @@ fn run_status(rc: &mut RunCtx<'_>, mut st: u32) -> u32 {
     }
     st
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_run(
     vk: *mut SiftVk,
     job: *const SiftVkJob,

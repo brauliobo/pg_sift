@@ -517,7 +517,6 @@ pub unsafe fn sift_runs_write_tracked(
         check_r3(st, &eb);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_runs_write(
     runs: *mut *mut CSiftRun,
     mut nruns: c_int,

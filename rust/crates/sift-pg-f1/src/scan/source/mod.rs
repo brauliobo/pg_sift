@@ -265,7 +265,6 @@ unsafe fn next_ahead_unit(c: *const ColCursorC, mut u: u32) -> u32 {
         u
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cursor_ahead(
     arg: *mut c_void,
     off: *mut u64,

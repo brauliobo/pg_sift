@@ -645,7 +645,6 @@ pub fn first_row_open(x_u64: u64, f_u64: u64) -> Result<u64, SiftError> {
         Ok(SSO_EMPTY)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_lazy_probe(
     d: *mut CSiftStarDim,
     p: *const CSiftStarProbe,

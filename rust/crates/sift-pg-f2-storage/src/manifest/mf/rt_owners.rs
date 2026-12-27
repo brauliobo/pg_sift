@@ -186,7 +186,6 @@ pub(crate) fn require_owners_inner(rel: *mut HostRel) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_require_owners(rel: *mut HostRel) {
     pg_call_res(rel, || require_owners_inner(rel));
 }
@@ -313,7 +312,6 @@ pub(crate) fn walk_owners_inner(
     let _ = walk_owners_root(rel, 0, 0, true, visit_cb, arg)?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_walk_owners(
     rel: *mut HostRel,
     visit_cb: *const c_void,
@@ -353,7 +351,6 @@ pub(crate) fn rehome_owners_inner(
         Ok(!found)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_rehome_owners(
     rel: *mut HostRel,
     cut: u32,
@@ -634,7 +631,6 @@ pub(crate) fn batch_begin_inner(
         Ok(rs)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_begin(
     rel: *mut HostRel,
     before: *const SiftPartitionEntry,
@@ -657,7 +653,6 @@ fn batch_rel(b: *mut c_void) -> *mut c_void {
     }
     rel.cast()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_put(b: *mut c_void, part: *const SiftPartDesc) {
     pg_call_res(batch_rel(b).cast(), || unsafe {
         sift_rs_mf_batch_put(b, part)
@@ -817,12 +812,10 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         Ok(comm)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_publish(b: *mut c_void, committed: *mut bool) -> bool {
     let rel = batch_rel(b);
     pg_call_res(rel.cast(), || batch_publish_inner(b, committed))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut c_void) {
     unsafe {
         sift_mf_pg_phase_visit(11);

@@ -96,7 +96,6 @@ fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
     b.pcap = ncap;
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_daymask_begin(col: u16, is_usec: bool) -> *mut SiftDaymaskBuilder {
     let b =
         host_palloc(core::mem::size_of::<SiftDaymaskBuilder>(), true).cast::<SiftDaymaskBuilder>();

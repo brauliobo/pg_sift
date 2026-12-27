@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool 
 unsafe extern "C" fn pend_dead_cb(arg: *mut c_void, tid: u64) -> bool {
     unsafe { sift_f2e_pg_pdel_idx_has(arg.cast(), tid) }
 }
-pub unsafe extern "C" fn sift_f2_scan_bridge_part_skip(
+pub unsafe fn sift_f2_scan_bridge_part_skip(
     s: *mut sift_abi::HostF2Scan,
     has_col_delta: bool,
     d: *const CSiftPartDesc,
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_part_skip(
         true
     }
 }
-pub unsafe extern "C" fn sift_f2_scan_bridge_granule_miss(
+pub unsafe fn sift_f2_scan_bridge_granule_miss(
     s: *mut sift_abi::HostF2Scan,
     cd_map: *const c_void,
     g: u32,
@@ -140,7 +140,7 @@ fn tid_range_excludes_bounds(
     }
     sift_f2_tid_range_excludes(bv.tid_lo, bv.tid_hi, remapped, tid_min, tid_max)
 }
-pub unsafe extern "C" fn sift_f2_scan_tid_part_skip(
+pub unsafe fn sift_f2_scan_tid_part_skip(
     s: *const sift_abi::HostF2Scan,
     has_col_delta: bool,
     d: *const CSiftPartDesc,
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_f2_scan_tid_part_skip(
     let dr = unsafe { &*d };
     tid_range_excludes_bounds(s, has_col_delta, dr.tid_min, dr.tid_max)
 }
-pub unsafe extern "C" fn sift_f2_scan_tid_granule_miss(
+pub unsafe fn sift_f2_scan_tid_granule_miss(
     s: *const sift_abi::HostF2Scan,
     cd_map: *const c_void,
     g: u32,
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_f2_scan_tid_granule_miss(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
+pub unsafe fn sift_f2_scan_bridge_probe(
     rel: *mut HostRel,
     s: *mut sift_abi::HostF2Scan,
     cd_map: *const c_void,
@@ -261,7 +261,7 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
         kept
     }
 }
-pub unsafe extern "C" fn sift_f2_scan_slab_bridge(
+pub unsafe fn sift_f2_scan_slab_bridge(
     s: *mut sift_abi::HostF2Scan,
     tids: *const u64,
     n: c_int,
@@ -285,7 +285,6 @@ pub unsafe extern "C" fn sift_f2_scan_slab_bridge(
         mask
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_append_ext(
     s: *mut sift_abi::HostF2Scan,
     kept: c_int,

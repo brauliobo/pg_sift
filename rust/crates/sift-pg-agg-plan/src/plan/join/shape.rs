@@ -64,7 +64,6 @@ pub fn join_add_dim(sh: &mut CSiftAggJoinShape, rels: u64, mode: u32) -> Result<
     sh.nd += 1;
     Ok(true)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_add_dim(
     sh: *mut CSiftAggJoinShape,
     rels: *mut c_void,

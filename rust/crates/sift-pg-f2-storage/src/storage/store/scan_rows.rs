@@ -334,7 +334,6 @@ pub(crate) unsafe fn sift_f2_dyn_prune_granule(
         )? as c_int)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_granule_prune(
     p: *mut CSiftStorePart,
     g: u32,

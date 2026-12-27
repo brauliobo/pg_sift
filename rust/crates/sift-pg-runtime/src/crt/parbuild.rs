@@ -32,7 +32,6 @@ pub extern "C" fn sift_par_divisor(nworkers: i32) -> f64 {
     }
     divisor
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_join(
     m: *mut CParMember,
     b: *mut c_void,
@@ -73,7 +72,6 @@ fn is_aborted(m: &CParMember) -> bool {
         (*aborted_ptr).load(Ordering::Acquire) != 0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_finish(m: *mut CParMember) {
     unsafe {
         PAR.with(|c| {
@@ -91,7 +89,6 @@ pub unsafe extern "C" fn sift_par_barrier_finish(m: *mut CParMember) {
         sift_r3_host_par_barrier_detach((*m).b);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_leave(m: *mut CParMember) {
     unsafe {
         if !(*m).joined {

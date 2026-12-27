@@ -605,7 +605,6 @@ pub unsafe fn sift_agg_has_outer_vars(n: *mut c_void, allowed: c_int) -> bool {
     unsafe { run_pg(false, || has_outer_vars_impl(p2u(n), allowed)) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_case_when(cond: *mut c_void, e: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || case_when_impl(p2u(cond), p2u(e))) })
@@ -736,7 +735,6 @@ pub unsafe fn sift_agg_is_pg_count_agg(a: *const c_void) -> bool {
     unsafe { run_pg(false, || is_pg_count_agg_impl(p2u(a))) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_collect_queries_walker(
     n: *mut c_void,
     out: *mut *mut c_void,
@@ -828,13 +826,3 @@ pub unsafe fn sift_agg_mapped_distinct_cells(p: *const CAggPlan) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || mapped_distinct_cells_impl(p)) }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_bridge_ast_helpers: sift_pg_base::FnTable<6> =
-    sift_pg_base::FnTable([
-        sift_agg_add_sort_clause as *const ::core::ffi::c_void,
-        sift_agg_case_when as *const ::core::ffi::c_void,
-        sift_agg_make_query as *const ::core::ffi::c_void,
-        sift_agg_plain_var as *const ::core::ffi::c_void,
-        sift_agg_single_rel_query as *const ::core::ffi::c_void,
-        sift_agg_sort_clause as *const ::core::ffi::c_void,
-    ]);

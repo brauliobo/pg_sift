@@ -40,7 +40,6 @@ pub struct SiftDirChainC {
 thread_local! {
     static CUR_PARTS: Cell<*mut SiftDirPartsC> = const { Cell::new(ptr::null_mut()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_dirpart_set_cur(e: *mut SiftDirPartsC) {
     CUR_PARTS.with(|c| c.set(e));
 }
@@ -121,7 +120,6 @@ pub unsafe fn sift_dirpart_open(
         part_sort(er);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_part_replace(
     old: *const u64,
     nold: c_int,
@@ -186,7 +184,6 @@ pub unsafe extern "C" fn sift_dir_part_replace(
         part_sort(e);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_part_inherit(
     old: *const u64,
     nold: c_int,
@@ -303,7 +300,6 @@ pub unsafe fn sift_rs_dirpart_arrange(
         ng as c_int
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dirpart_leave(e: *mut SiftDirPartsC) {
     unsafe {
         if !e.is_null() {

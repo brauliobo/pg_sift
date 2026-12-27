@@ -27,7 +27,6 @@ struct TierOp {
     is_drop: bool,
     tref: SiftTierPartRef,
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tier_grace_us() -> i64 {
     tier_grace_us(sift_mf_pg_max_standby_delay())
 }

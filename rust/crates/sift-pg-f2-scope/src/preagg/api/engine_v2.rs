@@ -121,7 +121,6 @@ pub unsafe extern "C" fn sift_preagg_gran_exceeds_budget(
     }
     ex
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_part_open_embedded(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -154,7 +153,6 @@ pub unsafe extern "C" fn sift_preagg_part_open_section(
         sift_preagg_part_open_embedded(rel, part, tag, 0, len, 0)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_part_open(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -203,7 +201,6 @@ unsafe fn gran_read_impl(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_read(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -213,7 +210,6 @@ pub unsafe extern "C" fn sift_preagg_gran_read(
 ) {
     unsafe { gran_read_impl(rel, pp, cube, g, false, ptr::null(), out) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_read_view(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -276,7 +272,6 @@ pub unsafe extern "C" fn sift_preagg_cube_skipped_grans(
     }
     cnt
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_span_read(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -294,7 +289,6 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
     }
     p
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_read(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -302,7 +296,6 @@ pub unsafe extern "C" fn sift_preagg_dist_read(
 ) -> *mut u8 {
     unsafe { sift_preagg_dist_span_read(rel, pp, u64::from((*dref).off), u64::from((*dref).len)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_dist_read(
     rel: *mut sift_abi::HostRel,
     gran: *const CPreaggGran,
@@ -318,7 +311,6 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_read(
         sift_preagg_dist_read(rel, (*gran).pp, dref)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(
     rel: *mut sift_abi::HostRel,
     gran: *const CPreaggGran,
@@ -332,7 +324,7 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(
         });
     }
 }
-pub unsafe extern "C" fn sift_preagg_v2_finish_ng(
+pub unsafe fn sift_preagg_v2_finish_ng(
     b: *mut CPreaggBuild,
     ng: u32,
     len: *mut u64,
@@ -345,7 +337,7 @@ pub unsafe extern "C" fn sift_preagg_v2_finish_ng(
     }
     sec
 }
-pub unsafe extern "C" fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) {
+pub unsafe fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_preagg_v2_grow(b, new_ng))
     };
@@ -353,7 +345,6 @@ pub unsafe extern "C" fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) 
 pub(crate) unsafe fn sift_preagg_v2_skip_granule(b: *mut CPreaggBuild, g: u32) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_preagg_v2_skip_granule(b, g)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_add_selected(
     b: *mut CPreaggBuild,
     g: u32,
@@ -436,7 +427,6 @@ pub(crate) unsafe fn sift_preagg_v2_copy_granule(
     }
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_join(
     rel: *mut sift_abi::HostRel,
     src: *const *mut c_void,
@@ -453,15 +443,3 @@ pub unsafe extern "C" fn sift_preagg_v2_join(
     }
     sec
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_preagg_api_engine_v2: sift_pg_base::FnTable<8> =
-    sift_pg_base::FnTable([
-        sift_preagg_cube_skipped_grans as *const ::core::ffi::c_void,
-        sift_preagg_gran_dist_batch_read as *const ::core::ffi::c_void,
-        sift_preagg_gran_exceeds_budget as *const ::core::ffi::c_void,
-        sift_preagg_gran_nulls_read as *const ::core::ffi::c_void,
-        sift_preagg_gran_read_projected as *const ::core::ffi::c_void,
-        sift_preagg_gran_read_projected_owned as *const ::core::ffi::c_void,
-        sift_preagg_gran_wire_len as *const ::core::ffi::c_void,
-        sift_preagg_part_open_section as *const ::core::ffi::c_void,
-    ]);

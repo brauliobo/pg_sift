@@ -19,7 +19,6 @@ use core::cell::RefCell;
 use sift_host::SiftError;
 use sift_plan_ir::cte::body_driver::{ColReachParams, run_col_reaches_rel};
 use sift_plan_ir::cte::props_driver::run_series_nonempty_ex;
-use sift_plan_ir::pg_ast::PgPtr;
 use sift_vec::cte_plan::left_engine::{
     run_grouped_barrier, run_grouped_setop, run_lat_fn_after_body, run_lat_join_after_uncond,
     run_lat_subq_after_body, run_left_nonempty_walk, run_projection_source, run_quals_ec_safe,

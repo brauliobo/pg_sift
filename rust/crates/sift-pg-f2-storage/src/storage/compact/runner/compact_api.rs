@@ -387,7 +387,6 @@ impl Drop for OnlineLocksGuard {
         }
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_partition_compact_opts(
     rel: *mut HostRel,

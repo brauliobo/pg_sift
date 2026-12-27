@@ -15,7 +15,6 @@ pub unsafe fn sift_uniq_shm_reserve(k: &CUniqKey, xid: u32, tid: &CItemPointerDa
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_order_matches(
     index: *mut sift_abi::HostRel,
     f: *const c_void,
@@ -45,7 +44,6 @@ pub unsafe extern "C" fn sift_f2_unique_order_visit(u: *mut CUniqueOrdered, cur:
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_insert(
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,

@@ -468,7 +468,6 @@ pub unsafe fn sift_tbl_f2_scan_row_alive(sc: *mut sift_abi::HostScan) -> bool {
 pub unsafe fn sift_tbl_f2_scan_saw_col_delta(sc: *mut sift_abi::HostScan) -> bool {
     unsafe { scan_rs_mut(sc) }.saw_col_delta
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_set_prune(sc: *mut sift_abi::HostScan, p: *const c_void) {
     unsafe { scan_rs_mut(sc) }.prune = p;
 }

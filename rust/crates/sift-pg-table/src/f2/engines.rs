@@ -181,7 +181,6 @@ pub unsafe fn sift_rs_f2_vac_batch_stats(
         sift_pg_base::guard::write_opt(batches_out, batch.batches);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
     b: *mut c_void,
     max_per_block: c_int,

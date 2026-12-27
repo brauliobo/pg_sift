@@ -360,9 +360,3 @@ pub unsafe extern "C" fn sift_tbl_wbuf_page(
 pub unsafe extern "C" fn sift_tbl_nvblocks(rel: *mut sift_abi::HostRel) -> u64 {
     unsafe { tbl_pg_val(rel, || nvblocks_rs(rel)) }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f1_dml_core_fetch: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_tbl_refresh as *const ::core::ffi::c_void,
-    sift_tbl_refresh_full as *const ::core::ffi::c_void,
-    sift_tbl_wbuf_page as *const ::core::ffi::c_void,
-]);

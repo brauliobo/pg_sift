@@ -150,7 +150,6 @@ pub unsafe fn sift_part_take_preferred(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_take_preferred_page(rel: *mut HostRel, blk: *mut u32) -> bool {
     unsafe {
         if blk.is_null() {

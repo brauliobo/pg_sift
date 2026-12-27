@@ -92,7 +92,6 @@ fn col_plain(c: &SiftColIn) -> bool {
         && c.hint != SIFT_CHINT_KEY_PRESENT
         && c.hint != SIFT_CHINT_DOC_PRESENT
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pag_sample_distinct(
     col: *const SiftColIn,
     n: c_int,
@@ -496,7 +495,7 @@ pub(crate) unsafe fn sift_pag_derived_dist(
         .collect();
     bucket_dist(rows, &info, nc, &[0, rows.nrows], 1, dist)
 }
-pub unsafe extern "C" fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) {
+pub unsafe fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) {
     unsafe {
         ptr::write_bytes(plan, 0, 1);
         (*plan).ncubes = 1;

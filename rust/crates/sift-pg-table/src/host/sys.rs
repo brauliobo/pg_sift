@@ -31,21 +31,21 @@ rs_unsafe fn sift_col_shred_nleaves(a: *const c_void, attno: c_int) -> c_int;
 rs_unsafe fn sift_col_shred_reset_keys(a: *mut c_void);
 c_safe fn sift_dsm_why() -> *const c_char;
 rs_unsafe fn sift_esc_buckets(s: *const c_void) -> u32;
-c_unsafe fn sift_esc_coarse_enter(
+rs_unsafe fn sift_esc_coarse_enter(
     s: *mut c_void,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
 );
-c_unsafe fn sift_esc_coarse_leave(
+rs_unsafe fn sift_esc_coarse_leave(
     s: *mut c_void,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
 );
-c_unsafe fn sift_esc_dir_cap(s: *const c_void) -> u32;
-c_unsafe fn sift_esc_dir_drop(s: *mut c_void, loc: *const sift_shm::RelFileLocator, db: u32);
-c_unsafe fn sift_esc_dir_reap(s: *mut c_void, si: u32);
+rs_unsafe fn sift_esc_dir_cap(s: *const c_void) -> u32;
+rs_unsafe fn sift_esc_dir_drop(s: *mut c_void, loc: *const sift_shm::RelFileLocator, db: u32);
+rs_unsafe fn sift_esc_dir_reap(s: *mut c_void, si: u32);
 rs_unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry;
-c_unsafe fn sift_esc_in_the_way(
+rs_unsafe fn sift_esc_in_the_way(
     s: *mut c_void,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
@@ -55,16 +55,16 @@ c_safe fn sift_f2_pace_pages(npages: u64);
 rs_safe fn sift_f2_pace_reset();
 c_safe fn sift_f2_step_budget() -> u64;
 rs_safe fn sift_fast_intent_bytes() -> usize;
-c_unsafe fn sift_fast_intent_conflict(
+rs_unsafe fn sift_fast_intent_conflict(
     s: *mut c_void,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
     want: CEscModes,
 ) -> u32;
 rs_unsafe fn sift_fast_intent_init(s: *mut c_void);
-c_unsafe fn sift_fast_intent_release_all(s: *mut c_void);
-c_unsafe fn sift_fast_intent_restore(s: *mut c_void, slot: i32, mode: i32);
-c_unsafe fn sift_fast_intent_set(
+rs_unsafe fn sift_fast_intent_release_all(s: *mut c_void);
+rs_unsafe fn sift_fast_intent_restore(s: *mut c_void, slot: i32, mode: i32);
+rs_unsafe fn sift_fast_intent_set(
     s: *mut c_void,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
@@ -142,7 +142,7 @@ rs_unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf)
 rs_unsafe fn sift_r3_host_rel_lock_id(rel: *mut HostRel) -> sift_pg_core::sys::common::CLockRelId;
 rs_unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool;
 c_unsafe fn sift_rel_label(relid: u32) -> *const c_char;
-c_unsafe fn sift_rs_dsm_find_build(
+rs_unsafe fn sift_rs_dsm_find_build(
     name: *const c_char,
     build: *const c_char,
     size_out: *mut usize,
@@ -158,7 +158,7 @@ rs_unsafe fn sift_rs_dsm_try(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_rs_r3_cache_create_context(
+rs_unsafe fn sift_rs_r3_cache_create_context(
     name: *const c_char,
     out_cx: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,

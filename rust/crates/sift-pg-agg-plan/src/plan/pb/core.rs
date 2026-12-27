@@ -61,7 +61,6 @@ pub extern "C" fn sift_agg_cold_share(pages: f64) -> f64 {
     unsafe { sift_rs_agg_cold_share(pages, &raw const p) }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_estimate_cost(
     in_ptr: *const SiftCostInputs,
     selectivity: f64,
@@ -87,7 +86,6 @@ pub unsafe extern "C" fn sift_agg_estimate_cost(
         );
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_choose_workers(
     in_ptr: *const SiftCostInputs,
@@ -334,19 +332,13 @@ fn list_has_member(list: *mut c_void, node: *mut c_void) -> Result<bool, SiftErr
     if list.is_null() {
         return Ok(false);
     }
-    let target = node as usize as u64;
-    let target_tag = if target != 0 {
-        crate::plan::host::client::read::node_tag(target)
-    } else {
-        0
-    };
+    let target_tag = if !node.is_null() { node_tag(node) } else { 0 };
     let mut need_equal = false;
-    for &elem in crate::plan::host::client::ptr_list_slice(list.cast()) {
-        if elem == target {
+    for &elem in crate::plan::host::client::ptr_list_ptrs(list.cast()) {
+        if elem == node {
             return Ok(true);
         }
-        if elem != 0 && target != 0 && crate::plan::host::client::read::node_tag(elem) == target_tag
-        {
+        if !elem.is_null() && !node.is_null() && node_tag(elem) == target_tag {
             need_equal = true;
         }
     }
@@ -364,8 +356,8 @@ fn dependent_cols_walk(
     if node.is_null() {
         return Ok(false);
     }
-    crate::plan::cte::tree::walk_expr(node as usize as u64, false, &mut |cur| {
-        let p = cur as usize as *mut c_void;
+    crate::plan::cte::tree::walk_expr(node.addr() as u64, false, &mut |cur| {
+        let p = core::ptr::with_exposed_provenance_mut(cur as usize);
         if list_has_member((*keys).cast(), p)? {
             return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
         }

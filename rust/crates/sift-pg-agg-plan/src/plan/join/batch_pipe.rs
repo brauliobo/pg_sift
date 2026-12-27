@@ -692,9 +692,3 @@ pub unsafe fn batch_emitter_free(e: *mut CSiftBatchEmitter) -> Result<(), SiftEr
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_join_batch_pipe: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        sift_batch_register as *const ::core::ffi::c_void,
-        sift_pipe_batch_append_slot as *const ::core::ffi::c_void,
-    ]);

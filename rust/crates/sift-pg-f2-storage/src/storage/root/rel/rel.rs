@@ -87,12 +87,12 @@ use super::prims::{
     sift_f2s3_rel_spec_sizes, sift_f2s3_rel_stage_add_try, sift_f2s3_rel_stage_prep_try,
     sift_f2s3_rel_val_info,
 };
-pub unsafe extern "C" fn sift_f2_def_kind(d: *const c_void) -> i32 {
+pub unsafe fn sift_f2_def_kind(d: *const c_void) -> i32 {
     let mut info = CColDefInfo::default();
     unsafe { sift_f2s3_rel_def_info(d, &mut info) };
     def_kind(info.store)
 }
-pub unsafe extern "C" fn sift_f2_def_hint(d: *const c_void) -> u8 {
+pub unsafe fn sift_f2_def_hint(d: *const c_void) -> u8 {
     let mut info = CColDefInfo::default();
     unsafe { sift_f2s3_rel_def_info(d, &mut info) };
     def_hint(
@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_f2_def_top_key(
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_def_map_key(d: *const c_void) -> bool {
+pub unsafe fn sift_f2_def_map_key(d: *const c_void) -> bool {
     let mut info = CColDefInfo::default();
     unsafe { sift_f2s3_rel_def_info(d, &mut info) };
     def_map_key_info(&info)
@@ -166,7 +166,6 @@ pub(crate) unsafe fn alloc_in(
     unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, bytes.max(1), zero, &mut out) }?;
     Ok(out)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
@@ -425,7 +424,6 @@ pub unsafe extern "C" fn sift_part_spec_clone_options(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_leaf(
     f: *const CSiftF2Rel,
     attno: c_int,

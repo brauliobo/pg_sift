@@ -1,5 +1,7 @@
 #ifndef SIFT_QUERY_H
 #define SIFT_QUERY_H
+extern void (*const sift_vtbl_bm25_host[])(void);
+extern void (*const sift_vtbl_bm25_kernels[])(void);
 #include "core/sift.h"
 #define SIFT_TERM_TAIL	(3 + 16)
 typedef enum SiftStemmer
@@ -46,34 +48,34 @@ typedef struct SiftTokenStream
 	int			off;
 	uint32		pos;
 } SiftTokenStream;
-extern void sift_analyzer_config_set(SiftAnalyzerConfig *cfg, bool case_fold, bool accent_fold, SiftStemmer stemmer);
-extern void sift_analyzer_config_set_synthetic(SiftAnalyzerConfig *cfg, int prefix_len, const char *fields);
+#define sift_analyzer_config_set ((void (*)(SiftAnalyzerConfig *cfg, bool case_fold, bool accent_fold, SiftStemmer stemmer)) sift_vtbl_bm25_host[7])
+#define sift_analyzer_config_set_synthetic ((void (*)(SiftAnalyzerConfig *cfg, int prefix_len, const char *fields)) sift_vtbl_bm25_host[8])
 extern int	sift_analyzer_prefix_len(const SiftAnalyzer *a);
 extern int	sift_analyzer_field(const SiftAnalyzer *a, const char *name, int len);
 extern int	sift_analyzer_nfields(const SiftAnalyzer *a);
 extern const char *sift_analyzer_field_names(const SiftAnalyzer *a);
 extern int	sift_term_encode_field(char *dst, int field, const char *word, int n);
-extern void sift_analyze_validate_fields(const char *names);
-extern void sift_analyzer_config_default(SiftAnalyzerConfig *cfg);
-extern void sift_analyzer_config_from_options(const SiftOptions *opts, SiftAnalyzerConfig *cfg);
-extern SiftTermFreq *sift_analyzer_spare_terms(SiftAnalyzer *a, size_t n);
+#define sift_analyze_validate_fields ((void (*)(const char *names)) sift_vtbl_bm25_host[4])
+#define sift_analyzer_config_default ((void (*)(SiftAnalyzerConfig *cfg)) sift_vtbl_bm25_host[5])
+#define sift_analyzer_config_from_options ((void (*)(const SiftOptions *opts, SiftAnalyzerConfig *cfg)) sift_vtbl_bm25_host[6])
+#define sift_analyzer_spare_terms ((SiftTermFreq *(*)(SiftAnalyzer *a, size_t n)) sift_vtbl_bm25_host[12])
 extern void sift_analyzer_config_from_index(Relation index, SiftAnalyzerConfig *cfg);
 typedef struct SiftTsStem SiftTsStem;
 extern SiftTsStem *sift_ts_open(const char *config, MemoryContext mcxt);
 extern void sift_ts_begin(SiftTsStem *ts);
 extern int	sift_ts_stem(SiftTsStem *ts, char *w, int len);
-extern SiftAnalyzer *sift_analyzer_create(const SiftAnalyzerConfig *cfg, MemoryContext mcxt);
-extern void sift_analyzer_reset(SiftAnalyzer *a);
+#define sift_analyzer_create ((SiftAnalyzer *(*)(const SiftAnalyzerConfig *cfg, MemoryContext mcxt)) sift_vtbl_bm25_host[9])
+#define sift_analyzer_reset ((void (*)(SiftAnalyzer *a)) sift_vtbl_bm25_host[10])
 extern int	sift_analyze_tokens(SiftAnalyzer *a, const char *text, int len, SiftToken **out);
-extern void sift_analyze_begin(SiftTokenStream *ts, const char *text, int len);
-extern bool sift_analyze_next(SiftAnalyzer *a, SiftTokenStream *ts, SiftToken *tok);
-extern void sift_analyzer_set_positions(SiftAnalyzer *a, bool on);
-extern int sift_analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint32 *dl);
-extern void sift_field_dl(const SiftTermFreq *terms, int nterms, int nfields, uint16 *dl);
+#define sift_analyze_begin ((void (*)(SiftTokenStream *ts, const char *text, int len)) sift_vtbl_bm25_host[0])
+#define sift_analyze_next ((bool (*)(SiftAnalyzer *a, SiftTokenStream *ts, SiftToken *tok)) sift_vtbl_bm25_host[2])
+#define sift_analyzer_set_positions ((void (*)(SiftAnalyzer *a, bool on)) sift_vtbl_bm25_host[11])
+#define sift_analyze_doc ((int (*)(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint32 *dl)) sift_vtbl_bm25_host[1])
+#define sift_field_dl ((void (*)(const SiftTermFreq *terms, int nterms, int nfields, uint16 *dl)) sift_vtbl_bm25_host[16])
 extern int	sift_analyze_fold(SiftAnalyzer *a, const char *s, int len, char **out);
-extern uint64 sift_term_hash64(const char *term, int len);
-extern uint32 sift_term_hash(const char *term, int len);
-extern int	sift_analyze_stem_en(char *w, int len);
+#define sift_term_hash64 ((uint64 (*)(const char *term, int len)) sift_vtbl_bm25_host[85])
+#define sift_term_hash ((uint32 (*)(const char *term, int len)) sift_vtbl_bm25_host[84])
+#define sift_analyze_stem_en ((int (*)(char *w, int len)) sift_vtbl_bm25_host[3])
 #include <stddef.h>
 #include <stdint.h>
 #include "core/cpu.h"
@@ -268,14 +270,14 @@ typedef struct SiftKernels
 	void		(*attr_mask) (uint64 *mask, const uint8 *row, int width, int nslots, const SiftAttrCodes *c);
 } SiftKernels;
 extern PGDLLIMPORT const SiftKernels *sift_kern;
-extern const SiftKernels *sift_kernels_for(SiftSimdLevel level);
-extern void sift_kernels_init(void);
-extern void sift_kern_bm25_init(SiftBm25 *bm, float4 k1, float4 b, float4 avgdl);
-extern float4 sift_kern_idf(double ndocs, double df);
-extern float4 sift_kern_term_weight(float4 boost, float4 idf, float4 k1);
-extern uint8 sift_kern_bound_u8(const SiftBm25 *ref, uint32 tf, uint32 dl);
-extern float4 sift_kern_ub_weight(float4 w, double avgdl_now, double avgdl_ref, int nterms);
-extern void sift_kern_tf_encode(uint8 *l1, uint8 *nib, uint8 *esc, SiftTfPos *pos, const uint8 *tf, uint32 count);
+#define sift_kernels_for ((const SiftKernels *(*)(SiftSimdLevel level)) sift_vtbl_bm25_kernels[11])
+#define sift_kernels_init ((void (*)(void)) sift_vtbl_bm25_kernels[12])
+#define sift_kern_bm25_init ((void (*)(SiftBm25 *bm, float4 k1, float4 b, float4 avgdl)) sift_vtbl_bm25_kernels[0])
+#define sift_kern_idf ((float4 (*)(double ndocs, double df)) sift_vtbl_bm25_kernels[2])
+#define sift_kern_term_weight ((float4 (*)(float4 boost, float4 idf, float4 k1)) sift_vtbl_bm25_kernels[3])
+#define sift_kern_bound_u8 ((uint8 (*)(const SiftBm25 *ref, uint32 tf, uint32 dl)) sift_vtbl_bm25_kernels[1])
+#define sift_kern_ub_weight ((float4 (*)(float4 w, double avgdl_now, double avgdl_ref, int nterms)) sift_vtbl_bm25_kernels[10])
+#define sift_kern_tf_encode ((void (*)(uint8 *l1, uint8 *nib, uint8 *esc, SiftTfPos *pos, const uint8 *tf, uint32 count)) sift_vtbl_bm25_kernels[4])
 typedef struct SiftHit
 {
 	SiftKey		key;
@@ -306,21 +308,21 @@ sift_hit_better(float4 s, SiftKey key, const SiftHit *h)
 {
 	return s > h->score || (s == h->score && key < h->key);
 }
-extern void sift_kern_topk_init(SiftTopK *t, SiftHit *buf, int64 cap, int64 k);
-extern float4 sift_kern_topk_theta(const SiftTopK *t);
+#define sift_kern_topk_init ((void (*)(SiftTopK *t, SiftHit *buf, int64 cap, int64 k)) sift_vtbl_bm25_kernels[5])
+#define sift_kern_topk_theta ((float4 (*)(const SiftTopK *t)) sift_vtbl_bm25_kernels[8])
 static inline bool
 sift_kern_topk_admits(const SiftTopK *t, float4 s, SiftKey key)
 {
 	return t->n < t->k || sift_hit_better(s, key, &t->hit[0]);
 }
-extern void sift_kern_topk_push(SiftTopK *t, float4 s, SiftKey key);
-extern int64 sift_kern_topk_sort(SiftTopK *t);
+#define sift_kern_topk_push ((void (*)(SiftTopK *t, float4 s, SiftKey key)) sift_vtbl_bm25_kernels[6])
+#define sift_kern_topk_sort ((int64 (*)(SiftTopK *t)) sift_vtbl_bm25_kernels[7])
 extern const SiftKernels sift_kernels_scalar;
 extern const SiftKernels sift_kernels_avx2;
 extern const SiftKernels sift_kernels_avx2_nopdep;	/* microcoded PDEP/PEXT */
 extern const SiftKernels sift_kernels_avx512;
 extern const SiftKernels sift_kernels_neon;
-extern void sift_kern_ub_accum(float4 *ub, const uint8 *bounds, float4 w, int n);
+#define sift_kern_ub_accum ((void (*)(float4 *ub, const uint8 *bounds, float4 w, int n)) sift_vtbl_bm25_kernels[9])
 #define BELOW(m, j)	__builtin_popcount((m) & ((1 << (j)) - 1))
 #define SIFT_KERN_WORDS(npages)	((npages) * SIFT_OFFMASK_WORDS)
 #define SIFT_QUERY_MAX_BYTES	(256 * 1024)
@@ -371,12 +373,12 @@ typedef struct SiftQuery
 	bool		analyzed;
 	bool		needs_recheck;	/* contains a phrase */
 } SiftQuery;
-extern SiftQuery *sift_query_parse(const char *src, int len);
-extern SiftQuery *sift_query_analyze(const SiftQuery *raw, SiftAnalyzer *a);
-extern char *sift_query_deparse(const SiftQuery *q);
-extern bool sift_query_leaf_match(const SiftQNode *leaf, const char *term, int len);
-extern bool sift_query_match_doc(const SiftQuery *q, SiftAnalyzer *a, const char *text, int len);
-extern bool sift_query_recheck_doc(const SiftQuery *q, SiftAnalyzer *a, const char *text, int len);
+#define sift_query_parse ((SiftQuery *(*)(const char *src, int len)) sift_vtbl_bm25_host[56])
+#define sift_query_analyze ((SiftQuery *(*)(const SiftQuery *raw, SiftAnalyzer *a)) sift_vtbl_bm25_host[52])
+#define sift_query_deparse ((char *(*)(const SiftQuery *q)) sift_vtbl_bm25_host[53])
+#define sift_query_leaf_match ((bool (*)(const SiftQNode *leaf, const char *term, int len)) sift_vtbl_bm25_host[54])
+#define sift_query_match_doc ((bool (*)(const SiftQuery *q, SiftAnalyzer *a, const char *text, int len)) sift_vtbl_bm25_host[55])
+#define sift_query_recheck_doc ((bool (*)(const SiftQuery *q, SiftAnalyzer *a, const char *text, int len)) sift_vtbl_bm25_host[57])
 typedef struct SiftPageMatch
 {
 	BlockNumber blk;

@@ -161,7 +161,6 @@ pub fn forget_arms() {
         set_explain_from_state(&st);
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_arms_noted() -> bool {
     arms_noted()
 }
@@ -173,7 +172,7 @@ pub extern "C" fn sift_agg_refuse_enter_level(level: c_int) -> c_int {
         prev
     })
 }
-pub extern "C" fn sift_agg_refuse_leave_level(prev: c_int) {
+pub fn sift_agg_refuse_leave_level(prev: c_int) {
     REFUSE.with(|r| {
         r.borrow_mut().cur_query_level = if prev > 0 { prev } else { 1 };
     });

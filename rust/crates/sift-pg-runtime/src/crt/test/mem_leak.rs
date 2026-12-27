@@ -256,7 +256,6 @@ pub unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize) {
     let mut eb = SiftErrBuf::default();
     note_tree_rs(t.name, t.root_cx, used, t.budget, false, &mut eb);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
     let check_on = unsafe { *sift_core_test_guc_var(49).cast::<bool>() };
     if !check_on {
@@ -300,7 +299,6 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_assert_within(t_ptr: *mut HostMemTracker) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     unsafe {

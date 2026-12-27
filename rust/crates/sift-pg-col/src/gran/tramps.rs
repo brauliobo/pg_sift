@@ -105,7 +105,6 @@ pub(super) unsafe fn gran_result_out<T>(
     unsafe { gran_result(rel, || f(&mut out)) };
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_nonnull_rows(
     r: *const c_void,
     p: *const c_char,
@@ -120,7 +119,6 @@ pub unsafe extern "C" fn sift_chunk_nonnull_rows(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_exc_mask(c: *const c_void) -> *const u64 {
     unsafe {
         gran_ret(ptr::null_mut(), ptr::null(), |go, eb| {
@@ -128,11 +126,9 @@ pub unsafe extern "C" fn sift_chunk_exc_mask(c: *const c_void) -> *const u64 {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_f8(c: *const c_void, k0: c_int, k1: c_int, o: *mut f64) {
     unsafe { gran_result(ptr::null_mut(), || sift_r3_chunk_f8(c.cast(), k0, k1, o)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_f8_sel(
     c: *const c_void,
     idx: *const u32,
@@ -145,7 +141,6 @@ pub unsafe extern "C" fn sift_chunk_f8_sel(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_dict(
     c: *const c_void,
     d: *mut c_void,
@@ -158,7 +153,6 @@ pub unsafe extern "C" fn sift_chunk_dict(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_strs(
     c: *const c_void,
     k0: c_int,
@@ -172,7 +166,6 @@ pub unsafe extern "C" fn sift_chunk_strs(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_put_cc_ints(
     s: *mut c_void,
     v: *const i64,
@@ -185,7 +178,6 @@ pub unsafe extern "C" fn sift_put_cc_ints(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_put(
     b: *mut c_void,
     c: *const c_void,
@@ -199,7 +191,6 @@ pub unsafe extern "C" fn sift_chunk_put(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dict_enc_build(c: *const c_void, n: c_int) -> *mut c_void {
     unsafe {
         gran_ret(ptr::null_mut(), ptr::null_mut(), |go, eb| {
@@ -210,7 +201,6 @@ pub unsafe extern "C" fn sift_dict_enc_build(c: *const c_void, n: c_int) -> *mut
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cfstr_bits_live_in(
     m: *mut c_void,
     cp: *const c_void,
@@ -225,7 +215,6 @@ pub unsafe extern "C" fn sift_cfstr_bits_live_in(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cfstr_bits_live(
     cp: *const c_void,
     c: *const c_void,
@@ -254,7 +243,6 @@ pub unsafe extern "C" fn sift_dict_pred_prepare(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cfilt_compile(
     cp: *mut c_void,
     def: *const c_void,
@@ -266,7 +254,6 @@ pub unsafe extern "C" fn sift_cfilt_compile(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_filter_compressed_live(
     v: *const c_void,
     cp: *const c_void,
@@ -279,7 +266,6 @@ pub unsafe extern "C" fn sift_granule_filter_compressed_live(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_filter_compressed(
     v: *const c_void,
     cp: *const c_void,
@@ -312,7 +298,6 @@ pub unsafe extern "C" fn sift_vec_cursor_decode(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_decode_vec(
     v: *const c_void,
     c: c_int,
@@ -339,7 +324,6 @@ pub unsafe extern "C" fn sift_granule_array_layout_valid(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_str_codes_runs(
     v: *const c_void,
     c: c_int,
@@ -355,7 +339,6 @@ pub unsafe extern "C" fn sift_granule_str_codes_runs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_str(
     v: *const c_void,
     c: c_int,
@@ -369,7 +352,6 @@ pub unsafe extern "C" fn sift_granule_point_str(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_tag(v: *const c_void, c: c_int, r: u16) -> u8 {
     unsafe {
         gran_result_out(ptr::null_mut(), 0, |go| {
@@ -401,7 +383,6 @@ pub unsafe fn sift_granule_assemble_buf(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_encode(o: *mut c_void, in_: *const c_void) -> CGranuleDesc {
     unsafe {
         gran_ret(ptr::null_mut(), CGranuleDesc::default(), |go, eb| {
@@ -409,7 +390,6 @@ pub unsafe extern "C" fn sift_granule_encode(o: *mut c_void, in_: *const c_void)
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_chunk_open(c: *const c_void, f: *mut c_void) -> bool {
     unsafe {
         gran_ret(ptr::null_mut(), false, |go, eb| {
@@ -417,7 +397,6 @@ pub unsafe extern "C" fn sift_fsst_chunk_open(c: *const c_void, f: *mut c_void) 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_chunk_range(
     c: *const c_void,
     k0: c_int,
@@ -432,7 +411,6 @@ pub unsafe extern "C" fn sift_fsst_chunk_range(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_promo_strs(
     c: *const c_void,
     k0: c_int,
@@ -449,7 +427,6 @@ pub unsafe extern "C" fn sift_promo_strs(
 pub unsafe extern "C" fn sift_granule_tids_head(v: *const CGranuleView, w: c_int, o: *mut u64) {
     unsafe { gran_result(ptr::null_mut(), || sift_rs_granule_tids_head(v, w, o)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_tids(v: *const CGranuleView, o: *mut u64) {
     unsafe {
         let nrows = ((*(*v).hdr).nrows) as c_int;
@@ -459,7 +436,6 @@ pub unsafe extern "C" fn sift_granule_tids(v: *const CGranuleView, o: *mut u64) 
 pub unsafe fn sift_exc_reader_open(v: *const CGranuleView, c: c_int, er: *mut CExcReader) {
     unsafe { gran_result(ptr::null_mut(), || sift_rs_exc_reader_open(v, c, er)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_exc_payload(
     v: *const CGranuleView,
     c: c_int,
@@ -476,7 +452,6 @@ pub unsafe extern "C" fn sift_granule_exc_payload(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_visit_wide(
     v: *const CGranuleView,
     c0: c_int,
@@ -500,7 +475,6 @@ pub unsafe fn sift_part_read_gdesc(r: *mut c_void, p: *const c_void, g: u32) -> 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lazy_granule_open_desc(
     r: *mut c_void,
     p: *const c_void,
@@ -514,7 +488,6 @@ pub unsafe extern "C" fn sift_lazy_granule_open_desc(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lazy_granule_load(
     r: *mut c_void,
     lg: *mut c_void,
@@ -552,7 +525,6 @@ pub unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_filter_compressed_live_ex(
     v: *const c_void,
     cp: *const c_void,

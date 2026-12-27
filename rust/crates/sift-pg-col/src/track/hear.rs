@@ -558,7 +558,6 @@ pub unsafe fn sift_rs_col_hear_plan(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_plan_empty(plan: *const CHearPlan) -> bool {
     if plan.is_null() {
         return true;

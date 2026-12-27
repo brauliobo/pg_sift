@@ -28,7 +28,6 @@ pub unsafe extern "C" fn sift_dsm_try(
     }
     p
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_join(
     name: *const c_char,
     size: usize,
@@ -60,7 +59,6 @@ pub unsafe fn sift_dsm_list(i: c_int, name: *mut c_char, size: *mut u64) -> bool
     has_more
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_test_leak_user() {
     if !sift_rs_dsm_test_leak_user() {
         unsafe {
@@ -75,7 +73,6 @@ pub unsafe extern "C" fn sift_dsm_test_leak_user() {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_test_magic(magic: u32) -> u32 {
     unsafe {
         let (mut was, mut ok) = (0u32, false);
@@ -94,7 +91,6 @@ pub unsafe extern "C" fn sift_dsm_test_magic(magic: u32) -> u32 {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_test_register(
     name: *const c_char,
     size: usize,
@@ -143,7 +139,6 @@ pub unsafe extern "C" fn sift_dsm_find(name: *const c_char, size: *mut usize) ->
         sift_dsm_find_build(name, build, size)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_attach(
     name: *const c_char,
     size: usize,
@@ -161,7 +156,6 @@ pub unsafe extern "C" fn sift_dsm_attach(
     }
     p
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_dsm_entry(
     i: c_int,

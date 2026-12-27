@@ -231,7 +231,6 @@ struct TouchedHitCtx {
     status: SiftStatus,
     err: SiftErrBuf,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(
     pm: *const SiftScopePairMapC,
     m: i64,
@@ -263,7 +262,6 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
     pm: *const SiftScopePairMapC,
     has_mm: bool,

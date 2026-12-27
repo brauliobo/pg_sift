@@ -84,7 +84,6 @@ pub(crate) unsafe fn sift_rs_r3_errctx_name(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32) {
     unsafe {
         let prev = sift_r3_host_errctx_stack_get();
@@ -126,7 +125,6 @@ pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool 
         found
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
     unsafe {
         let mut cb = sift_r3_host_errctx_stack_get();
@@ -143,7 +141,6 @@ pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
     unsafe {
         let mut cb = sift_r3_host_errctx_stack_get();
@@ -160,7 +157,6 @@ pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
         core::ptr::null()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
     unsafe {
         let mut cb = sift_r3_host_errctx_stack_get();
@@ -177,7 +173,6 @@ pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_pop(ctx: *mut CErrCtx) {
     unsafe {
         debug_assert_eq!(sift_r3_host_errctx_stack_get(), &raw mut (*ctx).cb);
@@ -200,10 +195,7 @@ pub(crate) unsafe fn sift_rs_r3_extension_prepare(
         sift_r3_host_catalog_prime(err)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_extension_lock(
-    rel: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         st_try!(sift_rs_r3_extension_prepare(rel, err));
         st_try!(sift_r3_host_lock_rel_ext(rel, err));
@@ -284,7 +276,7 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_locked_to(
 /* ---- check.c & subxact.c ---- */
 pub use sift_pg_base::abi::engine::CCheck;
 pub type CCheckStepFn = unsafe extern "C" fn(*mut c_void);
-pub unsafe extern "C" fn sift_rs_r3_check_step(
+pub unsafe fn sift_rs_r3_check_step(
     ck: *mut CCheck,
     segment: u64,
     step: CCheckStepFn,

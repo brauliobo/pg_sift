@@ -432,7 +432,6 @@ unsafe fn proj_read_open_inner(
         Ok(read)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_read_open(
     rel: *mut HostRel,
     d: *const CPartDesc,

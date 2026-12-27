@@ -252,7 +252,6 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
     }
     plan
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_preagg_cover_parts(
     heap: *mut HostRel,

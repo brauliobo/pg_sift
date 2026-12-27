@@ -583,7 +583,7 @@ pub unsafe fn sift_r3_del_route_range(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe extern "C" fn sift_del_route_finish(
+pub unsafe fn sift_del_route_finish(
     p_0: *mut HostRel,
     p_1: u64,
     p_2: *const u8,
@@ -632,10 +632,3 @@ pub unsafe fn sift_r3_l0_slab_due(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_del_ops_route_slab: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_pend_del_request_ready as *const ::core::ffi::c_void,
-        sift_pend_del_request_ready_at as *const ::core::ffi::c_void,
-        sift_pend_del_wait_reason as *const ::core::ffi::c_void,
-    ]);

@@ -14,7 +14,6 @@ pub unsafe fn sift_rs_srcfold_state_drop(ptr: *mut c_void) {
         let _ = unsafe { Box::from_raw(ptr.cast::<SrcFoldState>()) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_srcfold_add_col(
     st: *mut c_void,
     attno: c_int,

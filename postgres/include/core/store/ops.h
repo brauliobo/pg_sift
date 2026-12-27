@@ -1,5 +1,7 @@
 #ifndef SIFT_CORE_STORE_OPS_H
 #define SIFT_CORE_STORE_OPS_H
+extern void (*const sift_vtbl_runtime_crt_host[])(void);
+extern void (*const sift_vtbl_runtime_csys[])(void);
 #include "postgres.h"
 #include "utils/relcache.h"
 #include "utils/snapshot.h"
@@ -441,13 +443,13 @@ typedef struct SiftStoreOps
 	const SiftJsonbOps *jsonb;
 	const SiftConnOps *conn;
 } SiftStoreOps;
-extern void sift_store_ops_register(const SiftStoreOps *ops);
-extern void sift_store_ops_unregister(const SiftStoreOps *ops);
+#define sift_store_ops_register ((void (*)(const SiftStoreOps *ops)) sift_vtbl_runtime_crt_host[100])
+#define sift_store_ops_unregister ((void (*)(const SiftStoreOps *ops)) sift_vtbl_runtime_csys[14])
 extern const SiftStoreOps *sift_store_ops_for_oid(Oid relid, bool is_table);
 extern const SiftStoreOps *sift_store_ops_require(Oid relid, bool is_table);
 extern const SiftOrderOps *sift_store_order_ops(Oid relid, bool is_table);
 extern bool sift_store_ops_may_own(Oid relam, bool is_table);
-extern bool sift_store_ops_any(void);
+#define sift_store_ops_any ((bool (*)(void)) sift_vtbl_runtime_csys[9])
 extern bool sift_store_ops_any_am(void);
 extern int	sift_store_ops_count(void);
 extern const SiftStoreOps *sift_store_ops_at(int i);

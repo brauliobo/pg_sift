@@ -508,7 +508,6 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
 pub unsafe extern "C" fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize {
     unsafe { (*fz).size }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_share(
     fz_ptr: *mut CF2ScopeFuse,
     at: *mut c_void,

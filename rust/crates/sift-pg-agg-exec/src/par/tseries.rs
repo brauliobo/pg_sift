@@ -152,7 +152,6 @@ fn col_isnull_slice<'a>(c: &CSiftParCol, n: usize) -> &'a [bool] {
         unsafe { slice::from_raw_parts(c.isnull, n) }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tseries_batch(
     sh: *const CSiftTsShape,
     col: *const CSiftParCol,

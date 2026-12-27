@@ -112,7 +112,6 @@ pub unsafe fn sift_gq_encode_sh(key: *const i64, m: u32, sh: u32, out: *mut c_vo
         len
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gq_encode(key: *const i64, m: u32, q: u32, out: *mut c_void) -> u32 {
     unsafe {
         if key.is_null() || m == 0 || q == 0 {
@@ -378,7 +377,6 @@ unsafe extern "C" fn gq_decode_avx2(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_gq_decode_for(level: c_int) -> SiftGqDecode {
     let detected = sift_simd::cpu_state().snapshot().detected;
     let eff = (level.max(0) as u32).min(detected);
@@ -404,7 +402,6 @@ pub unsafe fn sift_gq_decode(
     let dec = sift_gq_decode_for(active);
     unsafe { dec(b, len, m, first, kmin, sh) }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_gq_kmax(kmin: i64, sh: u32) -> i64 {
     let w: u64 = if sh >= 63 {
         i64::MAX as u64

@@ -12,7 +12,6 @@ const SAFE_AGG_FNS: [u32; 78] = [
 ];
 const SAFE_WINFNS: [u32; 8] = [3106, 3107, 3108, 3109, 3110, 3111, 3112, 3113];
 const WIDEN_F8_FNS: [u32; 4] = [235, 316, 482, 311];
-#[unsafe(no_mangle)]
 pub extern "C" fn agg_eflags_rescannable(eflags: c_int) -> bool {
     (eflags & (EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK)) != 0
 }

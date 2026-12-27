@@ -685,7 +685,6 @@ unsafe fn covered(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_enqueue(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,

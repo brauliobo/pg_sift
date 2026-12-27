@@ -150,8 +150,3 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
         crate::abi_readers::scope_scale_all(spec, acc, mult)
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_preagg_scope: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_agg_preagg_scope_cell_mult as *const ::core::ffi::c_void,
-    sift_agg_preagg_scope_scale_cell as *const ::core::ffi::c_void,
-]);

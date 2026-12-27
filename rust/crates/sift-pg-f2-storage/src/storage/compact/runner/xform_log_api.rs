@@ -152,7 +152,6 @@ pub unsafe fn sift_transform_prune(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_move_event(
     rel: *mut sift_abi::HostRel,
     slot: u32,

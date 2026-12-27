@@ -81,7 +81,6 @@ pub unsafe fn sift_stats_rollup_miss(
 ) {
     unsafe { sift_rs_stats_rollup_miss(rel, slug, fixable, scans, units) };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
     if n == 0 {
         return;
@@ -659,7 +658,6 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut c_void, out: *mut CAggAcc) {
     pg_run_void(|| unsafe {
         let h = approx_new_hll(cx)?;

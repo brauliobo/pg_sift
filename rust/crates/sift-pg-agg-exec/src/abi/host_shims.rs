@@ -80,7 +80,6 @@ pub unsafe extern "C" fn sift_agg_live_register() {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scaled_numeric(v: sift_abi::ffi::CSiftI128, scale: c_int) -> u64 {
     unsafe extern "C" {
         fn DirectFunctionCall3Coll(
@@ -157,8 +156,3 @@ pub unsafe extern "C" fn sift_agg_scaled_numeric(v: sift_abi::ffi::CSiftI128, sc
         )
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_abi_host_shims: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_agg_live_register as *const ::core::ffi::c_void,
-    sift_agg_scaled_numeric as *const ::core::ffi::c_void,
-]);

@@ -86,7 +86,6 @@ use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_rewind,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_merge(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

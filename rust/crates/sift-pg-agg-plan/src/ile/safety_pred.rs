@@ -38,7 +38,6 @@ pub unsafe extern "C" fn initplan_of(
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { initplan_of_impl(root, prm) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_type_equal_image(typid: u32, coll: u32) -> bool {
     ile_pg_entry!(false, { type_equal_image_impl(typid, coll) })
 }
@@ -70,7 +69,6 @@ pub unsafe extern "C" fn agg_op_strategy(opno: u32, typid: u32) -> c_int {
 fn contains_seek(n: *const c_void, seek: Seek) -> Result<bool, SiftError> {
     contains(&IleSafetyHost, ptr_u64(n), seek)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_has_extern_param(n: *const c_void) -> bool {
     ile_pg_entry!(false, { node_has_extern_param_impl(n) })
 }
@@ -83,7 +81,6 @@ pub(crate) fn node_has_extern_param_impl(n: *const c_void) -> Result<bool, SiftE
         },
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_has_extern_param(n: *const c_void) -> bool {
     ile_pg_entry!(false, { query_has_extern_param_impl(n) })
 }
@@ -143,7 +140,6 @@ pub fn index_complete_impl(ii: *const c_void) -> Result<bool, SiftError> {
     let w = fields::index(ptr_u64(ii));
     Ok(w[0] == 0 && (w[1] == 0 || w[2] != 0))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_index_complete(ii: *const c_void) -> bool {
     ile_pg_entry!(false, { index_complete_impl(ii) })
 }
@@ -161,7 +157,6 @@ pub(crate) fn index_col_impl(ii: *const c_void, a: i16) -> i32 {
     }
     -1
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_index_col(ii: *const sift_abi::HostIndexOptInfo, a: i16) -> c_int {
     index_col_impl(ii.cast(), a)
 }
@@ -582,7 +577,6 @@ pub(crate) fn planned_virtual_opt_impl(
         n,
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
     root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
@@ -687,7 +681,6 @@ pub fn node_may_raise_impl(n: *mut c_void) -> Result<bool, SiftError> {
         n,
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_may_raise(n: *mut c_void) -> bool {
     ile_pg_entry!(true, { node_may_raise_impl(n) })
 }
@@ -706,7 +699,6 @@ pub unsafe extern "C" fn agg_unplanned_node_may_raise(n: *mut c_void) -> bool {
         )
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_quiet(n: *mut c_void) -> bool {
     ile_pg_entry!(false, {
         Ok(pg_op(8, ptr_u64(n), 0, 0)? == 0

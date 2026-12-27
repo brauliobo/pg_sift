@@ -522,7 +522,6 @@ unsafe extern "C" fn probe_evict_all_cb(_ctx: *mut c_void) {
         });
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_probe_cache_inval(hash: u32) {
     crate::ffi_catch_or!((), {
         PROBE.with(|c| {

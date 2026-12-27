@@ -216,11 +216,3 @@ pub unsafe extern "C" fn sift_cache_lru_evict(ctx: *mut c_void) -> bool {
 pub unsafe extern "C" fn sift_cache_lru_clear(ctx: *mut c_void) {
     while unsafe { sift_cache_lru_evict(ctx) } {}
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_root_cache_lru: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_cache_lru_context as *const ::core::ffi::c_void,
-    sift_cache_lru_enter as *const ::core::ffi::c_void,
-    sift_cache_lru_find as *const ::core::ffi::c_void,
-    sift_cache_lru_remove as *const ::core::ffi::c_void,
-    sift_cache_lru_touch as *const ::core::ffi::c_void,
-]);

@@ -61,7 +61,6 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
     }
     st
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<LinVisitCtx>();
@@ -134,7 +133,6 @@ pub(crate) unsafe fn sift_pg_visit_derived_summary(
     }
     st
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<PreaggFloorCtx>() };
     let mut ix = ptr::null_mut();

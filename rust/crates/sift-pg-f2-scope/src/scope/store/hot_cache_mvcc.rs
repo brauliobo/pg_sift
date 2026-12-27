@@ -464,7 +464,6 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_put(
 unsafe extern "C" fn head_of_rel(s: *const SiftCacheSlot, locator: *const c_void) -> bool {
     unsafe { (*(s.cast::<HotHead>())).locator == *(locator.cast::<CRelFileLocator>()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_hot_cache_forget(locator: *const CRelFileLocator) {
     unsafe {
         let loc = *locator;

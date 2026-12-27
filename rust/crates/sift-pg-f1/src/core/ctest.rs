@@ -258,7 +258,6 @@ pub(crate) fn cstrset_has(s: *const SiftCStrSetC, needle: &[u8]) -> bool {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut SiftCTestC) {
     unsafe {
         if p.is_null() || t.is_null() {
@@ -289,7 +288,6 @@ pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut Si
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ctest_make(
     def: *const SiftColDef,
     dict: *mut SiftCDictC,
@@ -468,7 +466,6 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ctest_zone(t: *const SiftCTestC, z: *const SiftCZoneC) -> bool {
     unsafe {
         if t.is_null() || z.is_null() {
@@ -537,7 +534,7 @@ pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
         _ => !set_has(t, k),
     }
 }
-pub unsafe extern "C" fn sift_ctest_key(t: *const SiftCTestC, key: i64) -> bool {
+pub unsafe fn sift_ctest_key(t: *const SiftCTestC, key: i64) -> bool {
     if t.is_null() {
         return false;
     }

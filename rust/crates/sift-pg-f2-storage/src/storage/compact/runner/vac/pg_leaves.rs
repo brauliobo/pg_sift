@@ -192,7 +192,6 @@ pub(crate) use crate::f2::storage::root::cache::sift_plan_cache_directory as sif
 ///
 /// # Safety
 /// Called from the thin `PG_FUNCTION_INFO_V1` trampoline in `f2_tier_pg_compact.c`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_drop_parts_before(
     relid: u32,
     cutoff: i64,
@@ -400,7 +399,6 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
     relid: u32,
     reset: bool,
@@ -457,7 +455,6 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f2_policy(
     rel: *mut HostRel,
     relid: u32,
@@ -480,7 +477,6 @@ pub unsafe extern "C" fn sift_rs_test_f2_policy(
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
     rel: *mut HostRel,
     db: u32,
@@ -522,7 +518,6 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
     rel: *mut HostRel,
     db: u32,
@@ -561,7 +556,6 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
     rel: *mut HostRel,
     db: u32,

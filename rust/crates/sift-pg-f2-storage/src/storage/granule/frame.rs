@@ -29,7 +29,6 @@ pub type CFrameCcFn = unsafe extern "C" fn(
     dense: *mut u64,
     arg: *mut c_void,
 ) -> c_int;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_framed(c: *const CChunk) -> bool {
     if c.is_null() {
         return false;

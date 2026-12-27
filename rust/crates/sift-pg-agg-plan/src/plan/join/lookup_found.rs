@@ -769,10 +769,3 @@ pub extern "C" fn sift_agg_found_explain(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_join_lookup_found: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_agg_found_col as *const ::core::ffi::c_void,
-        sift_agg_found_explain as *const ::core::ffi::c_void,
-        sift_lookup_reads as *const ::core::ffi::c_void,
-    ]);

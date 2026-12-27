@@ -197,7 +197,6 @@ pub(crate) unsafe fn host_watch_wakes(
     let _ = leaf_q(4, m.cast(), args.as_ptr().cast(), 10);
 }
 /* ---- Core scheduler lock / limits / run loop ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_set_limits(
     m: *mut sift_abi::HostMaintTable,
     max_workers: u32,
@@ -210,7 +209,6 @@ pub unsafe extern "C" fn sift_maint_set_limits(
         *p[6].cast::<u32>() = naptime_ms;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_begin(m: *mut sift_abi::HostMaintTable) {
     unsafe {
         host_lock(m);
@@ -222,7 +220,6 @@ pub unsafe extern "C" fn sift_maint_begin(m: *mut sift_abi::HostMaintTable) {
         fence(Ordering::Release);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_end(m: *mut sift_abi::HostMaintTable) {
     unsafe {
         fence(Ordering::Release);
@@ -234,7 +231,6 @@ pub unsafe extern "C" fn sift_maint_end(m: *mut sift_abi::HostMaintTable) {
         host_unlock(m);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_run(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -361,7 +357,6 @@ pub(crate) fn maint_p0_starving(m: *const sift_abi::HostMaintTable, now: i64) ->
         maxw > 0 && nclaimed >= maxw as u32 && sift_maint_has_due_p0(m, 0, now)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_step_interrupted(
     m: *const sift_abi::HostMaintTable,
     tier: u32,
@@ -403,7 +398,6 @@ pub unsafe fn sift_maint_worker_free(m: *mut sift_abi::HostMaintTable, w: c_int)
     let p = fetch_shmem_ptrs(m);
     unsafe { sift_rs_maint_worker_free(p[14].cast(), p[3].cast(), w) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_started(
     m: *mut sift_abi::HostMaintTable,
     t: CMaintTicket,
@@ -433,7 +427,6 @@ pub unsafe extern "C" fn sift_maint_worker_started(
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_has_earlier(
     m: *mut sift_abi::HostMaintTable,
     worker: c_int,
@@ -450,7 +443,6 @@ pub unsafe extern "C" fn sift_maint_worker_has_earlier(
         earlier
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_retire_throttled(
     m: *mut sift_abi::HostMaintTable,
     worker: c_int,
@@ -481,7 +473,6 @@ pub unsafe fn sift_maint_worker_retire_excess(
         r
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_exit(
     m: *mut sift_abi::HostMaintTable,
     worker: c_int,
@@ -544,7 +535,6 @@ pub unsafe fn sift_maint_worker_unconnected(
         );
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_request_seq(m: *mut sift_abi::HostMaintTable) -> u64 {
     let p = fetch_shmem_ptrs(m);
     unsafe {
@@ -570,7 +560,6 @@ unsafe fn finish_reap_wakes(m: *mut sift_abi::HostMaintTable, host: &CMaintHost,
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_release_pid(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -612,7 +601,6 @@ pub unsafe extern "C" fn sift_maint_release_pid(
     }
     n
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_reap(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -713,7 +701,6 @@ pub unsafe fn sift_maint_reap_due(
         let _ = unsafe { sift_maint_reap(m, host) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_heat_note(m: *mut sift_abi::HostMaintTable, rel: u32) {
     let p = fetch_shmem_ptrs(m);
     unsafe { sift_rs_maint_heat_note(p[76].cast(), rel) };

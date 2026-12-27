@@ -411,7 +411,6 @@ pub(super) fn vec_cursor_key_present_impl(
 
 /// # Safety
 /// `cur` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vec_cursor_close(cur: *mut CGranVecCursor) {
     if !cur.is_null() {
         // SAFETY: caller passes a valid `SiftGranVecCursor`.

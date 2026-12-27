@@ -121,7 +121,6 @@ pub unsafe fn sift_agg_scope_weight_i64(w: *const CSiftScopeWeights, key: i64) -
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_emit(
     w: *const CSiftScopeWeights,
     member: *const c_void,
@@ -156,7 +155,6 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_fold(
     w: *const CSiftScopeWeights,
     member: *const c_void,

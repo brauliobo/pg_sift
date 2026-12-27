@@ -1,5 +1,12 @@
 #ifndef SIFT_COL_F2_FFI_H
 #define SIFT_COL_F2_FFI_H
+extern void (*const sift_vtbl_col_host_pg[])(void);
+extern void (*const sift_vtbl_f2_agg_host[])(void);
+extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_host[])(void);
+extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
+extern void (*const sift_vtbl_f2_storage_storage_root[])(void);
+extern void (*const sift_vtbl_f2_storage_storage_root_scan[])(void);
 #include "postgres.h"
 #include "utils/rel.h"
 #include <stdbool.h>
@@ -36,7 +43,7 @@
 #include "core/runtime.h"
 extern void sift_f2_connect_resolve(Relation heap, Relation index);
 extern void sift_f2_connect_build(Relation heap, Relation index);
-extern void sift_f2_connect_alter(Relation heap, Relation index);
+#define sift_f2_connect_alter ((void (*)(Relation heap, Relation index)) sift_vtbl_f2_storage_host_pg[105])
 typedef struct F2RsNativeOrderColC
 {
 	int16_t		attno;
@@ -59,8 +66,8 @@ extern Size sift_f2_plan_window(void);
 extern Size sift_f2_stream_parts(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit, void *arg, SiftPlanVisit visit, void *state);
 extern void sift_f2_stream_ref(SiftPlanStream *stream, const SiftParPartRef *ref);
 extern Size sift_f2_par_plan_stream(IndexScanDesc scan, Size bytes, SiftPlanEmit emit, void *arg);
-extern void sift_f2_store_morsel_stream(struct SiftStoreScan *s, bool (*lookup) (void *, uint64), void *arg);
-extern void sift_f2_schema_hash_forget(Relation index);
+#define sift_f2_store_morsel_stream ((void (*)(struct SiftStoreScan *s, bool (*lookup) (void *, uint64), void *arg)) sift_vtbl_f2_storage_host_pg[169])
+#define sift_f2_schema_hash_forget ((void (*)(Relation index)) sift_vtbl_f2_storage_host_pg[156])
 typedef struct SiftAuxPart
 {
 	uint32		ngranules;
@@ -80,10 +87,10 @@ typedef struct SiftAuxSchema
 	uint8		sort_flags[SIFT_KEY_ORDER_MAX];
 	const SiftPartColIdentity *ids;
 } SiftAuxSchema;
-extern const char *sift_aux_schema(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchema *s);
-extern const char *sift_aux_check(const SiftAuxPart *p, uint16 tag, const void *sec, uint64 len);
-extern const char *sift_aux_check_absent(const SiftAuxPart *p, uint16 tag);
-extern bool sift_aux_checked(uint16 tag);
+#define sift_aux_schema ((const char *(*)(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchema *s)) sift_vtbl_f2_agg_host[18])
+#define sift_aux_check ((const char *(*)(const SiftAuxPart *p, uint16 tag, const void *sec, uint64 len)) sift_vtbl_f2_agg_host[15])
+#define sift_aux_check_absent ((const char *(*)(const SiftAuxPart *p, uint16 tag)) sift_vtbl_f2_agg_host[16])
+#define sift_aux_checked ((bool (*)(uint16 tag)) sift_vtbl_f2_agg_host[17])
 typedef struct SiftProbeEntry
 {
 	uint64		tid;			/* (blk << 16) | offnum */
@@ -105,13 +112,13 @@ typedef struct SiftHotWalk
 } SiftHotWalk;
 extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
 extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
-extern bool sift_heap_probe_ended(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del);
+#define sift_heap_probe_ended ((bool (*)(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del)) sift_vtbl_f2_storage_host_pg[230])
 extern uint32 sift_f2_spec_key_sig(const SiftPartSpec *spec);
 extern uint64 sift_f2_key_trusted_gen(Relation rel, uint32 sig);
-extern ColView sift_f2_decode_view(const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows);
-extern bool sift_f2_decode_view_a(SiftArena *a, SiftErr *err, const SiftStrMemo *memo, const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows, ColView *out);
-extern void sift_f2_decode_payloads(const SiftGranuleView *v, int c, ColView *cv);
-extern bool *sift_f2_decode_keyp(const SiftGranuleView *v, int c, int n);
+#define sift_f2_decode_view ((ColView (*)(const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows)) sift_vtbl_f2_storage_host_pg[106])
+#define sift_f2_decode_view_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftStrMemo *memo, const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows, ColView *out)) sift_vtbl_f2_storage_host_pg[107])
+#define sift_f2_decode_payloads ((void (*)(const SiftGranuleView *v, int c, ColView *cv)) sift_vtbl_f2_storage_storage_root[30])
+#define sift_f2_decode_keyp ((bool * (*)(const SiftGranuleView *v, int c, int n)) sift_vtbl_f2_storage_storage_root[29])
 extern Datum sift_f2_view_numeric_exception(const ColView *cv, int r);
 struct SiftRowBuf;
 extern ColView sift_f2_rowbuf_view(const struct SiftRowBuf *rb, int col);
@@ -121,9 +128,9 @@ sift_f2_slab_desc(const SiftPartDesc *d)
 	return (d->ext_flags & SIFT_PART_EXT_SLAB) != 0;
 }
 extern bool sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, SiftPartDesc *d, MemoryContext mcxt);
-extern const SiftPlanSnapshot *sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap, MemoryContext mcxt);
+#define sift_f2_slab_view ((const SiftPlanSnapshot * (*)(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap, MemoryContext mcxt)) sift_vtbl_f2_storage_storage_root_scan[12])
 extern const SiftPlanSnapshot *sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt);
-extern SiftPart *sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
+#define sift_f2_slab_part ((SiftPart *(*)(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[158])
 static inline SiftPart *
 sift_f2_view_part_open(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
 {
@@ -145,7 +152,7 @@ struct SiftPinSlot
 	char	   *slab;
 	Size		slab_cap;
 };
-extern bool sift_pin_win_take(SiftPinWin *w, Relation rel, struct F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const struct PartPreds *pp, uint32 g, const bool *decided, const SiftPendDelIndex *px, Snapshot snap);
+#define sift_pin_win_take ((bool (*)(SiftPinWin *w, Relation rel, struct F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const struct PartPreds *pp, uint32 g, const bool *decided, const SiftPendDelIndex *px, Snapshot snap)) sift_vtbl_f2_storage_host_pg[282])
 extern SiftPinWin *sift_pin_win_json(Relation rel, Snapshot snap, const int *leaves, int nleaves, const SiftColDef *defs, SiftPinPartOk part_ok, void *part_arg);
 extern void sift_pin_win_drain(SiftPinWin *w, uint64 *granules, uint64 *parts, uint64 *batches);
 typedef void (*SiftPinReplay) (void *arg, const void *host, SiftF2PartPin *pin, uint32 granule);
@@ -210,7 +217,7 @@ typedef struct SiftDaymask
 	bool		is_usec;
 } SiftDaymask;
 typedef struct SiftDaymaskBuilder SiftDaymaskBuilder;
-extern SiftDaymaskBuilder *sift_daymask_begin(uint16 col, bool is_usec);
+#define sift_daymask_begin ((SiftDaymaskBuilder *(*)(uint16 col, bool is_usec)) sift_vtbl_f2_storage_host[2])
 extern void sift_daymask_add_granule(SiftDaymaskBuilder *b, const SiftColIn *col, int nrows);
 extern bool sift_f2_rel_key_spec(const SiftF2Rel *f, SiftKeySpec *spec);
 extern SiftF2Rel sift_f2_store_rel(const struct SiftF2Store *s);
@@ -225,7 +232,7 @@ extern void sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const S
 extern void sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref, const SiftDictEnc *dict);
 extern void sift_f2_mstats_granule(SiftMStatsBuilder *mb, const SiftColIn *cols, int nc, int nrows);
 extern void *sift_f2_col_stats_finish(SiftColStatsBuilder *b, int nc, SiftDictEnc *const *dicts, uint32 ng, uint64 *len);
-extern uint64 sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans, const bool *want, bool want_tids);
+#define sift_f2_prefetch_cols ((uint64 (*)(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans, const bool *want, bool want_tids)) sift_vtbl_col_host_pg[27])
 typedef struct SiftF2PullPrune
 {
 	Relation	index;
@@ -331,8 +338,8 @@ typedef struct SiftPointCands
 	int			pred_idx;		/* and its place among the predicates of the scan */
 	bool		str;			/* its column holds strings, not integers */
 } SiftPointCands;
-extern bool sift_point_dir_cands(Relation rel, const SiftPart *part, const SiftPointDir *pd, const SiftColSchema *schema, const SiftColPred *preds, int npreds, MemoryContext cx, SiftPointCands *pc);
-extern bool sift_gpu_part_eligible(const SiftPartDesc *d, FullTransactionId snap_xmin, SiftVisClass *cls, const char **why);
+#define sift_point_dir_cands ((bool (*)(Relation rel, const SiftPart *part, const SiftPointDir *pd, const SiftColSchema *schema, const SiftColPred *preds, int npreds, MemoryContext cx, SiftPointCands *pc)) sift_vtbl_f2_storage_host_pg[295])
+#define sift_gpu_part_eligible ((bool (*)(const SiftPartDesc *d, FullTransactionId snap_xmin, SiftVisClass *cls, const char **why)) sift_vtbl_col_host_pg[30])
 extern bool sift_gpu_blob_unwrap(const uint8 *blob, uint32 blen, StringInfo out, const char **why);
 typedef struct SiftDropResult
 {
@@ -345,7 +352,7 @@ typedef struct SiftDropResult
 struct SiftF2Store;
 struct SiftF2PartPin;
 struct SiftExtVec;
-extern void sift_part_wide_extents(Relation rel, struct SiftF2Store *store, struct SiftF2PartPin *pin, struct SiftExtVec *v);
+#define sift_part_wide_extents ((void (*)(Relation rel, struct SiftF2Store *store, struct SiftF2PartPin *pin, struct SiftExtVec *v)) sift_vtbl_f2_storage_host_pg[271])
 typedef struct PullGroup
 {
 	bool		has_layout;
@@ -463,11 +470,11 @@ StaticAssertDecl(sizeof(SiftShmUniqEntry) == 64, "an entry of the unique key reg
 StaticAssertDecl(offsetof(SiftShmUniqEntry, heap_tid) == 32, "heap_tid of an entry is at byte 32");
 StaticAssertDecl(offsetof(SiftShmUniqEntry, inline_key) == 40, "inline_key of an entry is at byte 40");
 StaticAssertDecl(SIFT_UNIQ_SHM_SLOTS % SIFT_UNIQ_SHM_STRIPES == 0 && SIFT_UNIQ_SHM_BUCKETS % SIFT_UNIQ_SHM_STRIPES == 0, "every stripe has the same entries and buckets");
-extern bool sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull, ItemPointer heap_tid, IndexUniqueCheck check, IndexInfo *info);
+#define sift_f2_unique_insert ((bool (*)(Relation index, Relation heap, Datum *values, bool *isnull, ItemPointer heap_tid, IndexUniqueCheck check, IndexInfo *info)) sift_vtbl_f2_storage_host_pg[189])
 typedef struct SiftF2UniqueBuild SiftF2UniqueBuild;
 struct SiftF2Rel;
 struct StageSliceCursor;
-extern bool sift_f2_unique_order_matches(Relation index, const struct SiftF2Rel *f);
+#define sift_f2_unique_order_matches ((bool (*)(Relation index, const struct SiftF2Rel *f)) sift_vtbl_f2_storage_host_pg[190])
 typedef struct SiftUniqFilterHdr
 {
 	uint32		magic;
@@ -483,10 +490,10 @@ typedef struct SiftUniqFilterBuild SiftUniqFilterBuild;
 #include "miscadmin.h"
 #include "core/scan_types.h"
 typedef struct SiftIinSet SiftIinSet;
-extern SiftIinSet *sift_f2_iin_set_new(const SiftColPred *p);
-extern void sift_f2_iin_set_free(SiftIinSet *set);
-extern SiftLikeVerdict sift_f2_iin_test(const SiftIinSet *set, const char *s, uint32 len);
-extern uint32 sift_f2_iin_dict(const SiftColPred *p, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *yes, uint64 *maybe);
+#define sift_f2_iin_set_new ((SiftIinSet *(*)(const SiftColPred *p)) sift_vtbl_f2_agg_host[42])
+#define sift_f2_iin_set_free ((void (*)(SiftIinSet *set)) sift_vtbl_f2_agg_host[41])
+#define sift_f2_iin_test ((SiftLikeVerdict (*)(const SiftIinSet *set, const char *s, uint32 len)) sift_vtbl_f2_agg_host[43])
+#define sift_f2_iin_dict ((uint32 (*)(const SiftColPred *p, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *yes, uint64 *maybe)) sift_vtbl_f2_agg_host[40])
 typedef enum Verdict
 {
 	V_NO,
@@ -508,11 +515,11 @@ typedef struct SiftPredSet
 	struct SiftIinSet *iin;
 	SiftLikeNeedle needle;		/* compiled once for CONTAINS / NOTCONTAINS / ICONTAINS */
 } SiftPredSet;
-extern const int64 *sift_f2_pred_i64_set(SiftPredSet *ps, const SiftColPred *p, uint32 *n);
-extern bool sift_f2_in_i64(SiftPredSet *ps, const SiftColPred *p, int64 v);
-extern SiftPredSet *sift_f2_pred_sets_alloc(MemoryContext cx, int n, Size budget);
-extern SiftPredSet *sift_f2_pred_sets_new(MemoryContext cx, int n);
-extern int	sift_f2_net_lane_preds(const SiftColDef *defs, SiftColPred *preds, int n);
+#define sift_f2_pred_i64_set ((const int64 *(*)(SiftPredSet *ps, const SiftColPred *p, uint32 *n)) sift_vtbl_f2_agg_host[46])
+#define sift_f2_in_i64 ((bool (*)(SiftPredSet *ps, const SiftColPred *p, int64 v)) sift_vtbl_f2_agg_host[44])
+#define sift_f2_pred_sets_alloc ((SiftPredSet *(*)(MemoryContext cx, int n, Size budget)) sift_vtbl_f2_agg_host[47])
+#define sift_f2_pred_sets_new ((SiftPredSet *(*)(MemoryContext cx, int n)) sift_vtbl_f2_agg_host[48])
+#define sift_f2_net_lane_preds ((int (*)(const SiftColDef *defs, SiftColPred *preds, int n)) sift_vtbl_f2_agg_host[45])
 typedef struct SiftScanCostIn
 {
 	double		seq_page_cost;
@@ -543,8 +550,8 @@ typedef struct SiftScanCost
 	double		bytes_read;
 	double		rows_read;
 } SiftScanCost;
-extern double sift_scattered_in_hit(double sel);
-extern void sift_scan_cost_of(const SiftScanCostIn *in, SiftScanCost *out);
+#define sift_scattered_in_hit ((double (*)(double sel)) sift_vtbl_f2_storage_host[11])
+#define sift_scan_cost_of ((void (*)(const SiftScanCostIn *in, SiftScanCost *out)) sift_vtbl_f2_storage_host[10])
 #include "col/pg.h"
 #include "access/attnum.h"
 #include "nodes/bitmapset.h"
@@ -688,7 +695,7 @@ typedef struct SiftLookupDirtyView
 	uint64		entity_bloom_union;
 	uint64		map_bloom_union;
 } SiftLookupDirtyView;
-extern bool sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g, const SiftLookupDirtyView *dirty, uint64 *refs_off, bool *corrupt);
+#define sift_lookup_deps_pruned ((bool (*)(const SiftDerivedListPart *dlp, uint32 g, const SiftLookupDirtyView *dirty, uint64 *refs_off, bool *corrupt)) sift_vtbl_f2_scope_host_pg[60])
 typedef struct SiftGranDepsBuf
 {
 	int64	   *fks;
@@ -698,15 +705,15 @@ typedef struct SiftGranDepsBuf
 	uint32		n_maps;
 	uint32		cap_maps;
 } SiftGranDepsBuf;
-extern void sift_gran_deps_add_fk(SiftGranDepsBuf *buf, int64 fk);
-extern void sift_gran_deps_add_map(SiftGranDepsBuf *buf, int64 map_hash);
-extern uint64 sift_gran_deps_finish(SiftGranDepsBuf *buf, SiftDerivedGranDeps *hdr);
+#define sift_gran_deps_add_fk ((void (*)(SiftGranDepsBuf *buf, int64 fk)) sift_vtbl_f2_scope_host_pg[53])
+#define sift_gran_deps_add_map ((void (*)(SiftGranDepsBuf *buf, int64 map_hash)) sift_vtbl_f2_scope_host_pg[54])
+#define sift_gran_deps_finish ((uint64 (*)(SiftGranDepsBuf *buf, SiftDerivedGranDeps *hdr)) sift_vtbl_f2_scope_host_pg[55])
 struct SiftPart;
 struct SiftDerivedListCache;
 struct SiftDerivedListBuildView;
 struct SiftListLookupSource;
 extern const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules);
-extern const char *sift_deps_sec_validate_spec(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec);
+#define sift_deps_sec_validate_spec ((const char *(*)(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec)) sift_vtbl_f2_scope_host_pg[4])
 typedef struct SiftDepsRefRec
 {
 	int64		fk;
@@ -726,14 +733,14 @@ typedef struct SiftDepsRefIter
 	const uint32 *pool_offs;
 	const char *pool_bytes;
 } SiftDepsRefIter;
-extern const char *sift_deps_pool_parse(const void *sec, uint64 dir_end, uint64 data_bytes, bool check_monotonic, uint64 *pool_off_out, uint32 *nstrings_out, const uint32 **offs_out, const char **bytes_out);
-extern void sift_deps_ref_iter_init(SiftDepsRefIter *it, const char *refs_ptr, uint32 refs_len, bool pooled, uint16 n_out, uint32 pool_nstrings, const uint32 *pool_offs, const char *pool_bytes);
-extern bool sift_deps_ref_iter_next(SiftDepsRefIter *it, SiftDepsRefRec *rec, bool *corrupt);
-extern bool sift_lookup_granule_current_rdep(const SiftDerivedListPart *src, uint32 g, struct SiftDerivedListCache *cache);
+#define sift_deps_pool_parse ((const char *(*)(const void *sec, uint64 dir_end, uint64 data_bytes, bool check_monotonic, uint64 *pool_off_out, uint32 *nstrings_out, const uint32 **offs_out, const char **bytes_out)) sift_vtbl_f2_storage_host_pg[46])
+#define sift_deps_ref_iter_init ((void (*)(SiftDepsRefIter *it, const char *refs_ptr, uint32 refs_len, bool pooled, uint16 n_out, uint32 pool_nstrings, const uint32 *pool_offs, const char *pool_bytes)) sift_vtbl_f2_storage_host_pg[47])
+#define sift_deps_ref_iter_next ((bool (*)(SiftDepsRefIter *it, SiftDepsRefRec *rec, bool *corrupt)) sift_vtbl_f2_storage_host_pg[48])
+#define sift_lookup_granule_current_rdep ((bool (*)(const SiftDerivedListPart *src, uint32 g, struct SiftDerivedListCache *cache)) sift_vtbl_f2_scope_host_pg[61])
 typedef struct SiftLookupDepsWriter SiftLookupDepsWriter;
-extern SiftLookupDepsWriter *sift_deps_writer_begin(uint32 ng, const SiftDerivedListHdr *h, uint64 mem_budget);
-extern void sift_deps_writer_add(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDeps *gd, const int64 *fks, const int64 *maps, const char *refs_data, uint32 refs_len);
-extern void sift_deps_writer_finish(SiftLookupDepsWriter *w, uint32 ng, struct SiftRdepBuilder *rdep, SiftSecInput *sec_out, bool *has_refs_out);
+#define sift_deps_writer_begin ((SiftLookupDepsWriter *(*)(uint32 ng, const SiftDerivedListHdr *h, uint64 mem_budget)) sift_vtbl_f2_storage_host_pg[50])
+#define sift_deps_writer_add ((void (*)(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDeps *gd, const int64 *fks, const int64 *maps, const char *refs_data, uint32 refs_len)) sift_vtbl_f2_storage_host_pg[49])
+#define sift_deps_writer_finish ((void (*)(SiftLookupDepsWriter *w, uint32 ng, struct SiftRdepBuilder *rdep, SiftSecInput *sec_out, bool *has_refs_out)) sift_vtbl_f2_storage_host_pg[51])
 typedef enum SiftLookupStatus
 {
 	SIFT_LOOKUP_OK,

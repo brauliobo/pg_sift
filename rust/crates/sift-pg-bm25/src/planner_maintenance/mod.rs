@@ -97,7 +97,6 @@ pub(crate) fn pg_result_row(
     )?;
     Ok(out)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
     id: i32,
     fcinfo: *mut sift_abi::HostCallInfo,

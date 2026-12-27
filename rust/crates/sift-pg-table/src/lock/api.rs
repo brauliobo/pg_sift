@@ -105,7 +105,6 @@ pub unsafe fn sift_rowlock_spill_consume_batches(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rowlock_spill_reset() {
     unsafe { sift_rs_rowlock_spill_reset(spill_host_ops()) };
 }

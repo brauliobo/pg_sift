@@ -540,8 +540,3 @@ pub mod test_query;
 pub mod wide;
 pub mod widescan;
 pub mod zone;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f1_store_ops_mod: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_f1_att_leaf as *const ::core::ffi::c_void,
-    sift_f1_reader_of as *const ::core::ffi::c_void,
-]);

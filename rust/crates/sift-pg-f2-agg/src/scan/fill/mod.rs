@@ -90,7 +90,6 @@ pub(crate) fn text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrVi
         make_str_view((*cv.s.add(row)).cast::<u8>(), *cv.slen.add(row))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_text_view(
     cv: *const CColView,
     row: c_int,
@@ -742,12 +741,6 @@ pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_scan_fill_mod: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_f2_agg_dict_leaves as *const ::core::ffi::c_void,
-    sift_f2_agg_ensure_col_leaves as *const ::core::ffi::c_void,
-    sift_f2_agg_fill_one_col as *const ::core::ffi::c_void,
-]);
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_agg_scan_fill: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
     prepare::sift_f2_agg_fold_prepare as *const ::core::ffi::c_void,

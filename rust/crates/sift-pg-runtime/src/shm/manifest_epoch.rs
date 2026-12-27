@@ -78,7 +78,6 @@ unsafe fn dispatch_rel(locator: *const RelFileLocator, committed_drop: bool) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_manifest_invalidate(locator: *const RelFileLocator) {
     unsafe { dispatch_rel(locator, false) };
 }

@@ -389,7 +389,6 @@ fn read_store_memo_env() -> CStoreMemoEnv {
     unsafe { q_sql::store_memo_env((&raw mut env).cast()) };
     env
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_ops_register(ops: *const CStoreOps) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_store_ops_register(ops, eb)) };
 }

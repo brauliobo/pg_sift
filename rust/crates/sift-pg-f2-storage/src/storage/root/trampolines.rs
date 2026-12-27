@@ -107,7 +107,6 @@ pub unsafe extern "C" fn sift_part_inserts_visible(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_try_seal(
     rel: *mut HostRel,
     part_id: u32,
@@ -120,7 +119,6 @@ pub unsafe extern "C" fn sift_part_try_seal(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_pin(
     rel: *mut HostRel,
     d: *const CPartDesc,
@@ -157,7 +155,6 @@ pub unsafe fn sift_f2_exc_has_wide_blob(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_exc(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -169,7 +166,6 @@ pub unsafe extern "C" fn sift_f2_pin_exc(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_zones(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -184,7 +180,6 @@ pub unsafe extern "C" fn sift_f2_pin_zones(
 pub unsafe extern "C" fn sift_f2_pin_point(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
     unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_point(rel, pin, out)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_range_zone(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -292,7 +287,6 @@ pub unsafe fn sift_tid_hash_probe(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_build(
     rows: *const c_void,
     gstart: *const c_int,
@@ -308,7 +302,6 @@ pub unsafe extern "C" fn sift_skip_build(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_open(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -319,14 +312,12 @@ pub unsafe extern "C" fn sift_skip_open(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_check(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) {
     unsafe { pg_result(rel, || sift_rs_skip_check(rel, part)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_query(
     r: *const CSkipReader,
     def: *const c_void,
@@ -355,7 +346,6 @@ pub unsafe fn sift_skip_probe_kind(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_probe(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

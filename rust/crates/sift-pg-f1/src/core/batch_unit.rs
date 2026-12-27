@@ -205,7 +205,6 @@ fn unit_emit(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_decode(
     v: *const SiftCUnitViewC,
     sb: u32,

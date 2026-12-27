@@ -174,7 +174,6 @@ pub unsafe fn sift_cf_for_vert(
         finish_live(out_slice, live, cf.n)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_delta_vert(
     c: *const SiftCfDeltaVert,
     t: *const SiftCfTest,

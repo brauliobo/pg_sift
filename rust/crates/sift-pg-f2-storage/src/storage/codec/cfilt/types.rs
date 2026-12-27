@@ -124,12 +124,10 @@ thread_local! {
     static CFILT_FRAMED_PACKED: Cell<bool> = const { Cell::new(false) };
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cfilt_stat_set_hook(hook: Option<SiftCfiltStatHook>) {
     *CFILT_STAT_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cfilt_stat_framed_begin() {
     CFILT_FRAMED_DEPTH.with(|d| {
         let cur = d.get();
@@ -140,7 +138,6 @@ pub extern "C" fn sift_cfilt_stat_framed_begin() {
     });
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cfilt_stat_framed_end() {
     let fire = CFILT_FRAMED_DEPTH.with(|d| {
         let next = d.get() - 1;
@@ -156,7 +153,6 @@ pub extern "C" fn sift_cfilt_stat_framed_end() {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cfilt_stat_add(id: u32, delta: u64) {
     if delta == 0 || (id as usize) >= SIFT_CFSTAT_COUNT {
         return;
@@ -173,7 +169,6 @@ pub extern "C" fn sift_cfilt_stat_add(id: u32, delta: u64) {
     }
 }
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cfilt_stat_read_local(out: *mut u64, reset: bool) {
     if out.is_null() {
         return;

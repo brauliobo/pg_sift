@@ -72,7 +72,6 @@ pub(crate) unsafe fn sift_f2s_input_slice_budget(
     }
     ret_val
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_request_refresh(rel: *mut sift_abi::HostRel) -> bool {
     let mut ret_val = false;
     unsafe { crate::pg_status(rel, |eb| sift_rs_f2b_request_refresh(rel, &mut ret_val, eb)) };

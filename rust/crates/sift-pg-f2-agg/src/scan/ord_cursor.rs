@@ -33,7 +33,6 @@ struct OrdReq {
     w: OrdWin,
     keep: c_int,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ord_row_cmp(
     os: *const c_void,
     a: *const COrdRow,
@@ -344,7 +343,6 @@ pub(crate) unsafe fn ord_cur_restore_impl(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_ord_sink(
     arg: *mut c_void,
     b: *const CF2Batch,

@@ -154,7 +154,6 @@ pub(crate) unsafe fn sift_tier_cache_quota_add(c: *const CSiftTierCache, delta: 
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_quota_recalibrate(c: *const CSiftTierCache, bytes: u64) {
     unsafe {
         with_quota_slot(c, true, (), |s| {
@@ -163,7 +162,6 @@ pub unsafe extern "C" fn sift_tier_quota_recalibrate(c: *const CSiftTierCache, b
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cache_open_ext(
     dir: *const c_char,
     budget_bytes: u64,
@@ -184,11 +182,9 @@ pub unsafe extern "C" fn sift_tier_cache_open_ext(
         c
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cache_close(c: *mut CSiftTierCache) {
     unsafe { sift_tier_cache_free_host(c) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cache_stats(c: *const CSiftTierCache) -> *const CTierCacheStats {
     unsafe { &raw const (*c).st }
 }
@@ -257,7 +253,6 @@ pub(crate) unsafe fn sift_tier_cache_has_range(
     has
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cache_read_staged(
     c: *mut CSiftTierCache,
     be: *mut CTierBackend,
@@ -277,7 +272,6 @@ pub unsafe extern "C" fn sift_tier_cache_read_staged(
     }
     rc
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cache_prime(
     c: *mut CSiftTierCache,
     be: *mut CTierBackend,
@@ -295,7 +289,6 @@ pub unsafe extern "C" fn sift_tier_cache_prime(
     rc
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cache_read_batch_staged(
     c: *mut CSiftTierCache,
     be: *mut CTierBackend,

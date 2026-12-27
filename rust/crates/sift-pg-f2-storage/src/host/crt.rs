@@ -10,16 +10,16 @@ c_unsafe fn sift_cache_register(kind: *const CCacheKind);
 c_safe fn sift_cache_scan_bytes() -> usize;
 c_safe fn sift_cache_tick() -> u64;
 c_safe fn sift_cache_used_in_xact(tick: u64) -> bool;
-c_unsafe fn sift_rs_r3_cache_commit(out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
-c_unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_r3_cache_commit(out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus;
 c_unsafe fn sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);
-c_unsafe fn sift_rs_r3_cache_adopt_in(cx: *mut sift_abi::HostMemCtx, parent_in: *mut sift_abi::HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-c_unsafe fn sift_rs_r3_cache_create_context(
+rs_unsafe fn sift_rs_r3_cache_adopt_in(cx: *mut sift_abi::HostMemCtx, parent_in: *mut sift_abi::HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_r3_cache_create_context(
     name: *const c_char,
     out_cx: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_rs_r3_cache_resync_context(cx: *mut sift_abi::HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_r3_cache_resync_context(cx: *mut sift_abi::HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
 c_safe fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void);
 c_safe fn sift_xact_callback(fn_ptr: CXactCb, arg: *mut c_void) -> i32;
 c_safe fn sift_xact_touch();
@@ -33,7 +33,7 @@ rs_unsafe fn sift_horizon_vacuum_reading_other(
     index: *mut sift_abi::HostRel,
     self_fence: *mut sift_pg_core::sys::common::CFullTransactionId,
 ) -> bool;
-c_unsafe fn sift_rs_r3_horizon_vac_acquire(
+rs_unsafe fn sift_rs_r3_horizon_vac_acquire(
     index: *mut sift_abi::HostRel,
     pin_existing: bool,
     err: *mut SiftErrBuf,
@@ -127,7 +127,7 @@ c_safe fn sift_mem_release_os(freed_bytes: usize);
 c_safe fn sift_mem_trim_if_free(min_free_bytes: usize);
 c_safe fn sift_mem_trim_os();
 c_unsafe fn sift_mem_used(t: *mut sift_pg_base::abi::engine::CMemTracker) -> usize;
-c_unsafe fn sift_rs_r3_mem_init(
+rs_unsafe fn sift_rs_r3_mem_init(
     t: *mut sift_pg_base::abi::engine::CMemTracker,
     name: *const c_char,
     parent_cx: *mut sift_abi::HostMemCtx,
@@ -138,7 +138,7 @@ c_unsafe fn sift_rs_r3_mem_init(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 c_unsafe fn sift_meta_memo_inval(rel: *mut sift_abi::HostRel);
-c_unsafe fn sift_rs_r3_meta_resolve_minor(
+rs_unsafe fn sift_rs_r3_meta_resolve_minor(
     rel: *mut sift_abi::HostRel,
     out_minor: *mut u16,
     err: *mut SiftErrBuf,
@@ -149,7 +149,7 @@ c_unsafe fn sift_par_barrier_leave(m: *mut sift_pg_base::abi::engine::CParMember
 c_unsafe fn sift_part_lock_mode_held(rel: *mut sift_abi::HostRel, part_id: u32, kind: i32, mode: i32) -> bool;
 c_unsafe fn sift_part_lock_release(rel: *mut sift_abi::HostRel, part_id: u32, kind: i32, mode: i32);
 c_unsafe fn sift_part_shard_stripe(locator: *const sift_abi::ffi::CRelFileLocator, part_id: u64, shard: u32) -> u32;
-c_unsafe fn sift_rs_r3_part_lock_acquire(
+rs_unsafe fn sift_rs_r3_part_lock_acquire(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
     kind: i32,

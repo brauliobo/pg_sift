@@ -273,7 +273,6 @@ pub unsafe extern "C" fn sift_agg_contains_quals(
 ) -> *mut c_void {
     call_jb(120, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_payload_member(
     payload: *const c_char,
     len: u32,
@@ -427,35 +426,3 @@ pub unsafe extern "C" fn sift_agg_json_append_scankeys(
         i64::from(is_table),
     );
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_qual_exports: sift_pg_base::FnTable<28> =
-    sift_pg_base::FnTable([
-        sift_agg_bq_clause_stage as *const ::core::ffi::c_void,
-        sift_agg_bq_filter as *const ::core::ffi::c_void,
-        sift_agg_bq_limit_text_pruning as *const ::core::ffi::c_void,
-        sift_agg_bq_open as *const ::core::ffi::c_void,
-        sift_agg_bq_open_uncast as *const ::core::ffi::c_void,
-        sift_agg_bq_plan_ok as *const ::core::ffi::c_void,
-        sift_agg_bq_plan_stage as *const ::core::ffi::c_void,
-        sift_agg_bq_runs_pg as *const ::core::ffi::c_void,
-        sift_agg_bq_step as *const ::core::ffi::c_void,
-        sift_agg_bq_uncast as *const ::core::ffi::c_void,
-        sift_agg_bq_vx_stable as *const ::core::ffi::c_void,
-        sift_agg_doc_chain as *const ::core::ffi::c_void,
-        sift_agg_json_append_scankeys as *const ::core::ffi::c_void,
-        sift_agg_json_doc_att as *const ::core::ffi::c_void,
-        sift_agg_json_map_member as *const ::core::ffi::c_void,
-        sift_agg_json_member as *const ::core::ffi::c_void,
-        sift_agg_json_payload_member as *const ::core::ffi::c_void,
-        sift_agg_json_presence as *const ::core::ffi::c_void,
-        sift_agg_json_read as *const ::core::ffi::c_void,
-        sift_agg_json_text_unambiguous as *const ::core::ffi::c_void,
-        sift_agg_json_type_col as *const ::core::ffi::c_void,
-        sift_agg_json_vars as *const ::core::ffi::c_void,
-        sift_agg_pgqual_plan_ok as *const ::core::ffi::c_void,
-        sift_agg_pgqual_prepare as *const ::core::ffi::c_void,
-        sift_agg_qual_plan_optional as *const ::core::ffi::c_void,
-        sift_agg_qual_private_strategy as *const ::core::ffi::c_void,
-        sift_agg_qual_specialize_optional as *const ::core::ffi::c_void,
-        sift_agg_rel_leaves as *const ::core::ffi::c_void,
-    ]);

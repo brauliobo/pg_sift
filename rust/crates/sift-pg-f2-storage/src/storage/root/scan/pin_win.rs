@@ -339,7 +339,6 @@ unsafe fn list_granule(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_take(
     w: *mut PinWin,
     rel: *mut HostRel,

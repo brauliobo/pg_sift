@@ -437,7 +437,6 @@ pub unsafe extern "C" fn sift_agg_star_joined_col(
     call_sp(173, [p2u(p), p2u(e), p2u(out), 0, 0, 0], i64::from(key)) != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_compile_snap(p: *const c_void) -> CSiftAggCompileSnap {
     // SAFETY: zero-init `CSiftAggCompileSnap` and fill via guarded Rust dispatcher.
     let mut s: CSiftAggCompileSnap = unsafe { core::mem::zeroed() };

@@ -193,7 +193,6 @@ pub fn sift_maint_phase_name(phase: u32) -> *const c_char {
         .get(phase as usize)
         .map_or(c"unknown".as_ptr(), |p| p.as_ptr())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_kind_of_name(job: *const c_char) -> u32 {
     if job.is_null() {
         return SIFT_MK_N;
@@ -206,7 +205,6 @@ pub unsafe extern "C" fn sift_maint_kind_of_name(job: *const c_char) -> u32 {
     }
     SIFT_MK_N
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_aged_score(score: u32, tier: u32, enqueued_at: i64, now: i64) -> u32 {
     if tier == SIFT_TIER_P0 || now <= enqueued_at {
         return score;
@@ -217,7 +215,6 @@ pub extern "C" fn sift_maint_aged_score(score: u32, tier: u32, enqueued_at: i64,
         .min(SIFT_MAINT_AGED_MAX);
     u64::from(score).max(boosted) as u32
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_kind_backoff_us(
     m: *const sift_abi::HostMaintTable,
     kind: u32,

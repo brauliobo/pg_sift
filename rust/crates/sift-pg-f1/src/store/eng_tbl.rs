@@ -451,7 +451,6 @@ pub unsafe extern "C" fn sift_rs_f1_pg_cb(
         }
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_rs_f1_tbl_cost_cb(
     id: u32,

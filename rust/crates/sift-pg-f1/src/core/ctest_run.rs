@@ -234,7 +234,6 @@ fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ccodes_below(
     codes: *const u32,
     n: u32,
@@ -260,7 +259,6 @@ pub unsafe extern "C" fn sift_rs_ccodes_below(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_strs_length(
     c: *const SiftCChunkC,
     lo: u32,
@@ -292,7 +290,6 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs_length(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ctest_run(
     t: *const SiftCTestC,
     c: *const SiftCChunkC,

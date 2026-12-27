@@ -13,6 +13,7 @@ pub mod common;
 pub mod consts;
 pub mod host;
 use host::host;
+mod host_callbacks;
 pub mod leaf;
 pub mod map;
 pub mod map_helpers;

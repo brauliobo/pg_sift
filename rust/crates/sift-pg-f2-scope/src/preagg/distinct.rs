@@ -141,7 +141,6 @@ pub(crate) fn dist_grow(a: &mut SiftPreaggDistinct) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_iter_init(
     it: *mut SiftPreaggDistIter,
     ref_ptr: *const SiftPreaggDistRef,
@@ -254,7 +253,6 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_init(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_iter_next(
     it: *mut SiftPreaggDistIter,
     value: *mut i64,
@@ -350,7 +348,6 @@ impl SiftPreaggDistIter {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_distinct_unpack(
     ref_ptr: *const SiftPreaggDistRef,
     bytes: *const u8,

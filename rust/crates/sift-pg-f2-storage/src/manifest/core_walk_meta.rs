@@ -350,7 +350,6 @@ pub(crate) unsafe fn sift_rs_f2_check_meta_compat(
     )
 }
 /* ---- Progress and VM Xlog FFI (`progress.c`, `vm_xlog.c`) ---- */
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_ambuildphasename(phase: i64) -> *const c_char {
     match f2_build_phase_name(phase) {
         Some("initializing") => c"initializing".as_ptr(),
@@ -486,7 +485,6 @@ pub unsafe fn sift_rs_bw_walk_allocator(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_codec_class(enc: u16) -> u32 {
     f2_codec_class(enc)
 }

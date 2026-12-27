@@ -282,18 +282,15 @@ pub unsafe fn sift_vk_set_host_budget(vk: *mut SiftVk, bytes: u64) {
         v.host_budget = bytes;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_error(vk: *const SiftVk) -> *const c_char {
     match unsafe { vk.as_ref() } {
         Some(v) => v.err.as_ptr(),
         None => c"".as_ptr(),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_caps(vk: *const SiftVk) -> *const SiftVkCaps {
     unsafe { &raw const (*vk).caps }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_usable(vk: *const SiftVk) -> bool {
     unsafe { vk.as_ref() }.is_some_and(|v| v.usable && !v.lost)
 }
@@ -318,17 +315,14 @@ pub unsafe extern "C" fn sift_vk_set_account(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_test_inject(vk: *mut SiftVk, status: u32) {
     let v = unsafe { &mut *vk };
     v.test_lost = status == SIFT_VK_LOST;
     v.test_timeout = status == SIFT_VK_TIMEOUT;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_test_nofast(vk: *mut SiftVk, on: bool) {
     unsafe { (*vk).no_fast = on };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_test_verify_tabs(vk: *mut SiftVk, on: bool) {
     unsafe { (*vk).verify_tabs = on };
 }

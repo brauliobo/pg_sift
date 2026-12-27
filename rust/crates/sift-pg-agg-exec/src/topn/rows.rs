@@ -585,7 +585,6 @@ pub unsafe fn sift_rs_agg_rows_skip(
     }
     SiftStatus::Ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_rows_text_at(
     v: *const CSiftVec,
     row: u16,

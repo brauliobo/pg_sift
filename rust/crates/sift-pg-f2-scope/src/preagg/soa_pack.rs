@@ -82,11 +82,7 @@ unsafe fn decode_c_aos_cells(
     }
     Some(out)
 }
-pub unsafe extern "C" fn sift_preagg_soa_should_use(
-    ncubes: c_int,
-    ng: u32,
-    first: *const *mut u32,
-) -> bool {
+pub unsafe fn sift_preagg_soa_should_use(ncubes: c_int, ng: u32, first: *const *mut u32) -> bool {
     if ncubes <= 0 || ng == 0 || first.is_null() {
         return false;
     }
@@ -106,7 +102,6 @@ pub unsafe extern "C" fn sift_preagg_soa_should_use(
     }
     false
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
     cd: *const SiftPreaggCubeDesc,
     cells: *const c_void,
@@ -220,7 +215,7 @@ unsafe fn cube_nulls_into(
         }
     }
 }
-pub unsafe extern "C" fn sift_preagg_cube_nulls(
+pub unsafe fn sift_preagg_cube_nulls(
     cd: *const SiftPreaggCubeDesc,
     cells: *const c_char,
     n: u32,
@@ -410,7 +405,6 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
     }
     dst.cast::<c_void>()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_assemble(
     ncubes: c_int,
     cube: *const SiftPreaggCubeDesc,

@@ -369,7 +369,6 @@ pub unsafe fn sift_col_meta_plan_cache_put_peek(locator: *const CRelFileLocator,
         slot.peek = peek;
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
     rel: *mut HostRel,
     inline_entries: *mut *mut c_void,
@@ -392,7 +391,6 @@ pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read_tail(
     rel: *mut HostRel,
     tail_buf: *mut u8,
@@ -474,7 +472,6 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_tail_apply(
     page: *mut u8,
     set_flag: u64,
@@ -543,15 +540,3 @@ pub unsafe fn sift_col_meta_tail_check_hdr(
         true
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_meta_plan: sift_pg_base::FnTable<8> =
-    sift_pg_base::FnTable([
-        sift_col_meta_plan_cache_invalidate as *const ::core::ffi::c_void,
-        sift_col_meta_read_tail as *const ::core::ffi::c_void,
-        sift_col_meta_read_tail_inline as *const ::core::ffi::c_void,
-        sift_col_meta_tail_apply as *const ::core::ffi::c_void,
-        sift_meta_plan_cache_begin as *const ::core::ffi::c_void,
-        sift_meta_plan_cache_begin_glob as *const ::core::ffi::c_void,
-        sift_meta_plan_cache_end as *const ::core::ffi::c_void,
-        sift_meta_plan_cache_end_glob as *const ::core::ffi::c_void,
-    ]);

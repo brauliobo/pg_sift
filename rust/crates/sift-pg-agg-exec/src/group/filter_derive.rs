@@ -281,7 +281,6 @@ pub unsafe fn group_filter_init(g_raw: *mut c_void) {
     }
 }
 #[cfg(feature = "host-pg")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *const CSiftBatchSel) {
     use crate::shared::plan::consts::SVD_NUM_EXPR;
     use sift_pg_base::abi::consts::SVD_PG_EXPR;
@@ -323,7 +322,6 @@ pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *co
     }
 }
 #[cfg(feature = "host-pg")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derive_batch(
     g_raw: *mut c_void,
     dv: *mut CSiftAggDerived,
@@ -367,9 +365,3 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
         }
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_group_filter_derive: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([
-        group_filter_use as *const ::core::ffi::c_void,
-        group_filter_use_mask as *const ::core::ffi::c_void,
-    ]);

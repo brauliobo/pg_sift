@@ -85,7 +85,6 @@ pub unsafe extern "C" fn sift_cpagg_auto_list(
     }
     p
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cpagg_leaf_list(
     opt: *const c_char,
     s: *const SiftColSchema,

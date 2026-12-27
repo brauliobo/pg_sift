@@ -54,7 +54,6 @@ fn begin_forced_steps() -> Result<(), SiftError> {
     b.execute()
 }
 /* ---- Segment switch & publish ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
     meta: *mut CMetaPageHead,
     dir: *mut CDirectoryHead,
@@ -174,7 +173,6 @@ fn replace_n(
         });
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_replace_partitions(
     index: *mut sift_abi::HostRel,
@@ -277,7 +275,6 @@ pub unsafe extern "C" fn sift_maint_kind_backoff_ms(meta: *const CMetaPageHead, 
     let lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
     sift_rs_maint_f1_backoff_ms(unsafe { (*meta).flags }, nap, p0, lim)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn backoff_ms(meta: *const CMetaPageHead) -> i64 {
     unsafe { sift_maint_kind_backoff_ms(meta, false) }
 }
@@ -287,7 +284,6 @@ pub unsafe fn sift_maint_in_kind_backoff(meta: *const CMetaPageHead, p0: bool) -
     let m = unsafe { &*meta };
     sift_rs_maint_f1_in_backoff(now_ts(), m.maint_requested_at, m.flags, nap, p0, lim)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn in_backoff(meta: *const CMetaPageHead) -> bool {
     unsafe { sift_maint_in_kind_backoff(meta, false) }
 }
@@ -437,7 +433,6 @@ pub unsafe extern "C" fn sift_maint_register_worker(
     });
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool {
     let mut ok = false;
     pg_call(|| {
@@ -453,7 +448,6 @@ pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool
     });
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_schedule_f1_retry(
     index: *mut sift_abi::HostRel,
     not_before: i64,

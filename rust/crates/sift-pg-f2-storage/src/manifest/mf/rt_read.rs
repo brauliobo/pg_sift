@@ -37,7 +37,6 @@ thread_local! {
     static CURRENT_READ: Cell<*mut CSiftStructRead> = const { Cell::new(ptr::null_mut()) };
 }
 /* ---- StructRead guard stack ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_read_meta(rel: *mut sift_abi::HostRel) -> i32 {
     let mut cur = CURRENT_READ.with(Cell::get);
     while !cur.is_null() {
@@ -92,7 +91,6 @@ pub fn struct_read_end_inner(read: &CSiftStructRead) {
     }
 }
 pub use sift_pg_table::types::StructReadGuard;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_read_begin(
     rel: *mut sift_abi::HostRel,
     read: *mut CSiftStructRead,
@@ -101,7 +99,6 @@ pub unsafe extern "C" fn sift_struct_read_begin(
         struct_read_push_inner(rel, unsafe { &mut *read }, false)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_read_lock(
     rel: *mut sift_abi::HostRel,
     read: *mut CSiftStructRead,
@@ -110,7 +107,6 @@ pub unsafe extern "C" fn sift_struct_read_lock(
         struct_read_push_inner(rel, unsafe { &mut *read }, true)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_read_end(read: *mut CSiftStructRead) {
     if !read.is_null() {
         struct_read_end_inner(unsafe { &*read });
@@ -160,7 +156,6 @@ pub(crate) fn recheck_version_inner(r: &CSiftStructRead) -> Result<u64, SiftErro
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_recheck_version(read: *const CSiftStructRead) -> u64 {
     let r = unsafe { &*read };
     pg_call_res(r.rel, || recheck_version_inner(r))
@@ -331,7 +326,6 @@ pub(crate) fn read_range_guarded(
     }
     Ok(out)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_manifest_read_range_impl(
     rel: *mut sift_abi::HostRel,
     lo: *const u8,
@@ -461,7 +455,6 @@ pub(crate) unsafe fn sift_manifest_find_key_ver(
         Ok(ver)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_find_key(
     rel: *mut sift_abi::HostRel,
     key: *const u8,
@@ -516,7 +509,6 @@ pub unsafe extern "C" fn sift_manifest_route_check(
         }
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_find_entry_ver(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -634,7 +626,6 @@ pub unsafe extern "C" fn sift_manifest_lock_part(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_lock_pair(
     rel: *mut sift_abi::HostRel,
     a: u64,

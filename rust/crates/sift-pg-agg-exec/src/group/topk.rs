@@ -512,7 +512,6 @@ pub unsafe fn sift_gtopk_worst(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gtopk_count(t_ptr: *const CSiftGTopK) -> u32 {
     let t = unsafe { &*t_ptr };
     if !t.sort.is_null() {

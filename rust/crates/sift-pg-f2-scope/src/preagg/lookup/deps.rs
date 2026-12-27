@@ -261,7 +261,7 @@ pub(crate) fn deps_slot_validate(
     }
     None
 }
-pub extern "C" fn sift_lookup_spec_sig(lk_attr: i16, key0: i16, key1: i16) -> u32 {
+pub fn sift_lookup_spec_sig(lk_attr: i16, key0: i16, key1: i16) -> u32 {
     let mut buf = [0u8; 6];
     buf[0..2].copy_from_slice(&lk_attr.to_le_bytes());
     buf[2..4].copy_from_slice(&key0.to_le_bytes());
@@ -305,7 +305,6 @@ pub(crate) fn sift_lookup_bloom_mask(val: u64) -> u64 {
     h2 ^= h2 >> 33;
     (1u64 << (h1 & 63)) | (1u64 << (h2 & 63))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lookup_deps_pruned(
     dlp: *const SiftDerivedListPart,
     g: u32,
@@ -556,14 +555,12 @@ unsafe fn deps_vec_push(arr: &mut *mut i64, n: &mut u32, cap: &mut u32, val: i64
         *n += 1;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gran_deps_add_fk(buf: *mut SiftGranDepsBuf, fk: i64) {
     unsafe {
         let b = &mut *buf;
         deps_vec_push(&mut b.fks, &mut b.n_fks, &mut b.cap_fks, fk);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gran_deps_add_map(buf: *mut SiftGranDepsBuf, map_hash: i64) {
     unsafe {
         let b = &mut *buf;
@@ -584,7 +581,6 @@ unsafe fn sort_dedup_i64_raw(ptr_i64: *mut i64, n: &mut u32) {
         *n = w as u32;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gran_deps_finish(
     buf: *mut SiftGranDepsBuf,
     hdr: *mut SiftDerivedGranDeps,

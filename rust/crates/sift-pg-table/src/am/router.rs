@@ -72,7 +72,6 @@ pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *const c_void {
     unsafe {
         tbl_pg_cptr(rel, || {
@@ -99,7 +98,6 @@ pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_require(rel: *mut sift_abi::HostRel) {
     unsafe {
         tbl_pg_void(rel, || {

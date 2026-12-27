@@ -204,7 +204,6 @@ pub(crate) fn sift_crt_par_pool_fork_child() {
 pub(crate) fn sift_crt_test_par_pool_idle() -> bool {
     sift_rs_test_par_pool_idle()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_morsel_init_weighted(
     q: *mut CMorselQueue,
     n_parts: u32,
@@ -227,7 +226,6 @@ pub unsafe extern "C" fn sift_morsel_init_weighted(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_morsel_init(
     q: *mut CMorselQueue,
     n_parts: u32,
@@ -240,7 +238,6 @@ pub unsafe extern "C" fn sift_morsel_init(
 fn align_up(v: usize, align: usize) -> usize {
     (v + (align - 1)) & !(align - 1)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_arenas_create(
     cx: *mut c_void,
     nthreads: u32,
@@ -288,7 +285,6 @@ pub unsafe extern "C" fn sift_par_arenas_create(
 pub unsafe extern "C" fn sift_par_pool_wait() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_par_pool_wait(eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_run(
     cfg: *const CParCfg,
     ops: *const CParOps,

@@ -44,7 +44,6 @@ pub fn cut_mark_rs(a: *mut c_void, cut: CSiftCut) {
 pub extern "C" fn sift_agg_cut_of(a: *const c_void) -> CSiftCut {
     cut_of_rs(a)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_cut_mark(a: *mut c_void, cut: CSiftCut) {
     cut_mark_rs(a, cut);
 }

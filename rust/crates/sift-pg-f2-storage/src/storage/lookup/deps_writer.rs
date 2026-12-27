@@ -231,7 +231,6 @@ unsafe fn deps_replay_refs(
         !corrupt
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_deps_writer_begin(
     ng: u32,
     h: *const CDerivedListHdr,
@@ -354,7 +353,6 @@ unsafe fn deps_writer_add_impl(
         spool_write_vec(spool, bytes);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_deps_writer_add(
     w: *mut SiftLookupDepsWriter,
     g: u32,
@@ -565,7 +563,6 @@ unsafe extern "C" fn deps_writer_fill(arg: *mut c_void, off: u64, n: u64, out: *
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_deps_writer_finish(
     w: *mut SiftLookupDepsWriter,
     ng: u32,

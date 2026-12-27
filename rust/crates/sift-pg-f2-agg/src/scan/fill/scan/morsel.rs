@@ -35,7 +35,6 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CS
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
     spec: *const CSiftAggSpec,
     g: *mut c_void,
@@ -85,7 +84,6 @@ pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_scan_begin(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
@@ -234,7 +232,6 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
         err_status(err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
     s: *mut CAggScan,
     into: *mut c_void,
@@ -323,7 +320,6 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
         err_status(err)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_scan_end(
     s: *mut CAggScan,
     err: *mut SiftErrBuf,

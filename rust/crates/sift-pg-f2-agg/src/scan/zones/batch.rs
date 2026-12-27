@@ -7,7 +7,7 @@ use sift_abi::{HostF2Scan, HostRel, SiftErrBuf};
 use sift_pg_agg_exec::f2_proj::{CSiftPartDesc, SIFT_BOUND_BYTES};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_table::col::api::SiftColSchema;
-pub unsafe extern "C" fn sift_f2_prune_preload_zones(
+pub unsafe fn sift_f2_prune_preload_zones(
     rel: *mut HostRel,
     zones: *const CSiftColPrune,
     nzones: c_int,
@@ -64,7 +64,7 @@ pub unsafe extern "C" fn sift_f2_prune_preload_zones(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_prune_exclude_part(
+pub unsafe fn sift_f2_prune_exclude_part(
     rel: *mut HostRel,
     zones: *const CSiftColPrune,
     nzones: c_int,
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_f2_prune_exclude_part(
     unsafe { any_zone_excludes(&src, schema, zones, nzones, g, nrows, exc, nexc) }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_zones_exclude_part(
+pub unsafe fn sift_f2_zones_exclude_part(
     rel: *mut HostRel,
     s: *const HostF2Scan,
     schema: *const SiftColSchema,
@@ -154,7 +154,7 @@ fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_zones_filter_batch(
+pub unsafe fn sift_f2_zones_filter_batch(
     rel: *mut HostRel,
     s: *const HostF2Scan,
     schema: *const SiftColSchema,
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_sparse_preload_zones(
+pub unsafe fn sift_f2_sparse_preload_zones(
     rel: *mut HostRel,
     part: *const c_void,
     zs: *const c_void,
@@ -363,10 +363,7 @@ pub unsafe extern "C" fn sift_f2_sparse_preload_zones(
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_entry_meets_keys(
-    e: *const c_void,
-    ks: *const CSiftF2KeySetPrefix,
-) -> bool {
+pub unsafe fn sift_f2_entry_meets_keys(e: *const c_void, ks: *const CSiftF2KeySetPrefix) -> bool {
     unsafe {
         if e.is_null() || ks.is_null() || !sift_f2_entry_overlaps(e, ks.cast()) {
             return false;

@@ -89,7 +89,6 @@ pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_loc_tid_dir_grans_try, sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try,
     sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2s3_loc_cache_count_rs() -> c_int {
     TIDS.with(|c| c.borrow().by_loc.len() as c_int)
 }
@@ -433,7 +432,7 @@ pub unsafe fn sift_f2_locate_checked_packed(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_locate_checked(
+pub unsafe fn sift_f2_locate_checked(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,

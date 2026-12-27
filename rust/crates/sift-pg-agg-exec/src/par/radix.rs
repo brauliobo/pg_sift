@@ -137,7 +137,6 @@ unsafe fn coord_init(
     }
     Ok(aligned)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_coord_init(
     raw: *mut c_void,
     seg: *mut c_void,
@@ -162,7 +161,6 @@ pub unsafe extern "C" fn sift_par_coord_init(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_coord_init_custom(
     raw: *mut c_void,
     seg: *mut c_void,
@@ -183,7 +181,6 @@ pub unsafe extern "C" fn sift_par_coord_init_custom(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
     unsafe {
         pwt_pg_entry(|| {
@@ -221,7 +218,6 @@ pub unsafe extern "C" fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, se
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_worker_attach(
     c: *mut CSiftParCoord,
     seg: *mut c_void,
@@ -243,7 +239,6 @@ pub unsafe extern "C" fn sift_par_worker_attach(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_leader_queues(
     c: *mut CSiftParCoord,
     seg: *mut c_void,
@@ -314,11 +309,3 @@ pub unsafe fn sift_par_next_part(c: *mut CSiftParCoord, part: *mut u32) -> bool 
     }
 }
 pub use crate::par::radix_io::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_par_radix: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_par_coord_init as *const ::core::ffi::c_void,
-    sift_par_coord_init_custom as *const ::core::ffi::c_void,
-    sift_par_coord_reset as *const ::core::ffi::c_void,
-    sift_par_leader_queues as *const ::core::ffi::c_void,
-    sift_par_worker_attach as *const ::core::ffi::c_void,
-]);

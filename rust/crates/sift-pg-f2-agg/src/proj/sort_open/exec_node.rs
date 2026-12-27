@@ -231,7 +231,6 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |err| {

@@ -106,7 +106,6 @@ fn td_init_entry(
     r.execute()?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_new(
     cx: *mut sift_abi::HostMemCtx,
     e_ptr: *const CSiftAggXElem,
@@ -309,7 +308,6 @@ unsafe fn recfn_open_inner(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_open(
     f: *mut c_void,
     doc: u64,
@@ -568,7 +566,6 @@ unsafe fn recfn_next_inner(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_next(
     f: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
@@ -577,7 +574,6 @@ pub unsafe extern "C" fn sift_agg_recfn_next(
 ) -> u32 {
     pg_call_ret(0, || unsafe { recfn_next_inner(f, cx, ev, max) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_call(
     f: *mut c_void,
     doc: u64,
@@ -604,7 +600,6 @@ pub unsafe extern "C" fn sift_agg_recfn_call(
         recfn_next_inner(f, cx, ev, max)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_free(f: *mut c_void) {
     pg_call(|| unsafe {
         let rv = recfn_view(f)?;
@@ -894,7 +889,6 @@ pub unsafe fn recfn_values_inner(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_values(
     f: *mut c_void,
     keep: *const u64,

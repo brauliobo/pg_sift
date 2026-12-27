@@ -189,7 +189,7 @@ fn schema_ncols_override(src: &CColSchema, ncols: c_int) -> CColSchema {
 pub unsafe fn sift_derived_list_dict(dlp: *const c_void, out_idx: c_int) -> *const SiftPartDictC {
     unsafe { &(*dlp.cast::<SiftDerivedListPart>()).dict[out_idx as usize] }
 }
-pub unsafe extern "C" fn sift_host_lookup_cache_meta(
+pub unsafe fn sift_host_lookup_cache_meta(
     cache: *mut sift_abi::HostLookupCache,
     out: *mut CLookupCacheMeta,
 ) {
@@ -210,9 +210,7 @@ pub unsafe extern "C" fn sift_host_lookup_cache_meta(
         };
     }
 }
-pub unsafe extern "C" fn sift_host_lookup_cache_reset_scratch(
-    cache: *mut sift_abi::HostLookupCache,
-) {
+pub unsafe fn sift_host_lookup_cache_reset_scratch(cache: *mut sift_abi::HostLookupCache) {
     if !cache.is_null() {
         unsafe {
             let c = cache.cast::<CDerivedListCache>();
@@ -231,7 +229,7 @@ pub unsafe fn sift_host_lookup_conn_has(
 ) -> bool {
     unsafe { sift_conn_has(keys.cast(), v) }
 }
-pub unsafe extern "C" fn sift_host_lookup_spec_dirty_view(
+pub unsafe fn sift_host_lookup_spec_dirty_view(
     spec: *const c_void,
     view: *const CDerivedListBuildView,
     h: *const CDerivedListHdr,
@@ -244,7 +242,7 @@ pub unsafe extern "C" fn sift_host_lookup_spec_dirty_view(
             .cast()
     }
 }
-pub unsafe extern "C" fn sift_host_lookup_spec_cache(
+pub unsafe fn sift_host_lookup_spec_cache(
     spec: *const c_void,
     view: *mut CDerivedListBuildView,
 ) -> *mut sift_abi::HostLookupCache {
@@ -312,7 +310,7 @@ pub(crate) unsafe fn sift_deps_base_part_pruned(
         pruned
     }
 }
-pub unsafe extern "C" fn sift_host_lookup_base_part_pruned(
+pub unsafe fn sift_host_lookup_base_part_pruned(
     base: *const c_void,
     part: *const SiftPartDesc,
     part_id: u32,
@@ -339,7 +337,7 @@ pub unsafe extern "C" fn sift_host_lookup_base_part_pruned(
         sift_deps_base_part_pruned((*cb).rel.cast(), bpart, fk_phys, dirty.cast())
     }
 }
-pub unsafe extern "C" fn sift_host_lookup_schema_date_col(
+pub unsafe fn sift_host_lookup_schema_date_col(
     schema: *const c_void,
     ncols: c_int,
     cols: *const SiftColIn,
@@ -410,7 +408,7 @@ pub(crate) unsafe fn sift_derived_list_dirty_view_for_view(
         if ok { entry } else { ptr::null() }
     }
 }
-pub unsafe extern "C" fn sift_derived_list_dirty_view(
+pub unsafe fn sift_derived_list_dirty_view(
     cache: *mut sift_abi::HostLookupCache,
     h: *const CDerivedListHdr,
 ) -> *const SiftLookupDirtyView {
@@ -599,9 +597,7 @@ unsafe fn prepare_view(
         view
     }
 }
-pub unsafe extern "C" fn sift_derived_list_prepare(
-    index: *mut sift_abi::HostRel,
-) -> CDerivedListBuildView {
+pub unsafe fn sift_derived_list_prepare(index: *mut sift_abi::HostRel) -> CDerivedListBuildView {
     unsafe { prepare_view(index, ptr::null()) }
 }
 pub(crate) unsafe fn sift_derived_list_prepare_on(
@@ -660,7 +656,7 @@ pub(crate) unsafe fn sift_derived_list_view_cache(
         cache.cast()
     }
 }
-pub unsafe extern "C" fn sift_host_lookup_begin_open(
+pub unsafe fn sift_host_lookup_begin_open(
     source: *const c_void,
     ncols: c_int,
     view: *mut CDerivedListBuildView,

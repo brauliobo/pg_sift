@@ -344,7 +344,6 @@ pub unsafe extern "C" fn sift_col_numeric_key(scale: c_int, value: usize, round:
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_image_numeric(img: *const u8, len: u32, dscale: i32) -> usize {
     unsafe {
         let mut txt = [0; 1 + 131_072 + 1 + 16_383 + 1];

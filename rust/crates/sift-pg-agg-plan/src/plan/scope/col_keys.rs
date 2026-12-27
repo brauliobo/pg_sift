@@ -7,11 +7,9 @@ use sift_pg_col::test::gucs::sift_test_member_hash_bits;
 use sift_scope_plan::agg2_keys::{
     keymap_column_refusal, keymap_type, member_hash_bytes, scope_word_type,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_keymap_type(typid: u32) -> bool {
     keymap_type(typid)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_scope_word_type(typid: u32) -> bool {
     scope_word_type(typid)
 }

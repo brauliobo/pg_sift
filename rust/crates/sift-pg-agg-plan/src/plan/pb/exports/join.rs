@@ -111,7 +111,6 @@ pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
 ) -> *mut c_void {
     planner_entry(|| crate::plan::pb::fuse::fuse_prep_pass_rs(c, ar, ps, cx, sr, ip, nk.cast()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_resolve_tz(nm: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::qual_fuse::export_resolve_tz(nm))
 }
@@ -209,7 +208,6 @@ pub unsafe extern "C" fn sift_agg_range_join_list_vals(
     unsafe { *o.cast::<*mut c_void>() = values.unwrap_or(ptr::null_mut()) };
     values.is_some()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_range_join_periods(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -300,7 +298,6 @@ pub unsafe extern "C" fn sift_agg_scope_spec_unpack(pk: *mut c_void) -> *mut c_v
 pub unsafe extern "C" fn sift_scope_read_indexes(hp: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::range_win::scope_read_indexes_rs(hp.cast()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
     planner_entry(|| crate::plan::pb::range_win::export_datebin_raise(s))
 }
@@ -397,23 +394,3 @@ pub unsafe extern "C" fn sift_agg_stat_int_span(
     }
     found
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_pb_exports_part3: sift_pg_base::FnTable<16> =
-    sift_pg_base::FnTable([
-        sift_agg_calendar_step as *const ::core::ffi::c_void,
-        sift_agg_fuse_describe as *const ::core::ffi::c_void,
-        sift_agg_fuse_gates_fit as *const ::core::ffi::c_void,
-        sift_agg_fuse_prep_pass as *const ::core::ffi::c_void,
-        sift_agg_json_exception_raise as *const ::core::ffi::c_void,
-        sift_agg_json_exception_read as *const ::core::ffi::c_void,
-        sift_agg_json_float_int as *const ::core::ffi::c_void,
-        sift_agg_json_float_int_raise as *const ::core::ffi::c_void,
-        sift_agg_marker_begin as *const ::core::ffi::c_void,
-        sift_agg_marker_pack as *const ::core::ffi::c_void,
-        sift_agg_marker_unpack as *const ::core::ffi::c_void,
-        sift_agg_range_join_prune as *const ::core::ffi::c_void,
-        sift_agg_resolve_tz as *const ::core::ffi::c_void,
-        sift_agg_step_runs as *const ::core::ffi::c_void,
-        sift_agg_step_text as *const ::core::ffi::c_void,
-        sift_datebin_raise as *const ::core::ffi::c_void,
-    ]);

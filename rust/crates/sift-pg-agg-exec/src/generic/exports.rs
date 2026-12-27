@@ -236,7 +236,6 @@ fn call_gen(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
 pub unsafe fn sift_agg_spec_has_gen(spec: *const c_void) -> bool {
     call_gen(60, [p2u(spec), 0, 0, 0, 0, 0], 0, 0)[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vec_of_gen(spec: *const c_void, v: c_int) -> bool {
     call_gen(61, [p2u(spec), 0, 0, 0, 0, 0], i64::from(v), 0)[0] != 0
 }
@@ -290,7 +289,6 @@ pub unsafe extern "C" fn agg_gen_fold(
 pub unsafe fn agg_gen_combine(ag: *mut c_void, j: c_int, d: *mut c_void, s: *const c_void) {
     let _ = call_gen(68, [p2u(ag), p2u(d), p2u(s), 0, 0, 0], i64::from(j), 0);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_gen_datum(
     ag: *mut c_void,
     j: c_int,
@@ -401,8 +399,3 @@ pub unsafe extern "C" fn agg_gen_sort_each(
 ) {
     let _ = call_gen(85, [p2u(s), p2u(fn_ptr), p2u(arg), 0, 0, 0], 0, 0);
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_generic_exports: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    agg_gen_datum as *const ::core::ffi::c_void,
-    agg_gen_fold as *const ::core::ffi::c_void,
-]);

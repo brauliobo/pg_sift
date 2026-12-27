@@ -83,7 +83,6 @@ unsafe fn run_upper_arms_rs(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_failed(
     kind: *const c_char,
     oid: u32,
@@ -120,7 +119,6 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
         })
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
     _index: *mut c_void,
     tid: *mut c_void,
@@ -159,7 +157,6 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
         })
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_returning_lookup_rs(
     node: *mut c_void,
     seen_slot: *mut *mut sift_abi::PgList,
@@ -199,7 +196,6 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
         ptr::null_mut()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_stage_xact(kind: c_int, speculating: *mut c_int) {
     unsafe {
         crate::index_access::pg_call(ptr::null_mut(), || {
@@ -218,7 +214,6 @@ pub unsafe extern "C" fn sift_rs_bm25_stage_xact(kind: c_int, speculating: *mut 
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
     parse: *mut sift_abi::PgNode,
     enable_scan: bool,
@@ -278,7 +273,6 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
     r: *mut c_void,
     st: c_int,

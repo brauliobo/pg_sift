@@ -118,7 +118,6 @@ const PHASE_TABLE: &[(&str, i32)] = &[
     ("SIFT_F2_GATE_BUILD_SCAN", 2),
     ("SIFT_F2_GATE_BUILD_WRITE", 3),
 ];
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_crash_point(cp: i32) {
     unsafe {
         if cp != crash_point_armed() {

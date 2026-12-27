@@ -256,7 +256,6 @@ fn fill_cell_cube(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
     vctx: *mut c_void,
     cell: *const SiftScopePreaggCellC,

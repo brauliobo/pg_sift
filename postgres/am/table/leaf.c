@@ -65,9 +65,9 @@ typedef struct F2ScanShell {
 	void *rs;
 } F2ScanShell;
 StaticAssertDecl(offsetof(F2ScanShell, ops) == offsetof(SiftTblScanHeader, ops), "scan shell header");
-extern void sift_tbl_vm_clear_release_cb(bool is_top);
-extern void sift_rs_f2_vac_batch_drain(void *b, int max_off, void (*emit) (void *, BlockNumber, const OffsetNumber *, int), void *ctx);
-extern bool sift_rs_f2_vac_relstats_dirty(int32 cp, float4 ct, int32 cv, int32 cf, TransactionId cx, BlockNumber np, double nt, BlockNumber nv, BlockNumber nf, bool h18, TransactionId nx, MultiXactId nm, bool mp);
+#define sift_tbl_vm_clear_release_cb ((void (*)(bool is_top)) sift_vtbl_table_host_pg[68])
+#define sift_rs_f2_vac_batch_drain ((void (*)(void *b, int max_off, void (*emit) (void *, BlockNumber, const OffsetNumber *, int), void *ctx)) sift_vtbl_table_host_pg[19])
+#define sift_rs_f2_vac_relstats_dirty ((bool (*)(int32 cp, float4 ct, int32 cv, int32 cf, TransactionId cx, BlockNumber np, double nt, BlockNumber nv, BlockNumber nf, bool h18, TransactionId nx, MultiXactId nm, bool mp)) sift_vtbl_table_host_pg[20])
 F2_LEAF(void, sift_f2_pg_misc_op, (SiftF2PgIo *io)) {
 	if (io->a == 0)
 		SIFT_POINT((const char *) io->cp0);

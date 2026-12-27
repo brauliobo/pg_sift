@@ -8,7 +8,6 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_col_api::schema::SIFT_COLD_FOUND;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *const u64, n: c_int) {
     unsafe {
         if b.is_null() || keys.is_null() || n <= 0 {

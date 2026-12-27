@@ -229,7 +229,6 @@ pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan, err: *mut SiftErr
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *const F2ScanBatch) {
     if s.is_null() {
         return;

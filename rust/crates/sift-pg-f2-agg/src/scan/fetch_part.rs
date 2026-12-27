@@ -81,7 +81,7 @@ pub(crate) unsafe extern "C" fn sift_f2_scan_set_dict_leaves(
 pub(crate) unsafe fn sift_f2_scan_set_deferred(scan: *mut c_void, deferred: bool) {
     unsafe { (*scan_opaque(scan)).sink_deferred = deferred };
 }
-pub unsafe extern "C" fn sift_f2_scan_set_bridge(
+pub unsafe fn sift_f2_scan_set_bridge(
     scan: *mut c_void,
     bridge: *const c_void,
     seen: *mut u64,
@@ -108,11 +108,7 @@ pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router
 pub(crate) unsafe fn sift_f2_scan_set_row_mask(scan: *mut c_void, mask: *const c_void) {
     unsafe { (*scan_opaque(scan)).row_mask = mask };
 }
-pub unsafe extern "C" fn sift_f2_scan_skip_parts(
-    scan: *mut c_void,
-    gens: *const u64,
-    ngens: c_int,
-) {
+pub unsafe fn sift_f2_scan_skip_parts(scan: *mut c_void, gens: *const u64, ngens: c_int) {
     unsafe {
         let s = scan_opaque(scan);
         (*s).skip_gens = gens;
@@ -389,8 +385,3 @@ pub(crate) unsafe fn sift_r3_rs_pa_zones_answer(
         finish_out(out, err, _res)
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_scan_fetch_part: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_f2_scan_set_plan as *const ::core::ffi::c_void,
-    sift_f2_scan_set_scope_router as *const ::core::ffi::c_void,
-]);

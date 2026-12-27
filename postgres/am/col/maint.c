@@ -92,12 +92,12 @@ typedef struct R3HeapDead {
 	MemoryContext scx;
 } R3HeapDead;
 extern uint32_t sift_r3_f1_made_ring_slot(void);
-extern SiftStatus sift_rs_col_f1_track_old_rows(const TrackTriggerEventC *ev, SiftErrBuf *eb);
-extern void sift_rs_b2_cb_void(uint32 id, void *a, void *b, void *c, uint64 u0, uint64 u1);
-extern uint64 sift_rs_b2_cb_u64(uint32 id, void *a, const void *b, int64 i0, uint64 u0, void *c);
-extern void sift_rs_b2_ext_cb(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p);
-extern void sift_rs_b2_tally_cb(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p);
-extern bool sift_rs_b2_fold_dead_cb(ItemPointer tid, void *arg);
+#define sift_rs_col_f1_track_old_rows ((SiftStatus (*)(const TrackTriggerEventC *ev, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[58])
+#define sift_rs_b2_cb_void ((void (*)(uint32 id, void *a, void *b, void *c, uint64 u0, uint64 u1)) sift_vtbl_f1_host_pg[48])
+#define sift_rs_b2_cb_u64 ((uint64 (*)(uint32 id, void *a, const void *b, int64 i0, uint64 u0, void *c)) sift_vtbl_f1_host_pg[47])
+#define sift_rs_b2_ext_cb ((void (*)(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p)) sift_vtbl_f1_host_pg[49])
+#define sift_rs_b2_tally_cb ((void (*)(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p)) sift_vtbl_f1_host_pg[51])
+#define sift_rs_b2_fold_dead_cb ((bool (*)(ItemPointer tid, void *arg)) sift_vtbl_f1_host_pg[50])
 extern void sift_rs_b2_mops_bd_wbuf(Relation i, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *st, IndexBulkDeleteResult *res);
 extern void sift_rs_b2_mops_bd_imm(Relation i, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *st, IndexBulkDeleteResult *res);
 extern SiftStepResult sift_rs_b2_mops_promote_next(Relation i, bool p, uint64 *b);

@@ -412,7 +412,6 @@ fn int_verdict(
     };
     ZoneVerdict::from(rv)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_zone_verdict(
     d: *const SiftColDef,
     p: *const SiftColPred,

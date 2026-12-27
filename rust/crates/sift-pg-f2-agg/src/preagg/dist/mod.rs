@@ -199,7 +199,7 @@ const fn cell_day(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, dim: usiz
         pag_floor_div(key, SIFT_DATEBIN_DAY) as i32
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_find_dim_kind(
+pub unsafe fn sift_agg_preagg_find_dim_kind(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,
     kind: u32,

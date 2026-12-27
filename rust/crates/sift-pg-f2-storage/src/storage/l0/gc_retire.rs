@@ -30,7 +30,6 @@ use crate::f2::storage::root::stor::{
     sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
 };
 /* ---- 1. l0/group_commit.c ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut c_void) {
     unsafe { sift_f2d_l0_gc_init(gc) };
 }

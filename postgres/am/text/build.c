@@ -44,7 +44,7 @@ int sift_test_range_pieces = 0, sift_test_build_worker_postings = 0;
 #endif
 static SiftCacheKind pg_misc_cache_kinds[4];
 static text doctext_unread;
-extern SiftStatus sift_rs_bm25a_build_worker(dsm_segment *, shm_toc *, SiftErrBuf *);
+#define sift_rs_bm25a_build_worker ((SiftStatus (*)(dsm_segment *, shm_toc *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[25])
 PGDLLEXPORT void sift_build_worker(dsm_segment *seg, shm_toc *toc);
 void sift_build_worker(dsm_segment *seg, shm_toc *toc) { SIFT_RS_CALL(NULL, sift_rs_bm25a_build_worker(seg, toc, &_sift_eb)); }
 SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *sh) { return sh->spool_offset ? (SiftSpoolArena *) ((char *) sh + sh->spool_offset) : NULL; }

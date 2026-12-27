@@ -581,7 +581,6 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
         Ok(n)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_next(
     base: *mut c_void,
     out: *mut SiftAggBatchC,

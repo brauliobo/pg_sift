@@ -75,13 +75,13 @@ extern const struct {
 static inline uint64 sift_tbl_tid_pack(const ItemPointerData *tid) { return ((uint64) ItemPointerGetBlockNumber(tid) << 16) | ItemPointerGetOffsetNumber(tid); }
 #ifdef SIFT_TESTING
 extern SiftStatus sift_rs_test_vm_lease_fill(int n, int *out, SiftErrBuf *err);
-extern int64 sift_rs_test_f2_gcache_refs(void);
-extern int64 sift_rs_test_chain_cache_pages(void);
-extern int64 sift_rs_test_f2_cd_reads(void);
-extern int64 sift_rs_test_cd_reencodes(void);
-extern int64 sift_rs_test_cd_partlist_reads(void);
-extern void sift_tbl_test_rowlock_stats_run(int64 *t, int64 *c, int64 *co);
-extern int64 sift_tbl_test_rowlock_flag_count(uint16 flag);
+#define sift_rs_test_f2_gcache_refs ((int64 (*)(void)) sift_vtbl_table_host_pg[28])
+#define sift_rs_test_chain_cache_pages ((int64 (*)(void)) sift_vtbl_table_host_pg_testing[0])
+#define sift_rs_test_f2_cd_reads ((int64 (*)(void)) sift_vtbl_table_host_pg_testing[1])
+#define sift_rs_test_cd_reencodes ((int64 (*)(void)) sift_vtbl_table_host_pg[27])
+#define sift_rs_test_cd_partlist_reads ((int64 (*)(void)) sift_vtbl_table_host_pg[26])
+#define sift_tbl_test_rowlock_stats_run ((void (*)(int64 *t, int64 *c, int64 *co)) sift_vtbl_table_host_pg[64])
+#define sift_tbl_test_rowlock_flag_count ((int64 (*)(uint16 flag)) sift_vtbl_table_host_pg[63])
 #define F2_TEST_I64(fn, target) PG_FUNCTION_INFO_V1(fn); Datum fn(PG_FUNCTION_ARGS) { PG_RETURN_INT64(target); }
 #define F2_TEST_FN(fn) PG_FUNCTION_INFO_V1(fn); Datum fn(PG_FUNCTION_ARGS)
 #define F2_TEST_RS_I64(fn, call) F2_TEST_FN(fn) { int64 out = 0; SIFT_RS_CALL(NULL, call); PG_RETURN_INT64(out); }
@@ -220,8 +220,8 @@ F2_TEST_FN(sift_test_rowlock_stats) {
 #include "core/ffi.h"
 #include "core/scan_types.h"
 #include "postgres/ffi.h"
-extern void sift_rs_f2b_scope_note(const char *mode, bool built);
-extern Datum sift_rs_f2b_test_sql(FunctionCallInfo fcinfo, int32 which);
+#define sift_rs_f2b_scope_note ((void (*)(const char *mode, bool built)) sift_vtbl_f2_scope_host_pg_testing[2])
+#define sift_rs_f2b_test_sql ((Datum (*)(FunctionCallInfo fcinfo, int32 which)) sift_vtbl_f2_scope_host_pg_testing[3])
 void sift_f2_scope_note(const char *mode, bool built) { sift_rs_f2b_scope_note(mode, built); }
 #define F2S_TEST_SQL_TRAMP(fn, id) \
 	PG_FUNCTION_INFO_V1(fn); \

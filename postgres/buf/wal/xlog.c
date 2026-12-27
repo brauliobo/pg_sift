@@ -45,9 +45,9 @@ static inline void sift_uniq_filter_forget(SiftCacheLru *cache, const RelFileLoc
 	}
 }
 extern bool sift_vm_rmgr_active(void);
-extern void sift_r3_uniq_shm_on_exit(void);
-extern void sift_r3_uniq_shm_on_xact_end(void);
-extern void sift_r3_uniq_shm_on_subxact(bool is_abort, SubTransactionId mySubid, SubTransactionId parentSubid);
+#define sift_r3_uniq_shm_on_exit ((void (*)(void)) sift_vtbl_f2_storage_host_pg[315])
+#define sift_r3_uniq_shm_on_xact_end ((void (*)(void)) sift_vtbl_f2_storage_host_pg[317])
+#define sift_r3_uniq_shm_on_subxact ((void (*)(bool is_abort, SubTransactionId mySubid, SubTransactionId parentSubid)) sift_vtbl_f2_storage_host_pg[316])
 #define DU_C(T, x) ((const T *) (x))
 #define DU_M(T, x) ((T *) (x))
 #define PD(p) ((SiftPendDelPageData *) SiftPageGetData(p))

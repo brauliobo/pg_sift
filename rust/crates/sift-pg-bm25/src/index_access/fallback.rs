@@ -216,7 +216,6 @@ unsafe extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
     run_fb_slot(arg, true)
 }
 /* ---- C-ABI entrypoints called by bm25_pg_query.c ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
     node: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -249,7 +248,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
     node: *mut c_void,
     rs_ptr: *mut c_void,
@@ -277,7 +275,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_end(
     rs_ptr: *mut c_void,
     err: *mut SiftErrBuf,
@@ -294,7 +291,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_end(
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
     node: *mut c_void,
     rs_ptr: *mut c_void,
@@ -309,7 +305,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
     root: *mut HostPlannerInfo,
     rel: *mut HostRelOptInfo,

@@ -330,7 +330,6 @@ fn canon_scan(
     }
     Ok(true)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_dimcache_keyed_identity(
     scan: *const c_void,
     params: *const c_void,

@@ -406,7 +406,6 @@ pub unsafe fn sift_par_group_records(g_raw: *const c_void) -> u64 {
         n
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_group_create(
     ar_raw: *mut c_void,
     spec: *const CSiftParGroupSpec,

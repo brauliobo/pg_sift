@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_root_context(
         Err(st) => st,
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
+pub unsafe fn sift_rs_r3_cache_create_context(
     name: *const c_char,
     out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
+pub unsafe fn sift_rs_r3_cache_adopt_in(
     cx: *mut HostMemCtx,
     parent_in: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_retire_context(
         sift_rs_r3_cache_adopt_in(cx, retired, err)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_cache_resync_context(
+pub unsafe fn sift_rs_r3_cache_resync_context(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -296,7 +296,6 @@ pub unsafe fn sift_cache_charge(cx: *mut HostMemCtx) {
         unsafe { sift_r3_host_mcxt_register_cb(cx, cb_ptr) };
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
     unsafe {
         if cx.is_null() {

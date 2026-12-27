@@ -517,7 +517,6 @@ pub unsafe extern "C" fn sift_col_shred_row(
 ) {
     unsafe { sift_col_shred_row_rc(a, values, isnull, row, first, mcxt, ptr::null_mut()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_held_int(p: *const c_char, len: u32, out: *mut i64) -> bool {
     unsafe {
         let rc = crate::shred::exports::sift_rs_shred_held_int(p, len, out);
@@ -581,9 +580,3 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_r3_recheck_json_null_cast_raises() -> bool;
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_col_shred_jsonb_values: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_col_shred_create_for as *const ::core::ffi::c_void,
-    sift_col_shred_row as *const ::core::ffi::c_void,
-    sift_col_shred_row_rc as *const ::core::ffi::c_void,
-]);

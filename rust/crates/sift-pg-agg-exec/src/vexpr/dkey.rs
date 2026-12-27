@@ -266,11 +266,9 @@ fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftEr
         _ => crate::pipe::callbacks::vexpr_raise_special(fail),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_ctx_new(cxt: *mut HostMemCtx) -> *mut CSiftVexprCtx {
     crate::common::pg_run(ptr::null_mut(), || unsafe { new_context(cxt) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_ctx_free(c: *mut CSiftVexprCtx) {
     pg_run_void(|| unsafe {
         if !(*c).batch_cxt.is_null() {
@@ -280,7 +278,6 @@ pub unsafe extern "C" fn sift_vexpr_ctx_free(c: *mut CSiftVexprCtx) {
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_eval(
     c: *mut CSiftVexprCtx,
     prog: *const CSiftVexprProg,
@@ -467,12 +464,3 @@ pub unsafe extern "C" fn sift_vexpr_filter(
         left as u16
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_vexpr_dkey: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
-    sift_distinct_numeric_wire as *const ::core::ffi::c_void,
-    sift_in_set_add_numeric as *const ::core::ffi::c_void,
-    sift_vexpr_ctx_free as *const ::core::ffi::c_void,
-    sift_vexpr_ctx_new as *const ::core::ffi::c_void,
-    sift_vexpr_eval as *const ::core::ffi::c_void,
-    sift_vexpr_filter as *const ::core::ffi::c_void,
-]);

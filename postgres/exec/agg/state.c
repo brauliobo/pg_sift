@@ -100,9 +100,8 @@ extern void sift_ca_first_begin(CustomScanState *n, EState *e, int f);
 extern void sift_ca_first_end(CustomScanState *n);
 extern void sift_ca_first_rescan(CustomScanState *n);
 extern void sift_ca_first_explain(CustomScanState *n, List *a, ExplainState *e);
-extern void sift_ca_shape_merge(const SiftRadixShape *sh, SiftAggSlot64 *d, uint8 *de, const SiftAggSlot64 *s,
-								const uint8 *se);
-extern void sift_ca_osa_hold_pair(void *a, uint32 sid, Datum v, int64 cnt);
+#define sift_ca_shape_merge ((void (*)(const SiftRadixShape *sh, SiftAggSlot64 *d, uint8 *de, const SiftAggSlot64 *s, const uint8 *se)) sift_vtbl_agg_plan_host_pg[332])
+#define sift_ca_osa_hold_pair ((void (*)(void *a, uint32 sid, Datum v, int64 cnt)) sift_vtbl_agg_plan_host_pg[331])
 extern TupleTableSlot *sift_ca_agg_exec(CustomScanState *n), *sift_ca_agg_next(ScanState *s),
 	*sift_ca_first_exec(CustomScanState *n), *sift_ca_first_next(ScanState *s);
 extern Size sift_ca_agg_par_estimate(CustomScanState *n, ParallelContext *p);

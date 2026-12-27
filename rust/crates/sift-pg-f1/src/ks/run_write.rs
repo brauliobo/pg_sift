@@ -310,7 +310,6 @@ fn append_missing(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
     segs: *mut CSiftSegEntry,
     nsegs_io: *mut i32,

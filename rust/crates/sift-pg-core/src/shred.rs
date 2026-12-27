@@ -267,7 +267,6 @@ static LIKE_SIMD_NEON: SiftLikeSimdOps = SiftLikeSimdOps {
 #[unsafe(no_mangle)]
 pub static sift_like_simd: core::sync::atomic::AtomicPtr<SiftLikeSimdOps> =
     core::sync::atomic::AtomicPtr::new((&raw const LIKE_SIMD_SCALAR).cast_mut());
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_like_simd_for(level: u32) -> *const SiftLikeSimdOps {
     let snap = sift_simd::cpu_state().snapshot();
     let eff = level.min(snap.detected);
@@ -302,7 +301,6 @@ fn like_active_ops() -> &'static SiftLikeSimdOps {
     let ptr = sift_like_simd_for(sift_simd::cpu_state().active_level());
     unsafe { &*ptr }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_find(
     nd: *const SiftLikeNeedle,
     hay: *const u8,
@@ -322,11 +320,9 @@ pub unsafe extern "C" fn sift_like_find(
         (like_active_ops().find)(nd, hay, hlen)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_has_high(p: *const u8, len: usize) -> bool {
     unsafe { (like_active_ops().has_high)(p, len) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_fold_ascii(src: *const u8, dst: *mut u8, len: usize) -> bool {
     unsafe { (like_active_ops().fold_ascii)(src, dst, len) }
 }
@@ -379,7 +375,6 @@ pub unsafe fn sift_like_shape_holds(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_dict(
     nd: *const SiftLikeNeedle,
     n: u32,

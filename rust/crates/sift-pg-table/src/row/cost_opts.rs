@@ -10,7 +10,6 @@ use sift_table_f1::options::{
 use sift_table_f2::options::{
     F2_OPTION_NAMES, SIFT_TBL_F2_OPTIONS, option_default as f2_option_default, option_kind,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_tbl_clamp_row_est(nrows: f64) -> f64 {
     clamp_row_est(nrows)
 }

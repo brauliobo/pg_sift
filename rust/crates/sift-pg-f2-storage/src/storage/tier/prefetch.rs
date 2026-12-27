@@ -430,7 +430,6 @@ impl RustTierPrefetch {
                 .any(|q| q.stream_off <= at && at < q.stream_off + q.len)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pf_open(
     via: *const CTierVia,
     r: *mut c_void,
@@ -714,10 +713,3 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_tier_prefetch: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_tier_pf_advance as *const ::core::ffi::c_void,
-        sift_tier_pf_close as *const ::core::ffi::c_void,
-        sift_tier_pf_enqueue as *const ::core::ffi::c_void,
-    ]);

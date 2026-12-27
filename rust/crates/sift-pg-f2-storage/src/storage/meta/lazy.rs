@@ -87,7 +87,6 @@ pub unsafe fn sift_lf_count(active: *const u64, nrows: u32) -> u32 {
 /// # Safety
 /// `lf`, `ops`, and `init` must be valid pointers (`init` holds `n` entries).
 #[cfg(feature = "host-pg")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lf_init(
     lf: *mut SiftLazyFilter,
     ops: *const SiftLfOps,
@@ -111,7 +110,6 @@ pub unsafe extern "C" fn sift_lf_init(
 /// # Safety
 /// `lf` must be initialized by `sift_lf_init`; `active` must hold `(nrows + 63) / 64` u64s.
 #[cfg(feature = "host-pg")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lf_granule(
     lf: *mut SiftLazyFilter,
     g: u32,

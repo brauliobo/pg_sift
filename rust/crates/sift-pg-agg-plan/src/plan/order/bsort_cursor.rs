@@ -244,17 +244,14 @@ pub unsafe fn sift_rs_bsort_rescan(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_mark(s: *mut CSiftBlockSort) {
     let sr = unsafe { &mut *s };
     sr.rmark = sr.rpos;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_restore(s: *mut CSiftBlockSort) {
     let sr = unsafe { &mut *s };
     sr.rpos = sr.rmark;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_begin_raw(
     parent: *mut c_void,
     budget: u64,
@@ -316,7 +313,6 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_put_raw(
     s: *mut CSiftBlockSort,
     k0: u64,
@@ -336,7 +332,6 @@ pub unsafe extern "C" fn sift_bsort_put_slot(s: *mut CSiftBlockSort, slot: *mut 
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_finish(s: *mut CSiftBlockSort) {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
@@ -344,7 +339,6 @@ pub unsafe extern "C" fn sift_bsort_finish(s: *mut CSiftBlockSort) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_next_raw(
     s: *mut CSiftBlockSort,
     out: *mut *const u8,
@@ -371,7 +365,6 @@ pub unsafe extern "C" fn sift_bsort_get_slot(
     }
     has
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_skip(s: *mut CSiftBlockSort, n: i64) -> bool {
     let mut ok = false;
     unsafe {
@@ -381,16 +374,8 @@ pub unsafe extern "C" fn sift_bsort_skip(s: *mut CSiftBlockSort, n: i64) -> bool
     }
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_rescan(s: *mut CSiftBlockSort) {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| sift_rs_bsort_rescan(s, eb));
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_plan_order_bsort_cursor: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_bsort_begin_tuple as *const ::core::ffi::c_void,
-        sift_bsort_get_slot as *const ::core::ffi::c_void,
-        sift_bsort_put_slot as *const ::core::ffi::c_void,
-    ]);

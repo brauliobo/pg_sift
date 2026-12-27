@@ -26,7 +26,6 @@ pub unsafe fn sift_manifest_contains(lo: *const u8, hi: *const u8, key: *const u
     };
     bound_contains(lo_b, hi_b, key_b)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_overlaps(
     lo: *const u8,
     hi: *const u8,

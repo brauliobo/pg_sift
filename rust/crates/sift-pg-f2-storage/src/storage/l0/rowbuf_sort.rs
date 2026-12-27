@@ -187,7 +187,6 @@ pub unsafe fn sift_rowbuf_sort_perm(
         build_generic_perm(cmp_rows, perm_out);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_sort(rb: *mut SiftRowBuf, spec: *const SiftPartSpec) -> bool {
     unsafe {
         if rb.is_null() || spec.is_null() {

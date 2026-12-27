@@ -706,7 +706,6 @@ pub unsafe extern "C" fn sift_bm25_doc_keys(
         }
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_keys_doc(
     keys: *mut c_void,
     values: *const u64,

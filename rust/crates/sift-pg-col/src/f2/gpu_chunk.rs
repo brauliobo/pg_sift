@@ -221,7 +221,6 @@ pub fn sift_gpu_leaf_ok(kind: c_int, hint: u8) -> bool {
     kind as u32 == SIFT_CELL_INT
         && (hint == SIFT_CHINT_AUTO || hint == SIFT_CHINT_NUM64 || hint == SIFT_CHINT_BOOL)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_part_eligible(
     d: *const CPartDesc,
     snap_xmin: u64,

@@ -160,7 +160,6 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_on(
     p_0: *mut c_void,
     p_1: *const c_void,
@@ -194,7 +193,6 @@ pub unsafe fn sift_rs_proj_cursor_open(
     unsafe { write_opt(out, cur) };
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_seek(
     p_0: *mut ProjCursor,
     p_1: *const c_void,
@@ -240,7 +238,6 @@ pub unsafe fn sift_rs_proj_cursor_seek(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut ProjCursor) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_proj_cursor_progressive(c)) };
 }
@@ -252,7 +249,6 @@ pub(crate) unsafe fn sift_rs_proj_cursor_progressive(c: *mut ProjCursor) -> Resu
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_next(
     p_0: *mut ProjCursor,
     p_1: *mut *const c_void,
@@ -326,7 +322,6 @@ pub unsafe fn sift_proj_cursor_remap(c: *mut ProjCursor, remap: *const c_void) {
         cur.remap = remap;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {
     if c.is_null() {
         return;
