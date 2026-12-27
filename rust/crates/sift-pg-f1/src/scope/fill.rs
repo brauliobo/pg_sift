@@ -71,7 +71,7 @@ unsafe extern "C" fn drop_scope_fill_state(ptr: *mut c_void) {
     }
 }
 pub(super) fn pairs_distinct(v: &mut Vec<SiftScopePairC>) {
-    v.sort_unstable();
+    sift_host::sort::sort_unstable(v);
     v.dedup();
 }
 unsafe extern "C" fn count_pair_cb(arg: *mut c_void, _a: i64, _b: i64) {

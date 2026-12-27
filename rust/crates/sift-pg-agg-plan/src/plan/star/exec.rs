@@ -393,7 +393,7 @@ fn range_index(d: &mut CSiftStarDim) {
                 ps.push(PeriodEntry { lo, hi, row: i });
             }
         }
-        ps.sort_unstable_by(|a, b| {
+        sift_host::sort::sort_unstable_by(&mut ps, &mut |a, b| {
             a.lo.cmp(&b.lo)
                 .then_with(|| a.hi.cmp(&b.hi))
                 .then_with(|| a.row.cmp(&b.row))

@@ -271,6 +271,7 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_snapshot, (void *arg_p0, bool arg_b0, uint32 *a
 		(*arg_n0) = s->curcid;
 	}
 }
+#ifdef SIFT_TESTING
 static const SiftResourceId journal_phases[] = {
 	[0] = sift_resource_id(col_journal_prune, journal_summary_visits, count),
 	[1] = sift_resource_id(col_journal_prune, journal_begin_visits, count),
@@ -282,6 +283,7 @@ static const SiftResourceId journal_phases[] = {
 	[7] = sift_resource_id(col_journal_dir, tomb_collect_dir_extents_visits, count),
 	[8] = sift_resource_id(col_journal_dir, relocate_pjdir_page_visits, count)
 };
+#endif
 SIFT_PG_ACCESSOR(sift_inspect_pg_runtime,
 				 (uint32 arg_n0, void **arg_p0, void **arg_p1, int64 *arg_i0, bool *arg_b0, uint32 *arg_n1,
 				  uint64 *arg_u0, uint64 *arg_u1, int64 *arg_i1, bool *arg_b1, bool *arg_b2, void **arg_p2,
@@ -319,8 +321,10 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_runtime,
 		SET_LOCKTAG_RELATION(tag, r->rd_lockInfo.lockRelId.dbId, r->rd_lockInfo.lockRelId.relId);
 		(*arg_b0) = !RecoveryInProgress() && sift_inspect_lock_busy(&tag, ShareUpdateExclusiveLock);
 	} else if (arg_n0 == 8) {
+#ifdef SIFT_TESTING
 		if ((*arg_n1) < lengthof(journal_phases))
 			sift_phase_visit(journal_phases[(*arg_n1)]);
+#endif
 	} else if (arg_n0 == 9) {
 		HotLink    *l = hash_search((HTAB *) (*arg_p0), &(*arg_u0), HASH_FIND, NULL);
 		(*arg_b0) = l != NULL;

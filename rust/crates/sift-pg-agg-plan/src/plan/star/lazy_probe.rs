@@ -457,7 +457,7 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
         }
         if nunique > 1 {
             let slice_u = slice::from_raw_parts_mut(unique_slots, nunique);
-            slice_u.sort_unstable_by(|&a, &b| cmp_miss_slots(view, a, b));
+            sift_host::sort::sort_unstable_by(slice_u, &mut |&a, &b| cmp_miss_slots(view, a, b));
         }
         *npending_out = npending as u32;
         *nunique_out = nunique as u32;

@@ -94,7 +94,7 @@ mod x86 {
         total: usize,
     }
     impl HpackLoad {
-        #[inline(always)]
+        #[target_feature(enable = "avx2")]
         unsafe fn init(bits: u32, n: u32) -> Self {
             unsafe {
                 let z = _mm256_setzero_si256();

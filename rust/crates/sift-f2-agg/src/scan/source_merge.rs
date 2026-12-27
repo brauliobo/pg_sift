@@ -8,7 +8,6 @@ const KEY_DESC: u8 = 1 << 0;
 const KEY_NULLS_FIRST: u8 = 1 << 1;
 
 /// Compares two sort keys across `sort_flags.len()` columns (`source.c:key_cmp`).
-#[inline]
 pub fn compare_sort_keys(
     sort_flags: &[u8],
     a_null: &[bool],

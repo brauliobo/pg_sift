@@ -144,3 +144,57 @@ fn retained_prefix_matches_stable_filter_for_every_selection() {
         }
     }
 }
+
+#[test]
+fn call_host_panic_releases_pooled_and_overflow_err_bufs() {
+    let mut base_addr = 0usize;
+    let _ = call_host(|eb| {
+        base_addr = core::ptr::from_mut(eb) as usize;
+        SiftStatus::Ok
+    });
+    assert_ne!(base_addr, 0);
+
+    for _ in 0..20 {
+        let caught = std::panic::catch_unwind(|| {
+            let _ = call_host(|eb| {
+                eb.arg0 = 99;
+                panic!("boom in pooled call_host");
+            });
+        });
+        assert!(caught.is_err());
+    }
+
+    let mut after_addr = 0usize;
+    let res = call_host(|eb| {
+        assert_eq!(eb.arg0, 0, "pooled err buf header not cleared after panic");
+        after_addr = core::ptr::from_mut(eb) as usize;
+        SiftStatus::Ok
+    });
+    assert!(res.is_ok());
+    assert_eq!(
+        after_addr, base_addr,
+        "pool depth leaked across panics in call_host"
+    );
+
+    fn descend_and_panic(depth: usize) {
+        let _ = call_host(|_| {
+            if depth == 0 {
+                let caught = std::panic::catch_unwind(|| {
+                    let _ = call_host(|_| panic!("boom in overflow call_host"));
+                });
+                assert!(caught.is_err());
+            } else {
+                descend_and_panic(depth - 1);
+            }
+            SiftStatus::Ok
+        });
+    }
+    descend_and_panic(16);
+
+    let mut final_addr = 0usize;
+    let _ = call_host(|eb| {
+        final_addr = core::ptr::from_mut(eb) as usize;
+        SiftStatus::Ok
+    });
+    assert_eq!(final_addr, base_addr);
+}

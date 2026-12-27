@@ -72,8 +72,8 @@ extern const struct {
 #define sift_rs_test_delta_maintenance (sift_fn_tbl_1_test_sql.sift_rs_test_delta_maintenance)
 #define sift_rs_test_tbl_par_scan_run (sift_fn_tbl_1_test_sql.sift_rs_test_tbl_par_scan_run)
 #define sift_rs_test_scan_work_fmt (sift_fn_tbl_1_test_sql.sift_rs_test_scan_work_fmt)
-static inline uint64 sift_tbl_tid_pack(const ItemPointerData *tid) { return ((uint64) ItemPointerGetBlockNumber(tid) << 16) | ItemPointerGetOffsetNumber(tid); }
 #ifdef SIFT_TESTING
+static inline uint64 sift_tbl_tid_pack(const ItemPointerData *tid) { return ((uint64) ItemPointerGetBlockNumber(tid) << 16) | ItemPointerGetOffsetNumber(tid); }
 extern SiftStatus sift_rs_test_vm_lease_fill(int n, int *out, SiftErrBuf *err);
 #define sift_rs_test_f2_gcache_refs ((int64 (*)(void)) sift_vtbl_table_host_pg[28])
 #define sift_rs_test_chain_cache_pages ((int64 (*)(void)) sift_vtbl_table_host_pg_testing[0])

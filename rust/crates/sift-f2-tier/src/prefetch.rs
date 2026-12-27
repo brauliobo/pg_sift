@@ -89,7 +89,7 @@ impl PrefetchPlan {
         if sorted.is_empty() {
             return Self::default();
         }
-        sorted.sort_unstable();
+        sift_host::sort::sort_unstable(&mut sorted);
 
         // Step 1: merge overlapping or contiguous raw ranges.
         let mut merged: Vec<RawRange> = Vec::with_capacity(sorted.len());

@@ -425,6 +425,7 @@ SiftStatus sift_ile_opfamily_member(uint64 arg0, uint64 arg1, uint64 arg2, uint6
 #include "core/maint/ffi.h"
 #include "core/pg.h"
 #include "postgres/callbacks/plan.h"
+#ifdef SIFT_TESTING
 static inline int sift_maint_worker_by_pid(const SiftMaintShmem *m, int pid)
 {
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
@@ -432,6 +433,7 @@ static inline int sift_maint_worker_by_pid(const SiftMaintShmem *m, int pid)
 			return w;
 	return -1;
 }
+#endif
 typedef struct CWalSenderSample {
 	int32		pid;
 	bool		is_physical, is_catchup_or_streaming;

@@ -9,7 +9,7 @@ ARG PG_TAG=18
 FROM postgres:${PG_TAG} AS build
 ARG JOBS=4
 RUN apt-get update \
- && apt-get install -y --no-install-recommends build-essential python3 postgresql-server-dev-${PG_MAJOR} liblz4-dev libzstd-dev libicu-dev \
+ && apt-get install -y --no-install-recommends build-essential clang lld python3 postgresql-server-dev-${PG_MAJOR} liblz4-dev libzstd-dev libicu-dev \
  && rust_pkg=$(apt-cache pkgnames rustc- | awk '/^rustc-(1\.9[0-9]|1\.[0-9]{3}|[2-9]\.[0-9]+)$/' | sort -V | tail -n 1) \
  && if [ -n "$rust_pkg" ]; then \
       apt-get install -y --no-install-recommends "$rust_pkg" "cargo-${rust_pkg#rustc-}"; \

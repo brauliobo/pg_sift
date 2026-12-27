@@ -31,11 +31,11 @@ extern const struct {
 #define sift_scope_list_meas_read (sift_fn_tbl_2_scope_api.sift_scope_list_meas_read)
 #define sift_opt_dir_read_footer (sift_fn_tbl_2_scope_api.sift_opt_dir_read_footer)
 #define sift_opt_stream_verify_ranges (sift_fn_tbl_2_scope_api.sift_opt_stream_verify_ranges)
-static inline void sift_em_test_note_slot_cache_hit(void) {
 #ifdef SIFT_TESTING
+static inline void sift_em_test_note_slot_cache_hit(void) {
 	sift_f2_scope_proj_em_stats.em_slot_cache_hits++;
-#endif
 }
+#endif
 typedef struct F2aProbeVtable {
 	uint32		(*lower_bound) (void *arg, int64 member);
 	SiftScopeMemberSpan (*member_at) (void *arg, uint32 pos);
@@ -313,7 +313,9 @@ static inline const SiftScopePartMapEntry * sift_scope_part_at(const SiftScopeMe
 	sift_scope_bytes_read(&m->partmap, (uint64) i * sizeof(*out), sizeof(*out), out);
 	return out;
 }
+#ifdef SIFT_TESTING
 static inline Size sift_scope_l0_entry_bytes(bool untimed) { return untimed ? offsetof(SiftScopeL0SliceEntry, time_min) : sizeof(SiftScopeL0SliceEntry); }
+#endif
 static inline bool sift_pair_iter_next(SiftPairIter *it, SiftPairRun *out) { return it->next(it->arg, out); }
 static inline bool sift_v3_key_is_part_local(const SiftScopeMeta *m, uint32 key_ord) {
 	return sift_scope_is_native_v3(m) && key_ord < m->hdr.nkeys &&

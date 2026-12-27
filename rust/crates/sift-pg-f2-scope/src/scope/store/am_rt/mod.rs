@@ -92,7 +92,6 @@ pub(super) unsafe fn read_col_meta(rel: *mut sift_abi::HostRel) -> SiftColMetaPa
 pub(super) unsafe fn delete_mcxt(rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) {
     unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx, eb)) };
 }
-#[inline]
 pub(super) unsafe fn cached_scope_root(
     index: *mut sift_abi::HostRel,
     meta: &SiftColMetaPageData,

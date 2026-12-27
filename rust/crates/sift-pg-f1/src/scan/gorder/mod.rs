@@ -65,7 +65,10 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result
         let from = *g.bstart.add(b as usize) as usize;
         let to = *g.bstart.add(b as usize + 1) as usize;
         if g.ent.is_null() {
-            core::slice::from_raw_parts_mut(g.raw.add(from), to - from).sort_unstable();
+            sift_host::sort::sort_unstable(core::slice::from_raw_parts_mut(
+                g.raw.add(from),
+                to - from,
+            ));
             for i in from..to {
                 let p = *g.raw.add(i);
                 *g.key.add(i) = p.key;
@@ -351,7 +354,7 @@ pub(crate) unsafe fn gord_mem_text_impl(
                 tid: i as u64,
             };
         }
-        core::slice::from_raw_parts_mut(pn, nn as usize).sort_unstable();
+        sift_host::sort::sort_unstable(core::slice::from_raw_parts_mut(pn, nn as usize));
         let g = crate::common::alloc_zero_in_typed::<ColGOrdMemC>(mc, 1, err)?;
         (*g).leaf = leaf;
         (*g).gleaf = -1;

@@ -317,7 +317,7 @@ pub fn sift_scope_pairs_distinct(p: &mut [CSiftScopePair], n: u64) -> u64 {
         return 0;
     }
     let sl = p;
-    sl.sort_unstable();
+    sift_host::sort::sort_unstable(sl);
     let mut k = 0usize;
     for i in 0..len {
         if k == 0 || sl[k - 1] != sl[i] {

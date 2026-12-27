@@ -80,7 +80,6 @@ pub unsafe fn bsort_alloc_in_cx(
         Ok(out.cast::<u8>())
     }
 }
-#[inline]
 pub unsafe fn bsort_compare_rows(
     s: &mut CSiftBlockSort,
     a: *const u8,

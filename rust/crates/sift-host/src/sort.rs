@@ -103,6 +103,18 @@ pub fn sort_unstable_by<T>(slice: &mut [T], cmp: &mut dyn FnMut(&T, &T) -> Order
     sort_erased(&mut target, false);
 }
 
+/// Stable `Ord` sort for cold call sites.
+#[inline]
+pub fn sort<T: Ord>(slice: &mut [T]) {
+    sort_by(slice, &mut Ord::cmp);
+}
+
+/// Unstable `Ord` sort for cold call sites.
+#[inline]
+pub fn sort_unstable<T: Ord>(slice: &mut [T]) {
+    sort_unstable_by(slice, &mut Ord::cmp);
+}
+
 /// Stable key-extracted sort for cold call sites.
 #[inline]
 pub fn sort_by_key<T, K: Ord, F: FnMut(&T) -> K>(slice: &mut [T], mut key: F) {

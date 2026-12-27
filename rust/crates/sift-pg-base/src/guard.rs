@@ -324,14 +324,43 @@ macro_rules! host_result {
     };
 }
 
+struct ErrBufLease(*mut SiftErrBuf);
+
+impl ErrBufLease {
+    #[inline]
+    fn acquire() -> Self {
+        Self(acquire_err_buf())
+    }
+
+    #[inline]
+    fn finish(self, st: SiftStatus) -> Result<(), SiftError> {
+        let eb = self.0;
+        core::mem::forget(self);
+        // SAFETY: `eb` was returned by the matching `acquire_err_buf`.
+        unsafe { release_err_buf(eb, st) }
+    }
+}
+
+impl Drop for ErrBufLease {
+    #[cold]
+    #[inline(never)]
+    fn drop(&mut self) {
+        // SAFETY: `self.0` was returned by the matching `acquire_err_buf` and is
+        // exclusively leased until `release_err_buf` returns it to the pool.
+        unsafe {
+            (*self.0).clear_header();
+            let _ = release_err_buf(self.0, SiftStatus::Ok);
+        }
+    }
+}
+
 /// Reentrant callbacks borrow distinct error buffers until the outer call returns.
 #[inline]
 pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let eb = acquire_err_buf();
-    // SAFETY: `acquire_err_buf` returns a valid, exclusively leased `SiftErrBuf`.
-    let st = f(unsafe { &mut *eb });
-    // SAFETY: `eb` was returned by the matching `acquire_err_buf`.
-    unsafe { release_err_buf(eb, st) }
+    let lease = ErrBufLease::acquire();
+    // SAFETY: `ErrBufLease::acquire` returns a valid, exclusively leased `SiftErrBuf`.
+    let st = f(unsafe { &mut *lease.0 });
+    lease.finish(st)
 }
 
 #[inline(never)]
@@ -354,11 +383,10 @@ unsafe fn release_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), Sif
 
 #[cfg(feature = "host-pg")]
 pub(crate) fn with_err_buf<R>(f: impl FnOnce(&mut SiftErrBuf) -> R) -> R {
-    let eb = acquire_err_buf();
-    // SAFETY: `acquire_err_buf` returns a valid, exclusively leased `SiftErrBuf`.
-    let out = f(unsafe { &mut *eb });
-    // SAFETY: `eb` was returned by the matching `acquire_err_buf`.
-    let _ = unsafe { release_err_buf(eb, SiftStatus::Ok) };
+    let lease = ErrBufLease::acquire();
+    // SAFETY: `ErrBufLease::acquire` returns a valid, exclusively leased `SiftErrBuf`.
+    let out = f(unsafe { &mut *lease.0 });
+    let _ = lease.finish(SiftStatus::Ok);
     out
 }
 

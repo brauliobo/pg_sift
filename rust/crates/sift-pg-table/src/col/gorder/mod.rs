@@ -102,8 +102,8 @@ fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
                 code: cpoint_tid_code(*plain.ntid.add(i)),
             });
         }
-        pe[..nvals].sort_unstable();
-        pe[nvals..].sort_unstable();
+        sift_host::sort::sort_unstable(&mut pe[..nvals]);
+        sift_host::sort::sort_unstable(&mut pe[nvals..]);
         for (idx, item) in pe.iter_mut().enumerate() {
             item.group = idx as i64;
         }
@@ -172,8 +172,8 @@ unsafe fn build_block(
             hdr[7] = sb.len() as u32;
         }
         if let Some(ref mut ev) = ent {
-            ev[..nvals as usize].sort_unstable();
-            ev[nvals as usize..].sort_unstable();
+            sift_host::sort::sort_unstable(&mut ev[..nvals as usize]);
+            sift_host::sort::sort_unstable(&mut ev[nvals as usize..]);
         }
         let mut gs: Vec<SiftCGOrdGrpC> = Vec::new();
         let mut gtab: Vec<u8> = Vec::new();

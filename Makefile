@@ -115,12 +115,26 @@ $(shlib): $(SIFT_RS_LIB)
 SHLIB_LINK += $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS)
 # Treat PostgreSQL's own headers as system headers so strict warnings on our code (-Wundef in SIFT_HARDEN, Clang's -Wignored-attributes on gnu_printf) do not fail on PG's c.h/port.h.
 override CPPFLAGS := $(patsubst -I$(includedir_server),-isystem $(includedir_server),$(patsubst -I$(includedir_internal),-isystem $(includedir_internal),$(CPPFLAGS)))
+# SIFT_LLD=auto (default): link with mold or ld.lld on Linux when the compiler can use it (including Clang ThinLTO, excluding GCC LTO); SIFT_LLD=0 keeps the system linker.
+SIFT_LLD ?= auto
+# SIFT_LTO=1 on Linux: prefer clang + ld.lld when CC was not explicitly overridden so
+# release LTO builds get both C ThinLTO and --icf=safe folding across libsift_rs.a.
+ifdef SIFT_LTO
+ifeq ($(filter Linux,$(shell uname -s)),Linux)
+ifneq ($(filter-out 0,$(SIFT_LLD)),)
+ifeq ($(filter command line environment,$(origin CC)),)
+ifneq ($(and $(shell command -v clang 2>/dev/null),$(shell command -v ld.lld 2>/dev/null),$(shell echo 'int f(void) { return 0; }' | clang -shared -fPIC -flto=thin -fuse-ld=lld -Wl,--icf=safe -Wl,--gc-sections -x c - -o /dev/null 2>/dev/null && echo ok)),)
+CC := clang
+endif
+endif
+endif
+endif
+endif
 SIFT_CC_IS_CLANG := $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__)
 ifneq ($(SIFT_CC_IS_CLANG),)
-ifneq ($(filter -Wimplicit-fallthrough=% -Wshadow=compatible-local,$(CFLAGS)),)
-override CFLAGS := $(filter-out -Wcast-function-type -Wshadow=compatible-local -Wno-stringop-truncation,$(CFLAGS))
+override CFLAGS := $(filter-out -Wcast-function-type -Wshadow=compatible-local -Wno-stringop-truncation -Wno-format-truncation -Wjump-misses-init -fexcess-precision=standard -flto=% -ffat-lto-objects,$(CFLAGS))
 override CFLAGS := $(patsubst -Wimplicit-fallthrough=%,-Wimplicit-fallthrough,$(CFLAGS))
-endif
+override LDFLAGS := $(filter-out -flto=%,$(LDFLAGS))
 override CFLAGS += -Wno-ignored-attributes
 endif
 
@@ -135,8 +149,6 @@ endef
 $(call colz_probe,LZ4,lz4)
 $(call colz_probe,ZSTD,zstd)
 
-# SIFT_LLD=auto (default): link with mold or ld.lld on Linux when the compiler can use it (including Clang ThinLTO, excluding GCC LTO); SIFT_LLD=0 keeps the system linker.
-SIFT_LLD ?= auto
 SIFT_FAST_LD_OK := $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD)),$(or $(if $(SIFT_LTO),,x),$(SIFT_CC_IS_CLANG)))
 SIFT_LD_PROBE := $(if $(and $(SIFT_LTO),$(SIFT_CC_IS_CLANG)),-flto=thin)
 SIFT_FAST_LD := $(if $(SIFT_FAST_LD_OK),$(if $(and $(shell command -v mold 2>/dev/null || command -v ld.mold 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) $(SIFT_LD_PROBE) -fuse-ld=mold -x c - -o /dev/null 2>/dev/null && echo ok)),mold,$(if $(and $(shell command -v ld.lld 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) $(SIFT_LD_PROBE) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok)),lld)))

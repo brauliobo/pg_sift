@@ -241,7 +241,6 @@ struct MemoColMeta {
     d2ts: bool,
     all_valid: bool,
 }
-#[inline(always)]
 unsafe fn memo_key_to_slot<const N: usize, const W: usize>(
     cols: &[MemoColMeta; N],
     count: usize,

@@ -225,7 +225,6 @@ unsafe fn build_kvecs(
                 .cast::<c_void>();
             let gp = groups.as_ptr();
             let gidx_ptr = gidx.map_or(ptr::null(), |g| g.as_ptr());
-            #[inline(always)]
             unsafe fn fill_kvec_col<T: Copy>(
                 gp: *const StreamOuterGroup,
                 gidx_ptr: *const u16,

@@ -231,7 +231,7 @@ where
         if overflow {
             return push;
         }
-        rows.sort_unstable_by(|&a, &b| col_cmp(d, k, a, b));
+        sift_host::sort::sort_unstable_by(&mut rows, &mut |&a, &b| col_cmp(d, k, a, b));
         let n = rows.len();
         let out_rows = host_alloc_in(ptr::null_mut(), n.max(1) * 4, false).cast::<u32>();
         if n > 0 {

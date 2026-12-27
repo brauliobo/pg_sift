@@ -777,7 +777,7 @@ pub unsafe fn sift_rs_col_gorder_values(
                     at: k as u32,
                 };
             }
-            core::slice::from_raw_parts_mut(pr, n as usize).sort_unstable();
+            sift_host::sort::sort_unstable(core::slice::from_raw_parts_mut(pr, n as usize));
             let nseg: c_int = src_field(src, CS_OFF_NSEG);
             let segs: *mut ColCursorC = src_field(src, CS_OFF_SEG);
             let is_table = (src_field::<u32>(src, CS_OFF_FLAGS) & COLO_TABLE) != 0;
