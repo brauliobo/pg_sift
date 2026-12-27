@@ -300,7 +300,7 @@ pub(crate) unsafe fn sift_r3_bs_part_write_header_try(
             rel,
             hdr_blk,
             hdr_ver,
-            pin,
+            &*pin,
             secs,
             dir.cast_mut(),
             nsec,

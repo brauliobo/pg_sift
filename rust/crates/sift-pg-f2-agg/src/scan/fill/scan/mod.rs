@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod filter;
 pub mod morsel;
 pub(crate) mod pipe_setup;
@@ -48,7 +49,6 @@ use sift_pg_agg_plan::plan::group::driver::sift_agg_group_add_rows;
 use sift_pg_agg_plan::plan::scope::scan_weights::{sift_agg_scope_emit, sift_agg_scope_fold};
 use sift_pg_base::guard::opt_slice;
 pub(crate) use sift_pg_f2_storage::consts::SIFT_PAR_PART_L0_SLAB;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 pub(crate) const SIFT_PAR_PART_ALL_VISIBLE: u16 = 1 << 2;
 use crate::scan::fetch_part::CSiftF2PartZone;
 use sift_pg_agg_exec::abi::win_topn::CSiftAggPinCol;
@@ -103,7 +103,7 @@ pub(crate) unsafe fn derive_columns_impl(s: *mut CAggScan, err: *mut SiftErrBuf)
 }
 pub unsafe extern "C" fn sift_f2_agg_derive_columns(s: *mut CAggScan) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             derive_columns_impl(s, eb);
             err_status(eb)
         });
@@ -145,7 +145,7 @@ pub(crate) unsafe fn bin_keys_impl(
 }
 pub unsafe extern "C" fn sift_f2_agg_bin_keys(s: *mut CAggScan, bs: *const CSiftBatchSel) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             bin_keys_impl(s, bs, eb);
             err_status(eb)
         });
@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_f2_agg_vet_slice(
 ) -> u16 {
     let mut kept = 0u16;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let bs = ptr::addr_of_mut!((*s).bs);
             sift_agg_vis_part(ptr::addr_of_mut!((*s).vis).cast(), part);
             let off_u = off.max(0) as usize;
@@ -230,7 +230,7 @@ unsafe extern "C" fn part_offer_cb(
 ) -> bool {
     let mut handled = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let s = arg.cast::<CAggScan>();
             *tids_unneeded = false;
             pg_exec_simple(7, ptr::null_mut(), eb);
@@ -293,7 +293,7 @@ unsafe extern "C" fn zone_offer_cb(
 ) -> bool {
     let mut handled = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let s = arg.cast::<CAggScan>();
             if !(*s).minmax_only || (*s).visible_part != d.cast() || !part_whole(&*s) {
                 return SiftStatus::Ok;
@@ -349,7 +349,7 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
     n: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             if !fold_prepare_impl(s, views, score, tid, part_gen, off, n, eb) || err_failed(eb) {
                 return err_status(eb);
             }
@@ -466,7 +466,7 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
 ) -> bool {
     let mut handled = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let s = arg.cast::<CAggScan>();
             if !(*s).is_table
                 && ((*s).visible_part.is_null()
@@ -665,7 +665,7 @@ pub unsafe extern "C" fn sift_f2_agg_configure_scan(
     part_sink: *const c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             configure_scan_impl(s, scan, index, zones, nzones, dict_leaves, part_sink, eb);
             err_status(eb)
         });

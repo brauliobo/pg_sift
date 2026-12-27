@@ -30,8 +30,7 @@ unsafe fn arena_init_raw(a: &mut CShmArena, slab: *mut u8, cap: usize) {
     }
 }
 #[inline]
-pub(crate) unsafe fn arena_alloc_raw(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    let arena = unsafe { &mut *a };
+pub(crate) unsafe fn arena_alloc_raw(arena: &mut CShmArena, n: usize, align: usize) -> *mut u8 {
     let pad = (arena.base as usize)
         .wrapping_add(arena.used)
         .wrapping_neg()
@@ -47,7 +46,7 @@ pub(crate) unsafe fn arena_alloc_raw(a: *mut CShmArena, n: usize, align: usize) 
 }
 #[inline]
 pub(crate) unsafe fn arena_alloc0_raw(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    let p = unsafe { arena_alloc_raw(a, n, align) };
+    let p = unsafe { arena_alloc_raw(&mut *a, n, align) };
     if !p.is_null() && n > 0 {
         unsafe { ptr::write_bytes(p, 0, n) };
     }
@@ -279,7 +278,7 @@ pub unsafe extern "C" fn sift_par_topk_init(
         };
         let slot = arena_alloc0_raw(a, total_bytes, ARENA_ALIGN);
         let str_ptr = if str_bytes > 0 {
-            arena_alloc_raw(a, str_bytes, ARENA_ALIGN)
+            arena_alloc_raw(&mut *a, str_bytes, ARENA_ALIGN)
         } else {
             ptr::null_mut()
         };
@@ -353,7 +352,7 @@ pub unsafe extern "C" fn sift_par_topk_merge(
         let Some(alloc_bytes) = alloc_elems.checked_mul(2 * ptr_sz) else {
             return false;
         };
-        let raw = arena_alloc_raw(out, alloc_bytes, ptr_sz);
+        let raw = arena_alloc_raw(&mut *out, alloc_bytes, ptr_sz);
         if raw.is_null() {
             return false;
         }
@@ -575,7 +574,7 @@ unsafe fn radix_stream_reserve(o: *mut CRadixOut, p: usize, len: u32) -> *mut u8
             };
             let cap = len.max(grow);
             let hdr_sz = core::mem::size_of::<CRadixBlock>();
-            let nb = arena_alloc_raw((*o).arena, hdr_sz + cap as usize, ARENA_ALIGN)
+            let nb = arena_alloc_raw(&mut *(*o).arena, hdr_sz + cap as usize, ARENA_ALIGN)
                 .cast::<CRadixBlock>();
             if nb.is_null() {
                 return ptr::null_mut();

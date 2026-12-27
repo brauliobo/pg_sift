@@ -246,13 +246,7 @@ pub(super) fn match_leaf(
             });
         }
         let mut idx = -1i32;
-        (crate::host::sift_rs_lookup_match_leaf(
-            metas.as_ptr(),
-            ncols as c_int,
-            name,
-            parent,
-            &mut idx,
-        ))?;
+        (crate::host::sift_rs_lookup_match_leaf(&metas[..ncols], name, parent, &mut idx))?;
         Ok(idx)
     }
 }

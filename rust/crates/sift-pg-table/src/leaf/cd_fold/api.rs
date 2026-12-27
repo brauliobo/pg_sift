@@ -279,7 +279,7 @@ pub unsafe fn cd_test_classify_bytes(
                 left -= 1;
                 let mut frz = false;
                 let mut stp = 0u64;
-                let _ = sift_col_delta_pass_class(pass, rec, seq, &mut frz, &mut stp);
+                let _ = sift_col_delta_pass_class(&mut *pass, rec, seq, &mut frz, &mut stp);
                 seq += 1;
             }
         }

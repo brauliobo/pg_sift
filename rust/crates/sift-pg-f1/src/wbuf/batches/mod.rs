@@ -580,7 +580,7 @@ unsafe fn batches_read(
         let res = (|| -> Result<(*mut *mut SiftColBatchC, c_int), SiftError> {
             let r = wbuf_open_impl(index, entry, schema, tmp)?;
             if !keys.is_null() {
-                wbuf_reader_keys(r, keys);
+                wbuf_reader_keys(&mut *r, keys);
             }
             let mut s: BatchSetC = core::mem::zeroed();
             s.cx = mcxt;

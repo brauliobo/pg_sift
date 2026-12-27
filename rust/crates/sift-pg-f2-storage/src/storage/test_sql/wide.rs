@@ -443,7 +443,7 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                     nblocks = bh.nblocks as i32;
                     blk_sz = bh.block_size as i32;
                 } else if (se.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-                    (sift_rs_part_decoded_size(rel.raw(), p, se, &mut raw_len))?;
+                    (sift_rs_part_decoded_size(rel.raw(), p, &*se, &mut raw_len))?;
                 }
                 let v = [
                     d_i64(pd.part_gen as i64),

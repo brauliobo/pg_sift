@@ -28,7 +28,8 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::RELKIND_INDEX;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
 #[repr(C)]
@@ -96,7 +97,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
         for &leaf in sift_pg_base::guard::opt_slice(s.leaves, s.nleaves as usize) {
             let att = (*(*lay).leaf.add(leaf as usize)).attno;
             let mut typid = 0u32;
-            (sift_rs_f1_att_typid(lay, att, &mut typid))?;
+            (sift_rs_f1_att_typid(&*lay, att, &mut typid))?;
             let cls = sift_agg_class(typid);
             let mut slot = -1;
             out.col_leaf[out.ncols as usize] = leaf;
@@ -342,12 +343,12 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_scan_entry(
     sink: *const c_void,
     arg: *mut c_void,
 ) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_hybrid_scan(s, sink, arg)) };
+    unsafe { pg_global::result(|| sift_rs_f1_hybrid_scan(s, sink, arg)) };
 }
 pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> u64 {
     let mut out = 1u64;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &*s_p;
             let is_t = s.index.is_null();
             let host = if is_t { s.heap } else { s.index };
@@ -378,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
     recheck_arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_f1_hyb_fold_begin(spec, g, heap, index, stats, recheck, recheck_arg, out)
         })
     }
@@ -396,13 +397,13 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_batch_entry(
     _vm_arg: *mut c_void,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f1_hyb_fold_batch(f, tid, live, maybe, views.cast(), score, total)
         });
     }
 }
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_end_entry(f: *mut c_void) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_hyb_fold_end(f)) };
+    unsafe { pg_global::result(|| sift_rs_f1_hyb_fold_end(f)) };
 }
 /* ---- Scope helpers & `sift_f1_scope_ops` callbacks ---- */
 pub(crate) fn sift_cpg_scope_key_code(typid: u32, d: usize) -> i64 {
@@ -453,7 +454,7 @@ pub(crate) unsafe fn sift_cpg_scope_alloc_members(
 pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let rm = rel_meta_info(rel)?;
             if rm.relkind as u32 == RELKIND_INDEX {
                 let rsp = pg::scan_scope_specs(rel)?;
@@ -467,7 +468,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {
 pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut HostRel) -> c_int {
     let mut out = 0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let rsp = pg::scan_scope_specs(rel)?;
             out = (*rsp.cast::<SiftScopeSpecsHeadC>()).n;
             Ok(())
@@ -478,7 +479,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut HostRel) -> c_int {
 pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut HostRel, ord: c_int) -> c_int {
     let mut col = 0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let rm = rel_meta_info(rel)?;
             let rsp = pg::scan_scope_specs(rel)?;
             let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();

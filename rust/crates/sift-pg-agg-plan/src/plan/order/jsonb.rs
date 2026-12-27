@@ -5,7 +5,6 @@ use crate::abi::consts::{
 use crate::hooks::{pg_bool, pg_children, pg_op};
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::{
     EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_CASE, EK_COALESCE, EK_JSONEXPR, EK_MINMAX, EK_ROWCMP,
@@ -18,7 +17,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::global as pg_global;
 unsafe extern "C" {
     fn sift_json_order_spec(p: *const c_void) -> u64;
     fn sift_json_order_seed(p: *const c_void) -> u64;
@@ -449,7 +448,7 @@ impl JsonOrderHost for OrderBridge {
 }
 pub unsafe extern "C" fn sift_agg_json_cast_order_ok(p: *mut c_void) -> bool {
     unsafe {
-        pg_result_out(ptr::null_mut(), false, |ok| {
+        pg_global::result_out(false, |ok| {
             let mut h = OrderBridge(PgAstBridge);
             *ok = !h.plan_has_json_work(p as u64)? || json_cast_order_ok(&mut h, p as u64)?;
             Ok(())

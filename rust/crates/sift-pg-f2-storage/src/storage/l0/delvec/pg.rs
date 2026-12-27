@@ -89,7 +89,7 @@ pub unsafe fn sift_r3_dv_meta_upgrade_v2(rel: *mut HostRel) -> Result<(), SiftEr
     let mut r = SiftF2DuReq::default().with_i32s([2]).p(0, rel);
     crate::storage::build::du::du_op_res(1, &mut r)
 }
-pub unsafe fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
+pub fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([2]).with_u32s([dv_blk]);
     du_fast(3, &mut r);
     r.i32s[1] != 0
@@ -213,13 +213,13 @@ pub unsafe fn sift_r3_dv_write_delta_try(
         .ptrs((rel, d.cast_mut(), append.cast_mut()));
     unsafe { du_op(1, &mut r, err) }
 }
-pub unsafe fn sift_r3_dv_phase_visit(which: c_int) {
+pub fn sift_r3_dv_phase_visit(which: c_int) {
     if (0..=3).contains(&which) {
         let mut r = SiftF2DuReq::default().with_i32s([which]);
         du_fast(2, &mut r);
     }
 }
-pub unsafe fn sift_r3_dv_count_image_walk() {
+pub fn sift_r3_dv_count_image_walk() {
     let mut r = SiftF2DuReq::default().with_i32s([0]);
     du_fast(3, &mut r);
 }
@@ -510,9 +510,9 @@ unsafe fn dv_fold_prepare(
                         break;
                     }
                     let step = if w.patched {
-                        sift_r3_dvb_gran(builder, &g)
+                        sift_r3_dvb_gran(&mut *builder, &g)
                     } else {
-                        sift_r3_dvb_raw(builder, w.ent, w.bytes)
+                        sift_r3_dvb_raw(&mut *builder, &*w.ent, w.bytes)
                     };
                     sift_dv_gran_free(&mut g);
                     step?;

@@ -77,16 +77,16 @@ pub unsafe extern "C" fn sift_rank_ties(r: *mut RankHandle) {
     unsafe { sift_rs_r3_rank_ties((*r).rs) };
 }
 pub unsafe fn sift_rank_tied(r: *const RankHandle) -> bool {
-    unsafe { sift_rs_r3_rank_tied((*r).rs) }
+    unsafe { sift_rs_r3_rank_tied(&*(*r).rs) }
 }
 pub unsafe fn sift_rank_group_floor(r: *mut RankHandle, cell: *mut f32) {
     unsafe { sift_rs_r3_rank_group_floor((*r).rs, cell) };
 }
 pub unsafe fn sift_rank_reopen(r: *mut RankHandle) {
-    unsafe { sift_rs_r3_rank_reopen((*r).rs) };
+    unsafe { sift_rs_r3_rank_reopen(&mut *(*r).rs) };
 }
 pub unsafe extern "C" fn sift_rank_feedback(r: *mut RankHandle, read: i64, kept: i64, want: i64) {
-    unsafe { sift_rs_r3_rank_feedback((*r).rs, read, kept, want) };
+    unsafe { sift_rs_r3_rank_feedback(&mut *(*r).rs, read, kept, want) };
 }
 pub unsafe extern "C" fn sift_rank_dead_tid(r: *mut RankHandle, tid: *mut CItemPointerData) {
     unsafe { checked_call(|eb| sift_rs_r3_rank_dead_tid((*r).rs, tid, eb)) };
@@ -103,6 +103,6 @@ pub unsafe extern "C" fn sift_rank_next(
 }
 pub unsafe fn sift_rank_max_score(r: *mut RankHandle) -> f32 {
     let mut s: f32 = 0.0;
-    unsafe { checked_call(|eb| sift_rs_r3_rank_max_score((*r).rs, &mut s, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_rank_max_score(&mut *(*r).rs, &mut s, eb)) };
     s
 }

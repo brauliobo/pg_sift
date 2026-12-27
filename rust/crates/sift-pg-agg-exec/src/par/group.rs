@@ -207,13 +207,13 @@ pub unsafe fn table_each(
             if cmp_count(c, s) == 0 {
                 continue;
             }
-            pgk_slot_row(c, sp, s, &mut r);
+            pgk_slot_row(&*c, &*sp, s, &mut r);
             if !f(wk, &r) {
                 return false;
             }
         }
         if c.strm && cmp_count(c, c.null_group.as_ptr()) != 0 {
-            pgk_slot_row(c, sp, c.null_group.as_ptr(), &mut r);
+            pgk_slot_row(&*c, &*sp, c.null_group.as_ptr(), &mut r);
             return f(wk, &r);
         }
         true
@@ -377,7 +377,7 @@ fn fold_batch(g: &mut CSiftParGroup, t: usize, b: &CSiftParGroupBatch) -> bool {
             let ok = if w.radix {
                 pgk_put(&w.local, sp, ptr::from_mut(&mut w.raw).cast(), false, &r)
             } else {
-                pgk_add(&mut w.local, sp, &r, ptr::null())
+                pgk_add(&mut w.local, &*sp, &r, ptr::null())
             };
             if !ok {
                 return false;
@@ -483,7 +483,7 @@ pub unsafe extern "C" fn ent_better(
         if mx != my {
             return if sp.desc { mx > my } else { mx < my };
         }
-        pgk_cmp(sp, top_ent_key(sp, x), top_ent_key(sp, y)) < 0
+        pgk_cmp(&*sp, top_ent_key(sp, x), top_ent_key(sp, y)) < 0
     }
 }
 #[inline]
@@ -629,7 +629,9 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
                 from: &mut (*g.w.add(t)).local,
                 to: &mut m,
             };
-            ok = table_each(&wk, |wki, r| pgk_add(wki.to, &(*wki.g).sp, r, ptr::null()));
+            ok = table_each(&wk, |wki, r| {
+                pgk_add(wki.to, &(*wki.g).sp, &*r, ptr::null())
+            });
         }
         if ok {
             let wk = GroupWalk {

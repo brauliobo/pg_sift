@@ -24,6 +24,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 /// C-ABI mirror of `SiftDictsEntry` (`src/col/granule/part/int.h`, 24 bytes).
 #[repr(C)]
@@ -253,7 +254,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
             sift_cc_blob_ints(ch.body, ch.body_len, nn, 0, nn as c_int, codes);
             for r in 0..nn as usize {
                 let c = *codes.add(r) as u64;
-                *codes.add(r) = i64::from(sift_hybrid_union_code(hx, p, k - 1, c));
+                *codes.add(r) = i64::from(sift_hybrid_union_code(&*hx, p, k - 1, c));
             }
             *head_out = ch.raw.cast();
             *head_len_out = (ch.body as usize - ch.raw as usize) as u64;
@@ -276,19 +277,13 @@ pub unsafe fn sift_hybrid_encode_col_dcodes(
     nv: c_int,
 ) -> *mut u32 {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |dc| {
+        pg_global::result_out(ptr::null_mut(), |dc| {
             sift_rs_hyb_encode_col_dcodes(d, sl, nv, dc)
         })
     }
 }
-pub unsafe fn sift_hybrid_union_code(
-    hx: *const CSiftHybridCtx,
-    p: c_int,
-    c: c_int,
-    code: u64,
-) -> u32 {
+pub unsafe fn sift_hybrid_union_code(h: &CSiftHybridCtx, p: c_int, c: c_int, code: u64) -> u32 {
     unsafe {
-        let h = &*hx;
         let nc = (*h.spec).ncols;
         if c < 0 || c >= nc {
             run_pg_call_out(h.rel, 0u32, || {

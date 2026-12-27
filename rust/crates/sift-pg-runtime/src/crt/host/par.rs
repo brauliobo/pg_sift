@@ -17,7 +17,7 @@ use crate::runtime::shm_par::CShmErr;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_f2_storage::storage::common::pg_rs_call_out;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) fn sift_par_host_usable() -> bool {
     unsafe {
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_morsel_init_weighted(
     unsafe {
         if !sift_rs_morsel_init_weighted(q, n_parts, granules, work, n_participants) {
             let det = format!("A parallel scan holds at most {} granules.", u32::MAX);
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 set_pg_err(
                     eb,
                     ERRCODE_PROGRAM_LIMIT_EXCEEDED,
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
     let sz2 = align_up(work_bytes, 64);
     let total_slab = sz0 + sz1 + sz2;
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             let mut ar_raw: *mut c_void = ptr::null_mut();
             st_try!(crate::crt::host::return_value(&mut ar_raw, |result| {
                 pg::sift_crt_pg_alloc_aligned(
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_pool_wait() {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_par_pool_wait(eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_par_pool_wait(eb)) };
 }
 pub unsafe extern "C" fn sift_par_run(
     cfg: *const CParCfg,

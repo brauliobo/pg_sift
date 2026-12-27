@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
                 continue;
             }
             let (mut m, mut r, mut t) = (0u32, 0u64, ptr::null_mut());
-            sift_rs_cwbuf_lookup(index, seg, schema, p, src_mcxt, &mut m, &mut r, &mut t)?;
+            sift_rs_cwbuf_lookup(index, &*seg, schema, &*p, src_mcxt, &mut m, &mut r, &mut t)?;
             rows += r;
             if m > 0 {
                 let sl = core::slice::from_raw_parts(t, m as usize);

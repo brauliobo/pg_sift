@@ -43,6 +43,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_derived::parallel::SiftDerivedRefreshScan;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_plan_from_sorted(
@@ -258,7 +259,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     });
                 }
             } else if act == SIFT_DSCAN_SPLIT_ADD {
-                pg_result(ptr::null_mut(), || {
+                pg_global::result(|| {
                     sift_rs_derived_split_add_part(pp.cast(), i, previous.cast(), &raw mut split)
                 });
             } else if act == SIFT_DSCAN_WHOLE {
@@ -328,7 +329,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     } else {
                         ptr::null()
                     };
-                    pg_result(ptr::null_mut(), || {
+                    pg_global::result(|| {
                         sift_rs_derived_apply_carried_disp(
                             disp,
                             ops,
@@ -345,7 +346,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     if lineage_yielded {
                         lineage_deferred = true;
                         *defer_reasons |= SIFT_DDEFER_BUDGET;
-                        pg_result(ptr::null_mut(), || {
+                        pg_global::result(|| {
                             sift_rs_derived_apply_carried_disp(
                                 SIFT_DPART_DEFERRED_PENDING,
                                 ops,
@@ -407,7 +408,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 }
                 sift_spool_close(pending);
             }
-            sift_derived_order_ledger(l);
+            sift_derived_order_ledger(&mut *l);
             if sift_maint_step_lock_waiter() {
                 *defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
             } else {

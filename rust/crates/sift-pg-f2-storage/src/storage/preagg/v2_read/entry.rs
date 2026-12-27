@@ -13,14 +13,13 @@ use sift_f2_preagg::wire::{SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ROLLUP_ELIDED, SIF
 /* ---- SIFT_RS_CALL Entrypoints ---- */
 pub unsafe fn sift_rs_preagg_gran_nulls_read(
     rel: *mut HostRel,
-    pp: *const CPreaggPart,
+    p: &CPreaggPart,
     cube: c_int,
     g: u32,
     out: *mut SiftPreaggGranNulls,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &*pp;
         if (p.hdr.flags & SIFT_PAG_HAS_DIM_NULLS) == 0
             || cube < 0
             || cube >= c_int::from(p.hdr.ncubes)
@@ -55,13 +54,12 @@ pub unsafe fn sift_rs_preagg_gran_read(
 }
 pub unsafe fn sift_rs_preagg_gran_wire_len(
     rel: *mut HostRel,
-    pp: *const CPreaggPart,
+    p: &CPreaggPart,
     cube: c_int,
     g: u32,
     out_len: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &*pp;
         if g >= p.hdr.ngranules {
             out_len.write(0);
             return Ok(());
@@ -76,12 +74,11 @@ pub unsafe fn sift_rs_preagg_gran_wire_len(
 }
 pub unsafe fn sift_rs_preagg_cube_skipped_grans(
     rel: *mut HostRel,
-    pp: *const CPreaggPart,
+    p: &CPreaggPart,
     cube: c_int,
     out_cnt: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &*pp;
         let cd = &p.cube[cube as usize];
         let r = &mut *p.read.add(cube as usize);
         ensure_granule_dir_impl(rel, p, cd, r)?;
@@ -97,13 +94,13 @@ pub unsafe fn sift_rs_preagg_cube_skipped_grans(
 }
 pub unsafe fn sift_rs_preagg_dist_span_read(
     rel: *mut HostRel,
-    pp: *const CPreaggPart,
+    pp: &CPreaggPart,
     off: u64,
     len: u64,
     out_ptr: *mut *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ptr = dist_span_read_impl(rel, &*pp, off, len)?;
+        let ptr = dist_span_read_impl(rel, pp, off, len)?;
         out_ptr.write(ptr);
         Ok(())
     }

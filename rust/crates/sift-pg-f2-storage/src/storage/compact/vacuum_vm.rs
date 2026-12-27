@@ -4,6 +4,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_f2_compact::vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
+use sift_pg_base::pg::frame::global as pg_global;
 /// C-ABI mirror of `SiftVmDirtySet` in `src/col/granule/filter.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -102,7 +103,7 @@ pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
             };
             crate::guard::run_ffi(err, _f)
         };
-        crate::storage::common::pg_rs_call(ptr::null_mut(), init);
+        pg_global::call(init);
     }
 }
 pub(crate) unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32) {

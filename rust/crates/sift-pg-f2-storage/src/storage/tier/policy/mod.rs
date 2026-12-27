@@ -434,11 +434,10 @@ pub unsafe extern "C" fn sift_tier_policy_by_id(
     });
 }
 pub(crate) unsafe fn tier_backend_try_impl(
-    p: *const CSiftTierPolicy,
+    pr: &CSiftTierPolicy,
     err: *mut SiftTierErrC,
 ) -> Result<*mut CTierBackend, SiftError> {
     unsafe {
-        let pr = &*p;
         let o = opened_for(pr.policy_id)?;
         let or = &mut *o;
         if !or.loaded {
@@ -513,7 +512,7 @@ fn rel_refs_header(rel: *mut HostRel) -> Result<(u32, u32, u32, usize, u64), Sif
 pub unsafe extern "C" fn sift_tier_backend(p: *const CSiftTierPolicy) -> *mut CTierBackend {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
         open_or_raise(
-            |err| unsafe { tier_backend_try_impl(p, err) },
+            |err| unsafe { tier_backend_try_impl(&*p, err) },
             "cannot open the object store of the tier policy",
         )
     })

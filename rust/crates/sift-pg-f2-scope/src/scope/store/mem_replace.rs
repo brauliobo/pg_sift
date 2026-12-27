@@ -231,7 +231,7 @@ fn mem_code_st(
     let mut found = false;
     // SAFETY: queries keystore and keymap for string code using caller `err`.
     crate::check_status(unsafe {
-        sift_f2b_hook_mem_code_lookup(mem, s, len, &mut code, &mut found, err)
+        sift_f2b_hook_mem_code_lookup(&*mem, s, len, &mut code, &mut found, err)
     })?;
     Ok((found, code))
 }

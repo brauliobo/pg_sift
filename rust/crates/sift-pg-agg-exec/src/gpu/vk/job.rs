@@ -172,7 +172,7 @@ fn pick_kernel(vk: &mut SiftVk, job: &SiftVkJob, p: &mut Plan) -> bool {
     const KERNEL_OF: [usize; 4] = [PL_UNGROUPED, PL_DENSE, PL_HASH, PL_TOPN];
     const FAST_OF: [usize; 3] = [PL_FAST_UNGROUPED, PL_FAST_DENSE, PL_FAST_HASH];
     p.kern = vk.pipe[KERNEL_OF[job.mode as usize]];
-    if vk.no_fast || !unsafe { fast_shape(job, vk.caps.shared_bytes, &mut p.shape) } {
+    if vk.no_fast || !fast_shape(job, vk.caps.shared_bytes, &mut p.shape) {
         return true;
     }
     let t0 = now_ms();

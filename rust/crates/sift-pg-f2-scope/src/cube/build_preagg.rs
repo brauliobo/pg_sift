@@ -373,7 +373,7 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
                     }
                 }
                 for q in 0..(ctx.nrings as usize) {
-                    sift_topk_invalidate(kr.ring.add(q));
+                    sift_topk_invalidate(&mut *kr.ring.add(q));
                 }
             }
             let st = sift_f2a_sbld_preagg_fold_key(

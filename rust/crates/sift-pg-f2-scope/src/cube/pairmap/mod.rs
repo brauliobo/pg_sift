@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_spm_build(
     }
 }
 pub unsafe fn sift_rs_f2a_spm_probed_subset(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     keys: *const i64,
     nkeys: u32,
     out: *mut *mut SiftScopePairMapC,
@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
 ) -> SiftStatus {
     unsafe {
         let (pmr, key_slice, meta) = {
-            let pmr = &*pm;
+            let pmr = pm;
             let ks = if nkeys == 0 || keys.is_null() {
                 &[][..]
             } else {
@@ -223,12 +223,12 @@ pub(crate) unsafe fn spm_member_at_res(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_f2a_spm_member_at(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     pos: u32,
-    out: *mut SiftScopeMemberSpanC,
+    out: &mut SiftScopeMemberSpanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { spm_member_at_res(&*pm, pos, &mut *out, err) }
+    unsafe { spm_member_at_res(pm, pos, out, err) }
 }
 pub(crate) unsafe fn spm_ordinal_at_res(
     pm: &SiftScopePairMapC,
@@ -282,12 +282,12 @@ pub(crate) unsafe fn spm_member_lower_bound_res(
     }
 }
 pub unsafe fn sift_rs_f2a_spm_member_lower_bound(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { spm_member_lower_bound_res(&*pm, member, &mut *out, err) }
+    unsafe { spm_member_lower_bound_res(pm, member, &mut *out, err) }
 }
 pub(crate) unsafe fn spm_key_of_res(
     pm: &SiftScopePairMapC,

@@ -105,13 +105,12 @@ fn value_cmp(kind: u32, a: &CSiftCell, b: &CSiftCell) -> i32 {
     }
 }
 unsafe fn proj_order_cmp(
-    spec: *const CSiftProjSpec,
-    cols: *const CSiftProjColumns,
+    sp: &CSiftProjSpec,
+    cl: &CSiftProjColumns,
     a: *const CSiftCell,
     b: *const CSiftCell,
 ) -> i32 {
     unsafe {
-        let (sp, cl) = (&*spec, &*cols);
         let nkeys = sp.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
         for k in 0..nkeys {
             let key = &sp.key[k];
@@ -134,7 +133,7 @@ unsafe fn proj_order_cmp(
 }
 #[inline]
 fn head_before(m: &SiftProjMerge, a: &Head, b: &Head) -> bool {
-    let c = unsafe { proj_order_cmp(m.spec, m.cols, a.row, b.row) };
+    let c = unsafe { proj_order_cmp(&*m.spec, &*m.cols, a.row, b.row) };
     c < 0 || (c == 0 && a.tid < b.tid)
 }
 pub(crate) unsafe fn sift_proj_merge_new(
@@ -322,7 +321,7 @@ const fn allocation_growth(bytes: usize) -> usize {
 }
 #[inline]
 fn kept_cmp(t: &SiftProjTopK, a: &Kept, b: &Kept) -> i32 {
-    let c = unsafe { proj_order_cmp(t.spec, t.cols, a.cell, b.cell) };
+    let c = unsafe { proj_order_cmp(&*t.spec, &*t.cols, a.cell, b.cell) };
     if c != 0 {
         return c;
     }
@@ -601,7 +600,7 @@ pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
                     let cols = tr.cols;
                     let slice_kept = slice::from_raw_parts_mut(tr.kept, tr.n as usize);
                     sift_host::sort::sort_unstable_by(&mut slice_kept[..], &mut |a, b| {
-                        let c = proj_order_cmp(spec, cols, a.cell, b.cell);
+                        let c = proj_order_cmp(&*spec, &*cols, a.cell, b.cell);
                         match c.cmp(&0) {
                             Ordering::Equal => a.tid.cmp(&b.tid),
                             ord => ord,

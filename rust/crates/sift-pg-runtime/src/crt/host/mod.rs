@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub mod cache_prog;
 pub(crate) mod cb_hooks;
 pub(crate) mod cb_sql;
@@ -121,15 +122,11 @@ unsafe fn create_context(
     ) -> SiftStatus,
 ) -> *mut HostMemCtx {
     unsafe {
-        sift_pg_f2_storage::storage::common::pg_rs_call_out(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            |out, eb| {
-                return_value(out, |result| {
-                    create(parent, name.cast_mut().cast(), result, eb)
-                })
-            },
-        )
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
+            return_value(out, |result| {
+                create(parent, name.cast_mut().cast(), result, eb)
+            })
+        })
     }
 }
 pub(crate) unsafe fn crt_put_srf_row(
@@ -153,7 +150,7 @@ pub(crate) unsafe fn crt_pg_void3_inspect_cat_trig_chk(
     p2: *const c_char,
 ) {
     unsafe {
-        super::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             crate::crt::host::leaf::actions::inspect_cat_trig_chk(
                 p0,
                 p1.cast_mut().cast(),
@@ -169,7 +166,7 @@ pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
     p2: *const c_char,
 ) {
     unsafe {
-        super::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             pg::sift_crt_pg_explain_text(p0, p1.cast_mut().cast(), p2.cast_mut().cast(), eb)
         });
     }

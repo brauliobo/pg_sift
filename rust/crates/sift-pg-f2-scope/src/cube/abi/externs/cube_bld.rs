@@ -4,13 +4,12 @@ use crate::f2::cube::{palloc, set_err};
 use crate::host::sift_mem_end;
 use core::ptr;
 #[inline]
-pub unsafe fn sift_f2a_sbld_evict_l1_info(
-    b: *const RustScopeBuild,
+pub fn sift_f2a_sbld_evict_l1_info(
+    br: &RustScopeBuild,
     shape: &mut SiftScopeShapeC,
     time_leaf: &mut i16,
 ) {
-    unsafe {
-        let br = &*b;
+    {
         *shape = br.spec.shape;
         *time_leaf = br.spec.time_leaf;
     }
@@ -44,12 +43,11 @@ pub unsafe fn sift_f2a_sbld_bump_l1_flushes(b: *mut RustScopeBuild) {
     unsafe { (*b).stats_core[8] += 1 };
 }
 pub unsafe fn sift_f2a_sbld_append_node(
-    b: *mut RustScopeBuild,
+    br: &mut RustScopeBuild,
     n: &NodeRecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let br = &mut *b;
         if br.nnodes == br.capnodes {
             let new_cap = if br.capnodes == 0 {
                 64

@@ -501,7 +501,7 @@ pub(crate) fn segw_write_zones(
             let ns = sift_lst_nsample(w.nsb);
             let mut len = size_of::<LstHeaderC>() + ncols * size_of::<LstLeafC>();
             for c in 0..ncols {
-                if sift_lst_sampled((*w.schema).cols.add(c)) {
+                if sift_lst_sampled(&*(*w.schema).cols.add(c)) {
                     len += 2 * (ns as usize) * size_of::<i64>();
                 }
             }
@@ -581,10 +581,10 @@ pub(crate) fn segw_write_zones(
                         any_ovf,
                         any_inl,
                     };
-                    let lo: *mut i64 = if sift_lst_sampled(def) {
+                    let lo: *mut i64 = if sift_lst_sampled(&*def) {
                         let mut sat = size_of::<LstHeaderC>() + ncols * size_of::<LstLeafC>();
                         for k in 0..c {
-                            if sift_lst_sampled((*w.schema).cols.add(k)) {
+                            if sift_lst_sampled(&*(*w.schema).cols.add(k)) {
                                 sat += 2 * (lh.nsample as usize) * size_of::<i64>();
                             }
                         }
@@ -597,7 +597,7 @@ pub(crate) fn segw_write_zones(
                     } else {
                         lo.add(lh.nsample as usize)
                     };
-                    sift_lst_leaf(def, c_int::from(w.format), w.nsb, &za, rec, lo, hi);
+                    sift_lst_leaf(&*def, c_int::from(w.format), w.nsb, &za, rec, lo, hi);
                     if !lo.is_null() {
                         (*rec).sample_off = (lo.cast::<u8>()).offset_from(w.lst) as u64;
                     }

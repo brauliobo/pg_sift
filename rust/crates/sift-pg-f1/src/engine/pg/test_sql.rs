@@ -37,7 +37,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 fn active_snap() -> Result<*mut c_void, SiftError> {
     let mut snap = ptr::null_mut();
@@ -547,35 +547,19 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_ops(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe {
-        pg_result_out(ptr::null_mut(), 0usize, |out| {
-            sift_rs_f1_ext_test_sql(0, fcinfo, out)
-        })
-    }
+    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(0, fcinfo, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_topn(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe {
-        pg_result_out(ptr::null_mut(), 0usize, |out| {
-            sift_rs_f1_ext_test_sql(1, fcinfo, out)
-        })
-    }
+    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(1, fcinfo, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_unnest(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe {
-        pg_result_out(ptr::null_mut(), 0usize, |out| {
-            sift_rs_f1_ext_test_sql(2, fcinfo, out)
-        })
-    }
+    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(2, fcinfo, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe {
-        pg_result_out(ptr::null_mut(), 0usize, |out| {
-            sift_rs_f1_ext_test_sql(3, fcinfo, out)
-        })
-    }
+    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(3, fcinfo, out)) }
 }
 unsafe fn put_row<const N: usize>(
     rsi: *mut c_void,

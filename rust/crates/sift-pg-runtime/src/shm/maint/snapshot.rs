@@ -510,13 +510,12 @@ pub fn sift_maint_skip_name(why: u32) -> *const c_char {
 }
 pub unsafe fn sift_maint_note_skip(
     m: *mut sift_abi::HostMaintTable,
-    claim: *const CMaintClaim,
+    c: &CMaintClaim,
     pid: i32,
     why: u32,
     sqlstate: u32,
 ) {
     unsafe {
-        let c = &*claim;
         let v = fetch_full_view(m);
         sift_maint_begin(m);
         let s = &mut *v.slot.add(c.slot as usize);
@@ -538,12 +537,11 @@ pub unsafe fn sift_maint_note_skip(
 }
 pub unsafe fn sift_maint_note_unsettled(
     m: *mut sift_abi::HostMaintTable,
-    claim: *const CMaintClaim,
+    c: &CMaintClaim,
     pid: i32,
     horizon: u64,
 ) {
     unsafe {
-        let c = &*claim;
         let v = fetch_full_view(m);
         sift_maint_begin(m);
         let s = &*v.slot.add(c.slot as usize);

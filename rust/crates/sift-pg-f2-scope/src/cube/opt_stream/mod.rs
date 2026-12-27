@@ -364,12 +364,11 @@ pub unsafe fn sift_rs_f2a_opt_writers_seed(
     }
 }
 pub unsafe fn sift_rs_f2a_opt_writers_close(
-    w: *mut SiftOptWritersC,
+    wr: &mut SiftOptWritersC,
     unwind: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let wr = &mut *w;
         let s1 = writer_close_one(&mut wr.dset, unwind, err);
         let s2 = writer_close_one(&mut wr.group, unwind, err);
         if !s1.is_ok() { s1 } else { s2 }

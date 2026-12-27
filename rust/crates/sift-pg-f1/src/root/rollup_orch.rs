@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
                 let mut stale = false;
                 let r1 = sift_rs_cseg_pre_census(seg, spec, format_minor, 0, &raw mut c);
                 let r2 = if r1.is_ok() {
-                    sift_rs_cseg_pre_stale(seg, spec, format_minor, &raw const c, &mut stale)
+                    sift_rs_cseg_pre_stale(seg, &*spec, format_minor, &raw const c, &mut stale)
                 } else {
                     Ok(())
                 };

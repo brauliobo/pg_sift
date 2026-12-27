@@ -408,7 +408,7 @@ pub unsafe extern "C" fn sift_f2_l0_bounds_wanted(
     }
 }
 fn time_hot_cut(time_unit: i64) -> i64 {
-    let now = unsafe { sift_f2d_get_current_timestamp() };
+    let now = sift_f2d_get_current_timestamp();
     if time_unit == 0 {
         return i64::MIN;
     }

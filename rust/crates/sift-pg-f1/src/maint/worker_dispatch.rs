@@ -134,11 +134,11 @@ pub(super) unsafe fn prepare_promotion(
             sift_rs_cwbuf_stream_open(index, s.cast(), schema, &mut ps.xw, &mut ps.st)
         });
         sift_pg_base::try_status!(st);
-        ps.nb = sift_cwbuf_stream_batches(ps.st);
+        ps.nb = sift_cwbuf_stream_batches(&*ps.st);
         ps.ba = sift_cbatch_create(cx, schema);
         if ps.nb > 0 {
             crate::try_status!(sift_cpg_wt_begin(index, 1, &mut ps.wt, eb));
-            let rows = sift_cwbuf_stream_rows(ps.st);
+            let rows = sift_cwbuf_stream_rows(&*ps.st);
             crate::try_status!(crate::maint::merge::hooks::maint_scope_fill_begin_rs(
                 index,
                 cx,

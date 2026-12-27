@@ -49,6 +49,7 @@ use crate::{host::types::CGranuleDesc, host::types::CPartDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe extern "C" fn sift_chunk_open(v: *const c_void, idx: c_int, c: *mut c_void) {
     unsafe {
         gran_result(ptr::null_mut(), || {
@@ -522,11 +523,7 @@ pub unsafe extern "C" fn sift_part_read_nonnull_rows(
     }
 }
 pub unsafe fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0, |o| {
-            sift_r3_rows_granule_len(rows, from, o)
-        })
-    }
+    unsafe { pg_global::result_out(0, |o| sift_r3_rows_granule_len(rows, from, o)) }
 }
 pub unsafe fn sift_part_add_tstride_section(
     secs: *mut c_void,
@@ -536,7 +533,7 @@ pub unsafe fn sift_part_add_tstride_section(
     tstride: *const c_void,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_r3_part_add_tstride_section(secs.cast(), nsec, ng, tstride_off, tstride.cast())
         })
     }

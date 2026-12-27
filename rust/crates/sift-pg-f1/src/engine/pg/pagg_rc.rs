@@ -34,7 +34,7 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TI
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ERRCODE_NULL_NOT_ALLOWED;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 #[inline]
 fn oid_is_int(t: u32) -> bool {
@@ -42,7 +42,7 @@ fn oid_is_int(t: u32) -> bool {
 }
 pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut HostRel, spec: *mut SiftCPaggSpecC) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let r = pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()?;
             let pagg = &*r.p4.cast::<SiftCPaggSpecC>();
             let schema = r.p3.cast::<SiftColSchema>();
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> usize {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             check_arg_required(fcinfo, 0, "sift.col_unit_agg", "index")?;
             check_arg_required(fcinfo, 1, "sift.col_unit_agg", "leaf")?;
             sift_rs_col_unit_pagg_sql(fcinfo, false, &PAGG_SQL_CBS)
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_unit_hists_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> usize {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             check_arg_required(fcinfo, 0, "sift.col_unit_hist", "index")?;
             check_arg_required(fcinfo, 1, "sift.col_unit_hist", "dim")?;
             sift_rs_col_unit_pagg_sql(fcinfo, true, &PAGG_SQL_CBS)
@@ -562,7 +562,7 @@ unsafe extern "C" fn rc_offer_c_tramp(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = rc_offer_impl(arg, rd, src, unit)?;
             Ok(())
         });

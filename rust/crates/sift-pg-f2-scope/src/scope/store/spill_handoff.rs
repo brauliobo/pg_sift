@@ -197,11 +197,10 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_write(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_handoff_finish(
-    w_ptr: *mut CSiftHandoffWriter,
+    w: &mut CSiftHandoffWriter,
     out: *mut CSiftHandoffLen,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let w = &mut *w_ptr;
         let mut res = CSiftHandoffLen {
             shm_len: w.shm_len,
             raw_len: w.raw_len,

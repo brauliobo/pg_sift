@@ -27,6 +27,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_OID;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod pair_merge;
 pub use self::pair_merge::*;
@@ -77,18 +78,14 @@ pub(crate) fn sift_f2s_join_via_step(emit_keys: bool) {
 pub(crate) fn sift_f2s_pairs_array(n: u64, width: usize) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_w5a_mcxt_alloc_huge((n.max(1) as usize) * width, &mut out, eb)
-        })
+        pg_global::call(|eb| sift_pg_w5a_mcxt_alloc_huge((n.max(1) as usize) * width, &mut out, eb))
     };
     out
 }
 pub(super) unsafe fn join_via(groups: *mut ScopeSpool, hop: *mut ScopeSpool, out: *mut ScopeSpool) {
     unsafe {
         Phase::JoinVia.visit();
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_spool_join_via(groups, hop, out)
-        });
+        pg_global::result(|| sift_rs_f2b_spool_join_via(groups, hop, out));
     }
 }
 #[cfg(feature = "testing")]

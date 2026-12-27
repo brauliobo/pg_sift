@@ -36,8 +36,7 @@ pub unsafe fn sift_rs_vn_parse_scaled(
     *scale_out = scale;
     true
 }
-pub unsafe fn sift_vn_derive_restore(d: *mut CSiftAggDerive) {
-    let dr = unsafe { &mut *d };
+pub fn sift_vn_derive_restore(dr: &mut CSiftAggDerive) {
     if dr.kind != SVD_NUM_EXPR {
         return;
     }

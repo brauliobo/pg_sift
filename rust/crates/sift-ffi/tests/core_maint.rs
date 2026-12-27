@@ -143,17 +143,7 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
         flush_lsn: 200,
     }];
     let mut sres = CStandbyResult::default();
-    // SAFETY: valid slice and output.
-    unsafe {
-        sift_rs_standby_evaluate(
-            100 + (70 << 20),
-            senders.as_ptr(),
-            1,
-            false,
-            true,
-            &mut sres,
-        );
-    }
+    sift_rs_standby_evaluate(100 + (70 << 20), &senders, false, true, &mut sres);
     assert!(sres.found && sres.blocks_tail);
 
     // 3. Crash marker & 3-crash quarantine escalation

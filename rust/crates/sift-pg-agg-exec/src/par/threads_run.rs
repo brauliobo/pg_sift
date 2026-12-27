@@ -632,7 +632,7 @@ unsafe extern "C" fn grp_sizes(
 ) {
     unsafe {
         let gs = &(*sh).gs;
-        let rec_sz = pgk_word_rec_size(gs, false) as u64;
+        let rec_sz = pgk_word_rec_size(&*gs, false) as u64;
         let slot_w = cmp_slot_words(u32::from(gs.nk) + ((*sh).nsum as u32) + 1);
         sift_rs_par_group_sizes(
             u32::from(gs.nk),

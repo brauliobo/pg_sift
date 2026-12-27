@@ -10,7 +10,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 struct F1UnPar {
     u: UnRun,
@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_f1_unnest_run(
     star: *mut c_void,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f1_unnest_run(spec, g, heap, index, keys, nkeys, snap, stats, star)
         });
     }
@@ -49,9 +49,7 @@ pub unsafe extern "C" fn sift_f1_unnest_run_arms(
     alone: *mut bool,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_f1_unnest_arms(cohort, arms, heap, index, snap, alone)
-        });
+        pg_global::result(|| sift_rs_f1_unnest_arms(cohort, arms, heap, index, snap, alone));
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -71,7 +69,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             if index.is_null() {
                 return Err(SiftError::invariant(
                     "a parallel unnest reads a sift_col index",
@@ -116,7 +114,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_plan(
     _router: *const c_void,
     out: *mut c_void,
 ) {
-    unsafe { pg_result(ptr::null_mut(), || (&*scan.cast::<F1UnPar>()).plan(out)) };
+    unsafe { pg_global::result(|| (&*scan.cast::<F1UnPar>()).plan(out)) };
 }
 pub unsafe extern "C" fn sift_rs_f1_unpar_morsel_begin(
     scan: *mut c_void,
@@ -135,7 +133,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
     n: u32,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let p = &mut *scan.cast::<F1UnPar>();
             let range = SiftF1RangeC {
                 view: p.view,
@@ -161,7 +159,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
 }
 pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let mut p = Box::from_raw(scan.cast::<F1UnPar>());
             let result = crate::engine::pg::unnest_open::close_run(&mut p.u);
             mcxt_delete(p.cx);

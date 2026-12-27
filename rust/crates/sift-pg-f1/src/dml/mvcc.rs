@@ -150,11 +150,10 @@ pub unsafe fn sift_tbl_hot_next(
 }
 pub unsafe fn sift_tbl_inserted_visible(
     snapshot: *mut sift_abi::HostSnap,
-    rv_ptr: *const CSiftTblRowVer,
+    rv: &CSiftTblRowVer,
     dead_out: &mut bool,
 ) -> bool {
     unsafe {
-        let rv = &*rv_ptr;
         *dead_out = false;
         let (mut stype, mut curcid) = (0i32, 0u32);
         sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
@@ -284,7 +283,7 @@ pub unsafe fn sift_tbl_visible(
 ) -> bool {
     unsafe {
         let (mut dead, rv) = (false, &*rv_ptr);
-        if !sift_tbl_inserted_visible(snapshot, rv_ptr, &mut dead) {
+        if !sift_tbl_inserted_visible(snapshot, &*rv_ptr, &mut dead) {
             let (mut stype, mut curcid) = (0i32, 0u32);
             sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
             if !dead && stype == SNAPSHOT_MVCC {

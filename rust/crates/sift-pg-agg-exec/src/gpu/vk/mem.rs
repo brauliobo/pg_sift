@@ -381,7 +381,7 @@ pub unsafe fn sift_vk_seat_follow(
         if !s.vk.is_null() {
             let usable = sift_vk_usable(s.vk);
             if !usable || cur_dev != dev_str || (software && !s.software) {
-                sift_vk_seat_close(seat);
+                sift_vk_seat_close(&mut *seat);
             }
         }
         if s.vk.is_null() {
@@ -415,9 +415,8 @@ pub unsafe fn sift_vk_seat_follow(
         s.vk
     }
 }
-pub unsafe fn sift_vk_seat_close(seat: *mut SiftVkSeat) {
+pub unsafe fn sift_vk_seat_close(s: &mut SiftVkSeat) {
     unsafe {
-        let s = &mut *seat;
         sift_vk_close(s.vk);
         s.vk = ptr::null_mut();
         s.cache_bytes = 0;

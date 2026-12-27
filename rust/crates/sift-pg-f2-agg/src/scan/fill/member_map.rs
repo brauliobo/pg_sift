@@ -349,14 +349,14 @@ pub(crate) unsafe fn fill_member_impl(
 }
 unsafe fn member_cell_at_row(
     s: *mut CAggScan,
-    c: *const CAggCol,
+    c: &CAggCol,
     views: *const CColView,
     tid: *const u64,
     r: c_int,
     err: *mut SiftErrBuf,
 ) -> Cell {
     unsafe {
-        let (cr, ru) = (&*c, r as usize);
+        let (cr, ru) = (c, r as usize);
         let row_tid = if tid.is_null() { 0 } else { *tid.add(ru) };
         member_cell(
             s,
@@ -380,7 +380,7 @@ pub(crate) unsafe fn member_raise_impl(
 ) {
     unsafe {
         let cr = &*c;
-        let m = member_cell_at_row(s, c, views, tid, r, err);
+        let m = member_cell_at_row(s, &*c, views, tid, r, err);
         return_on_error!(err);
         let op = if (*cr.member).length {
             5
@@ -415,7 +415,7 @@ pub(crate) unsafe fn member_raise_expr_impl(
 ) -> *mut c_void {
     unsafe {
         let cr = &*c;
-        let m = member_cell_at_row(s, c, views, tid, r, err);
+        let m = member_cell_at_row(s, &*c, views, tid, r, err);
         return_on_error!(err, ptr::null_mut());
         if (*cr.member).length && m.kind == CellKind::Jsonb {
             let mut expr_out = ptr::null_mut();

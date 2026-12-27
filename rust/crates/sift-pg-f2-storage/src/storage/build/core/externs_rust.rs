@@ -181,7 +181,7 @@ pub(crate) fn sift_r3_bs_granule_rows() -> c_int {
 }
 #[inline]
 pub(crate) fn sift_r3_bs_format_version() -> u32 {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_format_version() as u32 }
+    crate::f2::storage::abi::base::sift_f2d_format_version() as u32
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_build_note_tiny(bs: *mut sift_abi::HostF2Build, tiny: bool) {
@@ -525,7 +525,7 @@ pub(crate) unsafe fn sift_r3_bs_part_inline_sections(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_secdir_init(de: &mut CSecDirEntry, si: *const CSecInput) {
-    unsafe { sift_part_secdir_init(de, si) };
+    unsafe { sift_part_secdir_init(de, &*si) };
 }
 #[allow(clippy::too_many_arguments)]
 #[inline]

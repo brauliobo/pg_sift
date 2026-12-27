@@ -115,7 +115,7 @@ pub(crate) fn sift_rs_granule_has_wide_str(
         let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
         for col in sift_pg_base::guard::opt_slice(ir.cols, ir.ncols as usize) {
             let n = chunk_rows(ir, col)?;
-            let pay = sift_chunk_payload(col, n);
+            let pay = sift_chunk_payload(&*col, n);
             bytes += pay + (n as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
         }
         *wide_out = bytes >= SIFT_CHUNK_WIDE_STR_MIN;
@@ -139,11 +139,10 @@ pub fn sift_rs_granule_chunk_off(
 pub(crate) unsafe fn sift_rs_granule_chunk_put(
     body: *mut CStringInfoData,
     ref_: *mut CChunkRef,
-    in_: *const CGranuleIn,
+    ir: &CGranuleIn,
     c: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ir = &*in_;
         granule_rows_check(ir)?;
         *ref_ = CChunkRef::default();
         host_result!(sift_f2d_gran_sb_init(body))?;
@@ -178,7 +177,7 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
                 if c != SIFT_COL_TID_IDX {
                     let col = &*ir.cols.add((c - 1) as usize);
                     let n = chunk_rows(ir, col)?;
-                    if sift_chunk_payload(col, n) >= SIFT_CHUNK_WIDE_STR_MIN {
+                    if sift_chunk_payload(&*col, n) >= SIFT_CHUNK_WIDE_STR_MIN {
                         let opt = chunk_opts(ir, c);
                         *ref_ = CChunkRef::default();
                         let mut seb = SiftErrBuf::default();
@@ -196,7 +195,7 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
                     cursor: 0,
                     pad: 0,
                 };
-                sift_rs_granule_chunk_put(&mut tmp, ref_, in_, c)?;
+                sift_rs_granule_chunk_put(&mut tmp, ref_, &*in_, c)?;
                 let mut aeb = SiftErrBuf::default();
                 let ast = sift_f2d_part_buf_append_try(
                     body,
@@ -333,7 +332,9 @@ pub unsafe fn sift_rs_granule_encode(
                         pad: 0,
                     },
                     |b, r, c, eb| {
-                        sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_chunk_put(b, r, in_, c))
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            sift_rs_granule_chunk_put(b, r, &*in_, c)
+                        })
                     },
                 );
                 let res = enc_res.and_then(|()| -> Result<(), sift_host::SiftError> {

@@ -23,7 +23,7 @@ pub(crate) unsafe fn pg_scope_window_month_cube(
     sc: *mut HostScope,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
-    w: *const ScopeMonthWindowC,
+    w: &ScopeMonthWindowC,
     mo: i32,
     out: *mut SiftScopeCubeAccC,
     inexact: *mut bool,
@@ -32,7 +32,7 @@ pub(crate) unsafe fn pg_scope_window_month_cube(
 ) -> SiftStatus {
     unsafe {
         let mut inex = *inexact;
-        let res = window_month_cube(sc, key, *q, &*w, mo, out, &mut inex, err);
+        let res = window_month_cube(sc, key, *q, w, mo, out, &mut inex, err);
         *inexact |= inex;
         match res {
             Ok(g) => {

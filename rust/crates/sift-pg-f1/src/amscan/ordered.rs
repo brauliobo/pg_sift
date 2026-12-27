@@ -393,8 +393,8 @@ unsafe fn ord_next_group(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<bool, S
         )?;
         sift_r3_mcxt_reset((*o).gcxt[(*o).gsel ^ 1]);
         if (*o).g.is_null()
-            || sift_ordm_group((*o).g) != (*o).gleaf
-            || sift_ordm_ends((*o).g)
+            || sift_ordm_group(&*(*o).g) != (*o).gleaf
+            || sift_ordm_ends(&*(*o).g)
             || sift_ordm_compact((*o).g)
         {
             (*o).bad = true;
@@ -531,7 +531,7 @@ unsafe fn ord_open(
                 (*o).cxt,
                 err,
             )?;
-            if !(*o).g.is_null() && (sift_ordm_ends((*o).g) || sift_ordm_compact((*o).g)) {
+            if !(*o).g.is_null() && (sift_ordm_ends(&*(*o).g) || sift_ordm_compact((*o).g)) {
                 (*o).g = ptr::null_mut();
             }
             Ok(())
@@ -788,7 +788,7 @@ pub(crate) unsafe fn ordered_next_impl(
                 if (*o).ahead {
                     (*o).a_st = ordm_state_impl((*o).g, &(*o).a_tid, err)?;
                 }
-                if !sift_ordm_repeated((*o).g) {
+                if !sift_ordm_repeated(&*(*o).g) {
                     continue;
                 }
                 if want_itup {

@@ -231,7 +231,7 @@ pub(super) unsafe fn collect_granule_contrib(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
     l2: *mut SiftKeySubStateC,
-    g: *const SiftKeySubStateC,
+    g: &SiftKeySubStateC,
     loss_all: *mut SiftScopeSubLossC,
     time_all: *mut bool,
     loss_mo: *mut SiftScopeSubLossC,
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
             *ok_out = false;
             (
                 &mut *l2,
-                &*g,
+                g,
                 &mut *loss_all,
                 &mut *time_all,
                 &mut *loss_mo,

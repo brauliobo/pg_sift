@@ -11,9 +11,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
-pub(crate) unsafe fn sift_r3_rs_cell_of_view(v: *const CColView, r: c_int) -> CSiftCell {
+pub(crate) unsafe fn sift_r3_rs_cell_of_view(v: &CColView, r: c_int) -> CSiftCell {
     unsafe {
-        let (view, idx) = (&*v, r as usize);
+        let (view, idx) = (v, r as usize);
         let isnull = *view.isnull.add(idx);
         let tag = if view.tag.is_null() {
             0

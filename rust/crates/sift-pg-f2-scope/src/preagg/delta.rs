@@ -319,7 +319,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
     }
 }
 pub unsafe fn sift_rs_preagg_v2_repatch_exec(
-    cd: *const SiftPreaggCubeDesc,
+    cd: &SiftPreaggCubeDesc,
     cells_raw: *mut u8,
     ncells: u32,
     rv_c: &SiftDeltaRowValsC,
@@ -330,7 +330,7 @@ pub unsafe fn sift_rs_preagg_v2_repatch_exec(
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (c_cd, rv_ref, ok_p) = (&*cd, &*rv_c, &mut *out_ok);
+        let (c_cd, rv_ref, ok_p) = (cd, &*rv_c, &mut *out_ok);
         *ok_p = false;
         let csize = c_cd.cell_size();
         let (nc, nr) = (ncells as usize, usize::from(nrows));

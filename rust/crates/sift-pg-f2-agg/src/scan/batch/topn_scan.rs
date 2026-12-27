@@ -26,8 +26,8 @@ use sift_f2_agg::agg_topn::{
 };
 use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::CSiftTopNWinRow;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_vec::VEC_LEN;
 const TOPN_PROGRESS_INTERVAL: u32 = 4096;
 /// C-ABI mirror of `F2AggGranState` (`src/col/f2/agg/ffi.h`, 224 bytes).
@@ -58,7 +58,7 @@ pub(super) unsafe extern "C" fn top_expand_cb(
     tok: *const c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let s = src.cast::<TopSrc>();
             let tk = &*tok.cast::<CSiftTopNSchedTok>();
             let stats = sift_tourn_stats(t);
@@ -114,7 +114,7 @@ pub(super) unsafe extern "C" fn top_frontier_next_cb(
     tok: *const c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let s = src.cast::<TopSrc>();
             let tk = &*tok.cast::<CSiftTopNSchedTok>();
             let p = &(*s).current;
@@ -297,7 +297,7 @@ unsafe fn sparse_rows(
 }
 pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, tok: *const c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let s = src.cast::<TopSrc>();
             let tk = &*tok.cast::<CSiftTopNSchedTok>();
             let _ = sift_host_pg_mcxt_reset((*s).gcx, eb);
@@ -485,7 +485,7 @@ pub(super) unsafe extern "C" fn top_fetch_cb(
     let mut ok = false;
     unsafe {
         let s = src.cast::<TopSrc>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let _ = sift_r3_rs_f2agg_fetch(
                 (*s).c.cast(),
                 (*w).tid,
@@ -504,7 +504,7 @@ pub(super) unsafe extern "C" fn top_fetch_cb(
 pub(super) unsafe extern "C" fn top_close_cb(src: *mut c_void) {
     unsafe {
         let s = src.cast::<TopSrc>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let _ = sift_r3_rs_f2agg_end((*s).c.cast(), eb);
             let _ = sift_host_pg_mcxt_delete((*s).cx, eb);
             err_status(eb)

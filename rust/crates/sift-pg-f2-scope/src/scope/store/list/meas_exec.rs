@@ -129,13 +129,12 @@ pub(crate) unsafe fn sift_rs_f2b_list_value_leaf(
     let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
     list_value_leaf(&cs, leaf as usize)
 }
-pub(crate) unsafe fn sift_rs_f2b_lists_possible(
+pub(crate) fn sift_rs_f2b_lists_possible(
     has_parent: bool,
     cur_nmeas: u16,
-    cols: *const ListColMetaFfi,
-    ncols: u32,
+    cols: &[ListColMetaFfi],
 ) -> bool {
-    let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
+    let cs = to_col_metas(cols);
     lists_possible(has_parent, usize::from(cur_nmeas), &cs)
 }
 pub(crate) unsafe fn sift_rs_f2b_list_reads(
@@ -174,14 +173,13 @@ pub(crate) unsafe fn sift_rs_f2b_lists_validate_bind(
 }
 pub(crate) unsafe fn sift_rs_f2b_lists_buckets_match(
     has_parent: bool,
-    cols: *const ListColMetaFfi,
-    ncols: u32,
+    cols: &[ListColMetaFfi],
     base_nmeas: u16,
     map_n: u16,
     lists: *const CSiftScopeListMeasures,
 ) -> bool {
     unsafe {
-        let cs = to_col_metas(opt_slice(cols, ncols as usize));
+        let cs = to_col_metas(cols);
         let ms = if lists.is_null() {
             Vec::new()
         } else {
@@ -199,18 +197,15 @@ pub(crate) unsafe fn sift_rs_f2b_lists_buckets_match(
 pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     has_parent: bool,
     base_nmeas: u16,
-    cols: *const ListColMetaFfi,
-    ncols: u32,
-    p1_cols: *const ListP1ColFfi,
-    np1: u32,
+    cols: &[ListColMetaFfi],
+    p1_cols: &[ListP1ColFfi],
     lists_out: *mut CSiftScopeListMeasures,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cs = to_col_metas(opt_slice(cols, ncols as usize));
-        let raw_p1 = opt_slice(p1_cols, np1 as usize);
-        let mut p1 = Vec::with_capacity(raw_p1.len());
-        for c in raw_p1 {
+        let cs = to_col_metas(cols);
+        let mut p1 = Vec::with_capacity(p1_cols.len());
+        for c in p1_cols {
             let dn = c.dict_n as usize;
             let (freqs, strs, lens) = (
                 opt_slice(c.dict_freq, dn),
@@ -323,14 +318,13 @@ pub(crate) unsafe fn sift_rs_f2b_lists_infer(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
-    m: *const CSiftScopeListMeasure,
+    lm: &CSiftScopeListMeasure,
     list_mask: SiftMeasMaskC,
     unique_out: *mut u16,
     el_of_enum_out: *mut i32,
     nel_out: &mut i32,
 ) {
     unsafe {
-        let lm = &*m;
         let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);
         let leaves: Vec<u16> = lm.enums[..ne].iter().map(|e| e.leaf).collect();
         let slots: Vec<u16> = lm.enums[..ne].iter().map(|e| e.slot).collect();
@@ -362,8 +356,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_find_slot(
     *enum_idx_out = en;
     true
 }
-pub(crate) unsafe fn sift_rs_f2b_list_entry_mask(m: *const CSiftScopeListMeasure) -> SiftMeasMaskC {
-    let lm = unsafe { &*m };
+pub(crate) fn sift_rs_f2b_list_entry_mask(lm: &CSiftScopeListMeasure) -> SiftMeasMaskC {
     let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);
     let slots: Vec<u16> = lm.enums[..ne].iter().map(|e| e.slot).collect();
     SiftMeasMaskC::from_wire(list_entry_slot_mask(lm.avg_slot, lm.cnt_slot, &slots))

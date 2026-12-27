@@ -210,9 +210,8 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
         true
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_fast_flip_find_hdr(
-    hraw: *const u8,
-    hraw_len: u32,
+pub(crate) fn sift_rs_f2b_fast_flip_find_hdr(
+    hraw: &[u8],
     hot_hdr_start: u64,
     dict_start: u64,
     tail_start: u64,
@@ -220,9 +219,8 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_find_hdr(
     min_hdr_len: u64,
     off_out: &mut u64,
 ) -> bool {
-    let buf = unsafe { opt_slice(hraw, hraw_len as usize) };
     let Some(off) = fast_flip_find_meta_hdr_in_hraw(
-        buf,
+        hraw,
         hot_hdr_start,
         dict_start,
         tail_start,

@@ -100,23 +100,17 @@ pub(crate) unsafe fn sift_derived_run_resume(
         ledger.diag_flags |= SIFT_DERIVED_DIAG_HAS_DIRTY;
     }
 }
-pub(crate) unsafe fn sift_derived_epochs_checkable(
-    ledger: *const SiftDerivedLedger,
-    links: u32,
-) -> bool {
-    facts(unsafe { &*ledger }).epochs_checkable(links)
+pub(crate) fn sift_derived_epochs_checkable(ledger: &SiftDerivedLedger, links: u32) -> bool {
+    facts(ledger).epochs_checkable(links)
 }
-pub(crate) unsafe fn sift_derived_epochs_at(
-    ledger: *const SiftDerivedLedger,
-    manifest_version: u64,
-) -> bool {
-    facts(unsafe { &*ledger }).epochs_at(manifest_version)
+pub(crate) fn sift_derived_epochs_at(ledger: &SiftDerivedLedger, manifest_version: u64) -> bool {
+    facts(ledger).epochs_at(manifest_version)
 }
-pub(crate) unsafe fn sift_derived_can_skip_unchanged(ledger: *const SiftDerivedLedger) -> bool {
-    facts(unsafe { &*ledger }).can_skip_unchanged()
+pub(crate) fn sift_derived_can_skip_unchanged(ledger: &SiftDerivedLedger) -> bool {
+    facts(ledger).can_skip_unchanged()
 }
-pub(crate) unsafe fn sift_derived_defers_to_backpressure(ledger: *const SiftDerivedLedger) -> bool {
-    facts(unsafe { &*ledger }).defers_to_backpressure()
+pub(crate) fn sift_derived_defers_to_backpressure(ledger: &SiftDerivedLedger) -> bool {
+    facts(ledger).defers_to_backpressure()
 }
 pub(crate) unsafe fn sift_derived_watermark_stale(
     previous: *const SiftDerivedLedger,

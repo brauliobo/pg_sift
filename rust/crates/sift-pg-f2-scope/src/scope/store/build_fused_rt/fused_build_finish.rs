@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
             direct: Some(part_direct_cb),
             shape: Some(part_shape_cb),
         };
-        let excl = sift_f2s_decide(&shapes, &mut cfg, store, fcl, &mut spec);
+        let excl = sift_f2s_decide(&shapes, &mut cfg, &*store, fcl, &mut spec);
         p.excl_leaf = i32::from(excl);
         if use_l1_meas_only(fz.index, &fs.spec.shape) {
             spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;

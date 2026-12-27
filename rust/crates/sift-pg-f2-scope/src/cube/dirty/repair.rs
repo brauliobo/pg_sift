@@ -288,7 +288,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             if status.is_ok() && ok {
                 let na = &mut n_all;
                 if need_all {
-                    sift_scope_fold_repair(r_all, na, &mut l2r.all, &leaf_loss, &mut seen_all);
+                    sift_scope_fold_repair(
+                        &mut *r_all,
+                        na,
+                        &mut l2r.all,
+                        &leaf_loss,
+                        &mut seen_all,
+                    );
                     if time_all {
                         crate::f2::cube::cube::ops::scube_merge_time(r_all, na);
                     }
@@ -347,7 +353,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
         }
         if status.is_ok() && ok {
             if need_all {
-                sift_scope_apply_repair(&mut l2r.all, r_all, &leaf_loss, seen_all);
+                sift_scope_apply_repair(&mut l2r.all, &mut *r_all, &leaf_loss, seen_all);
                 if time_all {
                     l2r.all.has_time = r_all.has_time;
                     l2r.all.time_min = r_all.time_min;

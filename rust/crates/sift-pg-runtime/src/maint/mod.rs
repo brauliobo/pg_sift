@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub mod core;
 mod maintenance_reads;
 pub(crate) mod pg;
@@ -103,7 +104,7 @@ pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
         let _f = || f();
         unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
     };
-    unsafe { sift_pg_f2_storage::storage::common::pg_rs_call(ptr::null_mut(), body) };
+    unsafe { pg_global::call(body) };
 }
 pub(crate) fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe { crate::maint::maintenance_reads::invoke(op, p0, p1, i0) }

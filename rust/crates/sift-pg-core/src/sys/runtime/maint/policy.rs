@@ -153,15 +153,14 @@ pub struct CStandbyResult {
     pub max_lag_bytes: u64,
     pub replay_floor_lsn: u64,
 }
-pub unsafe fn sift_rs_standby_evaluate(
+pub fn sift_rs_standby_evaluate(
     insert_lsn: u64,
-    samples: *const CWalSenderSample,
-    n: u32,
+    samples: &[CWalSenderSample],
     sync_only: bool,
     standby_conflicts: bool,
     out: &mut CStandbyResult,
 ) {
-    let raw: &[CWalSenderSample] = { unsafe { crate::guard::opt_slice(samples, n as usize) } };
+    let raw: &[CWalSenderSample] = { samples };
     let converted: Vec<WalSenderSample> = raw
         .iter()
         .map(|s| WalSenderSample {

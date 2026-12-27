@@ -74,7 +74,7 @@ unsafe fn verify_gorder(
             started: false,
         };
         if gr.hdr.strbytes != 0 {
-            let _ = seg_gord_strs_impl(seg, g, col)?;
+            let _ = seg_gord_strs_impl(seg, &mut *g, col)?;
         }
         {
             seg_gord_dir_read_impl(seg, g, col)?;

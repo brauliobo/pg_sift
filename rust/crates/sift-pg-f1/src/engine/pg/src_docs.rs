@@ -30,7 +30,7 @@ use sift_host::SiftError;
 pub(crate) use sift_pg_base::abi::consts::{
     RELKIND_INDEX, RELKIND_MATVIEW, RELKIND_RELATION, SIFT_SB_PAGES,
 };
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const JT_NONE: u8 = 5;
 const SIFT_SRC_JT_MASKS: [u32; 7] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40];
@@ -89,7 +89,7 @@ fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftError> {
 pub unsafe extern "C" fn sift_f1_src_fetch_row(s: *mut SiftF1SrcC, tag: u64) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = src_fetch_row_impl(&mut *s, tag)?;
             Ok(())
         });
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &mut *s_p;
             let l = &*l_p;
             let nw = nwords(s.unit.nrow);
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
 }
 pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &mut *s_p;
             let nw = nwords(s.unit.nrow);
             let old = mcxt_switch(s.unit_cx);
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, 
 }
 pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u64) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &mut *base.cast::<SiftF1SrcC>();
             let c = col as usize;
             if !s.col_mem[c].is_null() {
@@ -480,7 +480,7 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u
                 if src_fetch_doc_impl(s, tag, i32::from(s.mem_att[c]), &mut doc, &mut isnull)?
                     && !isnull
                 {
-                    sift_rs_f1_member_raise(s.col_mem[c], doc, s.batch_cx)?;
+                    sift_rs_f1_member_raise(&*s.col_mem[c], doc, s.batch_cx)?;
                 }
             } else if s.jkind[c] == SIFT_F1_JSON_VALUE {
                 let m = exception_member(s, c, tag)?;
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u
     }
 }
 pub unsafe extern "C" fn sift_f1_src_fill_docs(s: *mut SiftF1SrcC, b: *const SiftAggBatchC) {
-    unsafe { pg_result(ptr::null_mut(), || fill_docs_impl(&mut *s, &*b)) };
+    unsafe { pg_global::result(|| fill_docs_impl(&mut *s, &*b)) };
 }
 pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
     vs: *mut c_void,

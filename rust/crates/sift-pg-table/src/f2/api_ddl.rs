@@ -3,6 +3,7 @@ use crate::leaf::aux::scan_rel as sift_pg_tbl_scan_rel;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_oid;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 /* ---- ops & upgrade ---- */
 pub unsafe extern "C" fn sift_tbl_f2_options_unapplied_c(rel: *mut sift_abi::HostRel) -> bool {
@@ -196,7 +197,7 @@ pub unsafe extern "C" fn sift_tbl_f2_schema_identities(
     n: *mut c_int,
 ) -> *const c_void {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null(), |out| {
+        pg_global::result_out(ptr::null(), |out| {
             crate::f2::ddl::sift_rs_tbl_f2_schema_identities(schema, len, n, out)
         })
     }

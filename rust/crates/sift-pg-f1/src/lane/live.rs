@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod prelude {
     pub(crate) use crate::bm25::bmw128::sift_live2_bounds_checksum;
     pub(crate) use crate::c::{sift_host_alloc, sift_host_free};
@@ -679,7 +680,7 @@ pub unsafe extern "C" fn sift_live_write(
         let np = payload_pages(total);
         *npages = np;
         let mut fst = INVALID_BLOCK_NUMBER;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut ra = pg_leaf!(StoreLock; n0: 5, p0: wt, n2: np);
             crate::try_status!(ra.call(eb));
             fst = ra.n1;

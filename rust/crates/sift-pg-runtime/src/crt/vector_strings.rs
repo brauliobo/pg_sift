@@ -18,13 +18,14 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
     fail_at: *mut c_int,
 ) {
     unsafe {
+        let (a, b, d) = (&*a, &*b, &mut *d);
         sift_rs_vx_concat_valid(d, a, b, strict, n);
         let nw = usize::from(n).div_ceil(64);
         let (act_sl, av, bv, out) = (
             opt_slice(act, nw),
-            opt_slice((*a).data.cast::<CSiftStrView>(), usize::from(n)),
-            opt_slice((*b).data.cast::<CSiftStrView>(), usize::from(n)),
-            opt_slice_mut((*d).data.cast::<CSiftStrView>(), usize::from(n)),
+            opt_slice(a.data.cast::<CSiftStrView>(), usize::from(n)),
+            opt_slice(b.data.cast::<CSiftStrView>(), usize::from(n)),
+            opt_slice_mut(d.data.cast::<CSiftStrView>(), usize::from(n)),
         );
         for (w, &aw) in act_sl.iter().enumerate() {
             let va = sift_rs_vx_vword(a, w as c_int, n);
@@ -106,7 +107,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
             );
             let mut chk = [0u64; 32];
             for w in 0..nw {
-                let vw = sift_rs_vx_vword(a, w as c_int, n);
+                let vw = sift_rs_vx_vword(a_ref, w as c_int, n);
                 if !a_ref.all_valid && !d_ref.valid.is_null() {
                     *d_ref.valid.add(w) = vw;
                 }
@@ -176,15 +177,17 @@ pub unsafe fn sift_rs_vx_ext_substr_masks(
 ) {
     unsafe {
         let nw = usize::from(n).div_ceil(64);
-        let (a_ref, st_ref, ln_ref, d_ref) = (&*a, &*st, &*ln, &mut *d);
-        d_ref.all_valid = a_ref.all_valid && st_ref.all_valid && (!has_cnt || ln_ref.all_valid);
+        let (a_ref, st_ref, d_ref) = (&*a, &*st, &mut *d);
+        let count = has_cnt.then(|| &*ln);
+        d_ref.all_valid = a_ref.all_valid && st_ref.all_valid && count.is_none_or(|v| v.all_valid);
         if d_ref.all_valid {
             d_ref.valid = core::ptr::null_mut();
         }
         let (act_sl, chk_sl) = (opt_slice(act, nw), opt_slice_mut(chk_out, nw));
         for w in 0..nw {
-            let mut vw = sift_rs_vx_vword(a, w as c_int, n) & sift_rs_vx_vword(st, w as c_int, n);
-            if has_cnt {
+            let mut vw =
+                sift_rs_vx_vword(a_ref, w as c_int, n) & sift_rs_vx_vword(st_ref, w as c_int, n);
+            if let Some(ln) = count {
                 vw &= sift_rs_vx_vword(ln, w as c_int, n);
             }
             if !d_ref.all_valid && !d_ref.valid.is_null() {

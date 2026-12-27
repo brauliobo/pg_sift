@@ -101,7 +101,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         }
         *v.stats_core.add(CUBE_GRANULES) += 1;
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
-            status = sift_rs_f2a_homes_runs(v.homes, src, gidx, &h, *v.caller_ptr, err);
+            status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr, err);
             if status.is_ok() {
                 let pgen = if has_source {
                     active_gen
@@ -192,11 +192,12 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                     status = spm_key_ordinal_res(&*v.pm, h.key.min, &mut ord, err);
                 }
                 if status.is_ok() && (sp.flags & SIFT_SMETA_CLUSTERED_11) != 0 {
-                    status = sift_rs_f2a_homes_runs(v.homes, src, gidx, &h, *v.caller_ptr, err);
+                    status =
+                        sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr, err);
                 }
                 let (mut fit, o) = (0u32, ord as u32);
                 if status.is_ok() {
-                    status = sift_rs_f2a_homes_fit(v.homes, v.pm, o, &mut fit, err);
+                    status = sift_rs_f2a_homes_fit(&*v.homes, v.pm, o, &mut fit, err);
                 }
                 if status.is_ok() && ord >= 0 && (fit & SIFT_HOMES_LACK) == 0 {
                     *v.stats_core.add(ST_PURE) += 1;

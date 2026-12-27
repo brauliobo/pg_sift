@@ -8,6 +8,7 @@ pub use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
     if p.is_null() {
@@ -109,7 +110,7 @@ pub struct CCardStatsView {
 }
 /* ---- Pure Rust equivalents of C `static inline` helpers ---- */
 #[inline]
-pub unsafe fn sift_agg_class(typid: u32) -> c_int {
+pub fn sift_agg_class(typid: u32) -> c_int {
     agg_class_for_oid(typid) as c_int
 }
 #[inline]
@@ -117,7 +118,7 @@ pub unsafe fn sift_hash_budget() -> u64 {
     unsafe { crate::hooks::sift_r3_dist_hash_budget() }
 }
 #[inline]
-pub unsafe fn sift_f4_datum_wide(d: usize) -> f64 {
+pub fn sift_f4_datum_wide(d: usize) -> f64 {
     sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
 }
 #[inline]
@@ -192,7 +193,7 @@ pub fn sift_agg_spec_part_info(spec: *const c_void, k: c_int) -> (u32, bool) {
 #[inline]
 pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), f);
+        pg_global::result(f);
     }
 }
 #[inline]

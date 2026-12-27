@@ -19,6 +19,7 @@ use crate::scope::store::over::dv::{
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn sift_f2s_rowset_index(p: *mut c_void, a: *mut c_void) {
     unsafe {
         crate::pg_result(parts_rel(p.cast()).cast(), || {
@@ -29,7 +30,7 @@ pub(crate) unsafe fn sift_f2s_rowset_index(p: *mut c_void, a: *mut c_void) {
 pub(crate) unsafe fn sift_f2s_sink_one(o: *mut c_void, s: *const c_void) -> CSiftF2sSink {
     let mut sink = MaybeUninit::uninit();
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sink.write(CSiftF2sSink::single(o, s.cast())?);
             Ok(())
         });
@@ -37,7 +38,7 @@ pub(crate) unsafe fn sift_f2s_sink_one(o: *mut c_void, s: *const c_void) -> CSif
     }
 }
 pub(crate) unsafe fn sift_f2s_sink_add(k: *mut CSiftF2sSink, r: *const c_void, i: u32, t: i64) {
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_sink_add(k, r, i, t)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_sink_add(k, r, i, t)) };
 }
 pub(crate) unsafe fn sift_f2s_rowset_run_sink(
     a: *const c_void,
@@ -45,7 +46,7 @@ pub(crate) unsafe fn sift_f2s_rowset_run_sink(
     sp: CSiftScopeSpan,
     k: *mut CSiftF2sSink,
 ) {
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_rowset_run_sink(a, r, sp, k)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_rowset_run_sink(a, r, sp, k)) };
 }
 pub(crate) unsafe fn sift_f2s_rowset_sink(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -182,9 +183,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_gone_cube(
 ) -> i32 {
     let mut r = 0i32;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_gone_cube(arg, k, m, o, &mut r)
-        });
+        pg_global::result(|| sift_rs_f2b_gone_cube(arg, k, m, o, &mut r));
     }
     r
 }

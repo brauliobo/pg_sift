@@ -286,7 +286,7 @@ pub unsafe fn sift_inv_small_doc(b: *const CSiftInvBuf) -> usize {
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_after(b: *const CSiftInvBuf, tid: *const CItemPointerData) -> bool {
-    unsafe { sift_rs_ib_after((*b).rs, tid_to_key(tid)) }
+    unsafe { sift_rs_ib_after(&*(*b).rs, tid_to_key(tid)) }
 }
 pub unsafe extern "C" fn sift_inv_empty(b: *const CSiftInvBuf) -> bool {
     unsafe { sift_rs_ib_stat((*b).rs, 7) != 0 }

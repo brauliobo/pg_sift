@@ -368,7 +368,7 @@ pub unsafe fn sift_agg_preagg_star_vec_type(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     pay: c_int,
 ) -> u32 {
-    match unsafe { crate::abi_readers::rdim_pcls(dim, pay) } {
+    match unsafe { crate::abi_readers::rdim_pcls(&*dim, pay) } {
         SSC_STR => SVEC_STRVIEW,
         SSC_F64 => SVEC_F64,
         _ => SVEC_I64,

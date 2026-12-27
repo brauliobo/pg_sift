@@ -628,7 +628,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
                 (&raw mut bs).cast(),
             );
         }
-        let nout = sift_rs_lb_len(bs.sess);
+        let nout = sift_rs_lb_len(&*bs.sess);
         let mut entries: *mut SiftLive2BoundEntryC = ptr::null_mut();
         if nout > 0 {
             let mut eraw = ptr::null_mut();
@@ -645,7 +645,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
                 check_r3(st_e, &eb);
             }
             entries = eraw.cast::<SiftLive2BoundEntryC>();
-            sift_rs_lb_drain(bs.sess, entries.cast());
+            sift_rs_lb_drain(&mut *bs.sess, entries.cast());
         }
         let st_set =
             crate::dispatch::io::pg_live2_set_bounds(&l, &h, entries, nout, h.ndead, &mut eb);

@@ -12,9 +12,8 @@ pub(crate) use widen::{
     tail_conj_sb_span_rs, tail_defer_leaf_rs, tail_wide_key_rs, tail_widen_leaf_rs,
 };
 /* ---- Direct infallible C-ABI exports ---- */
-pub unsafe fn sift_plan_tail_doomed(p: *const CSiftPlan) -> bool {
+pub unsafe fn sift_plan_tail_doomed(plan: &CSiftPlan) -> bool {
     unsafe {
-        let plan = &*p;
         if plan.nleaves != 1 {
             return false;
         }
@@ -52,13 +51,12 @@ pub unsafe fn sift_plan_remember_theta(p: *const CSiftPlan, k: i64, theta: f32) 
 }
 /* ---- Fallible C-ABI entrypoints ---- */
 pub unsafe fn sift_rs_r3_plan_tail_settled(
-    p: *const CSiftPlan,
+    plan: &CSiftPlan,
     theta: f32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let plan = &*p;
         if plan.ndeferred == 0 {
             *out = true;
             return SiftStatus::Ok;

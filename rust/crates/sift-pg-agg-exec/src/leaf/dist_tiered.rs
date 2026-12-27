@@ -673,8 +673,12 @@ pub(crate) unsafe fn dt_fused_spill_put_pfx(
         }
         let k = &raw mut (*g).dkey;
         sift_dkey_reset(k);
-        crate::leaf::dist::try_bytes_put_raw(k, (&raw const plen).cast(), size_of::<u32>() as u32)?;
-        crate::leaf::dist::try_bytes_put_raw(k, prefix, plen)?;
+        crate::leaf::dist::try_bytes_put_raw(
+            &mut *k,
+            (&raw const plen).cast(),
+            size_of::<u32>() as u32,
+        )?;
+        crate::leaf::dist::try_bytes_put_raw(&mut *k, prefix, plen)?;
         fused_spill_put(fs, (*k).buf, (*k).len, val, mask)
     }
 }

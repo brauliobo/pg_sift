@@ -217,7 +217,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
                 && mz.nnull == 0
                 && mz.lo_bits == mz.hi_bits
                 && !super::ent_rt::with_probe_quiet(p, || {
-                    super::slot_rt::sift_f2s_member_owned(p_ptr, mz.lo_bits as i64)
+                    super::slot_rt::sift_f2s_member_owned(&*p_ptr, mz.lo_bits as i64)
                 })
             {
                 super::slot_abi::sift_pg_w5a_proj_em_inc(3);

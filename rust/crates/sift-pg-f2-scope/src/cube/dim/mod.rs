@@ -160,12 +160,12 @@ pub unsafe fn sift_sdim_overflow(d: *mut SiftScopeDimC) {
     }
 }
 pub unsafe fn sift_sdim_group_for(
-    s: *const SiftScopeShapeC,
+    s: &SiftScopeShapeC,
     d: *mut SiftScopeDimC,
     key: *const i64,
 ) -> *mut c_char {
     unsafe {
-        let (sr, dr) = (&*s, &mut *d);
+        let (sr, dr) = (s, &mut *d);
         let nk = u32::from(dr.nk);
         let gs = rec_size(sr, nk);
         if dr.overflow {

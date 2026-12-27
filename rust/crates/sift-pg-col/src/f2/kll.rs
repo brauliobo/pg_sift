@@ -9,7 +9,7 @@ use sift_abi::pg::{
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::{c::sift_host_alloc, c::sift_host_free};
 use sift_pg_core::{
     kll::SiftKll, kll::SiftKllSecIn, kll::SiftKllSpecCol, kll::sift_kll_add, kll::sift_kll_free,
@@ -165,9 +165,7 @@ fn parse_kll_spec_cols(
     Ok((cols, n))
 }
 pub unsafe extern "C" fn sift_f2_kll_validate(value: *const c_char) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_f2_kll_validate(value))
-    };
+    unsafe { pg_global::result(|| sift_rs_f2_kll_validate(value)) };
 }
 pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char) -> Result<(), SiftError> {
     if !value.is_null() {
@@ -230,7 +228,7 @@ pub unsafe extern "C" fn sift_f2_kll_begin(
     part_gen: u64,
 ) -> *mut CSiftF2KllBuild {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_f2_kll_begin(cxt, cols, part_gen, out)
         })
     }
@@ -357,9 +355,7 @@ pub unsafe fn sift_f2_kll_add_granule(
     scales: *const u8,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_f2_kll_add_granule(b, v, kinds, scales)
-        });
+        pg_global::result(|| sift_rs_f2_kll_add_granule(b, v, kinds, scales));
     }
 }
 pub unsafe fn sift_rs_f2_kll_add_granule(
@@ -412,9 +408,7 @@ pub unsafe extern "C" fn sift_f2_kll_add_section(
     nsec: *mut c_int,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_f2_kll_add_section(b, secs, nsec)
-        });
+        pg_global::result(|| sift_rs_f2_kll_add_section(b, secs, nsec));
     }
 }
 pub unsafe fn sift_rs_f2_kll_add_section(

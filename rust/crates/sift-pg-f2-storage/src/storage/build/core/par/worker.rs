@@ -1,5 +1,6 @@
 use super::*;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::global as pg_global;
 const EMPTY_MEMBER: CParMember = CParMember {
     b: ptr::null_mut(),
     pcxt: ptr::null_mut(),
@@ -370,11 +371,7 @@ pub(super) unsafe fn worker_end(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_build_worker(p_0: *mut c_void, p_1: *mut c_void) {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_build_worker(p_0, p_1, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_r3_f2_build_worker(p_0, p_1, eb)) };
 }
 pub unsafe fn sift_r3_f2_build_worker(
     seg: *mut c_void,

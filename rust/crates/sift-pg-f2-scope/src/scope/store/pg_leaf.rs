@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_read(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_bytes_view(
-    s_ptr: *const CSiftScopeSection,
+    s: &CSiftScopeSection,
     off: u64,
     len: u64,
     owned_out: &mut *mut u8,
@@ -212,7 +212,6 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_view(
 ) -> SiftStatus {
     unsafe {
         *owned_out = ptr::null_mut();
-        let s = &*s_ptr;
         if !s.p.is_null() {
             *view_out = s.p.add(off as usize);
             return SiftStatus::Ok;

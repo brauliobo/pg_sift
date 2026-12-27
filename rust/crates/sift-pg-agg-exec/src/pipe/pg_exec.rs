@@ -27,11 +27,11 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_vexpr::cal::USECS_PER_DAY;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_vec::VEC_LEN;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_wide_overflow() -> ! {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_acc_wide_overflow_err(eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_acc_wide_overflow_err(eb)) };
     unreachable!("sift_agg_wide_overflow must diverge via sift_pg_raise_status")
 }
 const CAL_MIN_TS_US: i64 = -211_813_488_000_000_000;
@@ -377,7 +377,7 @@ pub unsafe fn sift_du64g_add_batch(
     let mut done = 0u32;
     let stats = du_stats_ptr();
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_du64g_add_batch((*d).rs, gids, vals, n, stats.cast(), &mut done)
         });
     }

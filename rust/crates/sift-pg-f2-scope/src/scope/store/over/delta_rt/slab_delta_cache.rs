@@ -42,7 +42,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use std::collections::HashSet;
 pub(crate) unsafe fn sift_f2s_cached_slab_cells(
     p_ptr: *mut CScopeParts,
-    sref_ptr: *const CCachedSlabRef,
+    sref_ptr: &CCachedSlabRef,
     order: *const *const CScopeAdded,
     count: i32,
     base: *const CScopeAdded,
@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
 ) {
     unsafe {
         let p = &*p_ptr;
-        let (a, sref) = (&*p.added.cast::<CScopeRowSetFull>(), &*sref_ptr);
+        let (a, sref) = (&*p.added.cast::<CScopeRowSetFull>(), sref_ptr);
         let mut rb = ptr::null_mut();
         pg_rs_call(p.rel, |eb| {
             sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb, eb)
@@ -185,7 +185,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     k: *mut c_void,
 ) -> bool {
     let p = unsafe { &*p_ptr };
-    if p.need_summary_excl || !unsafe { sift_f2s_snap_cacheable(p_ptr) } {
+    if p.need_summary_excl || !unsafe { sift_f2s_snap_cacheable(&*p_ptr) } {
         return false;
     }
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
@@ -411,7 +411,7 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
             || p.pair_gen == 0
             || p.nchanged != 0
             || p.need_summary_excl
-            || !sift_f2s_snap_cacheable(p_ptr)
+            || !sift_f2s_snap_cacheable(&*p_ptr)
         {
             return false;
         }
@@ -454,7 +454,7 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
                 settled_after = max_fxid(settled_after, max_fxid(s.d.max_xid, st.max_xid));
             }
         }
-        *dv_sig = sift_rs_f2b_live_dv_sig(stamps.as_ptr(), stamps.len() as u32);
+        *dv_sig = sift_rs_f2b_live_dv_sig(&stamps);
         *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_ALL_SETTLED) = all_settled;
         *parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_SETTLED_AFTER) =
             if all_settled { settled_after } else { 0 };

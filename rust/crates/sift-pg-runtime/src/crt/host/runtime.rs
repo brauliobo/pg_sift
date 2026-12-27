@@ -22,6 +22,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 #[inline]
 pub(crate) fn sift_r3_host_xact_touch() {
@@ -114,7 +115,7 @@ pub unsafe extern "C" fn sift_mc_commit(
 ) -> u64 {
     let l = mc_layout();
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u64, |out, eb| {
+        pg_global::call_out(0u64, |out, eb| {
             sift_rs_r3_mc_commit(
                 mc, l.qoff, l.qstride, l.soff, rel, delta, publish, ctx, out, eb,
             )
@@ -213,7 +214,7 @@ pub(crate) unsafe fn sift_r3_host_part_lock_mode_held(
 }
 pub unsafe extern "C" fn sift_part_stripes() -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_r3_host_part_stripes(out, eb)
         })
     }
@@ -224,31 +225,19 @@ pub unsafe extern "C" fn sift_part_lock_conditional(
     mode: c_int,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_r3_part_lock_conditional(loc, part_id, mode, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_part_unlock(loc: *const CRelFileLocator, part_id: u32) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_part_unlock(loc, part_id, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_r3_part_unlock(loc, part_id, eb)) };
 }
 pub unsafe extern "C" fn sift_part_lock_pair(loc: *const CRelFileLocator, a: u32, b: u32) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_part_lock_pair(loc, a, b, 0, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_r3_part_lock_pair(loc, a, b, 0, eb)) };
 }
 pub unsafe extern "C" fn sift_part_unlock_pair(loc: *const CRelFileLocator, a: u32, b: u32) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_part_unlock_pair(loc, a, b, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_r3_part_unlock_pair(loc, a, b, eb)) };
 }
 pub unsafe extern "C" fn sift_part_lock_acquire(
     rel: *mut HostRel,
@@ -269,14 +258,14 @@ pub unsafe extern "C" fn sift_part_append_counter(
     part_id: u32,
 ) -> *mut AtomicU64 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_r3_part_append_counter(loc, part_id, false, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_part_appends(loc: *const CRelFileLocator, part_id: u32) -> u64 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u64, |out, eb| {
+        pg_global::call_out(0u64, |out, eb| {
             sift_rs_r3_part_appends_read(loc, part_id, false, out, eb)
         })
     }
@@ -287,14 +276,14 @@ pub unsafe extern "C" fn sift_part_cd_append_counter(
     part_id: u32,
 ) -> *mut AtomicU64 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_r3_part_append_counter(loc, part_id, true, out, eb)
         })
     }
 }
 pub unsafe fn sift_part_cd_appends(loc: *const CRelFileLocator, part_id: u32) -> u64 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u64, |out, eb| {
+        pg_global::call_out(0u64, |out, eb| {
             sift_rs_r3_part_appends_read(loc, part_id, true, out, eb)
         })
     }

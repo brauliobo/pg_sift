@@ -191,14 +191,8 @@ pub(crate) unsafe fn sift_rs_f2b_dim_slab_arr_exact(
         )
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_dim_kex_selective(
-    nrows: *const u16,
-    zflags: *const u32,
-    n: u32,
-) -> bool {
-    unsafe {
-        zones_key_exists_selective(opt_slice(nrows, n as usize), opt_slice(zflags, n as usize))
-    }
+pub(crate) fn sift_rs_f2b_dim_kex_selective(nrows: &[u16], zflags: &[u32]) -> bool {
+    zones_key_exists_selective(nrows, zflags)
 }
 pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
     vals: *const i64,
@@ -401,18 +395,10 @@ pub(crate) unsafe fn sift_rs_f2b_extract_replaced_rows(
         ) as u32
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_match_single_day_meas(
-    scope_phys: *const i32,
-    nmeas: u32,
-    cube_leaves: *const u16,
-    ncube_meas: u32,
-    out_idx: *mut i32,
+pub(crate) fn sift_rs_f2b_match_single_day_meas(
+    scope_phys: &[i32],
+    cube_leaves: &[u16],
+    out_idx: &mut [i32],
 ) -> bool {
-    unsafe {
-        match_single_day_measures(
-            opt_slice(scope_phys, nmeas as usize),
-            opt_slice(cube_leaves, ncube_meas as usize),
-            slice::from_raw_parts_mut(out_idx, nmeas as usize),
-        )
-    }
+    match_single_day_measures(scope_phys, cube_leaves, out_idx)
 }

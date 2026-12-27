@@ -212,9 +212,8 @@ pub unsafe extern "C" fn sift_deps_sec_validate_spec(
         Ok(_) => ptr::null(),
     }
 }
-pub unsafe fn sift_lookup_deps_has_slot_refs(dlp: *const SiftDerivedListPart, g: u32) -> bool {
+pub unsafe fn sift_lookup_deps_has_slot_refs(p: &SiftDerivedListPart, g: u32) -> bool {
     unsafe {
-        let p = &*dlp;
         if !p.deps_v2_slots.is_null() {
             return (*p.deps_v2_slots.add(g as usize)).refs_len != 0;
         }

@@ -27,9 +27,9 @@ use sift_pg_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_vis_f2_manifest_now};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 pub(super) use sift_pg_f2_storage::storage::store::types_scan::CSiftStoreScanOpts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const _: () = {
@@ -115,7 +115,7 @@ unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBa
     let mut got = false;
     unsafe {
         let s = base.cast::<JoinSrc>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             loop {
                 let n = if !(*s).par.is_null() {
                     par_batch_fill(s, eb)
@@ -199,7 +199,7 @@ unsafe extern "C" fn src_fetch_cb(
             values as usize,
             isnull as usize,
         ];
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             ok = !sift_pg_src_store_op(
                 12,
                 (*s).heap.cast(),
@@ -220,7 +220,7 @@ unsafe extern "C" fn src_fetch_cb(
 unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
     unsafe {
         let s = base.cast::<JoinSrc>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let _ = sift_pg_src_store_op(
                 5,
                 (*s).scan,
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
 ) -> *mut CSiftAggSource {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let (qcx, snap) = pg_estate_info(estate, eb);
             let cx = sift_f2agg_mcxt_create(qcx, c"sift agg source".as_ptr(), eb);
             sift_pg_base::try_status!(err_status(eb));

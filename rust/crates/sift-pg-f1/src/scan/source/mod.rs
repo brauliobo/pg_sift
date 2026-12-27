@@ -65,8 +65,8 @@ pub(crate) unsafe fn src_field_mut<T>(
     unsafe { (src as *mut u8).add(off) as *mut T }
 }
 #[inline]
-pub(crate) unsafe fn seg_nsb(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> u32 {
-    unsafe { (*seg).nsb }
+pub(crate) fn seg_nsb(seg: &sift_pg_col::host::types::SiftColSegmentC) -> u32 {
+    seg.nsb
 }
 pub(crate) unsafe fn scan_add_mem_status(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -256,7 +256,7 @@ pub(crate) unsafe fn seg_test_impl(
 }
 unsafe fn next_ahead_unit(c: *const ColCursorC, mut u: u32) -> u32 {
     unsafe {
-        let nsb = seg_nsb((*c).seg);
+        let nsb = seg_nsb(&*(*c).seg);
         let sbdir = (*(*c).seg).sbdir;
         let kept: *const u64 = src_field((*c).src, CS_OFF_AHEAD_KEPT);
         while u < nsb && !bit_test(kept, (*sbdir.add(u as usize)).id) {
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(
     unsafe {
         let c = arg as *mut ColCursorC;
         let seg = (*c).seg;
-        let nsb = seg_nsb(seg);
+        let nsb = seg_nsb(&*seg);
         let sbdir = (*seg).sbdir;
         if src_field::<bool>((*c).src, CS_OFF_SUPER) {
             return false;
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(
                 (*c).ahead_skip = span > AHEAD_CLUSTER && kept * 2 >= span;
             }
             if !(*c).ahead_skip {
-                crate::seg::core::sift_cseg_unit_head_span(seg, u, off, len);
+                crate::seg::core::sift_cseg_unit_head_span(&*seg, u, off, len);
                 (*c).ahead = u + 1;
                 return true;
             }
@@ -325,7 +325,7 @@ unsafe fn best_at_end(
         let mut votes = 0i32;
         for i in 0..nseg as usize {
             let seg = (*segs.add(i)).seg;
-            let nsb = seg_nsb(seg);
+            let nsb = seg_nsb(&*seg);
             if nsb < 2 {
                 continue;
             }
@@ -588,7 +588,7 @@ unsafe fn cursor_next_kept(c: *const ColCursorC, mut u: u32) -> u32 {
         }
         if !src_field::<*mut u64>((*c).src, CS_OFF_AHEAD_KEPT).is_null() {
             let nu = next_ahead_unit(c, u);
-            if nu < seg_nsb((*c).seg) {
+            if nu < seg_nsb(&*(*c).seg) {
                 return nu;
             }
         }

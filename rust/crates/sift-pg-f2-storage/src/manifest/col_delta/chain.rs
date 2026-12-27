@@ -47,13 +47,12 @@ pub unsafe fn sift_rs_col_delta_batch_add(
     }
 }
 pub unsafe fn sift_rs_col_delta_batch_split(
-    b: *mut CSiftColDeltaBatch,
+    batch: &mut CSiftColDeltaBatch,
     room: u32,
     next: u64,
-    head: *mut CSiftColDeltaBatch,
+    head_ref: &mut CSiftColDeltaBatch,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (batch, head_ref) = (&mut *b, &mut *head);
         let mut prefix = batch_slice(batch, 0, room, next)?;
         *head_ref = empty_batch();
         if prefix.nbytes == 0 {
@@ -273,9 +272,8 @@ pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_
     }
     check_records(buf, &h)
 }
-pub(crate) unsafe fn sift_col_delta_batch_pages(b: *const CSiftColDeltaBatch) -> u32 {
+pub(crate) unsafe fn sift_col_delta_batch_pages(batch: &CSiftColDeltaBatch) -> u32 {
     let bytes = unsafe {
-        let batch = &*b;
         if batch.nbytes == 0 {
             return 0;
         }
@@ -351,7 +349,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             }
         }
         let mut remaining = u32::from(batch.nentries);
-        let mut npages = sift_col_delta_batch_pages(batch);
+        let mut npages = sift_col_delta_batch_pages(&*batch);
         npages = npages.min(max_pages - u32::from(anchor.npages));
         if u32::from(anchor.npages) + npages > u32::from(u16::MAX) {
             return Err(internal_err(format!(

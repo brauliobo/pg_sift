@@ -29,7 +29,7 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
         ptr::write_bytes(err, 0, 1);
         let raw = arena_bump_zero(a, core::mem::size_of::<CSiftCc>(), SIFT_ARENA_ALIGN);
         if raw.is_null() {
-            fill_arena_full(err, a, core::mem::size_of::<CSiftCc>());
+            fill_arena_full(err, &*a, core::mem::size_of::<CSiftCc>());
             return false;
         }
         let c = raw.cast::<CSiftCc>();
@@ -212,12 +212,12 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
         let obytes = core::mem::size_of::<u32>() * ocnt;
         let op = arena_bump(a, obytes, SIFT_ARENA_ALIGN);
         if op.is_null() {
-            fill_arena_full(err, a, obytes);
+            fill_arena_full(err, &*a, obytes);
             return false;
         }
         let bp = arena_bump(a, bcap, SIFT_ARENA_ALIGN);
         if bp.is_null() {
-            fill_arena_full(err, a, bcap);
+            fill_arena_full(err, &*a, bcap);
             return false;
         }
         let o = op.cast::<u32>();

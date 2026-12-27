@@ -25,7 +25,7 @@ use sift_abi::HostMemCtx;
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
 pub unsafe extern "C" fn sift_agg_price_preagg(
     root: *mut sift_abi::HostPlannerInfo,
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
 ) -> f64 {
     let mut r = 0.0f64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_agg_price_preagg(
                 root, rel, base, spec, scan, groups, input_rows, path, scale_out, &mut r, eb,
             )
@@ -56,7 +56,7 @@ pub unsafe fn sift_derived_list_mvcc_cached(
 ) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_derived_list_mvcc_cached(cache, cache_cx, dlp, snap, &mut r, eb)
         });
     }
@@ -64,13 +64,11 @@ pub unsafe fn sift_derived_list_mvcc_cached(
 }
 pub(crate) unsafe fn sift_derived_list_close_mvcc_cache(mvcc_cache: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_derived_list_close_mvcc_cache(mvcc_cache, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_derived_list_close_mvcc_cache(mvcc_cache, eb));
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_sink(arg: *mut c_void, b: *const CF2Batch) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_agg_sink(arg, b, eb)) };
+    unsafe { pg_global::call(|eb| sift_r3_rs_f2_agg_sink(arg, b, eb)) };
 }
 pub unsafe extern "C" fn sift_agg_scan_plan_stream(
     s: *mut c_void,
@@ -80,7 +78,7 @@ pub unsafe extern "C" fn sift_agg_scan_plan_stream(
     a: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_agg_scan_plan_stream(
                 s,
                 r,
@@ -98,7 +96,7 @@ pub unsafe extern "C" fn sift_agg_scan_morsel_stream(
     a: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_agg_scan_morsel_stream(
                 s,
                 l.map_or(ptr::null(), |lookup| lookup as *const c_void),
@@ -114,7 +112,7 @@ pub unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
     a: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_agg_scan_morsel_set_cdview(
                 s,
                 rf.map_or(ptr::null(), |read| read as *const c_void),
@@ -130,16 +128,12 @@ pub unsafe extern "C" fn sift_agg_scan_plan(
     o: *mut CSiftParPlan,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_scan_plan(s, r, o.cast(), eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_agg_scan_plan(s, r, o.cast(), eb));
     }
 }
 pub unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut c_void, d: *const u64, n: u32) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_scan_morsel_begin(s, d, n, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_agg_scan_morsel_begin(s, d, n, eb));
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_map_injective(
@@ -153,7 +147,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_injective(
 ) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_agg_preagg_map_injective(spec, em, eev, pipe, dict, pcx, keep, &mut r, eb)
         });
     }
@@ -166,18 +160,14 @@ pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
 ) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_preagg_elem_patch_matches_group(o, cd, p, &mut r, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_preagg_elem_patch_matches_group(o, cd, p, &mut r, eb));
     }
     r
 }
 /* ---- proj_host_store / proj_ctx_key / proj_sort_ios / proj_sort_exec ---- */
 pub unsafe fn sift_f2_store_par_plan(s: *mut c_void, out: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_store_par_plan(s, out, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_f2_store_par_plan(s, out, eb));
     }
 }
 pub unsafe fn sift_f2_store_par_stream(
@@ -188,9 +178,7 @@ pub unsafe fn sift_f2_store_par_stream(
 ) -> usize {
     let mut r = 0usize;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_store_par_stream(s, bytes, emit, arg, &mut r, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_f2_store_par_stream(s, bytes, emit, arg, &mut r, eb));
     }
     r
 }
@@ -203,7 +191,7 @@ pub unsafe extern "C" fn sift_f2_store_compile_quals(
     out: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_f2_store_compile_quals(r.cast(), st, q, jq, cx, out.cast(), eb)
         });
     }
@@ -215,9 +203,7 @@ pub(crate) unsafe fn sift_f2_store_bind_quals(
     ec: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_store_bind_quals(r.cast(), st, q.cast(), ec.cast(), eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_f2_store_bind_quals(r.cast(), st, q.cast(), ec.cast(), eb));
     }
 }
 pub(crate) unsafe fn sift_agg_proj_plan_rest_rows(
@@ -227,7 +213,7 @@ pub(crate) unsafe fn sift_agg_proj_plan_rest_rows(
 ) -> f64 {
     let mut r = 0.0f64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_proj_plan_rest_rows((&raw const h).cast(), name, all, &mut r, eb)
         });
     }
@@ -240,9 +226,7 @@ pub(crate) unsafe extern "C" fn sift_r3_pg_sort_part_next_cb(
 ) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_sort_part_next(arg, tid, row, &mut r, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_sort_part_next(arg, tid, row, &mut r, eb));
     }
     r
 }

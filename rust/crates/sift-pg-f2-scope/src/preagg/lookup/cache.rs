@@ -3,7 +3,7 @@ use crate::f2::preagg::pdl::lookup::{
 };
 use crate::f2::preagg::pdl::preagg::sift_r3_chunk_ctx;
 pub use sift_pg_agg_abi::externs::index_endscan;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_host_lookup_entity_probe_one(
     c: *mut sift_abi::HostLookupCache,
@@ -143,9 +143,7 @@ pub unsafe fn sift_rs_lookup_str_intern(
     unsafe {
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
         let mut existing = ptr::null();
-        pg_result(ptr::null_mut(), || {
-            sift_rs_str_pool_find(rs_cache, p, len, &mut existing)
-        });
+        pg_global::result(|| sift_rs_str_pool_find(rs_cache, p, len, &mut existing));
         if !existing.is_null() {
             return existing;
         }
@@ -157,7 +155,7 @@ pub unsafe fn sift_rs_lookup_str_intern(
         {
             let h = sift_derived_str_hash(p, len);
             let atom = str_make(str_cx, p, len, h);
-            pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_str_pool_insert(rs_cache, atom.cast::<c_char>().add(8), len, atom)
             });
             return atom;
@@ -180,17 +178,13 @@ pub unsafe fn sift_rs_lookup_entity_cache_put(
     unsafe {
         let allow_grow = validation_room(c, cache_charge(4096));
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
-        pg_result(ptr::null_mut(), || {
-            sift_rs_entity_cache_put(rs_cache, key, attr, allow_grow)
-        });
+        pg_global::result(|| sift_rs_entity_cache_put(rs_cache, key, attr, allow_grow));
     }
 }
 pub unsafe fn sift_rs_lookup_entity_cache_erase(c: *mut sift_abi::HostLookupCache, key: i64) {
     unsafe {
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
-        pg_result(ptr::null_mut(), || {
-            sift_rs_entity_cache_erase(rs_cache, key)
-        });
+        pg_global::result(|| sift_rs_entity_cache_erase(rs_cache, key));
     }
 }
 pub unsafe fn sift_derived_cache_prefetch_entities(
@@ -221,7 +215,7 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
         } else {
             ptr::null()
         };
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_lookup_collect_prefetch_fks(
                 fk_i,
                 fk_null,
@@ -259,9 +253,7 @@ pub unsafe fn sift_derived_cache_entity(
             } else {
                 let mut a = ptr::null();
                 let rs_cache = read_ptr(c, OFF_RS_CACHE);
-                pg_result(ptr::null_mut(), || {
-                    sift_rs_entity_cache_find(rs_cache, fk, &mut a)
-                });
+                pg_global::result(|| sift_rs_entity_cache_find(rs_cache, fk, &mut a));
                 a
             };
             if found.is_null() {
@@ -346,7 +338,7 @@ pub unsafe fn sift_rs_lookup_find_entry(
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
         let has_btree = !read_ptr(c, OFF_BTREE).is_null();
         let mut entry = ptr::null_mut();
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_lookup_lru_find(
                 rs_cache, k.p[0], k.len[0], k.p[1], k.len[1], k.p[2], k.len[2], has_btree,
                 &mut entry,
@@ -393,25 +385,19 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         }
         let charge = maxalign(need) + CACHE_ALIGNMENT;
         let (mut members, mut lbytes) = (0usize, 0usize);
-        pg_result(ptr::null_mut(), || {
-            sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes)
-        });
+        pg_global::result(|| sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes));
         if has_btree {
             while members >= LOOKUP_CACHE_MAX_ENTRIES
                 || lbytes + charge > budget
                 || !cache_room(lookup_cx, need, budget)
             {
                 let mut victim = ptr::null_mut();
-                pg_result(ptr::null_mut(), || {
-                    sift_rs_lookup_lru_evict(rs_cache, &mut victim)
-                });
+                pg_global::result(|| sift_rs_lookup_lru_evict(rs_cache, &mut victim));
                 if victim.is_null() {
                     break;
                 }
                 sift_host_free(victim);
-                pg_result(ptr::null_mut(), || {
-                    sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes)
-                });
+                pg_global::result(|| sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes));
             }
             if !cache_room(lookup_cx, need, budget) {
                 return ptr::null_mut();
@@ -445,7 +431,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
             (*e).key.len[i] = k.len[i];
             data = data.add(len + 1);
         }
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_lookup_lru_insert(
                 rs_cache,
                 (*e).key.p[0],

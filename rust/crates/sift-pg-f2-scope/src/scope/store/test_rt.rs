@@ -54,6 +54,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::USECS_PER_DAY;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 use std::fmt::Write as _;
@@ -109,7 +110,7 @@ unsafe fn sift_scube_write(d: *mut StringInfoDataC, c: *const SiftScopeCubeAccC)
 fn si_append(d: &mut StringInfoDataC, bytes: &[u8]) {
     if !bytes.is_empty() {
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 sift_pg_w6a_si_append(d, bytes.as_ptr().cast(), bytes.len() as i32, eb)
             })
         };
@@ -237,12 +238,12 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
         }
         for ring in 0..u32::from(m.ntopk_rings) {
             let mut e: [SiftScopeNewestC; 64] = core::mem::zeroed();
-            let n = if sift_scope_ring_present(core::ptr::from_ref(m), r, ring) {
+            let n = if sift_scope_ring_present(core::ptr::from_ref(m), &*r, ring) {
                 sift_scope_topk_get_ring(m, r, ring, e.as_mut_ptr())
             } else {
                 0
             };
-            let partial = i32::from(n > 0 && sift_scope_ring_partial(r, ring));
+            let partial = i32::from(n > 0 && sift_scope_ring_partial(&*r, ring));
             let emask = sift_scope_ring_excl_mask(m, r, ring);
             let s = format!("r{ring}:{n}:{partial}:{emask:x}|");
             si_append(d, s.as_bytes());
@@ -261,9 +262,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
     unsafe {
         let m = &*m_ptr;
         let mut d: StringInfoDataC = core::mem::zeroed();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_stringinfo_init((&raw mut d).cast(), eb)
-        });
+        pg_global::call(|eb| sift_pg_stringinfo_init((&raw mut d).cast(), eb));
         let flags = m.hdr.flags
             & !(SIFT_SMETA_OFF64
                 | SIFT_SMETA_L0_OFF64
@@ -289,9 +288,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
                 si_append(&mut d, &buf);
             }
         }
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out, eb)
-        });
+        pg_global::call(|eb| sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out, eb));
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(

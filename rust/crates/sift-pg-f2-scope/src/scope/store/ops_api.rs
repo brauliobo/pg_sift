@@ -19,7 +19,7 @@ use crate::scope::store::refresh::budget::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn sift_f2s_part_shape(
     rel: *mut sift_abi::HostRel,
     d: *const c_void,
@@ -51,9 +51,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_attach(
     obj: *mut c_void,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_refresh_budget_attach(rb, obj)
-        });
+        pg_global::result(|| sift_rs_f2b_refresh_budget_attach(rb, obj));
     }
 }
 pub(crate) unsafe fn sift_f2s_input_slice_budget(
@@ -93,10 +91,10 @@ pub(crate) unsafe fn sift_f2s_mem_open(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_mem_hold(mem: *mut CSiftF2Mem) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_mem_hold(mem, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_f2b_mem_hold(mem, eb)) };
 }
 pub(crate) unsafe fn sift_f2s_mem_release(mem: *mut CSiftF2Mem) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_mem_release(mem, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_f2b_mem_release(mem, eb)) };
 }
 pub(crate) unsafe fn sift_f2s_mem_bytes(
     mem: *mut CSiftF2Mem,
@@ -121,7 +119,7 @@ pub(crate) unsafe fn sift_f2s_mem_ints(
 ) -> *const i64 {
     let mut ret_val = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_f2b_mem_ints(mem, v, leaf, at, n, nulls_out, &mut ret_val, eb)
         });
     }
@@ -138,7 +136,7 @@ pub(crate) unsafe fn sift_f2s_mem_translate_stored(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_f2b_mem_translate_stored(
                 sc,
                 words,
@@ -164,7 +162,7 @@ pub(crate) unsafe fn sift_f2s_mem_translate_transient(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_f2b_mem_translate_transient(
                 sc,
                 words,
@@ -187,7 +185,7 @@ pub(crate) unsafe fn sift_f2s_mem_translate(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_f2b_mem_translate(sc, changed, nchanged, limit, &mut ret_val, eb)
         });
     }
@@ -201,9 +199,7 @@ pub(crate) unsafe fn sift_f2s_mem_slab(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_mem_slab(sc, rb, r, member_out, &mut ret_val, eb)
-        });
+        pg_global::call(|eb| sift_rs_f2b_mem_slab(sc, rb, r, member_out, &mut ret_val, eb));
     }
     ret_val
 }

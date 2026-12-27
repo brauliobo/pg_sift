@@ -9,9 +9,8 @@ use crate::root::supersede::{tombs_discard_impl, tombs_end_impl, tombs_flush_imp
 use crate::track::INVALID_OID;
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub use sift_pg_col::settings::{SIFT_COL_FORMAT_MINOR, sift_col_format_minor};
 const SUBXACT_EVENT_START_SUB: c_int = 0;
@@ -284,11 +283,11 @@ unsafe fn aminsert_impl(
     }
 }
 pub unsafe extern "C" fn sift_col_f1_flush_held() {
-    unsafe { pg_result(ptr::null_mut(), || flush_held_impl()) };
+    unsafe { pg_global::result(|| flush_held_impl()) };
 }
 pub unsafe extern "C" fn sift_col_stmt_loaded() {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let (active, in_copy) = load_in_copy_rs()?;
             if active {
                 let b = &mut *BATCH.0.get();
@@ -301,11 +300,11 @@ pub unsafe extern "C" fn sift_col_stmt_loaded() {
     }
 }
 pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut c_void) {
-    unsafe { pg_result(ptr::null_mut(), || stmt_note_pg_rs(qd, false)) };
+    unsafe { pg_global::result(|| stmt_note_pg_rs(qd, false)) };
 }
 pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd).try_run()?;
             if r_qd.b0 && !stmt_is_open_impl(r_qd.p1.cast()) {
                 stmt_note_pg_rs(qd, true)?;
@@ -317,7 +316,7 @@ pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
 pub unsafe extern "C" fn sift_col_stmt_cid() -> u32 {
     let mut cid = 0u32;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             cid = stmt_cid_impl()?;
             Ok(())
         });
@@ -340,11 +339,7 @@ pub(crate) unsafe fn sift_rs_col_ends_rows(
     }
 }
 pub unsafe fn sift_col_ends_rows(heapoid: u32) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |yes, eb| {
-            sift_rs_col_ends_rows(heapoid, yes, eb)
-        })
-    }
+    unsafe { pg_global::call_out(false, |yes, eb| sift_rs_col_ends_rows(heapoid, yes, eb)) }
 }
 pub unsafe fn sift_col_writing() -> bool {
     let b = unsafe { &*BATCH.0.get() };
@@ -364,9 +359,7 @@ pub unsafe extern "C" fn sift_col_aminsert(
     _index_info: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            aminsert_impl(index, values, isnull, heap_tid, heap)
-        });
+        pg_global::result(|| aminsert_impl(index, values, isnull, heap_tid, heap));
     }
     false
 }

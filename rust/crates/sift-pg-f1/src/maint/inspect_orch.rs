@@ -45,10 +45,9 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
-    st: *mut SiftIndexStatsC,
+    out: &mut SiftIndexStatsC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let out = &mut *st;
         for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
             if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
                 let seg = cseg_open_impl(index, e, mcxt)?;

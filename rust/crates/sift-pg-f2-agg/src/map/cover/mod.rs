@@ -374,7 +374,7 @@ unsafe fn bind_granule_rs(
         let inline_ok = !whole_part && sift_pg_map_inline_ok(o);
         mr.preds_checked = false;
         if !mr.part_bound || mr.part_gen != (*or.desc).part_gen {
-            map_bind_part_rs(m, o, err);
+            map_bind_part_rs(&mut *m, o, err);
             return_on_error!(err, false);
         }
         if or.phys.is_null() && !whole_part && !mr.lazy_stored.is_null() {
@@ -678,7 +678,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
                     );
                 }
                 if !err_failed(err) && !ok {
-                    map_note_miss_rs(m, o, miss_reason, miss_fixable);
+                    map_note_miss_rs(&mut *m, &*o, miss_reason, miss_fixable);
                 }
             }
             Ok(())

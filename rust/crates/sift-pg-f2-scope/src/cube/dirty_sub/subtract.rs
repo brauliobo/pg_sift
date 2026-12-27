@@ -21,7 +21,7 @@ unsafe fn sub_gran_checked(
     let st = unsafe {
         sift_rs_f2a_scope_sub_gran_into(
             l2,
-            src,
+            &*src,
             &mut losses.all,
             &mut losses.time_all,
             &mut losses.mo,
@@ -118,7 +118,7 @@ unsafe fn repair_l2_from_slices(
                 exact = ok;
                 if exact {
                     sift_scope_fold_repair(
-                        repair,
+                        &mut *repair,
                         &raw mut cube,
                         &mut l2r.all,
                         loss_all,
@@ -129,7 +129,7 @@ unsafe fn repair_l2_from_slices(
             }
         }
         if exact {
-            sift_scope_apply_repair(&mut l2r.all, repair, loss_all, seen);
+            sift_scope_apply_repair(&mut l2r.all, &mut *repair, loss_all, seen);
         }
         sift_scube_free(repair);
         Ok(exact)
@@ -552,7 +552,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         }
         sift_psub_free(psub.cast());
         if status.is_ok() && exact {
-            sift_scope_keep_l2(p, l2);
+            sift_scope_keep_l2(&mut *p, &mut *l2);
             if any_patched {
                 pr.patched_nodes = patched;
             } else if !patched.is_null() {

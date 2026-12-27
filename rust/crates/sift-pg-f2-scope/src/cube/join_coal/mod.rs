@@ -277,14 +277,13 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
         )
     }
 }
-pub unsafe fn sift_join_coalescible_state(
+pub fn sift_join_coalescible_state(
     amode: u32,
     arefs: u32,
     abloom_len: u32,
     amembers: u64,
-    b: *const SiftScopeL1NodeC,
+    br: &SiftScopeL1NodeC,
 ) -> bool {
-    let br = unsafe { &*b };
     let bmode = node_mem_mode(br);
     if (br.flags & SIFT_L1_FULL_SHAPE) != 0 {
         return false;
@@ -331,7 +330,7 @@ pub unsafe fn sift_join_coalescible_pair(a: &SiftScopeL1NodeC, b: &SiftScopeL1No
     } else {
         u64::from(ar.member_count)
     };
-    unsafe { sift_join_coalescible_state(amode, u32::from(ar.nrefs), ar.bloom_len, amem, b) }
+    sift_join_coalescible_state(amode, u32::from(ar.nrefs), ar.bloom_len, amem, b)
 }
 pub fn sift_join_bloom_pair_candidate(
     amode: u32,
@@ -358,14 +357,13 @@ pub fn sift_join_bloom_pair_candidate(
 pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
     cbloom: *const c_char,
     cbloom_len: u32,
-    nd: *const SiftScopeL1NodeC,
+    ndr: &SiftScopeL1NodeC,
     blk: *const c_char,
     blk_len: u32,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let ndr = &*nd;
         let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
             0
         } else {

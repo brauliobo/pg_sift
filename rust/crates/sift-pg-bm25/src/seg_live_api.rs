@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_seg_live_mask(
     mask: *mut u64,
 ) -> c_int {
     let mut n: c_int = 0;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_live_mask(seg, sb, page, mask, &mut n, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_live_mask(&mut *seg, sb, page, mask, &mut n, eb)) };
     n
 }
 pub unsafe extern "C" fn sift_seg_page_live(
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_seg_delete_key(seg: *mut CSiftSegment, key: u64) -
     ok
 }
 pub unsafe fn count_dead(seg: *mut CSiftSegment, h: *const CSiftLive2HeaderData, dead: *mut u32) {
-    unsafe { checked_call(|eb| sift_rs_r3_count_dead(seg, h, dead, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_count_dead(&mut *seg, &*h, dead, eb)) };
 }
 pub unsafe extern "C" fn sift_seg_live_docs(seg: *mut CSiftSegment) -> u64 {
     let mut n = 0u64;

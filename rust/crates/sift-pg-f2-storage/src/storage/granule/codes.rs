@@ -373,7 +373,7 @@ pub unsafe fn sift_rs_granule_point_str(
         let cr = &mut c;
         let valid = chunk_row_valid(cr, c_int::from(row));
         let res = if valid {
-            let rank = sift_chunk_rank(cr, c_int::from(row));
+            let rank = sift_chunk_rank(&*cr, c_int::from(row));
             let mut seb = SiftErrBuf::default();
             let sst = sift_f2d_gran_chunk_str_one_try(cr, rank, p, len, &mut seb);
             if sst != SiftStatus::Ok {
@@ -582,7 +582,7 @@ pub unsafe fn sift_rs_granule_frame_ref(
         let cr = &mut c;
         let framed = sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row));
         if framed {
-            let k = sift_chunk_rank(cr, c_int::from(row)) as u32;
+            let k = sift_chunk_rank(&*cr, c_int::from(row)) as u32;
             *ref_out = CFrameRef {
                 frame: k / GRANULE_FRAME_ROWS,
                 row: (k % GRANULE_FRAME_ROWS) as u16,
@@ -608,7 +608,7 @@ pub unsafe fn sift_rs_granule_frame_str(
         let cr = &mut c;
         let mut feb = SiftErrBuf::default();
         let fst = sift_pg_base::guard::run_ffi(&mut feb, || {
-            sift_rs_frame_strs(cr, frame, off, bytes, n_out)
+            sift_rs_frame_strs(&*cr, frame, off, bytes, n_out)
         });
         sift_chunk_release_strs(cr);
         sift_pg_base::pg::error::check_status(fst, &feb)?;
@@ -628,7 +628,7 @@ pub unsafe fn sift_rs_granule_frame_f8(
         let k0 = (frame * GRANULE_FRAME_ROWS) as c_int;
         let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as c_int).min(cr.nnonnull);
         let mut feb = SiftErrBuf::default();
-        let fst = sift_pg_base::guard::run_ffi(&mut feb, || sift_rs_frames_f8(cr, k0, k1, out));
+        let fst = sift_pg_base::guard::run_ffi(&mut feb, || sift_rs_frames_f8(&*cr, k0, k1, out));
         sift_chunk_release_strs(cr);
         sift_pg_base::pg::error::check_status(fst, &feb)?;
         Ok(())

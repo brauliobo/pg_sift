@@ -24,7 +24,7 @@ use sift_abi::pg::{FLOAT4OID, NUMERICOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 pub const SJPAR_SHARED_READY: u32 = 0;
 pub const SJPAR_LOCAL_FALLBACK: u32 = 1;
 pub const SJPAR_ABORTED: u32 = 2;
@@ -157,7 +157,7 @@ pub unsafe fn sift_jpar_guard_push(dsm: *mut c_void, attached: *mut bool, is_bui
     let need_hook = JPAR_GUARDS.with(|g| !g.borrow().hooked);
     if need_hook {
         unsafe {
-            pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 let mut a = planner::ShmRegisterBeforeExit::default();
                 a.execute()
             });
@@ -445,7 +445,7 @@ pub fn star_type_info(typid: u32) -> Result<(bool, bool, u32, i16), SiftError> {
         a.number1 as i16,
     ))
 }
-pub unsafe fn sift_star_cls_of_type(typid: u32) -> u32 {
+pub fn sift_star_cls_of_type(typid: u32) -> u32 {
     let mut cls = 0u32;
     crate::plan::bridge::support::pg_call(|| {
         let (nat, byval, agg_cls, _) = star_type_info(typid)?;

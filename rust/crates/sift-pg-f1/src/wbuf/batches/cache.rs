@@ -483,7 +483,7 @@ unsafe fn cwbuf_batches_shared_impl(
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
     index: *mut sift_abi::HostRel,
-    entry: *const SiftSegEntryC,
+    entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
     mcxt: *mut HostMemCtx,
@@ -493,8 +493,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
     out: *mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let b =
-            cwbuf_batches_shared_impl(index, &*entry, schema, dirver, mcxt, &mut *n, tok, stamp)?;
+        let b = cwbuf_batches_shared_impl(index, entry, schema, dirver, mcxt, &mut *n, tok, stamp)?;
         *out = b;
         Ok(())
     }
@@ -502,7 +501,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
     index: *mut sift_abi::HostRel,
-    entry: *const SiftSegEntryC,
+    eref: &SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
     keys: *const SiftCWbufKeysC,
@@ -515,7 +514,6 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *partial = false;
-        let eref = &*entry;
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
         let mut read_whole = keys.is_null()
@@ -545,7 +543,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
                 let old = sift_r3_mcxt_switch(tmp);
                 let plan_res = (|| -> Result<bool, SiftError> {
                     let r = wbuf_open_impl(index, eref, schema, tmp)?;
-                    wbuf_reader_keys(r, keys);
+                    wbuf_reader_keys(&mut *r, keys);
                     wbuf_keys_plan_impl(&mut *r)?;
                     Ok((*r).read_recs * 2 > (*r).page_recs)
                 })();

@@ -273,7 +273,9 @@ unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut c_void) -> Result<u8, SiftE
                 }
             }
         }
-        Ok(sift_rs_two_reduce_cell_read(states.as_ptr(), (*t).narms))
+        Ok(sift_rs_two_reduce_cell_read(
+            &states[..(*t).narms.max(0) as usize],
+        ))
     }
 }
 unsafe fn agg_label(t: *const CTwoPlan, n: *mut c_void) -> Result<*mut c_char, SiftError> {

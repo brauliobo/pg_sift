@@ -423,7 +423,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 mr.match_rows = ptr::null_mut();
                 mr.match_cap = 0;
             }
-            map_ensure_part_exc(m, o, err);
+            map_ensure_part_exc(&mut *m, o, err);
             return_on_error!(err, false);
             let bind_old = sift_r3_pg_mcxt_switch(bind_cx.cast());
             mr.pb = core::mem::zeroed();

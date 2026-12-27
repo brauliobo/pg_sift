@@ -20,13 +20,12 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 pub unsafe fn sift_l0_bounds_set_keys(
-    b_ptr: *mut CL0Bounds,
+    b: &mut CL0Bounds,
     key_sig: u32,
     lo: *const u8,
     hi: *const u8,
 ) {
     unsafe {
-        let b = &mut *b_ptr;
         b.flags |= SIFT_L0B_HAS_KEYS;
         b.key_sig = key_sig;
         ptr::copy_nonoverlapping(lo, b.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);

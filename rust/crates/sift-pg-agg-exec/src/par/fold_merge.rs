@@ -635,10 +635,10 @@ unsafe extern "C" fn par_ltake_sums(into: *mut c_void, from: *const c_void) {
                 if group_dist_valued(fg, k as u32) {
                     let da = *(*fg).dagg.add(k) as usize;
                     let op = *(*e).op.add(da);
-                    let nan = sift_agg_nan_op((*(*e).spec).agg.add(da));
+                    let nan = sift_agg_nan_op(&*(*(*e).spec).agg.add(da));
                     let dst = (*(*tg).set).plain.add(da);
                     let src = (*(*fg).set).plain.add(da);
-                    c_try(|| sift_agg_acc_combine(op, nan, dst, src))?;
+                    c_try(|| sift_agg_acc_combine(op, nan, &mut *dst, &*src))?;
                 }
             }
             Ok(())

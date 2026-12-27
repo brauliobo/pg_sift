@@ -163,8 +163,8 @@ pub fn sift_rs_pick_sim_new(cache_blocks: u32) -> *mut PickSimRs {
 pub unsafe fn sift_rs_pick_sim_entry(sim: *mut PickSimRs, blk: u32) {
     unsafe { (*sim).entry(blk) };
 }
-pub unsafe fn sift_rs_pick_sim_entries(sim: *const PickSimRs) -> u64 {
-    unsafe { (*sim).entries }
+pub fn sift_rs_pick_sim_entries(sim: &PickSimRs) -> u64 {
+    sim.entries
 }
 pub unsafe fn sift_rs_pick_sim_bytes(sim: *const PickSimRs) -> usize {
     let s = unsafe { &*sim };

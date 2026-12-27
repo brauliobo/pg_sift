@@ -62,8 +62,8 @@ unsafe fn is_wide_int(d: *const SiftColDef) -> bool {
 fn is_numeric_wide(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_NUMERIC && d.store == SIFT_COLS_INT && d.lanes == 2
 }
-pub unsafe fn sift_colw_is_wide_pred(d: *const SiftColDef, p: *const SiftColPredC) -> bool {
-    unsafe { ((*p).op as u32) == SIFT_COL_CMP_SHAPE || is_wide_int(d) }
+pub unsafe fn sift_colw_is_wide_pred(d: *const SiftColDef, p: &SiftColPredC) -> bool {
+    unsafe { (p.op as u32) == SIFT_COL_CMP_SHAPE || is_wide_int(d) }
 }
 #[inline]
 unsafe fn bits_or(dst: *mut u64, src: *const u64, nwords: usize) {
@@ -82,11 +82,11 @@ fn sel_copy_impl(unit: &SiftColUnitC, base: &SiftColSelC) -> Result<*mut SiftCol
 }
 pub unsafe fn sift_rs_colw_sel_copy(
     unit: *const SiftColUnitC,
-    base: *const SiftColSelC,
+    base: &SiftColSelC,
     out: *mut *mut SiftColSelC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let s = sel_copy_impl(&*(unit), &*base)?;
+        let s = sel_copy_impl(&*(unit), base)?;
         *out = s;
         Ok(())
     }
@@ -187,10 +187,10 @@ unsafe fn colw_ovf_rows_impl(
 pub unsafe fn sift_rs_colw_ovf_rows(
     unit: *const SiftColUnitC,
     col: c_int,
-    sel: *const SiftColSelC,
+    sel: &SiftColSelC,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    unsafe { colw_ovf_rows_impl(unit, col, &*sel, out) }
+    unsafe { colw_ovf_rows_impl(unit, col, sel, out) }
 }
 unsafe fn colw_apply(
     unit: *const SiftColUnitC,
@@ -322,20 +322,20 @@ unsafe fn colw_filter_impl(
 }
 pub unsafe fn sift_rs_colw_filter(
     unit: *const SiftColUnitC,
-    p: *const SiftColPredC,
+    p: &SiftColPredC,
     sel: *mut SiftColSelC,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let r = unsafe { colw_filter_impl(unit, &*p, sel)? };
+    let r = unsafe { colw_filter_impl(unit, p, sel)? };
     *out = r;
     Ok(())
 }
 pub unsafe fn sift_rs_colw_prune(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    p: *const SiftColPredC,
+    p: &SiftColPredC,
     keep: *mut u64,
 ) -> Result<(), SiftError> {
-    unsafe { colw_prune_impl(seg, &*p, keep) }
+    unsafe { colw_prune_impl(seg, p, keep) }
 }
 unsafe fn colw_prune_impl(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,

@@ -481,7 +481,7 @@ fn dead_resid_ok(
     Ok(true)
 }
 pub unsafe fn filter_dims_ok_inner(
-    inner_ptr: *const CSiftAggSpec,
+    inner: &CSiftAggSpec,
     unused_left_dim: c_int,
     ext_ptr: *mut CSiftTwoExtPlan,
     lookup_dims_out: &mut u32,
@@ -489,7 +489,6 @@ pub unsafe fn filter_dims_ok_inner(
     mapped_rcol_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let inner = &*inner_ptr;
         let x = &*inner.ext;
         let route = inner.route.cast::<CSiftAggScopeRoute>();
         let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
@@ -571,7 +570,7 @@ pub unsafe fn sift_agg_two_filter_dims_ok(
 ) -> bool {
     pg_call_ret(false, || unsafe {
         filter_dims_ok_inner(
-            inner,
+            &*inner,
             unused_left_dim,
             ext,
             &mut *lookup_dims_out,

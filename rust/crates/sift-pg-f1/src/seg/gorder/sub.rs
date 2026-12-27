@@ -215,11 +215,10 @@ pub(crate) unsafe fn seg_gord_gat_impl(
 /* ---------- gorder_str.c ---------- */
 pub(crate) unsafe fn seg_gord_strs_impl(
     seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
+    gr: &mut GOrdLeafC,
     col: c_int,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let gr = &mut *g;
         let sec = gr.at + gr.bytes - u64::from(gr.hdr.strbytes);
         if gr.sbno == 0 && gr.nstr == 0 {
             let mut head = [0u8; 16];
@@ -247,7 +246,7 @@ pub(crate) unsafe fn seg_gord_perm_impl(
     r: u32,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let base = seg_gord_strs_impl(seg, g, col)?;
+        let base = seg_gord_strs_impl(seg, &mut *g, col)?;
         let pbits = (*g).pbits;
         let bit = u64::from(r) * u64::from(pbits);
         let nb = ((bit & 7) + u64::from(pbits)).div_ceil(8) as usize;
@@ -274,7 +273,7 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
                 "The global order of leaf {col} has no strings."
             )));
         }
-        let sec = seg_gord_strs_impl(seg, g, col)?;
+        let sec = seg_gord_strs_impl(seg, &mut *g, col)?;
         if r >= gr.nstr {
             return Err(seg_corrupt(format!(
                 "The global order of leaf {col} has no string {r}."

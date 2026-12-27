@@ -333,8 +333,8 @@ unsafe fn join_ring(
                 s.meta, ord, ring, &mut excl, err
             ));
             let is_partial = k == SIFT_SCOPE_TOPK_CAP as u32
-                || (sift_scope_ring_present(s.meta, s.root, ring)
-                    && sift_scope_ring_partial(s.root, ring));
+                || (sift_scope_ring_present(s.meta, &*s.root, ring)
+                    && sift_scope_ring_partial(&*s.root, ring));
             if is_partial {
                 if k > 0 {
                     let mut last = slot[(k - 1) as usize];

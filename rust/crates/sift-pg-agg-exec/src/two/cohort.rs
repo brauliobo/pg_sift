@@ -1,4 +1,3 @@
-use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_int;
 use sift_agg_two::cohort_exec::{
     cohort_effective_dead_dim, cohort_non_stream_fold_action, cohort_plan_stream,
@@ -45,19 +44,12 @@ pub fn sift_rs_two_effective_dead_dim(
 pub unsafe fn sift_rs_two_cohort_plan_stream(
     ok_multi: bool,
     cohort_stream_ok: bool,
-    ncohort: c_int,
-    handled: *const bool,
-    needs_stream: *const bool,
-    stream_pos: *mut c_int,
-    max_pos: c_int,
+    h: &[bool],
+    ns: &[bool],
+    sp: &mut [c_int],
     nstream_out: *mut c_int,
 ) -> bool {
     unsafe {
-        let (h, ns, sp) = (
-            opt_slice(handled, ncohort.max(0) as usize),
-            opt_slice(needs_stream, ncohort.max(0) as usize),
-            opt_slice_mut(stream_pos, max_pos.max(0) as usize),
-        );
         let (any, nstream) = cohort_plan_stream(ok_multi, cohort_stream_ok, h, ns, sp);
         sift_pg_base::guard::write_opt(nstream_out, nstream as c_int);
         any

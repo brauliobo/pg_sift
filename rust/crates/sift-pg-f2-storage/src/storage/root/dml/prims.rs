@@ -1,4 +1,6 @@
 use core::ffi::{c_int, c_void};
+#[cfg(feature = "testing")]
+use sift_pg_base::pg::frame::global as pg_global;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC};
@@ -192,7 +194,7 @@ pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
     reset: bool,
 ) -> usize {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0usize, |out, eb| {
+        pg_global::call_out(0usize, |out, eb| {
             crate::guard::run_ffi(eb, || {
                 use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                 let mut a = [0i64; 8];

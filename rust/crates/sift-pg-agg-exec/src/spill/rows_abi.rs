@@ -192,9 +192,8 @@ pub unsafe fn vec_nan_at(v: *const SiftVec, r: u16) -> bool {
     }
 }
 #[inline]
-pub unsafe fn vec_int(v: *const SiftVec, r: u16) -> i64 {
+pub unsafe fn vec_int(vv: &SiftVec, r: u16) -> i64 {
     unsafe {
-        let vv = &*v;
         match vv.vtype as u32 {
             SVEC_I32 => *vv.data.cast::<i32>().add(r as usize) as i64,
             SVEC_BOOL => *vv.data.cast::<u8>().add(r as usize) as i64,
@@ -213,9 +212,8 @@ pub unsafe fn strview_bytes(s: *const SiftStrView) -> *const u8 {
     }
 }
 #[inline]
-pub unsafe fn string_of(v: *const SiftVec, r: u16) -> (*const u8, u32) {
+pub unsafe fn string_of(vv: &SiftVec, r: u16) -> (*const u8, u32) {
     unsafe {
-        let vv = &*v;
         if vv.vtype == (SVEC_STRVIEW as i32) {
             let s = vv.data.cast::<SiftStrView>().add(r as usize);
             (strview_bytes(s), (*s).len)

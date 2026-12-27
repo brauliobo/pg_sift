@@ -660,12 +660,11 @@ pub unsafe fn sift_window_stats(w: *const CSiftWindowExec) -> *const CSiftWinSta
     unsafe { &(*w).st }
 }
 pub unsafe fn sift_rs_window_step(
-    w_ptr: *mut CSiftWindowExec,
+    w: &mut CSiftWindowExec,
     emitted_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let w = &mut *w_ptr;
         w.yield_at = w.st.rows_out + 1;
         while wants_row(w) {
             if w.frame_draining {

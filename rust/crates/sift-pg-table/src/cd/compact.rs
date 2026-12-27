@@ -202,17 +202,14 @@ pub unsafe fn sift_col_delta_pass_end(p: *mut SiftColDeltaPassRs) {
     }
 }
 pub unsafe fn sift_col_delta_pass_class(
-    p: *mut SiftColDeltaPassRs,
+    p: &mut SiftColDeltaPassRs,
     rec: *const u8,
     seq: u32,
     settled: &mut bool,
     fxid: &mut u64,
 ) -> c_int {
     unsafe {
-        let (pass, h) = (
-            &mut *p,
-            ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>()),
-        );
+        let (pass, h) = (p, ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>()));
         *settled = false;
         if !in_sorted(&pass.live, h.part_gen) {
             return SIFT_CDC_DROP;
@@ -306,7 +303,7 @@ fn stream_records_impl(
                 let h = ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>());
                 let mut fxid = 0u64;
                 let mut settled = false;
-                let cls = sift_col_delta_pass_class(pass, rec, seq, &mut settled, &mut fxid);
+                let cls = sift_col_delta_pass_class(&mut *pass, rec, seq, &mut settled, &mut fxid);
                 if cls == SIFT_CDC_DROP {
                     plan.ndropped += 1;
                 } else if cls == SIFT_CDC_FOLD {
@@ -393,7 +390,7 @@ fn stream_records_impl(
     }
 }
 pub unsafe fn sift_rs_col_delta_compact_stream(
-    src: *const CSiftColDeltaPageSource,
+    src: &CSiftColDeltaPageSource,
     gens: *const u64,
     ngens: c_int,
     live: *const u64,
@@ -405,7 +402,7 @@ pub unsafe fn sift_rs_col_delta_compact_stream(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         stream_records_impl(
-            &*src, gens, ngens, live, nlive, hz, fold_limit, freeze, &mut *plan,
+            src, gens, ngens, live, nlive, hz, fold_limit, freeze, &mut *plan,
         )
     }
 }
@@ -468,14 +465,13 @@ fn carry_put(
     }
 }
 pub unsafe fn sift_rs_col_delta_carry_feed(
-    c_ptr: *mut SiftColDeltaCarryRs,
-    plan_ptr: *const CSiftColDeltaCompactPlan,
-    src_ptr: *const CSiftColDeltaPageSource,
+    c: &mut SiftColDeltaCarryRs,
+    plan: &CSiftColDeltaCompactPlan,
+    src: &CSiftColDeltaPageSource,
     next: u64,
     remap: *const CSiftColDeltaRemap,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (c, plan, src) = (&mut *c_ptr, &*plan_ptr, &*src_ptr);
         let fates: &[u8] = if plan.fate.is_null() {
             &[]
         } else {

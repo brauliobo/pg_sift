@@ -158,7 +158,7 @@ impl CubeState {
         }
         let cbs = sift_f1_pred_cbs_ptr();
         for p in &self.preds {
-            if p.leaf == self.hist_leaf && !unsafe { sift_rs_f1_pred_passes(p, h, r, cbs) } {
+            if p.leaf == self.hist_leaf && !unsafe { sift_rs_f1_pred_passes(&*p, h, r, cbs) } {
                 return false;
             }
         }
@@ -922,8 +922,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_seg_leaf(sink: *const c_void) -> c_int {
             c.nkeys as c_int,
             !c.cal_key.is_null(),
             c.dist_leaf,
-            pl.as_ptr(),
-            pl.len() as c_int,
+            &pl,
         )
     }
 }

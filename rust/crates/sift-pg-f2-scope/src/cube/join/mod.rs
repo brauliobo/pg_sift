@@ -504,7 +504,7 @@ unsafe fn load_node(
             };
             let mut blk_off = 0u64;
             crate::try_status!(sift_rs_f2a_scope_l1_base(ns.meta, nd, &mut blk_off, err));
-            let bend = sift_block_end(nd);
+            let bend = sift_block_end(&*nd);
             if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
                 return set_err(
                     err,

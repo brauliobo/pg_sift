@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: *mut CSiftStarD
 pub unsafe fn sift_rs_lazy_probe_chunk(
     view: &CLazyProbeView,
     d: *mut CSiftStarDim,
-    p: *const CSiftStarProbe,
+    p: &CSiftStarProbe,
     base: u32,
     chunk: u32,
     match_out: *mut u32,
@@ -354,7 +354,7 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
     nunique_out: &mut u32,
 ) -> u32 {
     unsafe {
-        let (probe, nkeys) = (&*p, view.nkeys as usize);
+        let (probe, nkeys) = (p, view.nkeys as usize);
         let (mut hits, mut npending, mut nunique) = (0u32, 0usize, 0usize);
         if u64::from(*view.memo_used + chunk) * 10 >= u64::from(*view.memo_cap) * 7 {
             if lazy_grow_exceeds_budget(
@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_lazy_extract_slot_keys(
     }
 }
 pub unsafe fn sift_rs_lazy_shared_probe(
-    v: *const CLazyProbeView,
+    view: &CLazyProbeView,
     hash: u64,
     ivals: *const i64,
     svals: *const CSiftStrView,
@@ -498,7 +498,6 @@ pub unsafe fn sift_rs_lazy_shared_probe(
     row_out: *mut CSiftStarRow,
 ) -> c_int {
     unsafe {
-        let view = &*v;
         if !view.sh_present {
             return 0;
         }
@@ -568,15 +567,14 @@ pub unsafe fn sift_rs_lazy_shared_probe(
     }
 }
 pub unsafe fn sift_rs_lazy_shared_finish_row(
-    v: *const CLazyProbeView,
-    ent: *const CLazySharedEnt,
+    view: &CLazyProbeView,
+    e: &CLazySharedEnt,
     ivals: *const i64,
     svals: *const CSiftStrView,
     filled_mask: u32,
     row_out: &mut CSiftStarRow,
 ) {
     unsafe {
-        let (view, e) = (&*v, &*ent);
         let row = &mut *row_out;
         let arena = *view.sh_arena;
         for k in 0..view.nkeys as usize {
@@ -612,15 +610,13 @@ pub unsafe fn sift_rs_lazy_shared_finish_row(
     }
 }
 pub unsafe fn sift_rs_lazy_shared_put_pay(
-    v: *const CLazyProbeView,
-    ent: *mut CLazySharedEnt,
+    view: &CLazyProbeView,
+    e: &mut CLazySharedEnt,
     p: c_int,
-    row: *const CSiftStarRow,
+    row: &CSiftStarRow,
 ) {
     unsafe {
-        let view = &*v;
-        let e = &mut *ent;
-        let (r, pi) = (&*row, p as usize);
+        let (r, pi) = (row, p as usize);
         let sp = view.shared_pay_map[pi] as usize;
         e.pay_null[sp] = r.pay_null[pi];
         if !r.pay_null[pi] {
@@ -713,7 +709,7 @@ pub unsafe fn sift_rs_lazy_shared_store(
             for p in 0..view.npay as usize {
                 let sp = view.shared_pay_map[p] as usize;
                 if ((ent.pay_valid >> sp) & 1) == 0 {
-                    sift_rs_lazy_shared_put_pay(v, ent, p as c_int, row);
+                    sift_rs_lazy_shared_put_pay(&*v, &mut *ent, p as c_int, &*row);
                 }
             }
         }

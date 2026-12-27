@@ -487,7 +487,7 @@ pub fn run_window(
         st.into_result()?;
         loop {
             let mut more = false;
-            let step_st = sift_rs_window_step(w_ptr, &mut more, err);
+            let step_st = sift_rs_window_step(&mut *w_ptr, &mut more, err);
             if !step_st.is_ok() {
                 sift_window_free(w_ptr);
                 return Err(step_st);

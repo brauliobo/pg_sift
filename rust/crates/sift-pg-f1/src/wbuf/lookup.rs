@@ -338,16 +338,16 @@ unsafe fn leaf_fill(
 }
 pub unsafe fn sift_rs_cwbuf_lookup(
     index: *mut HostRel,
-    entry: *const SiftSegEntryC,
+    entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
-    pred: *const SiftColPredC,
+    pred: &SiftColPredC,
     mcxt: *mut HostMemCtx,
     n: &mut u32,
     rows: &mut u64,
     out: &mut *mut CItemPointerData,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (eref, pref, sref) = (&*entry, &*pred, &*schema);
+        let (eref, pref, sref) = (entry, pred, &*schema);
         let lf = leaf_get(index, eref, pref.col)?;
         (*lf).used = crate::host::sift_cache_tick();
         (*lf).pinned = true;

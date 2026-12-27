@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
         if info.fc.is_null() || oref.part.is_null() || oref.gd.is_null() {
             return false;
         }
-        if !crate::abi_readers::residual_has_zones_sec(o) {
+        if !crate::abi_readers::residual_has_zones_sec(&*o) {
             return false;
         }
         let fr = &*info.fc;

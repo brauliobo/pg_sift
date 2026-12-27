@@ -1,7 +1,7 @@
 use super::leaf::q_sql;
 use crate::abi::pg_types::CStripVarOut;
+use crate::crt::cstr_or_empty;
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg, set_invariant, set_pg_err};
-use crate::crt::{cstr_or_empty, pg_rs_call};
 use crate::csys::store::{
     COrderOps, CStoreOps, OwnsRelFn, sift_rs_store_caps_intersect, sift_rs_store_ops_for_oid,
     sift_rs_store_ops_register, sift_rs_store_ops_require,
@@ -13,7 +13,7 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode, SiftErrBuf, SiftStatus};
-use sift_pg_f2_storage::storage::common::pg_rs_call_out;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) fn sift_store_host_catalog_am(is_table: bool) -> u32 {
     q_sql::store_cat_am(i64::from(is_table)) as u32
@@ -390,7 +390,7 @@ fn read_store_memo_env() -> CStoreMemoEnv {
     env
 }
 pub unsafe extern "C" fn sift_store_ops_register(ops: *const CStoreOps) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_store_ops_register(ops, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_store_ops_register(ops, eb)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const CStoreOps {
@@ -413,7 +413,7 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
         }
     }
     let ops = unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
+        pg_global::call_out(ptr::null(), |out, eb| {
             sift_rs_store_ops_for_oid(relid, is_table, out, eb)
         })
     };
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_ops_require(relid: u32, is_table: bool) -> *const CStoreOps {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
+        pg_global::call_out(ptr::null(), |out, eb| {
             sift_rs_store_ops_require(relid, is_table, out, eb)
         })
     }
@@ -461,7 +461,7 @@ pub unsafe extern "C" fn sift_store_caps_intersect(
     cx: *mut c_void,
 ) -> *const CStoreOps {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
+        pg_global::call_out(ptr::null(), |out, eb| {
             sift_rs_store_caps_intersect(a, b, cx, out, eb)
         })
     }
@@ -473,7 +473,7 @@ pub unsafe extern "C" fn sift_store_table_operand_exact(
     eq: bool,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_store_table_operand_exact(coltype, scale, operand, eq, out, eb)
         })
     }
@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_store_commute_opexpr(
     rp: *mut *mut PgNode,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_qual_host_commute_opexpr(q, lp, rp, out, eb)
         })
     }
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
     n: *mut c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             match crate::crt::host::outputs(|(result_p0, result_p1, result_i0)| {
                 crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
                     arr,
@@ -523,7 +523,7 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
 }
 pub unsafe extern "C" fn sift_store_bool_qual(clause: *mut PgNode) -> *mut PgNode {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_qual_host_bool_qual(clause, out, eb)
         })
     }
@@ -533,7 +533,7 @@ pub unsafe extern "C" fn sift_store_table_qual(
     clause: *mut PgNode,
 ) -> *mut PgNode {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_store_table_qual(t, clause, out, eb)
         })
     }

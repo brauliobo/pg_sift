@@ -29,9 +29,8 @@ fn merge_counter(loss: &mut i32, v: &mut u64, add: u64) {
         *v += add;
     }
 }
-pub unsafe fn sift_progress_sum(r: *const CProgressRow) -> CProgressSample {
+pub fn sift_progress_sum(row: &CProgressRow) -> CProgressSample {
     sift_r3_host_phase_visit(PhaseVisit::ProgressSqlSum as i32);
-    let row = unsafe { &*r };
     let mut sum = row.participants[0];
     for i in 1..PROGRESS_PARTICIPANTS {
         let s = &row.participants[i];
@@ -81,9 +80,8 @@ pub(crate) unsafe fn sift_rs_r3_prog_format_reason(
     }
     u64::from(mask.count_ones())
 }
-pub(crate) unsafe fn sift_rs_r3_prog_operation(r: *const CProgressRow) -> *const c_char {
-    unsafe {
-        let row = &*r;
+pub(crate) unsafe fn sift_rs_r3_prog_operation(row: &CProgressRow) -> *const c_char {
+    {
         if row.phase != sift_r3_host_prog_phase_count() {
             return sift_r3_host_prog_phase_op(row.phase);
         }
@@ -202,14 +200,13 @@ pub(crate) fn sift_rs_r3_prog_pages_to_bytes(pages: u64) -> CBoundValue {
     }
 }
 pub(crate) unsafe fn sift_rs_r3_prog_count_workers(
-    r: *const CProgressRow,
+    row: &CProgressRow,
     local: bool,
     sum: *mut CProgressSample,
     out_attached: *mut i32,
     out_finished: *mut i32,
 ) {
     unsafe {
-        let row = &*r;
         let (mut attached, mut finished) = (0i32, 0i32);
         for i in 1..PROGRESS_PARTICIPANTS {
             let s = &row.participants[i];

@@ -1,15 +1,14 @@
 use crate::abi::sift_types::CAdmitLedger;
 use crate::crt::host::set_invariant;
-use crate::crt::pg_rs_call;
 use crate::runtime::shm_budget::{
     sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat,
     sift_rs_admit_take_bytes,
 };
 use core::cell::RefCell;
 use core::ffi::c_int;
-use core::ptr;
 use core::sync::atomic::Ordering;
 pub use sift_pg_agg_exec::shared::sys::shm_budget::PgOnExitCb;
+use sift_pg_base::pg::frame::global as pg_global;
 pub type CacheReclaimFn = unsafe extern "C" fn();
 const SHM_BEFORE_EXIT_CBS_MAX: usize = 128;
 const SHM_DSA_EXIT_CBS_MAX: usize = 32;
@@ -110,9 +109,7 @@ pub unsafe extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: us
     });
     if !ok {
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                set_invariant(eb, "sift: too many shared memory exit callbacks")
-            });
+            pg_global::call(|eb| set_invariant(eb, "sift: too many shared memory exit callbacks"));
         }
     }
 }

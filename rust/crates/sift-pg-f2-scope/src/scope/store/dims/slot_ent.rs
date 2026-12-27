@@ -77,18 +77,10 @@ pub(crate) fn sift_rs_f2b_dim_reads(col: &DimColMetaFfi, has_key_leaf_array: boo
     let m = to_dim_meta(&*col);
     dim_reads_leaf(&m, has_key_leaf_array)
 }
-pub(crate) unsafe fn sift_rs_f2b_dims_validate_explicit(
-    cols: *const DimColMetaFfi,
-    ncols: u32,
-    explicit_leaves: *const i32,
-    nexplicit: u32,
+pub(crate) fn sift_rs_f2b_dims_validate_explicit(
+    raw_cols: &[DimColMetaFfi],
+    leaves: &[i32],
 ) -> bool {
-    let (raw_cols, leaves) = unsafe {
-        (
-            opt_slice(cols, ncols as usize),
-            opt_slice(explicit_leaves, nexplicit as usize),
-        )
-    };
     let metas: Vec<DimColMeta> = raw_cols.iter().map(to_dim_meta).collect();
     validate_explicit_dim_list(&metas, leaves)
 }

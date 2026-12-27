@@ -197,13 +197,12 @@ pub unsafe fn pth_validate_spec_try(
     Ok(())
 }
 pub unsafe fn pth_leaf_meta(
-    store_p: *const crate::types::CSiftF2Store,
+    s: &crate::types::CSiftF2Store,
     leaf: c_int,
     is_p: &mut bool,
     m: &mut CR3PathDefMeta,
 ) {
     unsafe {
-        let s = &*store_p;
         let ip = leaf_is_path(s, leaf);
         *is_p = ip;
         if ip {
@@ -229,13 +228,12 @@ pub unsafe fn pth_changed_try(rel: *mut sift_abi::HostRel) -> Result<(), sift_ho
 }
 pub unsafe fn pth_add_leaves_try(
     rel: *mut sift_abi::HostRel,
-    store_p: *mut crate::types::CSiftF2Store,
+    store: &mut crate::types::CSiftF2Store,
     a: c_int,
     n: c_int,
     ko: &mut c_int,
     nm: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let store = unsafe { &mut *store_p };
     let k = unsafe { sift_col_shred_nleaves(store.paths, a) };
     let (_, name) = crate::leaf::def_att_info(rel, a)?;
     unsafe { *store.path_first.add(a as usize) = if k > 0 { n } else { -1 } };

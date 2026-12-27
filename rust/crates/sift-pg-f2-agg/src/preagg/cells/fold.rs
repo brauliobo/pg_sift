@@ -434,7 +434,8 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
             }
             let (grp, passes) = {
                 let grp = pag_group(cd, v.gran_cells, c);
-                let passes = (*grp).row_count != 0 && sift_agg_preagg_cell_passes(pb, v.cd, o, grp);
+                let passes =
+                    (*grp).row_count != 0 && sift_agg_preagg_cell_passes(pb, v.cd, &*o, grp);
                 (grp, passes)
             };
             if !passes {

@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_scope_key_refs(
     r: *const SiftScopeL2RootC,
     out: *mut SiftScopeGranRefC,
 ) -> u32 {
-    unsafe { rs_out(0u32, |o, eb| sift_rs_f2a_scope_key_refs(m, r, out, o, eb)) }
+    unsafe { rs_out(0u32, |o, eb| sift_rs_f2a_scope_key_refs(m, &*r, out, o, eb)) }
 }
 pub unsafe fn sift_scope_key_cube_mask_stored(
     m: *const SiftScopeMetaC,

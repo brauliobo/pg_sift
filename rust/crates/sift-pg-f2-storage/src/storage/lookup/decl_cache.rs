@@ -124,17 +124,13 @@ pub unsafe fn sift_rs_lookup_is_bypass_suffix(
     }
 }
 pub unsafe fn sift_rs_lookup_match_leaf(
-    cols: *const CSchemaLeafMeta,
-    ncols: c_int,
+    cols: &[CSchemaLeafMeta],
     name: *const c_char,
     parent: c_int,
     idx_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (cslice, name_s) = (
-            opt_slice(cols, ncols.max(0) as usize),
-            CStr::from_ptr(name).to_str().unwrap_or(""),
-        );
+        let (cslice, name_s) = (cols, CStr::from_ptr(name).to_str().unwrap_or(""));
         let metas: Vec<SchemaLeafMeta<'_>> = cslice
             .iter()
             .map(|c| {

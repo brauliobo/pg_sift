@@ -732,7 +732,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
             let mut tid = CItemPointerData::new(blk, *off_io);
             let mut eb = SiftErrBuf::default();
             let mut doc = ptr::null_mut();
-            let ok = if late && !wd && !sift_plan_recheck_possible(h.plan) {
+            let ok = if late && !wd && !sift_plan_recheck_possible(&*h.plan) {
                 true
             } else if !wd
                 && !h.rank.is_null()

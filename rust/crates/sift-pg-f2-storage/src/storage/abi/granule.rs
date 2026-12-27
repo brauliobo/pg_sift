@@ -213,7 +213,7 @@ pub unsafe fn sift_f2d_gran_chunk_ints_sel_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::dec::exports::sift_r3_chunk_ints_sel(c, idx, m, out)
+            crate::f2::storage::granule::dec::exports::sift_r3_chunk_ints_sel(&*c, idx, m, out)
         })
     }
 }
@@ -253,7 +253,7 @@ pub unsafe fn sift_f2d_gran_chunk_str_one_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::dec::exports::sift_r3_chunk_str_one(c, k, p, len)
+            crate::f2::storage::granule::dec::exports::sift_r3_chunk_str_one(&*c, k, p, len)
         })
     }
 }
@@ -268,7 +268,9 @@ pub unsafe fn sift_f2d_gran_chunk_fixed16_sel_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::dec::exports::sift_r3_chunk_fixed16_sel(c, idx, m, p, len)
+            crate::f2::storage::granule::dec::exports::sift_r3_chunk_fixed16_sel(
+                &*c, idx, m, p, len,
+            )
         })
     }
 }
@@ -283,7 +285,9 @@ pub unsafe fn sift_f2d_gran_chunk_put_int_try(
     opt: *const CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::granule::enc::f8::sift_r3_chunk_put_int(body, col, n, nn, ref_, opt)
+        crate::f2::storage::granule::enc::f8::sift_r3_chunk_put_int(
+            &mut *body, &*col, n, nn, &mut *ref_, &*opt,
+        )
     }
 }
 #[inline]
@@ -298,7 +302,7 @@ pub unsafe fn sift_f2d_gran_chunk_put_spliced_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::enc_str::dict::sift_r3_chunk_put_spliced(
-                body, col, n, ref_, opt,
+                &mut *body, &*col, n, &mut *ref_, &*opt,
             )
         })
     }

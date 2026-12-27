@@ -23,7 +23,7 @@ use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_f2_storage::storage::common::pg_rs_call_out;
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CSiftPhase {
@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_r3_host_prog_resource_bound(
 ) -> CBoundValue {
     let mut out = CBoundValue::unknown();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             crate::crt::host::leaf::op::prog_res_bound(
                 inputs.cast_mut(),
                 (&raw mut out).cast(),
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_r3_host_prog_copy_row(
     let mut dst: *mut c_void = ptr::null_mut();
     let sz = core::mem::size_of::<CProgressRow>() as u64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             super::return_value(&mut dst, |result| pg::sift_crt_pg_alloc(cx, sz, result, eb))
         });
         ptr::copy_nonoverlapping(row, dst.cast::<CProgressRow>(), 1);
@@ -319,7 +319,7 @@ pub(crate) fn sift_r3_host_prog_gate_check_maint(phase_seq: u64) {
     let is_bgw = crate::crt::vis_dsm::dsm_host_is_bgworker();
     if gate > 0 && gate == phase_seq as i32 && is_bgw {
         sift_rs_r3_progress_set_waiting(true);
-        unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_test_wait(12, eb)) };
+        unsafe { pg_global::call(|eb| pg::sift_crt_pg_test_wait(12, eb)) };
         sift_rs_r3_progress_set_waiting(false);
     }
 }
@@ -328,9 +328,7 @@ pub(crate) fn sift_r3_host_prog_gate_check_build(key: i32) {
     if gate == 10 {
         sift_rs_r3_progress_set_waiting(true);
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                pg::sift_crt_pg_test_wait(i64::from(key), eb)
-            });
+            pg_global::call(|eb| pg::sift_crt_pg_test_wait(i64::from(key), eb));
         }
         sift_rs_r3_progress_set_waiting(false);
     }
@@ -345,9 +343,7 @@ pub(crate) fn sift_r3_host_prog_notices_enabled() -> bool {
 }
 pub(crate) unsafe fn sift_r3_host_prog_emit_notice(msg: *const c_char) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            pg::sift_crt_pg_notice(msg.cast_mut().cast(), eb)
-        });
+        pg_global::call(|eb| pg::sift_crt_pg_notice(msg.cast_mut().cast(), eb));
     }
 }
 #[inline]
@@ -371,7 +367,7 @@ pub unsafe extern "C" fn sift_cache_create_context_in(
 }
 pub unsafe fn sift_cache_root_context() -> *mut HostMemCtx {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_r3_cache_root_context(out, eb)
         })
     }
@@ -379,18 +375,14 @@ pub unsafe fn sift_cache_root_context() -> *mut HostMemCtx {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_create_context(name: *const c_char) -> *mut HostMemCtx {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_r3_cache_create_context(name, out, eb)
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_cache_adopt_in(cx, parent, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_r3_cache_adopt_in(cx, parent, eb)) };
 }
 pub unsafe extern "C" fn sift_cache_adopt(cx: *mut HostMemCtx) {
     unsafe {
@@ -399,48 +391,28 @@ pub unsafe extern "C" fn sift_cache_adopt(cx: *mut HostMemCtx) {
     }
 }
 pub unsafe extern "C" fn sift_cache_retire_context(cx: *mut HostMemCtx) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_cache_retire_context(cx, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_r3_cache_retire_context(cx, eb)) };
 }
 pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut HostMemCtx) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_cache_resync_context(cx, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_r3_cache_resync_context(cx, eb)) };
 }
 pub unsafe extern "C" fn sift_cache_free(ptr: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_cache_free(ptr, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_r3_cache_free(ptr, eb)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_total_bytes() -> usize {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
-            sift_rs_r3_cache_total_bytes(out, eb)
-        })
-    }
+    unsafe { pg_global::call_out(0usize, |out, eb| sift_rs_r3_cache_total_bytes(out, eb)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_room(need: usize) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_r3_cache_room(need, out, eb)
-        })
-    }
+    unsafe { pg_global::call_out(false, |out, eb| sift_rs_r3_cache_room(need, out, eb)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_commit() -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_r3_cache_commit(out, eb)
-        })
-    }
+    unsafe { pg_global::call_out(false, |out, eb| sift_rs_r3_cache_commit(out, eb)) }
 }
 pub unsafe extern "C" fn sift_cache_discard_all() {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_cache_discard_all(eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_r3_cache_discard_all(eb)) };
 }
 pub unsafe fn sift_cache_budget_define_gucs() {
     crate::crt::host::leaf::op_par::init_cache();

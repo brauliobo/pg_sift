@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub mod object;
 use super::abi::sift_f2a_phase_visit_pairmap;
 use super::abi::{
@@ -14,10 +15,9 @@ use super::topk::{
 };
 use core::ptr;
 use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
 #[inline]
 pub(super) unsafe fn rs_void(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) {
-    unsafe { pg_rs_call(ptr::null_mut(), f) };
+    unsafe { pg_global::call(f) };
 }
 #[inline]
 pub(super) unsafe fn rs_out<T: Copy>(
@@ -25,7 +25,7 @@ pub(super) unsafe fn rs_out<T: Copy>(
     f: impl FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus,
 ) -> T {
     let mut out = init;
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| f(&mut out, eb)) };
+    unsafe { pg_global::call(|eb| f(&mut out, eb)) };
     out
 }
 pub(crate) unsafe fn sift_scope_member_keys_exact(m: *const SiftScopeMetaC) -> bool {

@@ -223,8 +223,8 @@ pub(crate) unsafe fn sift_f2pg_two_acc_combine(
         sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_agg_acc_combine(
             u32::from(op),
             u32::from(nan),
-            d,
-            s,
+            &mut *d,
+            &*s,
         )
     };
 }

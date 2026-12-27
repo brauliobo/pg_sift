@@ -7,6 +7,7 @@ use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
 pub unsafe fn sift_colw_begin(
     wt: *mut c_void,
@@ -19,7 +20,7 @@ pub unsafe fn sift_colw_begin(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             crate::seg_write::begin::sift_rs_colw_begin(
                 wt,
                 seg_gen,

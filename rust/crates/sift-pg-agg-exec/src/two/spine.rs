@@ -57,7 +57,7 @@ pub unsafe fn vars_side(
             }
             sides.push(s);
         }
-        Ok(sift_rs_two_resolve_vars_side(sides.as_ptr(), n))
+        Ok(sift_rs_two_resolve_vars_side(&sides[..n.max(0) as usize]))
     }
 }
 pub unsafe fn two_side(
@@ -93,7 +93,10 @@ unsafe fn in_step_rels(
             };
             sides.push(s);
         }
-        Ok(sift_rs_two_vars_in_step_rels(sides.as_ptr(), n, dim_idx))
+        Ok(sift_rs_two_vars_in_step_rels(
+            &sides[..n.max(0) as usize],
+            dim_idx,
+        ))
     }
 }
 unsafe fn dim_pair(
@@ -293,10 +296,9 @@ unsafe fn try_join_path(
         }
         let budget = crate::host::sift_hash_budget() as f64;
         if !sift_rs_two_join_dims_within_budget(
-            drows.as_ptr(),
-            dwidths.as_ptr(),
-            dnattrs.as_ptr(),
-            t.ndims,
+            &drows[..t.ndims.max(0) as usize],
+            &dwidths[..t.ndims.max(0) as usize],
+            &dnattrs[..t.ndims.max(0) as usize],
             budget,
         ) {
             return Ok(false);

@@ -34,6 +34,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_preagg::global_finish::SiftGlobalTally;
+use sift_pg_base::pg::frame::global as pg_global;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
 use crate::f2::consts::{SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_SEC_FLAG_INLINE};
@@ -296,7 +297,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
         );
         let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
         let mut wp = SiftWriteRangesPlanC::default();
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_plan_write_ranges(
                 info.granularity as u8,
                 link_mode,
@@ -480,7 +481,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         for i in 0..(*current).n {
             let r = sift_derived_get(current, i, &mut item);
             if sift_preagg_record_mergeable(r) {
-                sift_preagg_global_tally_add(&mut tally, r);
+                sift_preagg_global_tally_add(&mut tally, &*r);
             }
         }
         let mut incremental = sift_preagg_global_incremental(

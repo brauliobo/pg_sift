@@ -26,7 +26,7 @@ use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarProbe, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause;
 use sift_pg_agg_plan::plan::star::probe::sift_star_apply;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_vec::VEC_WORDS;
 const CLAUSE_MAX_PREDS: usize = 32;
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *c
         {
             return;
         }
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let (mut mask, mut rem) = (0u64, (*s).fclause_provable);
             while rem != 0 {
                 let f = rem.trailing_zeros() as usize;
@@ -263,7 +263,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
         return;
     }
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let f = &*arg.cast::<CAggSliceFill>();
             let s = f.s;
             let old = mcxt_switch(f.cx);
@@ -318,7 +318,7 @@ struct LateRow {
 unsafe extern "C" fn raise_late_row_cb(arg: *const c_void, k: c_int) {
     unsafe {
         let lr = &*arg.cast::<LateRow>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             raise_row_impl(
                 lr.s,
                 (*lr.s).cols.add(k as usize),
@@ -351,7 +351,7 @@ unsafe fn vec_raising(
         for k in 0..(sr.nderived.max(0) as usize) {
             let dv = sr.derived.add(k);
             if ptr::addr_of!((*dv).out_vec) == v {
-                return derived_raising(s, r, dv, i);
+                return derived_raising(s, r, &*dv, i);
             }
         }
         -1
@@ -360,18 +360,17 @@ unsafe fn vec_raising(
 unsafe fn derived_raising(
     s: *const CAggScan,
     r: *const CAggRaises,
-    dv: *const CAggDerived,
+    dvr: &CAggDerived,
     i: c_int,
 ) -> c_int {
     unsafe {
-        let dvr = &*dv;
         let mut k = if dvr.src.is_null() {
             -1
         } else {
             vec_raising(s, r, dvr.src, i)
         };
         if k < 0 && !dvr.prefix.is_null() {
-            k = derived_raising(s, r, dvr.prefix, i);
+            k = derived_raising(s, r, &*dvr.prefix, i);
         }
         let ncond = *dvr.d.add(56).cast::<c_int>();
         for c in 0..(ncond.clamp(0, 4) as usize) {
@@ -458,7 +457,7 @@ unsafe extern "C" fn late_make_expr_cb(arg: *const c_void, k: c_int) -> *mut c_v
             return ptr::null_mut();
         }
         let mut out = ptr::null_mut();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             out = member_raise_expr_impl(
                 lr.s,
                 (*lr.s).cols.add(k as usize),
@@ -479,7 +478,7 @@ unsafe extern "C" fn raise_late_jexpr_cb(
 ) {
     unsafe {
         let lr = &*arg.cast::<LateRow>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let _ = sift_pg_sflt_pipe_op(
                 3,
                 p.cast(),
@@ -552,7 +551,7 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
         }
         for k in 0..nd {
             let dv = sr.derived.add(k);
-            let bs_ptr = if joined[k] && derived_raising(s, r, dv, i) < 0 {
+            let bs_ptr = if joined[k] && derived_raising(s, r, &*dv, i) < 0 {
                 ptr::addr_of_mut!((*s).bs)
             } else {
                 ptr::addr_of_mut!(none)

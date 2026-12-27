@@ -18,7 +18,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub static SIFT_CLUSTER_ADVICE: AtomicBool = AtomicBool::new(true);
 fn leaf_clustering_impl(
@@ -168,7 +168,7 @@ unsafe fn col_f1_clustering_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let r_arg =
                 pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b2: true).try_run()?;
             let (idxoid, width_pct) = (r_arg.u32s_0, r_arg.f64s_0);

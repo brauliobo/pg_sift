@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 mod summary_build;
 pub use self::summary_build::*;
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
@@ -252,7 +253,7 @@ pub(super) fn detect_dual_excl_leaf(
                 nnull: sh.nnull,
             });
         }
-        sift_rs_f2b_select_dual_excl(cands.as_ptr(), cands.len() as u32)
+        sift_rs_f2b_select_dual_excl(&cands)
     }
 }
 pub(super) fn pick_rings(
@@ -310,14 +311,13 @@ pub(super) fn pick_rings(
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_decide(
-    shapes_ptr: *const CF2sShapes,
-    cfg_ptr: *mut CScopeCfgFull,
-    store_ptr: *const CF2Store,
+pub(crate) fn sift_f2s_decide(
+    shapes: &CF2sShapes,
+    cfg: &mut CScopeCfgFull,
+    store: &CF2Store,
     cluster: u32,
     spec: &mut CScopeBuildSpec,
 ) -> i16 {
-    let (shapes, cfg, store) = unsafe { (&*shapes_ptr, &mut *cfg_ptr, &*store_ptr) };
     pick_rings(shapes, cfg, store, spec);
     spec.flags |= cluster;
     let excl_leaf = if spec.store_l0 || spec.row_filter {
@@ -469,7 +469,7 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
             let src = sift_f2s_source(p);
             let n = src_runs(src.arg, g, runs.as_mut_ptr());
             let h: Vec<i64> = runs[..n as usize].iter().map(|r| r.home).collect();
-            homes += u64::from(sift_rs_f2b_distinct_i64_count(h.as_ptr(), n));
+            homes += u64::from(sift_rs_f2b_distinct_i64_count(&h[..n as usize]));
             if homes > limit {
                 break;
             }
@@ -627,7 +627,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
             });
         }
         let mut rows = 0u64;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_sum_part_runs_rows(
                 slots.as_ptr(),
                 n as u32,

@@ -134,7 +134,7 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
         let acc = mcxt_alloc(mcxt_cur(), naggs * size_of::<CAggAcc>())?.cast::<CAggAcc>();
         let mut at = 0u64;
         loop {
-            let slot = sift_rs_compact_next_slot(c, &raw mut at);
+            let slot = sift_rs_compact_next_slot(&*c, &raw mut at);
             if slot.is_null() {
                 break;
             }

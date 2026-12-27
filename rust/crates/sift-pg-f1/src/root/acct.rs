@@ -22,7 +22,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 #[derive(Default)]
 struct SegSums {
@@ -276,12 +276,12 @@ unsafe fn run_sections_sql(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
-    unsafe { pg_result(ptr::null_mut(), || run_sections_sql(fcinfo, false)) };
+    unsafe { pg_global::result(|| run_sections_sql(fcinfo, false)) };
     0
 }
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_col_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
-    unsafe { pg_result(ptr::null_mut(), || run_sections_sql(fcinfo, true)) };
+    unsafe { pg_global::result(|| run_sections_sql(fcinfo, true)) };
     0
 }

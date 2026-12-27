@@ -333,13 +333,13 @@ pub unsafe fn sift_r3_shared_codecs_deserialize(
     Ok(())
 }
 pub unsafe fn sift_r3_shared_dict_code(
-    sc: *const CBuildSharedCodecs,
+    sc: &CBuildSharedCodecs,
     col: c_int,
     s: *const c_char,
     len: u32,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    let code = shared_dict_code_impl(unsafe { &*sc }, col as usize, s, len)?;
+    let code = shared_dict_code_impl(sc, col as usize, s, len)?;
     unsafe { *out = code };
     Ok(())
 }

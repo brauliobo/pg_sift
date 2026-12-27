@@ -75,13 +75,8 @@ pub fn sift_rs_two_check_arm_shape(
         has_sort_clause,
     )
 }
-pub unsafe fn sift_rs_two_build_set_mask(
-    key_indices: *const i32,
-    n: i32,
-    mask_out: &mut u32,
-) -> bool {
-    let keys = unsafe { opt_slice(key_indices, n) };
-    let Some(mask) = build_grouping_set_mask(keys) else {
+pub fn sift_rs_two_build_set_mask(key_indices: &[i32], mask_out: &mut u32) -> bool {
+    let Some(mask) = build_grouping_set_mask(key_indices) else {
         return false;
     };
     *mask_out = mask;
@@ -126,12 +121,8 @@ pub fn sift_rs_two_classify_agg_arg(
 ) -> u8 {
     classify_two_agg_arg(is_gen, kind, arg_typid, kind_takes, order_ok, type_native)
 }
-pub unsafe fn sift_rs_two_accum_arm_costs(
-    arms: *const TwoArmCostEntry,
-    narms: i32,
-    out: &mut TwoArmCostSummary,
-) {
-    let s = accumulate_two_arm_costs(unsafe { opt_slice(arms, narms) });
+pub fn sift_rs_two_accum_arm_costs(arms: &[TwoArmCostEntry], out: &mut TwoArmCostSummary) {
+    let s = accumulate_two_arm_costs(arms);
     *out = s;
 }
 #[allow(clippy::too_many_arguments)]
@@ -221,8 +212,8 @@ pub unsafe fn sift_rs_two_finalize_path_cost(
     *total_out = fin.total;
     unsafe { sift_pg_base::guard::write_opt(groups_est_out, fin.groups_est) };
 }
-pub unsafe fn sift_rs_two_reduce_cell_read(arms: *const u8, narms: i32) -> u8 {
-    reduce_cell_read(unsafe { opt_slice(arms, narms) })
+pub fn sift_rs_two_reduce_cell_read(arms: &[u8]) -> u8 {
+    reduce_cell_read(arms)
 }
 pub unsafe fn sift_rs_two_format_agg_label(
     is_aggref: bool,
@@ -287,26 +278,18 @@ pub fn sift_rs_two_classify_join_dim(
 ) -> i32 {
     classify_join_dim_kind(join_tag, in_outer, in_inner, is_unique_dim, is_direct_arms)
 }
-pub unsafe fn sift_rs_two_resolve_vars_side(var_sides: *const i32, n: i32) -> i32 {
-    resolve_vars_side(unsafe { opt_slice(var_sides, n) })
+pub fn sift_rs_two_resolve_vars_side(var_sides: &[i32]) -> i32 {
+    resolve_vars_side(var_sides)
 }
-pub unsafe fn sift_rs_two_vars_in_step_rels(var_sides: *const i32, n: i32, dim_idx: i32) -> bool {
-    vars_in_step_rels(unsafe { opt_slice(var_sides, n) }, dim_idx)
+pub fn sift_rs_two_vars_in_step_rels(var_sides: &[i32], dim_idx: i32) -> bool {
+    vars_in_step_rels(var_sides, dim_idx)
 }
-pub unsafe fn sift_rs_two_join_dims_within_budget(
-    rows: *const f64,
-    widths: *const i32,
-    nattrs: *const i32,
-    ndims: i32,
+pub fn sift_rs_two_join_dims_within_budget(
+    rs: &[f64],
+    ws: &[i32],
+    na: &[i32],
     hash_budget: f64,
 ) -> bool {
-    let (rs, ws, na) = unsafe {
-        (
-            opt_slice(rows, ndims),
-            opt_slice(widths, ndims),
-            opt_slice(nattrs, ndims),
-        )
-    };
     join_dims_within_budget(rs, ws, na, hash_budget)
 }
 pub unsafe fn sift_rs_two_solve_disjoint_arms(
@@ -362,13 +345,12 @@ pub unsafe fn sift_rs_two_find_per_gran_pair(
     x0: i32,
     x1: i32,
     common_mask: u32,
-    nkeys: i32,
-    k0_kinds: *const u8,
-    k0_idx: *const i32,
-    k0_null: *const bool,
-    k1_kinds: *const u8,
-    k1_idx: *const i32,
-    k1_null: *const bool,
+    k0_kinds: &[u8],
+    k0_idx: &[i32],
+    k0_null: &[bool],
+    k1_kinds: &[u8],
+    k1_idx: &[i32],
+    k1_null: &[bool],
     a0_out: *mut i32,
     a1_out: *mut i32,
     sub_ecol_out: *mut i32,
@@ -378,12 +360,12 @@ pub unsafe fn sift_rs_two_find_per_gran_pair(
             x0,
             x1,
             common_mask,
-            opt_slice(k0_kinds, nkeys),
-            opt_slice(k0_idx, nkeys),
-            opt_slice(k0_null, nkeys),
-            opt_slice(k1_kinds, nkeys),
-            opt_slice(k1_idx, nkeys),
-            opt_slice(k1_null, nkeys),
+            k0_kinds,
+            k0_idx,
+            k0_null,
+            k1_kinds,
+            k1_idx,
+            k1_null,
         );
         let Some((a0, a1, ecol)) = res else {
             return false;
@@ -501,7 +483,7 @@ pub unsafe fn sift_rs_two_key_in_all_sets(k: i32, set_masks: *const u32, nsets: 
     key_in_all_sets(k, unsafe { opt_slice(set_masks, nsets) })
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_two_pair_rollup_meta_ok(
+pub fn sift_rs_two_pair_rollup_meta_ok(
     sub_ecol: i32,
     p0_mapped_raw_leaf: i32,
     p1_mapped_raw_leaf: i32,
@@ -511,9 +493,8 @@ pub unsafe fn sift_rs_two_pair_rollup_meta_ok(
     p1_mapping_entity_dim: i32,
     p0_lookup_dims: u32,
     p1_lookup_dims: u32,
-    p0_lookup_group_pay: *const u32,
-    p1_lookup_group_pay: *const u32,
-    n_lookup_pay: i32,
+    g0: &[u32],
+    g1: &[u32],
     p0_elem_filter_union: u64,
     p0_n_spine_keys: i32,
     p1_n_spine_keys: i32,
@@ -528,12 +509,6 @@ pub unsafe fn sift_rs_two_pair_rollup_meta_ok(
     p0_month_iv_pay: i32,
     p1_month_iv_pay: i32,
 ) -> bool {
-    let (g0, g1) = unsafe {
-        (
-            opt_slice(p0_lookup_group_pay, n_lookup_pay),
-            opt_slice(p1_lookup_group_pay, n_lookup_pay),
-        )
-    };
     pair_rollup_meta_ok(
         sub_ecol,
         p0_mapped_raw_leaf,
@@ -561,7 +536,7 @@ pub unsafe fn sift_rs_two_pair_rollup_meta_ok(
         p1_month_iv_pay,
     )
 }
-pub unsafe fn sift_rs_two_pair_rollup_agg_ok(
+pub fn sift_rs_two_pair_rollup_agg_ok(
     a0_src: u32,
     a1_src: u32,
     a0_has_bin: bool,
@@ -569,18 +544,10 @@ pub unsafe fn sift_rs_two_pair_rollup_agg_ok(
     a0_ecol: i32,
     a1_ecol: i32,
     bin_eq: bool,
-    elem_map: *const i32,
-    ncols: i32,
+    elem_map: &[i32],
 ) -> bool {
     pair_rollup_agg_ok(
-        a0_src,
-        a1_src,
-        a0_has_bin,
-        a1_has_bin,
-        a0_ecol,
-        a1_ecol,
-        bin_eq,
-        unsafe { opt_slice(elem_map, ncols) },
+        a0_src, a1_src, a0_has_bin, a1_has_bin, a0_ecol, a1_ecol, bin_eq, elem_map,
     )
 }
 #[allow(clippy::too_many_arguments)]

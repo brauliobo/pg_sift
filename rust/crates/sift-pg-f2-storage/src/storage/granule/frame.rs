@@ -147,14 +147,14 @@ pub(crate) unsafe fn sift_rs_frames_put(
     }
 }
 pub(crate) unsafe fn sift_rs_frame_strs(
-    c: *const CChunk,
+    c: &CChunk,
     f: u32,
     off: *mut *mut u32,
     bytes: *mut *mut c_char,
     cnt_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (blob, blen, cnt) = frame_str_blob(&*c, f)?;
+        let (blob, blen, cnt) = frame_str_blob(c, f)?;
         let mut eb = SiftErrBuf::default();
         let st = sift_f2d_gran_cc_decode_strs_dict_try(blob, blen, cnt, off, bytes, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
             let mut fcnt: c_int = 0;
             let mut eb = SiftErrBuf::default();
             let st = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)
+                sift_rs_frame_strs(&*c, frame, &mut off, &mut bytes, &mut fcnt)
             });
             sift_pg_base::pg::error::check_status(st, &eb)?;
             let res = (|| -> Result<(), sift_host::SiftError> {
@@ -378,13 +378,12 @@ unsafe fn for_each_frame_slice(
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_frames_f8(
-    c: *const CChunk,
+    cr: &CChunk,
     k0: c_int,
     k1: c_int,
     out: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cr = &*c;
         for_each_frame_slice(cr, k0, k1, |p, len, cnt, base, lo, hi| {
             if len < 12 {
                 return Err(corrupt_err(
@@ -462,7 +461,7 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
             let frame = islice[i] / GRANULE_FRAME_ROWS;
             let base = (frame * GRANULE_FRAME_ROWS) as c_int;
             let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - base);
-            sift_rs_frames_f8(c, base, base + cnt, fbuf.as_mut_ptr())?;
+            sift_rs_frames_f8(&*c, base, base + cnt, fbuf.as_mut_ptr())?;
             while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
                 let k = islice[i] - (base as u32);
                 if k >= cnt as u32 {
@@ -476,13 +475,12 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
     }
 }
 pub(crate) unsafe fn sift_rs_frames_ints(
-    c: *const CChunk,
+    cr: &CChunk,
     k0: c_int,
     k1: c_int,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cr = &*c;
         for_each_frame_slice(cr, k0, k1, |p, len, cnt, base, lo, hi| {
             {
                 sift_f2d_gran_cc_blob_ints_try(

@@ -519,17 +519,16 @@ pub unsafe fn sift_r3_val_log_done(
     heap: *mut HostRel,
     blocks_before: u64,
     worker_blocks: u64,
-    plan_ptr: *const CValidationPlan,
+    plan: &CValidationPlan,
     workers: c_int,
     reserved: usize,
     budget: usize,
     buf_before: *const u8,
     wal_before: *const u8,
     spill: c_int,
-    state_ptr: *const CValidateIndexState,
+    state: &CValidateIndexState,
 ) {
     unsafe {
-        let (plan, state) = (&*plan_ptr, &*state_ptr);
         let mut cur_buf = [0u8; 256];
         let mut cur_wal = [0u8; 64];
         sift_r3_val_snapshot_usage(cur_buf.as_mut_ptr(), cur_wal.as_mut_ptr());

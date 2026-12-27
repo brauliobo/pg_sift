@@ -353,14 +353,7 @@ pub(crate) unsafe fn sift_f1_line_acc(
         true
     }
 }
-pub(crate) unsafe fn sift_f1_sum_acc(
-    is_float: bool,
-    n: i64,
-    isum: i128,
-    fsum: f64,
-    out: *mut AggAccC,
-) {
-    let o = unsafe { &mut *out };
+pub(crate) fn sift_f1_sum_acc(is_float: bool, n: i64, isum: i128, fsum: f64, o: &mut AggAccC) {
     o.n = n;
     if n == 0 {
         return;

@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
         }
         let mut run = begin(&mut *c, &*prog, active, n)?;
         loop {
-            let act = sift_rs_vexpr_step(c, prog, in_data, &mut run);
+            let act = sift_rs_vexpr_step(c, &*prog, &*in_data, &mut run);
             if act == VX_ACT_DONE {
                 break;
             }
@@ -421,12 +421,12 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                         _ => sift_vector_run(&mut req),
                     })?;
                     if act == 7 || act == 8 {
-                        sift_rs_vexpr_cmp_finish(c, op, &run);
+                        sift_rs_vexpr_cmp_finish(&mut *c, &*op, &run);
                     }
                 }
             }
         }
-        sift_rs_vexpr_finish_out(c, prog, out);
+        sift_rs_vexpr_finish_out(&*c, &*prog, out);
         Ok(())
     });
 }

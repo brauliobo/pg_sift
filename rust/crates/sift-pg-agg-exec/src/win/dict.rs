@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
     }
 }
 pub unsafe fn sift_rs_win_dict_spill(
-    d_ptr: *const CSiftWinDict,
+    d: &CSiftWinDict,
     cx: *mut HostMemCtx,
     var_spill: *mut HostBufFile,
     var_off: *mut i64,
@@ -199,7 +199,6 @@ pub unsafe fn sift_rs_win_dict_spill(
 ) -> SiftStatus {
     unsafe {
         let (n, vals, locs_ptr, locs, mut off) = {
-            let d = &*d_ptr;
             let n = d.n as usize;
             let locs_ptr = alloc_pg_bytes(cx, n * size_of::<CSiftWinVarLoc>(), 8, false, err)
                 .cast::<CSiftWinVarLoc>();

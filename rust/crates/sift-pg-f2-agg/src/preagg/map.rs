@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         for i in 0..gr.ncells as usize {
             let grp = base.add(i * csize).cast::<CSiftPreaggGroupHdr>();
             let grph = &*grp;
-            if grph.row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, o, grp) {
+            if grph.row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, &*o, grp) {
                 continue;
             }
             let is_rows = ((grph.dim_null_mask >> (dim as u32)) & 1) != 0;

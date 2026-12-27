@@ -107,7 +107,7 @@ pub(super) unsafe fn build_summary_parts(
         } else {
             f2s_clustering(scan, pm)
         };
-        let excl_leaf = sift_f2s_decide(&shapes, cfg, store, cl, &mut spec);
+        let excl_leaf = sift_f2s_decide(&shapes, cfg, &*store, cl, &mut spec);
         sift_f2s_dims_infer(
             scan as *mut CScopeCursor,
             cfg,

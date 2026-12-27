@@ -6,6 +6,7 @@ use crate::lane::live::{
     live2_copy_into_edit, live2_dirty_start, live2_write_run_rs, payload_page, payload_pages,
 };
 use crate::store::host::StoreLock;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live_check(l_ptr: *const CSiftLiveBridge) {
@@ -113,7 +114,7 @@ pub unsafe fn sift_live2_write(
     npages: *mut u32,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let dirty_len = align8_u64(u64::from(nsb).div_ceil(8));
             let rowbytes = sift_spool_len(rows);
             let mut refs = sift_spool_len(regions) / size_of::<CSiftLive2RegionRef>() as u64;

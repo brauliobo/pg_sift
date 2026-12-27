@@ -284,8 +284,7 @@ pub unsafe fn hybrid_par_hdr_publish_core(
         h.workers_ran.fetch_add(1, Ordering::Relaxed);
     }
 }
-pub unsafe fn hybrid_par_hdr_totals_core(hdr: *const CHybridParHdr, out: &mut CHybridParTotals) {
-    let h = unsafe { &*hdr };
+pub fn hybrid_par_hdr_totals_core(h: &CHybridParHdr, out: &mut CHybridParTotals) {
     let totals = CHybridParTotals {
         chunks: h.chunks.load(Ordering::Relaxed),
         bridge_tids: h.bridge_tids.load(Ordering::Relaxed),

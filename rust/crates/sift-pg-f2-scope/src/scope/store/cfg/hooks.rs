@@ -72,8 +72,7 @@ pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
     g: u32,
     rows: *const u16,
     n: u32,
-    dead_sorted: *const u16,
-    ndead: u32,
+    dead_sorted: &[u16],
     inserted_ok: *const bool,
     encoded_out: *mut u64,
     live_out: *mut u16,
@@ -82,7 +81,7 @@ pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
         let nu = n as usize;
         let (rs, ds, ins) = (
             opt_slice(rows, nu),
-            opt_slice(dead_sorted, ndead as usize),
+            dead_sorted,
             if inserted_ok.is_null() {
                 None
             } else {
@@ -120,34 +119,17 @@ fn to_ref_ids(sl: &[F2bScopeRefIdC]) -> Vec<ScopeRefId> {
         })
         .collect()
 }
-pub(crate) unsafe fn sift_rs_f2b_scope_refs_cas_match(
-    cur: *const F2bScopeRefIdC,
-    ncur: u32,
-    expect: *const F2bScopeRefIdC,
-    nexpect: u32,
-) -> bool {
-    let (c, e) = unsafe {
-        (
-            opt_slice(cur, ncur as usize),
-            opt_slice(expect, nexpect as usize),
-        )
-    };
+pub(crate) fn sift_rs_f2b_scope_refs_cas_match(c: &[F2bScopeRefIdC], e: &[F2bScopeRefIdC]) -> bool {
     scope_refs_cas_match(&to_ref_ids(c), &to_ref_ids(e))
 }
 pub(crate) unsafe fn sift_rs_f2b_scope_refs_superseded(
-    old: *const F2bScopeRefIdC,
-    nold: u32,
-    refs: *const F2bScopeRefIdC,
-    nrefs: u32,
+    o: &[F2bScopeRefIdC],
+    r: &[F2bScopeRefIdC],
     held_flag: u8,
     old_idx_out: *mut u32,
     new_idx_out: *mut u32,
 ) -> u32 {
     unsafe {
-        let (o, r) = (
-            opt_slice(old, nold as usize),
-            opt_slice(refs, nrefs as usize),
-        );
         let pairs = scope_refs_superseded_pairs(&to_ref_ids(o), &to_ref_ids(r), held_flag);
         let oo = opt_slice_mut(old_idx_out, pairs.len());
         let no = opt_slice_mut(new_idx_out, pairs.len());
@@ -206,13 +188,8 @@ pub(crate) unsafe fn sift_rs_f2b_merge_unique_i64(
         merged.len() as u32
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_pair_pages_bsearch(
-    span_ids: *const i64,
-    n: u32,
-    target: i64,
-) -> u32 {
-    let sl = unsafe { opt_slice(span_ids, n as usize) };
-    pair_pages_bsearch_span(sl, target) as u32
+pub(crate) fn sift_rs_f2b_pair_pages_bsearch(span_ids: &[i64], target: i64) -> u32 {
+    pair_pages_bsearch_span(span_ids, target) as u32
 }
 pub(crate) fn sift_rs_f2b_pair_cache_bytes(
     pair_map_size: usize,
@@ -306,8 +283,7 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_validate_measures(val: *const c_char, max_m
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_cfg_select_auto(
-    cols: *const F2bCfgColMetaC,
-    ncols: u32,
+    cols: &[F2bCfgColMetaC],
     member_leaf: i32,
     time_leaf: i32,
     auto_dims: bool,
@@ -322,8 +298,7 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_select_auto(
     ndims_out: &mut u32,
 ) {
     unsafe {
-        let raw = opt_slice(cols, ncols as usize);
-        let metas: Vec<CfgColMeta> = raw.iter().map(to_cfg_meta).collect();
+        let metas: Vec<CfgColMeta> = cols.iter().map(to_cfg_meta).collect();
         let sel = select_auto_cfg_cols(
             &metas,
             member_leaf,

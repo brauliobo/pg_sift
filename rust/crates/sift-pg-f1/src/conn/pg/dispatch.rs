@@ -14,7 +14,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
 #[repr(C)]
 #[derive(Debug)]
@@ -324,7 +324,7 @@ unsafe extern "C" fn probe_collect_cb(arg: *mut c_void, slot: *mut c_void) -> bo
     unsafe {
         let ctx = &*arg.cast::<ProbeCollectCtx>();
         let (mut k, mut ok) = (0i64, false);
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             conn_slot_code_rs(slot.cast(), ctx.out_att, ctx.km, &mut k, &mut ok, eb)
         });
         if ok {

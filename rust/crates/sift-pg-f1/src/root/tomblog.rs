@@ -21,7 +21,7 @@ use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_maint::tomb::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
 #[cfg(feature = "testing")]
@@ -486,15 +486,13 @@ pub(crate) unsafe fn drop_keep_entry_impl(
         _ => true,
     }
 }
-pub(crate) unsafe fn fold_stamp_horizon_impl(
-    stamps: *const SiftConnStampC,
-    nj: c_int,
+pub(crate) fn fold_stamp_horizon_impl(
+    stamps: &[SiftConnStampC],
     lineage: u64,
     min_xmin: &mut u32,
     found: &mut bool,
 ) -> bool {
-    let slice = unsafe { crate::guard::opt_slice(stamps, nj as usize) };
-    for s in slice {
+    for s in stamps {
         if s.lineage == lineage {
             if !xid_is_normal(s.xmin) {
                 return false;
@@ -557,7 +555,7 @@ pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut
 pub unsafe extern "C" fn sift_col_log(index: *mut HostRel) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = col_log_impl(index, true)?;
             Ok(())
         });
@@ -567,7 +565,7 @@ pub unsafe extern "C" fn sift_col_log(index: *mut HostRel) -> *mut c_void {
 pub unsafe extern "C" fn sift_col_log_header(index: *mut HostRel) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = col_log_impl(index, false)?;
             Ok(())
         });
@@ -577,7 +575,7 @@ pub unsafe extern "C" fn sift_col_log_header(index: *mut HostRel) -> *mut c_void
 pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = col_log_appender_impl(index)?;
             Ok(())
         });
@@ -585,7 +583,7 @@ pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut c_vo
     out
 }
 pub unsafe extern "C" fn sift_col_log_create(index: *mut HostRel) {
-    unsafe { pg_result(ptr::null_mut(), || col_log_create_impl(index)) };
+    unsafe { pg_global::result(|| col_log_create_impl(index)) };
 }
 pub unsafe extern "C" fn maint_bulkdelete_tomb(
     index: *mut HostRel,
@@ -595,14 +593,12 @@ pub unsafe extern "C" fn maint_bulkdelete_tomb(
     stats: *mut c_void,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            maint_bulkdelete_tomb_impl(index, cb, cb_state, stats)
-        });
+        pg_global::result(|| maint_bulkdelete_tomb_impl(index, cb, cb_state, stats));
     }
 }
 pub unsafe extern "C" fn maint_vacuum_log(info: *mut c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let r_v = pg_leaf!(RootCache; i32s_0: 4, p0: info).try_run()?;
             maint_bulkdelete_tomb_impl(r_v.p1.cast(), ptr::null(), ptr::null_mut(), ptr::null_mut())
         });

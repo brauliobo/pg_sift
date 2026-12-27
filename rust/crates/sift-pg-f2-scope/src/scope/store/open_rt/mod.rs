@@ -185,9 +185,8 @@ unsafe fn sift_scope_rmask_build(
         )
     }
 }
-pub(crate) unsafe fn sift_f2s_close_reader(sc_ptr: *mut CScopeHandle) {
+pub(crate) unsafe fn sift_f2s_close_reader(sc: &mut CScopeHandle) {
     unsafe {
-        let sc = &mut *sc_ptr;
         let p = sc.entity.arg;
         if !p.is_null() {
             let pm = (*p).pm.cast::<SiftScopePairMapC>();
@@ -414,11 +413,10 @@ pub(crate) unsafe fn sift_f2b_open_incomplete_maps(
     }
 }
 pub(crate) unsafe fn sift_f2b_open_parts(
-    o_ptr: *mut F2bScopeOpen,
+    o: &mut F2bScopeOpen,
     nd: &COpenNeed,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let o = unsafe { &mut *o_ptr };
     let cfg = unsafe { &mut *o.cfg };
     let meta = unsafe { &mut (*o.sc).meta };
     unsafe {
@@ -527,13 +525,12 @@ pub(crate) unsafe fn sift_f2b_open_null_filter(
     }
 }
 pub(crate) unsafe fn sift_f2b_open_pair_edits(
-    o_ptr: *mut F2bScopeOpen,
+    o: &mut F2bScopeOpen,
     told: &mut bool,
     n: &mut u32,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let o = &mut *o_ptr;
         *told = sift_f2s_pair_edits(
             o.owner.cast(),
             o.ord,

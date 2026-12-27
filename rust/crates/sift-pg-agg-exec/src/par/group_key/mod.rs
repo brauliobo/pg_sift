@@ -198,13 +198,8 @@ pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
     }
     d[0] = (d[0] & !(FSUM_COUNT_MASK | FSUM_FLAG_MASK)) | count | flags;
 }
-pub unsafe fn pgk_layout(
-    proto: *mut CSiftCompact,
-    sp: *const CSiftParGroupSpec,
-    rows_bound: u64,
-) -> bool {
+pub unsafe fn pgk_layout(proto: *mut CSiftCompact, s: &CSiftParGroupSpec, rows_bound: u64) -> bool {
     unsafe {
-        let s = &*sp;
         let alone = s.nk == 1 && s.strs == 1 && s.nsum == 0 && rows_bound < ROWS_HALF_SLOT_MAX;
         let key1_u32 = s.key1_u32 || (s.nk == 2 && is_str(s, 1));
         ptr::write_bytes(proto, 0, 1);
@@ -243,14 +238,14 @@ pub unsafe fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec) -> bool {
     }
 }
 pub unsafe fn pgk_slot_row(
-    c: *const CSiftCompact,
-    sp: *const CSiftParGroupSpec,
+    c: &CSiftCompact,
+    sp: &CSiftParGroupSpec,
     s: *const u64,
     r: *mut CSiftParGroupRow,
 ) {
     unsafe {
         ptr::write_bytes(r, 0, 1);
-        let (t, spec, row) = (&*c, &*sp, &mut *r);
+        let (t, spec, row) = (c, sp, &mut *r);
         if t.strm && ptr::eq(s, t.null_group.as_ptr()) {
             row.str_vals[0].len = SIFT_STR_NULL;
         } else if t.strm {
@@ -295,16 +290,16 @@ pub unsafe fn pgk_slot_row(
 }
 pub unsafe fn pgk_add(
     c: *mut CSiftCompact,
-    sp: *const CSiftParGroupSpec,
-    r: *const CSiftParGroupRow,
+    sp: &CSiftParGroupSpec,
+    r: &CSiftParGroupRow,
     h32: *const u32,
 ) -> bool {
     unsafe {
-        let (t, spec, row) = (&mut *c, &*sp, &*r);
+        let (t, spec, row) = (&mut *c, sp, r);
         let slot = if t.strm && row.str_vals[0].len == SIFT_STR_NULL {
             t.null_group.as_mut_ptr()
         } else {
-            if !cmp_reserve(t, 1, u64::MAX) {
+            if !cmp_reserve(&mut *t, 1, u64::MAX) {
                 return false;
             }
             if t.strm {

@@ -424,15 +424,14 @@ pub unsafe fn sift_rs_lb_term(
     };
     tighten_term_bounds(&mut host, &sess.dirty, post_off, df, field, &mut sess.heap)
 }
-pub unsafe fn sift_rs_lb_len(s: *const RsBoundSession) -> u32 {
-    unsafe { (*s).heap.len() as u32 }
+pub fn sift_rs_lb_len(s: &RsBoundSession) -> u32 {
+    s.heap.len() as u32
 }
 pub unsafe fn sift_rs_lb_drain(
-    s: *mut RsBoundSession,
+    sess: &mut RsBoundSession,
     out: *mut sift_bm25::walk_verify::CLive2BoundEntry,
 ) -> u32 {
     unsafe {
-        let sess = &mut *s;
         let n = sess.heap.len();
         if n == 0 || out.is_null() {
             return 0;

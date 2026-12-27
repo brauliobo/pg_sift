@@ -512,7 +512,7 @@ pub unsafe fn sift_r3_gb_rel_key_info(
         *shash_out = shash;
     }
 }
-pub unsafe fn sift_r3_gb_stats_pin(hit: bool) {
+pub fn sift_r3_gb_stats_pin(hit: bool) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 11, SIFT_CACHE_CLS_PIN, i32::from(hit)]);
     st_fast(2, &mut r);
 }
@@ -583,11 +583,11 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         st
     }
 }
-pub unsafe fn sift_r3_gb_count_dv_full_load() {
+pub fn sift_r3_gb_count_dv_full_load() {
     let mut r = SiftF2StorReq::default().with_i32s([6, 6, 0]);
     st_fast(2, &mut r);
 }
-pub unsafe fn sift_r3_gb_count_dv_v2_neg_hit() {
+pub fn sift_r3_gb_count_dv_v2_neg_hit() {
     let mut r = SiftF2StorReq::default().with_i32s([6, 6, 1]);
     st_fast(2, &mut r);
 }

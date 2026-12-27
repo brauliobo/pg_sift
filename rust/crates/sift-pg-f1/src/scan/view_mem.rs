@@ -183,7 +183,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             };
             sift_rs_cwbuf_batches_keys(
                 index,
-                seg,
+                &*seg,
                 schema,
                 dirver,
                 keys,

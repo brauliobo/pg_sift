@@ -219,7 +219,7 @@ unsafe extern "C" fn filt_gran_cb(
             let (vr, g) = (&*f.vis, &*gb);
             if snap_type_of(vr.snap) == SNAPSHOT_MVCC
                 && !g.pin.is_null()
-                && ins_all_vis(vr, g)
+                && ins_all_vis(vr, &*g)
                 && pin_dv_granule_res(vr.rel, g.pin.cast(), g.granule_id)?.is_null()
             {
                 let tidx = pin_tidx_res(vr.rel, g.pin.cast())?;

@@ -379,6 +379,6 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
         pfree(blk.data);
         crate::try_status!(st);
         let _ = size_of::<NodeRecC>();
-        sift_f2a_sbld_append_node(b, &n, err)
+        sift_f2a_sbld_append_node(&mut *b, &n, err)
     }
 }

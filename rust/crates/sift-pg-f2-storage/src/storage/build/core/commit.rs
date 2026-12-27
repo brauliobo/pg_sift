@@ -24,6 +24,7 @@ use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::{HostF2Build, PgDsaArea, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn range_reserve(
     bs: CBuildPtr,
     dsa: *mut PgDsaArea,
@@ -161,7 +162,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_begin(
     let stats = ptr::null_mut();
     unsafe {
         crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(7);
-        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_f2_build_stage_begin(
                 bs,
                 parallel,

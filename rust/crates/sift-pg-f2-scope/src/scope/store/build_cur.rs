@@ -26,8 +26,8 @@ pub struct CDualExclCand {
     pub nrows: u64,
     pub nnull: u64,
 }
-pub(crate) unsafe fn sift_rs_f2b_select_dual_excl(cands: *const CDualExclCand, n: u32) -> i16 {
-    let cs: Vec<DualExclCand> = unsafe { opt_slice(cands, n as usize) }
+pub(crate) fn sift_rs_f2b_select_dual_excl(cands: &[CDualExclCand]) -> i16 {
+    let cs: Vec<DualExclCand> = cands
         .iter()
         .map(|c| DualExclCand {
             leaf: c.leaf,
@@ -38,8 +38,8 @@ pub(crate) unsafe fn sift_rs_f2b_select_dual_excl(cands: *const CDualExclCand, n
         .collect();
     select_dual_excl_leaf(&cs)
 }
-pub(crate) unsafe fn sift_rs_f2b_distinct_i64_count(vals: *const i64, n: u32) -> u32 {
-    count_distinct_i64(unsafe { opt_slice(vals, n as usize) })
+pub(crate) fn sift_rs_f2b_distinct_i64_count(vals: &[i64]) -> u32 {
+    count_distinct_i64(vals)
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPartRunSlot {

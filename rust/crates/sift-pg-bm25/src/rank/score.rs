@@ -708,8 +708,8 @@ pub unsafe fn sift_rs_r3_rank_end(r: *mut Ranker) {
 pub unsafe fn sift_rs_r3_rank_ties(r: *mut Ranker) {
     unsafe { (*r).ties = true };
 }
-pub unsafe fn sift_rs_r3_rank_tied(r: *const Ranker) -> bool {
-    unsafe { (*r).ties }
+pub fn sift_rs_r3_rank_tied(r: &Ranker) -> bool {
+    r.ties
 }
 pub unsafe fn sift_rs_r3_rank_group_floor(r: *mut Ranker, cell: *mut f32) {
     unsafe { (*r).group_floor = cell };

@@ -517,7 +517,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             if status.is_ok() {
                 sift_scpool_close(coal_pool.as_mut_ptr());
             } else {
-                sift_scpool_close_unwind(coal_pool.as_mut_ptr());
+                sift_scpool_close_unwind(&mut *coal_pool.as_mut_ptr());
             }
         }
         if status.is_ok() {
@@ -669,7 +669,7 @@ pub(super) unsafe fn update_stream_room(
         {
             cap = sp.pool_limit * (SIFT_EMIT_STREAM_NPOOLS as u64);
         }
-        sift_emit_stream_share_room(st, cap);
+        sift_emit_stream_share_room(&mut *st, cap);
     }
 }
 #[allow(clippy::too_many_arguments)]

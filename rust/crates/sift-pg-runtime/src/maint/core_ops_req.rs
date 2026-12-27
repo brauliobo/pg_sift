@@ -278,14 +278,13 @@ pub unsafe extern "C" fn sift_maint_kind_backoff_ms(meta: *const CMetaPageHead, 
 pub unsafe extern "C" fn backoff_ms(meta: *const CMetaPageHead) -> i64 {
     unsafe { sift_maint_kind_backoff_ms(meta, false) }
 }
-pub unsafe fn sift_maint_in_kind_backoff(meta: *const CMetaPageHead, p0: bool) -> bool {
+pub fn sift_maint_in_kind_backoff(m: &CMetaPageHead, p0: bool) -> bool {
     let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
     let lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
-    let m = unsafe { &*meta };
     sift_rs_maint_f1_in_backoff(now_ts(), m.maint_requested_at, m.flags, nap, p0, lim)
 }
 pub unsafe extern "C" fn in_backoff(meta: *const CMetaPageHead) -> bool {
-    unsafe { sift_maint_in_kind_backoff(meta, false) }
+    unsafe { sift_maint_in_kind_backoff(&*meta, false) }
 }
 pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel) -> bool {
     let mut has = false;

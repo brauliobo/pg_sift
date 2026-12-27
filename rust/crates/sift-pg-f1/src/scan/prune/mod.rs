@@ -212,7 +212,7 @@ unsafe fn prune_set_meets(
             }
             let pi = &*preds.add(i);
             let def = cols.add(pi.col as usize);
-            if (*def).store != SIFT_COLS_INT || sift_colw_is_wide_pred(def, pi) {
+            if (*def).store != SIFT_COLS_INT || sift_colw_is_wide_pred(def, &*pi) {
                 continue;
             }
             let mut t = SiftCTestC::default();
@@ -229,7 +229,7 @@ unsafe fn prune_set_meets(
                     continue;
                 }
                 let pj = &*preds.add(j);
-                if pj.col != pi.col || sift_colw_is_wide_pred(def, pj) {
+                if pj.col != pi.col || sift_colw_is_wide_pred(def, &*pj) {
                     continue;
                 }
                 let mut u = SiftCTestC::default();
@@ -298,7 +298,7 @@ unsafe fn prune_preds(
                     let pi = &*preds.add(i);
                     let def = cols.add(pi.col as usize);
                     if range[i]
-                        || sift_colw_is_wide_pred(def, pi)
+                        || sift_colw_is_wide_pred(def, &*pi)
                         || cseg_point_count(seg, pi.col) == 0
                     {
                         continue;
@@ -331,8 +331,8 @@ unsafe fn prune_preds(
                 if scan_window_empty(keep, pr) {
                     break;
                 }
-                if sift_colw_is_wide_pred(def, pi) {
-                    sift_rs_colw_prune(seg, pi, keep)?;
+                if sift_colw_is_wide_pred(def, &*pi) {
+                    sift_rs_colw_prune(seg, &*pi, keep)?;
                     continue;
                 }
                 if pass == 1

@@ -307,7 +307,7 @@ pub unsafe fn sift_uniq_key_begin(
     }
 }
 pub unsafe fn sift_uniq_key_add(
-    k_ptr: *mut CUniqKey,
+    k: &mut CUniqKey,
     value: usize,
     isnull: bool,
     typlen: i16,
@@ -315,7 +315,6 @@ pub unsafe fn sift_uniq_key_add(
     hash64: u64,
 ) {
     unsafe {
-        let k = &mut *k_ptr;
         k.fp64 = sift_fmix64(
             k.fp64
                 ^ hash64
@@ -370,7 +369,7 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_on_subxact(
     parent_subid: u32,
 ) {
     if is_abort {
-        unsafe { sift_r3_uniq_gate_abort() };
+        sift_r3_uniq_gate_abort();
         let first = OWNED.with(|c| {
             let o = c.borrow();
             let mut n = o.len();
@@ -504,20 +503,17 @@ pub(crate) fn uniq_shm_reserve_impl(
         Ok(true)
     }
 }
-pub unsafe fn sift_r3_uniq_shm_probe(
-    k: *const CUniqKey,
-    hits: *mut CUniqHits,
-) -> Result<(), SiftError> {
-    unsafe { uniq_shm_probe_impl(&*k, &mut *hits) }
+pub unsafe fn sift_r3_uniq_shm_probe(k: &CUniqKey, hits: &mut CUniqHits) -> Result<(), SiftError> {
+    uniq_shm_probe_impl(k, hits)
 }
 pub unsafe fn sift_r3_uniq_shm_reserve(
-    k: *const CUniqKey,
+    k: &CUniqKey,
     xid: u32,
     tid: *const CItemPointerData,
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ok = uniq_shm_reserve_impl(&*k, xid, *tid)?;
+        let ok = uniq_shm_reserve_impl(k, xid, *tid)?;
         *out = ok;
         Ok(())
     }

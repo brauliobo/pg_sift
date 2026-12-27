@@ -1,13 +1,13 @@
 use super::*;
 pub unsafe fn sift_scope_fold_repair(
-    repair: *mut SiftScopeCubeAccC,
+    repair: &mut SiftScopeCubeAccC,
     src: *mut SiftScopeCubeAccC,
     all: &mut SiftScopeCubeAccC,
-    loss: *const SiftScopeSubLossC,
+    loss: &SiftScopeSubLossC,
     seen: &mut SiftMeasMaskC,
 ) {
     unsafe {
-        let (rr, sr, ar, lr, seen_r) = (&mut *repair, &mut *src, &mut *all, &*loss, &mut *seen);
+        let (rr, sr, ar, lr, seen_r) = (repair, &mut *src, &mut *all, loss, &mut *seen);
         let nmeas = u32::from(ar.shape.nmeas);
         for m in 0..nmeas {
             let leaf = &mut *rr.leaf.add(m as usize);
@@ -82,12 +82,12 @@ pub unsafe fn sift_scope_fold_repair(
 }
 pub unsafe fn sift_scope_apply_repair(
     all: &mut SiftScopeCubeAccC,
-    repair: *mut SiftScopeCubeAccC,
-    loss: *const SiftScopeSubLossC,
+    repair: &mut SiftScopeCubeAccC,
+    loss: &SiftScopeSubLossC,
     seen: SiftMeasMaskC,
 ) {
     unsafe {
-        let (ar, rr, lr) = (&mut *all, &mut *repair, &*loss);
+        let (ar, rr, lr) = (&mut *all, repair, loss);
         let nmeas = u32::from(ar.shape.nmeas);
         for m in 0..nmeas {
             let (al, rl) = (&mut *ar.leaf.add(m as usize), &*rr.leaf.add(m as usize));

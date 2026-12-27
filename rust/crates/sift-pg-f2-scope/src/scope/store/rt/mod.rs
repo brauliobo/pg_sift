@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod calls;
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
@@ -203,7 +204,7 @@ pub(crate) unsafe fn open_temp_mcxt(
 #[inline]
 pub(crate) unsafe fn spm_free(pm: *mut SiftScopePairMapC) {
     if !pm.is_null() {
-        unsafe { pg_rs_call(core::ptr::null_mut(), |eb| sift_rs_f2a_spm_free(pm, eb)) };
+        unsafe { pg_global::call(|eb| sift_rs_f2a_spm_free(pm, eb)) };
     }
 }
 #[inline]
@@ -212,11 +213,7 @@ pub(crate) unsafe fn scope_root_at(
     idx: u32,
     out: *mut SiftScopeL2RootC,
 ) -> *const SiftScopeL2RootC {
-    unsafe {
-        pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_f2a_scope_root_at(m, idx, out, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_f2a_scope_root_at(m, idx, out, eb)) };
     out
 }
 #[inline]
@@ -225,11 +222,7 @@ pub(crate) unsafe fn scope_part_at(
     idx: u32,
     out: &mut SiftScopePartMapEntryC,
 ) -> *const SiftScopePartMapEntryC {
-    unsafe {
-        pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_f2a_scope_part_at(m, idx, out, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_f2a_scope_part_at(m, idx, out, eb)) };
     out
 }
 #[inline]
@@ -239,19 +232,11 @@ pub(crate) unsafe fn scope_bytes_read(
     len: usize,
     dst: *mut c_void,
 ) {
-    unsafe {
-        pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_f2a_bytes_read(s, off, len as u64, dst, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_f2a_bytes_read(s, off, len as u64, dst, eb)) };
 }
 #[inline]
 pub(crate) unsafe fn scope_write(sw: *mut SiftScopeWriteC, data: *const c_void, len: u64) {
-    unsafe {
-        pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_f2a_scope_write(sw, data, len, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_f2a_scope_write(sw, data, len, eb)) };
 }
 #[inline]
 pub(crate) const fn scope_rebuild_cost(
@@ -396,11 +381,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_append(
 pub(crate) use crate::scope::store::pg_leaf::sift_pg_manifest_new_gen as sift_pg_w6b_manifest_new_gen;
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_si_init_w6b(d: *mut StringInfoDataC) {
-    unsafe {
-        pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_pg_stringinfo_init(d.cast(), eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_pg_stringinfo_init(d.cast(), eb)) };
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_unregister_snapshot(snap: *mut sift_abi::HostSnap) {

@@ -20,7 +20,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CItemPointerData;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const PHASE_TABLE: &[(&str, i32)] = &[
     ("SIFT_TEST_PHASE_COL_BUILD_SCAN", 2),
@@ -143,7 +143,7 @@ pub extern "C" fn sift_crash_point(cp: i32) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ring_test_note(site: *const c_char, at: u32) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_ring_test_note(site, at)) };
+    unsafe { pg_global::result(|| sift_rs_ring_test_note(site, at)) };
 }
 fn filter_block_has(f: *const c_void, key: u64) -> bool {
     unsafe {

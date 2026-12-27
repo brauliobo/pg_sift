@@ -195,11 +195,11 @@ fn build_root_meta<'a>(
 }
 unsafe fn prepare_epoch_read(
     host: *const SiftDerivedIoHostC,
-    mark: *const SiftDerivedWatermark,
+    mark: &SiftDerivedWatermark,
     check: *const SiftDerivedEpoch,
 ) -> (CPageHost, WireWatermark, Option<Vec<WireEpoch>>) {
     unsafe {
-        let wm = to_wire_wm(&*mark);
+        let wm = to_wire_wm(mark);
         let chk = (!check.is_null()).then(|| extract_epochs(check, wm.count as usize));
         (CPageHost(*host), wm, chk)
     }
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
     pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
+        let (mut h, wm, chk) = prepare_epoch_read(host, &*mark, check);
         let collect = !ledger.is_null();
         let res = read_epoch_chain_io(&mut h, &wm, chk.as_deref(), collect)?;
         {
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
     pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
+        let (mut h, wm, chk) = prepare_epoch_read(host, &*mark, check);
         let collect = !ledger.is_null();
         let res = read_epoch_tree_io(
             &mut h,
@@ -373,18 +373,17 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
 }
 unsafe fn prepare_dir_write_base(
     host: *const SiftDerivedIoHostC,
-    ledger: *const SiftDerivedLedger,
+    led: &SiftDerivedLedger,
     root_branches: *const DerivedBranchEntry,
     nroot_branches: c_int,
 ) -> (
     CPageHost,
-    &'static SiftDerivedLedger,
+    &SiftDerivedLedger,
     Vec<WireEpoch>,
     bool,
     Vec<sift_f2_wire::epoch_wire::DerivedBranchEntry>,
 ) {
     unsafe {
-        let led = &*ledger;
         let ep = extract_epochs(led.epochs.cast_const(), led.validated.count as usize);
         let rb = extract_wire_branches(root_branches, nroot_branches);
         (CPageHost(*host), led, ep, format_24_ext_write_allowed(), rb)
@@ -412,7 +411,7 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, led, epochs, ext_ok, rb_vec) =
-            prepare_dir_write_base(host, ledger, root_branches, nroot_branches);
+            prepare_dir_write_base(host, &*ledger, root_branches, nroot_branches);
         let mut old_ep_vec = Vec::new();
         let old_parts = {
             if let Some(p) = previous.as_ref()
@@ -559,7 +558,7 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, led, epochs, ext_ok, rb_vec) =
-            prepare_dir_write_base(host, ledger, root_branches, nroot_branches);
+            prepare_dir_write_base(host, &*ledger, root_branches, nroot_branches);
         let mut old_ep_vec = Vec::new();
         let old_parts = {
             if let Some(p) = previous.as_ref()

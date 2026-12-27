@@ -146,12 +146,12 @@ pub(crate) unsafe fn sift_scube_sort(a: *const SiftScopeCubeAccC) {
         }
     }
 }
-pub unsafe fn sift_dim_limit(d: *const SiftScopeDimC) -> u32 {
-    dim_limit_of(unsafe { &*d })
+pub fn sift_dim_limit(d: &SiftScopeDimC) -> u32 {
+    dim_limit_of(d)
 }
-pub unsafe fn sift_dim_size(a: *mut SiftScopeCubeAccC, d: *mut SiftScopeDimC, ngroups: u32) {
+pub unsafe fn sift_dim_size(a: *mut SiftScopeCubeAccC, d: &mut SiftScopeDimC, ngroups: u32) {
     unsafe {
-        let (ar, dr) = (&*a, &mut *d);
+        let (ar, dr) = (&*a, d);
         let bytes = (ngroups as usize) * rec_size(&ar.shape, u32::from(dr.nk));
         dr.groups = palloc(bytes, true).cast::<c_char>();
         dr.cap = ngroups;
@@ -304,9 +304,8 @@ fn row_leaves(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32) {
     }
     grow_leaves(a, need);
 }
-pub unsafe fn sift_scube_fold_leaves(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC) {
+pub unsafe fn sift_scube_fold_leaves(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) {
     unsafe {
-        let (dr, sr) = (&mut *dst, &*src);
         if !mm_any(sr.null_leaves) && !mm_any(dr.null_leaves) {
             for m in 0..u32::from(dr.shape.nmeas) {
                 let (dl, sl) = (&mut *dr.leaf.add(m as usize), &*sr.leaf.add(m as usize));

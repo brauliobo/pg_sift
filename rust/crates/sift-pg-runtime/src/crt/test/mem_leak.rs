@@ -7,7 +7,6 @@ use crate::crt::memtrack_telemetry::{
     sift_rs_memt_kinds_drop, sift_rs_memt_kinds_new, sift_rs_memt_kinds_top,
     sift_rs_memt_mark_count, sift_rs_memt_mark_get, sift_rs_memt_note, sift_rs_memt_reset,
 };
-use crate::crt::pg_rs_call;
 use crate::crt::test::{
     CtResult, ct_err, fc_bool, fc_i32, fc_oid, fc_text, res_row, sift_core_test_guc_var, srf_init,
     srf_per_query_mcxt, srf_put, text_datum,
@@ -19,6 +18,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_col_am::memtrack_telemetry::{assert_limit_bytes, classify_leak_kind};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const SIFT_TEST_PHASE_AGG_INPUT: i64 = 111;
 const SIFT_TEST_PHASE_AGG_HANDOFF: i64 = 112;
@@ -229,7 +229,7 @@ pub unsafe fn sift_leak_test_init() {
 pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             ensure_exit_hook(eb);
             if serial_tracker(t, eb) {
                 let mut ca = tracker_args(6);
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
     }
     let scale = unsafe { *sift_core_test_guc_var(118).cast::<f64>() };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let used = sift_mem_used(t_ptr.cast());
             let t = &*t_ptr.cast::<CMemTracker>();
             let tname = CStr::from_ptr(t.name).to_str().unwrap_or("");
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
 pub unsafe extern "C" fn sift_mem_assert_within(t_ptr: *mut HostMemTracker) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             if serial_tracker(t, eb) {
                 if let Err(st) = serial_checkpoint(t, true, eb) {
                     return st;

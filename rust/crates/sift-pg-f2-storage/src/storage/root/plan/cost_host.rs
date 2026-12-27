@@ -1,6 +1,5 @@
 use crate::f2::consts::SIFT_POINT_SAMPLE;
 use crate::f2::storage::abi::base::pg_free;
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::plan::cost::{CAmCostPgInput, CScatteredInArg};
 use core::ffi::{c_int, c_void};
@@ -10,6 +9,7 @@ use sift_abi::pg::{
     DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 const fn ord_is_time(t: u32) -> bool {
     t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID
@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(
     rel: *mut HostRel,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut bc = leaf::RootPlannerIndexes::default();
             sift_pg_base::try_status!(leaf::f2r_planner_indexes(root, rel.cast(), &mut bc, eb));
             crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(bc.glob);
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(
     rel: *mut HostRel,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut c = leaf::RootOrderedPaths::default();
             sift_pg_base::try_status!(leaf::f2r_ordered_paths(rel.cast(), &mut c, eb));
             let paths: *mut *mut c_void = c.paths;

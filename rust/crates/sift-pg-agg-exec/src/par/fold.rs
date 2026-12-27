@@ -205,8 +205,8 @@ pub unsafe fn combine_accs(
                 group_ext_merge(g, a, dj, sj)?;
             } else {
                 let op = *(*e).op.add(j);
-                let nan = sift_agg_nan_op(a);
-                c_try(|| sift_agg_acc_combine(op, nan, dj, sj))?;
+                let nan = sift_agg_nan_op(&*a);
+                c_try(|| sift_agg_acc_combine(op, nan, &mut *dj, &*sj))?;
             }
         }
     }

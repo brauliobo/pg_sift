@@ -1,5 +1,6 @@
 use crate::storage::compact::runner::*;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 /* ---- 5. compact/outputs.c ---- */
 pub unsafe fn sift_compact_output_row_cap(mem: *const c_void) -> c_int {
@@ -62,11 +63,7 @@ pub unsafe fn sift_compact_release_part(
     p_1: *mut *mut CExtent,
     p_2: *mut c_int,
 ) {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_rs_compact_release_part(p_0, p_1, p_2, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_compact_release_part(p_0, p_1, p_2, eb)) };
 }
 pub unsafe fn sift_rs_compact_release_part(
     part: *const sift_pg_col::host::types::CSiftPart,

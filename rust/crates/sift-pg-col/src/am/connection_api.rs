@@ -24,7 +24,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::codec_policy::{SiftCcPolicy, sift_cc_policy_for_columns};
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_col_sketch_columns(
     cols: *mut CSiftKllSpecCol,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
+        pg_global::call_out(0, |out, eb| {
             let mut n = 0u32;
             let err_str = sift_kll_spec_parse(
                 sketches,
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
 }
 pub unsafe extern "C" fn sift_col_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             access::sift_cm_check_relation(
                 indexoid as u64,
                 c"sift_col".as_ptr() as *mut c_void,
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_col_track_reconcile(index: *mut HostRel) {
 }
 pub unsafe extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             let mut flags = access::CmIndexFlags::default();
             let st = access::sift_cm_index_flags(indexoid, 0, &mut flags, eb);
             if st == SiftStatus::Ok {
@@ -342,17 +342,15 @@ pub unsafe fn col_track_entry_try(
 }
 pub unsafe extern "C" fn sift_col_track_entry(trigger: u32) -> *mut CColTrackEntry {
     unsafe {
-        pg_rs_call_out(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            |out, eb| match col_track_entry_try(trigger, eb) {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
+            match col_track_entry_try(trigger, eb) {
                 Ok(e) => {
                     *out = e;
                     SiftStatus::Ok
                 }
                 Err(st) => st,
-            },
-        )
+            }
+        })
     }
 }
 pub unsafe extern "C" fn sift_chain_root(
@@ -419,14 +417,12 @@ pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {
 }
 pub unsafe extern "C" fn sift_ixscan_end(s: *mut c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            crate::admin::sift_rs_ixscan_end(s.cast())
-        });
+        pg_global::result(|| crate::admin::sift_rs_ixscan_end(s.cast()));
     }
 }
 pub unsafe extern "C" fn sift_col_plan_memo(p: *mut u64) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |o, eb| {
+        pg_global::call_out(ptr::null_mut(), |o, eb| {
             crate::host::table::sift_rs_col_plan_memo(p, (o as *mut *mut c_void).cast(), eb)
         })
     }
@@ -439,7 +435,7 @@ pub unsafe extern "C" fn xtime_bound(
     v: *mut i64,
 ) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0, |o| {
+        pg_global::result_out(0, |o| {
             crate::host::table::sift_rs_col_xtime_bound(ct, at, d, s, v, o)
         })
     }

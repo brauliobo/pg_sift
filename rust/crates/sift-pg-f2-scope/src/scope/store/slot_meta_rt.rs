@@ -323,11 +323,9 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
         }
         let cd = &pp.cube[cube as usize];
         if !sift_rs_f2b_match_single_day_meas(
-            sphys.as_ptr(),
-            u32::from(sc.shape.nmeas),
-            cd.meas_leaf.as_ptr(),
-            u32::from(cd.nmeasures),
-            m_idx.as_mut_ptr(),
+            &sphys[..u32::from(sc.shape.nmeas) as usize],
+            &cd.meas_leaf[..u32::from(cd.nmeasures) as usize],
+            &mut m_idx[..u32::from(sc.shape.nmeas) as usize],
         ) {
             return false;
         }
@@ -645,9 +643,8 @@ pub(crate) unsafe fn sift_f2s_slot_excl(p_ptr: *mut CScopeParts, s_ptr: *mut CSc
         !s.excl_all_null
     }
 }
-pub(crate) unsafe fn sift_f2s_plan_part_map(plan_ptr: *const CPlanSnapshot, gm: &mut CGenMap) {
+pub(crate) unsafe fn sift_f2s_plan_part_map(plan: &CPlanSnapshot, gm: &mut CGenMap) {
     unsafe {
-        let plan = &*plan_ptr;
         sift_f2s_gen_map_init(gm, plan.npartitions.max(0) as u32);
         for k in 0..plan.npartitions.max(0) as usize {
             sift_f2s_gen_map_put(gm, (*plan.partitions.add(k)).part_id + 1, k as u32);
@@ -664,7 +661,7 @@ pub(crate) unsafe fn sift_f2s_parts_visibility_begin(
         p.mr_n = plan.npartitions;
         p.mr_version = plan.manifest_version;
         p.tails = plan.tails;
-        sift_f2s_plan_part_map(plan_ptr, &mut p.part_id_map);
+        sift_f2s_plan_part_map(&*plan_ptr, &mut p.part_id_map);
         let np = plan.npartitions.max(1) as usize;
         pg_rs_call(p.rel, |eb| {
             let pp = crate::f2::scope::store::common::host_alloc_cur(
@@ -812,11 +809,11 @@ pub(crate) unsafe fn sift_f2s_parts_in_manifest(mr_ptr: *const CManifestRead) ->
 }
 pub(crate) unsafe fn sift_f2s_parts_of_manifest(
     p_ptr: *mut CScopeParts,
-    mr_ptr: *const CManifestRead,
+    mr_ptr: &CManifestRead,
     flags: u32,
 ) {
     unsafe {
-        let (p, mr) = (&*p_ptr, &*mr_ptr);
+        let (p, mr) = (&*p_ptr, mr_ptr);
         let mut base = 0u32;
         pg_rs_call(p.rel, |eb| {
             for e in sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) {

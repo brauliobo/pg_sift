@@ -1,5 +1,6 @@
 use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 use crate::host::{sift_granule_state_ensure_compat, sift_part_read_section};
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_dv_read(
     rel: *mut sift_abi::HostRel,
@@ -494,7 +495,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                         &mut selected,
                     );
                     if read_ok {
-                        crate::pg_result(ptr::null_mut(), || {
+                        pg_global::result(|| {
                             sift_rs_preagg_filter_selected_rows(
                                 selected,
                                 u32::from(gdesc.nrows),

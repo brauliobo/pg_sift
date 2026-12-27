@@ -143,11 +143,11 @@ pub unsafe fn sift_apc_bsort_clear_slot(slot: *mut HostSlot) {
     unsafe { sift_tgv_clear_slot(slot) };
 }
 #[inline]
-pub unsafe fn sift_apc_bsort_par_usable() -> bool {
+pub fn sift_apc_bsort_par_usable() -> bool {
     sift_par_pool_usable()
 }
 #[inline]
-pub unsafe fn sift_apc_bsort_par_threads() -> c_int {
+pub fn sift_apc_bsort_par_threads() -> c_int {
     sift_par_pool_threads()
 }
 #[inline]

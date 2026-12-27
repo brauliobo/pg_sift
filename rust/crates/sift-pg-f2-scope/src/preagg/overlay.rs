@@ -181,9 +181,9 @@ pub(crate) unsafe fn sift_preagg_global_partial_carries(
 }
 pub(crate) unsafe fn sift_preagg_global_tally_add(
     tally: *mut SiftGlobalTally,
-    record: *const SiftDerivedRecord,
+    record: &SiftDerivedRecord,
 ) {
-    let (tally, r) = unsafe { (&mut *tally, &*record) };
+    let (tally, r) = unsafe { (&mut *tally, record) };
     tally.add(r.part.nrows, r.part.nbytes, is_global_member(r.link.flags));
 }
 pub(crate) fn sift_preagg_global_incremental(

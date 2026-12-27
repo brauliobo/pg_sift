@@ -338,7 +338,7 @@ pub(super) fn run_ranges(
             output,
         );
         if fields {
-            *ref_p.cast::<CSiftScoreRef>() = sift_segw_score_ref(sw);
+            *ref_p.cast::<CSiftScoreRef>() = sift_segw_score_ref(&*sw);
             ranges_publish_impl(shared, workers as c_int, cuts as c_int, false);
         }
         for i in 0..(count.max(0) as usize) {
@@ -689,7 +689,7 @@ pub(super) fn exclude(
     pg_try(|| unsafe {
         let q = queue.cast::<SiftMergeQueue>();
         if !q.is_null() && !(*q).order.is_null() {
-            sift_merge_exclude(q, pos as c_int);
+            sift_merge_exclude(&mut *q, pos as c_int);
         } else {
             let mut nsegs = 0;
             let segs = pg_dir_segs(snap, &mut nsegs).cast_mut();

@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub(super) mod prelude {
     pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::crt::pg_rs_call;
@@ -146,15 +147,15 @@ pub unsafe extern "C" fn sift_test_open_index_am(
         } else {
             Some(CStr::from_ptr(want).to_string_lossy().into_owned())
         };
-        pg_rs_call(ptr::null_mut(), |eb| {
-            match open_index(relid, i64::from(mode), w.as_deref(), eb) {
+        pg_global::call(
+            |eb| match open_index(relid, i64::from(mode), w.as_deref(), eb) {
                 Ok(r) => {
                     out = r;
                     SiftStatus::Ok
                 }
                 Err(st) => st,
-            }
-        });
+            },
+        );
         out.cast()
     }
 }

@@ -346,7 +346,7 @@ unsafe fn walk_value(
         if rc.is_null() {
             walk_plain(sh, v, ptr::null_mut())
         } else {
-            if !recheck_value_impl(sh, v, rc)? {
+            if !recheck_value_impl(sh, v, &mut *rc)? {
                 walk_plain(sh, v, rc)?;
             }
             recheck_settle_impl(sh, rc);

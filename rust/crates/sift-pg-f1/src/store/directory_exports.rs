@@ -6,6 +6,7 @@ use crate::store::ops::{
     CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr,
     lock_meta_rs, meta_ptr, meta_update_rs,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_base::pg_leaf;
 pub unsafe extern "C" fn sift_dir_publish(
@@ -24,7 +25,7 @@ pub unsafe extern "C" fn sift_meta_update(
 }
 pub unsafe fn sift_wal_flush_inserted() {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut a = pg_leaf!(StoreWal; n0: 5);
             a.call(eb)
         });
@@ -142,7 +143,7 @@ pub unsafe extern "C" fn sift_dir_alloc(n: c_int) -> *mut CSiftDirSnapshot {
     let mut out = ptr::null_mut();
     let sz = size_of::<CSiftDirSnapshot>() + n.max(0) as usize * size_of::<CSiftSegEntry>();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let p = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 8, true, eb);
             if p.is_null() {
                 return SiftStatus::ErrOom;
@@ -158,7 +159,7 @@ pub unsafe extern "C" fn sift_dir_copy(snap: *const CSiftDirSnapshot) -> *mut CS
     let mut out = ptr::null_mut();
     unsafe {
         let sz = (*snap).total_bytes();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let p = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 8, false, eb);
             if p.is_null() {
                 return SiftStatus::ErrOom;
@@ -294,7 +295,7 @@ pub(crate) fn f1c_test_fault_error(after: bool, updates: i32) {
         if after { "after" } else { "before" }
     );
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             raise_ereport(
                 PG_ELEVEL_ERROR,
                 crate::store::host::PG_ERRCODE_OPERATOR_INTERVENTION,

@@ -27,7 +27,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_TIER_CACHE_CHUNK: u32 = 65536;
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -45,7 +45,7 @@ unsafe extern "C" fn file_put_tramp(
     tier_err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_file_put(be, key, src, sha256_hex, info, tier_err, rc)
         })
     }
@@ -57,7 +57,7 @@ unsafe extern "C" fn file_list_tramp(
     tier_err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_file_list(be, prefix, page, tier_err, rc)
         })
     }

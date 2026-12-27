@@ -45,7 +45,7 @@ const fn list_restart_count(df: u64) -> u64 {
     }
 }
 pub unsafe fn sift_rs_post_attach_parse(
-    info: *const SiftTermInfo,
+    inf: &SiftTermInfo,
     blob: *const u8,
     bloblen: u64,
     verify: bool,
@@ -54,7 +54,6 @@ pub unsafe fn sift_rs_post_attach_parse(
 ) -> c_int {
     unsafe {
         *detail_out = ptr::null();
-        let inf = &*info;
         let mut sc = SiftPostSidecar {
             ng: 0,
             nwin: 0,

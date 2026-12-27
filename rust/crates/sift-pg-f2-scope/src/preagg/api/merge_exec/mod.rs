@@ -56,6 +56,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(super) struct PreaggMergeInput {
     pub part: *const CPart,
@@ -261,7 +262,7 @@ unsafe fn extend_dicts_with_corrs(
             }
         }
         let mut ok = false;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_scan_corr_missing_dicts(
                 (*corrs).corrs.cast(),
                 (*corrs).ncorrs,
@@ -296,9 +297,7 @@ unsafe fn extend_dicts_with_corrs(
             let new_d = *ctx.new_dicts.add(ul);
             let remap = host_alloc_bytes(((*old_d).n.max(1) as usize) * size_of::<u32>(), false)
                 .cast::<u32>();
-            crate::pg_result(ptr::null_mut(), || {
-                sift_rs_preagg_build_dict_remap(old_d, new_d, remap, &mut ok)
-            });
+            pg_global::result(|| sift_rs_preagg_build_dict_remap(&*old_d, &*new_d, remap, &mut ok));
             if !ok {
                 return false;
             }
@@ -315,7 +314,7 @@ unsafe fn extend_dicts_with_corrs(
                     let composed =
                         host_alloc_bytes(((*sd).n.max(1) as usize) * size_of::<u32>(), false)
                             .cast::<u32>();
-                    crate::pg_result(ptr::null_mut(), || {
+                    pg_global::result(|| {
                         sift_rs_preagg_compose_dict_remap(
                             *slot,
                             (*sd).n,

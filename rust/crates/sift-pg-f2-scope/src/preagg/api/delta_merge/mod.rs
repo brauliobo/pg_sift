@@ -1,6 +1,7 @@
 pub(crate) use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 pub(crate) use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 pub(crate) use crate::host::sift_part_read_section;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_part_in_memory(
     rel: *mut sift_abi::HostRel,
@@ -350,9 +351,7 @@ pub(crate) unsafe fn sift_preagg_v2_subtract_cols(
         if (cdr.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
             max_leaf = max_leaf.max(c_int::from(cdr.enum_leaf) + 1);
         }
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_preagg_v2_subtract_cols(cd, reads, want, max_leaf)
-        });
+        pg_global::result(|| sift_rs_preagg_v2_subtract_cols(cd, reads, want, max_leaf));
     }
 }
 pub unsafe extern "C" fn sift_preagg_v2_subtract(
@@ -525,8 +524,10 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
             );
         }
         let mut ok = false;
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_preagg_v2_repatch_exec(cd, work, ncells, &rv, m, values, isnull, nrows, &mut ok)
+        pg_global::result(|| {
+            sift_rs_preagg_v2_repatch_exec(
+                &*cd, work, ncells, &rv, m, values, isnull, nrows, &mut ok,
+            )
         });
         if ok && ncells > 0 {
             ptr::copy_nonoverlapping(

@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_f2a_scope_key_refs(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_refs(meta, r, out, n_out, err) }
+    unsafe { crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_refs(meta, &*r, out, n_out, err) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_node_gross_cube(
@@ -422,7 +422,7 @@ pub(crate) unsafe fn sift_f2a_scpool_close(
 ) -> SiftStatus {
     unsafe {
         if unwind {
-            crate::f2::cube::pool::sort::sift_scpool_close_unwind(p);
+            crate::f2::cube::pool::sort::sift_scpool_close_unwind(&mut *p);
         } else {
             crate::f2::cube::pool::sort::sift_scpool_close(p);
         }

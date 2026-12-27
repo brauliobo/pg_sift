@@ -20,9 +20,9 @@ use sift_f2_agg::scan::source_merge::{compare_sort_keys, slice_bitmask_words};
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool {
@@ -432,7 +432,7 @@ pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int 
 }
 unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let s = arg.cast::<JoinSrc>();
             let bn = (*b).n.max(0) as usize;
             let words = bn.div_ceil(64).max(1);

@@ -203,13 +203,12 @@ pub unsafe fn sift_rs_star_radix_put(
     }
 }
 pub unsafe fn sift_rs_star_radix_spill_dim(
-    rx_ptr: *mut CSiftStarRadix,
-    dim_ptr: *const CSiftStarDim,
+    rx: &mut CSiftStarRadix,
+    dim: &CSiftStarDim,
     nparts: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (rx, dim) = (&mut *rx_ptr, &*dim_ptr);
         let sh = &dim.shape;
         rx.nparts = nparts.max(1);
         crate::try_status!(sift_agg2_spill_create(
@@ -522,7 +521,7 @@ unsafe fn radix_repart(
 pub unsafe fn sift_rs_star_radix_fit(
     rx_ptr: *mut CSiftStarRadix,
     part: u32,
-    sh_ptr: *const CSiftStarShape,
+    sh_ptr: &CSiftStarShape,
     dim_ptr: *mut CSiftStarDim,
     max_parts: u32,
     can_repart: bool,
@@ -532,7 +531,7 @@ pub unsafe fn sift_rs_star_radix_fit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (rx, sh, dim) = (&mut *rx_ptr, &*sh_ptr, &mut *dim_ptr);
+        let (rx, sh, dim) = (&mut *rx_ptr, sh_ptr, &mut *dim_ptr);
         let splits = !star_period(sh.mode) && sh.nkeys > 0;
         let mut nparts = *nparts_io;
         if can_repart && nparts < max_parts && splits {

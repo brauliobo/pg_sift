@@ -323,9 +323,8 @@ pub(super) unsafe fn resid_filter(
         })
     }
 }
-pub(super) unsafe fn resid_free(pipe: *mut CSiftAggPipe) -> Result<(), SiftError> {
-    unsafe {
-        let p = &mut *pipe;
+pub(super) unsafe fn resid_free(p: &mut CSiftAggPipe) -> Result<(), SiftError> {
+    {
         crate::host::sift_agg_resid_free(p.resid);
         p.resid = ptr::null_mut();
         Ok(())

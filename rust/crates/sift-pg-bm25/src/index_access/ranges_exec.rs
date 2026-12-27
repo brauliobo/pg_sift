@@ -369,8 +369,8 @@ pub(crate) unsafe fn ranges_write_one_rs(
             let (mut post_ref, mut ent_ref) = (CSiftSpoolRef::default(), CSiftSpoolRef::default());
             check_st(runs_spool_export(post, &mut post_ref, &mut eb), &eb);
             check_st(runs_spool_export(ent, &mut ent_ref, &mut eb), &eb);
-            let nterms = sift_segw_range_terms(rw);
-            let wpost = sift_segw_range_postings(rw);
+            let nterms = sift_segw_range_terms(&*rw);
+            let wpost = sift_segw_range_postings(&*rw);
             let _ = rng_field(sh, 3, |a| {
                 a.i[1] = i64::from(i);
                 a.p[1] = (&raw mut post_ref).cast();

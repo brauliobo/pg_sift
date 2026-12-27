@@ -26,6 +26,7 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 thread_local! {
     static DEP_HINT_REL: Cell<u32> = const { Cell::new(0) };
@@ -71,7 +72,7 @@ pub unsafe fn sift_transform_encode_inline(
     len_out: *mut u64,
 ) -> *mut c_void {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |raw| {
+        pg_global::result_out(ptr::null_mut(), |raw| {
             sift_rs_xform_encode_inline_full(d, ngranules, raw, len_out)
         })
     }

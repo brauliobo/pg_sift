@@ -23,7 +23,7 @@ use sift_f2_agg::scope::exec::{
     sort_dedup_i64, subset_sorted_i64, topk_month_rows_above, topk_reach_max_req,
 };
 use sift_f2_cube::shape::scope_month_of;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub fn int_key_of(typid: Oid, d: Datum) -> i64 {
     match typid {
@@ -398,15 +398,15 @@ pub unsafe fn sift_f2_scope_meta_topk_in_reach(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            match meta_topk_in_reach_impl(meta, keys, nkeys, hi, want, eb) {
+        pg_global::call(
+            |eb| match meta_topk_in_reach_impl(meta, keys, nkeys, hi, want, eb) {
                 Ok(v) => {
                     ok = v;
                     SiftStatus::Ok
                 }
                 Err(st) => st,
-            }
-        });
+            },
+        );
     }
     ok
 }
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             match members_covered_impl(base_oid, summary_oid, ord, key, vals, nvals, eb) {
                 Ok(v) => {
                     ok = v;

@@ -105,10 +105,9 @@ pub unsafe fn sift_compact_batch_begin(b: *mut CSiftCompactBatch, version: u64) 
             sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift compact xform".as_ptr());
     }
 }
-unsafe fn batch_push_xform(b: *mut CSiftCompactBatch, dr: CSiftTransformDraft) {
+unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) {
     unsafe {
         sift_f2c_compact_visit(30);
-        let br = &mut *b;
         if br.nxforms == br.xforms_cap {
             br.xforms_cap = (br.xforms_cap * 2).max(8);
             let bytes = (br.xforms_cap as usize) * size_of::<CSiftTransformDraft>();
@@ -179,26 +178,24 @@ pub unsafe fn sift_compact_batch_record_xform(
         let nprom =
             sift_transform_collect_inline_inputs(br.rel, inputs, stride, nold, &mut promoted);
         for i in 0..nprom.max(0) as usize {
-            batch_push_xform(b, *promoted.add(i));
+            batch_push_xform(&mut *b, *promoted.add(i));
         }
         if !promoted.is_null() {
             pg_free(promoted);
         }
         let cloned = sift_transform_draft_clone(draft);
-        batch_push_xform(b, cloned);
+        batch_push_xform(&mut *b, cloned);
         sift_f2d_mcxt_switch(old);
         sift_transform_draft_free(draft);
     }
 }
 unsafe fn stage_outputs(
-    b: *mut CSiftCompactBatch,
-    run: *mut CSiftCompactChunk,
+    br: &mut CSiftCompactBatch,
+    rr: &mut CSiftCompactChunk,
     res: &mut CSiftCompactResult,
 ) {
     unsafe {
         sift_f2c_compact_visit(32);
-        let br = &mut *b;
-        let rr = &mut *run;
         res.nparts_out = rr.nout;
         for i in 0..rr.nout.max(0) as usize {
             let d = &mut *rr.out.add(i);
@@ -281,7 +278,7 @@ pub unsafe fn sift_compact_batch_stage_try(
             pg_try(move || {
                 let ok = sift_compact_batch_write(b, source, n, mem_ptr, run, res_ptr);
                 if ok {
-                    stage_outputs(b, run, &mut *res_ptr);
+                    stage_outputs(&mut *b, &mut *run, &mut *res_ptr);
                 }
                 let _ = sift_mem_used(mem_ptr);
                 ok

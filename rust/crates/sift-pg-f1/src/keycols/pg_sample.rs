@@ -6,7 +6,8 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result;
 const CUBE_SET_SLOTS: usize = 1024;
 const ROWS_CAP: usize = 1 << 16;
 const ROWS_CELLS_LIM: u32 = 4096;
@@ -464,7 +465,7 @@ pub unsafe extern "C" fn keycols_col_stats(
     width: *mut i32,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
+        pg_global::call_out(false, |ok, eb| {
             sift_r3_kc_col_stats(heap, hatt, ndistinct, corr, width, ok, eb)
         })
     }

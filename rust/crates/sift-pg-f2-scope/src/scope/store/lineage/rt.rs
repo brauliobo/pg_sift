@@ -38,7 +38,7 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use std::collections::HashSet;
 const SEC_SCOPE_LINEAGE: u16 = 0x0419;
 use crate::f2::consts::{
@@ -532,9 +532,7 @@ unsafe extern "C" fn collect_summary_gens_cb(
         let set = &mut *arg.cast::<HashSet<u64>>();
         for i in 0..sm.hdr.nparts {
             let mut pe = SiftScopePartMapEntryC::default();
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_f2a_scope_part_at(sm_ptr, i, &mut pe, eb)
-            });
+            pg_global::call(|eb| sift_f2a_scope_part_at(sm_ptr, i, &mut pe, eb));
             if pe.part_gen != 0 {
                 set.insert(pe.part_gen);
             }

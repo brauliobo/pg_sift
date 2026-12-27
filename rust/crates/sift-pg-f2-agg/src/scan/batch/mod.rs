@@ -250,13 +250,8 @@ pub(crate) unsafe fn bound_preds_rust(
     }
     n as c_int
 }
-pub(crate) unsafe fn dict_code_rust(
-    dict: *const CSiftGranuleDict,
-    name: *const u8,
-    len: u32,
-) -> u32 {
+pub(crate) unsafe fn dict_code_rust(d: &CSiftGranuleDict, name: *const u8, len: u32) -> u32 {
     unsafe {
-        let d = &*dict;
         let off = view(d.off, d.n as usize + 1);
         let bytes = view(d.bytes.cast::<u8>(), off[d.n as usize] as usize);
         dict_code(off, bytes, view(name, len as usize)).unwrap_or(NO_ELEM)

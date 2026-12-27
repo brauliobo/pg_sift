@@ -29,10 +29,10 @@ use sift_pg_agg_plan::plan::{
     cost::model::SiftCardStatsView, expr::lower::CSiftAggInput, qual::time_bounds::CSiftTimeBound,
 };
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- 1. agg/range_qual.c ---- */
 #[inline]
 fn col_def_is_range_shape(d: &CColDef) -> bool {
@@ -320,7 +320,7 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(
 ) -> f64 {
     let mut share = 1.0f64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let Some((rel, r_rel)) = crate::leaf::pg_req::f2_open_and_op3(indexoid, 4, eb) else {
                 return crate::common::err_status(eb);
             };

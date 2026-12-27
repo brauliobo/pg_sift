@@ -30,7 +30,7 @@ use crate::leaf::cd_fold::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::common::CFullTransactionId;
 /* =========================================================================
  * 1. Compact, Xlog, Dir-Cov, Dir-IO direct C-ABI exports
@@ -63,7 +63,7 @@ pub unsafe fn sift_col_delta_freeze_plan(
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             sift_rs_col_delta_compact_stream(
-                src,
+                &*src,
                 ptr::null(),
                 0,
                 live,
@@ -85,7 +85,7 @@ pub unsafe fn sift_col_delta_carry_feed(
 ) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
-            sift_rs_col_delta_carry_feed(c, p, s, next.value, rm)
+            sift_rs_col_delta_carry_feed(&mut *c, &*p, &*s, next.value, rm)
         });
     }
 }
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_col_delta_chain_extents(
 ) -> *mut CSiftExtent {
     unsafe {
         crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            sift_rs_col_delta_chain_extents(c, n, o)
+            sift_rs_col_delta_chain_extents(&*c, n, o)
         })
     }
 }
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_cddir_chain_read(
     o: *mut CSiftColDeltaChain,
 ) -> *const c_char {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null(), |why| {
+        pg_global::result_out(ptr::null(), |why| {
             sift_rs_cddir_chain_read_full(a, r, p, o, why)
         })
     }

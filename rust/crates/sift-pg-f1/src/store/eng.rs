@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod prelude {
     pub(crate) use crate::abi::src::SiftF1SrcC;
     pub(crate) use crate::abi::ws::{SiftColUnitC, SiftF1RelC};
@@ -290,7 +291,7 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
     let (schema, cut, nsb, ncut, ncols) = cseg_meta_query(seg);
     let mut found = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut ca = pg_leaf!(StoreCatalog; n0: 1, p0: current_mcxt(), p1: c"sift_col segment bound".as_ptr().cast_mut());
             crate::try_status!(ca.call(eb));
             let cx = ca.p2;
@@ -359,7 +360,7 @@ pub unsafe extern "C" fn sift_colk_first_unit(
         let (_, _, nsb, _, _) = cseg_meta_query(seg);
         let (leaf0, lo_nul0, lo_k0) = (*(*ctx).leaf, (*lo).nul[0], (*lo).k[0]);
         let (mut a, mut b) = (0u32, nsb);
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             while a < b {
                 let mid = a + (b - a) / 2;
                 let mut z = CSiftCZone::default();
@@ -383,7 +384,7 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
 ) -> *mut BoundKeyC {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let ns = nseg.max(0) as usize;
             let mut units = 0u64;
             for i in 0..ns {
@@ -492,7 +493,7 @@ pub unsafe extern "C" fn sift_colk_unit_head(
             tid: 0,
             rows: 0,
         };
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut bounded = true;
             for t in 0..zl {
                 if !bounded {
@@ -590,7 +591,7 @@ pub extern "C" fn sift_scope_paid_flush(_index: *mut c_void) {}
 pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_int {
     let mut res = -1;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut a = pg_leaf!(StoreColumn; n0: 11, p0: unit.cast_mut(), b2: false);
             let st = a.call(eb);
             if !st.is_ok() || a.b0 {
@@ -613,7 +614,7 @@ pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_
 pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
     let mut nd = 0u32;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut a = pg_leaf!(StoreColumn; n0: 11, p0: unit.cast_mut());
             let st = a.call(eb);
             if st.is_ok() {
@@ -627,7 +628,7 @@ pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
 pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
     let mut owns = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let is_tbl = sift_pg_base::try_status!(value, relid_is_sift_table_op(relid, eb));
             if !is_tbl {
                 return SiftStatus::Ok;
@@ -652,7 +653,7 @@ pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1R
         heap: ptr::null_mut(),
     };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut oa = StoreCatalog::default();
             oa.n0 = if is_table { 20 } else { 12 };
             oa.n1 = relid;
@@ -675,7 +676,7 @@ pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1R
 pub unsafe extern "C" fn sift_f1_rel_close(r: *const SiftF1RelC) {
     unsafe {
         let rr = *r;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             if rr.heap != rr.rel {
                 let mut ca = pg_leaf!(StoreCatalog; n0: 21, p0: rr.heap, i0: STORE_NO_LOCK);
                 let _ = ca.call(eb);

@@ -73,12 +73,12 @@ pub(crate) unsafe fn sift_pg_spec_shape(spec: *mut c_void, cfg: *const c_void) {
 /* ---- 1. lineage_remap hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
     ev_ptr: *const CSiftLineageEvent,
-    gm_ptr: *const CSiftLineageGranMap,
+    gm_ptr: &CSiftLineageGranMap,
     absorbed_ptr: *const SiftScopeAbsorbedC,
     read_bloom: u64,
 ) -> bool {
     unsafe {
-        let (ev, gm) = (&*ev_ptr, &*gm_ptr);
+        let (ev, gm) = (&*ev_ptr, gm_ptr);
         let (ab, old_fold, folded_att_bloom) = (absorbed_ptr, ev.old_fold, ev.folded_att_bloom);
         let has_folded_bloom = ev.has_folded_bloom;
         let di = (ev.hdr.flags & SIFT_LINEAGE_F_FOLDED_DELTA) != 0

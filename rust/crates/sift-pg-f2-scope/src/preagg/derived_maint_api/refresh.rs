@@ -1,7 +1,7 @@
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c_void {
     unsafe { (crate::f2::preagg::pdl::derived_am::sift_derived_ops(index)).cast() }
@@ -408,12 +408,12 @@ pub(super) unsafe fn build_parts_cb(
                     yielded = true;
                 }
                 let disp = sift_derived_part_disp(
-                    pp,
+                    &*pp,
                     yielded || (run.did_work && sift_derived_budget_hit(build)),
                     &mut defer_reasons,
                 );
                 if disp != SIFT_DPART_LINEAGE && disp != SIFT_DPART_REBUILD {
-                    pg_result(ptr::null_mut(), || {
+                    pg_global::result(|| {
                         sift_rs_derived_apply_carried_disp(
                             disp,
                             ops,
@@ -633,7 +633,7 @@ pub(super) unsafe fn checked_epochs_cb(
     check: *mut SiftDerivedLedger,
 ) -> bool {
     unsafe {
-        if !sift_derived_epochs_checkable(previous, nlinks) {
+        if !sift_derived_epochs_checkable(&*previous, nlinks) {
             return false;
         }
         let (mut nparts, mut cd_parts, mut ncd) = (0, ptr::null_mut(), 0);
@@ -655,7 +655,7 @@ pub(super) unsafe fn checked_epochs_cb(
             super::super::derived_ledger_api::derived_epoch_cmp_qsort,
         );
         let bver = (*check).validated.part_gen;
-        if sift_derived_epochs_at(previous, bver) {
+        if sift_derived_epochs_at(&*previous, bver) {
             return true;
         }
         derived_epochs_current(index, previous, check)
@@ -670,7 +670,7 @@ pub(super) unsafe fn unchanged_sources_cb(
 ) -> *mut c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_UNCHANGED_SOURCES);
     unsafe {
-        if !sift_derived_can_skip_unchanged(previous)
+        if !sift_derived_can_skip_unchanged(&*previous)
             || (*previous).epochs.is_null()
             || (*fresh).epochs.is_null()
             || !derived_epochs_sufficient(index, ops, ptr::null(), previous)
@@ -694,7 +694,7 @@ pub(super) unsafe fn unchanged_sources_cb(
         let mut nkept = 0u32;
         if fcount > 0 {
             kept = host_alloc_bytes((fcount as usize) * size_of::<u64>(), false).cast::<u64>();
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_derived_unchanged_sources(
                     (*previous).epochs,
                     (*previous).validated.count,

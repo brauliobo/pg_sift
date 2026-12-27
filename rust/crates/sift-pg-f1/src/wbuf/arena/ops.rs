@@ -71,7 +71,7 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
 pub unsafe fn sift_rs_wbuf_arena_put(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
-    tid: *const CItemPointerData,
+    tid: &CItemPointerData,
     xmin: u32,
     vals: *const u8,
     len: usize,
@@ -79,7 +79,7 @@ pub unsafe fn sift_rs_wbuf_arena_put(
     out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let r = wbuf_arena_put_impl(index, seg_gen, &*tid, xmin, vals, len, limit)?;
+        let r = wbuf_arena_put_impl(index, seg_gen, tid, xmin, vals, len, limit)?;
         *out = r;
         Ok(())
     }

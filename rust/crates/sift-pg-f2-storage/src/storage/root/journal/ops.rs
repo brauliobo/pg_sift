@@ -11,6 +11,7 @@ use sift_f2_manifest::journal::{SIFT_KJ_MAGIC, SiftKeyJrnlHeader};
 use sift_f2_wire::key_journal::read::{self, NoKeys, Totals};
 use sift_f2_wire::key_journal::{Edit, write};
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(super) unsafe fn journal_on_impl(index: *mut HostRel) -> Result<bool, SiftError> {
     let mut eb = SiftErrBuf::default();
     let mut meta = CJrnlRelMeta::default();
@@ -194,7 +195,7 @@ pub(super) unsafe fn walk_edits_rust<F: FnMut(&Edit) -> Result<(), SiftError>>(
 }
 /* ---- Direct C-ABI entrypoints ---- */
 pub unsafe fn sift_f2_journal_flush() {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| run_ffi(eb, || flush_held_impl())) };
+    unsafe { pg_global::call(|eb| run_ffi(eb, || flush_held_impl())) };
 }
 pub unsafe extern "C" fn sift_f2_journal_on(index: *mut HostRel) -> bool {
     unsafe {

@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
             (&raw const sc.meta),
             r_ptr,
             sh,
-            qq_ptr.cast::<SiftScopeQueryNeedsC>(),
+            &*qq_ptr.cast::<SiftScopeQueryNeedsC>(),
             (&raw const sc.entity).cast(),
             &ed,
             out_ptr.cast(),
@@ -692,7 +692,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_run_time_null(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     nke: &mut u32,
     st: &mut usize,
     ep: &mut *const u8,
@@ -701,7 +701,6 @@ pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
     ko: &mut *const u32,
 ) {
     unsafe {
-        let p = &*p_ptr;
         *nke = p.nkey_edits;
         *st = size_of::<SiftScopeDirtyC>();
         *ep = p.key_edits.cast::<u8>();
@@ -718,7 +717,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_added_top_ring_info(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     ring: i32,
     nr: &mut i32,
     v: *mut *const i64,
@@ -729,7 +728,6 @@ pub(crate) unsafe fn sift_f2b_hook_added_top_ring_info(
     row: *mut *const u32,
 ) {
     unsafe {
-        let p = &*p_ptr;
         let (a, nrings) = (&*p.added, (*p.sc).nrings);
         *nr = nrings;
         *v = ptr::null();

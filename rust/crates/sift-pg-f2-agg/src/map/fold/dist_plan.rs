@@ -25,13 +25,11 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
-    gran: *const CLiveGran,
-    plan: *mut CMapCellPlan,
+    gr: &CLiveGran,
+    pl: &mut CMapCellPlan,
 ) -> bool {
     unsafe {
         let mr = &mut *m;
-        let gr = &*gran;
-        let pl = &mut *plan;
         let has_weights = !(*mr.spec).scope_weights.is_null();
         let has_ldim = mr.dim_ctx.ldim >= 0;
         let has_kdim = mr.dim_ctx.kdim >= 0;

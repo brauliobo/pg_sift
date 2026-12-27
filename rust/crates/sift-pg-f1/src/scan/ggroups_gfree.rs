@@ -311,7 +311,7 @@ pub(crate) unsafe fn gord_free_group_values_impl(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let nsb = seg_nsb(seg);
+        let nsb = seg_nsb(&*seg);
         for u in 0..nsb {
             let ref_u = &*(*seg).sbdir.add(u as usize);
             let view = open_unit_view(seg, u, err)?;
@@ -464,7 +464,7 @@ unsafe fn gfree_open(
                 if !(*c).gfree {
                     continue;
                 }
-                let nsb = seg_nsb((*c).seg);
+                let nsb = seg_nsb(&*(*c).seg);
                 for u in 0..nsb {
                     if !gord_load_unit((*c).seg, u, &mut f, err)? {
                         sift_r3_mcxt_delete(tmp);
@@ -535,7 +535,7 @@ pub(crate) unsafe fn gord_mem_load_impl(
             let c = segs.add(i);
             if (*c).gfree {
                 free_rows += (*seg_entry((*c).seg)).ndocs;
-                units += seg_nsb((*c).seg);
+                units += seg_nsb(&*(*c).seg);
             }
         }
         let is_str = (*(*schema).cols.add(leaf as usize)).store != SIFT_COLS_INT;
@@ -572,7 +572,7 @@ pub(crate) unsafe fn gord_mem_load_impl(
             if !(*c).gfree {
                 continue;
             }
-            let nsb = seg_nsb((*c).seg);
+            let nsb = seg_nsb(&*(*c).seg);
             for u in 0..nsb {
                 let mut b = ptr::null_mut();
                 check_status(cbatch_create_try(cx, seg_schema((*c).seg), &mut b, err))?;
@@ -725,15 +725,12 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                         return Ok(ptr::null_mut());
                     }
                 }
-                core::slice::from_raw_parts_mut(mb, m as usize).sort_unstable();
-                let mut uniq = 0u32;
-                for i in 0..m as usize {
-                    let v = *mb.add(i);
-                    if uniq == 0 || *mb.add(uniq as usize - 1) != v {
-                        *mb.add(uniq as usize) = v;
-                        uniq += 1;
-                    }
-                }
+                let members = core::slice::from_raw_parts_mut(mb, m as usize);
+                members.sort_unstable();
+                let mut prev = None;
+                let uniq =
+                    sift_pg_base::guard::retain_prefix(members, |&v| prev.replace(v) != Some(v))
+                        as u32;
                 (*c).nmem = uniq;
                 (*c).memat = if desc { uniq as i64 - 1 } else { 0 };
             }

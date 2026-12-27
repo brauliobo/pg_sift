@@ -101,13 +101,13 @@ pub unsafe fn par_plain_col(c: *const CSiftAggCol) -> bool {
 }
 pub unsafe fn par_src_of(
     sh: *mut CParShape,
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
     first: *const c_int,
     c: *const CSiftAggCol,
     s: *mut CParSrc,
 ) -> bool {
     unsafe {
-        let (col, spec) = (&*c, &*sp);
+        let (col, spec) = (&*c, sp);
         let text = agg_class_of_oid(col.typid) == SAGG_C_TEXT;
         let d = if col.derive > 0 {
             spec.derive.as_ptr().add((col.derive - 1) as usize)
@@ -172,7 +172,7 @@ pub unsafe fn par_keys_of(
             shape.ktext[i] = cls == SAGG_C_TEXT;
             if !(shape.ktext[i] || cls == SAGG_C_I32 || cls == SAGG_C_I64)
                 || sift_agg_key_generic(sp, k)
-                || !par_src_of(sh, sp, first, k, ptr::addr_of_mut!(shape.key_src[i]))
+                || !par_src_of(sh, &*sp, first, k, ptr::addr_of_mut!(shape.key_src[i]))
             {
                 return false;
             }
@@ -181,13 +181,12 @@ pub unsafe fn par_keys_of(
     }
 }
 pub unsafe fn par_nonnull_flags(
-    ld: *const CParLoad,
+    l: &CParLoad,
     cv: *const CColView,
     sc: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> *mut u64 {
     unsafe {
-        let l = &*ld;
         let fl = par_rows_array(sc, l.nact, 8, err).cast::<u64>();
         if !fl.is_null() {
             let nw = (l.n as usize).div_ceil(64);
@@ -268,7 +267,7 @@ pub unsafe fn par_fill_count_arg(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let cnt = par_nonnull_flags(ld, (*ld).cv.add((*src).at as usize), sc, err);
+        let cnt = par_nonnull_flags(&*ld, (*ld).cv.add((*src).at as usize), sc, err);
         if cnt.is_null() {
             return false;
         }
@@ -395,7 +394,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
             } else if a.kind == SAGG_SUM || a.kind == SAGG_AVG {
                 if !par_src_of(
                     sh,
-                    sp,
+                    &*sp,
                     first,
                     &a.arg,
                     ptr::addr_of_mut!(shape.sum_src[m as usize]),
@@ -502,7 +501,7 @@ pub unsafe fn sift_rs_par_dist_shape(
                 && shape.nsum + 2 <= max_sums
                 && par_src_of(
                     sh,
-                    sp,
+                    &*sp,
                     first,
                     &a.arg,
                     ptr::addr_of_mut!(shape.sum_src[shape.nsum as usize]),

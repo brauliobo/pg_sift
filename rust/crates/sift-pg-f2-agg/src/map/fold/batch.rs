@@ -126,12 +126,16 @@ pub(crate) unsafe fn prep_batch_rs(
         sift_agg_map_dim_build_keys(m, n);
     }
 }
-pub(super) unsafe fn emit_group_rs(m: *mut CMapPreagg, ndist: c_int, n: u32, err: *mut SiftErrBuf) {
+pub(super) unsafe fn emit_group_rs(
+    mr: &mut CMapPreagg,
+    ndist: c_int,
+    n: u32,
+    err: *mut SiftErrBuf,
+) {
     unsafe {
-        let mr = &mut *m;
         let em = &(*mr.u).em;
         let (p, bs) = (&*em.pipe, em.obs);
-        let nvec = map_spec_nvec(mr.spec);
+        let nvec = map_spec_nvec(&*mr.spec);
         for (j, &slot) in sift_pg_base::guard::opt_slice(p.arg_slot, nvec)
             .iter()
             .enumerate()

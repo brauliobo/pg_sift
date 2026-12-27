@@ -31,6 +31,7 @@ use sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru;
 use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
 use sift_pg_agg_abi::sys::shm_quar_qset::CQSetView;
 use sift_pg_base::abi::consts::PG_ERROR;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey, CQuarShmView};
 use sift_quarantine::QUAR_ENTRIES;
 use sift_shm::RelFileLocator;
@@ -207,7 +208,7 @@ fn qset_get() -> *mut CSiftQSet {
     let mut r = EntryQuarantineSet::default();
     r.b0 = true;
     r.u64s_0 = core::mem::size_of::<CSiftQSet>() as u64;
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+    unsafe { pg_global::call(|err| r.call(err)) };
     let q = r.p0.cast::<CSiftQSet>();
     QSET_PTR.set(q);
     q
@@ -271,7 +272,7 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
         r.p0 = cx;
         r.b0 = true;
         r.i32s_0 = q.tranche;
-        unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+        unsafe { pg_global::call(|err| r.call(err)) };
         mine = r.p1;
         let mine_h = r.u32s_1;
         unsafe { sift_shm_host_lwlock_acq(q.dsa_lock.as_mut_ptr().cast(), true) };
@@ -281,9 +282,7 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
             pr.p0 = cx;
             pr.p1 = mine;
             pr.b1 = true;
-            unsafe {
-                sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| pr.call(err))
-            };
+            unsafe { pg_global::call(|err| pr.call(err)) };
             q.area_handle = NonZeroU32::new(mine_h);
         }
         unsafe { sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast()) };
@@ -299,7 +298,7 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
         pr.p1 = mine;
     }
     pr.b2 = true;
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| pr.call(err)) };
+    unsafe { pg_global::call(|err| pr.call(err)) };
     QSET_DSA.set(pr.p1);
 }
 pub unsafe fn quar_host_qset_lock(
@@ -348,7 +347,7 @@ pub unsafe extern "C" fn sift_quar_table() -> *mut c_void {
     }
     let mut r = EntryQuarantineSet::default();
     r.b0 = false;
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+    unsafe { pg_global::call(|err| r.call(err)) };
     let q = r.p0.cast::<CQuarShm>();
     if q.is_null() {
         QUAR_UNAVAIL.set(true);

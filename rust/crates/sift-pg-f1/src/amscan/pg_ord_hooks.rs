@@ -29,7 +29,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 fn column_not_null(relid: u32, attno: i32) -> Result<bool, SiftError> {
     let mut r = pg_leaf!(RootCatalog; i32s_0: attno, u32s_0: relid, b3: true);
@@ -638,7 +638,7 @@ pub unsafe extern "C" fn sift_col_amcostestimate(
         let rii = pg::index_info(rp.0, false, false);
         let mut ctx: CErrCtx = core::mem::zeroed();
         sift_errctx_push(&mut ctx, rii.7);
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_col_amcostestimate(root, path, loop_count, startup, total, sel, corr, pages)
         });
         sift_errctx_pop(&mut ctx);

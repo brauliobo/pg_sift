@@ -375,7 +375,7 @@ impl Reading {
             res_idx: None,
         }
     }
-    pub(super) unsafe fn has_rem(&self) -> bool {
+    pub(super) fn has_rem(&self) -> bool {
         let Some(ri) = self.res_idx else {
             return false;
         };

@@ -201,9 +201,8 @@ use crate::sink::patch::{pull_patch_col, pull_patch_mask, rowbuf_key_present, ro
 use sift_pg_f2_storage::storage::abi::structs::CSiftRowBuf;
 const OFF_CUR_DICT_GCX_GEN: usize = 160;
 #[inline]
-unsafe fn rowbuf_cell_direct(rb: *const CSiftRowBuf, c: c_int, r: u32) -> CSiftCell {
+unsafe fn rowbuf_cell_direct(b: &CSiftRowBuf, c: c_int, r: u32) -> CSiftCell {
     unsafe {
-        let b = &*rb;
         let (cu, ru) = (c as usize, r as usize);
         let isnull = *(*b.isnull.add(cu)).add(ru);
         let tag = if !b.tag.is_null() && !((*b.tag.add(cu)).is_null()) {
@@ -442,7 +441,7 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
         sift_f2_pull_nan_reset(p, i);
         let mut nulls = false;
         for j in 0..u32::from(cnt) {
-            let cell = rowbuf_cell_direct(rb, col_spec.leaf, u32::from(off) + j);
+            let cell = rowbuf_cell_direct(&*rb, col_spec.leaf, u32::from(off) + j);
             let ju = j as usize;
             if col_spec.jtype {
                 let mut ok = false;

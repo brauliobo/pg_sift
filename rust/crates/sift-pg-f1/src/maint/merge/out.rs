@@ -227,7 +227,7 @@ fn out_next(
         && unsafe { sift_rs_maint_out_full(w, o.budget, o.held, o.rows_done, o.live_rows, open) };
     if cut_by_parts || cut_by_bud {
         o.units_left = o.units_left.saturating_sub(wb);
-        o.rows_done += unsafe { sift_colw_rows(w) };
+        o.rows_done += unsafe { sift_colw_rows(&*w) };
         out_finish(o)?;
         #[cfg(feature = "testing")]
         if crate::maint::sift_test_col_merge_panic.load(Ordering::Relaxed) {

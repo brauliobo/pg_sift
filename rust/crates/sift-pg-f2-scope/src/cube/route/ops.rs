@@ -2,10 +2,10 @@ use super::*;
 pub unsafe fn sift_rs_f2a_route_member(
     arg: *mut SiftRouteViewC,
     at: u32,
-    out: *mut SiftScopeMemberSpanC,
+    out: &mut SiftScopeMemberSpanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { route_member_inner(&*(arg), at, &mut *out, err) }
+    unsafe { route_member_inner(&*(arg), at, out, err) }
 }
 pub unsafe fn sift_rs_f2a_route_ordinal(
     arg: *mut SiftRouteViewC,

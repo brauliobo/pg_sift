@@ -190,14 +190,14 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                         jsonb_cast,
                     )?;
                     for part in 0..3 {
-                        let lf = sift_f1_member_leaf(m, part);
+                        let lf = sift_f1_member_leaf(&*m, part);
                         let slot = read_slot(&mut *(sp), &*lay.leaf.add(lf as usize));
                         sift_f1_member_bind(m, part, slot);
                     }
-                    let gatt = (*lay.leaf.add(sift_f1_member_leaf(m, 0) as usize)).attno as i16;
+                    let gatt = (*lay.leaf.add(sift_f1_member_leaf(&*m, 0) as usize)).attno as i16;
                     (*sp).col_mem[i] = m;
                     (*sp).mem_att[i] = gatt;
-                    let w = if sift_f1_member_text(m) {
+                    let w = if sift_f1_member_text(&*m) {
                         size_of::<SiftStrViewC>()
                     } else {
                         size_of::<i64>()

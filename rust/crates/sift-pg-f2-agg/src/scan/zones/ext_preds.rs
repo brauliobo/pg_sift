@@ -26,8 +26,8 @@ use sift_pg_base::abi::consts::{
     SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT,
     SIFT_AGG_JTEXT_VATT,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::consts::SK_SEARCHARRAY;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue,
 };
@@ -789,7 +789,7 @@ pub unsafe extern "C" fn sift_f2_agg_ext_preds(
     nout: *mut c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut is_index = false;
             sift_pg_f2_storage::storage::col_delta::sift_cd_pg_rel_info(
                 rel,

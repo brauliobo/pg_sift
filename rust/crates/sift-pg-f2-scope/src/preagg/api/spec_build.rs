@@ -26,6 +26,7 @@ use sift_abi::format::{
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::shared::externs::bms_del_member;
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPathMeasure {
@@ -357,7 +358,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             && c_int::from((*schema.cols.add(usize::from(c0.meas_leaf[0]))).parent) == p.group
         {
             let prev = s.plan.ncubes as usize;
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_per_fact_rollups(
                     s.plan.cube.as_mut_ptr(),
                     &mut s.plan.ncubes,
@@ -400,7 +401,7 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
             }
         }
         let mut why = ptr::null();
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_build_grouping_set_cubes(
                 &tmpl,
                 nbase_dims,

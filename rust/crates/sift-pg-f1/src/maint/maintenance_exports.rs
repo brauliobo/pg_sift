@@ -17,13 +17,13 @@ use crate::wbuf::arena::sift_rs_cwbuf_arena_asked_back;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::pg::frame::{pg_result_out, pg_rs_call_out};
 use sift_pg_core::sys::root::range::SiftBound;
 pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut HostRel {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let (s, c) = pg::raw::mops_open(u64::from(indexoid), i64::from(lock), eb);
             out = c;
             s
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut
 pub unsafe extern "C" fn sift_col_open_inspect(relid: u32, bm25_use: *const c_char) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let c;
             let s = {
                 let (status, value) =
@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_col_maint_after_seal(index: *mut HostRel) {
     }
 }
 pub unsafe fn sift_col_maint_init() {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::raw::rs_f1_set_made_ring_fn(eb).0) };
+    unsafe { pg_global::call(|eb| pg::raw::rs_f1_set_made_ring_fn(eb).0) };
 }
 unsafe fn col_maint_tick_kind(
     index: *mut HostRel,
@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let index = *info.cast::<*mut c_void>();
             let report_progress = sift_pg_base::sys::pg_ivinfo_report_progress(info.cast());
             if report_progress {
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_col_amvacuumcleanup(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let (s, c) = pg::raw::mops_vacuumcleanup(info, stats, eb);
             out = c;
             s
@@ -140,47 +140,29 @@ pub unsafe extern "C" fn sift_col_amvacuumcleanup(
     out
 }
 pub unsafe fn sift_col_adopt_partitions(index: *mut HostRel) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_col_adopt_partitions(index, o)
-        })
-    }
+    unsafe { pg_global::result_out(false, |o| sift_rs_col_adopt_partitions(index, o)) }
 }
 pub unsafe extern "C" fn sift_col_f1_track_step(index: *mut HostRel) -> c_int {
-    unsafe { pg_result_out(ptr::null_mut(), 0, |o| sift_rs_col_f1_track_step(index, o)) }
+    unsafe { pg_global::result_out(0, |o| sift_rs_col_f1_track_step(index, o)) }
 }
 pub unsafe extern "C" fn sift_col_maint_worker_main(arg: usize) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_maint_worker(arg, 0))
-    };
+    unsafe { pg_global::result(|| sift_rs_col_maint_worker(arg, 0)) };
 }
 pub unsafe extern "C" fn sift_col_read_promote_worker_main(arg: usize) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_maint_worker(arg, 1))
-    };
+    unsafe { pg_global::result(|| sift_rs_col_maint_worker(arg, 1)) };
 }
 pub unsafe extern "C" fn sift_col_track_worker_main(arg: usize) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_maint_worker(arg, 2))
-    };
+    unsafe { pg_global::result(|| sift_rs_col_maint_worker(arg, 2)) };
 }
 pub unsafe extern "C" fn sift_col_dv_fold(
     index: *mut HostRel,
     log: *mut sift_abi::HostF1Log,
     hz: u32,
 ) -> u64 {
-    unsafe {
-        pg_result_out(ptr::null_mut(), 0u64, |o| {
-            sift_rs_col_dv_fold(index, log, hz, o)
-        })
-    }
+    unsafe { pg_global::result_out(0u64, |o| sift_rs_col_dv_fold(index, log, hz, o)) }
 }
 unsafe fn maint_sql_call(w: c_int, fcinfo: *mut HostCallInfo) -> usize {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |d, eb| {
-            sift_rs_col_maint_sql(w, fcinfo, d, eb)
-        })
-    }
+    unsafe { pg_global::call_out(0usize, |d, eb| sift_rs_col_maint_sql(w, fcinfo, d, eb)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_maintenance_due(fcinfo: *mut HostCallInfo) -> usize {
@@ -219,7 +201,7 @@ pub unsafe extern "C" fn sift_col_f1_leaves(fcinfo: *mut HostCallInfo) -> usize 
     unsafe { maint_sql_call(9, fcinfo) }
 }
 pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut c_void) {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_stats(index, st)) };
+    unsafe { pg_global::result(|| sift_rs_col_stats(index, st)) };
 }
 pub unsafe extern "C" fn sift_col_scan_note(
     index: *mut HostRel,

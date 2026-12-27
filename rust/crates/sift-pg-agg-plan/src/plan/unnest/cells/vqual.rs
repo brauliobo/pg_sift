@@ -180,12 +180,8 @@ fn vqual_excl_ok(clause: *const c_void) -> Result<bool, SiftError> {
     let lim = requests::WorkLimit::default().execute()?.u64s[0] as i64;
     Ok(i64::from(ainfo.i32s[1]) <= lim && ainfo.i32s[2] == 0)
 }
-pub unsafe fn cells_vqual_ok_inner(
-    spec_ptr: *const CSiftAggSpec,
-    rdim: c_int,
-) -> Result<bool, SiftError> {
+pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<bool, SiftError> {
     unsafe {
-        let spec = &*spec_ptr;
         let vlen = list_len(spec.vqual)?;
         if spec.vqual_prune_n != vlen {
             return Ok(false);
@@ -251,7 +247,7 @@ pub unsafe fn cells_vqual_ok_inner(
     }
 }
 pub unsafe fn sift_agg_cells_vqual_ok(spec: *const CSiftAggSpec, rdim: c_int) -> bool {
-    pg_call_ret(false, || unsafe { cells_vqual_ok_inner(spec, rdim) })
+    pg_call_ret(false, || unsafe { cells_vqual_ok_inner(&*spec, rdim) })
 }
 unsafe fn spec_ok(
     spec_ptr: *const CSiftAggSpec,
@@ -287,7 +283,8 @@ unsafe fn spec_ok(
         ) {
             return Ok(false);
         }
-        if !spec.vqual.is_null() && !cells_vqual_ok_inner(spec_ptr, sift_agg_cells_range_dim(x))? {
+        if !spec.vqual.is_null() && !cells_vqual_ok_inner(&*spec_ptr, sift_agg_cells_range_dim(x))?
+        {
             return Ok(false);
         }
         for j in 0..spec.naggs as usize {

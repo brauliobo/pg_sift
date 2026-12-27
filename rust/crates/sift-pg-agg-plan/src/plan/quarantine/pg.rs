@@ -31,6 +31,7 @@ use sift_pg_agg_abi::sys::crt_entry::{
 };
 use sift_pg_agg_abi::sys_common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 use sift_pg_base::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_core::sys::runtime::quarantine::{C_QUAR_REASON_LEN, CQuarEntry, CQuarKey};
@@ -182,7 +183,7 @@ unsafe extern "C" fn dispatch_ask_cb(
             r.i32s_0 = 1;
             r.u32s_0 = index_oid;
             r.p0 = subject.cast_mut().cast();
-            sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+            pg_global::call(|err| r.call(err));
         }
     }
 }
@@ -197,7 +198,7 @@ pub unsafe fn quar_host_hook_xact() {
     if !QUAR_XACT_HOOKED.get() {
         let mut r = EntryQuarantineWorker::default();
         r.i32s_0 = 0;
-        unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+        unsafe { pg_global::call(|err| r.call(err)) };
         QUAR_XACT_HOOKED.set(true);
     }
 }
@@ -311,11 +312,11 @@ pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {
     let mut r = EntryResultSet::default();
     r.i32s_0 = 0;
     r.p0 = fcinfo.cast();
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+    unsafe { pg_global::call(|err| r.call(err)) };
     let mut copy = vec![CQuarEntry::default(); QUAR_ENTRIES];
     let mut live: c_int = 0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_quar_collect_and_reap(MyDatabaseId, copy.as_mut_ptr(), &mut live)
         });
     }
@@ -323,7 +324,7 @@ pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {
         let mut tr = EntryResultSet::default();
         tr.i32s_0 = 2;
         tr.p0 = s.cast_mut().cast();
-        unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| tr.call(err)) };
+        unsafe { pg_global::call(|err| tr.call(err)) };
         tr.u64s_0
     };
     for e in &copy[..live.max(0) as usize] {
@@ -349,7 +350,7 @@ pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {
         pr.p0 = fcinfo.cast();
         pr.p1 = vals.as_mut_ptr().cast();
         pr.p2 = nulls.as_mut_ptr().cast();
-        unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| pr.call(err)) };
+        unsafe { pg_global::call(|err| pr.call(err)) };
     }
 }
 pub unsafe fn meta_quarantined_rs(indexoid: u32) -> bool {
@@ -357,7 +358,7 @@ pub unsafe fn meta_quarantined_rs(indexoid: u32) -> bool {
         let mut r = EntryQuarantineWorker::default();
         r.i32s_0 = 5;
         r.u32s_0 = indexoid;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
         let rel = r.p1;
         if rel.is_null() {
             return false;
@@ -366,13 +367,13 @@ pub unsafe fn meta_quarantined_rs(indexoid: u32) -> bool {
         if sift_quar_is_sift_index(rel) {
             let mut pk = EntryMetaFormat::default();
             pk.p0 = rel;
-            sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| pk.call(err));
+            pg_global::call(|err| pk.call(err));
             flagged = (pk.u32s_1 & SIFT_META_QUARANTINED) != 0;
         }
         let mut cr = EntryQuarantineWorker::default();
         cr.i32s_0 = 6;
         cr.p0 = rel;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| cr.call(err));
+        pg_global::call(|err| cr.call(err));
         flagged
     }
 }
@@ -411,13 +412,13 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
         cr.i32s_0 = 7;
         cr.u64s_0 = main_arg;
         cr.p0 = errctx.as_mut_ptr().cast();
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| cr.call(err));
+        pg_global::call(|err| cr.call(err));
         let indexoid = cr.u32s_0;
         sift_rs_quar_persisting_set(true);
         let mut sr = EntryQuarantineWorker::default();
         sr.i32s_0 = 8;
         sr.u32s_0 = indexoid;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| sr.call(err));
+        pg_global::call(|err| sr.call(err));
         let index = sr.p0;
         let mut unflaggable = false;
         if !index.is_null() {
@@ -441,7 +442,7 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                     let _ = core_clear_saved_err(true);
                     let mut ar = EntryQuarantineWorker::default();
                     ar.i32s_0 = 10;
-                    sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| ar.call(err));
+                    pg_global::call(|err| ar.call(err));
                     sift_rs_quar_mark_unflaggable_locked(&file);
                     let why = if eb.detail_len > 0 {
                         String::from_utf8_lossy(&eb.detail[..eb.detail_len as usize]).into_owned()
@@ -468,12 +469,12 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                 let mut er = EntryQuarantineWorker::default();
                 er.i32s_0 = 9;
                 er.p0 = index;
-                sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| er.call(err));
+                pg_global::call(|err| er.call(err));
             }
         } else {
             let mut er = EntryQuarantineWorker::default();
             er.i32s_0 = 9;
-            sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| er.call(err));
+            pg_global::call(|err| er.call(err));
         }
     }
 }
@@ -513,7 +514,7 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
             cr.i32s_0 = 4;
             cr.p0 = rec.reason.as_mut_ptr().cast();
             cr.u64s_0 = rec.reason.len() as u64;
-            sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| cr.call(err));
+            pg_global::call(|err| cr.call(err));
             rec.sqlerrcode = cr.i32s_1;
             if rec.sqlerrcode != ERRCODE_FEATURE_NOT_SUPP
                 && rec.sqlerrcode != ERRCODE_OBJECT_NOT_IN_PREREQ

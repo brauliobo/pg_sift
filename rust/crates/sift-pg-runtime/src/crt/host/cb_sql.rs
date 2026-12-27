@@ -13,6 +13,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::group::argext::{SIFT_ARG_MAX, SIFT_ARG_MIN};
+use sift_pg_base::pg::frame::global as pg_global;
 std::thread_local! {
     pub(crate) static PREV_GUARD_START: Cell<Option<ExecStartHook>> = const { Cell::new(None) };
     pub(crate) static PREV_OA_HOOK: Cell<Option<ObjectAccessHook>> = const { Cell::new(None) };
@@ -273,23 +274,19 @@ pub(crate) unsafe extern "C" fn cache_xact_cb(ev: c_int, _arg: *mut c_void) {
             | XACT_EVENT_PARALLEL_ABORT
     ) {
         unsafe {
-            crate::crt::pg_rs_call(ptr::null_mut(), |eb| {
-                cache_prog::sift_crt_cache_xact_end(eb)
-            });
+            pg_global::call(|eb| cache_prog::sift_crt_cache_xact_end(eb));
         }
     }
 }
 pub(crate) unsafe extern "C" fn cache_reclaim_cb() {
     unsafe {
-        crate::crt::pg_rs_call(ptr::null_mut(), |eb| cache_prog::sift_crt_cache_reclaim(eb));
+        pg_global::call(|eb| cache_prog::sift_crt_cache_reclaim(eb));
     }
 }
 pub(crate) unsafe extern "C" fn cache_assign_cb(newval: c_int, extra: *mut c_void) {
     unsafe {
         let explicit = !extra.is_null() && *extra.cast::<bool>();
-        crate::crt::pg_rs_call(ptr::null_mut(), |eb| {
-            cache_prog::sift_crt_cache_assign(newval, explicit, eb)
-        });
+        pg_global::call(|eb| cache_prog::sift_crt_cache_assign(newval, explicit, eb));
     }
 }
 pub(crate) unsafe extern "C" fn prog_exit_cb(_code: c_int, _arg: usize) {
@@ -422,9 +419,7 @@ pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut c_void, ef: c_int) {
 pub(crate) unsafe extern "C" fn per_plan(es: *mut PgExplainState) {
     unsafe {
         if pg::sift_crt_pg_explain_state(es) != 0 {
-            crate::crt::pg_rs_call(ptr::null_mut(), |eb| {
-                misc::sift_crt_explain_print_refusals(es, eb)
-            });
+            pg_global::call(|eb| misc::sift_crt_explain_print_refusals(es, eb));
         }
     }
 }

@@ -25,12 +25,11 @@ fn bind_stats(p: &mut CSiftPlan, wbuf_ndocs: u64, wbuf_sum_dl: u64) {
 }
 unsafe fn node_may_match(
     p: &CSiftPlan,
-    n: *const CEvalNode,
+    node: &CEvalNode,
     bloom: *const u64,
     nwords: c_int,
 ) -> bool {
     unsafe {
-        let node = &*n;
         match node.kind {
             EN_LEAF => {
                 let l = &*p.leaves.add(node.leaf as usize);
@@ -38,9 +37,9 @@ unsafe fn node_may_match(
             }
             EN_NOT | EN_ALL => true,
             EN_AND => eval_bool_children(node, true, |ch| {
-                (*ch).kind == EN_NOT || node_may_match(p, ch, bloom, nwords)
+                (*ch).kind == EN_NOT || node_may_match(p, &*ch, bloom, nwords)
             }),
-            EN_OR => eval_bool_children(node, false, |ch| node_may_match(p, ch, bloom, nwords)),
+            EN_OR => eval_bool_children(node, false, |ch| node_may_match(p, &*ch, bloom, nwords)),
             _ => false,
         }
     }
@@ -91,7 +90,7 @@ unsafe fn ensure_mtab_ent(
 unsafe extern "C" fn wbuf_page_ok_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
     unsafe {
         let p = &*arg.cast::<CSiftPlan>();
-        node_may_match(p, p.root, bloom, nwords)
+        node_may_match(p, &*p.root, bloom, nwords)
     }
 }
 unsafe extern "C" fn wbuf_scored_ok_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
@@ -103,7 +102,7 @@ unsafe extern "C" fn wbuf_scored_ok_cb(arg: *mut c_void, bloom: *const u64, nwor
                 return true;
             }
         }
-        p.complement && node_may_match(p, p.root, bloom, nwords)
+        p.complement && node_may_match(p, &*p.root, bloom, nwords)
     }
 }
 struct WbufTab {
@@ -192,12 +191,11 @@ fn wbuf_tab_find(p: &CSiftPlan, tab: &WbufTab, hash: u32, t: &[u8]) -> i32 {
 }
 unsafe fn doc_matches(
     p: &CSiftPlan,
-    n: *const CEvalNode,
+    node: &CEvalNode,
     hit: &[bool],
     ph_ok: Option<&[bool]>,
 ) -> bool {
     unsafe {
-        let node = &*n;
         if node.phrase >= 0 {
             if let Some(ok) = ph_ok {
                 return ok[node.phrase as usize];
@@ -209,9 +207,9 @@ unsafe fn doc_matches(
         match node.kind {
             EN_ALL => true,
             EN_LEAF => hit[node.leaf as usize],
-            EN_NOT => !doc_matches(p, *node.child, hit, ph_ok),
-            EN_AND => eval_bool_children(node, true, |ch| doc_matches(p, ch, hit, ph_ok)),
-            EN_OR => eval_bool_children(node, false, |ch| doc_matches(p, ch, hit, ph_ok)),
+            EN_NOT => !doc_matches(p, &**node.child, hit, ph_ok),
+            EN_AND => eval_bool_children(node, true, |ch| doc_matches(p, &*ch, hit, ph_ok)),
+            EN_OR => eval_bool_children(node, false, |ch| doc_matches(p, &*ch, hit, ph_ok)),
             _ => false,
         }
     }
@@ -491,7 +489,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                             }
                         }
                     }
-                    if !cand || !doc_matches(p, p.root, &hit, None) {
+                    if !cand || !doc_matches(p, &*p.root, &hit, None) {
                         continue;
                     }
                     let mut decided = false;
@@ -508,7 +506,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                         }
                         let req_ok =
                             (0..(p.nphr as usize)).all(|i| !(*p.phr.add(i)).required || ph_ok[i]);
-                        if !req_ok || !doc_matches(p, p.root, &hit, Some(&ph_ok)) {
+                        if !req_ok || !doc_matches(p, &*p.root, &hit, Some(&ph_ok)) {
                             continue;
                         }
                     }

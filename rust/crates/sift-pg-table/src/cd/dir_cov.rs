@@ -60,9 +60,8 @@ impl CdCovItem for CSiftCdCoverage {
         }
     }
 }
-pub unsafe fn sift_cddir_cov_sort_merge(cov: *mut CSiftCdCoverage, n: u32) -> u32 {
-    let slice = unsafe { opt_slice_mut(cov, n as usize) };
-    dir_cov::cov_sort_merge(slice) as u32
+pub fn sift_cddir_cov_sort_merge(cov: &mut [CSiftCdCoverage]) -> u32 {
+    dir_cov::cov_sort_merge(cov) as u32
 }
 pub unsafe fn sift_cddir_cov_extract_records(
     bytes: *const u8,

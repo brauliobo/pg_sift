@@ -88,15 +88,15 @@ impl CSiftAsofStream {
         self.st = c.st;
     }
 }
-pub unsafe fn sift_rs_asof_probe_begin(
-    s_ptr: *mut CSiftAsofStream,
+pub fn sift_rs_asof_probe_begin(
+    s_ptr: &mut CSiftAsofStream,
     key: i64,
     key_null: bool,
     ts: i64,
     ts_null: bool,
     hit_out: &mut CSiftAsofHit,
 ) -> c_int {
-    let (s, out) = unsafe { (&mut *s_ptr, &mut *hit_out) };
+    let (s, out) = (s_ptr, &mut *hit_out);
     let mut cur = s.cursor();
     let (rc, hit) = asof_probe_begin(&mut cur, key, key_null, ts, ts_null);
     s.apply_cursor(cur);
@@ -104,14 +104,14 @@ pub unsafe fn sift_rs_asof_probe_begin(
     rc
 }
 pub unsafe fn sift_rs_asof_probe_step(
-    s_ptr: *mut CSiftAsofStream,
+    s_ptr: &mut CSiftAsofStream,
     key: i64,
     ts: i64,
     hit_out: &mut CSiftAsofHit,
     retain_tag_out: &mut u64,
 ) -> c_int {
     unsafe {
-        let (s, out, retain_out) = (&mut *s_ptr, &mut *hit_out, &mut *retain_tag_out);
+        let (s, out, retain_out) = (s_ptr, &mut *hit_out, &mut *retain_tag_out);
         let n = s.b.n as usize;
         let words = s.b.n.div_ceil(64) as usize;
         let (dk, dt, dtag, kv, tv) = (

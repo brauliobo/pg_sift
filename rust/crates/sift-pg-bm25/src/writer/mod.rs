@@ -102,14 +102,14 @@ pub unsafe fn sift_segw_spool(w: *mut CSiftSegmentWriter, term_bytes: usize) {
 pub unsafe fn sift_segw_use_arena(w: *mut CSiftSegmentWriter, arena: *mut c_void) {
     unsafe { (*w).arena = arena };
 }
-pub unsafe fn sift_segw_score_ref(w: *const CSiftSegmentWriter) -> CSiftScoreRef {
-    unsafe { score_ref_of(&*w) }
+pub fn sift_segw_score_ref(w: &CSiftSegmentWriter) -> CSiftScoreRef {
+    score_ref_of(w)
 }
-pub unsafe fn sift_segw_range_terms(w: *const CSiftSegmentWriter) -> u64 {
-    unsafe { (*w).nterms }
+pub fn sift_segw_range_terms(w: &CSiftSegmentWriter) -> u64 {
+    w.nterms
 }
-pub unsafe fn sift_segw_range_postings(w: *const CSiftSegmentWriter) -> u64 {
-    unsafe { (*w).postings }
+pub fn sift_segw_range_postings(w: &CSiftSegmentWriter) -> u64 {
+    w.postings
 }
 pub unsafe fn sift_segw_external_fst(w: *mut CSiftSegmentWriter) {
     unsafe {

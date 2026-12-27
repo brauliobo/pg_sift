@@ -288,7 +288,7 @@ pub(crate) unsafe fn native_group_compact_flush(
             crate::hash::table::reserve(&mut (*set).ht, cap)?;
             let mut at = 0u64;
             loop {
-                let slot = sift_rs_compact_next_slot(c, &mut at);
+                let slot = sift_rs_compact_next_slot(&*c, &mut at);
                 if slot.is_null() {
                     break;
                 }
@@ -441,13 +441,13 @@ pub unsafe fn group_compact_key_datums_rs(
                 continue;
             }
             let mut x = 0i64;
-            let valid = sift_rs_compact_slot_key(c, slot, i as i32, &mut x);
+            let valid = sift_rs_compact_slot_key(&*c, slot, i as i32, &mut x);
             *isnull.add(k) = !valid;
             if !valid {
                 *values.add(k) = 0;
             } else if i as i32 == (*c).strk {
                 let (mut p, mut len) = (ptr::null(), 0u32);
-                sift_rs_compact_slot_text(c, slot, x, &mut p, &mut len);
+                sift_rs_compact_slot_text(&*c, slot, x, &mut p, &mut len);
                 *values.add(k) = text_datum(p.cast(), len)?;
             } else {
                 let typid = (*(*(*g).spec).key.add(k)).typid;
@@ -560,7 +560,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                 for k in 0..n as usize {
                     let r = (*g).sel[k];
                     if group_row_takes_c(g, a, r) {
-                        let acc = sift_r3_agg_set_ext(set, (*g).slots[k]).add(off);
+                        let acc = sift_r3_agg_set_ext(&*set, (*g).slots[k]).add(off);
                         crate::try_status!(super::direct::try_pg_err(err, || {
                             crate::generic::exports::agg_gen_fold(
                                 (*g).r#gen,
@@ -577,7 +577,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                 for k in 0..n as usize {
                     let r = (*g).sel[k];
                     if group_row_takes_c(g, a, r) {
-                        let acc = sift_r3_agg_set_ext(set, (*g).slots[k]).add(off);
+                        let acc = sift_r3_agg_set_ext(&*set, (*g).slots[k]).add(off);
                         crate::try_status!(sift_rs_group_fold_row(g, a, acc.cast(), v, v2, r, err));
                     }
                 }
@@ -606,7 +606,7 @@ pub unsafe fn sift_rs_group_compact_any(
         ];
         let (mut at, mut found) = (0u64, false);
         while !found {
-            let slot = sift_rs_compact_next_slot((*set).cmp, &mut at);
+            let slot = sift_rs_compact_next_slot(&*(*set).cmp, &mut at);
             if slot.is_null() {
                 break;
             }
@@ -637,7 +637,7 @@ pub unsafe fn sift_rs_group_compact_next(
 ) -> SiftStatus {
     unsafe {
         let c = (*set).cmp;
-        let slot = sift_rs_compact_next_slot(c, &raw mut (*set).emit_at);
+        let slot = sift_rs_compact_next_slot(&*c, &raw mut (*set).emit_at);
         if slot.is_null() {
             *acc_out = ptr::null();
             return SiftStatus::Ok;

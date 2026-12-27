@@ -435,7 +435,7 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
             for i in 0..u.keys.len() {
                 let mut live = false;
                 status_ok(sift_rs_r3_seg_key_live(
-                    u.seg,
+                    &mut *u.seg,
                     u.keys[i],
                     &raw mut live,
                     u.err,

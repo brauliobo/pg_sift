@@ -163,16 +163,12 @@ pub fn sift_rs_un_exists_subplan_flags_ok(
     )
 }
 pub unsafe fn sift_rs_un_exists_cmp_op(
-    op_strats: *const i32,
-    n_op: i32,
-    neg_strats: *const i32,
-    n_neg: i32,
+    op_strats: &[i32],
+    neg_strats: &[i32],
     op_out: *mut i32,
 ) -> bool {
     unsafe {
-        let Some(op) =
-            cmp_op_from_strategies(opt_slice(op_strats, n_op), opt_slice(neg_strats, n_neg))
-        else {
+        let Some(op) = cmp_op_from_strategies(op_strats, neg_strats) else {
             return false;
         };
         sift_pg_base::guard::write_opt(op_out, op);
@@ -182,13 +178,8 @@ pub unsafe fn sift_rs_un_exists_cmp_op(
 pub fn sift_rs_un_exists_outer_cmp_types_ok(elem_type: u32, outer_type: u32) -> bool {
     outer_cmp_types_ok(elem_type, outer_type)
 }
-pub unsafe fn sift_rs_un_exists_find_param(
-    par_params: *const i32,
-    nparams: i32,
-    param_id: i32,
-) -> i32 {
-    find_subplan_param(unsafe { opt_slice(par_params, nparams) }, param_id)
-        .map_or(-1, |idx| idx as i32)
+pub fn sift_rs_un_exists_find_param(par_params: &[i32], param_id: i32) -> i32 {
+    find_subplan_param(par_params, param_id).map_or(-1, |idx| idx as i32)
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
@@ -237,42 +228,25 @@ pub fn sift_rs_un_exists_norm_fn(fn_kind: u32) -> u32 {
 pub fn sift_rs_un_exists_test_need(has_where: bool, negated: bool) -> i32 {
     test_need_code(has_where, negated)
 }
-pub unsafe fn sift_rs_un_exists_find_test_idx(
-    dims: *const i32,
-    ndims: *const i32,
-    ntests: i32,
-    at: i32,
-    by_dim: bool,
-) -> i32 {
-    unsafe {
-        find_test_info_idx(
-            opt_slice(dims, ntests),
-            opt_slice(ndims, ntests),
-            at,
-            by_dim,
-        )
-        .map_or(-1, |idx| idx as i32)
-    }
+pub fn sift_rs_un_exists_find_test_idx(dims: &[i32], ndims: &[i32], at: i32, by_dim: bool) -> i32 {
+    find_test_info_idx(dims, ndims, at, by_dim).map_or(-1, |idx| idx as i32)
 }
-pub unsafe fn sift_rs_un_exists_cost(
+pub fn sift_rs_un_exists_cost(
     read_share: f64,
     tuples: f64,
     cpu_operator_cost: f64,
     inits_cost: f64,
-    test_ops: *const f64,
-    part_counts: *const i32,
-    ntests: i32,
+    test_ops: &[f64],
+    part_counts: &[i32],
 ) -> f64 {
-    unsafe {
-        unnest_exists_cost(
-            read_share,
-            tuples,
-            cpu_operator_cost,
-            inits_cost,
-            opt_slice(test_ops, ntests),
-            opt_slice(part_counts, ntests),
-        )
-    }
+    unnest_exists_cost(
+        read_share,
+        tuples,
+        cpu_operator_cost,
+        inits_cost,
+        test_ops,
+        part_counts,
+    )
 }
 pub fn sift_rs_un_select_elems_type(
     fn_kind: u32,

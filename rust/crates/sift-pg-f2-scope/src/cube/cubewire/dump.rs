@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 fn need_with_flags(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     let mut need = crate::f2::cube::delta::need_all_mask();
@@ -54,7 +55,7 @@ pub unsafe extern "C" fn sift_scube_read(
     a: *mut SiftScopeCubeAccC,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out, eb)
         })
     }
@@ -369,7 +370,7 @@ pub unsafe fn sift_rs_f2a_scube_undump(
                 break;
             };
             if ng > 0 {
-                sift_dim_size(a, d_ptr, ng);
+                sift_dim_size(a, &mut *d_ptr, ng);
                 ptr::copy_nonoverlapping(gsl.as_ptr(), (*d_ptr).groups.cast::<u8>(), gbytes);
             }
         }

@@ -233,10 +233,8 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
             let mut oi = vec![0u32; osl.len()];
             let mut ni = vec![0u32; osl.len()];
             let np = sift_rs_f2b_scope_refs_superseded(
-                oid.as_ptr(),
-                oid.len() as u32,
-                nid.as_ptr(),
-                nid.len() as u32,
+                &oid,
+                &nid,
                 SIFT_SCOPEREF_HELD,
                 oi.as_mut_ptr(),
                 ni.as_mut_ptr(),
@@ -346,12 +344,7 @@ unsafe fn commit_scopes_cas_inner(
             let (csl, esl, rsl) = (opt_s(cur, ncur), opt_s(expect, nrefs), opt_s(refs, nrefs));
             let cid = to_ref_ids(csl);
             let eid = to_ref_ids(esl);
-            matched = sift_rs_f2b_scope_refs_cas_match(
-                cid.as_ptr(),
-                cid.len() as u32,
-                eid.as_ptr(),
-                eid.len() as u32,
-            );
+            matched = sift_rs_f2b_scope_refs_cas_match(&cid, &eid);
             sift_pg_base::guard::free_opt(cur);
             if matched {
                 match refs_extents(rel, esl, Some(rsl), err) {

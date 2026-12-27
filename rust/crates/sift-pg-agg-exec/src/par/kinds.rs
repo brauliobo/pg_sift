@@ -31,6 +31,7 @@ use crate::shared::plan::par_compute::CParSizes;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct ParWorkerRowCounter {
@@ -316,7 +317,7 @@ unsafe extern "C" fn dist_val(
                 break;
             }
         }
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             crate::group::dist_ops::sift_rs_group_dist_fold_value(
                 p.g,
                 sl,

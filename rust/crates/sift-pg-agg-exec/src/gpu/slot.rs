@@ -40,8 +40,8 @@ unsafe fn slot_read(s: *const CSiftGpuSlot) -> u64 {
     unsafe { (*s).word.load(Ordering::Relaxed) }
 }
 #[inline]
-unsafe fn slot_cancelled(s: *const CSiftGpuSlot, gen_id: u32) -> bool {
-    unsafe { (*s).cancelled.load(Ordering::Relaxed) == gen_id }
+fn slot_cancelled(s: &CSiftGpuSlot, gen_id: u32) -> bool {
+    s.cancelled.load(Ordering::Relaxed) == gen_id
 }
 #[inline]
 const fn result_has_data(status: u32) -> bool {
@@ -80,7 +80,7 @@ pub unsafe fn sift_gpu_slot_finish(s: *mut CSiftGpuSlot, gen_id: u32, from: u32)
             return;
         }
         sift_r3_gpu_set_latch(owner);
-        if slot_cancelled(s, gen_id) {
+        if slot_cancelled(&*s, gen_id) {
             let _ = sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_DONE, SIFT_GPU_S_FREE);
         }
     }
@@ -193,7 +193,7 @@ pub unsafe fn sift_rs_gpu_slot_handoff(
         sift_gpu_slot_set(s, gen_id, target_state);
         sift_r3_gpu_set_latch((*s).owner_procno);
         loop {
-            if slot_cancelled(s, gen_id) || owner_gone(s, gen_id) {
+            if slot_cancelled(&*s, gen_id) || owner_gone(s, gen_id) {
                 (*s).cancelled.store(gen_id, Ordering::Relaxed);
                 sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_RUNNING);
                 *ok_out = false;

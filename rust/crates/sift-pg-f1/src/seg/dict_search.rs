@@ -60,7 +60,7 @@ pub(super) unsafe fn look_perm(l: *const DictLookC, pos: u32) -> Result<u32, Sif
             (*lr.bc).spent += DICT_READ_COST;
         }
         let mut code = 0u32;
-        cseg_dict_perm_read_impl(l, pos, 1, &mut code)?;
+        cseg_dict_perm_read_impl(&*l, pos, 1, &mut code)?;
         if code >= lr.n {
             return Err(seg_corrupt(format!(
                 "The order of the dictionary of leaf {} names code {code} of {}.",
@@ -115,9 +115,8 @@ pub(super) unsafe fn look_sorted_bytes(
         Ok((ptr.cast(), slen as usize))
     }
 }
-pub(super) unsafe fn look_cache(l: *mut DictLookC) {
+pub(super) unsafe fn look_cache(lr: &mut DictLookC) {
     unsafe {
-        let lr = &mut *l;
         if !lr.bc_tried {
             lr.bc_tried = true;
             if lr.n >= BISECT_MIN && head_cached() {
@@ -268,7 +267,7 @@ pub(super) unsafe fn look_find_hash(
     }
 }
 pub(super) unsafe fn look_contains(
-    l: *mut DictLookC,
+    l: &mut DictLookC,
     op: c_int,
     c: *const SiftColValueC,
     nvals: c_int,
@@ -276,7 +275,7 @@ pub(super) unsafe fn look_contains(
     passed_out: &mut u32,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let (lr, cr) = (&mut *l, &*c);
+        let (lr, cr) = (l, &*c);
         let nbits = if lr.sig_at != 0 && (op as u32) == SIFT_COL_CMP_CONTAINS && cr.len >= 3 {
             (cr.len - 2) as usize
         } else {
@@ -471,7 +470,7 @@ pub(super) unsafe fn dict_places(
     c: &SiftColValueC,
 ) -> Result<(u32, u32), SiftError> {
     unsafe {
-        look_cache(l);
+        look_cache(&mut *l);
         if (op as u32) == SIFT_COL_CMP_EQ {
             let key = if c.len == 0 {
                 &[][..]

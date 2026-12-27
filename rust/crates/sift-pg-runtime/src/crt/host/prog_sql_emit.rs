@@ -19,10 +19,11 @@ use crate::crt::progress_sql::{
     sift_rs_r3_prog_operation, sift_rs_r3_prog_pages_to_bytes,
 };
 use crate::crt::worker::sift_job_name;
-use crate::crt::{PhaseVisit, cstr_or_empty, pg_rs_call};
+use crate::crt::{PhaseVisit, cstr_or_empty};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgExplainState, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn explain_reading(
     es: *mut PgExplainState,
     r: &CProgressRow,
@@ -564,7 +565,7 @@ unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
         }
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32);
         let row = &*r;
-        let mut sum = sift_progress_sum(r);
+        let mut sum = sift_progress_sum(&*r);
         match row_visible(row, out.local, out.err) {
             Ok(false) => return,
             Err(st) => {
@@ -573,7 +574,13 @@ unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
             }
             Ok(true) => {}
         }
-        sift_rs_r3_prog_count_workers(r, out.local, &mut sum, &mut out.attached, &mut out.finished);
+        sift_rs_r3_prog_count_workers(
+            &*r,
+            out.local,
+            &mut sum,
+            &mut out.attached,
+            &mut out.finished,
+        );
         out.status = emit_sample_rows(out, row, &sum, -1);
         if out.status != SiftStatus::Ok {
             return;
@@ -679,7 +686,7 @@ pub unsafe fn sift_progress_explain(
     row: *const CProgressRow,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_host_phase_visit(PhaseVisit::ProgressSqlExplain as i32);
             if pg::sift_crt_pg_explain_text_format(es) != 0 {
                 return SiftStatus::Ok;
@@ -734,7 +741,7 @@ unsafe fn progress_legacy_inner(
     if !vis {
         return SiftStatus::Ok;
     }
-    let sum = unsafe { sift_progress_sum(r) };
+    let sum = sift_progress_sum(r);
     let mut v = [0usize; 17];
     let mut nulls = [false; 17];
     let mut rbuf: [c_char; 160] = [0; 160];

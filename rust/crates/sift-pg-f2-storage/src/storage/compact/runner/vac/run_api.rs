@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub unsafe fn sift_list_lookup_option(rel: *mut HostRel) -> *const c_void {
     unsafe { (crate::host::sift_list_lookup_option(rel)).cast() }
@@ -296,12 +297,12 @@ fn rewrite_output_budget(spent: u64) -> u64 {
     unsafe {
         let budget = sift_f2_step_budget();
         let cost = sift_maint_page_write_cost(ptr::null_mut(), 1);
-        pg_result_out(ptr::null_mut(), 0u64, |out| {
+        pg_global::result_out(0u64, |out| {
             sift_rs_vac_rewrite_output_budget(budget, spent, cost, out)
         })
     }
 }
-pub unsafe fn sift_f2_vac_output_budget() -> u64 {
+pub fn sift_f2_vac_output_budget() -> u64 {
     if sift_maint_step_active() {
         rewrite_output_budget(0)
     } else {

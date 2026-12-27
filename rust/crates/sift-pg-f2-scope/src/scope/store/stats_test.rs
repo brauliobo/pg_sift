@@ -37,13 +37,12 @@ pub struct CScopeBuildStatsIn {
 pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
     mode: *const c_char,
     built: bool,
-    last: *const CScopeBuildStatsIn,
+    l: &CScopeBuildStatsIn,
     d_full: &mut i32,
     d_parts: &mut i32,
     d_combined: &mut i32,
 ) {
     let mode_s = unsafe { opt_cstr(mode) }.unwrap_or("none");
-    let l = unsafe { &*last };
     let snap = BuildStatsSnapshot {
         granules: l.granules,
         skipped: l.skipped,

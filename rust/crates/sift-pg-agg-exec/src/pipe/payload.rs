@@ -123,7 +123,7 @@ pub unsafe fn sift_agg_pipe_null_payload(
 }
 pub unsafe fn sift_agg_pipe_pairs_of(
     p: *const CSiftAggPipe,
-    nb: *mut CSiftAggPipeBatch,
+    nb_ref: &mut CSiftAggPipeBatch,
     b: *const CSiftAggPipeBatch,
     own: i32,
     idx: *const u32,
@@ -131,7 +131,6 @@ pub unsafe fn sift_agg_pipe_pairs_of(
 ) {
     unsafe {
         let (p, b_ref) = (&*p, &*b);
-        let nb_ref = &mut *nb;
         for s in 0..(own.max(0) as usize) {
             let src = b_ref.vec.add(s);
             if !(*src).data.is_null() {
@@ -188,7 +187,7 @@ pub unsafe fn sift_agg_pipe_pairs_batch(
         }
         let own = (*p).pay_slot[d as usize];
         let dim = (*p).dim[d as usize];
-        sift_agg_pipe_pairs_of(p, nb, b, own, idx, m);
+        sift_agg_pipe_pairs_of(p, &mut *nb, b, own, idx, m);
         sift_agg_pipe_gather_payload(p, d, dim, nb, dim_row, m);
         nb
     }

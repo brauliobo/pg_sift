@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 struct ScopeSpecs {
     n: i32,
@@ -57,7 +58,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::root::rel::rel::{sift_f2_def_hint, sift_f2_def_kind};
 use sift_pg_f2_storage::storage::store::sift_f2_leaf_is_path;
 use sift_pg_table::am::router::sift_tbl_is_f2_oid;
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn sift_f2_num64_cell(
     c: *mut CSiftCell,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let old = f2_mcxt_switch(cx);
             let mut nr = SiftF2AsPgReq::default().u64v(0, d as u64);
             if sift_f2as_numeric_datum(&mut nr, eb) != SiftStatus::Ok {
@@ -111,7 +111,7 @@ pub unsafe fn sift_r3_pg_store_num64_datum(k: i64, sc: u8, err: *mut SiftErrBuf)
 pub unsafe extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
     let mut out = 0usize;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             out = sift_r3_pg_store_num64_datum(k, sc, eb) as usize;
             crate::common::err_status(eb)
         });
@@ -143,9 +143,7 @@ pub unsafe extern "C" fn sift_f2_num64_exception_datum(
 ) -> usize {
     let mut out = 0u64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_num64_exc_datum_inner(p, len, cx, &mut out, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_num64_exc_datum_inner(p, len, cx, &mut out, eb));
     }
     out as usize
 }
@@ -523,7 +521,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> b
                 && sift_tbl_is_f2_oid(relid)
         } else if rk == RELKIND_INDEX as core::ffi::c_char {
             let mut r = SiftF2AsPgReq::sub(8).u(0, relid);
-            pg_rs_call(ptr::null_mut(), |eb| f2_op_err(3, &mut r, eb));
+            pg_global::call(|eb| f2_op_err(3, &mut r, eb));
             r.i32s[1] == SIFT_FORMAT2_MAJOR && !sift_col_index_stale(relid)
         } else {
             false
@@ -536,7 +534,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
     out: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let Some((rel, st)) = crate::leaf::pg_req::f2_open_and_op3(relid, 2, eb) else {
                 return crate::common::err_status(eb);
             };
@@ -626,7 +624,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
 pub unsafe extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_int {
     let mut lf = -1;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut mr = SiftF2AsPgReq::sub(10).u(0, relid);
             if f2_op_err(3, &mut mr, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
@@ -662,7 +660,7 @@ struct F2AsStatsMemo {
 pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *mut c_void) -> bool {
     let store_stats = out.cast::<StoreStats>();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut hr = SiftF2AsPgReq::sub(13).u64v(0, size_of::<F2AsStatsMemo>() as u64);
             if f2_op_err(4, &mut hr, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
@@ -779,14 +777,14 @@ pub unsafe extern "C" fn sift_r3_rs_f2_open(
                 .b(0, is_table)
                 .b(1, s)
                 .ptrs((es, in_p.cast_mut(), q.cast_mut()));
-        pg_rs_call(ptr::null_mut(), |eb| f2_op_err(11, &mut r, eb));
+        pg_global::call(|eb| f2_op_err(11, &mut r, eb));
         r.p[3]
     }
 }
 pub unsafe extern "C" fn sift_r3_rs_f2_cached_open(relid: u32) -> bool {
     let mut c = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let rel = f2_rel_open(0, relid, 1, eb);
             if rel.is_null() {
                 return crate::common::err_status(eb);

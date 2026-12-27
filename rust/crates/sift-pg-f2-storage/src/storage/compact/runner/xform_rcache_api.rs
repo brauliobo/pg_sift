@@ -26,7 +26,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result;
 #[cfg(feature = "testing")]
 static XFORM_ROOT_READS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
@@ -222,7 +223,7 @@ unsafe extern "C" fn rcache_oldest_cb(_ctx: *mut c_void) -> u64 {
         if !RCACHE_REGISTERED.with(Cell::get) {
             return u64::MAX;
         }
-        pg_result_out(ptr::null_mut(), u64::MAX, |t| sift_rs_rcache_oldest(t))
+        pg_global::result_out(u64::MAX, |t| sift_rs_rcache_oldest(t))
     }
 }
 unsafe extern "C" fn rcache_evict_one_cb(_ctx: *mut c_void) -> bool {
@@ -231,7 +232,7 @@ unsafe extern "C" fn rcache_evict_one_cb(_ctx: *mut c_void) -> bool {
         if !RCACHE_REGISTERED.with(Cell::get) {
             return false;
         }
-        pg_result_out(ptr::null_mut(), false, |e| sift_rs_rcache_evict_one(e))
+        pg_global::result_out(false, |e| sift_rs_rcache_evict_one(e))
     }
 }
 unsafe extern "C" fn rcache_bytes_cb(_ctx: *mut c_void) -> usize {
@@ -240,7 +241,7 @@ unsafe extern "C" fn rcache_bytes_cb(_ctx: *mut c_void) -> usize {
         if !RCACHE_REGISTERED.with(Cell::get) {
             return 0;
         }
-        pg_result_out(ptr::null_mut(), 0usize, |b| sift_rs_rcache_bytes(b))
+        pg_global::result_out(0usize, |b| sift_rs_rcache_bytes(b))
     }
 }
 fn ensure_root_cache() {
@@ -507,7 +508,7 @@ pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
             return;
         }
         let tick = sift_cache_tick();
-        pg_result(ptr::null_mut(), || sift_rs_rcache_pin_release(id, tick));
+        pg_global::result(|| sift_rs_rcache_pin_release(id, tick));
     }
 }
 pub unsafe fn sift_transform_root_cache_repoint(

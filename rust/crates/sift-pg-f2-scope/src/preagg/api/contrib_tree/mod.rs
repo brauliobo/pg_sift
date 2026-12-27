@@ -5,6 +5,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_repalloc,
 };
 use crate::host::sift_part_read_section;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_part_write(
     rel: *mut sift_abi::HostRel,
@@ -334,7 +335,7 @@ unsafe fn build_contrib_node(
             total_rows += ch.rec.part.nrows;
         }
         let mut chash = 0u64;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_contrib_children_hash(
                 cur_ids.as_ptr(),
                 cur_gens.as_ptr(),
@@ -373,7 +374,7 @@ unsafe fn build_contrib_node(
             let mut pn: c_int = 0;
             let mut dec_ok = false;
             if !raw.is_null() {
-                crate::pg_result(ptr::null_mut(), || {
+                pg_global::result(|| {
                     sift_rs_preagg_contrib_decode_children(
                         raw.cast(),
                         raw_len,
@@ -391,7 +392,7 @@ unsafe fn build_contrib_node(
                     pgens[i] = pchildren[i].derived_gen;
                 }
                 let mut dp = SiftContribDiffPlanC::default();
-                crate::pg_result(ptr::null_mut(), || {
+                pg_global::result(|| {
                     sift_rs_preagg_contrib_diff_children(
                         pids.as_ptr(),
                         pgens.as_ptr(),
@@ -495,7 +496,7 @@ unsafe fn build_contrib_node(
                 + 256
                 + (ncols as usize) * size_of::<*const u32>()) as u64;
             let mut bud_ok = false;
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_contrib_budget_ok(
                     (*build).budget,
                     child_bytes.as_ptr(),
@@ -558,7 +559,7 @@ unsafe fn build_contrib_node(
             let mut key_lo = SiftPreaggKeyBoundC::default();
             let mut key_hi = SiftPreaggKeyBoundC::default();
             let (mut contrib_data, mut contrib_len) = (ptr::null_mut(), 0u64);
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_contrib_serialize(
                     level,
                     logical_id,

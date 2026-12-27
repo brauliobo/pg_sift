@@ -91,7 +91,7 @@ unsafe fn maps_have_key(
 /* ---- 1. map_rows hooks ---- */
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_map_rows_meta(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     r_ptr: *const SiftScopeRowsFullC,
     nm: &mut i32,
     ent: &mut *const CSiftScopeMapMeasure,
@@ -103,7 +103,6 @@ pub(crate) unsafe fn sift_f2b_hook_map_rows_meta(
     tu: &mut i64,
 ) {
     unsafe {
-        let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         if sc.map_meas.is_null() {
             *nm = 0;

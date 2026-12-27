@@ -4,7 +4,7 @@ use crate::f2::storage::common::corrupt_err;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_L0_GC_MAX_SHARDS: usize = 8;
 use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
 const SIFT_PEND_DEL_PAGES_MAX: u32 = 255;
@@ -39,11 +39,7 @@ pub unsafe fn sift_l0_gc_submit(
     p_2: *const c_void,
     p_3: *mut c_void,
 ) -> u32 {
-    unsafe {
-        pg_result_out(core::ptr::null_mut(), 0, |out| {
-            sift_rs_l0_gc_submit(p_0, p_1, p_2, p_3, out)
-        })
-    }
+    unsafe { pg_global::result_out(0, |out| sift_rs_l0_gc_submit(p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_rs_l0_gc_submit(
     gc: *mut c_void,
@@ -89,11 +85,7 @@ pub unsafe fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const u32, nheld
 }
 /* ---- 2. l0/shard_retire.c ---- */
 pub unsafe fn sift_l0_dir_release(p_0: *const c_void, p_1: u32, p_2: bool) {
-    unsafe {
-        pg_result(core::ptr::null_mut(), || {
-            sift_rs_l0_dir_release(p_0, p_1, p_2)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_l0_dir_release(p_0, p_1, p_2)) };
 }
 pub unsafe fn sift_rs_l0_dir_release(
     io: *const c_void,
@@ -106,7 +98,7 @@ pub unsafe fn sift_rs_l0_dir_release(
     Ok(())
 }
 pub unsafe fn sift_l0_flush_retire(p_0: *mut c_void) {
-    unsafe { pg_result(core::ptr::null_mut(), || sift_rs_l0_flush_retire(p_0)) };
+    unsafe { pg_global::result(|| sift_rs_l0_flush_retire(p_0)) };
 }
 pub unsafe fn sift_rs_l0_flush_retire(f: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -135,7 +127,7 @@ pub unsafe fn sift_l0_dir_totals(
     follow_draining: bool,
 ) -> CL0Totals {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), CL0Totals::default(), |t| {
+        pg_global::result_out(CL0Totals::default(), |t| {
             sift_rs_l0_dir_totals(io, anchor, &dir, follow_draining, t)
         })
     }

@@ -268,11 +268,11 @@ unsafe fn count_group_grouped(
                 let mut known = [0u64; SIFT_OFFMASK_WORDS];
                 ptr::copy_nonoverlapping(off, mask.as_mut_ptr().cast(), g.w as usize);
                 let mut keep = fs.is_null()
-                    || filter_page_mask(plan.filter, fs, page as c_int, mask.as_mut_ptr());
+                    || filter_page_mask(plan.filter, &*fs, page as c_int, mask.as_mut_ptr());
                 if keep && dirty {
                     let mut left = 0;
                     status_ok(sift_rs_r3_seg_live_mask(
-                        seg,
+                        &mut *seg,
                         g.gid,
                         page as c_int,
                         mask.as_mut_ptr(),

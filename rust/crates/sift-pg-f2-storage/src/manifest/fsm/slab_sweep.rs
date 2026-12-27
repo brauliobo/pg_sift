@@ -1,5 +1,5 @@
 use crate::c::CAbiHost;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::manifest::fsm::ops::{CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim};
 use crate::manifest::fsm::tree::{read_list_page_copy, rehome_list_page, root_snapshot_copy};
 use crate::manifest::pg_io::CFsmCtx;
@@ -207,17 +207,12 @@ pub unsafe fn sift_rs_fsm_apply_host_move(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_fsm_patch_plan_prev(
-    plan: *mut CRsEmptyVictim,
-    nplan: u32,
-    from_idx: u32,
-) {
-    let slice = unsafe { opt_slice_mut(plan, nplan as usize) };
+pub(crate) fn sift_rs_fsm_patch_plan_prev(plan: &mut [CRsEmptyVictim], from_idx: u32) {
     let idx = from_idx as usize;
-    if idx >= slice.len() {
+    if idx >= plan.len() {
         return;
     }
-    let mut vec: Vec<EmptySlabVictim> = slice
+    let mut vec: Vec<EmptySlabVictim> = plan
         .iter()
         .map(|v| EmptySlabVictim {
             start: BlockNo::new(v.start),
@@ -229,7 +224,7 @@ pub(crate) unsafe fn sift_rs_fsm_patch_plan_prev(
         })
         .collect();
     patch_plan_prev_after_unlink(&mut vec, idx);
-    for (dst, src) in slice.iter_mut().zip(vec.iter()) {
+    for (dst, src) in plan.iter_mut().zip(vec.iter()) {
         dst.prev_blk = src.prev_blk.as_u32();
     }
 }

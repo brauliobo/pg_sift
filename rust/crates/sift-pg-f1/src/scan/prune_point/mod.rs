@@ -29,9 +29,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::sift_host_realloc_huge;
 const SIFT_CTID_FILTER: u32 = 64;
-pub unsafe fn scan_window_empty(keep: *const u64, pr: *const PruneRangeC) -> bool {
+pub unsafe fn scan_window_empty(keep: *const u64, p: &PruneRangeC) -> bool {
     unsafe {
-        let p = &*pr;
         let a = p.ulo / 64;
         let b = p.uhi.div_ceil(64);
         for w in a..b {

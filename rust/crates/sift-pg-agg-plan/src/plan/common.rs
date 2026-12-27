@@ -6,8 +6,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
-#[cfg(feature = "host-pg")]
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub unsafe fn write_opt<T>(out: *mut T, val: T) {
     if let Some(slot) = unsafe { out.as_mut() } {
@@ -67,7 +66,7 @@ where
     F: FnOnce() -> Result<(), SiftError>,
 {
     let body = |eb| unsafe { crate::guard::run_ffi(eb, || f()) };
-    unsafe { pg_rs_call(ptr::null_mut(), body) };
+    unsafe { pg_global::call(body) };
 }
 #[cfg(feature = "host-pg")]
 #[inline]
@@ -83,7 +82,7 @@ where
                 Ok(())
             })
         };
-        pg_rs_call(ptr::null_mut(), body);
+        pg_global::call(body);
         out
     }
 }

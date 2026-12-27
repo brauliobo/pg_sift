@@ -38,6 +38,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_api::ConnWhy;
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 use sift_pg_base::pg_leaf;
 struct ConnWalkHandle {
@@ -417,7 +418,7 @@ pub unsafe extern "C" fn sift_conn_tags(
     km: *mut c_void,
 ) -> *mut SiftConnTagsC {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_conn_tags(att, keys, nkeys, km, out)
         })
     }
@@ -450,7 +451,7 @@ pub unsafe extern "C" fn sift_conn_vouches(
 ) -> c_int {
     unsafe {
         pg_result_out(index, 0, |out| {
-            sift_rs_conn_vouches(heap, index, stamp, snap, out)
+            sift_rs_conn_vouches(heap, index, &*stamp, snap, out)
         })
     }
 }

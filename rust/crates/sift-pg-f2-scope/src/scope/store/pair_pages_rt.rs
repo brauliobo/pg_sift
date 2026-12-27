@@ -21,7 +21,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 const F2B_FAN: usize = 128;
 const F2B_LVL: usize = 5;
 const F2B_PCC: usize = 8;
@@ -231,7 +231,7 @@ unsafe fn prcb(
 unsafe fn read_cached_elem<T: Copy>(p: *mut PPages, col: *mut PCol, blk: u64, idx: usize) -> T {
     unsafe {
         let mut val: T = core::mem::zeroed();
-        pg_rs_call(ptr::null_mut(), |eb| match prcb(p, col, blk, eb) {
+        pg_global::call(|eb| match prcb(p, col, blk, eb) {
             Ok(b) => {
                 val = *(*b).raw.as_ptr().cast::<T>().add(idx);
                 SiftStatus::Ok
@@ -332,7 +332,7 @@ unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
     Phase::LowerBound.visit();
     let mut res = 0u32;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut f = 0u32;
             #[cfg(feature = "testing")]
             let st_r = (*p).reqs;
@@ -364,7 +364,7 @@ unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
                 for k in 0..(hi as usize) {
                     ids[k] = (*sp_arr.add(k)).id;
                 }
-                f += sift_rs_f2b_pair_pages_bsearch(ids.as_ptr(), hi, m);
+                f += sift_rs_f2b_pair_pages_bsearch(&ids[..hi as usize], m);
                 if f == (*p).cnt[lvu] {
                     res = (*p).sref.nmembers;
                     return SiftStatus::Ok;

@@ -77,8 +77,8 @@ unsafe extern "C" fn sort_run_cmp(
             return 0;
         }
         let (ka, kb, a_key, b_key, a_val, b_val) = {
-            let ka = sift_rec_order_key(run.shape, a);
-            let kb = sift_rec_order_key(run.shape, b);
+            let ka = sift_rec_order_key(&*run.shape, a);
+            let kb = sift_rec_order_key(&*run.shape, b);
             (
                 ka,
                 kb,
@@ -321,7 +321,7 @@ impl RsGroupSpillIter {
                     break;
                 }
                 let rec_ptr = self.rec.as_ptr();
-                let (next, k) = (rec_hash(rec_ptr), sift_rec_order_key(shape, rec_ptr));
+                let (next, k) = (rec_hash(rec_ptr), sift_rec_order_key(&*shape, rec_ptr));
                 let k_bytes = if k.klen > 0 {
                     slice::from_raw_parts(k.key, k.klen as usize)
                 } else {

@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub mod am;
 use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
 use core::ffi::{c_int, c_void};
@@ -6,7 +7,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub(crate) unsafe fn sift_r3_proj_unown(slot: *mut c_void) {
     unsafe { sift_rs_owned_drop(slot) };
 }
@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_proj_cursor_on(
     p_2: bool,
 ) -> *mut ProjCursor {
     unsafe {
-        pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
+        pg_global::result_out(core::ptr::null_mut(), |out| {
             sift_rs_proj_cursor_on(p_0, p_1, p_2, out)
         })
     }
@@ -198,11 +198,7 @@ pub unsafe extern "C" fn sift_proj_cursor_seek(
     p_1: *const c_void,
     p_2: *const c_void,
 ) -> bool {
-    unsafe {
-        pg_result_out(core::ptr::null_mut(), false, |out| {
-            sift_rs_proj_cursor_seek(p_0, p_1, p_2, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_proj_cursor_seek(p_0, p_1, p_2, out)) }
 }
 pub unsafe fn sift_rs_proj_cursor_seek(
     c: *mut ProjCursor,
@@ -239,11 +235,12 @@ pub unsafe fn sift_rs_proj_cursor_seek(
     }
 }
 pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut ProjCursor) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_proj_cursor_progressive(c)) };
+    unsafe { pg_global::result(|| sift_rs_proj_cursor_progressive(&mut *c)) };
 }
-pub(crate) unsafe fn sift_rs_proj_cursor_progressive(c: *mut ProjCursor) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_proj_cursor_progressive(
+    cur: &mut ProjCursor,
+) -> Result<(), SiftError> {
     unsafe {
-        let cur = &mut *c;
         host_result!(sift_r3_proj_assert_no_arrays_try(cur.spec))?;
         cur.state.progressive = true;
         Ok(())
@@ -254,11 +251,7 @@ pub unsafe extern "C" fn sift_proj_cursor_next(
     p_1: *mut *const c_void,
     p_2: *mut c_int,
 ) -> bool {
-    unsafe {
-        pg_result_out(core::ptr::null_mut(), false, |out| {
-            sift_rs_proj_cursor_next(p_0, p_1, p_2, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_proj_cursor_next(p_0, p_1, p_2, out)) }
 }
 pub unsafe fn sift_rs_proj_cursor_next(
     c: *mut ProjCursor,

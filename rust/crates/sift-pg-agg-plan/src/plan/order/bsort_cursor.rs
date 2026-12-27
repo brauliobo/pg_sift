@@ -12,6 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::st_try;
 use sift_planner::sort_layout::BSORT_LEN_MASK;
 unsafe fn read_random_row(
@@ -263,7 +264,7 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
 ) -> *mut CSiftBlockSort {
     let mut out = ptr::null_mut();
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             super::bsort::sift_rs_bsort_begin_raw(
                 parent,
                 budget,
@@ -294,7 +295,7 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
 ) -> *mut CSiftBlockSort {
     let mut out = ptr::null_mut();
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             super::bsort::sift_rs_bsort_begin_tuple(
                 parent,
                 desc,
@@ -320,23 +321,19 @@ pub unsafe extern "C" fn sift_bsort_put_raw(
     len: u32,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             super::bsort::sift_rs_bsort_put_raw(s, k0, data.cast::<u8>(), len, eb)
         });
     }
 }
 pub unsafe extern "C" fn sift_bsort_put_slot(s: *mut CSiftBlockSort, slot: *mut HostSlot) {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            super::bsort::sift_rs_bsort_put_slot(s, slot, eb)
-        });
+        pg_global::call(|eb| super::bsort::sift_rs_bsort_put_slot(s, slot, eb));
     }
 }
 pub unsafe extern "C" fn sift_bsort_finish(s: *mut CSiftBlockSort) {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            super::bsort::sift_rs_bsort_finish(s, eb)
-        });
+        pg_global::call(|eb| super::bsort::sift_rs_bsort_finish(s, eb));
     }
 }
 pub unsafe extern "C" fn sift_bsort_next_raw(
@@ -346,9 +343,7 @@ pub unsafe extern "C" fn sift_bsort_next_raw(
 ) -> bool {
     let mut has = false;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_bsort_next_raw(s, out, out_len, &mut has, eb)
-        });
+        pg_global::call(|eb| sift_rs_bsort_next_raw(s, out, out_len, &mut has, eb));
     }
     has
 }
@@ -359,23 +354,19 @@ pub unsafe extern "C" fn sift_bsort_get_slot(
 ) -> bool {
     let mut has = false;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_bsort_get_slot(s, forward, slot, &mut has, eb)
-        });
+        pg_global::call(|eb| sift_rs_bsort_get_slot(s, forward, slot, &mut has, eb));
     }
     has
 }
 pub unsafe extern "C" fn sift_bsort_skip(s: *mut CSiftBlockSort, n: i64) -> bool {
     let mut ok = false;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_bsort_skip(s, n, &mut ok, eb)
-        });
+        pg_global::call(|eb| sift_rs_bsort_skip(s, n, &mut ok, eb));
     }
     ok
 }
 pub unsafe extern "C" fn sift_bsort_rescan(s: *mut CSiftBlockSort) {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| sift_rs_bsort_rescan(s, eb));
+        pg_global::call(|eb| sift_rs_bsort_rescan(s, eb));
     }
 }

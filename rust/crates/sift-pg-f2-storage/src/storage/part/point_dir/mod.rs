@@ -19,7 +19,7 @@ use sift_f2_part::point_dir::{
     SIFT_POINT_ROW_BITS, SIFT_POINT_VERSION, point_bucket, point_column_buckets, point_hash_bytes,
     point_hash_combine, point_hash_i64,
 };
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 const POINT_POOL: usize = 6;
 use crate::f2::consts::{SEC_POINT, SIFT_POINT_SAMPLE};
 use crate::f2::storage::abi::consts::{
@@ -199,11 +199,7 @@ pub unsafe extern "C" fn sift_point_col_put(
     p_3: *mut c_void,
     p_4: *mut CPointCol,
 ) {
-    unsafe {
-        pg_result(core::ptr::null_mut(), || {
-            sift_rs_point_col_put(p_0, p_1, p_2, p_3, p_4)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_point_col_put(p_0, p_1, p_2, p_3, p_4)) };
 }
 pub unsafe fn sift_rs_point_col_put(
     hashes: *const u64,

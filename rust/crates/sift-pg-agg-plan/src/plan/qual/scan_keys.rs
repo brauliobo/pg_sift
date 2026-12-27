@@ -531,7 +531,7 @@ pub fn tb_peel_cast(
         return Ok(Some(next));
     }
     if funcid == F_TIMESTAMP_DATE && ti.typ == TIMESTAMPOID {
-        unsafe { sift_rs_tb_peel_cast_ts_date(ti) };
+        sift_rs_tb_peel_cast_ts_date(ti);
         return Ok(Some(next));
     }
     Ok(None)

@@ -643,3 +643,16 @@ macro_rules! ffi_catch_or {
             .unwrap_or_else(|_| $fallback)
     }};
 }
+
+/// Stably compact a host buffer and return the length of its retained prefix.
+#[inline]
+pub fn retain_prefix<T: Copy>(items: &mut [T], mut keep: impl FnMut(&T) -> bool) -> usize {
+    let mut len = 0;
+    for i in 0..items.len() {
+        if keep(&items[i]) {
+            items[len] = items[i];
+            len += 1;
+        }
+    }
+    len
+}

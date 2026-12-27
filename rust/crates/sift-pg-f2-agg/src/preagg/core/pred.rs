@@ -679,10 +679,9 @@ unsafe fn qual_passes(
     pb: &CPartBind,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
-    q: *const CSiftPreaggQual,
+    qr: &CSiftPreaggQual,
 ) -> bool {
     unsafe {
-        let qr = &*q;
         if qr.kind == PQ_PRED {
             return sift_agg_preagg_dim_passes(
                 cd,
@@ -695,14 +694,14 @@ unsafe fn qual_passes(
         }
         if qr.kind == PQ_AND {
             for i in 0..(qr.nkids.max(0) as usize) {
-                if !qual_passes(pb, cd, grp, qr.kids.add(i)) {
+                if !qual_passes(pb, cd, grp, &*qr.kids.add(i)) {
                     return false;
                 }
             }
             return true;
         }
         for i in 0..(qr.nkids.max(0) as usize) {
-            if qual_passes(pb, cd, grp, qr.kids.add(i)) {
+            if qual_passes(pb, cd, grp, &*qr.kids.add(i)) {
                 return true;
             }
         }
@@ -712,12 +711,11 @@ unsafe fn qual_passes(
 pub(crate) unsafe fn sift_agg_preagg_cell_passes(
     pb: *const sift_abi::HostPreaggBlock,
     cd: *const CSiftPreaggCubeDesc,
-    o: *const CSiftF2GranOffer,
+    or: &CSiftF2GranOffer,
     grp: *const CSiftPreaggGroupHdr,
 ) -> bool {
     unsafe {
         let pbr = &*pb.cast::<CPartBind>();
-        let or = &*o;
         for k in 0..(or.npreds.max(0) as usize) {
             let dim = *pbr.pred_dim.add(k);
             if dim >= 0
@@ -735,7 +733,7 @@ pub(crate) unsafe fn sift_agg_preagg_cell_passes(
             }
         }
         for k in 0..(pbr.nquals.max(0) as usize) {
-            if !qual_passes(pbr, cd, grp, pbr.quals.add(k)) {
+            if !qual_passes(pbr, cd, grp, &*pbr.quals.add(k)) {
                 return false;
             }
         }

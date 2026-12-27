@@ -6,6 +6,7 @@ use crate::tomb::ops::{
     SIFT_TOMB_PAGE_INIT, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr, tomb_page_ptr,
 };
 use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub unsafe extern "C" fn sift_tomb_init(
     t: *mut CSiftTombLog,
@@ -27,7 +28,7 @@ pub unsafe extern "C" fn sift_tomb_init(
             cxt,
             size_of::<CHotLink>() as u32,
         );
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut a = pg_leaf!(StoreTomb; n0: 3, p0: t);
             a.call(eb)
         });

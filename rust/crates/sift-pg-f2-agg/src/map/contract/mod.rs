@@ -263,7 +263,7 @@ pub(crate) unsafe fn map_dense_rejects_rs(
         ) {
             return false;
         }
-        let row_elems = map_row_elems_rs(m, err);
+        let row_elems = map_row_elems_rs(&*m, err);
         return_on_error!(err, false);
         let rows = (*o).nrows();
         let cdr = &*cd;

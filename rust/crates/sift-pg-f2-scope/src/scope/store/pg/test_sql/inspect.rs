@@ -21,6 +21,7 @@ use crate::scope::store::test_rt::{sift_rs_f2b_test_info_fmt, sift_rs_f2b_test_s
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 unsafe fn emit_cube_row<const N: usize>(
     rel: *mut HostRel,
@@ -38,7 +39,7 @@ unsafe fn emit_cube_row<const N: usize>(
 pub(crate) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         let mut ba = TestArgs::new((fcinfo,), &[8], &[]);
-        pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut ba, eb));
+        pg_global::call(|eb| pg_t(2, &mut ba, eb));
         let base = ba.p[1];
         let soid = rel_must_exist(arg_u64(fcinfo, 5, 1) as u32);
         let mut summary = ptr::null_mut();
@@ -111,7 +112,7 @@ pub(crate) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         let oid = rel_must_exist(arg_u64(fcinfo, 5, 0) as u32);
         let mut index = ptr::null_mut();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
                 oid, &mut index, eb,
             )
@@ -172,7 +173,7 @@ pub(crate) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         let base_oid = rel_must_exist(arg_u64(fcinfo, 5, 0) as u32);
         let mut boa_p0 = core::ptr::null_mut();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             crate::scope::store::pg::storage::sift_f2s_pg_relation_open(
                 u64::from(base_oid),
                 &raw mut boa_p0,

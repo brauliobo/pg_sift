@@ -1,4 +1,5 @@
 use crate::storage::build::core::build::*;
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_r3_f2_build_part_gen(
     bs: *mut sift_abi::HostF2Build,
     range: c_int,
@@ -285,11 +286,7 @@ pub unsafe fn sift_r3_f2_build_end(
     })
 }
 pub unsafe fn sift_f2_forget_file(p_0: *mut sift_abi::HostRel) {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_forget_file(p_0, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_r3_f2_forget_file(p_0, eb)) };
 }
 pub unsafe fn sift_r3_f2_forget_file(
     rel: *mut sift_abi::HostRel,
@@ -493,15 +490,13 @@ pub unsafe fn sift_f2_ambuild(
     info: *mut c_void,
 ) -> *mut CIndexBuildResult {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |res, eb| {
+        pg_global::call_out(ptr::null_mut(), |res, eb| {
             sift_r3_f2_ambuild(heap, index, info, res, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_f2_ambuildempty(index, eb)
-        });
+        pg_global::call(|eb| sift_r3_f2_ambuildempty(index, eb));
     }
 }

@@ -23,7 +23,7 @@ use crate::lock::touched::sift_rs_touched_add_by;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 unsafe extern "C" fn touched_spill_cb(
@@ -39,7 +39,7 @@ unsafe extern "C" fn touched_spill_cb(
 }
 pub unsafe fn sift_touched_add_by(k: *const RowLockKey, part_id: u64, xid: u32, sub: u32) -> bool {
     unsafe {
-        pg_result_out(ptr::null_mut(), false, |added| {
+        pg_global::result_out(false, |added| {
             sift_rs_touched_add_by(
                 k,
                 part_id,

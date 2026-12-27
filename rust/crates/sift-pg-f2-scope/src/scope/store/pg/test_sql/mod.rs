@@ -1,4 +1,5 @@
 #![cfg(feature = "testing")]
+use sift_pg_base::pg::frame::global as pg_global;
 #[cfg(feature = "testing")]
 pub(crate) mod cases;
 #[cfg(feature = "testing")]
@@ -94,7 +95,7 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool
     let (mut df, mut dp, mut dc) = (0i32, 0i32, 0i32);
     unsafe {
         let last = SIFT_F2_SCOPE_LAST_BUILD.as_ptr();
-        sift_rs_f2b_telemetry_note(mode, built, last, &mut df, &mut dp, &mut dc);
+        sift_rs_f2b_telemetry_note(mode, built, &*last, &mut df, &mut dp, &mut dc);
         let r = &mut *SIFT_F2_SCOPE_REFRESHES.as_ptr();
         if df > 0 {
             r.full += df;
@@ -111,17 +112,17 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool
 /* ---- Test SQL Arg / Datum Helpers (zero live Drop across pg_rs_call) ---- */
 pub(crate) unsafe fn arg_u64(fcinfo: *mut sift_abi::HostCallInfo, sub: u64, idx: i32) -> u64 {
     let mut a = TestArgs::new((fcinfo,), &[sub], &[i64::from(idx)]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(0, &mut a, eb)) };
     a.u[1]
 }
 pub(crate) unsafe fn arg_i64(fcinfo: *mut sift_abi::HostCallInfo, sub: u64, idx: i32) -> i64 {
     let mut a = TestArgs::new((fcinfo,), &[sub], &[i64::from(idx)]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(0, &mut a, eb)) };
     a.i[1]
 }
 pub(crate) unsafe fn arg_cstr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> *mut c_char {
     let mut a = TestArgs::new((fcinfo,), &[6], &[i64::from(idx)]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(0, &mut a, eb)) };
     a.p[1].cast()
 }
 pub(crate) unsafe fn datum_op(
@@ -133,12 +134,12 @@ pub(crate) unsafe fn datum_op(
     i0: i64,
 ) -> usize {
     let mut a = TestArgs::new((fcinfo, p1.cast_mut(), p2.cast_mut()), &[sub, u1], &[i0]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(1, &mut a, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(1, &mut a, eb)) };
     a.u[2] as usize
 }
 pub(crate) unsafe fn raise_err(code: i32, msg: *const c_char) -> ! {
     let mut a = TestArgs::new((msg.cast_mut(),), &[14], &[i64::from(code)]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(2, &mut a, eb)) };
     unreachable!()
 }
 pub(crate) unsafe fn return_reset_stats_row<T>(
@@ -156,7 +157,7 @@ unsafe fn open_rel_and_heap(
     lock: u64,
 ) -> (*mut c_void, *mut c_void) {
     let mut oa = TestArgs::new((fcinfo,), &[8, lock], &[]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut oa, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(2, &mut oa, eb)) };
     let rel = oa.p[1];
     let hoid = unsafe { reads::sift_f2s_pg_index_heap_oid(rel) as u32 };
     let mut ha = TestArgs::new((), &[5, u64::from(hoid)], &[]);
@@ -173,12 +174,12 @@ pub(crate) unsafe fn return_i64_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &
 }
 pub(crate) fn rel_must_exist(oid: u32) -> u32 {
     let mut a = TestArgs::new((), &[3, u64::from(oid)], &[]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(2, &mut a, eb)) };
     a.u[2] as u32
 }
 pub(crate) fn active_snap() -> *mut sift_abi::HostSnap {
     let mut a = TestArgs::new((), &[11], &[]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(2, &mut a, eb)) };
     a.p[0].cast()
 }
 pub(crate) fn test_scoped_relid(relid: u32) -> u32 {
@@ -187,7 +188,7 @@ pub(crate) fn test_scoped_relid(relid: u32) -> u32 {
         let mut ca_u2: u64 = 0;
         let mut ca_u3: u64 = 0;
         let mut ca_u4: u64 = 0;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             storage::sift_f2s_pg_catalog_ams(
                 &raw mut ca_u1,
                 &raw mut ca_u2,
@@ -197,13 +198,13 @@ pub(crate) fn test_scoped_relid(relid: u32) -> u32 {
             )
         });
         let mut ra_u2: u64 = 0;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             storage::sift_f2s_pg_relid_relam(u64::from(relid), &raw mut ra_u2, eb)
         });
         let am = ra_u2 as u32;
         if am != ca_u3 as u32 && am != ca_u4 as u32 {
             let mut na = TestArgs::new((), &[12, u64::from(relid)], &[]);
-            pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut na, eb));
+            pg_global::call(|eb| pg_t(2, &mut na, eb));
             let rname = if na.p[0].is_null() {
                 "?"
             } else {
@@ -223,7 +224,7 @@ pub(crate) unsafe fn test_open_scoped_rel(fcinfo: *mut sift_abi::HostCallInfo) -
     let oid = unsafe { arg_u64(fcinfo, 5, 0) as u32 };
     let _ = test_scoped_relid(rel_must_exist(oid));
     let mut a = TestArgs::new((fcinfo,), &[9], &[]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(2, &mut a, eb)) };
     a.p[1]
 }
 pub(crate) unsafe fn err_no_summary(rel: *mut HostRel, ord: i32) -> ! {
@@ -239,14 +240,14 @@ pub(crate) unsafe fn err_no_summary(rel: *mut HostRel, ord: i32) -> ! {
 }
 pub(crate) fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
     let mut ha = TestArgs::new((), &[4, u64::from(relid), 1], &[]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut ha, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(2, &mut ha, eb)) };
     let heapoid = ha.u[2] as u32;
     if heapoid != 0 {
         let mut la = TestArgs::new((), &[6, u64::from(heapoid)], &[]);
-        unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut la, eb)) };
+        unsafe { pg_global::call(|eb| pg_t(2, &mut la, eb)) };
     }
     let mut oa = TestArgs::new((), &[7, u64::from(relid)], &[]);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut oa, eb)) };
+    unsafe { pg_global::call(|eb| pg_t(2, &mut oa, eb)) };
     let rel = oa.p[0];
     let n = if force {
         unsafe { crate::scope::store::refresh::main_rt::sift_f2_scope_refresh_stale(rel.cast()) }
@@ -318,7 +319,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 let mut reason = [0; 128];
                 let mut json_buf = ptr::null_mut::<c_char>();
                 {
-                    pg_rs_call(ptr::null_mut(), |eb| {
+                    pg_global::call(|eb| {
                         json_buf =
                             crate::f2::scope::store::common::host_alloc_cur(16384, false, eb)
                                 .cast();
@@ -352,7 +353,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 let oid = rel_must_exist(arg_u64(fcinfo, 5, 0) as u32);
                 let part_id = arg_i64(fcinfo, 4, 1) as u64;
                 let mut oa_p0 = core::ptr::null_mut();
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     storage::sift_f2s_pg_relation_open(u64::from(oid), &raw mut oa_p0, eb)
                 });
                 let rel = oa_p0;
@@ -363,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
             }
             6 => {
                 let mut oa = TestArgs::new((fcinfo,), &[8, 1], &[]);
-                pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut oa, eb));
+                pg_global::call(|eb| pg_t(2, &mut oa, eb));
                 let rel = oa.p[1];
                 let part_id = arg_i64(fcinfo, 4, 1) as u64;
                 let mut ca = TestArgs::new((fcinfo, rel), &[13, part_id], &[]);
@@ -445,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 let rem = *cm;
                 *cm = 0;
                 if st != SiftStatus::Ok {
-                    pg_rs_call(ptr::null_mut(), |out| {
+                    pg_global::call(|out| {
                         *out = eb;
                         st
                     });
@@ -536,7 +537,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 }
                 let cur_cx = sift_pg_base::pg::mcxt::mcxt_current();
                 let mut cx = ptr::null_mut();
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     sift_pg_mcxt_create(
                         cur_cx,
                         c"sift test scope meta linear".as_ptr(),
@@ -554,7 +555,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 let n = [false; 2];
                 {
                     let _ = sift_pg_mcxt_switch(old);
-                    pg_rs_call(ptr::null_mut(), |eb| {
+                    pg_global::call(|eb| {
                         crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(cx, eb)
                     });
                     datum_op(fcinfo, 6, v.as_ptr().cast(), n.as_ptr().cast(), 0, 0)
@@ -569,7 +570,7 @@ pub(crate) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
         let oid = rel_must_exist(arg_u64(fcinfo, 5, 0) as u32);
         let ord = arg_i64(fcinfo, 3, 1) as i32;
         let mut oa_p0 = core::ptr::null_mut();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             storage::sift_f2s_pg_relation_open(u64::from(oid), &raw mut oa_p0, eb)
         });
         let rel = oa_p0;

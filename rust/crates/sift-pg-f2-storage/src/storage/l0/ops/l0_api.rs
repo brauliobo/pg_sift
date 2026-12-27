@@ -8,14 +8,14 @@ use crate::f2::storage::l0::ops::xlog::{sift_r3_l0_xlog_desc, sift_r3_l0_xlog_re
 use crate::f2::storage::l0::ops::{CL0PageIO, CL0ScanVisitor};
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use core::ffi::{c_char, c_void};
-use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut c_void) {
-    unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_xlog_redo(r)) };
+    unsafe { pg_global::result(|| sift_r3_l0_xlog_redo(r)) };
 }
 pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut c_void, r: *mut c_void) {
-    unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_xlog_desc(buf, r)) };
+    unsafe { pg_global::result(|| sift_r3_l0_xlog_desc(buf, r)) };
 }
 pub unsafe fn sift_l0_slab_flush_at(
     rel: *mut sift_abi::HostRel,
@@ -93,8 +93,6 @@ pub unsafe extern "C" fn sift_l0_scan(
     follow_draining: bool,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_r3_l0_scan(io, anchor, v, follow_draining)
-        });
+        pg_global::result(|| sift_r3_l0_scan(io, anchor, &*v, follow_draining));
     }
 }

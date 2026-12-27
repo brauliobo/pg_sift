@@ -437,14 +437,13 @@ pub(crate) fn scale_time(v: i64, unit: i64) -> i64 {
     if unit <= 1 { v } else { v.saturating_mul(unit) }
 }
 pub(crate) unsafe fn sift_f2s_lists_slab_exact(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     rb_ptr: *const CRowBuf,
     want: CSiftMeasMask,
-    span_ptr: *const CSiftScopeSpan,
+    span_ptr: &CSiftScopeSpan,
 ) -> CSiftMeasMask {
     unsafe {
-        let p = &*p_ptr;
-        let (sc, rb, span) = (&*p.sc.cast::<CScopeCfgFull>(), &*rb_ptr, &*span_ptr);
+        let (sc, rb, span) = (&*p.sc.cast::<CScopeCfgFull>(), &*rb_ptr, span_ptr);
         let mut exact = want;
         if sc.list_meas.is_null() || !want.any() {
             return exact;
@@ -465,7 +464,7 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
         let cols = (*store.schema).cols;
         for i in 0..usize::from(lists.n).min(lists.entry.len()) {
             let m = &lists.entry[i];
-            let em = mm_from_c(sift_rs_f2b_list_entry_mask(m));
+            let em = mm_from_c(sift_rs_f2b_list_entry_mask(&*m));
             if !want.and(em).any() {
                 continue;
             }
@@ -517,7 +516,7 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
     }
 }
 pub(crate) unsafe fn sift_f2s_list_slab(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     rb_ptr: *const CRowBuf,
     row: i32,
     m: i32,
@@ -527,7 +526,6 @@ pub(crate) unsafe fn sift_f2s_list_slab(
     unsafe {
         *value = 0;
         *isnull = 1;
-        let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         if sc.list_meas.is_null() {
             return;

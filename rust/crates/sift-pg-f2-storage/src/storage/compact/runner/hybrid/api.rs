@@ -382,7 +382,7 @@ unsafe fn interleave_side(
                 og.src_g = it.g;
                 og.epoch_id = epoch_id;
                 og.gd = *inp.dir.add(it.g as usize);
-                sift_hybrid_pass_freeze_gd(hx, &mut og.gd, res);
+                sift_hybrid_pass_freeze_gd(&*hx, &mut og.gd, res);
                 let tix_src = inp.tix.cast::<u8>().add((it.g as usize) * 24);
                 ptr::copy_nonoverlapping(tix_src, (&raw mut og.tix).cast::<u8>(), 24);
                 og.key_lo[..kb].copy_from_slice(&it.lo[..kb]);

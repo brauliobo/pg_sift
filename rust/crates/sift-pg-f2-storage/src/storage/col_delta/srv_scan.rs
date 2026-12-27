@@ -652,7 +652,7 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
             return Ok(false);
         }
         let mut parent = ptr::null_mut();
-        sift_rs_cdi_schema_parent(schema, cx, &mut parent)?;
+        sift_rs_cdi_schema_parent(&*schema, cx, &mut parent)?;
         sift_rs_cdi_patch_granule_att(
             gm,
             (*schema).ncols,

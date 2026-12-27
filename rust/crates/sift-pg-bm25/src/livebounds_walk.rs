@@ -56,9 +56,9 @@ pub unsafe fn sift_rs_walk_account_term(
 pub unsafe fn sift_rs_walk_account_df_class(
     cls: *mut SiftDfClassStats,
     n: u32,
-    info: *const SiftTermInfo,
+    info: &SiftTermInfo,
 ) {
-    let (c_ref, inf) = unsafe { (&mut *cls, &*info) };
+    let (c_ref, inf) = unsafe { (&mut *cls, info) };
     account_df_class(
         c_ref,
         n,

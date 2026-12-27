@@ -108,7 +108,7 @@ unsafe fn merge_immutables(
             eb
         ));
         (*q).order = raw.cast::<*const SiftSegEntry>();
-        sift_rs_merge_immutables(segs, nsegs, pol.max_merge_bytes, q, &mut comps);
+        sift_rs_merge_immutables(segs, nsegs, pol.max_merge_bytes, &mut *q, &mut comps);
         #[cfg(all(feature = "testing", feature = "host-pg"))]
         update_merge_work(|m| {
             m.visits += i64::from(nsegs);
@@ -130,7 +130,7 @@ pub unsafe fn sift_merge_replace(
     unsafe {
         let segs = pg_dir_segs(snap.cast(), &mut nsegs).cast_mut();
         pg_merge_phase(1);
-        sift_rs_merge_replace(q, segs, n, out, &mut comps);
+        sift_rs_merge_replace(&mut *q, segs, n, out, &mut comps);
         #[cfg(all(feature = "testing", feature = "host-pg"))]
         update_merge_work(|m| {
             m.removals += i64::from(n);
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_merge_pick(
             st = merge_immutables(snap, &*(pol), q, &mut eb);
         }
         if st == SiftStatus::Ok {
-            picked = sift_rs_merge_pick_plan(pol, q, force, sel);
+            picked = sift_rs_merge_pick_plan(pol, &mut *q, force, sel);
             if picked < 0 {
                 st = merge_pick_dead_inner(
                     index,

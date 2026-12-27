@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 macro_rules! leaf {
     (@result $one:ty) => { $one };
     (@result $($ty:ty),*) => { ($($ty,)*) };
@@ -42,9 +43,7 @@ use std::ffi::CString;
 #[inline]
 pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            crate::guard::run_ffi(eb, || f())
-        });
+        pg_global::call(|eb| crate::guard::run_ffi(eb, || f()));
     }
 }
 #[inline]

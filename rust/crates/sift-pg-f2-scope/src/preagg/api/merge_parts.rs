@@ -31,6 +31,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 /* ---- 2. Merge & dictionary union replacing col/f2/preagg/merge.c ---- */
 pub unsafe extern "C" fn sift_preagg_merge_dictionary(
@@ -54,7 +55,7 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
             return false;
         }
         let mut ok = false;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_merge_dictionary(source, n, SIFT_DICT_PART_MAX, out, &mut ok)
         });
         ok
@@ -106,8 +107,8 @@ pub unsafe fn sift_preagg_cell_merge(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_preagg_combine_cell(cd, out.cast(), inp.cast(), false, &mut ok)
+        pg_global::result(|| {
+            sift_rs_preagg_combine_cell(&*cd, out.cast(), inp.cast(), false, &mut ok)
         });
     }
     ok
@@ -224,7 +225,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     if p == 0 {
                         cube[ku] = shape;
                         sketches[ku] = (*src).sketches[ku];
-                        pg_rs_call(ptr::null_mut(), |eb| {
+                        pg_global::call(|eb| {
                             sift_rs_preagg_merge_groups_new(
                                 &cube[ku],
                                 sketches[ku].as_ptr(),
@@ -302,7 +303,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         }
                         if by_granule {
                             let mut emitted = false;
-                            crate::pg_result(ptr::null_mut(), || {
+                            pg_global::result(|| {
                                 sift_rs_preagg_merge_emit_groups(
                                     (*mg).rs.cast(),
                                     dicts,
@@ -336,7 +337,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     let nc = if covered { ngroups } else { 0 };
                     let mut emitted = true;
                     if covered {
-                        crate::pg_result(ptr::null_mut(), || {
+                        pg_global::result(|| {
                             sift_rs_preagg_merge_emit_groups(
                                 (*mg).rs.cast(),
                                 dicts,

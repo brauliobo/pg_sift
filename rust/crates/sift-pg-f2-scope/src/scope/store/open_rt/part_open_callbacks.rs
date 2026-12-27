@@ -189,7 +189,7 @@ pub(super) unsafe fn scope_abandon(
 ) -> *mut CScopeHandle {
     unsafe {
         sift_pg_w4_xs_fallback(reason);
-        sift_f2s_close_reader(o.sc);
+        sift_f2s_close_reader(&mut *o.sc);
         let _ = sift_pg_mcxt_switch(o.old);
         let mut eb = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(o.cx, &mut eb);

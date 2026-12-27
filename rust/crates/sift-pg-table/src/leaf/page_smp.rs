@@ -231,13 +231,11 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                     }
                     let need = payload_pages(v.stored_len);
                     let k = sift_rs_f2_blob_slice_extents(
-                        ext.as_ptr(),
-                        ne,
+                        &ext[..ne.max(0) as usize],
                         &mut ei,
                         &mut off,
                         u64::from(need),
-                        cut.as_mut_ptr(),
-                        mx as c_int,
+                        &mut cut[..mx],
                     );
                     let refp = alloc_blob_ref(rb, v, v.flags, k as u16)?;
                     v.blob_ref = refp;

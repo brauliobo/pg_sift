@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
 pub(crate) unsafe fn sift_scope_member_iter_open(m: *const SiftScopeMetaC) -> *mut SiftPairIterC {
     unsafe {
         rs_out(ptr::null_mut(), |o, eb| {
-            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_scope_member_iter_open(m, o, eb)
+            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_scope_member_iter_open(&*m, o, eb)
         })
     }
 }
@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_scope_rmask_build(
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::mask::sift_rs_f2a_scope_rmask_build(
-                m, keys, nkeys, changed, nchanged, src, span, out, eb,
+                m, keys, nkeys, changed, nchanged, src, &*span, out, eb,
             )
         })
     };

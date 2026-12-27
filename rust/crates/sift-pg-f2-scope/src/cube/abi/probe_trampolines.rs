@@ -208,7 +208,7 @@ unsafe extern "C" fn route_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMember
     unsafe {
         let st = box_state(arg);
         rs_out(SiftScopeMemberSpanC::default(), |o, eb| {
-            crate::f2::cube::route::ops::sift_rs_f2a_route_member(st.cast(), pos, o, eb)
+            crate::f2::cube::route::ops::sift_rs_f2a_route_member(st.cast(), pos, &mut *o, eb)
         })
     }
 }

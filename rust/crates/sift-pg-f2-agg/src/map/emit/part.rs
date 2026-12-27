@@ -185,7 +185,7 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
         if rmd >= 0 && map_date_day_dim((*cd).dim_kind[rmd as usize]) {
             return true;
         }
-        map_ensure_part_exc(m, o, err);
+        map_ensure_part_exc(&mut *m, o, err);
         return_on_error!(err, false);
         let mut nmatch = 0u32;
         let rpay = if mr.has_count_rows {
@@ -386,12 +386,11 @@ pub(crate) unsafe fn map_sort_stored_rs(
     }
 }
 pub(crate) unsafe fn map_bind_part_rs(
-    m: *mut CMapPreagg,
+    mr: &mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let mr = &mut *m;
         let nstored =
             sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
         sift_pg_map_mcxt_reset(mr.pcx.cast(), true);
@@ -431,14 +430,12 @@ pub(crate) unsafe fn map_bind_part_rs(
     }
 }
 pub(crate) unsafe fn map_note_miss_rs(
-    m: *mut CMapPreagg,
-    o: *const CSiftF2GranOffer,
+    mr: &mut CMapPreagg,
+    or: &CSiftF2GranOffer,
     miss_reason: *const c_char,
     miss_fixable: bool,
 ) {
     unsafe {
-        let mr = &mut *m;
-        let or = &*o;
         let mut why = if !miss_reason.is_null() {
             miss_reason
         } else if !or.patch.is_null() {

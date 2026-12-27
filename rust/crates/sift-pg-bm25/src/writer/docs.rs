@@ -267,8 +267,8 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_segw_finish_docs(
-    w: *mut CSiftSegmentWriter,
+    w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { finish_docs_rs(&mut *w, err).err().unwrap_or(SiftStatus::Ok) }
+    unsafe { finish_docs_rs(w, err).err().unwrap_or(SiftStatus::Ok) }
 }

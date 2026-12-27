@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_derived_lag_text(
         true
     }
 }
-pub(crate) unsafe fn sift_derived_maint_due(
+pub(crate) fn sift_derived_maint_due(
     state: u8,
     lagging: bool,
     scope: bool,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_derived_maint_due(
     high_water: i64,
     rel_blocks: i64,
     tail_blocks: i64,
-    dirty: *const SiftDerivedDirty,
+    dirty: &SiftDerivedDirty,
 ) -> *const c_char {
     let input = DueInput {
         state,
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_derived_maint_due(
         rel_blocks,
         tail_blocks,
     };
-    maint_due(input, unsafe { &*dirty }).map_or(ptr::null(), CStr::as_ptr)
+    maint_due(input, dirty).map_or(ptr::null(), CStr::as_ptr)
 }
 pub(crate) fn sift_derived_state_label(state: u8, failures: u32, busy: bool) -> *const c_char {
     state_label(state, failures, busy).as_ptr()

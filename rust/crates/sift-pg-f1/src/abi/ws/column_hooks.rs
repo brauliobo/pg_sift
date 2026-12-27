@@ -116,7 +116,7 @@ pub unsafe fn cseg_run_heads_try(
 ) -> SiftStatus {
     unsafe {
         let st = crate::guard::run_ffi(err, || {
-            crate::seg::sets_exports::sift_rs_cseg_run_heads(seg, at, r, e)
+            crate::seg::sets_exports::sift_rs_cseg_run_heads(seg, at, &*r, e)
         });
         crate::seg::hooks::seg_direct_status(seg, st)
     }

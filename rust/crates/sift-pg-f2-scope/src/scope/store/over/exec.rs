@@ -188,8 +188,8 @@ pub struct DvSigStampFfi {
     pub pages: u32,
     pub pad: u32,
 }
-pub(crate) unsafe fn sift_rs_f2b_live_dv_sig(stamps: *const DvSigStampFfi, n: u32) -> u64 {
-    let tuples: Vec<(u64, u64, u64, u64, u32)> = unsafe { opt_slice(stamps, n as usize) }
+pub(crate) fn sift_rs_f2b_live_dv_sig(stamps: &[DvSigStampFfi]) -> u64 {
+    let tuples: Vec<(u64, u64, u64, u64, u32)> = stamps
         .iter()
         .map(|s| (s.part_gen, s.dv_gen, s.lsn, s.count, s.pages))
         .collect();

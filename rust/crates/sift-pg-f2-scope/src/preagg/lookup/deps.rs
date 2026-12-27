@@ -614,12 +614,11 @@ pub unsafe extern "C" fn sift_gran_deps_finish(
     }
 }
 pub(crate) unsafe fn sift_lookup_deps_has_map(
-    dlp: *const SiftDerivedListPart,
+    p: &SiftDerivedListPart,
     g: u32,
     map_hash: i64,
 ) -> bool {
     unsafe {
-        let p = &*dlp;
         if !p.deps_v2_slots.is_null() {
             let s = &*p.deps_v2_slots.add(g as usize);
             if s.nmaps == 0 || s.map_codec != SIFT_LDEP_CODEC_FIXED64 || p.deps_v2_data.is_null() {

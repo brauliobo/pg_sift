@@ -415,12 +415,11 @@ pub unsafe fn sift_rs_gtopk_wants(
     }
 }
 pub unsafe fn sift_rs_gtopk_put(
-    t_ptr: *mut CSiftGTopK,
+    t: &mut CSiftGTopK,
     values: *const u64,
     isnull: *const bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let t = &mut *t_ptr;
         let total = sift_r3_gtopk_row_bytes(t.desc, values, isnull)?;
         let vcap = if t.sort.is_null() && t.n == t.k && !t.ties {
             (*t.rows).vcap
@@ -471,9 +470,8 @@ pub unsafe fn sift_rs_gtopk_put(
         sift_down(t, 0, n)
     }
 }
-pub unsafe fn sift_rs_gtopk_finish(t_ptr: *mut CSiftGTopK) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_gtopk_finish(t: &mut CSiftGTopK) -> Result<(), SiftError> {
     unsafe {
-        let t = &mut *t_ptr;
         if !t.sort.is_null() {
             return c_try(|| crate::shared::externs::tuplesort_performsort(t.sort));
         }
@@ -488,13 +486,12 @@ pub unsafe fn sift_rs_gtopk_finish(t_ptr: *mut CSiftGTopK) -> Result<(), SiftErr
     Ok(())
 }
 pub unsafe fn sift_gtopk_worst(
-    t_ptr: *const CSiftGTopK,
+    t: &CSiftGTopK,
     item: i32,
     value: *mut u64,
     isnull: *mut bool,
 ) -> bool {
     unsafe {
-        let t = &*t_ptr;
         let Some(worst) = worst_row(t) else {
             return false;
         };
@@ -556,9 +553,8 @@ pub unsafe fn sift_rs_gtopk_next(
         Ok(Some((vals, nulls)))
     }
 }
-pub unsafe fn sift_gtopk_end(t_ptr: *mut CSiftGTopK) {
+pub unsafe fn sift_gtopk_end(t: &mut CSiftGTopK) {
     unsafe {
-        let t = &mut *t_ptr;
         if t.sort.is_null() {
             return;
         }

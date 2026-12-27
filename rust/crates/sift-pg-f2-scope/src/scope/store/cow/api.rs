@@ -27,6 +27,7 @@ use crate::scope::store::spool::{
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostBufFile, HostRel, HostSnap};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 /* ---- chunk_part_pack / chunk_cow / pack_open / chunk_tree ---- */
 pub(crate) unsafe fn sift_scope_cow_open(
@@ -127,24 +128,24 @@ pub(crate) unsafe extern "C" fn sift_ctree_read(
 /* ---- spool / lz4file / handoff ---- */
 pub(crate) unsafe fn sift_scope_spool_new(mem: *mut c_void, kind: i32) -> *mut ScopeSpool {
     let mut s = ptr::null_mut();
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_new(mem, kind, &mut s)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_spool_new(mem, kind, &mut s)) };
     s
 }
 pub(crate) unsafe fn sift_scope_spool_put(s: *mut ScopeSpool, a: i64, b: i64) {
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_put(s, a, b)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_spool_put(s, a, b)) };
 }
 pub(crate) unsafe fn sift_scope_spool_sort(s: *mut ScopeSpool) -> *mut ScopeSpool {
     let mut k = ptr::null_mut();
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_sort(s, &mut k)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_spool_sort(s, &mut k)) };
     k
 }
 pub(crate) unsafe fn sift_scope_spool_seek(s: *mut ScopeSpool, row: u64) {
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_seek(s, row)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_spool_seek(s, row)) };
 }
 pub(crate) unsafe fn sift_scope_spool_next(s: *mut ScopeSpool, a: *mut i64, b: *mut i64) -> bool {
     let mut has = false;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             if let Some((member, key)) = (*s).next_pair()? {
                 *a = member;
                 *b = key;
@@ -160,7 +161,7 @@ pub(crate) unsafe fn sift_lz4w_init(
     f: *mut HostBufFile,
     mcxt: *mut sift_abi::HostMemCtx,
 ) {
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_lz4w_init(w, f, mcxt)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_lz4w_init(w, f, mcxt)) };
 }
 pub(crate) unsafe extern "C" fn sift_lz4w_write(arg: *mut c_void, bytes: *const c_void, len: u64) {
     unsafe {
@@ -203,7 +204,7 @@ pub(crate) unsafe fn sift_lz4r_close(r: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const c_void, len: u64) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_handoff_write(arg.cast::<CSiftHandoffWriter>(), bytes.cast(), len)
         });
     }
@@ -211,9 +212,7 @@ pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const c_vo
 pub unsafe extern "C" fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSiftHandoffLen {
     let mut out = CSiftHandoffLen::default();
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_handoff_finish(w, &raw mut out)
-        });
+        pg_global::result(|| sift_rs_f2b_handoff_finish(&mut *w, &raw mut out));
         out
     }
 }
@@ -225,21 +224,19 @@ pub unsafe extern "C" fn sift_handoff_reader_open(
     name: *const c_char,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_handoff_reader_open(r, shm.cast(), len, fs, name)
-        });
+        pg_global::result(|| sift_rs_f2b_handoff_reader_open(r, shm.cast(), len, fs, name));
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_handoff_read(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_handoff_read(arg.cast::<CSiftHandoffReader>(), off, len, dst)
         });
     }
 }
 pub(crate) unsafe fn sift_handoff_reader_close(r: *mut CSiftHandoffReader) {
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_handoff_reader_close(r)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_handoff_reader_close(r)) };
 }
 /* ---- MVCC hot caches / tid_granules / probe_cache ---- */
 pub(crate) unsafe fn sift_scope_dv_delta_put(
@@ -250,9 +247,7 @@ pub(crate) unsafe fn sift_scope_dv_delta_put(
     val: *const c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_dv_delta_put(key, snap, settled, settled_after, val, eb)
-        });
+        pg_global::call(|eb| sift_rs_f2b_dv_delta_put(key, snap, settled, settled_after, val, eb));
     }
 }
 pub(crate) unsafe fn sift_scope_slab_cache_put(
@@ -263,7 +258,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_put(
     val: *const c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_f2b_slab_cache_put(key, snap, settled, settled_after, val, eb)
         });
     }
@@ -277,7 +272,7 @@ pub(crate) unsafe fn sift_scope_live_cube_get(
 ) -> bool {
     let mut found = false;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_live_cube_get(key, snap, snap_xmin, out, is_empty, &mut found)
         });
     }
@@ -291,7 +286,7 @@ pub(crate) unsafe fn sift_scope_live_cube_put(
     cube: *const c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_f2b_live_cube_put(key, snap, settled, settled_after, cube, eb)
         });
     }

@@ -516,9 +516,8 @@ unsafe fn live_dict_code(
     }
 }
 #[inline]
-unsafe fn add_single_i64(pm: *mut CSiftPreaggMeasure, x: i64) {
-    unsafe {
-        let a = &mut *pm;
+unsafe fn add_single_i64(a: &mut CSiftPreaggMeasure, x: i64) {
+    {
         a.count_nonnull = 1;
         a.flags = (1u32 << 8) | (1u32 << 20);
         a.u.i.sum_lo = x;
@@ -528,9 +527,8 @@ unsafe fn add_single_i64(pm: *mut CSiftPreaggMeasure, x: i64) {
     }
 }
 #[inline]
-unsafe fn add_single_f8(pm: *mut CSiftPreaggMeasure, v: f64) {
-    unsafe {
-        let a = &mut *pm;
+unsafe fn add_single_f8(a: &mut CSiftPreaggMeasure, v: f64) {
+    {
         let neg_zero = v == 0.0 && v.is_sign_negative();
         a.count_nonnull = 1;
         a.flags = SIFT_PM_IS_FLOAT | if neg_zero { SIFT_PM_SUM_NEG_ZERO } else { 0 };
@@ -652,7 +650,7 @@ pub(super) unsafe fn append_live_row(
                 if is_null {
                     continue;
                 }
-                add_single_f8(pm, f);
+                add_single_f8(&mut *pm, f);
                 if usize::from(cd.bin_meas) == m + 1 {
                     bin = pag_bin_f8(cd.bin_cut, f);
                     let bins = &mut *base
@@ -668,7 +666,7 @@ pub(super) unsafe fn append_live_row(
                 if is_null {
                     continue;
                 }
-                add_single_i64(pm, x);
+                add_single_i64(&mut *pm, x);
                 if mk == SIFT_PMEAS_NUM64 {
                     (*pm).flags |= SIFT_PM_IS_NUM64;
                     let col_def = &*(*o.schema).cols.add(mleaf as usize);

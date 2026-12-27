@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_f2s_lineage_map_holds(
     read_bloom: u64,
 ) -> bool {
     let _ = (SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_GMAP_EXCISED);
-    unsafe { sift_f2b_hook_lineage_map_holds(ev.cast(), gm, absorbed.cast(), read_bloom) }
+    unsafe { sift_f2b_hook_lineage_map_holds(ev.cast(), &*gm, absorbed.cast(), read_bloom) }
 }
 fn find_first_gm(gms: &[EvGm], old_gen: u64, cur: u32) -> usize {
     gms.partition_point(|x| {
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             for gm in gm_slice {
                 if sift_f2b_hook_lineage_map_holds(
                     ev_ptr.cast(),
-                    gm,
+                    &*gm,
                     absorbed_ptr.cast(),
                     read_bloom,
                 ) {

@@ -17,18 +17,6 @@ pub struct CSiftFfiFrame {
     pub rel: *mut HostRel,
 }
 
-impl CSiftFfiFrame {
-    #[inline]
-    const fn empty() -> Self {
-        Self {
-            prev: ptr::null_mut(),
-            caller_cx: ptr::null_mut(),
-            saved_err: ptr::null_mut(),
-            rel: ptr::null_mut(),
-        }
-    }
-}
-
 unsafe extern "C" {
     pub fn sift_ffi_frame_push(f: *mut CSiftFfiFrame, rel: *mut HostRel);
     pub fn sift_ffi_frame_pop(f: *mut CSiftFfiFrame);
@@ -64,7 +52,7 @@ unsafe fn pg_rs_call_raw(
     data: *mut c_void,
     call: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
 ) {
-    let mut frame = CSiftFfiFrame::empty();
+    let mut frame = CSiftFfiFrame::default();
     let mut eb_slot = core::mem::MaybeUninit::<sift_abi::SiftErrBufUninit>::uninit();
     let eb_ptr = init_err_header(&mut eb_slot);
     // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call`.
@@ -87,7 +75,7 @@ unsafe fn pg_result_raw(
     data: *mut c_void,
     call: unsafe fn(*mut c_void) -> Result<(), sift_host::SiftError>,
 ) {
-    let mut frame = CSiftFfiFrame::empty();
+    let mut frame = CSiftFfiFrame::default();
     let mut eb_slot = core::mem::MaybeUninit::<sift_abi::SiftErrBufUninit>::uninit();
     let eb_ptr = eb_slot.as_mut_ptr().cast::<SiftErrBuf>();
     // SAFETY: pushes frame, catches panics/errors into `eb_ptr` (only written on Err/panic by
@@ -113,7 +101,7 @@ where
     F: FnOnce(*mut SiftErrBuf) -> SiftStatus,
     R: FnOnce(SiftStatus, &SiftErrBuf),
 {
-    let mut frame = CSiftFfiFrame::empty();
+    let mut frame = CSiftFfiFrame::default();
     let mut eb = SiftErrBuf::default();
     // SAFETY: pushes and pops the stack `SiftFfiFrame` around `f`.
     let st = unsafe {
@@ -222,4 +210,38 @@ pub unsafe fn pg_result_out<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftEr
     // SAFETY: the caller upholds the frame contract.
     unsafe { pg_result_raw(rel, (&raw mut ctx).cast::<c_void>(), invoke::<T, F>) };
     ctx.out
+}
+
+/// Backend operations without a relation to attach to a PostgreSQL error.
+pub mod global {
+    use super::{SiftErrBuf, SiftStatus, ptr};
+    use sift_host::SiftError;
+
+    /// # Safety
+    /// As [`super::pg_rs_call_or`].
+    #[inline]
+    pub unsafe fn call(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) {
+        unsafe { super::pg_rs_call(ptr::null_mut(), f) }
+    }
+
+    /// # Safety
+    /// As [`super::pg_rs_call_or`].
+    #[inline]
+    pub unsafe fn call_out<T>(out: T, f: impl FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus) -> T {
+        unsafe { super::pg_rs_call_out(ptr::null_mut(), out, f) }
+    }
+
+    /// # Safety
+    /// As [`super::pg_rs_call_or`].
+    #[inline]
+    pub unsafe fn result(f: impl FnOnce() -> Result<(), SiftError>) {
+        unsafe { super::pg_result(ptr::null_mut(), f) }
+    }
+
+    /// # Safety
+    /// As [`super::pg_rs_call_or`].
+    #[inline]
+    pub unsafe fn result_out<T>(out: T, f: impl FnOnce(&mut T) -> Result<(), SiftError>) -> T {
+        unsafe { super::pg_result_out(ptr::null_mut(), out, f) }
+    }
 }

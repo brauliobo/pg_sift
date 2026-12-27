@@ -76,9 +76,8 @@ pub struct CSiftAggResid {
     head: [*mut ResidQual; 1 + SIFT_STAR_MAX_DIMS],
     slot: u64,
 }
-pub unsafe fn sift_agg_lookup_mark(d: *const CSiftStarDim, dim_row: *const u32, n: u32) {
+pub unsafe fn sift_agg_lookup_mark(dim: &CSiftStarDim, dim_row: *const u32, n: u32) {
     unsafe {
-        let dim = &*d;
         for &dr in sift_pg_base::guard::opt_slice(dim_row, n as usize) {
             if dr == 0 {
                 continue;
@@ -99,13 +98,13 @@ pub unsafe fn sift_agg_lookup_mark(d: *const CSiftStarDim, dim_row: *const u32, 
     }
 }
 pub unsafe fn sift_agg_lookup_unmatched(
-    d: *const CSiftStarDim,
+    d: &CSiftStarDim,
     next: *mut u32,
     dim_row: *mut u32,
     cap: u32,
 ) -> u32 {
     unsafe {
-        let (dim, cur) = (&*d, &mut *next);
+        let (dim, cur) = (d, &mut *next);
         let mut n = 0u32;
         while *cur < dim.nrows && n < cap {
             let idx = *cur as usize;
@@ -179,13 +178,12 @@ fn conn_keys_has(k: &CSiftConnKeys, key: i64) -> bool {
 }
 pub unsafe fn sift_agg_found_apply(
     f: *const CSiftAggFound,
-    flag: *const CSiftVec,
-    key: *const CSiftVec,
-    bs: *mut CSiftBatchSel,
+    flag: &CSiftVec,
+    key: &CSiftVec,
+    sel: &mut CSiftBatchSel,
 ) {
     unsafe {
-        let (found, fv, kv) = (&*f, &*flag, &*key);
-        let sel = &mut *bs;
+        let (found, fv, kv) = (&*f, flag, key);
         let anti = found.mode == SAGG_J_ANTI_EQUI;
         let fdata = fv.data.cast::<i64>();
         let kdata = kv.data.cast::<i64>();

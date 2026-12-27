@@ -435,13 +435,13 @@ fn ht_insert_miss(
 #[cold]
 #[inline(never)]
 unsafe fn ht_upsert_inline_slow(
-    ht: *mut CSiftSaltedHT,
+    ht: &mut CSiftSaltedHT,
     hash: u64,
     key: *const [u64; 2],
     found: *mut bool,
     out: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    unsafe { ht_probe_insert(&mut *ht, hash, InsertKey::Inline(*key), false, found, out) }
+    unsafe { ht_probe_insert(ht, hash, InsertKey::Inline(*key), false, found, out) }
 }
 #[cold]
 #[inline(never)]
@@ -679,7 +679,7 @@ pub(crate) unsafe fn upsert_inline(
             let key_v = *key;
             sse2_first_group_hit!(&*ht, hash, found, out, Ok(()), |s| (*s).key == key_v);
         }
-        ht_upsert_inline_slow(ht, hash, key, found, out)
+        ht_upsert_inline_slow(&mut *ht, hash, key, found, out)
     }
 }
 pub(crate) unsafe fn upsert_wide(

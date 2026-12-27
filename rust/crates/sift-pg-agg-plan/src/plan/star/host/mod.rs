@@ -292,11 +292,11 @@ pub unsafe fn shared_lookup_host(
         if can_cache {
             for p in 0..(v.npay as usize) {
                 if ((filled >> p) & 1) != 0 {
-                    sift_rs_lazy_shared_put_pay(v, ent, p as c_int, &row);
+                    sift_rs_lazy_shared_put_pay(v, &mut *ent, p as c_int, &row);
                 }
             }
         }
-        sift_rs_lazy_shared_finish_row(v, ent, ivals.as_ptr(), svals.as_ptr(), filled, &mut row);
+        sift_rs_lazy_shared_finish_row(v, &*ent, ivals.as_ptr(), svals.as_ptr(), filled, &mut row);
         Ok(Some(add_star_row(v.dim_cx as usize as u64, d, &row)?))
     }
 }
@@ -338,7 +338,7 @@ pub fn lazy_probe(
             hits += sift_rs_lazy_probe_chunk(
                 &view,
                 d,
-                p,
+                &*p,
                 base,
                 chunk,
                 match_out,

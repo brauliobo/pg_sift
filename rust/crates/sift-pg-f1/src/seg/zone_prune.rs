@@ -43,8 +43,7 @@ use crate::seg::pagg::zone_block_size;
 fn lst_stride(nsb: u32) -> u32 {
     nsb.div_ceil(SIFT_COL_ZONE_SAMPLE).max(1)
 }
-pub unsafe fn sift_lst_sampled(def: *const SiftColDef) -> bool {
-    let d = unsafe { &*def };
+pub fn sift_lst_sampled(d: &SiftColDef) -> bool {
     d.store == SIFT_COLS_INT && d.kind != SIFT_COLK_GROUP
 }
 pub fn sift_lst_nsample(nsb: u32) -> u32 {
@@ -115,10 +114,10 @@ fn zone_stats(def: &SiftColDef, format: i32, z: &Zones<'_>, acc: &mut SiftColLea
     }
 }
 pub unsafe fn sift_lst_leaf(
-    def: *const SiftColDef,
+    def: &SiftColDef,
     format: c_int,
     nsb: u32,
-    z: *const ZoneArraysC,
+    z: &ZoneArraysC,
     out: *mut LstLeafC,
     lo: *mut i64,
     hi: *mut i64,
@@ -126,9 +125,9 @@ pub unsafe fn sift_lst_leaf(
     let mut a = SiftColLeafStatsC::default();
     unsafe {
         sift_col_leaf_stats_init(&mut a);
-        let zones = Zones::new(&*z, nsb as usize);
-        zone_stats(&*def, format, &zones, &mut a);
-        let (zr, mut fl) = (&*z, 0u32);
+        let zones = Zones::new(z, nsb as usize);
+        zone_stats(def, format, &zones, &mut a);
+        let (zr, mut fl) = (z, 0u32);
         if a.has_range {
             fl |= LST_HAS_RANGE;
         }
@@ -515,7 +514,7 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
             let def = (*s.schema).cols.add(c);
             let have = lst_leaf_ref(blk, c);
             let smp = lst_sample(blk, c);
-            let sampled = sift_lst_sampled(def);
+            let sampled = sift_lst_sampled(&*def);
             if sampled != (have.sample_off != 0) || (have.sample_off != 0 && smp.is_null()) {
                 let kind = if have.sample_off != 0 { "a" } else { "no" };
                 return Err(seg_corrupt(format!(
@@ -539,7 +538,15 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
             };
             let za = zone_arrays_impl(seg, c as c_int)?;
             let mut want = LstLeafC::default();
-            sift_lst_leaf(def, i32::from(s.entry.format), s.nsb, za, &mut want, lo, hi);
+            sift_lst_leaf(
+                &*def,
+                i32::from(s.entry.format),
+                s.nsb,
+                &*za,
+                &mut want,
+                lo,
+                hi,
+            );
             want.sample_off = have.sample_off;
             let same_leaf =
                 core::slice::from_raw_parts((&raw const want).cast::<u8>(), size_of::<LstLeafC>())

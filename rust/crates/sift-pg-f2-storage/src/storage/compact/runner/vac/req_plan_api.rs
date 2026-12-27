@@ -350,11 +350,9 @@ pub unsafe extern "C" fn sift_f2_maint_wake(
 }
 /* ---- vacuum/plan.c ---- */
 pub(crate) fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
-    unsafe {
-        (sift_maint_worker_budget_bytes(4, 1) as u64)
-            .min(budget)
-            .min(sift_f2_vac_output_budget())
-    }
+    (sift_maint_worker_budget_bytes(4, 1) as u64)
+        .min(budget)
+        .min(sift_f2_vac_output_budget())
 }
 unsafe fn pressure_target(rel: *mut HostRel, e: &CSiftPartitionEntry, selected: bool) -> bool {
     unsafe {

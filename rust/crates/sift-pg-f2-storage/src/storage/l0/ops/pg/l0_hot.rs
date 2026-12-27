@@ -55,7 +55,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Pure-Rust Hot settle / write / flush orchestration ---- */
 pub(crate) fn hot_xid_floor() -> u64 {
     let mut r = SiftF2BlReq::default().with_i32s([0, 5]);
@@ -752,5 +752,5 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
     }
 }
 unsafe extern "C" fn sift_l0_shard_apply_cb(ctx: *mut c_void, items: *const *mut c_void, n: u32) {
-    unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(ctx, items, n)) };
+    unsafe { pg_global::result(|| sift_r3_l0_shard_apply(ctx, items, n)) };
 }

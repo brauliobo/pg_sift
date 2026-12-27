@@ -1,11 +1,11 @@
 use crate::guard::run_ffi;
-use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = default;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             run_ffi(eb, || {
                 out = f()?;
                 Ok(())

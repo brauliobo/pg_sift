@@ -43,7 +43,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLD_FOUND;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 crate::col::build_request!(ReadSpecs {
     arg0: *mut c_void, arg1: *mut c_void
@@ -579,7 +579,7 @@ pub unsafe extern "C" fn sift_conn_connect(
     parent_index: *mut c_void,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let mut out_lin = 0u64;
             let mut eb2 = SiftErrBuf::default();
             check_host_st(
@@ -640,7 +640,7 @@ pub unsafe extern "C" fn sift_conn_relation_oid(
 ) -> u32 {
     let mut out = 0u32;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = conn_relation_oid_impl(index_table, schema, name, lock, missing_ok)?;
             Ok(())
         });
@@ -650,7 +650,7 @@ pub unsafe extern "C" fn sift_conn_relation_oid(
 pub unsafe extern "C" fn sift_conn_text(s: *const SiftConnSpecC) -> *mut c_char {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = conn_text_impl(&*s)?;
             Ok(())
         });

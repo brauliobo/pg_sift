@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::manifest::core_ext_vis::CSiftVisF2Guard;
 #[repr(C)]
 struct ProjectionVisibility {
@@ -43,7 +44,6 @@ use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_vis_class;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_ndead;
 use sift_pg_f2_storage::storage::part::vis::{
@@ -509,14 +509,14 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut c_void, b_p: *mut c_void) 
                         &raw mut s.vm_visible,
                     ))
                     .u64v(0, tid);
-                pg_rs_call(ptr::null_mut(), |eb| f2_op_err(10, &mut vr, eb));
+                pg_global::call(|eb| f2_op_err(10, &mut vr, eb));
                 if !vr.b[0] {
                     continue;
                 }
             }
             for i in 0..s.nleaves.max(0) as usize {
                 let lf = (*s.leaves.add(i)) as usize;
-                *s.row.add(lf) = sift_r3_rs_cell_of_view(b.views.add(lf), r as c_int);
+                *s.row.add(lf) = sift_r3_rs_cell_of_view(&*b.views.add(lf), r as c_int);
             }
             let pass = sift_proj_preds_pass(h.preds.cast(), h.npreds, s.row)
                 || !sift_proj_preds_decidable(h.preds.cast(), h.npreds, s.row);
@@ -526,7 +526,7 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut c_void, b_p: *mut c_void) 
                     .p(1, s.arg)
                     .u64v(0, tid)
                     .p(2, s.row);
-                pg_rs_call(ptr::null_mut(), |eb| sift_f2as_row(&mut cr, eb));
+                pg_global::call(|eb| sift_f2as_row(&mut cr, eb));
             }
         }
     }

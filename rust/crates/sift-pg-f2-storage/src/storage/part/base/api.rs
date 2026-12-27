@@ -10,6 +10,7 @@ use crate::f2::storage::part::base::read::{
 use crate::f2::storage::part::base::wide::sift_r3_wide_read_bytes;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub unsafe extern "C" fn sift_part_read_bytes(
     rel: *mut sift_abi::HostRel,
@@ -107,11 +108,7 @@ pub unsafe extern "C" fn sift_part_blocks(
     part: *const sift_pg_col::host::types::CSiftPart,
     n: *mut c_int,
 ) -> *mut CExtent {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |e| {
-            sift_r3_part_blocks(part, n, e)
-        })
-    }
+    unsafe { pg_global::result_out(ptr::null_mut(), |e| sift_r3_part_blocks(part, n, e)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wide_read_bytes(
@@ -145,7 +142,7 @@ pub unsafe extern "C" fn sift_part_in_memory(
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |p| {
-            super::sift_r3_part_in_memory(rel, input, d, p)
+            super::sift_r3_part_in_memory(rel, &*input, d, p)
         })
     }
 }

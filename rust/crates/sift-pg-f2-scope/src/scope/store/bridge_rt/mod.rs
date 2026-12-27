@@ -28,6 +28,7 @@ use core::ptr;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod bridge_lifecycle;
 pub use self::bridge_lifecycle::*;
@@ -121,7 +122,7 @@ pub(super) fn loc_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
 pub(super) fn bridge_get(create: bool) -> *mut BridgeShmState {
     let mut ptr_out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_pg_w6a_bridge_shm(create, size_of::<BridgeShmState>(), &mut ptr_out, eb)
         });
     }

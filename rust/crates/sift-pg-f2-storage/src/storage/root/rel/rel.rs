@@ -25,6 +25,7 @@ use sift_f2_part::rel_view::{
     select_time_leaves,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub(super) struct CColDefInfo {
@@ -404,7 +405,7 @@ pub unsafe extern "C" fn sift_part_spec_clone_options(
     cx: *mut sift_abi::HostMemCtx,
 ) -> CSiftPartSpec {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), *src, |out, eb| {
+        pg_global::call_out(*src, |out, eb| {
             run_ffi(eb, || {
                 let s = &*src;
                 let (mut preagg_sz, mut kll_sz, mut colid_sz) = (0usize, 0usize, 0usize);
@@ -464,9 +465,7 @@ pub unsafe extern "C" fn sift_f2_key_of(
     key: *mut u8,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_f2s3_rel_key_of_try(r, f, cells, tid, values, isnull, key, eb)
-        });
+        pg_global::call(|eb| sift_f2s3_rel_key_of_try(r, f, cells, tid, values, isnull, key, eb));
     }
 }
 pub unsafe extern "C" fn sift_f2_overflow_large_groups(

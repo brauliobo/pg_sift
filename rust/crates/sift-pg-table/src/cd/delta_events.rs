@@ -33,6 +33,7 @@ use crate::leaf::cd_fold::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_shm::RelFileLocator;
 /* =========================================================================
@@ -137,7 +138,7 @@ pub unsafe fn sift_col_delta_walk_reverse(
     arg: *mut c_void,
 ) -> *const c_char {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null(), |why| {
+        pg_global::result_out(ptr::null(), |why| {
             sift_rs_walk_reverse_run(
                 anchor,
                 reader,

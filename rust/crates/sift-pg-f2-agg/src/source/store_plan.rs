@@ -12,11 +12,11 @@ use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_col::host::types::StringInfoDataC;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::part::prune::CF2Spans;
 use sift_pg_f2_storage::storage::root::scan::par_host::{
     CPlanStream, CSiftParPartRef, CSiftParPlan,
@@ -180,7 +180,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
                 .p(2, &raw mut (*scan).tw);
             let store = (*scan).store;
             lbr.p[3] = (&raw mut (*store).spec).cast();
-            pg_rs_call(ptr::null_mut(), |eb| sift_f2as_bounds_wanted(&mut lbr, eb));
+            pg_global::call(|eb| sift_f2as_bounds_wanted(&mut lbr, eb));
             if !lbr.b[0] {
                 return;
             }
@@ -189,7 +189,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
                 .ptrs(((*o).rel, store, e))
                 .u(0, (*part_tail_view).l0_head)
                 .p(3, slab.as_mut_ptr());
-            pg_rs_call(ptr::null_mut(), |eb| f2_op_err(5, &mut sdr, eb));
+            pg_global::call(|eb| f2_op_err(5, &mut sdr, eb));
             if !sdr.b[0] {
                 return;
             }
@@ -206,7 +206,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
             };
             let cd_off = (*stream.cast::<CPlanStream>()).cd_view_off;
             {
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     f2as_excl_add_part_units(
                         arg,
                         &mut u,

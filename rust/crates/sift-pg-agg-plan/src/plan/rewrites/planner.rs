@@ -148,7 +148,7 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
                 dst.cval[c] = d.cval[c];
             }
             dst.else_bytes = d.else_bytes;
-            sift_vn_derive_restore(dst);
+            sift_vn_derive_restore(&mut *dst);
         }
         let keys = opt_slice_mut(sp.key, nkeys);
         for (k, &v) in keys.iter_mut().zip(dps.key_derives.iter()) {

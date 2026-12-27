@@ -305,10 +305,10 @@ pub unsafe fn sift_r3_rowbuf_cluster_ex(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_granule_key_range(
-    spec: *const CPartSpec,
-    v: *const CGranuleView,
-    out: *mut CGranuleKeyRange,
+pub fn sift_r3_granule_key_range(
+    spec: &CPartSpec,
+    v: &CGranuleView,
+    out: &mut CGranuleKeyRange,
 ) -> Result<(), SiftError> {
-    unsafe { granule_key_range_impl(&*spec, &*v, &mut *out) }
+    granule_key_range_impl(spec, v, out)
 }

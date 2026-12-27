@@ -283,7 +283,7 @@ fn agg_par_shutdown(sh: u64, ptr: *mut RustHybState, is_rescan: bool) -> Result<
                     return Ok(());
                 }
                 if !hdr.is_null() && !have_total {
-                    hybrid_par_hdr_totals_core(hdr, &mut par.totals);
+                    hybrid_par_hdr_totals_core(&*hdr, &mut par.totals);
                     if agg_hdr != 0 {
                         par.escalated = escalated;
                     }

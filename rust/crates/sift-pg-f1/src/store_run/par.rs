@@ -137,9 +137,9 @@ pub(crate) unsafe fn sift_rs_f1_par_plan(
     index: *mut HostRel,
     snap: *mut HostSnap,
     cx: *mut HostMemCtx,
-    out: *mut SiftParPlanC,
+    out: &mut SiftParPlanC,
 ) -> Result<(), SiftError> {
-    unsafe { f1_par_plan_impl(heap, index, snap, cx, &mut *out) }
+    unsafe { f1_par_plan_impl(heap, index, snap, cx, out) }
 }
 pub(crate) unsafe fn sift_rs_f1_par_plan_cb(
     scan: *mut c_void,

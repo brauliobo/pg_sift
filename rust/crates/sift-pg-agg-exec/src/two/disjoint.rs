@@ -23,7 +23,7 @@ use crate::two::plan_exports::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{PgBitmapset, PgList, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_OPEN_F2_PART_OPS: f64 = 1000.0;
 const SIFT_SCOPE_PAGE_OPS: f64 = 200.0;
 pub unsafe fn two_row_id(sub: *mut c_void, eb: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
@@ -393,13 +393,12 @@ pub unsafe fn two_find_per_gran_pair(
             x0,
             x1,
             common_mask,
-            sp.nkeys,
-            k0_kinds.as_ptr(),
-            k0_idx.as_ptr(),
-            k0_null.as_ptr(),
-            k1_kinds.as_ptr(),
-            k1_idx.as_ptr(),
-            k1_null.as_ptr(),
+            &k0_kinds[..sp.nkeys.max(0) as usize],
+            &k0_idx[..sp.nkeys.max(0) as usize],
+            &k0_null[..sp.nkeys.max(0) as usize],
+            &k1_kinds[..sp.nkeys.max(0) as usize],
+            &k1_idx[..sp.nkeys.max(0) as usize],
+            &k1_null[..sp.nkeys.max(0) as usize],
             a0_out,
             a1_out,
             sub_ecol_out,
@@ -430,15 +429,15 @@ pub unsafe fn sift_two_arm_read(
 ) -> u32 {
     let mut ret = TWO_ARM_PG;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            match two_arm_read_inner(arm_path, has_row_id, group, ispec, eb) {
+        pg_global::call(
+            |eb| match two_arm_read_inner(arm_path, has_row_id, group, ispec, eb) {
                 Ok(v) => {
                     ret = v;
                     SiftStatus::Ok
                 }
                 Err(st) => st,
-            }
-        });
+            },
+        );
     }
     ret
 }

@@ -174,12 +174,11 @@ pub(super) fn merge_delta_stats(dst: &mut CSiftDeltaStats, src: &CSiftDeltaStats
     }
 }
 unsafe fn tracked_part_visible(
-    pa: *mut CSiftAggPreagg,
+    par: &mut CSiftAggPreagg,
     desc: *const SiftPartDesc,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let par = &mut *pa;
         if (*par.vet).heard_xmin == 0 {
             return false;
         }
@@ -227,7 +226,10 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
                 return false;
             }
             let rec = stored_part_inner(&mut (*pa).stored, part, err);
-            if has_err(err) || rec.is_null() || (!visible && !tracked_part_visible(pa, part, err)) {
+            if has_err(err)
+                || rec.is_null()
+                || (!visible && !tracked_part_visible(&mut *pa, part, err))
+            {
                 return false;
             }
             return_on_error!(err, false);
@@ -295,13 +297,12 @@ unsafe fn stored_plan_preds_ok(
     }
 }
 unsafe fn row_open_month_partner(
-    pa: *mut CSiftAggPreagg,
+    par: &mut CSiftAggPreagg,
     o: &CSiftF2GranOffer,
     date_leaf: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let par = &mut *pa;
         if par.month_stored_tried {
             return !par.month_stored.index.is_null();
         }
@@ -418,7 +419,7 @@ unsafe fn row_try_combine_month_day(
         {
             return false;
         }
-        if !row_open_month_partner(pa, &*(o), date_leaf, err) || has_err(err) {
+        if !row_open_month_partner(&mut *pa, &*(o), date_leaf, err) || has_err(err) {
             return false;
         }
         let day_rec = stored_granule_why_inner(&mut par.stored, o, ptr::null_mut(), err);
@@ -609,7 +610,7 @@ pub(crate) unsafe fn try_stored_inner(
             && part_hdr_ngranules(or.part.cast()) != 1
             && preagg_record_unit(&par.stored, record, or.desc.cast())
                 != SIFT_PREAGG_UNIT_PER_GRANULE
-            && !preagg_offer_reads_partials(&par.stored, record, o)
+            && !preagg_offer_reads_partials(&par.stored, record, &*o)
         {
             record = ptr::null();
             why = SIFT_PREAGG_FB_PART_MULTI_GRANULE;

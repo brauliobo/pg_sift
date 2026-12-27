@@ -12,6 +12,7 @@ use crate::scope::store::structs::CScopeParts;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn sift_pg_w5b_probe_via(
     via: *mut c_void,
     ix: *mut c_void,
@@ -133,7 +134,7 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(
     let j = unsafe { &mut *arg.cast::<JournalCtx>() };
     let mut ta_u1: u64 = 0;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             crate::scope::store::pg::storage::sift_f2s_pg_conn_pred_test(
                 (&raw mut j.pred).cast(),
                 slot.cast(),
@@ -151,7 +152,7 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(
     let mut ga_u4: u64 = 0;
     let mut ga_u5: u64 = 0;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             crate::scope::store::pg::storage::sift_f2s_pg_slot_getattr(
                 i64::from(j.att_a),
                 i64::from(j.att_b),
@@ -171,23 +172,19 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(
     let mut ca = 0i64;
     let mut cb = 0i64;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            match ixscan_key_code(ga_u4 as u32, j.ma, ga_u1, eb) {
-                Ok(v) => {
-                    ca = v;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
+        pg_global::call(|eb| match ixscan_key_code(ga_u4 as u32, j.ma, ga_u1, eb) {
+            Ok(v) => {
+                ca = v;
+                SiftStatus::Ok
             }
+            Err(st) => st,
         });
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            match ixscan_key_code(ga_u5 as u32, j.mb, ga_u2, eb) {
-                Ok(v) => {
-                    cb = v;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
+        pg_global::call(|eb| match ixscan_key_code(ga_u5 as u32, j.mb, ga_u2, eb) {
+            Ok(v) => {
+                cb = v;
+                SiftStatus::Ok
             }
+            Err(st) => st,
         });
     }
     j.visits += 1;

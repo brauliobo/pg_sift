@@ -26,9 +26,9 @@ use sift_pg_agg_plan::plan::abi::star::{CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::abi::consts::{SSP_EXACT, SSP_RANGE_LIST};
 use sift_pg_base::abi::consts_shared::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::root::col::abi::SiftColWTest;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_SETS;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue,
 };
@@ -527,7 +527,7 @@ pub unsafe extern "C" fn sift_f2_agg_zone_tests(
 ) -> *const CSiftColPrune {
     let mut out = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             out = zone_tests_impl(spec, host, star, n, stats, eb);
             err_status(eb)
         });

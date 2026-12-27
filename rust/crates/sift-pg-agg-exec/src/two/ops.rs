@@ -439,7 +439,7 @@ pub(super) unsafe fn stored_share(spec: &CSiftAggSpec) -> Result<(f64, f64), Sif
         Ok((share, super::direct::granule_rows()?))
     }
 }
-pub(super) unsafe fn stored_cost(
+pub(super) fn stored_cost(
     spec: &CSiftAggSpec,
     cells: f64,
     share: f64,

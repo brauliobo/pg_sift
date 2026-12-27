@@ -206,8 +206,8 @@ pub(crate) unsafe fn sift_f2b_hook_slot_dirty_run(
         sift_pg_over_slot_excl(p_ptr, s_ptr, dirty_out, err)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_gone_state(
-    p_ptr: *const CScopeParts,
+pub(crate) fn sift_f2b_hook_gone_state(
+    p: &CScopeParts,
     ad: &mut bool,
     gr: &mut bool,
     gm: &mut bool,
@@ -216,7 +216,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_state(
     gl: &mut CSiftScopeSpan,
     gs: &mut CSiftScopeSpan,
 ) {
-    let p = unsafe { &*p_ptr };
     *ad = p.any_dirty;
     *gr = p.gone_read;
     *gm = p.gone_many;
@@ -490,7 +489,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     key: i64,
     hm: &mut bool,
     kf: &mut bool,
@@ -499,7 +498,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let p = &*p_ptr;
         *hm = !p.meta.is_null();
         *kf = false;
         *nm = 0;
@@ -543,7 +541,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     nk: &mut u32,
     ks: &mut *mut i64,
     ok: &mut bool,
@@ -553,7 +551,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
         *nk = 0;
         *ks = ptr::null_mut();
         *ok = false;
-        let p = &*p_ptr;
         if p.nfkeys > 0 {
             let bytes = (p.nfkeys as usize) * size_of::<i64>();
             let buf =

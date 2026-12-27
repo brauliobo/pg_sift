@@ -140,12 +140,12 @@ pub(super) unsafe fn apply_node_patch_and_sub(
                 && status.is_ok()
                 && *ok
             {
-                *status = sift_rs_f2a_scope_add_gran_into(l2, &gv[i], err);
+                *status = sift_rs_f2a_scope_add_gran_into(&mut *l2, &gv[i], err);
             }
             if status.is_ok() && *ok {
                 let mut sok = false;
                 *status = sift_rs_f2a_scope_sub_gran_into(
-                    l2, g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok, err,
+                    l2, &*g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok, err,
                 );
                 if status.is_ok() {
                     *ok = sok;
@@ -620,10 +620,9 @@ unsafe fn take_node(
         Ok(ok)
     }
 }
-pub unsafe fn sift_scope_keep_l2(p: *mut SiftCubeKeyPlanC, l2: *mut SiftKeySubStateC) {
+pub unsafe fn sift_scope_keep_l2(pr: &mut SiftCubeKeyPlanC, l2r: &mut SiftKeySubStateC) {
     unsafe {
         sift_f2a_phase_visit_row_delta(7);
-        let (pr, l2r) = (&mut *p, &mut *l2);
         let kc = palloc(size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
         *kc = l2r.all;
         pr.kept_cube = kc;

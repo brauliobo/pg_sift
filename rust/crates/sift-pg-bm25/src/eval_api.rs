@@ -362,7 +362,7 @@ pub(crate) unsafe fn bind_field_totals_rs(
             let mut sums = [0u64; SIFT_MAX_FIELDS];
             let (mut n, mut sum_dl) = (0u64, 0u64);
             sift_seg_live_field_sums(seg, sums.as_mut_ptr());
-            let st2 = sift_rs_r3_seg_live_totals(seg, &mut n, &mut sum_dl, eb);
+            let st2 = sift_rs_r3_seg_live_totals(&mut *seg, &mut n, &mut sum_dl, eb);
             seg_sr_release(&raw mut (*seg).sr);
             sift_pg_base::try_status!(st2);
             (*p).seg_fdocs += n;

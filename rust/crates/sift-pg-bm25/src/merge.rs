@@ -83,11 +83,10 @@ pub unsafe fn sift_rs_merge_immutables(
     segs: *const SiftSegEntry,
     nsegs: c_int,
     max_merge_bytes: u64,
-    q: *mut SiftMergeQueue,
+    qr: &mut SiftMergeQueue,
     comps_out: *mut i64,
 ) {
     unsafe {
-        let qr = &mut *q;
         qr.cap = if max_merge_bytes != 0 {
             max_merge_bytes
         } else {
@@ -118,9 +117,8 @@ pub unsafe fn sift_rs_merge_immutables(
         sift_pg_base::guard::write_opt(comps_out, comps);
     }
 }
-pub unsafe fn sift_merge_exclude(q: *mut SiftMergeQueue, i: c_int) {
+pub unsafe fn sift_merge_exclude(qr: &mut SiftMergeQueue, i: c_int) {
     unsafe {
-        let qr = &mut *q;
         let pos = (qr.first + i) as usize;
         let n_old = qr.n as usize;
         qr.n -= 1;
@@ -130,14 +128,13 @@ pub unsafe fn sift_merge_exclude(q: *mut SiftMergeQueue, i: c_int) {
     }
 }
 pub unsafe fn sift_rs_merge_replace(
-    q: *mut SiftMergeQueue,
+    qr: &mut SiftMergeQueue,
     segs: *mut SiftSegEntry,
     n: c_int,
     out: *const SiftSegEntry,
     comps_out: *mut i64,
 ) {
     unsafe {
-        let qr = &mut *q;
         let (first_idx, n_u, mut comps) = (qr.first as usize, n as usize, 0i64);
         {
             let first = qr.order.add(first_idx);
@@ -182,12 +179,12 @@ pub unsafe fn sift_rs_merge_replace(
 }
 pub unsafe fn sift_rs_merge_pick_plan(
     pol: *const SiftMergePolicy,
-    q: *mut SiftMergeQueue,
+    q: &mut SiftMergeQueue,
     force: bool,
     sel: *mut SiftSegEntry,
 ) -> c_int {
     unsafe {
-        let (pol, qr) = (&*pol, &mut *q);
+        let (pol, qr) = (&*pol, q);
         let order = crate::guard::opt_slice(qr.order, qr.n.max(0) as usize);
         let ordered: Vec<MergePlanSeg> = order
             .iter()

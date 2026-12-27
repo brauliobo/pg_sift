@@ -205,7 +205,7 @@ fn collect_batch(
                 let rh = entity_hash(sc, nscope, scope_cols, &raw const row, key);
                 sift_pg_base::host_result!((cbs.put_row)(cv, &rh))?;
             } else {
-                let leaf = vfy_scope_leaf_of_impl(sc, nulls.as_ptr(), r);
+                let leaf = vfy_scope_leaf_of_impl(&*sc, nulls.as_ptr(), r);
                 let blk = (key >> 16) as u32;
                 let off = (key & 0xffff) as u32;
                 if leaf == -2 {

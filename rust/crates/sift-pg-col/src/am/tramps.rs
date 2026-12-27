@@ -22,10 +22,10 @@ use crate::host::table::{
     sift_rs_col_route_amvacuumcleanup, sift_rs_col_validate_opt, sift_rs_col_warn_f2_build_relopts,
     sift_rs_col_warn_f2_deprecated_relopts,
 };
-use crate::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::JSONBOID;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub(super) unsafe extern "C" fn route_ambuild(
     heap: *mut sift_abi::HostRel,
@@ -94,14 +94,14 @@ pub(super) unsafe extern "C" fn route_amcostestimate(
     pgs: *mut f64,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_col_route_amcostestimate(root, path, lc, st, tot, sel, cor, pgs, eb)
         });
     }
 }
 pub(super) unsafe extern "C" fn route_ambuildphasename(phase: i64) -> *mut c_char {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_col_route_ambuildphasename(phase, out)
         })
     }
@@ -131,9 +131,7 @@ pub(super) unsafe extern "C" fn route_amcanreturn(
     }
 }
 unsafe extern "C" fn validate_option<const ID: c_int>(v: *const c_char) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_validate_opt(ID, v))
-    };
+    unsafe { pg_global::result(|| sift_rs_col_validate_opt(ID, v)) };
 }
 pub unsafe extern "C" fn sift_col_validate_compression(v: *const c_char) {
     unsafe { validate_option::<1>(v) };
@@ -177,7 +175,7 @@ pub struct CChainRootsPrefix {
 }
 pub unsafe extern "C" fn am_col_amoptions(ro: usize, validate: bool) -> *mut c_void {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_col_amoptions(ro, validate, out)
         })
     }
@@ -305,20 +303,16 @@ pub unsafe extern "C" fn sift_col_paths_redecide(index: *mut sift_abi::HostRel) 
 }
 pub unsafe extern "C" fn sift_col_ops_of_major(major: u16) -> *const c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
+        pg_global::call_out(ptr::null(), |out, eb| {
             sift_rs_col_ops_of_major(major, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_col_flush_held() {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_flush_held()) };
+    unsafe { pg_global::result(|| sift_rs_col_flush_held()) };
 }
 pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_drain_writers(relid, mode, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_col_drain_writers(relid, mode, eb)) };
 }
 pub unsafe extern "C" fn sift_ix_att_pos(ix: *mut c_void, att: i16) -> c_int {
     unsafe { pg_result_out(ix.cast(), 0, |out| sift_rs_ix_att_pos(ix, att, out)) }
@@ -384,11 +378,7 @@ pub unsafe extern "C" fn sift_col_option_error(
     val: *const c_char,
     why: *const c_char,
 ) -> ! {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_option_error(opt, val, why, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_col_option_error(opt, val, why, eb)) };
     unreachable!()
 }
 pub unsafe extern "C" fn sift_col_warn_f2_deprecated_relopts(

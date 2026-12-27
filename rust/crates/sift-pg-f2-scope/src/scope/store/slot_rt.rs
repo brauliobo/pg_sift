@@ -37,6 +37,7 @@ use sift_abi::SiftStatus;
 use sift_abi::ffi::{CByteRange, CRelFileLocator, CSiftGranuleDesc};
 use sift_f2_scope_store::dims_slot_ent_exec::plan_header_batch;
 use sift_f2_scope_store::ent_slot_alg::plan_chunk_project;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 const SIFT_PART_DESC_EXACT_MASK: u32 = 4;
 use crate::f2::consts::SLOT_BATCH_MAX_GRANS;
@@ -75,7 +76,7 @@ pub(crate) unsafe fn sift_f2s_gen_map_init(gm_ptr: *mut CGenMap, expected: u32) 
     unsafe {
         let cap = sift_rs_f2b_gen_map_cap(expected);
         let gm = &mut *gm_ptr;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let ga = crate::f2::scope::store::common::host_alloc_cur((cap as usize) * 8, true, eb)
                 .cast::<u64>();
             let va = crate::f2::scope::store::common::host_alloc_cur((cap as usize) * 4, false, eb)
@@ -216,7 +217,7 @@ pub(crate) unsafe fn sift_f2s_slot_leaf_exact(
         let mut n = 0u32;
         let ex = sift_f2s_slot_exc(p_ptr, s_ptr, &mut n);
         let cols: Vec<u32> = (0..n as usize).map(|i| (*ex.add(i)).col as u32).collect();
-        let exact = sift_rs_f2b_exact_mask(cols.as_ptr(), n, phys as u32, &mut mask);
+        let exact = sift_rs_f2b_exact_mask(&cols[..n as usize], phys as u32, &mut mask);
         sift_scope_exact_cache_put(&loc, s.part_gen, mask);
         exact
     }
@@ -440,9 +441,8 @@ pub(crate) unsafe fn sift_f2s_project(
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_em_needed(p_ptr: *const CScopeParts) -> bool {
+pub(crate) unsafe fn sift_f2s_em_needed(p: &CScopeParts) -> bool {
     unsafe {
-        let p = &*p_ptr;
         if !p.build.is_null() {
             sift_pg_w5a_scope_build_em_live(p.build)
         } else {
@@ -451,9 +451,8 @@ pub(crate) unsafe fn sift_f2s_em_needed(p_ptr: *const CScopeParts) -> bool {
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_f2s_member_owned(p_ptr: *const CScopeParts, member: i64) -> bool {
+pub(crate) unsafe fn sift_f2s_member_owned(p: &CScopeParts, member: i64) -> bool {
     unsafe {
-        let p = &*p_ptr;
         if p.pm.is_null() {
             return true;
         }
@@ -468,14 +467,13 @@ pub(crate) unsafe fn sift_f2s_member_owned(p_ptr: *const CScopeParts, member: i6
     }
 }
 pub(crate) unsafe fn sift_f2s_members_any_owned(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     member: *const i64,
     member_null: *const u8,
     n: u32,
     r_ptr: *mut CScopeRowsFull,
 ) -> bool {
     unsafe {
-        let p = &*p_ptr;
         if p.pm.is_null() {
             return true;
         }

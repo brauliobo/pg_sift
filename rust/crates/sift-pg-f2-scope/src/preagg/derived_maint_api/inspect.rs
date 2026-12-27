@@ -443,7 +443,7 @@ unsafe extern "C" fn status_due_cb(
             high_water,
             rel_blocks,
             tail_blocks,
-            dirty,
+            &*dirty,
         )
     }
 }

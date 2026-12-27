@@ -367,7 +367,7 @@ pub(crate) unsafe fn rank_widen_rs(
         status_ok(sift_rs_r3_plan_widen(r.plan, theta, err))?;
         let mut settled = false;
         status_ok(sift_rs_r3_plan_tail_settled(
-            r.plan,
+            &*r.plan,
             f32::NEG_INFINITY,
             &raw mut settled,
             err,
@@ -461,12 +461,12 @@ pub unsafe extern "C" fn sift_rs_r3_rank_begin(
         } else {
             let mut warmed = false;
             crate::try_status!(sift_rs_r3_plan_warm_begin(plan, k, &raw mut warmed, err));
-            if !warmed && (k <= 0 || sift_plan_tail_doomed(plan)) {
+            if !warmed && (k <= 0 || sift_plan_tail_doomed(&*plan)) {
                 crate::try_status!(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY, err));
             }
         }
         let mut settled = false;
-        let st = sift_rs_r3_plan_tail_settled(plan, f32::NEG_INFINITY, &raw mut settled, err);
+        let st = sift_rs_r3_plan_tail_settled(&*plan, f32::NEG_INFINITY, &raw mut settled, err);
         crate::try_status!(st);
         r.deferred = !settled;
         if let Err(st) = rank_open_rs(&mut r, err) {

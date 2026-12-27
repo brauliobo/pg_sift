@@ -13,7 +13,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn col_gorder_chunks_impl(
     index: *mut HostRel,
     leaf: c_int,
@@ -230,7 +230,7 @@ pub unsafe fn col_leaf_fold_check_impl(
 fn cache_value<T: Default>(read: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = T::default();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = read()?;
             Ok(())
         });

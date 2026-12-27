@@ -212,7 +212,7 @@ impl ScopeOpenHost for Host {
             distinct: n.distinct,
             dim_bins: n.dim_bins,
         };
-        self.call(|o, e| unsafe { sift_f2b_open_parts(o, &need, e) })
+        self.call(|o, e| unsafe { sift_f2b_open_parts(&mut *o, &need, e) })
     }
     fn named_parts(&mut self) -> Result<NamedParts, SiftError> {
         let mut n = NamedParts::default();
@@ -232,7 +232,7 @@ impl ScopeOpenHost for Host {
     }
     fn pair_edits(&mut self) -> Result<Option<u32>, SiftError> {
         let (mut told, mut n) = (false, 0);
-        self.call(|o, e| unsafe { sift_f2b_open_pair_edits(o, &mut told, &mut n, e) })?;
+        self.call(|o, e| unsafe { sift_f2b_open_pair_edits(&mut *o, &mut told, &mut n, e) })?;
         Ok(told.then_some(n))
     }
     fn stamp_generation(&mut self) {

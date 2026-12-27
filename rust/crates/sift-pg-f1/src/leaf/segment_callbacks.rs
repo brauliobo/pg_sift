@@ -11,6 +11,7 @@ use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
@@ -86,19 +87,15 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
         match id {
             0 => {
                 crate::conn::pg::dispatch::sift_conn_fill_end(b.cast());
-                sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-                    crate::scope::fill::sift_rs_scope_fill_end(a.cast())
-                });
+                pg_global::result(|| crate::scope::fill::sift_rs_scope_fill_end(a.cast()));
             }
             1 => {
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     crate::conn::pg::dispatch::conn_fill_batch_rs(a.cast(), b.cast(), eb)
                 });
             }
             2 => {
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    crate::conn::pg::dispatch::conn_fill_end_rs(a.cast(), eb)
-                });
+                pg_global::call(|eb| crate::conn::pg::dispatch::conn_fill_end_rs(a.cast(), eb));
             }
             3 => {
                 seg_rs_call(a.cast(), |eb| {
@@ -106,9 +103,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
                 });
             }
             _ => {
-                pg_result(ptr::null_mut(), || {
-                    crate::seg::probe::sift_rs_probe_close(a)
-                });
+                pg_global::result(|| crate::seg::probe::sift_rs_probe_close(a));
             }
         }
     }
@@ -238,7 +233,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             }
             _ => {
                 let mut o = false;
-                pg_result(ptr::null_mut(), || {
+                pg_global::result(|| {
                     crate::seg::probe::sift_rs_probe_key(a.cast_mut(), u0, c.cast(), &mut o)
                 });
                 u64::from(o)

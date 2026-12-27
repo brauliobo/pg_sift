@@ -96,7 +96,7 @@ unsafe fn read_page_cached_into(
         Ok(buf.as_ptr())
     }
 }
-pub unsafe fn sift_f2d_phase_visit(which: c_int) {
+pub fn sift_f2d_phase_visit(which: c_int) {
     let mut r = SiftF2StorReq::default().with_i32s([7, which]);
     st_fast(2, &mut r);
 }
@@ -241,11 +241,11 @@ pub unsafe fn sift_r3_part_ios_exec_slices_try(
     r.p[3] = dst_base.cast();
     unsafe { st_op(3, &mut r, err) }
 }
-pub unsafe fn sift_r3_wide_note_stream() {
+pub fn sift_r3_wide_note_stream() {
     let mut r = SiftF2StorReq::default().with_i32s([8, 1]);
     st_fast(2, &mut r);
 }
-pub unsafe fn sift_r3_wide_note_disk(bytes: u64) {
+pub fn sift_r3_wide_note_disk(bytes: u64) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([8, 2])
         .with_u64s([bytes]);
@@ -283,7 +283,7 @@ pub unsafe fn sift_r3_wide_read_block_try(
         st_op(3, &mut r, err)
     }
 }
-pub unsafe fn sift_r3_cf_cc_note(tag: u8, handled: bool) {
+pub fn sift_r3_cf_cc_note(tag: u8, handled: bool) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([8, 0, i32::from(handled)])
         .with_u32s([u32::from(tag)]);
@@ -299,7 +299,7 @@ pub unsafe fn sift_r3_raise_disk_full_try(msg: *const c_char, err: &mut SiftErrB
         unit_to_status(Err(sql_err(b"53100", s, "", "")), err)
     }
 }
-pub unsafe fn sift_r3_retry_tries() -> c_int {
+pub fn sift_r3_retry_tries() -> c_int {
     stor_globals().i32s[2]
 }
 /* ---- Part write & Dyn JSONB hooks (f2_storage_pg_part_write.c) ---- */
@@ -315,13 +315,13 @@ pub unsafe fn sift_r3_pf_desc_set_exact_mask(
         .with_u64s([exc_len]);
     st_fast(2, &mut r);
 }
-pub unsafe fn sift_r3_pf_temp_file_limit() -> c_int {
+pub fn sift_r3_pf_temp_file_limit() -> c_int {
     stor_globals().i32s[1]
 }
 pub unsafe fn sift_r3_pf_relname(rel: *mut HostRel) -> *const c_char {
     unsafe { stor_rel_info(rel, ptr::null_mut()).p[1].cast() }
 }
-pub unsafe fn sift_r3_pf_holdoff_count() -> u32 {
+pub fn sift_r3_pf_holdoff_count() -> u32 {
     stor_globals().u32s[2]
 }
 pub unsafe fn sift_r3_pf_point_hit_try(name: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {

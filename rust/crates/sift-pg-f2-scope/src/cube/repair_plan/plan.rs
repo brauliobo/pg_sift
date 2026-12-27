@@ -290,7 +290,7 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
                 let mut sok = false;
                 crate::check_status(sift_rs_f2a_scope_sub_gran_into(
                     &mut e.st,
-                    grans.add(i),
+                    &*grans.add(i),
                     &mut e.loss_all,
                     &mut e.time_all,
                     &mut e.loss_mo,
@@ -321,12 +321,11 @@ pub unsafe fn sift_rs_f2a_psub_sub(
     unsafe { sift_rs_f2a_psub_sub_many(ctx_v, pid, g, 1, ok_out, err) }
 }
 pub unsafe fn sift_rs_f2a_scope_add_gran_into(
-    dst: *mut SiftKeySubStateC,
-    g: *const SiftKeySubStateC,
+    dr: &mut SiftKeySubStateC,
+    gr: &SiftKeySubStateC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (dr, gr) = (&mut *dst, &*g);
         let st = scube_merge_inner(&mut dr.all, &gr.all, ptr::null(), err);
         if !st.is_ok() || !dr.has_time {
             return st;
@@ -353,7 +352,11 @@ pub unsafe fn sift_rs_f2a_psub_add_many(
         sift_f2a_phase_visit_repair_plan();
         psub_with_entry(ctx_v.cast(), pid, n, &mut *(ok_out), err, |e| {
             for i in 0..(n as usize) {
-                crate::check_status(sift_rs_f2a_scope_add_gran_into(&mut e.st, adds.add(i), err))?;
+                crate::check_status(sift_rs_f2a_scope_add_gran_into(
+                    &mut e.st,
+                    &*adds.add(i),
+                    err,
+                ))?;
             }
             Ok(true)
         })

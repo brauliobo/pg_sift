@@ -149,10 +149,9 @@ unsafe fn route_count(ledger: *const SiftDerivedLedger, first: c_int) -> c_int {
 }
 unsafe fn open_route_sec(
     index: *mut sift_abi::HostRel,
-    rec: *const SiftDerivedRecord,
+    rr: &SiftDerivedRecord,
 ) -> Option<(*const u8, u64)> {
     unsafe {
-        let rr = &*rec;
         if rr.link.derived_gen == 0 {
             return None;
         }
@@ -207,7 +206,7 @@ pub(crate) unsafe fn lookup_route_open(
             let mut item = SiftDerivedRecord::default();
             for i in 0..n {
                 let rec = sift_derived_get(ledger, first + i, &raw mut item);
-                let Some((data, len)) = open_route_sec(index, rec) else {
+                let Some((data, len)) = open_route_sec(index, &*rec) else {
                     pg_memctx_switch(saved);
                     MemoryContextDelete(cx.cast());
                     return ptr::null_mut();
@@ -503,7 +502,7 @@ pub unsafe fn lookup_route_finish(
         for i in 0..pn {
             let r = sift_derived_get(previous, pfirst + (i as c_int), &raw mut item);
             prior_recs.add(i).write(*r);
-            if let Some((d, l)) = open_route_sec(index, prior_recs.add(i)) {
+            if let Some((d, l)) = open_route_sec(index, &*prior_recs.add(i)) {
                 prior_secs.add(i).write((d, l));
             }
         }

@@ -219,7 +219,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
                 if sname == want {
                     let _ = crate::proj::ctx_key::sift_r3_rs_proj_rest_size(
                         &raw const c_buf,
-                        sp,
+                        &*sp,
                         &mut r,
                         &mut bytes,
                         err,

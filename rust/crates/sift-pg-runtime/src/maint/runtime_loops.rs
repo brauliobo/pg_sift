@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
             let tbl = RT.with(|rt| rt.borrow().table);
             let pid = my_proc_pid();
             if leaf_q(2, c.prepared_xid as usize as *const c_void, ptr::null(), 21) != 0 {
-                sift_maint_note_skip(tbl, claim, pid, SIFT_SKIP_PREPARED_XACT, 0);
+                sift_maint_note_skip(tbl, &*claim, pid, SIFT_SKIP_PREPARED_XACT, 0);
                 r = SIFT_MSTEP_BUSY;
                 return Ok(());
             }
@@ -427,9 +427,9 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
             sift_maint_step_end();
             let _ =
                 sift_rs_maint_acct_stop_paced(ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            sift_maint_note_skip(tbl, claim, pid, sift_rs_maint_acct_skip_of(r), 0);
+            sift_maint_note_skip(tbl, &*claim, pid, sift_rs_maint_acct_skip_of(r), 0);
             if horizon != 0 {
-                sift_maint_note_unsettled(tbl, claim, pid, horizon);
+                sift_maint_note_unsettled(tbl, &*claim, pid, horizon);
             }
             let _ = sift_maint_worker_rss_check(tbl, ptr::null_mut());
             Ok(())

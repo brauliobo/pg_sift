@@ -246,7 +246,7 @@ fn read_added_keys_info(
     );
     unsafe {
         sift_f2b_hook_added_keys_info(
-            p, &mut out.0, &mut out.1, &mut out.2, &mut out.3, &mut out.4, &mut out.5,
+            &*p, &mut out.0, &mut out.1, &mut out.2, &mut out.3, &mut out.4, &mut out.5,
         );
     }
     out
@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
             ptr::null(),
         );
         sift_f2b_hook_added_top_ring_info(
-            p,
+            &*p,
             ring,
             &mut nrings,
             &mut val,

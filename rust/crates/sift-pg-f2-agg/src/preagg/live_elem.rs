@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
             if !pctx.has_elem {
                 return true;
             }
-            let csize = sift_r3_pg_live_elem_pag_cell_size(cd_ptr) as usize;
+            let csize = sift_r3_pg_live_elem_pag_cell_size(&*cd_ptr) as usize;
             let sch_opt = if offer.schema.is_null() {
                 None
             } else {
@@ -469,7 +469,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                         }
                     }
                     if have {
-                        if !sift_r3_pg_live_elem_enum_add(cd_ptr, grp, ep, elen, &mut eslot) {
+                        if !sift_r3_pg_live_elem_enum_add(&*cd_ptr, grp, ep, elen, &mut eslot) {
                             return false;
                         }
                     }
@@ -546,7 +546,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                         .cells
                         .byte_add((*cell_idx as usize) * csize)
                         .cast::<CSiftPreaggGroupHdr>();
-                    sift_r3_pg_live_elem_finish_facts(cd_ptr, grp, facts);
+                    sift_r3_pg_live_elem_finish_facts(&*cd_ptr, grp, facts);
                 }
             }
             let _ = (size_of::<CSiftPreaggGranPrefix>(), SIFT_PCUBE_ELEM_ENUM_NN);

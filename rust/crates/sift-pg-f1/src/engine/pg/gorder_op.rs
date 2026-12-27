@@ -28,7 +28,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 unsafe fn keep_reader(
     k: &mut SiftF1GOrdKeepC,
@@ -94,7 +94,7 @@ unsafe extern "C" fn rows_emit_tramp(
     av: *const *mut c_void,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let f = &*arg.cast::<RowsFoldCtx>();
             let rt = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 4, p0: f.fold.get())
                 .try_run()?;
@@ -119,7 +119,7 @@ unsafe extern "C" fn rows_open_tramp(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let o = &*arg.cast::<RowsOpenCtx>();
             let mut sc = o.scan;
             sc.texts = texts;
@@ -146,7 +146,7 @@ unsafe extern "C" fn head_offer_tramp(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let h = &mut *arg.cast::<HeadSink>();
             let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = core::mem::zeroed();
             let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 13, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: h.leaf, b1: h.desc, u32s_0: h.want, p3: ents.as_mut_ptr()).try_run()?;

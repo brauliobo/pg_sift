@@ -24,7 +24,8 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result;
 const PAY_LEAD: usize = 8;
 #[inline]
 unsafe fn make_dv_qpage(
@@ -645,23 +646,21 @@ pub extern "C" fn sift_dvb_new(
     }))
 }
 pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder, p_1: *const CDvGran) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || sift_r3_dvb_gran(p_0, p_1))
-    };
+    unsafe { pg_global::result(|| sift_r3_dvb_gran(&mut *p_0, &*p_1)) };
 }
-pub unsafe fn sift_r3_dvb_gran(b: *mut CDvBuilder, g: *const CDvGran) -> Result<(), SiftError> {
-    unsafe { dvb_gran_impl(&mut *b, &*g) }
+pub fn sift_r3_dvb_gran(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftError> {
+    dvb_gran_impl(b, g)
 }
 pub unsafe fn sift_r3_dvb_raw(
-    b: *mut CDvBuilder,
-    src: *const CDvGranuleEntry,
+    b: &mut CDvBuilder,
+    src: &CDvGranuleEntry,
     bytes: *const c_char,
 ) -> Result<(), SiftError> {
-    unsafe { dvb_raw_impl(&mut *b, &*src, bytes) }
+    dvb_raw_impl(b, src, bytes)
 }
 pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder, p_1: *mut u32) -> *mut c_char {
     unsafe {
-        pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
+        pg_global::result_out(core::ptr::null_mut(), |out| {
             sift_r3_dvb_finish(p_0, p_1, out)
         })
     }
@@ -686,20 +685,20 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
     p_3: *mut u64,
 ) -> *mut c_char {
     unsafe {
-        pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
-            sift_r3_dvd_serialize(p_0, p_1, p_2, p_3, out)
+        pg_global::result_out(core::ptr::null_mut(), |out| {
+            sift_r3_dvd_serialize(&*p_0, p_1, p_2, p_3, out)
         })
     }
 }
 pub unsafe fn sift_r3_dvd_serialize(
-    dv: *const CDv,
+    dv: &CDv,
     dir: *const CGranuleDesc,
     ops: *const CDvOps,
     len_out: *mut u64,
     out: *mut *mut c_char,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (p, l) = serialize_dv(&*dv, dir, ops)?;
+        let (p, l) = serialize_dv(dv, dir, ops)?;
         *len_out = l as u64;
         *out = p;
         Ok(())

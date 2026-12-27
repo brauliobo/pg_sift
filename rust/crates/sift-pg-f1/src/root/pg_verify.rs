@@ -26,7 +26,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
 use sift_pg_core::sys::root::range::SiftBound;
@@ -669,7 +669,7 @@ unsafe fn verify_open_and_run(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b3: true).try_run()?;
             verify_open_and_run(ptr::null_mut(), r.u32s_0, r.b4)
         });
@@ -678,8 +678,6 @@ pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut sift_abi::HostCallInfo)
 }
 pub unsafe extern "C" fn sift_col_f1_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            verify_open_and_run(ck, indexoid, heapallindexed)
-        });
+        pg_global::result(|| verify_open_and_run(ck, indexoid, heapallindexed));
     }
 }

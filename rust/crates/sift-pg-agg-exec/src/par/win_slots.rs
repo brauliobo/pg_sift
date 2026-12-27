@@ -1,4 +1,3 @@
-use crate::common::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_agg_exec::par::win_slots::{ParWinSlotRing, par_win_wanted};
@@ -23,35 +22,30 @@ pub struct CParWinItem {
     pub res_nulls: *mut bool,
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_par_win_wanted(
+pub fn sift_rs_par_win_wanted(
     has_winx: bool,
     partsort: bool,
     mode: u32,
     topk_active: bool,
     needs_frame_buf: bool,
     pool_threads: c_int,
-    n_part: c_int,
-    part_types: *const u32,
-    n_ord: c_int,
-    ord_types: *const u32,
-    nfuncs: c_int,
-    func_ok: *const bool,
-    func_range_frame: *const bool,
+    part_types: &[u32],
+    ord_types: &[u32],
+    func_ok: &[bool],
+    func_range_frame: &[bool],
 ) -> bool {
-    unsafe {
-        par_win_wanted(
-            has_winx,
-            partsort,
-            mode,
-            topk_active,
-            needs_frame_buf,
-            pool_threads,
-            opt_slice(part_types, n_part.max(0) as usize),
-            opt_slice(ord_types, n_ord.max(0) as usize),
-            opt_slice(func_ok, nfuncs.max(0) as usize),
-            opt_slice(func_range_frame, nfuncs.max(0) as usize),
-        )
-    }
+    par_win_wanted(
+        has_winx,
+        partsort,
+        mode,
+        topk_active,
+        needs_frame_buf,
+        pool_threads,
+        part_types,
+        ord_types,
+        func_ok,
+        func_range_frame,
+    )
 }
 #[derive(Debug)]
 struct RsParWinRing {

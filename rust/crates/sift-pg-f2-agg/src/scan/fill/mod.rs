@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 mod abi;
 pub mod member;
 mod member_map;
@@ -42,7 +43,6 @@ use sift_f2_agg::scan::fill_vec::{
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::consts::SAGG_JX_VALUE;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const TRUE_BYTES: &[u8] = b"true";
 const FALSE_BYTES: &[u8] = b"false";
@@ -614,7 +614,7 @@ pub unsafe extern "C" fn sift_f2_agg_ensure_col_leaves(
     count_payload: bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             ensure_col_leaves_impl(s, i, mask, count_payload, eb);
             err_status(eb)
         });
@@ -732,7 +732,7 @@ pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
     raises: *mut *mut *mut u64,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             fill_one_col_impl(
                 s, i, views, tid, score, part_gen, off, n, mask, active, raises, eb,
             );

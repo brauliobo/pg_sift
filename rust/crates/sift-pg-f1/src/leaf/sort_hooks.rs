@@ -180,14 +180,14 @@ pub(crate) unsafe fn sift_r3_sort_row_init(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     row: &mut SiftColRowC,
     scope_leaf: c_int,
     key: i64,
     kept: *const bool,
 ) {
     unsafe {
-        let (sr, vals) = (&*schema, row.val);
+        let (sr, vals) = (schema, row.val);
         for id in 0..(sr.ncols.max(0) as usize) {
             let col = &*sr.cols.add(id);
             if col.parent >= 0 {

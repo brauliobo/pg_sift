@@ -34,7 +34,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostRel, HostSnap, PgIndexInfo, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const PAR_MAX_WORKERS: i64 = 15;
 const PAR_BUILD_ROWS: i64 = 150_000;
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn sift_colp_merge(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = colp_merge_impl(index, in_segs, n, nworkers, nslices, start, partitions)?;
             Ok(())
         });
@@ -655,7 +655,7 @@ unsafe fn run_worker(
     work: impl FnOnce(&ParallelWorker) -> Result<(), SiftError>,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
             let mut wbuf = vec![0u8; rsz.u64s_3 as usize];
             let rwb = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), p1: toc, b0: true).try_run()?;

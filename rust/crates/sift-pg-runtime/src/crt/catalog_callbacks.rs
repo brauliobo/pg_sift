@@ -30,6 +30,7 @@ use sift_pg_agg_abi::sys::crt_entry::{
     EntryExpressionDependency, EntryHash, EntryIndexState, EntryOptionName, EntryOwner, EntryQuote,
     EntryRecordDependency, EntryReloptions, EntrySnapshot, EntryStats, EntryVacuumError,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 use std::ffi::CString;
 /* ---- Catalog cache, reloptions, and notices ---- */
 pub unsafe fn sift_catalog_absent() -> bool {
@@ -39,7 +40,7 @@ fn cat_lookup_oid(kind: i32, name: &'static CStr) -> u32 {
     let mut r = EntryCatalog::default();
     r.i32s_0 = kind;
     r.p0 = name.as_ptr().cast_mut().cast();
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+    unsafe { pg_global::call(|err| r.call(err)) };
     r.u32s_0
 }
 fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
@@ -49,7 +50,7 @@ fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
     r.i32s_1 = args.len() as i32;
     r.p0 = name.as_ptr().cast_mut().cast();
     r.p1 = args.as_ptr().cast_mut().cast();
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+    unsafe { pg_global::call(|err| r.call(err)) };
     r.u32s_1
 }
 #[unsafe(no_mangle)]
@@ -107,7 +108,7 @@ pub unsafe extern "C" fn sift_rel_label(relid: u32) -> *const c_char {
         r.b0 = !name.is_null();
         r.p0 = name.cast();
         r.u32s_0 = relid;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
         r.p0.cast()
     }
 }
@@ -139,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *
     r.u64s_0 = reloptions;
     r.b0 = validate;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
         let o = r.p0.cast::<CSiftOptions>();
         if o.is_null() {
             return ptr::null_mut();
@@ -152,7 +153,7 @@ pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *
             let mut dr = EntryOptionName::default();
             dr.p0 = dl;
             dr.i32s_0 = i;
-            sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| dr.call(err));
+            pg_global::call(|err| dr.call(err));
             let nm = CStr::from_ptr(dr.p1.cast()).to_bytes();
             if nm == b"accent_folding" {
                 (*o).accent_folding_set = true;
@@ -189,7 +190,7 @@ pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSift
     r.i32s_0 = 4;
     r.p0 = index.cast();
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
         if !r.p1.is_null() {
             return r.p1.cast();
         }
@@ -232,10 +233,10 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
         let mut r0 = EntryResultSet::default();
         r0.i32s_0 = 0;
         r0.p0 = fcinfo.cast();
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r0.call(err));
+        pg_global::call(|err| r0.call(err));
         let mut tr = EntryResultSet::default();
         tr.i32s_0 = 3;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| tr.call(err));
+        pg_global::call(|err| tr.call(err));
         let mut tabs: [*const PgReloptParseElt; 5] = [
             tr.p1.cast(),
             ptr::null(),
@@ -255,7 +256,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
             let mut r = EntryResultSet::default();
             r.i32s_0 = 2;
             r.p0 = s.as_ptr().cast_mut().cast();
-            sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+            pg_global::call(|err| r.call(err));
             r.u64s_0
         };
         for a in 0..5 {
@@ -306,7 +307,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
                 pr.p0 = fcinfo.cast();
                 pr.p1 = vals.as_mut_ptr().cast();
                 pr.p2 = nulls.as_mut_ptr().cast();
-                sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| pr.call(err));
+                pg_global::call(|err| pr.call(err));
             }
         }
     }
@@ -316,7 +317,7 @@ pub unsafe extern "C" fn sift_catalog_write_guard(what: *const c_char) {
     if !unsafe { sift_catalog_write_ok() } {
         let mut r = EntryVacuumError::default();
         r.p0 = what.cast_mut().cast();
-        unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+        unsafe { pg_global::call(|err| r.call(err)) };
     }
 }
 pub unsafe extern "C" fn sift_cat_update(catalog: *mut c_void, tup: *mut c_void) {
@@ -325,7 +326,7 @@ pub unsafe extern "C" fn sift_cat_update(catalog: *mut c_void, tup: *mut c_void)
         let mut r = EntryCatalogUpdate::default();
         r.p0 = catalog;
         r.p1 = tup;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
 }
 pub unsafe extern "C" fn sift_cat_insert(catalog: *mut c_void, tup: *mut c_void) {
@@ -334,7 +335,7 @@ pub unsafe extern "C" fn sift_cat_insert(catalog: *mut c_void, tup: *mut c_void)
         let mut r = EntryCatalogInsert::default();
         r.p0 = catalog;
         r.p1 = tup;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
 }
 pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void) {
@@ -343,7 +344,7 @@ pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void)
         let mut r = EntryCatalogDelete::default();
         r.p0 = catalog;
         r.p1 = tid;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
 }
 pub unsafe extern "C" fn sift_depend(
@@ -357,7 +358,7 @@ pub unsafe extern "C" fn sift_depend(
         r.p0 = dependent.cast_mut().cast();
         r.p1 = referenced.cast_mut().cast();
         r.i32s_0 = dep_type;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
 }
 pub unsafe extern "C" fn sift_depend_expr(
@@ -373,7 +374,7 @@ pub unsafe extern "C" fn sift_depend_expr(
         r.p1 = expr;
         r.p2 = rtable;
         r.i32s_0 = dep_type;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
 }
 pub unsafe extern "C" fn sift_undepend(
@@ -391,7 +392,7 @@ pub unsafe extern "C" fn sift_undepend(
         r.u32s_2 = ref_class_id;
         r.u32s_3 = ref_object_id;
         r.i32s_0 = dep_type;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
 }
 pub unsafe extern "C" fn sift_create_trigger(
@@ -407,7 +408,7 @@ pub unsafe extern "C" fn sift_create_trigger(
         r.p1 = (&raw mut out).cast();
         r.u32s_0 = relid;
         r.u32s_1 = funcoid;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
     out
 }
@@ -421,7 +422,7 @@ pub unsafe extern "C" fn sift_drop_object(object: *const CObjectAddress) {
         let mut r = EntryDeleteObject::default();
         r.p0 = object.cast_mut().cast();
         r.b0 = derived;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
 }
 pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> CObjectAddress {
@@ -432,7 +433,7 @@ pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> COb
         r.u32s_0 = relid;
         r.p0 = stmt;
         r.p1 = (&raw mut out).cast();
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
     out
 }
@@ -442,7 +443,7 @@ pub unsafe extern "C" fn sift_index_set_state(index: u32, action: c_int) {
         let mut r = EntryIndexState::default();
         r.u32s_0 = index;
         r.i32s_0 = action;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
 }
 pub unsafe extern "C" fn sift_create_matview(
@@ -462,7 +463,7 @@ pub unsafe extern "C" fn sift_create_matview(
         r.u32s_1 = owner_id;
         r.u32s_2 = access_method;
         r.i32s_0 = persistence as i32;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
         r.u32s_0
     }
 }
@@ -472,7 +473,7 @@ pub unsafe extern "C" fn sift_change_owner(relid: u32, owner_id: u32) {
         let mut r = EntryOwner::default();
         r.u32s_0 = relid;
         r.u32s_1 = owner_id;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
     }
 }
 pub(crate) fn sysconf_ram_bytes() -> u64 {
@@ -709,7 +710,7 @@ pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
 }
 pub(super) fn define_reloptions() {
     unsafe {
-        let k = sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), 0, |out, err| {
+        let k = pg_global::call_out(0, |out, err| {
             crate::crt::entry::sift_register_relopt_kind(out, err)
         });
         sift_maint_register_options(k);
@@ -772,7 +773,7 @@ pub(super) fn define_reloptions() {
         relopt_bool(k, c"positions", c"Store word positions, so phrase queries are decided by the index instead of rechecked in the heap (REINDEX to apply)", true, LOCK_ACCESS_EXCL);
         relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", (crate::bm25::analyze_api::sift_analyze_validate_fields as *const ()).cast_mut().cast(), LOCK_ACCESS_EXCL);
         relopt_int(k, c"prefix_index", c"Index the first 1..n characters of every word, so prefix queries of up to n characters need no expansion (0 = off, REINDEX to apply)", 0, 0, 15, LOCK_ACCESS_EXCL);
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |err| {
+        pg_global::call(|err| {
             crate::crt::entry::sift_register_relopt_enum(k, c"analyzer".as_ptr(), c"Analyzer: text, or keyword to index each whole value as one term (facets, REINDEX to apply)".as_ptr(), ANALYZER_NAMES.as_ptr().cast_mut(), c"Valid values are \"text\" and \"keyword\".".as_ptr(), LOCK_ACCESS_EXCL, err)
         });
         relopt_int(k, c"dead_rewrite_pct", c"Percent of dead documents above which maintenance rewrites a lone segment to drop them (100 never)", 25, 1, 100, LOCK_SHARE_UPD_EXCL);

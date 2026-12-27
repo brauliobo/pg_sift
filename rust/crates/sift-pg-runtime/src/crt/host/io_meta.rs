@@ -17,6 +17,7 @@ use crate::pg::externs::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 pub(crate) unsafe fn sift_r3_host_verify_hwm(
     index: *mut HostRel,
@@ -652,7 +653,7 @@ pub unsafe extern "C" fn sift_quar_meta_info(
 }
 pub unsafe extern "C" fn sift_maint_rescan_db() {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let (oids_ptr, n): (*mut u32, usize) = match super::outputs(|(result_p0, result_u0)| {
                 crate::crt::host::leaf::op::rescan_begin_scan(result_p0, result_u0, eb)
             }) {

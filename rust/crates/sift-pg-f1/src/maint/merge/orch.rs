@@ -51,13 +51,12 @@ use sift_pg_base::host_result;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
 const SCOPE_RUN_SLICE: u32 = 1024;
 pub unsafe fn sift_rs_maint_set_unordered(
-    spec: *mut SiftCPaggSpecC,
-    schema: *const SiftColSchema,
+    sp: &mut SiftCPaggSpecC,
+    sc: &SiftColSchema,
     overlay_rows: u64,
     index_rows: u64,
 ) {
     unsafe {
-        let (sp, sc) = (&mut *spec, &*schema);
         let mut cap = u64::MAX;
         let ncols = sc.ncols.max(0) as usize;
         for c in 0..ncols {
@@ -99,7 +98,7 @@ pub(crate) unsafe fn sift_rs_maint_out_full(
     open: bool,
 ) -> bool {
     unsafe {
-        let r = sift_colw_rows(w);
+        let r = sift_colw_rows(&*w);
         if r >= SIFT_CPOINT_BUILD_ROWS {
             return true;
         }
@@ -410,7 +409,7 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
         sift_rs_col_view_overlays(vr.imm, units, vr.span, vr.n, vr.over);
         if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && key_cut {
             let mut bad_lin = 0u64;
-            if !(sift_rs_maint_view_match_parts(v, entries, parts, nrec, &mut bad_lin)) {
+            if !(sift_rs_maint_view_match_parts(&mut *v, entries, parts, nrec, &mut bad_lin)) {
                 return Err(SiftError::corrupt_index(format!(
                     "The lower bound of the partition {bad_lin} is no bound."
                 )));

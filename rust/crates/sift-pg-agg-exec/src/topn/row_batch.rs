@@ -470,7 +470,7 @@ unsafe fn fill_row_batch(
                     }
                     for i in 0..b.nout {
                         if (*(*spec).out.add(i)).from == SAGG_OUT_HEAP {
-                            let att = sift_agg_spec_source_attno(spec, source as i32, b.attno[i]);
+                            let att = sift_agg_spec_source_attno(&*spec, source as i32, b.attno[i]);
                             let g = pg_op(6, &[2, p_u64(src.fetch_slot), i64::from(att) as u64])?;
                             let isnull = g[1] != 0;
                             b.nulls[p][i] = isnull;

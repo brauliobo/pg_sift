@@ -351,7 +351,7 @@ unsafe fn verify_and_plan_rs(
             }
         }
         mr.has_period_row = false;
-        if map_build_cell_plan_rs(m, o, cd, gran, plan_out) {
+        if map_build_cell_plan_rs(m, o, cd, &*gran, &mut *plan_out) {
             0
         } else {
             3

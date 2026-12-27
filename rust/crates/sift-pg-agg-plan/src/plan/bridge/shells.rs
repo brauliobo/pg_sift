@@ -26,7 +26,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
 pub use crate::abi::consts::INDEX_MAX_KEYS;
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_asof_probe(
     unsafe {
         let mut hit = CSiftAsofHit::default();
         crate::plan::bridge::support::pg_call(|| {
-            let act = sift_rs_asof_probe_begin(s, key, key_null, ts, ts_null, &mut hit);
+            let act = sift_rs_asof_probe_begin(&mut *s, key, key_null, ts, ts_null, &mut hit);
             if act == SIFT_ASOF_ACT_ERR_FACT_ORDER {
                 return Err(err_internal(
                     "asof join: the fact rows are not in the order of (k, ts); use sift_asof_match_arrays",
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_asof_probe(
             }
             loop {
                 let mut retain_tag = 0u64;
-                let step = sift_rs_asof_probe_step(s, key, ts, &mut hit, &mut retain_tag);
+                let step = sift_rs_asof_probe_step(&mut *s, key, ts, &mut hit, &mut retain_tag);
                 if step == SIFT_ASOF_ACT_DONE {
                     return Ok(());
                 }
@@ -336,13 +336,13 @@ pub unsafe extern "C" fn sift_asof_close(s: *mut CSiftAsofStream) {
 }
 /* ---- Star join engine shells ---- */
 pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_star_dim_finish(d, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_star_dim_finish(d, eb)) };
 }
 pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
     unsafe {
         let lazy = (*d).lazy;
         if !lazy.is_null() {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 let mut a = planner::StarLazyClose::default();
                 a.arg0 = lazy;
                 a.call(eb)
@@ -360,7 +360,7 @@ pub unsafe extern "C" fn sift_star_probe(
     unsafe {
         if !(*d).lazy.is_null() {
             let mut n = 0u32;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 let mut a = planner::StarLazyProbe::default();
                 a.arg0 = d.cast_mut().cast();
                 a.arg1 = p.cast_mut().cast();
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn sift_star_probe(
             });
             return n;
         }
-        sift_rs_star_probe(d, p, match_out)
+        sift_rs_star_probe(&*d, &*p, match_out)
     }
 }
 pub unsafe fn extract_xdim_meta(

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::frame::global as pg_global;
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_rows(
     cd: *const SiftPreaggCubeDesc,
@@ -40,7 +41,7 @@ pub(super) unsafe fn read_rows(
                     return false;
                 }
                 let mut ok = false;
-                crate::pg_result(ptr::null_mut(), || {
+                pg_global::result(|| {
                     sift_rs_preagg_normalize_dim(
                         cdr.dim_kind[d],
                         (*rv).dim[d].cast_mut(),
@@ -261,7 +262,7 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
                 break 'done;
             }
             MemoryContextSwitchTo(outer.cast());
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_contrib_patch_sections(
                     &prior_in,
                     added_in,

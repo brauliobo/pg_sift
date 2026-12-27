@@ -419,7 +419,7 @@ unsafe fn gorder_clean_impl(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let seg = (*c).seg;
-        let nsb = seg_nsb(seg);
+        let nsb = seg_nsb(&*seg);
         if cseg_keyed(seg_entry(seg)) || nsb == 0 || !segments_current_impl(src, err)? {
             return Ok(false);
         }
@@ -526,7 +526,7 @@ pub unsafe fn sift_rs_col_gorder_exact(
                 return Ok(1);
             }
             let seg = (*c).seg;
-            let nsb = seg_nsb(seg);
+            let nsb = seg_nsb(&*seg);
             let keyed = cseg_keyed(seg_entry(seg));
             let blk = (tid >> 16) as u32;
             let sb = blk / sb_pages();
@@ -793,7 +793,7 @@ pub unsafe fn sift_rs_col_gorder_values(
                     let seg = (*segs.add(j as usize)).seg;
                     if !cseg_keyed(seg_entry(seg)) {
                         let u = crate::seg::core::sift_cseg_unit_of_sb(seg, sb);
-                        if u < seg_nsb(seg)
+                        if u < seg_nsb(&*seg)
                             && unit_values(seg, u, col, keys, (b - a) as u32, uv, us, err)?
                         {
                             for k in a..b {

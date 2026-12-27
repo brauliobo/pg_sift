@@ -83,11 +83,11 @@ fn make_vstr(ptr: *const c_char, len: u32) -> SiftStrViewC {
     }
     sv
 }
-pub unsafe fn sift_f1_member_text(m: *const SiftF1MemberC) -> bool {
-    unsafe { (*m).text }
+pub fn sift_f1_member_text(m: &SiftF1MemberC) -> bool {
+    m.text
 }
-pub unsafe fn sift_f1_member_leaf(m: *const SiftF1MemberC, part: c_int) -> c_int {
-    unsafe { (*m).leaf[part as usize] }
+pub fn sift_f1_member_leaf(m: &SiftF1MemberC, part: c_int) -> c_int {
+    m.leaf[part as usize]
 }
 pub unsafe fn sift_f1_member_bind(m: *mut SiftF1MemberC, part: c_int, slot: c_int) {
     unsafe { (*m).slot[part as usize] = slot };
@@ -434,12 +434,11 @@ pub unsafe fn sift_rs_f1_member_doc(
     }
 }
 pub unsafe fn sift_rs_f1_member_raise(
-    m: *const SiftF1MemberC,
+    mr: &SiftF1MemberC,
     doc: usize,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mr = &*m;
         if let Some((pay, plen)) = fetch_member_payload(doc, mr.path, cx)? {
             agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx)?;
         }

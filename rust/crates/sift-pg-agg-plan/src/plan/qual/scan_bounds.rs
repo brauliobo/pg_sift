@@ -55,9 +55,7 @@ fn tb_peel_shift(
         let Some((dt, dval)) = tb_eval_const(dnode, params) else {
             return Ok(None);
         };
-        if dt != INT4OID
-            || !unsafe { sift_rs_tb_peel_shift_date(ti, dval as i32, fn_oid == F_DATE_MII) }
-        {
+        if dt != INT4OID || !sift_rs_tb_peel_shift_date(ti, dval as i32, fn_oid == F_DATE_MII) {
             return Ok(None);
         }
         return Ok(Some(base));
@@ -90,9 +88,7 @@ fn tb_peel_shift(
         a.execute()?;
         let is_sub = matches!(fn_oid, F_TIMESTAMP_MI_INTERVAL | F_TIMESTAMPTZ_MI_INTERVAL);
         if a.value1 == 0
-            || !unsafe {
-                sift_rs_tb_peel_shift_ts(ti, a.number1 as i32, a.number2 as i32, a.number3, is_sub)
-            }
+            || !sift_rs_tb_peel_shift_ts(ti, a.number1 as i32, a.number2 as i32, a.number3, is_sub)
         {
             return Ok(None);
         }
@@ -371,7 +367,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
                 vi[2] as u32,
                 vi[3] as u32,
             );
-            let is_text = unsafe { sift_agg_class(vty) } as u32 == SAGG_C_TEXT;
+            let is_text = sift_agg_class(vty) as u32 == SAGG_C_TEXT;
             if vatt <= 0 || lv != 0 || !is_text || (!ref_var.is_null() && (vno, vatt, vty) != first)
             {
                 ref_var = ptr::null();

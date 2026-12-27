@@ -368,10 +368,10 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
             granules: 1u64 << 5,
         },
     ];
+    let merged = sift_cddir_cov_sort_merge(&mut cov);
+    assert_eq!(merged, 1);
     // SAFETY: `cov` and `wanted` are valid slices.
     unsafe {
-        let merged = sift_cddir_cov_sort_merge(cov.as_mut_ptr(), 2);
-        assert_eq!(merged, 1);
         let mut cnt = 0u32;
         assert!(!sift_cddir_cov_for_gen(cov.as_ptr(), merged, 7, &mut cnt).is_null());
         assert_eq!(cnt, 1);

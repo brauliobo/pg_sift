@@ -9,6 +9,7 @@ pub(super) use crate::f2::preagg::derived_run::{
 pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_too_many_parts;
 pub(super) use crate::f2::preagg::trampoline::sift_derived_rec_get_try;
+use sift_pg_base::pg::frame::global as pg_global;
 pub mod chain_io;
 pub mod dir;
 pub mod epochs;
@@ -132,10 +133,10 @@ pub fn record_range_slice(
 }
 pub(crate) unsafe fn sift_derived_record_cmp(
     ledger: *const SiftDerivedLedger,
-    a: *const SiftDerivedRecord,
+    a: &SiftDerivedRecord,
     b: &SiftDerivedRecord,
 ) -> c_int {
-    let (lm, ra, rb) = unsafe { ((*ledger).header.link_mode, &*a, &*b) };
+    let (lm, ra, rb) = unsafe { ((*ledger).header.link_mode, a, &*b) };
     compare_ledger_records(
         lm,
         ra.link.src_gen,
@@ -176,7 +177,7 @@ pub unsafe extern "C" fn sift_derived_lower(
     let mut pos: c_int = 0;
     let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_lower_io(ledger.cast_mut(), get_fn, target_gen, &mut pos)
         });
     }
@@ -246,9 +247,7 @@ pub unsafe fn sift_derived_granule_record(
         }
         let mut lo: c_int = 0;
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_derived_granule_pos_io(ledger, get_fn, src_gen, g, &mut lo)
-        });
+        pg_global::result(|| sift_rs_derived_granule_pos_io(ledger, get_fn, src_gen, g, &mut lo));
         record_at(ledger, lo, src_gen)
     }
 }
@@ -293,12 +292,11 @@ pub(crate) unsafe fn derived_track_payload_gen(
 }
 pub(super) unsafe fn append_record(
     build: *mut SiftDerivedBuildPrefix,
-    record: *const SiftDerivedRecord,
+    rec: &SiftDerivedRecord,
     carried: bool,
 ) {
     unsafe {
         let l = &mut (*build).ledger;
-        let rec = &*record;
         let max_records = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as c_int;
         if !(*build).mem.is_null() {
             sift_host_derived_mem_used((*build).mem);
@@ -355,10 +353,10 @@ pub(super) unsafe fn append_record(
     }
 }
 pub unsafe fn sift_derived_append(build: *mut c_void, record: *const SiftDerivedRecord) {
-    unsafe { append_record(build.cast(), record, false) };
+    unsafe { append_record(build.cast(), &*record, false) };
 }
 pub unsafe fn sift_derived_append_carried(build: *mut c_void, record: *const SiftDerivedRecord) {
-    unsafe { append_record(build.cast(), record, true) };
+    unsafe { append_record(build.cast(), &*record, true) };
 }
 pub(crate) unsafe fn derived_same_records(
     a: &SiftDerivedLedger,
@@ -375,17 +373,12 @@ pub(crate) unsafe fn derived_same_records(
         }
         let mut same = false;
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_derived_ledgers_equal_io(a, b, get_fn, false, &mut same)
-        });
+        pg_global::result(|| sift_rs_derived_ledgers_equal_io(a, b, get_fn, false, &mut same));
         same
     }
 }
-pub(crate) unsafe fn derived_cert_changed(
-    next: &SiftDerivedLedger,
-    prev: *const SiftDerivedLedger,
-) -> bool {
-    let (nr, pr) = unsafe { (&*next, &*prev) };
+pub(crate) fn derived_cert_changed(next: &SiftDerivedLedger, prev: &SiftDerivedLedger) -> bool {
+    let (nr, pr) = (&*next, prev);
     nr.lookup_certified != pr.lookup_certified
         || (nr.lookup_certified && nr.certified_lookup != pr.certified_lookup)
 }
@@ -450,7 +443,7 @@ pub(crate) unsafe fn derived_copy_granule_prefix(
             if !sift_host_derived_ops_reuse_check(ops, index, s, r, (*previous).verdict) {
                 stale.write(true);
             }
-            append_record(build, r, true);
+            append_record(build, &*r, true);
             covered = end.min(limit);
         }
         true
@@ -481,7 +474,7 @@ pub(crate) unsafe fn derived_copy_granule_suffix(
             {
                 break;
             }
-            append_record(build, r, true);
+            append_record(build, &*r, true);
             next_g = end;
         }
     }
@@ -497,7 +490,7 @@ pub unsafe fn sift_derived_carry_records(
     unsafe {
         let pgen = (*s).part.part_gen;
         while sift_derived_next_record(previous, pgen, pos, &raw mut item) {
-            append_record(build.cast(), &raw const item, true);
+            append_record(build.cast(), &item, true);
         }
         if (*s).reuse {
             sift_derived_progress_carried(build.cast(), (*s).part.nrows);
@@ -524,7 +517,7 @@ pub(crate) unsafe fn derived_finish_source(
         let is_preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
         let budget_hit = !(*build).yielded && sift_derived_budget_hit(build);
         let mut out = SiftFinishSourceOutC::default();
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_finish_source(
                 is_preagg,
                 (*build).ledger.header.link_mode,

@@ -18,6 +18,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_abi::{HostParallelLeader, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 #[inline]
 pub(crate) fn sift_r3_host_worker_slots() -> *mut AtomicU64 {
@@ -109,9 +110,7 @@ pub(crate) fn sift_r3_host_worker_nap_io(ms: i64) {
         return;
     }
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::crt::small::sift_rs_r3_wait(0, ms, eb)
-        });
+        pg_global::call(|eb| crate::crt::small::sift_rs_r3_wait(0, ms, eb));
     }
 }
 pub(crate) fn sift_crt_worker_get_main(kind: c_int) -> CWorkerMainFn {
@@ -134,7 +133,7 @@ pub unsafe extern "C" fn sift_worker_subject(index: *mut HostRel) -> *mut c_char
 }
 pub unsafe extern "C" fn sift_worker_subject_db() -> *mut c_char {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             super::return_value(out, |result| {
                 crate::crt::host::leaf::op_par::wrk_subject_db(result, eb)
             })
@@ -147,7 +146,7 @@ pub unsafe extern "C" fn sift_worker_register(
     main_arg: usize,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_r3_worker_register(kind, subject, main_arg, out, eb)
         })
     }
@@ -241,7 +240,7 @@ pub(crate) fn sift_crt_par_members_exit() {
 }
 pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut HostParallelLeader {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             super::return_value(out, |result| {
                 crate::crt::host::leaf::op_par::par_enter(u64::from(concurrent), result, eb)
             })
@@ -257,7 +256,7 @@ pub unsafe extern "C" fn sift_par_setup(
     snapshot: *mut sift_abi::HostSnap,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             super::return_value(out, |result| {
                 crate::crt::host::leaf::op_par::par_setup(
                     ldr,
@@ -275,7 +274,7 @@ pub unsafe extern "C" fn sift_par_setup(
 }
 pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut HostParallelLeader) -> c_int {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
+        pg_global::call_out(0, |out, eb| {
             super::return_value(out, |result| {
                 crate::crt::host::leaf::op_par::par_launch_wrk(ldr, result, eb)
             })
@@ -302,11 +301,7 @@ pub unsafe extern "C" fn sift_par_launch(
     }
 }
 pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::crt::host::leaf::op_par::par_wait(ldr, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| crate::crt::host::leaf::op_par::par_wait(ldr, eb)) };
 }
 pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
     unsafe { crate::crt::host::leaf::q_rt::terminate_workers(ldr, false) };
@@ -319,46 +314,32 @@ pub unsafe extern "C" fn sift_par_stop(ldr: *mut HostParallelLeader) {
     }
 }
 pub unsafe extern "C" fn sift_par_end(ldr: *mut HostParallelLeader) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::crt::host::leaf::op_par::par_end(ldr, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| crate::crt::host::leaf::op_par::par_end(ldr, eb)) };
 }
 pub unsafe extern "C" fn sift_par_worker_begin(w: *mut c_void, toc: *mut c_void) {
     unsafe {
         crate::crt::host::misc::sift_parallel_check_build();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::crt::host::leaf::op_par::par_wrk_begin(w, toc, eb)
-        });
+        pg_global::call(|eb| crate::crt::host::leaf::op_par::par_wrk_begin(w, toc, eb));
     }
 }
 pub unsafe extern "C" fn sift_par_worker_end(w: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::crt::host::leaf::op_par::par_wrk_end(w, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| crate::crt::host::leaf::op_par::par_wrk_end(w, eb)) };
 }
 pub unsafe extern "C" fn sift_par_barrier_init(b: *mut c_void) {
     unsafe { crate::crt::host::leaf::q_rt::par_bar_init(b) };
 }
 pub unsafe extern "C" fn sift_par_barrier_await(m: *mut CParMember, np: c_int, ev: u32) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_par_barrier_await(m, np, ev, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_r3_par_barrier_await(m, np, ev, eb)) };
 }
 pub unsafe extern "C" fn sift_par_barrier_arrive(m: *mut CParMember, ev: u32) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_r3_par_barrier_arrive(m, ev, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_par_barrier_lead(m: *mut CParMember, ev: u32) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_par_barrier_lead(m, ev, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_r3_par_barrier_lead(m, ev, eb)) };
 }
 #[inline]
 pub(crate) fn sift_r3_host_stmt_start_ts() -> i64 {
@@ -432,7 +413,7 @@ pub unsafe fn sift_ops_init() {
 }
 pub unsafe extern "C" fn sift_check_maintain(relid: u32) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let heap = crate::crt::host::leaf::q_rt::heap_of_rel(relid);
             let mut ok = false;
             let st = super::return_value(&mut ok, |result| {

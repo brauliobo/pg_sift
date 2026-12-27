@@ -432,7 +432,7 @@ pub(crate) fn col_stats_impl(index: *mut HostRel, st: *mut c_void) -> Result<(),
             mcxt,
             dc.segments,
             dc.nsegs,
-            st.cast::<SiftIndexStatsC>(),
+            &mut *st.cast::<SiftIndexStatsC>(),
         )
     }
 }
@@ -561,9 +561,9 @@ fn promote_write_impl(
     unsafe {
         use crate::consts::SIFT_COL_FORMAT_TAGS;
         let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
-        let nbr = sift_cwbuf_stream_rows(p.st);
-        let nb = sift_cwbuf_stream_batches(p.st);
-        if !sift_cwbuf_stream_kinds_exact(p.st) {
+        let nbr = sift_cwbuf_stream_rows(&*p.st);
+        let nb = sift_cwbuf_stream_batches(&*p.st);
+        if !sift_cwbuf_stream_kinds_exact(&*p.st) {
             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
         }
         let w = begin_colw_with_fill(index, p.wt, p.schema, p.policy, fmt, p.cx, p.budget, p.fill)?;
@@ -583,7 +583,7 @@ fn promote_write_impl(
         }
         (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
         let ovr = sift_rs_maint_overlay_rows(imm.as_ptr(), imm.len() as c_int, ptr::null(), 0);
-        sift_rs_maint_set_unordered(p.pagg, p.schema, nbr + ovr, idx_rows);
+        sift_rs_maint_set_unordered(&mut *p.pagg, &*p.schema, nbr + ovr, idx_rows);
         sift_rs_colw_set_preagg(w, p.pagg)?;
         let use_floor =
             !p.key_cut && sift_rs_maint_unit_floor_applies(p.unit_floor, nbr, nb.max(0) as u64);
@@ -595,7 +595,7 @@ fn promote_write_impl(
             };
             sift_rs_colw_set_keyed(w, p.aim, c_ptr, c_n)?;
             let mut bs = ptr::null_mut();
-            sift_rs_cwbuf_stream_collect(p.st, p.cx, &mut bs)?;
+            sift_rs_cwbuf_stream_collect(&mut *p.st, p.cx, &mut bs)?;
             sift_pg_base::guard::result_out(0i32, |output| {
                 sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, p.cx, 0, output)
             })?;
@@ -610,7 +610,7 @@ fn promote_write_impl(
                 sift_rs_colw_add(w, p.ba)?;
             }
         }
-        let rows = sift_colw_rows(w);
+        let rows = sift_colw_rows(&*w);
         sift_rs_colw_finish(w, p.neu0)?;
         (*p.neu0).flags |= p.s_flags & SIFT_SEG_ROOTS;
         Ok((rows, fmt, idx_rows))

@@ -21,7 +21,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- 2. Partitioned Scan Pricing ---- */
 fn leaves_alike(
     p: *const c_void,
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
             };
             let denom = (f64::from_bits(pi[13]) * elem_mult).max(1.0);
             let mut rshare = read;
-            pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 let mut a = planner::AggScopePlanRouteShare::default();
                 a.arg0 = p.cast_mut();
                 a.value0 = (join_rows / denom).min(1.0).to_bits();

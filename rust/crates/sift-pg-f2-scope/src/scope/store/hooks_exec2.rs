@@ -130,22 +130,14 @@ pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
     *nmoved_out = mv.len() as u32;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_plain_meas_leaf(
+pub(crate) fn sift_rs_f2b_plain_meas_leaf(
     leaf: i32,
     member_leaf: i32,
     time_leaf: i32,
     excl_leaf: i32,
-    ring_leaves: *const i32,
-    nrings: u32,
-    dim_leaves: *const i32,
-    ndims: u32,
+    rl: &[i32],
+    dl: &[i32],
 ) -> bool {
-    let (rl, dl) = unsafe {
-        (
-            opt_slice(ring_leaves, nrings as usize),
-            opt_slice(dim_leaves, ndims as usize),
-        )
-    };
     is_plain_measure_leaf(leaf, member_leaf, time_leaf, excl_leaf, rl, dl)
 }
 fn ext_slice_to_refs(sl: &[CScopeChunkExtent]) -> Vec<CowExtentRef> {

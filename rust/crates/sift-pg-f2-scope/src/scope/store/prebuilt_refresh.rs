@@ -44,6 +44,7 @@ use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 const SIFT_SCOPE_CTREE_MAGIC: u32 = 0x5343_5432;
 const SIFT_SCOPE_CTREE_VER_V4: u16 = 4;
@@ -191,7 +192,7 @@ unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *m
             &mut bad_off,
         );
         if !ok {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 sift_pg_invariant_fail(c"scope fast_flip: offset past stream end".as_ptr(), eb)
             });
             return;
@@ -378,8 +379,7 @@ unsafe fn fast_flip_write(
         }
         let mut hbuf = 0u64;
         if !sift_rs_f2b_fast_flip_find_hdr(
-            hraw.as_ptr(),
-            r.hdr.hot_hdr_raw_len,
+            &hraw[..r.hdr.hot_hdr_raw_len as usize],
             r.hot_hdr_start,
             r.dict_start,
             r.tail_start,

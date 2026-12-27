@@ -225,7 +225,7 @@ impl CurHost for FfiCurHost {
                 return Ok(None);
             }
             let mut off = 0u64;
-            if sift_rs_gr_peek_off(c, &mut off) == 0 {
+            if sift_rs_gr_peek_off(&*c, &mut off) == 0 {
                 return Ok(None);
             }
             let mut pages = [0u64; 4];

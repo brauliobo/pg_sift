@@ -81,12 +81,11 @@ pub(crate) unsafe fn sift_cdi_gran_group_leaves(
     }
 }
 pub unsafe fn sift_rs_cdi_schema_parent(
-    schema: *const CSiftColSchema,
+    sc: &CSiftColSchema,
     cx: *mut HostMemCtx,
     out: &mut *mut i16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sc = &*schema;
         let n = sc.ncols.max(0) as usize;
         let parent: *mut i16 = try_alloc(cx, n.max(1) * size_of::<i16>(), false, false)?.cast();
         for c in 0..n {

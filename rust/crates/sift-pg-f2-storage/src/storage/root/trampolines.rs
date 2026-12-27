@@ -35,6 +35,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 use sift_f2_part::tid::TidHashHdr;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub unsafe fn sift_granule_state_serialize_cols(
     entries: *const GranuleState,
@@ -45,7 +46,7 @@ pub unsafe fn sift_granule_state_serialize_cols(
     len_out: *mut u64,
 ) -> *mut c_void {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_granule_state_serialize_cols(
                 entries, count, cols, col_count, hdr_flags, len_out, out,
             )
@@ -225,7 +226,7 @@ pub unsafe extern "C" fn sift_part_blocked_decompress_all(
 ) -> *mut c_char {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
-            sift_rs_part_blocked_decompress_all(rel, part, sec, dir, cx, len, out)
+            sift_rs_part_blocked_decompress_all(rel, part, &*sec, dir, cx, len, out)
         })
     }
 }
@@ -236,7 +237,7 @@ pub unsafe fn sift_part_decoded_size(
 ) -> u64 {
     unsafe {
         pg_result_out(rel, 0u64, |out| {
-            sift_rs_part_decoded_size(rel, part, sec, out)
+            sift_rs_part_decoded_size(rel, part, &*sec, out)
         })
     }
 }
@@ -250,7 +251,7 @@ pub unsafe extern "C" fn sift_part_decompress_section(
 ) -> *mut c_char {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
-            sift_rs_part_decompress_section(sec, stored, cx, len, out)
+            sift_rs_part_decompress_section(&*sec, stored, cx, len, out)
         })
     }
 }
@@ -294,7 +295,7 @@ pub unsafe extern "C" fn sift_skip_build(
     out_buf: *mut CPartBuf,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
+        pg_global::result_out(false, |out| {
             sift_rs_skip_build(rows, gstart, ng, dicts, promos, aux, out_buf, out)
         })
     }
@@ -323,7 +324,7 @@ pub unsafe extern "C" fn sift_skip_query(
     ps: *mut c_void,
 ) -> *mut CSkipQuery {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_skip_query(r, def, p, dict, ps, out)
         })
     }

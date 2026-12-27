@@ -9,6 +9,7 @@ use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CClusterZone {
@@ -165,7 +166,7 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
     width: f64,
 ) -> usize {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
+        pg_global::call_out(0, |out, eb| {
             run_ffi(eb, || {
                 if !(0.0..=1.0).contains(&width) {
                     return Err(sift_host::SiftError::new(

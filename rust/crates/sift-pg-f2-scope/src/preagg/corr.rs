@@ -16,6 +16,7 @@ use sift_f2_preagg::corr_apply::{
 use sift_f2_preagg::delta::subtract_cell;
 use sift_f2_preagg::merge::merge_cell;
 use sift_f2_preagg::wire::{PreaggCell, SIFT_PREAGG_MAX_CUBES, WireLayout};
+use sift_pg_base::pg::frame::global as pg_global;
 /// C-ABI mirror of `SiftTransformCorrection` in `src/col/f2/journal.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -234,7 +235,7 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
             return false;
         }
         let mut ok = false;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_apply_corrections(
                 pa_data.cast::<u8>(),
                 pa_len,
@@ -357,14 +358,14 @@ pub(crate) unsafe fn sift_rs_preagg_contrib_patch_sections(
     }
 }
 pub(crate) unsafe fn sift_rs_preagg_combine_cell(
-    cd: *const SiftPreaggCubeDesc,
+    cd: &SiftPreaggCubeDesc,
     dst: *mut u8,
     src: *const u8,
     subtract: bool,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (c_cd, ok_p) = (&*cd, &mut *out_ok);
+        let (c_cd, ok_p) = (cd, &mut *out_ok);
         let csize = c_cd.cell_size();
         let (dst_sl, src_sl) = (opt_slice_mut(dst, csize), opt_slice(src, csize));
         let mut dst_cell = PreaggCell::decode_aos(c_cd, WireLayout::LegacyRc8, dst_sl)?;
@@ -447,12 +448,12 @@ pub(crate) unsafe fn sift_rs_preagg_synopsis_to_family_meta(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_preagg_synopsis_from_family_meta(
+pub fn sift_rs_preagg_synopsis_from_family_meta(
     fm: &SiftPreaggFamilyMeta,
     is_global: bool,
-    syn: *mut SiftPreaggCostSynopsisC,
+    syn: &mut SiftPreaggCostSynopsisC,
 ) -> Result<(), sift_host::SiftError> {
-    let (fm, out) = unsafe { (&*fm, &mut *syn) };
+    let (fm, out) = (&*fm, syn);
     let ncubes = fm.hdr.ncubes;
     if ncubes == 0 || usize::from(ncubes) > SIFT_PREAGG_MAX_CUBES {
         return Ok(());

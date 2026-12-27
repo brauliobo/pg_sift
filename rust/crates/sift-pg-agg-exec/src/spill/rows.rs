@@ -116,7 +116,7 @@ unsafe fn put_slot(
             return SiftStatus::Ok;
         }
         if type_is_string(vv.vtype) {
-            let (p, len) = string_of(v, r);
+            let (p, len) = string_of(&*v, r);
             crate::try_status!(put_bytes(b, &len.to_ne_bytes(), err));
             return sift_r3_sp_hbytes_put(b.cast(), p.cast(), len as usize, err);
         }
@@ -291,10 +291,10 @@ unsafe fn rows_key_hash(
             let kh = if !gkeys.is_null() && sift_agg_genkeys_is(gkeys, k) {
                 u64::from(sift_agg_genkeys_vec_hash(gkeys, k, v.cast(), r))
             } else if (*v).vtype == (SVEC_STRVIEW as i32) || (*v).vtype == (SVEC_DICT32 as i32) {
-                let (p, len) = string_of(v, r);
+                let (p, len) = string_of(&*v, r);
                 sift_aggk_hash_bytes(p.cast(), len)
             } else {
-                aggk_hash1(vec_int(v, r) as u64)
+                aggk_hash1(vec_int(&*v, r) as u64)
             };
             hash = aggk_hash1(hash ^ kh);
         }

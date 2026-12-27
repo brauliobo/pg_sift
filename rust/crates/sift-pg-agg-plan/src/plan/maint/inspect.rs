@@ -582,14 +582,13 @@ fn write_opt_cstr(msg: Option<String>, buf: *mut c_char, buf_len: usize) -> usiz
 }
 type BlockerFmtFn = fn(c_int, c_int, MaintMode, bool, bool, c_int, c_int, c_int) -> Option<String>;
 unsafe fn format_diag_blocker(
-    diag: *const CMaintDiag,
+    d: &CMaintDiag,
     in_recovery: bool,
     max_worker_processes: c_int,
     buf: *mut c_char,
     buf_len: usize,
     fmt: BlockerFmtFn,
 ) -> usize {
-    let d = unsafe { &*diag };
     let msg = fmt(
         d.configured_max,
         d.effective_max,
@@ -611,7 +610,7 @@ pub unsafe fn sift_rs_maint_capacity_blocker(
 ) -> usize {
     unsafe {
         format_diag_blocker(
-            diag,
+            &*diag,
             in_recovery,
             max_worker_processes,
             buf,
@@ -629,7 +628,7 @@ pub unsafe fn sift_rs_maint_worker_blocker_fmt(
 ) -> usize {
     unsafe {
         format_diag_blocker(
-            diag,
+            &*diag,
             in_recovery,
             max_worker_processes,
             buf,

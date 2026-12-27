@@ -139,8 +139,7 @@ pub(crate) unsafe fn sift_store_shrink_layout_free(l: *mut RsShrinkLayout) {
         drop(unsafe { Box::from_raw(l) });
     }
 }
-pub(crate) unsafe fn sift_store_shrink_above(l: *const RsShrinkLayout, keep: u32) -> i64 {
-    let lay = unsafe { &*l };
+pub(crate) fn sift_store_shrink_above(lay: &RsShrinkLayout, keep: u32) -> i64 {
     let mut blocks: i64 = lay.chain.iter().filter(|&&b| b >= keep).count() as i64;
     for s in &lay.segs {
         for e in &s.ext {

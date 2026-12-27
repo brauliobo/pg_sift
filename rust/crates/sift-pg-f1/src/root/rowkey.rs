@@ -14,7 +14,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const DEAD_SHARE_MAX: usize = 256 * 1024;
 struct DeadShareState {
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn sift_col_track_on(index: *mut sift_abi::HostRel) -> boo
 pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut bool) -> i16 {
     let mut att = 0i16;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let (a, prim) = unique_key_att_impl(index_oid)?;
             att = a;
             sift_pg_base::guard::write_opt(primary, prim);
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut b
 pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut sift_abi::HostRel, att: i16) -> bool {
     let mut ok = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             ok = row_key_notnull_impl(heap, att)?;
             Ok(())
         });
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut sift_abi::HostRel, 
 pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut sift_abi::HostRel, att: i16) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             oid = row_key_unique_impl(heap, att)?;
             Ok(())
         });
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut sift_abi::HostRel, a
 pub unsafe extern "C" fn sift_col_primary_key(heap: *mut sift_abi::HostRel, pk: *mut i16) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let mut p = 0i16;
             oid = unique_on_impl(heap, 0, true, &mut p)?;
             sift_pg_base::guard::write_opt(pk, p);
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
 }
 pub unsafe extern "C" fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             if !row_key_on_impl(index) {
                 return Ok(());
             }
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn sift_col_index_attno_in(
 ) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = index_attno_in_impl(index, att, rel)?;
             Ok(())
         });
@@ -450,7 +450,7 @@ pub unsafe extern "C" fn sift_col_row_key_attno(
 ) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = row_key_attno_impl(index, rel)?;
             Ok(())
         });
@@ -465,7 +465,7 @@ pub unsafe extern "C" fn sift_col_track_old_keys(
     tombstone: bool,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let mut dk = DeadKeysReq {
                 index,
                 heap,

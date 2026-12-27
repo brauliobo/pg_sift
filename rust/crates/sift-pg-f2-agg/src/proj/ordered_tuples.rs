@@ -17,9 +17,9 @@ use core::ptr;
 use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::quarantine::orch::sift_index_known_out;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc, CSiftPartSpec};
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_table::col_am::preds_core::CColKeys;
 use sift_pg_table::leaf::dispatch::pg_off;
 #[allow(clippy::too_many_arguments)]
@@ -382,7 +382,7 @@ unsafe fn call_sink(
             ptr::null_mut()
         };
         {
-            pg_rs_call(ptr::null_mut(), |eb| sink(request, eb));
+            pg_global::call(|eb| sink(request, eb));
             if !caller_cx.is_null() {
                 let _ = f2_mcxt_switch(old);
             }
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
 ) -> CSiftF2KeyRange {
     let mut out: CSiftF2KeyRange = unsafe { core::mem::zeroed() };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut fr = SiftF2AsPgReq::sub(0).p(0, index);
             if f2_op_err(3, &mut fr, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
@@ -563,7 +563,7 @@ pub(crate) unsafe fn f2_amcanreturn_err(
 pub unsafe extern "C" fn sift_f2_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             r = f2_amcanreturn_err(index, attno, eb);
             crate::common::err_status(eb)
         });
@@ -580,7 +580,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(scan: *mut c_void, s: *mut c_voi
         }
         let mut res = ptr::null_mut();
         {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 let scx: *mut HostMemCtx = (*state).cx;
                 let old = f2_mcxt_switch(scx);
                 let mut vals = [0usize; 32];

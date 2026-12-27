@@ -40,9 +40,8 @@ unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
     }
     info
 }
-pub unsafe fn sift_agg_preagg_fcols_reset(f: *mut SiftPreaggFcols, pb: *const HostPreaggBlock) {
+pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const HostPreaggBlock) {
     unsafe {
-        let fr = &mut *f;
         let info = read_pb_fcols_info(pb);
         ptr::write_bytes(fr.valid, 0, (fr.nfcols as usize) * VEC_WORDS);
         let (cd, fcol_dim) = (&*info.cd, info.fcol_dim);
@@ -86,13 +85,12 @@ pub unsafe fn sift_agg_preagg_fcols_reset(f: *mut SiftPreaggFcols, pb: *const Ho
     }
 }
 pub unsafe fn sift_agg_preagg_fcols_put(
-    f: *mut SiftPreaggFcols,
+    fr: &mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,
-    grp: *const CSiftPreaggGroupHdr,
+    gr: &CSiftPreaggGroupHdr,
     r: c_int,
 ) {
     unsafe {
-        let (fr, gr) = (&mut *f, &*grp);
         let info = read_pb_fcols_info(pb);
         let cd = &*info.cd;
         let (fcol_dim, dict, ru) = (info.fcol_dim, info.dict, r as usize);

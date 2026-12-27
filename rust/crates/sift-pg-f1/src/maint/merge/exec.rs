@@ -422,7 +422,7 @@ pub(crate) fn merge_segments_rs(
             };
             if info.is_index {
                 rw.lean = lr.saturating_mul(2) < largest;
-                sift_rs_maint_set_unordered(&mut rw, schema, lr + ovr, o.index_rows);
+                sift_rs_maint_set_unordered(&mut rw, &*schema, lr + ovr, o.index_rows);
             }
             o.units_left = lu;
             if !exact {

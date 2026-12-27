@@ -51,6 +51,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) const SIFT_F2S_NEED_DIMS: u32 = 4;
 pub(crate) const SIFT_F2S_NEED_MEAS: u32 = 8;
@@ -200,7 +201,7 @@ unsafe fn col_decode_num<T>(
     let (mut o, mut nl) = (ptr::null_mut::<T>(), ptr::null_mut::<bool>());
     let cap = sel.n.max(1) as usize;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             o = crate::f2::scope::store::common::host_alloc_cur(cap * size_of::<T>(), false, eb)
                 .cast();
             nl = crate::f2::scope::store::common::host_alloc_cur(cap, false, eb).cast();
@@ -386,7 +387,7 @@ pub(crate) unsafe fn decode_sel(
         } else {
             p.need
         };
-        let em_needed = sift_f2s_em_needed(p_ptr);
+        let em_needed = sift_f2s_em_needed(&*p_ptr);
         let din = F2bDecodeSelInC {
             need,
             dflags,
@@ -508,7 +509,7 @@ pub(crate) unsafe fn decode_sel(
                 sift_f2s_view_project_member(&mut gv, ph.member_leaf);
                 r.member = decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null);
             }
-            if !sift_f2s_members_any_owned(p_ptr, r.member, r.member_null, sel.n, r_ptr) {
+            if !sift_f2s_members_any_owned(&*p_ptr, r.member, r.member_null, sel.n, r_ptr) {
                 sift_pg_w5a_proj_em_inc(1);
                 sift_pg_w5a_note_decoded(s.part_id, r.n);
                 return;
@@ -527,7 +528,7 @@ pub(crate) unsafe fn decode_sel(
             && !p.pm.is_null()
             && !em_needed
             && !with_probe_quiet(p, || {
-                sift_f2s_members_any_owned(p_ptr, r.member, r.member_null, sel.n, ptr::null_mut())
+                sift_f2s_members_any_owned(&*p_ptr, r.member, r.member_null, sel.n, ptr::null_mut())
             })
         {
             sift_pg_w5a_proj_em_inc(2);

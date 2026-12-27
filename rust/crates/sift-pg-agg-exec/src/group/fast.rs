@@ -415,10 +415,10 @@ pub unsafe fn sift_rs_wide_batch_build(
     n: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::common::status(wide_batch_build(wb, kidx, nk, keyvec, sel, n), err) }
+    unsafe { crate::common::status(wide_batch_build(&mut *wb, kidx, nk, keyvec, sel, n), err) }
 }
 pub(crate) unsafe fn wide_batch_build(
-    wb: *mut CSiftWideBatch,
+    b: &mut CSiftWideBatch,
     kidx: *const c_int,
     nk: c_int,
     keyvec: *const *mut CSiftVec,
@@ -426,7 +426,6 @@ pub(crate) unsafe fn wide_batch_build(
     n: u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let b = &mut *wb;
         if n > b.cap_rows {
             let nr = usize::from(n);
             b.off = resize(b.off.cast(), nr * size_of::<u32>())?.cast();
@@ -744,14 +743,13 @@ pub(crate) unsafe fn wide_dict_upsert(
 }
 pub(crate) unsafe fn str_batch_upsert(
     ht: *mut CSiftSaltedHT,
-    kv: *const CSiftVec,
+    v_ref: &CSiftVec,
     sel: *const u16,
     n: u16,
     hash: *mut u64,
     slots: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let v_ref = &*kv;
         let views = v_ref.data.cast::<CSiftStrView>();
         let valid = if v_ref.all_valid {
             ptr::null()

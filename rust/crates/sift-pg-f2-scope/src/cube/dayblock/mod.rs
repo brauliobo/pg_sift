@@ -278,7 +278,7 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
 ) -> SiftStatus {
     unsafe {
         let rr = &*r;
-        crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
+        crate::f2::cube::for_each_timed_row(&*r, sel, nsel, |row, ts| {
             if !day_time_in_range(ts) {
                 return SiftStatus::Ok;
             }
@@ -395,11 +395,11 @@ pub unsafe fn sift_rs_f2a_sday_merge_cube(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     day_id: i32,
-    src: *const SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
     _map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sday_merge_cube_inner(t, shape, day_id, &*src, err) }
+    unsafe { sday_merge_cube_inner(t, shape, day_id, src, err) }
 }
 pub unsafe fn sift_rs_f2a_sday_merge(
     dst: *mut SiftScopeDayTableC,

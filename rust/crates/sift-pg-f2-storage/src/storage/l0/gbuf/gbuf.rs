@@ -27,7 +27,7 @@ use sift_f2_l0::gbuf_algo::{
     tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::global as pg_global;
 fn gbuf_resync(gb: CGbufPtr) {
     unsafe {
         if !gb.cached() {
@@ -289,11 +289,7 @@ pub unsafe fn sift_r3_pin_tidx(
     }
 }
 pub unsafe fn sift_f2_gbuf_tids(p_0: *mut c_void) -> *const u64 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(core::ptr::null_mut(), core::ptr::null(), |out| {
-            sift_r3_gbuf_tids(p_0, out)
-        })
-    }
+    unsafe { pg_global::result_out(core::ptr::null(), |out| sift_r3_gbuf_tids(p_0, out)) }
 }
 pub unsafe fn sift_r3_gbuf_tids(gb_p: *mut c_void, out: *mut *const u64) -> Result<(), SiftError> {
     let tids = gbuf_tids_impl(CGbufPtr(gb_p.cast()))?;
@@ -301,11 +297,7 @@ pub unsafe fn sift_r3_gbuf_tids(gb_p: *mut c_void, out: *mut *const u64) -> Resu
     Ok(())
 }
 pub unsafe fn sift_f2_gbuf_row_next(gb_p: *mut c_void, tid: u64, after: c_int) -> c_int {
-    unsafe {
-        pg_result_out(core::ptr::null_mut(), -1, |r| {
-            sift_r3_gbuf_row_next(gb_p, tid, after, r)
-        })
-    }
+    unsafe { pg_global::result_out(-1, |r| sift_r3_gbuf_row_next(gb_p, tid, after, r)) }
 }
 pub unsafe fn sift_f2_gbuf_row_of(gb_p: *mut c_void, tid: u64) -> c_int {
     unsafe { sift_f2_gbuf_row_next(gb_p, tid, -1) }
@@ -322,9 +314,7 @@ pub unsafe fn sift_r3_gbuf_row_next(
 }
 pub unsafe fn sift_f2_gbuf_decode(gb_p: *mut c_void, phys: c_int, kind: c_int) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_gbuf_decode(gb_p, phys, kind, eb)
-        });
+        pg_global::call(|eb| sift_r3_gbuf_decode(gb_p, phys, kind, eb));
     }
 }
 pub unsafe extern "C" fn sift_r3_gbuf_decode(

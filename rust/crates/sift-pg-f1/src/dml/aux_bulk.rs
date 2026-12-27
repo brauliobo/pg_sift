@@ -80,12 +80,12 @@ unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
             let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
             let segs: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
             tv.segs.clear();
-            for i in 0..nsegs {
-                let s = *segs.add(i);
-                if s.kind == SIFT_SEG_IMMUTABLE {
-                    tv.segs.push(s);
-                }
-            }
+            tv.segs.extend(
+                sift_pg_base::guard::opt_slice(segs, nsegs)
+                    .iter()
+                    .filter(|s| s.kind == SIFT_SEG_IMMUTABLE)
+                    .copied(),
+            );
             Ok(())
         });
     }

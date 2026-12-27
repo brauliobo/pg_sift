@@ -264,18 +264,17 @@ pub(crate) unsafe fn leaf_bound_at_rs(
 }
 unsafe fn tree_present(
     p: &CSiftPlan,
-    n: *const CEvalNode,
+    node: &CEvalNode,
     ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>],
 ) -> bool {
     unsafe {
-        let node = &*n;
         match node.kind {
             EN_LEAF => {
                 !(*p.leaves.add(node.leaf as usize)).scoring || ubp[node.leaf as usize].is_some()
             }
             EN_AND => {
                 for &ch in sift_pg_base::guard::opt_slice(node.child, node.nchild as usize) {
-                    if (*ch).kind != EN_NOT && !tree_present(p, ch, ubp) {
+                    if (*ch).kind != EN_NOT && !tree_present(p, &*ch, ubp) {
                         return false;
                     }
                 }
@@ -283,7 +282,7 @@ unsafe fn tree_present(
             }
             EN_OR => {
                 for i in 0..(node.nchild as usize) {
-                    if tree_present(p, *node.child.add(i), ubp) {
+                    if tree_present(p, &**node.child.add(i), ubp) {
                         return true;
                     }
                 }
@@ -313,7 +312,7 @@ pub(crate) fn unit_make_rs(
         };
         if (!p.filter.is_null() && fs.is_null())
             || (!p.bridge.is_null() && bsb.is_null())
-            || !tree_present(p, p.root, ubp)
+            || !tree_present(p, &*p.root, ubp)
         {
             return None;
         }

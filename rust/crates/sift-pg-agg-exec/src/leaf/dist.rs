@@ -110,11 +110,11 @@ fn pack_hash(ik: &CSiftInlineKey16) -> u64 {
     sift_ht::hash1(ik.u64s[0] ^ sift_ht::hash1(ik.u64s[1]))
 }
 pub(crate) unsafe fn try_bytes_put_raw(
-    k: *mut CSiftBytes,
+    k: &mut CSiftBytes,
     src: *const u8,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::distinct::key::append(&mut *k, core::slice::from_raw_parts(src, len as usize)) }
+    unsafe { crate::distinct::key::append(k, core::slice::from_raw_parts(src, len as usize)) }
 }
 unsafe fn dkey_append_vec(
     k: *mut CSiftBytes,

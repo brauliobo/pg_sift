@@ -416,6 +416,6 @@ pub unsafe extern "C" fn sift_plan_recheck(plan: *mut CSiftPlan, doc: *mut c_voi
 pub unsafe extern "C" fn sift_plan_recheck_needed(plan: *const CSiftPlan) -> bool {
     unsafe { (*plan).heap }
 }
-pub unsafe fn sift_plan_recheck_possible(plan: *const CSiftPlan) -> bool {
-    unsafe { (*plan).nphr > 0 || (*plan).recheck }
+pub fn sift_plan_recheck_possible(plan: &CSiftPlan) -> bool {
+    plan.nphr > 0 || plan.recheck
 }

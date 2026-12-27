@@ -270,11 +270,10 @@ fn emit_cache_structured(
     emit_group(es, name, false)
 }
 pub(crate) unsafe fn sift_rs_f2b_xs_explain(
-    x: *const CSiftScopeExecStats,
+    xs: &CSiftScopeExecStats,
     es: *mut sift_abi::PgExplainState,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let xs = &*x;
         let (mut details, mut is_text) = (false, true);
         sift_f2b_hook_xs_explain_info(es, &mut details, &mut is_text);
         let delta_updates = xs.delta[4];

@@ -20,8 +20,8 @@ use crate::scope::store::unnamed::{
 };
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
-use core::ptr;
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 /// Prefix of `SiftPartDesc` for reading `part_gen` (first `u64` field).
 #[repr(C)]
@@ -49,9 +49,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_apply(
     has_syn: bool,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_plan_synopsis_apply(page, syn, has_syn)
-        });
+        pg_global::result(|| sift_rs_f2b_plan_synopsis_apply(page, syn, has_syn));
     }
 }
 pub unsafe fn sift_scope_plan_synopsis_read_meta(
@@ -158,13 +156,13 @@ pub unsafe extern "C" fn sift_scope_xs_explain(
     x: *const CSiftScopeExecStats,
     es: *mut sift_abi::PgExplainState,
 ) {
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_xs_explain(x, es)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_xs_explain(&*x, es)) };
 }
 pub(crate) unsafe fn sift_scope_pck2_cursor_open(
     c: &mut CSiftScopePck2Cursor,
     s: *const CSiftScopeSection,
 ) {
-    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_pck2_cursor_open(c, s)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_pck2_cursor_open(c, s)) };
 }
 pub(crate) unsafe fn sift_scope_pck2_cursor_lookup(
     c: *mut CSiftScopePck2Cursor,
@@ -174,9 +172,7 @@ pub(crate) unsafe fn sift_scope_pck2_cursor_lookup(
 ) -> u32 {
     let mut cnt = 0u32;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_pck2_cursor_lookup(c, member, keys, max, &mut cnt)
-        });
+        pg_global::result(|| sift_rs_f2b_pck2_cursor_lookup(&mut *c, member, keys, max, &mut cnt));
     }
     cnt
 }
@@ -191,7 +187,7 @@ pub unsafe fn sift_scope_route_members_keys(
     nkeyless: &mut u32,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_route_members_keys(
                 m, members, nmembers, keys, nkeys, multi, keyless, nkeyless,
             )
@@ -206,9 +202,7 @@ pub unsafe fn sift_scope_member_mask_multi(
     mask: *mut CSiftScopeReadMask,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_member_mask_multi(m, keys, nkeys, multi, mask)
-        });
+        pg_global::result(|| sift_rs_f2b_member_mask_multi(m, keys, nkeys, &*multi, &mut *mask));
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -219,9 +213,7 @@ pub(crate) unsafe fn sift_f2s_bridge_mark_replacements(
     nnew: u32,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_bridge_mark_replacements(owner, cx, new_gens, nnew)
-        });
+        pg_global::result(|| sift_rs_f2b_bridge_mark_replacements(owner, cx, new_gens, nnew));
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -234,7 +226,7 @@ pub(crate) unsafe fn sift_f2s_bridge_mark_unnamed(
 ) {
     unsafe {
         let part_gen = (*desc).part_gen;
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_bridge_mark_unnamed(owner, cx, desc.cast(), part_gen, part_id, dead)
         });
     }
@@ -261,11 +253,7 @@ pub(crate) unsafe fn sift_f2s_member_add(
     key: *const i64,
 ) -> bool {
     let mut ok = false;
-    unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_member_add(r, member, key, &mut ok)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_f2b_member_add(r, member, key, &mut ok)) };
     ok
 }
 pub unsafe extern "C" fn sift_f2s_key_members(

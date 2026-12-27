@@ -14,6 +14,7 @@ use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGro
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 /// Partial C-ABI mirror of `SiftDerivedListBuildView` (280 bytes; fields accessed here).
 #[repr(C)]
@@ -73,7 +74,7 @@ pub unsafe extern "C" fn sift_compact_candidates(
     n: *mut c_int,
 ) -> *mut u64 {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_compact_candidates(parts.cast(), nparts, n, out)
         })
     }
@@ -86,7 +87,7 @@ pub unsafe extern "C" fn sift_compact_plan_cut(
     ngroups: *mut c_int,
 ) -> *mut CSiftCompactGroup {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_compact_plan_groups(
                 parts.cast(),
                 nparts,
@@ -155,7 +156,7 @@ pub unsafe extern "C" fn sift_compact_plan_rewrites_cut(
     ngroups: *mut c_int,
 ) -> *mut CSiftCompactGroup {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_compact_plan_groups(
                 parts.cast(),
                 nparts,
@@ -179,7 +180,7 @@ pub unsafe fn sift_compact_plan_all_cut(
     ngroups: &mut c_int,
 ) -> *mut CSiftCompactGroup {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_compact_plan_all_cut(
                 parts.cast(),
                 nparts,
@@ -220,14 +221,12 @@ pub unsafe fn sift_hybrid_lookup_open(hx: *mut CSiftHybridCtx, in_part: *mut CSi
     }
 }
 pub unsafe fn sift_hybrid_lookup_encode(
-    hx: *const CSiftHybridCtx,
+    h: &CSiftHybridCtx,
     cols: *const CColIn,
-    og: *mut CSiftHybridOutGran,
+    ogr: &mut CSiftHybridOutGran,
 ) {
     unsafe {
-        let h = &*hx;
         let sp = &*h.spec;
-        let ogr = &mut *og;
         ogr.derived_sec = sift_f2c_derived_encode_gran(
             h.rel,
             sp.ncols,

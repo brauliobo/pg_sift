@@ -343,7 +343,7 @@ pub(super) unsafe fn decide_one(
         fs.excl_leaf = i32::from(sift_f2s_decide(
             shapes,
             &mut cfg,
-            store,
+            &*store,
             cl_flags,
             &mut fs.spec,
         ));

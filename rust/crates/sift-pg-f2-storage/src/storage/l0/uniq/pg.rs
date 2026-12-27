@@ -220,7 +220,7 @@ pub(super) unsafe fn registry_key(
                 du_op_res(11, &mut r)?;
                 r.u64s[2]
             };
-            sift_uniq_key_add(rk, val, nl, k.typlen[i], k.typbyval[i], h64);
+            sift_uniq_key_add(&mut *rk, val, nl, k.typlen[i], k.typbyval[i], h64);
         }
         Ok(())
     }
@@ -439,7 +439,7 @@ pub(super) unsafe fn probe_staged(
     hits: &mut CUniqHits,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_r3_uniq_shm_probe(rk, hits)?;
+        sift_r3_uniq_shm_probe(&*rk, hits)?;
         let mut own: c_int = 0;
         let h = &*hits;
         for i in 0..h.n as usize {
@@ -452,7 +452,7 @@ pub(super) unsafe fn probe_staged(
             host_result!(sift_r3_uniq_stage_flush_try(index))?;
             let loc = sift_r3_uniq_rel_locator(index);
             sift_uniq_shm_release(&loc);
-            sift_r3_uniq_shm_probe(rk, hits)?;
+            sift_r3_uniq_shm_probe(&*rk, hits)?;
         }
         Ok(())
     }

@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         && ((*reuse).link.flags & SIFT_DERIVED_BATCH_DV) != 0
                         && range_clean_in_plan((*build).plan_dirty_bits, start, r_end)
                     {
-                        emit_carried_slice(reuse, record, dir, start, r_end, false, build);
+                        emit_carried_slice(&*reuse, record, dir, start, r_end, false, build);
                         g = r_end;
                         MemoryContextSwitchTo(outer.cast());
                         MemoryContextReset(batch_cx.cast());
@@ -677,7 +677,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 MemoryContextSwitchTo(batch_cx.cast());
                 MemoryContextReset(gran_cx.cast());
                 let used = if !lookup.is_null() {
-                    sift_derived_list_used(lookup)
+                    sift_derived_list_used(&*lookup)
                 } else {
                     budget.used_exempt + budget.used[0] + budget.used[1]
                 };

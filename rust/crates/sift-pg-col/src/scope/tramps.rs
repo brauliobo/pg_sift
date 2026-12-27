@@ -21,6 +21,7 @@ use crate::scope::stale::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
     let info = unsafe { cm_rel_info(owner.cast()) };
@@ -32,7 +33,7 @@ pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
 }
 pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             let mut oc_res = ptr::null_mut();
             let st =
                 access::sift_cm_try_open(oid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, eb);
@@ -186,11 +187,7 @@ pub unsafe extern "C" fn sift_scope_stale_begin(
     }
 }
 pub unsafe extern "C" fn sift_scope_floor_stale(st: *mut c_void) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_scope_floor_stale(st, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_scope_floor_stale(st, out)) }
 }
 pub unsafe extern "C" fn sift_scope_stale(
     st: *mut c_void,
@@ -200,20 +197,16 @@ pub unsafe extern "C" fn sift_scope_stale(
     (flags & SIFT_SEG_SCOPE) != 0 && unsafe { sift_scope_floor_stale(st) }
 }
 pub unsafe extern "C" fn sift_scope_stale_end(st: *mut c_void) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_scope_stale_end(st)) };
+    unsafe { pg_global::result(|| sift_rs_scope_stale_end(st)) };
 }
 pub unsafe extern "C" fn sift_scope_journal_drop_unused() {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_scope_journal_drop_unused()) };
+    unsafe { pg_global::result(|| sift_rs_scope_journal_drop_unused()) };
 }
 pub unsafe extern "C" fn sift_scope_journals_validate() {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_scope_journals_validate()) };
+    unsafe { pg_global::result(|| sift_rs_scope_journals_validate()) };
 }
 pub unsafe extern "C" fn sift_scope_time_leaf(d: *const c_void, n: c_int) -> c_int {
-    unsafe {
-        pg_result_out(ptr::null_mut(), -1, |o| {
-            crate::scope::decl::sift_rs_scope_time_leaf(d, n, o)
-        })
-    }
+    unsafe { pg_global::result_out(-1, |o| crate::scope::decl::sift_rs_scope_time_leaf(d, n, o)) }
 }
 pub unsafe extern "C" fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_void) -> bool {
     unsafe {
@@ -224,7 +217,7 @@ pub unsafe extern "C" fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_v
 }
 pub unsafe extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
     unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
+        pg_global::result_out(false, |o| {
             crate::scope::make::sift_rs_scope_journal_managed(i, o)
         })
     }
@@ -296,7 +289,7 @@ pub unsafe fn scope_users_vec(
 }
 pub unsafe extern "C" fn sift_scope_users(index: u32) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             let users = sift_pg_base::try_status!(value, scope_users_vec(index, eb));
             crate::track::host::sift_r3_th_oid_list_make(
                 users.as_ptr(),

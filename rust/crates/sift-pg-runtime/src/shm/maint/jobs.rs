@@ -127,8 +127,7 @@ pub fn sift_maint_kind_tier(kind: u32) -> u32 {
         .get(kind as usize)
         .map_or(SIFT_TIER_P2, |k| k.tier)
 }
-pub(crate) unsafe fn sift_maint_request_tier(r: *const CMaintReq) -> u32 {
-    let req = unsafe { &*r };
+pub(crate) fn sift_maint_request_tier(req: &CMaintReq) -> u32 {
     if req.tier == SIFT_MAINT_TIER_DEFAULT {
         sift_maint_kind_tier(req.kind)
     } else {
@@ -141,11 +140,10 @@ pub fn sift_maint_score(tier: u32, urgency: u32) -> u32 {
 }
 pub(crate) unsafe fn sift_maint_request_score(
     m: *mut sift_abi::HostMaintTable,
-    r: *const CMaintReq,
+    req: &CMaintReq,
     tier: u32,
 ) -> u32 {
     unsafe {
-        let req = &*r;
         let kind_urg = JOB_KINDS.get(req.kind as usize).map_or(0, |k| k.urgency);
         let mut urgency = req.urgency.wrapping_add(kind_urg);
         if req.kind == SIFT_MK_DERIVED_REFRESH {
@@ -178,8 +176,8 @@ pub unsafe fn sift_maint_req_merge(prev: *mut CMaintReq, req: *const CMaintReq) 
         }
         p.urgency = p.urgency.max(q.urgency);
         p.horizon = p.horizon.max(q.horizon);
-        let pt = sift_maint_request_tier(prev);
-        let qt = sift_maint_request_tier(req);
+        let pt = sift_maint_request_tier(&*prev);
+        let qt = sift_maint_request_tier(&*req);
         p.tier = pt.min(qt) as i32;
     }
 }

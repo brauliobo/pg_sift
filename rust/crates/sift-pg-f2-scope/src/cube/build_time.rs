@@ -485,7 +485,7 @@ unsafe fn merge_time(
                         days,
                         part.shape,
                         cell.day,
-                        part,
+                        &*part,
                         ptr::null(),
                         err,
                     );

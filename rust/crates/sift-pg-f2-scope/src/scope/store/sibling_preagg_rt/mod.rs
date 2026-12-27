@@ -25,6 +25,7 @@ use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod sibling_cube_fold;
 pub(crate) use self::sibling_cube_fold::*;
@@ -487,7 +488,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) 
             sift_pg_w4_preagg_close(&mut (*sp.cands.add(i)).stored);
         }
         let cx = sp.cx;
-        pg_rs_call(ptr::null_mut(), |eb| sift_host_pg_mcxt_delete(cx, eb));
+        pg_global::call(|eb| sift_host_pg_mcxt_delete(cx, eb));
     }
 }
 pub(crate) unsafe fn sift_f2s_preagg_measures_to_leaves(
@@ -501,7 +502,7 @@ pub(crate) unsafe fn sift_f2s_preagg_measures_to_leaves(
     unsafe {
         let sh = &*shape;
         let csz = sift_pg_w4_pag_cell_size(cd);
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_preagg_measures_to_leaves(
                 grp,
                 csz,

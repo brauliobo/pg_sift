@@ -695,10 +695,10 @@ pub unsafe extern "C" fn sift_maint_enqueue(
     }
     unsafe {
         let r = &*req;
-        let tier = sift_maint_request_tier(req);
+        let tier = sift_maint_request_tier(&*req);
         let now = (*host).now.map_or(0, |f| f());
         sift_maint_heat_decay_due(m, now);
-        let score = sift_maint_request_score(m, req, tier);
+        let score = sift_maint_request_score(m, &*req, tier);
         let v = fetch_full_view(m);
         if r.kind != SIFT_MK_DERIVED_REFRESH && covered(m, &v, r, score, now) {
             return SIFT_ENQ_COALESCED;

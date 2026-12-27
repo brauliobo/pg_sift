@@ -143,9 +143,9 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_opt_dset_present_mask(a: *const SiftScopeCubeAccC) -> u8 {
+pub unsafe fn sift_opt_dset_present_mask(a: &SiftScopeCubeAccC) -> u8 {
     unsafe {
-        let (ar, mut mask) = (&*a, 0u8);
+        let (ar, mut mask) = (a, 0u8);
         for d in 0..usize::from(ar.shape.ndsets) {
             let ds = ar.dset[d];
             if !ds.is_null() {
@@ -158,8 +158,7 @@ pub unsafe fn sift_opt_dset_present_mask(a: *const SiftScopeCubeAccC) -> u8 {
         mask
     }
 }
-pub unsafe fn sift_opt_group_present_mask(a: *const SiftScopeCubeAccC) -> u16 {
-    let ar = unsafe { &*a };
+pub fn sift_opt_group_present_mask(ar: &SiftScopeCubeAccC) -> u16 {
     let (mut mask, ndims) = (0u16, usize::from(ar.shape.ndims));
     let n = ndims + usize::from(ar.shape.nrollups);
     for i in 0..n {
@@ -205,13 +204,12 @@ pub(crate) fn put_dset_frame_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, prese
     );
 }
 pub unsafe fn sift_opt_get_one_dset(
-    c: *mut WireCurC,
+    cr: &mut WireCurC,
     a: *mut SiftScopeCubeAccC,
     d: u32,
     signed64: bool,
 ) -> bool {
     unsafe {
-        let cr = &mut *c;
         let n = cr.get_var();
         if cr.bad {
             return false;
@@ -303,7 +301,7 @@ pub unsafe fn sift_opt_get_dset_frame(
             u16::from(want_mask),
             ndsets,
             &sub_len,
-            |d, sub| sift_opt_get_one_dset(sub, a, d, true),
+            |d, sub| sift_opt_get_one_dset(&mut *sub, a, d, true),
         )
     }
 }

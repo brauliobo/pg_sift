@@ -42,6 +42,7 @@ use sift_abi::format::{
     SIFT_PART_FLAG_SCOPE,
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn read_epochs(
     index: *mut sift_abi::HostRel,
     read: impl FnOnce(
@@ -259,7 +260,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
         let sort = sift_host_derived_bsort_begin(sift_host_derived_maint_budget_div(8));
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
         let put_fn: SiftRetirePutFn = sift_host_derived_retire_put_try;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_retirement_diff_io(ledger, previous, get_fn, sort, put_fn)
         });
         sift_bsort_finish(sort);
@@ -389,7 +390,7 @@ pub(crate) unsafe fn sift_derived_ledger_write_below(
             && (*ledger).header.total_derived_bytes == (*previous).header.total_derived_bytes
         {
             let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_derived_ledgers_equal_io(ledger, previous, get_fn, true, &mut reuse_syn)
             });
         }
@@ -427,7 +428,7 @@ pub(crate) unsafe fn derived_dir_touched_pages(
             }
         }
         let mut touched = 1u32;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_dir_touched_pages(previous, records, gens, nmoved, below, &mut touched)
         });
         sift_pg_base::guard::free_opt(gens);

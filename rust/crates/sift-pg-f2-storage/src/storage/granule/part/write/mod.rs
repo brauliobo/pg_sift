@@ -527,7 +527,7 @@ pub(crate) fn granule_summarize_impl(
             if !col.tag.is_null() {
                 let mut n_entries = 0u32;
                 let nv = slice_len(gcols, c, cnt);
-                let cf = sift_exc_classify_col(col, nv, &mut n_entries);
+                let cf = sift_exc_classify_col(&*col, nv, &mut n_entries);
                 if n_entries > 0 {
                     let es = CVariantExcSummary {
                         granule: g,

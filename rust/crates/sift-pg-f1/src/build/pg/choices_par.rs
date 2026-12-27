@@ -1,7 +1,6 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 index choices derivation ops, same-layout
 //! advisory, `sift_col_index_choices`, `sift_help`, and build peak memory tracking
 //! (`host_pg/f1_pg_parallel_build.c` op 0 + `f1_pg_root_hooks.c`).
-
 use crate::abi::pg_req::{
     ParallelWorker, RootArgument, RootDescriptor, RootFormat, RootOpen, RootOptions, RootRelation,
 };
@@ -13,7 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf};
@@ -78,7 +77,7 @@ pub(crate) unsafe fn col_index_ref_impl(index: *mut HostRel) -> Result<*const c_
 pub unsafe extern "C" fn sift_col_final_name(index: *mut HostRel) -> *const c_char {
     let mut out = ptr::null();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = col_final_name_impl(index)?;
             Ok(())
         });
@@ -90,7 +89,7 @@ pub unsafe extern "C" fn sift_col_final_name(index: *mut HostRel) -> *const c_ch
 pub unsafe extern "C" fn sift_col_index_ref(index: *mut HostRel) -> *const c_char {
     let mut out = ptr::null();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = col_index_ref_impl(index)?;
             Ok(())
         });
@@ -684,16 +683,14 @@ pub unsafe extern "C" fn sift_col_choices_say(
     build: bool,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_choices_say(heap, index, kinds, build)
-        });
+        pg_global::result(|| sift_rs_col_choices_say(heap, index, kinds, build));
     }
 }
 
 /// Public PG SQL entrypoint `sift_col_index_choices`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_col_index_choices(fcinfo: *mut HostCallInfo) -> usize {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_col_index_choices(fcinfo)) };
+    unsafe { pg_global::result(|| sift_rs_col_index_choices(fcinfo)) };
     // `PG_RETURN_NULL()` sets `fcinfo->isnull = true` and returns 0; materialized SRF ignores return value.
     0
 }
@@ -701,7 +698,7 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_index_choices(fcinfo: *mut HostCallInf
 /// Public PG SQL entrypoint `sift_help`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_help(fcinfo: *mut HostCallInfo) -> usize {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_help(fcinfo)) };
+    unsafe { pg_global::result(|| sift_rs_help(fcinfo)) };
     0
 }
 

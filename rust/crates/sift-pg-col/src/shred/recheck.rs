@@ -222,10 +222,9 @@ unsafe fn recheck_leaf(
 pub unsafe fn recheck_value_impl(
     sh: *mut CSiftShred,
     v: &CR3JsonbVal,
-    rc_ptr: *mut CSiftShredRecheck,
+    rc: &mut CSiftShredRecheck,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let rc = &mut *rc_ptr;
         let arr = v.ty == JBV_BINARY && sift_r3_jb_container_is_array(v.ptr);
         let obj = v.ty == JBV_BINARY && !arr;
         let mut id = 0;

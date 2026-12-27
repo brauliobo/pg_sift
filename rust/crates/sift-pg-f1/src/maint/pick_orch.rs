@@ -119,9 +119,8 @@ pub(crate) unsafe fn sift_rs_maint_seg_key_range(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_maint_key_meets(v: *const RewriteViewC, i: c_int) -> bool {
+pub(crate) unsafe fn sift_rs_maint_key_meets(vr: &RewriteViewC, i: c_int) -> bool {
     unsafe {
-        let vr = &*v;
         let n = vr.n.max(0) as usize;
         let ii = i as usize;
         if ii >= n {
@@ -144,7 +143,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
     key_cut_index: bool,
     cut_leaf: c_int,
     max_wal_size_mb: c_int,
-    v: *const RewriteViewC,
+    vr: &RewriteViewC,
     take: *mut bool,
     ev: &mut OverlayEvC,
     out_ok: &mut bool,
@@ -152,7 +151,6 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
     unsafe {
         *ev = OverlayEvC::default();
         *out_ok = false;
-        let vr = &*v;
         if vr.nkover > 0 || !key_cut_index {
             return Ok(());
         }
@@ -247,11 +245,10 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_pick_big_overlays_view(
-    v: *const RewriteViewC,
+    vr: &RewriteViewC,
     sel: *mut SiftSegEntry,
 ) -> c_int {
     unsafe {
-        let vr = &*v;
         let n = vr.n.max(0) as usize;
         let mut big = vec![false; n];
         for i in 0..n {
@@ -304,13 +301,12 @@ pub(crate) unsafe fn sift_rs_maint_pick_big_overlays_view(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_roll_pick(
-    v: *const RewriteViewC,
+    vr: &RewriteViewC,
     take: *mut bool,
     rs: *mut RollStepC,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let vr = &*v;
         let n = vr.n.max(0) as usize;
         let np = vr.np.max(0) as usize;
         let cur_pass = MAINT_PASS_GEN.load(Ordering::Relaxed);
@@ -576,7 +572,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 && (work || MAINT_PASS_GEN.load(Ordering::Relaxed) != 0)
             {
                 let mut ok = false;
-                sift_rs_maint_roll_pick(v, take.as_mut_ptr(), rs, &mut ok)?;
+                sift_rs_maint_roll_pick(&*v, take.as_mut_ptr(), rs, &mut ok)?;
                 rsr.on = ok;
             } else if overlay_asked {
                 take.fill(false);
@@ -585,7 +581,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                     true,
                     cut_leaf,
                     max_wal_size_mb,
-                    v,
+                    &*v,
                     take.as_mut_ptr(),
                     &mut ev,
                     &mut ok,
@@ -597,7 +593,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 take.fill(true);
             } else if part_kb > 0 && !after_build {
                 let mut ord: Vec<usize> = (0..n)
-                    .filter(|&i| sift_rs_maint_key_meets(v, i as c_int))
+                    .filter(|&i| sift_rs_maint_key_meets(&*v, i as c_int))
                     .collect();
                 sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| {
                     let (ka, kb) = (*vr.klo.add(a), *vr.klo.add(b));

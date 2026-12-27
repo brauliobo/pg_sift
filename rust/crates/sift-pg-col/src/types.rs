@@ -20,7 +20,6 @@ use crate::host::sys::{sift_col_numeric_key_exact, sift_cseg_dict_peek, sift_rs_
 use crate::host::types::SiftW128C;
 use crate::leaves::{access, values};
 use crate::pg_prim::{sift_cpg_mcxt_create, sift_cpg_pfree};
-use crate::pg_rs_call_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU32;
@@ -31,6 +30,7 @@ use sift_abi::col::{
 use sift_abi::pg::USECS_PER_DAY as USECS_PER_DAY_I64;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_am::dictcache::DictKey;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 pub(super) static RETIRE_RING_CUR: AtomicU32 = AtomicU32::new(0);
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_col_numeric_key(scale: c_int, value: usize, round:
         if round == 0 && sift_col_numeric_key_exact(scale, value, &mut key) {
             return key;
         }
-        pg_rs_call_out(ptr::null_mut(), 0i64, |out, eb| {
+        pg_global::call_out(0i64, |out, eb| {
             let mut c_res = 0i64;
             let st = values::sift_cm_types_numeric_key_slow(
                 value as u64,
@@ -348,11 +348,11 @@ pub unsafe extern "C" fn sift_col_image_numeric(img: *const u8, len: u32, dscale
     unsafe {
         let mut txt = [0; 1 + 131_072 + 1 + 16_383 + 1];
         if sift_col_numimg_to_text(img, len, dscale, txt.as_mut_ptr(), txt.len() as u32) == 0 {
-            pg_rs_call_out(ptr::null_mut(), 0usize, |_out, eb| {
+            pg_global::call_out(0usize, |_out, eb| {
                 values::sift_cm_col_image_numeric(len as u64, eb)
             });
         }
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
+        pg_global::call_out(0usize, |out, eb| {
             let mut c_res = 0u64;
             let st = values::sift_cm_types_w128_numeric(txt.as_mut_ptr().cast(), &mut c_res, eb);
             if st == SiftStatus::Ok {
@@ -375,7 +375,7 @@ pub unsafe extern "C" fn sift_cseg_dict_cached(
         }
         let (mut key, mut seg_mcxt) = (DictKey::default(), ptr::null_mut());
         sift_flip7_dc_seg_key(seg, col, 0, &mut key, &mut seg_mcxt);
-        let cx = pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        let cx = pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_cpg_mcxt_create(
                 seg_mcxt,
                 c"sift cache segment dictionary".as_ptr(),

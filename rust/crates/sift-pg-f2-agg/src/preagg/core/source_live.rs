@@ -292,7 +292,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
             }
             if or.gd.is_null()
                 || !(((*r).link.flags & SIFT_DERIVED_BATCH_DV) != 0
-                    || preagg_offer_reads_partials(stored, r, o))
+                    || preagg_offer_reads_partials(stored, r, &*o))
             {
                 if !or.patch.is_null()
                     && ((*or.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
@@ -360,7 +360,7 @@ pub unsafe fn sift_preagg_record_section(
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
 ) -> u16 {
-    if !record.is_null() && unsafe { preagg_offer_reads_partials(stored, record, o) } {
+    if !record.is_null() && unsafe { preagg_offer_reads_partials(stored, record, &*o) } {
         SEC_PREAGG_ROLLUP
     } else {
         SEC_PREAGG
@@ -426,9 +426,8 @@ pub unsafe extern "C" fn sift_preagg_elem_granule(
         })
     }
 }
-pub(crate) unsafe fn stored_scan_inner(stored: *mut CSiftPreaggStored, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn stored_scan_inner(sr: &mut CSiftPreaggStored, err: *mut SiftErrBuf) {
     unsafe {
-        let sr = &mut *stored;
         if !sr.scanned {
             let oid = pg_rel_info(sr.index, false, err).oid;
             return_on_error!(err);
@@ -449,7 +448,11 @@ pub(crate) unsafe fn stored_scan_inner(stored: *mut CSiftPreaggStored, err: *mut
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_scan(stored: *mut CSiftPreaggStored) {
-    unsafe { run_pg_ret(ptr::null_mut(), (), |eb| stored_scan_inner(stored, eb)) }
+    unsafe {
+        run_pg_ret(ptr::null_mut(), (), |eb| {
+            stored_scan_inner(&mut *stored, eb)
+        })
+    }
 }
 pub(crate) unsafe fn live_record_inner(
     stored: *mut CSiftPreaggStored,

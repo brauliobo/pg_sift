@@ -264,7 +264,7 @@ unsafe fn load_range_zone_rs(
         if phys < 0 || (*o).gd.is_null() {
             return false;
         }
-        map_ensure_part_exc(m, o, err);
+        map_ensure_part_exc(&mut *m, o, err);
         return_on_error!(err, false);
         let mut part_z = SiftZone::default();
         let (mut z, mut empty) = (ptr::null(), false);

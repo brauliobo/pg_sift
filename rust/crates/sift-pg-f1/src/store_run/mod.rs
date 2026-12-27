@@ -170,12 +170,12 @@ fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
     }
 }
 pub unsafe fn sift_rs_f1_att_typid(
-    lay: *const SiftSrcLayoutC,
+    lay: &SiftSrcLayoutC,
     att: c_int,
     out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let t = att_typid_impl(&*lay, att)?;
+        let t = att_typid_impl(lay, att)?;
         *out = t;
         Ok(())
     }

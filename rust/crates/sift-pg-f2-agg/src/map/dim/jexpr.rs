@@ -23,13 +23,12 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) unsafe fn add_attr_slot_ex(
-    m: *mut CMapPreagg,
+    mr: &mut CMapPreagg,
     slot: c_int,
     typid: u32,
     month_inv: bool,
 ) -> bool {
     unsafe {
-        let mr = &mut *m;
         let u = &*mr.u;
         let dc = &mut mr.dim_ctx;
         let is_str = agg_class_for_oid(typid) == SAGG_C_TEXT;
@@ -110,7 +109,7 @@ pub(crate) unsafe fn map_dim_bind_rcol_in_rs(
             *src_kind = MJ_SRC_ELEM0;
             *pay = 0;
         } else if sift_pg_map_cells_attr_input_ok(rc) {
-            if !add_attr_slot_ex(m, attr_slot, rcr.typid, false) {
+            if !add_attr_slot_ex(&mut *m, attr_slot, rcr.typid, false) {
                 return false;
             }
             *src_kind = MJ_SRC_ATTR;
@@ -302,7 +301,7 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
                     if sift_pg_map_cells_attr_input_ok(&it.col[c]) {
                         let pgslot = *(*u.em.pgslot.add(k)).add(c);
                         if !add_attr_slot_ex(
-                            m,
+                            &mut *m,
                             pgslot,
                             it.col[c].typid,
                             minv && it.col[c].typid == DATEOID,

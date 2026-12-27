@@ -223,9 +223,8 @@ pub fn cdc_seen_cap() -> u32 {
     let cap = slice / (24 + 64);
     cap.clamp(1024, (MAX_ALLOC_SIZE / 32) / 2) as u32
 }
-pub unsafe fn cdc_want_add(plan: *mut CSiftColDeltaCompactPlan, tid: u64) {
+pub unsafe fn cdc_want_add(p: &mut CSiftColDeltaCompactPlan, tid: u64) {
     unsafe {
-        let p = &mut *plan;
         if p.want.is_null() {
             let _ = cd_op(
                 2,
@@ -386,14 +385,13 @@ pub unsafe fn cdc_emit_try(
 }
 /* ---- fold_apply ---- */
 pub unsafe fn sift_col_delta_fold_apply(
-    rb_p: *mut CRowBuf,
+    rb: &mut CRowBuf,
     leaf: c_int,
     p: &CSiftColDeltaPatch,
     old_ref: &mut *const c_char,
     old_ref_len: &mut u32,
 ) -> bool {
     unsafe {
-        let rb = &mut *rb_p;
         let (l, r, mut replaced_wide) = (leaf as usize, usize::from(p.row_ordinal), false);
         let tag_col = *rb.tag.add(l);
         if *tag_col.add(r) == SIFT_COLTAG_WIDE_BLOB && !rb.xpay.is_null() {

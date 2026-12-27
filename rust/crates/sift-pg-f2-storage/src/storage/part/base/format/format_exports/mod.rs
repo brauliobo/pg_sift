@@ -38,9 +38,8 @@ pub unsafe fn sift_part_inline_sections(
         }
     }
 }
-pub unsafe fn sift_part_secdir_init(dir: *mut CSecDirEntry, sec: *const CSecInput) {
+pub unsafe fn sift_part_secdir_init(d: &mut CSecDirEntry, s: &CSecInput) {
     unsafe {
-        let (d, s) = (&mut *dir, &*sec);
         d.tag = s.tag;
         d.flags = s.flags
             | if s.inline_in_header {
@@ -110,7 +109,7 @@ pub unsafe fn sift_r3_part_write_header_page(
     rel: *mut sift_abi::HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
-    pin: *const CPartIn,
+    pin: &CPartIn,
     secs: *const CSecInput,
     dir: *mut CSecDirEntry,
     nsec: c_int,
@@ -126,7 +125,7 @@ pub unsafe fn sift_r3_part_write_header_page(
         rel,
         hdr_blk,
         hdr_ver,
-        unsafe { &*pin },
+        pin,
         secs,
         dir,
         nsec,

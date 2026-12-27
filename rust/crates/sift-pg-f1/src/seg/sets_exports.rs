@@ -208,11 +208,10 @@ pub(crate) unsafe fn sift_rs_cseg_run_blob(
 pub unsafe fn sift_rs_cseg_run_heads(
     seg: *mut SiftColSegmentC,
     at: u64,
-    r: *const SiftCRunC,
+    rr: &SiftCRunC,
     out: *mut SiftCHeadEntC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let rr = &*r;
         let (mut nlo, mut nhi) = (0u32, 0u32);
         sift_crun_head_counts(rr.heads, rr.n, &mut nlo, &mut nhi);
         let off = at + crun_bytes(rr.kind, rr.n);
@@ -238,11 +237,11 @@ pub(crate) unsafe fn sift_rs_cseg_run_bytes_read(
 pub unsafe fn sift_rs_cseg_prune_sets(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    t: *const SiftCTestC,
+    t: &SiftCTestC,
     keep: *mut u64,
     ulo: u32,
     uhi: u32,
     setcut: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { cseg_prune_sets_impl(seg, col, &*t, keep, ulo, uhi, setcut) }
+    unsafe { cseg_prune_sets_impl(seg, col, t, keep, ulo, uhi, setcut) }
 }

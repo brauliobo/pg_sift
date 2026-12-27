@@ -443,13 +443,10 @@ pub unsafe fn sift_agg_par_win_wanted(
             win.topk.active,
             sift_win_needs_frame_buf(win),
             sift_par_pool_threads(),
-            win.n_part,
-            pt.as_ptr(),
-            win.n_ord,
-            ot.as_ptr(),
-            win.n_funcs,
-            fok.as_ptr(),
-            frf.as_ptr(),
+            &pt[..win.n_part.max(0) as usize],
+            &ot[..win.n_ord.max(0) as usize],
+            &fok[..win.n_funcs.max(0) as usize],
+            &frf[..win.n_funcs.max(0) as usize],
         )
     }
 }
@@ -855,8 +852,8 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
 pub unsafe fn sift_agg_par_win_stats(w: *const CSiftAggParWinRun) -> *const CSiftWinStats {
     unsafe { &raw const (*w).stats }
 }
-pub unsafe fn sift_agg_par_win_threads(w: *const CSiftAggParWinRun) -> c_int {
-    unsafe { (*w).nthreads }
+pub fn sift_agg_par_win_threads(w: &CSiftAggParWinRun) -> c_int {
+    w.nthreads
 }
 pub unsafe extern "C" fn sift_agg_par_win_close(w: *mut CSiftAggParWinRun) {
     unsafe {

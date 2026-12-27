@@ -5,7 +5,6 @@ pub(crate) use crate::abi::consts::{
 pub(crate) use crate::abi::consts_shared::{
     SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN,
 };
-use crate::abi::pg_req::pg_rs_call;
 use crate::abi::pg_req::{
     ParallelWorker, RootDescriptor, RootFormat, RootOptions, RootRelation, RootVerify,
 };
@@ -41,7 +40,7 @@ use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub(crate) const SIFT_DIR_WIDE_MAX_I32: i32 = crate::consts::SIFT_DIR_WIDE_MAX as i32;
 pub(crate) const SIFT_COL_BUILD_RUNS: u64 = 121;
@@ -564,7 +563,7 @@ pub unsafe extern "C" fn sift_col_ambuild(
         {
             let _ = pg::col_ambuild(rmeta.u32s_0);
         };
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let st = crate::guard::run_ffi(eb, || sift_rs_col_ambuild(heap, index, info, &mut out));
             {
                 let _ = pg::col_ambuild(outer);
@@ -575,7 +574,7 @@ pub unsafe extern "C" fn sift_col_ambuild(
     out
 }
 pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut HostRel) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_colb_init_meta(index, true)) };
+    unsafe { pg_global::result(|| sift_rs_colb_init_meta(index, true)) };
 }
 pub unsafe extern "C" fn sift_scope_refuse(
     what: *const c_char,
@@ -587,7 +586,7 @@ pub unsafe extern "C" fn sift_scope_refuse(
     added: f64,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_scope_refuse(what, limit, entries, rows, estimated, before, added)
         });
     }
@@ -602,8 +601,6 @@ pub unsafe extern "C" fn sift_scope_report(
     added: u64,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_scope_report(index, r, s, rows, entries, before, added)
-        });
+        pg_global::result(|| sift_rs_scope_report(index, r, s, rows, entries, before, added));
     }
 }

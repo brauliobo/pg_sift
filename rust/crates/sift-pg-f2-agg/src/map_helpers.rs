@@ -255,10 +255,9 @@ pub(crate) unsafe fn map_offer_dim_overlap(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_spec_nvec(
-    spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
+    sr: &sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> usize {
     unsafe {
-        let sr = &*spec;
         let naggs = sr.naggs.max(0) as usize;
         let mut at = 2 * naggs;
         for i in 0..naggs {
@@ -428,14 +427,13 @@ unsafe extern "C" {
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_ensure_part_exc(
-    m: *mut crate::map::abi::CMapPreagg,
+    mr: &mut crate::map::abi::CMapPreagg,
     o: *const elem_month::CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) {
     use sift_pg_f2_storage::consts::SEC_VARIANT_EXC;
     const VARIANT_EXC_ENTRY_SIZE: usize = 8;
     unsafe {
-        let mr = &mut *m;
         if mr.part_exc_loaded {
             return;
         }

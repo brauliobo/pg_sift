@@ -209,7 +209,7 @@ unsafe fn price_matched_cube(
                     SIFT_PREAGG_RAW_ROW_ELEMS
                 },
             );
-            cost.rank = sift_preagg_cube_route_cost(cm, &rin);
+            cost.rank = sift_preagg_cube_route_cost(&*cm, &rin);
         } else {
             cost.rows = stored_equiv(
                 spec,

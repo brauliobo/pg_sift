@@ -266,14 +266,13 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_close(be: *mut CTierBackend) {
     }
 }
 pub(crate) unsafe fn sift_tier_s3_open(
-    o: *const CTierOpen,
+    open: &CTierOpen,
     r2: bool,
     bucket: *const c_char,
     prefix: *const c_char,
     err: *mut SiftTierErrC,
 ) -> *mut CTierBackend {
     unsafe {
-        let open = &*o;
         let bucket_s = cstr_str(bucket).to_owned();
         let prefix_s = cstr_str(prefix).to_owned();
         let mut curl = ptr::null_mut();

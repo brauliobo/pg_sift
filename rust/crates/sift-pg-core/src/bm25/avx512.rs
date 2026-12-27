@@ -103,7 +103,7 @@ where
     F: FnMut(usize, u32, u64, u64, *const u8, *const u8, &mut [u64; 4]),
 {
     unsafe {
-        let (gid, _, _, a_pages, b_pages, mut pa, mut pb) = grp_pair_meta(a, b);
+        let (gid, _, _, a_pages, b_pages, mut pa, mut pb) = grp_pair_meta(&*a, &*b);
         let mask = if ch == 64 { u64::MAX } else { (1u64 << ch) - 1 };
         let mut pages = [0u64; 4];
         for j in 0..4usize {
@@ -513,7 +513,7 @@ unsafe extern "C" fn bm25_count_mask_avx512(g: *const SiftGrp, m: *const u64) ->
             2 => n16::count_mask(g, m),
             4 => n32::count_mask(g, m),
             8 => n64::count_mask(g, m),
-            _ => grp_count_mask_inline(g, m, |p, n| bm25_popcount_avx512(p, n)),
+            _ => grp_count_mask_inline(&*g, m, |p, n| bm25_popcount_avx512(p, n)),
         }
     }
 }
@@ -522,7 +522,7 @@ unsafe extern "C" fn bm25_count_mask_avx512(g: *const SiftGrp, m: *const u64) ->
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn bm25_tids_avx512(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    unsafe { grp_tids_inline(g, m, out) }
+    unsafe { grp_tids_inline(&*g, m, out) }
 }
 #[inline(never)]
 #[target_feature(
@@ -533,7 +533,7 @@ unsafe extern "C" fn bm25_ranks_avx512(
     sub: *const SiftGrp,
     rank: *mut u32,
 ) -> u32 {
-    unsafe { grp_ranks_inline(src, sub, rank) }
+    unsafe { grp_ranks_inline(&*src, &*sub, rank) }
 }
 #[inline(never)]
 #[target_feature(

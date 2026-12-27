@@ -343,22 +343,13 @@ pub unsafe fn sift_rs_f2_page_filter_rows(
     hits.len() as c_int
 }
 pub unsafe fn sift_rs_f2_blob_slice_extents(
-    ext: *const CExtent,
-    ne: c_int,
+    ext: &[CExtent],
     ei: *mut c_int,
     off: *mut u32,
     need: u64,
-    cut_out: *mut CExtent,
-    cut_cap: c_int,
+    cut_out: &mut [CExtent],
 ) -> c_int {
-    let (es, ei_r, off_r, out) = unsafe {
-        (
-            opt_slice(ext, ne.max(0) as usize),
-            &mut *ei,
-            &mut *off,
-            opt_slice_mut(cut_out, cut_cap.max(0) as usize),
-        )
-    };
+    let (es, ei_r, off_r, out) = unsafe { (ext, &mut *ei, &mut *off, cut_out) };
     let pairs: Vec<(u32, u32)> = es.iter().map(|e| (e.start, e.nblocks)).collect();
     let mut ei_u = (*ei_r).max(0) as usize;
     let sliced = slice_blob_extents(&pairs, &mut ei_u, off_r, need);

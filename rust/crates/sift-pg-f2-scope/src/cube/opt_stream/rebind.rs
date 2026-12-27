@@ -1,7 +1,6 @@
 use super::frames::read_sub_lens;
 use super::*;
-pub unsafe fn sift_opt_get_extrema(c: *mut WireCurC, mn: &mut i64, mx: &mut i64, float_bits: bool) {
-    let cr = unsafe { &mut *c };
+pub fn sift_opt_get_extrema(cr: &mut WireCurC, mn: &mut i64, mx: &mut i64, float_bits: bool) {
     if float_bits {
         let mut b1 = [0u8; 8];
         let mut b2 = [0u8; 8];
@@ -17,12 +16,12 @@ pub unsafe fn sift_opt_get_extrema(c: *mut WireCurC, mn: &mut i64, mx: &mut i64,
     }
 }
 pub unsafe fn sift_opt_get_dim_head(
-    c: *mut WireCurC,
+    c: &mut WireCurC,
     a: *mut SiftScopeCubeAccC,
     i: u32,
 ) -> *mut SiftScopeDimC {
     unsafe {
-        let (cr, ar) = (&mut *c, &mut *a);
+        let (cr, ar) = (c, &mut *a);
         let ndims = u32::from(ar.shape.ndims);
         let d_ptr: *mut SiftScopeDimC = if i < ndims {
             &mut ar.dim[i as usize]
@@ -50,12 +49,12 @@ pub unsafe fn sift_opt_get_dim_head(
         let ng = cr.get_var();
         let ovf = cr.get_u8() != 0;
         (*d_ptr).overflow = ovf;
-        if cr.bad || ng > u64::from(sift_dim_limit(d_ptr)) {
+        if cr.bad || ng > u64::from(sift_dim_limit(&*d_ptr)) {
             cr.bad = true;
             return ptr::null_mut();
         }
         if ng > 0 {
-            sift_dim_size(a, d_ptr, ng as u32);
+            sift_dim_size(a, &mut *d_ptr, ng as u32);
         }
         let (sh, dref) = (&(*a).shape, &*d_ptr);
         let mut previous: &[i64] = &[];
@@ -126,7 +125,7 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
                     continue;
                 }
                 let ext = &mut *rec_ext_mut(&ar.shape, rec, nk).add(mi);
-                sift_opt_get_extrema(cr, &mut ext.min, &mut ext.max, float_bits && is_flt);
+                sift_opt_get_extrema(&mut *cr, &mut ext.min, &mut ext.max, float_bits && is_flt);
             }
             if (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0 && !cr.bad {
                 get_dim_ext_counts(cr, ar, dr, m);
@@ -171,7 +170,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
     ext_mode: u8,
 ) {
     unsafe {
-        let d = sift_opt_get_dim_head(c, a, i);
+        let d = sift_opt_get_dim_head(&mut *c, a, i);
         if d.is_null() {
             return;
         }

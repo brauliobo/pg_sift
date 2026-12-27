@@ -132,7 +132,7 @@ pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncatin
                     .fetch_add(u64::from(got), Ordering::Relaxed);
                 batch_got = batch_got.wrapping_add(got);
                 if plan[i as usize].lone_host {
-                    sift_rs_fsm_patch_plan_prev(plan.as_mut_ptr(), nplan, i);
+                    sift_rs_fsm_patch_plan_prev(&mut plan[..nplan as usize], i);
                 }
             }
             returned = returned.wrapping_add(batch_got);

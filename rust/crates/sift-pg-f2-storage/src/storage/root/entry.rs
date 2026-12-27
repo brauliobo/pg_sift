@@ -608,12 +608,11 @@ pub unsafe extern "C" fn sift_walk_grow(w: *mut CWalk, blk: u32) {
         } else {
             (*w).rel
         };
-        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_walk_grow(w, blk));
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_walk_grow(&mut *w, blk));
     }
 }
-pub unsafe fn sift_rs_walk_grow(w: *mut CWalk, blk: u32) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_walk_grow(wr: &mut CWalk, blk: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let wr = &mut *w;
         let mut nblks = 0u32;
         sift_f2d_main_nblocks_try(wr.rel, &mut nblks)?;
         wr.bound = u64::from(nblks).max(SIFT_WALK_EAGER);

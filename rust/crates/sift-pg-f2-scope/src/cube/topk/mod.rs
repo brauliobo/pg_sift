@@ -366,17 +366,15 @@ unsafe fn idix_after_insert(
 }
 pub(crate) unsafe fn sift_scope_ring_present(
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    rr: &SiftScopeL2RootC,
     ring: u32,
 ) -> bool {
     let info = unsafe { meta_topk_info(m) };
-    let rr = unsafe { &*r };
     ring < info.ntopk_rings
         && (rr.flags & SIFT_L2_HAS_TOPK) != 0
         && (ring == 0 || (root_extra(rr).extra_flags & l2x_present(ring)) != 0)
 }
-pub(crate) unsafe fn sift_scope_ring_partial(r: *const SiftScopeL2RootC, ring: u32) -> bool {
-    let rr = unsafe { &*r };
+pub(crate) unsafe fn sift_scope_ring_partial(rr: &SiftScopeL2RootC, ring: u32) -> bool {
     if ring == 0 {
         (rr.flags & SIFT_L2_TOPK_PARTIAL) != 0
     } else {
@@ -401,7 +399,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
             );
         }
         ptr::write_bytes(out, 0, SIFT_SCOPE_TOPK_CAP);
-        if !sift_scope_ring_present(m, r, ring) {
+        if !sift_scope_ring_present(m, &*r, ring) {
             *n_out = 0;
             return SiftStatus::Ok;
         }

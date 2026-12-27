@@ -389,11 +389,10 @@ pub(super) unsafe fn cov_add(
                 return;
             }
             let ne = cov.nentries.max(0) as usize;
-            let mut pairs = Vec::with_capacity(ne);
-            for k in 0..ne {
-                let ent = &*cov.entries.add(k);
-                pairs.push((ent.part_gen, ent.granule));
-            }
+            let pairs: Vec<_> = sift_pg_base::guard::opt_slice(cov.entries, ne)
+                .iter()
+                .map(|ent| (ent.part_gen, ent.granule))
+                .collect();
             let hts = core::slice::from_raw_parts_mut(ht, hcap);
             cov_rehash(&pairs, hts);
             if !cov.ht.is_null() {

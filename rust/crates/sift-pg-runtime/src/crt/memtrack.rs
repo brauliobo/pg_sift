@@ -110,7 +110,7 @@ pub extern "C" fn sift_mem_maint_kb() -> i32 {
     if slice > 0 {
         return slice;
     }
-    unsafe {
+    {
         let sift_mwm = sift_r3_host_guc_sift_maint_work_mem();
         if sift_mwm > 0 && sift_worker_paced() {
             return sift_mwm;

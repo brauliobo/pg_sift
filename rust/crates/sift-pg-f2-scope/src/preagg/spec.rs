@@ -292,13 +292,13 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
     }
 }
 pub(crate) unsafe fn sift_rs_preagg_build_dict_remap(
-    old_d: *const SiftDictEnc,
-    new_d: *const SiftDictEnc,
+    old_d: &SiftDictEnc,
+    new_d: &SiftDictEnc,
     remap_out: *mut u32,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ov, nv) = (borrow_one_dict(&*old_d), borrow_one_dict(&*new_d));
+        let (ov, nv) = (borrow_one_dict(old_d), borrow_one_dict(new_d));
         let res = build_dict_remap(&ov, &nv);
         {
             if let Some(rm) = res {

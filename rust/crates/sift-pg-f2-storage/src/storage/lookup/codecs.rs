@@ -45,7 +45,7 @@ use sift_f2_part::lookup::dict::{LookupDictBuilder, extract_bypass_column};
 use sift_f2_part::lookup::raw_cube::{assemble_raw_cube_section, deduplicate_raw_cubes};
 use sift_f2_part::lookup::{RawCubeShape, SIFT_DERIVED_LEAF_BASE};
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn copy_hdr_and_dicts<H, T>(
     sec: *const c_void,
     h: *mut H,
@@ -346,14 +346,13 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
     }
 }
 pub(crate) unsafe fn sift_lookup_elem_str(
-    c: *const SiftColIn,
+    cr: &SiftColIn,
     dict: *const SiftDictEnc,
     e: u32,
     p: *mut *const c_char,
     len: *mut u32,
 ) -> bool {
     unsafe {
-        let cr = &*c;
         let idx = e as usize;
         if (!cr.isnull.is_null() && *cr.isnull.add(idx))
             || (!cr.tag.is_null() && *cr.tag.add(idx) == SIFT_COLTAG_JNULL)
@@ -425,7 +424,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             for e in 0..n {
                 let mut p = ptr::null();
                 let mut plen: u32 = 0;
-                if !sift_lookup_elem_str(cols.add(rleaf), rdict, e, &mut p, &mut plen) {
+                if !sift_lookup_elem_str(&*cols.add(rleaf), rdict, e, &mut p, &mut plen) {
                     null_arr.add(e as usize).write(true);
                 } else {
                     null_arr.add(e as usize).write(false);
@@ -478,11 +477,9 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         }
         if ok {
             let pa = (*rc).pa;
-            sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-                sift_rs_preagg_v2_grow(pa, g + 1)
-            });
+            pg_global::result(|| sift_rs_preagg_v2_grow(pa, g + 1));
             let mut add_ok = false;
-            pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_v2_add_selected(
                     pa,
                     g,
@@ -511,7 +508,7 @@ pub(crate) unsafe fn sift_lookup_raw_skip_granule(rc: *mut SiftLookupRawCubeBuil
     unsafe {
         if !(*rc).skip && !(*rc).pa.is_null() {
             let pa = (*rc).pa;
-            pg_result(ptr::null_mut(), || sift_rs_preagg_v2_skip_granule(pa, g));
+            pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *pa, g));
         }
     }
 }
@@ -596,7 +593,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
             &raw const (*rc).raw_plan,
             (*rc).base_ncols,
             (*rc).n_raw,
-            (*rcp).preagg,
+            &*(*rcp).preagg,
             &raw mut (*rc).source_view,
             dim_from.as_mut_ptr(),
         ) {
@@ -608,7 +605,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
         let rel = (*src).source;
         let sv = &raw const (*rc).source_view;
         let pa_sec = (*rcp).pa_sec;
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_v2_copy_granule(
                 pa,
                 rel,
@@ -656,8 +653,14 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
         let pa = (*rc).pa;
         if !images.is_null() {
             let mut remap_ok = false;
-            pg_result(ptr::null_mut(), || {
-                sift_rs_preagg_v2_remap_images(pa, ng, images, (*rc).base_ncols, &mut remap_ok)
+            pg_global::result(|| {
+                sift_rs_preagg_v2_remap_images(
+                    &mut *pa,
+                    ng,
+                    images,
+                    (*rc).base_ncols,
+                    &mut remap_ok,
+                )
             });
             if !remap_ok {
                 return ptr::null_mut();
@@ -665,7 +668,7 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
         }
         let (dwire, dlen, mut rank, nrank) = finish_lookup_dicts(&(*rc).dict, (*rc).n_raw as usize);
         sift_preagg_v2_rank_leaves(
-            pa,
+            &mut *pa,
             (*rc).base_ncols,
             (*rc).n_raw,
             rank.as_mut_ptr(),
@@ -673,9 +676,7 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
         );
         let mut pa_ptr = ptr::null_mut();
         let mut pa_len: u64 = 0;
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr)
-        });
+        pg_global::result(|| sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr));
         for r in rank {
             sift_pg_base::guard::free_opt(r);
         }

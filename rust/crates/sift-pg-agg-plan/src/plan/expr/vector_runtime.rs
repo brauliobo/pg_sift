@@ -91,7 +91,7 @@ pub unsafe extern "C" fn vx_ext_num_arith(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let mut live = [0u64; VEC_WORDS];
-            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), chk, f, nw as c_int);
+            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), chk, &*f, nw as c_int);
             let act_s = opt_slice(active, nw);
             let x = opt_slice((*a).data.cast::<usize>(), n as usize);
             let y = if b.is_null() {
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn vx_ext_num_arith(
                     }
                 }
             }
-            sift_rs_vx_drop_dead(d, buf, f, n);
+            sift_rs_vx_drop_dead(d, buf, &*f, n);
             SiftStatus::Ok
         });
     }
@@ -221,8 +221,8 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
             for w in 0..nw {
                 out_s[w] = 0;
                 let mut rows = act_s[w]
-                    & sift_rs_vx_vword(a, w as c_int, n)
-                    & sift_rs_vx_vword(b, w as c_int, n);
+                    & sift_rs_vx_vword(&*a, w as c_int, n)
+                    & sift_rs_vx_vword(&*b, w as c_int, n);
                 while rows != 0 {
                     let bit = rows.trailing_zeros() as usize;
                     rows &= rows - 1;
@@ -268,7 +268,7 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
                 byte_fast = is_c || ((cmp as c_int == SCMP_EQ || cmp as c_int == SCMP_NE) && det);
             }
             if byte_fast {
-                sift_rs_vx_cmp_str_byte(a, b, bc, bk, cmp, act, n, true_out);
+                sift_rs_vx_cmp_str_byte(&*a, b, bc, bk, cmp, act, n, true_out);
                 return SiftStatus::Ok;
             }
             let nw = words_for_rows(n);
@@ -284,11 +284,11 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
             let mut host_err = ptr::null_mut();
             for w in 0..nw {
                 let mut rows = act_s[w]
-                    & sift_rs_vx_vword(a, w as c_int, n)
+                    & sift_rs_vx_vword(&*a, w as c_int, n)
                     & if bk {
                         !0u64
                     } else {
-                        sift_rs_vx_vword(b, w as c_int, n)
+                        sift_rs_vx_vword(&*b, w as c_int, n)
                     };
                 let mut res = 0u64;
                 while rows != 0 {
@@ -545,7 +545,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let mut live = [0u64; VEC_WORDS];
-            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), act, f, nw as c_int);
+            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), act, &*f, nw as c_int);
             let op_r = &*op;
             let a = *regs.add(op_r.a as usize);
             let st = if op_r.op == VEXPR_STR_MATCH {
@@ -694,7 +694,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
                 sift_rs_vx_drop_dead(
                     regs.add(op_r.dst as usize),
                     (*valid.add(op_r.dst as usize)).as_mut_ptr(),
-                    f,
+                    &*f,
                     n,
                 );
             }

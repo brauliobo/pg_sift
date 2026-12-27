@@ -50,7 +50,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
     }
 }
 pub unsafe fn sift_rs_f2a_homes_runs(
-    s: *mut SiftHomeSetC,
+    s: &mut SiftHomeSetC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_f2a_homes_runs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (sr, hr) = (&mut *s, &*h);
+        let (sr, hr) = (s, &*h);
         if hr.member.has_min_max
             && hr.member.nnull == 0
             && hr.member.min == hr.member.max
@@ -114,14 +114,14 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(
     }
 }
 pub unsafe fn sift_rs_f2a_homes_fit(
-    s: *const SiftHomeSetC,
+    s: &SiftHomeSetC,
     pm: *mut SiftScopePairMapC,
     ord: u32,
     fit_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (sr, mut fit) = (&*s, 0u32);
+        let (sr, mut fit) = (s, 0u32);
         for i in 0..sr.nruns {
             let ent = (*sr.runs.add(i as usize)).entity_id;
             let mut it = crate::f2::cube::empty_owners();

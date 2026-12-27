@@ -7,9 +7,9 @@ use crate::f2::storage::build::core::commit::{
 use crate::f2::storage::build::core::stream_finish::sift_r3_part_stream_abort;
 use crate::f2::storage::build::core::stream_write::sift_r3_part_stream_push_cursor_row;
 use crate::f2::storage::build::core::{CBuildRangeOut, CStageSliceCursor};
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe extern "C" fn sift_f2_build_use_range_out(
     bs: *mut sift_abi::HostF2Build,
     out: *mut CBuildRangeOut,
@@ -32,9 +32,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_plan_claims(
     claims: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_f2_build_stage_plan_claims(bs, claims, eb)
-        });
+        pg_global::call(|eb| sift_r3_f2_build_stage_plan_claims(bs, claims, eb));
     }
 }
 pub unsafe extern "C" fn sift_f2_build_stage_merge(
@@ -42,9 +40,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_merge(
     claims: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_f2_build_stage_merge(bs, claims, eb)
-        });
+        pg_global::call(|eb| sift_r3_f2_build_stage_merge(bs, claims, eb));
     }
 }
 #[unsafe(no_mangle)]
@@ -57,32 +53,26 @@ pub unsafe extern "C" fn sift_f2_build_fuse_decide(
     nparticipants: c_int,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_r3_f2_build_fuse_decide(bs, sc, nparticipants, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_f2_build_drop(bs: *mut sift_abi::HostF2Build, unwind: bool) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_f2_build_drop(bs, unwind, eb)) };
+    unsafe { pg_global::call(|eb| sift_r3_f2_build_drop(bs, unwind, eb)) };
 }
 pub unsafe extern "C" fn sift_f2_build_abort_ranged(bs: *mut sift_abi::HostF2Build) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_f2_build_abort_ranged(bs, eb)) };
+    unsafe { pg_global::call(|eb| sift_r3_f2_build_abort_ranged(bs, eb)) };
 }
 pub unsafe extern "C" fn sift_f2_build_commit_ranged(bs: *mut sift_abi::HostF2Build) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |any, eb| {
-            sift_r3_f2_build_commit_ranged(bs, any, eb)
-        })
-    }
+    unsafe { pg_global::call_out(false, |any, eb| sift_r3_f2_build_commit_ranged(bs, any, eb)) }
 }
 pub unsafe extern "C" fn sift_part_stream_push_cursor_row(
     w: *mut c_void,
     cur: *mut CStageSliceCursor,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_part_stream_push_cursor_row(w, cur, eb)
-        });
+        pg_global::call(|eb| sift_r3_part_stream_push_cursor_row(w, cur, eb));
     }
 }
 pub unsafe extern "C" fn sift_part_stream_abort(w: *mut c_void) {

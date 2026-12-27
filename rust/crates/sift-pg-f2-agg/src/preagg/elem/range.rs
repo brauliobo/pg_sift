@@ -37,7 +37,7 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
                     let rb = (*rows.add(b)) + 1;
                     let mut nna = [0u64; VEC_WORDS];
                     let mut nnb = [0u64; VEC_WORDS];
-                    let pcls = crate::abi_readers::rdim_pcls(dim, pay);
+                    let pcls = crate::abi_readers::rdim_pcls(&*dim, pay);
                     if pcls == SSC_STR {
                         let mut sa = CSiftStrView::empty();
                         let mut sb = CSiftStrView::empty();

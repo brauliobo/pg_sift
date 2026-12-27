@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_target(
         drop(dir);
         let keep = shrink_fit(l, hwm);
         let mov = {
-            let m = sift_store_shrink_above(l, keep);
+            let m = sift_store_shrink_above(&*l, keep);
             sift_store_shrink_layout_free(l);
             m
         };

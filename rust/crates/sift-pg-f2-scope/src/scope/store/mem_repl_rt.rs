@@ -57,14 +57,13 @@ pub(crate) unsafe fn sift_f2b_hook_mem_bytes_run(
     unsafe { sift_pg_mem_bytes_raw(m.map, m.store, code, len, ptr_out, err) }
 }
 pub(crate) unsafe fn sift_f2b_hook_mem_code_lookup(
-    m_ptr: *const CSiftF2Mem,
+    m: &CSiftF2Mem,
     s: *const c_char,
     len: u32,
     code: &mut i64,
     found: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let m = unsafe { &*m_ptr };
     unsafe { sift_pg_mem_code_lookup_raw(m.map, m.store, s, len, code, found, err) }
 }
 pub(crate) use crate::scope::store::pg::{
@@ -215,8 +214,7 @@ unsafe fn replace_rows_rust(
             g,
             rows,
             n,
-            dead.as_ptr(),
-            nd,
+            &dead[..nd as usize],
             ins_ptr,
             s.replaced.add(s.nreplaced as usize),
             rows,

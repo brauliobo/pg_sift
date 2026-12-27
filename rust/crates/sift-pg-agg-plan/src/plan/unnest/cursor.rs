@@ -19,9 +19,8 @@ struct UnnestSlices<'a> {
     poison: Option<&'a [u64]>,
     dvalid: Option<&'a [u64]>,
 }
-unsafe fn borrow_unnest_in<'a>(input: *const CSiftUnnestIn) -> UnnestSlices<'a> {
+unsafe fn borrow_unnest_in(inp: &CSiftUnnestIn) -> UnnestSlices<'_> {
     unsafe {
-        let inp = &*input;
         let lay = &*inp.lay;
         let np = lay.n_parents as usize;
         let pwords = lay.n_parents.div_ceil(64) as usize;
@@ -50,7 +49,7 @@ pub unsafe fn sift_unnest_expand(
     fallback: *mut u64,
 ) -> u32 {
     let (u, c, pidx, eidx, fb) = unsafe {
-        let u = borrow_unnest_in(input);
+        let u = borrow_unnest_in(&*input);
         (
             u,
             &mut *cur,
@@ -111,7 +110,7 @@ pub unsafe fn sift_unnest_weights(
     fallback: *mut u64,
 ) -> u64 {
     let (u, wt, fb) = unsafe {
-        let u = borrow_unnest_in(input);
+        let u = borrow_unnest_in(&*input);
         (
             u,
             c_slice_mut(weight, u.n_parents as usize),
@@ -198,7 +197,7 @@ pub unsafe fn sift_unnest_semi(
     fallback: *mut u64,
 ) -> u32 {
     let (u, hout, fb) = unsafe {
-        let u = borrow_unnest_in(input);
+        let u = borrow_unnest_in(&*input);
         (
             u,
             c_slice_mut(hit_out, u.pwords),

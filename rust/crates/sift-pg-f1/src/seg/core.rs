@@ -468,8 +468,7 @@ pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), Si
         }
     }
 }
-pub unsafe fn sift_cseg_unit_lower_bound(seg: *const SiftColSegmentC, sb: u32) -> u32 {
-    let s = unsafe { &*seg };
+pub unsafe fn sift_cseg_unit_lower_bound(s: &SiftColSegmentC, sb: u32) -> u32 {
     let nsb = s.nsb;
     if nsb == 0 {
         return 0;
@@ -517,7 +516,7 @@ pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 
         if seg_is_keyed(&s.entry) {
             return SIFT_CUNIT_UNKNOWN;
         }
-        let u = sift_cseg_unit_lower_bound(seg, sb);
+        let u = sift_cseg_unit_lower_bound(&*seg, sb);
         if u < s.nsb && (*s.sbdir.add(u as usize)).id == sb {
             u
         } else {
@@ -528,14 +527,8 @@ pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 
 pub unsafe extern "C" fn sift_cseg_units_len(seg: *const SiftColSegmentC) -> u64 {
     unsafe { seg_sec_ref(&*seg, SIFT_SEC_POSTINGS).len }
 }
-pub unsafe fn sift_cseg_unit_head_span(
-    seg: *const SiftColSegmentC,
-    u: u32,
-    off: *mut u64,
-    len: *mut u64,
-) {
+pub unsafe fn sift_cseg_unit_head_span(s: &SiftColSegmentC, u: u32, off: *mut u64, len: *mut u64) {
     unsafe {
-        let s = &*seg;
         let r = &*s.sbdir.add(u as usize);
         *off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off;
         *len = u64::from(r.len).min(SIFT_COL_UNIT_HEAD);
@@ -587,7 +580,7 @@ pub(crate) unsafe fn cseg_unit_head_impl(
         cseg_unit_room_impl(seg, pv, r.len)?;
         let mut off = 0u64;
         let mut n = 0u64;
-        sift_cseg_unit_head_span(seg, u, &mut off, &mut n);
+        sift_cseg_unit_head_span(&*seg, u, &mut off, &mut n);
         let mut avail = n as u32;
         let buf = (*pv).unitbuf;
         seg_read_impl(seg, off, avail as usize, buf)?;

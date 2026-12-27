@@ -113,9 +113,8 @@ fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
         bytes
     }
 }
-pub(crate) unsafe fn build_rowbuf_reset_impl(rb: *mut CRowBuf) {
+pub(crate) unsafe fn build_rowbuf_reset_impl(r: &mut CRowBuf) {
     unsafe {
-        let r = &mut *rb;
         sift_r3_bs_str_arena_free(r.strs.as_mut_ptr().cast());
         for c in 0..r.ncols as usize {
             let xp = *r.xpay.add(c);
@@ -473,7 +472,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 buf_recycle((*w.chunk_bodies()).add(c))?;
             }
             buf_recycle(w.granule_enc())?;
-            build_rowbuf_reset_impl(rb);
+            build_rowbuf_reset_impl(&mut *rb);
             *w.gbuf_str_bytes() = 0;
             Ok(())
         })();

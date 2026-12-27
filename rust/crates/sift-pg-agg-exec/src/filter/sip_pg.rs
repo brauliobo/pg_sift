@@ -230,11 +230,11 @@ pub unsafe fn sift_rs_sip_dsm_layout(
     }
     typealign(MAXALIGN, staged_off + staged_sz)
 }
-pub unsafe fn sift_rs_sip_flush_stats(dsm_counters: *mut u64, local: *const CSiftSipStats) {
+pub unsafe fn sift_rs_sip_flush_stats(dsm_counters: *mut u64, local: &CSiftSipStats) {
     let (atomics, st) = unsafe {
         (
             core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
-            &*local,
+            local,
         )
     };
     atomics[0].fetch_add(st.granules_probed, Ordering::Relaxed);

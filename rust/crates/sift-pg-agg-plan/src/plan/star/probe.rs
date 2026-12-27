@@ -624,7 +624,7 @@ pub unsafe fn sift_star_probe_key(
         if d.dense {
             return if !isnull { star_dense_row(d, bits) } else { 0 };
         }
-        let h = sift_star_row_hash(src, row);
+        let h = sift_star_row_hash(&*src, row);
         let slot = (h as u32) & (d.ht_cap - 1);
         if src.shape.kcls[0] != SSC_STR {
             return slot_first_i64(d, slot, bits, isnull);
@@ -823,7 +823,7 @@ unsafe fn vstr_make(p: *const c_char, len: u32) -> CSiftStrView {
 
 #[inline]
 unsafe fn gather_scalar(
-    d_ptr: *const CSiftStarDim,
+    d: &CSiftStarDim,
     pay: c_int,
     dim_row: *const u32,
     n: u16,
@@ -833,7 +833,6 @@ unsafe fn gather_scalar(
 ) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let d = &*d_ptr;
         ptr::write_bytes(valid_out, 0, SIFT_VEC_WORDS);
         let pay_u = pay as usize;
         for i in 0..usize::from(n) {
@@ -867,7 +866,7 @@ pub unsafe fn sift_star_gather_bits(
     valid_out: *mut u64,
 ) {
     // SAFETY: forwards validated arguments to `gather_scalar`.
-    unsafe { gather_scalar(d_ptr, pay, dim_row, n, out, valid_out, false) };
+    unsafe { gather_scalar(&*d_ptr, pay, dim_row, n, out, valid_out, false) };
 }
 
 /// Gathers string payload column `pay` (`sift_star_gather_str`).
@@ -942,5 +941,5 @@ pub unsafe fn sift_star_gather_datum(
     valid_out: *mut u64,
 ) {
     // SAFETY: forwards validated arguments to `gather_scalar`.
-    unsafe { gather_scalar(d_ptr, pay, dim_row, n, out, valid_out, true) };
+    unsafe { gather_scalar(&*d_ptr, pay, dim_row, n, out, valid_out, true) };
 }

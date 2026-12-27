@@ -270,13 +270,12 @@ pub(crate) unsafe fn read_sec_tail_pod<T: Default>(
 }
 #[inline]
 pub(crate) unsafe fn for_each_timed_row(
-    r: *const abi::SiftScopeRowsC,
+    rr: &abi::SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
     mut on_row: impl FnMut(u32, i64) -> SiftStatus,
 ) -> SiftStatus {
     unsafe {
-        let rr = &*r;
         if rr.time.is_null() {
             return SiftStatus::Ok;
         }

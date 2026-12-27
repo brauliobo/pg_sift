@@ -10,10 +10,10 @@ pub(crate) unsafe fn tier_curl_parse_hdr_raw(
     len: usize,
     hdr_status: *mut c_long,
     retry_after_s: *mut c_long,
-    r: *mut CSiftCurlReq,
+    r: &mut CSiftCurlReq,
 ) {
     unsafe {
-        let (bytes, req) = (opt_slice(line.cast::<u8>(), len), &mut *r);
+        let (bytes, req) = (opt_slice(line.cast::<u8>(), len), r);
         let text = core::str::from_utf8(bytes).unwrap_or("");
         match curl_parse_header_line(text, req.has_content_range, req.etag.len()) {
             CurlHeaderAction::None => {}

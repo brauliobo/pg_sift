@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
     hi: u64,
     lo: u64,
     idx: u32,
-    loc: *const CFcLoc,
+    loc: &CFcLoc,
     budget_bytes: u64,
     evicted_out: *mut CFcEvicted,
     max_evicted: c_int,
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
         let (cslots, cdirs, l) = (
             opt_slice_mut(slots, nslots as usize),
             opt_slice(dirs, FC_DIR_COUNT),
-            &*loc,
+            loc,
         );
         let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
         let (_, home) = fc_route(dir_hash, hi, lo, idx);

@@ -225,14 +225,14 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
 }
 pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
     c: *const CSiftAggProjCtx,
-    s: *const CSiftAggProjSource,
+    s: &CSiftAggProjSource,
     rows: *mut f64,
     bytes: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {
-            let (ctx, src) = (&*c, &*s);
+            let (ctx, src) = (&*c, s);
             let (mut r, mut b) = (0.0f64, 0.0f64);
             for i in 0..ctx.base.n.max(0) as usize {
                 if (*src.serve.add(i)).serve == SPS_BASE {

@@ -567,7 +567,7 @@ unsafe fn star_probe_check_multi(
         for k in 0..nkeys {
             pr.key[k] = keys[k];
         }
-        sift_rs_star_probe(dim_p, &pr, out_match);
+        sift_rs_star_probe(&*dim_p, &pr, out_match);
         let dim = &*dim_p;
         if !dim.unique_keys {
             for i in 0..(n as usize) {

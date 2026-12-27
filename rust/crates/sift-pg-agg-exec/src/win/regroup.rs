@@ -166,14 +166,13 @@ pub(super) fn drain_to_spill(
     Ok(())
 }
 pub unsafe fn sift_rs_win_rg_memory_batch(
-    p: *mut WinRegroup,
+    rg: &mut WinRegroup,
     obuf: *const *mut u8,
     ostate: *const *mut u8,
     opart: *mut i64,
     otag: *mut u64,
 ) -> u32 {
     unsafe {
-        let rg = &mut *p;
         let rem = rg.nrows().saturating_sub(rg.pos);
         let m = rem.min(VEC_LEN);
         if m == 0 {

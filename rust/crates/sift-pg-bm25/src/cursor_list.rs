@@ -679,9 +679,8 @@ pub unsafe fn sift_rs_or_merge_at(c: *mut SiftCur, mg: u32, hlen: c_int) {
         (*c).state = 1;
     }
 }
-pub unsafe fn sift_rs_gr_peek_off(c: *const SiftCur, off_out: *mut u64) -> c_int {
+pub unsafe fn sift_rs_gr_peek_off(cr: &SiftCur, off_out: *mut u64) -> c_int {
     unsafe {
-        let cr = &*c;
         let i = cr.u.gr.pi - cr.u.gr.first;
         let key = *cr.u.gr.key.add(i as usize);
         let lo = gr_poff(cr, i);

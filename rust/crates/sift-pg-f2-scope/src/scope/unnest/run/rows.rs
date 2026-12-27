@@ -412,7 +412,7 @@ pub(crate) unsafe fn star_filter(
                 } else {
                     (*u.pipe).r#match
                 };
-                sift_rs_star_probe(dim_p, &pr, dst);
+                sift_rs_star_probe(&*dim_p, &pr, dst);
                 sift_star_apply(dim_p, dst, ptr::null(), b.n, u.bs.mask.as_mut_ptr());
                 if retain {
                     u.parent_match_mask |= 1u32 << d;
@@ -451,7 +451,7 @@ pub(crate) unsafe fn star_parent_left(
             (*u.stats).dim_probes += u64::from(u.bs.n_active);
             let dst = sift_pg_base::try_status!(value, ensure_parent_match(u, d, err));
             let dim_p = (*u.pipe).dim[d];
-            sift_rs_star_probe(dim_p, &pr, dst);
+            sift_rs_star_probe(&*dim_p, &pr, dst);
             u.parent_match_mask |= 1u32 << d;
         }
         SiftStatus::Ok

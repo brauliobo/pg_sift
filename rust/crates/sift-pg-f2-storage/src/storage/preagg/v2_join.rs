@@ -180,7 +180,7 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
                 let ncells = u64::from(bld.ncells[k]) + (bld.cells[k].len - at) / csize;
                 let b_ref = &*bld.budget;
                 let mut fits = sift_preagg_build_fits(
-                    bld,
+                    &*bld,
                     bld.ng,
                     &bld.dist,
                     k as c_int,

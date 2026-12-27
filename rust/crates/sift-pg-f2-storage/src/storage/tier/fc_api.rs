@@ -11,7 +11,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_f2_tier::fc_shm::FC_DIR_COUNT;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 const FC_SHARDS: usize = 32;
 const FC_SLOTS_PER_SHARD: u32 = 256;
 #[repr(C)]
@@ -48,7 +48,7 @@ fn get_shm_view() -> Option<CFcShmView> {
 fn shard_idx(dh: u64, hi: u64, lo: u64, idx: u32) -> usize {
     let mut sh = 0u32;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_fc_key_route(dh, hi, lo, idx, ptr::null_mut(), &mut sh, ptr::null_mut())
         });
     }
@@ -61,7 +61,7 @@ where
     let mut delta = 0u64;
     unsafe {
         sift_shm_host_lwlock_acq(v.shard_lock[si], true);
-        pg_result(ptr::null_mut(), || f(v, si, &mut delta));
+        pg_global::result(|| f(v, si, &mut delta));
         if delta > 0 {
             (*v.cache_gen).fetch_add(delta, Ordering::SeqCst);
         }
@@ -85,9 +85,7 @@ unsafe fn fc_dir_call(
     unsafe {
         sift_shm_host_lwlock_acq(v.dir_lock, exclusive);
         let pid = sift_fc_host_my_pid();
-        pg_result(ptr::null_mut(), || {
-            sift_rs_fc_dir_op(v.dirs, op, dh, path, flag, a, b, pid, bout, uout)
-        });
+        pg_global::result(|| sift_rs_fc_dir_op(v.dirs, op, dh, path, flag, a, b, pid, bout, uout));
         sift_shm_host_lwlock_rel(v.dir_lock);
     }
 }
@@ -307,7 +305,7 @@ pub(crate) unsafe fn sift_fc_shm_insert_loc(
                 hi,
                 lo,
                 idx,
-                loc,
+                &*loc,
                 budget_bytes,
                 evicted,
                 max_evicted,
@@ -366,5 +364,5 @@ pub(crate) fn sift_fc_shm_remove_seg(dh: u64, seg_id: u32) {
     }
 }
 pub(crate) unsafe fn sift_fc_sweep_dead_tmp_files(dir: *const c_char) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_fc_sweep_dead_tmp(dir)) };
+    unsafe { pg_global::result(|| sift_rs_fc_sweep_dead_tmp(dir)) };
 }

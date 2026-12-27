@@ -25,9 +25,9 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
             err,
         ));
         sift_em_dm_merge_slot(
-            dst_slot.cast::<EmSlotHdrC>(),
+            &mut *dst_slot.cast::<EmSlotHdrC>(),
             em_slot_dmasks(ar, dst_slot),
-            src_slot.cast::<EmSlotHdrC>(),
+            &*src_slot.cast::<EmSlotHdrC>(),
             em_slot_dmasks(ar, src_slot),
             u32::from(ar.shape.nmeas),
         );

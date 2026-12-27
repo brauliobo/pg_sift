@@ -19,6 +19,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 const VALIDATE_STORE_PAYLOAD_KB: c_int = ((VALIDATE_STORE_KB - 64) / 2) as c_int;
 const VALIDATE_PARTICIPANT_KB: usize = 64 + 64 + 64 + 16;
 const SNAPSHOT_DATA_SIZE: usize = 104;
@@ -471,11 +472,9 @@ pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
     p_2: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out, eb| sift_r3_f2_concurrent_build_scan(p_0, p_1.cast(), p_2, out, eb),
-        )
+        pg_global::call_out(core::ptr::null_mut(), |out, eb| {
+            sift_r3_f2_concurrent_build_scan(p_0, p_1.cast(), p_2, out, eb)
+        })
     }
 }
 pub unsafe fn sift_r3_f2_concurrent_build_scan(
@@ -511,11 +510,7 @@ pub(crate) unsafe fn sift_r3_f2_validation_heap_blocks(heap: *mut HostRel) -> u6
     unsafe { sift_r3_val_heap_blocks(heap) }
 }
 pub unsafe extern "C" fn sift_rs_f2_validate_worker(p_0: *mut c_void, p_1: *mut c_void) {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_validate_worker(p_0, p_1, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_r3_f2_validate_worker(p_0, p_1, eb)) };
 }
 pub unsafe fn sift_r3_f2_validate_worker(
     seg: *mut c_void,
@@ -667,14 +662,14 @@ pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
             heap,
             blocks_before,
             worker_blocks,
-            plan_ptr,
+            &*plan_ptr,
             workers,
             reserved,
             budget,
             buf_before.as_ptr(),
             wal_before.as_ptr(),
             spill,
-            state,
+            &*state,
         );
         if spill >= 0 {
             sift_r3_val_file_close(spill);

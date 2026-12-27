@@ -41,11 +41,11 @@ pub fn page_block(sr: &CStreamReader, lpage: u32, hint: &mut i32) -> u32 {
     }
 }
 pub(crate) unsafe fn sift_rs_r3_sr_page_block(
-    sr: *const CStreamReader,
+    sr: &CStreamReader,
     lpage: u32,
     hint: *mut i32,
 ) -> u32 {
-    unsafe { page_block(&*sr, lpage, &mut *hint) }
+    unsafe { page_block(sr, lpage, &mut *hint) }
 }
 pub unsafe fn sift_rs_r3_sr_init(
     sr_ptr: *mut CStreamReader,

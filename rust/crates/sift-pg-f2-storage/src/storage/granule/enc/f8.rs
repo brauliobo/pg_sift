@@ -577,14 +577,14 @@ pub unsafe fn sift_r3_put_cc_ints(
     }
 }
 pub(crate) unsafe fn sift_r3_chunk_put_int(
-    s: *mut CStringInfoData,
-    col: *const CColIn,
+    s: &mut CStringInfoData,
+    col: &CColIn,
     n: c_int,
     nn: c_int,
-    rf: *mut CChunkRef,
-    opt: *const CChunkOpts,
+    rf: &mut CChunkRef,
+    opt: &CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { chunk_put_int_impl(&mut *s, &*col, n, nn, &mut *rf, &*opt) }
+    chunk_put_int_impl(s, col, n, nn, rf, opt)
 }
 pub unsafe fn sift_r3_chunk_put(
     body: *mut CStringInfoData,

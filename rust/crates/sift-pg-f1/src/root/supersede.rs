@@ -7,10 +7,9 @@ use crate::root::tombstone_vacuum::{sup_prep_rs, sup_probe_rs};
 use crate::track::{INVALID_OID, SIFT_TOMB_DELETE, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
 use core::cell::UnsafeCell;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const TOMB_HOLD: usize = 2048;
 const TOMB_SLOTS: usize = 8;
@@ -294,7 +293,7 @@ pub unsafe extern "C" fn sift_col_tomb_hold_tid(
 ) {
     unsafe {
         let (blk, off) = tid_parts(&*(tid));
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let ent = SiftTombC {
                 key: tid_to_key(blk, off),
                 xid: xid_op(1)?,

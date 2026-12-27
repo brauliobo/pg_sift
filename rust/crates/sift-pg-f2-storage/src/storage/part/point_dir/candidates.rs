@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe fn sift_point_dir_open(
     p_0: *mut sift_abi::HostRel,
@@ -402,11 +403,7 @@ pub unsafe fn sift_point_cands_verify(
     p_2: *mut u16,
     p_3: c_int,
 ) -> c_int {
-    unsafe {
-        pg_result_out(core::ptr::null_mut(), 0, |out| {
-            sift_rs_point_cands_verify(p_0, p_1, p_2, p_3, out)
-        })
-    }
+    unsafe { pg_global::result_out(0, |out| sift_rs_point_cands_verify(p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_rs_point_cands_verify(
     pc: *const CPointCands,

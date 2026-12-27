@@ -13,11 +13,11 @@ pub unsafe fn sift_rs_granule_strs_range(
         sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
         let cr = &mut c;
         let to = if all_rows { cr.nrows } else { to_in };
-        let k0 = sift_chunk_rank(cr, from);
+        let k0 = sift_chunk_rank(&*cr, from);
         let k1 = if to == cr.nrows {
             cr.nnonnull
         } else {
-            sift_chunk_rank(cr, to)
+            sift_chunk_rank(&*cr, to)
         };
         let span = (k1 - k0).max(1) as usize;
         let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];

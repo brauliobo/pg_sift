@@ -35,6 +35,7 @@ use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const SIFT_XFORM_F_EXACT_RUNS: u16 = 1u16 << 3;
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
@@ -63,11 +64,7 @@ use crate::storage::compact::runner::pg_leaves::{
 };
 #[inline]
 unsafe fn lineage_gmap_is_concat_c(v: *const CSiftCompactLineageView) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |ok| {
-            sift_rs_lineage_gmap_is_concat(v, ok)
-        })
-    }
+    unsafe { pg_global::result_out(false, |ok| sift_rs_lineage_gmap_is_concat(v, ok)) }
 }
 pub unsafe fn sift_compact_lineage_build_hybrid(
     hx: *const CSiftHybridCtx,
@@ -306,7 +303,7 @@ pub unsafe fn sift_compact_lineage_dict_map(
 ) -> *const u32 {
     unsafe {
         sift_xform_pg_visit(7);
-        pg_result_out(ptr::null_mut(), ptr::null(), |codes_ptr| {
+        pg_global::result_out(ptr::null(), |codes_ptr| {
             sift_rs_lineage_dict_map(v, src_idx, leaf, unmapped, ncodes, codes_ptr)
         })
     }
@@ -377,12 +374,12 @@ pub unsafe fn sift_transform_draft_capture_hybrid(
     ng: u32,
     nrows: u64,
     concat: bool,
-    res: *const CSiftCompactResult,
+    res: &CSiftCompactResult,
     out_desc: &CSiftPartDesc,
 ) {
     unsafe {
         sift_xform_pg_visit(9);
-        let (h, r) = (&*hx, &*res);
+        let (h, r) = (&*hx, res);
         capture_draft_core(
             d,
             h.rel,
@@ -505,7 +502,7 @@ pub unsafe fn sift_transform_draft_add_folds(
             return;
         }
         let fb = &*fold_buf;
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_xform_draft_add_folds(d, fb.rows, fb.n, fb.ndel, fb.nupd, fb.overflow)
         });
     }
@@ -561,9 +558,7 @@ pub unsafe fn sift_transform_draft_capture_generic(
 pub unsafe fn sift_transform_draft_clone(src: *const CSiftTransformDraft) -> CSiftTransformDraft {
     unsafe {
         sift_xform_pg_visit(13);
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), zeroed(), |dst| {
-            sift_rs_xform_draft_clone(src, dst)
-        })
+        pg_global::result_out(zeroed(), |dst| sift_rs_xform_draft_clone(src, dst))
     }
 }
 pub unsafe fn sift_transform_inline_ok(

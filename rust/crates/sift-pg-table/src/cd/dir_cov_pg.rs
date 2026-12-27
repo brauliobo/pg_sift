@@ -568,12 +568,11 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
     }
 }
 pub unsafe fn sift_rs_col_delta_chain_extents(
-    c_ptr: *const CSiftColDeltaChain,
+    c: &CSiftColDeltaChain,
     n_out: *mut c_int,
     ext_out: *mut *mut CSiftExtent,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let c = &*c_ptr;
         let total = (c.npages + c.ndir).max(0) as usize;
         let x = pg_alloc_in(
             ptr::null_mut(),

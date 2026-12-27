@@ -172,7 +172,7 @@ fn merge_cov_to_pg(
         let nmerged = if all.is_empty() {
             0
         } else {
-            sift_cddir_cov_sort_merge(all.as_mut_ptr(), all.len() as u32)
+            sift_cddir_cov_sort_merge(all)
         };
         let out_ptr = pg_alloc_in(
             ptr::null_mut(),
@@ -420,7 +420,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
                 let nmerged = if cov_vec.is_empty() {
                     0
                 } else {
-                    sift_cddir_cov_sort_merge(cov_vec.as_mut_ptr(), cov_vec.len() as u32)
+                    sift_cddir_cov_sort_merge(&mut cov_vec)
                 };
                 let cp = if nmerged > 0 {
                     let p = pg_alloc_in(

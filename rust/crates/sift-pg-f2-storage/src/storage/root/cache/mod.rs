@@ -135,8 +135,7 @@ pub(crate) unsafe fn ensure_lifecycle(s: *mut CSiftPlanSnapshot) -> u64 {
     sr.lifecycle_id
 }
 #[inline]
-unsafe fn sync_lifecycle(s: *mut CSiftPlanSnapshot, st: &CPlanViewState) {
-    let sr = unsafe { &mut *s };
+fn sync_lifecycle(sr: &mut CSiftPlanSnapshot, st: &CPlanViewState) {
     sr.pins = st.pins as c_int;
     sr.retired = st.retired;
     sr.card_cx = st.card_cx;
@@ -205,7 +204,7 @@ unsafe fn lifecycle_step(s: *mut CSiftPlanSnapshot, id: u64, retire: bool) -> bo
     if deleted {
         unsafe { (*s).lifecycle_id = 0 };
     } else {
-        unsafe { sync_lifecycle(s, &st) };
+        unsafe { sync_lifecycle(&mut *s, &st) };
     }
     apply_plan_actions(&acts[..n], more);
     flag
@@ -329,7 +328,7 @@ pub(crate) unsafe fn pin_snap(
     let id = unsafe { ensure_lifecycle(s) };
     let mut st = CPlanViewState::default();
     if unsafe { sift_rs_plan_cache_pin(id, &mut st) } {
-        unsafe { sync_lifecycle(s, &st) };
+        unsafe { sync_lifecycle(&mut *s, &st) };
     }
     unsafe { (*s).used = sift_cache_tick() };
     CACHE.with(|c| c.borrow_mut().touch(s));
@@ -365,7 +364,7 @@ pub unsafe fn sift_plan_card_replace(
             SIFT_PLAN_ACT_BATCH,
             &mut more,
         );
-        sync_lifecycle(s, &st);
+        sync_lifecycle(&mut *s, &st);
         apply_plan_actions(&acts[..n], more);
     }
 }

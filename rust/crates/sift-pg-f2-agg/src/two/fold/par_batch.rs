@@ -380,7 +380,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
 }
 pub(crate) unsafe fn two_preagg_batch_add(
     ctx: &mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
+    offer: &CSiftF2GranOffer,
     gran: &CPreaggGran,
     nmatch: u32,
     pass: *mut bool,
@@ -393,7 +393,6 @@ pub(crate) unsafe fn two_preagg_batch_add(
         let batch_ptr = ctx.batch.cast::<TwoPreaggBatchBox>();
         let sync_only = (*batch_ptr).threads < 2;
         let (budget, key_mask) = ((*batch_ptr).budget, (*batch_ptr).key_mask);
-        let offer = &*o;
         let gd = if offer.gd.is_null() {
             core::mem::zeroed()
         } else {

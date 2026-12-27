@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_pos_skip(
     q
 }
 pub unsafe extern "C" fn sift_post_has_positions(c: *const c_void) -> bool {
-    unsafe { pos_cursor_poslen(c.cast::<CSiftPostingCursor>()) > 0 }
+    unsafe { pos_cursor_poslen(&*c.cast::<CSiftPostingCursor>()) > 0 }
 }
 unsafe extern "C" fn pos_read_try(
     ctx: *mut c_void,
@@ -441,5 +441,5 @@ pub(crate) unsafe fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, rank: u32) ->
     }
 }
 pub(crate) unsafe fn sift_post_pos_rest(r: *const CSiftPosReader) -> u64 {
-    unsafe { sift_rs_pr_rest((*r).rs) }
+    unsafe { sift_rs_pr_rest(&*(*r).rs) }
 }

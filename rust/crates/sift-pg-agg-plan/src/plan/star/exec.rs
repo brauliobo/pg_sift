@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_star_dim_add(
                     r.pay_i[c] = arena_put(d, r.pay_p[c], r.pay_len[c]) as i64;
                 }
             }
-            sift_star_dense_put(d, &r);
+            sift_star_dense_put(&mut *d, &r);
             return true;
         }
         if d.dense && !leave_dense(d) {
@@ -364,9 +364,8 @@ pub unsafe extern "C" fn sift_star_dim_add(
         hash_add(d, row)
     }
 }
-pub unsafe fn sift_star_row_hash(d_ptr: *const CSiftStarDim, i: u32) -> u64 {
+pub unsafe fn sift_star_row_hash(d: &CSiftStarDim, i: u32) -> u64 {
     unsafe {
-        let d = &*d_ptr;
         if d.dense {
             return star_mix64(star_mix64(d.dbase.wrapping_add(i64::from(i)) as u64));
         }

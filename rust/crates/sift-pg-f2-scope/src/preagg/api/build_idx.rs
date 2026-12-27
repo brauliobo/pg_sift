@@ -129,7 +129,7 @@ pub(super) unsafe fn range_clean_in_plan(dirty_bits: *const u64, start: u32, end
     sift_f2_preagg::merge_plan::range_clean_in_plan(words, start, end)
 }
 pub(super) unsafe fn emit_carried_slice(
-    reuse: *const SiftDerivedRecord,
+    reuse: &SiftDerivedRecord,
     record: SiftDerivedRecord,
     dir: *const CSiftGranuleDesc,
     run_start: u32,
@@ -138,7 +138,7 @@ pub(super) unsafe fn emit_carried_slice(
     build: *mut SiftDerivedBuildPrefix,
 ) {
     unsafe {
-        let (rr, span) = (&*reuse, run_end - run_start);
+        let (rr, span) = (reuse, run_end - run_start);
         let rlen = record_granule_span(rr);
         let full = run_start == rr.granule && span == rlen;
         let mut kept = *rr;

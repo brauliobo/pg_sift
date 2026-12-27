@@ -9,6 +9,7 @@ use crate::crt::{INVALID_BLOCK_NUMBER, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 #[inline]
 pub(crate) unsafe fn sift_r3_host_wt_is_bulk(wt: *const HostWriteTarget) -> bool {
@@ -476,7 +477,7 @@ pub unsafe extern "C" fn sift_sw_begin(
 }
 pub unsafe fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStreamWriter {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             let sw_ptr = sift_pg_base::try_status!(value, sw_alloc_zero(eb));
             (*sw_ptr).spool = spool;
             *out = sw_ptr;
@@ -486,7 +487,7 @@ pub unsafe fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStreamWriter {
 }
 pub unsafe fn sift_sw_begin_emit(emit: CWriteBytesFn, arg: *mut c_void) -> *mut CStreamWriter {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             let sw_ptr = sift_pg_base::try_status!(value, sw_alloc_zero(eb));
             (*sw_ptr).emit = emit;
             (*sw_ptr).emit_arg = arg;

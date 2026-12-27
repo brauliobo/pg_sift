@@ -146,7 +146,7 @@ unsafe fn sb_append_try(
                 let cap = (2 * max_len).max(cur_len + len + 1);
                 let grown = arena_bump((*sc).arena, cap, SIFT_ARENA_ALIGN);
                 if grown.is_null() {
-                    fill_arena_full((*sc).err, (*sc).arena, cap);
+                    fill_arena_full((*sc).err, &*(*sc).arena, cap);
                     sift_util_scope_longjmp(sc);
                 }
                 ptr::copy_nonoverlapping(s.data.cast::<u8>(), grown, cur_len + 1);
@@ -312,7 +312,7 @@ unsafe fn cc_open_common(
                 SIFT_ARENA_ALIGN,
             );
             if raw.is_null() {
-                fill_arena_full((*sc).err, (*sc).arena, core::mem::size_of::<CSiftCc>());
+                fill_arena_full((*sc).err, &*(*sc).arena, core::mem::size_of::<CSiftCc>());
                 sift_util_scope_longjmp(sc);
             }
             let cc = raw.cast::<CSiftCc>();

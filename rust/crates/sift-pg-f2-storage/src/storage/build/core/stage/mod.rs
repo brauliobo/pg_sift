@@ -61,7 +61,7 @@ pub fn stage_pool_cap_impl(budget: usize) -> usize {
     }
 }
 pub fn stage_direct_spill_impl(est_comp_bytes: f64, pool_cap: usize) -> bool {
-    let tfl = unsafe { sift_r3_st_temp_file_limit() };
+    let tfl = sift_r3_st_temp_file_limit();
     est_comp_bytes > (pool_cap as f64) * 0.8
         && (tfl < 0 || est_comp_bytes * 1.25 <= (tfl as f64) * 1024.0)
 }

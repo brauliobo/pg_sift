@@ -84,8 +84,7 @@ pub(crate) const fn scope_monthmap_offset(m: &SiftScopeMetaC, r: &SiftScopeL2Roo
 pub(crate) const fn bytes_fit(s: &SiftScopeSectionC, off: u64, len: u64) -> bool {
     off <= s.len && len <= s.len - off
 }
-pub(crate) unsafe fn sift_block_end(n: *const SiftScopeL1NodeC) -> u64 {
-    let nr = unsafe { &*n };
+pub(crate) fn sift_block_end(nr: &SiftScopeL1NodeC) -> u64 {
     if nr.excl_len > 0 {
         return u64::from(nr.excl_off) + u64::from(nr.excl_len);
     }
@@ -267,9 +266,9 @@ pub unsafe fn sift_rs_f2a_put_refs(
         si_append(out.cast::<c_void>(), &buf, err)
     }
 }
-pub unsafe fn sift_scope_months_cover(months: *const SiftScopeMonthTableC, rows: u64) -> bool {
+pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
     unsafe {
-        let (mt, mut in_months) = (&*months, 0u64);
+        let (mt, mut in_months) = (months, 0u64);
         for i in 0..mt.n {
             in_months += (*mt.e.add(i as usize)).cube.row_count;
         }

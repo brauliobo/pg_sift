@@ -34,11 +34,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_plan::plan::consts::SSC_STR;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 use sift_pg_f2_storage::storage::abi::base::CColPred;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
 unsafe fn f2as_gather_pay(
     dim: *const c_void,
@@ -607,7 +607,7 @@ pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
 ) -> *mut sift_abi::PgBitmapset {
     let mut r = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             r = sift_r3_pg_preagg_stored_implied_preds(stored, base, schema, pred, npred, eb);
             crate::common::err_status(eb)
         });
@@ -621,7 +621,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
     pcx: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let n = (*dict).n;
             let nw = (n + 63) >> 6;
             let cur_cx = f2_cur_mcxt();

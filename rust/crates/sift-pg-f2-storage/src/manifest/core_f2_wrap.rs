@@ -244,7 +244,7 @@ pub(crate) fn sift_f2_pg_next_fxid() -> u64 {
 }
 #[inline]
 pub(crate) fn sift_f2_pg_f24_write_allowed() -> bool {
-    unsafe { sift_f24_ext_write_allowed() }
+    sift_f24_ext_write_allowed()
 }
 #[inline]
 pub(crate) fn sift_f2_pg_format_version() -> c_int {
@@ -413,7 +413,7 @@ pub(crate) fn sift_f2_pg_orphan_hints_get() -> *mut c_void {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_swept_clean_op(loc: *const CRelFileLocator, op: c_int) -> bool {
-    unsafe { core_f2_dsm_rt::swept_clean_op(loc, op) }
+    unsafe { core_f2_dsm_rt::swept_clean_op(&*loc, op) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_log(level: c_int, msg: *const c_char) {

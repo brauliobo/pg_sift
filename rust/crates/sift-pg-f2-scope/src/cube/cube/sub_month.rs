@@ -371,7 +371,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
 ) -> SiftStatus {
     unsafe {
         let tr = &mut *t;
-        crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
+        crate::f2::cube::for_each_timed_row(&*r, sel, nsel, |row, ts| {
             let mut c = ptr::null_mut();
             crate::try_status!(smonth_get_inner(t, scope_month_of(ts), shape, &mut c, err));
             let before = sift_scube_bytes(c);

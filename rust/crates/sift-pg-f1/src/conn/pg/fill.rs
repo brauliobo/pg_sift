@@ -7,6 +7,7 @@ use crate::seg::SiftColSegmentC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
@@ -332,13 +333,12 @@ pub(crate) unsafe fn conn_stale_begin_rs(
 }
 pub(crate) unsafe fn conn_stale_rs(
     s: *mut SiftConnStaleC,
-    seg: *const SiftColSegmentC,
+    segr: &SiftColSegmentC,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &*s;
-        let segr = &*seg;
         crate::guard::run_ffi(err, || {
             crate::conn::driver::sift_rs_conn_stale_check(
                 sr.n,
@@ -373,11 +373,7 @@ pub unsafe extern "C" fn sift_conn_slot_word(
     att: i16,
     w: *mut i64,
 ) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
-            conn_slot_word_rs(slot, att, w, ok, eb)
-        })
-    }
+    unsafe { pg_global::call_out(false, |ok, eb| conn_slot_word_rs(slot, att, w, ok, eb)) }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_conn_scan_pairs(
@@ -432,10 +428,10 @@ pub unsafe extern "C" fn sift_conn_probe_codec(
     p: *mut SiftConnProbeC,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_codec_rs(p, km, eb)) };
+    unsafe { pg_global::call(|eb| conn_probe_codec_rs(p, km, eb)) };
 }
 pub unsafe extern "C" fn sift_conn_probe_open(p: *mut SiftConnProbeC, s: *mut SiftConnProbeScanC) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_open_rs(p, s, eb)) };
+    unsafe { pg_global::call(|eb| conn_probe_open_rs(p, s, eb)) };
 }
 pub unsafe extern "C" fn sift_conn_probe_key(
     p: *mut SiftConnProbeC,
@@ -444,14 +440,10 @@ pub unsafe extern "C" fn sift_conn_probe_key(
     each: SiftConnProbeFn,
     arg: *mut c_void,
 ) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            conn_probe_key_rs(p, s, key, each, arg, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| conn_probe_key_rs(p, s, key, each, arg, eb)) };
 }
 pub unsafe extern "C" fn sift_conn_probe_close(s: *mut SiftConnProbeScanC) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_close_rs(s, eb)) };
+    unsafe { pg_global::call(|eb| conn_probe_close_rs(s, eb)) };
 }
 pub unsafe fn sift_conn_probe_batch(
     p: *mut SiftConnProbeC,
@@ -461,7 +453,7 @@ pub unsafe fn sift_conn_probe_batch(
     one: *mut bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut s = SiftConnProbeScanC {
                 heap: ptr::null_mut(),
                 idx: ptr::null_mut(),
@@ -514,15 +506,13 @@ pub unsafe extern "C" fn sift_conn_fill_end(fill: *mut SiftColFillC) {
 }
 pub unsafe extern "C" fn sift_conn_pred_begin(pr: *mut c_void, btree: u32) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            pg::raw::expression_index_open(pr, u64::from(btree), eb).0
-        });
+        pg_global::call(|eb| pg::raw::expression_index_open(pr, u64::from(btree), eb).0);
     }
 }
 pub unsafe extern "C" fn sift_conn_pred_test(pr: *const c_void, slot: *mut c_void) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let (st, c) = pg::raw::get_per_tuple_expr_context(pr.cast_mut(), slot, eb);
             ok = c != 0;
             st
@@ -531,7 +521,7 @@ pub unsafe extern "C" fn sift_conn_pred_test(pr: *const c_void, slot: *mut c_voi
     ok
 }
 pub unsafe extern "C" fn sift_conn_pred_end(pr: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::raw::free_executor_state(pr, eb).0) };
+    unsafe { pg_global::call(|eb| pg::raw::free_executor_state(pr, eb).0) };
 }
 pub unsafe extern "C" fn sift_conn_probe_keys(
     p: *mut SiftConnProbeC,
@@ -541,11 +531,7 @@ pub unsafe extern "C" fn sift_conn_probe_keys(
     each: SiftConnProbeFn,
     arg: *mut c_void,
 ) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            conn_probe_keys_rs(p, s, keys, n, each, arg, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| conn_probe_keys_rs(p, s, keys, n, each, arg, eb)) };
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_21_pg_fill: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([

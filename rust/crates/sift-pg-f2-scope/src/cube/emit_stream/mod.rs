@@ -199,7 +199,7 @@ impl SiftEmitStreamState {
             if *flag {
                 *flag = false;
                 if unwind {
-                    unsafe { sift_scpool_close_unwind(p) };
+                    unsafe { sift_scpool_close_unwind(&mut *p) };
                 } else {
                     unsafe { sift_scpool_close(p) };
                 }
@@ -344,8 +344,7 @@ pub unsafe fn sift_emit_stream_set_budget(
         }
     }
 }
-pub unsafe fn sift_emit_stream_share_room(st: *mut SiftEmitStreamState, room: u64) {
-    let s = unsafe { &mut *st };
+pub fn sift_emit_stream_share_room(s: &mut SiftEmitStreamState, room: u64) {
     s.shared_room = room;
     s.sharing_room = true;
     stream_share_room(s);
@@ -390,7 +389,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
         b.close_all_pools(true);
         if !b.opt.is_null() {
             let mut eb = SiftErrBuf::default();
-            let _ = sift_rs_f2a_opt_writers_close(b.opt, true, &mut eb);
+            let _ = sift_rs_f2a_opt_writers_close(&mut *b.opt, true, &mut eb);
         }
     }
 }
@@ -412,7 +411,7 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
         b.close_all_pools(unwind);
         if !b.opt.is_null() {
             let mut eb = SiftErrBuf::default();
-            let _ = sift_rs_f2a_opt_writers_close(b.opt, unwind, &mut eb);
+            let _ = sift_rs_f2a_opt_writers_close(&mut *b.opt, unwind, &mut eb);
         }
         sift_f2a_mcxt_delete(b.mcxt);
     }

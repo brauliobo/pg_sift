@@ -114,7 +114,7 @@ unsafe fn finish_patch_plan(
             status.into_result()?;
             return Ok(false);
         }
-        sift_scope_keep_l2(p, l2);
+        sift_scope_keep_l2(&mut *p, &mut *l2);
         let pr = &mut *p;
         pr.patched_nodes = patched;
         dl.rows.sort_unstable();

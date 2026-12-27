@@ -305,8 +305,7 @@ unsafe fn keyed_body(v: &mut SiftCUnitViewC) -> Result<(), SiftError> {
         "sift_col: the directory of a key-cut unit is not read",
     ))
 }
-pub(crate) unsafe fn keyed_load_inner(v: *mut SiftCUnitViewC) -> Result<(), SiftError> {
-    let vr = unsafe { &mut *v };
+pub(crate) unsafe fn keyed_load_inner(vr: &mut SiftCUnitViewC) -> Result<(), SiftError> {
     if !vr.keyed || !vr.blocks.is_null() {
         return Ok(());
     }
@@ -321,7 +320,7 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
     p: u32,
 ) -> Result<&'a [u16], SiftError> {
     unsafe {
-        keyed_load_inner(v)?;
+        keyed_load_inner(&mut *v)?;
         let vr = &mut *v;
         let (r0, r1) = (
             *vr.rowstart.add(p as usize),
@@ -362,7 +361,7 @@ pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<()
         if !vr.keyed {
             return Ok(());
         }
-        keyed_load_inner(v)?;
+        keyed_load_inner(&mut *v)?;
         let (nrows, npages) = (vr.nrows as usize, vr.npages as usize);
         let bits = (vr.kwidths >> 16) & 0xFF;
         let mut off = vec![0u32; nrows.max(1)];
@@ -396,7 +395,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_load(
             if v.is_null() {
                 return Ok(());
             }
-            keyed_load_inner(v.cast_mut())
+            keyed_load_inner(&mut *v.cast_mut())
         };
         crate::guard::run_ffi(err, _f)
     }

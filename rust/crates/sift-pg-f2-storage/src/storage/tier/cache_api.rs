@@ -12,7 +12,7 @@ use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::upload::{CTierReadReq, CTierReadStage};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 const TIER_QUOTA_SLOTS: usize = 32;
 #[repr(C)]
 struct TierQuotaSlot {
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_tier_cache_open_ext(
     unsafe {
         let c = sift_tier_cache_alloc_host();
         let mut ok = false;
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_tier_cache_init(c, dir, budget_bytes, chunk_bytes, persistent, err, &mut ok)
         });
         if !ok {
@@ -195,9 +195,7 @@ pub(crate) unsafe fn sift_tier_cache_forget(
     len: u64,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_tier_cache_forget(c, ref_p, off, len)
-        });
+        pg_global::result(|| sift_rs_tier_cache_forget(c, &*ref_p, off, len));
     }
 }
 pub(crate) unsafe fn sift_tier_cache_stage_commit(
@@ -206,9 +204,7 @@ pub(crate) unsafe fn sift_tier_cache_stage_commit(
     stage: *mut CTierReadStage,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_tier_cache_stage_commit(c, ref_p, stage)
-        });
+        pg_global::result(|| sift_rs_tier_cache_stage_commit(c, &*ref_p, stage));
     }
 }
 pub(crate) unsafe fn sift_tier_cache_stage_abort(
@@ -219,9 +215,7 @@ pub(crate) unsafe fn sift_tier_cache_stage_abort(
     len: u64,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_tier_cache_stage_abort(c, ref_p, stage, off, len)
-        });
+        pg_global::result(|| sift_rs_tier_cache_stage_abort(c, ref_p, stage, off, len));
     }
 }
 pub(crate) unsafe fn sift_tier_cache_slot_gen(
@@ -232,9 +226,7 @@ pub(crate) unsafe fn sift_tier_cache_slot_gen(
 ) -> u64 {
     let mut gen_out = 0u64;
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_tier_cache_slot_gen(c, ref_p, off, len, &mut gen_out)
-        });
+        pg_global::result(|| sift_rs_tier_cache_slot_gen(c, &*ref_p, off, len, &mut gen_out));
     }
     gen_out
 }
@@ -246,9 +238,7 @@ pub(crate) unsafe fn sift_tier_cache_has_range(
 ) -> bool {
     let mut has = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_tier_cache_has_range(c, ref_p, off, len, &mut has)
-        });
+        pg_global::result(|| sift_rs_tier_cache_has_range(c, ref_p, off, len, &mut has));
     }
     has
 }
@@ -266,7 +256,7 @@ pub unsafe extern "C" fn sift_tier_cache_read_staged(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_tier_cache_read(c, be, key, ref_p, off, len, dst, stage, err, &mut rc)
         });
     }
@@ -282,9 +272,7 @@ pub unsafe extern "C" fn sift_tier_cache_prime(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_tier_cache_prime(c, be, keys, refs, n, err, &mut rc)
-        });
+        pg_global::result(|| sift_rs_tier_cache_prime(c, be, keys, refs, n, err, &mut rc));
     }
     rc
 }
@@ -301,7 +289,7 @@ pub unsafe extern "C" fn sift_tier_cache_read_batch_staged(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_tier_cache_read_batch(c, be, key, ref_p, reqs, nreqs, stage, err, &mut rc)
         });
     }

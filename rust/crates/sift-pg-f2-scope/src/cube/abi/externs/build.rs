@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_f2a_buffile_close_slot(fp: *mut *mut c_void) {
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_em_test_note_slot_cache_hit() {
+pub fn sift_f2a_em_test_note_slot_cache_hit() {
     let mut a = SiftF2aPgArgs::new(&[4], &[]);
     f2a_q(6, &mut a);
 }
@@ -343,7 +343,7 @@ pub unsafe fn sift_f2a_gran_source_rows_direct(
     unsafe { f2a_op(12, &mut a, err) }
 }
 #[inline]
-pub unsafe fn sift_f2a_em_default_pool_limit() -> u64 {
+pub fn sift_f2a_em_default_pool_limit() -> u64 {
     let mut a = SiftF2aPgArgs::new(&[2], &[]);
     f2a_q(8, &mut a);
     a.u[0]
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_f2a_buffile_close_unwind_slot(fp: *mut *mut c_void
     unsafe { sift_buffile_close_unwind(fp) };
 }
 #[inline]
-pub unsafe fn sift_f2a_em_budget_limit(budget: usize) -> usize {
+pub fn sift_f2a_em_budget_limit(budget: usize) -> usize {
     let mut a = SiftF2aPgArgs::new(&[0], &[]).unsigned(&[budget as u64]);
     f2a_q(8, &mut a);
     a.u[0] as usize
@@ -479,7 +479,7 @@ pub unsafe fn sift_f2a_em_spill_debug_log(f: *mut c_void, n: u64) {
     let _ = (f, n);
 }
 #[inline]
-pub unsafe fn sift_f2a_em_test_note_sparse_drop() {
+pub fn sift_f2a_em_test_note_sparse_drop() {
     let mut a = SiftF2aPgArgs::new(&[3], &[]);
     f2a_q(6, &mut a);
 }

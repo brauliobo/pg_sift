@@ -119,10 +119,10 @@ pub(crate) fn preagg_record_unit(
 pub(crate) unsafe fn preagg_offer_reads_partials(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
+    o: &CSiftF2GranOffer,
 ) -> bool {
     unsafe {
-        let (sr, rr, or) = (&*stored, &*record, &*o);
+        let (sr, rr, or) = (&*stored, &*record, o);
         if or.gd.is_null() || sr.has_lookup || (rr.link.flags & SIFT_DERIVED_PART_PARTIALS) == 0 {
             return false;
         }
@@ -149,7 +149,7 @@ pub(super) unsafe fn preagg_record_covers_offer(
         } else {
             unit == SIFT_PREAGG_UNIT_PER_GRANULE
                 || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
-                || preagg_offer_reads_partials(stored, record, o)
+                || preagg_offer_reads_partials(stored, record, &*o)
         }
     }
 }

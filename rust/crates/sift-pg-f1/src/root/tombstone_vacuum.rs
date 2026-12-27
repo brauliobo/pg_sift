@@ -107,8 +107,7 @@ unsafe fn journal_horizon_rs(
                         let r_f2 = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr(), i32s_2: s, b1: true).try_run()?;
                         ok = r_f2.b2
                             && fold_stamp_horizon_impl(
-                                st.as_ptr(),
-                                r_f2.i32s_4,
+                                &st[..r_f2.i32s_4.max(0) as usize],
                                 lineage,
                                 &mut min_xmin,
                                 &mut found,
@@ -124,8 +123,7 @@ unsafe fn journal_horizon_rs(
                         }
                         let r_fl = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr(), p2: meta_p.cast_mut(), i32s_2: s, b2: true).try_run()?;
                         ok = fold_stamp_horizon_impl(
-                            st.as_ptr(),
-                            r_fl.i32s_4,
+                            &st[..r_fl.i32s_4.max(0) as usize],
                             lineage,
                             &mut min_xmin,
                             &mut found,

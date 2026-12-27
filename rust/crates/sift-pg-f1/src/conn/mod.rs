@@ -398,11 +398,11 @@ pub unsafe fn sift_rs_conn_gen(
 pub unsafe fn sift_rs_conn_vouches(
     heap: *mut HostRel,
     index: *mut HostRel,
-    stamp: *const SiftConnStampC,
+    stamp: &SiftConnStampC,
     snap: *mut HostSnap,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let (why, _, _) = unsafe { conn_vouch_impl(heap, index, &*stamp, snap)? };
+    let (why, _, _) = unsafe { conn_vouch_impl(heap, index, stamp, snap)? };
     unsafe { *out = why };
     Ok(())
 }

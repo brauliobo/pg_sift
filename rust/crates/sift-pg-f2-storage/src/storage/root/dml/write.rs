@@ -19,6 +19,7 @@ use sift_f2_part::probe_write::{
     should_probe_part, sort_and_group_probe_hits,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 #[derive(Copy, Clone, Default, Debug)]
 struct VacStatsAccum {
     parts_clean_skipped: u64,
@@ -372,7 +373,7 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
     callback_state: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_f2s3_wr_ambulkdelete_try(info, stats, callback, callback_state, out)
         })
     }
@@ -382,7 +383,7 @@ pub unsafe extern "C" fn sift_f2_amvacuumcleanup(
     stats: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_f2s3_wr_amvacuumcleanup_try(info, stats, out, eb)
         })
     }

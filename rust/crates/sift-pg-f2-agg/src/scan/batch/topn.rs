@@ -39,8 +39,8 @@ use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{CSiftTopNWinRow,
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_exec::f2_proj_pred::sift_f2_agg_lead_range;
 use sift_pg_agg_plan::plan::expr::lower::{CSiftAggInput, sift_agg_input_attno};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 const SIFT_SOURCE_PAGE_PARTS: u32 = 16;
 pub(super) const TOPN_L0_SLAB: c_int = 0;
@@ -451,7 +451,7 @@ unsafe extern "C" fn top_device_cb(src: *mut c_void, dev: *const CSiftAggTopNDev
 }
 unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let s = src.cast::<TopSrc>();
             let plan = &*(*(*s).c).plan;
             let skips = ptr::addr_of_mut!((*(*s).ev).skips);
@@ -694,7 +694,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
     let mut opened = false;
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(3);
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let (qcx, snap) = pg_estate_info(estate, eb);
             let cx = sift_f2agg_mcxt_create(qcx, c"sift f2 agg topn".as_ptr(), eb);
             sift_pg_base::try_status!(err_status(eb));

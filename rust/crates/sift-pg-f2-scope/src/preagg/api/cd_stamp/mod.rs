@@ -1,5 +1,6 @@
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_host_preagg_cd_load_part(
     base_rel: *mut c_void,
@@ -184,7 +185,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
             return ptr::null_mut();
         }
         let (mut upgraded, mut ok) = (ptr::null_mut(), false);
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_cd_upgrade_legacy(legacy.cast(), len, &mut upgraded, &mut ok)
         });
         sift_host_free(legacy);
@@ -241,7 +242,7 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
         let entries = host_alloc_bytes((ng as usize) * size_of::<SiftGranuleStateC>(), false)
             .cast::<SiftGranuleStateC>();
         let mut count = 0u32;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_cd_build_entries(
                 digests, dv_ndead, dv_gen, dv_settled, ng, entries, &mut count, has_delta,
             )
@@ -377,7 +378,7 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
         let rlen = record_granule_span(rr);
         let phys_start = record_slice_offset(rr);
         let mut verdict: c_int = 0;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_cd_folded_header_check(
                 rr.link.derived_gen,
                 rr.link.flags,
@@ -437,7 +438,7 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
                     break;
                 }
             }
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_cd_folded_gran_matches(
                     f_has,
                     if !f.is_null() { (*f).flags as u16 } else { 0 },

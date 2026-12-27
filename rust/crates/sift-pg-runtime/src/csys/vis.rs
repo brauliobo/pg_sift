@@ -263,14 +263,14 @@ fn dir_current(v: &mut CSiftVis, err: *mut SiftErrBuf) -> Result<bool, SiftStatu
     Ok(!v.dir_moved)
 }
 pub unsafe fn sift_rs_vis_sb_mask(
-    v: *mut CSiftVis,
+    v: &mut CSiftVis,
     sb: u32,
     pagemask: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (vis, out) = (
-            &mut *v,
+            v,
             core::slice::from_raw_parts_mut(pagemask, SIFT_PAGEMASK_WORDS),
         );
         if !vis.use_vm {

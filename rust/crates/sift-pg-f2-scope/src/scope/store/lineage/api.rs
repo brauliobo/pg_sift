@@ -26,6 +26,7 @@ use crate::scope::store::refresh::parts::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_lineage_plan_remap(
     old: *const c_void,
@@ -43,7 +44,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_remap(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_lineage_plan_remap(
                 old,
                 diff,
@@ -70,9 +71,7 @@ pub(crate) unsafe fn sift_f2s_dim_plan_unpack(
     plan: *mut CSiftScopeDimPlan,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_dim_plan_unpack(n, lens, data, plan)
-        });
+        pg_global::result(|| sift_rs_f2b_dim_plan_unpack(n, lens, data, plan));
     }
 }
 pub(crate) unsafe fn sift_f2s_dim_plan_write_fs(
@@ -108,9 +107,7 @@ pub(crate) unsafe fn sift_f2s_dims_finalize(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_dims_finalize(raw, nraw, cfg, spec, plan, &mut ret_val)
-        });
+        pg_global::result(|| sift_rs_f2b_dims_finalize(raw, nraw, cfg, spec, plan, &mut ret_val));
     }
     ret_val
 }
@@ -161,9 +158,7 @@ pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
     plan: *const c_void,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_handoff_rewrite_ent_route(out, old_sec, plan)
-        });
+        pg_global::result(|| sift_rs_f2b_handoff_rewrite_ent_route(out, old_sec, plan));
     }
 }
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_mpost(
@@ -229,7 +224,7 @@ pub unsafe fn sift_f2s_lineage_fold_add(
     flags: u16,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_lineage_fold_add(buf, old_gen, tid, old_granule, old_row, flags)
         });
     }
@@ -241,9 +236,7 @@ pub unsafe extern "C" fn sift_f2s_lineage_parse_bytes(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_lineage_parse_bytes(raw, len, log, &mut ret_val)
-        });
+        pg_global::result(|| sift_rs_f2b_lineage_parse_bytes(raw, len, log, &mut ret_val));
     }
     ret_val
 }

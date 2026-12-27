@@ -1,4 +1,5 @@
 use crate::leaves::{granules, pg_leaf};
+use crate::pg_rs_call_out;
 use crate::{
     host::sys::sift_rs_srcfold_any_gated, host::sys::sift_rs_srcfold_begin_batch,
     host::sys::sift_rs_srcfold_get_raise, host::sys::sift_rs_srcfold_load_vecs,
@@ -7,13 +8,12 @@ use crate::{
     host::sys::sift_rs_srcfold_state_new, host::sys::sift_rs_srcfold_take_raises,
 };
 use crate::{host::types::agg::CSiftBatchSel, host::types::agg::CSiftVec};
-use crate::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::crt::host_cb::PgOpCb;
 use sift_pg_core::sys::root::col::source_fold::sift_rs_srcfold_and_gate;
 unsafe extern "C" fn srcfold_cb(
@@ -245,14 +245,10 @@ pub unsafe fn srcfold_arms_driver(
     }
 }
 pub unsafe extern "C" fn sift_srcfold_new(a: *const c_void, cx: *mut c_void) -> *mut c_void {
-    unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            srcfold_new_driver(a, cx, o)
-        })
-    }
+    unsafe { pg_global::result_out(ptr::null_mut(), |o| srcfold_new_driver(a, cx, o)) }
 }
 pub unsafe extern "C" fn sift_srcfold_batch(f: *mut c_void, b: *const c_void) {
-    unsafe { pg_result(ptr::null_mut(), || srcfold_batch_driver(f, b, srcfold_cb)) }
+    unsafe { pg_global::result(|| srcfold_batch_driver(f, b, srcfold_cb)) }
 }
 pub unsafe extern "C" fn sift_srcfold_open(
     f: *mut c_void,
@@ -260,7 +256,7 @@ pub unsafe extern "C" fn sift_srcfold_open(
     open_arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
+        pg_global::result_out(ptr::null_mut(), |o| {
             srcfold_open_driver(f, open, open_arg, o)
         })
     }
@@ -270,7 +266,7 @@ pub unsafe extern "C" fn sift_srcfold_drain(f: *mut c_void, src: *mut c_void) {
         if sift_srcfold_joins_none(f) {
             return;
         }
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             crate::try_status!(granules::sift_cm_fold_drain(f, src, eb));
             crate::guard::run_ffi(eb, || srcfold_drain_driver(f, src))
         })
@@ -287,14 +283,14 @@ pub unsafe extern "C" fn sift_srcfold_run(
         }
         let src = sift_srcfold_open(f, open, open_arg);
         sift_srcfold_drain(f, src);
-        pg_rs_call(ptr::null_mut(), |eb| granules::sift_cm_fold_close(src, eb))
+        pg_global::call(|eb| granules::sift_cm_fold_close(src, eb))
     }
 }
 pub unsafe extern "C" fn sift_srcfold_finish(f: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| granules::sift_cm_fold_scan_end(f, eb)) }
+    unsafe { pg_global::call(|eb| granules::sift_cm_fold_scan_end(f, eb)) }
 }
 pub unsafe extern "C" fn sift_srcfold_unmatched(f: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| granules::sift_cm_fold_finish(f, eb)) }
+    unsafe { pg_global::call(|eb| granules::sift_cm_fold_finish(f, eb)) }
 }
 pub unsafe extern "C" fn sift_srcfold_arms(
     cohort: *mut c_void,
@@ -303,11 +299,7 @@ pub unsafe extern "C" fn sift_srcfold_arms(
     open: *mut c_void,
     open_arg: *mut c_void,
 ) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            srcfold_arms_driver(cohort, arms, common, open, open_arg)
-        })
-    }
+    unsafe { pg_global::result(|| srcfold_arms_driver(cohort, arms, common, open, open_arg)) }
 }
 pub unsafe extern "C" fn sift_srcfold_count_chunk(stats: *mut c_void, bridge: *const c_void) {
     unsafe { granules::sift_cm_fold_chunk(stats, bridge.cast_mut()) };

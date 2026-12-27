@@ -296,7 +296,7 @@ fn sout_next_rs(
             sift_rs_colw_set_keyed(nw, o.info.aim_rows, o.cut.as_ptr(), o.ncut)?;
             o.w = nw;
         } else if sift_rs_maint_out_full(w, o.budget, 0, o.rows_done, o.live_rows, open) {
-            o.rows_done += sift_colw_rows(w);
+            o.rows_done += sift_colw_rows(&*w);
             sout_finish(o)?;
         }
         Ok(o.w)

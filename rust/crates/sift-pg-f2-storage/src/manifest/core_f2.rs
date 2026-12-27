@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_lru_release(owner: *mut c_void) {
     unsafe { a.read() };
 }
 #[inline]
-pub unsafe fn sift_f24_ext_write_allowed() -> bool {
+pub fn sift_f24_ext_write_allowed() -> bool {
     (cf2_env_flags().n0 & 128) != 0
 }
 #[inline]
@@ -286,12 +286,11 @@ pub(crate) unsafe fn sift_build_heap_total(heap: *mut HostRel) -> bool {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_part_tid_excludes(
-    d: *const sift_f2_manifest::wire::SiftPartDesc,
+pub(crate) fn sift_part_tid_excludes(
+    dr: &sift_f2_manifest::wire::SiftPartDesc,
     lo: u64,
     hi: u64,
 ) -> bool {
-    let dr = unsafe { &*d };
     dr.tid_max != 0 && (dr.tid_max < lo || dr.tid_min > hi)
 }
 #[inline]

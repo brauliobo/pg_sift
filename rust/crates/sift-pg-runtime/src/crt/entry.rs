@@ -12,7 +12,6 @@ use crate::crt::host::pg_syms::{
     sift_async_maintenance, sift_catalog_state, sift_format_version, sift_format_write_ceiling,
     sift_maintenance_work_mem, sift_parallel_scan,
 };
-use crate::crt::pg_rs_call;
 use crate::crt::worker::sift_worker_define;
 use crate::f1::core::col_kern_scalar::sift_col_kernels_init;
 use crate::f1::leaf::leaf_b3::sift_col_rollup_worker_main;
@@ -42,6 +41,7 @@ use sift_pg_agg_abi::sys::crt_entry::{EntryBuildInfo, EntryHash, EntryReport};
 use sift_pg_agg_exec::expr_str::sift_vx_str_init;
 use sift_pg_agg_exec::kern::sift_aggk_hash_init;
 use sift_pg_agg_plan::plan::pb::exports::sift_agg_refuse_init;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::codec::cfilt::simd::sift_cf_simd_init;
 use sift_pg_f2_storage::storage::codec::kern::sift_cc_kernels_init;
 use sift_pg_f2_storage::storage::codec::shred_kern::sift_shred_init;
@@ -334,7 +334,7 @@ pub unsafe fn core_ereport(
     r.p0 = msg.as_ptr().cast_mut().cast();
     r.p1 = hint.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
     r.p2 = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+    unsafe { pg_global::call(|err| r.call(err)) };
 }
 pub unsafe fn core_ereport_err(
     level: i32,
@@ -486,7 +486,7 @@ unsafe fn register_setting(
     register: impl FnOnce(*const c_char, *const c_char, *const c_char, *mut SiftErrBuf) -> SiftStatus,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |err| {
+        pg_global::call(|err| {
             register(
                 name.as_ptr(),
                 short.as_ptr(),
@@ -650,7 +650,7 @@ fn define_gucs() {
             ptr::null_mut(),
             ptr::null_mut(),
         );
-        pg_rs_call(ptr::null_mut(), |err| {
+        pg_global::call(|err| {
             sift_register_refresh_scale(&raw mut sift_derived_refresh_scale_factor, PGC_SIGHUP, err)
         });
         guc_int(
@@ -710,7 +710,7 @@ pub(super) fn relopt_bool(
     lock: i32,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |err| {
+        pg_global::call(|err| {
             sift_register_relopt_bool(kind, name.as_ptr(), desc.as_ptr(), def, lock, err)
         })
     };
@@ -725,7 +725,7 @@ pub(super) fn relopt_int(
     lock: i32,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |err| {
+        pg_global::call(|err| {
             sift_register_relopt_int(kind, name.as_ptr(), desc.as_ptr(), def, min, max, lock, err)
         })
     };
@@ -740,7 +740,7 @@ pub(super) fn relopt_real(
     lock: i32,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |err| {
+        pg_global::call(|err| {
             sift_register_relopt_real(
                 kind,
                 name.as_ptr(),
@@ -762,7 +762,7 @@ pub(super) unsafe fn relopt_str(
     lock: i32,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |err| {
+        pg_global::call(|err| {
             sift_register_relopt_str(kind, name.as_ptr(), desc.as_ptr(), validator, lock, err)
         })
     };
@@ -770,7 +770,7 @@ pub(super) unsafe fn relopt_str(
 pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
     let mut info = EntryBuildInfo::default();
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| info.call(err));
+        pg_global::call(|err| info.call(err));
         let loaded = info.p0.cast::<*mut c_void>();
         let build_id = info.p1.cast::<c_char>();
         let preload = info.b0;
@@ -806,7 +806,7 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
             detected: sift_cpu.detected as u32,
             active: sift_cpu.active as u32,
         };
-        pg_rs_call(ptr::null_mut(), |eb| (host.init)(&rs_cpu, eb));
+        pg_global::call(|eb| (host.init)(&rs_cpu, eb));
         (host.install_exec)();
         sift_cpu_register(rs_cpu_rebind_cb);
         sift_nan_init();
@@ -879,9 +879,7 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
             sift_agg_define_test_gucs();
             sift_limits_init();
         }
-        pg_rs_call(ptr::null_mut(), |err| {
-            sift_register_prefix(c"sift".as_ptr(), err)
-        });
+        pg_global::call(|err| sift_register_prefix(c"sift".as_ptr(), err));
         use crate::table::leaf::dispatch::pg_off;
         for idx in [
             pg_off::SC_AMOID,

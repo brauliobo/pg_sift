@@ -33,7 +33,7 @@ use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
     spec: *const CSiftAggSpec,
@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
     _keep: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             if !(*spec).ext.is_null() && (*(*spec).ext).unnest {
                 let _ = sift_pg_scan_preagg_par_open(
                     7,

@@ -316,9 +316,8 @@ pub unsafe fn sift_dist_cache_seen(
     }
 }
 #[inline]
-pub unsafe fn sift_rec_table_init(ht: *mut CSiftSaltedHT, slots: u32, sh: *const CSiftRadixShape) {
+pub unsafe fn sift_rec_table_init(ht: *mut CSiftSaltedHT, slots: u32, s: &CSiftRadixShape) {
     unsafe {
-        let s = &*sh;
         if !(s.ext_dist_off == SIFT_HT_NO_EXT || (!s.inline_ext && s.flush.is_null())) {
             let _ = pg_op(
                 2,
@@ -407,8 +406,7 @@ const fn acc_op_from_u32(v: u32) -> AccOp {
     }
 }
 #[inline]
-pub unsafe fn sift_agg_nan_op(a: *const CSiftAggCall) -> u32 {
-    let c = unsafe { &*a };
+pub fn sift_agg_nan_op(c: &CSiftAggCall) -> u32 {
     agg_nan_op_index(c.kind, c.arg.typid) as u32
 }
 #[inline]
@@ -421,11 +419,10 @@ const fn acc_from_c(a: &CAggAcc) -> Acc {
     }
 }
 #[inline]
-pub unsafe fn sift_agg_acc_combine(op: u32, nan: u32, dst: *mut CAggAcc, src: *const CAggAcc) {
+pub unsafe fn sift_agg_acc_combine(op: u32, nan: u32, d: &mut CAggAcc, src: &CAggAcc) {
     unsafe {
-        let d = &mut *dst;
         let mut dv = acc_from_c(d);
-        let sv = acc_from_c(&*src);
+        let sv = acc_from_c(src);
         if let Err(e) = acc_combine(acc_op_from_u32(op), nan_mask(nan as usize), &mut dv, &sv) {
             match e {
                 FoldErr::FloatOverflow => float_overflow_error(),
@@ -492,13 +489,8 @@ pub unsafe fn sift_agg_spec_part_is_table(sp: *const CSiftAggSpec, k: c_int) -> 
     }
 }
 #[inline]
-pub unsafe fn sift_agg_spec_source_attno(
-    sp: *const CSiftAggSpec,
-    source: c_int,
-    attno: i16,
-) -> i16 {
+pub unsafe fn sift_agg_spec_source_attno(s: &CSiftAggSpec, source: c_int, attno: i16) -> i16 {
     unsafe {
-        let s = &*sp;
         if s.nparts > 0 && attno > 0 && i32::from(attno) <= s.part_ncols {
             *s.part_attno
                 .add((source as usize) * (s.part_ncols as usize) + (attno as usize) - 1)

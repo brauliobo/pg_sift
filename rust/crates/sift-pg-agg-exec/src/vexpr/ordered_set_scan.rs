@@ -221,11 +221,7 @@ unsafe fn explain_doc_reads_inner(
         Ok(())
     }
 }
-unsafe fn explain_parts_inner(
-    spec: *const CSiftAggSpec,
-    es: *mut PgExplainState,
-) -> Result<(), SiftError> {
-    let sp = unsafe { &*spec };
+unsafe fn explain_parts_inner(sp: &CSiftAggSpec, es: *mut PgExplainState) -> Result<(), SiftError> {
     if sp.nparts == 0 {
         return Ok(());
     }
@@ -245,13 +241,12 @@ unsafe fn explain_parts_inner(
     Ok(())
 }
 unsafe fn explain_preagg_inner(
-    spec: *const CSiftAggSpec,
-    stats: *const CSiftAggScanStats,
+    sp: &CSiftAggSpec,
+    st: &CSiftAggScanStats,
     es: *mut PgExplainState,
     analyze: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (sp, st) = (&*spec, &*stats);
         let oid = if st.derived_preagg_oid != 0 {
             st.derived_preagg_oid
         } else {
@@ -287,7 +282,7 @@ pub unsafe extern "C" fn exec_agg_explain(
                 sift_agg_spec_part_is_table(sp, 0),
             )
         })?;
-        explain_parts_inner(s.spec, es)?;
+        explain_parts_inner(&*s.spec, es)?;
         c_try(|| sift_explain_sources(node, es))?;
         if s.analyze && st.global_order_reads > 0 {
             explain_text(es, c"Read Order", c"Global index order".as_ptr())?;
@@ -345,7 +340,7 @@ pub unsafe extern "C" fn exec_agg_explain(
             ex.spill_partitions = sift_agg_group_spill_parts(s.group);
         }
         c_try(|| sift_explain_group_stats(node, es, ex.spill_count))?;
-        explain_preagg_inner(s.spec, s.stats, es, s.analyze)?;
+        explain_preagg_inner(&*s.spec, &*s.stats, es, s.analyze)?;
         if s.nsources > 0 {
             explain_doc_reads_inner(s.src0_spec, s.src0_desc, es)?;
         }

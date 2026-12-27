@@ -321,7 +321,7 @@ unsafe fn post_attach(
         let mut sc = SiftPostSidecar::default();
         let mut detail = ptr::null();
         let rc = sift_rs_post_attach_parse(
-            info,
+            &*info,
             blob,
             (*c).bloblen as u64,
             verify,
@@ -478,7 +478,7 @@ pub(crate) unsafe fn sift_post_window_count(c: *const CSiftPostingCursor) -> u32
         if (*c).stream.is_null() {
             0
         } else {
-            sift_rs_ps_nwin((*c).stream)
+            sift_rs_ps_nwin(&*(*c).stream)
         }
     }
 }
@@ -519,7 +519,7 @@ pub(super) unsafe extern "C" fn post_group_peek(cur: *const SiftCur, off: u64, o
         let c = cursor_from_cur(cur.cast_mut());
         post_read_status(
             (*c).sr,
-            sift_rs_ps_groups_off((*c).stream) + off,
+            sift_rs_ps_groups_off(&*(*c).stream) + off,
             32,
             out,
             &mut eb,
@@ -647,7 +647,7 @@ pub unsafe fn sift_post_group_stats(c: *const CSiftPostingCursor, ng: &mut u32, 
     unsafe {
         *ng = (*c).ng;
         *nrows = if !(*c).stream.is_null() {
-            sift_rs_ps_nrows((*c).stream)
+            sift_rs_ps_nrows(&*(*c).stream)
         } else {
             sift_rs_post_count_blkbound((*c).gs, (*c).ng)
         };
@@ -656,7 +656,7 @@ pub unsafe fn sift_post_group_stats(c: *const CSiftPostingCursor, ng: &mut u32, 
 pub(crate) unsafe fn sift_post_fmt11_bytes(c: *const CSiftPostingCursor) -> u64 {
     unsafe {
         if !(*c).stream.is_null() {
-            sift_rs_ps_fmt11_bytes((*c).stream)
+            sift_rs_ps_fmt11_bytes(&*(*c).stream)
         } else {
             sift_rs_post_fmt11_bytes(
                 (*c).info.flags,

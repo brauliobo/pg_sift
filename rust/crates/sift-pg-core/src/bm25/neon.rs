@@ -81,11 +81,11 @@ unsafe extern "C" fn bm25_and_count_neon(a: *const SiftGrp, b: *const SiftGrp) -
 }
 #[inline(never)]
 unsafe extern "C" fn bm25_count_mask_neon(g: *const SiftGrp, m: *const u64) -> u64 {
-    unsafe { grp_count_mask_inline(g, m, |p, n| bm25_popcount_neon(p, n)) }
+    unsafe { grp_count_mask_inline(&*g, m, |p, n| bm25_popcount_neon(p, n)) }
 }
 #[inline(never)]
 unsafe extern "C" fn bm25_tids_neon(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    unsafe { grp_tids_inline(g, m, out) }
+    unsafe { grp_tids_inline(&*g, m, out) }
 }
 #[inline(never)]
 unsafe extern "C" fn bm25_ranks_neon(
@@ -93,7 +93,7 @@ unsafe extern "C" fn bm25_ranks_neon(
     sub: *const SiftGrp,
     rank: *mut u32,
 ) -> u32 {
-    unsafe { grp_ranks_inline(src, sub, rank) }
+    unsafe { grp_ranks_inline(&*src, &*sub, rank) }
 }
 #[inline(never)]
 unsafe extern "C" fn bm25_vop_neon(o: *mut u64, a: *const u64, b: *const u64, n: usize, op: c_int) {

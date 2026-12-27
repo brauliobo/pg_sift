@@ -164,7 +164,7 @@ unsafe fn qual_pred_safe(
             return false;
         }
         let mut zv = SiftZone::default();
-        if !crate::abi_readers::part_read_gran_zone(o, phys, &mut zv) {
+        if !crate::abi_readers::part_read_gran_zone(&*o, phys, &mut zv) {
             return false;
         }
         if (zv.flags & SIFT_ZONE_NONE) != 0 {

@@ -240,7 +240,7 @@ pub(crate) unsafe fn dict_add_status(
 pub(crate) unsafe fn sift_dict_writer_external_fst(w: *mut CSiftDictWriter) {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let st = if (*w).fst.is_null() || sift_rs_dw_nterms((*w).rs) != 0 {
+        let st = if (*w).fst.is_null() || sift_rs_dw_nterms(&*(*w).rs) != 0 {
             set_err(
                 &mut eb,
                 SiftStatus::ErrInvariant,

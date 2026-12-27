@@ -33,6 +33,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PCUBE_ELEMENTS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- 2. V2 builder & streaming API replacing col/f2/preagg/v2.c ---- */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_begin(
@@ -83,7 +84,7 @@ pub unsafe fn sift_preagg_v2_cube_granule(
 ) -> bool {
     let (mut probes, mut ok) = (0u64, false);
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_v2_cube_granule(
                 cd,
                 sketches,
@@ -92,7 +93,7 @@ pub unsafe fn sift_preagg_v2_cube_granule(
                 nrows,
                 dicts,
                 selected,
-                plan,
+                &*plan,
                 budget,
                 sift_nan_next.as_ptr(),
                 cells,
@@ -138,7 +139,7 @@ pub(crate) unsafe fn sift_preagg_stream_begin(
         (*s).run_cx =
             sift_mem_allocset_create(cur_cx.cast(), c"sift preagg stream run".as_ptr()).cast();
         (*s).flags = compute_plan_flags(&*plan);
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_stream_new(plan, sift_nan_next.as_ptr(), &raw mut (*s).rs)
         });
         (*s).reset_cb = PgMcxtCallback {
@@ -192,7 +193,7 @@ unsafe fn stream_section(
         let mut ncells = [0u32; SIFT_PREAGG_MAX_CUBES];
         let mut max_groups = 0u64;
         (*b).member_rows = sr.member_rows;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_stream_emit_run(
                 sr.rs.cast(),
                 sr.plan.ncubes,
@@ -220,7 +221,7 @@ unsafe fn stream_section(
         for k in 0..nc {
             bytes += build_cube_bytes(&*b, k);
         }
-        if !sift_preagg_build_fits(b, 1, &raw const (*b).dist, -1, 0, max_groups)
+        if !sift_preagg_build_fits(&*b, 1, &raw const (*b).dist, -1, 0, max_groups)
             || !stream_fits(sr, bytes)
         {
             return ptr::null_mut();
@@ -273,7 +274,7 @@ pub(crate) unsafe fn sift_preagg_stream_add(
         let (mut ok, mut row) = (false, 0);
         sift_preagg_budget_add_granule(sr.budget.cast(), bytes, nrows, ncols);
         sr.dicts = dicts;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_stream_begin_granule(
                 sr.rs.cast(),
                 cols,
@@ -288,7 +289,7 @@ pub(crate) unsafe fn sift_preagg_stream_add(
         while ok && row < nrows {
             let mut next_row = nrows;
             let (mut status, mut probes) = (0, 0u64);
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_stream_fold_rows(
                     sr.rs.cast(),
                     cols,
@@ -318,9 +319,7 @@ pub(crate) unsafe fn sift_preagg_stream_add(
             }
         }
         if ok {
-            crate::pg_result(ptr::null_mut(), || {
-                sift_rs_preagg_stream_end_granule(sr.rs.cast(), &mut ok)
-            });
+            pg_global::result(|| sift_rs_preagg_stream_end_granule(sr.rs.cast(), &mut ok));
         }
         ok
     }
@@ -435,7 +434,7 @@ pub(crate) unsafe fn sift_preagg_images_begin(
             let c = *active.add(i) as usize;
             *dicts.add(c) = (*images).provisional.add(c);
         }
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_images_new(ncols, active, nactive, &raw mut (*images).rs)
         });
         sift_host_free(active);
@@ -457,7 +456,7 @@ pub(crate) unsafe fn sift_preagg_image_intern(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_image_intern(
                 (*images).rs.cast(),
                 leaf,
@@ -526,11 +525,11 @@ pub(crate) unsafe fn sift_preagg_image_codes(
         } else {
             ptr::null_mut()
         };
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_image_codes(
                 rs.cast(),
                 leaf,
-                col,
+                &*col,
                 nrows,
                 selected,
                 strip_header,
@@ -566,7 +565,7 @@ pub(crate) unsafe fn sift_preagg_images_finish(
                 sift_stat_add(SIFT_STAT_PREAGG_DICT_SORT_VALUES, i64::from(prov_n));
             }
             let mut ok = false;
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_image_finish_leaf(
                     (*images).rs.cast(),
                     c,

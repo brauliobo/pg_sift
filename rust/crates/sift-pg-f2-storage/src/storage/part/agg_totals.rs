@@ -16,7 +16,7 @@ use sift_f2_wire::page::crc32c;
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) fn f2d_phase_visit(which: c_int) {
-    unsafe { sift_f2d_phase_visit(which) };
+    sift_f2d_phase_visit(which);
 }
 #[cfg(not(feature = "testing"))]
 #[inline]

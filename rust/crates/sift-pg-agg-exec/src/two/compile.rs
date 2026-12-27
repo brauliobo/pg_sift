@@ -430,7 +430,7 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
                 idxs.push(key_index_of(t, sref, eb)?);
             }
             let mut mask = 0u32;
-            if !sift_rs_two_build_set_mask(idxs.as_ptr(), n, &mut mask) {
+            if !sift_rs_two_build_set_mask(&idxs[..n.max(0) as usize], &mut mask) {
                 return refused(
                     t,
                     AGG_REFUSE_KEY,

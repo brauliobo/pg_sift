@@ -8,6 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_SCOPE_TRACKING_UNSEALED: c_int = 3;
 use crate::f2::consts::SIFT_SCOPE_SNAPSHOT;
 const SIFT_SCOPE_STAGED: c_int = 5;
@@ -183,11 +184,7 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_t
     }
 }
 pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
-            sift_f2s3_trk_trigger_try(fcinfo, out, eb)
-        })
-    }
+    unsafe { pg_global::call_out(0usize, |out, eb| sift_f2s3_trk_trigger_try(fcinfo, out, eb)) }
 }
 pub unsafe extern "C" fn sift_f2_track_install(
     heap: *mut HostRel,

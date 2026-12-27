@@ -180,19 +180,15 @@ pub(crate) unsafe fn sift_f2b_hook_gran_counted_run(
     }
 }
 fn is_plain_meas(sc: &CScopeCfgFull, excl: i32, leaf: i32) -> bool {
-    unsafe {
-        Phase::PlainMeasure.visit();
-        sift_rs_f2b_plain_meas_leaf(
-            leaf,
-            sc.member_leaf,
-            sc.time_leaf,
-            excl,
-            sc.ring_leaf.as_ptr(),
-            (sc.nrings - 1).max(0) as u32,
-            sc.dim_leaf.as_ptr(),
-            u32::from(sc.shape.ndims),
-        )
-    }
+    Phase::PlainMeasure.visit();
+    sift_rs_f2b_plain_meas_leaf(
+        leaf,
+        sc.member_leaf,
+        sc.time_leaf,
+        excl,
+        &sc.ring_leaf[..(sc.nrings - 1).max(0) as usize],
+        &sc.dim_leaf[..usize::from(sc.shape.ndims)],
+    )
 }
 unsafe fn counted_bloom(
     store: *const sift_pg_table::types::CSiftF2Store,

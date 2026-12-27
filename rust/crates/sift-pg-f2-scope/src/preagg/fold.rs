@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
     nrows: c_int,
     dicts: *const *const SiftDictEnc,
     selected: *const bool,
-    plan: *const SiftPreaggPlan,
+    plan: &SiftPreaggPlan,
     budget: *mut CPreaggBudget,
     nan_next: *const u8,
     cells: *mut SiftPartBuf,
@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cd_r, sk_r, cols_r, dict_storage, sel_opt, opts, unfolded, slack, dist_base) = {
-            let (cd_ref, plan_ref, bud_ref) = (&*cd, &*plan, &*budget);
+            let (cd_ref, plan_ref, bud_ref) = (&*cd, plan, &*budget);
             let nc = ncols.max(0) as usize;
             let nr = nrows.max(0) as usize;
             let cd_r = *cd_ref;
@@ -507,7 +507,7 @@ pub unsafe fn sift_rs_preagg_image_intern(
 pub unsafe fn sift_rs_preagg_image_codes(
     handle: *mut PreaggImageSet,
     leaf: c_int,
-    col: *const SiftColIn,
+    c: &SiftColIn,
     nrows: c_int,
     selected: *const bool,
     strip_header: bool,
@@ -518,7 +518,6 @@ pub unsafe fn sift_rs_preagg_image_codes(
 ) -> Result<(), sift_host::SiftError> {
     let nr = nrows.max(0) as usize;
     unsafe {
-        let c = &*col;
         let sel = (!selected.is_null()).then(|| opt_slice(selected, nr));
         let tags = (!c.tag.is_null()).then(|| opt_slice(c.tag, nr));
         let nulls = (!c.isnull.is_null()).then(|| opt_slice(c.isnull, nr));

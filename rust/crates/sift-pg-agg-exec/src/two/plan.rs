@@ -21,7 +21,7 @@ use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
 use sift_agg_two::plan_cost::{TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntry};
 use sift_pg_base::abi::consts::{AGG_REFUSE_GROUP_MEMORY, AGG_REFUSE_NONE};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::sys::pg_layout;
 unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     if t.ndims == 0 {
@@ -143,7 +143,7 @@ unsafe fn build_two_path(
             arms = pg_lappend(arms, arm.path, eb)?;
         }
         let mut sum = TwoArmCostSummary::default();
-        sift_rs_two_accum_arm_costs(arm_entries.as_ptr(), t.narms, &mut sum);
+        sift_rs_two_accum_arm_costs(&arm_entries[..t.narms.max(0) as usize], &mut sum);
         if t.narms > 1 && !stored_arms.is_null() {
             let worth_storing = super::stored_cost::sift_two_cohort_worth_stored(t, stored_arms)
                 .map_err(|e| crate::guard::write_error(eb, &e))?;
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
         return;
     }
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut io = CTgvIo::default()
                 .integers(&[32])
                 .ptrs((root, input_rel, output_rel, extra));

@@ -32,7 +32,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_f2_part::lookup::cache::assemble_derived_list_section;
 use sift_f2_part::lookup::dict::raw_cube_within_limit;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_add(
     b: *mut SiftDerivedListBuild,
@@ -133,10 +133,8 @@ pub unsafe extern "C" fn sift_derived_list_add(
             let gbytes = bytes.max(nelems * DERIVED_ELEMENT_BYTES);
             (*b).base_bytes += bytes;
             let pa = (*b).pa;
-            sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-                sift_rs_preagg_v2_grow(pa, g + 1)
-            });
-            pg_result(ptr::null_mut(), || {
+            pg_global::result(|| sift_rs_preagg_v2_grow(pa, g + 1));
+            pg_global::result(|| {
                 sift_rs_preagg_v2_add_selected(
                     pa,
                     g,
@@ -235,8 +233,8 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                 let mut ok = false;
                 let pa = (*b).pa;
                 let ncols = (*b).ncols;
-                pg_result(ptr::null_mut(), || {
-                    sift_rs_preagg_v2_remap_images(pa, ng, images, ncols, &mut ok)
+                pg_global::result(|| {
+                    sift_rs_preagg_v2_remap_images(&mut *pa, ng, images, ncols, &mut ok)
                 });
                 ok
             }
@@ -247,7 +245,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
             let n_out = usize::from((*b).h.n_out);
             let (dwire, dlen, mut rank, nrank) = finish_lookup_dicts(&(*b).dict, n_out);
             sift_preagg_v2_rank_leaves(
-                (*b).pa,
+                &mut *(*b).pa,
                 (*b).ncols,
                 n_out as c_int,
                 rank.as_mut_ptr(),
@@ -260,9 +258,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
             let mut pa_ptr = ptr::null_mut();
             let mut pa_len: u64 = 0;
             let pa = (*b).pa;
-            sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-                sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr)
-            });
+            pg_global::result(|| sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr));
             for r in rank.iter().take(n_out) {
                 if !r.is_null() {
                     sift_host_free(*r);

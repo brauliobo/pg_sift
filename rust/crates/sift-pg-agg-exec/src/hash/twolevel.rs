@@ -253,12 +253,11 @@ pub(crate) fn plan_evict(
     Ok(planned)
 }
 pub unsafe fn sift_rs_tlht_finish_evict_bucket(
-    tl: *mut CSiftTwoLevelHT,
+    t: &mut CSiftTwoLevelHT,
     b: u32,
     count_eviction: bool,
 ) {
     unsafe {
-        let t = &mut *tl;
         let bi = b as usize;
         if bi >= SIFT_TWOLEVEL_BUCKETS || !t.bucket_init[bi] {
             return;

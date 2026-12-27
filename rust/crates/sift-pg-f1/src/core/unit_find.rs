@@ -25,7 +25,7 @@ pub(crate) unsafe fn find_keyed_inner(
     at: &mut [u64],
 ) -> Result<u32, SiftError> {
     unsafe {
-        keyed_load_inner(v)?;
+        keyed_load_inner(&mut *v)?;
         let vr = &*v;
         let npages = vr.npages as usize;
         if npages == 0 || keys.is_empty() {
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_cunit_find_addrs(
             *found_out = 0;
             return Ok(());
         }
-        keyed_load_inner(v.cast_mut())?;
+        keyed_load_inner(&mut *v.cast_mut())?;
         let vr = &*v;
         let npages = vr.npages as usize;
         if npages == 0 {

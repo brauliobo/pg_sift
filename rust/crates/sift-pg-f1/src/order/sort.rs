@@ -141,7 +141,7 @@ unsafe fn build_row(
         k.key[s.nleaf] = (*br.keys.add(r as usize)) as i64;
         sift_cbatch_row(b, r, &mut s.row);
         if scope_leaf >= 0 {
-            sift_r3_sort_row_scope_patch(s.schema, &mut s.row, scope_leaf, key, kept);
+            sift_r3_sort_row_scope_patch(&*s.schema, &mut s.row, scope_leaf, key, kept);
         }
         let _ = (SIFT_COLK_GROUP, SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN);
         k

@@ -140,13 +140,12 @@ pub unsafe fn sift_rs_seg_read_plan_fits(
         .saturating_add(seg_sb_bytes);
     p.inputs <= reader / 4 && plan_bytes <= room
 }
-pub unsafe fn sift_rs_seg_read_plan_docs(
-    plan: *const CSegReadPlan,
+pub fn sift_rs_seg_read_plan_docs(
+    p: &CSegReadPlan,
     reader: usize,
     seg_term_bytes: usize,
     seg_sb_bytes: usize,
 ) -> usize {
-    let p = unsafe { &*plan };
     let room = reader - reader / 4;
     let term_bytes = p
         .inputs

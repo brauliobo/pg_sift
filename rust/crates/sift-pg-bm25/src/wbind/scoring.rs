@@ -223,13 +223,8 @@ pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const c_void
 pub unsafe fn score_wbuf(p: *mut CSiftPlan) {
     unsafe { score_wbuf_rs(&mut *p) };
 }
-pub unsafe fn leaf_weighed(
-    l: *const CEvalLeaf,
-    term: *const c_char,
-    len: c_int,
-) -> *const CLeafTerm {
+pub unsafe fn leaf_weighed(leaf: &CEvalLeaf, term: *const c_char, len: c_int) -> *const CLeafTerm {
     unsafe {
-        let leaf = &*l;
         let uniq = slice::from_raw_parts(leaf.uniq, leaf.nuniq.max(0) as usize);
         let key = slice::from_raw_parts(term.cast::<u8>(), len.max(0) as usize);
         let idx = uniq

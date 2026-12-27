@@ -4,7 +4,6 @@ use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -19,6 +18,7 @@ use sift_f2_wire::caps::{
     SIFT_ROCOMPAT_META_INLINE, SIFT_ROCOMPAT_PREAGG_EXTREMA,
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
+use sift_pg_base::pg::frame::global as pg_global;
 #[derive(Copy, Clone)]
 struct PendingTrackSeal {
     index: u32,
@@ -232,7 +232,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
         let items = PENDING_SEALS.with(|c| core::mem::take(&mut c.borrow_mut().0));
         if !items.is_empty() {
             unsafe {
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     run_ffi(eb, || {
                         let (mut has_top, mut keep) = (true, false);
                         for (idx, p) in items.iter().enumerate() {

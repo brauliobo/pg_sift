@@ -109,7 +109,7 @@ pub unsafe fn sift_rs_r3_seg_live_count(
     }
 }
 pub unsafe fn sift_rs_r3_seg_live_mask(
-    seg: *mut CSiftSegment,
+    s: &mut CSiftSegment,
     sb: u32,
     page: c_int,
     mask: *mut u64,
@@ -117,7 +117,6 @@ pub unsafe fn sift_rs_r3_seg_live_mask(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let s = &mut *seg;
         if s.fmt >= SIFT_SEGFMT_LIVEROWS {
             match live2_mask(s, sb, page as usize, mask, err) {
                 Ok(v) => {
@@ -191,13 +190,13 @@ pub unsafe extern "C" fn sift_rs_r3_seg_lookup(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_seg_live_totals(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     ndocs: *mut u64,
     sum_dl: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        seg_live_totals_rs(&mut *seg, ndocs, sum_dl, err)
+        seg_live_totals_rs(seg, ndocs, sum_dl, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }
@@ -230,13 +229,12 @@ pub unsafe fn sift_rs_r3_seg_live_stable(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_seg_key_live(
-    seg: *mut CSiftSegment,
+    s: &mut CSiftSegment,
     key: u64,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let s = &mut *seg;
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
             *out = true;
             return SiftStatus::Ok;

@@ -29,6 +29,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 /// Exact C ABI mirror of `SiftScopeRows` (2392 bytes).
 #[repr(C)]
@@ -174,8 +175,7 @@ pub unsafe extern "C" fn sift_f2s_lists_possible(
         sift_rs_f2b_lists_possible(
             !store.spec.parent.is_null(),
             cfg.shape.nmeas,
-            cols.as_ptr(),
-            store.ncols as u32,
+            &cols[..store.ncols as usize],
         )
     }
 }
@@ -232,8 +232,7 @@ pub(crate) unsafe fn sift_f2s_lists_buckets_match(
     unsafe {
         sift_rs_f2b_lists_buckets_match(
             !store.spec.parent.is_null(),
-            cols.as_ptr(),
-            store.ncols as u32,
+            &cols[..store.ncols as usize],
             base.shape.nmeas,
             map_n,
             (&raw const meta.list_meas).cast(),
@@ -282,14 +281,12 @@ pub(crate) unsafe fn sift_f2s_lists_from_p1(
         }
         let mut ok = false;
         let cfg = &mut *cfg_ptr;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_lists_from_p1(
                 !store.spec.parent.is_null(),
                 cfg.shape.nmeas,
-                cols.as_ptr(),
-                store.ncols as u32,
-                p1.as_ptr(),
-                store.ncols as u32,
+                &cols[..store.ncols as usize],
+                &p1[..store.ncols as usize],
                 lists,
                 &mut ok,
             )
@@ -444,7 +441,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
         let cols = build_col_metas(store, cfg_ptr);
         ptr::write_bytes(lists, 0, 1);
         let nparts = (*scan.input).nparts;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_lists_infer(
                 !store.spec.parent.is_null(),
                 cfg.shape.nmeas,
@@ -476,7 +473,7 @@ pub(crate) unsafe fn for_each_matching_list(
             for i in 0..usize::from(lists.n).min(lists.entry.len()) {
                 let m = &lists.entry[i];
                 if !list_mask
-                    .and(mm_from_c(sift_rs_f2b_list_entry_mask(m)))
+                    .and(mm_from_c(sift_rs_f2b_list_entry_mask(&*m)))
                     .any()
                 {
                     continue;

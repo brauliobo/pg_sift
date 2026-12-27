@@ -78,13 +78,13 @@ pub unsafe fn sift_r3_uniq_dsm_try(
     r.p[2]
 }
 
-pub unsafe fn sift_r3_uniq_xid_runs(xid: u32) -> bool {
+pub fn sift_r3_uniq_xid_runs(xid: u32) -> bool {
     let mut r = SiftF2StorReq::default().with_i32s([5, 1]).with_u32s([xid]);
     st_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
-pub unsafe fn sift_r3_uniq_xid_is_current(xid: u32) -> bool {
+pub fn sift_r3_uniq_xid_is_current(xid: u32) -> bool {
     let mut r = SiftF2StorReq::default().with_i32s([5, 0]).with_u32s([xid]);
     st_fast(1, &mut r);
     r.i32s[1] != 0
@@ -99,21 +99,21 @@ pub unsafe fn sift_r3_uniq_cur_xid_try(out: &mut u32, err: &mut SiftErrBuf) -> S
     st
 }
 
-pub unsafe fn sift_r3_uniq_cur_subxid() -> u32 {
+pub fn sift_r3_uniq_cur_subxid() -> u32 {
     stor_globals().u32s[1]
 }
 
-pub unsafe fn sift_r3_uniq_completions() -> u64 {
+pub fn sift_r3_uniq_completions() -> u64 {
     stor_globals().u64s[1]
 }
 
-pub unsafe fn sift_r3_uniq_test_dsm_fail_owned() -> bool {
+pub fn sift_r3_uniq_test_dsm_fail_owned() -> bool {
     let mut r = SiftF2StorReq::default().with_i32s([6, 5]);
     st_fast(2, &mut r);
     r.i32s[2] != 0
 }
 
-pub unsafe fn sift_r3_uniq_gate_abort() {
+pub fn sift_r3_uniq_gate_abort() {
     let mut r = SiftF2StorReq::default().with_i32s([6, 3]);
     st_fast(2, &mut r);
 }
@@ -123,14 +123,14 @@ pub unsafe fn sift_r3_uniq_step_unlink() {
     st_fast(2, &mut r);
 }
 
-pub unsafe fn sift_r3_uniq_phase_visit(which: c_int) {
+pub fn sift_r3_uniq_phase_visit(which: c_int) {
     if which == 0 || which == 1 {
         let mut r = SiftF2StorReq::default().with_i32s([7, 50 + which]);
         st_fast(2, &mut r);
     }
 }
 
-pub unsafe fn sift_r3_uniq_key_exact(typid: u32, collation: u32) -> bool {
+pub fn sift_r3_uniq_key_exact(typid: u32, collation: u32) -> bool {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5, 2])
         .with_u32s([typid, collation]);
@@ -210,7 +210,7 @@ pub unsafe fn sift_f2d_make_strinfo_bytes_try(
     st
 }
 
-pub unsafe fn sift_f2d_phase_stage_decode(which: c_int) {
+pub fn sift_f2d_phase_stage_decode(which: c_int) {
     let mut r = SiftF2StorReq::default().with_i32s([7, 40 + which.clamp(0, 3)]);
     st_fast(2, &mut r);
 }

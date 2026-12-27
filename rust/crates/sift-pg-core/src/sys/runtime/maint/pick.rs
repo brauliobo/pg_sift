@@ -454,7 +454,7 @@ struct PickCtx<'a> {
     min_age: i64,
 }
 impl PickCtx<'_> {
-    unsafe fn eligible(&self, i: usize) -> bool {
+    fn eligible(&self, i: usize) -> bool {
         let s = &self.slots[i];
         let is_derived = s.kind == MaintKind::DerivedRefresh as u8;
         let is_incr = is_derived && !(is_derived_rebuild(self.v, s));
@@ -496,7 +496,7 @@ impl PickCtx<'_> {
         }
         true
     }
-    unsafe fn consider(&self, i: usize, best: &mut i32, aged: &mut i32) {
+    fn consider(&self, i: usize, best: &mut i32, aged: &mut i32) {
         if (self.mode == PICK_FAIR || self.spawn)
             && self.now.saturating_sub(self.slots[i].enqueued_at) >= self.min_age
             && older(self.slots, i, *aged)

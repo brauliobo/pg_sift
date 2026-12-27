@@ -256,13 +256,12 @@ pub(crate) unsafe fn look_code_str_impl(
     }
 }
 pub(crate) unsafe fn cseg_dict_perm_read_impl(
-    l: *const DictLookC,
+    lr: &DictLookC,
     from: u32,
     k: u32,
     codes: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let lr = &*l;
         if lr.perm_bits == 0 {
             return seg_read_impl(
                 lr.seg,
@@ -290,9 +289,8 @@ fn seg_look_alloc(seg: &mut SiftColSegmentC) -> *mut DictLookC {
         l
     }
 }
-unsafe fn look_sig(l: *mut DictLookC, off: u64, len: u64, end: u64) -> Result<(), SiftError> {
+unsafe fn look_sig(lr: &mut DictLookC, off: u64, len: u64, end: u64) -> Result<(), SiftError> {
     unsafe {
-        let lr = &mut *l;
         let at = off + (end - off).div_ceil(8) * 8;
         if at + DICT_TSIG_HEAD > off + len {
             return Ok(());
@@ -541,7 +539,7 @@ fn validate_dict_hash_and_sig(
         end = lr.hash_at + hbytes;
     }
     unsafe {
-        look_sig(l, off, len, end)?;
+        look_sig(&mut *l, off, len, end)?;
         sift_r3_set_dict_look(l, look_kind);
     }
     lr.stub.n = lr.n;

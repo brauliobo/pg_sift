@@ -83,8 +83,9 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
     let mut lo = 0u32;
     let mut hi = 0u32;
-    let st =
-        unsafe { sift_rs_f2a_pcontrib_key_range(pcw_sec, pcw_hdr, kr.ord, &mut lo, &mut hi, err) };
+    let st = unsafe {
+        sift_rs_f2a_pcontrib_key_range(pcw_sec, &*pcw_hdr, kr.ord, &mut lo, &mut hi, err)
+    };
     if !st.is_ok() || lo == hi {
         return st;
     }

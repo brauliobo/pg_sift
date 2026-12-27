@@ -393,13 +393,13 @@ unsafe fn save_dead_count(
     Ok(())
 }
 pub unsafe fn sift_rs_r3_count_dead(
-    seg: *mut CSiftSegment,
-    h: *const CSiftLive2HeaderData,
+    seg: &mut CSiftSegment,
+    h: &CSiftLive2HeaderData,
     dead: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        scan_dead_rs(&mut *seg, &*h, save_dead_count, dead.cast(), err)
+        scan_dead_rs(seg, h, save_dead_count, dead.cast(), err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }

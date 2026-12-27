@@ -107,11 +107,7 @@ pub unsafe fn sift_rs_maint_overlay_rows(
         rows
     }
 }
-pub(crate) unsafe fn sift_rs_maint_part_count(
-    live_bytes: u64,
-    part_bytes: u64,
-    key_cut: bool,
-) -> u64 {
+pub(crate) fn sift_rs_maint_part_count(live_bytes: u64, part_bytes: u64, key_cut: bool) -> u64 {
     if part_bytes == 0 {
         return 1;
     }
@@ -129,7 +125,7 @@ pub(crate) unsafe fn sift_rs_maint_merge_parts(
     key_cut: bool,
 ) -> c_int {
     let base = if part_bytes > 0 {
-        unsafe { sift_rs_maint_part_count(live_bytes, part_bytes, key_cut) }.max(1) as c_int
+        sift_rs_maint_part_count(live_bytes, part_bytes, key_cut).max(1) as c_int
     } else {
         1
     };
@@ -174,7 +170,7 @@ pub(crate) unsafe fn sift_rs_maint_reindex_wanted(why: *const c_char) -> bool {
     let b = unsafe { CStr::from_ptr(why) }.to_bytes();
     b != b"write buffer rows" && b != b"overlay units" && b != b"scope segments"
 }
-pub(crate) unsafe fn sift_rs_maint_overlay_worth(
+pub(crate) fn sift_rs_maint_overlay_worth(
     scans: f64,
     forced: bool,
     n: c_int,

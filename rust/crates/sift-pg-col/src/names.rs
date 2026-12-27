@@ -31,6 +31,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::crt::col_names_orch::{
     CConnItem, CListLookupItem, CScopeItem, CScopeRel, sift_rs_names_rewrite_connect,
     sift_rs_names_rewrite_list_lookup, sift_rs_names_rewrite_pairs, sift_rs_names_rewrite_scope,
@@ -132,8 +133,7 @@ pub unsafe fn sift_flip7_names_connect_text(
         sift_rs_names_rewrite_connect(
             sift_cpg_mcxt_current(),
             (*all).automatic,
-            items.as_ptr(),
-            n as c_int,
+            &items[..n],
             host,
             ns,
             chg.cast(),
@@ -198,8 +198,7 @@ pub unsafe fn sift_flip7_names_scope_text(
         let ns = host_ns_name(host);
         let res = sift_rs_names_rewrite_scope(
             sift_cpg_mcxt_current(),
-            items.as_ptr(),
-            n as c_int,
+            &items[..n],
             host,
             ns,
             chg.cast(),
@@ -367,7 +366,7 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
     to: *const c_char,
 ) -> *mut c_char {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             rewrite_expr_try(text, from, to, out, eb)
         })
     }

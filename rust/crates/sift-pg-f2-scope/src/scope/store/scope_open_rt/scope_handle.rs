@@ -31,6 +31,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub unsafe extern "C" fn sift_f2_scope_need(sc: *const CScopeHandle) -> SiftScopeNeedMaskC {
     unsafe { (*(*sc).entity.arg).need }
@@ -48,7 +49,7 @@ pub unsafe extern "C" fn sift_f2_scope_close(sc: *mut CScopeHandle) {
                 sift_pg_w4_rel_close_nolock(summary.cast());
             }
             let cx = (*sc).cx;
-            pg_rs_call(ptr::null_mut(), |eb| sift_host_pg_mcxt_delete(cx, eb));
+            pg_global::call(|eb| sift_host_pg_mcxt_delete(cx, eb));
             if own_heap {
                 sift_pg_w4_table_close_nolock(heap);
             }

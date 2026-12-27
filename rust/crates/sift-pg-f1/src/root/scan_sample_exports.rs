@@ -205,22 +205,13 @@ pub struct SiftRollupCoverDescC {
     pub meas: *const c_int,
 }
 pub unsafe fn sift_rs_eng_rollup_covers(
-    rollups: *const SiftRollupCoverDescC,
-    nrollups: c_int,
+    rs: &[SiftRollupCoverDescC],
     need_all: bool,
-    need_meas_leaf: *const c_int,
-    need_meas_minmax: *const bool,
-    nneed_meas: c_int,
-    query_leaves: *const c_int,
-    nquery_leaves: c_int,
+    nml: &[c_int],
+    nmm: &[bool],
+    qls: &[c_int],
 ) -> bool {
     unsafe {
-        let (rs, nml, nmm, qls) = (
-            crate::guard::opt_slice(rollups, nrollups.max(0) as usize),
-            crate::guard::opt_slice(need_meas_leaf, nneed_meas.max(0) as usize),
-            crate::guard::opt_slice(need_meas_minmax, nneed_meas.max(0) as usize),
-            crate::guard::opt_slice(query_leaves, nquery_leaves.max(0) as usize),
-        );
         let mut r_refs = Vec::with_capacity(rs.len());
         for r in rs {
             let (ds, ms) = (

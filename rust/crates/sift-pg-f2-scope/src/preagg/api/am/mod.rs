@@ -7,6 +7,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_is_parallel_worker, sift_preagg_family_predicate_hash,
     sift_preagg_index_granularity,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
     crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
@@ -216,7 +217,7 @@ pub unsafe extern "C" fn sift_preagg_reuse_part(
     let mut reusable = false;
     unsafe {
         let part = &(*source).part;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_record_reusable(
                 (*old).link.flags,
                 (*old).link.src_dv_gen,
@@ -250,7 +251,7 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
             &mut len,
         );
         let mut verdict: c_int = 0;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_packed_dv_check(
                 (*record).link.flags,
                 (*record).link.src_gen,

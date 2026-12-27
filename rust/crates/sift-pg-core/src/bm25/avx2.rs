@@ -124,12 +124,12 @@ unsafe extern "C" fn bm25_and_count_avx2(a: *const SiftGrp, b: *const SiftGrp) -
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_count_mask_avx2(g: *const SiftGrp, m: *const u64) -> u64 {
-    unsafe { grp_count_mask_inline(g, m, |p, n| bm25_popcount_avx2(p, n)) }
+    unsafe { grp_count_mask_inline(&*g, m, |p, n| bm25_popcount_avx2(p, n)) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_tids_avx2(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    unsafe { grp_tids_inline(g, m, out) }
+    unsafe { grp_tids_inline(&*g, m, out) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -138,7 +138,7 @@ unsafe extern "C" fn bm25_ranks_avx2(
     sub: *const SiftGrp,
     rank: *mut u32,
 ) -> u32 {
-    unsafe { grp_ranks_inline(src, sub, rank) }
+    unsafe { grp_ranks_inline(&*src, &*sub, rank) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]

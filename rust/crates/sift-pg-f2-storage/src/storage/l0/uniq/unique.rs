@@ -74,7 +74,7 @@ fn spill(index: *mut HostRel) -> Result<(), SiftError> {
     }
 }
 pub unsafe fn sift_f2_unique_key_exact(typid: u32, collation: u32) -> bool {
-    unsafe { sift_r3_uniq_key_exact(typid, collation) }
+    sift_r3_uniq_key_exact(typid, collation)
 }
 pub unsafe fn sift_r3_f2_unique_order_matches(
     index: *mut HostRel,

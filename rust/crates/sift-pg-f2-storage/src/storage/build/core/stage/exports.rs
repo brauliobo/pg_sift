@@ -1,4 +1,5 @@
 use crate::storage::build::core::stage::*;
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_r3_f2_stage_begin(
     index: *mut sift_abi::HostRel,
     f: *const CF2Rel,
@@ -174,8 +175,8 @@ pub unsafe fn sift_r3_stage_spill_bucket_name(
         *buf.add(n) = 0;
     }
 }
-pub unsafe fn sift_r3_f2_stage_claim_order(st: *const CF2Stage, order: *mut u32, rem: *mut u32) {
-    unsafe { stage_claim_order_impl(&*st, order, rem) }
+pub unsafe fn sift_r3_f2_stage_claim_order(st: &CF2Stage, order: *mut u32, rem: *mut u32) {
+    unsafe { stage_claim_order_impl(st, order, rem) }
 }
 pub unsafe fn sift_r3_f2_stage_plan_claims(
     st: *const CF2Stage,
@@ -209,11 +210,7 @@ pub unsafe extern "C" fn sift_f2_stage_flush_work(
     p_2: *const CPendDelRec,
     p_3: c_int,
 ) {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_stage_flush_work(p_0, p_1, p_2, p_3, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_r3_f2_stage_flush_work(p_0, p_1, p_2, p_3, eb)) };
 }
 pub unsafe fn sift_r3_f2_stage_flush_work(
     st_ptr: *mut CF2Stage,
@@ -420,11 +417,9 @@ pub unsafe extern "C" fn sift_stage_next(
     p_1: *mut CStageSliceIter,
 ) -> *const CStageSlice {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null(),
-            |out, eb| sift_r3_stage_next(p_0, p_1, out, eb),
-        )
+        pg_global::call_out(core::ptr::null(), |out, eb| {
+            sift_r3_stage_next(p_0, p_1, out, eb)
+        })
     }
 }
 pub unsafe fn sift_r3_stage_next(
@@ -451,7 +446,7 @@ pub unsafe extern "C" fn sift_f2_stage_claim_order(
     order: *mut u32,
     rem: *mut u32,
 ) {
-    unsafe { sift_r3_f2_stage_claim_order(st, order, rem) };
+    unsafe { sift_r3_f2_stage_claim_order(&*st, order, rem) };
 }
 pub unsafe fn sift_f2_stage_cursor_cmp_tail(
     a: *const crate::f2::storage::build::core::CStageSliceCursor,
@@ -460,8 +455,8 @@ pub unsafe fn sift_f2_stage_cursor_cmp_tail(
 ) -> c_int {
     unsafe {
         crate::f2::storage::build::core::stage_cursor::exports::sift_r3_f2_stage_cursor_cmp_tail(
-            a,
-            b,
+            &*a,
+            &*b,
             keys_cover_order,
         )
     }
@@ -477,7 +472,7 @@ pub unsafe extern "C" fn sift_f2_stage_merge_fanin(
 ) -> c_int {
     unsafe {
         crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_fanin(
-            st,
+            &*st,
             slices,
             k,
             any_spilled,

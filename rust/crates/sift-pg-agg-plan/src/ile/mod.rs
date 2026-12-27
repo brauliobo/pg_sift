@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 pub mod bounds;
 pub mod bounds_exists;
 pub mod call_raises;
@@ -34,7 +35,7 @@ pub(crate) fn pg_entry<T: Copy>(
     call: impl FnOnce() -> Result<T, sift_host::SiftError>,
 ) -> T {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(core::ptr::null_mut(), default, |out| {
+        pg_global::result_out(default, |out| {
             *out = call()?;
             Ok(())
         })

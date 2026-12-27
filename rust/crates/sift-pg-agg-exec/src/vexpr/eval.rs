@@ -231,13 +231,8 @@ pub(super) unsafe fn begin(
     run.fail.row = i32::MAX;
     Ok(run)
 }
-pub unsafe fn sift_rs_vexpr_cmp_finish(
-    c: *mut CSiftVexprCtx,
-    op: *const CSiftVecOp,
-    run: *const CSiftVexprRun,
-) {
+pub unsafe fn sift_rs_vexpr_cmp_finish(ctx: &mut CSiftVexprCtx, o: &CSiftVecOp, r: &CSiftVexprRun) {
     unsafe {
-        let (ctx, o, r) = (&mut *c, &*op, &*run);
         let a = ctx.regs[o.a as usize];
         let bk = (o.flags & VEXPR_FLAG_CONST_B) != 0;
         let b = if bk { a } else { ctx.regs[o.b as usize] };
@@ -267,12 +262,12 @@ pub unsafe fn sift_rs_vexpr_cmp_finish(
 }
 pub unsafe fn sift_rs_vexpr_step(
     c: *mut CSiftVexprCtx,
-    prog: *const CSiftVexprProg,
-    input: *const CSiftVexprIn,
-    run: *mut CSiftVexprRun,
+    prog: &CSiftVexprProg,
+    input: &CSiftVexprIn,
+    run: &mut CSiftVexprRun,
 ) -> u32 {
     unsafe {
-        let (ctx, p, inp, r) = (&mut *c, &*prog, &*input, &mut *run);
+        let (ctx, p, inp, r) = (&mut *c, prog, input, run);
         let (n, n_usize, nw, tail) = (r.n, usize::from(r.n), r.nw, r.tail);
         while r.pc < p.n_ops {
             let op = &p.ops[r.pc as usize];
@@ -569,7 +564,7 @@ pub unsafe fn sift_rs_vexpr_step(
                         return VX_ACT_EXT_CMP_STR;
                     }
                     exec_cmp_vec(ty, op.aux, &a, &b, bk, op, n_usize, &mut ctx.m[dst].v);
-                    sift_rs_vexpr_cmp_finish(ctx, op, r);
+                    sift_rs_vexpr_cmp_finish(&mut *ctx, &*op, &*r);
                 }
                 VEXPR_IN => {
                     let set = &*op.imm.set.cast::<CSiftInSet>();
@@ -591,7 +586,7 @@ pub unsafe fn sift_rs_vexpr_step(
                         while rows != 0 {
                             let bit = rows.trailing_zeros();
                             rows &= rows - 1;
-                            if sift_in_set_has_row(set, &in_v, (64 * w as u32) + bit) {
+                            if sift_in_set_has_row(&*set, &in_v, (64 * w as u32) + bit) {
                                 hit |= 1u64 << bit;
                             }
                         }
@@ -754,12 +749,11 @@ pub unsafe fn sift_rs_vexpr_step(
     }
 }
 pub unsafe fn sift_rs_vexpr_finish_out(
-    c: *const CSiftVexprCtx,
-    prog: *const CSiftVexprProg,
+    ctx: &CSiftVexprCtx,
+    p: &CSiftVexprProg,
     out: *mut CSiftVexprOut,
 ) {
     unsafe {
-        let (ctx, p) = (&*c, &*prog);
         let idx = p.out as usize;
         (*out).is_bool = p.out_is_bool;
         (*out).vec = if p.out_is_bool {

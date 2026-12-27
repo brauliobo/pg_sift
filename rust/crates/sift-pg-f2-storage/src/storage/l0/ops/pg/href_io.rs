@@ -16,7 +16,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 pub use sift_pg_table::types::CSiftXlog;
 /// C-ABI mirror of `SiftHrefIo` (632 bytes).
 #[repr(C)]
@@ -483,7 +483,7 @@ pub unsafe fn sift_r3_l0h_gc_submit_href_try(
             _p3: [0; 5],
         };
         unsafe extern "C" fn apply_cb(c: *mut c_void, items: *const *mut c_void, n: u32) {
-            unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(c, items, n)) };
+            unsafe { pg_global::result(|| sift_r3_l0_shard_apply(c, items, n)) };
         }
         let rv = sift_l0_gc_submit(
             gc,

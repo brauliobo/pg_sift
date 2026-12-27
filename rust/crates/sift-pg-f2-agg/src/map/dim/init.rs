@@ -64,9 +64,8 @@ pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
 pub(super) unsafe fn sift_pg_map_pgexpr_exec(node: *const c_void) -> bool {
     unsafe { sift_agg_pgexpr_exec(node) }
 }
-pub(crate) unsafe fn map_notnull_col_rs(spec: *const CSiftAggSpec) -> c_int {
+pub(crate) unsafe fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
     unsafe {
-        let sr = &*spec;
         let x = &*sr.ext;
         let col = sift_pg_map_notnull_elem_var(x.elem_where);
         if col < 0 || col >= x.elem.ncols || x.elem.col_leaf[col as usize] < 0 {
@@ -521,7 +520,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             if k.derive == 0
                 && k.src == SAGG_SRC_ATTR
                 && !sift_pg_map_cells_month_key_ok(mr.spec, i as c_int)
-                && !add_attr_slot_ex(m, *(*u.pipe).key_slot.add(i), k.typid, false)
+                && !add_attr_slot_ex(&mut *m, *(*u.pipe).key_slot.add(i), k.typid, false)
             {
                 return false;
             }

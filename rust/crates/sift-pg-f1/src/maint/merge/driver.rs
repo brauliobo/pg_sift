@@ -183,7 +183,7 @@ fn pick_big_overlays_impl(
         let res = (|| -> Result<c_int, SiftError> {
             let vc = merge::open_view(index, snap.cast(), cx.cast())?;
             let v = vc.view.cast::<RewriteViewC>();
-            let n = sift_rs_maint_pick_big_overlays_view(v, sel);
+            let n = sift_rs_maint_pick_big_overlays_view(&*v, sel);
             close_view_segs(&*(v))?;
             Ok(n)
         })();
@@ -666,7 +666,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
                     0
                 },
                 env.max_wal_mb,
-                v,
+                &*v,
                 take.as_mut_ptr(),
                 &mut ev,
                 &mut ov_ok,
@@ -691,7 +691,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
             let (mut rows, mut listed, mut dirty, mut over_listed, mut stale) =
                 (0u64, 0u64, 0u64, 0u64, false);
             sift_rs_maint_rewrite_due_tally(
-                v,
+                &*v,
                 part,
                 env.key_cut,
                 &mut rows,

@@ -7,8 +7,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_ht::hash::hash1;
 use sift_pg_core::sys::runtime::shm_par::{CRadixOut, sift_radix_reserve_flush};
-pub unsafe fn pgk_word_rec_size(sp: *const CSiftParGroupSpec, partial: bool) -> u32 {
-    let s = unsafe { &*sp };
+pub fn pgk_word_rec_size(s: &CSiftParGroupSpec, partial: bool) -> u32 {
     let n = i32::from(s.nk) + i32::from(s.nsum);
     let words = if partial {
         (n + 1) as u32
@@ -29,7 +28,7 @@ pub unsafe fn pgk_batch_bytes(
         let base_rec = if s.strs != 0 {
             8 * (u64::from(s.nk) + u64::from(s.nsum))
         } else {
-            u64::from(pgk_word_rec_size(sp, false))
+            u64::from(pgk_word_rec_size(&*sp, false))
         };
         let (mut bytes, mut sb) = (u64::from(batch.n) * base_rec, 0usize);
         for j in 0..s.nk as usize {
@@ -241,17 +240,12 @@ pub unsafe fn pgk_parse(
             let diff = (q.offset_from(b)) as u32;
             diff + 8 * (u32::from(partial) + spec.nsum as u32)
         } else {
-            pgk_word_rec_size(sp, partial)
+            pgk_word_rec_size(&*sp, partial)
         }
     }
 }
-pub unsafe fn pgk_cmp(
-    sp: *const CSiftParGroupSpec,
-    a: CSiftParGroupKey,
-    b: CSiftParGroupKey,
-) -> c_int {
+pub unsafe fn pgk_cmp(s: &CSiftParGroupSpec, a: CSiftParGroupKey, b: CSiftParGroupKey) -> c_int {
     unsafe {
-        let s = &*sp;
         let nkeys = (i32::from(s.nk) - i32::from(s.has_knulls)) as usize;
         let anulls = if s.has_knulls { *a.word.add(nkeys) } else { 0 };
         let bnulls = if s.has_knulls { *b.word.add(nkeys) } else { 0 };

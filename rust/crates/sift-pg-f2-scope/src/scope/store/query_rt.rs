@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_pg_vis_part_inserts_settled(d: *const c_void, xmin: u6
 pub(crate) unsafe fn sift_pg_over_snap_cacheable(
     p: *const crate::scope::store::structs::CScopeParts,
 ) -> bool {
-    unsafe { crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable(p) }
+    unsafe { crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable(&*p) }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_over_overlay_cap(
@@ -251,8 +251,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_dset_append(
 pub(crate) unsafe fn sift_f2b_hook_gone_set_span(p: *mut CScopeParts, sp: CSiftScopeSpan) {
     unsafe { (*p).gone_span = sp };
 }
-pub(crate) unsafe fn sift_f2b_hook_gone_mark_clean(p_ptr: *mut CScopeParts) {
-    let p = unsafe { &mut *p_ptr };
+pub(crate) fn sift_f2b_hook_gone_mark_clean(p: &mut CScopeParts) {
     p.gone_loaded = CSiftScopeSpan {
         lo: 0,
         hi: 0,

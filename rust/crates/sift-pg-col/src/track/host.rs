@@ -19,7 +19,7 @@ use crate::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_r3_th_direct_parents(
     relid: u32,
     out_oids: &mut *mut u32,
@@ -345,11 +345,7 @@ pub unsafe extern "C" fn sift_col_hear_read(
     };
 }
 pub unsafe extern "C" fn sift_col_hear_lock_briefly(relid: u32, mode: c_int) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_col_hear_lock_briefly(relid, mode, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_col_hear_lock_briefly(relid, mode, out)) }
 }
 pub unsafe extern "C" fn sift_col_open_heap_briefly(
     index: *mut HostRel,
@@ -421,13 +417,13 @@ pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut HostRel) -> *const c_cha
 }
 pub unsafe extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
+        pg_global::call_out(0, |out, eb| {
             sift_rs_col_track_trigger_index(trigger, out, eb)
         })
     }
 }
 pub unsafe fn sift_col_ric_record(copy: u32, am: u32) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_col_ric_record(copy, am)) };
+    unsafe { pg_global::result(|| sift_rs_col_ric_record(copy, am)) };
 }
 pub unsafe extern "C" fn sift_col_swap_origin_evidence(
     heap: *mut HostRel,
@@ -442,11 +438,7 @@ pub unsafe extern "C" fn sift_col_swap_origin_evidence(
     }
 }
 pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_col_track_awaits_update(out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_col_track_awaits_update(out)) }
 }
 pub unsafe extern "C" fn sift_col_swap_origin(
     heap: *mut HostRel,

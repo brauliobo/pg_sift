@@ -4,6 +4,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_kll_close,
     sift_host_preagg_synopsis_allowed,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 mod shims;
 use self::shims::*;
 use super::super::corr::{
@@ -367,7 +368,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                     cur = dec;
                 }
             }
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_synopsis_may_carry(
                     lr.n,
                     has_cur,
@@ -476,9 +477,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                 );
             }
             if has_fm {
-                crate::pg_result(ptr::null_mut(), || {
-                    sift_rs_preagg_synopsis_from_family_meta(&fm, is_global, out)
-                });
+                pg_global::result(|| sift_rs_preagg_synopsis_from_family_meta(&fm, is_global, out));
             }
         }
         MemoryContextSwitchTo(old.cast());
@@ -548,7 +547,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
             return false;
         }
         let mut cube_size = 0usize;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_synopsis_cube_wire_size(
                 hdr.version,
                 hdr.ncubes,
@@ -611,9 +610,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_to_family_meta(
     out: *mut SiftPreaggFamilyMeta,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_preagg_synopsis_to_family_meta(syn, out)
-        });
+        pg_global::result(|| sift_rs_preagg_synopsis_to_family_meta(syn, out));
     }
 }
 /* ---- 2. Quantile KLL sketch folding replacing col/f2/preagg/quantile.c ---- */

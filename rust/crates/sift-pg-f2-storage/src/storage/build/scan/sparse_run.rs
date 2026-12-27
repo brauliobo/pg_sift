@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 let gm = sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g);
                 if !gm.is_null() {
                     let mut parent = ptr::null_mut();
-                    sift_rs_cdi_schema_parent(d.schema, d.gcx, &mut parent)?;
+                    sift_rs_cdi_schema_parent(&*d.schema, d.gcx, &mut parent)?;
                     let mut extra = vec![0i32; nc_sch];
                     let nextra = sift_cdi_gran_group_leaves(
                         gm,

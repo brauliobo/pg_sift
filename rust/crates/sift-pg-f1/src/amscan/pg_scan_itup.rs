@@ -1,5 +1,4 @@
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::pg_rs_call;
 use crate::abi::pg_req::{RootPage, RootRelation};
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC};
 use crate::amscan::core::{
@@ -51,7 +50,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{TEXTOID, UUIDOID, VARCHAROID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_col::types::{sift_flip7_types_key_numeric, sift_flip7_types_nan_numeric};
 unsafe fn am_scan_source(
@@ -718,7 +717,7 @@ pub unsafe extern "C" fn sift_col_ambeginscan(
     norderbys: c_int,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_col_ambeginscan(index, nkeys, norderbys, out, eb)
         })
     }
@@ -731,26 +730,24 @@ pub unsafe extern "C" fn sift_col_amrescan(
     norderbys: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_amrescan(scan, keys, nkeys, orderbys, norderbys, eb)
-        });
+        pg_global::call(|eb| sift_rs_col_amrescan(scan, keys, nkeys, orderbys, norderbys, eb));
     }
 }
 pub unsafe extern "C" fn sift_col_amendscan(scan: *mut sift_abi::HostIndexScan) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amendscan(scan, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_col_amendscan(scan, eb)) };
 }
 pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_col_amcanreturn(index, attno, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut sift_abi::HostIndexScan) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_ammarkpos(scan, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_col_ammarkpos(scan, eb)) };
 }
 pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut sift_abi::HostIndexScan) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amrestrpos(scan, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_col_amrestrpos(scan, eb)) };
 }
 unsafe fn scan_with_context(
     scan: *mut sift_abi::HostIndexScan,
@@ -761,7 +758,7 @@ unsafe fn scan_with_context(
         let _ = relation.try_call();
         let mut ctx: CErrCtx = core::mem::zeroed();
         sift_errctx_push(&mut ctx, relation.u32s_0);
-        pg_rs_call(ptr::null_mut(), run);
+        pg_global::call(run);
         sift_errctx_pop(&mut ctx);
     }
 }

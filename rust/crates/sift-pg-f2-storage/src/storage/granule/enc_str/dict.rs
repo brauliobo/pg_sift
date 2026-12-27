@@ -301,8 +301,7 @@ pub extern "C" fn sift_part_dict_max(nn: u64) -> u32 {
 pub unsafe fn sift_dict_find(d: *const CR3DictEnc, s: *const c_char, len: u32) -> u32 {
     dict_find_impl(unsafe { &*d }, s, len)
 }
-pub unsafe fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
-    let c = unsafe { &*col };
+pub unsafe fn sift_chunk_payload(c: &CColIn, n: c_int) -> u64 {
     let mut total = str_total(c, n);
     for i in 0..n as usize {
         total += xp_len(c, i) as u64;
@@ -310,13 +309,13 @@ pub unsafe fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
     total
 }
 pub(crate) unsafe fn sift_r3_dict_enc_adopt(
-    col: *const CColIn,
+    col: &CColIn,
     n: c_int,
     ad: *const CGranulePartDict,
     out: *mut *mut CR3DictEnc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let d = dict_enc_adopt_impl(&*col, n, ad)?;
+        let d = dict_enc_adopt_impl(col, n, ad)?;
         *out = d;
         Ok(())
     }
@@ -351,13 +350,13 @@ pub unsafe fn sift_r3_dict_code(
     }
 }
 pub(crate) unsafe fn sift_r3_chunk_put_spliced(
-    body: *mut CPartBuf,
-    col: *const CColIn,
+    body: &mut CPartBuf,
+    col: &CColIn,
     n: c_int,
-    rf: *mut CChunkRef,
-    opt: *const CChunkOpts,
+    rf: &mut CChunkRef,
+    opt: &CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { chunk_put_spliced_impl(&mut *body, &*col, n, &mut *rf, &*opt) }
+    chunk_put_spliced_impl(body, col, n, rf, opt)
 }
 pub(crate) fn dict_find_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> u32 {
     unsafe {

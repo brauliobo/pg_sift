@@ -117,7 +117,7 @@ fn get_leaf(
     }
     l.zflags = u16::from(c.get_u8());
     l.nnull = c.get_var();
-    unsafe {
+    {
         sift_opt_get_extrema(
             c,
             &mut l.min,

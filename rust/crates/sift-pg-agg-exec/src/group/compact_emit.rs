@@ -17,9 +17,8 @@ pub unsafe fn group_compact_count(set_raw: *const c_void, slot: *const u64) -> u
         cmp_count(c, slot)
     }
 }
-pub unsafe fn sift_rs_compact_next_slot(c_raw: *const CSiftCompact, at: *mut u64) -> *const u64 {
+pub unsafe fn sift_rs_compact_next_slot(c: &CSiftCompact, at: *mut u64) -> *const u64 {
     unsafe {
-        let c = &*c_raw;
         let (cur, cap, sw, cw) = (*at as usize, c.cap as usize, c.sw as usize, c.cw as usize);
         let cshift = c.cshift as u32;
         if cur < cap && !c.tab.is_null() {
@@ -78,13 +77,12 @@ pub unsafe fn group_compact_acc(
     }
 }
 pub unsafe fn sift_rs_compact_slot_key(
-    c_raw: *const CSiftCompact,
+    c: &CSiftCompact,
     slot: *const u64,
     i: c_int,
     x: *mut i64,
 ) -> bool {
     unsafe {
-        let c = &*c_raw;
         if c.kw == 1 {
             *x = *slot as i64;
             return slot != c.null_group.as_ptr();
@@ -111,14 +109,13 @@ pub unsafe fn sift_rs_compact_slot_key(
     }
 }
 pub unsafe fn sift_rs_compact_slot_text(
-    c_raw: *const CSiftCompact,
+    c: &CSiftCompact,
     slot: *const u64,
     id: i64,
     p_out: *mut *const c_char,
     len_out: *mut u32,
 ) {
     unsafe {
-        let c = &*c_raw;
         if c.strm {
             {
                 let off = (*slot >> 32) as u32;
@@ -188,7 +185,7 @@ pub unsafe fn group_compact_free(set_raw: *mut c_void) {
             return;
         }
         {
-            cmp_free_all(c_ptr);
+            cmp_free_all(&mut *c_ptr);
             let c = &*c_ptr;
             if !c.emit_acc.is_null() {
                 sift_host_free(c.emit_acc);

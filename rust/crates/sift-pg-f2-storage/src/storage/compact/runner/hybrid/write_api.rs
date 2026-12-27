@@ -160,9 +160,8 @@ pub(crate) fn part_inline_sec_bytes(secs: &[CCrcSecInput]) -> u64 {
         })
         .sum()
 }
-pub(crate) unsafe fn hyb_fill_drop_rec(f: *mut HybFill) {
+pub(crate) unsafe fn hyb_fill_drop_rec(fr: &mut HybFill) {
     unsafe {
-        let fr = &mut *f;
         if fr.own_rec && !fr.rec.is_null() {
             pg_free(fr.rec);
         }
@@ -192,14 +191,14 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
             )
         });
         if reset {
-            hyb_fill_drop_rec(f);
+            hyb_fill_drop_rec(&mut *f);
         }
         let out_b = out.cast::<u8>();
         for st in sift_pg_base::guard::opt_slice(steps, nsteps as usize) {
             if st.copy_len > 0 {
                 if fr.rec.is_null() || fr.loaded_g != st.gran_idx {
                     let og = &*fr.grans.add(st.gran_idx as usize);
-                    hyb_fill_drop_rec(f);
+                    hyb_fill_drop_rec(&mut *f);
                     if !og.rec.is_null() {
                         fr.rec = og.rec;
                         fr.own_rec = false;
@@ -246,12 +245,11 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
     }
 }
 pub unsafe fn sift_hybrid_pass_freeze_gd(
-    hx: *const CSiftHybridCtx,
+    h: &CSiftHybridCtx,
     gd: &mut CGranuleDesc,
     res: *mut CSiftCompactResult,
 ) {
     unsafe {
-        let h = &*hx;
         let g = &mut *gd;
         let mut st = 0;
         if (g.flags & SIFT_GDESC_ALL_FROZEN) == 0
@@ -401,7 +399,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
     }
 }
 pub(crate) unsafe fn add_kll_section(
-    hx: *const CSiftHybridCtx,
+    h: &CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
     ng: u32,
     part_gen: u64,
@@ -409,7 +407,6 @@ pub(crate) unsafe fn add_kll_section(
     nsec: &mut c_int,
 ) {
     unsafe {
-        let h = &*hx;
         let sp = &*h.spec;
         let cur = sift_f2d_current_mcxt();
         let kll = sift_f2_kll_begin(cur, sp.kll, part_gen);

@@ -296,7 +296,7 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
             }
             let vr = &*v;
             if vr.keyed {
-                keyed_load_inner(v.cast_mut())?;
+                keyed_load_inner(&mut *v.cast_mut())?;
                 let blk = *(*v).blocks.add(p as usize);
                 *blk_out = blk;
             } else {
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn sift_rs_cunit_row_page(
             if v.is_null() || page_out.is_null() {
                 return Ok(());
             }
-            keyed_load_inner(v.cast_mut())?;
+            keyed_load_inner(&mut *v.cast_mut())?;
             *page_out = row_page_inner(&*v, row);
             Ok(())
         };
@@ -438,7 +438,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
             let vr = &*v;
             let out = slice::from_raw_parts_mut(keys, vr.nrows as usize);
             if vr.keyed {
-                keyed_load_inner(v.cast_mut())?;
+                keyed_load_inner(&mut *v.cast_mut())?;
                 let vr2 = &*v;
                 for p in 0..vr2.npages {
                     let ko = keyed_page_offsets_inner(v.cast_mut(), p)?;
@@ -614,7 +614,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
                 slice::from_raw_parts_mut(out, n as usize),
             );
             if vr.keyed {
-                keyed_load_inner(v.cast_mut())?;
+                keyed_load_inner(&mut *v.cast_mut())?;
                 let vr2 = &*v;
                 let bits = (vr2.kwidths >> 16) & 0xFF;
                 let all = if n.saturating_mul(3) >= vr2.nrows {

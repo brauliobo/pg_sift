@@ -21,6 +21,7 @@ use crate::scope::store::cow::root::{
 };
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn sift_f2s_object_pairs(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -82,9 +83,7 @@ pub(crate) unsafe fn sift_f2s_fuse_parts_gen_map(
     gm: *mut c_void,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_fuse_parts_gen_map(parts, nparts, gm)
-        });
+        pg_global::result(|| sift_rs_f2b_fuse_parts_gen_map(parts, nparts, gm));
     }
 }
 pub(crate) unsafe fn sift_f2s_fuse_srcs_open(

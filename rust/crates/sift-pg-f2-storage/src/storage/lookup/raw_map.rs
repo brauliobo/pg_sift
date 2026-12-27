@@ -260,13 +260,13 @@ pub(crate) unsafe fn sift_raw_cube_source_view(
     raw_plan: *const SiftPreaggPlan,
     base_ncols: c_int,
     n_raw: c_int,
-    stored: *const CPreaggPart,
+    stored: &CPreaggPart,
     view: *mut CPreaggPart,
     dim_from: *mut [i8; SIFT_PREAGG_MAX_DIMS],
 ) -> bool {
     unsafe {
         sift_r3_raw_note_source_view_visit();
-        let (rp, st, vw) = (&*raw_plan, &*stored, &mut *view);
+        let (rp, st, vw) = (&*raw_plan, stored, &mut *view);
         *vw = *st;
         vw.hdr.ncubes = rp.ncubes as u16;
         let base_u = base_ncols.max(0) as u16;

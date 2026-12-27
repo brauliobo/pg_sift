@@ -25,6 +25,7 @@ use crate::f2::manifest::{CSiftExtent, CSiftFsmStats, CSiftTailCoarse};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub unsafe extern "C" fn sift_fsm_quarantine_peek(
@@ -39,7 +40,7 @@ pub unsafe extern "C" fn sift_fsm_reclaim_blocker(
     p: *const CSiftFsmQuarantinePeek,
 ) -> *const c_char {
     let mut s = c"none".as_ptr();
-    unsafe { pg_result(rel, || sift_rs_fsm_reclaim_blocker(rel, p, &mut s)) };
+    unsafe { pg_result(rel, || sift_rs_fsm_reclaim_blocker(rel, &*p, &mut s)) };
     s
 }
 pub unsafe extern "C" fn sift_fsm_tail_blocker(rel: *mut sift_abi::HostRel) -> c_int {
@@ -76,32 +77,20 @@ pub unsafe extern "C" fn sift_uncommitted_guard_track_extents(
     ext: *const CSiftExtent,
     n: c_int,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_uncommitted_guard_track_extents(g, ext, n)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_uncommitted_guard_track_extents(g, ext, n)) };
 }
 pub unsafe extern "C" fn sift_uncommitted_guard_track_blocks(
     g: *mut CSiftUncommittedGuard,
     blks: *const u32,
     n: c_int,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_uncommitted_guard_track_blocks(g, blks, n)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_uncommitted_guard_track_blocks(g, blks, n)) };
 }
 pub unsafe fn sift_uncommitted_guard_transfer(
     dst: *mut CSiftUncommittedGuard,
     src: *mut CSiftUncommittedGuard,
 ) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_uncommitted_guard_transfer(dst, src)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_uncommitted_guard_transfer(dst, src)) };
 }
 pub unsafe fn sift_fsm_move_meta_below(rel: *mut sift_abi::HostRel, cut: u32, pages: u32) -> bool {
     let mut ok = false;

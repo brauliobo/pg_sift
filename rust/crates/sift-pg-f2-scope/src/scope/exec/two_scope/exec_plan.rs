@@ -34,6 +34,7 @@ use sift_f2_agg::two_scope::{
     COL_CMP_EQ as SIFT_COL_CMP_EQ, COL_CMP_IN as SIFT_COL_CMP_IN, DaySpan, intersect_day_spans,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 unsafe fn eligible_impl(
     inner_spec: *const CSiftAggSpec,
@@ -162,7 +163,7 @@ unsafe fn eligible_impl(
 pub unsafe extern "C" fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| match eligible_impl(inner_spec, eb) {
+        pg_global::call(|eb| match eligible_impl(inner_spec, eb) {
             Ok(v) => {
                 ok = v;
                 SiftStatus::Ok

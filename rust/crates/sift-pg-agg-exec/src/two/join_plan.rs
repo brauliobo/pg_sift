@@ -32,7 +32,7 @@ use core::ptr;
 use sift_abi::{
     PgBitmapset, PgCustomScanState, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus,
 };
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn two_fold_pair(
     st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
@@ -678,7 +678,7 @@ pub unsafe fn sift_two_partition_cohorts(
 ) -> c_int {
     let mut out = 0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             match two_partition_cohorts_inner(
                 order, nord, narms, eligible, csss, ists, has_pair, pair_a0, pair_a1, cohort_of,
                 cohort_sz, eb,
@@ -800,9 +800,8 @@ pub unsafe fn two_pair_rollup_ok(
                 p1_med,
                 (lookup_dims & 0xffff_ffff) as u32,
                 (lookup_dims >> 32) as u32,
-                pay0.as_ptr(),
-                pay1.as_ptr(),
-                n_lpay,
+                &pay0[..n_lpay.max(0) as usize],
+                &pay1[..n_lpay.max(0) as usize],
                 filter_union,
                 p0_nsk,
                 p1_nsk,
@@ -841,8 +840,7 @@ pub unsafe fn two_pair_rollup_ok(
                     left_index as c_int,
                     right_index as c_int,
                     same_bin,
-                    map.as_ptr(),
-                    n0,
+                    &map[..n0.max(0) as usize],
                 )
             } {
                 return Ok(false);

@@ -9,6 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 struct PlanPreaggHdr {
     part_gen: u64,
@@ -139,7 +140,7 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_read(
 ) -> bool {
     unsafe {
         let mut c = leaf::RootReadScopeMap::default();
-        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             leaf::f2r_read_scope_map(m, ord, meta_gen, out, dims_out, bb_out, &mut c, eb)
         });
         if c.found {

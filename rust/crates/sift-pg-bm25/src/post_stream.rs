@@ -198,23 +198,23 @@ pub unsafe fn sift_rs_ps_drop(s: *mut RsPostStream) {
         drop(unsafe { Box::from_raw(s) });
     }
 }
-pub unsafe fn sift_rs_ps_is_list(s: *const RsPostStream) -> bool {
-    unsafe { (*s).0.is_list }
+pub fn sift_rs_ps_is_list(s: &RsPostStream) -> bool {
+    s.0.is_list
 }
-pub unsafe fn sift_rs_ps_nwin(s: *const RsPostStream) -> u32 {
-    unsafe { (*s).0.nwin }
+pub fn sift_rs_ps_nwin(s: &RsPostStream) -> u32 {
+    s.0.nwin
 }
-pub unsafe fn sift_rs_ps_nrows(s: *const RsPostStream) -> u32 {
-    unsafe { (*s).0.nrows }
+pub fn sift_rs_ps_nrows(s: &RsPostStream) -> u32 {
+    s.0.nrows
 }
-pub unsafe fn sift_rs_ps_groups_off(s: *const RsPostStream) -> u64 {
-    unsafe { (*s).0.groups }
+pub fn sift_rs_ps_groups_off(s: &RsPostStream) -> u64 {
+    s.0.groups
 }
-pub unsafe fn sift_rs_ps_plen(s: *const RsPostStream) -> u64 {
-    unsafe { (*s).0.plen }
+pub fn sift_rs_ps_plen(s: &RsPostStream) -> u64 {
+    s.0.plen
 }
-pub unsafe fn sift_rs_ps_fmt11_bytes(s: *const RsPostStream) -> u64 {
-    unsafe { (*s).0.fmt11_bytes() }
+pub fn sift_rs_ps_fmt11_bytes(s: &RsPostStream) -> u64 {
+    s.0.fmt11_bytes()
 }
 pub unsafe fn sift_rs_ps_rewind_list(s: *mut RsPostStream, ob_out: *mut u8, w_out: *mut u32) {
     unsafe {

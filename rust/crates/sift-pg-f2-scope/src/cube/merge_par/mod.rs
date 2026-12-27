@@ -479,7 +479,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                     );
                     if item_st.is_ok() {
                         sift_emit_stream_set_budget(st_ptr, pb);
-                        sift_emit_stream_share_room(st_ptr, part_budget as u64);
+                        sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
                         item_st = sift_rs_f2a_scope_merge_key_range(
                             job,
                             pr.slice_base.as_ptr(),

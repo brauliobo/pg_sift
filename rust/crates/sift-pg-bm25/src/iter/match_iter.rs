@@ -35,14 +35,13 @@ pub unsafe fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB 
 }
 pub unsafe fn filter_page_mask(
     f: *const CSiftFilter,
-    fs: *const CSiftFilterSB,
+    fs_ref: &CSiftFilterSB,
     page: c_int,
     mask: *mut u64,
 ) -> bool {
     let p = page as usize;
     let (wd, bit) = (p / 64, p & 63);
     unsafe {
-        let fs_ref = &*fs;
         if ((fs_ref.pages[wd] >> bit) & 1) == 0 {
             return false;
         }
@@ -183,7 +182,7 @@ unsafe fn iter_merge(
                     }
                 }
                 if !fs.is_null()
-                    && !filter_page_mask(p.filter, fs, page as c_int, mask.as_mut_ptr())
+                    && !filter_page_mask(p.filter, &*fs, page as c_int, mask.as_mut_ptr())
                 {
                     page_data = page_data.add(g.w as usize);
                     m &= m - 1;
@@ -192,7 +191,7 @@ unsafe fn iter_merge(
                 if dirty {
                     let mut left = 0;
                     status_ok(sift_rs_r3_seg_live_mask(
-                        seg,
+                        &mut *seg,
                         g.gid,
                         page as c_int,
                         mask.as_mut_ptr(),

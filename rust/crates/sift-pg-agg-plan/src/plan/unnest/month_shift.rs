@@ -615,7 +615,7 @@ pub unsafe fn month_invariant_derive_inner(
         if it.expr.is_null() || it.nin < 1 || contain_volatile(it.expr)? {
             return Ok(false);
         }
-        let date_attno = sift_rs_un_single_date_col(it.col.as_ptr(), it.nin);
+        let date_attno = sift_rs_un_single_date_col(&it.col[..it.nin.max(0) as usize]);
         Ok(date_attno != 0 && month_inv_node(it.expr, &it.col[..it.nin as usize], date_attno)?)
     }
 }

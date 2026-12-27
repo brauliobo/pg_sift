@@ -1,5 +1,5 @@
 use crate::f2::preagg::pdl::lookup::sift_host_lookup_seg_corrupt;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
     crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
@@ -453,7 +453,7 @@ pub unsafe fn sift_derived_list_open_plan(
         let (hdr, len) = read_dl_hdr_checked(rel, part, sec, true);
         let mut rc: c_int = 0;
         let ncols = i32::from((*part).hdr.ncols);
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc)
         });
         if rc == 1 || rc == 2 {
@@ -800,7 +800,7 @@ pub unsafe fn sift_derived_list_refs_match(
             }
             if !route_changed.is_null() && !attr.is_null() {
                 let h_fresh = hash_lookup_key(spec_sig, &key);
-                if !sift_lookup_deps_has_map(dlp, g, h_fresh) {
+                if !sift_lookup_deps_has_map(&*dlp, g, h_fresh) {
                     route_changed.write(true);
                 }
             }

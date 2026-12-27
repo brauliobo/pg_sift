@@ -12,7 +12,6 @@ use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::build::du::{res_to_status, reset_mcxt, unit_to_status};
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::l0::del::pend::stamp::sift_pend_del_read;
 use crate::f2::storage::l0::ops::slab::sift_l0_slab_read;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
@@ -38,6 +37,7 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_OID, NUMERICOID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- SQL entrypoint replacing `approx_quantile` ---- */
 pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
         "sift.approx_quantiles"
     };
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |ret, eb| {
+        pg_global::call_out(0usize, |ret, eb| {
             let res = (|| -> Result<usize, SiftError> {
                 let mut fr = SiftF2StorReq::default().with_i32s([10, 0]);
                 fr.i32s[3] = i32::from(scalar);

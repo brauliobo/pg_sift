@@ -52,7 +52,9 @@ pub unsafe extern "C" fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftS
     unsafe { rs_void(|eb| crate::f2::cube::cube::sift_rs_f2a_scube_init(a, shape, eb)) };
 }
 pub unsafe extern "C" fn sift_scube_widen(a: *mut SiftScopeCubeAccC, to: *const SiftScopeShapeC) {
-    unsafe { rs_void(|eb| crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(a, to, eb)) };
+    unsafe {
+        rs_void(|eb| crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(&mut *a, &*to, eb))
+    };
 }
 pub unsafe extern "C" fn sift_scube_write(out: *mut c_void, a: *const SiftScopeCubeAccC) {
     unsafe { rs_void(|eb| crate::f2::cube::cubewire::sift_rs_f2a_scube_write(out, a, eb)) };
@@ -83,7 +85,9 @@ pub unsafe extern "C" fn sift_sday_merge_cube(
 ) {
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(t, shape, day_id, src, _map, eb)
+            crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(
+                t, shape, day_id, &*src, _map, eb,
+            )
         })
     };
 }
@@ -169,7 +173,7 @@ pub(crate) unsafe fn sift_spm_member_at(
 ) -> SiftScopeMemberSpanC {
     unsafe {
         rs_out(SiftScopeMemberSpanC::default(), |o, eb| {
-            crate::f2::cube::pairmap::sift_rs_f2a_spm_member_at(pm, pos, o, eb)
+            crate::f2::cube::pairmap::sift_rs_f2a_spm_member_at(&*pm, pos, &mut *o, eb)
         })
     }
 }

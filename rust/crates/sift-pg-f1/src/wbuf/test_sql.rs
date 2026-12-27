@@ -427,7 +427,7 @@ pub unsafe fn sift_rs_test_wbuf_rows(
                 continue;
             }
             let mut r = ptr::null_mut();
-            (sift_rs_cwbuf_open(index, e, sc, mcxt, &mut r))?;
+            (sift_rs_cwbuf_open(index, &*e, sc, mcxt, &mut r))?;
             let step = (|| -> Result<(), SiftError> {
                 loop {
                     let mut row = SiftColRowC::default();
@@ -477,7 +477,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
             if shared {
                 sift_rs_cwbuf_batches_shared(
                     index,
-                    e,
+                    &*e,
                     sc,
                     ver,
                     mcxt,
@@ -565,7 +565,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
             let (mut partial, mut bs) = (false, ptr::null_mut());
             (sift_rs_cwbuf_batches_keys(
                 index,
-                e,
+                &*e,
                 sc,
                 snap_ver,
                 if any_range { &keys } else { ptr::null() },

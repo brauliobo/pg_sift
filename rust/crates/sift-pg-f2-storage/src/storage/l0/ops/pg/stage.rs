@@ -272,7 +272,7 @@ pub unsafe fn sift_r3_sf_register_layout_cbs_try() -> Result<(), SiftError> {
     let mut r = SiftF2BlReq::default().with_i32s([2, 5]);
     unsafe { bl_op_res(5, &mut r) }
 }
-pub unsafe fn sift_r3_sf_is_serializable() -> bool {
+pub fn sift_r3_sf_is_serializable() -> bool {
     stor_globals().i32s[3] != 0
 }
 pub unsafe fn sift_r3_sf_conflict_in_page_try(

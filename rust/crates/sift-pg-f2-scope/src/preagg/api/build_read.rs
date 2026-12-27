@@ -22,6 +22,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::shared::externs::bms_copy;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_part_dict_load(
     rel: *mut sift_abi::HostRel,
@@ -72,7 +73,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_physical_columns(
             ptr::null()
         };
         let phys_want = host_alloc_bytes(part_ncols.max(1) as usize, true).cast::<bool>();
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_physical_columns(want, store_ncols, remap_phys, part_ncols, phys_want)
         });
         phys_want
@@ -128,7 +129,7 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
         let (p_rows, p_ndead) = get(prior_dv, prior_slot);
         let (c_rows, c_ndead) = get(cur_dv, g);
         let mut ok = false;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_dv_granule_newly_dead(
                 p_rows,
                 p_ndead,
@@ -214,7 +215,7 @@ unsafe extern "C" fn rem_want_cb(
     any_rem_out: *mut bool,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_compute_rem_want(
                 want,
                 pred_want,

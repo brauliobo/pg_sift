@@ -57,9 +57,8 @@ pub(crate) fn max_fxid(a: u64, b: u64) -> u64 {
         a.max(b)
     }
 }
-pub(crate) unsafe fn sift_f2s_snap_cacheable(p_ptr: *const CScopeParts) -> bool {
+pub(crate) unsafe fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
     unsafe {
-        let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         let why = if p.has_replacements {
             Some(c"column_delta")
@@ -123,7 +122,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
             && p.added_span.all
             && !list_meas.any()
             && !p.map_meas.any()
-            && sift_f2s_snap_cacheable(p_ptr);
+            && sift_f2s_snap_cacheable(&*p_ptr);
         if !cacheable {
             return false;
         }
@@ -266,9 +265,9 @@ pub(crate) unsafe fn slab_exact(
             };
         }
     }
-    x.dim = unsafe { sift_f2s_dims_slab_exact(p_ptr, rb_ptr, want.dim) };
+    x.dim = unsafe { sift_f2s_dims_slab_exact(&*p_ptr, rb_ptr, want.dim) };
     let m1 = unsafe { sift_f2s_maps_slab_exact(p_ptr, rb_ptr.cast(), want.map, span) };
-    let m2 = unsafe { sift_f2s_lists_slab_exact(p_ptr, rb_ptr, want.map, span) };
+    let m2 = unsafe { sift_f2s_lists_slab_exact(&*p_ptr, rb_ptr, want.map, span) };
     x.map = m1.and(m2);
     x
 }
@@ -309,9 +308,8 @@ pub(crate) unsafe fn sift_f2s_rows_exact(p_ptr: *const CScopeParts, rb: *const C
             })
     }
 }
-pub(crate) unsafe fn sift_f2s_slab_meas_null(rb_ptr: *const CRowBuf, leaf: i32, r: i32) -> u8 {
+pub(crate) unsafe fn sift_f2s_slab_meas_null(rb: &CRowBuf, leaf: i32, r: i32) -> u8 {
     unsafe {
-        let rb = &*rb_ptr;
         let (lu, ru) = (leaf as usize, r as usize);
         let has_tag = !rb.tag.is_null() && !(*rb.tag.add(lu)).is_null();
         let tag = if has_tag {
@@ -441,7 +439,7 @@ pub(crate) unsafe fn cache_slab_entry(
                         *(*rb.i.add(leaf)).add(r)
                     };
                     *val.columns.meas_null[m].add(n) =
-                        sift_f2s_slab_meas_null(rb_ptr, leaf as i32, r as i32);
+                        sift_f2s_slab_meas_null(&*rb_ptr, leaf as i32, r as i32);
                 }
                 n += 1;
             }
@@ -491,7 +489,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             &*tv_ptr,
             *parts_field::<CSiftMeasMask>(p_ptr, OFF_PARTS_LIST_MEAS),
         );
-        let can_cache = sift_f2s_snap_cacheable(p_ptr) && !p.map_meas.any() && !list_meas.any();
+        let can_cache = sift_f2s_snap_cacheable(&*p_ptr) && !p.map_meas.any() && !list_meas.any();
         let snap_xmin = if can_cache {
             sift_pg_vis_snap_xmin(p.snap)
         } else {

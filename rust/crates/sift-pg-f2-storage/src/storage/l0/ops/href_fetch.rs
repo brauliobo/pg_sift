@@ -10,7 +10,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_XSTAT_NOT_SEEN: c_int = 2;
 use crate::f2::storage::abi::consts::XACT_ABORTED;
 /// C-ABI mirror of `SiftHrefVis` (24 bytes).
@@ -128,11 +128,7 @@ pub unsafe fn sift_href_prefilter(
     p_2: &CHrefVis,
     p_3: bool,
 ) -> u32 {
-    unsafe {
-        pg_result_out(core::ptr::null_mut(), 0, |out| {
-            sift_r3_href_prefilter(p_0, p_1, p_2, p_3, out)
-        })
-    }
+    unsafe { pg_global::result_out(0, |out| sift_r3_href_prefilter(p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_r3_href_prefilter(
     refs: *mut CL0HeapRef,

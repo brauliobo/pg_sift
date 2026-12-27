@@ -772,7 +772,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
         {
             return SiftStatus::Ok;
         }
-        t_pg_unique_id(src, id.attno, id.typid, ok_out, err)
+        t_pg_unique_id(&*src, id.attno, id.typid, ok_out, err)
     }
 }
 pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {

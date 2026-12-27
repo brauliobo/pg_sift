@@ -325,14 +325,13 @@ pub unsafe fn sift_preagg_v2_stage_granules(b: *mut CPreaggBuild) {
     }
 }
 pub(crate) unsafe fn sift_preagg_v2_rank_leaves(
-    b: *mut CPreaggBuild,
+    bld: &mut CPreaggBuild,
     base: c_int,
     n: c_int,
     rank: *const *mut u32,
     nrank: *const u32,
 ) {
     unsafe {
-        let bld = &mut *b;
         bld.rank = rank;
         bld.rank_base = base;
         let nu = (n.max(0) as usize).min(2);
@@ -355,7 +354,7 @@ pub(crate) unsafe fn sift_preagg_v2_rank_leaves(
     }
 }
 pub unsafe fn sift_preagg_build_fits(
-    b: *const CPreaggBuild,
+    b: &CPreaggBuild,
     ng: u32,
     dist: *const SiftPartBuf,
     grown: c_int,
@@ -363,7 +362,7 @@ pub unsafe fn sift_preagg_build_fits(
     ncells: u64,
 ) -> bool {
     unsafe {
-        let (bld, d) = (&*b, &*dist);
+        let (bld, d) = (b, &*dist);
         let nc = bld.plan.ncubes.max(0) as usize;
         let mut bytes = [0u64; SIFT_PREAGG_MAX_CUBES];
         for (k, slot) in bytes.iter_mut().enumerate().take(nc) {

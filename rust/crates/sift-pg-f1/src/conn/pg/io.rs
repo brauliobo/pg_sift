@@ -29,7 +29,7 @@ use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub(crate) const SIFT_TOMB_KEYS_KEY: u64 = 1u64 << 48;
 pub(crate) const SIFT_TOMB_KEYS_TAGATT_SHIFT: u32 = 16;
@@ -376,7 +376,7 @@ pub(crate) fn vec_to_oid_list(oids: &[u32]) -> Result<*mut c_void, SiftError> {
 pub unsafe extern "C" fn sift_conn_children(parent_index: u32) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let v = conn_children_vec(parent_index)?;
             out = vec_to_oid_list(&v)?;
             Ok(())
@@ -391,7 +391,7 @@ pub unsafe extern "C" fn sift_conn_build_children(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let im = rel_meta_info(index)?;
             let mut origin = im.oid;
             let mut v = conn_children_vec(origin)?;
@@ -544,7 +544,7 @@ pub unsafe extern "C" fn sift_conn_record(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = journal_record(
                 index,
                 keytype,
@@ -566,7 +566,7 @@ pub unsafe extern "C" fn sift_conn_ended_row(
     hot: bool,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let im = rel_meta_info(index)?;
             let att0 = i32::from(*im.indkey);
             let rk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old, p1: heap, i32s_3: att0).try_run()?;
@@ -599,7 +599,7 @@ pub unsafe extern "C" fn sift_conn_added_row(
     isnull: *const bool,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let _ = journal_lineage(index)?;
             let cr = conn_rel_info(index)?;
             let tagatt = cr.i32s_3 as i16;
@@ -629,7 +629,7 @@ pub unsafe extern "C" fn sift_conn_added_row(
 pub unsafe extern "C" fn sift_conn_journal_on(index: *mut HostRel) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = sift_col_track_on(index) && journal_lineage(index)? != 0;
             Ok(())
         });
@@ -639,7 +639,7 @@ pub unsafe extern "C" fn sift_conn_journal_on(index: *mut HostRel) -> bool {
 pub unsafe extern "C" fn sift_conn_journal_tagatt(index: *mut HostRel) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let _ = journal_lineage(index)?;
             out = conn_rel_info(index)?.i32s_3 as i16;
             Ok(())
@@ -650,7 +650,7 @@ pub unsafe extern "C" fn sift_conn_journal_tagatt(index: *mut HostRel) -> i16 {
 pub unsafe extern "C" fn sift_conn_specs(child_index: *mut c_void) -> *mut SiftConnSpecsC {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = conn_specs_impl(child_index)?;
             Ok(())
         });
@@ -660,7 +660,7 @@ pub unsafe extern "C" fn sift_conn_specs(child_index: *mut c_void) -> *mut SiftC
 pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut c_void, parent: u32) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let specs = conn_specs_impl(child_index)?;
             if !specs.is_null() {
                 let im = rel_meta_info(child_index.cast())?;
@@ -692,7 +692,7 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut c_void, parent: 
 pub unsafe extern "C" fn sift_conn_index_column(index: *mut HostRel, heap_att: i16) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = conn_index_column_impl(index, heap_att)?;
             Ok(())
         });
@@ -707,7 +707,7 @@ pub unsafe extern "C" fn sift_conn_is_consumer_edge(
 }
 pub unsafe extern "C" fn sift_conn_depend(child_index: *mut c_void, parent_index: *mut c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let cm = rel_meta_info(child_index.cast())?;
             let pm = rel_meta_info(parent_index.cast())?;
             conn_depend_impl(cm.oid, pm.oid)

@@ -110,14 +110,14 @@ pub unsafe fn sift_rs_cseg_unit_fill(
 pub(crate) unsafe fn sift_rs_cseg_unit_plan(
     seg: *mut SiftColSegmentC,
     u: u32,
-    v: *const SiftCUnitViewC,
+    v: &SiftCUnitViewC,
     want: *const u8,
     next: u32,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &*seg;
-        let (ncols, vr) = ((*s.schema).ncols as usize, &*v);
+        let (ncols, vr) = ((*s.schema).ncols as usize, v);
         let base = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + (*s.sbdir.add(u as usize)).off;
         let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
         for (col, &clen) in sift_pg_base::guard::opt_slice(vr.chunk_len, ncols)
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
         }
         if next != u32::MAX {
             let mut h = SiftSrRangeC::default();
-            sift_cseg_unit_head_span(seg, next, &mut h.off, &mut h.len);
+            sift_cseg_unit_head_span(&*seg, next, &mut h.off, &mut h.len);
             ranges.push(h);
         }
         sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);

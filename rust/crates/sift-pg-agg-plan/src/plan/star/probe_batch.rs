@@ -557,13 +557,8 @@ unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mu
         })
     }
 }
-pub unsafe fn sift_rs_star_probe(
-    d_ptr: *const CSiftStarDim,
-    p_ptr: *const CSiftStarProbe,
-    match_out: *mut u32,
-) -> u32 {
+pub unsafe fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
     unsafe {
-        let (d, p) = (&*d_ptr, &*p_ptr);
         if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
             let v = &*p.key[0];
             if v.nan.is_null()
@@ -687,6 +682,6 @@ pub unsafe extern "C" fn sift_star_expand(
         out
     }
 }
-pub unsafe fn sift_star_cursor_done(cur_ptr: *const CSiftStarCursor, n: u16) -> bool {
-    unsafe { (*cur_ptr).row >= u32::from(n) }
+pub fn sift_star_cursor_done(cur_ptr: &CSiftStarCursor, n: u16) -> bool {
+    cur_ptr.row >= u32::from(n)
 }

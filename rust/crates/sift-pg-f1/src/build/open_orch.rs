@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_rs_colb_range_of_row(
             gr.n - 1
         } else {
             let (d, k) = (&*gr.def.cast::<SiftColDef>(), *kv.key.add(r as usize));
-            sift_rs_colb_range_of_key(g, crun_key(d, k))
+            sift_rs_colb_range_of_key(&*g, crun_key(d, k))
         }
     }
 }

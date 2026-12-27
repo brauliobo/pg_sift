@@ -29,7 +29,7 @@ pub unsafe extern "C" fn sift_dayblock_unpack_to_table(
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::dayblock::unpack::sift_rs_f2a_dayblock_unpack_to_table(
-                bytes, entry, dst, o, eb,
+                bytes, &*entry, dst, o, eb,
             )
         })
     }

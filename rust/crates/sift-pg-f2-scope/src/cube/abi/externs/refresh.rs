@@ -237,8 +237,8 @@ pub unsafe fn sift_f2a_gran_source_member_mask(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_view(vb: *mut RustScopeBuild, v: *mut SiftBuildViewC) {
-    unsafe { fill_bld_view(&mut *vb, &mut *v) };
+pub unsafe fn sift_f2a_bld_view(vb: &mut RustScopeBuild, v: *mut SiftBuildViewC) {
+    unsafe { fill_bld_view(vb, &mut *v) };
 }
 
 #[inline]
@@ -453,7 +453,7 @@ pub unsafe fn sift_f2a_bld_colz_decompress(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_scope_pool_inline_limit() -> u64 {
+pub fn sift_f2a_bld_scope_pool_inline_limit() -> u64 {
     let mut a = SiftF2aPgArgs::new(&[1], &[]);
     f2a_q(8, &mut a);
     a.u[0]
@@ -502,7 +502,7 @@ pub unsafe fn sift_f2a_bld_testing_before_evict(vb: *mut RustScopeBuild, live: u
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_testing_fanout_folds(add: u64) {
+pub fn sift_f2a_bld_testing_fanout_folds(add: u64) {
     let mut a = SiftF2aPgArgs::new(&[5], &[]).unsigned(&[add]);
     f2a_q(6, &mut a);
 }

@@ -14,7 +14,8 @@ use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result;
 const SIFT_SPARSE_VACUUM_BLOCKS: usize = 250_000;
 const SIFT_SPARSE_DIRTY_SHARE: usize = 16;
 const SIFT_SPARSE_HASH_BATCH: usize = 16_384;
@@ -119,8 +120,8 @@ unsafe fn sift_r3_vac_open_part_masks_try(
     }
     SiftStatus::Ok
 }
-unsafe fn sift_r3_vac_part_ngranules(part: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { (*part).hdr.ngranules }
+fn sift_r3_vac_part_ngranules(part: &sift_pg_col::host::types::CSiftPart) -> u32 {
+    part.hdr.ngranules
 }
 unsafe fn sift_r3_vac_dv_mask_has(masks: *const c_void, granule_id: u32, row: u16) -> bool {
     unsafe {
@@ -281,7 +282,7 @@ pub unsafe extern "C" fn sift_vac_sparse_collect(
     out_ntids: *mut c_int,
 ) -> bool {
     unsafe {
-        pg_result_out(ptr::null_mut(), false, |ok| {
+        pg_global::result_out(false, |ok| {
             sift_rs_vac_sparse_collect(vm, callback, callback_state, out_tids, out_ntids, ok)
         })
     }
@@ -467,7 +468,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
                     SPARSE_REMAP_DV_READS.fetch_add(1, Ordering::Relaxed);
                     ng
                 } else {
-                    sift_r3_vac_part_ngranules(*part_p)
+                    sift_r3_vac_part_ngranules(&**part_p)
                 };
                 if m.granule_id >= ngranules
                     || m.row >= (*(*dir_p).add(m.granule_id as usize)).nrows
@@ -552,7 +553,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             &mut inline_payload,
             &mut hdr
         ))?;
-        let ngranules = sift_r3_vac_part_ngranules(part);
+        let ngranules = sift_r3_vac_part_ngranules(&*part);
         let slot_bytes: u64 = if hdr.version == SIFT_TID_HASH_VER_V3 {
             size_of::<CSiftTidHashSlotV3>() as u64
         } else {

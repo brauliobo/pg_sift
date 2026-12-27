@@ -138,11 +138,11 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
     defs: *const SiftColDef,
     names: *mut *mut c_char,
     schema: *const SiftColSchema,
-    pagg: *mut SiftCPaggSpecC,
+    pagg: &mut SiftCPaggSpecC,
 ) -> Result<(), SiftError> {
     unsafe {
         let names_c = names.cast::<*const c_char>();
-        let (sc, pg) = (&*schema, &mut *pagg);
+        let (sc, pg) = (&*schema, pagg);
         let n = sc.ncols as usize;
         let oac_opt = opt_str(index, 11);
         let oac_list = sift_cpagg_auto_list(oac_opt, &mut pg.gorderauto);

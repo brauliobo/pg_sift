@@ -621,11 +621,9 @@ unsafe fn run_one_cohort(
         let do_stream = sift_rs_two_cohort_plan_stream(
             ok_multi,
             cohort_stream_ok,
-            ncohort as c_int,
-            handled_arr.as_ptr(),
-            nstream_arr.as_ptr(),
-            stream_pos.as_mut_ptr(),
-            32,
+            &handled_arr[..ncohort],
+            &nstream_arr[..ncohort],
+            &mut stream_pos,
             &mut nstream,
         );
         if do_stream {

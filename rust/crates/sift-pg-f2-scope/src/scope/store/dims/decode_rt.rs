@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_f2s_dim_canon_str(
         if plan.is_null() {
             -1
         } else {
-            sift_f2s_plan_dict_find(plan, s, len)
+            sift_f2s_plan_dict_find(&*plan, s, len)
         }
     }
 }
@@ -544,12 +544,11 @@ pub(crate) unsafe fn sift_f2s_dim_slab(
     }
 }
 pub(crate) unsafe fn sift_f2s_dims_slab_exact(
-    p_ptr: *const CScopeParts,
+    p: &CScopeParts,
     rb_ptr: *const CRowBuf,
     want: u32,
 ) -> u32 {
     unsafe {
-        let p = &*p_ptr;
         let (sc, store, rb) = (
             &*p.sc.cast::<CScopeCfgFull>(),
             &*p.store.cast::<CF2Store>(),

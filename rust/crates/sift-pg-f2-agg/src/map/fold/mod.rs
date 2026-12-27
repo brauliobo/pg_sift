@@ -256,7 +256,7 @@ pub(crate) unsafe fn emit_cells_impl(
         if (*obs).n_active == 0 {
             return;
         }
-        emit_group_rs(m, ndist, n, err);
+        emit_group_rs(&mut *m, ndist, n, err);
     }
 }
 unsafe fn batch_push_impl(m: *mut CMapPreagg, mut n: u32, err: *mut SiftErrBuf) -> u32 {

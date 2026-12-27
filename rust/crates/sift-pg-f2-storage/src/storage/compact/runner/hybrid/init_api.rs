@@ -136,10 +136,9 @@ unsafe fn part_codec_entry_matches(
         eq
     }
 }
-unsafe fn granule_epoch_of(hx: *const CSiftHybridCtx, p: c_int, g: u32, ok: *mut bool) -> i64 {
+unsafe fn granule_epoch_of(h: &CSiftHybridCtx, p: c_int, g: u32, ok: *mut bool) -> i64 {
     unsafe {
         *ok = true;
-        let h = &*hx;
         if !h.split {
             return 0;
         }
@@ -221,7 +220,7 @@ pub(crate) unsafe fn hyb_class_helper_try(
                     *bool_out = sift_f2c_hyb_fold_granule(hx.fold, inp.d.part_gen, g);
                 }
                 3 => {
-                    *i64_out = granule_epoch_of(hx, p, g, bool_out);
+                    *i64_out = granule_epoch_of(&*hx, p, g, bool_out);
                 }
                 4 => {
                     sift_hybrid_granule_key_bounds(hx, inp, g, key_lo_out, key_hi_out);

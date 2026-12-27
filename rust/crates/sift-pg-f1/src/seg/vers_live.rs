@@ -42,11 +42,8 @@ pub struct SiftColVerSumC {
 fn vers_tag(seg: &SiftColSegmentC) -> bool {
     seg.entry.format < SIFT_COL_FORMAT_VERS && seg.entry.reserved != 0
 }
-pub unsafe fn sift_cseg_vers(seg: *const SiftColSegmentC) -> bool {
-    unsafe {
-        let s = &*seg;
-        vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && (*s.priv_ptr).vers_len > 0)
-    }
+pub unsafe fn sift_cseg_vers(s: &SiftColSegmentC) -> bool {
+    unsafe { vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && (*s.priv_ptr).vers_len > 0) }
 }
 pub(crate) unsafe fn vers_units_impl(
     seg: *mut SiftColSegmentC,
@@ -137,7 +134,7 @@ pub unsafe fn sift_rs_cseg_ver_sum(
             out.cmin_hi = (*s.hdr).sum_dl as u32;
             return Ok(());
         }
-        if !sift_cseg_vers(seg) {
+        if !sift_cseg_vers(&*seg) {
             return Ok(());
         }
         let vu_base = vers_units_impl(seg)?;
@@ -168,7 +165,7 @@ pub unsafe fn sift_rs_cseg_ver_unit(
             }
             return Ok(());
         }
-        if sift_cseg_vers(seg) {
+        if sift_cseg_vers(&*seg) {
             let vu_base = vers_units_impl(seg)?;
             let vu = &*vu_base.add(u as usize);
             if (vu.flags & VU_VEC) != 0 {

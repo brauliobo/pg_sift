@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_cseg_gorder_strrank(
                 "The global order of leaf {col} has no strings."
             )));
         }
-        let _ = seg_gord_strs_impl(seg, g, col)?;
+        let _ = seg_gord_strs_impl(seg, &mut *g, col)?;
         let (collid, mut hi) = ((*g).hdr.collid, (*g).nstr);
         let mut lo = 0u32;
         while lo < hi {

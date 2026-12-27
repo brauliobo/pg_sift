@@ -493,7 +493,7 @@ unsafe fn object_pairs_in_rdr(
                                 return rs;
                             }
                             let mut sp = SiftScopeMemberSpanC::default();
-                            let rs = sift_rs_f2a_spm_member_at(opm, i, &mut sp, err);
+                            let rs = sift_rs_f2a_spm_member_at(&*opm, i, &mut sp, err);
                             if rs != SiftStatus::Ok {
                                 sift_host_free(fl_raw);
                                 return rs;

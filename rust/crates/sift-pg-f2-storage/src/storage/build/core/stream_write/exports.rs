@@ -1,6 +1,6 @@
 use super::*;
 pub unsafe fn sift_r3_build_rowbuf_reset(rb: *mut CRowBuf) {
-    unsafe { build_rowbuf_reset_impl(rb) }
+    unsafe { build_rowbuf_reset_impl(&mut *rb) }
 }
 pub unsafe fn sift_r3_stream_flush_granule(w: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     run_status(err, || stream_flush_granule_impl(CStreamPtr(w.cast())))

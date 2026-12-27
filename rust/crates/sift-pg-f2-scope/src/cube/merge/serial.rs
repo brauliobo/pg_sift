@@ -452,7 +452,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     if status.is_ok() {
         unsafe {
             sift_emit_stream_set_budget(st_ptr, pb);
-            sift_emit_stream_share_room(st_ptr, part_budget as u64);
+            sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
             sift_emit_stream_set_peak(st_ptr, root_cx, jr.peak_bytes);
             merge_sample_peak(jr, root_cx);
         }
@@ -609,10 +609,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         unsafe {
             sift_emit_stream_abort(st_ptr);
             if mp_inited {
-                sift_scpool_close_unwind(mp_pool);
+                sift_scpool_close_unwind(&mut *mp_pool);
             }
             let _ = sift_rs_f2a_pcw_close(pcw, &mut eb_c);
-            sift_scpool_close_unwind(em_pool);
+            sift_scpool_close_unwind(&mut *em_pool);
         }
     }
     status

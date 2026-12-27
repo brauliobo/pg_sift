@@ -1,13 +1,12 @@
 use crate::pg::p2u;
 use crate::plan::cte::dispatch::sift_rs_pl_cte_call;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 fn pl_call(op: u16, args: &[u64]) -> u64 {
     let mut out = [0u64; 8];
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_pl_cte_call(op, args.as_ptr(), args.len() as u32, out.as_mut_ptr(), eb)
         });
     }

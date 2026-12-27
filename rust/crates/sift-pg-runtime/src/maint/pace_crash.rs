@@ -127,16 +127,7 @@ fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
         buf.push(s);
     }
     let conflicts = leaf_q(2, ptr::null(), ptr::null(), 4) != 0;
-    unsafe {
-        sift_rs_standby_evaluate(
-            insert,
-            buf.as_ptr(),
-            n as u32,
-            sync_only,
-            conflicts,
-            &mut res,
-        )
-    };
+    sift_rs_standby_evaluate(insert, &buf[..n as usize], sync_only, conflicts, &mut res);
     res
 }
 pub unsafe fn sift_maint_standby_info(lag_bytes: *mut u64, replay_floor: *mut u64) -> bool {

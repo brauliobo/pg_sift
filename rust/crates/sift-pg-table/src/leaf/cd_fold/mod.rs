@@ -382,7 +382,7 @@ pub unsafe fn cd_fo_apply_gran(
                 sift_col_delta_patch_widen(&mut pt, sc);
             }
             let (mut old, mut oldlen) = (ptr::null(), 0u32);
-            if unsafe { sift_col_delta_fold_apply(rows, lf, &pt, &mut old, &mut oldlen) } {
+            if unsafe { sift_col_delta_fold_apply(&mut *rows, lf, &pt, &mut old, &mut oldlen) } {
                 let mut wide = SiftExtVec {
                     ext: ptr::null_mut(),
                     n: 0,
@@ -426,14 +426,13 @@ unsafe extern "C" fn place_match_cb(arg: *mut c_void, granule: u32, row: u16) {
 }
 pub unsafe fn sift_col_delta_fold_place_hashed(
     rel: *mut HostRel,
-    d_p: *const CSiftPartDesc,
+    d: &CSiftPartDesc,
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     want: *const u64,
     nwant: c_int,
     pl: &mut CPlacement,
 ) -> bool {
-    let d = unsafe { &*d_p };
     let mut probe = [0u64; 8];
     let mut m = PlaceMatch {
         out: pl,
@@ -524,8 +523,9 @@ pub unsafe fn cd_fo_place_leaf(
         if !unsafe { sift_part_section(pt, SEC_TID_HASH) }.is_null()
             && nwant <= (ngrans as c_int * 4).max(16)
         {
-            twice =
-                unsafe { sift_col_delta_fold_place_hashed(rel, d, pt, dir, want, nwant, &mut pl) };
+            twice = unsafe {
+                sift_col_delta_fold_place_hashed(rel, &*d, pt, dir, want, nwant, &mut pl)
+            };
         } else {
             let mut len = 0u64;
             let tix = unsafe { sift_part_read_section(rel, pt, SEC_TID_INDEX, &mut len) }

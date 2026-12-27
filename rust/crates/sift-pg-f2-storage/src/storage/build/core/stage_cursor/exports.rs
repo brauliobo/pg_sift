@@ -1,4 +1,5 @@
 use crate::storage::build::core::stage_cursor::*;
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe extern "C" fn sift_f2_stage_cursor_open(
     p_0: *mut sift_abi::HostMemCtx,
     p_1: *const CStageSlice,
@@ -11,13 +12,9 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_open(
     p_8: *mut CStringInfoData,
 ) -> *mut CStageSliceCursor {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out, eb| {
-                sift_r3_f2_stage_cursor_open(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out, eb)
-            },
-        )
+        pg_global::call_out(core::ptr::null_mut(), |out, eb| {
+            sift_r3_f2_stage_cursor_open(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out, eb)
+        })
     }
 }
 pub unsafe fn sift_r3_f2_stage_cursor_open(
@@ -49,11 +46,7 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
     })
 }
 pub unsafe extern "C" fn sift_f2_stage_cursor_close(p_0: *mut CStageSliceCursor) {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_stage_cursor_close(p_0, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_r3_f2_stage_cursor_close(p_0, eb)) };
 }
 pub unsafe fn sift_r3_f2_stage_cursor_close(
     cur: *mut CStageSliceCursor,
@@ -62,12 +55,11 @@ pub unsafe fn sift_r3_f2_stage_cursor_close(
     run_status(err, || unsafe { stage_cursor_close_impl(cur) })
 }
 pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
-    a_ptr: *const CStageSliceCursor,
-    b_ptr: *const CStageSliceCursor,
+    a: &CStageSliceCursor,
+    b: &CStageSliceCursor,
     keys_cover_order: bool,
 ) -> c_int {
     unsafe {
-        let (a, b) = (&*a_ptr, &*b_ptr);
         let (ra, rb) = (a.row as usize, b.row as usize);
         let ka = slice::from_raw_parts(a.keys.add(ra).cast::<u8>().add(16), SIFT_BOUND_BYTES - 16);
         let kb = slice::from_raw_parts(b.keys.add(rb).cast::<u8>().add(16), SIFT_BOUND_BYTES - 16);
@@ -131,11 +123,7 @@ pub unsafe fn sift_f2_stage_cursor_emit(
     p_2: *mut CSliceStageDel,
     p_3: *mut bool,
 ) {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_stage_cursor_emit(p_0, p_1, p_2, p_3, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_r3_f2_stage_cursor_emit(p_0, p_1, p_2, p_3, eb)) };
 }
 pub unsafe fn sift_r3_f2_stage_cursor_emit(
     cur: *mut CStageSliceCursor,
@@ -150,7 +138,7 @@ pub unsafe fn sift_r3_f2_stage_cursor_emit(
 }
 pub unsafe extern "C" fn sift_f2_stage_cursor_advance(p_0: *mut CStageSliceCursor) -> bool {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_r3_f2_stage_cursor_advance(p_0, out, eb)
         })
     }

@@ -347,7 +347,7 @@ unsafe fn em_merge_sections_impl(
                         if !status.is_ok() {
                             break;
                         }
-                        unsafe { sift_em_dm_merge(dm_acc, dm_r) };
+                        unsafe { sift_em_dm_merge(&mut *dm_acc, dm_r) };
                     }
                 }
                 status = unsafe { advance_secheap(&mut heap, &mut cur, sr, err) };

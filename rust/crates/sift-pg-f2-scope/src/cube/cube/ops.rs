@@ -178,9 +178,9 @@ pub(crate) unsafe fn dim_note_row_checked(
             j += 1;
         }
         if j == nk {
-            let rec = sift_sdim_group_for(s, d_ptr, key.as_ptr());
+            let rec = sift_sdim_group_for(&*s, d_ptr, key.as_ptr());
             if !rec.is_null() {
-                sift_scube_shape_dim_note(s, rec, nk, r, row, valid, bin_cut);
+                sift_scube_shape_dim_note(&*s, rec, nk, &*r, row, valid, bin_cut);
             }
         }
         SiftStatus::Ok
@@ -458,7 +458,7 @@ pub(crate) unsafe fn scube_fold_leaves_and_time(
     src: *const SiftScopeCubeAccC,
 ) {
     let (dr, sr) = unsafe { (&mut *dst, &*src) };
-    unsafe { sift_scube_fold_leaves(dst, src) };
+    unsafe { sift_scube_fold_leaves(&mut *dst, &*src) };
     scube_merge_time(dr, sr);
     dr.row_count += sr.row_count;
 }

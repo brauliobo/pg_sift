@@ -84,12 +84,12 @@ pub(crate) fn sift_derived_par_build_bytes(
     total
 }
 pub(crate) unsafe fn sift_derived_part_disp(
-    pp: *const SiftDerivedPartPlan,
+    pp: &SiftDerivedPartPlan,
     budget_defer: bool,
     defer_reasons: *mut u16,
 ) -> c_int {
     unsafe {
-        let (disp, reason) = part_disp(plan_flags(&*pp), budget_defer);
+        let (disp, reason) = part_disp(plan_flags(pp), budget_defer);
         if let Some(out) = defer_reasons.as_mut() {
             *out |= reason;
         }
@@ -153,9 +153,8 @@ pub(crate) unsafe fn sift_derived_par_is_prior_payload(
     let priors = unsafe { opt_slice(priors, n.max(0) as usize) };
     derived_gen != 0 && priors.iter().any(|p| p.link.derived_gen == derived_gen)
 }
-pub(crate) unsafe fn sift_derived_order_ledger(ledger: *mut SiftDerivedLedger) {
+pub(crate) unsafe fn sift_derived_order_ledger(l: &mut SiftDerivedLedger) {
     unsafe {
-        let l = &mut *ledger;
         let records = opt_slice_mut(l.records, l.n.max(0) as usize);
         let mode = l.header.link_mode;
         sift_host::sort::sort_unstable_by(&mut records[..], &mut |a, b| {

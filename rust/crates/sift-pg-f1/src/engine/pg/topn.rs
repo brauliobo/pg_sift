@@ -27,6 +27,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_wt::{
     CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinRow, CSiftTournOps,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
@@ -101,7 +102,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
     }
     let mut att = 0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             att = crate::engine::cube_abi::with_f1_rel(relid, false, |rel| {
                 let rkl = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 4, p0: rel.rel, b0: false).try_run()?;
                 let leaf = rkl.i32s_3;
@@ -146,7 +147,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
 }
 pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let k = &*(*keep).state.cast::<SiftF1GOrdKeepC>();
             if !k.reader.is_null() {
                 let mut rcl =
@@ -172,7 +173,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
     }
     let mut walked = -1.0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let mut sh = rows_shape(spec)?;
             sh.clauses = spec.vqual.cast();
             walked = crate::engine::cube_abi::with_f1_rel(spec.relid, false, |rel| {
@@ -198,7 +199,7 @@ struct TopNSrc {
 }
 unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, b0: true);
             r.try_call()
         });
@@ -206,7 +207,7 @@ unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
 }
 unsafe extern "C" fn topn_unused_tramp(_src: *mut c_void, _t: *mut c_void, _tok: *const c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             Err(SiftError::invariant(
                 "the Top-N source of a Format 1 index has one unit, which is read",
             ))
@@ -218,7 +219,7 @@ unsafe extern "C" fn topn_fetches_tramp(src: *mut c_void) -> u64 {
 }
 unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *const c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &*src.cast::<TopNSrc>();
             let nk = s.w.nkeys as usize;
             for i in 0..s.w.n as usize {
@@ -249,7 +250,7 @@ unsafe extern "C" fn topn_fetch_tramp(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &mut *src.cast::<TopNSrc>();
             let w = &*w;
             let (n, mut keyed) = (n as usize, 0usize);
@@ -293,7 +294,7 @@ unsafe extern "C" fn topn_fetch_tramp(
 }
 unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = Box::from_raw(src.cast::<TopNSrc>());
             let mut rfe = pg_leaf!(RootPage; i32s_0: 7, p0: s.fetch, b0: true);
             let mut rsl = pg_leaf!(RootPage; i32s_0: 7, p0: s.slot, b1: true);
@@ -315,7 +316,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let spec = &*spec_p;
             let sh = SiftF1GWalkShapeC {
                 nkeys: spec.nkeys,

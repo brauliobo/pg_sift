@@ -156,7 +156,7 @@ pub unsafe fn sift_f2d_meta_upgrade_minor_try(
         unit_to_status(res, err)
     }
 }
-pub unsafe fn sift_f2d_format_version() -> c_int {
+pub fn sift_f2d_format_version() -> c_int {
     crate::f2::storage::root::stor::stor_sift_globals().i32s[0]
 }
 pub unsafe fn sift_f2d_pred_i64_set_try(
@@ -175,7 +175,7 @@ pub unsafe fn sift_f2d_pred_i64_set_try(
     *out_n = r.u32s[0];
     Ok(())
 }
-pub unsafe fn sift_f2d_cache_stats_zone(hit: bool) {
+pub fn sift_f2d_cache_stats_zone(hit: bool) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 11, SIFT_CACHE_CLS_ZONE, i32::from(hit)]);
     st_fast(2, &mut r);
 }
@@ -264,7 +264,7 @@ pub unsafe fn sift_f2d_mf_write_image_try(
         .with_u32s([blk]);
     unsafe { st_op(1, &mut r, err) }
 }
-pub unsafe fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
+pub fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
     let g = stor_globals();
     *inval_out = g.u64s[0];
     *cid_out = g.u32s[0];

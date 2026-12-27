@@ -5,6 +5,7 @@ use crate::f2::preagg::pdl::lookup::{
     sift_host_lookup_unavailable_status,
 };
 use crate::f2::preagg::pdl::lookup_ddl::{sift_list_lookup_option, sift_list_lookup_source};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 #[inline]
 unsafe fn sift_list_lookup_resolve(
@@ -439,7 +440,7 @@ pub unsafe fn sift_derived_list_dirty_view(
             .max(128 * 1024)
             .min(8 * 1024 * 1024);
         let (mut found_p, mut need_reset) = (ptr::null_mut(), false);
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_dirty_view_probe(
                 (*c).rs_cache,
                 dkey.as_ptr().cast(),
@@ -469,7 +470,7 @@ pub unsafe fn sift_derived_list_dirty_view(
         MemoryContextSwitchTo(old);
         let ebytes = size_of::<CLookupDirtyView>()
             + (((*entry).entity_ids.n + (*entry).map_hashes.n) as usize) * size_of::<i64>();
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_dirty_view_insert((*c).rs_cache, dkey.as_ptr().cast(), entry.cast(), ebytes)
         });
         entry.cast()

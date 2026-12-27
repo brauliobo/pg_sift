@@ -162,17 +162,17 @@ unsafe fn read_month_cube_from(
 }
 pub unsafe fn sift_rs_f2a_scope_key_refs(
     m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     out: *mut SiftScopeGranRefC,
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (mr, rr) = (&*m, &*r);
+        let (mr, rr) = (&*m, r);
         let mut dr = SiftScopeL2RootC::default();
         match find_overlay_root(mr, rr.scope_key, &mut dr, err) {
             Ok(Some(ov)) => {
-                return sift_rs_f2a_scope_key_refs(mr.delta_overlay, ov, out, n_out, err);
+                return sift_rs_f2a_scope_key_refs(mr.delta_overlay, &*ov, out, n_out, err);
             }
             Ok(None) => {}
             Err(st) => return st,

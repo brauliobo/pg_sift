@@ -4,6 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_agg_plan::plan::scope::plan_path::CSiftScopeInputLayout;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_scope::scope::common::Datum;
 use sift_pg_f2_scope::scope::exec::run::abi::{CScopeStateTail, SCOPE_COL_KEY, SCOPE_COL_MONTH};
 use sift_pg_f2_storage::storage::leaf;
@@ -244,7 +245,7 @@ unsafe extern "C" fn scope_next_cb(ss: *mut c_void) -> *mut c_void {
 }
 unsafe fn join_next(plans: *mut c_void, slot: *mut c_void) -> *mut c_void {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, err| {
+        pg_global::call_out(ptr::null_mut(), |out, err| {
             let mut next = leaf::custom_scan::ExecProcNode::new(pg_list_nth(plans.cast(), 0));
             let status = next.call(err);
             if status != sift_abi::SiftStatus::Ok || next.flag0 {
@@ -283,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_scope_exec(node: *mut c_void) -> *mut c_void {
         } else {
             join_next_cb as *const () as usize as *mut c_void
         };
-        unsafe { sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |err| es.call(err)) };
+        unsafe { pg_global::call(|err| es.call(err)) };
         es.arg0
     };
     unsafe { pg_mcxt_switch(old) };

@@ -333,7 +333,7 @@ unsafe fn load_snap(
                     SIFT_PLAN_ACT_BATCH,
                     &mut more,
                 );
-                sync_lifecycle(s, &lst);
+                sync_lifecycle(&mut *s, &lst);
                 apply_plan_actions(&acts[..nact], more);
                 sr.card_view = src_ref.card_view;
                 sr.card_built = src_ref.card_built;
@@ -434,7 +434,7 @@ pub(super) unsafe fn build_snap(
             CACHE.with(|c| c.borrow_mut().unlink(s));
         }
         if unsafe { sift_rs_plan_cache_unlink_for_refresh(id, &mut st) } {
-            unsafe { sync_lifecycle(s, &st) };
+            unsafe { sync_lifecycle(&mut *s, &st) };
         }
         unsafe {
             leaf::f2r_cache_adopt_in((*s).cx, mcxt);
@@ -443,7 +443,7 @@ pub(super) unsafe fn build_snap(
     }
     if unsafe { !load_snap(s, prev, rel, meta, env.is_unique)? } {
         if unsafe { sift_rs_plan_cache_mark_private(ensure_lifecycle(s), false, &mut st) } {
-            unsafe { sync_lifecycle(s, &st) };
+            unsafe { sync_lifecycle(&mut *s, &st) };
         }
         if cold {
             unsafe { leaf::f2r_count_private_builds() };
@@ -459,19 +459,19 @@ pub(super) unsafe fn build_snap(
         st_c.touch(s);
     });
     if unsafe { sift_rs_plan_cache_mark_live(ensure_lifecycle(s), &mut st) } {
-        unsafe { sync_lifecycle(s, &st) };
+        unsafe { sync_lifecycle(&mut *s, &st) };
     }
     if cold {
         unsafe { leaf::f2r_count_builds() };
     }
     if unsafe { sift_rs_plan_cache_pin(ensure_lifecycle(s), &mut st) } {
-        unsafe { sync_lifecycle(s, &st) };
+        unsafe { sync_lifecycle(&mut *s, &st) };
     }
     let committed = unsafe { leaf::f2r_cache_commit() };
     if !committed {
         CACHE.with(|c| c.borrow_mut().unlink(s));
         if unsafe { sift_rs_plan_cache_mark_private(ensure_lifecycle(s), true, &mut st) } {
-            unsafe { sync_lifecycle(s, &st) };
+            unsafe { sync_lifecycle(&mut *s, &st) };
         }
         unsafe { leaf::f2r_cache_adopt_in((*s).cx, mcxt) };
         return Ok(s);

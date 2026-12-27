@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
             let cslab = (*added).cslabs.add(cslab_idx as usize);
             crate::scope::store::over::delta_rt::sift_f2s_cached_slab_cells(
                 p,
-                cslab,
+                &*cslab,
                 grp.cast(),
                 cnt,
                 rows.cast(),
@@ -256,8 +256,8 @@ pub(crate) unsafe fn sift_pg_bridge_coverage(
                 base.cast(),
                 ret,
                 nret,
-                live,
-                nm,
+                &*live,
+                &*nm,
                 cov,
                 ur,
             )
@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_pg_w4_close_reader(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            crate::scope::store::open_rt::sift_f2s_close_reader(sc);
+            crate::scope::store::open_rt::sift_f2s_close_reader(&mut *sc);
         })
     }
 }

@@ -103,14 +103,13 @@ unsafe fn build_state(
 unsafe fn build_distinct(
     b: &mut CSiftRecBuf,
     ht: &CSiftSaltedHT,
-    s: *const CSiftAggSlot64,
+    sr: &CSiftAggSlot64,
     kind: u32,
     v: u64,
     vbytes: *const u8,
     vlen: u32,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let sr = &*s;
         let (kb, klen) = slot_key_bytes(ht, sr);
         let len = align_up(REC_DIST_FIXED + (klen as usize) + (vlen as usize), 8);
         rec_buf_reserve(b, len)?;
@@ -186,11 +185,11 @@ pub(crate) unsafe fn flush(
             let mut pos = 0;
             if (*set).wide {
                 let (mut bytes, mut size) = (ptr::null(), 0);
-                while sift_dist_next_bytes(set, &mut pos, &mut bytes, &mut size) {
+                while sift_dist_next_bytes(&*set, &mut pos, &mut bytes, &mut size) {
                     let len = build_distinct(
                         b,
                         t,
-                        slot,
+                        &*slot,
                         REC_DISTINCT_BYTES,
                         u64::from(size),
                         bytes,
@@ -200,8 +199,8 @@ pub(crate) unsafe fn flush(
                 }
             } else {
                 let mut value = 0;
-                while sift_dist_next(set, &mut pos, &mut value) {
-                    let len = build_distinct(b, t, slot, REC_DISTINCT, value, ptr::null(), 0)?;
+                while sift_dist_next(&*set, &mut pos, &mut value) {
+                    let len = build_distinct(b, t, &*slot, REC_DISTINCT, value, ptr::null(), 0)?;
                     emit(hash, b.p, len)?;
                 }
             }
@@ -209,10 +208,10 @@ pub(crate) unsafe fn flush(
     }
     Ok(())
 }
-pub unsafe fn sift_rec_order_key(sh: *const CSiftRadixShape, rec: *const u8) -> CSiftRecOrderKey {
+pub unsafe fn sift_rec_order_key(sh: &CSiftRadixShape, rec: *const u8) -> CSiftRecOrderKey {
     unsafe {
         let (shape, kind, key_at) = (
-            &*sh,
+            sh,
             rec.add(4).cast::<u32>().read_unaligned(),
             rec.add(REC_HDR_SIZE + 8),
         );

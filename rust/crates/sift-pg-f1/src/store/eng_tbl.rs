@@ -7,6 +7,7 @@ use crate::store::eng::{
 use crate::store::host::{
     InspectLimits, InspectRuntime, InspectSnapshot, StoreCatalog, StoreColumn, StoreLock,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub(crate) fn tbl_seg_load_rs(
     rel: *mut sift_abi::HostRel,
@@ -204,7 +205,7 @@ where
     F: FnOnce(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
 {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let idx =
                 match crate::store::host::open_idx_op(relid, true, STORE_ACCESS_SHARE_LOCK, eb) {
                     Ok(v) => v,
@@ -277,7 +278,7 @@ pub unsafe extern "C" fn sift_col_track_made_before(
 pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
     unsafe {
         sift_stat_add(SIFT_STAT_ROWS_DIRTY, dirty_rows);
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let open_close = |op_code: u32, eb2: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
                 let idx =
                     crate::store::host::open_idx_op(indexoid, false, STORE_ACCESS_SHARE_LOCK, eb2)?;
@@ -402,7 +403,7 @@ pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge
         let s = &mut *s_ptr;
         s.bridge = bridge;
         if !bridge.is_null() && s.r#in.is_table {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 let mut a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap);
                 let st = a.call(eb);
                 if st.is_ok() {
@@ -418,7 +419,7 @@ pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge
 pub unsafe extern "C" fn sift_f1_src_bridge_unit(s_ptr: *mut SiftF1SrcC) -> bool {
     let mut ok = true;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut a = pg_leaf!(StoreColumn; n0: 16, p0: s_ptr);
             let st = a.call(eb);
             if st.is_ok() {

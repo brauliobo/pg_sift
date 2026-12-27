@@ -340,9 +340,8 @@ pub unsafe fn sift_granule_xid_bounds(xmin: *const u32, cnt: c_int, gi: *mut CGr
         (*gi).max_xid = sift_r3_gpw_xid_to_fxid(if frozen { FROZEN_XID } else { hi });
     }
 }
-pub unsafe fn sift_exc_classify_col(c: *const CColIn, nv: c_int, n_entries: &mut u32) -> u16 {
+pub unsafe fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32) -> u16 {
     unsafe {
-        let col = &*c;
         let (mut cf, mut n) = (0u16, 0u32);
         for (r, &t) in (sift_pg_base::guard::opt_slice(col.tag, nv as usize))
             .iter()

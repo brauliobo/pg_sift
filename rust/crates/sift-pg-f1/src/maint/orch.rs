@@ -377,14 +377,13 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_view_match_parts(
-    v: *mut RewriteViewC,
+    vr: &mut RewriteViewC,
     entries: *const SiftSegEntry,
     parts: *const SiftDirPartC,
     nrec: c_int,
     bad_lineage_out: *mut u64,
 ) -> bool {
     unsafe {
-        let vr = &mut *v;
         let n = vr.n.max(0) as usize;
         for pk in sift_pg_base::guard::opt_slice(parts, nrec.max(0) as usize) {
             let mut sized = false;
@@ -415,15 +414,10 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
 pub(crate) unsafe fn sift_rs_maint_keep_overlays(segs: *mut SiftSegEntry, nsegs_io: *mut c_int) {
     unsafe {
         let n = (*nsegs_io).max(0) as usize;
-        let mut k = 0usize;
-        for i in 0..n {
-            let e = &*segs.add(i);
-            if e.kind != 1 || !sift_rs_maint_is_partition(e) {
-                *segs.add(k) = *e;
-                k += 1;
-            }
-        }
-        *nsegs_io = k as c_int;
+        let entries = sift_pg_base::guard::opt_slice_mut(segs, n);
+        *nsegs_io = sift_pg_base::guard::retain_prefix(entries, |e| {
+            e.kind != 1 || !sift_rs_maint_is_partition(e)
+        }) as c_int;
     }
 }
 pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
@@ -433,18 +427,13 @@ pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
 ) -> c_int {
     unsafe {
         let total = (*nsegs_io).max(0) as usize;
-        let (mut nimm, mut keep) = (0, 0usize);
-        for i in 0..total {
-            let e = *segs.add(i);
-            if e.kind == 1 && (e.flags & 0x0008) == 0 {
-                nimm += 1;
-            }
-            if (e.flags & 0x0008) == 0 && (force || (e.flags & SIFT_SEG_UNIT) == 0) {
-                *segs.add(keep) = e;
-                keep += 1;
-            }
-        }
-        *nsegs_io = keep as c_int;
+        let entries = sift_pg_base::guard::opt_slice_mut(segs, total);
+        let mut nimm = 0;
+        *nsegs_io = sift_pg_base::guard::retain_prefix(entries, |e| {
+            let live = e.flags & 0x0008 == 0;
+            nimm += i32::from(live && e.kind == 1);
+            live && (force || e.flags & SIFT_SEG_UNIT == 0)
+        }) as c_int;
         nimm
     }
 }
@@ -497,7 +486,7 @@ pub(crate) unsafe fn sift_rs_maint_merge_par_plan(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
-    v: *const RewriteViewC,
+    vr: &RewriteViewC,
     part: bool,
     key_cut: bool,
     rows_out: *mut u64,
@@ -507,7 +496,6 @@ pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
     stale_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let vr = &*v;
         let (mut rows, mut listed, mut dirty, mut over_listed) = (0u64, 0u64, 0u64, 0u64);
         let mut stale = false;
         for (i, e) in (sift_pg_base::guard::opt_slice(vr.imm, vr.n.max(0) as usize))

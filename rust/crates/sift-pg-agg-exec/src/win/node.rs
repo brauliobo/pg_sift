@@ -577,7 +577,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_explain(
                     );
                 })?;
                 if !st.parallel.is_null() {
-                    let th = sift_agg_par_win_threads(st.parallel);
+                    let th = sift_agg_par_win_threads(&*st.parallel);
                     c_try(|| {
                         sift_agg_explain_count(es, c"Execution Threads".as_ptr(), i64::from(th))
                     })?;

@@ -528,7 +528,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mnt_net_write_cb(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_cpg_mnt_is_ov_cb(a: u64, b: u64) -> bool {
+pub(crate) fn sift_cpg_mnt_is_ov_cb(a: u64, b: u64) -> bool {
     a > 0 && a * 2 < b
 }
 #[inline]

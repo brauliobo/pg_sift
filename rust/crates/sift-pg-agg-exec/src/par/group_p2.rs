@@ -62,9 +62,9 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
         let (sp, c) = (&*f.sp, &mut *f.tab);
         if sp.strs == 0 && sp.float_sums == 0 && minmax_mask(sp) == 0 {
             let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
-            let rb = pgk_word_rec_size(sp, f.partial) as usize;
+            let rb = pgk_word_rec_size(&*sp, f.partial) as usize;
             let nrec = (len as usize) / rb;
-            if !cmp_reserve(c, nrec as u64, u64::MAX) {
+            if !cmp_reserve(&mut *c, nrec as u64, u64::MAX) {
                 return false;
             }
             let (cnt_hi, sum0, cw) = (c.cnt_hi, c.sum0 as usize, c.cw as usize);
@@ -115,7 +115,7 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
             let mut r: CSiftParGroupRow = core::mem::zeroed();
             let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
             off += pgk_parse(sp, f.partial, b.add(off as usize), &mut r, h32.as_mut_ptr());
-            if !pgk_add(c, sp, &r, h32.as_ptr()) {
+            if !pgk_add(c, &*sp, &r, h32.as_ptr()) {
                 return false;
             }
         }
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_par_group_create(
         g.ar = ar;
         g.nw = nw as c_int;
         g.w = w_ptr;
-        if !pgk_layout(&mut g.proto, spec, rows_bound) {
+        if !pgk_layout(&mut g.proto, &*spec, rows_bound) {
             sift_err_fill(
                 err.cast(),
                 SIFT_ERR_UNSUPPORTED,

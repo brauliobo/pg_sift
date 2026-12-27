@@ -51,6 +51,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod member_router;
 pub use self::member_router::*;
@@ -248,11 +249,7 @@ pub(super) unsafe extern "C" fn route_scope_read(
     len: u64,
     out: *mut c_void,
 ) {
-    unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_route_reader_read(arg, off, len, out.cast())
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_f2b_route_reader_read(arg, off, len, out.cast())) };
 }
 pub(super) unsafe fn route_bind(slot: &mut RouteMetaSlot, rel: *mut HostRel) {
     unsafe {

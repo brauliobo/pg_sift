@@ -361,7 +361,7 @@ pub unsafe fn sift_hybrid_encode_slice(
                 } else {
                     cnt
                 };
-                es.class_flags = sift_exc_classify_col(gc, nv, &mut es.n_entries);
+                es.class_flags = sift_exc_classify_col(&*gc, nv, &mut es.n_entries);
                 if es.n_entries > 0 {
                     pg_rs_call(h.rel, |eb| {
                         sift_f2d_part_buf_append_try(
@@ -441,7 +441,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             }
         }
         if !h.derived.is_null() {
-            sift_hybrid_lookup_encode(hx, gcols, og);
+            sift_hybrid_lookup_encode(&*hx, gcols, &mut *og);
         }
         for c in 0..nc.max(0) as usize {
             if !(*dcodes.add(c)).is_null() {

@@ -21,6 +21,7 @@ use crate::host::host_alloc_bytes;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn derived_reclaim_due(index: *mut sift_abi::HostRel) -> bool {
     unsafe { derived_reclaim_at_pct(index, SIFT_TAIL_SHRINK_FREE_PCT) }
 }
@@ -42,7 +43,7 @@ pub(crate) unsafe fn derived_reclaim_pre(
             &mut c,
         );
         let (mut clean, mut need_bloat, mut q_bloat) = (false, false, false);
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_reclaim_pre_coarse(
                 blocks,
                 is_preagg,
@@ -87,7 +88,7 @@ pub(crate) unsafe fn derived_fresh_tail(
             );
         }
         let mut fresh = false;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_is_fresh_tail(
                 nblocks,
                 blocks_before,

@@ -457,7 +457,7 @@ unsafe fn two_preagg_try_cube(
                                 && two_preagg_verify_month_unit(ctx, cd, &gran, nmatch, sel, nsel)
                             {
                                 queued = two_preagg_batch_add(
-                                    ctx, o, &gran, nmatch, pass, sel, nsel, ssel, err,
+                                    ctx, &*o, &gran, nmatch, pass, sel, nsel, ssel, err,
                                 );
                                 if !err_failed(err) {
                                     done = true;

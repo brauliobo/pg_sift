@@ -215,9 +215,8 @@ pub unsafe fn sift_em_dm_decode(
         true
     }
 }
-pub unsafe fn sift_em_dm_merge(dst: *mut SiftEmDayMasksC, src: *const SiftEmDayMasksC) {
+pub unsafe fn sift_em_dm_merge(dr: &mut SiftEmDayMasksC, src: *const SiftEmDayMasksC) {
     unsafe {
-        let dr = &mut *dst;
         if !dr.valid || src.is_null() {
             dr.valid = false;
             return;
@@ -246,14 +245,14 @@ fn em_dm_day_bit(h: &mut EmSlotHdrC, day: i32) -> Option<u32> {
     Some(bit)
 }
 pub unsafe fn sift_em_dm_add_row(
-    h: *mut EmSlotHdrC,
+    h: &mut EmSlotHdrC,
     dm: *mut u32,
     sh: &SiftScopeShapeC,
     valid: *const bool,
     ts: i64,
 ) {
     unsafe {
-        let (hr, shr) = (&mut *h, &*sh);
+        let (hr, shr) = (h, &*sh);
         if hr.k.month_id == SIFT_SCOPE_NO_MONTH || !sift_day_time_ok(ts) {
             hr.set_day_unknown(true);
             return;
@@ -269,13 +268,13 @@ pub unsafe fn sift_em_dm_add_row(
     }
 }
 pub unsafe fn sift_em_dm_add_cube(
-    h: *mut EmSlotHdrC,
+    h: &mut EmSlotHdrC,
     dm: *mut u32,
     sh: &SiftScopeShapeC,
-    src: *const SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
 ) {
     unsafe {
-        let (hr, shr, sr) = (&mut *h, &*sh, &*src);
+        let (hr, shr, sr) = (h, &*sh, src);
         if hr.k.month_id == SIFT_SCOPE_NO_MONTH
             || !sr.has_time
             || !sift_day_time_ok(sr.time_min)
@@ -301,14 +300,13 @@ pub unsafe fn sift_em_dm_add_cube(
     }
 }
 pub unsafe fn sift_em_dm_merge_slot(
-    dh: *mut EmSlotHdrC,
+    dhr: &mut EmSlotHdrC,
     ddm: *mut u32,
-    sh: *const EmSlotHdrC,
+    shr: &EmSlotHdrC,
     sdm: *const u32,
     nmeas: u32,
 ) {
     unsafe {
-        let (dhr, shr) = (&mut *dh, &*sh);
         dhr.day_mask |= shr.day_mask;
         if shr.day_unknown() {
             dhr.set_day_unknown(true);
@@ -319,14 +317,14 @@ pub unsafe fn sift_em_dm_merge_slot(
     }
 }
 pub unsafe fn sift_em_dm_from_slot(
-    h: *const EmSlotHdrC,
+    h: &EmSlotHdrC,
     dm: *const u32,
     nmeas: u32,
     out: *mut SiftEmDayMasksC,
 ) {
     unsafe {
         ptr::write_bytes(out, 0, 1);
-        let (hr, or) = (&*h, &mut *out);
+        let (hr, or) = (h, &mut *out);
         if hr.day_unknown() || hr.day_mask == 0 || hr.k.month_id == SIFT_SCOPE_NO_MONTH {
             return;
         }

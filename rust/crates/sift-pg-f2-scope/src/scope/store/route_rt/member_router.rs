@@ -560,9 +560,8 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
             unsafe {
                 crate::pg_result(rel, || {
                     sift_rs_f2b_route_collect_members(
-                        vals.as_ptr(),
-                        nulls.as_ptr(),
-                        nv as u32,
+                        &vals[..nv],
+                        &nulls[..nv],
                         &mut members,
                         &mut nm,
                     )

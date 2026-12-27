@@ -31,6 +31,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
 use sift_pg_base::c::sift_host_free;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_core::sys::common::CFullTransactionId;
 const SIFT_FOLD_PAGE_ITEMS: usize = 255;
@@ -579,9 +580,7 @@ unsafe extern "C" fn fo_pl_at_cb(
     unsafe {
         sift_pg_cd_phase_visit(7);
         let mut found = false;
-        pg_result(ptr::null_mut(), || {
-            sift_rs_fold_store_lookup(c, tid, pg, g, r, &mut found)
-        });
+        pg_global::result(|| sift_rs_fold_store_lookup(c, tid, pg, g, r, &mut found));
         found
     }
 }

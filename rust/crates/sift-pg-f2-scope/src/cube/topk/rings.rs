@@ -28,7 +28,7 @@ struct NewestSet<'a> {
 impl<'a> NewestSet<'a> {
     #[inline]
     fn cmp_item(a: &SiftScopeNewestC, b: &SiftScopeNewestC) -> i32 {
-        unsafe { sift_newest_cmp(a, b) }
+        sift_newest_cmp(a, b)
     }
     fn sift_up(&mut self, mut i: usize) {
         while i > 0 {

@@ -298,9 +298,8 @@ pub(crate) unsafe fn posblk_stream_status(
         }
         let (mut header, mut width, mut multi, mut kr) = (0u8, 0u32, 0u32, 0i32);
         let pack = sift_rs_posblk_stream_plan(
-            first.as_ptr(),
-            count.as_ptr(),
-            k,
+            &first[..k as usize],
+            &count[..k as usize],
             ngaps,
             sum,
             len,

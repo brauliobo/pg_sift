@@ -2,6 +2,7 @@ use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_kind, sift_host_derived_ledger_crash_and_phase,
     sift_host_derived_read_link_page_raw,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_host_derived_run_with_try_post(
     body: unsafe extern "C" fn(*mut c_void),
@@ -246,7 +247,7 @@ unsafe fn check_legacy_header(
             .add(SIFT_PAGE_DATA_OFFSET)
             .cast::<CDerivedLinkPageHdr>();
         let (hdr, mut ok) = (&*p, false);
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_check_legacy_link_header(
                 page_used(page) as usize,
                 LINK_HEADER_SIZE,
@@ -361,7 +362,7 @@ unsafe extern "C" fn legacy_read_page(
                 LEGACY_RECORD_BYTES,
             );
             let bad_order = !prev.is_null()
-                && (sift_derived_record_cmp(l, prev, &item) >= 0
+                && (sift_derived_record_cmp(l, &*prev, &item) >= 0
                     || ((*prev).link.src_gen == item.link.src_gen
                         && ((*prev).link.derived_gen == 0
                             || l.header.link_mode == SIFT_DERIVED_PART_1TO1)));
@@ -496,9 +497,8 @@ unsafe extern "C" fn legacy_fill_page(
     }
 }
 #[inline]
-unsafe fn ledger_has_flag(ledger: *const SiftDerivedLedger, flag: u32) -> bool {
+unsafe fn ledger_has_flag(l: &SiftDerivedLedger, flag: u32) -> bool {
     unsafe {
-        let l = &*ledger;
         if !l.output.is_null() {
             let out = &*l.output.cast::<CDerivedOutput>();
             return if flag == SIFT_DERIVED_LOOKUP_REFS {
@@ -538,8 +538,8 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
         let pgen = sift_manifest_new_gen(index, 1);
         let mut blocks: *mut u32 = ptr::null_mut();
         let mut nblocks: c_int = 0;
-        let has_lookup_refs = ledger_has_flag(ledger, SIFT_DERIVED_LOOKUP_REFS);
-        let has_slices = ledger_has_flag(ledger, SIFT_DERIVED_PAYLOAD_SLICE);
+        let has_lookup_refs = ledger_has_flag(&*ledger, SIFT_DERIVED_LOOKUP_REFS);
+        let has_slices = ledger_has_flag(&*ledger, SIFT_DERIVED_PAYLOAD_SLICE);
         let is_scope = sift_host_derived_check_kind(index) == SIFT_AM_SCOPE;
         #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
         let mut directory = !is_scope;
@@ -658,9 +658,9 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
         }
         let f24_ok = (sift_format_write_ceiling as u32) >= u32::from(SIFT_F2_FMT_2_4)
             && (sift_format_version as u32) >= u32::from(SIFT_F2_FMT_2_4);
-        let has_contrib = ledger_has_flag(ledger, SIFT_DERIVED_CONTRIB_NODE);
+        let has_contrib = ledger_has_flag(&*ledger, SIFT_DERIVED_CONTRIB_NODE);
         let f25_ok = sift_f25_write_allowed();
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_ledger_publish_meta(
                 &mut meta.compat_flags,
                 &mut meta.ro_compat_flags,

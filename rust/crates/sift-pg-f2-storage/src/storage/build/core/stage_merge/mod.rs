@@ -403,7 +403,7 @@ unsafe fn stage_merge_batch(
                         let (freed, mut cw) = ((*dst_rb).mem_bytes as usize, 0usize);
                         sift_r3_stage_stream_chunk(dst_rb, dels, ndels, reduce_out, &mut cw)?;
                         sift_r3_st_stats_add_spill(st, cw as u64, 0, 0, true);
-                        build_rowbuf_reset_impl(dst_rb);
+                        build_rowbuf_reset_impl(&mut *dst_rb);
                         if freed > (*dst_rb).mem_bytes as usize {
                             sift_r3_p1_mem_release_os(freed - (*dst_rb).mem_bytes as usize);
                         }

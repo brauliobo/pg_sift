@@ -17,7 +17,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
         );
         let n = npreds.max(0) as usize;
         for pi in sift_pg_base::guard::opt_slice(preds, n) {
-            if sift_colw_is_wide_pred(cols.add(pi.col as usize), pi) {
+            if sift_colw_is_wide_pred(cols.add(pi.col as usize), &*pi) {
                 return Ok(false);
             }
             if (flags & SIFT_COLO_POINTS) != 0 && (flags & SIFT_COLO_POINT_ROWS) == 0 {
@@ -106,7 +106,7 @@ unsafe fn prune_points_once(
             for i in 0..npreds {
                 let pi = &*preds.add(i);
                 let def = cols.add(pi.col as usize);
-                if cseg_point_count(seg, pi.col) == 0 || sift_colw_is_wide_pred(def, pi) {
+                if cseg_point_count(seg, pi.col) == 0 || sift_colw_is_wide_pred(def, &*pi) {
                     continue;
                 }
                 let mut t = SiftCTestC::default();
@@ -129,7 +129,7 @@ unsafe fn prune_points_once(
                 for i in 0..npreds {
                     let pi = &*preds.add(i);
                     let def = cols.add(pi.col as usize);
-                    if (*def).store == SIFT_COLS_STR || sift_colw_is_wide_pred(def, pi) {
+                    if (*def).store == SIFT_COLS_STR || sift_colw_is_wide_pred(def, &*pi) {
                         continue;
                     }
                     let mut t = SiftCTestC::default();
@@ -212,11 +212,11 @@ pub(crate) unsafe fn scan_prune_segment_impl(
             )
         };
         let nw = col_nwords(nsb as usize);
-        let ulo = crate::seg::core::sift_cseg_unit_lower_bound(seg, sb_lo);
+        let ulo = crate::seg::core::sift_cseg_unit_lower_bound(&*seg, sb_lo);
         let uhi = if sb_hi == u32::MAX {
             nsb
         } else {
-            crate::seg::core::sift_cseg_unit_lower_bound(seg, sb_hi)
+            crate::seg::core::sift_cseg_unit_lower_bound(&*seg, sb_hi)
         };
         (*sp).hvalid = false;
         c.cur = ulo;

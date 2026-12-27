@@ -496,7 +496,7 @@ pub(crate) unsafe fn evaluate_stream(
     where_pass: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let joined = sift_agg_stream_joined(u.x, s as c_int);
+        let joined = sift_agg_stream_joined(&*u.x, s as c_int);
         let held = !where_pass || joined;
         let mut ev: [SiftVecC; SIFT_AGG_XELEM_COLS] = MaybeUninit::zeroed().assume_init();
         let rec = u.st[s].rec;

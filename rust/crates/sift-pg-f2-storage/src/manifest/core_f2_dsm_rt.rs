@@ -437,9 +437,8 @@ pub extern "C" fn sift_rs_swept_clean_evict() -> bool {
     unsafe { crate::host::sift_cache_delete_context(cx) };
     true
 }
-pub(crate) unsafe fn swept_clean_op(loc: *const CRelFileLocator, op: core::ffi::c_int) -> bool {
+pub(crate) unsafe fn swept_clean_op(key: &CRelFileLocator, op: core::ffi::c_int) -> bool {
     unsafe {
-        let key = &*loc;
         if op == 0 {
             let table = SWEPT_CLEAN.get().0;
             if table.initialized() {

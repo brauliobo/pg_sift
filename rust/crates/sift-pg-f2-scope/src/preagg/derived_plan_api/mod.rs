@@ -6,6 +6,7 @@ pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_wor
 pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_derived_guard_in_parallel, sift_host_derived_index_has_lookup,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
     heap: *mut sift_abi::HostRel,
@@ -175,7 +176,7 @@ pub(crate) unsafe fn derived_records_unsettled_carry_ok(
     unsafe {
         let pos = sift_derived_lower(previous, src_gen);
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_unsettled_carry_ok(previous, get_fn, pos, src_gen, by_granule, &mut ok)
         });
     }
@@ -528,7 +529,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                     if (*pp).has_old {
                         matched_gens += 1;
                     }
-                    dv_diff::plan_accum_part(out, pp, false, false, false);
+                    dv_diff::plan_accum_part(&mut *out, &mut *pp, false, false, false);
                     continue;
                 }
                 if !(*pp).dirty_bits.is_null() {

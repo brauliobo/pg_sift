@@ -141,7 +141,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                     return_on_error!(err, Ok(()));
                     let match_frac = map_match_frac_impl(m, vpb, or, err);
                     return_on_error!(err, Ok(()));
-                    let row_elems = crate::map::contract::map_row_elems_rs(m, err);
+                    let row_elems = crate::map::contract::map_row_elems_rs(&*m, err);
                     return_on_error!(err, Ok(()));
                     let budget = elem_raw_budget(base_rows, match_frac, row_elems);
                     if budget <= 0.0 {
@@ -442,7 +442,7 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
                     let base_rows = or.nrows();
                     let mf = map_match_frac_impl(m.cast_mut(), &cer.pb, or, err);
                     return_on_error!(err, Ok(()));
-                    let row_elems = crate::map::contract::map_row_elems_rs(m, err);
+                    let row_elems = crate::map::contract::map_row_elems_rs(&*m, err);
                     return_on_error!(err, Ok(()));
                     let budget = elem_raw_budget(base_rows, mf, row_elems);
                     rej = map_budget_rec_rejects(

@@ -183,10 +183,10 @@ pub(crate) unsafe fn filter_impl(
                     err,
                 ));
             }
-            if sift_colw_is_wide_pred(def, pi) {
+            if sift_colw_is_wide_pred(def, &*pi) {
                 let mut kept = false;
                 check_status(crate::guard::run_ffi(err, || {
-                    sift_rs_colw_filter(unit, pi, sel, &mut kept)
+                    sift_rs_colw_filter(unit, &*pi, sel, &mut kept)
                 }))?;
                 if !kept {
                     return Ok(false);

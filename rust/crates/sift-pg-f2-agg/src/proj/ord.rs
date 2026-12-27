@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 struct UnionRanges {
     n: i32,
@@ -39,7 +40,6 @@ use sift_pg_agg_plan::plan::consts::{SIFT_KEY_COLS_MAX, UUID_LEN};
 use sift_pg_f2_scope::scope::unnest::run::abi::CScanKeyData;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_table::col_am::preds::sift_col_preds_keep;
 use sift_pg_table::col_am::preds_core::CColKeys;
 #[inline]
@@ -397,7 +397,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
 }
 pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut sift_abi::HostF2Scan, s: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             f2_scan_prepare_err(scan, s, eb);
             crate::common::err_status(eb)
         });
@@ -538,7 +538,7 @@ pub unsafe extern "C" fn sift_f2_view_datum(
             .read()
     };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             ok = f2_view_datum_err(d, cv, r, value, att_byval, att_len, eb);
             crate::common::err_status(eb)
         });
@@ -702,7 +702,7 @@ pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: *
 }
 pub unsafe fn sift_f2_sort_begin(s: *mut c_void, os: *const c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             f2_sort_begin_err(s, os, eb);
             crate::common::err_status(eb)
         });

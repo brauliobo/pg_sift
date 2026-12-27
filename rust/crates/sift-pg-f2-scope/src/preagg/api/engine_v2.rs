@@ -29,6 +29,7 @@ use crate::shared::{CPreaggBudget, CPreaggBuild, CPreaggGran, CPreaggPart, pg_rs
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 unsafe extern "C" {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -177,7 +178,7 @@ pub unsafe extern "C" fn sift_preagg_gran_nulls_read(
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_preagg_gran_nulls_read(rel, pp, cube, g, out, &mut ok)
+                sift_rs_preagg_gran_nulls_read(rel, &*pp, cube, g, out, &mut ok)
             })
         });
     }
@@ -250,7 +251,7 @@ pub unsafe extern "C" fn sift_preagg_gran_wire_len(
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_preagg_gran_wire_len(rel, pp, cube, g, &mut len)
+                sift_rs_preagg_gran_wire_len(rel, &*pp, cube, g, &mut len)
             })
         });
     }
@@ -266,7 +267,7 @@ pub unsafe extern "C" fn sift_preagg_cube_skipped_grans(
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_preagg_cube_skipped_grans(rel, pp, cube, &mut cnt)
+                sift_rs_preagg_cube_skipped_grans(rel, &*pp, cube, &mut cnt)
             })
         });
     }
@@ -283,7 +284,7 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_preagg_dist_span_read(rel, pp, off, len, &mut p)
+                sift_rs_preagg_dist_span_read(rel, &*pp, off, len, &mut p)
             })
         });
     }
@@ -331,19 +332,15 @@ pub unsafe fn sift_preagg_v2_finish_ng(
 ) -> *mut c_void {
     let mut sec = ptr::null_mut();
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_preagg_v2_finish_ng(b, ng, len, &mut sec)
-        });
+        pg_global::result(|| sift_rs_preagg_v2_finish_ng(b, ng, len, &mut sec));
     }
     sec
 }
 pub unsafe fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_preagg_v2_grow(b, new_ng))
-    };
+    unsafe { pg_global::result(|| sift_rs_preagg_v2_grow(b, new_ng)) };
 }
 pub(crate) unsafe fn sift_preagg_v2_skip_granule(b: *mut CPreaggBuild, g: u32) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_preagg_v2_skip_granule(b, g)) };
+    unsafe { pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *b, g)) };
 }
 pub unsafe extern "C" fn sift_preagg_v2_add_selected(
     b: *mut CPreaggBuild,
@@ -356,7 +353,7 @@ pub unsafe extern "C" fn sift_preagg_v2_add_selected(
 ) -> bool {
     let mut all = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_v2_add_selected(
                 b,
                 g,
@@ -390,9 +387,7 @@ pub(crate) unsafe fn sift_preagg_v2_remap_images(
 ) -> bool {
     let mut fits = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_preagg_v2_remap_images(b, ng, dicts, ndicts, &mut fits)
-        });
+        pg_global::result(|| sift_rs_preagg_v2_remap_images(&mut *b, ng, dicts, ndicts, &mut fits));
     }
     fits
 }

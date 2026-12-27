@@ -248,9 +248,8 @@ fn dense_words(job: &SiftVkJob, shared_bytes: u32) -> u32 {
     }
     0
 }
-pub unsafe fn fast_shape(job: *const SiftVkJob, shared_bytes: u32, fs: *mut FastShape) -> bool {
-    unsafe {
-        let (j, out) = (&*job, &mut *fs);
+pub fn fast_shape(j: &SiftVkJob, shared_bytes: u32, out: &mut FastShape) -> bool {
+    {
         *out = FastShape::default();
         if (j.mode != SIFT_VK_UNGROUPED && j.mode != SIFT_VK_DENSE && j.mode != SIFT_VK_HASH)
             || j.naggs > FAGG_MAX
@@ -339,7 +338,7 @@ pub unsafe fn fast_shape(job: *const SiftVkJob, shared_bytes: u32, fs: *mut Fast
 }
 pub unsafe extern "C" fn sift_vk_job_is_fast(job: *const SiftVkJob, shared_bytes: u32) -> bool {
     let mut fs = FastShape::default();
-    unsafe { fast_shape(job, shared_bytes, &mut fs) }
+    unsafe { fast_shape(&*job, shared_bytes, &mut fs) }
 }
 fn make_fast_pipeline(vk: &mut SiftVk, pl: usize, sc: &[u32; FAST_NSC]) -> VkHandle {
     let mut map = [VkSpecializationMapEntry::default(); FAST_NSC];

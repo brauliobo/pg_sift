@@ -158,14 +158,8 @@ pub(crate) unsafe fn sift_rs_f2b_gen_map_find(
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_exact_mask(
-    exc_cols: *const u32,
-    nexc: u32,
-    phys: u32,
-    mask_out: &mut u64,
-) -> bool {
-    let cols = unsafe { opt_slice(exc_cols, nexc as usize) };
-    let (mask, exact) = compute_exact_mask(cols, phys);
+pub(crate) fn sift_rs_f2b_exact_mask(exc_cols: &[u32], phys: u32, mask_out: &mut u64) -> bool {
+    let (mask, exact) = compute_exact_mask(exc_cols, phys);
     *mask_out = mask;
     exact
 }

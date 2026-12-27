@@ -176,11 +176,10 @@ pub unsafe fn sift_rs_preagg_v2_grow(
     grow_impl(unsafe { &mut *b }, new_ng)
 }
 pub unsafe fn sift_rs_preagg_v2_skip_granule(
-    b: *mut CPreaggBuild,
+    bld: &mut CPreaggBuild,
     g: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let bld = &mut *b;
         grow_impl(bld, g + 1)?;
         let nc = bld.plan.ncubes.max(0) as usize;
         for k in 0..nc {
@@ -362,14 +361,13 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
     }
 }
 pub unsafe fn sift_rs_preagg_v2_remap_images(
-    b: *mut CPreaggBuild,
+    bld: &mut CPreaggBuild,
     ng: u32,
     dicts: *const *const SiftDictEnc,
     ndicts: c_int,
     out_fits: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let bld = &mut *b;
         let nc = bld.plan.ncubes.max(0) as usize;
         let mut dist = SiftPartBuf {
             data: ptr::null_mut(),

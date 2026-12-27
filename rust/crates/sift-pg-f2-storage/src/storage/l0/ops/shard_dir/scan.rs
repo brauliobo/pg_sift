@@ -329,10 +329,10 @@ pub unsafe fn sift_r3_l0_shard_apply(
 pub unsafe fn sift_r3_l0_scan(
     io: *const CL0PageIO,
     anchor: u32,
-    v: *const CL0ScanVisitor,
+    v: &CL0ScanVisitor,
     follow_draining: bool,
 ) -> Result<(), sift_host::SiftError> {
-    l0_scan_impl(io, anchor, unsafe { &*v }, follow_draining)
+    l0_scan_impl(io, anchor, v, follow_draining)
 }
 pub unsafe fn sift_r3_l0_flush_seal(
     f: *mut CL0Flush,

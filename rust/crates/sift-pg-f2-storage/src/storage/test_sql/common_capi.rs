@@ -12,6 +12,7 @@ use crate::f2::storage::test_sql::host::{
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- C-ABI exports declared in src/col/f2/journal.h ---- */
 pub unsafe extern "C" fn f2t_spec(preagg: bool) -> CSiftPartSpec {
     make_test_spec(preagg)
@@ -29,7 +30,7 @@ unsafe fn open_rel_capi(
     open_kind: i64,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let g = RelGuard::open(arg_oid(fcinfo, 0)?, i64::from(lockmode), open_kind, 0, 0)?;
                 *out = g.into_raw().cast();
@@ -59,7 +60,7 @@ pub unsafe extern "C" fn f2t_arg_bound(
     buf: *mut u8,
 ) -> *const u8 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), buf.cast_const(), |out, eb| {
+        pg_global::call_out(buf.cast_const(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let k = arg_bound_rs(fcinfo, n)?;
                 ptr::copy_nonoverlapping(k.as_ptr(), buf, SIFT_BOUND_BYTES);
@@ -76,7 +77,7 @@ pub unsafe extern "C" fn f2t_arg_gens(
     ng: *mut c_int,
 ) -> *mut u64 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let (_, isnull, _) = arg_raw(fcinfo, argno)?;
                 if isnull {
@@ -141,7 +142,7 @@ pub unsafe extern "C" fn f2t_find_gen(
     pgen: u64,
 ) -> *mut CSiftPartDesc {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 if n > 0 && !parts.is_null() {
                     let s = slice::from_raw_parts(parts, n as usize);

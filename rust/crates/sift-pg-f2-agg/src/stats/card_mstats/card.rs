@@ -32,12 +32,12 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::card_fold::{StratifiedPartPick, card_view_alloc_size, choose_stratified_parts};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::consts::{SIFT_CARD_SAMPLE_GRANULES, SIFT_COL_SYNOPSIS_MAX_COLS};
 use sift_pg_f2_storage::storage::abi::consts::{
     SEC_COL_STATS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_VARIANT_EXC,
 };
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use sift_pg_f2_storage::storage::meta::mstats::{SiftMStatsC, sift_mstats_open};
 use sift_pg_f2_storage::storage::meta::stats::{SiftColStatsC, sift_col_stats_open};
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
 ) -> *mut CF2CardView {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut meta = CF2ScanRelMeta::default();
             if !sift_pg_scan_rel_meta(rel, is_table, &mut meta, eb) || err_failed(eb) {
                 return err_status(eb);
@@ -619,7 +619,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
 ) -> *const SiftCardStatsView {
     let mut result: *const SiftCardStatsView = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut memo_plan = 0u64;
             let mut cx: *mut HostMemCtx = ptr::null_mut();
             let _ = sift_rs_col_plan_memo(&mut memo_plan, ptr::addr_of_mut!(cx), eb);

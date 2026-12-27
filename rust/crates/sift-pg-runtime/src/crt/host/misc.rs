@@ -22,6 +22,7 @@ use crate::crt::small::{
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, PgExplainState, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 #[inline]
 pub(crate) unsafe fn sift_r3_host_explain_init_buf(buf: *mut CStringInfoData) {
@@ -50,7 +51,7 @@ pub(crate) unsafe fn sift_r3_host_explain_prop_int(
     v: i64,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             pg::sift_crt_pg_explain_int(es, prop.cast_mut().cast(), unit.cast_mut().cast(), v, eb)
         });
     }
@@ -63,7 +64,7 @@ pub(crate) unsafe fn sift_r3_host_explain_prop_float(
     nd: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             pg::sift_crt_pg_explain_float(
                 es,
                 prop.cast_mut().cast(),
@@ -210,21 +211,19 @@ pub(crate) unsafe extern "C" fn sift_resource_identity(
     identity: *mut usize,
 ) -> *const CSiftPhase {
     unsafe {
-        pg_rs_call_out(
-            ptr::null_mut(),
-            ptr::null(),
-            |out, eb| match resource_identity_inner(id, schema, identity, eb) {
+        pg_global::call_out(ptr::null(), |out, eb| {
+            match resource_identity_inner(id, schema, identity, eb) {
                 Ok(p) => {
                     *out = p;
                     SiftStatus::Ok
                 }
                 Err(st) => st,
-            },
-        )
+            }
+        })
     }
 }
 pub unsafe extern "C" fn sift_explain_resource(es: *mut PgExplainState, id: c_int) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| explain_resource_inner(es, id, eb)) };
+    unsafe { pg_global::call(|eb| explain_resource_inner(es, id, eb)) };
 }
 pub unsafe extern "C" fn sift_explain_wanted(es: *mut PgExplainState) -> bool {
     unsafe { pg::sift_crt_pg_explain_state(es) != 0 }
@@ -235,7 +234,7 @@ pub unsafe fn sift_explain_index(es: *mut PgExplainState, indexoid: u32) {
             return;
         }
         let mut st = CSiftIndexStats::default();
-        let ok = pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        let ok = pg_global::call_out(false, |out, eb| {
             crate::crt::host::return_value(out, |result| {
                 crate::crt::host::leaf::op::explain_index_stats(
                     (&raw mut st).cast(),
@@ -445,25 +444,25 @@ pub unsafe fn sift_explain_init() {
     crate::crt::host::leaf::op_par::init_explain();
 }
 pub unsafe extern "C" fn sift_wait(w: u32, ms: i64) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_wait(w, ms, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_r3_wait(w, ms, eb)) };
 }
 pub unsafe extern "C" fn sift_collation_ascii_lower(collid: u32) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_r3_collation_ascii_lower(collid, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_default_btree_opclass(type_oid: u32) -> u32 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u32, |out, eb| {
+        pg_global::call_out(0u32, |out, eb| {
             sift_rs_r3_default_btree_opclass(type_oid, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_default_btree_opfamily(type_oid: u32) -> u32 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u32, |out, eb| {
+        pg_global::call_out(0u32, |out, eb| {
             sift_rs_r3_default_btree_opfamily(type_oid, out, eb)
         })
     }
@@ -500,7 +499,7 @@ pub unsafe extern "C" fn sift_depend_scan_begin(
     dep: bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             pg::sift_crt_pg_depend_begin(
                 s,
                 u64::from(classid),
@@ -513,7 +512,7 @@ pub unsafe extern "C" fn sift_depend_scan_begin(
 }
 pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             crate::crt::host::return_value(out, |result| {
                 pg::sift_crt_pg_depend_next(s, e, result, eb)
             })
@@ -521,14 +520,12 @@ pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -
     }
 }
 pub unsafe extern "C" fn sift_depend_scan_end(s: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_depend_end(s, eb)) };
+    unsafe { pg_global::call(|eb| pg::sift_crt_pg_depend_end(s, eb)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            pg::sift_crt_pg_owner_sql(q.cast_mut(), u64::from(rel), eb)
-        });
+        pg_global::call(|eb| pg::sift_crt_pg_owner_sql(q.cast_mut(), u64::from(rel), eb));
     }
 }
 pub(crate) unsafe fn sift_crt_scope_refresh_as_owner(
@@ -548,7 +545,7 @@ unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
         let lib = ((crate::crt::host::pg_syms::sift_library_build() as usize as u64) as usize
             as *mut c_void)
             .cast::<c_char>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let st = sift_rs_r3_build_guard_check(lib, other, max_len, eb);
             if st != SiftStatus::Ok && !eb.is_null() {
                 (*eb).status = SiftStatus::ErrHostPropagate as u32;

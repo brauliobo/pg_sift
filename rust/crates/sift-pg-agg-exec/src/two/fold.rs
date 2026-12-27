@@ -527,8 +527,8 @@ pub unsafe fn sift_two_fold_cells(f: *const TwoFold) -> u64 {
 pub unsafe fn sift_two_fold_set_stream_parallel_batches(f: *mut TwoFold, batches: u64) {
     unsafe { (*f).stream_parallel_batches = batches };
 }
-pub unsafe fn sift_two_fold_stream_parallel_batches(f: *const TwoFold) -> u64 {
-    unsafe { (*f).stream_parallel_batches }
+pub fn sift_two_fold_stream_parallel_batches(f: &TwoFold) -> u64 {
+    f.stream_parallel_batches
 }
 pub unsafe fn sift_rs_two_fold_outer_spec(
     spec: *const c_void,

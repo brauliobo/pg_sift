@@ -380,11 +380,11 @@ pub(crate) fn be_get_batch(
 }
 pub(crate) unsafe fn sift_rs_tier_cache_forget(
     c: *mut CSiftTierCache,
-    ref_p: *const SiftTierPartRefC,
+    ref_p: &SiftTierPartRefC,
     off: u64,
     len: u64,
 ) -> Result<(), SiftError> {
-    let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
+    let (cache, host, r) = unsafe { (&mut *c, host_mut(c), ref_p) };
     let keys = host
         .engine
         .forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
@@ -395,11 +395,11 @@ pub(crate) unsafe fn sift_rs_tier_cache_forget(
 }
 pub(crate) unsafe fn sift_rs_tier_cache_stage_commit(
     c: *mut CSiftTierCache,
-    ref_p: *const SiftTierPartRefC,
+    ref_p: &SiftTierPartRefC,
     stage: *mut CTierReadStage,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (cache, host, r) = (&mut *c, host_mut(c), &*ref_p);
+        let (cache, host, r) = (&mut *c, host_mut(c), ref_p);
         let Some(staged) = stage_take(stage) else {
             return Ok(());
         };
@@ -440,13 +440,13 @@ pub(crate) unsafe fn sift_rs_tier_cache_stage_abort(
 }
 pub(crate) unsafe fn sift_rs_tier_cache_slot_gen(
     c: *mut CSiftTierCache,
-    ref_p: *const SiftTierPartRefC,
+    ref_p: &SiftTierPartRefC,
     off: u64,
     len: u64,
     gen_out: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (host, r) = (host_mut(c), &*ref_p);
+        let (host, r) = (host_mut(c), ref_p);
         let fp = host
             .engine
             .slot_gen(r.obj_hash[0], r.obj_hash[1], r.byte_len, off, len);

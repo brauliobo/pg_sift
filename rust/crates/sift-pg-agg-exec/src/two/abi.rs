@@ -6,6 +6,7 @@ use crate::shared::plan::bridge_ast::AstBridgeOp;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgExprContext, PgList, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 pub const TWO_DIM_INNER: c_int = 0;
 pub const TWO_DIM_SPINE_LEFT: c_int = 1;
 pub const TWO_DIM_LEFT: c_int = 2;
@@ -491,7 +492,7 @@ where
 {
     let mut out: *mut c_void = ptr::null_mut();
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| match f(eb) {
+        pg_global::call(|eb| match f(eb) {
             Ok(p) => {
                 out = p;
                 SiftStatus::Ok

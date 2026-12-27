@@ -18,7 +18,7 @@ pub unsafe fn sift_rs_f2a_sbld_emit(
         } else {
             sift_emit_stream_abort(st);
             if em_pool_inited {
-                sift_scpool_close_unwind(em_pool);
+                sift_scpool_close_unwind(&mut *em_pool);
             }
             sift_scope_build_abort(b);
         }

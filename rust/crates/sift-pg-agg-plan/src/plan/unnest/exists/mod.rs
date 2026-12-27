@@ -654,7 +654,7 @@ fn cmp_op_of(opno: u32, op_out: &mut c_int) -> Result<bool, SiftError> {
             ns[i] = list_nth_int(l2, i as i32)?;
         }
     }
-    Ok(unsafe { sift_rs_un_exists_cmp_op(os.as_ptr(), no as i32, ns.as_ptr(), nn as i32, op_out) })
+    Ok(unsafe { sift_rs_un_exists_cmp_op(&os[..no], &ns[..nn], op_out) })
 }
 unsafe fn outer_cmp(
     p: *mut c_void,
@@ -689,7 +689,7 @@ unsafe fn outer_cmp(
     for i in 0..np {
         pids.push(list_nth_int(sp.ptrs[1], i as i32)?);
     }
-    let k = unsafe { sift_rs_un_exists_find_param(pids.as_ptr(), np as i32, rn.i32s[1]) };
+    let k = sift_rs_un_exists_find_param(&pids[..np], rn.i32s[1]);
     if k < 0 {
         return Ok(false);
     }

@@ -552,7 +552,9 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
         }
         rb.flags = 1; // SIFT_L0B_NONEMPTY
         if nsort > 0 {
-            crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_set_keys(rb, key_sig, key, key);
+            crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_set_keys(
+                &mut *rb, key_sig, key, key,
+            );
         }
         for s in 0..2usize {
             if (tmask & (1u64 << s)) != 0 && !tvals[s].overflow {

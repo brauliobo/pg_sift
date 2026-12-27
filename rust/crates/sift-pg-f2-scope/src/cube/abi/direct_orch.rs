@@ -86,12 +86,11 @@ pub(crate) unsafe fn sift_f2a_rjob_add_sub_granules(stats: *mut HostScopeBuildSt
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_compact_check_defer(
-    spec_v: *const crate::cube::abi::SiftScopeBuildSpecC,
+    sp: &crate::cube::abi::SiftScopeBuildSpecC,
     stats: *mut HostScopeBuildStats,
     reason: *const c_char,
 ) -> bool {
     unsafe {
-        let sp = &*spec_v;
         if sp.defer_rebuild.is_null() {
             return false;
         }
@@ -328,7 +327,7 @@ pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void, _err: *mut SiftErr
 pub(crate) unsafe fn get_bld_view(b: *mut crate::cube::abi::RustScopeBuild) -> SiftBuildViewC {
     let mut v = SiftBuildViewC::default();
     unsafe {
-        sift_f2a_bld_view(b, &raw mut v);
+        sift_f2a_bld_view(&mut *b, &raw mut v);
         v
     }
 }
@@ -401,7 +400,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
                 mp,
                 pid,
                 gidx,
-                head,
+                &*head,
                 ptr::null(),
                 ptr::null(),
                 *v.caller_ptr,
@@ -559,7 +558,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if sift_f2a_compact_check_defer(spec, stats, reason) {
+        if sift_f2a_compact_check_defer(&*spec, stats, reason) {
             return SiftStatus::Ok;
         }
         let mut runs = Vec::with_capacity(nparts as usize);

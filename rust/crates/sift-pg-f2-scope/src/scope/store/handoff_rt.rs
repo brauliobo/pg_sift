@@ -591,8 +591,7 @@ unsafe fn rewrite_l1_section(
             status = crate::guard::run_ffi(err, || {
                 sift_rs_f2b_handoff_patch_l1_node(
                     &raw mut nd,
-                    merged.as_mut_ptr(),
-                    merged.len() as u32,
+                    &mut merged,
                     slen,
                     orl,
                     sw_off,

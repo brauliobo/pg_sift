@@ -463,7 +463,7 @@ pub(crate) unsafe fn ref_fetch_try(
             x.off = rr.refpay.len as usize;
             let (mut jnull, mut enc_out) = (0u32, 0u32);
             res = crate::guard::run_ffi(err, || {
-                sift_rs_wbuf_encode_row(&mut rr.refpay, schema, &row, &mut jnull, &mut enc_out)
+                sift_rs_wbuf_encode_row(&mut rr.refpay, &*schema, &row, &mut jnull, &mut enc_out)
             });
             if res != SiftStatus::Ok {
                 break;

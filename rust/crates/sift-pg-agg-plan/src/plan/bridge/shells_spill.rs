@@ -30,7 +30,7 @@ use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Grace Hash Join shells ---- */
 pub unsafe extern "C" fn sift_gjoin_create(
     cx: *mut c_void,
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_gjoin_build(
     plen: u32,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_gjoin_build(
                 (*j).rs,
                 key.cast(),
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn sift_gjoin_build(
     }
 }
 pub unsafe extern "C" fn sift_gjoin_build_done(j: *mut CSiftGraceJoin) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_gjoin_build_done((*j).rs, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_gjoin_build_done((*j).rs, eb)) };
 }
 pub unsafe extern "C" fn sift_gjoin_probe(
     j: *mut CSiftGraceJoin,
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_gjoin_probe(
     plen: u32,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_gjoin_probe(
                 (*j).rs,
                 key.cast(),
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_gjoin_probe(
 unsafe fn gjoin_drive(j: &mut CSiftGraceJoin, is_next: bool, pair: *mut CSiftJoinPair) -> bool {
     let mut got = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             loop {
                 let act = if is_next {
                     sift_rs_gjoin_next_step(j.rs, pair, eb)
@@ -221,22 +221,14 @@ pub unsafe extern "C" fn sift_star_radix_put(
     row: *const CSiftStarRow,
     is_null: bool,
 ) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_star_radix_put(rx, sh, row, is_null, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_star_radix_put(rx, sh, row, is_null, eb)) };
 }
 pub unsafe extern "C" fn sift_star_radix_spill_dim(
     rx: *mut CSiftStarRadix,
     dim: *const CSiftStarDim,
     nparts: u32,
 ) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_star_radix_spill_dim(rx, dim, nparts, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_star_radix_spill_dim(&mut *rx, &*dim, nparts, eb)) };
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_radix_load(
@@ -251,7 +243,7 @@ pub unsafe extern "C" fn sift_star_radix_load(
 ) -> bool {
     let mut fits = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_star_radix_load(
                 rx, part, sh, dim, chunked, rewind, in_keys, chunk_more, &mut fits, eb,
             )
@@ -272,9 +264,9 @@ pub unsafe extern "C" fn sift_star_radix_fit(
 ) -> bool {
     let mut fits = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_star_radix_fit(
-                rx, part, sh, dim, max_parts, can_repart, nparts_io, chunk_more, &mut fits, eb,
+                rx, part, &*sh, dim, max_parts, can_repart, nparts_io, chunk_more, &mut fits, eb,
             )
         });
     }
@@ -351,7 +343,7 @@ pub unsafe extern "C" fn sift_agg_elems_rte(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut a = planner::AggUnnestArrayRte::default();
             a.arg0 = v.cast_mut();
             a.arg1 = out.cast();

@@ -6,6 +6,7 @@ pub(crate) use crate::host::{
     sift_fsm_reclaim_maintenance, sift_fsm_rehome_cut, sift_fsm_reusable_blocks,
     sift_fsm_slab_rehome_start, sift_maint_standby_blocks_tail,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_fsm_alloc_below(
     index: *mut sift_abi::HostRel,
@@ -216,7 +217,7 @@ pub(crate) unsafe fn sift_derived_tail_take_extents(
         if pwant > 0 {
             let cap = (nto + 1).max(1) as usize;
             pto = host_alloc_bytes(cap * size_of::<SiftExtentC>(), false).cast::<SiftExtentC>();
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_derived_tail_take_extents(
                     to,
                     nto,
@@ -239,7 +240,7 @@ pub(crate) unsafe fn sift_derived_part_hi_block(
     let (mut pi, mut hi) = (CPartTailInfo::default(), 0u32);
     unsafe {
         sift_host_derived_part_tail_info(p.cast(), &mut pi);
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_part_hi_block(
                 pi.header_blk,
                 pi.stream_hi,
@@ -313,7 +314,7 @@ pub(crate) unsafe fn sift_derived_tail_cut(
             INVALID_BLOCK_NUMBER
         };
         let mut ok = false;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_eval_tail_cut(
                 eff_hw,
                 reusable,
@@ -422,7 +423,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                         il.add(i).write(pi.inline_meta_len);
                     }
                     let mut final_meta = dir_meta;
-                    crate::pg_result(ptr::null_mut(), || {
+                    pg_global::result(|| {
                         sift_rs_derived_batch_meta_need(
                             te,
                             eo,
@@ -456,7 +457,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                 }
             }
             let (mut next_cut, mut cont) = (cut, false);
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_derived_next_tail_cut(
                     cut,
                     span_cut,

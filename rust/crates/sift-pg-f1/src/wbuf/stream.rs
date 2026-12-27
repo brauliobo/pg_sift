@@ -142,14 +142,14 @@ unsafe fn stream_next_impl(
         Ok(true)
     }
 }
-pub unsafe fn sift_cwbuf_stream_batches(s: *const SiftCWbufStreamC) -> c_int {
-    unsafe { (*s).nbatches }
+pub fn sift_cwbuf_stream_batches(s: &SiftCWbufStreamC) -> c_int {
+    s.nbatches
 }
-pub unsafe fn sift_cwbuf_stream_rows(s: *const SiftCWbufStreamC) -> u64 {
-    unsafe { (*s).rows }
+pub fn sift_cwbuf_stream_rows(s: &SiftCWbufStreamC) -> u64 {
+    s.rows
 }
-pub unsafe fn sift_cwbuf_stream_kinds_exact(s: *const SiftCWbufStreamC) -> bool {
-    unsafe { (*s).kinds_exact }
+pub fn sift_cwbuf_stream_kinds_exact(s: &SiftCWbufStreamC) -> bool {
+    s.kinds_exact
 }
 pub unsafe fn sift_rs_cwbuf_stream_rewind(s: *mut SiftCWbufStreamC) -> Result<(), SiftError> {
     unsafe { stream_rewind_impl(&mut *s) }
@@ -260,12 +260,11 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
     }
 }
 pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
-    s: *mut SiftCWbufStreamC,
+    sref: &mut SiftCWbufStreamC,
     mcxt: *mut HostMemCtx,
     out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sref = &mut *s;
         let nb = sref.nbatches.max(0) as usize;
         let arr = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)?
             as *mut *mut SiftColBatchC;

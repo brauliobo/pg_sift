@@ -17,9 +17,8 @@ pub fn range_of_key(bounds: &[i64], key: i64) -> usize {
     }
     lo
 }
-pub(crate) unsafe fn sift_rs_colb_range_of_key(g: *const ColRangesC, key: i64) -> c_int {
+pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_int {
     unsafe {
-        let gr = &*g;
         if gr.n <= 1 || gr.bound.is_null() {
             return 0;
         }

@@ -407,7 +407,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
         if has_t {
             let ts = *rr.time.add(ri);
             em_time_add(h, ts, ts, 1, 1, 1);
-            sift_em_dm_add_row(h, em_slot_dmasks(ar, slot), &sh, valid.as_ptr(), ts);
+            sift_em_dm_add_row(&mut *h, em_slot_dmasks(ar, slot), &sh, valid.as_ptr(), ts);
         } else {
             h.set_day_unknown(true);
         }
@@ -514,7 +514,7 @@ unsafe fn em_slot_add_cube(
             );
         }
         if track_day {
-            sift_em_dm_add_cube(h, em_slot_dmasks(a, slot), &sh, src);
+            sift_em_dm_add_cube(&mut *h, em_slot_dmasks(a, slot), &sh, src);
         }
         h.row_count += src.row_count;
         SiftStatus::Ok

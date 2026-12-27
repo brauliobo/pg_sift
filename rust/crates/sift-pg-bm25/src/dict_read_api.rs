@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_matcher_bounds(
     unsafe { sift_rs_tm_bounds((*m).rs, lo, lolen, hi, hilen) };
 }
 pub(crate) unsafe fn sift_matcher_skips(m: *const CSiftTermMatcher) -> bool {
-    unsafe { sift_rs_tm_skips((*m).rs) }
+    unsafe { sift_rs_tm_skips(&*(*m).rs) }
 }
 pub(crate) unsafe fn sift_matcher_skip(
     m: *mut CSiftTermMatcher,
@@ -530,7 +530,7 @@ pub(crate) unsafe fn sift_dict_scan_matcher(
             let handled = sift_fst_scan_blocks(
                 (*d).fst,
                 (*m).leaf,
-                sift_rs_tm_field((*m).rs),
+                sift_rs_tm_field(&*(*m).rs),
                 Some(fst_visit_block_cb),
                 (&raw mut ctx).cast(),
             );

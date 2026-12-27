@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
         f2_locate_invalidate_hits(hashvalue);
     }
 }
-pub unsafe fn sift_f2_pin_cache_off(off: bool) {
+pub fn sift_f2_pin_cache_off(off: bool) {
     PIN_CACHE.with(|c| c.borrow_mut().cache_off = off);
 }
 pub unsafe fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {

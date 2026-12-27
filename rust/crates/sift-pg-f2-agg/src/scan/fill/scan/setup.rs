@@ -36,7 +36,7 @@ use sift_pg_agg_plan::plan::expr::lower::CSiftAggInCol;
 use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_dim_slot, sift_agg_vec_col};
 pub(crate) use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) const SIZEOF_SIFT_I256: usize = 32;
@@ -796,7 +796,7 @@ pub unsafe extern "C" fn sift_f2_agg_scan_setup(
     star: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             scan_setup_impl(s, defs, first, star, eb);
             err_status(eb)
         });
@@ -812,7 +812,7 @@ pub(crate) unsafe fn scan_end_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
 }
 pub unsafe extern "C" fn sift_f2_agg_scan_end(s: *mut CAggScan) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             scan_end_impl(s, eb);
             err_status(eb)
         });

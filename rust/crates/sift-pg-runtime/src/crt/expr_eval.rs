@@ -230,7 +230,7 @@ impl ExprEvalHost for CExprHost<'_> {
     }
     fn coal_can_put_vec(&self, in_idx: usize) -> bool {
         let sv = self.inputs[in_idx];
-        unsafe { sift_rs_coal_can_put_vec(self.x.res_native, self.x.restype, sv) }
+        unsafe { sift_rs_coal_can_put_vec(self.x.res_native, self.x.restype, &*sv) }
     }
     fn coal_put_const_batch(&mut self, val: u64, mask: &[u64], nw: usize) -> Result<(), SiftError> {
         for (w, &word) in mask.iter().take(nw).enumerate() {
@@ -364,7 +364,7 @@ impl ExprEvalHost for CExprHost<'_> {
             let mut sptr = ptr::null();
             let mut slen = 0u32;
             if vc_ref.is_text {
-                let mut rc = sift_rs_val_cache_extract_text(v0_ptr, r, &mut sptr, &mut slen);
+                let mut rc = sift_rs_val_cache_extract_text(&*v0_ptr, r, &mut sptr, &mut slen);
                 if rc == 0 {
                     let pt_cx = s1_exec_q(3, self.x.econtext as usize as u64, 0, 0, 0, 11)?[0];
                     let old = s1_exec_q(1, pt_cx, 0, 0, 0, 7)?[0];
@@ -403,7 +403,7 @@ impl ExprEvalHost for CExprHost<'_> {
                 return Ok(());
             }
             if vc_ref.frozen {
-                sift_rs_val_cache_note_frozen_miss(vc);
+                sift_rs_val_cache_note_frozen_miss(&mut *vc);
                 return self.eval_one_and_store(r);
             }
             let mut kcopy = ptr::null();

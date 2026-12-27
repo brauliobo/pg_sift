@@ -101,14 +101,14 @@ pub unsafe fn sift_rs_f2a_ent_route_iter_open(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_member_iter_open(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mr = {
             *out = ptr::null_mut();
-            &*m
+            m
         };
         if mr.pair_ckpt_v2.len > 0 {
             return sift_rs_f2a_pck2_iter_open(&mr.pair_ckpt_v2, out, err);

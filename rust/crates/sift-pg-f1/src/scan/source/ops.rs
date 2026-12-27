@@ -187,16 +187,10 @@ pub unsafe fn sift_col_drop_batches(
     unsafe {
         let nmem: c_int = src_field(src, CS_OFF_NMEM);
         let mem: *mut ColMemC = src_field(src, CS_OFF_MEM);
-        let mut n = 0;
-        for i in 0..nmem {
-            let m = *mem.add(i as usize);
-            let sb = (*m.b).sb;
-            if sb >= sb_lo && sb < sb_hi {
-                *mem.add(n as usize) = m;
-                n += 1;
-            }
-        }
-        *src_field_mut::<c_int>(src, CS_OFF_NMEM) = n;
+        let members = sift_pg_base::guard::opt_slice_mut(mem, nmem.max(0) as usize);
+        *src_field_mut::<c_int>(src, CS_OFF_NMEM) =
+            sift_pg_base::guard::retain_prefix(members, |m| (sb_lo..sb_hi).contains(&(*m.b).sb))
+                as c_int;
     }
 }
 pub unsafe fn sift_rs_col_add_batches(

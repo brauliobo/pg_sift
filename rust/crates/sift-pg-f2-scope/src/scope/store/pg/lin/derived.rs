@@ -15,6 +15,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn sift_pg_collect_derived_list(
     rel: *mut HostRel,
     preagg: bool,
@@ -137,7 +138,7 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<PreaggFloorCtx>() };
     let mut ix = ptr::null_mut();
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             crate::scope::store::pg::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
         });
     }

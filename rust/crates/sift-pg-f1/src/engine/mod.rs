@@ -33,7 +33,7 @@ const GORD_UNIT_FETCH: f64 = 16.0;
 const GORD_VET_PAGE: f64 = 4.0;
 const GORD_NEXT_FETCH: f64 = 0.25;
 const GORD_PLAN_COVER: f64 = 0.9;
-pub unsafe fn sift_rs_eng_cmp_holds(op: c_int, c: c_int) -> bool {
+pub fn sift_rs_eng_cmp_holds(op: c_int, c: c_int) -> bool {
     match op {
         SF1O_LT => c < 0,
         SF1O_LE => c <= 0,
@@ -300,10 +300,9 @@ pub(crate) fn sift_agg_vatt_col(
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_spec_fvec(
-    s: *const crate::execution_kernels::agg_abi::CSiftAggSpec,
+    sr: &crate::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> c_int {
     unsafe {
-        let sr = &*s;
         let mut at = 2 * sr.naggs;
         for i in 0..sr.naggs as usize {
             at += (*sr.agg.add(i)).nxcols;
@@ -315,7 +314,7 @@ pub(crate) unsafe fn sift_agg_spec_fvec(
 pub(crate) unsafe fn sift_agg_spec_nvec(
     s: *const crate::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> c_int {
-    unsafe { sift_agg_spec_fvec(s) + (*s).nfcols }
+    unsafe { sift_agg_spec_fvec(&*s) + (*s).nfcols }
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_vec_takes_nan(
@@ -325,7 +324,7 @@ pub(crate) unsafe fn sift_agg_vec_takes_nan(
     unsafe {
         use sift_abi::pg::NUMERICOID;
         let sr = &*spec;
-        let f = v - sift_agg_spec_fvec(spec);
+        let f = v - sift_agg_spec_fvec(&*spec);
         if f >= 0 && f < sr.nfcols {
             let fc = &sr.fcol[f as usize];
             return fc.typid == NUMERICOID && fc.derive == 0;
@@ -358,11 +357,10 @@ pub(crate) fn sift_agg_elem_fn_tests_only(fn_kind: u32) -> bool {
     fn_kind == ELEM_PATH || fn_kind == ELEM_INT_ARRAY
 }
 #[inline]
-pub(crate) unsafe fn sift_agg_stream_joined(
-    x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
+pub(crate) fn sift_agg_stream_joined(
+    xr: &crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
 ) -> bool {
-    let xr = unsafe { &*x };
     let mut any = false;
     for k in 0..xr.ntests as usize {
         if xr.test[k].stream == s {
@@ -419,11 +417,11 @@ pub(crate) unsafe fn sift_agg_ext_stream_array(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_agg_xdim_key_is_col(
-    xd: *const crate::execution_kernels::agg_abi::CSiftAggXDim,
+pub(crate) fn sift_agg_xdim_key_is_col(
+    xd: &crate::execution_kernels::agg_abi::CSiftAggXDim,
     k: c_int,
 ) -> bool {
-    unsafe { (*xd).kx[k as usize] == 0 }
+    xd.kx[k as usize] == 0
 }
 #[inline]
 pub(crate) fn sift_agg_key_bin_ptr(

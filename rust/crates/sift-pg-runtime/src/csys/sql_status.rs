@@ -245,13 +245,13 @@ fn state_of(busy: bool, failures: i64) -> *const c_char {
     }
 }
 pub(crate) unsafe fn sift_rs_status_one(
-    cand: *const CStatusCandidate,
+    cand: &CStatusCandidate,
     row: *mut CStatusResult,
     out_emit: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (c, row) = (&*cand, &mut *row);
+        let (c, row) = (cand, &mut *row);
         *out_emit = false;
         let mut may = false;
         let st = sift_sql_host_may_inspect(c.heap, &mut may, err);
@@ -425,12 +425,12 @@ fn close_derived_rels(base: *mut HostRel, heap: *mut HostRel) {
 }
 pub(crate) unsafe fn sift_rs_status_row_unreadable(
     row: *mut CStatusResult,
-    cand: *const CStatusCandidate,
+    cand: &CStatusCandidate,
     msg: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (row, c) = (&mut *row, &*cand);
+        let (row, c) = (&mut *row, cand);
         try_status!(row_begin(row, c, err));
         try_status!(put_text_checked(row, ST_STATE, c"invalid".as_ptr(), err));
         let text = if msg.is_null() {

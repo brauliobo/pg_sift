@@ -392,9 +392,9 @@ enum StrayTreeBuf {
     Mem(Vec<CStrayRange>),
     Disk(*mut c_void),
 }
-pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSourcePage) {
+pub unsafe fn sift_vac_runs_add(runs_p: &mut CSiftVacRuns, page_p: *mut CSiftSourcePage) {
     unsafe {
-        let (runs, page) = (&mut *runs_p, &mut *page_p);
+        let (runs, page) = (runs_p, &mut *page_p);
         let slice = if page.n > 0 {
             core::slice::from_raw_parts_mut(
                 page.parts.as_mut_ptr().cast::<CSiftPartDesc>(),

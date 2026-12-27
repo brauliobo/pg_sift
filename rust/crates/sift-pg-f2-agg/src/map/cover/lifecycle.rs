@@ -62,7 +62,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     {
                         return Ok(());
                     }
-                    let nn_col = map_notnull_col_rs(spec);
+                    let nn_col = map_notnull_col_rs(&*spec);
                     let eev = if nn_col < 0 { ur.eev } else { ptr::null_mut() };
                     let mut list_ext: CMapTwoExtPlan = core::mem::zeroed();
                     let (mut is_list_lookup, mut dims) = (false, 0u64);
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                         return Ok(());
                     }
                     let nkeys_alloc = nkeys.max(1);
-                    let nvec_alloc = map_spec_nvec(spec).max(1);
+                    let nvec_alloc = map_spec_nvec(&*spec).max(1);
                     mr.keyvec =
                         host_alloc_in(ptr::null_mut::<HostMemCtx>(), nkeys_alloc * 8, 8, true)
                             .cast::<*mut CSiftVec>();

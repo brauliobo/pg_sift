@@ -23,9 +23,9 @@ use core::ptr;
 use sift_abi::{HostRel, PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::CSiftProjLink;
 use sift_pg_agg_exec::misc::sift_enable_agg;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_scope::{scope::store::abi::CDerivedLedger, shared::CSiftDerivedBase};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
 use sift_pg_f2_storage::storage::root::ops::sift_col_v2_ops;
 use std::ffi::CString;
@@ -65,7 +65,7 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
         (*hp).rel = base_rel.cast();
         (*hp).store = base_store;
         (*hp).derived = ctx.index.cast();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut rfr = SiftF2AsPgReq::sub(3).p(0, base_rel);
             if f2_op_err(2, &mut rfr, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
@@ -124,7 +124,7 @@ pub(crate) unsafe fn f2as_proj_src_cb_rs(arg: *mut c_void) {
             .p(0, c.index)
             .p(1, c.base.cast_mut())
             .p(2, c.ledger);
-        pg_rs_call(ptr::null_mut(), |eb| sift_f2as_derived_ready(&mut lr, eb));
+        pg_global::call(|eb| sift_f2as_derived_ready(&mut lr, eb));
         c.ready = lr.b[0];
     }
 }
@@ -428,7 +428,7 @@ pub unsafe extern "C" fn sift_agg_proj_am_explain(
     mut used: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             if used < 0 {
                 let mut qr = SiftF2AsPgReq::default().p(0, idx);
                 let _ = sift_f2as_quarantined(&mut qr, eb);

@@ -502,7 +502,7 @@ pub(crate) fn sift_rs_f1_wide_dict_new(limit: usize) -> *mut RsWideDict {
     }))
 }
 pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
-    dict: *mut RsWideDict,
+    d: &mut RsWideDict,
     img: *const u8,
     len: u32,
     col_name: *const c_char,
@@ -510,7 +510,6 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let d = &mut *dict;
         let data = if len == 0 {
             &[]
         } else {
@@ -550,13 +549,12 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_wide_dict_view(
-    dict: *const RsWideDict,
+    d: &RsWideDict,
     nd_out: &mut u32,
     off_ptr_out: &mut *const u32,
     bytes_ptr_out: &mut *const u8,
     nbytes_out: &mut usize,
 ) {
-    let d = unsafe { &*dict };
     *nd_out = (d.offsets.len() - 1) as u32;
     *off_ptr_out = d.offsets.as_ptr();
     *bytes_ptr_out = if d.bytes.is_empty() {

@@ -125,7 +125,7 @@ fn rdr_wide_read_rs(
             let img = det.data as *const u8;
             let len = det.length as u32;
             let code = host_out(0u32, |output, err| unsafe {
-                sift_rs_f1_wide_dict_intern(wd.0, img, len, attname, output, err)
+                sift_rs_f1_wide_dict_intern(&mut *wd.0, img, len, attname, output, err)
             })?;
             unsafe { *b_data.add(i) = code };
         }
@@ -133,7 +133,7 @@ fn rdr_wide_read_rs(
         let mut roff = ptr::null();
         let mut rbytes = ptr::null();
         let mut nbytes = 0usize;
-        unsafe { sift_rs_f1_wide_dict_view(wd.0, &mut nd, &mut roff, &mut rbytes, &mut nbytes) };
+        unsafe { sift_rs_f1_wide_dict_view(&*wd.0, &mut nd, &mut roff, &mut rbytes, &mut nbytes) };
         let off = pg_alloc_in(
             ptr::null_mut(),
             ((nd as usize) + 1) * size_of::<u32>(),

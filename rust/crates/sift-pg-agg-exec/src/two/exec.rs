@@ -24,7 +24,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 const TWOL_KEYS: c_int = 0;
 const TWOL_CELLS: c_int = 1;
 const TWOL_AGGS: c_int = 2;
@@ -121,7 +121,7 @@ pub unsafe fn sift_two_drain_inner_group(
     fold: *mut TwoFold,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             match drain_inner_group_inner(st_ptr, sub, css, igroup, hash, fold, eb) {
                 Ok(()) => SiftStatus::Ok,
                 Err(st) => st,
@@ -192,7 +192,7 @@ unsafe fn two_run(
             let folded_group =
                 super::abi::output(|out| super::fold::sift_rs_two_fold_finish(fold, out, eb))?;
             st.group = folded_group;
-            st.stream_parallel_batches = sift_two_fold_stream_parallel_batches(fold);
+            st.stream_parallel_batches = sift_two_fold_stream_parallel_batches(&*fold);
             st.cells += sift_two_fold_cells(fold);
             st.ran = true;
             if !st.sort.is_null() {
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
     es: *mut sift_abi::PgExplainState,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let st = state_tail(node);
             let narms = list_len(st.arms);
             crate::try_status!(explain_int(

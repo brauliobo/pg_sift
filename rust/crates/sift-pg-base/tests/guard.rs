@@ -131,3 +131,16 @@ fn host_call_evaluates_arguments_once_and_preserves_nested_errors() {
         })
     ));
 }
+
+#[test]
+fn retained_prefix_matches_stable_filter_for_every_selection() {
+    for len in 0..=8 {
+        for mask in 0..1_u16 << len {
+            let mut values: Vec<_> = (0..len).collect();
+            let selected = |&i: &usize| mask & (1 << i) != 0;
+            let expected: Vec<_> = values.iter().copied().filter(selected).collect();
+            let count = sift_pg_base::guard::retain_prefix(&mut values, selected);
+            assert_eq!(&values[..count], expected);
+        }
+    }
+}

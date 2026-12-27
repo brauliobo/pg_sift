@@ -3,7 +3,7 @@ use crate::f2::storage::common::sift_f2c_current_mem_ctx;
 use crate::f2::storage::lookup::build_read::{CDerivedLookupEntry, sift_derived_cache_probe};
 use crate::host::sift_derived_str_hash;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_derived_cache_prefetch_fks(
     cache: *mut HostLookupCache,
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
             );
         }
         let mut ok = false;
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             lookup_raw_remap_inner(
                 out_pa,
                 rcp,

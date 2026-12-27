@@ -160,14 +160,14 @@ pub(crate) fn encode_row_vec(
 }
 pub unsafe fn sift_rs_wbuf_encode_row(
     buf: *mut StringInfoDataC,
-    schema: *const SiftColSchema,
-    row: *const SiftColRowC,
+    schema: &SiftColSchema,
+    row: &SiftColRowC,
     jnull: *mut u32,
     out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut tmp = Vec::<u8>::with_capacity(128);
-        let (ovf, jn) = encode_row_vec(&mut tmp, &*schema, &*row);
+        let (ovf, jn) = encode_row_vec(&mut tmp, schema, row);
         sift_pg_base::host_result!(sift_host_stringinfo_append(
             buf.cast(),
             tmp.as_ptr(),
@@ -377,10 +377,9 @@ pub unsafe fn wbuf_payload_key(
     flags: u16,
     payload: *const c_char,
     _len: usize,
-    key: *mut WbufKeyC,
+    k: &mut WbufKeyC,
 ) {
     unsafe {
-        let k = &mut *key;
         *k = WbufKeyC {
             leaf,
             has: false,

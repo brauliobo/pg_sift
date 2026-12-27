@@ -239,7 +239,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
         let mut ndocs: u64 = 0;
         let mut sum: u64 = 0;
         check_r3(
-            sift_rs_r3_seg_live_totals(seg, &mut ndocs, &mut sum, &mut eb),
+            sift_rs_r3_seg_live_totals(&mut *seg, &mut ndocs, &mut sum, &mut eb),
             &eb,
         );
         if ndocs < (*(*seg).hdr).ndocs {

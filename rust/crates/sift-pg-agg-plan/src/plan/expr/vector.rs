@@ -125,10 +125,9 @@ pub unsafe fn vx_ext_arith_f32(
 pub unsafe fn sift_rs_vx_before_fail(
     out: *mut u64,
     m: *const u64,
-    f: *const CVexprFail,
+    fail: &CVexprFail,
     nw: c_int,
 ) -> *const u64 {
-    let fail = unsafe { &*f };
     if fail.row == i32::MAX {
         return m;
     }
@@ -137,8 +136,8 @@ pub unsafe fn sift_rs_vx_before_fail(
     mask_before_fail(dst, src, fail.row);
     out.cast_const()
 }
-pub unsafe fn sift_rs_vx_drop_dead(d: *mut CSiftVec, buf: *mut u64, f: *const CVexprFail, n: u16) {
-    let (fail, dst) = unsafe { (&*f, &mut *d) };
+pub unsafe fn sift_rs_vx_drop_dead(d: *mut CSiftVec, buf: *mut u64, f: &CVexprFail, n: u16) {
+    let (fail, dst) = unsafe { (f, &mut *d) };
     if fail.row == i32::MAX {
         return;
     }
@@ -149,7 +148,7 @@ pub unsafe fn sift_rs_vx_drop_dead(d: *mut CSiftVec, buf: *mut u64, f: *const CV
     dst.all_valid = false;
 }
 pub unsafe fn sift_rs_vx_cmp_str_byte(
-    a: *const CSiftVec,
+    av_v: &CSiftVec,
     b: *const CSiftVec,
     bc: *const CSiftStrView,
     bk: bool,
@@ -163,7 +162,6 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
         let tail = tail_mask_u16(n);
         let n_u = n as usize;
         let (av_vec, av, a_valid, bv, b_valid, bc_bytes, act_s, out_s) = {
-            let av_v = &*a;
             let av_s = opt_slice(av_v.data.cast::<CSiftStrView>(), n_u);
             let a_val = vec_valid_opt(av_v, nw);
             let (bv_s, b_val) = if bk {
@@ -310,14 +308,13 @@ pub unsafe fn sift_rs_vx_like_ascii_ic(
     like_ascii_ic(shape, c_ctype, has_ik, nd, sb)
 }
 pub unsafe fn sift_rs_vx_concat_valid(
-    d: *mut CSiftVec,
-    a: *const CSiftVec,
-    b: *const CSiftVec,
+    dst: &mut CSiftVec,
+    av: &CSiftVec,
+    bv: &CSiftVec,
     strict: bool,
     n: u16,
 ) {
     unsafe {
-        let (dst, av, bv) = (&mut *d, &*a, &*b);
         if strict {
             dst.all_valid = av.all_valid && bv.all_valid;
             if dst.all_valid {
@@ -337,10 +334,10 @@ pub unsafe fn sift_rs_vx_concat_valid(
         }
     }
 }
-pub unsafe fn sift_rs_vx_vword(v: *const CSiftVec, w: c_int, n: u16) -> u64 {
+pub unsafe fn sift_rs_vx_vword(v: &CSiftVec, w: c_int, n: u16) -> u64 {
     let nw = words_for_rows(n);
     let tail = tail_mask_u16(n);
-    let v_opt = unsafe { vec_valid_opt(&*v, nw) };
+    let v_opt = vec_valid_opt(v, nw);
     valid_word(v_opt, w as usize, nw, tail)
 }
 pub const _VEXPR_EXT_READY: usize = core::mem::size_of::<*mut c_void>();

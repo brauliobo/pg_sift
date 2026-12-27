@@ -314,8 +314,8 @@ pub unsafe fn sift_rs_pr_ckpt_ok(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_pr_rest(r: *const RsPosReader) -> u64 {
-    unsafe { (*r).0.rest() }
+pub fn sift_rs_pr_rest(r: &RsPosReader) -> u64 {
+    r.0.rest()
 }
 /* ---- Phrase Group Filter FFI ---- */
 pub unsafe fn sift_rs_phrase_filter_group(

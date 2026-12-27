@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_segw_add_docs(
     unsafe { sift_segw_add_docs_attrs(w, keys, dl, fdl, ptr::null(), ptr::null(), n) };
 }
 pub unsafe fn sift_segw_finish_docs(w: *mut CSiftSegmentWriter) {
-    unsafe { checked_call(|eb| sift_rs_r3_segw_finish_docs(w, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_finish_docs(&mut *w, eb)) };
 }
 pub unsafe extern "C" fn sift_segw_begin_term(
     w: *mut CSiftSegmentWriter,

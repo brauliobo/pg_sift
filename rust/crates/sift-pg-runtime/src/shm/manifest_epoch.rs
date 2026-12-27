@@ -156,14 +156,14 @@ pub(crate) unsafe fn sift_rs_struct_epoch_clear(mine: *const CBackendReaderView)
     }
 }
 pub(crate) unsafe fn sift_rs_struct_epoch_enter(
-    mine: *const CBackendReaderView,
+    mine: &CBackendReaderView,
     clock: *const AtomicU64,
     stats: *mut CStructEpochStats,
     loc: *const RelFileLocator,
     out_touch_xact: *mut bool,
 ) -> bool {
     unsafe {
-        let (m, l) = (&*mine, *loc);
+        let (m, l) = (mine, *loc);
         *out_touch_xact = false;
         let used = *m.used;
         let i = reader_index(m.slots, used, l);
@@ -205,11 +205,10 @@ pub(crate) unsafe fn sift_rs_struct_epoch_enter(
     }
 }
 pub(crate) unsafe fn sift_rs_struct_epoch_leave(
-    mine: *const CBackendReaderView,
+    m: &CBackendReaderView,
     loc: *const RelFileLocator,
 ) -> bool {
     unsafe {
-        let m = &*mine;
         let (l, used) = (*loc, *m.used);
         let i = reader_index(m.slots, used, l);
         if i < used {
@@ -237,8 +236,7 @@ pub(crate) unsafe fn sift_rs_struct_epoch_leave(
         true
     }
 }
-pub(crate) unsafe fn sift_rs_struct_epoch_advance(clock: *const AtomicU64, persisted: u64) -> u64 {
-    let c = unsafe { &*clock };
+pub(crate) fn sift_rs_struct_epoch_advance(c: &AtomicU64, persisted: u64) -> u64 {
     let mut old = c.load(Ordering::Relaxed);
     loop {
         let retire = old.max(persisted.wrapping_add(1));

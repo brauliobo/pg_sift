@@ -194,7 +194,7 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
         false
     }
 }
-pub unsafe fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
+pub fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
     sift_pg_w4_pair_types(member, key)
 }
 pub unsafe fn sift_f2_scope_keymap(

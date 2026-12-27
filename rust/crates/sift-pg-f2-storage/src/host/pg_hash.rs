@@ -1,7 +1,7 @@
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 unsafe extern "C" {
     fn sift_pdl_pg_hash_create(
         n: i64,
@@ -34,7 +34,7 @@ impl PgHash {
     pub(crate) unsafe fn create<K, V>(cx: *mut HostMemCtx, name: &'static CStr) -> Self {
         let mut table = ptr::null_mut();
         unsafe {
-            pg_rs_call(ptr::null_mut(), |err| {
+            pg_global::call(|err| {
                 sift_pdl_pg_hash_create(
                     64,
                     name.as_ptr().cast_mut().cast(),
@@ -63,7 +63,7 @@ impl PgHash {
     unsafe fn search<K>(self, key: &K, action: i64) -> *mut c_void {
         let mut out = ptr::null_mut();
         unsafe {
-            pg_rs_call(ptr::null_mut(), |err| {
+            pg_global::call(|err| {
                 sift_pdl_pg_hash_search(
                     action,
                     self.0,

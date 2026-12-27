@@ -203,8 +203,8 @@ pub unsafe fn sift_rs_dw_finish(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_dw_nterms(w: *const RsDictWriter) -> u64 {
-    unsafe { (*w).0.nterms }
+pub fn sift_rs_dw_nterms(w: &RsDictWriter) -> u64 {
+    w.0.nterms
 }
 /* ---- Reader & Iterator exports ---- */
 #[allow(clippy::too_many_arguments)]
@@ -561,11 +561,11 @@ pub unsafe fn sift_rs_tm_bounds(
         write_opt_cstr(tm.hi.as_deref(), hi_out, &mut *(hilen_out));
     }
 }
-pub unsafe fn sift_rs_tm_field(m: *const RsTermMatcher) -> c_char {
-    unsafe { (*m).0.field as c_char }
+pub fn sift_rs_tm_field(m: &RsTermMatcher) -> c_char {
+    m.0.field as c_char
 }
-pub unsafe fn sift_rs_tm_skips(m: *const RsTermMatcher) -> bool {
-    unsafe { (*m).0.skips }
+pub fn sift_rs_tm_skips(m: &RsTermMatcher) -> bool {
+    m.0.skips
 }
 pub unsafe fn sift_rs_tm_strip(
     m: *const RsTermMatcher,

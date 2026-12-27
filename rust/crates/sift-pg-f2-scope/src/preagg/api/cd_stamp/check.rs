@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn cd_check_record_granules(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -309,7 +310,7 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
             let stored = sift_part_dict_load(index, part, leaf, SIFT_DICT_KIND_STR as i32);
             crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SAME_DICT);
             let mut same = false;
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_same_dictionary(stored, *dicts.add(leaf as usize), &mut same)
             });
             if !same {
@@ -356,7 +357,7 @@ pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
                     return false;
                 }
                 let mut sub_ok = false;
-                crate::pg_result(ptr::null_mut(), || {
+                pg_global::result(|| {
                     sift_rs_preagg_sorted_u16_subset(
                         dg.rows,
                         dg.ndead,

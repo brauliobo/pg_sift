@@ -29,7 +29,7 @@ use core::ptr;
 use sift_abi::agg::{SAGG_C_TEXT, SVEC_I64};
 use sift_abi::pg::INT8OID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn gpu_format(
     q: &mut CSiftGpuQueryFull,
     is_table: bool,
@@ -327,7 +327,7 @@ pub unsafe fn sift_agg_gpu_agg(
 ) -> *mut c_void {
     let mut out: *mut c_void = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             match agg_gpu_agg_inner(
                 spec, heap, index, snap, est_groups, having, gcx, desc, gpu, eb,
             ) {
@@ -478,7 +478,7 @@ pub unsafe fn sift_agg_gpu_topn(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             match agg_gpu_topn_inner(
                 spec, inp, quals, heap, index, snap, prunable, cx, gpu, &mut *dev, eb,
             ) {
@@ -515,7 +515,7 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(
         if !(*run).used && (*run).why[0] == 0 {
             return;
         }
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut em = CTgvIo::default();
             em.p[0] = es.cast();
             try_status!(vector_leaf(VexprHostOp::ExplainMeta as u32, &mut em, eb));

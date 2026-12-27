@@ -130,10 +130,8 @@ impl RollupState {
         let pl: Vec<c_int> = preds.iter().map(|p| p.leaf).collect();
         n.ndims = unsafe {
             sift_rs_eng_rollup_collect_dims(
-                key.as_ptr(),
-                nkeys as c_int,
-                pl.as_ptr(),
-                pl.len() as c_int,
+                &key[..nkeys],
+                &pl,
                 SIFT_SRC_MAX_RDIMS as c_int,
                 n.dim.as_mut_ptr(),
             )
@@ -419,7 +417,7 @@ pub(super) unsafe extern "C" fn cube_zone_verdict_cb(arg: *mut c_void, i: c_int)
         if !ok || z.nvals != i64::from((*x.unit).nrow) {
             return -1;
         }
-        sift_rs_f1_pred_verdict(pred, &z)
+        sift_rs_f1_pred_verdict(&*pred, &z)
     }
 }
 /* ---- KtabState & DictCountState ---- */
@@ -682,14 +680,11 @@ pub(crate) unsafe fn sift_rs_f1_rollup_coverage(
         ql.extend_from_slice(&c.key_leaf[..c.nkeys]);
         ql.extend(c.preds.iter().map(|p| p.leaf));
         let holds = sift_rs_eng_rollup_covers(
-            rds.as_ptr(),
-            nr,
+            &rds[..nr.max(0) as usize],
             c.need.all,
-            nml.as_ptr(),
-            nmm.as_ptr(),
-            c.need.nmeas,
-            ql.as_ptr(),
-            ql.len() as c_int,
+            &nml[..c.need.nmeas.max(0) as usize],
+            &nmm[..c.need.nmeas.max(0) as usize],
+            &ql,
         );
         if !holds {
             return Ok(());

@@ -69,9 +69,8 @@ pub unsafe fn sift_rs_posctx_rank(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_posblk_stream_plan(
-    first: *const u32,
-    count: *const u32,
-    k: u32,
+    fs: &[u32],
+    cs: &[u32],
     ngaps: u32,
     sum: u64,
     raw_len: usize,
@@ -81,10 +80,6 @@ pub unsafe fn sift_rs_posblk_stream_plan(
     kr_out: *mut c_int,
 ) -> bool {
     unsafe {
-        let (fs, cs) = (
-            crate::guard::opt_slice(first, k as usize),
-            crate::guard::opt_slice(count, k as usize),
-        );
         let Some(plan) = posblk_stream_plan(fs, cs, ngaps, sum, raw_len) else {
             return false;
         };

@@ -124,12 +124,11 @@ const fn point_hash_combine(h: u64, x: u64) -> u64 {
     fmix64(h ^ rhs)
 }
 unsafe fn build_point_rew_dicts(
-    hx: *const CSiftHybridCtx,
+    h: &CSiftHybridCtx,
     pd: *const CPointDir,
     cx: *mut HostMemCtx,
 ) -> *mut CSiftPartDicts {
     unsafe {
-        let h = &*hx;
         let dp = &h.dp;
         let dom = dp.dominant as usize;
         let nc = (*h.spec).ncols.max(0) as usize;
@@ -373,7 +372,7 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
         }
         let dcx = sift_mem_allocset_create(cur, c"sift hybrid point dicts".as_ptr());
         let pcx = sift_mem_allocset_create(cur, c"sift hybrid point gran".as_ptr());
-        let rew_dicts = build_point_rew_dicts(hx, pd, dcx);
+        let rew_dicts = build_point_rew_dicts(&*hx, pd, dcx);
         let mut body: CStringInfoData = zeroed();
         sift_f2c_stringinfo_init(&mut body);
         let ok = pg_result_out(h.rel, false, |ok_out| {

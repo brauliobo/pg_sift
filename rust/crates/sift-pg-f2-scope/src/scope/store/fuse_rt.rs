@@ -35,7 +35,7 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use std::ffi::CString;
 /// Exact C ABI mirror of `SiftScopeMergeJob` (88 bytes).
 #[repr(C)]
@@ -99,7 +99,7 @@ unsafe extern "C" fn lz4r_read_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
 }
 unsafe extern "C" fn close_bf_normal(f: *mut *mut HostBufFile) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_pg_buffile_close(f, false, eb));
+        pg_global::call(|eb| sift_pg_buffile_close(f, false, eb));
     }
 }
 unsafe extern "C" fn close_bf_unwind(f: *mut *mut HostBufFile) {

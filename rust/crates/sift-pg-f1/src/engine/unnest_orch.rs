@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_eng_unnest_emit_tested(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_un_cube_bind(
-    r: *const SiftSrcRollupC,
+    rr: &SiftSrcRollupC,
     nel: c_int,
     dims_mask: u64,
     elem_leaf: *const c_int,
@@ -174,7 +174,6 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
     meas_out: *mut c_int,
 ) -> bool {
     unsafe {
-        let rr = &*r;
         let ndims = rr.ndims.max(0) as usize;
         let nmeas = rr.nmeas.max(0) as usize;
         let find_dim = |leaf: c_int| -> c_int {
@@ -505,7 +504,7 @@ pub unsafe fn sift_rs_eng_un_cube_run_tuples(
                             rr.sum[mu].cast::<i128>().add(tu).read_unaligned()
                         };
                         let fsum = if flt { *rr.sumf[mu].add(tu) } else { 0.0 };
-                        sift_f1_sum_acc(flt, nn, isum, fsum, out);
+                        sift_f1_sum_acc(flt, nn, isum, fsum, &mut *out);
                     }
                 }
             }

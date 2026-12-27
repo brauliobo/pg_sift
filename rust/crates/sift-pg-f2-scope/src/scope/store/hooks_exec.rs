@@ -134,15 +134,14 @@ pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
     lens: *mut u32,
     cnts: *mut u64,
     n_io: &mut u32,
-    cells: *const CSiftStrCell,
-    ne: u32,
+    cells: &[CSiftStrCell],
 ) -> bool {
     unsafe {
         let (ks, ls, cs, cell_sl) = (
             opt_slice_mut(keys, SIFT_SCOPE_MEAS_CAP),
             opt_slice_mut(lens, SIFT_SCOPE_MEAS_CAP),
             opt_slice_mut(cnts, SIFT_SCOPE_MEAS_CAP),
-            opt_slice(cells, ne as usize),
+            cells,
         );
         let mut n = *n_io as usize;
         for cell in cell_sl {
@@ -208,15 +207,14 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
 }
 pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     node: *mut SiftScopeL1NodeC,
-    blk: *mut u8,
-    blk_len: u32,
+    blk: &mut [u8],
     orig_slen: u32,
     orig_ref_len: u32,
     at: u64,
     hi_out: &mut u32,
     is64_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (nd, blk_sl) = unsafe { (&mut *node, opt_slice_mut(blk, blk_len as usize)) };
+    let (nd, blk_sl) = unsafe { (&mut *node, blk) };
     let mut sh = L1NodeShift {
         flags: nd.flags,
         nmonths: nd.nmonths,

@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             *out_ok = false;
             return Ok(());
         }
-        let grouped = sift_ordm_group(m);
+        let grouped = sift_ordm_group(&*m);
         let mut has_quals = false;
         let mut uquals = false;
         let nucol: c_int = host_out(sp.nucol, |output, eb| {
@@ -579,7 +579,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         if !closed && !gr.ent.is_empty() && !cur.over {
             let _ = close_group(&mut cur, &mut gr)?;
         }
-        let answered = !cur.over && (closed || !sift_ordm_short(cur.m));
+        let answered = !cur.over && (closed || !sift_ordm_short(&*cur.m));
         let nwin = win_tid.len();
         let (val_p, nul_p, tid_p) = if nwin > 0 {
             let vp = host_alloc(sp.cx, nwin * nk * size_of::<usize>(), 8, false).cast::<usize>();

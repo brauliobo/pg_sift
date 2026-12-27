@@ -296,7 +296,7 @@ unsafe fn count_group_rs(
                         let keep = fs.is_null()
                             || filter_page_mask(
                                 (*cc.plan).filter,
-                                fs,
+                                &*fs,
                                 page as c_int,
                                 mask.as_mut_ptr(),
                             );
@@ -304,7 +304,7 @@ unsafe fn count_group_rs(
                             let mut live_left = 1;
                             if dirty {
                                 status_ok(sift_rs_r3_seg_live_mask(
-                                    seg,
+                                    &mut *seg,
                                     g.gid,
                                     page as c_int,
                                     mask.as_mut_ptr(),

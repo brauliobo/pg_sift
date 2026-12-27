@@ -111,7 +111,7 @@ pub unsafe fn sift_rs_scope_read_months(
                 sc,
                 key,
                 q.cast(),
-                w,
+                &*w,
                 mo,
                 &mut cube,
                 inexact,

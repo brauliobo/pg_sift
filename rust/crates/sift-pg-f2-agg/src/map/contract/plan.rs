@@ -697,7 +697,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
                     {
                         return Ok(());
                     }
-                    let nn_col = map_notnull_col_rs(spec);
+                    let nn_col = map_notnull_col_rs(&*spec);
                     let mut eev = ptr::null_mut();
                     if nn_col < 0 && !(*sr.ext).elem_where.is_null() {
                         eev = sift_pg_map_elem_eval_open((*sr.ext).elem_where, err);
@@ -770,9 +770,8 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
         finish_out(out, err, ok)
     }
 }
-pub(crate) unsafe fn map_row_elems_rs(m: *const CMapPreagg, err: *mut SiftErrBuf) -> f64 {
+pub(crate) unsafe fn map_row_elems_rs(mr: &CMapPreagg, err: *mut SiftErrBuf) -> f64 {
     unsafe {
-        let mr = &*m;
         if mr.member_rows_read > 0 {
             return (mr.members_read as f64) / (mr.member_rows_read as f64);
         }

@@ -283,12 +283,11 @@ pub(crate) unsafe fn sift_agg_totals_set_group(t: *mut SiftAggTotals, g: *mut c_
         unsafe { (*t).group = g };
     }
 }
-unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
+unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> bool {
     unsafe {
         totals_phase_visit(3);
         let _ =
             crate::common::sift_host_pg_mcxt_reset(t.pcx, SiftErrBuf::uninit_header().as_mut_ptr());
-        let or = &*o;
         t.bound = true;
         t.bound_gen = crate::abi_readers::desc_part_gen(or.desc.cast());
         t.usable = false;
@@ -473,7 +472,7 @@ pub unsafe fn sift_agg_totals_try_granule(
         }
         let pgen = crate::abi_readers::desc_part_gen(or.desc.cast());
         if !tr.bound || tr.bound_gen != pgen {
-            let _ = bind_part(tr, o);
+            let _ = bind_part(tr, &*o);
         }
         if !tr.usable {
             return false;

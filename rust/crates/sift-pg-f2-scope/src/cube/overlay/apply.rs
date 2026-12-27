@@ -34,7 +34,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     shape: SiftScopeShapeC,
-    q: *const SiftScopeQueryNeedsC,
+    q: &SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,
     ed: &SiftScopeEditC,
     out: *mut SiftScopeCubeAccC,
@@ -43,7 +43,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (qr, edr) = (&*q, &*ed);
+        let (qr, edr) = (q, &*ed);
         *exact = true;
         if edr.nchanged == 0 {
             if !r.is_null() {

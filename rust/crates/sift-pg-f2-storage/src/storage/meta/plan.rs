@@ -292,7 +292,7 @@ pub extern "C" fn sift_meta_plan_cache_begin_glob(glob: *const c_void) {
         let mut cache = cell.borrow_mut();
         if cache.depth == 0 {
             let (mut inval, mut cid) = (0u64, 0u32);
-            unsafe { sift_f2d_inval_and_cid(&mut inval, &mut cid) };
+            sift_f2d_inval_and_cid(&mut inval, &mut cid);
             let gaddr = glob as usize;
             if gaddr == 0 || gaddr != cache.glob || inval != cache.inval || cid != cache.cid {
                 cache.epoch = cache.epoch.wrapping_add(1);

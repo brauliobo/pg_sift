@@ -1,9 +1,8 @@
 use crate::guard::run_ffi;
 use crate::plan::scope::pg as scope_pg;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_vec::scope_plan::ScopeHost;
 pub const PG_LOCK_NO_LOCK: u64 = 0;
 pub const PG_LOCK_ACCESS_SHARE: u64 = 1;
@@ -17,7 +16,7 @@ unsafe extern "C" {
 pub unsafe fn scope_pg_call<R: Copy>(default: R, f: impl FnOnce() -> Result<R, SiftError>) -> R {
     let mut ret = default;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             run_ffi(eb, || {
                 ret = f()?;
                 Ok(())

@@ -417,14 +417,14 @@ pub unsafe fn sift_ordm_compact(g: *const SiftOrdMergeC) -> bool {
         false
     }
 }
-pub unsafe fn sift_ordm_repeated(g: *const SiftOrdMergeC) -> bool {
-    unsafe { (*g).repeat }
+pub fn sift_ordm_repeated(g: &SiftOrdMergeC) -> bool {
+    g.repeat
 }
 pub unsafe fn sift_ordm_src(g: *const SiftOrdMergeC) -> c_int {
     unsafe { (*(*g).prev).src }
 }
-pub unsafe fn sift_ordm_short(g: *const SiftOrdMergeC) -> bool {
-    unsafe { (*g).short_ }
+pub fn sift_ordm_short(g: &SiftOrdMergeC) -> bool {
+    g.short_
 }
 pub unsafe fn sift_ordm_str(g: *const SiftOrdMergeC, len: &mut u32) -> *const c_char {
     unsafe {
@@ -432,9 +432,9 @@ pub unsafe fn sift_ordm_str(g: *const SiftOrdMergeC, len: &mut u32) -> *const c_
         (*g).last_str.as_ptr() as *const c_char
     }
 }
-pub unsafe fn sift_ordm_ends(g: *const SiftOrdMergeC) -> bool {
-    unsafe { (*g).ends }
+pub fn sift_ordm_ends(g: &SiftOrdMergeC) -> bool {
+    g.ends
 }
-pub unsafe fn sift_ordm_group(g: *const SiftOrdMergeC) -> c_int {
-    unsafe { (*g).grouped }
+pub fn sift_ordm_group(g: &SiftOrdMergeC) -> c_int {
+    g.grouped
 }

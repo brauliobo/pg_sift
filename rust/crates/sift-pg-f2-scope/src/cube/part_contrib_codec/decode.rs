@@ -205,13 +205,13 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
 }
 pub unsafe fn sift_rs_f2a_pcontrib_key_range(
     sec: *const crate::cube::abi::SiftScopeSectionC,
-    hdr: *const SiftScopePartContribHdrC,
+    hdr: &SiftScopePartContribHdrC,
     key_ord: u32,
     lo_out: &mut u32,
     hi_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pcontrib_key_range_inner(sec, &*hdr, key_ord, &mut *lo_out, &mut *hi_out, err) }
+    unsafe { pcontrib_key_range_inner(sec, hdr, key_ord, &mut *lo_out, &mut *hi_out, err) }
 }
 #[derive(Default)]
 pub(crate) struct ColdTables {

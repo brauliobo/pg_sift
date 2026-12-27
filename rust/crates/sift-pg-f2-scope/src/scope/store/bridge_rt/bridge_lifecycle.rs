@@ -150,13 +150,12 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
     rel: *mut HostRel,
     retired: *const u64,
     nretired: u32,
-    live_ptr: *const CGenMap,
-    named_ptr: *const CGenMap,
+    live: &CGenMap,
+    named: &CGenMap,
     covered: *mut CGenMap,
     unnamed_rows: *mut u64,
 ) -> bool {
     unsafe {
-        let (live, named) = (&*live_ptr, &*named_ptr);
         let (mut cov_gens, mut ncov, mut added_unnamed) = (ptr::null_mut(), 0u32, 0u64);
         let mut ok = false;
         crate::pg_result(rel, || {

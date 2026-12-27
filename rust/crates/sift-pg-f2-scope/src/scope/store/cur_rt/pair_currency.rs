@@ -40,6 +40,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 #[repr(C)]
 pub(super) struct PairDelta {
@@ -557,11 +558,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
 pub(crate) use super::super::scope_open_rt::schema_matches_store as sift_f2s_schema_matches;
 pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     let mut snap = ptr::null_mut();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_w5b_maint_snap(true, &mut snap, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_pg_w5b_maint_snap(true, &mut snap, eb)) };
     snap
 }
 pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> bool {

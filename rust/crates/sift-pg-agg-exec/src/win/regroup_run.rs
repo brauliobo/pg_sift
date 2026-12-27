@@ -457,7 +457,7 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
                 spill_batch(&mut *(g))?
             } else {
                 sift_rs_win_rg_memory_batch(
-                    (*g).rs,
+                    &mut *(*g).rs,
                     (*g).obuf.as_ptr(),
                     (*g).ostate.as_ptr(),
                     (*g).opart.as_mut_ptr(),

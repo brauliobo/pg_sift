@@ -28,6 +28,7 @@ use sift_f2_compact::hybrid_codecs::sort_hyb_class_order;
 use sift_f2_compact::hybrid_ops::{
     RemapChunkRef, build_remap_granule_layout, hybrid_granule_xid_passable,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_DICT_KIND_SHIFT: u16 = 12;
 fn hyb_class_helper(
     hx_opaque: *const c_void,
@@ -456,7 +457,7 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
     }
 }
 pub unsafe fn sift_hybrid_tid_hash_single_pass(
-    hx: *const crate::f2::storage::abi::structs::CSiftHybridCtx,
+    h: &crate::f2::storage::abi::structs::CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
     dir: *const CGranuleDesc,
     ng: u32,
@@ -464,7 +465,6 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
     len: &mut u64,
 ) -> *mut c_char {
     unsafe {
-        let h = &*hx;
         let build = |out: &mut *mut c_char, err| {
             let _f = || {
                 let (cins, cgrs, cdir) = (
@@ -617,14 +617,13 @@ pub unsafe fn sift_dicts_section(
             };
             crate::guard::run_ffi(err, _f)
         };
-        crate::storage::common::pg_rs_call_out(ptr::null_mut(), core::mem::zeroed(), encode)
+        pg_global::call_out(core::mem::zeroed(), encode)
     }
 }
 pub unsafe fn sift_hybrid_build_dicts_section(
-    hx: *const crate::f2::storage::abi::structs::CSiftHybridCtx,
+    h: &crate::f2::storage::abi::structs::CSiftHybridCtx,
 ) -> CPartBuf {
     unsafe {
-        let h = &*hx;
         sift_dicts_section(
             h.dp.dicts.cast(),
             (*h.spec).ncols,

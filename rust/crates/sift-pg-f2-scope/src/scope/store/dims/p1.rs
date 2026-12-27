@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
             if c.desc.kind == SIFT_SDIM_ARR_FLAGS {
                 for b in 0..(c.nflags as usize) {
                     let code = sift_f2s_plan_dict_find(
-                        plan,
+                        &*plan,
                         c.flag_str[b].as_ptr() as *const c_char,
                         c.flag_len[b],
                     );

@@ -228,13 +228,13 @@ unsafe fn leaf_fits(seg: *mut SiftColSegmentC, leaf: c_int, cap: u32) -> Result<
 }
 pub(crate) unsafe fn sift_rs_cseg_pre_stale(
     seg: *mut SiftColSegmentC,
-    spec: *const SiftCPaggSpecC,
+    spec: &SiftCPaggSpecC,
     setting: c_int,
     c: *const SiftCPaggCensusC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (s, sp, cr) = (&*seg, &*spec, &*c);
+        let (s, sp, cr) = (&*seg, spec, &*c);
         if cr.odd > 0 {
             *out = true;
             return Ok(());

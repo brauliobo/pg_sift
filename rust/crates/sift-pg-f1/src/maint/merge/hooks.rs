@@ -108,7 +108,7 @@ unsafe extern "C" fn vo_conn_cb(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { conn_stale_rs(c.cast(), seg, out, eb) }
+    unsafe { conn_stale_rs(c.cast(), &*seg, out, eb) }
 }
 unsafe extern "C" fn vo_scope_cb(
     s: *mut c_void,

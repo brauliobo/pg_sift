@@ -128,16 +128,15 @@ pub fn copy_cbytes(dst: &mut [u8], src: &[u8]) -> u32 {
 }
 #[inline]
 pub unsafe fn arena_bump(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    unsafe { arena_alloc_raw(a, n, align) }
+    unsafe { arena_alloc_raw(&mut *a, n, align) }
 }
 #[inline]
 pub unsafe fn arena_bump_zero(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
     unsafe { arena_alloc0_raw(a, n, align) }
 }
 #[inline]
-pub unsafe fn fill_arena_full(err: *mut CShmErr, a: *const CShmArena, n: usize) {
+pub unsafe fn fill_arena_full(err: *mut CShmErr, arena: &CShmArena, n: usize) {
     unsafe {
-        let arena = &*a;
         let rem = arena.cap.saturating_sub(arena.used);
         ptr::write_bytes(err, 0, 1);
         (*err).code = SIFT_ERR_ARENA_FULL;
@@ -167,7 +166,7 @@ unsafe fn scoped_alloc_impl(
             arena_bump((*sc).arena, n, align)
         };
         if p.is_null() {
-            fill_arena_full((*sc).err, (*sc).arena, n);
+            fill_arena_full((*sc).err, &*(*sc).arena, n);
             sift_util_scope_longjmp(sc);
         }
         p.cast()

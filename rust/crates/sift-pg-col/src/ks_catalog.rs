@@ -25,6 +25,7 @@ use crate::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 const KS_TAM_FNS: [*const c_void; 14] = [
     vs_noop_6 as *const c_void,
     vs_noop_3 as *const c_void,
@@ -452,47 +453,35 @@ pub unsafe fn sift_ks_collect_all_drop_heaps_try(
 }
 pub unsafe extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
     let mut c = crate::ks::KsRelation::default();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ks::sift_ks_relation(relid, &mut c, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| crate::ks::sift_ks_relation(relid, &mut c, eb)) };
     c.found && c.is_store
 }
 pub unsafe extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_ks_open_epoch(store, lock, 0, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_keystore_close(ks: *mut c_void) {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_close(ks)) };
+    unsafe { pg_global::result(|| sift_rs_ks_close(ks)) };
 }
 pub unsafe extern "C" fn sift_keystore_refresh(ks: *mut c_void) {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_refresh(ks)) };
+    unsafe { pg_global::result(|| sift_rs_ks_refresh(ks)) };
 }
 pub unsafe extern "C" fn sift_keystore_string(
     ks: *mut c_void,
     code: u32,
     len: *mut u32,
 ) -> *const c_char {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null(), |out| {
-            sift_rs_ks_string(ks, code, len, out)
-        })
-    }
+    unsafe { pg_global::result_out(ptr::null(), |out| sift_rs_ks_string(ks, code, len, out)) }
 }
 pub unsafe extern "C" fn sift_keystore_find_code(
     ks: *mut c_void,
     s: *const c_char,
     len: u32,
 ) -> i64 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), -1, |out| {
-            sift_rs_ks_find_code(ks, s, len, out)
-        })
-    }
+    unsafe { pg_global::result_out(-1, |out| sift_rs_ks_find_code(ks, s, len, out)) }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_keystore_word_codes(
@@ -506,7 +495,7 @@ pub unsafe extern "C" fn sift_keystore_word_codes(
     limit: u32,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_ks_word_codes(
                 ks,
                 words,
@@ -528,11 +517,7 @@ pub unsafe extern "C" fn sift_keystore_intern(
     pol: *const c_void,
     map: *mut u32,
 ) -> u32 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0, |out| {
-            sift_rs_ks_intern(ks, batch, pol, map, out)
-        })
-    }
+    unsafe { pg_global::result_out(0, |out| sift_rs_ks_intern(ks, batch, pol, map, out)) }
 }
 pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u32 {
     unsafe {
@@ -582,24 +567,14 @@ pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut c_void, index: *mu
     }
 }
 pub unsafe extern "C" fn sift_keystore_note_drop(heapoid: u32) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_note_drop(heapoid))
-    };
+    unsafe { pg_global::result(|| sift_rs_ks_note_drop(heapoid)) };
 }
 pub unsafe extern "C" fn sift_keystore_finish_drops() -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_ks_finish_drops(out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_ks_finish_drops(out)) }
 }
 pub unsafe fn sift_keystore_follow_owner(heapoid: u32) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_follow_owner(heapoid))
-    };
+    unsafe { pg_global::result(|| sift_rs_ks_follow_owner(heapoid)) };
 }
 pub unsafe fn sift_keystore_follow_names(heapoid: u32) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_follow_names(heapoid))
-    };
+    unsafe { pg_global::result(|| sift_rs_ks_follow_names(heapoid)) };
 }

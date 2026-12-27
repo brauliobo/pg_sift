@@ -76,7 +76,8 @@ unsafe fn walk_folded_trail_recs(
                 while left > 0 && sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut h) {
                     left -= 1;
                     let (mut strip, mut fx) = (false, 0u64);
-                    let cls = sift_col_delta_pass_class(pass, rec_ptr, seq, &mut strip, &mut fx);
+                    let cls =
+                        sift_col_delta_pass_class(&mut *pass, rec_ptr, seq, &mut strip, &mut fx);
                     if cls == SIFT_CDC_FOLD {
                         on_fold(i, seq, page_bytes, pg.cast::<u8>(), rec_ptr, &h)?;
                     }

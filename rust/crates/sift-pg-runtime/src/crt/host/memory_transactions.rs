@@ -13,9 +13,10 @@ use crate::crt::{CLockRelId, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 #[inline]
-pub unsafe fn sift_r3_host_maint_is_autovacuum() -> bool {
+pub fn sift_r3_host_maint_is_autovacuum() -> bool {
     crate::crt::host::leaf::q_rt::maint_autovac() != 0
 }
 #[inline]
@@ -98,7 +99,7 @@ pub unsafe extern "C" fn sift_mem_allocset_exact_create(
     name: *const c_char,
 ) -> *mut HostMemCtx {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_r3_host_alloc_exact_cx(parent, name, out, eb)
         })
     }
@@ -119,17 +120,13 @@ pub unsafe extern "C" fn sift_mem_init(
     no: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_r3_mem_init(t, name, parent_cx, create_child, cls, np, no, eb)
         });
     }
 }
 pub unsafe extern "C" fn sift_mem_commit(grant: *mut CMemGrant, cx: *mut HostMemCtx, bytes: usize) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_mem_commit(grant, cx, bytes, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_rs_r3_mem_commit(grant, cx, bytes, eb)) };
 }
 pub unsafe extern "C" fn sift_mem_alloc(
     t: *mut CMemTracker,
@@ -137,7 +134,7 @@ pub unsafe extern "C" fn sift_mem_alloc(
     bytes: usize,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_r3_mem_alloc(t, cx, bytes, out, eb)
         })
     }
@@ -178,7 +175,7 @@ pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf
 }
 pub unsafe extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             sift_rs_r3_errctx_name(relid, out, eb)
         })
     }
@@ -200,9 +197,7 @@ pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char 
 pub unsafe extern "C" fn sift_test_check_disk_full(nblocks: u32) {
     unsafe {
         if crate::crt::host::leaf::q_rt::test_disk_check(i64::from(nblocks)) != 0 {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                pg::sift_crt_pg_disk_limit(u64::from(nblocks), eb)
-            });
+            pg_global::call(|eb| pg::sift_crt_pg_disk_limit(u64::from(nblocks), eb));
         }
     }
 }
@@ -350,7 +345,7 @@ pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const PgErrorData) -> boo
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             if crate::crt::host::leaf::q_rt::subxact_must_rethrow(ptr::null()) != 0 {
                 st_try!(sift_r3_host_check_interrupts(eb));
             }
@@ -365,16 +360,14 @@ pub unsafe extern "C" fn sift_check_step(
     arg: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_r3_check_step(ck, segment, step, arg, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_check_relation(ck: *mut CCheck, relid: u32, heapallindexed: bool) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_check_relation(ck, relid, heapallindexed, eb)
-        });
+        pg_global::call(|eb| sift_rs_r3_check_relation(ck, relid, heapallindexed, eb));
     }
 }
 pub(crate) unsafe fn sift_crt_check_one(

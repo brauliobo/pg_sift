@@ -1,5 +1,5 @@
 use crate::host::{sift_derived_str_hash, sift_host_lookup_seg_corrupt};
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 #[cfg(feature = "testing")]
 #[inline]
 pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut CPreaggBuild, ng: u32) {
@@ -464,12 +464,12 @@ pub unsafe fn sift_derived_list_build_granule_current(
         unchanged
     }
 }
-pub unsafe fn sift_derived_list_used(b: *const SiftDerivedListBuild) -> u64 {
+pub unsafe fn sift_derived_list_used(b: &SiftDerivedListBuild) -> u64 {
     unsafe {
-        (*b).budget.used_exempt
-            + (*b).budget.used[0]
-            + (*b).budget.used[1]
-            + lookup_dicts_used_bytes(&(*b).dict)
+        b.budget.used_exempt
+            + b.budget.used[0]
+            + b.budget.used[1]
+            + lookup_dicts_used_bytes(&b.dict)
     }
 }
 pub unsafe fn sift_derived_list_copy_granule_remap(
@@ -531,7 +531,7 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
         let pa = (*b).pa;
         let rel = (*src).source;
         let pp = (*src).preagg.cast::<CPreaggPart>();
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_v2_copy_granule(
                 pa,
                 rel,
@@ -719,7 +719,7 @@ pub unsafe fn sift_derived_list_skip_granule(b: *mut SiftDerivedListBuild, g: u3
     unsafe {
         if !(*b).pa.is_null() {
             let pa = (*b).pa;
-            pg_result(ptr::null_mut(), || sift_rs_preagg_v2_skip_granule(pa, g));
+            pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *pa, g));
         }
         if !(*b).raw_cube.is_null() {
             sift_lookup_raw_skip_granule((*b).raw_cube, g);

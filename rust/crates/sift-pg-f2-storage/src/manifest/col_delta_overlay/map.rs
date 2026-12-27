@@ -455,13 +455,12 @@ unsafe fn lay_over(
 pub unsafe fn sift_rs_col_delta_part_map_merge(
     old: *mut CSiftColDeltaPartMap,
     old_goes: bool,
-    c: *mut CSiftColDeltaCollector,
+    col: &mut CSiftColDeltaCollector,
     part_gen: u64,
     ngranules: u32,
     out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
     unsafe {
-        let col = &mut *c;
         let v_slice = if col.n == 0 {
             &mut []
         } else {

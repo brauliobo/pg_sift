@@ -158,34 +158,31 @@ pub(crate) unsafe fn sift_rs_eng_cube_bind_hist(
         true
     }
 }
-pub(crate) unsafe fn sift_rs_eng_cube_seg_leaf(
+pub(crate) fn sift_rs_eng_cube_seg_leaf(
     hist_leaf: c_int,
     hist_text: bool,
     nkeys: c_int,
     has_cal_key: bool,
     dist_leaf: c_int,
-    pred_leaves: *const c_int,
-    npred: c_int,
+    pred_leaves: &[c_int],
 ) -> c_int {
-    let pl = unsafe { opt_slice(pred_leaves, npred.max(0) as usize) };
-    cube_seg_leaf_select(hist_leaf, hist_text, nkeys, has_cal_key, dist_leaf, pl)
+    cube_seg_leaf_select(
+        hist_leaf,
+        hist_text,
+        nkeys,
+        has_cal_key,
+        dist_leaf,
+        pred_leaves,
+    )
 }
 pub(crate) unsafe fn sift_rs_eng_rollup_collect_dims(
-    key_leaves: *const c_int,
-    nkeys: c_int,
-    pred_leaves: *const c_int,
-    npred: c_int,
+    key_leaves: &[c_int],
+    pred_leaves: &[c_int],
     max_rdims: c_int,
     dims_out: *mut c_int,
 ) -> c_int {
     let mr = max_rdims.max(0) as usize;
-    let (ks, ps, out) = unsafe {
-        (
-            opt_slice(key_leaves, nkeys.max(0) as usize),
-            opt_slice(pred_leaves, npred.max(0) as usize),
-            opt_slice_mut(dims_out, mr),
-        )
-    };
+    let (ks, ps, out) = unsafe { (key_leaves, pred_leaves, opt_slice_mut(dims_out, mr)) };
     match rollup_collect_dims(ks, ps, mr) {
         Some(dims) => {
             out[..dims.len()].copy_from_slice(&dims);

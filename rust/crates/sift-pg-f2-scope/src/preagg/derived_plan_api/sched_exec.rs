@@ -5,6 +5,7 @@ use crate::f2::preagg::pdl::derived_par::{
 };
 #[cfg(feature = "testing")]
 use crate::host::sift_f2_build_add_derived_temp;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_bsort_begin_raw(
     cx: *mut c_void,
@@ -462,9 +463,7 @@ fn least_loaded(s: &CSchedule) -> c_int {
     let mut at: c_int = 0;
     unsafe {
         sift_host_sched_phase_visit(2);
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_derived_least_loaded(s.loads, s.participants, &mut at)
-        });
+        pg_global::result(|| sift_rs_derived_least_loaded(s.loads, s.participants, &mut at));
     }
     at
 }
@@ -476,7 +475,7 @@ unsafe fn assign_split(s: *mut CSchedule, src: &SiftDerivedSourcePart) {
         let claims =
             host_alloc_bytes(cap_n * size_of::<SiftSplitClaimC>(), false).cast::<SiftSplitClaimC>();
         let mut nclaims: c_int = 0;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_plan_split_claims(
                 ng,
                 (*s).loads,
@@ -609,7 +608,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
         (*out).pending = sift_spool_budget(8192);
         (*ledger).output = out.cast();
         (*s).loads = MemoryContextAllocZero((*s).scratch, n * size_of::<u64>()).cast();
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_claim_worker_cap((*s).vst.total, (*s).participants, &mut (*s).cap)
         });
         (*s).tail = MemoryContextAlloc((*s).scratch, n * size_of::<c_int>()).cast();
@@ -644,7 +643,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
                 );
                 let at = least_loaded(&*(s));
                 let _ = sift_dv_refresh_desc((*mw).rel, &mut src.part);
-                derived_epoch_add(ledger, src.part_id, &src.part);
+                derived_epoch_add(&mut *ledger, src.part_id, &src.part);
                 *(*s).loads.add(at as usize) += u64::from(src.part.ngranules.max(1));
                 assign_claim(s, &src, at, 0, src.part.ngranules);
             }

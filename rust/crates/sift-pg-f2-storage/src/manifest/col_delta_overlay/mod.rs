@@ -211,11 +211,11 @@ unsafe fn collect_record_inner(
     }
 }
 pub unsafe fn sift_rs_col_delta_collect_record(
-    c: *mut CSiftColDeltaCollector,
+    c: &mut CSiftColDeltaCollector,
     rec: *const u8,
-    h: *const SiftColDeltaEntryHdr,
+    h: &SiftColDeltaEntryHdr,
 ) -> Result<(), SiftError> {
-    unsafe { collect_record_inner(&mut *c, rec, &*h) }
+    unsafe { collect_record_inner(c, rec, h) }
 }
 fn collect_batch_row(
     c: &mut CSiftColDeltaCollector,

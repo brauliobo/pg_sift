@@ -44,18 +44,14 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_pg_base::abi::engine::CSiftVis;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_rs_call;
 pub unsafe extern "C" fn sift_col_delta_batch_add(
     b: *mut CSiftColDeltaBatch,
     next: u64,
     rec: *const u8,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_batch_add(b, next, rec)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_batch_add(b, next, rec)) };
 }
 pub unsafe fn sift_col_delta_batch_split(
     b: *mut CSiftColDeltaBatch,
@@ -63,11 +59,7 @@ pub unsafe fn sift_col_delta_batch_split(
     next: u64,
     head: *mut CSiftColDeltaBatch,
 ) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_batch_split(b, room, next, head)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_batch_split(&mut *b, room, next, &mut *head)) };
 }
 pub unsafe extern "C" fn sift_col_delta_chain_append(
     w: *const c_void,
@@ -78,9 +70,7 @@ pub unsafe extern "C" fn sift_col_delta_chain_append(
 ) -> u32 {
     let mut rem = 0u32;
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_chain_append(w, a, b, next, max_pages, &mut rem)
-        })
+        pg_global::result(|| sift_rs_col_delta_chain_append(w, a, b, next, max_pages, &mut rem))
     };
     rem
 }
@@ -92,7 +82,7 @@ pub unsafe fn sift_col_delta_chain_read_pruned(
 ) -> *const c_char {
     let mut why = ptr::null();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_col_delta_chain_read_pruned(anchor, reader, prune, out, &mut why)
         })
     };
@@ -113,11 +103,7 @@ pub unsafe fn sift_col_delta_judge(
     ops: *const c_void,
 ) -> CSiftColDeltaVerdict {
     let mut v = CSiftColDeltaVerdict::default();
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_judge(loc, tid, cid, last, ops, &mut v)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_judge(loc, tid, cid, last, ops, &mut v)) };
     v
 }
 pub unsafe fn sift_col_delta_stage_book(
@@ -126,11 +112,7 @@ pub unsafe fn sift_col_delta_stage_book(
     bytes: i64,
     items: c_int,
 ) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_stage_book(st, it, bytes, items)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_stage_book(&mut *st, &*it, bytes, items)) };
 }
 pub unsafe fn sift_col_delta_stage_add(
     st: *mut CSiftColDeltaStage,
@@ -141,35 +123,25 @@ pub unsafe fn sift_col_delta_stage_add(
 ) -> *mut CSiftStageColDelta {
     let mut it = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_stage_add(st, part_id, key_lo, subxid, rec, &mut it)
+        pg_global::result(|| {
+            sift_rs_col_delta_stage_add(&mut *st, part_id, key_lo, subxid, rec, &mut it)
         })
     };
     it
 }
 pub unsafe fn sift_col_delta_stage_release(st: *mut CSiftColDeltaStage, i: c_int) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_stage_release(st, i)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_stage_release(st, i)) };
 }
 pub unsafe fn sift_col_delta_stage_drop_sub(st: *mut CSiftColDeltaStage, sub: u32) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_stage_drop_sub(st, sub)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_stage_drop_sub(st, sub)) };
 }
 pub unsafe fn sift_col_delta_stage_compact(st: *mut CSiftColDeltaStage) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_col_delta_stage_compact(st)) };
+    unsafe { pg_global::result(|| sift_rs_col_delta_stage_compact(&mut *st)) };
 }
 pub fn sift_col_delta_collector_new() -> *mut CSiftColDeltaCollector {
     let mut c = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::guard::run_ffi(eb, || sift_rs_col_delta_collector_new(&mut c))
-        })
+        pg_global::call(|eb| crate::guard::run_ffi(eb, || sift_rs_col_delta_collector_new(&mut c)))
     };
     c
 }
@@ -178,11 +150,7 @@ pub unsafe fn sift_col_delta_collect_record(
     rec: *const u8,
     h: *const SiftColDeltaEntryHdr,
 ) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_collect_record(c, rec, h)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_collect_record(&mut *c, rec, &*h)) };
 }
 pub unsafe fn sift_col_delta_part_map_merge(
     old: *mut CSiftColDeltaPartMap,
@@ -193,8 +161,8 @@ pub unsafe fn sift_col_delta_part_map_merge(
 ) -> *mut CSiftColDeltaPartMap {
     let mut m = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_part_map_merge(old, old_goes, c, part_gen, ngranules, &mut m)
+        pg_global::result(|| {
+            sift_rs_col_delta_part_map_merge(old, old_goes, &mut *c, part_gen, ngranules, &mut m)
         })
     };
     m
@@ -209,7 +177,7 @@ pub unsafe extern "C" fn sift_col_delta_build_part_map(
 ) -> *mut CSiftColDeltaPartMap {
     let mut m = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_col_delta_build_part_map(chain, part_gen, ngranules, ops, why, observer, &mut m)
         })
     };
@@ -226,7 +194,7 @@ pub unsafe extern "C" fn sift_col_delta_build_gran_map_at_cut(
 ) -> *mut CSiftColDeltaPartMap {
     let mut m = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_col_delta_build_gran_map_at_cut(
                 chain, part_gen, ngranules, granule, max_cut, ops, why, &mut m,
             )
@@ -236,11 +204,7 @@ pub unsafe extern "C" fn sift_col_delta_build_gran_map_at_cut(
 }
 pub unsafe fn sift_col_delta_part_map_context(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     let mut out = ptr::null_mut();
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_part_map_context(cx, &mut out)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_part_map_context(cx, &mut out)) };
     out
 }
 pub unsafe fn sift_col_delta_part_map_share(
@@ -248,50 +212,32 @@ pub unsafe fn sift_col_delta_part_map_share(
     map: *mut CSiftColDeltaPartMap,
 ) -> *mut CSiftColDeltaPartMap {
     let mut out = ptr::null_mut();
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_part_map_share(map_cx, map, &mut out)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_part_map_share(map_cx, map, &mut out)) };
     out
 }
 pub unsafe fn sift_col_delta_part_map_hold_in(cx: *mut HostMemCtx, map: *mut CSiftColDeltaPartMap) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_part_map_hold_in(cx, map)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_part_map_hold_in(cx, map)) };
 }
 pub unsafe extern "C" fn sift_col_delta_apply_cells(
     cells: *mut COverlayCells,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
 ) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_col_delta_apply_cells(cells, gm, attnum)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_col_delta_apply_cells(&mut *cells, gm, attnum)) };
 }
 pub unsafe extern "C" fn sift_cdi_walk_group(
     p: *const CSiftColDeltaPatch,
     fn_ptr: SiftCdGroupCellFn,
     ctx: *mut c_void,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_cdi_walk_group(p, fn_ptr, ctx)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_cdi_walk_group(p, fn_ptr, ctx)) };
 }
 pub unsafe extern "C" fn sift_cdi_remap_tids(
     gm: *const CSiftColDeltaGranMap,
     tids: *mut u64,
     n: c_int,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_cdi_remap_tids(gm, tids, n))
-    };
+    unsafe { pg_global::result(|| sift_rs_cdi_remap_tids(gm, tids, n)) };
 }
 pub unsafe fn sift_cdi_resize_elem_arr(
     src: *const c_void,
@@ -304,7 +250,7 @@ pub unsafe fn sift_cdi_resize_elem_arr(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_cdi_resize_elem_arr(src, esz, off, old_cnt, new_cnt, total, cx, &mut out)
         })
     };
@@ -315,11 +261,7 @@ pub unsafe fn sift_cdi_schema_parent(
     cx: *mut HostMemCtx,
 ) -> *mut i16 {
     let mut out = ptr::null_mut();
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_cdi_schema_parent(schema, cx, &mut out)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_cdi_schema_parent(&*schema, cx, &mut out)) };
     out
 }
 #[allow(clippy::too_many_arguments)]
@@ -336,7 +278,7 @@ pub(crate) unsafe fn sift_cdi_patch_granule_att(
     load_ctx: *mut c_void,
 ) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_cdi_patch_granule_att(
                 gm,
                 ncols,
@@ -450,7 +392,7 @@ pub unsafe extern "C" fn sift_vis_f2_desc(g: *mut CSiftVisF2Guard, d: *const Sif
 pub unsafe extern "C" fn sift_vis_f2_current(g: *mut CSiftVisF2Guard) -> bool {
     unsafe {
         let (mut cur, index) = (false, (*g).index);
-        pg_result(index, || sift_rs_vis_f2_current(g, &mut cur));
+        pg_result(index, || sift_rs_vis_f2_current(&mut *g, &mut cur));
         cur
     }
 }

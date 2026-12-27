@@ -112,7 +112,7 @@ unsafe fn emit_subpart(
         for i in 0..h.ngens.max(0) as usize {
             *in_ng.add(i) = (*h.in_parts.add(i)).ngranules;
         }
-        let dictsec = sift_hybrid_build_dicts_section(hx);
+        let dictsec = sift_hybrid_build_dicts_section(&*hx);
         let (mut gtotal, mut nrows, mut pmin_u, mut pmax_u) = (0u64, 0u64, 0u64, 0u64);
         let (mut unfrozen, mut all_concat) = (false, false);
         pg_rs_call(h.rel, |e| {
@@ -314,7 +314,7 @@ unsafe fn emit_subpart(
         }
         if nrows <= u64::from(u32::MAX) && h.any_tid_hash {
             let mut hlen = 0u64;
-            let hash = sift_hybrid_tid_hash_single_pass(hx, grans, dir, ng, nrows, &mut hlen);
+            let hash = sift_hybrid_tid_hash_single_pass(&*hx, grans, dir, ng, nrows, &mut hlen);
             sift_part_add_section(
                 secs.as_mut_ptr().cast(),
                 &mut nsec,
@@ -403,7 +403,7 @@ unsafe fn emit_subpart(
         }
         let gen_val = sift_manifest_new_gen(h.rel, 1);
         if !sp.kll.is_null() {
-            add_kll_section(hx, grans, ng, gen_val, secs.as_mut_ptr(), &mut nsec);
+            add_kll_section(&*hx, grans, ng, gen_val, secs.as_mut_ptr(), &mut nsec);
         }
         let draft_p = h
             .draft
@@ -414,7 +414,7 @@ unsafe fn emit_subpart(
             tmp_d.ngranules = ng;
             let prev = sift_f2d_mcxt_switch(h.out_cx);
             sift_transform_draft_capture_hybrid(
-                draft_p, hx, grans, ng, nrows, all_concat, res, &tmp_d,
+                draft_p, hx, grans, ng, nrows, all_concat, &*res, &tmp_d,
             );
             sift_f2d_mcxt_switch(prev);
             let mut ev_len = 0u64;
@@ -533,7 +533,9 @@ unsafe fn emit_subpart(
         part_key_bounds(hx, grans, ng, d.key_lo.as_mut_ptr(), d.key_hi.as_mut_ptr());
         if !draft_p.is_null() && h.single_out && !(*draft_p).populated {
             let prev = sift_f2d_mcxt_switch(h.out_cx);
-            sift_transform_draft_capture_hybrid(draft_p, hx, grans, ng, nrows, all_concat, res, &d);
+            sift_transform_draft_capture_hybrid(
+                draft_p, hx, grans, ng, nrows, all_concat, &*res, &d,
+            );
             sift_corr_row_attach_draft(draft_p.cast(), h.corr_buf.cast());
             sift_f2d_mcxt_switch(prev);
         }
@@ -556,13 +558,12 @@ unsafe fn emit_subpart(
     }
 }
 unsafe fn append_emitted_part(
-    hx: *mut CSiftHybridCtx,
+    h: &mut CSiftHybridCtx,
     out: *mut *mut CSiftPartDesc,
     nout: *mut c_int,
     d: CSiftPartDesc,
 ) {
     unsafe {
-        let h = &mut *hx;
         if h.out_cap > 0 && *nout >= h.out_cap {
             let ncap = h.out_cap * 2;
             let old = if !h.out_cx.is_null() {
@@ -617,12 +618,12 @@ pub unsafe fn sift_hybrid_emit_side(
         let mut from = 0u32;
         for &c in &cuts[..ncuts.max(0) as usize] {
             let d = emit_subpart(hx, grans.add(from as usize), c - from, epoch_id, res);
-            append_emitted_part(hx, out, nout, d);
+            append_emitted_part(&mut *hx, out, nout, d);
             from = c;
         }
         if from < ng {
             let d = emit_subpart(hx, grans.add(from as usize), ng - from, epoch_id, res);
-            append_emitted_part(hx, out, nout, d);
+            append_emitted_part(&mut *hx, out, nout, d);
         }
     }
 }

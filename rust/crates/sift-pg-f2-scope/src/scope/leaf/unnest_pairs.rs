@@ -176,13 +176,12 @@ pub(crate) unsafe fn t_pg_tle_expr(tl: *const c_void, att: c_int) -> *const c_vo
     a.arg0
 }
 pub(crate) unsafe fn t_pg_unique_id(
-    src: *const CSiftAggScanSrc,
+    sr: &CSiftAggScanSrc,
     attno: c_int,
     typid: u32,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sr = unsafe { &*src };
     let att = if !sr.index.is_null() {
         let mut ik = leaf::primitives::RdIndex::new(attno, sr.index.cast());
         unsafe { ik.call(err) };

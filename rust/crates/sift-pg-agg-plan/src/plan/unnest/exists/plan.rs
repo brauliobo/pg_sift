@@ -367,8 +367,7 @@ pub unsafe fn unnest_test_info_inner(
             dims[i] = b.test.dim;
             ndims[i] = b.test.ndims;
         }
-        let hit =
-            sift_rs_un_exists_find_test_idx(dims.as_ptr(), ndims.as_ptr(), n as i32, at, by_dim);
+        let hit = sift_rs_un_exists_find_test_idx(&dims[..n], &ndims[..n], at, by_dim);
         if hit < 0 {
             return Ok(false);
         }
@@ -605,9 +604,8 @@ pub unsafe fn unnest_exists_cost_inner(p: *mut c_void) -> Result<f64, SiftError>
             rel_i.f64s[1],
             cpu_op,
             inits_cost,
-            test_ops.as_ptr(),
-            parts.as_ptr(),
-            n as i32,
+            &test_ops[..n],
+            &parts[..n],
         ))
     }
 }

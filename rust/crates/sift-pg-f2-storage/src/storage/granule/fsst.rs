@@ -156,11 +156,10 @@ pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
     }
 }
 pub unsafe fn sift_rs_fsst_chunk_offsets(
-    f: *mut CFsstChunk,
+    fr: &mut CFsstChunk,
     nn: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let fr = &mut *f;
         if fr.all_offsets {
             return Ok(());
         }
@@ -240,13 +239,13 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
             return Ok(());
         }
         if fr.checkpoint.is_null() || probe.is_null() {
-            sift_rs_fsst_chunk_offsets(f, nn)?;
+            sift_rs_fsst_chunk_offsets(&mut *f, nn)?;
             return Ok(());
         }
         let nframes = nn.div_ceil(SIFT_FSST_CHECKPOINT_ROWS);
         let words = nn.div_ceil(64);
         if nframes > 64 {
-            sift_rs_fsst_chunk_offsets(f, nn)?;
+            sift_rs_fsst_chunk_offsets(&mut *f, nn)?;
             return Ok(());
         }
         let (mut need, mut touched) = (0u64, 0u32);
@@ -266,7 +265,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
             return Ok(());
         }
         if touched * 2 >= nframes {
-            sift_rs_fsst_chunk_offsets(f, nn)?;
+            sift_rs_fsst_chunk_offsets(&mut *f, nn)?;
             return Ok(());
         }
         let n = nn as usize;

@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod planner;
 pub(crate) mod planner_reads;
 use crate::plan::bridge::rewrite::{p2u, u2p};
@@ -7,7 +8,6 @@ use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::host::{client as ap_host, pg};
 use core::ffi::CStr;
-use core::ptr;
 use sift_host::SiftError;
 #[inline]
 pub fn tag_of(n: u64) -> u64 {
@@ -482,7 +482,7 @@ where
             };
             crate::guard::run_ffi(eb, _f)
         };
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), cb);
+        pg_global::call(cb);
         out
     }
 }

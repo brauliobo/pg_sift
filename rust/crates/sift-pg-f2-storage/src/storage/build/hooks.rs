@@ -684,7 +684,7 @@ pub unsafe fn sift_f2d_key_marks_spans(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_get_current_timestamp() -> i64 {
+pub fn sift_f2d_get_current_timestamp() -> i64 {
     sift_r3_host_now_us()
 }
 #[inline]

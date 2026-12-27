@@ -156,8 +156,7 @@ fn to_nc<'a>(c: &'a CNameChange) -> NameChange<'a> {
 pub unsafe fn sift_rs_names_rewrite_connect(
     mcxt: *mut HostMemCtx,
     automatic: bool,
-    items: *const CConnItem,
-    n: c_int,
+    items: &[CConnItem],
     host: u32,
     now_schema: *const c_char,
     c: *const CNameChange,
@@ -165,11 +164,7 @@ pub unsafe fn sift_rs_names_rewrite_connect(
     quote_cb: NamesQuoteCb,
 ) -> *mut c_char {
     unsafe {
-        let (sl, now, nc) = (
-            opt_slice(items, n.max(0) as usize),
-            cstr_or_empty(now_schema),
-            to_nc(&*c),
-        );
+        let (sl, now, nc) = (items, cstr_or_empty(now_schema), to_nc(&*c));
         let mut vec: Vec<ConnItem> = sl
             .iter()
             .map(|it| ConnItem {
@@ -189,8 +184,7 @@ pub unsafe fn sift_rs_names_rewrite_connect(
 }
 pub unsafe fn sift_rs_names_rewrite_scope(
     mcxt: *mut HostMemCtx,
-    items: *const CScopeItem,
-    n: c_int,
+    items: &[CScopeItem],
     host: u32,
     now_schema: *const c_char,
     c: *const CNameChange,
@@ -198,11 +192,7 @@ pub unsafe fn sift_rs_names_rewrite_scope(
     quote_cb: NamesQuoteCb,
 ) -> *mut c_char {
     unsafe {
-        let (sl, now, nc) = (
-            opt_slice(items, n.max(0) as usize),
-            cstr_or_empty(now_schema),
-            to_nc(&*c),
-        );
+        let (sl, now, nc) = (items, cstr_or_empty(now_schema), to_nc(&*c));
         let mut vec: Vec<ScopeItem> = sl
             .iter()
             .map(|it| {

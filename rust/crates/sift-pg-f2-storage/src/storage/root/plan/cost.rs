@@ -1,5 +1,4 @@
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::cache::{CPlanPartStats, sift_plan_cache_nparts};
 use crate::f2::storage::root::tail::prims::{SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk};
 use crate::guard::{opt_slice, run_ffi};
@@ -14,6 +13,7 @@ use sift_f2_wire::cost_est::{
     const_in_runs, estimate_parts_surv, is_integer_leaf, native_order_cols_match,
     point_cost_finish, point_cost_plan, scattered_in_mark_bound,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_COST_GRANULE_ROWS: f64 = 8192.0;
 use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_L1_COUNT_BIT, SIFT_PARTENTRY_L1_SHIFT};
 thread_local! {
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
     index_pages: *mut f64,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::default();
                 let mut inp = CAmCostPgInput::default();

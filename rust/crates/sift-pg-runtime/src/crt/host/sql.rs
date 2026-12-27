@@ -17,7 +17,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPTZOID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_f2_storage::storage::common::pg_rs_call_out;
+use sift_pg_base::pg::frame::global as pg_global;
 const XIDOID: u32 = 28;
 pub(super) const MAINTAIN_TYPES: [u32; 7] = [
     BOOLOID, INT8OID, INT4OID, INT4OID, INT8OID, INT8OID, TEXTOID,
@@ -524,7 +524,7 @@ pub(crate) unsafe fn sift_crt_status_one(
     out_emit: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_status_one(cand, row, out_emit, err) }
+    unsafe { sift_rs_status_one(&*cand, row, out_emit, err) }
 }
 pub(crate) unsafe fn sift_crt_status_row_unreadable(
     row: *mut CStatusResult,
@@ -532,7 +532,7 @@ pub(crate) unsafe fn sift_crt_status_row_unreadable(
     msg: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_status_row_unreadable(row, cand, msg, err) }
+    unsafe { sift_rs_status_row_unreadable(row, &*cand, msg, err) }
 }
 pub(crate) unsafe fn sift_sql_host_status_guarded(
     cand: *const CStatusCandidate,
@@ -614,11 +614,7 @@ pub(crate) unsafe fn sift_sql_host_l0_backlog_due_rel(
 }
 pub unsafe extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {
     let mut out = CApiRel::default();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_sql_host_api_open(relid, lock, &mut out, eb)
-        })
-    };
+    unsafe { pg_global::call(|eb| sift_sql_host_api_open(relid, lock, &mut out, eb)) };
     out
 }
 pub unsafe extern "C" fn sift_api_close(r: *mut CApiRel, lock: c_int) {
@@ -659,28 +655,26 @@ pub unsafe extern "C" fn sift_api_check_desc(
 ) {
     unsafe {
         let slice = core::slice::from_raw_parts(types, ncols.max(0) as usize);
-        pg_rs_call(ptr::null_mut(), |eb| {
-            check_desc_inner(desc, slice, nmin, ncols, eb)
-        });
+        pg_global::call(|eb| check_desc_inner(desc, slice, nmin, ncols, eb));
     }
 }
 pub unsafe extern "C" fn sift_api_percent(part: u64, whole: u64) -> usize {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
+        pg_global::call_out(0usize, |out, eb| {
             sift_sql_host_percent_datum(part, whole, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_api_ratio(num: u64, den: u64) -> usize {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
+        pg_global::call_out(0usize, |out, eb| {
             sift_sql_host_ratio_datum(num, den, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             crate::crt::host::return_value(out, |result| {
                 crate::crt::host::pg::sift_crt_pg_conflicts(
                     tag.cast_mut(),
@@ -707,7 +701,7 @@ pub unsafe extern "C" fn sift_maintain_f2(
     merged: *mut i32,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             sift_rs_maintain_f2(relid, what, force, promoted, merged, out, eb)
         })
     }

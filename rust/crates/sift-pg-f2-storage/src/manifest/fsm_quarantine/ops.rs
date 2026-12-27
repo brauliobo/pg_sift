@@ -242,10 +242,10 @@ pub(super) unsafe fn reclaim_blocker_inner(
 }
 pub unsafe fn sift_rs_fsm_reclaim_blocker(
     rel: *mut sift_abi::HostRel,
-    p: *const CSiftFsmQuarantinePeek,
+    p: &CSiftFsmQuarantinePeek,
     out_str: &mut *const c_char,
 ) -> Result<(), SiftError> {
-    let s = unsafe { reclaim_blocker_inner(rel, &*p)? };
+    let s = unsafe { reclaim_blocker_inner(rel, p)? };
     *out_str = s.as_ptr();
     Ok(())
 }

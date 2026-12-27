@@ -155,7 +155,7 @@ pub(super) fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
             *b_nended(b)
         ))?;
         *b_nended(b) = 0;
-        build_rowbuf_reset_impl(rb);
+        build_rowbuf_reset_impl(&mut *rb);
         host_result!(sift_r3_bs_shred_reset_keys_try(b.index().cast()))?;
         if alloc_bytes > (*rb).mem_bytes as usize {
             sift_r3_p1_mem_release_os(alloc_bytes - (*rb).mem_bytes as usize);

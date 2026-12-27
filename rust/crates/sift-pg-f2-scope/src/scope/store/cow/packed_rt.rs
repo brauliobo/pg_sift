@@ -46,7 +46,7 @@ use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F
 #[cfg(feature = "testing")]
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 const F2B_ROOT_MAGIC: u32 = 0x5343_5232;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -116,7 +116,7 @@ pub(crate) unsafe extern "C" fn pmark_cb(arg: *mut c_void, mut off: u64, mut len
         if o.nspans == o.cap {
             let new_cap = (o.cap.saturating_mul(2)).max(o.nspans + 1).max(16);
             unsafe {
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     let s_sz = (new_cap as usize) * size_of::<CScopeCowSpan>();
                     let b_sz = (new_cap as usize) * size_of::<u64>();
                     let ns = sift_host_alloc(o.mcxt, ptr::null_mut(), s_sz, 0, false, eb)
@@ -174,7 +174,7 @@ pub(crate) unsafe extern "C" fn pmark_reused_cb(
     }
     let mut ok = false;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_cow_copy_spans(
                 o.prior,
                 oo,
@@ -196,7 +196,7 @@ pub(crate) unsafe extern "C" fn pmark_reused_cb(
 pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, len: u64) {
     let o = unsafe { &mut *arg.cast::<PackedOut>() };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             if o.file.is_null()
                 && (len > o.limit || (o.bytes.len() as u64) > o.limit.saturating_sub(len))
             {
@@ -236,9 +236,7 @@ pub(crate) unsafe extern "C" fn pread_cb(arg: *mut c_void, off: u64, len: u64, d
     if !o.file.is_null() {
         o.file_at_end = false;
         unsafe {
-            crate::pg_result(ptr::null_mut(), || {
-                sift_rs_f2b_scope_file_read(o.file, ph, len, dst.cast())
-            });
+            pg_global::result(|| sift_rs_f2b_scope_file_read(o.file, ph, len, dst.cast()));
         }
     } else if len > 0 {
         unsafe {
@@ -263,7 +261,7 @@ pub(crate) unsafe extern "C" fn pwrite_at_cb(
     if !o.file.is_null() {
         o.file_at_end = false;
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 crate::try_status!(sift_rs_f2b_scope_file_seek(o.file, ph, eb));
                 sift_pg_buffile_write(o.file, bs, n, eb)
             });
@@ -288,9 +286,7 @@ pub(crate) unsafe extern "C" fn file_read_fill_cb(
     out: *mut c_char,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_scope_file_read(arg.cast(), off, len, out.cast())
-        });
+        pg_global::result(|| sift_rs_f2b_scope_file_read(arg.cast(), off, len, out.cast()));
     }
 }
 #[inline]
@@ -459,8 +455,7 @@ unsafe extern "C" fn fill_slice_cb(a: *mut c_void, o: u64, l: u64, d: *mut c_cha
     }
 }
 #[cfg(feature = "testing")]
-unsafe fn note_part_blocks(p_ptr: *const CSiftPart) {
-    let p = unsafe { &*p_ptr };
+unsafe fn note_part_blocks(p: &CSiftPart) {
     let mut b = 1u64 + (p.nextlist_pages as u64);
     for i in 0..(p.hdr.total_extents as usize) {
         b += u64::from(unsafe { (*p.extents.add(i)).nblocks });
@@ -561,7 +556,7 @@ unsafe fn store_extent(
                 {
                     sift_pg_chunk_stats_add(8, 1);
                     sift_pg_chunk_stats_add(10, len);
-                    note_part_blocks(pt);
+                    note_part_blocks(&*pt);
                 }
                 let total_ext = (*pt).hdr.total_extents;
                 *ex.add(sl as usize) = CScopeChunkExtent {
@@ -862,7 +857,7 @@ pub(crate) unsafe fn write_root_object(
             let mut op = ptr::null_mut();
             if sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut op, err) == SiftStatus::Ok
             {
-                note_part_blocks(op);
+                note_part_blocks(&*op);
             }
         }
         *ref_out = rf;

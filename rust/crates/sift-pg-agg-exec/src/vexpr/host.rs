@@ -383,7 +383,7 @@ unsafe fn spill_bucket(
         if (*bucket).count > 0 {
             c_try(|| crate::host::sift_gspill_put_bucket_ht(sp, b, bucket))?;
         }
-        sift_rs_tlht_finish_evict_bucket(tl, b, eviction);
+        sift_rs_tlht_finish_evict_bucket(&mut *tl, b, eviction);
     }
     Ok(())
 }

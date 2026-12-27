@@ -1,3 +1,4 @@
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub unsafe fn sift_derived_list_decode(
     section: *const c_void,
@@ -720,7 +721,7 @@ pub unsafe fn sift_derived_list_assemble(
     let mut ok = false;
     let n_out = u16::from_le_bytes([hdr._mid[102], hdr._mid[103]]);
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_hyb_derived_list_assemble(
                 (&raw const hdr).cast::<[u8; 168]>(),
                 n_out,

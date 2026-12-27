@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
             return false;
         }
         let nrng = crate::abi_readers::rdim_nrng(rdim);
-        let disjoint = crate::abi_readers::rdim_disjoint(rdim);
+        let disjoint = crate::abi_readers::rdim_disjoint(&*rdim);
         if nrng == 0 || (nrng as usize) > MAP_RANGE_MD_PERIODS || !disjoint {
             *out = res;
             return false;

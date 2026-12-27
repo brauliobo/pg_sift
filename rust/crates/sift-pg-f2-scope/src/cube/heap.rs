@@ -147,8 +147,7 @@ pub unsafe fn sift_mheap_top(h: *const SiftMaxHeapC) -> u32 {
     }
     unsafe { if (*h).n == 0 { u32::MAX } else { *(*h).ord } }
 }
-pub unsafe fn sift_newest_cmp(a: *const SiftScopeNewestC, b: *const SiftScopeNewestC) -> i32 {
-    let (ar, br) = unsafe { (&*a, &*b) };
+pub fn sift_newest_cmp(ar: &SiftScopeNewestC, br: &SiftScopeNewestC) -> i32 {
     newest_cmp(&ar.as_newest(), &br.as_newest())
 }
 pub unsafe fn sift_rs_f2a_topk_order_add(
@@ -184,8 +183,7 @@ pub unsafe fn sift_topk_truncated(h: *const SiftTopKHeapC) -> bool {
     let hr = unsafe { &*h };
     topk_truncated(hr.invalid, hr.dropped, hr.depth)
 }
-pub unsafe fn sift_topk_invalidate(h: *mut SiftTopKHeapC) {
-    let hr = unsafe { &mut *h };
+pub fn sift_topk_invalidate(hr: &mut SiftTopKHeapC) {
     hr.n = 0;
     hr.dropped = true;
     hr.invalid = true;

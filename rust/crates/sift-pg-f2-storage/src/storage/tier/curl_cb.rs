@@ -133,7 +133,13 @@ unsafe extern "C" fn curl_header_cb(
         let total = size.saturating_mul(nmemb);
         if total < 256 {
             let x = &mut *ud.cast::<CCurlXferData>();
-            tier_curl_parse_hdr_raw(ptr, total, &mut x.hdr_status, &mut x.retry_after_s, x.r);
+            tier_curl_parse_hdr_raw(
+                ptr,
+                total,
+                &mut x.hdr_status,
+                &mut x.retry_after_s,
+                &mut *x.r,
+            );
         }
         total
     }

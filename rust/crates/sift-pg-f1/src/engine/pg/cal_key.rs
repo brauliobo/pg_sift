@@ -24,7 +24,7 @@ use sift_abi::pg::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 /// C-ABI mirror of `SiftSrcFoldArgs` (`src/col/ffi.h`).
 #[repr(C)]
@@ -209,7 +209,7 @@ pub(crate) unsafe fn sift_f1_cal_key_open(
 ) -> *mut SiftF1CalKeyC {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = cal_key_open_impl(cx, spec, lay, &mut *(leaf))?;
             Ok(())
         });
@@ -302,7 +302,7 @@ fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, SiftErr
 unsafe extern "C" fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let hr = &*h;
             if !(hr.grain == 0 || cal_null_group(hr, r)) {
                 return Err(SiftError::invariant(
@@ -320,7 +320,7 @@ unsafe extern "C" fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: 
 unsafe extern "C" fn ph_cal_cell(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> c_int {
     let mut out = SF1V_SOME;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let t = &*cal.cast::<SiftF1CalTestC>();
             let hr = &*h;
             if !sift_rs_eng_grain_in(t.cells, hr.grain) {

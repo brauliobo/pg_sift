@@ -31,7 +31,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostSnap, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(crate) struct CCkptDiff {
     members: *mut i64,
@@ -86,7 +86,7 @@ unsafe extern "C" fn cdiff_cb(arg: *mut c_void, m: i64, _k: i64, _om: u64, _nm: 
     if d.n == d.cap {
         let cp = if d.cap != 0 { d.cap * 2 } else { 32 }.min(d.limit);
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 let nb = (cp as usize) * 8;
                 let np = if d.members.is_null() {
                     crate::f2::scope::store::common::host_alloc_cur(nb, false, eb)
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 }
                 let m_id = *d.members.add(tk as usize);
                 let mut pos = 0u32;
-                let rs = sift_rs_f2a_spm_member_lower_bound(d.live, m_id, &mut pos, err);
+                let rs = sift_rs_f2a_spm_member_lower_bound(&*d.live, m_id, &mut pos, err);
                 if rs != SiftStatus::Ok {
                     sift_f2b_hook_checkpoint_diff_free(&raw mut d);
                     return rs;
@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 let live_nmem = (*d.live).nmembers;
                 let mut sp = SiftScopeMemberSpanC::default();
                 let w = if pos < live_nmem {
-                    let rs = sift_rs_f2a_spm_member_at(d.live, pos, &mut sp, err);
+                    let rs = sift_rs_f2a_spm_member_at(&*d.live, pos, &mut sp, err);
                     if rs != SiftStatus::Ok {
                         sift_f2b_hook_checkpoint_diff_free(&raw mut d);
                         return rs;

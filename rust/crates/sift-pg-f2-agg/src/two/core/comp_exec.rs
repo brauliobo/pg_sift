@@ -81,11 +81,10 @@ pub(crate) unsafe fn zone_key_ok(
 unsafe fn lookup_key_gran_ok(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
-    key: *mut CTwoLookupKey,
+    k: &mut CTwoLookupKey,
     membership: *const CSiftStarDim,
 ) -> bool {
     unsafe {
-        let k = &mut *key;
         if k.zleaf < 0 {
             return true;
         }
@@ -262,14 +261,14 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
             m &= m - 1;
             if ctx.sp.lookup_leaf[d] >= 0 {
                 let kp = &raw mut ctx.pb.lookup[d];
-                if !lookup_key_gran_ok(ctx, o, kp, ptr::null()) {
+                if !lookup_key_gran_ok(ctx, o, &mut *kp, ptr::null()) {
                     return false;
                 }
             }
         }
         let ekp = &raw mut ctx.pb.entity_key;
         let estar = ctx.sp.entity_star;
-        if !lookup_key_gran_ok(ctx, o, ekp, estar) {
+        if !lookup_key_gran_ok(ctx, o, &mut *ekp, estar) {
             return false;
         }
         if ctx.pb.mapped_zleaf >= 0 {
@@ -468,7 +467,7 @@ pub(crate) unsafe fn two_preagg_entity_gran_ok(
     }
     let ekp = &raw mut ctx.pb.entity_key;
     let estar = ctx.sp.entity_star;
-    unsafe { lookup_key_gran_ok(ctx, o, ekp, estar) }
+    unsafe { lookup_key_gran_ok(ctx, o, &mut *ekp, estar) }
 }
 pub(crate) fn two_preagg_entity_present(
     ctx: &CTwoPreaggCtx,

@@ -293,7 +293,7 @@ pub unsafe fn sift_rs_tbl_f2_path_identity(
 ) {
     unsafe {
         let (mut is_path, mut meta) = (false, CR3PathDefMeta::default());
-        pth_leaf_meta(store, leaf, &mut is_path, &mut meta);
+        pth_leaf_meta(&*store, leaf, &mut is_path, &mut meta);
         let h = if is_path { compute_path_hash(&meta) } else { 0 };
         *flags_out = (h >> 16) as u8;
         *hash16_out = h as u16;
@@ -309,12 +309,12 @@ pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
     unsafe {
         let mut k: c_int = 0;
         let mut attname = ptr::null();
-        (pth_add_leaves_try(rel, store, attno, n, &mut k, &mut attname))?;
+        (pth_add_leaves_try(rel, &mut *store, attno, n, &mut k, &mut attname))?;
         if k > 0 {
             let mut defs = Vec::with_capacity(k as usize);
             for i in 0..k {
                 let (mut is_path, mut meta) = (false, CR3PathDefMeta::default());
-                pth_leaf_meta(store, n + i, &mut is_path, &mut meta);
+                pth_leaf_meta(&*store, n + i, &mut is_path, &mut meta);
                 defs.push(meta);
             }
             sift_rs_tbl_f2_paths_distinct(rel, defs.as_ptr(), k, attname)?;

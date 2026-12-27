@@ -32,10 +32,10 @@ use sift_pg_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::expr::lower::{CSiftAggInCol, CSiftAggInput};
 use sift_pg_agg_plan::plan::group::root::CSiftAggBound;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
 };
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };
@@ -693,7 +693,7 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
 ) -> *mut CSiftAggSource {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let (qcx, snap) = pg_estate_info(estate, eb);
             let cx = sift_f2agg_mcxt_create(qcx, c"sift f2 agg source".as_ptr(), eb);
             sift_pg_base::try_status!(err_status(eb));

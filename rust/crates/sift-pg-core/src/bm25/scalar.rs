@@ -54,13 +54,13 @@ unsafe extern "C" fn and_count_sc(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
     unsafe { grp_and_count_inline(a, b) }
 }
 unsafe extern "C" fn count_mask_sc(g: *const SiftGrp, m: *const u64) -> u64 {
-    unsafe { grp_count_mask_inline(g, m, |p, n| popcount_words_inline(p, n)) }
+    unsafe { grp_count_mask_inline(&*g, m, |p, n| popcount_words_inline(p, n)) }
 }
 unsafe extern "C" fn tids_sc(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    unsafe { grp_tids_inline(g, m, out) }
+    unsafe { grp_tids_inline(&*g, m, out) }
 }
 unsafe extern "C" fn ranks_sc(src: *const SiftGrp, sub: *const SiftGrp, rank: *mut u32) -> u32 {
-    unsafe { grp_ranks_inline(src, sub, rank) }
+    unsafe { grp_ranks_inline(&*src, &*sub, rank) }
 }
 unsafe extern "C" fn vop_sc(o: *mut u64, a: *const u64, b: *const u64, n: usize, op: c_int) {
     unsafe { vop_tail_inline(o, a, b, 0, n, op) };

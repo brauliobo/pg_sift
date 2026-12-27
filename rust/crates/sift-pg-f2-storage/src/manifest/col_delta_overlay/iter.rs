@@ -262,12 +262,11 @@ fn apply_cell(
     }
 }
 pub unsafe fn sift_rs_col_delta_apply_cells(
-    cells: *mut COverlayCells,
+    c: &mut COverlayCells,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let c = &mut *cells;
         let mut it = CSiftColDeltaPatchIter {
             n: 0,
             at: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],

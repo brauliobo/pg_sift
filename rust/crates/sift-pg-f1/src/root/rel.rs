@@ -15,13 +15,12 @@ use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::{SIFT_COLS_STR, SIFT_COLT_TEXT, SiftColDef, SiftColSchema};
 use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::pg::{
     DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const SIFT_COL_DICT_AUTO: c_int = 0;
 const SIFT_COL_DICT_ON: c_int = 1;
@@ -68,7 +67,7 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
 ) -> c_int {
     let mut out = 0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let mut req =
                 pg_leaf!(RootColumn; i32s_0: 0, p0: index, p1: r, p2: defs, i32s_3: n, i32s_4: max);
             req.try_call()?;
@@ -162,7 +161,7 @@ unsafe fn f1_init_rel_impl(
                 }
             }
         }
-        relops_init_specs_part2_rs(index, defs, names, view.schema, view.pagg)?;
+        relops_init_specs_part2_rs(index, defs, names, view.schema, &mut *view.pagg)?;
         if pagg.gorder_group > 0 {
             let gidx = (pagg.gorder_group - 1) as usize;
             if (*defs.add(gidx)).attno == 1 {
@@ -270,7 +269,7 @@ pub unsafe extern "C" fn sift_f1_init_rel(
     defs: *const SiftColDef,
     names: *mut *mut c_char,
 ) {
-    unsafe { pg_result(ptr::null_mut(), || f1_init_rel_impl(index, r, defs, names)) };
+    unsafe { pg_global::result(|| f1_init_rel_impl(index, r, defs, names)) };
 }
 pub unsafe extern "C" fn sift_f1_stored_layout(
     index: *mut HostRel,
@@ -279,7 +278,7 @@ pub unsafe extern "C" fn sift_f1_stored_layout(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let r = pg_leaf!(RootStats; i32s_0: 1, p0: index).try_run()?;
             sift_pg_base::guard::write_opt(hash, r.u32s_0);
             sift_pg_base::guard::write_opt(flags, r.u32s_1);
@@ -337,7 +336,7 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             ok = f1_rekey_layout_impl(index, schema, cur_mcxt())?;
             Ok(())
         });
@@ -345,19 +344,17 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
     ok
 }
 pub unsafe extern "C" fn sift_f1_alter_check(index: *mut HostRel, _before: u64) {
-    unsafe { pg_result(ptr::null_mut(), || relops_alter_check_rs(index)) };
+    unsafe { pg_global::result(|| relops_alter_check_rs(index)) };
 }
 pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            relops_check_build_features_rs(heap, index)
-        });
+        pg_global::result(|| relops_check_build_features_rs(heap, index));
     }
 }
 pub unsafe extern "C" fn sift_col_pagg_hash(index: *mut HostRel) -> u32 {
     let mut h = 0u32;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             h = relops_pagg_hash_rs(index)?;
             Ok(())
         });

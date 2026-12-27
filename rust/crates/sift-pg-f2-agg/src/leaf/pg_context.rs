@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_r3_pg_count_index_scan(rel: *mut HostRel) {
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { f2_op1(2, 6, rel.cast(), &mut eb) };
 }
-pub unsafe fn sift_r3_pg_mem_work_half() -> usize {
+pub fn sift_r3_pg_mem_work_half() -> usize {
     (cbs_ext().u64s[1] as usize) / 2
 }
 #[repr(C)]

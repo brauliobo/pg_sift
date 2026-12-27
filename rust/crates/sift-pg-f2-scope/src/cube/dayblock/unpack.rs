@@ -605,13 +605,12 @@ pub unsafe fn sift_rs_f2a_l1_excl_read(
 }
 pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(
     bytes: *const c_char,
-    entry: *const SiftScopeDayBlockEntryC,
+    er: &SiftScopeDayBlockEntryC,
     dst: *mut SiftScopeDayTableC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let er = &*entry;
         let res = if (er.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
             sparse_key_walk_inner(
                 bytes,

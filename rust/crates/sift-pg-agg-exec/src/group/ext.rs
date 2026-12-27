@@ -58,13 +58,12 @@ pub unsafe extern "C" fn sift_agg_ext_kind(
 }
 use crate::group::gid_fold::fsum_fast_bin_ok;
 pub unsafe fn group_sum_f64_batch(
-    acc: *mut CAggAcc,
+    a: &mut CAggAcc,
     v: *const f64,
     mask: *const u64,
     n: u16,
 ) -> bool {
     unsafe {
-        let a = &mut *acc;
         if fsum_has_nan(a) {
             return false;
         }

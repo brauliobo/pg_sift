@@ -171,7 +171,7 @@ pub(crate) unsafe fn open_core(
         for d in 0..x.ndims as usize {
             let dim = &x.dim[d];
             for k in 0..dim.nkeys as usize {
-                if sift_agg_xdim_key_is_col(dim, k as c_int) && dim.fsrc[k] == SAGG_SRC_ATTR {
+                if sift_agg_xdim_key_is_col(&*dim, k as c_int) && dim.fsrc[k] == SAGG_SRC_ATTR {
                     let kc = sift_agg_xdim_key_col(dim, k as c_int);
                     un_add_col(u, &kc, false, false)?;
                 }
@@ -333,10 +333,10 @@ pub(crate) unsafe fn open_core(
             }
             leaf.copy_from_slice(&el.col_leaf);
             u.has_elems &= if el.image != 0 {
-                sift_f1_image_spec(lay, el.group_leaf, el.image, typ[0], &mut u.espec[s])
+                sift_f1_image_spec(&*lay, el.group_leaf, el.image, typ[0], &mut u.espec[s])
             } else {
                 sift_f1_elem_spec(
-                    lay,
+                    &*lay,
                     el.group_leaf,
                     el.ncols,
                     leaf.as_ptr(),

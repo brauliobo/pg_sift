@@ -1,4 +1,5 @@
 use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::global as pg_global;
 #[cfg(feature = "host-pg")]
 pub mod callbacks;
 #[cfg(feature = "host-pg")]
@@ -55,7 +56,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
 pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
-use sift_pg_base::pg::frame::pg_result;
 use std::ffi::CString;
 pub(crate) mod ca;
 pub fn reset_expr(ctx: *mut c_void) -> Result<(), SiftError> {
@@ -108,13 +108,13 @@ pub fn exec_slot_meta(
 }
 #[inline]
 pub fn rs_void<F: FnOnce() -> Result<(), SiftError>>(f: F) {
-    unsafe { pg_result(ptr::null_mut(), f) };
+    unsafe { pg_global::result(f) };
 }
 #[inline]
 pub fn rs_out<T: Copy + Default, F: FnOnce() -> Result<T, SiftError>>(f: F) -> T {
     let mut out = T::default();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = f()?;
             Ok(())
         });

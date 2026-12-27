@@ -520,8 +520,7 @@ pub unsafe fn staged_stub(slot: *mut sift_abi::HostSlot, tid: u64) {
         },
     );
 }
-pub unsafe fn mx_free(s: *mut CSiftMxMembers) {
-    let m = unsafe { &mut *s };
+pub unsafe fn mx_free(m: &mut CSiftMxMembers) {
     if !m.members.is_null() {
         unsafe { sift_host_free(m.members) };
     }
@@ -531,7 +530,7 @@ pub unsafe fn mx_free(s: *mut CSiftMxMembers) {
     *m = unsafe { core::mem::zeroed() };
 }
 pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), SiftError> {
-    unsafe { mx_free(m_p) };
+    unsafe { mx_free(&mut *m_p) };
     let m = unsafe { &mut *m_p };
     m.mx = mx;
     let mut io = CSiftF2PgIo {

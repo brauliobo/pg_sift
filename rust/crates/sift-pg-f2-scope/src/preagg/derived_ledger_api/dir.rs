@@ -7,6 +7,7 @@ pub(crate) use crate::f2::preagg::pdl::test_sql::sift_host_derived_test_add_page
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::preagg::pdl::test_sql::sift_host_derived_test_track_retired;
 pub(crate) use crate::host::sift_maint_page_write_cost;
+use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_bsort_put_raw(
     sort: *mut c_void,
@@ -202,7 +203,7 @@ pub(crate) unsafe fn derived_tree_shape_levels(
     npages_out: &mut c_int,
 ) {
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_tree_shape_levels(
                 fan, max_levels, leaves, count, offset, levels_out, npages_out,
             )
@@ -499,7 +500,7 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                 let entries = (*cursor).branch.v3[(level - 1) as usize].as_ptr();
                 let n = (*cursor).branch_n[(level - 1) as usize];
                 let mut lo: c_int = -1;
-                crate::pg_result(ptr::null_mut(), || {
+                pg_global::result(|| {
                     sift_rs_derived_v3_branch_bsearch(entries, n, pgen, granule, &mut lo)
                 });
                 if lo < 0 {
@@ -533,7 +534,7 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                 seek_node(cursor, lr, 0, at);
             }
             let mut cmp: c_int = 0;
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_derived_fence_compare(
                     (*f).first,
                     (*f).start,

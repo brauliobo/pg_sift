@@ -13,6 +13,7 @@ use sift_pg_agg_abi::sys::crt_entry::EntrySharedStruct;
 use sift_pg_agg_abi::sys::crt_entry::EntrySubtransaction;
 #[cfg(feature = "testing")]
 use sift_pg_agg_abi::sys::crt_entry::EntryVisibilityGate;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
@@ -35,8 +36,6 @@ use crate::crt::entry::sift_vis_page_cache;
 use crate::csys::shm_dsmreg::SiftDsmInitFn;
 use crate::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
 use crate::pg::externs::MyBackendType;
-
-use crate::crt::pg_rs_call;
 
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
 
@@ -175,11 +174,11 @@ pub(crate) fn vis_host_release_buf(buf: i32) {
 }
 
 pub(crate) unsafe fn vis_host_fetch_reset(fetch: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_vis_host_fetch_reset(fetch, eb)) };
+    unsafe { pg_global::call(|eb| sift_vis_host_fetch_reset(fetch, eb)) };
 }
 
 pub(crate) unsafe fn vis_host_fetch_end(fetch: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_vis_host_fetch_end(fetch, eb)) };
+    unsafe { pg_global::call(|eb| sift_vis_host_fetch_end(fetch, eb)) };
 }
 
 pub(crate) unsafe fn vis_host_test_pause(err: *mut SiftErrBuf) -> SiftStatus {
@@ -760,7 +759,7 @@ pub unsafe fn core_tranche_new(name: *const c_char) -> c_int {
     let mut r = EntryInitLock::default();
     r.i32s_0 = 3;
     r.p0 = name.cast_mut().cast();
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+    unsafe { pg_global::call(|err| r.call(err)) };
     r.i32s_1
 }
 
@@ -769,7 +768,7 @@ pub unsafe fn core_tranche_register(tranche: c_int, name: *const c_char) {
     r.i32s_0 = 4;
     r.i32s_1 = tranche;
     r.p0 = name.cast_mut().cast();
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+    unsafe { pg_global::call(|err| r.call(err)) };
 }
 
 #[unsafe(no_mangle)]
@@ -784,7 +783,7 @@ pub unsafe extern "C" fn sift_tranche_shared(name: *const c_char) -> c_int {
             .cast_mut()
             .cast();
         r.p1 = name.cast_mut().cast();
-        unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+        unsafe { pg_global::call(|err| r.call(err)) };
     }
     let key_c = std::ffi::CString::new(key).unwrap_or_default();
     unsafe {
@@ -792,7 +791,7 @@ pub unsafe extern "C" fn sift_tranche_shared(name: *const c_char) -> c_int {
         let mut r = EntrySharedStruct::default();
         r.p0 = key_c.as_ptr().cast_mut().cast();
         r.u64s_0 = core::mem::size_of::<c_int>() as u64;
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+        pg_global::call(|err| r.call(err));
         let slot = r.p2.cast::<c_int>();
         if !r.b2 {
             *slot = core_tranche_new(name);

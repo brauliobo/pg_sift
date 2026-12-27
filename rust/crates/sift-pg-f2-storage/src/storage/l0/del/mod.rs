@@ -1,5 +1,6 @@
 pub use sift_abi::format::SIFT_BOUND_BYTES;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::pg::frame::global as pg_global;
 pub mod bulk;
 pub mod bulk_orch;
 pub mod delete;
@@ -29,7 +30,7 @@ pub use crate::storage::l0::del::pg::{
 pub use crate::storage::l0::del::route_slab::*;
 use core::ffi::c_int;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result_out;
 pub const SIFT_PEND_DEL_PLAIN: u16 = 1 << 4;
 pub use crate::f2::consts::SIFT_PEND_DEL_WAIT_INDEX;
 pub use crate::f2::storage::abi::consts::{SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING};
@@ -145,9 +146,7 @@ pub unsafe extern "C" fn sift_pd_apply(
     enc: *const CPendDelRec,
 ) {
     unsafe {
-        pg_result(core::ptr::null_mut(), || {
-            crate::storage::l0::del::pend_xlog::sift_r3_pd_apply(page, rec, enc)
-        });
+        pg_global::result(|| crate::storage::l0::del::pend_xlog::sift_r3_pd_apply(page, rec, enc));
     }
 }
 pub unsafe fn sift_pend_del_chain_ready_at(

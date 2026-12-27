@@ -1,7 +1,6 @@
 #[cfg(feature = "testing")]
 use crate::crt::entry::ERRCODE_OBJECT_NOT_IN_PREREQ;
 use crate::crt::entry::{ERRCODE_CONFIG_LIMIT_EXCEEDED, PG_ERROR, core_ereport};
-use crate::crt::pg_rs_call;
 use crate::crt::vis_dsm::dsm_host_code_id;
 use crate::csys::shm_dsmreg::{
     SiftDsmInitFn, sift_dsm_why, sift_rs_dsm_attach, sift_rs_dsm_entry, sift_rs_dsm_find_build,
@@ -13,6 +12,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use sift_pg_agg_abi::sys::crt_entry::EntryNamedSegment;
+use sift_pg_base::pg::frame::global as pg_global;
 use std::ffi::CString;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_try(
@@ -22,9 +22,7 @@ pub unsafe extern "C" fn sift_dsm_try(
 ) -> *mut c_void {
     let mut p = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_dsm_try(name, size, init, false, 0, &mut p, eb)
-        });
+        pg_global::call(|eb| sift_rs_dsm_try(name, size, init, false, 0, &mut p, eb));
     }
     p
 }
@@ -52,9 +50,7 @@ pub unsafe extern "C" fn sift_dsm_join(
 pub unsafe fn sift_dsm_list(i: c_int, name: *mut c_char, size: *mut u64) -> bool {
     let mut has_more = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_dsm_list(i, name, size, &mut has_more, eb)
-        });
+        pg_global::call(|eb| sift_rs_dsm_list(i, name, size, &mut has_more, eb));
     }
     has_more
 }
@@ -76,9 +72,7 @@ pub unsafe extern "C" fn sift_dsm_test_leak_user() {
 pub unsafe extern "C" fn sift_dsm_test_magic(magic: u32) -> u32 {
     unsafe {
         let (mut was, mut ok) = (0u32, false);
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_dsm_test_magic(magic, &mut was, &mut ok, eb)
-        });
+        pg_global::call(|eb| sift_rs_dsm_test_magic(magic, &mut was, &mut ok, eb));
         if !ok {
             let why = CStr::from_ptr(sift_dsm_why()).to_string_lossy();
             let msg = CString::new(format!(
@@ -100,7 +94,7 @@ pub unsafe extern "C" fn sift_dsm_test_register(
     r.p0 = name.cast_mut().cast();
     r.u64s_0 = size as u64;
     r.p1 = (init as *const ()).cast_mut().cast();
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
+    unsafe { pg_global::call(|err| r.call(err)) };
 }
 pub unsafe extern "C" fn sift_dsm_try_warm(
     name: *const c_char,
@@ -111,14 +105,12 @@ pub unsafe extern "C" fn sift_dsm_try_warm(
     let mut p = ptr::null_mut();
     let mode = if area { 2 } else { 1 };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_dsm_try(name, size, init, false, mode, &mut p, eb)
-        });
+        pg_global::call(|eb| sift_rs_dsm_try(name, size, init, false, mode, &mut p, eb));
     }
     p
 }
 pub unsafe fn sift_dsm_unmap(name: *const c_char, size: usize) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dsm_unmap(name, size, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_dsm_unmap(name, size, eb)) };
 }
 pub unsafe fn sift_dsm_find_build(
     name: *const c_char,
@@ -127,9 +119,7 @@ pub unsafe fn sift_dsm_find_build(
 ) -> *mut c_void {
     let mut p = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_dsm_find_build(name, build, size, &mut p, eb)
-        });
+        pg_global::call(|eb| sift_rs_dsm_find_build(name, build, size, &mut p, eb));
     }
     p
 }
@@ -150,7 +140,7 @@ pub unsafe extern "C" fn sift_dsm_attach(
 ) -> *mut c_void {
     let mut p = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_dsm_attach(name, size, init, failed, what, guc, test_fail, &mut p, eb)
         });
     }
@@ -168,7 +158,7 @@ pub unsafe extern "C" fn sift_dsm_entry(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_dsm_entry(
                 i,
                 others_only,

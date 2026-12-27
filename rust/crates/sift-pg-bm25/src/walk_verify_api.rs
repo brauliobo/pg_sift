@@ -305,7 +305,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
                 );
             }
             check_r3(pg_live2_dead_all(&l, &h, have, &mut eb), &eb);
-            check_r3(sift_rs_r3_count_dead(seg, &h, want, &mut eb), &eb);
+            check_r3(sift_rs_r3_count_dead(&mut *seg, &h, want, &mut eb), &eb);
             for i in 0..(h.nslots as usize) {
                 if *have.add(i) != *want.add(i) {
                     pg_pfree(have_raw);

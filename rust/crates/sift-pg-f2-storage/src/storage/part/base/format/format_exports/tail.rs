@@ -1,12 +1,11 @@
 use super::*;
 pub unsafe fn sift_r3_part_in_memory(
     rel: *mut sift_abi::HostRel,
-    pin_ptr: *const CPartIn,
+    pin: &CPartIn,
     d_out: *mut CPartDesc,
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pin = &*pin_ptr;
         let nsec = pin.nsections as usize;
         let mut secs: Vec<CSecInput> = (0..nsec).map(|i| *pin.sections.add(i)).collect();
         sift_host::sort::sort_by_key(&mut secs[..], |s| s.tag);

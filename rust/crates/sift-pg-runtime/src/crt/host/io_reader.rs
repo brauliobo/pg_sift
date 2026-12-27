@@ -8,13 +8,14 @@ use crate::crt::verify::CExtent;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 pub(crate) unsafe fn sift_crt_sr_page_block(
     sr: *const CStreamReader,
     lpage: u32,
     hint: *mut c_int,
 ) -> u32 {
-    unsafe { sift_rs_r3_sr_page_block(sr, lpage, hint) }
+    unsafe { sift_rs_r3_sr_page_block(&*sr, lpage, hint) }
 }
 pub(crate) unsafe fn sift_r3_host_sr_init_env(
     nextents: i32,
@@ -261,7 +262,7 @@ pub unsafe extern "C" fn sift_sr_read_ranges(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_prefetch_multi(ranges: *const CMultiRange, n: c_int) -> u64 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u64, |out, eb| {
+        pg_global::call_out(0u64, |out, eb| {
             sift_rs_r3_sr_prefetch_multi(ranges, n, out, eb)
         })
     }

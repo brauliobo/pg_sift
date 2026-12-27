@@ -1,4 +1,5 @@
 pub use sift_pg_agg_exec::shared::plan::node_pipe::CPipePgArgs;
+use sift_pg_base::pg::frame::global as pg_global;
 #[cfg(feature = "host-pg")]
 pub mod exports;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -49,9 +50,7 @@ unsafe fn pipe_level_of_direct(p: *mut CSiftAggPipe, l: c_int) -> *mut CSiftAggP
             return cur;
         }
         let mut out = ptr::null_mut();
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            crate::hooks::sift_rs_agg_pipe_level_of(p, l, &raw mut out, eb)
-        });
+        pg_global::call(|eb| crate::hooks::sift_rs_agg_pipe_level_of(p, l, &raw mut out, eb));
         out
     }
 }
@@ -375,9 +374,9 @@ impl PipeHost for PipeBridge {
             let found_slot = p.found_slot[d] as usize;
             sift_agg_found_apply(
                 p.found[d].cast(),
-                batch.vec.add(found_slot),
-                batch.vec.add(fslot),
-                bs,
+                &*batch.vec.add(found_slot),
+                &*batch.vec.add(fslot),
+                &mut *bs,
             );
             let npay = (*(*p.spec).ext).dim[d].npay.max(0) as usize;
             let pay0 = p.pay_slot[d] as usize;
@@ -479,7 +478,7 @@ impl PipeHost for PipeBridge {
             };
             sift_star_apply(dim, match_ptr, ptr::null(), bs.n_raw, bs.mask.as_mut_ptr());
             if !(*dim).matched.is_null() {
-                sift_agg_lookup_mark(dim, match_ptr, u32::from(bs.n_raw));
+                sift_agg_lookup_mark(&*dim, match_ptr, u32::from(bs.n_raw));
             }
             let active = update_bs_count(bs);
             if active == 0 || mode_only_marks((*dim).shape.mode as i32) {
@@ -517,7 +516,7 @@ impl PipeHost for PipeBridge {
         unsafe {
             let p = &*pipe_ptr;
             let pr_n = (*pr_ptr).n;
-            while !sift_star_cursor_done(cur_ptr, pr_n) {
+            while !sift_star_cursor_done(&*cur_ptr, pr_n) {
                 let m = sift_star_expand(
                     dim,
                     pr_ptr,
@@ -532,7 +531,7 @@ impl PipeHost for PipeBridge {
                 }
                 if mark_and_skip {
                     if !(*dim).matched.is_null() {
-                        sift_agg_lookup_mark(dim, p.dim_row, m);
+                        sift_agg_lookup_mark(&*dim, p.dim_row, m);
                     }
                     if mode_only_marks((*dim).shape.mode as i32) {
                         continue;
@@ -581,7 +580,7 @@ impl PipeHost for PipeBridge {
                 let dr = opt_slice(p.dim_row, m as usize);
                 let om = opt_slice_mut(p.r#match, m as usize);
                 mark_kept_extract(mask, dr, om);
-                sift_agg_lookup_mark(p.dim[d], p.r#match, m);
+                sift_agg_lookup_mark(&*p.dim[d], p.r#match, m);
             }
         }
     }
@@ -627,7 +626,7 @@ impl PipeHost for PipeBridge {
         let dim = dim_ptr as *const CSiftStarDim;
         unsafe {
             let p = &*pipe_ptr;
-            let m = sift_agg_lookup_unmatched(dim, next_pos, p.dim_row, VEC_LEN as u32);
+            let m = sift_agg_lookup_unmatched(&*dim, next_pos, p.dim_row, VEC_LEN as u32);
             if m == 0 {
                 return 0;
             }

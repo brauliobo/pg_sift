@@ -32,6 +32,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_col::fold_marks::LogMark;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
 const SIFT_TOMB_DVEC: u16 = 6;
@@ -709,7 +710,7 @@ pub unsafe extern "C" fn sift_col_net_write(
     nextents: *mut c_int,
 ) -> u64 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u64, |out, eb| {
+        pg_global::call_out(0u64, |out, eb| {
             crate::maint::maintenance_hooks::col_net_write_rs(
                 wt, seg, entry, net, nextents, out, eb,
             )

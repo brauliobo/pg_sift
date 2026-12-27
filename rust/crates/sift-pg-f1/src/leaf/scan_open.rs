@@ -35,6 +35,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use std::ffi::CString;
 pub(crate) unsafe fn cchunk_decode_try(
@@ -341,9 +342,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                     (COL_DV_UNIT_PRICE as u64) + u64::from(ndead) * (COL_DV_ROW_PRICE as u64),
                 );
             }
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_r3_mem_assert_within(&mut o.mt, eb)
-            });
+            pg_global::call(|eb| sift_r3_mem_assert_within(&mut o.mt, eb));
             let _ = out_err_ptr;
         }
         if o.cur_val.ndead > 0 {

@@ -368,7 +368,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
     }
 }
 /* ---- Small / Plan / Store-schema leaves ---- */
-pub unsafe fn sift_f2as_pg_cpu_operator_cost() -> f64 {
+pub fn sift_f2as_pg_cpu_operator_cost() -> f64 {
     cbs_ext().f64s[3]
 }
 #[allow(clippy::too_many_arguments)]
@@ -600,7 +600,7 @@ pub unsafe fn sift_f2as_pg_inj_run_derive(
         let _ = f2_op_err(12, &mut r, err);
     }
 }
-pub unsafe fn sift_f2as_pg_max_scale() -> c_int {
+pub fn sift_f2as_pg_max_scale() -> c_int {
     cbs_ext().i32s[1]
 }
 pub unsafe fn sift_f2as_pg_col_def_datum_ok(cd: &CColDef, nleaves: c_int) -> bool {

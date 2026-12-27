@@ -113,7 +113,7 @@ pub unsafe fn sift_r3_stage_cancel_tid(
             if !move_last
                 || (!(*p).sub_disordered && *sx.add(row_idx as usize) != *sx.add(last as usize))
             {
-                sift_r3_stage_part_mark_dropped(st, p, row_idx)?;
+                sift_r3_stage_part_mark_dropped(st, &mut *p, row_idx)?;
             } else {
                 let rc = sift_r3_l0_rowbuf_drop_at_try(rb, row_idx as c_int, &mut eb);
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
@@ -125,7 +125,7 @@ pub unsafe fn sift_r3_stage_cancel_tid(
                 }
             }
             if move_last {
-                sift_r3_stage_part_trim_tail(st, p)?;
+                sift_r3_stage_part_trim_tail(st, &mut *p)?;
             }
             sift_stage_part_changed(st, p);
             match tid_last_row(st, tid) {

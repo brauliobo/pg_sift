@@ -152,7 +152,7 @@ fn pgexpr_reset_cache(x: *mut CSiftAggPgExpr) -> Result<(), SiftError> {
         let _ = s1_exec_q(1, ccx, 0, 0, 0, 2)?;
         let slots_bytes = (VAL_CACHE_INIT_CAP * size_of::<CSiftValSlot>()) as u64;
         let slots = s1_exec_q(1, ccx, slots_bytes, 0, 0, 1)?[0] as usize as *mut CSiftValSlot;
-        sift_rs_val_cache_init_fields(vc, slots, is_text);
+        sift_rs_val_cache_init_fields(&mut *vc, slots, is_text);
         Ok(())
     }
 }
@@ -246,7 +246,7 @@ fn pgexpr_open(
             let is_text = matches!(xr.inputs[0].typid, TEXTOID | VARCHAROID | BPCHAROID);
 
             (*vc_ptr).cache_cx = ccx as usize as *mut sift_abi::HostMemCtx;
-            sift_rs_val_cache_init_fields(vc_ptr, slots, is_text);
+            sift_rs_val_cache_init_fields(&mut *vc_ptr, slots, is_text);
 
             xr.val_cache = vc_ptr;
         }

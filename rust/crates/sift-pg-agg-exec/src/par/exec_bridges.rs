@@ -61,18 +61,16 @@ pub unsafe fn sift_rs_radix_test_wide_key(id: u64, buf_out: *mut u8, nulls_out: 
         sift_pg_base::guard::write_opt(nulls_out, nulls);
     }
 }
-pub unsafe fn sift_rs_radix_test_verify(
+pub fn sift_rs_radix_test_verify(
     seed: u64,
     groups: u32,
     mode: u32,
     nrows: u32,
     n_parts: u32,
     total_rows_scanned: u64,
-    recs: *const CRadixOutRec,
-    nrecs: u32,
+    recs: &[CRadixOutRec],
 ) -> i64 {
-    let raw = unsafe { opt_slice(recs, nrecs as usize) };
-    let mut got: Vec<RadixOutRec> = raw
+    let mut got: Vec<RadixOutRec> = recs
         .iter()
         .map(|r| RadixOutRec {
             id: r.id,

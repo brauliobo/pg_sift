@@ -35,7 +35,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -340,7 +340,7 @@ pub(crate) unsafe extern "C" fn un_col_idx_tramp(
 ) -> c_int {
     let mut out = 0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = un_col_index_impl(&mut *arg.cast::<UnRun>(), &*col, month)?;
             Ok(())
         });
@@ -353,7 +353,7 @@ pub(crate) unsafe extern "C" fn un_test_col_tramp(
 ) -> c_int {
     let mut out = 0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let u = &mut *arg.cast::<UnRun>();
             let i = un_col_index_impl(u, &*col, false)?;
             u.cols[i as usize].nan_refused = true;
@@ -369,7 +369,7 @@ pub(crate) unsafe extern "C" fn un_bq_col_tramp(
 ) -> *const SiftVecC {
     let mut out = ptr::null();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let u = &mut *arg.cast::<UnRun>();
             let c = &*c_p;
             let col = if sift_agg_vatt_is_json(c_int::from(c.attno)) {
@@ -462,11 +462,7 @@ pub(crate) unsafe extern "C" fn un_cube_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_f1_un_cube_offer(arg, rd, src, u, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_f1_un_cube_offer(arg, rd, src, u, out)) }
 }
 pub(crate) unsafe extern "C" fn un_cnt_offer_tramp(
     arg: *mut c_void,
@@ -474,9 +470,5 @@ pub(crate) unsafe extern "C" fn un_cnt_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_f1_un_cnt_offer(arg, rd, src, u, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_f1_un_cnt_offer(arg, rd, src, u, out)) }
 }

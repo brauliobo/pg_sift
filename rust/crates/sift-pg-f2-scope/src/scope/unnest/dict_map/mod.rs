@@ -726,7 +726,7 @@ pub(crate) unsafe fn probe_1key_todo(
             pr.active = active.as_ptr();
             pr.key[0] = &raw const kvec;
             (*u.stats).dim_probes += cnt as u64;
-            sift_rs_star_probe(dim_p, &pr, match_buf.as_mut_ptr());
+            sift_rs_star_probe(&*dim_p, &pr, match_buf.as_mut_ptr());
             for i in 0..cnt {
                 let code = (*todo.add(off as usize + i)) as usize;
                 let row = match_buf[i];

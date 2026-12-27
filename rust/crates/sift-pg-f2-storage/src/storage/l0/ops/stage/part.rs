@@ -242,10 +242,9 @@ pub unsafe fn sift_r3_stage_part_get(
 }
 pub unsafe fn sift_r3_stage_part_trim_tail(
     st: *mut HostTransactionStage,
-    p_ptr: *mut CStagePart,
+    p: &mut CStagePart,
 ) -> Result<(), SiftError> {
     unsafe {
-        let p = &mut *p_ptr;
         let mut eb = SiftErrBuf::default();
         while rb_n(p.rb) > 0
             && p.ndropped > 0
@@ -263,11 +262,10 @@ pub unsafe fn sift_r3_stage_part_trim_tail(
 }
 pub unsafe fn sift_r3_stage_part_mark_dropped(
     st: *mut HostTransactionStage,
-    p_ptr: *mut CStagePart,
+    p: &mut CStagePart,
     row_idx: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let p = &mut *p_ptr;
         let old = sift_r3_mcxt_switch(st_cx(st));
         let mut eb = SiftErrBuf::default();
         let rc =

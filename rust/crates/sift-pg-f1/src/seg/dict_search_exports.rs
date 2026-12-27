@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_look_find(
         let code = if (*l).hash_at != 0 {
             look_find_hash(l, s, len)?
         } else {
-            look_cache(l);
+            look_cache(&mut *l);
             let key = if len == 0 {
                 &[][..]
             } else {
@@ -86,18 +86,18 @@ pub unsafe fn sift_rs_look_match(
         let l = look as *mut DictLookC;
         if colop_scans(op) {
             let mut passed = 0u32;
-            let cnt = look_contains(l, op, c, nvals, lut, &mut passed)?;
+            let cnt = look_contains(&mut *l, op, c, nvals, lut, &mut passed)?;
             *out = cnt;
             return Ok(());
         }
-        look_cache(l);
+        look_cache(&mut *l);
         let (from, to) = sorted_range(l, op, &*c)?;
         let lr = &*l;
         let mut codes = [0u32; 1024];
         let mut pos = from;
         while pos < to {
             let k = (to - pos).min(1024);
-            cseg_dict_perm_read_impl(l, pos, k, codes.as_mut_ptr())?;
+            cseg_dict_perm_read_impl(&*l, pos, k, codes.as_mut_ptr())?;
             for &code in codes.iter().take(k as usize) {
                 if code >= lr.n {
                     return Err(seg_corrupt(format!(
@@ -131,7 +131,7 @@ pub unsafe fn sift_rs_look_match_blocks(
         let l = look as *mut DictLookC;
         let cnt = if (op as u32) == SIFT_COL_CMP_CONTAINS || (op as u32) == SIFT_COL_CMP_ICONTAINS {
             let mut passed = 0u32;
-            look_contains(l, op, c, nvals, lut, &mut passed)?
+            look_contains(&mut *l, op, c, nvals, lut, &mut passed)?
         } else {
             let d = cseg_dict_impl((*l).seg, (*l).col)?;
             sift_cdict_match(d, op, c, nvals, lut)
@@ -216,7 +216,7 @@ pub unsafe fn sift_rs_cseg_dict_count_check(
                     "The row counts of the dictionary of leaf {col} start block {b} at {base} rows, not the {cum} before it."
                 )));
             }
-            cseg_dict_perm_read_impl(l, lo, k, codes.as_mut_ptr())?;
+            cseg_dict_perm_read_impl(&*l, lo, k, codes.as_mut_ptr())?;
             for i in 0..(k as usize) {
                 let code = codes[i];
                 if code >= l.n || vals[i] != *rows.add(code as usize) {
@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_tsig(
         };
         let mut p = 0u32;
         let _ = look_contains(
-            l,
+            &mut *l,
             SIFT_COL_CMP_CONTAINS as c_int,
             &c,
             1,

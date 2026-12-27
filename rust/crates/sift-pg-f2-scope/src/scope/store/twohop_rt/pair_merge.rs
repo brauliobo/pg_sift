@@ -21,6 +21,7 @@ use crate::scope::store::pg::{
 };
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_read_members(
@@ -132,7 +133,7 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
     unsafe {
         Phase::MergePairs.visit();
         let mut mem = [0u64; 14];
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_pg_w5b_mem_init(mem.as_mut_ptr().cast(), c"scope pairs".as_ptr(), 4, eb)
         });
         let pairs = sift_scope_spool_new(mem.as_mut_ptr().cast(), SIFT_RUN_INDEXED);
@@ -141,16 +142,16 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
             let nm = (*pm).nmembers;
             for i in 0..nm {
                 let mut sp = SiftScopeMemberSpanC::default();
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     crate::try_status!(sift_host_check_interrupts(eb));
-                    sift_rs_f2a_spm_member_at(pm, i, &mut sp, eb)
+                    sift_rs_f2a_spm_member_at(&*pm, i, &mut sp, eb)
                 });
                 if pass == 0 && ch.n > 0 && sift_rs_f2b_i64_in_sorted(ch.keys, ch.n, sp.id) {
                     continue;
                 }
                 for j in sp.first..sp.end {
                     let (mut ord, mut key) = (0u32, 0i64);
-                    pg_rs_call(ptr::null_mut(), |eb| {
+                    pg_global::call(|eb| {
                         crate::try_status!(sift_rs_f2a_spm_ordinal_at(pm, j, &mut ord, eb));
                         sift_rs_f2a_spm_key_of(pm, ord, &mut key, eb)
                     });

@@ -501,12 +501,11 @@ pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
     }
 }
 pub unsafe fn sift_rs_stream_step(
-    se: *mut CSiftStreamExec,
+    s: &mut CSiftStreamExec,
     more_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let s = &mut *se;
         if s.done {
             *more_out = false;
             return SiftStatus::Ok;

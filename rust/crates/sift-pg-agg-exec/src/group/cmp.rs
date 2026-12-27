@@ -310,8 +310,8 @@ unsafe fn sstr_put_ref(t: &mut CSiftCompact, p: *const c_char, len: u32) -> bool
         true
     }
 }
-pub unsafe fn sstr_put(c: *mut CSiftCompact, p: *const c_char, len: u32) -> bool {
-    unsafe { sstr_put_ref(&mut *c, p, len) }
+pub unsafe fn sstr_put(c: &mut CSiftCompact, p: *const c_char, len: u32) -> bool {
+    unsafe { sstr_put_ref(c, p, len) }
 }
 fn cmp_intern_reserve_ref(t: &mut CSiftCompact, n: u32, bytes: usize) -> bool {
     unsafe {
@@ -341,8 +341,8 @@ fn cmp_intern_reserve_ref(t: &mut CSiftCompact, n: u32, bytes: usize) -> bool {
         sstr_put_ref(t, ptr::null(), bytes as u32)
     }
 }
-pub unsafe fn cmp_intern_reserve(c: *mut CSiftCompact, n: u32, bytes: usize) -> bool {
-    unsafe { cmp_intern_reserve_ref(&mut *c, n, bytes) }
+pub unsafe fn cmp_intern_reserve(c: &mut CSiftCompact, n: u32, bytes: usize) -> bool {
+    cmp_intern_reserve_ref(c, n, bytes)
 }
 pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: u32) -> u32 {
     unsafe {
@@ -475,8 +475,7 @@ fn cmp_grow(c: &mut CSiftCompact, budget: u64) -> bool {
         true
     }
 }
-pub unsafe fn cmp_reserve(c: *mut CSiftCompact, n: u64, budget: u64) -> bool {
-    let t = unsafe { &mut *c };
+pub unsafe fn cmp_reserve(t: &mut CSiftCompact, n: u64, budget: u64) -> bool {
     while t.count.saturating_add(n).saturating_mul(8) > t.cap.saturating_mul(5) {
         if !cmp_grow(t, budget) {
             return false;
@@ -484,9 +483,8 @@ pub unsafe fn cmp_reserve(c: *mut CSiftCompact, n: u64, budget: u64) -> bool {
     }
     true
 }
-pub unsafe fn cmp_free_all(c: *mut CSiftCompact) {
+pub unsafe fn cmp_free_all(t: &mut CSiftCompact) {
     unsafe {
-        let t = &mut *c;
         if !t.intern.ht.is_null() {
             cmp_free_raw(t, t.intern.ht.cast());
         }

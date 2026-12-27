@@ -1,5 +1,4 @@
 use crate::f2::storage::abi::sift_tier_phase_visit;
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::curl_policy::{
     CSiftCurl, CSiftCurlReq, sift_curl_c_free_err, sift_curl_c_rethrow, sift_curl_c_wait_nap,
@@ -23,7 +22,8 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result;
 #[repr(C)]
 struct CTierOpsClosePrefix {
     _head: [*const c_void; 5],
@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_tier_pf_read(
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_pf_read(pf, off, len, dst, handled, err, rc)
         })
     }
@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_tier_upload_opts(
     err: &mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_upload_opts(be, key, part, policy_id, now, v2, rref, err, rc)
         })
     }
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_tier_check_object(
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_check_object(be, key, rref, err, rc)
         })
     }
@@ -106,7 +106,7 @@ pub unsafe extern "C" fn sift_tier_remote_open(
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_remote_open(via, key, rref, out, err, rc)
         })
     }
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_tier_remote_read(
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_remote_read(via, r, off, len, dst, err, rc)
         })
     }
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn sift_tier_remote_read_ranges(
 ) -> c_int {
     unsafe {
         sift_tier_phase_visit(6);
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_remote_read_ranges(via, r, reqs, nreqs, dst, err, rc)
         })
     }
@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_tier_mark_exists(
 ) -> c_int {
     unsafe {
         sift_tier_phase_visit(7);
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_mark_exists(be, scope, key, probe, err, rc)
         })
     }
@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_tier_sweep_key(
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_tier_sweep_key(be, scope, key, refs, n, gate, tally, err, rc)
         })
     }
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_curl_multi_submit(
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
             sift_rs_curl_multi_submit(c.cast(), owner, r.cast(), ud, out, err, rc)
         })
     }
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_curl_multi_step(
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
+        pg_global::call_out(SIFT_TIER_OK, |rc, eb| {
             sift_rs_curl_multi_step(c.cast(), owner, wait_ms, owner_inflight, err, rc, eb)
         })
     }
@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_curl_multi_pop(
 ) -> bool {
     unsafe {
         let mut held = ptr::null_mut();
-        let found = sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |f_out| {
+        let found = pg_global::result_out(false, |f_out| {
             sift_rs_curl_multi_pop(
                 c.cast(),
                 owner,
@@ -228,9 +228,7 @@ pub(crate) unsafe fn sift_curl_multi_pop(
 }
 pub(crate) unsafe fn sift_curl_multi_cancel(c: *mut c_void, target: *mut c_void) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_curl_multi_cancel(c.cast(), target)
-        });
+        pg_global::result(|| sift_rs_curl_multi_cancel(c.cast(), target));
     }
 }
 pub(crate) unsafe fn curl_perform_batch_status(
@@ -314,24 +312,23 @@ pub unsafe extern "C" fn sift_curl_perform(
             let (mut again, mut aborted) = (false, false);
             let mut retry_after_s: c_long = 0;
             let mut held = ptr::null_mut();
-            let rc =
-                sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |st_out| {
-                    sift_rs_curl_perform_once(
-                        c,
-                        r,
-                        err,
-                        &mut again,
-                        &mut retry_after_s,
-                        &mut aborted,
-                        &mut held,
-                        st_out,
-                    )
-                });
+            let rc = pg_global::result_out(SIFT_TIER_OK, |st_out| {
+                sift_rs_curl_perform_once(
+                    c,
+                    r,
+                    err,
+                    &mut again,
+                    &mut retry_after_s,
+                    &mut aborted,
+                    &mut held,
+                    st_out,
+                )
+            });
             if !held.is_null() {
                 sift_curl_c_rethrow(held);
             }
             if aborted {
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(eb)
                 });
             }

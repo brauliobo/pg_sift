@@ -204,14 +204,13 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
     a: *mut SiftMpostAccC,
     part_id: u64,
     gidx: u32,
-    h: *const SiftScopeGranHeadC,
+    hr: &SiftScopeGranHeadC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     homes: *const SiftHomeSetC,
     caller: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let hr = &*h;
         if !mpost_begin_granule(a, part_id, hr, hr.nrows > 0 && hr.member.nnull != hr.nrows) {
             return SiftStatus::Ok;
         }
@@ -344,14 +343,14 @@ pub(crate) unsafe fn sift_mpost_build_layout(
     }
 }
 pub unsafe fn sift_mpost_local_to_global(
-    pl: *const SiftMpostLayoutC,
+    pl: &SiftMpostLayoutC,
     lg: u32,
     global_out: &mut u32,
 ) -> bool {
     unsafe {
         let plr = {
             sift_f2a_phase_visit_mpost(3);
-            &*pl
+            pl
         };
         let (mut l, mut r) = (0u32, plr.nspans);
         while l < r {

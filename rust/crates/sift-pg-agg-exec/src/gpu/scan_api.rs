@@ -377,7 +377,7 @@ unsafe extern "C" fn h_check_resident(
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         if let Err(st) = gpu_conn_resident(
-            h.conn,
+            &mut *h.conn,
             tables,
             h.keys.add(first as usize),
             n,

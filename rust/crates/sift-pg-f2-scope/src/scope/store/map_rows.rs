@@ -91,7 +91,7 @@ fn read_map_rows_meta(
     let (mut rn, mut tu) = (0u32, 1i64);
     unsafe {
         sift_f2b_hook_map_rows_meta(
-            p,
+            &*p,
             r.cast(),
             &mut nmaps,
             &mut entries,

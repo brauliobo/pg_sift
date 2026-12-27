@@ -589,7 +589,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         0.0
                     };
                     return_on_error!(err, Ok(()));
-                    let row_elems = crate::map::contract::map_row_elems_rs(m, err);
+                    let row_elems = crate::map::contract::map_row_elems_rs(&*m, err);
                     return_on_error!(err, Ok(()));
                     sp.max_stored_work = elem_raw_budget(base_rows, mf, row_elems);
                     sp.cell_work =

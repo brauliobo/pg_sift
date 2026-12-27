@@ -5,7 +5,7 @@ use crate::csys::vis::{
     sift_rs_vis_sb_mask, sift_rs_vis_stream_begin,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe extern "C" fn sift_vis_count(
     heap: *mut sift_abi::HostRel,
     nblocks: u32,
@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_vis_begin(
 pub unsafe extern "C" fn sift_vis_sb_mask(v: *mut CSiftVis, sb: u32, pagemask: *mut u64) {
     unsafe {
         let heap = (*v).heap;
-        pg_rs_call(heap, |eb| sift_rs_vis_sb_mask(v, sb, pagemask, eb));
+        pg_rs_call(heap, |eb| sift_rs_vis_sb_mask(&mut *v, sb, pagemask, eb));
     }
 }
 pub unsafe extern "C" fn sift_vis_blocks_allvisible(
@@ -59,9 +59,7 @@ pub unsafe extern "C" fn sift_vis_filter_mask(
 ) -> c_int {
     let mut left: c_int = 0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_vis_filter_mask(blk, offmask, test, arg, &mut left, eb)
-        });
+        pg_global::call(|eb| sift_rs_vis_filter_mask(blk, offmask, test, arg, &mut left, eb));
     }
     left
 }

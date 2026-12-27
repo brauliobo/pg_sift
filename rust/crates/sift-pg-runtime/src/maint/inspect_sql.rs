@@ -142,7 +142,7 @@ pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
                 continue;
             }
             if r.phase == 135 {
-                let s = sift_progress_sum(r);
+                let s = sift_progress_sum(&*r);
                 let is_scan = CStr::from_ptr(r.label.as_ptr()).to_bytes() == b"scan";
                 if is_scan {
                     ent.scanned_rows += s.done as i64;

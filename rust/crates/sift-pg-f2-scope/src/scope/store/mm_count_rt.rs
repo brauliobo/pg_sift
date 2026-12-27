@@ -88,8 +88,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                             ml.as_mut_ptr(),
                             mc.as_mut_ptr(),
                             &mut mn,
-                            ks.as_ptr(),
-                            ks.len() as u32,
+                            &ks,
                         )
                     }) {
                         Ok(v) => v,

@@ -17,8 +17,8 @@ pub unsafe fn sift_chunk_rank_advance(
 ) -> c_int {
     chunk_rank_advance_impl(unsafe { &*c }, &mut *cur_word, &mut *cur_rank, target_row)
 }
-pub unsafe fn sift_chunk_rank(c: *const CChunk, row: c_int) -> c_int {
-    chunk_rank_impl(unsafe { &*c }, row)
+pub fn sift_chunk_rank(c: &CChunk, row: c_int) -> c_int {
+    chunk_rank_impl(c, row)
 }
 pub unsafe fn sift_str_own_free(own: *mut CStrOwn) {
     unsafe {
@@ -120,20 +120,20 @@ pub unsafe fn sift_r3_cc_blob_ints(
     cc_blob_ints_impl(p, avail, nvals, k0, k1, out)
 }
 pub unsafe fn sift_r3_chunk_ints(
-    c: *const CChunk,
+    c: &CChunk,
     k0: c_int,
     k1: c_int,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    chunk_ints_impl(unsafe { &*c }, k0, k1, out)
+    chunk_ints_impl(c, k0, k1, out)
 }
 pub(crate) unsafe fn sift_r3_chunk_ints_sel(
-    c: *const CChunk,
+    c: &CChunk,
     idx: *const u32,
     m: c_int,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    chunk_ints_sel_impl(unsafe { &*c }, idx, m, out)
+    chunk_ints_sel_impl(c, idx, m, out)
 }
 pub unsafe fn sift_r3_chunk_f8(
     c: *const CChunk,
@@ -176,21 +176,21 @@ pub unsafe fn sift_r3_chunk_strs_own(
     chunk_strs_own_impl(unsafe { &*c }, k0, k1, p, len, own)
 }
 pub(crate) unsafe fn sift_r3_chunk_fixed16_sel(
-    c: *const CChunk,
+    c: &CChunk,
     idx: *const u32,
     n: c_int,
     p: *mut *const c_char,
     len: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    chunk_fixed16_sel_impl(unsafe { &*c }, idx, n, p, len)
+    chunk_fixed16_sel_impl(c, idx, n, p, len)
 }
 pub(crate) unsafe fn sift_r3_chunk_str_one(
-    c: *const CChunk,
+    c: &CChunk,
     k: c_int,
     p: *mut *const c_char,
     len: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    chunk_str_one_impl(unsafe { &*c }, k, p, len)
+    chunk_str_one_impl(c, k, p, len)
 }
 #[inline]
 pub(crate) unsafe fn run_in_arena<F>(

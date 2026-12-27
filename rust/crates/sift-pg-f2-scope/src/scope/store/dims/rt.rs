@@ -47,6 +47,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 const F2B_DIM_PART_SKIP: u8 = 0;
 const F2B_DIM_PART_UNREADABLE: u8 = 1;
@@ -466,16 +467,15 @@ pub(crate) unsafe fn sift_f2s_dim_key_exists_selective(p_ptr: *mut CScopeParts, 
             }
             SiftStatus::Ok
         });
-        sift_rs_f2b_dim_kex_selective(nr.as_ptr(), zf.as_ptr(), total)
+        sift_rs_f2b_dim_kex_selective(&nr[..total as usize], &zf[..total as usize])
     }
 }
 pub(crate) unsafe fn sift_f2s_plan_dict_find(
-    plan_ptr: *const CSiftScopeDimPlan,
+    plan: &CSiftScopeDimPlan,
     s: *const c_char,
     len: u32,
 ) -> i64 {
     unsafe {
-        let plan = &*plan_ptr;
         if !plan.lookup.is_null() {
             return sift_pg_w4_cdict_find(plan.lookup, s, len);
         }
@@ -566,7 +566,7 @@ fn create_dim_scratch() -> *mut sift_abi::HostMemCtx {
     let mut cx = ptr::null_mut();
     unsafe {
         let parent = sift_host_current_mcxt();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_pg_mcxt_create(parent, c"sift scope dim sample".as_ptr(), true, &mut cx, eb)
         });
     }
@@ -594,15 +594,8 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
         let el: Vec<i32> = (0..nexp)
             .map(|k| sift_pg_list_nth_int(cfg.dims, k as i32))
             .collect();
-        if nexp > 0
-            && !sift_rs_f2b_dims_validate_explicit(
-                cols.as_ptr(),
-                ncols as u32,
-                el.as_ptr(),
-                nexp as u32,
-            )
-        {
-            pg_rs_call(ptr::null_mut(), |eb| sift_pg_w4_unsupported_dims_err(eb));
+        if nexp > 0 && !sift_rs_f2b_dims_validate_explicit(&cols[..ncols], &el[..nexp]) {
+            pg_global::call(|eb| sift_pg_w4_unsupported_dims_err(eb));
         }
         if (*scan.input).nparts == 0 {
             spec.shape = cfg.shape;
@@ -640,7 +633,7 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
         let mut raw: [CSiftDimCand; SIFT_DIM_RAW_CAP] = core::mem::zeroed();
         let mut nraw = 0u32;
         {
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_f2b_dims_infer(&inp, (&raw mut reader).cast(), raw.as_mut_ptr(), &mut nraw)
             });
             let mut eb = SiftErrBuf::default();
@@ -654,7 +647,7 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
             ) && cfg.explicit_dims)
                 || (cfg.explicit_dims && usize::from(cfg.shape.ndims) != nexp)
             {
-                pg_rs_call(ptr::null_mut(), |eb2| sift_pg_w4_unsupported_dims_err(eb2));
+                pg_global::call(|eb2| sift_pg_w4_unsupported_dims_err(eb2));
             }
         }
     }
@@ -776,7 +769,7 @@ pub(crate) unsafe fn sift_f2s_dims_seed(
 ) {
     unsafe {
         if !plan.is_null() && (*plan).ndict > 0 {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 sift_pg_w4_build_seed_strs(
                     b,
                     (*plan).dict_str.cast(),

@@ -24,7 +24,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
 ) -> SiftStatus {
     unsafe {
         let (mut sh, mut time_leaf) = (SiftScopeShapeC::default(), -1i16);
-        sift_f2a_sbld_evict_l1_info(b, &mut sh, &mut time_leaf);
+        sift_f2a_sbld_evict_l1_info(&*b, &mut sh, &mut time_leaf);
         let ht = time_leaf >= 0;
         let (kr, rr) = (&mut *k, &*rows);
         if kr.l1_rows.data.is_null() {

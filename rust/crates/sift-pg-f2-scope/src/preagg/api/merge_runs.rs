@@ -46,6 +46,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
+use sift_pg_base::pg::frame::global as pg_global;
 /// C-ABI mirror of `SiftMergeLookupPlan` (`src/col/f2/preagg/merge_lookup.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -343,7 +344,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
             return false;
         }
         let (mut col_lin_ok, mut si) = (false, 0u32);
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_validate_col_lineage_grans(
                 (*lin).grans.cast(),
                 (*lin).gran_att_bloom,
@@ -605,7 +606,7 @@ pub unsafe fn sift_merge_lineage_gmap(
         let gmap = host_alloc_bytes((ng as usize) * size_of::<CSiftCompactLineageGran>(), false)
             .cast::<CSiftCompactLineageGran>();
         let mut ok = false;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_build_concat_gmap(
                 sng,
                 ns,

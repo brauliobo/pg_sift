@@ -65,12 +65,11 @@ pub unsafe fn sift_proj_layout_width(
     }
 }
 pub(crate) unsafe fn sift_proj_layout(
-    s: *const SiftProjSpec,
-    cols: *const SiftProjColumns,
+    spec: &SiftProjSpec,
+    cdesc: &SiftProjColumns,
     out: *mut SiftProjLayoutCol,
 ) -> c_int {
     unsafe {
-        let (spec, cdesc) = (&*s, &*cols);
         let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
             &[]
         } else {
@@ -109,7 +108,7 @@ pub unsafe extern "C" fn sift_proj_part_spec(
         let base = out.cast::<u8>();
         ptr::write_bytes(base, 0, PROJ_PARTSPEC_SIZE);
         let lay_ptr = base.add(PROJ_PARTSPEC_OFF_LAY).cast::<SiftProjLayoutCol>();
-        let nlay = sift_proj_layout(s, cols, lay_ptr);
+        let nlay = sift_proj_layout(&*s, &*cols, lay_ptr);
         base.add(PROJ_PARTSPEC_OFF_NLAY).cast::<c_int>().write(nlay);
         let (store_hints, store_scales) = (
             store.byte_add(STORE_OFF_HINTS).cast::<*const u8>().read(),

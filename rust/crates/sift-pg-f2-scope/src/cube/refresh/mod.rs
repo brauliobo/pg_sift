@@ -108,7 +108,7 @@ unsafe fn key_pairs(
         let pmr = &*pm;
         if !pmr.probe.is_null() {
             return sift_rs_f2a_spm_probed_subset(
-                pm,
+                &*pm,
                 keys.as_ptr(),
                 keys.len() as u32,
                 sub_out,

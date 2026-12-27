@@ -210,14 +210,11 @@ pub(crate) unsafe fn load_mask4(m: *const u64) -> [u64; 4] {
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn grp_pair_meta(
-    a: *const SiftGrp,
-    b: *const SiftGrp,
+pub(crate) fn grp_pair_meta(
+    ga: &SiftGrp,
+    gb: &SiftGrp,
 ) -> (u32, u32, u32, [u64; 4], [u64; 4], *const u8, *const u8) {
-    unsafe {
-        let (ga, gb) = (&*a, &*b);
-        (ga.gid, ga.w, gb.w, ga.pages, gb.pages, ga.off, gb.off)
-    }
+    (ga.gid, ga.w, gb.w, ga.pages, gb.pages, ga.off, gb.off)
 }
 #[inline(always)]
 pub(crate) unsafe fn grp_set(o: *mut SiftGrp, gid: u32, w: u32, pages: [u64; 4], off: *const u8) {
@@ -312,7 +309,7 @@ pub(crate) unsafe fn grp_and2_inline<F>(
     F: FnMut(*mut u8, *const u8, *const u8, u32) -> bool,
 {
     unsafe {
-        let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
+        let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(&*a, &*b);
         let mask_words = load_mask4(m);
         let w = wa.min(wb);
         let mut pages = [0u64; 4];
@@ -359,7 +356,7 @@ pub(crate) unsafe fn grp_or2_inline<F>(
     F: FnMut(*mut u8, *const u8, u32, *const u8, u32, u32),
 {
     unsafe {
-        let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
+        let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(&*a, &*b);
         let w = wa.max(wb);
         let mut pages = [0u64; 4];
         let (mut ia, mut ib, mut k) = (0u32, 0u32, 0u32);
@@ -409,7 +406,7 @@ pub(crate) unsafe fn grp_andnot_inline<F>(
     F: FnMut(*mut u8, *const u8, *const u8, u32, u32) -> bool,
 {
     unsafe {
-        let (gid, w, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
+        let (gid, w, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(&*a, &*b);
         let wm = w.min(wb);
         let mut pages = [0u64; 4];
         let (mut ia, mut rb, mut k) = (0u32, 0u32, 0u32);
@@ -451,7 +448,7 @@ pub(crate) unsafe fn grp_andnot_inline<F>(
 #[inline(always)]
 pub(crate) unsafe fn grp_and_count_inline(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
     unsafe {
-        let (_, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
+        let (_, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(&*a, &*b);
         let w = wa.min(wb);
         let mut c = 0u64;
         let (mut ra, mut rb) = (0u32, 0u32);
@@ -481,7 +478,7 @@ pub(crate) unsafe fn grp_and_count_inline(a: *const SiftGrp, b: *const SiftGrp) 
 }
 #[inline(always)]
 pub(crate) unsafe fn grp_count_mask_inline<P>(
-    g: *const SiftGrp,
+    grp: &SiftGrp,
     m: *const u64,
     mut popcount_fn: P,
 ) -> u64
@@ -489,7 +486,6 @@ where
     P: FnMut(*const u8, usize) -> u64,
 {
     unsafe {
-        let grp = &*g;
         let mw = load_mask4(m);
         let w = grp.w;
         let (mut c, mut r) = (0u64, 0u32);
@@ -541,9 +537,8 @@ unsafe fn emit_tids_inline(x: *const u8, w: u32, blk: u64, out: *mut u64) -> u32
     n
 }
 #[inline(always)]
-pub(crate) unsafe fn grp_tids_inline(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
+pub(crate) unsafe fn grp_tids_inline(grp: &SiftGrp, m: *const u64, out: *mut u64) -> u32 {
     unsafe {
-        let grp = &*g;
         let mw = load_mask4(m);
         let w = grp.w;
         let gbase = u64::from(grp.gid) << (SIFT_GROUP_SHIFT + 16);
@@ -584,13 +579,8 @@ pub(crate) unsafe fn grp_tids_inline(g: *const SiftGrp, m: *const u64, out: *mut
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn grp_ranks_inline(
-    src: *const SiftGrp,
-    sub: *const SiftGrp,
-    rank: *mut u32,
-) -> u32 {
+pub(crate) unsafe fn grp_ranks_inline(gs: &SiftGrp, gu: &SiftGrp, rank: *mut u32) -> u32 {
     unsafe {
-        let (gs, gu) = (&*src, &*sub);
         let (w, ws) = (gs.w, gu.w);
         let (mut rs, mut done, mut n, mut ks) = (0u32, 0u32, 0u32, 0u32);
         let mut cnt = u64::from(gs.base);

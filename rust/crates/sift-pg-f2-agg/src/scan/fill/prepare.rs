@@ -21,7 +21,7 @@ use sift_f2_agg::scan::fill_engine::{
 use sift_f2_agg::scan::fill_vec::{mask_andnot_popcount, popcount_mask_rows};
 use sift_pg_agg_exec::filter_eval::{sift_clause_pred_reach, sift_clause_union_rows};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_vec::VEC_WORDS;
 #[inline]
 unsafe fn bq_filter_batch(bq: *mut core::ffi::c_void, s: *mut CAggScan, err: *mut SiftErrBuf) {
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_f2_agg_fold_prepare(
 ) -> bool {
     let mut keep = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             keep = fold_prepare_impl(s, views, score, tid, part_gen, off, n, eb);
             err_status(eb)
         });
@@ -511,7 +511,7 @@ pub(crate) unsafe fn refuse_nans_impl(s: *const CAggScan, err: *mut SiftErrBuf) 
 }
 pub unsafe extern "C" fn sift_f2_agg_refuse_nans(s: *const CAggScan) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             refuse_nans_impl(s, eb);
             err_status(eb)
         });

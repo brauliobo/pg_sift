@@ -7,6 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const SIFT_EPOCH_NULL: i64 = i64::MIN;
 use crate::f2::consts::{
@@ -181,18 +182,13 @@ pub unsafe fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
     }
 }
 pub unsafe fn sift_loser_tree_advance(p_0: *mut CLoserTree, p_1: *mut c_int) {
-    unsafe {
-        pg_result(core::ptr::null_mut(), || {
-            sift_rs_loser_tree_advance(p_0, p_1)
-        })
-    };
+    unsafe { pg_global::result(|| sift_rs_loser_tree_advance(&mut *p_0, p_1)) };
 }
 pub unsafe fn sift_rs_loser_tree_advance(
-    lt: *mut CLoserTree,
+    ltr: &mut CLoserTree,
     exhausted_idx: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ltr = &mut *lt;
         let idx = (*ltr.tree).cursor_idx;
         let cur = *ltr.cursors.add(idx as usize);
         *exhausted_idx = -1;

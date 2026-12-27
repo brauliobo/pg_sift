@@ -687,7 +687,7 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
                 let part = list.parts.add(j);
                 if (*part).level > 0 {
                     crate::host::sift_dv_refresh_desc(base_rel.cast(), part.cast_mut().cast());
-                    derived_epoch_add(ledger, pid, part.cast());
+                    derived_epoch_add(&mut *ledger, pid, part.cast());
                 }
             }
         }

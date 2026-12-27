@@ -462,8 +462,8 @@ fn scenario_probed(t: &mut TCheck) {
             lo += 37;
         }
         let mut first = 0i64;
-        let same_meta = super::pairmap::diff::sift_spm_single_pct(held)
-            == super::pairmap::diff::sift_spm_single_pct(probed)
+        let same_meta = super::pairmap::diff::sift_spm_single_pct(&*held)
+            == super::pairmap::diff::sift_spm_single_pct(&*probed)
             && super::pairmap::diff::sift_spm_cluster_auto(held)
                 == super::pairmap::diff::sift_spm_cluster_auto(probed)
             && super::pairmap::diff::sift_spm_first_multi(held, &mut first)
@@ -476,7 +476,7 @@ fn scenario_probed(t: &mut TCheck) {
         ];
         let mut sub = ptr::null_mut();
         let _ = super::pairmap::sift_rs_f2a_spm_probed_subset(
-            probed,
+            &*probed,
             want.as_ptr(),
             3,
             &mut sub,

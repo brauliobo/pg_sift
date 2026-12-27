@@ -42,7 +42,7 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 /// Exact C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -197,9 +197,7 @@ unsafe fn handoff_pool_open(
 ) -> CScopeWrite {
     unsafe {
         let mcxt = sift_host_current_mcxt();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2a_scpool_init(pool, mcxt, limit, eb)
-        });
+        pg_global::call(|eb| sift_rs_f2a_scpool_init(pool, mcxt, limit, eb));
         if !pb.is_null() {
             sift_scpool_attach_budget(pool, pb.cast());
         }
@@ -271,7 +269,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
             Phase::PlanHandoffMap
         })
         .visit();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_rs_f2a_scope_absorbed_read(
                 (&raw const old.absorbed),
                 absorbed.as_mut_ptr().cast(),
@@ -280,7 +278,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         });
         Phase::HandoffProduced.visit();
         let ok = if plan.is_v3 {
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_f2b_lineage_plan_v3_exec(
                     old_ptr,
                     (&raw const old.part_dir).cast(),
@@ -308,7 +306,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
             sift_pg_debug1(c"scope handoff v3 complete".as_ptr());
             out.ok
         } else {
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_f2b_lineage_plan_map_exec(
                     (&raw const old.partmap).cast(),
                     (&raw const old.part_owner).cast(),

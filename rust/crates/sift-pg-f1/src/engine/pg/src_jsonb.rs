@@ -28,7 +28,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 unsafe extern "C" fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
     unsafe {
@@ -52,7 +52,7 @@ unsafe extern "C" fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
 pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const c_void {
     let mut out = ptr::null();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &mut *s_p;
             let rn = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 20, p0: s.rd.cast_mut(), p1: s.src).try_run()?;
             let nblocks = u64::from(rn.u32s_0) * SIFT_SB_PAGES as u64;
@@ -97,7 +97,7 @@ struct FilterKeyCtx {
 }
 unsafe extern "C" fn filter_key_flush_cb(arg: *mut c_void, rows: *const u32, n: c_int) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let c = &*arg.cast::<FilterKeyCtx>();
             let s = &mut *c.s;
             let n = n as usize;
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn sift_f1_src_filter_key(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = src_filter_key_impl(&mut *s, &*t, bits)?;
             Ok(())
         });
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_f1_src_filter_key(
 }
 pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_int) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &mut *s_p;
             let idx = i as usize;
             let nw = nwords(s.unit.nrow);
@@ -209,7 +209,7 @@ pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_in
 }
 pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *const SiftF1ScanC) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &mut *s_p;
             let scan = &*scan_p;
             let nt = scan.ntypes as usize;
@@ -274,7 +274,7 @@ fn text_op(q: &SiftTextQualC) -> c_int {
 pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
     let mut out = true;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let s = &mut *s_p;
             for ti in 0..s.ntexts as usize {
                 let t_leaf = s.texts[ti].leaf;
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
 ) -> c_int {
     let mut out = -1;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             out = jsonb_key_leaf_impl(relid, is_t, att, path)?;
             Ok(())
         });
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
 ) -> c_int {
     let mut out = -1;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let mut rk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: relid);
             rk.try_call()?;
             let is_t = rk.u32s_1 == RELKIND_RELATION || rk.u32s_1 == RELKIND_MATVIEW;
@@ -478,7 +478,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let res = with_f1_rel(relid, is_t, |rel| -> Result<bool, SiftError> {
                 let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_t).try_run()?;
                 let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();

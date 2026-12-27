@@ -623,11 +623,7 @@ pub unsafe extern "C" fn sift_preagg_family_meta_scale(fm: *mut SiftPreaggFamily
         m.cube[k].member_row_count = ((m.cube[k].member_row_count as f64) * factor) as u64;
     }
 }
-pub unsafe fn sift_preagg_cube_route_cost(
-    cm: *const SiftPreaggCubeMeta,
-    r: &SiftPreaggRouteInput,
-) -> f64 {
-    let c = unsafe { &*cm };
+pub fn sift_preagg_cube_route_cost(c: &SiftPreaggCubeMeta, r: &SiftPreaggRouteInput) -> f64 {
     let sel = if r.granule_grain {
         r.selectivity.clamp(0.0, 1.0)
     } else {

@@ -600,8 +600,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
         status
     }
 }
-pub unsafe fn sift_em_part_local_sparse(a: *const SiftEntityMonthAccC) -> bool {
-    let ar = unsafe { &*a };
+pub unsafe fn sift_em_part_local_sparse(ar: &SiftEntityMonthAccC) -> bool {
     if ar.max_entries == u32::MAX || ar.nparts_seen < 2 || ar.cur_part_id == 0 {
         return false;
     }

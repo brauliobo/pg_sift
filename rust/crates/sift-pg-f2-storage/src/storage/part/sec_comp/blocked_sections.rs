@@ -150,14 +150,14 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
 pub unsafe fn sift_rs_part_blocked_decompress_all(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
+    sec: &CSecDirEntry,
     dir: *mut CSecBlockDir,
     cx: *mut HostMemCtx,
     len_out: *mut u64,
     out_ptr: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (sr, dr) = (&*sec, &*dir);
+        let (sr, dr) = (sec, &*dir);
         let blk_sz = u64::from(dr.hdr.block_size);
         let data = pg_alloc(cx, dr.hdr.raw_len as usize, false);
         if data.is_null() {
@@ -222,11 +222,10 @@ pub unsafe fn sift_rs_part_check_blocked_section(
 pub unsafe fn sift_rs_part_decoded_size(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
+    sr: &CSecDirEntry,
     len_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sr = &*sec;
         if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
             let bhdr = read_validated_blocked_hdr(rel, part, sr)?;
             *len_out = bhdr.raw_len;
@@ -243,14 +242,13 @@ pub unsafe fn sift_rs_part_decoded_size(
     }
 }
 pub unsafe fn sift_rs_part_decompress_section(
-    sec: *const CSecDirEntry,
+    sr: &CSecDirEntry,
     stored: *const c_char,
     cx: *mut HostMemCtx,
     len_out: *mut u64,
     out_ptr: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sr = &*sec;
         let ch_sz = core::mem::size_of::<SiftSecCompression>();
         let hdr = ptr::read_unaligned(stored.cast::<SiftSecCompression>());
         check_comp_hdr(sr, &hdr)?;

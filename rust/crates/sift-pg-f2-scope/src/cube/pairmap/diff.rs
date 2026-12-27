@@ -217,9 +217,8 @@ pub unsafe fn sift_rs_f2a_spm_primary_key(
         }
     }
 }
-pub(crate) unsafe fn sift_spm_single_pct(pm: *const SiftScopePairMapC) -> u32 {
+pub(crate) unsafe fn sift_spm_single_pct(pmr: &SiftScopePairMapC) -> u32 {
     unsafe {
-        let pmr = &*pm;
         if !pmr.probe.is_null() {
             let single = u64::from(probe_meta(pmr.probe).nsingle);
             return if pmr.nmembers == 0 {
@@ -243,7 +242,7 @@ pub unsafe fn sift_spm_has_repeat(pm: *const SiftScopePairMapC) -> bool {
 pub(crate) unsafe fn sift_spm_cluster_auto(pm: *const SiftScopePairMapC) -> u32 {
     unsafe {
         let pmr = &*pm;
-        let pct = sift_spm_single_pct(pm);
+        let pct = sift_spm_single_pct(&*pm);
         let rep = sift_spm_has_repeat(pm);
         let mut member = 0i64;
         let has_multi = sift_spm_first_multi(pm, &mut member);
@@ -251,16 +250,11 @@ pub(crate) unsafe fn sift_spm_cluster_auto(pm: *const SiftScopePairMapC) -> u32 
     }
 }
 unsafe fn diff_ffi_pairmaps(
-    a: *const SiftScopePairMapC,
-    b: *const SiftScopePairMapC,
+    a: &SiftScopePairMapC,
+    b: &SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<sift_f2_cube::pairmap::MemberKeyPair>, SiftStatus> {
-    let (sa, sb) = unsafe {
-        (
-            FfiPairMapSrc { pm: &*a, err },
-            FfiPairMapSrc { pm: &*b, err },
-        )
-    };
+    let (sa, sb) = (FfiPairMapSrc { pm: a, err }, FfiPairMapSrc { pm: b, err });
     diff_pair_maps(&sa, &sb)
 }
 pub unsafe fn sift_rs_f2a_spm_diff(
@@ -271,7 +265,7 @@ pub unsafe fn sift_rs_f2a_spm_diff(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let pairs = sift_pg_base::try_status!(value, diff_ffi_pairmaps(a, b, err));
+        let pairs = sift_pg_base::try_status!(value, diff_ffi_pairmaps(&*a, &*b, err));
         let groups = group_pairs_by_key(&pairs);
         {
             let members = palloc(pairs.len().max(1) * size_of::<i64>(), false).cast::<i64>();

@@ -338,7 +338,7 @@ pub unsafe fn sift_f2as_pg_pa_call_zone_sink(
         )
     }
 }
-pub unsafe fn sift_f2as_pg_work_mem_kb() -> usize {
+pub fn sift_f2as_pg_work_mem_kb() -> usize {
     cbs_ext().u64s[0] as usize
 }
 pub unsafe fn sift_f2as_pg_ord_check_interrupts(err: *mut SiftErrBuf) {
@@ -622,8 +622,8 @@ pub unsafe fn sift_r3_pg_live_elem_part_ncols(o: *const CSiftF2GranOffer) -> c_i
     let part = unsafe { (*o).part };
     unsafe { (*part).hdr.ncols as c_int }
 }
-pub unsafe fn sift_r3_pg_live_elem_pag_cell_size(cd: *const CSiftPreaggCubeDesc) -> u32 {
-    unsafe { (*cd).cell_size() as u32 }
+pub unsafe fn sift_r3_pg_live_elem_pag_cell_size(cd: &CSiftPreaggCubeDesc) -> u32 {
+    cd.cell_size() as u32
 }
 pub unsafe fn sift_r3_pg_live_elem_walk_group(
     p: *const c_void,
@@ -697,7 +697,7 @@ pub unsafe fn sift_r3_pg_live_elem_point_int(
     let _ = unsafe { f2_op_err(7, &mut r, err) };
 }
 pub unsafe fn sift_r3_pg_live_elem_enum_add(
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     grp: *mut CSiftPreaggGroupHdr,
     bytes: *const c_char,
     len: u32,
@@ -705,7 +705,7 @@ pub unsafe fn sift_r3_pg_live_elem_enum_add(
 ) -> bool {
     let bytes = unsafe { sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize) };
     let h = pag_enum_hash(bytes);
-    let ee = unsafe { &mut *pag_fact_enum(&*cd, grp).cast_mut() };
+    let ee = unsafe { &mut *pag_fact_enum(cd, grp).cast_mut() };
     for (s, (hash, count)) in ee.hash.iter_mut().zip(&mut ee.cnt).enumerate() {
         if *hash == h || *hash == 0 {
             *hash = h;
@@ -717,13 +717,12 @@ pub unsafe fn sift_r3_pg_live_elem_enum_add(
     false
 }
 unsafe fn live_note_bin(
-    cd: *const CSiftPreaggCubeDesc,
+    cdr: &CSiftPreaggCubeDesc,
     grp: *mut CSiftPreaggGroupHdr,
     m: c_int,
     bin_idx: usize,
     eslot: c_int,
 ) {
-    let cdr = unsafe { &*cd };
     if i32::from(cdr.bin_meas) != m + 1 {
         return;
     }
@@ -797,7 +796,7 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_f8(
         let pm = &mut *pag_measure(grp, m).cast_mut().cast::<PreaggMeasure>();
         measure_add_f8_exact(pm, fv, is_f4, nan_next_table());
         let b = pag_bin_f8((*cd).bin_cut, fv);
-        live_note_bin(cd, grp, m, b, eslot);
+        live_note_bin(&*cd, grp, m, b, eslot);
         if let Some(facts) = facts {
             let i = m as usize;
             facts.count[i] += 1;
@@ -830,7 +829,7 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_i64(
             pm.scale_or_special = scale as u32;
         }
         let b = pag_bin_i64((*cd).bin_cut, iv);
-        live_note_bin(cd, grp, m, b, eslot);
+        live_note_bin(&*cd, grp, m, b, eslot);
         if let Some(facts) = facts {
             let i = m as usize;
             facts.integer[i] = facts.integer[i].wrapping_add(i128::from(iv));
@@ -839,12 +838,11 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_i64(
     }
 }
 pub unsafe fn sift_r3_pg_live_elem_finish_facts(
-    cd: *const CSiftPreaggCubeDesc,
+    cdr: &CSiftPreaggCubeDesc,
     grp: *mut CSiftPreaggGroupHdr,
     facts: &LiveFacts,
 ) {
     unsafe {
-        let cdr = &*cd;
         let fc_ptr = grp.byte_add(cdr.fact_offset()).cast::<u64>();
         *fc_ptr += 1;
         let nm = usize::from(cdr.nmeasures);

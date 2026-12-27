@@ -236,7 +236,7 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) 
     unsafe {
         *v.kb_n = 0;
         if !v.fc.is_null() && v.eval_fclause_mask != 0 {
-            sift_agg_preagg_fcols_reset(v.fc, pb);
+            sift_agg_preagg_fcols_reset(&mut *v.fc, pb);
         }
         ptr::write_bytes(v.kb_valid, 0, v.nkeys as usize);
         ptr::write_bytes(v.kb_any_null, 0, v.nkeys as usize);
@@ -312,7 +312,7 @@ pub(super) unsafe fn kb_put(
             *v.kb_any_null.add(i) |= is_null;
         }
         if !v.fc.is_null() && v.eval_fclause_mask != 0 {
-            sift_agg_preagg_fcols_put(v.fc, pb, grp, r as c_int);
+            sift_agg_preagg_fcols_put(&mut *v.fc, pb, &*grp, r as c_int);
         }
     }
 }

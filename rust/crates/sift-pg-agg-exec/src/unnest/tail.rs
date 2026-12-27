@@ -206,10 +206,9 @@ fn col_is_plain_date(c: &CSiftAggCol) -> bool {
 pub unsafe fn sift_rs_un_is_plain_date_col(dc: *const CSiftAggCol) -> bool {
     unsafe { dc.as_ref().is_some_and(col_is_plain_date) }
 }
-pub unsafe fn sift_rs_un_single_date_col(cols: *const CSiftAggCol, nin: c_int) -> c_int {
-    let sl = unsafe { opt_slice(cols, nin.max(0) as usize) };
+pub fn sift_rs_un_single_date_col(cols: &[CSiftAggCol]) -> c_int {
     let mut found: c_int = 0;
-    for (i, c) in sl.iter().enumerate() {
+    for (i, c) in cols.iter().enumerate() {
         if col_is_plain_date(c) {
             if found != 0 {
                 return 0;

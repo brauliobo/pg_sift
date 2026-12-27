@@ -85,20 +85,20 @@ pub unsafe fn sift_r3_dv_gran_bits(
     }
 }
 pub unsafe fn sift_r3_dv_walk_begin(
-    w: *mut CDvWalk,
+    w: &mut CDvWalk,
     rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
 ) -> Result<(), sift_host::SiftError> {
-    dv_walk_begin_impl(unsafe { &mut *w }, rel, desc, granule_rows)
+    dv_walk_begin_impl(w, rel, desc, granule_rows)
 }
 pub unsafe fn sift_r3_dv_walk_next(
-    w: *mut CDvWalk,
-    g: *mut CDvGran,
+    w: &mut CDvWalk,
+    g: &mut CDvGran,
     out_more: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let more = dv_walk_next_impl(&mut *w, &mut *g)?;
+        let more = dv_walk_next_impl(w, g)?;
         *out_more = more;
         Ok(())
     }

@@ -44,7 +44,7 @@ unsafe fn em_fill_slots(
             let (key, dm_ref) = {
                 let hdr = &*slot.cast::<EmSlotHdrC>();
                 sift_em_dm_from_slot(
-                    hdr,
+                    &*hdr,
                     em_slot_dmasks(a, slot),
                     u32::from(a.shape.nmeas),
                     dm.as_mut_ptr(),
@@ -132,7 +132,7 @@ impl EmCursor {
                     err
                 ));
                 sift_em_dm_from_slot(
-                    slot.cast::<EmSlotHdrC>(),
+                    &*slot.cast::<EmSlotHdrC>(),
                     em_slot_dmasks(ar, slot),
                     u32::from(ar.shape.nmeas),
                     &mut self.dm,
@@ -463,7 +463,7 @@ pub unsafe fn sift_rs_f2a_em_spill(
         let tfl = sift_f2a_temp_file_limit();
         let mut aborted = false;
         crate::try_status!(sift_rs_f2a_em_aborted(a, &mut aborted, err));
-        let sparse_hit = tfl == 0 || aborted || em_too_sparse(ar) || sift_em_part_local_sparse(a);
+        let sparse_hit = tfl == 0 || aborted || em_too_sparse(ar) || sift_em_part_local_sparse(&*a);
         if sparse_hit {
             let mut collapsed = false;
             if tfl != 0 && !aborted {

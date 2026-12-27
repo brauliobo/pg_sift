@@ -37,10 +37,10 @@ use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_month_unit_stride;
 use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_plan::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_scope::shared::CSiftPreaggVisibleParts;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap;
 
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
 unsafe extern "C" {
     fn two_preagg_spine_init(ctx: *mut c_void) -> bool;
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_preagg_cover_parts(
 ) -> *const c_void {
     let mut r = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             r = sift_r3_pg_preagg_cover_parts(
                 heap, base, snap, router, stored, skip_out, nskip_out, fold_fn, arg, eb,
             );
@@ -282,7 +282,7 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) ->
     }
     let mut found = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut rr = SiftF2AsPgReq::default().p(0, rel);
             if sift_f2as_rel_info(&mut rr, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
@@ -742,7 +742,7 @@ pub(crate) unsafe fn f2as_sort_put_key_rs(s: *mut c_void, key: u64) {
     let scan_state = s.cast::<ScanState>();
     unsafe {
         let (put, sort) = ((*scan_state).put, (*scan_state).sort);
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let mut r = SiftF2AsPgReq::default().i(1, 0).p(0, put);
             if sift_f2as_slot_action(&mut r, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);

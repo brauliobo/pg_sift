@@ -9,8 +9,8 @@ use crate::wbuf::pending::{
 };
 use crate::wbuf::{SiftCWbufHintC, SiftSegEntryC};
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe extern "C" fn sift_cwbuf_append(
     index: *mut HostRel,
@@ -39,7 +39,7 @@ pub unsafe extern "C" fn sift_cwbuf_summary(
     };
 }
 pub unsafe extern "C" fn sift_cwbuf_pending(index: *mut u32) -> bool {
-    unsafe { pg_result_out(ptr::null_mut(), false, |o| sift_rs_cwbuf_pending(index, o)) }
+    unsafe { pg_global::result_out(false, |o| sift_rs_cwbuf_pending(index, o)) }
 }
 pub unsafe extern "C" fn sift_cwbuf_flush(index: *mut HostRel) -> bool {
     unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_flush(index, o)) }
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
     unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(index, o)) }
 }
 pub unsafe extern "C" fn sift_cwbuf_arena_gc() {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_cwbuf_arena_gc()) };
+    unsafe { pg_global::result(|| sift_rs_cwbuf_arena_gc()) };
 }
 use crate::abi::ws::{SiftParPlanC, SiftUnitZoneC};
 use crate::leaf::reader_vtables::{

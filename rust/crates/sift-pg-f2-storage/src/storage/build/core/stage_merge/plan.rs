@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(super) fn cursor_bytes(spec: &CPartSpec, s: &CStageSlice) -> usize {
     let rows = s.nrows.min(SIFT_STAGE_CHUNK_ROWS as u32);
     let raw = s.raw_len.min(SIFT_STAGE_CHUNK_TARGET_RAW);
@@ -470,12 +471,12 @@ pub fn sift_r3_f2_stage_own_fds(budget: usize, k: c_int) -> c_int {
     stage_own_fds_impl(budget, k)
 }
 pub unsafe fn sift_r3_f2_stage_merge_fanin(
-    st: *const CF2Stage,
+    st: &CF2Stage,
     slices: *const CStageSlice,
     k: c_int,
     any_spilled: bool,
 ) -> c_int {
-    unsafe { stage_merge_fanin_impl(&*st, slices, k, any_spilled) }
+    unsafe { stage_merge_fanin_impl(st, slices, k, any_spilled) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_reduce(
@@ -488,7 +489,7 @@ pub unsafe extern "C" fn sift_f2_stage_reduce(
     p_6: *mut CStageReduce,
 ) -> c_int {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
+        pg_global::call_out(0, |out, eb| {
             sift_r3_f2_stage_reduce(p_0, p_1, p_2, p_3, p_4, p_5, p_6, out, eb)
         })
     }

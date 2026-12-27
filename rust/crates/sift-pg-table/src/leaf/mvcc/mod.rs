@@ -97,8 +97,7 @@ fn xid_is_normal(xid: u32) -> bool {
     xid >= FIRST_NORMAL_XID
 }
 #[inline]
-unsafe fn chg_vis(v: *mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result<bool, SiftError> {
-    let vr = unsafe { &mut *v };
+unsafe fn chg_vis(vr: &mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result<bool, SiftError> {
     let stype = unsafe { snap_type_of(vr.snap) };
     if !xid_is_normal(xid) {
         return Ok(ins || stype != SNAPSHOT_ANY);
@@ -155,9 +154,8 @@ fn cnt_sel(sel: *const u64) -> u16 {
     n
 }
 #[inline]
-unsafe fn ins_all_vis(v: &CSiftTblVis, gb: *const CSiftF2GranuleBuf) -> bool {
+unsafe fn ins_all_vis(v: &CSiftTblVis, g: &CSiftF2GranuleBuf) -> bool {
     unsafe {
-        let g = &*gb;
         if g.is_all_frozen {
             return true;
         }
@@ -184,24 +182,23 @@ unsafe fn dv_dead_res(
         } else {
             ((*e).xmax, (*e).cmax)
         };
-        chg_vis(v, xm, cm, false)
+        chg_vis(&mut *v, xm, cm, false)
     }
 }
 unsafe fn row_ins_res(
     v: *mut CSiftTblVis,
-    gb: *const CSiftF2GranuleBuf,
+    g: &CSiftF2GranuleBuf,
     r: u16,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let g = &*gb;
         if g.is_all_frozen {
             return Ok(true);
         }
         if g.is_single_xact {
-            return chg_vis(v, g.single_xmin, g.single_cmin, true);
+            return chg_vis(&mut *v, g.single_xmin, g.single_cmin, true);
         }
         let rv = *g.vers.add(usize::from(r));
-        chg_vis(v, rv.xmin, rv.cmin, true)
+        chg_vis(&mut *v, rv.xmin, rv.cmin, true)
     }
 }
 unsafe fn pend_dead_res(
@@ -218,7 +215,7 @@ unsafe fn pend_dead_res(
         }
         let (mut xm, mut cm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
         if sift_stage_find_delete(vr.rel, tid, &mut xm, &mut cm, &mut hs, &mut sc)
-            && chg_vis(v, xm, cm, false)?
+            && chg_vis(&mut *v, xm, cm, false)?
         {
             return Ok(true);
         }
@@ -237,7 +234,7 @@ unsafe fn pend_dead_res(
         };
         while i >= 0 {
             let rec = &*sift_pend_del_log_rec(log, i);
-            if chg_vis(v, rec.xmax, rec.cmax, false)? {
+            if chg_vis(&mut *v, rec.xmax, rec.cmax, false)? {
                 return Ok(true);
             }
             i = sift_pend_del_log_prev(log, i);
@@ -286,7 +283,7 @@ unsafe fn dirty_ins_res(
     unsafe {
         let vr = &*v;
         sift_f2_pg_snap_set_dirty(vr.snap.cast(), 0, 0, 0);
-        if !row_ins_res(v, gb, r)? {
+        if !row_ins_res(v, &*gb, r)? {
             return Ok(false);
         }
         sift_tbl_rowlock_dirty_probe(vr.rel, tid, e.cast(), vr.snap.cast());
@@ -309,7 +306,7 @@ unsafe fn row_vis_res(
             pin_dv_granule_res((*v).rel, g.pin.cast(), g.granule_id)?
         };
         let tid = *gbuf_tids_res(gb)?.add(usize::from(r));
-        if !row_ins_res(v, gb, r)? || (!dvg.is_null() && dv_dead_res(v, dvg, r)?) {
+        if !row_ins_res(v, &*gb, r)? || (!dvg.is_null() && dv_dead_res(v, dvg, r)?) {
             return Ok(false);
         }
         let dead = if !e.is_null() {
@@ -355,7 +352,7 @@ pub unsafe fn delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
         if stype == SNAPSHOT_DIRTY || stype == SNAPSHOT_ANY {
             return !xid_is_normal(xmin) || (sift_f2_pg_xid_flags(xmin) & 0b101) != 0;
         }
-        chg_vis(vr, xmin, cid, true).unwrap_or(false)
+        chg_vis(&mut *vr, xmin, cid, true).unwrap_or(false)
     }
 }
 pub unsafe fn pending_index_head_res(
@@ -480,13 +477,13 @@ pub unsafe fn vis_inserts_try(
             };
             *sel.add(w) = word;
         }
-        if ins_all_vis(&*(vr), g) {
+        if ins_all_vis(&*(vr), &*g) {
             *out = g.nrows;
             return Ok(());
         }
         let res = (|| -> Result<u16, SiftError> {
             if g.is_single_xact {
-                if !chg_vis(vr, g.single_xmin, g.single_cmin, true)? {
+                if !chg_vis(&mut *vr, g.single_xmin, g.single_cmin, true)? {
                     for w in 0..SIFT_DV_MASK_WORDS {
                         *sel.add(w) = 0;
                     }
@@ -496,7 +493,7 @@ pub unsafe fn vis_inserts_try(
                     .iter()
                     .enumerate()
                 {
-                    if !chg_vis(vr, rv.xmin, rv.cmin, true)? {
+                    if !chg_vis(&mut *vr, rv.xmin, rv.cmin, true)? {
                         *sel.add(r / 64) &= !(1u64 << (r % 64));
                     }
                 }

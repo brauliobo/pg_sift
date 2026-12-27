@@ -29,11 +29,11 @@ use crate::source::table_arms::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 /* ---- AM / scan_fetch_part / scan_ord_stream / agg_qual_dim ---- */
 pub unsafe extern "C" fn sift_f2_ambeginscan(
@@ -43,9 +43,7 @@ pub unsafe extern "C" fn sift_f2_ambeginscan(
 ) -> *mut c_void {
     let mut r = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_ambeginscan(index, nkeys, norderbys, &mut r, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_ambeginscan(index, nkeys, norderbys, &mut r, eb));
     }
     r
 }
@@ -57,7 +55,7 @@ pub unsafe extern "C" fn sift_f2_amrescan(
     norderbys: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_amrescan(scan, scankey, nscankeys, orderbys, norderbys, eb)
         });
     }
@@ -70,9 +68,7 @@ pub unsafe extern "C" fn sift_f2_scan_sink(
     nleaves: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_scan_sink_run(scan, sink, arg, leaves, nleaves, false, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_scan_sink_run(scan, sink, arg, leaves, nleaves, false, eb));
     }
 }
 pub unsafe fn sift_f2_scan_sink_maybe(
@@ -83,9 +79,7 @@ pub unsafe fn sift_f2_scan_sink_maybe(
     nleaves: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_scan_sink_run(scan, sink, arg, leaves, nleaves, true, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_scan_sink_run(scan, sink, arg, leaves, nleaves, true, eb));
     }
 }
 pub unsafe extern "C" fn sift_f2_amgetbitmap(
@@ -94,14 +88,12 @@ pub unsafe extern "C" fn sift_f2_amgetbitmap(
 ) -> i64 {
     let mut r = 0i64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_amgetbitmap(scan, tbm, &mut r, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_amgetbitmap(scan, tbm, &mut r, eb));
     }
     r
 }
 pub unsafe extern "C" fn sift_f2_amendscan(scan: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_amendscan(scan, eb)) };
+    unsafe { pg_global::call(|eb| sift_r3_rs_amendscan(scan, eb)) };
 }
 pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
     ctx: *mut c_void,
@@ -111,9 +103,7 @@ pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
 ) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_pa_deferred_leaf_zone(ctx, leaf, z, nr, &mut r, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_pa_deferred_leaf_zone(ctx, leaf, z, nr, &mut r, eb));
     }
     r
 }
@@ -124,9 +114,7 @@ pub unsafe extern "C" fn sift_f2_deferred_load_elems(
     nelems: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_pa_deferred_load_elems(ctx, leaf, elems, nelems, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_pa_deferred_load_elems(ctx, leaf, elems, nelems, eb));
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -148,7 +136,7 @@ pub unsafe fn sift_f2_prefetch_window(
     px: *const sift_abi::HostPendingIndex,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_pa_prefetch_window(
                 rel,
                 s,
@@ -180,7 +168,7 @@ pub unsafe fn sift_f2_part_dicts_answer(
 ) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_pa_part_dicts_answer(rel, s, hcd, pin.cast(), px, &mut r, eb)
         });
     }
@@ -197,7 +185,7 @@ pub unsafe fn sift_f2_zones_answer(
 ) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_pa_zones_answer(rel, s, pin.cast(), hcd, d, px, &mut r, eb)
         });
     }
@@ -207,24 +195,20 @@ pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, d
     unsafe {
         let s: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
         let mut r = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_ord_gettuple(scan, s, dir, &mut r, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_f2_ord_gettuple(scan, s, dir, &mut r, eb));
         r
     }
 }
 pub unsafe extern "C" fn sift_f2_ord_markpos(scan: *mut c_void) {
     unsafe {
         let s: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_ord_markpos(s, eb));
+        pg_global::call(|eb| sift_r3_rs_f2_ord_markpos(s, eb));
     }
 }
 pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
     unsafe {
         let s: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_ord_restrpos(scan, s, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_f2_ord_restrpos(scan, s, eb));
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_sort_put(
@@ -236,7 +220,7 @@ pub unsafe extern "C" fn sift_f2_scan_sort_put(
     r: c_int,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_f2_scan_sort_put(s, sc.cast(), tid, maybe, v.cast(), r, eb)
         });
     }
@@ -257,7 +241,7 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_table(
     ca: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_agg_scan_table(
                 sp,
                 g,
@@ -288,7 +272,7 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
 ) -> *mut c_void {
     let mut f = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_agg_fold_begin(sp, g, h.cast(), idx, sn, st, rc, ra, &mut f, eb)
         });
     }
@@ -307,13 +291,11 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
     va: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_fold_batch_scored(s, t, l, m, v, sc, tot, vt, va, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_agg_fold_batch_scored(s, t, l, m, v, sc, tot, vt, va, eb));
     }
 }
 pub(crate) unsafe extern "C" fn sift_agg_fold_end(s: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_fold_end(s, eb)) };
+    unsafe { pg_global::call(|eb| sift_r3_rs_agg_fold_end(s, eb)) };
 }
 pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     c: *mut c_void,
@@ -325,17 +307,13 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     sn: *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_scan_run_arms(c, a, h.cast(), idx, k, nk, sn, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_agg_scan_run_arms(c, a, h.cast(), idx, k, nk, sn, eb));
     }
 }
 pub(crate) unsafe fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64 {
     let mut r = 0u64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_scan_survey(scan, &mut r, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_scan_survey(scan, &mut r, eb));
     }
     r
 }
@@ -346,9 +324,7 @@ pub unsafe fn sift_f2_scan_stride_begin(
     pp: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_scan_stride_begin(rel, s, pin.cast(), pp, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_scan_stride_begin(rel, s, pin.cast(), pp, eb));
     }
 }
 pub unsafe fn sift_f2_scan_stride_mask(
@@ -360,7 +336,7 @@ pub unsafe fn sift_f2_scan_stride_mask(
     active: *mut u64,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_scan_stride_mask(rel, part.cast(), pp, g, nrows, active, eb)
         });
     }
@@ -375,7 +351,7 @@ pub unsafe fn sift_f2_scan_point(
 ) -> *mut c_void {
     let mut r = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_scan_point(
                 rel,
                 s,
@@ -401,7 +377,7 @@ pub unsafe fn sift_f2_walk_units_frontier(
     arg: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_walk_units_frontier(rel, s, plan, snap, staged, nstaged, fn_cb, arg, eb)
         });
     }
@@ -418,7 +394,7 @@ pub unsafe fn sift_f2_scan_pinned_frontier(
     snap: *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_r3_rs_scan_pinned_frontier(
                 rel,
                 s,
@@ -436,27 +412,21 @@ pub unsafe fn sift_f2_scan_pinned_frontier(
 }
 pub unsafe fn sift_store_prefetch_window(p: *mut c_void, cur_g: u32) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_store_prefetch_window(p, cur_g, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_store_prefetch_window(p, cur_g, eb));
     }
 }
 pub unsafe fn sift_store_prefetch_morsel(p: *mut c_void, g_lo: u32, g_hi: u32) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_store_prefetch_morsel(p, g_lo, g_hi, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_store_prefetch_morsel(p, g_lo, g_hi, eb));
     }
 }
 pub unsafe fn sift_store_prefetch_advance(p: *mut c_void, cur_g: u32) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_store_prefetch_advance(p, cur_g, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_store_prefetch_advance(p, cur_g, eb));
     }
 }
 pub unsafe fn sift_store_prefetch_close(p: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_store_prefetch_close(p, eb)) };
+    unsafe { pg_global::call(|eb| sift_r3_rs_store_prefetch_close(p, eb)) };
 }
 /* ---- sink_ext / agg_read / store_schema_ops ---- */
 pub unsafe extern "C" fn sift_f2_pull_begin(
@@ -466,33 +436,29 @@ pub unsafe extern "C" fn sift_f2_pull_begin(
 ) -> *mut c_void {
     let mut r = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_pull_begin(rel, snap, spec.cast(), &mut r, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_pull_begin(rel, snap, spec.cast(), &mut r, eb));
     }
     r
 }
 pub unsafe extern "C" fn sift_f2_pull_end(p: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_end(p, eb)) };
+    unsafe { pg_global::call(|eb| sift_r3_rs_pull_end(p, eb)) };
 }
 pub unsafe extern "C" fn sift_f2_pull_next(p: *mut c_void) -> *const c_void {
     let mut r = ptr::null();
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_next(p, &mut r, eb)) };
+    unsafe { pg_global::call(|eb| sift_r3_rs_pull_next(p, &mut r, eb)) };
     r.cast()
 }
 pub unsafe extern "C" fn sift_f2_ops_leaf_holds(r: u32, t: bool, a: c_int, c: c_int) -> bool {
     let mut res = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_ops_leaf_holds(r, t, a, c, &mut res, eb)
-        });
+        pg_global::call(|eb| sift_r3_rs_ops_leaf_holds(r, t, a, c, &mut res, eb));
     }
     res
 }
 pub unsafe extern "C" fn sift_f2_ops_sorted_by(r: u32, t: bool, a: *const c_int, n: c_int) -> bool {
     let mut res = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let atts = sift_pg_base::guard::opt_slice(a, n.max(0) as usize);
             sift_r3_rs_ops_sorted_by(r, t, atts, &mut res, eb)
         });

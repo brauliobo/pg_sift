@@ -533,16 +533,8 @@ pub fn run_radix_par(
         let n_parts = fin.i0 as u32;
         let spilled = fin.i1 as i32;
         let nrows = granules.wrapping_mul(SIFT_GRANULE_ROWS as u32);
-        let bad = sift_rs_radix_test_verify(
-            p.seed,
-            p.groups,
-            p.mode,
-            nrows,
-            n_parts,
-            total_rows,
-            got.as_ptr(),
-            got.len() as u32,
-        );
+        let bad =
+            sift_rs_radix_test_verify(p.seed, p.groups, p.mode, nrows, n_parts, total_rows, &got);
         let vals = [
             launched as u64,
             total_groups,

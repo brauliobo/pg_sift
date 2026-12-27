@@ -1,5 +1,5 @@
 use crate::storage::l0::del::pend::*;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) fn pend_del_stamp_impl(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -75,11 +75,9 @@ pub unsafe fn sift_pend_del_release_until(
 }
 pub unsafe extern "C" fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mut CPendDelIndex {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out| sift_r3_pdel_idx_build(p_0, p_1, out),
-        )
+        pg_global::result_out(core::ptr::null_mut(), |out| {
+            sift_r3_pdel_idx_build(p_0, p_1, out)
+        })
     }
 }
 pub unsafe fn sift_r3_pdel_idx_build(
@@ -97,7 +95,7 @@ pub unsafe fn sift_pdel_idx_chain(
     p_2: *const CPendDelIndex,
 ) -> *mut CPendDelIndex {
     unsafe {
-        pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
+        pg_global::result_out(core::ptr::null_mut(), |out| {
             sift_r3_pdel_idx_chain(p_0, p_1, p_2, out)
         })
     }

@@ -203,14 +203,13 @@ unsafe fn opt_i64_slice<'a>(p: *const i64, n: u32) -> &'a [i64] {
         unsafe { slice::from_raw_parts(p, n as usize) }
     }
 }
-unsafe fn prepare_rmask<'a>(
+unsafe fn prepare_rmask(
     m: *const crate::cube::abi::SiftScopeMetaC,
-    out: *mut SiftScopeReadMaskC,
-) -> (&'a mut SiftScopeReadMaskC, &'a mut [u64], u32, u32) {
+    or: &mut SiftScopeReadMaskC,
+) -> (&mut SiftScopeReadMaskC, &mut [u64], u32, u32) {
     let (mut total_granules, mut meta_nkeys, mut nparts) = (0u64, 0u32, 0u32);
     unsafe {
         sift_f2a_meta_rmask_counts(m, &mut total_granules, &mut meta_nkeys, &mut nparts);
-        let or = &mut *out;
         let words = alloc_mask(total_granules, or);
         (or, words, meta_nkeys, nparts)
     }
@@ -222,14 +221,14 @@ pub unsafe fn sift_rs_f2a_scope_rmask_build(
     changed: *const i64,
     nchanged: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    span: *const SiftScopeSpanC,
+    span: &SiftScopeSpanC,
     out: *mut SiftScopeReadMaskC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ((or, words, meta_nkeys, nparts), sp, ksl, csl) = (
-            prepare_rmask(m, out),
-            to_span(&*span),
+            prepare_rmask(m, &mut *out),
+            to_span(span),
             opt_i64_slice(keys, nkeys),
             opt_i64_slice(changed, nchanged),
         );
@@ -267,7 +266,7 @@ pub unsafe fn sift_rs_f2a_scope_rmask_members(
             hi: 0,
         };
         let ((or, words, _meta_nkeys, nparts), ksl, msl) = (
-            prepare_rmask(m, out),
+            prepare_rmask(m, &mut *out),
             opt_i64_slice(keys, nkeys),
             opt_i64_slice(members, nmembers),
         );

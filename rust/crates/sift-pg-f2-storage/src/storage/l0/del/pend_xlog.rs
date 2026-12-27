@@ -73,9 +73,8 @@ pub unsafe fn sift_pd_encode(
         done
     }
 }
-pub unsafe fn sift_pd_range_meta(recs: *const CPendDelRec, rec: *mut CXlPdAppend) {
+pub unsafe fn sift_pd_range_meta(recs: *const CPendDelRec, r: &mut CXlPdAppend) {
     unsafe {
-        let r = &mut *rec;
         r.min_xid = 0;
         r.max_xid = 0;
         for &item in sift_pg_base::guard::opt_slice(recs, r.take as usize) {

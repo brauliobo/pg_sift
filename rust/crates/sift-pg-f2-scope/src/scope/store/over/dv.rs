@@ -235,7 +235,7 @@ fn read_gone_state(p: *const crate::scope::store::structs::CScopeParts) -> GoneS
     let mut s = GoneState::default();
     unsafe {
         sift_f2b_hook_gone_state(
-            p,
+            &*p,
             &mut s.any_dirty,
             &mut s.gone_read,
             &mut s.gone_many,
@@ -298,7 +298,7 @@ fn cache_has_key_span(
             (false, false, 0u32, ptr::null_mut::<i32>());
         crate::scope::store::call_eb(|eb| {
             sift_f2b_hook_gone_meta_key_months(
-                p,
+                &*p,
                 key,
                 &mut has_meta,
                 &mut key_found,
@@ -346,7 +346,7 @@ fn cache_covers_exclusions(
         }
         let (mut nkeys, mut keys) = (0u32, ptr::null_mut());
         let ok_list = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_f2b_hook_gone_excl_keys(p, &mut nkeys, &mut keys, output, eb)
+            sift_f2b_hook_gone_excl_keys(&*p, &mut nkeys, &mut keys, output, eb)
         })?;
         if !ok_list {
             host_pfree(keys as *mut c_void);
@@ -399,7 +399,7 @@ pub unsafe fn sift_rs_f2b_prepare_exclusions(
         sift_f2b_hook_gone_set_span(p, span);
         let gs = read_gone_state(p);
         if !gs.any_dirty {
-            sift_f2b_hook_gone_mark_clean(p);
+            sift_f2b_hook_gone_mark_clean(&mut *p);
             *ok_out = true;
             return Ok(());
         }

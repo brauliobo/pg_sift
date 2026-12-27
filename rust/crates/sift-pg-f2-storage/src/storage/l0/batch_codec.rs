@@ -8,6 +8,7 @@ use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 const CELL_VALUE: u8 = 0;
 const CELL_NULL: u8 = 1;
@@ -355,11 +356,7 @@ pub(crate) unsafe fn sift_l0_encode_batches(
     p_1: *mut *mut c_void,
     p_2: &mut c_int,
 ) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(core::ptr::null_mut(), false, |out| {
-            sift_rs_l0_encode_batches(p_0, p_1, p_2, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_l0_encode_batches(p_0, p_1, p_2, out)) }
 }
 pub unsafe fn sift_rs_l0_encode_batches(
     rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,

@@ -35,7 +35,7 @@ use sift_abi::col::SIFT_COLD_DERIVED;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub(crate) struct BtBound {
     pub key: usize,
@@ -268,7 +268,7 @@ pub(crate) unsafe fn colb_btree_best(
                             while valid {
                                 if is_leaf {
                                     for off in first_off..=max_off {
-                                        let ent = sift_rs_pick_sim_entries(sim);
+                                        let ent = sift_rs_pick_sim_entries(&*sim);
                                         let want_key = ent >= next_sample;
                                         let rit =
                                             pg::page_get_item_id(pg, off, want_key, bt.cast());
@@ -785,9 +785,7 @@ pub unsafe extern "C" fn sift_col_build_define_gucs() {
 }
 pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut c_void, toc: *mut c_void) {
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            crate::build::choose::sift_rs_col_btree_worker(seg, toc)
-        });
+        pg_global::result(|| crate::build::choose::sift_rs_col_btree_worker(seg, toc));
     }
 }
 pub(crate) use crate::build::btree_reuse::btree_old_pgclass_cb;

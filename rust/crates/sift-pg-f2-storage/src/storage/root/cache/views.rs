@@ -4,13 +4,13 @@ use super::{
     sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_plan_card_replace,
     sift_plan_snapshot_account,
 };
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 use crate::f2::storage::source_root::sift_f2rs_scope_ord_position;
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
     unsafe {
         let mut steps = 0u64;
@@ -120,7 +120,7 @@ pub unsafe fn sift_plan_scope_map_put(
         }
         let elem_sz = sift_f2s3_cache_scope_map_sizeof();
         if sr.scope_maps.is_null() {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 run_ffi(eb, || {
                     let mut p = ptr::null_mut();
                     sift_f2s3_tail_mcxt_alloc_in_try(
@@ -195,7 +195,7 @@ pub unsafe fn sift_plan_preagg_put(
 ) {
     let s = snap.cast_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             sift_f2s3_cache_preagg_put_try(
                 s,
                 part_gen,

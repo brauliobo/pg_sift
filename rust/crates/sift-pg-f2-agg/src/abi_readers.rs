@@ -102,18 +102,16 @@ pub(crate) unsafe fn rdim_ord(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn rdim_disjoint(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-) -> bool {
-    unsafe { (*dim).rng_disjoint }
+pub(crate) unsafe fn rdim_disjoint(dim: &sift_pg_agg_plan::plan::abi::star::CSiftStarDim) -> bool {
+    dim.rng_disjoint
 }
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn rdim_pcls(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    dim: &sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     pay: core::ffi::c_int,
 ) -> u32 {
-    unsafe { (*dim).shape.pcls[pay as usize] }
+    dim.shape.pcls[pay as usize]
 }
 #[cfg(feature = "host-pg")]
 #[allow(clippy::too_many_arguments)]
@@ -249,23 +247,21 @@ pub(crate) unsafe fn read_zone_at(
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn part_read_gran_zone(
-    o: *const elem_month::CSiftF2GranOffer,
+    or: &elem_month::CSiftF2GranOffer,
     phys: core::ffi::c_int,
     zv_out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
 ) -> bool {
     unsafe {
         use sift_pg_f2_storage::consts::SEC_ZONES;
-        let or = &*o;
         let zs =
             sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES);
         read_zone_at(or.rel, or.part.cast(), zs.cast(), phys, or.g, zv_out)
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn residual_has_zones_sec(o: *const elem_month::CSiftF2GranOffer) -> bool {
+pub(crate) unsafe fn residual_has_zones_sec(or: &elem_month::CSiftF2GranOffer) -> bool {
     unsafe {
         use sift_pg_f2_storage::consts::SEC_ZONES;
-        let or = &*o;
         let zs =
             sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES);
         if zs.is_null() {

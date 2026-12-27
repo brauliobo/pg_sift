@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carried: bool) {
     unsafe {
         if (*out).nnodes == (*out).cap {
@@ -38,7 +39,7 @@ unsafe fn prev_node_matches_bucket(
             derived_gens[i] = ch.rec.link.derived_gen;
         }
         let mut matched = false;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_contrib_prev_matches(
                 contrib_node_nchildren(&*prev),
                 (*prev).lookup_stamp[0].lineage,
@@ -147,7 +148,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
                     .write((*prev_lvl[lvl].add(i)).lookup_stamp[1].lineage);
             }
             let mut nbuckets: c_int = 0;
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_preagg_contrib_plan_buckets(
                     cur_lo,
                     cur_hi,
@@ -300,7 +301,7 @@ pub(crate) unsafe fn sift_preagg_record_mergeable(r: *const SiftDerivedRecord) -
     }
     let mut ok = false;
     unsafe {
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_preagg_record_mergeable((*r).link.derived_gen, (*r).link.flags, &mut ok)
         });
     }

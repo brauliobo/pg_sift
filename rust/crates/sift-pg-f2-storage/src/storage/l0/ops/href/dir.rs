@@ -1,6 +1,6 @@
 use crate::storage::l0::ops::href::*;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
     let (r, sl) = unsafe {
         (
@@ -184,10 +184,10 @@ pub unsafe fn sift_r3_l0_href_submit(
     Ok(())
 }
 pub unsafe fn sift_href_io_spare_fill(h: *mut c_void) {
-    unsafe { pg_result(core::ptr::null_mut(), || sift_r3_href_io_spare_fill(h)) };
+    unsafe { pg_global::result(|| sift_r3_href_io_spare_fill(h)) };
 }
 pub unsafe fn sift_href_io_spare_release(h: *mut c_void) {
-    unsafe { pg_result(core::ptr::null_mut(), || sift_r3_href_io_spare_release(h)) };
+    unsafe { pg_global::result(|| sift_r3_href_io_spare_release(h)) };
 }
 pub(crate) unsafe fn sift_r3_href_io_spare_fill(h: *mut c_void) -> Result<(), SiftError> {
     unsafe { sift_r3_l0h_spare_fill_try(h) }?;

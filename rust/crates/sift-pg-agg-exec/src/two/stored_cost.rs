@@ -173,8 +173,7 @@ pub(super) unsafe fn sift_two_gen_fits(
             cells,
             groups,
             avail,
-            keys.as_ptr(),
-            (*spec).nkeys,
+            &keys[..(*spec).nkeys.max(0) as usize],
         ))
     }
 }

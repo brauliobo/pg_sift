@@ -238,9 +238,8 @@ pub unsafe fn sift_dist_count(s: *const CSiftDistSet) -> u64 {
     };
     set.final_count + u64::from(set.used) + u64::from(set.has_zero)
 }
-pub unsafe fn sift_dist_next(s: *const CSiftDistSet, pos: *mut u32, v: *mut u64) -> bool {
+pub unsafe fn sift_dist_next(set: &CSiftDistSet, pos: *mut u32, v: *mut u64) -> bool {
     unsafe {
-        let set = &*s;
         let cells = slice::from_raw_parts(set.cells, set.cap as usize);
         if let Some(val) = dist_cells_next_u64(cells, set.has_zero, &mut *pos) {
             *v = val;
@@ -251,13 +250,12 @@ pub unsafe fn sift_dist_next(s: *const CSiftDistSet, pos: *mut u32, v: *mut u64)
     }
 }
 pub unsafe fn sift_dist_next_bytes(
-    s: *const CSiftDistSet,
+    set: &CSiftDistSet,
     pos: *mut u32,
     bytes: *mut *const u8,
     len: *mut u32,
 ) -> bool {
     unsafe {
-        let set = &*s;
         let cells = slice::from_raw_parts(set.cells, set.cap as usize);
         let Some(cv) = dist_cells_next_wide(cells, &mut *pos) else {
             return false;

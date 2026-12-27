@@ -492,9 +492,9 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     tv: *const CSiftPartTailView,
-    edit: *const crate::manifest::mf::io::CSiftManifestEdit,
+    edit: &crate::manifest::mf::io::CSiftManifestEdit,
 ) -> Result<(), SiftError> {
-    let (ent, view, e) = unsafe { (&*entry, &*tv, &*edit) };
+    let (ent, view, e) = unsafe { (&*entry, &*tv, edit) };
     let other = e.ndrop != 0
         || e.nadd != 0
         || e.nupdate != 0
@@ -578,6 +578,6 @@ pub unsafe fn sift_part_tail_commit_heads(
     edit: *const crate::manifest::mf::io::CSiftManifestEdit,
 ) {
     pg_call_res(rel, || unsafe {
-        part_tail_commit_heads_inner(rel, entry, tv, edit)
+        part_tail_commit_heads_inner(rel, entry, tv, &*edit)
     });
 }

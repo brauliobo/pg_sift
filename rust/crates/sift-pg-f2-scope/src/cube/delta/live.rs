@@ -438,7 +438,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             return SiftStatus::Ok;
         }
         let mut nrefs = 0u32;
-        let st = sift_rs_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs, err);
+        let st = sift_rs_f2a_scope_key_refs(m, &*r, ptr::null_mut(), &mut nrefs, err);
         if !st.is_ok() {
             sift_scube_free(out);
             return st;
@@ -449,7 +449,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
         let mut nr = vec![0u32; nr_usize];
         if nrefs > 0 {
             let mut got = 0u32;
-            let st = sift_rs_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got, err);
+            let st = sift_rs_f2a_scope_key_refs(m, &*r, refs.as_mut_ptr(), &mut got, err);
             if !st.is_ok() {
                 sift_scube_free(out);
                 return st;

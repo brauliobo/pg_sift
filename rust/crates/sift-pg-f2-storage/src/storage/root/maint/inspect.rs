@@ -1,6 +1,6 @@
 use super::maint::sift_f2_part_chunk_refs;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc};
-use crate::f2::storage::common::{check_eb, err_from_buf, pg_mcxt_delete, pg_rs_call_out};
+use crate::f2::storage::common::{check_eb, err_from_buf, pg_mcxt_delete};
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_plan_cache_get};
 use crate::f2::storage::root::pg_prims::{
@@ -20,6 +20,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::BLCKSZ;
 use sift_f2_wire::size_census::{Category, NAMES, chunk_category, page_category, section_category};
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 const CAT_COUNT: usize = NAMES.len();
 use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_INLINE;
 const PAGE_PAYLOAD_BYTES: u64 = sift_f2_wire::page::SIFT_PAGE_PAYLOAD as u64;
@@ -495,7 +496,7 @@ fn with_insp_rel<T: Default>(
     f: impl FnOnce(&CInspRelInfo, &mut SiftErrBuf) -> Result<T, SiftError>,
 ) -> T {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), T::default(), |out, eb| {
+        pg_global::call_out(T::default(), |out, eb| {
             run_ffi(eb, || {
                 let mut handle = [0u8; 128];
                 let mut info: CInspRelInfo = zeroed();

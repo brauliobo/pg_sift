@@ -340,7 +340,7 @@ where
             let mut nrefs = 0u32;
             crate::check_status(crate::f2::cube::object::sift_rs_f2a_scope_key_refs(
                 sv.meta,
-                r,
+                &*r,
                 ptr::null_mut(),
                 &mut nrefs,
                 err,
@@ -349,7 +349,7 @@ where
             if nrefs > 0 {
                 crate::check_status(crate::f2::cube::object::sift_rs_f2a_scope_key_refs(
                     sv.meta,
-                    r,
+                    &*r,
                     refs.as_mut_ptr(),
                     &mut nrefs,
                     err,

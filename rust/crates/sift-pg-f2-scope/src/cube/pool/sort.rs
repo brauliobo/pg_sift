@@ -237,9 +237,8 @@ pub unsafe extern "C" fn sift_scpool_close(p: *mut SiftScopePoolC) {
         pool_free(pr);
     }
 }
-pub(crate) unsafe fn sift_scpool_close_unwind(p: *mut SiftScopePoolC) {
+pub(crate) unsafe fn sift_scpool_close_unwind(pr: &mut SiftScopePoolC) {
     unsafe {
-        let pr = &mut *p;
         sift_f2a_buffile_close_unwind_slot(&mut pr.spill.file);
         pool_free(pr);
     }

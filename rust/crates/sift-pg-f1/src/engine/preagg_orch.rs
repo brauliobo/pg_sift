@@ -16,8 +16,9 @@ const SF1P_OR: c_int = 5;
 const SF1P_CAL: c_int = 6;
 const SF1P_ANY: c_int = 3;
 pub use crate::abi::ws::SiftStrViewC;
-use crate::consts::{SF1V_SOME, SIFT_SRC_MAX_MEAS};
+use crate::consts::SF1V_SOME;
 pub use sift_pg_base::abi::sift_types::CAggAcc as AggAccC;
+use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CubeAggFlatC {
@@ -93,17 +94,16 @@ pub struct PredHostCbs {
         collid: u32,
     ) -> c_int,
 }
-pub unsafe fn sift_rs_f1_pred_verdict(p: *const SiftF1PredC, z: *const SiftSrcUnitAggC) -> c_int {
+pub unsafe fn sift_rs_f1_pred_verdict(pr: &SiftF1PredC, z: *const SiftSrcUnitAggC) -> c_int {
     unsafe {
-        let pr = &*p;
         if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
             let mut v = if pr.kind == SF1P_AND {
                 SF1V_ALL
             } else {
                 SF1V_NONE
             };
-            for i in 0..(pr.n.max(0) as usize) {
-                let k = sift_rs_f1_pred_verdict(pr.kid.add(i), z);
+            for child in opt_slice(pr.kid, pr.n.max(0) as usize) {
+                let k = sift_rs_f1_pred_verdict(child, z);
                 v = if pr.kind == SF1P_AND {
                     v.min(k)
                 } else {
@@ -130,17 +130,17 @@ pub unsafe fn sift_rs_f1_pred_verdict(p: *const SiftF1PredC, z: *const SiftSrcUn
     }
 }
 pub unsafe fn sift_rs_f1_pred_passes(
-    p: *const SiftF1PredC,
+    p: &SiftF1PredC,
     h: *const SiftSrcHistC,
     r: u32,
     cbs: *const PredHostCbs,
 ) -> bool {
     unsafe {
-        let (pr, cb) = (&*p, &*cbs);
+        let (pr, cb) = (p, &*cbs);
         if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
             let want_or = pr.kind == SF1P_OR;
-            for i in 0..(pr.n.max(0) as usize) {
-                if sift_rs_f1_pred_passes(pr.kid.add(i), h, r, cbs) == want_or {
+            for child in opt_slice(pr.kid, pr.n.max(0) as usize) {
+                if sift_rs_f1_pred_passes(child, h, r, cbs) == want_or {
                     return want_or;
                 }
             }
@@ -163,9 +163,9 @@ pub unsafe fn sift_rs_f1_pred_passes(
                 let n = pr.n.max(0) as usize;
                 let mut ptrs = Vec::with_capacity(n);
                 let mut lens = Vec::with_capacity(n);
-                for i in 0..n {
+                for &value in opt_slice(pr.str_arr, n) {
                     let (mut sp, mut sl) = (ptr::null(), 0u32);
-                    (cb.text_bytes)(*pr.str_arr.add(i), &mut sp, &mut sl);
+                    (cb.text_bytes)(value, &mut sp, &mut sl);
                     ptrs.push(sp);
                     lens.push(sl);
                 }
@@ -192,10 +192,10 @@ pub unsafe fn sift_rs_f1_pred_cell(
     typid: u32,
     h: *const SiftSrcHistC,
     r: u32,
-    cbs: *const PredHostCbs,
+    cbs: &PredHostCbs,
 ) -> c_int {
     unsafe {
-        let (pr, cb) = (&*p, &*cbs);
+        let (pr, cb) = (&*p, cbs);
         if pr.kind == SF1P_CAL {
             return (cb.cal_cell)(pr.cal, h, r);
         }
@@ -213,7 +213,7 @@ pub unsafe fn sift_rs_f1_pred_cell(
         z.has_minmax = true;
         z.min = kr * unit;
         z.max = nxt * unit - 1;
-        sift_rs_f1_pred_verdict(p, &z)
+        sift_rs_f1_pred_verdict(&*p, &z)
     }
 }
 pub unsafe fn sift_rs_f1_rollup_kept(
@@ -229,28 +229,21 @@ pub unsafe fn sift_rs_f1_rollup_kept(
         let mut null_group = crate::engine::cube_abi::zero_hist();
         null_group.ngroups = 1;
         null_group.has_null = true;
-        for i in 0..(npred.max(0) as usize) {
-            let j = (*pdim.add(i)) as usize;
+        let n = npred.max(0) as usize;
+        for (predicate, &dim) in opt_slice(pred, n).iter().zip(opt_slice(pdim, n)) {
+            let j = dim as usize;
             let isnull = !rr.isnull[j].is_null() && *rr.isnull[j].add(t as usize) != 0;
             let ok = if isnull {
-                sift_rs_f1_pred_passes(pred.add(i), &null_group, 0, cbs)
+                sift_rs_f1_pred_passes(predicate, &null_group, 0, cbs)
             } else {
                 let values = SiftSrcHistC {
                     ngroups: rr.ntuples,
                     has_null: false,
                     key: rr.key[j],
                     dict: rr.dict[j],
-                    count: ptr::null(),
-                    nmeas: 0,
-                    meas: [0; SIFT_SRC_MAX_MEAS],
-                    nn: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                    sum: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                    sumf: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                    min: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                    max: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                    grain: 0,
+                    ..crate::engine::cube_abi::zero_hist()
                 };
-                sift_rs_f1_pred_passes(pred.add(i), &values, t, cbs)
+                sift_rs_f1_pred_passes(predicate, &values, t, cbs)
             };
             if !ok {
                 return false;
@@ -318,14 +311,10 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
         {
             let o = out.add(j);
             *o = AggAccC::default();
-            let mut passes = true;
-            for fi in 0..(g.nf.max(0) as usize) {
-                if !sift_rs_f1_pred_passes(g.f.add(fi), h, r, cbs) {
-                    passes = false;
-                    break;
-                }
-            }
-            if !passes {
+            if !opt_slice(g.f, g.nf.max(0) as usize)
+                .iter()
+                .all(|f| sift_rs_f1_pred_passes(f, h, r, cbs))
+            {
                 continue;
             }
             let gkind = g.kind as u32;
@@ -370,7 +359,7 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
                         hr.sum[m].cast::<i128>().add(ru).read_unaligned()
                     };
                     let fsum = if g.is_float { *hr.sumf[m].add(ru) } else { 0.0 };
-                    sift_f1_sum_acc(g.is_float, nn, isum, fsum, o);
+                    sift_f1_sum_acc(g.is_float, nn, isum, fsum, &mut *o);
                 }
             }
         }
@@ -378,13 +367,12 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
     }
 }
 pub unsafe fn sift_rs_eng_cube_global_acc(
-    g: *const CubeAggFlatC,
-    z: *const SiftSrcUnitAggC,
+    gr: &CubeAggFlatC,
+    zr: &SiftSrcUnitAggC,
     nrow: i64,
     out: *mut AggAccC,
 ) -> bool {
     unsafe {
-        let (gr, zr) = (&*g, &*z);
         if zr.nvals != nrow || zr.loose {
             return false;
         }
@@ -402,7 +390,7 @@ pub unsafe fn sift_rs_eng_cube_global_acc(
             if n > 0 && !gr.is_float && !zr.has_sums {
                 return false;
             }
-            sift_f1_sum_acc(gr.is_float, n, i128_from_words(zr.sum), zr.sum_f, out);
+            sift_f1_sum_acc(gr.is_float, n, i128_from_words(zr.sum), zr.sum_f, &mut *out);
             return true;
         }
         if n > 0 && !zr.has_minmax {
@@ -439,13 +427,13 @@ pub unsafe fn sift_rs_eng_cube_cal_keep(
                 let p = pred.add(i);
                 if (*p).leaf == hist_leaf {
                     let pv = if is_null {
-                        if sift_rs_f1_pred_passes(p, h, r, cbs) {
+                        if sift_rs_f1_pred_passes(&*p, h, r, cbs) {
                             SF1V_ALL
                         } else {
                             SF1V_NONE
                         }
                     } else {
-                        sift_rs_f1_pred_cell(p, cal_type, h, r, cbs)
+                        sift_rs_f1_pred_cell(p, cal_type, h, r, &*cbs)
                     };
                     v = v.min(pv);
                 }

@@ -7,9 +7,9 @@ use crate::f2::storage::common::{check_eb, pg_rs_call, pg_rs_call_out, unsupport
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 #[derive(Copy, Clone)]
 struct PendingHash {
     index: u32,
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
         };
         if event == XACT_EVENT_PRE_PREPARE {
             PENDING_HASHES.with(|c| c.borrow_mut().clear());
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 run_ffi(eb, || {
                     Err(unsupported_err(
                         "cannot PREPARE a transaction that renamed a column or changed the options of a sift_col index",
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
             return;
         }
         if event == XACT_EVENT_PRE_COMMIT {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_global::call(|eb| {
                 run_ffi(eb, || {
                     let mut done = Vec::new();
                     for p in list.iter().rev() {

@@ -2,7 +2,6 @@ use crate::crt::host::{
     pg, set_invariant, sift_r3_host_now_us, sift_r3_host_recovery_in_progress,
     sift_shm_host_backoff_no_cfi,
 };
-use crate::crt::pg_rs_call;
 use crate::shm::combiner::{
     CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_lead_exit, sift_rs_comb_submit,
 };
@@ -21,6 +20,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, PgErrorData, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 use sift_shm::RelFileLocator;
 #[inline]
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_shm_registry() -> *mut c_void {
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_shm_manifest_test_postwal_fault() {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_postwal_fault(eb)) };
+    unsafe { pg_global::call(|eb| pg::sift_crt_pg_postwal_fault(eb)) };
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_epoch_reader_view(
@@ -179,9 +179,7 @@ pub(crate) unsafe fn sift_crt_struct_epoch_leave_loc(loc: *const RelFileLocator)
         let info = epoch_info();
         let v = mine_epoch_view(&info);
         if !(sift_rs_struct_epoch_leave(&v, loc)) {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                set_invariant(eb, "structural read ends on a registered file")
-            });
+            pg_global::call(|eb| set_invariant(eb, "structural read ends on a registered file"));
         }
     }
 }
@@ -214,7 +212,7 @@ pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut HostRel, owner: *mut c
 }
 pub unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64 {
     let info = epoch_info();
-    unsafe { sift_rs_struct_epoch_advance(info.clock, persisted) }
+    unsafe { sift_rs_struct_epoch_advance(&*info.clock, persisted) }
 }
 pub unsafe extern "C" fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
     unsafe {
@@ -490,10 +488,10 @@ pub unsafe extern "C" fn sift_comb_submit(
                 return;
             }
             if rc == 1 {
-                pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_rethrow(err_ptr, eb));
+                pg_global::call(|eb| pg::sift_crt_pg_rethrow(err_ptr, eb));
                 return;
             }
-            pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_check_interrupts(eb));
+            pg_global::call(|eb| pg::sift_crt_pg_check_interrupts(eb));
             force_lead = true;
         }
     }
@@ -603,7 +601,7 @@ pub unsafe extern "C" fn sift_lease_take(
             }
             if rc == 1 {
                 let mut out_first = 0u64;
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     match crate::crt::host::outputs(|(result_ret, result_u1)| {
                         crate::crt::host::leaf::actions::shm_lease_grow_try(
                             grow as *mut c_void,
@@ -630,7 +628,7 @@ pub unsafe extern "C" fn sift_lease_take(
             if rc == 3 {
                 let mut out_first = 0u64;
                 let want = chunk.max(n);
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     match crate::crt::host::outputs(|(result_ret, result_u1)| {
                         crate::crt::host::leaf::actions::shm_lease_grow_try(
                             grow as *mut c_void,
@@ -657,7 +655,7 @@ pub unsafe extern "C" fn sift_lease_take(
                 }
             }
             sift_shm_host_backoff_no_cfi(&mut spins);
-            pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_check_interrupts(eb));
+            pg_global::call(|eb| pg::sift_crt_pg_check_interrupts(eb));
         }
     }
 }

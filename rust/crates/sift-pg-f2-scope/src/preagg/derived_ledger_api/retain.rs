@@ -19,6 +19,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs};
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
+use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe extern "C" fn derived_epoch_cmp_qsort(
     a: *const c_void,
     b: *const c_void,
@@ -31,35 +32,32 @@ pub(crate) unsafe extern "C" fn derived_epoch_cmp_qsort(
     };
     cmp_epoch(&to_wire_epoch(ea), &to_wire_epoch(eb)) as c_int
 }
-pub(crate) unsafe fn derived_epoch_of(part_id: u32, part: *const SiftPartDesc) -> SiftDerivedEpoch {
-    let p = unsafe { &*part };
+pub(crate) fn derived_epoch_of(part_id: u32, p: &SiftPartDesc) -> SiftDerivedEpoch {
     from_wire_epoch(epoch_of_part(
         part_id, p.part_gen, p.dv_blk, p.dv_gen, p.ndead, p.flags,
     ))
 }
 pub(crate) unsafe fn derived_epoch_add(
-    ledger: *mut SiftDerivedLedger,
+    l: &mut SiftDerivedLedger,
     part_id: u32,
     part: *const SiftPartDesc,
 ) {
     unsafe {
-        let l = &mut *ledger;
         l.has_dv |= (*part).dv_blk != sift_abi::pg::INVALID_BLOCK_NUMBER;
         let idx = l.validated.count as usize;
         l.validated.count += 1;
-        l.epochs.add(idx).write(derived_epoch_of(part_id, part));
+        l.epochs.add(idx).write(derived_epoch_of(part_id, &*part));
     }
 }
 pub(crate) unsafe fn derived_preserve_validated(
     next: &mut SiftDerivedLedger,
-    previous: *const SiftDerivedLedger,
+    pr: &SiftDerivedLedger,
     same: bool,
     settled: *mut SiftDerivedEpoch,
     nsettled: u32,
 ) {
     unsafe {
         let nr = &mut *next;
-        let pr = &*previous;
         if nr.header.synced_base_manifest_version != 0
             && nr.header.derived_state == SIFT_DERIVED_READY
         {
@@ -180,7 +178,7 @@ pub(crate) unsafe fn derived_retain_superseded(
                 }
             }
             let mut nkept: c_int = 0;
-            crate::pg_result(ptr::null_mut(), || {
+            pg_global::result(|| {
                 sift_rs_derived_filter_retained(
                     cur_gens,
                     (*cur).n,
@@ -197,7 +195,7 @@ pub(crate) unsafe fn derived_retain_superseded(
                 let idx = *indices.add(k as usize);
                 let br = sift_derived_get(previous, idx, &raw mut b);
                 (*br).link.flags |= SIFT_DERIVED_RETAINED;
-                append_record(build, br, true);
+                append_record(build, &*br, true);
             }
             sift_pg_base::guard::free_opt(cur_gens);
             sift_pg_base::guard::free_opt(prev_gens);

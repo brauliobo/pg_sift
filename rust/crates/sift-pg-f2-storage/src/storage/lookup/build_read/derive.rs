@@ -231,7 +231,7 @@ pub(super) unsafe fn derive_granule(
                         *dicts.add(rl)
                     };
                     let _ = sift_lookup_elem_str(
-                        cols.add(rl),
+                        &*cols.add(rl),
                         rdict,
                         e,
                         &mut key.p[i + 1],

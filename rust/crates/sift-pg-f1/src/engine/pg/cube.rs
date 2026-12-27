@@ -1,4 +1,3 @@
-use crate::abi::pg_req::pg_rs_call;
 use crate::abi::pg_req::{
     F1A_TAG_CONST as TAG_CONST, F1A_TAG_OPER_EXPR as TAG_OPER_EXPR, F1A_TAG_RELABEL as TAG_RELABEL,
     F1A_TAG_VAR as TAG_VAR,
@@ -43,7 +42,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_collate_is_c;
 use sift_pg_agg_exec::cube_approx::{sift_agg_key_cubeable, sift_agg_spec_cube_aggs};
 use sift_pg_agg_exec::host::sift_agg_agg_linear;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const F1_TEXTLIKE_OID: u32 = 850;
 pub(crate) use crate::engine::pg::cube_rd::{
@@ -61,11 +60,7 @@ unsafe extern "C" fn cube_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_f1_cube_offer(arg, rd, src, u, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_f1_cube_offer(arg, rd, src, u, out)) }
 }
 unsafe extern "C" fn ktab_offer_tramp(
     arg: *mut c_void,
@@ -73,11 +68,7 @@ unsafe extern "C" fn ktab_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_f1_ktab_offer(arg, rd, src, u, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_f1_ktab_offer(arg, rd, src, u, out)) }
 }
 unsafe extern "C" fn dc_offer_tramp(
     arg: *mut c_void,
@@ -85,11 +76,7 @@ unsafe extern "C" fn dc_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_f1_dc_offer(arg, rd, src, u, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_f1_dc_offer(arg, rd, src, u, out)) }
 }
 fn cube_leaf_measure(l: *const SiftSrcLeafC, a: &CSiftAggCall) -> bool {
     if l.is_null() {
@@ -476,9 +463,7 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
 ) -> *mut SiftF1UnitSinkC {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_f1_cube_begin(a.cast(), scan.cast(), cx, &mut out)
-        });
+        pg_global::result(|| sift_rs_f1_cube_begin(a.cast(), scan.cast(), cx, &mut out));
     }
     out.cast()
 }
@@ -492,7 +477,7 @@ pub unsafe extern "C" fn sift_f1_ktab_begin(
 ) -> *mut SiftF1UnitSinkC {
     let mut out = cube.cast::<c_void>();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let ar = &*a;
             let rd = sift_f1_reader_of(ar.is_table);
             let mut rcaps =
@@ -520,7 +505,7 @@ pub unsafe extern "C" fn sift_f1_dict_count_begin(
 ) -> *mut SiftF1UnitSinkC {
     let mut out = next.cast::<c_void>();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f1_dict_count_begin(a.cast(), scan.cast(), cx, next.cast(), &mut out)
         });
     }
@@ -534,7 +519,7 @@ pub unsafe extern "C" fn sift_f1_range_count_begin(
 ) -> *mut SiftF1UnitSinkC {
     let mut out = next.cast::<c_void>();
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f1_range_count_begin(a.cast(), scan.cast(), cx.cast(), next.cast(), &mut out)
         });
     }
@@ -543,7 +528,7 @@ pub unsafe extern "C" fn sift_f1_range_count_begin(
 pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -> bool {
     let mut out = false;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let pa = with_f1_rel(relid, is_table, |rel| preagg_info(rel.rel, is_table))?;
             out = pa.aggs && pa.ndims > 0;
             Ok(())
@@ -562,7 +547,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     }
     let mut out = 0.0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             let res = with_f1_rel(relid, is_table, |rel| -> Result<f64, SiftError> {
                 let mut stats: CSiftAggScanStats = MaybeUninit::zeroed().assume_init();
                 let a = SiftSrcFoldArgsC {

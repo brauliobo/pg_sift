@@ -1,5 +1,4 @@
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::l0::delvec::dv_delta_exports::{
     sift_r3_dv_consolidate, sift_r3_dv_dirty_granules, sift_r3_dv_part_ndead,
     sift_r3_dv_refresh_desc, sift_r3_dv_stamp, sift_r3_dvd_deserialize,
@@ -16,13 +15,10 @@ use crate::f2::storage::l0::delvec::{
 use core::ffi::{c_char, c_int};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub unsafe fn sift_dv_row_deleted(g: *const CDvGran, row: u16, xc: *mut CXidCacheBuf) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |out| {
-            sift_r3_dv_row_deleted(g, row, xc, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_r3_dv_row_deleted(g, row, xc, out)) }
 }
 pub unsafe extern "C" fn sift_dv_mask64(
     g: *const CDvGran,
@@ -30,7 +26,7 @@ pub unsafe extern "C" fn sift_dv_mask64(
     words128: *mut u64,
 ) -> u16 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u16, |out, eb| {
+        pg_global::call_out(0u16, |out, eb| {
             sift_r3_dv_mask64(g, snap, words128, out, eb)
         })
     }
@@ -42,7 +38,7 @@ pub unsafe extern "C" fn sift_dv_visible_rows(
     max: u16,
 ) -> u16 {
     unsafe {
-        pg_result_out(ptr::null_mut(), 0u16, |out| {
+        pg_global::result_out(0u16, |out| {
             sift_r3_dv_visible_rows(g, snap, out_rows, max, out)
         })
     }
@@ -50,7 +46,7 @@ pub unsafe extern "C" fn sift_dv_visible_rows(
 pub unsafe fn sift_dv_settle(dv: *const CDv, horizon: u64, stripped: *mut u64) -> *mut CDv {
     unsafe {
         let mut s = 0u64;
-        let out = pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
+        let out = pg_global::result_out(ptr::null_mut(), |o| {
             sift_r3_dv_settle(dv, horizon, &mut s, o)
         });
         *stripped = s;
@@ -116,14 +112,16 @@ pub unsafe fn sift_dv_walk_begin(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_r3_dv_walk_begin(w, rel, desc, granule_rows)
+            sift_r3_dv_walk_begin(&mut *w, rel, desc, granule_rows)
         });
     }
 }
 pub unsafe fn sift_dv_walk_next(w: *mut CDvWalk, g: *mut CDvGran) -> bool {
     unsafe {
         let rel = (*w).rel;
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |more| sift_r3_dv_walk_next(w, g, more))
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |more| {
+            sift_r3_dv_walk_next(&mut *w, &mut *g, more)
+        })
     }
 }
 pub unsafe fn sift_dv_image_read(
@@ -149,7 +147,7 @@ pub unsafe fn sift_dv_image_merge(
     len: &mut u32,
 ) -> *mut c_char {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |p| {
+        pg_global::result_out(ptr::null_mut(), |p| {
             sift_r3_dv_image_merge(
                 img,
                 marks,
@@ -174,7 +172,7 @@ pub unsafe extern "C" fn sift_dvd_deserialize(
     why: *mut *const c_char,
 ) -> *mut CDv {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |dv| {
+        pg_global::result_out(ptr::null_mut(), |dv| {
             sift_r3_dvd_deserialize(bytes, len, part_gen, dv_gen, granule_rows, ops, why, dv)
         })
     }
@@ -189,7 +187,7 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
     why: *mut *const c_char,
 ) -> *mut CDv {
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |dv| {
+        pg_global::result_out(ptr::null_mut(), |dv| {
             sift_r3_dvd_deserialize_packed(bytes, len, nrows, grow, dir, ops, why, dv)
         })
     }
@@ -241,8 +239,8 @@ pub unsafe extern "C" fn sift_dvd_serialize(
 ) -> *mut c_char {
     unsafe {
         let mut l = 0u64;
-        let p = pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
-            super::write::sift_r3_dvd_serialize(dv, ptr::null(), ops, &mut l, out)
+        let p = pg_global::result_out(ptr::null_mut(), |out| {
+            super::write::sift_r3_dvd_serialize(&*dv, ptr::null(), ops, &mut l, out)
         });
         *len = l as u32;
         p

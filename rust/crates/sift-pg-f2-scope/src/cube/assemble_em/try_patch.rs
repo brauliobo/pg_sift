@@ -327,7 +327,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             let mut eb_c = SiftErrBuf::default();
             {
                 if use_opt {
-                    let _ = sift_rs_f2a_opt_writers_close(opt_wr.as_mut_ptr(), false, &mut eb_c);
+                    let _ =
+                        sift_rs_f2a_opt_writers_close(&mut *opt_wr.as_mut_ptr(), false, &mut eb_c);
                 }
                 let _ = sift_rs_f2a_scope_meta_close(patched, &mut eb_c);
                 sift_scpool_close(pat_pool.as_mut_ptr());

@@ -26,8 +26,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_rs_call;
 const ROLLUP_QUEUE: usize = 64;
 const ROLLUP_DONE: usize = 256;
 const ROLLUP_WORKERS: usize = 8;
@@ -161,7 +161,7 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
             )),
             5 => {
                 let mut done = false;
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_global::call(|eb| {
                     let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
                     let idx_oid = sift_cpg_rel_oid(p0.cast());
                     b3_spin(sh.cast(), true);
@@ -592,7 +592,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
     }
 }
 pub unsafe extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_col_rollup_worker_main()) };
+    unsafe { pg_global::result(|| sift_rs_col_rollup_worker_main()) };
 }
 unsafe extern "C" fn leaf_label_rs_cb(
     index: *mut HostRel,
@@ -631,7 +631,7 @@ pub unsafe extern "C" fn sift_col_caps(
 pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut HostCallInfo) -> usize {
     let mut out = 0usize;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let oid = sift_cpg_arg_oid(fcinfo, 0);
             let max_s = if sift_cpg_arg_isnull(fcinfo, 1) {
                 i32::MAX

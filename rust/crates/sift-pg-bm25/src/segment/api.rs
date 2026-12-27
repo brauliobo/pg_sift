@@ -98,12 +98,12 @@ pub unsafe fn sift_rs_r3_indexed(
     }
 }
 pub unsafe fn sift_rs_r3_expand_row(
-    dm: *mut CDocMap,
+    dm: &mut CDocMap,
     page: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        expand_row_rs(&mut *dm, page as usize, err)
+        expand_row_rs(dm, page as usize, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }

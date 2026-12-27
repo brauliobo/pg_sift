@@ -22,7 +22,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::card_fold::scale_card_leaf_counts;
 use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
 use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_RANGE;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 const SIFT_CSTAT_HAS_KEY_PRESENT: u16 = 1 << 2;
@@ -507,7 +507,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
             *(*fv).col_loaded.add(col as usize) = 1;
             return;
         }
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let rel = ScanRelation::Relation.open((*fv).relid, eb);
             sift_pg_base::try_status!(err_status(eb));
             let mut work = ptr::null_mut();

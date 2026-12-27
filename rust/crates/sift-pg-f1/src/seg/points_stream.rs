@@ -116,7 +116,7 @@ fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
                     let l = seg_dict_look_impl(s.seg, s.col)?;
                     let mut codes = vec![0u32; k as usize];
                     cseg_dict_perm_read_impl(
-                        l,
+                        &*l,
                         s.pfrom + (s.kpos as u32),
                         k as u32,
                         codes.as_mut_ptr(),
@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_cseg_dict_codes(
         let l = seg_dict_look_impl(seg, col)?;
         let k = to - from;
         let mut codes = vec![0u32; k as usize];
-        cseg_dict_perm_read_impl(l, from, k, codes.as_mut_ptr())?;
+        cseg_dict_perm_read_impl(&*l, from, k, codes.as_mut_ptr())?;
         for (i, &c) in codes.iter().enumerate() {
             *keys.add(i) = i64::from(c);
         }

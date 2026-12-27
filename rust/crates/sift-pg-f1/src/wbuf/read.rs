@@ -99,13 +99,13 @@ pub(crate) unsafe fn wbuf_open_impl(
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cwbuf_open(
     index: *mut HostRel,
-    entry: *const SiftSegEntryC,
+    entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
     out: *mut *mut SiftCWbufReaderC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let r = wbuf_open_impl(index, &*entry, schema, mcxt)?;
+        let r = wbuf_open_impl(index, entry, schema, mcxt)?;
         *out = r;
         Ok(())
     }
@@ -123,8 +123,7 @@ pub unsafe fn sift_cwbuf_close(r: *mut SiftCWbufReaderC) {
         pg_free(r);
     }
 }
-pub unsafe fn wbuf_reader_keys(r: *mut SiftCWbufReaderC, keys: *const SiftCWbufKeysC) {
-    let rr = unsafe { &mut *r };
+pub unsafe fn wbuf_reader_keys(rr: &mut SiftCWbufReaderC, keys: *const SiftCWbufKeysC) {
     if u16::from(rr.entry.format) < SIFT_COL_FORMAT_WBUFKEY as u16 {
         return;
     }

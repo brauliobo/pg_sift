@@ -97,16 +97,15 @@ pub unsafe fn sift_idix_search(
     }
 }
 pub unsafe fn sift_scube_shape_dim_note(
-    s: *const SiftScopeShapeC,
+    sr: &SiftScopeShapeC,
     rec: *mut c_char,
     nk: u32,
-    r: *const SiftScopeRowsC,
+    rr: &SiftScopeRowsC,
     row: u32,
     valid: *const bool,
     bin_cut: *const [f64; 2],
 ) {
     unsafe {
-        let (sr, rr) = (&*s, &*r);
         let gm = rec_m_mut(rec, nk);
         let ge = if sr.minmax {
             rec_ext_mut(sr, rec, nk)
@@ -346,21 +345,21 @@ pub(crate) unsafe fn scube_widen_inner(
     }
 }
 pub unsafe fn sift_rs_f2a_scube_widen(
-    a: *mut SiftScopeCubeAccC,
-    to: *const SiftScopeShapeC,
+    a: &mut SiftScopeCubeAccC,
+    to: &SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { scube_widen_inner(&mut *a, &*to, err) }
+    unsafe { scube_widen_inner(a, to, err) }
 }
 pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     s: &SiftScopeShapeC,
     dst_dims: *mut SiftScopeDimC,
-    src: *const SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
     map: *const SiftScopeDictMapC,
     bytes_io: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (sr, srcr) = unsafe { (&*s, &*src) };
+    let (sr, srcr) = (&*s, src);
     if sr.dim_bins && !srcr.shape.dim_bins {
         return set_err(
             err,

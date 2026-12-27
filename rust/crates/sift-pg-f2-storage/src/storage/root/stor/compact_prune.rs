@@ -52,7 +52,7 @@ use sift_pg_core::sys::root::extent::sift_ext_append;
 const SIFT_PHASE_MERGE_NEIGHBOURS: c_int = 8;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 /* ---- Compact hooks (f2_storage_pg_compact.c) ---- */
-pub unsafe fn sift_f2d_phase_compact_marks_overlap() {
+pub fn sift_f2d_phase_compact_marks_overlap() {
     let mut r = SiftF2StorReq::default().with_i32s([7, 30]);
     st_fast(2, &mut r);
 }

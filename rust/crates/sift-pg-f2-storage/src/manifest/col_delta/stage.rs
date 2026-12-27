@@ -109,13 +109,13 @@ fn stage_book_inner(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_stage_book(
-    st: *mut CSiftColDeltaStage,
-    it: *const CSiftStageColDelta,
+pub fn sift_rs_col_delta_stage_book(
+    st: &mut CSiftColDeltaStage,
+    it: &CSiftStageColDelta,
     bytes: i64,
     items: c_int,
 ) -> Result<(), SiftError> {
-    unsafe { stage_book_inner(&mut *st, &*it, bytes, items) }
+    stage_book_inner(st, it, bytes, items)
 }
 #[inline]
 fn tid_slot_idx(tab: &[u64], tid: u64) -> usize {
@@ -226,14 +226,14 @@ unsafe fn stage_add_inner(
     }
 }
 pub unsafe fn sift_rs_col_delta_stage_add(
-    st: *mut CSiftColDeltaStage,
+    st: &mut CSiftColDeltaStage,
     part_id: u64,
     key_lo: *const u8,
     subxid: u32,
     rec: *const u8,
     out_it: &mut *mut CSiftStageColDelta,
 ) -> Result<(), SiftError> {
-    let p = unsafe { stage_add_inner(&mut *st, part_id, key_lo, subxid, rec)? };
+    let p = unsafe { stage_add_inner(st, part_id, key_lo, subxid, rec)? };
     *out_it = p;
     Ok(())
 }
@@ -412,10 +412,9 @@ pub unsafe fn sift_rs_col_delta_stage_by_part(
     }
 }
 pub unsafe fn sift_rs_col_delta_stage_compact(
-    st: *mut CSiftColDeltaStage,
+    stage: &mut CSiftColDeltaStage,
 ) -> Result<(), SiftError> {
     unsafe {
-        let stage = &mut *st;
         let records: *mut HostMemCtx = stage.records;
         let n = stage.n;
         stage.n = 0;

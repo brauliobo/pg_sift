@@ -309,7 +309,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         if !c.step.is_null()
             && !building
             && !c.base_rel.is_null()
-            && sift_derived_defers_to_backpressure(c.previous)
+            && sift_derived_defers_to_backpressure(&*c.previous)
             && sift_host_derived_backpressure(c.index)
         {
             parts = SIFT_MSTEP_DEFERRED;
@@ -387,7 +387,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
                 build.ledger.corr_ack_seq = mseq;
             }
         }
-        let cert_changed = derived_cert_changed(&build.ledger, c.previous);
+        let cert_changed = derived_cert_changed(&build.ledger, &*c.previous);
         let records_same = c.same
             && build.ledger.header.derived_state == prev.header.derived_state
             && build.ledger.header.link_mode == prev.header.link_mode
@@ -401,7 +401,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         );
         derived_preserve_validated(
             &mut build.ledger,
-            c.previous,
+            &*c.previous,
             c.same,
             build.settled,
             build.nsettled,

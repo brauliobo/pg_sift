@@ -43,10 +43,11 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Direct C-ABI export replacing `sift_pd_xlog_redo` ---- */
 pub unsafe extern "C" fn sift_pd_xlog_redo(r_ptr: *mut c_void) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let res = pd_xlog_redo_inner(r_ptr);
             unit_to_status(res, eb)
         });
@@ -152,12 +153,12 @@ pub unsafe fn sift_r3_del_rel_index_invalid(rel: *mut HostRel) -> bool {
     du_fast(1, &mut r);
     r.i32s[1] != 0
 }
-pub unsafe fn sift_r3_del_xid_in_progress(xid: u32) -> bool {
+pub fn sift_r3_del_xid_in_progress(xid: u32) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([1]).with_u32s([xid]);
     du_fast(1, &mut r);
     r.i32s[1] != 0
 }
-pub unsafe fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
+pub fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([2]).with_u64s([fxid]);
     du_fast(1, &mut r);
     r.i32s[1] != 0
@@ -262,7 +263,7 @@ pub unsafe fn sift_r3_del_note_flushes_try(
         .ptrs((rel, e.cast_mut()));
     unsafe { du_op(2, &mut r, err) }
 }
-pub unsafe fn sift_r3_del_grace_visit() {
+pub fn sift_r3_del_grace_visit() {
     let mut r = SiftF2DuReq::default().with_i32s([4]);
     du_fast(2, &mut r);
 }
@@ -291,11 +292,11 @@ pub unsafe fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default().with_i32s([16, 2]);
     crate::storage::build::du::du_op_res(1, &mut r)
 }
-pub unsafe fn sift_r3_pend_count_read() {
+pub fn sift_r3_pend_count_read() {
     let mut r = SiftF2DuReq::default().with_i32s([1]);
     du_fast(3, &mut r);
 }
-pub unsafe fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
+pub fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([3]).with_u32s([xid]);
     du_fast(1, &mut r);
     r.i32s[1] != 0

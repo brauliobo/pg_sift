@@ -7,13 +7,10 @@ use crate::f2::storage::l0::uniq::unique::{
 use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey, CUniqLookup};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe fn sift_uniq_shm_reserve(k: &CUniqKey, xid: u32, tid: &CItemPointerData) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |ok| {
-            sift_r3_uniq_shm_reserve(k, xid, tid, ok)
-        })
-    }
+    unsafe { pg_global::result_out(false, |ok| sift_r3_uniq_shm_reserve(k, xid, tid, ok)) }
 }
 pub unsafe extern "C" fn sift_f2_unique_order_matches(
     index: *mut sift_abi::HostRel,
@@ -39,9 +36,7 @@ pub unsafe fn sift_f2_unique_order_begin(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_order_visit(u: *mut CUniqueOrdered, cur: *mut c_void) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_r3_f2_unique_order_visit(u, cur)
-        });
+        pg_global::result(|| sift_r3_f2_unique_order_visit(u, cur));
     }
 }
 pub unsafe extern "C" fn sift_f2_unique_insert(
@@ -77,13 +72,11 @@ pub unsafe extern "C" fn sift_f2_unique_build_add(
     isnull: *const bool,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_r3_f2_unique_build_add(u, values, isnull)
-        });
+        pg_global::result(|| sift_r3_f2_unique_build_add(u, values, isnull));
     }
 }
 pub unsafe extern "C" fn sift_f2_unique_build_end(u: *mut c_void, partial: bool) {
-    unsafe { pg_result(ptr::null_mut(), || sift_r3_f2_unique_build_end(u, partial)) };
+    unsafe { pg_global::result(|| sift_r3_f2_unique_build_end(u, partial)) };
 }
 pub unsafe fn sift_f2_unique_lookup(
     scan: *mut c_void,

@@ -10,12 +10,12 @@ pub use sift_pg_agg_abi::sys::hybrid_driver::{
 use sift_pg_agg_plan::plan::hybrid::sel::{
     SiftGranuleSelC as CSiftGranuleSel, sift_granule_sel_compose,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_GSEL_EMPTY: u32 = 0;
 const SIFT_GSEL_ALL: u32 = 1;
 const SIFT_GSEL_SPARSE_SELECTED: u32 = 2;
 const SIFT_GSEL_SPARSE_EXCLUDED: u32 = 3;
 const SIFT_GSEL_DENSE_MIXED: u32 = 4;
-use crate::crt::pg_rs_call;
 use crate::root::SIFT_OFFMASK_WORDS;
 use crate::root::tidbridge::{
     SIFT_TBR_COMPACT, SIFT_TBR_EXACT_QUALS, SIFT_TBR_EXACT_VIS, SIFT_TBR_HAS_HOT_CHAINS,
@@ -27,7 +27,6 @@ use crate::root::tidbridge::{
 use crate::root::tidbridge_probe::{
     sift_tidbridge_finalize, sift_tidbridge_probe_tid, sift_tidbridge_probe_vec,
 };
-use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 const SIFT_HYB_COL_TO_BM25: c_int = 1;
 const SIFT_HYB_BM25_TO_COL: c_int = 2;
 const SIFT_HYB_HOST_TABLE_INT: c_int =
@@ -155,7 +154,7 @@ fn account_granule_sel(stats: &mut CSiftHybridStats, sel: &CSiftGranuleSel) {
 }
 unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybridBatch) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let ea = &*arg.cast::<EmitArg>();
             let r = &mut *ea.run;
             let b = &*b_ptr;
@@ -274,7 +273,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
     check_arg: *mut c_void,
 ) -> *mut CSiftHybridRun {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             let mut cx = ptr::null_mut();
             st_try!(super::return_value(&mut cx, |result| {
                 pg::sift_crt_pg_create_allocset(
@@ -337,7 +336,7 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
     plan_recheck: bool,
 ) -> *const SiftTidBridge {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
+        pg_global::call_out(ptr::null(), |out, eb| {
             let r = &mut *run;
             if r.dir != SIFT_HYB_COL_TO_BM25 || !r.br.is_null() {
                 return set_invariant(eb, "sift: direction A builds its bridge once");
@@ -387,7 +386,7 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             let r = &mut *run;
             let p = sift_tidbridge_probe_tid(r.br, key, ptr::null_mut());
             if p == SiftTidProbe::No {
@@ -450,7 +449,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
     with_scores: bool,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             let r = &mut *run;
             if r.dir != SIFT_HYB_BM25_TO_COL {
                 return set_invariant(eb, "sift: direction B takes chunks of hits");
@@ -524,7 +523,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
     arg: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+        pg_global::call_out(false, |out, eb| {
             let r = &mut *run;
             if r.dir != SIFT_HYB_BM25_TO_COL {
                 return set_invariant(eb, "sift: direction B takes chunks of hits");
@@ -575,7 +574,7 @@ pub unsafe extern "C" fn sift_hybrid_b_emit(
     sink_arg: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let r = &mut *run;
             let st_ref = &*r.store;
             let mut ea = EmitArg {

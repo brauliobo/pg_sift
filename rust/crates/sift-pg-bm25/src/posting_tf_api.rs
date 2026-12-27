@@ -163,7 +163,7 @@ unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const 
 static EMPTY_LIST: [u8; 3] = [SIFT_LIST as u8, 0, 0];
 pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
     unsafe {
-        if !(*c).stream.is_null() && sift_rs_ps_is_list((*c).stream) {
+        if !(*c).stream.is_null() && sift_rs_ps_is_list(&*(*c).stream) {
             let (mut ob, mut w) = (0u8, 0u32);
             sift_rs_ps_rewind_list((*c).stream, &mut ob, &mut w);
             sift_cur_blob(
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
                 &raw mut (*c).cur,
                 (*c).ng,
                 (*c).info.df,
-                sift_rs_ps_plen((*c).stream),
+                sift_rs_ps_plen(&*(*c).stream),
                 (*c).curbuf,
                 Some(post_locate),
                 Some(post_group_read),
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn sift_post_bounds(
 ) -> *const CGroupBounds {
     unsafe {
         pg_post_phase(6);
-        if !(*c).stream.is_null() && !sift_rs_ps_is_list((*c).stream) {
+        if !(*c).stream.is_null() && !sift_rs_ps_is_list(&*(*c).stream) {
             *n = (*c).ng as c_int;
             return ptr::null();
         }
@@ -347,7 +347,7 @@ pub unsafe fn sift_post_group_all_tf1(c: *mut CSiftPostingCursor) -> bool {
         if ((*c).info.flags & SIFT_TERM_ALL_TF1) != 0 {
             return true;
         }
-        if !(*c).stream.is_null() && !sift_rs_ps_is_list((*c).stream) {
+        if !(*c).stream.is_null() && !sift_rs_ps_is_list(&*(*c).stream) {
             let mut out = false;
             crate::query_api::checked_result(|| {
                 sift_rs_ps_group_all_tf1((*c).stream, c.cast(), &PS_OPS, (*c).cur.u.gr.i, &mut out)
@@ -569,8 +569,8 @@ pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
     }
 }
 #[inline]
-pub(crate) unsafe fn pos_cursor_poslen(c: *const CSiftPostingCursor) -> u64 {
-    unsafe { (*c).poslen }
+pub(crate) fn pos_cursor_poslen(c: &CSiftPostingCursor) -> u64 {
+    c.poslen
 }
 #[inline]
 #[allow(clippy::too_many_arguments)]

@@ -378,8 +378,7 @@ unsafe fn cfg_auto(
     let (mut nmeas, mut ndims) = (0u32, 0u32);
     unsafe {
         sift_rs_f2b_cfg_select_auto(
-            cols.as_ptr(),
-            ncols as u32,
+            &cols[..ncols],
             sc.member_leaf,
             sc.time_leaf,
             ad,

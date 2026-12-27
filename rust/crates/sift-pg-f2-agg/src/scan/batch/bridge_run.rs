@@ -24,7 +24,7 @@ use sift_abi::pg::{NUMERICOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
-use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::part::prune::sift_rs_f2_granule_spans;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe fn read_run_granule(
@@ -813,7 +813,7 @@ pub(super) unsafe extern "C" fn bridge_next_cb(
         let s = base.cast::<CF2Src>();
         let mut ctx = [0u64; 25];
         let mut meta = CF2ScanRelMeta::default();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let _ = sift_pg_scan_rel_meta((*(*s).c).index, false, &mut meta, eb);
             sift_pg_base::try_status!(err_status(eb));
             (crate::host().sift_errctx_push)(ctx.as_mut_ptr().cast(), meta.relid);
@@ -835,7 +835,7 @@ pub(super) unsafe extern "C" fn bridge_fetch_cb(
     let mut ok = false;
     unsafe {
         let s = base.cast::<CF2Src>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             let _ =
                 sift_r3_rs_f2agg_fetch((*s).c.cast(), tag, attnos, n, values, isnull, &mut ok, eb);
             err_status(eb)
@@ -846,7 +846,7 @@ pub(super) unsafe extern "C" fn bridge_fetch_cb(
 pub(super) unsafe extern "C" fn bridge_close_cb(base: *mut CSiftAggSource) {
     unsafe {
         let s = base.cast::<CF2Src>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             if !(*s).par.is_null() {
                 run_close(s, ptr::addr_of_mut!((*s).par_run), eb);
             }

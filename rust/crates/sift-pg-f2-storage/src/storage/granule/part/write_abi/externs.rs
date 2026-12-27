@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_r3_gpw_dict_enc_adopt_try(
     adopt: *const c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_dict_enc_adopt(col, nv, adopt.cast(), out.cast()) }
+    unsafe { sift_r3_dict_enc_adopt(&*col, nv, adopt.cast(), out.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_dict_enc_build_try(

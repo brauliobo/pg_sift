@@ -6,7 +6,7 @@ unsafe fn table_allvisible_impl(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let nsb = seg_nsb(seg);
+        let nsb = seg_nsb(&*seg);
         let vis = (src as *const u8).add(CS_OFF_VISIBILITY) as *const SiftColVisibilityC;
         let mut av = [0u64; SIFT_PAGEMASK_WORDS];
         for u in 0..nsb {
@@ -29,7 +29,7 @@ unsafe fn seg_exact_impl(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let nsb = seg_nsb(seg);
+        let nsb = seg_nsb(&*seg);
         let flags: u32 = src_field(src, CS_OFF_FLAGS);
         if (flags & COLO_TABLE) != 0 {
             if !table_allvisible_impl(src, seg, err)? {
@@ -83,7 +83,7 @@ unsafe fn seg_overflows_impl(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let nsb = seg_nsb(seg);
+        let nsb = seg_nsb(&*seg);
         let mut z = SiftCZoneC::default();
         for u in 0..nsb {
             check_status(cseg_zone_try(seg, col, u, &mut z, err))?;
@@ -494,7 +494,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                     return Ok(false);
                 }
             }
-            let nsb = seg_nsb(seg);
+            let nsb = seg_nsb(&*seg);
             let mut exact_p = ptr::null_mut();
             check_status(palloc_try(nsb.max(1) as usize, &mut exact_p, err))?;
             let exact = exact_p as *mut bool;

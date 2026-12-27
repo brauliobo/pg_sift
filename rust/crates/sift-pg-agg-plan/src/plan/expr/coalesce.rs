@@ -71,12 +71,7 @@ pub unsafe fn sift_rs_has_float_sum_avg_native(spec: *const c_void) -> bool {
         false
     }
 }
-pub unsafe fn sift_rs_coal_can_put_vec(
-    res_native: bool,
-    restype: u32,
-    sv: *const CSiftVec,
-) -> bool {
-    let v = unsafe { &*sv };
+pub fn sift_rs_coal_can_put_vec(res_native: bool, restype: u32, v: &CSiftVec) -> bool {
     if !v.nan.is_null() {
         return false;
     }
@@ -171,13 +166,12 @@ pub unsafe fn sift_rs_val_cache_hash(is_text: bool, ikey: i64, sptr: *const u8, 
     }
 }
 pub unsafe fn sift_rs_val_cache_extract_text(
-    v: *const CSiftVec,
+    vec: &CSiftVec,
     r: u16,
     ptr_out: *mut *const u8,
     len_out: *mut u32,
 ) -> i32 {
     unsafe {
-        let vec = &*v;
         let idx = r as usize;
         let bytes = match vec.r#type {
             SVEC_STRVIEW => (*vec.data.cast::<CSiftStrView>().add(idx)).as_bytes(),
@@ -344,18 +338,16 @@ pub unsafe fn sift_rs_val_cache_finish_insert(
     c.frozen =
         (c.n_entries as usize) >= VAL_CACHE_MAX_ENTRIES || c.mem_bytes >= VAL_CACHE_MAX_BYTES;
 }
-pub unsafe fn sift_rs_val_cache_note_frozen_miss(vc: *mut CSiftValCache) {
-    let c = unsafe { &mut *vc };
+pub fn sift_rs_val_cache_note_frozen_miss(c: &mut CSiftValCache) {
     if val_cache_should_disable(c.probes, c.hits) {
         c.disabled = true;
     }
 }
 pub unsafe fn sift_rs_val_cache_init_fields(
-    vc: *mut CSiftValCache,
+    c: &mut CSiftValCache,
     slots: *mut CSiftValSlot,
     is_text: bool,
 ) {
-    let c = unsafe { &mut *vc };
     c.slots = slots;
     c.cap = VAL_CACHE_INIT_CAP as u32;
     c.n_entries = 0;

@@ -27,6 +27,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_DREBUILD_NEW_PART: u16 = 1u16 << 0;
 const SIFT_DREBUILD_FULL_PART: u16 = 128;
 use crate::f2::preagg::common::{
@@ -107,7 +108,7 @@ unsafe fn plan_set_full_part(
             0
         };
         let (mut dr, mut rr) = (0u64, (*pp).rebuild_reasons);
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_derived_full_part_dirty_rows(
                 !old.is_null(),
                 (*source).part.nrows,
@@ -387,16 +388,14 @@ unsafe fn plan_one_part(
         let _ = BLCKSZ;
     }
 }
-pub(super) unsafe fn plan_accum_part(
-    out: *mut CDerivedDirtyPlan,
-    pp: *mut SiftDerivedPartPlan,
+pub(super) fn plan_accum_part(
+    o: &mut CDerivedDirtyPlan,
+    p: &mut SiftDerivedPartPlan,
     for_health: bool,
     before: bool,
     after: bool,
 ) {
-    unsafe {
-        let o = &mut *out;
-        let p = &mut *pp;
+    {
         o.total_rows += p.source.part.nrows;
         o.lookup_kinds |= p.lookup_kinds;
         if p.lookup_dirty_granules > 0 {
@@ -606,6 +605,6 @@ pub(super) unsafe fn plan_step_part(
             *in_window_done += 1;
             (*out).last_planned_gen = (*source).part.part_gen;
         }
-        plan_accum_part(out, pp, for_health, before, after);
+        plan_accum_part(&mut *out, &mut *pp, for_health, before, after);
     }
 }

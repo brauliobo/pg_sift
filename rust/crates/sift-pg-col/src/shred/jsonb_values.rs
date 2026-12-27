@@ -11,7 +11,6 @@ use crate::host::types::{
     CSiftShredSpec, SiftColShredAdapter, SlotData, SpecColInfo, SpecGroupInfo,
 };
 use crate::leaves::values;
-use crate::pg_rs_call_out;
 use crate::shred::abi::{CSiftShred, CSiftShredLimits};
 use crate::shred::exports::{
     sift_rs_shred_begin, sift_rs_shred_bool, sift_rs_shred_create, sift_rs_shred_enter,
@@ -29,7 +28,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_r3_recheck_value_text(
     v: *const CR3JsonbVal,
     out: &mut *mut c_char,
@@ -360,14 +359,14 @@ pub unsafe extern "C" fn sift_shred_create(
     cached: bool,
 ) -> *mut CSiftShred {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_shred_create(spec, limits, cached, out)
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_begin(sh: *mut CSiftShred) {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_shred_begin(sh)) };
+    unsafe { pg_global::result(|| sift_rs_shred_begin(sh)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_key(
@@ -375,39 +374,31 @@ pub unsafe extern "C" fn sift_shred_key(
     key: *const c_char,
     len: c_int,
 ) -> c_int {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_SHRED_SKIP, |out| {
-            sift_rs_shred_key(sh, key, len, out)
-        })
-    }
+    unsafe { pg_global::result_out(SIFT_SHRED_SKIP, |out| sift_rs_shred_key(sh, key, len, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_enter(sh: *mut CSiftShred, is_array: bool) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_shred_enter(sh, is_array, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_shred_enter(sh, is_array, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_null(sh: *mut CSiftShred) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_shred_null(sh)) };
+    unsafe { pg_global::result(|| sift_rs_shred_null(sh)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_bool(sh: *mut CSiftShred, b: bool) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_shred_bool(sh, b)) };
+    unsafe { pg_global::result(|| sift_rs_shred_bool(sh, b)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_string(sh: *mut CSiftShred, s: *const c_char, len: c_int) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_shred_string(sh, s, len)) };
+    unsafe { pg_global::result(|| sift_rs_shred_string(sh, s, len)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_number(sh: *mut CSiftShred, text: *const c_char, len: c_int) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_shred_number(sh, text, len)) };
+    unsafe { pg_global::result(|| sift_rs_shred_number(sh, text, len)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_finish(sh: *mut CSiftShred) {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_shred_finish(sh)) };
+    unsafe { pg_global::result(|| sift_rs_shred_finish(sh)) };
 }
 pub unsafe fn col_shred_create_for_try(
     mcxt: *mut HostMemCtx,
@@ -473,7 +464,7 @@ pub unsafe extern "C" fn sift_col_shred_create_for(
     paths: *const c_char,
 ) -> *mut SiftColShredAdapter {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_global::call_out(ptr::null_mut(), |out, eb| {
             col_shred_create_for_try(mcxt, desc, natts, paths, out, eb)
         })
     }
@@ -518,9 +509,7 @@ pub unsafe extern "C" fn sift_shred_held_int(p: *const c_char, len: u32, out: *m
     unsafe {
         let rc = crate::shred::exports::sift_rs_shred_held_int(p, len, out);
         if rc < 0 {
-            crate::pg_rs_call(ptr::null_mut(), |eb| {
-                values::sift_cm_shred_held_int(u64::from(len), eb)
-            });
+            pg_global::call(|eb| values::sift_cm_shred_held_int(u64::from(len), eb));
         }
         rc > 0
     }

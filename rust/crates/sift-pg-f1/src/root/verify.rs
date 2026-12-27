@@ -162,12 +162,11 @@ pub(crate) fn vfy_scope_same_impl(er: &RowHashC, sr: &RowHashC, so: c_int, parti
     }
 }
 pub(crate) unsafe fn vfy_scope_leaf_of_impl(
-    sc_ptr: *const SiftColSchema,
+    sc: &SiftColSchema,
     null_ptrs: *const *const u64,
     r: u32,
 ) -> c_int {
     unsafe {
-        let sc = &*sc_ptr;
         let ncols = sc.ncols as usize;
         let word = (r >> 6) as usize;
         let bit = 1u64 << (r & 63);

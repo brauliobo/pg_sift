@@ -98,7 +98,7 @@ fn child_holds(l: &SiftSrcLeafC, typ: c_int, kind: bool) -> bool {
     }
 }
 pub unsafe fn sift_f1_elem_spec(
-    lay: *const SiftSrcLayoutC,
+    lay_ref: &SiftSrcLayoutC,
     group_leaf: c_int,
     nchild: c_int,
     child_leaf: *const c_int,
@@ -107,7 +107,6 @@ pub unsafe fn sift_f1_elem_spec(
     out: &mut SiftF1ElemSpecC,
 ) -> bool {
     unsafe {
-        let lay_ref = &*lay;
         if group_leaf < 0
             || group_leaf >= lay_ref.nleaves
             || nchild < 1
@@ -142,14 +141,13 @@ pub unsafe fn sift_f1_elem_spec(
     }
 }
 pub unsafe fn sift_f1_image_spec(
-    lay: *const SiftSrcLayoutC,
+    lay_ref: &SiftSrcLayoutC,
     leaf: c_int,
     kind: u32,
     typ: c_int,
     out: &mut SiftF1ElemSpecC,
 ) -> bool {
     unsafe {
-        let lay_ref = &*lay;
         if leaf < 0 || leaf >= lay_ref.nleaves {
             return false;
         }

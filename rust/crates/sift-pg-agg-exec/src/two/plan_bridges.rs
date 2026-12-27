@@ -39,18 +39,16 @@ pub fn sift_rs_two_gen_avail_mem(hash_limit: u64, work_mem_kb: c_int, has_dist: 
 pub fn sift_rs_two_gen_unkeyed_fits(ngenref: c_int, nsets: c_int, avail: f64) -> bool {
     two_gen_unkeyed_fits(ngenref, nsets, avail)
 }
-pub unsafe fn sift_rs_two_gen_fits_generic(
+pub fn sift_rs_two_gen_fits_generic(
     keyed_sets: c_int,
     naggs: c_int,
     ngenref: c_int,
     cells: f64,
     groups: f64,
     avail: f64,
-    keys: *const CTwoGenKeyMeta,
-    nkeys: c_int,
+    keys: &[CTwoGenKeyMeta],
 ) -> bool {
-    let raw = unsafe { opt_slice(keys, nkeys.max(0) as usize) };
-    let metas: Vec<TwoGenKeyMeta> = raw
+    let metas: Vec<TwoGenKeyMeta> = keys
         .iter()
         .map(|k| TwoGenKeyMeta {
             is_generic: k.is_generic,

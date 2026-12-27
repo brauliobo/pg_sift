@@ -528,7 +528,7 @@ unsafe fn resident_remote(
     }
 }
 pub unsafe fn gpu_conn_resident(
-    c: *mut SiftGpuConn,
+    cr: &mut SiftGpuConn,
     tables: u64,
     keys: *const SiftVkKey,
     n: u32,
@@ -537,7 +537,6 @@ pub unsafe fn gpu_conn_resident(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let per = sift_rs_gpu_resident_batch_cap(size_of::<SiftVkKey>());
-        let cr = &mut *c;
         if cr.shm.is_null() && !sift_vk_fit_cache(cr.vk, tables) {
             return Ok(());
         }

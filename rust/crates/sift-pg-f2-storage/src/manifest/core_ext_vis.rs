@@ -272,11 +272,11 @@ fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
         Ok(!g.moved)
     }
 }
-pub unsafe fn sift_rs_vis_f2_current(
-    g: *mut CSiftVisF2Guard,
+pub fn sift_rs_vis_f2_current(
+    g: &mut CSiftVisF2Guard,
     out_cur: &mut bool,
 ) -> Result<(), SiftError> {
-    let cur = unsafe { vis_f2_current_inner(&mut *g)? };
+    let cur = vis_f2_current_inner(g)?;
     *out_cur = cur;
     Ok(())
 }

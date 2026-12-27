@@ -278,8 +278,8 @@ pub unsafe fn sift_rs_ib_stat(b: *const RsInvBuf, which: c_int) -> usize {
         _ => 0,
     }
 }
-pub unsafe fn sift_rs_ib_after(b: *const RsInvBuf, key: u64) -> bool {
-    unsafe { (*b).0.after(key) }
+pub fn sift_rs_ib_after(b: &RsInvBuf, key: u64) -> bool {
+    b.0.after(key)
 }
 pub unsafe fn sift_rs_ib_write_fits(b: *const RsInvBuf, available: usize) -> bool {
     unsafe { (*b).0.write_fits(available) }

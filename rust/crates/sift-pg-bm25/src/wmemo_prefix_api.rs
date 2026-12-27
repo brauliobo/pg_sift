@@ -94,7 +94,7 @@ unsafe fn memo_name_key(
         for s in 0..nsegs {
             let seg = *p.seg.add(s);
             let (mut live_ndocs, mut sum_dl) = (0u64, 0u64);
-            let lst = sift_rs_r3_seg_live_totals(seg, &mut live_ndocs, &mut sum_dl, eb);
+            let lst = sift_rs_r3_seg_live_totals(&mut *seg, &mut live_ndocs, &mut sum_dl, eb);
             seg_sr_release(&raw mut (*seg).sr);
             if lst != SiftStatus::Ok {
                 pg_pfree(b);
@@ -345,7 +345,7 @@ unsafe fn seg_live_ndocs_status(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sum_dl = 0u64;
-    unsafe { sift_rs_r3_seg_live_totals(seg, out_ndocs, &mut sum_dl, eb) }
+    unsafe { sift_rs_r3_seg_live_totals(&mut *seg, out_ndocs, &mut sum_dl, eb) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn prefix_union_status(

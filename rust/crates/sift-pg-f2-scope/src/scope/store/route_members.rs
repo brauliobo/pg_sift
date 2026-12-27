@@ -278,7 +278,7 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
         let mut owned = ptr::null_mut();
         let view = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             sift_f2b_hook_bytes_view(
-                c.s,
+                &*c.s,
                 c.h.data_off + c.blk.data_off,
                 u64::from(c.blk.data_len),
                 &mut owned,
@@ -488,13 +488,12 @@ pub(crate) unsafe fn sift_scope_pck2_cursor_close(c: *mut CSiftScopePck2Cursor) 
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_lookup(
-    c: *mut CSiftScopePck2Cursor,
+    cur: &mut CSiftScopePck2Cursor,
     member: i64,
     keys: *mut i64,
     max: u32,
     count_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let cur = unsafe { &mut *c };
     let cnt = pck2_lookup_inner(cur, member, keys, max)?;
     *count_out = cnt;
     Ok(())
@@ -761,11 +760,10 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
     m: *const crate::cube::abi::SiftScopeMetaC,
     keys_ptr: *const i64,
     nkeys: u32,
-    multi_ptr: *const CSiftScopeMultiKeyList,
-    mask_ptr: *mut CSiftScopeReadMask,
+    multi: &CSiftScopeMultiKeyList,
+    mask: &mut CSiftScopeReadMask,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (multi, mask) = (&*multi_ptr, &mut *mask_ptr);
         let words = usize::try_from(u64::from(mask.n).div_ceil(64)).unwrap_or(0);
         if multi.nmulti == 0 || words == 0 {
             return Ok(());

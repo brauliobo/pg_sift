@@ -53,6 +53,7 @@ use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod overlay_ingest;
 pub(crate) use self::overlay_ingest::*;
@@ -214,7 +215,7 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
 pub(crate) unsafe fn sift_f2s_rowset_room(a_ptr: *mut CScopeRowSetFull, extra: u32) {
     unsafe {
         let sc = &*(*a_ptr).sc;
-        crate::pg_result(ptr::null_mut(), || {
+        pg_global::result(|| {
             sift_rs_f2b_rowset_room(
                 a_ptr.cast(),
                 extra,
@@ -409,7 +410,7 @@ pub(crate) unsafe fn sift_f2s_added_rows(
                 if m >= bm {
                     if sc.list_slot_mask.test(m as u32) {
                         sift_f2s_list_slab(
-                            p_ptr,
+                            &*p_ptr,
                             rb_ptr,
                             r as i32,
                             m as i32,
@@ -434,7 +435,7 @@ pub(crate) unsafe fn sift_f2s_added_rows(
                 } else {
                     *(*rb.i.add(leaf)).add(r)
                 };
-                *a.meas_null[m].add(k) = sift_f2s_slab_meas_null(rb_ptr, leaf as i32, r as i32);
+                *a.meas_null[m].add(k) = sift_f2s_slab_meas_null(&*rb_ptr, leaf as i32, r as i32);
             }
             a.n += 1;
         }

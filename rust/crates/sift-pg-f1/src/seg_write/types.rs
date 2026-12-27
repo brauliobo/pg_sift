@@ -173,8 +173,8 @@ pub struct ColSegWriter {
     pub(crate) vmin: u32,
     pub(crate) vmax: u32,
 }
-pub unsafe fn sift_colw_rows(w: *const ColSegWriter) -> u64 {
-    unsafe { (*w).rows }
+pub fn sift_colw_rows(w: &ColSegWriter) -> u64 {
+    w.rows
 }
 pub unsafe fn sift_colw_set_index_rows(w: *mut ColSegWriter, rows: u64) {
     unsafe { (*w).index_rows = rows };

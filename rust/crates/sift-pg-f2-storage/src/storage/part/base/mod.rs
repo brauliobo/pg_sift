@@ -274,7 +274,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
             sift_rs_part_blocked_decompress_all(
                 rel,
                 part,
-                sec,
+                &*sec,
                 dir.cast(),
                 cx.cast::<HostMemCtx>(),
                 len_out,
@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_r3_part_decomp_section_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_rs_part_decompress_section(
-                sec,
+                &*sec,
                 stored,
                 cx.cast::<HostMemCtx>(),
                 len_out,

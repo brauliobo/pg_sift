@@ -546,7 +546,7 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
         if !sift_derived_list_granule_dependent(lookup, slot) {
             return true;
         }
-        if record.is_null() || !sift_lookup_deps_has_slot_refs(lookup, slot) {
+        if record.is_null() || !sift_lookup_deps_has_slot_refs(&*lookup, slot) {
             return false;
         }
         sift_f2pg_two_validation_visit();

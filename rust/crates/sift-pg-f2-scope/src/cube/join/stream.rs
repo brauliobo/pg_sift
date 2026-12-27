@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             rec.root.time_max = if all_r.has_time { all_r.time_max } else { 0 };
             rec.root.key_epoch = spec_meta_epoch;
             if spec_time_leaf >= 0 {
-                let covers = sift_scope_months_cover(mo_r, all_r.row_count);
+                let covers = sift_scope_months_cover(&*mo_r, all_r.row_count);
                 rec.root.flags |=
                     SIFT_L2_NULL_TIME_KNOWN | if covers { 0 } else { SIFT_L2_HAS_NULL_TIME };
             }

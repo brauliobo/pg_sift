@@ -21,7 +21,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
-use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_EL_MAP_DICT_RESOLUTIONS: c_int = 4;
 const SIFT_EL_PARENT_DETOASTS: c_int = 6;
 const SIFT_EL_DOC_REREADS: c_int = 7;
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::call(|eb| {
             out = doc_cache_get_impl(
                 vet, stats, batch_cx, cache, cache_n, cache_cap, has_tid, last_tid, att, tid, eb,
             );
@@ -274,7 +274,7 @@ pub unsafe fn sift_f2_agg_dict_resolve_cached(
         *cache_dict = dict;
         *cache_gen = gen_id;
         sift_pg_sf_stat_op(0, SIFT_EL_MAP_DICT_RESOLUTIONS, 1, 0);
-        let code = dict_code_rust(dict, name.cast::<u8>(), len);
+        let code = dict_code_rust(&*dict, name.cast::<u8>(), len);
         *cache_code = code;
         code
     }

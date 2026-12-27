@@ -65,7 +65,7 @@ unsafe fn local_alloc(
         (*l).has_ht = has_ht;
         if has_ht {
             let lcap = (*c).local_cap;
-            c_try(|| sift_rec_table_init(&raw mut (*l).ht, lcap, sh))?;
+            c_try(|| sift_rec_table_init(&raw mut (*l).ht, lcap, &*sh))?;
         }
         let stage = Box::into_raw(Box::new(RadixStageBuf::new(
             (*c).n_parts,

@@ -129,7 +129,7 @@ pub(super) unsafe fn dl_row_of(dm: *mut CDocMap, page: c_int, eb: &mut SiftErrBu
             return (*(*dm).ix).rows[p].cast::<u16>();
         }
         if (((*dm).xdone[p >> 6] >> (p & 63)) & 1) == 0 {
-            let st = sift_rs_r3_expand_row(dm, page, eb);
+            let st = sift_rs_r3_expand_row(&mut *dm, page, eb);
             check_r3(st, &*eb);
         }
         (*dm).xdl.add((*(*dm).ix).xoff[p] as usize)
@@ -544,7 +544,7 @@ unsafe extern "C" fn walk_term_cb(
             }
         }
         let cls_i = sift_rs_df_class((*info).df.max(1)) as usize;
-        sift_rs_walk_account_df_class(&raw mut (*(*w).st).cls[cls_i], n, info);
+        sift_rs_walk_account_df_class(&raw mut (*(*w).st).cls[cls_i], n, &*info);
         (*(*w).st).nterms += 1;
         (*(*w).st).postings += u64::from(n);
         pg_mcxt_switch(old);

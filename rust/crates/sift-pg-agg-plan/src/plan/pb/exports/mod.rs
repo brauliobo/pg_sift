@@ -1,13 +1,13 @@
+use sift_pg_base::pg::frame::global as pg_global;
 #[cfg(feature = "host-pg")]
 pub mod card;
 #[cfg(feature = "host-pg")]
 pub mod join;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call_out;
 fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), T::default(), |out, err| {
+        pg_global::call_out(T::default(), |out, err| {
             let _f = || {
                 *out = f()?;
                 Ok(())

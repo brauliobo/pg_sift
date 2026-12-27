@@ -99,7 +99,7 @@ pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftEr
                 a.ptr_c = ptr::null_mut();
                 if m > 0 {
                     check_interrupts()?;
-                    sift_agg_pipe_pairs_of(p, sc.nb, b, pr.nfact, pr.series_row, m);
+                    sift_agg_pipe_pairs_of(p, &mut *sc.nb, b, pr.nfact, pr.series_row, m);
                     *nb.vec.add(s) = CSiftVec {
                         data: (*nb.data.add(s)).cast::<c_void>(),
                         valid: valid_ptr,
@@ -146,7 +146,7 @@ pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftEr
                 a.ptr_c = direct::key_expr_derive(p, a.ptr_a, b, (*b).bs)?.cast::<c_void>();
                 Ok(())
             }
-            12 => direct::resid_free(p),
+            12 => direct::resid_free(&mut *p),
             _ => Ok(()),
         }
     }
