@@ -42,21 +42,41 @@ collect_expr_fields(Node *n, ChildBuf *b)
 
 	switch (nodeTag(n))
 	{
-		case T_List: args = (List *) n; break;
+		case T_List:
+			args = (List *) n;
+			break;
 		case T_OpExpr:
 		case T_DistinctExpr:
-		case T_NullIfExpr: args = ((OpExpr *) n)->args; break;
-		case T_FuncExpr: args = ((FuncExpr *) n)->args; break;
-		case T_BoolExpr: args = ((BoolExpr *) n)->args; break;
-		case T_ScalarArrayOpExpr: args = ((ScalarArrayOpExpr *) n)->args; break;
-		case T_TargetEntry: collect_child_cb((Node *) ((TargetEntry *) n)->expr, b); return true;
-		case T_RelabelType: collect_child_cb((Node *) ((RelabelType *) n)->arg, b); return true;
-		case T_NullTest: collect_child_cb((Node *) ((NullTest *) n)->arg, b); return true;
-		case T_BooleanTest: collect_child_cb((Node *) ((BooleanTest *) n)->arg, b); return true;
+		case T_NullIfExpr:
+			args = ((OpExpr *) n)->args;
+			break;
+		case T_FuncExpr:
+			args = ((FuncExpr *) n)->args;
+			break;
+		case T_BoolExpr:
+			args = ((BoolExpr *) n)->args;
+			break;
+		case T_ScalarArrayOpExpr:
+			args = ((ScalarArrayOpExpr *) n)->args;
+			break;
+		case T_TargetEntry:
+			collect_child_cb((Node *) ((TargetEntry *) n)->expr, b);
+			return true;
+		case T_RelabelType:
+			collect_child_cb((Node *) ((RelabelType *) n)->arg, b);
+			return true;
+		case T_NullTest:
+			collect_child_cb((Node *) ((NullTest *) n)->arg, b);
+			return true;
+		case T_BooleanTest:
+			collect_child_cb((Node *) ((BooleanTest *) n)->arg, b);
+			return true;
 		case T_RangeTblRef:
 		case T_SortGroupClause:
-		case T_CaseTestExpr: return true;
-		default: return false;
+		case T_CaseTestExpr:
+			return true;
+		default:
+			return false;
 	}
 	foreach_ptr(Node, child, args)
 		collect_child_cb(child, b);

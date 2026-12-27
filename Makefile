@@ -33,7 +33,8 @@ SIFT_SRCDIR = $(patsubst %/,%,$(or $(srcdir),.))
 PG_CPPFLAGS = $(addprefix -I$(SIFT_SRCDIR)/,$(SIFT_INCDIRS)) $(SIFT_FMV_CPPFLAGS)
 SIFT_FAST_DEBUG ?= 1
 include $(dir $(SIFT_MK))scripts/build/ccache.mk
-PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror -pthread $(SIFT_BASE_ISA) $(if $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),,-Wjump-misses-init)
+SIFT_TLS_CFLAGS := $(if $(and $(filter Linux,$(shell uname -s)),$(filter x86_64,$(shell uname -m))),$(if $(shell printf 'extern _Thread_local void *x; void *f(void){return x;}\n' | $(CC) -x c -fPIC -mtls-dialect=gnu2 -c -o /dev/null - 2>/dev/null && echo ok),-mtls-dialect=gnu2))
+PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror -pthread $(SIFT_BASE_ISA) $(SIFT_TLS_CFLAGS) $(if $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),,-Wjump-misses-init)
 SHLIB_LINK += -pthread
 # PGXS inherits -flto=auto from some distributions' pg_config. Off by default; SIFT_LTO=1 enables it with SIFT_LTO_JOBS (default auto on GCC, thin on Clang; set SIFT_LTO_JOBS=4 on memory-constrained runners). Switching it needs `make clean`.
 SIFT_LTO_JOBS ?= auto
