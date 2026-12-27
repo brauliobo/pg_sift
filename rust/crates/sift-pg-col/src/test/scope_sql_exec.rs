@@ -222,7 +222,7 @@ pub(super) fn dispatch_scope_test(
                     sift_rs_scope_legs_find(
                         idx.cast(),
                         sift_cpg_arg_i32(fcinfo, 1),
-                        legs.as_mut_ptr().cast(),
+                        legs.as_mut_ptr(),
                         &mut n,
                     )
                 }?;
@@ -249,9 +249,7 @@ pub(super) fn dispatch_scope_test(
             let mut why = 0;
             let res = (|| -> Result<usize, SiftError> {
                 host_try(|eb| unsafe { sift_cpg_xact_snap(&mut snap, eb) })?;
-                unsafe {
-                    sift_rs_scope_take(idx.cast(), ord, snap, st.as_mut_ptr().cast(), &mut why)
-                }?;
+                unsafe { sift_rs_scope_take(idx.cast(), ord, snap, st.as_mut_ptr(), &mut why) }?;
                 if w == 10 {
                     let mut out = 0usize;
                     unsafe {
@@ -297,13 +295,13 @@ pub(super) fn dispatch_scope_test(
                     sift_rs_scope_changed(
                         idx.cast(),
                         sift_cpg_arg_i32(fcinfo, 1),
-                        st.as_ptr().cast(),
+                        st.as_ptr(),
                         snap,
                         sift_cpg_arg_i32(fcinfo, 4) as u32,
                         ptr::null(),
                         0,
                         ptr::null_mut(),
-                        (&raw mut keys).cast(),
+                        (&raw mut keys),
                         &mut why,
                     )
                 }?;
@@ -327,7 +325,7 @@ pub(super) fn dispatch_scope_test(
                     sift_rs_scope_vouch(
                         idx.cast(),
                         sift_cpg_arg_i32(fcinfo, 1),
-                        st.as_ptr().cast(),
+                        st.as_ptr(),
                         snap,
                         &mut why,
                     )
@@ -577,7 +575,7 @@ pub(super) fn dispatch_tomb_conn_test(
                         heap,
                         idx.cast(),
                         snap,
-                        (&raw mut st).cast(),
+                        (&raw mut st),
                         ptr::null_mut(),
                         &mut why,
                     )
@@ -616,7 +614,7 @@ pub(super) fn dispatch_tomb_conn_test(
                     sift_rs_conn_changed(
                         heap,
                         idx.cast(),
-                        (&raw const st).cast(),
+                        (&raw const st),
                         snap,
                         cap,
                         false,
@@ -669,9 +667,7 @@ pub(super) fn dispatch_tomb_conn_test(
                 reserved: 0,
             };
             let mut rows = 0u64;
-            let r = unsafe {
-                sift_rs_conn_inserted_rows(idx.cast(), (&raw const st).cast(), &mut rows)
-            };
+            let r = unsafe { sift_rs_conn_inserted_rows(idx.cast(), (&raw const st), &mut rows) };
             unsafe {
                 sift_cpg_table_close(heap, NO_LOCK);
                 sift_cpg_index_close(idx.cast(), NO_LOCK);

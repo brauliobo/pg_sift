@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_ios_begin_range(
         s.ext_cursor = unsafe { sift_rs_ios_seek_range(pagestart, nextents, first_lpage) };
         s.cur_lpage = first_lpage;
         s.end_lpage = end_lpage;
-        unsafe { sift_f2r_pg_ios_pace_and_progress(0, 1) };
+        sift_f2r_pg_ios_pace_and_progress(0, 1);
         ios_begin_stream(s, mode, end_lpage.saturating_sub(first_lpage))
     });
 }
@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_ios_begin_reqs(
         s.expect_part_id = expect_part_id;
         s.reqs = reqs;
         s.nreqs = nreqs;
-        unsafe { sift_f2r_pg_ios_pace_and_progress(0, nreqs) };
+        sift_f2r_pg_ios_pace_and_progress(0, nreqs);
         ios_begin_stream(s, mode, u64::from(nreqs))
     });
 }
@@ -216,7 +216,7 @@ fn ios_next_inner(
     meta_out: *mut CSiftIoBufMeta,
 ) -> Result<i32, SiftError> {
     if ios.paced {
-        unsafe { sift_f2r_pg_ios_pace_and_progress(1, 1) };
+        sift_f2r_pg_ios_pace_and_progress(1, 1);
     }
     let mut buf = INVALID_BUFFER;
     let mut m = CSiftIoBufMeta::default();
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_ios_exec_slices(
         ios.expect_part_id = expect_part_id;
         ios.reqs = reqs;
         ios.nreqs = nreqs;
-        unsafe { sift_f2r_pg_ios_pace_and_progress(0, nreqs) };
+        sift_f2r_pg_ios_pace_and_progress(0, nreqs);
         ios_begin_stream(&mut ios, mode, u64::from(nreqs))?;
         struct EndIos(*mut CSiftExtentReadStream);
         impl Drop for EndIos {

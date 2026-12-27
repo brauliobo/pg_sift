@@ -45,12 +45,11 @@ pub unsafe fn sift_rs_dict_load(
     seg: *mut SiftColSegmentC,
     col: c_int,
     mcxt: *mut HostMemCtx,
-    out: *mut *mut SiftCDictC,
+    out: &mut *mut SiftCDictC,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `dict_load_impl`.
     let d = unsafe { dict_load_impl(seg, col, mcxt)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = d };
+    *out = d;
     Ok(())
 }
 
@@ -107,7 +106,7 @@ pub(super) unsafe fn dict_peek_or_look(
 pub unsafe fn sift_rs_cseg_dict_stream(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    out: *mut *mut SiftCDictC,
+    out: &mut *mut SiftCDictC,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `seg` and `seg.priv_ptr` are valid.
     let s = unsafe { &*seg };
@@ -117,8 +116,7 @@ pub unsafe fn sift_rs_cseg_dict_stream(
     // SAFETY: peeks cached dict or opens lazy dict lookup.
     match unsafe { dict_peek_or_look(seg, col)? } {
         DictPeekResult::NotStr => {
-            // SAFETY: `out` is valid.
-            unsafe { *out = ptr::null_mut() };
+            *out = ptr::null_mut();
             return Ok(());
         }
         DictPeekResult::Cached(_) => {}
@@ -128,8 +126,7 @@ pub unsafe fn sift_rs_cseg_dict_stream(
                 let lr = unsafe { &mut *l };
                 let est = (lr.nbytes as usize) + ((lr.n as usize) + 1) * 4;
                 if est > DICT_STREAM_PARSE_MAX {
-                    // SAFETY: `out` is valid and within bounds per caller contract.
-                    unsafe { *out = &mut lr.stub };
+                    *out = &mut lr.stub;
                     return Ok(());
                 }
             }
@@ -265,7 +262,7 @@ pub unsafe fn sift_rs_lazy_get(
     code: u32,
     len: *mut u32,
     buf: *mut c_char,
-    out: *mut *const c_char,
+    out: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -280,8 +277,7 @@ pub unsafe fn sift_rs_lazy_get(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_code_str_impl`.
             unsafe { look_code_str_impl(l, code, len, buf)? }
         };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = p };
+        *out = p;
         Ok(())
     })
 }

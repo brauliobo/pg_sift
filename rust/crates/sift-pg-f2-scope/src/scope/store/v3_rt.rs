@@ -83,7 +83,7 @@ const _: () = {
 #[inline]
 pub(crate) unsafe fn sift_pg_mem_delete_release_of(
     ptr: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_mem_delete_release(super::delta_rt::sift_pg_mcxt_of(ptr), err) }
 }

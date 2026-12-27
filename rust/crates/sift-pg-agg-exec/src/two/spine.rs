@@ -421,7 +421,7 @@ pub unsafe fn two_pack_dims(
     dims_raw: *mut c_void,
     narms: c_int,
     custom_plans: *mut c_void,
-    inputs: *mut *mut c_void,
+    inputs: &mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     if dims_raw.is_null() {
@@ -470,8 +470,7 @@ pub unsafe fn two_pack_dims(
         let [_, _, _, _, rewritten, ..] = mio.p;
         Ok(rewritten)
     };
-    // SAFETY: `*inputs` is valid writable pointer.
-    unsafe { *inputs = mutate(*inputs, -1, false)? };
+    *inputs = mutate(*inputs, -1, false)?;
     let post = mutate(post0, -1, false)?;
     let mut packed: *mut c_void = ptr::null_mut();
     for d in 0..ndims {

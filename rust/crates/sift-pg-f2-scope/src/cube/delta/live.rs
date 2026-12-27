@@ -356,16 +356,13 @@ unsafe fn sum_nodes(
         for i in 0..nrefs {
             nd_dead += u64::from(dc[at + i]);
         }
-        // SAFETY: classifies node leaf.
-        let ncov = unsafe {
-            sift_f2a_derived_classify_leaf_full(
-                true,
-                true,
-                nd_dead > 0,
-                true,
-                nd_dead <= SIFT_SCOPE_DELTA_NODE_MAX,
-            )
-        };
+        let ncov = sift_f2a_derived_classify_leaf_full(
+            true,
+            true,
+            nd_dead > 0,
+            true,
+            nd_dead <= SIFT_SCOPE_DELTA_NODE_MAX,
+        );
         let mut nc = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
         let got = if ncov == SIFT_COV_DIRECT {
             let mut ok = false;

@@ -363,19 +363,12 @@ fn run_tomb_ops(
                 (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
             host_try(|eb| unsafe {
                 sift_cpg_dir_read(
-                    rel.cast(),
-                    &mut snap,
-                    &mut segs,
-                    &mut nsegs,
-                    &mut ver,
-                    &mut meta,
-                    eb,
+                    rel, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
                 )
             })?;
             let e = unsafe { sift_cpg_tomb_find_seg(snap) };
             if e.is_null() {
-                let rname =
-                    unsafe { CStr::from_ptr(sift_cpg_rel_name(rel.cast())) }.to_string_lossy();
+                let rname = unsafe { CStr::from_ptr(sift_cpg_rel_name(rel)) }.to_string_lossy();
                 let msg =
                     std::ffi::CString::new(format!("relation \"{rname}\" has no tombstone log"))
                         .unwrap();
@@ -403,19 +396,18 @@ fn run_tomb_ops(
             }?;
             super::misc_pg::res_row(fcinfo, &[usize::from(tc_b2), tc_i1 as usize], &[false; 2])
         })();
-        unsafe { sift_cpg_rel_close(rel.cast(), NO_LOCK) };
+        unsafe { sift_cpg_rel_close(rel, NO_LOCK) };
         *result = r? as u64;
         Ok(())
     } else if w == 11 {
         let idx = super::misc_pg::open_arg_relation(fcinfo, ROW_EXCL)?;
         let r = (|| -> Result<usize, SiftError> {
             let mut log = ptr::null_mut();
-            if unsafe { crate::am::tramps::sift_col_is_index(idx.cast()) } {
-                unsafe { sift_rs_col_log(idx.cast(), true, &mut log) }?;
+            if unsafe { crate::am::tramps::sift_col_is_index(idx) } {
+                unsafe { sift_rs_col_log(idx, true, &mut log) }?;
             }
             if log.is_null() {
-                let rname =
-                    unsafe { CStr::from_ptr(sift_cpg_rel_name(idx.cast())) }.to_string_lossy();
+                let rname = unsafe { CStr::from_ptr(sift_cpg_rel_name(idx)) }.to_string_lossy();
                 crate::common::raise_col_err(
                     7,
                     &format!("relation \"{rname}\" is not a column index with a tombstone log"),
@@ -452,7 +444,7 @@ fn run_tomb_ops(
             }?;
             super::misc_pg::res_row(fcinfo, &[tc_u2 as usize, tc_u3 as usize], &[false; 2])
         })();
-        unsafe { sift_cpg_rel_close(idx.cast(), ROW_EXCL) };
+        unsafe { sift_cpg_rel_close(idx, ROW_EXCL) };
         *result = r? as u64;
         Ok(())
     } else {
@@ -493,15 +485,7 @@ fn run_tomb_ops(
                     }
                     let seg = seg_raw.cast::<SiftColSegmentC>();
                     let mut ok = false;
-                    unsafe {
-                        pg_leaf!(
-                            sift_rs_cseg_unit_view,
-                            seg,
-                            u,
-                            uv.as_mut_ptr().cast(),
-                            &mut ok
-                        )
-                    }?;
+                    unsafe { pg_leaf!(sift_rs_cseg_unit_view, seg, u, uv.as_mut_ptr(), &mut ok) }?;
                     if !ok {
                         continue;
                     }

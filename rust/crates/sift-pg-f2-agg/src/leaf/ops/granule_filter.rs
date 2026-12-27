@@ -44,11 +44,11 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         base
     };
     let mut rd = leaf::preaggregate_pg::AggSpecRangeDays::new(
-        root.cast(),
+        root,
         rel.cast(),
         heap.cast(),
-        base_idx.cast(),
-        spec.cast_mut().cast(),
+        base_idx,
+        spec.cast_mut(),
     );
     let st = unsafe { rd.call(err) };
     if st != SiftStatus::Ok {
@@ -87,14 +87,11 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
             return st;
         }
         let idx_rel = ix_a.p[0];
-        let mut da = leaf::preaggregate_pg::AggDerivedPreaggCatalogDef::new(
-            heap.cast(),
-            idx_rel.cast(),
-            base.cast(),
-        );
+        let mut da =
+            leaf::preaggregate_pg::AggDerivedPreaggCatalogDef::new(heap.cast(), idx_rel, base);
         let st = unsafe { da.call(err) };
         let def = da.arg0;
-        let mut cl = leaf::primitives_pg::IndexClose::new(1, idx_rel.cast());
+        let mut cl = leaf::primitives_pg::IndexClose::new(1, idx_rel);
         unsafe { cl.call(err) };
         if st != SiftStatus::Ok {
             return st;
@@ -105,7 +102,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
                 && def_r.lookup_decl.is_null()
                 && def_r.group_leaf == group_leaf
             {
-                let mut ma = leaf::preaggregate_pg::PreaggPlanIsMonthOnly::new(def.cast());
+                let mut ma = leaf::preaggregate_pg::PreaggPlanIsMonthOnly::new(def);
                 unsafe { ma.call(err) };
                 if month_oid == 0 && ma.flag0 {
                     month_oid = ix_oid;
@@ -121,7 +118,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
     if !veto_io.is_null() && unsafe { !(*veto_io).is_null() } {
         let vl = unsafe { *veto_io };
         for check_oid in [month_oid, day_oid] {
-            let mut va = leaf::preaggregate_pg::PreaggVetoReason::new(check_oid, vl.cast());
+            let mut va = leaf::preaggregate_pg::PreaggVetoReason::new(check_oid, vl);
             unsafe { va.call(err) };
             if !va.arg0.is_null()
                 && unsafe { core::ffi::CStr::from_ptr(va.arg0.cast::<c_char>()).to_bytes() }
@@ -134,14 +131,13 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         let n = unsafe { pg_list_len(vl) };
         for i in 0..n {
             let entry = unsafe { pg_list_nth(vl, i) };
-            let mut iv =
-                leaf::primitives_pg::IntVal::new((unsafe { pg_list_nth(entry, 0) }).cast());
+            let mut iv = leaf::primitives_pg::IntVal::new(unsafe { pg_list_nth(entry, 0) });
             unsafe { iv.call(err) };
             let oid = iv.index0 as u32;
             if oid == month_oid || oid == day_oid {
                 continue;
             }
-            let mut ap = leaf::primitives_pg::Lappend::new(kept.cast(), entry.cast());
+            let mut ap = leaf::primitives_pg::Lappend::new(kept, entry);
             let st = unsafe { ap.call(err) };
             if st != SiftStatus::Ok {
                 return st;
@@ -183,15 +179,15 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
     };
     let ld = unsafe {
         leaf::preaggregate_pg::LazyGranuleLoad::new(
-            (ga.arg0).cast(),
-            (ga.arg2).cast(),
+            ga.arg0,
+            ga.arg2,
             chunks_ptr.cast_mut().cast(),
             ncols,
         )
         .query()
     };
     let bytes = ld.value0;
-    let _nb = unsafe { leaf::preaggregate_pg::Grans::new(ctx.cast(), bytes).query() };
+    let _nb = unsafe { leaf::preaggregate_pg::Grans::new(ctx, bytes).query() };
     bytes
 }
 
@@ -246,15 +242,15 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
     }
     let ld = unsafe {
         leaf::preaggregate_pg::LazyGranuleLoad::new(
-            rel.cast(),
-            lg.cast(),
+            rel,
+            lg,
             want.as_ptr().cast_mut().cast(),
             want.len() as c_int,
         )
         .query()
     };
     unsafe { *bytes = ld.value0 };
-    let _nb = unsafe { leaf::preaggregate_pg::Grans::new(ctx.cast(), ld.value0).query() };
+    let _nb = unsafe { leaf::preaggregate_pg::Grans::new(ctx, ld.value0).query() };
     true
 }
 
@@ -286,7 +282,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
         leaf::preaggregate_pg::GranuleFilterCompressedLiveEx::new(
             1,
             slot,
-            ctx.cast(),
+            ctx,
             active.cast(),
             mask.as_mut_ptr().cast(),
             recheck.as_mut_ptr().cast(),

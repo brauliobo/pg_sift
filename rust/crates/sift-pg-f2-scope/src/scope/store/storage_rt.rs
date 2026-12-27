@@ -52,7 +52,7 @@ pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
     st_ptr: *const CSiftScopeStorage,
     base: *const c_void,
     ord: i32,
-    out: *mut *const CSiftManifestScopeRef,
+    out: &mut *const CSiftManifestScopeRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe { &*st_ptr };
@@ -404,15 +404,15 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_env(
     base: *mut c_void,
     sum: *mut c_void,
     snap: *mut c_void,
-    ser: *mut bool,
-    mvcc: *mut bool,
-    hm: *mut bool,
-    ep: *mut u64,
-    bo: *mut u32,
-    so: *mut u32,
-    inv: *mut u64,
-    cid: *mut u32,
-    scid: *mut u32,
+    ser: &mut bool,
+    mvcc: &mut bool,
+    hm: &mut bool,
+    ep: &mut u64,
+    bo: &mut u32,
+    so: &mut u32,
+    inv: &mut u64,
+    cid: &mut u32,
+    scid: &mut u32,
 ) {
     unsafe { sift_pg_readiness_env(base, sum, snap, ser, mvcc, hm, ep, bo, so, inv, cid, scid) };
 }
@@ -425,14 +425,14 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
     base: *mut c_void,
     sum: *mut c_void,
     snap: *mut c_void,
-    st_out: *mut i32,
+    st_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if sum.is_null() {
         return unsafe { sift_pg_base_readiness_eval(base, snap, st_out, err) };
     }
     if !unsafe { sift_pg_index_ready_ok(sum.cast()) } {
-        unsafe { *st_out = SIFT_SCOPE_STALE };
+        *st_out = SIFT_SCOPE_STALE;
         return SiftStatus::Ok;
     }
     let storage = CSiftScopeStorage {
@@ -449,13 +449,11 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         sift_pg_scope_am_ref_header(&storage, &mut sref, &mut hdr, &mut found, &mut has_ref, err)
     });
     if !has_ref {
-        unsafe {
-            *st_out = if found && hdr.derived_state == SIFT_DERIVED_STALE {
-                SIFT_SCOPE_STALE
-            } else {
-                SIFT_SCOPE_READY
-            };
-        }
+        *st_out = if found && hdr.derived_state == SIFT_DERIVED_STALE {
+            SIFT_SCOPE_STALE
+        } else {
+            SIFT_SCOPE_READY
+        };
         return SiftStatus::Ok;
     }
     let mut pl_ptr: *const c_void = ptr::null();
@@ -467,7 +465,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         || hdr.synced_base_manifest_version
             == unsafe { (*pl_ptr.cast::<CPlanSnapshot>()).manifest_version }
     {
-        unsafe { *st_out = SIFT_SCOPE_READY };
+        *st_out = SIFT_SCOPE_READY;
         return SiftStatus::Ok;
     }
     let pl = unsafe { &*pl_ptr.cast::<CPlanSnapshot>() };
@@ -571,12 +569,10 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
     let _ = unsafe { sift_pg_mcxt_switch(old) };
     let _ = unsafe { sift_host_pg_mcxt_delete(sc.cast(), err) };
     if status == SiftStatus::Ok {
-        unsafe {
-            *st_out = if ok {
-                SIFT_SCOPE_READY
-            } else {
-                SIFT_SCOPE_STALE
-            }
+        *st_out = if ok {
+            SIFT_SCOPE_READY
+        } else {
+            SIFT_SCOPE_STALE
         };
     }
     status

@@ -523,7 +523,7 @@ pub(crate) fn commit_combined_inner(
         ch.d_partitions,
         ch.struct_release.len() as i32,
     );
-    if !entry_only || !unsafe { sift_mf_pg_combine_available() } {
+    if !entry_only || !sift_mf_pg_combine_available() {
         return Ok(false);
     }
     let idx = find_entry_idx(ch, part_id, key_lo)?;

@@ -134,7 +134,7 @@ unsafe fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
     }
     let idx = hash_locator(loc);
     // SAFETY: `idx < SIFT_KJ_SHM_SLOTS`.
-    unsafe { (&raw mut (*tbl).slots[idx]).cast() }
+    unsafe { (&raw mut (*tbl).slots[idx]) }
 }
 
 unsafe fn rel_locator(index: *mut HostRel, in_rec_out: *mut bool) -> CRelFileLocator {
@@ -143,7 +143,7 @@ unsafe fn rel_locator(index: *mut HostRel, in_rec_out: *mut bool) -> CRelFileLoc
     }
     unsafe {
         let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(index);
-        core::ptr::read(loc.cast::<CRelFileLocator>())
+        core::ptr::read(loc)
     }
 }
 
@@ -308,10 +308,10 @@ unsafe fn collect_index_oids(
 
 pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
     heap: *mut HostRel,
-    atts_out: *mut *mut i16,
-    oids_out: *mut *mut u32,
+    atts_out: &mut *mut i16,
+    oids_out: &mut *mut u32,
     n_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *atts_out = ptr::null_mut();
@@ -508,8 +508,8 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
     sig_out: *mut u32,
     max_out: c_int,
     n_out: &mut c_int,
-    ovf_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ovf_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *n_out = 0;
@@ -629,9 +629,9 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
     isnull: *const bool,
     spec: *const JournalMapSpec,
     covered_out: *mut bool,
-    hash_out: *mut i64,
+    hash_out: &mut i64,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -663,8 +663,8 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
     start_i: c_int,
     has_map_out: *mut bool,
     hashes_out: *mut i64,
-    fetch_ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    fetch_ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *fetch_ok_out = false;

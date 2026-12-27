@@ -576,7 +576,7 @@ pub(crate) unsafe fn iter_begin_rs(
             }
             seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
         }
-        Ok(raw.cast())
+        Ok(raw)
     }
 }
 

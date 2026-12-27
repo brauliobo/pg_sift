@@ -193,8 +193,7 @@ pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
         true
     });
     if added {
-        // SAFETY: marks transaction dirty.
-        unsafe { sift_r3_host_xact_touch() };
+        sift_r3_host_xact_touch();
     }
 }
 

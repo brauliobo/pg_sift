@@ -136,11 +136,11 @@ pub(crate) unsafe fn cscan_start_op_rs(
         unsafe extern "C" fn(*mut c_void, *const c_void, bool, *mut *mut c_void) -> bool,
     >,
     verify_arg: *mut c_void,
-    empty_io: *mut bool,
-    need_heap_out: *mut bool,
-    max_score_out: *mut f32,
-    plan_docs_out: *mut f64,
-    stats_out: *mut Bm25aScanStats,
+    empty_io: &mut bool,
+    need_heap_out: &mut bool,
+    max_score_out: &mut f32,
+    plan_docs_out: &mut f64,
+    stats_out: &mut Bm25aScanStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: runs inside `SIFT_HOST_TRY` with zero live `Drop` locals.
@@ -426,7 +426,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
 pub(crate) unsafe fn cscan_iter_next_rs(
     pg_handles: *mut c_void,
     need_heap: bool,
-    pm_out: *mut CSiftPageMatch,
+    pm_out: &mut CSiftPageMatch,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: runs iterator and optional prefetch ring buffer inside `SIFT_HOST_TRY`.
@@ -614,9 +614,9 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
     score_io: *mut f32,
     mask: *const u64,
     held: usize,
-    out_ptr: *mut *mut c_void,
+    out_ptr: &mut *mut c_void,
     out_int: &mut c_int,
-    out_bool: *mut bool,
+    out_bool: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: handles hitspill/filter/rank/keyed-page ops directly in Rust; delegates PG expr/sort ops to C.

@@ -98,7 +98,7 @@ use crate::dml::leaf::{
 use crate::tomb::entry::{sift_tomb_deletes as sift_t1_tomb_deletes, sift_tomb_find};
 
 #[inline]
-unsafe fn sift_t1_tomb_find(st: *const c_void, key: u64, n_out: *mut i32) -> *const CSiftTomb {
+unsafe fn sift_t1_tomb_find(st: *const c_void, key: u64, n_out: &mut i32) -> *const CSiftTomb {
     let tomb_ptr = crate::table::f2::leaf::tbl_q_ptr(Q_F1_REL_FIELDS, st, ptr::null(), 4);
     // SAFETY: `tomb_ptr` is `&st->tomb`.
     unsafe { sift_tomb_find(tomb_ptr.cast(), key, n_out) }

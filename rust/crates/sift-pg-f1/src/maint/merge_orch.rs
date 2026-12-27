@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
     index: *mut HostRel,
     sel: *const SiftSegEntry,
     n: c_int,
-    rs: *const RollStepC,
+    rs: &RollStepC,
     write_cb: unsafe extern "C" fn(
         *mut c_void,
         *const SiftSegEntry,
@@ -309,11 +309,11 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
         *mut SiftErrBuf,
     ) -> SiftStatus,
     out: *mut SiftSegEntry,
-    nout_out: *mut c_int,
-    nlow_out: *mut c_int,
-    nwin_out: *mut c_int,
+    nout_out: &mut c_int,
+    nlow_out: &mut c_int,
+    nwin_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    let rr = unsafe { &*rs };
+    let rr = &*rs;
     let nu = n.max(0) as usize;
     let mut over = Vec::with_capacity(nu);
     for i in 0..nu {
@@ -378,11 +378,9 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
             run_rest(&rest, &mut nout)?;
         }
     }
-    unsafe {
-        *nout_out = nout;
-        *nlow_out = nlow;
-        *nwin_out = nwin;
-    }
+    *nout_out = nout;
+    *nlow_out = nlow;
+    *nwin_out = nwin;
     Ok(())
 }
 
@@ -514,10 +512,10 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
     ) -> bool,
     stamp_older_cb: unsafe extern "C" fn(SiftConnStampC, SiftConnStampC) -> SiftConnStampC,
     carry: *mut [SiftConnStampC; SIFT_SCOPE_JOURNALS],
-    exact_out: *mut bool,
-    lb_out: *mut u64,
-    lu_out: *mut u64,
-    lr_out: *mut u64,
+    exact_out: &mut bool,
+    lb_out: &mut u64,
+    lu_out: &mut u64,
+    lr_out: &mut u64,
 ) -> Result<(), SiftError> {
     let mut exact = true;
     let mut lb = 0u64;
@@ -571,12 +569,10 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
             }
         }
     }
-    unsafe {
-        *exact_out = exact;
-        *lb_out = lb;
-        *lu_out = lu;
-        *lr_out = lr;
-    }
+    *exact_out = exact;
+    *lb_out = lb;
+    *lu_out = lu;
+    *lr_out = lr;
     Ok(())
 }
 
@@ -663,7 +659,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
             let arr = [rb];
             unsafe {
                 sift_rs_colk_write(
-                    w.cast(),
+                    w,
                     arr.as_ptr(),
                     1,
                     schema,

@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_r3_own(
     cx: *mut HostMemCtx,
     ptr_v: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::rs_own(cx.cast(), ptr_v, drop_fn as *mut c_void, err) }.0
 }
@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_r3_sw_write_file(
     sw: *mut c_void,
     file: *mut HostBufFile,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::sw_write_file(sw, file.cast(), len, err) }.0
 }
@@ -415,7 +415,7 @@ pub(crate) unsafe fn sift_r3_sw_write_file(
 #[inline]
 pub(crate) unsafe fn sift_r3_sw_finish(
     sw: *mut c_void,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     ext_out: *mut *mut SiftExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -428,17 +428,14 @@ pub(crate) unsafe fn sift_r3_live_write(
     seg_gen: u64,
     nsb_span: u32,
     rows: u64,
-    first_out: *mut u32,
-    npages_out: *mut u32,
+    first_out: &mut u32,
+    npages_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::live_write(wt, seg_gen, u64::from(nsb_span), rows, err) };
     if st == SiftStatus::Ok {
-        // SAFETY: valid out pointers.
-        unsafe {
-            *first_out = c.0 as u32;
-            *npages_out = c.1 as u32;
-        }
+        *first_out = c.0 as u32;
+        *npages_out = c.1 as u32;
     }
     st
 }
@@ -460,7 +457,7 @@ pub(crate) unsafe fn sift_r3_wt_write_seghdr(
             hdr.cast_mut().cast(),
             ext.cast_mut().cast(),
             u64::from(n),
-            extra.cast_mut().cast(),
+            extra.cast_mut(),
             u64::from(extralen),
             err,
         )

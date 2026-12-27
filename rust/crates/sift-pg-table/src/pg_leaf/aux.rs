@@ -46,7 +46,7 @@ use crate::pg_leaf::{
 use crate::row::orch::read_row_state_inner;
 use crate::types::{
     CDefaultVal as CSiftDefaultVal, CSchemaDefaults as CSiftSchemaDefaults, CSiftF2Store,
-    CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot, sift_host_mcxt_register_cb,
+    CSiftPartTailView, CSiftPartitionEntry, sift_host_mcxt_register_cb,
 };
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
@@ -97,15 +97,13 @@ pub unsafe fn ops_store_open_try(
     rel: *mut HostRel,
     nk: &mut c_int,
     hp: &mut bool,
-    so: *mut *mut c_void,
+    so: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let s = store_open_impl(rel)?;
     let sr = unsafe { &*s };
-    unsafe {
-        *nk = sr.nkey;
-        *hp = !sr.paths.is_null();
-        *so = s.cast();
-    }
+    *nk = sr.nkey;
+    *hp = !sr.paths.is_null();
+    *so = s.cast();
     Ok(())
 }
 
@@ -165,8 +163,8 @@ pub unsafe fn ops_leaf_top_key(
     st: *const c_void,
     leaf: c_int,
     att: &mut c_int,
-    k: *mut *const c_char,
-    kl: *mut c_int,
+    k: &mut *const c_char,
+    kl: &mut c_int,
 ) -> bool {
     let s = unsafe { &*st.cast::<CSiftF2Store>() };
     unsafe {
@@ -223,7 +221,7 @@ pub unsafe fn upg_resolve_major_try(
 pub unsafe fn upg_corrupt_try(
     rel: *mut HostRel,
     msg: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         cd_op(
@@ -407,7 +405,7 @@ pub unsafe fn def_attach_scan_try(
     store_p: *mut c_void,
     bad_att: &mut c_int,
     bad_st: &mut c_int,
-    bad_txt: *mut *const c_char,
+    bad_txt: &mut *const c_char,
     enc_fail: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let store = unsafe { &mut *store_p.cast::<CSiftF2Store>() };
@@ -417,12 +415,10 @@ pub unsafe fn def_attach_scan_try(
         tmp = crate::pg_leaf::alloc_mcxt(store.cx.cast(), c"sift table defaults")?;
         let natts = rel_natts(rel)?;
         let d = sift_defaults_new();
-        unsafe {
-            *bad_att = 0;
-            *bad_st = SIFT_DEFAULTS_OK;
-            *bad_txt = ptr::null();
-            *enc_fail = false;
-        }
+        *bad_att = 0;
+        *bad_st = SIFT_DEFAULTS_OK;
+        *bad_txt = ptr::null();
+        *enc_fail = false;
         for a in 1..=natts {
             let (f, _) = crate::pg_leaf::def_att_info(rel, a)?;
             let mut ds = SIFT_DEFAULTS_OK;
@@ -472,11 +468,9 @@ pub unsafe fn def_attach_scan_try(
                 ds = unsafe { sift_defaults_add(d, &dv) };
             }
             if ds != SIFT_DEFAULTS_OK {
-                unsafe {
-                    *bad_att = a;
-                    *bad_st = ds;
-                    *bad_txt = sift_defaults_status_text(ds);
-                }
+                *bad_att = a;
+                *bad_st = ds;
+                *bad_txt = sift_defaults_status_text(ds);
                 break;
             }
         }

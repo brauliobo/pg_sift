@@ -527,7 +527,7 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
     parts: *mut c_void,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
+    base: &CDerivedBase,
     build: *mut SiftDerivedBuildPrefix,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.

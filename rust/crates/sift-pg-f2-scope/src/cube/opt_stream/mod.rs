@@ -433,7 +433,7 @@ pub unsafe fn sift_rs_f2a_opt_writers_seed(
 pub unsafe fn sift_rs_f2a_opt_writers_close(
     w: *mut SiftOptWritersC,
     unwind: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `w` is valid.
     let wr = unsafe { &mut *w };

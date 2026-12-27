@@ -267,8 +267,7 @@ pub unsafe fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapRef, k: u32)
         if !xid_is_normal(xmin) {
             continue;
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let f = unsafe { sift_r3_l0h_xid_fxid_at(next, xmin) };
+        let f = sift_r3_l0h_xid_fxid_at(next, xmin);
         if lo == 0 || f < lo {
             lo = f;
         }
@@ -319,7 +318,7 @@ pub unsafe extern "C" fn sift_href_io_init(h: *mut c_void, rel: *mut HostRel, pa
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_href_first(
-    io: *const CL0PageIO,
+    io: &CL0PageIO,
     refs: *const CL0HeapRef,
     n: u32,
     out: &mut u32,
@@ -350,7 +349,7 @@ pub unsafe fn sift_r3_l0_href_first(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_href_chain_append(
-    io: *const CL0PageIO,
+    io: &CL0PageIO,
     mut tail: u32,
     mut refs: *const CL0HeapRef,
     mut n: u32,

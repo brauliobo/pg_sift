@@ -117,7 +117,7 @@ pub(super) unsafe fn put_key(
     nodes: *const NodeRecC,
     nnodes: u32,
     extra: *const NodeRecC,
-    out: *mut StringInfoDataC,
+    out: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `k` and `v.nrings` are valid.

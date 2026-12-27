@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_dirchain_parts(
     parts: *mut *mut CSiftDirPart,
 ) -> c_int {
     let c = unsafe { &*chain };
-    unsafe { sift_rs_f1_dirchain_parts(c.leaf.cast(), c.nleaves, parts.cast()) }
+    unsafe { sift_rs_f1_dirchain_parts(c.leaf, c.nleaves, parts) }
 }
 
 #[allow(clippy::too_many_arguments)]

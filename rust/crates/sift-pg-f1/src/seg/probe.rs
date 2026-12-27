@@ -246,14 +246,13 @@ pub(crate) unsafe fn sift_rs_probe_open(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: `seg` and `g` are valid.
         let h = unsafe { probe_open_impl(seg, g, col)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = h };
+        *out = h;
         Ok(())
     })
 }

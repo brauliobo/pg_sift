@@ -141,18 +141,18 @@ unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDel
         }
         let p = it.at[0];
         it.at[0] = unsafe { p.add(1) };
-        return p.cast();
+        return p;
     }
     let mut best: Option<usize> = None;
     for i in 0..n {
         if it.at[i] == it.end[i] {
             continue;
         }
-        let cur = unsafe { &*it.at[i].cast::<CSiftColDeltaPatch>() };
+        let cur = unsafe { &*it.at[i] };
         best = match best {
             None => Some(i),
             Some(bi) => {
-                let bp = unsafe { &*it.at[bi].cast::<CSiftColDeltaPatch>() };
+                let bp = unsafe { &*it.at[bi] };
                 if (cur.attnum, cur.row_ordinal) < (bp.attnum, bp.row_ordinal) {
                     Some(i)
                 } else {
@@ -164,12 +164,12 @@ unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDel
     let Some(bi) = best else {
         return ptr::null();
     };
-    let winner = it.at[bi].cast::<CSiftColDeltaPatch>();
+    let winner = it.at[bi];
     let wk = unsafe { ((*winner).attnum, (*winner).row_ordinal) };
     it.at[bi] = unsafe { it.at[bi].add(1) };
     for i in 0..n {
         while it.at[i] != it.end[i] {
-            let p = unsafe { &*it.at[i].cast::<CSiftColDeltaPatch>() };
+            let p = unsafe { &*it.at[i] };
             if (p.attnum, p.row_ordinal) != wk {
                 break;
             }
@@ -203,7 +203,7 @@ static FOREIGN_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
 
 /* ---- Fold/GC leaf hooks (`cd_fold_orch.rs`) ---- */
 
-pub unsafe fn cd_phase_visit(id: u32) {
+pub fn cd_phase_visit(id: u32) {
     let _ = cd_op(
         2,
         &mut CSiftF2PgIo {
@@ -285,15 +285,15 @@ pub unsafe fn cd_fo_env_open(
             *out_store = st.cast();
             *out_ncols = (*st).ncols;
             *out_cx = sift_r3_mcxt_current();
-            *out_hc = hc.cast();
+            *out_hc = hc;
             *out_hz = CSiftColDeltaHorizon {
-                ctx: hc.cast(),
+                ctx: hc,
                 status: core::ptr::read(
                     ptr::from_ref(&(sift_col_delta_horizon_status as *const c_void)).cast(),
                 ),
             };
-            *out_parts = pc.cast();
-            *out_pe = pe.cast();
+            *out_parts = pc;
+            *out_pe = pe;
             Ok(())
         });
     }
@@ -400,7 +400,7 @@ pub unsafe fn cd_fo_apply_gran(
         if pt.attnum == SIFT_CD_ATT_TID_REMAP {
             unsafe { sift_rowbuf_set_tid(rows_p.cast(), c_int::from(pt.row_ordinal), pt.val_bits) };
         } else if (pt.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
-            unsafe { sift_col_delta_fold_apply_group(rows_p.cast(), ptr::from_ref(&pt).cast()) };
+            unsafe { sift_col_delta_fold_apply_group(rows_p.cast(), ptr::from_ref(&pt)) };
         } else if lf >= 0 {
             if c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1)
                 != unsafe { *rows.kinds.add(lf as usize) }
@@ -412,12 +412,12 @@ pub unsafe fn cd_fo_apply_gran(
                         k += 1;
                     }
                     let part = unsafe {
-                        sift_part_open(rel.cast(), (*parts.add(k)).header_blk, pg, part_id as u32)
+                        sift_part_open(rel, (*parts.add(k)).header_blk, pg, part_id as u32)
                     };
                     let mut rio = CSiftF2PgIo {
                         a: 9,
                         p0: rel.cast(),
-                        p1: part.cast(),
+                        p1: part,
                         p3: cx,
                         cp0: store_p,
                         ..Default::default()
@@ -486,7 +486,7 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
     dir: *const CGranuleDesc,
     want: *const u64,
     nwant: c_int,
-    pl: *mut CPlacement,
+    pl: &mut CPlacement,
 ) -> bool {
     let d = unsafe { &*d_p };
     let mut probe = [0u64; 8];
@@ -574,7 +574,7 @@ pub unsafe fn cd_fo_place_leaf(
         }
         let d = unsafe { &*out.add(k) };
         unsafe { sift_r3_mcxt_switch(pcx) };
-        let pt = unsafe { sift_part_open(rel.cast(), d.header_blk, d.part_gen, pid as u32) }
+        let pt = unsafe { sift_part_open(rel, d.header_blk, d.part_gen, pid as u32) }
             .cast::<crate::types::CSiftPart>();
         let dir = unsafe { sift_part_granule_dir(rel.cast(), pt.cast()) }.cast::<CGranuleDesc>();
         let ngrans = unsafe { (*pt).hdr.ngranules };

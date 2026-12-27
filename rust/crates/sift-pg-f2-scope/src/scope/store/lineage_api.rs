@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_f2s_lineage_parse_bytes(
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_lineage_read(
     rel: *mut sift_abi::HostRel,
-    log: *mut CSiftLineageLog,
+    log: &mut CSiftLineageLog,
 ) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_read` under `pg_rs_call`.
@@ -603,8 +603,8 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
     rebuild_steps: u64,
     changed: *mut c_void,
     edits_out: *mut *mut c_void,
-    ranged: *mut bool,
-    fallback_reason_out: *mut *const core::ffi::c_char,
+    ranged: &mut bool,
+    fallback_reason_out: &mut *const core::ffi::c_char,
 ) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_checkpoint_diff_pairs` under `pg_rs_call`.

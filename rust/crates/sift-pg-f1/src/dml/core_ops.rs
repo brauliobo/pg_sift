@@ -106,7 +106,7 @@ unsafe extern "C" fn swap_wbuf_cb(
 ) {
     unsafe {
         let w = &*arg.cast::<WbSwapArg>();
-        sift_lane_swap_active(d.cast(), w.sealed, (&raw const w.fresh).cast());
+        sift_lane_swap_active(d.cast(), w.sealed, (&raw const w.fresh));
         wr_at::<u64>(m, 40, w.next_vblock);
     }
 }
@@ -295,7 +295,7 @@ pub(crate) fn refresh_full_rs(
         ));
     }
     unsafe {
-        sift_cdict_retire(rel.cast(), dir.cast());
+        sift_cdict_retire(rel.cast(), dir);
         wr_at::<bool>(st, rel_off::INITIALIZED, true);
     }
     let segs_p: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
@@ -624,7 +624,7 @@ fn create_wbuf_rs(
     if had_old {
         #[cfg(feature = "testing")]
         crate::table::f2::pg::test_gate(unsafe { sift_tbl_seal_gate })?;
-        unsafe { sift_lane_flag_sealed_pages(rel, (&raw const old_seg).cast()) };
+        unsafe { sift_lane_flag_sealed_pages(rel, (&raw const old_seg)) };
     }
     refresh_rs(rel, st)?;
     if had_old

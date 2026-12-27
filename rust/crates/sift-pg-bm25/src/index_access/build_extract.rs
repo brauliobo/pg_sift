@@ -51,7 +51,7 @@ const SIFT_MAX_DOC_TERMS: u64 = 1048576;
 const BLCKSZ_BUF: usize = 8192;
 
 pub(crate) fn build_document_space() -> usize {
-    let blcksz = unsafe { bm25a_blcksz() };
+    let blcksz = bm25a_blcksz();
     (DOCUMENT_SORT_KB as usize) * 1024 + 65536 + 7 * blcksz
 }
 
@@ -86,7 +86,7 @@ impl BuildTextBuf {
     }
 
     pub(crate) fn write(&mut self, src: &[u8]) -> Result<(), SiftError> {
-        let max_alloc = unsafe { bm25a_max_alloc_size() };
+        let max_alloc = bm25a_max_alloc_size();
         if src.len() >= max_alloc.saturating_sub(self.len) {
             return Err(SiftError::Invariant {
                 msg: "sift: a build document exceeds the maximum text size".to_owned(),
@@ -219,7 +219,7 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
     if info.kind == 2 {
         unsafe { table_open_rs(info.toast_relid, true, &mut tin.rel) }?;
         let cx = unsafe { crate::index_access::host_system::bm25a_mcxt_current() };
-        let blcksz = unsafe { bm25a_blcksz() };
+        let blcksz = bm25a_blcksz();
         host_try(|eb| unsafe {
             bm25a_palloc_try(cx, 4 + blcksz, false, false, &mut tin.slice_buf, eb)
         })?;
@@ -722,7 +722,7 @@ pub(crate) fn build_document_run(
     let sort = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         extract_tsort_begin_rs(DOCUMENT_SORT_KB, fields > 0, output, eb)
     })?;
-    let blcksz = unsafe { bm25a_blcksz() };
+    let blcksz = bm25a_blcksz();
     let npend = (blcksz / core::mem::size_of::<DocOccurrence>()).max(1);
     let mut ds = DocSortState {
         sort,

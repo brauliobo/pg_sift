@@ -584,8 +584,8 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
     l0_head: u32,
     tid: u64,
     ncols: u16,
-    gb_out: *mut *mut c_void,
-    old_cx_out: *mut *mut c_void,
+    gb_out: &mut *mut c_void,
+    old_cx_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
@@ -638,10 +638,8 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
     })();
     let (v, st) = unsafe { res_to_status(res, err) };
     if let Some((gb, old)) = v {
-        unsafe {
-            *gb_out = gb;
-            *old_cx_out = old;
-        }
+        *gb_out = gb;
+        *old_cx_out = old;
     }
     st
 }
@@ -718,16 +716,14 @@ unsafe fn gbuf_make_inner(
             let lg = unsafe { stor_mcxt_alloc_zero(cx, size_of::<CLazyGranule>())? }
                 .cast::<CLazyGranule>();
             unsafe { *gb.add(GB_LAZY).cast::<*mut CLazyGranule>() = lg };
+            unsafe { sift_r3_lazy_granule_open_desc(rel, part, g, gdir.add(g as usize), lg) }?;
             unsafe {
-                sift_r3_lazy_granule_open_desc(rel, part, g, gdir.add(g as usize).cast(), lg)
-            }?;
-            unsafe {
-                let gd: CGranuleDesc = ptr::read((&raw const (*lg).gd).cast());
+                let gd: CGranuleDesc = ptr::read((&raw const (*lg).gd));
                 *gb.add(GB_GDESC).cast::<CGranuleDesc>() = gd;
                 *gb.add(GB_REC).cast::<*mut c_char>() = (*lg).rec;
                 sift_rs_granule_open_part(
                     rel,
-                    part.cast(),
+                    part,
                     (*lg).rec,
                     gd.data_len,
                     gb.add(GB_GDESC).cast(),
@@ -737,7 +733,7 @@ unsafe fn gbuf_make_inner(
         } else {
             unsafe {
                 *gb.add(GB_GDESC).cast::<CGranuleDesc>() = *gdir.add(g as usize);
-                sift_f2_gbuf_init_sliced(rel.cast(), gb.cast(), want, load_chunks);
+                sift_f2_gbuf_init_sliced(rel, gb.cast(), want, load_chunks);
             }
         }
         let gdesc = unsafe { *gb.add(GB_GDESC).cast::<CGranuleDesc>() };
@@ -757,7 +753,7 @@ unsafe fn gbuf_make_inner(
             }
         } else if !all_frozen {
             let mut vers = ptr::null_mut();
-            unsafe { sift_r3_part_read_vers(rel, part, gdir.cast(), g, &mut vers) }?;
+            unsafe { sift_r3_part_read_vers(rel, part, gdir, g, &mut vers) }?;
             unsafe { *gb.add(GB_VERS).cast::<*mut c_void>() = vers.cast() };
         }
         let vers_null = unsafe { (*gb.add(GB_VERS).cast::<*mut c_void>()).is_null() };

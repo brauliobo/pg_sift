@@ -133,7 +133,7 @@ fn quarantine_backpressure_inner(
     let mut vac = false;
     let mut _stby_lag = 0u64;
     host_try(|eb| unsafe { sift_f2_pg_horizon_try(rel, &mut h, &mut vac, &mut _stby_lag, eb) })?;
-    let horizon_pinned = (h != 0 && h < target) || vac || unsafe { sift_f2_pg_standby_streams() };
+    let horizon_pinned = (h != 0 && h < target) || vac || sift_f2_pg_standby_streams();
     let nblocks = rel_nblocks(rel)?;
     sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_rs_fsm_quarantine_backpressure_eval(
@@ -594,7 +594,7 @@ pub(crate) fn reclaim_rel_inner(
     keep_empty: bool,
 ) -> Result<u64, SiftError> {
     let mut standby = 0u64;
-    if exclusive && unsafe { sift_f2_pg_standby_streams() } {
+    if exclusive && sift_f2_pg_standby_streams() {
         unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby) }?;
         if standby != 0
             && !unsafe { sift_f2_pg_standby_conflicts() }

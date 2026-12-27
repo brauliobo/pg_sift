@@ -385,7 +385,7 @@ const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 128);
 
 unsafe extern "C" fn tbl_reset_shred_keys_rs(_rel: *mut c_void, store: *const CSiftF2Store) {
     unsafe {
-        crate::host::sift_col_shred_reset_keys((*store).paths.cast());
+        crate::host::sift_col_shred_reset_keys((*store).paths);
     }
 }
 

@@ -144,7 +144,7 @@ fn fmt_dur(us: i64) -> String {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_progress_notice(
-    r: *const CProgressRow,
+    r: &CProgressRow,
     name: *const c_char,
     since: i64,
     next: *const c_char,

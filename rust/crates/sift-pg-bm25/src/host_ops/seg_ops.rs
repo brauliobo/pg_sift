@@ -186,7 +186,7 @@ pub(crate) unsafe fn seg_sw_finish(
         host_try_void(err, || {
             let mut n: c_int = 0;
             #[cfg(feature = "host-pg")]
-            let ext = crate::bm25_host::sift_sw_finish(sw.cast(), &mut n).cast();
+            let ext = crate::bm25_host::sift_sw_finish(sw.cast(), &mut n);
             #[cfg(not(feature = "host-pg"))]
             let ext = embed_sw_finish(sw, &mut n);
             *out_ext = ext;
@@ -215,7 +215,7 @@ pub(crate) unsafe fn seg_wt_write_seghdr(
 pub(crate) unsafe fn pg_attr_src_try(
     wt: *mut c_void,
     mcxt: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -265,7 +265,7 @@ pub(crate) unsafe fn seg_sr_init(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::bm25_host::sift_sr_init(sr.cast(), index, extents.cast(), nextents, seg_gen);
+            crate::bm25_host::sift_sr_init(sr.cast(), index, extents, nextents, seg_gen);
             #[cfg(not(feature = "host-pg"))]
             embed_sr_init(sr, index, extents, nextents, seg_gen);
         })

@@ -449,7 +449,7 @@ pub unsafe fn sift_rs_topk_run_wants(
     r_ptr: *mut CSiftAggTopKRun,
     value: TopKValueFn,
     ctx: *mut c_void,
-    wants_out: *mut bool,
+    wants_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_rs_gtopk_wants` and updates refused count.
@@ -468,7 +468,7 @@ pub unsafe fn sift_rs_topk_run_wants_compare(
     r_ptr: *mut CSiftAggTopKRun,
     compare: TopKCompareFn,
     ctx: *mut c_void,
-    wants_out: *mut bool,
+    wants_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_rs_gtopk_wants_compare` and updates refused count.

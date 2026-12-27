@@ -141,13 +141,7 @@ pub(crate) unsafe fn sift_r3_l0s_gc_lock_shards(
 ) -> u32 {
     // SAFETY: forwards directly to Rust `sift_l0_gc_lock_shards`.
     unsafe {
-        crate::f2::storage::l0::gc_retire::sift_l0_gc_lock_shards(
-            gc,
-            loc.cast(),
-            part_id,
-            nshards,
-            held,
-        )
+        crate::f2::storage::l0::gc_retire::sift_l0_gc_lock_shards(gc, loc, part_id, nshards, held)
     }
 }
 pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_unlock_shards as sift_r3_l0s_gc_unlock_shards;
@@ -174,9 +168,9 @@ pub unsafe fn sift_l0_dir_totals(
         crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
             io.cast(),
             anchor,
-            (&dir as *const CL0ShardDirData).cast(),
+            &dir as *const CL0ShardDirData,
             follow_draining,
-            (&mut out as *mut CL0Totals).cast(),
+            &mut out as *mut CL0Totals,
             &mut eb,
         )
     };
@@ -195,9 +189,9 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
         crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
             io.cast(),
             anchor,
-            (&dir as *const CL0ShardDirData).cast(),
+            &dir as *const CL0ShardDirData,
             follow_draining,
-            out.cast(),
+            out,
             err,
         )
     }

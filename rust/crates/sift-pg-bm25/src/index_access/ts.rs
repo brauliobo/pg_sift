@@ -255,7 +255,7 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
     let len = n.max(0) as usize;
     let in_bytes = unsafe { opt_slice(w.cast::<u8>(), len) }.to_vec();
     let cur_gen = MEMO_GEN.load(Ordering::Relaxed);
-    let tick = unsafe { bm25a_ts_cache_tick() };
+    let tick = bm25a_ts_cache_tick();
     {
         let mut cache = TS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(idx) = cache.touch_or_create(cfg, cur_gen, tick) {
@@ -301,7 +301,7 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
 
     if let Some(entry_val) = store_val {
         let mut cache = TS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        let tick2 = unsafe { bm25a_ts_cache_tick() };
+        let tick2 = bm25a_ts_cache_tick();
         if let Some(idx) = cache.touch_or_create(cfg, cur_gen, tick2) {
             let slot = &mut cache.slots[idx];
             let entry_bytes = 64 + in_bytes.len() + entry_val.as_ref().map_or(0, |b| b.len());
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_ts_begin(ts: *mut c_void) {
     ensure_memo_init();
     let cfg = unsafe { *ts.cast::<u32>() };
     let cur_gen = MEMO_GEN.load(Ordering::Relaxed);
-    let tick = unsafe { bm25a_ts_cache_tick() };
+    let tick = bm25a_ts_cache_tick();
     let mut cache = TS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let _ = cache.touch_or_create(cfg, cur_gen, tick);
 }

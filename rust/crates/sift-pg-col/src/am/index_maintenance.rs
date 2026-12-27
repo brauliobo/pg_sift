@@ -15,11 +15,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub unsafe fn sift_r3_col_vacuum_stats_try(
     stats: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !stats.is_null() {
-        unsafe { *out = stats };
+        *out = stats;
         return SiftStatus::Ok;
     }
     unsafe { sift_cpg_palloc(sift_cpg_mcxt_current(), 128, true, out, err) }
@@ -67,18 +67,16 @@ pub unsafe fn sift_r3_lock_ordinary_col_index(parse: *mut c_void) -> *mut c_void
 pub unsafe fn sift_r3_lock_build_ops_info_try(
     has_journal_ready: &mut bool,
     tracks_addresses: &mut bool,
-    ops_out: *mut *const c_void,
+    ops_out: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ops = ptr::null();
     crate::try_status!(unsafe { sift_rs_col_ops_for_build(&mut ops, err) });
 
     let format_flags = unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
-    unsafe {
-        *has_journal_ready = format_flags.journal_ready;
-        *tracks_addresses = format_flags.tracks_addresses;
-        *ops_out = ops;
-    }
+    *has_journal_ready = format_flags.journal_ready;
+    *tracks_addresses = format_flags.tracks_addresses;
+    *ops_out = ops;
     SiftStatus::Ok
 }
 
@@ -108,9 +106,9 @@ pub unsafe fn sift_r3_lock_held_by_me(oid: u32, mode: c_int) -> bool {
 pub unsafe fn sift_r3_lock_collect_auto_parents_try(
     child: u32,
     stmt: *mut c_void,
-    out_keys: *mut *mut CParentKey,
+    out_keys: &mut *mut CParentKey,
     out_n: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i1: i64 = 0;
     let mut c_p1: *mut c_void = ptr::null_mut();
@@ -120,10 +118,8 @@ pub unsafe fn sift_r3_lock_collect_auto_parents_try(
     }
     let n = c_i1 as usize;
     if n == 0 {
-        unsafe {
-            *out_keys = ptr::null_mut();
-            *out_n = 0;
-        }
+        *out_keys = ptr::null_mut();
+        *out_n = 0;
         return SiftStatus::Ok;
     }
     let packed = c_p1.cast::<u64>();
@@ -156,17 +152,15 @@ pub unsafe fn sift_r3_lock_collect_auto_parents_try(
 pub unsafe fn sift_r3_lock_collect_named_parents_try(
     child: u32,
     text: *const c_char,
-    out_keys: *mut *mut CParentKey,
+    out_keys: &mut *mut CParentKey,
     out_n: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut perr: *const c_char = ptr::null();
     let specs: *mut SiftConnSpecsC = unsafe { sift_conn_parse(text, &mut perr) };
     if specs.is_null() {
-        unsafe {
-            *out_keys = ptr::null_mut();
-            *out_n = 0;
-        }
+        *out_keys = ptr::null_mut();
+        *out_n = 0;
         return SiftStatus::Ok;
     }
     let cap = (unsafe { (*specs).n }).max(1) as usize;

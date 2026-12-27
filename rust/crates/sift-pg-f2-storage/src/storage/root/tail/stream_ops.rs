@@ -84,7 +84,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
     e: *const CSiftPartitionEntry,
     offset: c_int,
     max_parts: c_int,
-    parts_out: *mut *mut CSiftPartDesc,
+    parts_out: &mut *mut CSiftPartDesc,
     n_out: &mut c_int,
     highest_out: &mut u32,
     reads_out: &mut c_int,

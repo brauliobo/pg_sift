@@ -9,7 +9,6 @@ use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::f2::storage::abi::structs::CSiftColSchema;
 use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_fast, bl_op_res};
 use crate::f2::storage::build::du_pg::unit_to_status;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
@@ -118,10 +117,7 @@ unsafe fn open_cur_state(
     let mut want_att = [false; 32];
     let mut pruned = false;
     if !want_cols.is_null() {
-        let schema = unsafe {
-            crate::f2::storage::root::stor_pg::sift_f2d_col_rel_schema(index)
-                .cast::<CSiftColSchema>()
-        };
+        let schema = unsafe { crate::f2::storage::root::stor_pg::sift_f2d_col_rel_schema(index) };
         let natts = unsafe { stor_rel_info(index, ptr::null_mut()).i32s[3] };
         for col in 0..ncols {
             if unsafe { *want_cols.add(col) } {
@@ -154,7 +150,7 @@ unsafe fn open_cur_state(
         cur: or.p[4],
         values: or.p[5],
         isnull: or.p[6].cast(),
-        f: f.cast(),
+        f: f,
         rowcxt,
         cells: vec![unsafe { core::mem::zeroed() }; ncols.max(1)],
         elem: vec![ptr::null_mut(); ncols.max(1)],

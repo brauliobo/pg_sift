@@ -495,7 +495,7 @@ unsafe extern "C" fn sift_esrc_read_trampoline(
     m: u32,
 ) -> u32 {
     // SAFETY: `src` is a valid `*mut SiftEntSrcC` and both `SiftEntC` mirrors are identical `(i64, u64)`.
-    unsafe { sift_esrc_read(src.cast(), out.cast(), m) }
+    unsafe { sift_esrc_read(src.cast(), out, m) }
 }
 
 pub(crate) unsafe fn segw_drop_spool(a: &mut PointAcc) {

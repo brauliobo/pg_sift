@@ -258,7 +258,7 @@ pub unsafe fn sift_col_delta_pass_class(
     rec: *const u8,
     seq: u32,
     settled: &mut bool,
-    fxid: *mut u64,
+    fxid: &mut u64,
 ) -> c_int {
     // SAFETY: `p`, `rec`, `settled`, `fxid` are valid.
     let pass = unsafe { &mut *p };
@@ -552,7 +552,7 @@ pub unsafe fn sift_col_delta_carry_free(c: *mut SiftColDeltaCarryRs) {
     let mut b = unsafe { Box::from_raw(c) };
     // SAFETY: frees batch bytes and run encoder.
     unsafe {
-        sift_col_delta_batch_free((&raw mut b.page).cast());
+        sift_col_delta_batch_free((&raw mut b.page));
         cdc_run_free(b.run_opaque);
     }
 }

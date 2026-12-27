@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_host::SiftError;
 
-pub(super) use crate::f2::storage::abi::base::{CColDef, CGranuleDesc};
+pub(super) use crate::f2::storage::abi::base::CGranuleDesc;
 pub(super) use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftRowBuf};
 pub(super) use crate::f2::storage::compact::exec_core::pg_try::{part_l0_head, pg_try};
 use crate::f2::storage::store::op_dispatch::{pdel_has, pred_nleaves};
@@ -119,7 +119,7 @@ pub(super) unsafe fn sift_lazy_granule_open_desc(
     gd: *const CGranuleDesc,
     lg: *mut c_void,
 ) {
-    unsafe { crate::host::sift_lazy_granule_open_desc(rel.cast(), part, g, gd.cast(), lg) };
+    unsafe { crate::host::sift_lazy_granule_open_desc(rel.cast(), part, g, gd, lg) };
 }
 
 #[inline]
@@ -132,7 +132,7 @@ pub(super) unsafe fn sift_granule_open_part(
 ) -> CSiftGranuleView {
     {
         let _r = unsafe { crate::host::sift_granule_open_part(rel, part, rec, len, desc.cast()) };
-        unsafe { core::ptr::read((&raw const _r).cast()) }
+        unsafe { core::ptr::read((&raw const _r)) }
     }
 }
 
@@ -312,7 +312,7 @@ pub(super) unsafe fn sift_part_read_gdesc(
 ) -> CGranuleDesc {
     {
         let _r = unsafe { crate::host::sift_part_read_gdesc(rel.cast(), part, g) };
-        unsafe { core::ptr::read((&raw const _r).cast()) }
+        unsafe { core::ptr::read((&raw const _r)) }
     }
 }
 
@@ -452,7 +452,7 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
                 }
             }
             5 => {
-                let cols = (*a.schema).cols.cast::<CColDef>();
+                let cols = (*a.schema).cols;
                 let d = &*cols.add(a.k as usize);
                 a.n = if !a.p0.is_null() {
                     pred_nleaves(cols.cast(), a.p0.cast())

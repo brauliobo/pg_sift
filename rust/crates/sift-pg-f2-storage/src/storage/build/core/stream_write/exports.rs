@@ -220,7 +220,7 @@ pub unsafe fn sift_r3_part_stream_begin(
     shared: *const CBuildSharedCodecs,
     est_rows: u64,
     est_bytes: u64,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

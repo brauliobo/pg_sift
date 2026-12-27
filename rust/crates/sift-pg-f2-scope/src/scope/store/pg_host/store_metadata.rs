@@ -15,7 +15,7 @@ pub(crate) unsafe fn sift_pg_part_swap_read_page(
     part: *mut c_void,
     rp: *mut c_void,
     mask: u8,
-    saved_rp: *mut *mut c_void,
+    saved_rp: &mut *mut c_void,
     saved_mask: &mut u8,
 ) {
     let mut a_p2: *mut c_void = core::ptr::null_mut();
@@ -47,8 +47,8 @@ pub(crate) unsafe fn sift_pg_plan_scopes(
 }
 pub(crate) unsafe fn sift_pg_w6a_index_info_read(
     info: *const c_void,
-    workers_out: *mut i32,
-    concurrent_out: *mut bool,
+    workers_out: &mut i32,
+    concurrent_out: &mut bool,
 ) {
     unsafe { super::pg_reads::sift_f2s_pg_w6a_index_info_read(info, workers_out, concurrent_out) }
 }

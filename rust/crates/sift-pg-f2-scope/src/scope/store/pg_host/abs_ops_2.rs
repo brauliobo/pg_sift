@@ -43,11 +43,11 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
     rows: *const u16,
     n: u32,
     rec: *const c_char,
-    gd: *const CSiftGranuleDesc,
-    rb_out: *mut *mut CRowBuf,
+    gd: &CSiftGranuleDesc,
+    rb_out: &mut *mut CRowBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *rb_out = ptr::null_mut() };
+    *rb_out = ptr::null_mut();
     let mut v: CGranuleView = unsafe { core::mem::zeroed() };
     let st = unsafe {
         sift_pg_w4_granule_open_part((*p).rel, (*s).part, rec, (*gd).data_len, gd, &mut v, err)
@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
         Ok(p) => p,
         Err(st) => return st,
     };
-    rb.n = i32::from(unsafe { (*gd).nrows });
+    rb.n = i32::from((*gd).nrows);
     rb.tid = tid;
 
     crate::try_status!(unsafe {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             }
         }
     }
-    unsafe { *rb_out = rb_ptr };
+    *rb_out = rb_ptr;
     SiftStatus::Ok
 }
 
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     g: u32,
     m_idx: *const i32,
     nmeas: i32,
-    shape: *const SiftScopeShapeC,
+    shape: &SiftScopeShapeC,
     row_count_out: &mut u64,
     leaves: *mut SiftScopeLeafAggC,
     ok_out: &mut bool,
@@ -588,7 +588,7 @@ pub(crate) unsafe fn sift_pg_mc_key_plan(
     f_out: *mut c_void,
     keys_out: *mut c_void,
     plan_out: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -596,7 +596,7 @@ pub(crate) unsafe fn sift_pg_mc_key_plan(
         super::phase_stats::sift_pg_w5a_store_f2_rel(store, f_out);
     }
     let st = unsafe { sift_pg_f2_key_set_in(rel, f_out, col, vals, n, keys_out, ok_out, err) };
-    if st != SiftStatus::Ok || !unsafe { *ok_out } {
+    if st != SiftStatus::Ok || !(*ok_out) {
         return st;
     }
     let pr = unsafe { key_set_in_pred(col, vals, n) };

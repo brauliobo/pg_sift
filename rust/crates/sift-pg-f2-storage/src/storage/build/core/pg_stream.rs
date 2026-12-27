@@ -20,8 +20,8 @@ use crate::host::sift_preagg_v2_begin;
 
 pub unsafe fn sift_r3_bs_needs_unique_sort_try(
     bs: *const c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::build::bl_pg::bl_op_bool(
@@ -42,7 +42,7 @@ pub unsafe fn sift_r3_bs_dsa_alloc_try(
     dsa: *mut c_void,
     bytes: usize,
     out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([6, 0])
@@ -84,7 +84,7 @@ pub unsafe fn sift_r3_bs_alloc_grow_try(
     cap: usize,
     need: usize,
     out: &mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 3])
@@ -103,8 +103,8 @@ pub unsafe fn sift_r3_bs_count_stream_part() {
 
 pub unsafe fn sift_r3_bs_fuse_can_begin_try(
     index: *mut HostRel,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::build::bl_pg::bl_op_bool(
@@ -126,15 +126,15 @@ pub unsafe fn sift_r3_bs_fuse_begin_try(
     index: *mut HostRel,
     ranges: c_int,
     npart: c_int,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(5, 1, heap.cast(), index.cast());
     r.i32s[2] = ranges;
     r.i32s[3] = npart;
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[2] };
+        *out = r.p[2];
     }
     st
 }
@@ -144,7 +144,7 @@ pub unsafe fn sift_r3_bs_fuse_part_try(
     range: c_int,
     part_id: u64,
     desc: *const CPartDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(5, 2, fuse, desc.cast_mut().cast());
     r.i32s[2] = range;
@@ -152,7 +152,7 @@ pub unsafe fn sift_r3_bs_fuse_part_try(
     unsafe { bl_op(1, &mut r, err) }
 }
 
-pub unsafe fn sift_r3_bs_fuse_flush_try(fuse: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_bs_fuse_flush_try(fuse: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::f2::storage::build::bl_pg::bl_op_call(1, 5, 3, 0, fuse, ptr::null_mut(), err) }
 }
 
@@ -160,8 +160,8 @@ pub unsafe fn sift_r3_bs_fuse_decide_try(
     fuse: *mut c_void,
     sc: *const c_void,
     npart: c_int,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::build::bl_pg::bl_op_bool(
@@ -185,8 +185,8 @@ pub unsafe fn sift_r3_bs_fuse_attach_try(
     at: *mut c_void,
     fs: *mut c_void,
     who: c_int,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(5, 5, heap.cast(), index.cast());
     r.i32s[2] = who;
@@ -194,7 +194,7 @@ pub unsafe fn sift_r3_bs_fuse_attach_try(
     r.p[3] = fs;
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[4] };
+        *out = r.p[4];
     }
     st
 }
@@ -203,7 +203,7 @@ pub unsafe fn sift_r3_bs_fuse_finish_try(
     fuse: *mut c_void,
     mode: c_int,
     out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([5, 6, mode]).p(0, fuse);
     let st = unsafe { bl_op(1, &mut r, err) };
@@ -216,7 +216,7 @@ pub unsafe fn sift_r3_bs_fuse_finish_try(
 pub unsafe fn sift_r3_bs_fuse_end_try(
     fuse: *mut c_void,
     unwind: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([5, 7, i32::from(unwind)])
@@ -228,7 +228,7 @@ pub unsafe fn sift_r3_bs_manifest_commit_many_try(
     index: *mut HostRel,
     edits: *const CManifestEdit,
     nedits: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = commit_many_inner(index, edits.cast(), nedits).map(|_| ());
     unsafe { unit_to_status(res, err) }
@@ -246,7 +246,7 @@ pub unsafe fn sift_r3_bs_preagg_begin_try(
     rel: *mut HostRel,
     plan: *const c_void,
     pa_cap: u32,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([4, 6]).p(0, rel);
@@ -285,7 +285,7 @@ pub unsafe fn sift_r3_bs_derived_begin_try(
     preagg_decl: *const c_void,
     view: *const c_void,
     int_card: *const c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(4, 8, rel.cast(), preagg_decl.cast_mut());
     r.i32s[2] = nc;
@@ -293,7 +293,7 @@ pub unsafe fn sift_r3_bs_derived_begin_try(
     r.p[3] = int_card.cast_mut();
     unsafe { crate::storage::build::bl_pg::bl_op_res(1, &mut r) }?;
 
-    unsafe { *out = r.p[5] };
+    *out = r.p[5];
 
     Ok(())
 }
@@ -414,21 +414,17 @@ pub unsafe fn sift_r3_p1_cdict_in(
     cx: *mut c_void,
     raw: *const c_void,
     len: usize,
-    cb_out: *mut *mut c_void,
-    cdict_out: *mut *mut c_void,
+    cb_out: &mut *mut c_void,
+    cdict_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *cb_out = ptr::null_mut();
-        *cdict_out = ptr::null_mut();
-    }
+    *cb_out = ptr::null_mut();
+    *cdict_out = ptr::null_mut();
     let mut r = crate::f2::storage::build::bl_pg::bl_req(6, 5, cx, raw.cast_mut());
     r.u64s[0] = len as u64;
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            (*cb_out, *cdict_out) = (r.p[2], r.p[3]);
-        }
+        (*cb_out, *cdict_out) = (r.p[2], r.p[3]);
     }
     st
 }

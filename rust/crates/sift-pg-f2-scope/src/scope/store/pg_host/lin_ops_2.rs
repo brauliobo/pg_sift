@@ -134,10 +134,10 @@ pub(crate) unsafe fn sift_pg_visit_derived_summary(
     oid: u32,
     func: Option<unsafe extern "C" fn(*const c_void, *mut c_void)>,
     arg: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
+    *ok_out = false;
     let mut ctx = LinVisitCtx {
         base,
         oid,
@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_pg_visit_derived_summary(
     };
     let (st, a_u3) = unsafe { run_lineage_subxact((&raw mut ctx).cast(), base, 0, oid, err) };
     if st == SiftStatus::Ok && a_u3 == 0 {
-        unsafe { *ok_out = ctx.ok };
+        *ok_out = ctx.ok;
     }
     st
 }
@@ -430,17 +430,15 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
 pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     base: *mut c_void,
     meta: *const c_void,
-    diff: *const CSiftF2PartDiff,
+    diff: &CSiftF2PartDiff,
     bloom: u64,
     ok_out: &mut bool,
-    extra_gens_out: *mut *mut u64,
+    extra_gens_out: &mut *mut u64,
     nextra_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut ok, mut hplan) = (false, unsafe { core::mem::zeroed::<HandoffPlanPrefix>() });
-    unsafe {
-        (*ok_out, *extra_gens_out, *nextra_out) = (false, ptr::null_mut(), 0);
-    }
+    (*ok_out, *extra_gens_out, *nextra_out) = (false, ptr::null_mut(), 0);
     let st = unsafe {
         host_try_copy(err, || {
             ok = super::super::handoff_exec_rt::sift_f2s_lineage_plan_handoff(
@@ -474,7 +472,7 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
         for i in 0..n {
             unsafe { *gens.add(i) = (*hplan.extra_added.add(i)).part_gen };
         }
-        unsafe { *extra_gens_out = gens };
+        *extra_gens_out = gens;
     }
     unsafe { super::super::handoff_exec_rt::sift_f2s_lineage_plan_free((&raw mut hplan).cast()) };
     SiftStatus::Ok
@@ -487,19 +485,17 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
     busy_out: &mut bool,
     have_snap_out: &mut bool,
     ok_out: &mut bool,
-    keys_out: *mut *mut i64,
+    keys_out: &mut *mut i64,
     nkeys_out: &mut u32,
-    edits_out: *mut *mut SiftScopePairMapC,
+    edits_out: &mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *busy_out = false;
-        *have_snap_out = false;
-        *ok_out = false;
-        *keys_out = ptr::null_mut();
-        *nkeys_out = 0;
-        *edits_out = ptr::null_mut();
-    }
+    *busy_out = false;
+    *have_snap_out = false;
+    *ok_out = false;
+    *keys_out = ptr::null_mut();
+    *nkeys_out = 0;
+    *edits_out = ptr::null_mut();
     let mut locks: *mut c_void = ptr::null_mut();
     let mut locked = false;
     crate::try_status!(unsafe {

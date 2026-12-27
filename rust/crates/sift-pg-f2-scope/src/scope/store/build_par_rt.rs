@@ -256,7 +256,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_par_begin(
     let mut sol = CParBudgetOut::default();
     let max_p = (unsafe { (*cfg.run.cast::<CF2ScopeRun>()).workers + 1 } as u32).min(inp.granules);
     let fixed_layout = unsafe { layout_par(&par, &mut header) };
-    let key_bytes = unsafe { sift_scope_build_key_bytes(cfg.shape, cfg.time_leaf >= 0) };
+    let key_bytes = sift_scope_build_key_bytes(cfg.shape, cfg.time_leaf >= 0);
     unsafe {
         sift_rs_f2b_solve_par_budget(
             max_p,
@@ -368,7 +368,7 @@ pub(super) unsafe fn participate(
     who: i32,
     wc: *mut ParWorkerCleanup,
 ) {
-    let old = unsafe { sift_host_current_mcxt() };
+    let old = sift_host_current_mcxt();
     let mut cx: *mut c_void = ptr::null_mut();
     unsafe {
         pg_rs_call(storage.summaries.cast(), |eb| {
@@ -505,7 +505,7 @@ pub(super) unsafe fn participate(
     }
     if unsafe { (*sh).mode } == MODE_MAPS {
         loop {
-            if unsafe { sift_pg_w6a_maint_step_lock_waiter() } {
+            if sift_pg_w6a_maint_step_lock_waiter() {
                 unsafe {
                     sift_pg_w6b_atomic_u64_write(
                         &mut (*sh).next_map_part,

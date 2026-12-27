@@ -6,7 +6,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
     ordinal: u32,
     is_dset: bool,
     count_stats: bool,
-    buf_out: *mut *mut c_char,
+    buf_out: &mut *mut c_char,
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -134,11 +134,8 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
     #[cfg(not(feature = "testing"))]
     let _ = count_stats;
 
-    // SAFETY: writes outputs.
-    unsafe {
-        *buf_out = buf.cast::<c_char>();
-        *len_out = flen;
-    }
+    *buf_out = buf.cast::<c_char>();
+    *len_out = flen;
     Ok(true)
 }
 
@@ -237,17 +234,12 @@ pub(crate) fn put_one_dset_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: u32)
     // SAFETY: normalizes and reads distinct ids.
     let ids = unsafe { sift_scube_dset_ids(a, d, &mut n) };
     put_var(out, u64::from(n));
-    for i in 0..(n as usize) {
-        // SAFETY: `i < n`.
-        let v = unsafe { *ids.add(i) };
-        let enc = if i == 0 {
-            wire_zig(v)
-        } else {
-            // SAFETY: `i - 1 < n`.
-            let prev = unsafe { *ids.add(i - 1) };
-            (v as u64).wrapping_sub(prev as u64)
-        };
-        put_var(out, enc);
+    let ids = unsafe { sift_pg_base::guard::opt_slice(ids, n as usize) };
+    if let Some((&first, rest)) = ids.split_first() {
+        put_var(out, wire_zig(first));
+        for (&prev, &value) in ids.iter().zip(rest) {
+            put_var(out, (value as u64).wrapping_sub(prev as u64));
+        }
     }
 }
 
@@ -431,39 +423,30 @@ pub(crate) fn put_dim_sparse_vec(
     }
     put_var(out, u64::from(ng));
     put_u8(out, u8::from(d.overflow));
+    let mut previous: &[i64] = &[];
     for g in 0..ng {
-        // SAFETY: `g < ng`.
-        let k = rec_key(unsafe { dim_rec(&a.shape, d, g) });
-        let prev = if g == 0 {
-            ptr::null()
-        } else {
-            // SAFETY: `g - 1 < ng`.
-            rec_key(unsafe { dim_rec(&a.shape, d, g - 1) })
+        let keys = unsafe {
+            let k = rec_key(dim_rec(&a.shape, d, g));
+            sift_pg_base::guard::opt_slice(k, nk as usize)
         };
-        // SAFETY: `k` covers the input range.
-        for (j, &kv) in unsafe { sift_pg_base::guard::opt_slice(k, nk as usize) }
-            .iter()
-            .enumerate()
-        {
-            let enc = if nk == 1 {
-                if prev.is_null() {
-                    wire_zig(kv)
-                } else {
-                    // SAFETY: `j < nk`.
-                    let pv = unsafe { *prev.add(j) };
-                    (kv as u64).wrapping_sub(pv as u64)
-                }
-            } else {
-                let pv = if prev.is_null() {
-                    0u64
-                } else {
-                    // SAFETY: `j < nk`.
-                    unsafe { *prev.add(j) as u64 }
-                };
-                wire_zig((kv as u64).wrapping_sub(pv) as i64)
-            };
-            put_var(out, enc);
+        if g == 0 {
+            for &key in keys {
+                put_var(out, wire_zig(key));
+            }
+        } else {
+            for (&key, &prev) in keys.iter().zip(previous) {
+                let delta = key.wrapping_sub(prev);
+                put_var(
+                    out,
+                    if nk == 1 {
+                        delta as u64
+                    } else {
+                        wire_zig(delta)
+                    },
+                );
+            }
         }
+        previous = keys;
     }
     for g in 0..ng {
         // SAFETY: `g < ng`.

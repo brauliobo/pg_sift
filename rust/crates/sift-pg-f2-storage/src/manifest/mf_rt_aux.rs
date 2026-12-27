@@ -152,7 +152,7 @@ pub fn read_col_delta_inner(
     if (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
         return Ok(SiftColDeltaAnchor::none());
     }
-    let loc = unsafe { sift_f2_pg_rel_locator(rel).cast() };
+    let loc = unsafe { sift_f2_pg_rel_locator(rel) };
     let mut a = SiftColDeltaAnchor::none();
     if unsafe {
         sift_mf_anchor_get(
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_manifest_read_scopes(
 
 pub(crate) unsafe fn sift_manifest_read_tier(
     rel: *mut sift_abi::HostRel,
-    meta: *const SiftColMetaPageData,
+    meta: &SiftColMetaPageData,
     ntier: &mut c_int,
 ) -> *mut SiftTierPartRef {
     pg_call_res(rel, || {
@@ -287,7 +287,7 @@ pub(crate) fn tier_blocks_inner(
 
 pub(crate) unsafe fn sift_manifest_find_tier(
     rel: *mut sift_abi::HostRel,
-    meta: *const SiftColMetaPageData,
+    meta: &SiftColMetaPageData,
     part_gen: u64,
     out: *mut SiftTierPartRef,
     pages_read: *mut c_int,
@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_manifest_find_tier(
 
 pub(crate) unsafe fn sift_manifest_find_tier_batch(
     rel: *mut sift_abi::HostRel,
-    meta: *const SiftColMetaPageData,
+    meta: &SiftColMetaPageData,
     part_gens: *const u64,
     n: c_int,
     out: *mut SiftTierPartRef,
@@ -460,7 +460,7 @@ pub(crate) fn source_next_inner(
     let c = unsafe { &mut *cursor };
     let had_image = !c.image.is_null();
     if !had_image {
-        c.image = unsafe { try_alloc(sift_r3_current_mcxt(), BLCKSZ, false, false)?.cast() };
+        c.image = unsafe { try_alloc(sift_r3_current_mcxt(), BLCKSZ, false, false)? };
     }
     let mut st = CRsSourceState {
         next: c.next,

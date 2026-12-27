@@ -456,7 +456,7 @@ pub(super) unsafe fn plan_cache_peek(p0: *const c_void, p1: *const c_void) -> u6
     }
 }
 
-pub(super) unsafe fn struct_read_active() -> u64 {
+pub(super) fn struct_read_active() -> u64 {
     u64::from(sift_struct_read_active())
 }
 

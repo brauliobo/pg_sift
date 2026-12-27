@@ -388,7 +388,7 @@ pub(crate) fn part_rows_writer_finish_impl(
             sift_r3_gpw_col_stats_finish_try(
                 w.sum.col_stats,
                 w.nc,
-                w.dicts.cast(),
+                w.dicts,
                 w.ng,
                 &mut stats_len,
                 &mut statsec,
@@ -430,7 +430,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                         w.ng,
                         w.dicts.cast(),
                         w.promos,
-                        (&raw mut aux).cast(),
+                        (&raw mut aux),
                         &mut skipsec,
                         &mut ok,
                         &mut eb,
@@ -574,7 +574,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                         w.cx,
                         rows,
                         seed,
-                        (&raw mut aux).cast(),
+                        (&raw mut aux),
                         secs.as_mut_ptr(),
                         &mut nsec,
                         &mut eb,
@@ -627,7 +627,7 @@ pub(crate) fn part_rows_writer_finish_impl(
             let rc = unsafe {
                 sift_r3_gpw_mstats_finish_try(
                     w.sum.mstats,
-                    w.dicts.cast(),
+                    w.dicts,
                     w.nc,
                     w.ng as u32,
                     w.nrows as u64,
@@ -677,7 +677,7 @@ pub(crate) fn part_rows_writer_finish_impl(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let tb_flags = unsafe {
             sift_r3_gpw_part_zones_time_bounds(
-                zones.cast(),
+                zones,
                 w.ng,
                 w.ng,
                 1,
@@ -833,11 +833,10 @@ pub unsafe fn sift_r3_part_rows_writer_open(
     part_gen: u64,
     level: u16,
     tier: c_int,
-    out: *mut *mut CPartRowsWriter,
+    out: &mut *mut CPartRowsWriter,
 ) -> Result<(), sift_host::SiftError> {
     let w = part_rows_writer_open_impl(rel, part_id, part_gen, level, tier)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = w };
+    *out = w;
     Ok(())
 }
 

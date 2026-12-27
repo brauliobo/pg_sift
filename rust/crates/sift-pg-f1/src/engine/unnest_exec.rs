@@ -146,9 +146,7 @@ fn heap_flags_impl(
         if meta.has_heap_test[k] {
             (known[k], yes[k]) = unsafe { batch::test_expr(&mut *u, k)? };
             if where_pass
-                && !unsafe {
-                    sift_rs_eng_unnest_need_met(meta.needs[k], meta.nullables[k], yes[k], known[k])
-                }
+                && !sift_rs_eng_unnest_need_met(meta.needs[k], meta.nullables[k], yes[k], known[k])
             {
                 return Ok(false);
             }
@@ -170,14 +168,12 @@ fn heap_flags_impl(
             for k in 0..ntests {
                 if meta.needs[k] != 0
                     && meta.stream[k] == (s as c_int)
-                    && !unsafe {
-                        sift_rs_eng_unnest_need_met(
-                            meta.needs[k],
-                            meta.nullables[k],
-                            yes[k],
-                            known[k],
-                        )
-                    }
+                    && !sift_rs_eng_unnest_need_met(
+                        meta.needs[k],
+                        meta.nullables[k],
+                        yes[k],
+                        known[k],
+                    )
                 {
                     return Ok(false);
                 }
@@ -221,9 +217,7 @@ fn tests_from_heap_impl(
             if !kept || !err_ptr.is_null() {
                 break;
             }
-            kept = unsafe {
-                sift_rs_eng_unnest_need_met(meta.needs[k], meta.nullables[k], yes[k], known[k])
-            };
+            kept = sift_rs_eng_unnest_need_met(meta.needs[k], meta.nullables[k], yes[k], known[k]);
         }
         if kept && err_ptr.is_null() {
             groups = heap_flags_impl(

@@ -108,13 +108,10 @@ pub unsafe fn sift_r3_stage_note_uncommitted_layout(
 pub unsafe fn sift_r3_stage_del_pages(
     st: *const c_void,
     n_out: &mut c_int,
-    out: *mut *mut u32,
+    out: &mut *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        *n_out = 0;
-        *out = ptr::null_mut();
-    }
+    *n_out = 0;
+    *out = ptr::null_mut();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let ndels = unsafe { *st_ndels_mut(st.cast_mut()) } as usize;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -130,11 +127,8 @@ pub unsafe fn sift_r3_stage_del_pages(
     blks.dedup();
     let pages = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
     unsafe { sift_pg_base::guard::write_slice(pages, blks.as_ref()) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        *n_out = blks.len() as c_int;
-        *out = pages;
-    }
+    *n_out = blks.len() as c_int;
+    *out = pages;
     Ok(())
 }
 
@@ -500,8 +494,8 @@ pub(super) unsafe fn sift_rs_stage_build_run_recs(
     nupdates: c_int,
     at_end: bool,
     top_xid: u32,
-    recs_out: *mut *mut CPendDelRec,
-    nrecs_out: *mut c_int,
+    recs_out: &mut *mut CPendDelRec,
+    nrecs_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let f = from.max(0) as usize;
     let t = to.max(from).max(0) as usize;
@@ -530,10 +524,8 @@ pub(super) unsafe fn sift_rs_stage_build_run_recs(
             n += 1;
         }
     }
-    unsafe {
-        *recs_out = buf;
-        *nrecs_out = n as c_int;
-    }
+    *recs_out = buf;
+    *nrecs_out = n as c_int;
     Ok(())
 }
 
@@ -541,7 +533,7 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
     rel: *mut HostRel,
     st: *mut c_void,
     p: *mut CStagePart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::l0::ops::stage::{
         st_bulk_budget_mut, st_bulk_rows_mut, st_mem_bytes_mut, st_total_rows_mut,

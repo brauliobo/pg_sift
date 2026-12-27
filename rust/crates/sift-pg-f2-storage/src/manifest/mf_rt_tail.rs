@@ -219,7 +219,7 @@ pub fn part_tail_read_chain_at_inner(
             return Ok(false);
         }
         if mv == 2 {
-            let rel_h = sift_host::RelHandle::from_raw(read.rel.cast());
+            let rel_h = sift_host::RelHandle::from_raw(read.rel);
             let found = part_list_contains_gen_via(&CAbiHost, rel_h, &now, part_gen)?;
             if !found {
                 return Ok(false);

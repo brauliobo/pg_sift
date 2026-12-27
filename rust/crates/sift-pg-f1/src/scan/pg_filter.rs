@@ -67,7 +67,7 @@ pub(crate) unsafe fn cs_ptr<T>(src: *mut c_void, off: usize) -> *mut T {
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn filter_inline_text_pg_try(
-    ch: *const SiftCChunkC,
+    ch: &SiftCChunkC,
     op: c_int,
     c: *const SiftColValueC,
     negate: bool,
@@ -75,7 +75,7 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let chr = unsafe { &*ch };
+        let chr = &*ch;
         let cr = unsafe { &*c };
         let nw = chr.n.div_ceil(64) as usize;
         let cur = unsafe { sift_cpg_mcxt_current() };
@@ -218,7 +218,7 @@ pub(crate) unsafe fn filter_run_window_try(
     cu: *mut ColUnitC,
     col: c_int,
     t: &SiftCTestC,
-    c: *const SiftCChunkC,
+    c: &SiftCChunkC,
     sel: *mut SiftColSelC,
     out: &mut bool,
     err: *mut SiftErrBuf,
@@ -609,7 +609,7 @@ pub(crate) unsafe fn load_memory_pg_try(
             sift_cunit_parse(
                 imr.buf.cast::<u8>().add(imr.off),
                 imr.len as u32,
-                br.schema.cast(),
+                br.schema,
                 &mut cur.v,
             )
         } {

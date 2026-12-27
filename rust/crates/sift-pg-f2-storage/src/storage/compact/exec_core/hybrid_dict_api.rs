@@ -188,14 +188,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
                 }
                 let buf = pg_alloc(ptr::null_mut(), (e.len as usize).max(1), false);
                 *dpr.fsst_raw.add(cu) = buf.cast();
-                sift_part_read_section_bytes(
-                    rel,
-                    dom_part.cast(),
-                    sec.cast(),
-                    e.off,
-                    e.len,
-                    buf.cast(),
-                );
+                sift_part_read_section_bytes(rel, dom_part.cast(), sec, e.off, e.len, buf.cast());
                 *dpr.fsst_rawlen.add(cu) = e.len as u32;
                 *dpr.is_zstd.add(cu) = di.kind == SIFT_DICT_KIND_ZSTD as u8;
                 if di.kind == SIFT_DICT_KIND_FSST as u8 && !di.fsst.is_null() {
@@ -396,8 +389,8 @@ pub unsafe fn sift_hybrid_build_dict_plan(
                 dom_has_pass,
                 part_has_pass,
                 h.has_preagg,
-                h.pa_plan.cube.as_ptr().cast(),
-                h.pa_plan.sketches.as_ptr().cast(),
+                h.pa_plan.cube.as_ptr(),
+                h.pa_plan.sketches.as_ptr(),
                 h.pa_plan.ncubes,
                 der_cubes.cast(),
                 der_sketches.cast(),
@@ -415,7 +408,7 @@ pub unsafe fn sift_hybrid_remap_pass_granule(
     hx: *const CSiftHybridCtx,
     p: c_int,
     g: u32,
-    gd_out: *mut CGranuleDesc,
+    gd_out: &mut CGranuleDesc,
     tid_end_out: *mut u32,
     rec_out: *mut *mut c_char,
     res: *mut CSiftCompactResult,

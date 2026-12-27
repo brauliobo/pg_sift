@@ -624,7 +624,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
             let cx = crate::f2::pg::pack_context()?;
             let mut out = String::new();
             let res: Result<(), SiftError> = (|| {
-                let v = &*sift_plan_cache_get(rel.cast(), cx);
+                let v = &*sift_plan_cache_get(rel, cx);
                 for p in 0..(v.npartitions.max(0) as usize) {
                     let pl = &*v.partlists.add(p);
                     let pid = (*v.partitions.add(p)).part_id as u32;
@@ -634,7 +634,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                         let mut eb = SiftErrBuf::zeroed();
                         err_st(
                             sift_r3_part_open(
-                                rel.cast(),
+                                rel,
                                 d.header_blk,
                                 d.part_gen,
                                 pid,
@@ -662,7 +662,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
             })();
             let mut eb = SiftErrBuf::zeroed();
             let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb);
-            let _ = crate::f2::pg::close_relation(rel.cast(), 1);
+            let _ = crate::f2::pg::close_relation(rel, 1);
             res?;
             pg_strdup_in(ptr::null_mut(), out.as_bytes())
         })

@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_derived_part_disp(
 /// # Safety
 /// `scan`, `pp`, `disp` and `defer_reasons` are valid.
 pub(crate) unsafe fn sift_derived_par_scan_part(
-    scan: *mut SiftDerivedRefreshScan,
+    scan: &mut SiftDerivedRefreshScan,
     pp: *const SiftDerivedPartPlan,
     disp: *mut u8,
     defer_reasons: *mut u16,
@@ -154,14 +154,13 @@ pub(crate) fn sift_derived_par_splits_ranges(
 /// # Safety
 /// `scan`, `lineage` and `next` are valid.
 pub(crate) unsafe fn sift_derived_par_outcome(
-    scan: *const SiftDerivedRefreshScan,
-    lineage: *const SiftDerivedResumeCursor,
+    scan: &SiftDerivedRefreshScan,
+    lineage: &SiftDerivedResumeCursor,
     lineage_left: bool,
     target_gen: u64,
     next: *mut SiftDerivedResumeCursor,
 ) -> bool {
-    // SAFETY: all pointers are valid per the caller contract.
-    let (scan, at) = unsafe { (&*scan, *lineage) };
+    let (scan, at) = (&*scan, *lineage);
     let lineage = WireResume {
         src_gen: at.src_gen,
         granule: at.granule,

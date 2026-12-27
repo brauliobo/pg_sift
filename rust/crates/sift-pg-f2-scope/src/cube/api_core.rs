@@ -559,10 +559,7 @@ pub(crate) unsafe fn sift_scope_build_end(
 }
 
 /// Direct C-ABI entrypoint `sift_scope_build_key_bytes`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
+pub(crate) fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
     // SAFETY: delegates directly to `build_run::sift_rs_f2a_scope_build_key_bytes`.
     crate::f2::cube::build_run::sift_rs_f2a_scope_build_key_bytes(shape, timed)
 }

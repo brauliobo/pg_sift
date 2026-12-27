@@ -139,8 +139,8 @@ unsafe fn sift_r3_kll_part_has_section(part: *const c_void) -> bool {
 unsafe fn sift_r3_kll_part_read_section(
     rel: *mut HostRel,
     part: *const c_void,
-    data_out: *mut *mut u8,
-    len_out: *mut u64,
+    data_out: &mut *mut u8,
+    len_out: &mut u64,
     part_gen_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

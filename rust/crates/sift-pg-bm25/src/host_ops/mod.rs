@@ -271,14 +271,12 @@ pub(crate) unsafe fn sift_bm25_host_regex_compile(
     pat: *const c_char,
     len: c_int,
     loc: c_int,
-    out_re: *mut *mut c_void,
+    out_re: &mut *mut c_void,
     out_nothing: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *out_re = ptr::null_mut();
-        *out_nothing = false;
-    }
+    *out_re = ptr::null_mut();
+    *out_nothing = false;
     let slice = unsafe { crate::guard::opt_slice(pat.cast::<u8>(), len.max(0) as usize) };
     let (raw_re, backref) = match unsafe { compile_one_regex(slice, loc, err) } {
         Ok(v) => v,
@@ -328,7 +326,7 @@ pub(crate) unsafe fn sift_bm25_host_regex_compile(
         let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Regex; i0: 3, p0: re).run() };
         return rst;
     }
-    unsafe { *out_re = re };
+    *out_re = re;
     SiftStatus::Ok
 }
 
@@ -337,7 +335,7 @@ pub(crate) unsafe fn sift_bm25_host_regex_exec(
     s: *const c_char,
     len: c_int,
     out_match: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if re_ptr.is_null() {
         *out_match = false;
@@ -448,7 +446,7 @@ pub(crate) unsafe fn sift_bm25_host_ts_open(
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_check_encoding(
     utf8_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { pg_leaf!(crate::host_ops::Bm25Encoding; i0: 4).with_status(err) };
     if st == SiftStatus::Ok {
@@ -466,26 +464,24 @@ pub(crate) unsafe fn sift_bm25_host_options_read(
     accent_fold_set: &mut bool,
     prefix_index: &mut c_int,
     analyzer: &mut c_int,
-    stemmer: *mut *const c_char,
-    fields: *mut *const c_char,
+    stemmer: &mut *const c_char,
+    fields: &mut *const c_char,
 ) {
     let c = unsafe { pg_leaf!(crate::host_ops::Bm25Encoding; i0: 5, p0: opts.cast_mut()).run() };
-    unsafe {
-        *case_fold = c.b0;
-        *accent_fold = c.b1;
-        *accent_fold_set = c.b2;
-        *prefix_index = c.i1 as c_int;
-        *analyzer = c.i2 as c_int;
-        *stemmer = c.p1.cast();
-        *fields = c.p2.cast();
-    }
+    *case_fold = c.b0;
+    *accent_fold = c.b1;
+    *accent_fold_set = c.b2;
+    *prefix_index = c.i1 as c_int;
+    *analyzer = c.i2 as c_int;
+    *stemmer = c.p1.cast();
+    *fields = c.p2.cast();
 }
 
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_verify_mbstr_try(
     src: *const c_char,
     len: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_leaf!(crate::host_ops::Bm25Encoding; i0: 6, p0: src.cast_mut().cast(), i1: i64::from(len))
@@ -531,11 +527,11 @@ pub(crate) unsafe fn sift_bm25_host_fst_block_cb_try(
     cb: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     arg: *mut c_void,
     blk: u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = cb else {
-        unsafe { *out = false };
+        *out = false;
         return SiftStatus::Ok;
     };
     unsafe { host_try_out(out, err, || f(arg, blk)) }

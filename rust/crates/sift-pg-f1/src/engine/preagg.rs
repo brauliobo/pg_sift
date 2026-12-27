@@ -11,7 +11,7 @@ pub(crate) unsafe fn sift_rs_f1_range_count_begin(
     scan: *const c_void,
     cx: *mut c_void,
     next: *mut c_void,
-    out_sink: *mut *mut c_void,
+    out_sink: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: constructs F1 range-count unit sink.
     unsafe { sift_r3_eng_range_count_begin(a, scan, cx, next, out_sink) }

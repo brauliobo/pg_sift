@@ -161,8 +161,8 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
     parts: *const CSiftColDeltaBatch,
     n: c_int,
     first_ord: u32,
-    ncov_out: *mut u32,
-    cov_out: *mut *mut CSiftCdCoverage,
+    ncov_out: &mut u32,
+    cov_out: &mut *mut CSiftCdCoverage,
 ) -> Result<(), sift_host::SiftError> {
     let mut all: Vec<CSiftCdCoverage> = Vec::with_capacity((n.max(0) as usize * 4).max(16));
     let mut tmp = [crate::cd::dir_cov_pg::CSiftCdCoverage::default(); SIFT_CDCOV_PAGE_CAP];
@@ -201,11 +201,8 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
         all.extend_from_slice(&tmp[..(k as usize).min(SIFT_CDCOV_PAGE_CAP)]);
     }
     let (nmerged, out_ptr) = merge_cov_to_pg(&mut all)?;
-    // SAFETY: caller provides writable `ncov_out` and `cov_out`.
-    unsafe {
-        *ncov_out = nmerged;
-        *cov_out = out_ptr;
-    }
+    *ncov_out = nmerged;
+    *cov_out = out_ptr;
     Ok(())
 }
 
@@ -264,10 +261,10 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
     parts: *const CSiftColDeltaBatch,
     n: c_int,
     first_ord: u32,
-    cov_out: *mut *mut CSiftCdCoverage,
-    ncov_out: *mut u32,
-    take_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    cov_out: &mut *mut CSiftCdCoverage,
+    ncov_out: &mut u32,
+    take_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: returns `SIFT_PAGE_PAYLOAD`.
@@ -286,12 +283,9 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
                 + size_of::<CSiftCdCovHdr>()
                 + (ncov as usize) * size_of::<CSiftCdCoverage>();
             if need <= payload_cap {
-                // SAFETY: caller provides writable output pointers.
-                unsafe {
-                    *cov_out = cov;
-                    *ncov_out = ncov;
-                    *take_out = take;
-                }
+                *cov_out = cov;
+                *ncov_out = ncov;
+                *take_out = take;
                 return Ok(());
             }
             // SAFETY: frees oversized candidate coverage buffer.
@@ -301,8 +295,7 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
         unsafe {
             sift_rs_cddir_cov_batches_extract(rel, blks, parts, 1, first_ord, ncov_out, cov_out)
         }?;
-        // SAFETY: caller provides writable `take_out`.
-        unsafe { *take_out = 1 };
+        *take_out = 1;
         Ok(())
     })
 }

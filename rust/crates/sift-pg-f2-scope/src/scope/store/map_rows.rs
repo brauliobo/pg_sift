@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_f2s_maps_slab_exact(
 pub(crate) unsafe fn sift_f2s_maps_slab_complete(
     p: *const c_void,
     rb: *const c_void,
-    span: *const CSiftScopeSpan,
+    span: &CSiftScopeSpan,
 ) -> bool {
     // SAFETY: checks slab completeness for configured map measures.
     unsafe { sift_f2b_hook_map_slab_check_complete(p.cast(), rb, span) }

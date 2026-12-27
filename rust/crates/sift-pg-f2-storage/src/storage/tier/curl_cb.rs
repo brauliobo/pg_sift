@@ -236,7 +236,7 @@ pub(crate) unsafe fn curl_set_options(
     let popts: [(c_int, *const c_void); 9] = [
         (SC_URL, req.url.cast()),
         (SC_USERAGENT, c"pg_sift-tier".as_ptr().cast()),
-        (SC_HTTPHEADER, hdrs.cast()),
+        (SC_HTTPHEADER, hdrs),
         (SC_WRITEFUNCTION, sift_tier_curl_write_cb as *const c_void),
         (SC_WRITEDATA, x.cast()),
         (SC_HEADERFUNCTION, curl_header_cb as *const c_void),

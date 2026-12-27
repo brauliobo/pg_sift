@@ -46,14 +46,14 @@ use crate::pg_leaf::cd_fold::{
 /// Pointers must match `sift_col_delta_compact_stream` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_compact_stream(
-    src: *const CSiftColDeltaPageSource,
+    src: &CSiftColDeltaPageSource,
     gens: *const u64,
     ngens: c_int,
     live: *const u64,
     nlive: c_int,
-    hz: *const CSiftColDeltaHorizon,
+    hz: &CSiftColDeltaHorizon,
     fold_limit: u32,
-    plan: *mut CSiftColDeltaCompactPlan,
+    plan: &mut CSiftColDeltaCompactPlan,
 ) {
     // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_compact_stream`.
     unsafe {
@@ -268,10 +268,10 @@ pub unsafe extern "C" fn sift_col_delta_chain_extents(
 pub unsafe fn sift_cddir_cov_promote_entries(
     h: u32,
     n: c_int,
-    r: *const CSiftColDeltaPageReader,
+    r: &CSiftColDeltaPageReader,
     e: *mut CSiftColDeltaDirEntry,
-    c: *mut *mut CSiftCdCoverage,
-    nc: *mut u32,
+    c: &mut *mut CSiftCdCoverage,
+    nc: &mut u32,
     lo: *mut CFullTransactionId,
     hi: *mut CFullTransactionId,
 ) -> *const c_char {
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_cddir_chain_read(
     // SAFETY: delegates via `rs_out`.
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null(), |why| {
-            sift_rs_cddir_chain_read_full(a.cast(), r.cast(), p.cast(), o.cast(), why)
+            sift_rs_cddir_chain_read_full(a, r, p, o, why)
         })
     }
 }

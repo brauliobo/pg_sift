@@ -128,7 +128,7 @@ impl OnlineHost for PgCompact<'_> {
                 let mut nparts: c_int = 0;
                 let parts = sift_manifest_read_parts(rel, &run.entry, &mut nparts);
                 s.ins = sift_compact_read_inputs(
-                    rel.cast(),
+                    rel,
                     part_id,
                     parts.cast(),
                     nparts,
@@ -547,12 +547,7 @@ impl OnlineHost for PgCompact<'_> {
                 if !run.job.fold.is_null() {
                     sift_f2c_fold_finish(run.job.fold, false, sift_f2c_holdoff_count());
                 }
-                sift_compact_release_outputs(
-                    run.job.rel.cast(),
-                    run.job.part_id,
-                    run.out.cast(),
-                    nout,
-                );
+                sift_compact_release_outputs(run.job.rel, run.job.part_id, run.out.cast(), nout);
             })
         }
     }

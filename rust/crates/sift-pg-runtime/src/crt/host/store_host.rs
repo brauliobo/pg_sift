@@ -34,7 +34,7 @@ pub(crate) unsafe fn sift_store_host_relid_relam(relid: u32) -> u32 {
 pub(crate) unsafe fn sift_store_host_mcxt_alloc(
     cx: *mut c_void,
     bytes: usize,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -151,13 +151,13 @@ pub(crate) unsafe fn sift_qual_host_const_info(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_qual_host_f4_is_nan(datum: usize) -> bool {
-    unsafe { super::leaf_q_sql::qual_f4_nan(datum as i64) != 0 }
+pub(crate) fn sift_qual_host_f4_is_nan(datum: usize) -> bool {
+    super::leaf_q_sql::qual_f4_nan(datum as i64) != 0
 }
 
 #[inline]
-pub(crate) unsafe fn sift_qual_host_f8_is_nan(datum: usize) -> bool {
-    unsafe { super::leaf_q_sql::qual_f8_nan(datum as i64) != 0 }
+pub(crate) fn sift_qual_host_f8_is_nan(datum: usize) -> bool {
+    super::leaf_q_sql::qual_f8_nan(datum as i64) != 0
 }
 
 pub(crate) unsafe fn sift_qual_host_numeric_exact(
@@ -212,9 +212,9 @@ pub(crate) unsafe fn sift_qual_host_bool_qual(
 
 pub(crate) unsafe fn sift_qual_host_copy_opexpr(
     op: *mut c_void,
-    out_copy: *mut *mut c_void,
-    out_l: *mut *mut c_void,
-    out_r: *mut *mut c_void,
+    out_copy: &mut *mut c_void,
+    out_l: &mut *mut c_void,
+    out_r: &mut *mut c_void,
     out_opno: &mut u32,
     out_nargs: &mut c_int,
     err: *mut SiftErrBuf,
@@ -227,13 +227,11 @@ pub(crate) unsafe fn sift_qual_host_copy_opexpr(
         })
     } {
         Ok((result_p0, result_p1, result_p2, result_u0, result_i0)) => {
-            unsafe {
-                *out_copy = result_p0;
-                *out_l = result_p1;
-                *out_r = result_p2;
-                *out_opno = result_u0 as u32;
-                *out_nargs = result_i0 as c_int;
-            }
+            *out_copy = result_p0;
+            *out_l = result_p1;
+            *out_r = result_p2;
+            *out_opno = result_u0 as u32;
+            *out_nargs = result_i0 as c_int;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -284,8 +282,8 @@ pub(crate) unsafe fn sift_qual_host_saop_inspect(
     sa: *mut c_void,
     use_or_out: &mut bool,
     opno_out: &mut u32,
-    l_out: *mut *mut c_void,
-    r_out: *mut *mut c_void,
+    l_out: &mut *mut c_void,
+    r_out: &mut *mut c_void,
 ) {
     let mut out = CSaopInspectOut {
         l: ptr::null_mut(),
@@ -357,14 +355,12 @@ pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs(
 pub(crate) unsafe fn sift_qual_host_nulltest_inspect(
     nt: *mut c_void,
     argisrow_out: &mut bool,
-    arg_out: *mut *mut c_void,
+    arg_out: &mut *mut c_void,
 ) {
     let mut arg: *mut c_void = ptr::null_mut();
     let isrow = unsafe { pg::sift_crt_pg_null_test(nt, (&raw mut arg).cast()) != 0 };
-    unsafe {
-        *argisrow_out = isrow;
-        *arg_out = arg;
-    }
+    *argisrow_out = isrow;
+    *arg_out = arg;
 }
 
 pub(crate) unsafe fn sift_qual_host_copy_nulltest_strip(

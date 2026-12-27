@@ -58,15 +58,15 @@ use sift_pg_base::pg::frame::pg_rs_call;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut sift_abi::HostRel) -> *mut SiftSrcLayoutC {
     unsafe {
-        pg_result_out(index.cast(), ptr::null_mut(), |out| {
-            sift_rs_f1_idx_layout(index.cast(), out)
+        pg_result_out(index, ptr::null_mut(), |out| {
+            sift_rs_f1_idx_layout(index, out)
         })
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut sift_abi::HostRel, st: *mut SiftSrcStatsC) {
-    unsafe { pg_result(index.cast(), || sift_rs_f1_idx_stats(index.cast(), st)) };
+    unsafe { pg_result(index, || sift_rs_f1_idx_stats(index, st)) };
 }
 
 pub unsafe fn sift_f1_idx_open_keys(
@@ -91,7 +91,7 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_open(
     mcxt: *mut HostMemCtx,
     view: *const c_void,
 ) -> *mut c_void {
-    unsafe { sift_f1_idx_open_keys(heap.cast(), index.cast(), snapshot, mcxt, view, ptr::null()) }
+    unsafe { sift_f1_idx_open_keys(heap, index, snapshot, mcxt, view, ptr::null()) }
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_view_export(impl_p: *mut c_void, buf: *mut c_void) {
@@ -449,11 +449,11 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
     emit_arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        pg_result_out(index.cast(), ptr::null_mut(), |out| {
+        pg_result_out(index, ptr::null_mut(), |out| {
             sift_rs_f1_par_begin(
                 spec,
-                heap.cast(),
-                index.cast(),
+                heap,
+                index,
                 keys.cast_mut(),
                 nkeys,
                 quals,
@@ -483,7 +483,7 @@ pub(crate) unsafe extern "C" fn sift_b3_par_morsel_begin(
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_par_morsel_begin(scan, view.cast(), nview, eb)
+            sift_rs_f1_par_morsel_begin(scan, view, nview, eb)
         });
     }
 }
@@ -530,8 +530,8 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
     cx: *mut HostMemCtx,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(heap.cast(), ptr::null_mut(), |out, eb| {
-            sift_rs_f1_zone_compile_quals(heap.cast(), indexqual, jsonqual, cx, out, eb)
+        pg_rs_call_out(heap, ptr::null_mut(), |out, eb| {
+            sift_rs_f1_zone_compile_quals(heap, indexqual, jsonqual, cx, out, eb)
         })
     }
 }
@@ -551,18 +551,9 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_scan_table(
     chunk_arg: *mut c_void,
 ) {
     unsafe {
-        pg_result(rel.cast(), || {
+        pg_result(rel, || {
             sift_rs_f1_zone_scan_table(
-                spec,
-                g,
-                rel.cast(),
-                quals,
-                snap,
-                nskip,
-                stats,
-                star,
-                next_chunk,
-                chunk_arg,
+                spec, g, rel, quals, snap, nskip, stats, star, next_chunk, chunk_arg,
             )
         });
     }
@@ -586,19 +577,9 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_scan_run(
     chunk_arg: *mut c_void,
 ) {
     unsafe {
-        pg_result(index.cast(), || {
+        pg_result(index, || {
             sift_rs_f1_zone_scan_run(
-                spec,
-                g,
-                index.cast(),
-                keys,
-                nkeys,
-                snap,
-                nskip,
-                router,
-                stats,
-                star,
-                next_chunk,
+                spec, g, index, keys, nkeys, snap, nskip, router, stats, star, next_chunk,
                 chunk_arg,
             )
         });
@@ -615,8 +596,8 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_scan_arms(
     snap: *mut c_void,
 ) {
     unsafe {
-        pg_result(index.cast(), || {
-            sift_rs_f1_zone_scan_arms(cohort, arms, heap.cast(), index.cast(), keys, nkeys, snap)
+        pg_result(index, || {
+            sift_rs_f1_zone_scan_arms(cohort, arms, heap, index, keys, nkeys, snap)
         });
     }
 }

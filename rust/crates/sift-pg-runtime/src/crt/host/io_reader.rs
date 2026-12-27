@@ -184,8 +184,8 @@ pub(crate) unsafe fn sift_r3_host_sr_read_buf(
     index: *mut HostRel,
     blk: u32,
     timed: bool,
-    out_buf: *mut i32,
-    out_us: *mut u64,
+    out_buf: &mut i32,
+    out_us: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::pg::sift_crt_pg_read_buffer(index, blk, timed, out_us, out_buf, err) }
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_r3_host_sr_lock_check_bytes(
     sr: *mut CStreamReader,
     in_off: usize,
     len: usize,
-    out_ptr: *mut *const u8,
+    out_ptr: &mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

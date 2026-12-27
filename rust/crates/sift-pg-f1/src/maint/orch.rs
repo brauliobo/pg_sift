@@ -75,7 +75,7 @@ impl MergeWindowRs {
             sift_cbatch_reserve(done, rows);
         }
         let n = self.used.len() as c_int;
-        host_try(|eb| unsafe { sift_rs_cbatch_merge(done, self.used.as_ptr().cast(), n, eb) })?;
+        host_try(|eb| unsafe { sift_rs_cbatch_merge(done, self.used.as_ptr(), n, eb) })?;
         let now = self.bytes() + unsafe { sift_cbatch_bytes(done) };
         if now > self.peak {
             self.peak = now;
@@ -125,11 +125,11 @@ pub(crate) unsafe extern "C" fn sift_rs_mw_free(w: *mut c_void) {
 /// `w`, `out`, `err` must be valid.
 pub(crate) unsafe fn sift_rs_mw_take(
     w: *mut c_void,
-    out: *mut *mut SiftColBatchC,
+    out: &mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
     let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
     let b = wr.take()?;
-    unsafe { *out = b };
+    *out = b;
     Ok(())
 }
 
@@ -153,18 +153,16 @@ pub(crate) unsafe fn sift_rs_mw_add(
 pub(crate) unsafe fn sift_rs_mw_rows(
     w: *mut c_void,
     sb: u32,
-    out: *mut *mut SiftColBatchC,
+    out: &mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
     let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
     if wr.used.len() > 1 {
         wr.fold(sb)?;
     }
-    unsafe {
-        *out = if wr.used.len() == 1 {
-            wr.used[0]
-        } else {
-            ptr::null_mut()
-        }
+    *out = if wr.used.len() == 1 {
+        wr.used[0]
+    } else {
+        ptr::null_mut()
     };
     Ok(())
 }
@@ -332,19 +330,19 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
     n: c_int,
     vac_cap: u64,
     spans_cb: unsafe extern "C" fn(seg: *mut SiftColSegmentC, out: *mut SbSpansC),
-    out_apart: *mut bool,
+    out_apart: &mut bool,
 ) -> Result<(), SiftError> {
     let nu = n.max(0) as usize;
     let mut bytes = 0u64;
     for e in unsafe { sift_pg_base::guard::opt_slice(sel, nu) } {
         if (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0 {
-            unsafe { *out_apart = false };
+            *out_apart = false;
             return Ok(());
         }
         bytes += e.bytes;
     }
     if bytes <= vac_cap {
-        unsafe { *out_apart = false };
+        *out_apart = false;
         return Ok(());
     }
     let mut segs: Vec<*mut SiftColSegmentC> = Vec::with_capacity(nu);
@@ -369,7 +367,7 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
         let _ = unsafe { cseg_close_impl(seg) };
     }
     let apart = step?;
-    unsafe { *out_apart = apart };
+    *out_apart = apart;
     Ok(())
 }
 

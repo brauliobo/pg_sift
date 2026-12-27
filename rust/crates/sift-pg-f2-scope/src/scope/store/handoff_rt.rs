@@ -130,16 +130,14 @@ pub(crate) unsafe fn sift_f2b_hook_scope_write_pad(
 
 pub(crate) unsafe fn sift_f2b_hook_handoff_plan_swaps(
     p_ptr: *const CScopeHandoffPlan,
-    sw: *mut *const CSiftScopeGenSwap,
+    sw: &mut *const CSiftScopeGenSwap,
     n: &mut u32,
     mg: &mut u64,
 ) {
     let p = unsafe { &*p_ptr };
-    unsafe {
-        *sw = p.gen_swaps;
-        *n = p.ngen_swaps;
-        *mg = p.new_max_gen;
-    }
+    *sw = p.gen_swaps;
+    *n = p.ngen_swaps;
+    *mg = p.new_max_gen;
 }
 
 pub(crate) use super::pg_leaf::sift_pg_invariant_fail as sift_f2b_hook_ent_route_invariant;

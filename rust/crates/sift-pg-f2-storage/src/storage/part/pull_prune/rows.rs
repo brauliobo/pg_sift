@@ -11,7 +11,7 @@ unsafe fn prune_rows_zone(
 ) -> Result<bool, sift_host::SiftError> {
     let index = pr.index;
     // SAFETY: reads schema.
-    let schema = unsafe { &*sift_f2d_col_rel_schema(index).cast::<CSiftColSchema>() };
+    let schema = unsafe { &*sift_f2d_col_rel_schema(index) };
     let sc_ncols = schema.ncols;
     let sc_cols = schema.cols;
     let z_preds = z.preds;
@@ -299,7 +299,7 @@ pub unsafe fn sift_f2_pull_elem_runs(
     lay: *const c_void,
     rows: *const u64,
     n: u32,
-    runs: *mut *mut [u32; 2],
+    runs: &mut *mut [u32; 2],
     nruns: &mut c_int,
 ) -> bool {
     // SAFETY: `lay` points to a valid `SiftArrayLayout`.
@@ -330,11 +330,8 @@ pub unsafe fn sift_f2_pull_elem_runs(
             k += 1;
         }
     }
-    // SAFETY: writes outputs.
-    unsafe {
-        *runs = out;
-        *nruns = k as c_int;
-    }
+    *runs = out;
+    *nruns = k as c_int;
     // SAFETY: `k == 1` implies `out[0]` was written above.
     k == 1 && unsafe { (*out)[0] == 0 && (*out)[1] == n_elems }
 }
@@ -360,7 +357,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
         // SAFETY: `p` is readable.
         let pr_ref = unsafe { &*p };
         // SAFETY: reads schema cols.
-        let cols = unsafe { (*sift_f2d_col_rel_schema(prr.index).cast::<CSiftColSchema>()).cols };
+        let cols = unsafe { (*sift_f2d_col_rel_schema(prr.index)).cols };
         // SAFETY: `g < ngranules`.
         let nrows = u32::from(unsafe { (*prr.dir.add(g as usize)).nrows });
         // SAFETY: `psets[k]`.

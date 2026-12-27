@@ -442,7 +442,7 @@ unsafe fn heap_pairs(
             whole,
             st: SiftStatus::Ok,
         };
-        if unsafe { sift_agg_gate_reads(&g) } {
+        if sift_agg_gate_reads(&g) {
             crate::try_status!(unsafe {
                 u_pg_pipe_gated(
                     u,

@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
         leaf::preaggregate_pg::AggCardLeaf {
             oid0: 15,
             flag0: true,
-            arg0: cr.cast_mut().cast(),
+            arg0: cr.cast_mut(),
             ..Default::default()
         }
         .query()
@@ -106,18 +106,13 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     stride: u32,
     all_parts: bool,
     n_joints: u32,
-    out: *mut CCardShmViewImport,
+    out: &mut CCardShmViewImport,
     err: *mut SiftErrBuf,
 ) {
     unsafe { ptr::write_bytes(out, 0, 1) };
     let old = unsafe { pg_mcxt_switch(card_cx.cast()) };
-    let mut al = leaf::preaggregate_pg::F2CardViewAlloc::new(
-        ncols,
-        nparts,
-        n_sample,
-        rel.cast(),
-        card_cx.cast(),
-    );
+    let mut al =
+        leaf::preaggregate_pg::F2CardViewAlloc::new(ncols, nparts, n_sample, rel.cast(), card_cx);
     let st = unsafe { al.call(err) };
     unsafe { pg_mcxt_switch(old) };
     if st != SiftStatus::Ok || al.arg0.is_null() {
@@ -143,24 +138,22 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
         flag2: all_parts,
         flag3: true,
         flag4: kr.has_l0,
-        arg0: fv.cast(),
+        arg0: fv,
         arg1: key.cast_mut().cast(),
         ..Default::default()
     };
     unsafe { wr.call(err) };
-    let mut rd = leaf::preaggregate_pg::View::new(8, true, fv.cast());
+    let mut rd = leaf::preaggregate_pg::View::new(8, true, fv);
     unsafe { rd.call(err) };
-    unsafe {
-        *out = CCardShmViewImport {
-            view: rd.arg0,
-            cols: rd.arg1.cast(),
-            parts: rd.arg2.cast(),
-            sample: rd.arg3.cast(),
-            joints: rd.arg4.cast(),
-            col_loaded: rd.arg5.cast(),
-            col_zones: rd.arg6.cast(),
-        };
-    }
+    *out = CCardShmViewImport {
+        view: rd.arg0,
+        cols: rd.arg1.cast(),
+        parts: rd.arg2.cast(),
+        sample: rd.arg3.cast(),
+        joints: rd.arg4.cast(),
+        col_loaded: rd.arg5.cast(),
+        col_zones: rd.arg6.cast(),
+    };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
@@ -181,7 +174,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(
     fv: *const c_void,
     out: &mut CCardShmViewExport,
 ) {
-    let rd = unsafe { leaf::preaggregate_pg::View::new(8, true, fv.cast_mut().cast()).query() };
+    let rd = unsafe { leaf::preaggregate_pg::View::new(8, true, fv.cast_mut()).query() };
     unsafe {
         let o = &mut *out;
         o.total_live_rows = rd.value0;
@@ -217,10 +210,8 @@ pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
     idx_out: &mut c_int,
     jleaf_out: &mut c_int,
 ) {
-    let a = unsafe {
-        leaf::preaggregate_pg::AggClass::new(3, j, pa.cast_mut().cast(), pb.cast_mut().cast())
-            .query()
-    };
+    let a =
+        unsafe { leaf::preaggregate_pg::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut()).query() };
     *src_out = a.oid1;
     *idx_out = a.index3;
     *jleaf_out = a.index1;
@@ -230,7 +221,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     pa: *const c_void,
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
-    out: *mut CPatchCheckView,
+    out: &mut CPatchCheckView,
 ) {
     unsafe { ptr::write_bytes(out, 0, 1) };
     let a0 = unsafe { leaf::preaggregate_pg::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
@@ -242,7 +233,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     let sp = unsafe { &*a0.arg0.cast::<CSiftAggSpec>() };
     let first: *const c_int = a2.arg9.cast();
     let fcol_dim: *const c_int = a1.arg7.cast();
-    let ov = unsafe { &mut *out };
+    let ov = &mut *out;
     ov.patch_attnum_bloom = oa.value0;
     ov.patch_attno = oa.arg4.cast();
     ov.nkeys = sp.nkeys;
@@ -325,7 +316,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
         leaf::preaggregate_pg::ColDeltaPatchesOf::new(
             i32::from(attno),
             (&raw mut it).cast(),
-            (oa.arg3).cast(),
+            oa.arg3,
         )
         .query()
     };
@@ -379,7 +370,7 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
         index1: m,
         arg0: cd.cast_mut().cast(),
         arg1: o.cast_mut().cast(),
-        arg2: gran.cast(),
+        arg2: gran,
         arg3: want.cast_mut().cast(),
         arg4: rows.cast_mut().cast(),
         arg5: values.cast_mut().cast(),

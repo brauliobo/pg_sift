@@ -378,10 +378,10 @@ pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CPr
 pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
     h: *const c_void,
     q: *const sift_pg_agg_exec::f2_proj::CSiftAggProjQuery,
-    ctx_out: *mut *mut c_void,
+    ctx_out: &mut *mut c_void,
     cv_out: &mut CProjCtxView,
-    ch_out: *mut sift_pg_agg_exec::f2_proj::CSiftAggProjChoice,
-    src_out: *mut *const c_void,
+    ch_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjChoice,
+    src_out: &mut *const c_void,
     sv_out: &mut CProjSrcView,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
     if crate::common::err_failed(err) {
         return false;
     }
-    unsafe { *ctx_out = ctx };
+    *ctx_out = ctx;
     let mut opened = false;
     let st = unsafe {
         crate::proj::ctx_key::sift_r3_rs_proj_ctx_open(ctx.cast(), h, true, &mut opened, err)
@@ -498,7 +498,7 @@ pub unsafe fn sift_r3_pg_sort_part_dead_new(
     i: c_int,
     serve: u8,
     link: *const sift_pg_agg_exec::f2_proj::CSiftProjLink,
-    guard_out: *mut *mut c_void,
+    guard_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let d = unsafe { f2_palloc_in(ptr::null_mut(), size_of::<PartDead>(), true, err) }

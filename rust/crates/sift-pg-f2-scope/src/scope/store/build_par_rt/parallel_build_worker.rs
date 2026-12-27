@@ -504,7 +504,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
     }
     sh.mode = MODE_BUILD;
     unsafe { sift_pg_w6b_atomic_u64_init(&mut sh.granule_visits, 0) };
-    let key_bytes = unsafe { sift_scope_build_key_bytes(spec.shape, spec.time_leaf >= 0) } as u64;
+    let key_bytes = sift_scope_build_key_bytes(spec.shape, spec.time_leaf >= 0) as u64;
     if (spec.slice_base != 0 || unsafe { sift_pg_w6b_temp_file_limit() } == 0)
         && u64::from(BUILDER_PART) * u64::from(unsafe { (*par.pm).nkeys }) * key_bytes
             > par.share as u64
@@ -524,7 +524,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
             ptr::null_mut(),
         );
     }
-    let aborted = unsafe { sift_pg_w6a_maint_step_lock_waiter() };
+    let aborted = sift_pg_w6a_maint_step_lock_waiter();
     if !aborted {
         unsafe {
             Phase::CollectObjects.visit();

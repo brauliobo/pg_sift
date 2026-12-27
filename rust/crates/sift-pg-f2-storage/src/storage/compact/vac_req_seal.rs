@@ -114,19 +114,13 @@ pub(crate) unsafe fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError>
 }
 
 /// Direct C-ABI export of `sift_f2_vac_clear_asked_rel` (`vacuum/request.c`).
-///
-/// # Safety
-/// Always safe to call on a PG backend thread.
-pub(crate) unsafe fn sift_f2_vac_clear_asked_rel(relid: u32) {
+pub(crate) fn sift_f2_vac_clear_asked_rel(relid: u32) {
     REQ_QUEUE.with(|q| q.borrow_mut().clear_rel(relid));
 }
 
 /// Direct C-ABI export of `sift_f2_vac_asked` (`vacuum/request.c`).
-///
-/// # Safety
-/// Always safe to call on a PG backend thread.
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2_vac_asked(relid: u32, kind: c_int) -> c_int {
+pub(crate) fn sift_f2_vac_asked(relid: u32, kind: c_int) -> c_int {
     REQ_QUEUE.with(|q| q.borrow().count_asked(relid, kind))
 }
 

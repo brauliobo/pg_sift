@@ -124,11 +124,7 @@ unsafe fn decode_rowbuf_cols(
             return false;
         }
         if !cols_out.is_null() {
-            let _ = sift_rowbuf_rows(
-                rb.cast(),
-                cols_out.cast(),
-                (layout as *const CPartSpec).cast(),
-            );
+            let _ = sift_rowbuf_rows(rb, cols_out, layout as *const CPartSpec);
         }
         if !rb_out.is_null() {
             *rb_out = rb;
@@ -141,7 +137,7 @@ unsafe fn decode_rowbuf_cols(
 unsafe fn eval_granule_selection(
     input: *const CPreaggPartInput,
     base: *const CDerivedBase,
-    view: *const CGranuleView,
+    view: &CGranuleView,
     gm: *const CColDeltaGranMap,
     layout: *const CPartSpec,
     want_mask: *const bool,
@@ -208,7 +204,7 @@ pub(crate) unsafe fn read_granule_exec(
         let part = (*input).part;
         let layout = &(*(*base).store).spec;
         let dg = if !(*input).dv.is_null() {
-            sift_dv_granule((*input).dv.cast(), g).cast::<CDvGran>()
+            sift_dv_granule((*input).dv, g)
         } else {
             ptr::null()
         };
@@ -428,9 +424,9 @@ pub(crate) unsafe fn delta_elem_layout_exec(
     emeas: *mut bool,
     edist: *mut bool,
     eenum: &mut bool,
-    erows_out: *mut *mut u32,
+    erows_out: &mut *mut u32,
     nerows_out: &mut u32,
-    offsets_out: *mut *const u32,
+    offsets_out: &mut *const u32,
     offsets_len_out: &mut u32,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -625,7 +621,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 want,
             );
             let snap = sift_corr_row_snapshot_before_fold(
-                corr.cast(),
+                corr,
                 rb.cast(),
                 (*part).part_gen,
                 g,
@@ -647,7 +643,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 *dead.add(g as usize) = bits;
             }
             sift_corr_row_diff_after_fold(
-                corr.cast(),
+                corr,
                 snap,
                 rb.cast(),
                 (*part).part_gen,
@@ -681,8 +677,8 @@ pub(crate) unsafe fn patch_cd_section_exec(
     src_gen: u64,
     gran_hi: u32,
     corr: &CCorrRowBuf,
-    out_data: *mut *mut c_void,
-    out_len: *mut u64,
+    out_data: &mut *mut c_void,
+    out_len: &mut u64,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -737,9 +733,9 @@ pub(crate) unsafe fn dv_pred_begin_exec(
     base: *const CDerivedBase,
     bpart: *const CPart,
     spec: *const CPreaggIndexSpec,
-    pred_buf: *mut CDerivedPredicate,
-    pred_want_out: *mut *mut bool,
-    pred_phys_out: *mut *mut bool,
+    pred_buf: &mut CDerivedPredicate,
+    pred_want_out: &mut *mut bool,
+    pred_phys_out: &mut *mut bool,
     input_buf: &mut CPreaggPartInput,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.

@@ -43,7 +43,7 @@ pub(crate) unsafe fn u_pg_try_col_read(
     let mut a = leaf::custom_scan_pg::PgCaptureError::new(
         u.cast(),
         ed_out.cast(),
-        (read_fn as usize as *mut c_void).cast(),
+        read_fn as usize as *mut c_void,
         p,
         row,
     );
@@ -61,10 +61,7 @@ pub(crate) unsafe fn u_pg_heap_open(
     let ur = unsafe { &*u };
     let ust = &ur.st[s as usize];
     let (d, isnull) = if !ust.arr.is_null() {
-        let mut ev = leaf::custom_scan_pg::ExecEvalExprSwitchContext::new(
-            ust.arr.cast(),
-            ur.econtext.cast(),
-        );
+        let mut ev = leaf::custom_scan_pg::ExecEvalExprSwitchContext::new(ust.arr, ur.econtext);
         crate::try_status!(unsafe { ev.call(err) });
         (ev.value0, ev.flag0)
     } else {
@@ -88,8 +85,8 @@ pub(crate) unsafe fn u_pg_heap_open(
         if !ust.rec.is_null() {
             let mut ro = leaf::custom_scan_pg::AggRecfnOpen::new(
                 d,
-                ust.rec.cast(),
-                (unsafe { *(&raw const ur.rmt).cast::<*mut c_void>().add(1) }).cast(),
+                ust.rec,
+                unsafe { *(&raw const ur.rmt).cast::<*mut c_void>().add(1) },
                 (if catch_err { ferr } else { ptr::null_mut() }).cast(),
             );
             return unsafe { ro.call(err) };
@@ -119,8 +116,7 @@ pub(crate) unsafe fn u_pg_heap_next(
     let hr = unsafe { &*h };
     let ust = unsafe { &*hr.st };
     if !ust.rec.is_null() {
-        let mut rn =
-            leaf::custom_scan_pg::AggRecfnNext::new(ust.rec.cast(), ur.ccx.cast(), ev.cast());
+        let mut rn = leaf::custom_scan_pg::AggRecfnNext::new(ust.rec, ur.ccx, ev.cast());
         let st = unsafe { rn.call(err) };
         if st == SiftStatus::Ok {
             *n_out = rn.oid0;
@@ -132,7 +128,7 @@ pub(crate) unsafe fn u_pg_heap_next(
     let ev0 = unsafe { &mut *ev };
     let mut n = 0u32;
     while n < SIFT_VEC_LEN as u32 {
-        let mut it = leaf::primitives_pg::ArrayIterate::new(hr.it.cast());
+        let mut it = leaf::primitives_pg::ArrayIterate::new(hr.it);
         crate::try_status!(unsafe { it.call(err) });
         if !it.flag0 {
             break;
@@ -167,14 +163,14 @@ pub(crate) unsafe fn u_pg_heap_late_keep(
     u: *mut CUnRun,
     ev: *mut CSiftVec,
     nel: u32,
-    keep_out: *mut *const u64,
+    keep_out: &mut *const u64,
     late_out: *mut *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan_pg::AggLateKeep::new(nel, u.cast(), ev.cast(), late_out.cast());
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe { *keep_out = a.arg0.cast() };
+        *keep_out = a.arg0.cast();
     }
     st
 }
@@ -199,7 +195,7 @@ pub(crate) unsafe fn u_pg_emit_late(
         arg1: fact.cast_mut().cast(),
         arg2: ev.cast_mut().cast(),
         arg3: read.cast_mut().cast(),
-        arg4: ferr.cast(),
+        arg4: ferr,
     };
     unsafe { a.call(err) }
 }
@@ -218,8 +214,8 @@ pub(crate) unsafe fn u_pg_pipe_gated(
         u.cast(),
         g.cast(),
         read.cast_mut().cast(),
-        (run_fn as usize as *mut c_void).cast(),
-        run_arg.cast(),
+        run_fn as usize as *mut c_void,
+        run_arg,
     );
     unsafe { a.call(err) }
 }
@@ -237,11 +233,11 @@ pub(crate) unsafe fn u_pg_heap_val(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (d, isnull) = if !es.is_null() {
-        let mut ev = leaf::custom_scan_pg::ExecEvalExprSwitchContext::new(es.cast(), ec.cast());
+        let mut ev = leaf::custom_scan_pg::ExecEvalExprSwitchContext::new(es, ec);
         crate::try_status!(unsafe { ev.call(err) });
         (ev.value0, ev.flag0)
     } else {
-        let mut ga = leaf::custom_scan_pg::SlotGetattr::new(i32::from(att), slot.cast());
+        let mut ga = leaf::custom_scan_pg::SlotGetattr::new(i32::from(att), slot);
         crate::try_status!(unsafe { ga.call(err) });
         (ga.value0, ga.flag0)
     };
@@ -272,13 +268,7 @@ pub(crate) unsafe fn u_pg_recfn_values(
     late: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::AggRecfnValues::new(
-        nel,
-        rec.cast(),
-        cx.cast(),
-        ev.cast(),
-        late.cast(),
-    );
+    let mut a = leaf::custom_scan_pg::AggRecfnValues::new(nel, rec, cx, ev.cast(), late.cast());
     unsafe { a.call(err) }
 }
 
@@ -302,7 +292,7 @@ pub(crate) unsafe fn u_pg_row_test_one(
         oid1: nel,
         oid2: row,
         flag0: catch_err,
-        arg0: tests.cast(),
+        arg0: tests,
         arg1: ev.cast_mut().cast(),
         arg2: outer.cast_mut().cast(),
         arg3: fv.cast_mut().cast(),
@@ -325,7 +315,7 @@ pub(crate) unsafe fn u_pg_eval_param(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::ExecEvalExpr::new(2, es.cast(), rhs.cast_mut().cast());
+    let mut a = leaf::custom_scan_pg::ExecEvalExpr::new(2, es, rhs.cast_mut());
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -346,7 +336,7 @@ pub(crate) unsafe fn u_pg_att_map(
     varattno: c_int,
     bq: bool,
 ) -> i16 {
-    let rm = unsafe { leaf::primitives_pg::RelationGetDescr::new(host.cast()).query() };
+    let rm = unsafe { leaf::primitives_pg::RelationGetDescr::new(host).query() };
     let natts = if !store.is_null() {
         rm.index0
     } else {
@@ -356,9 +346,7 @@ pub(crate) unsafe fn u_pg_att_map(
         if varattno < 1 || varattno > natts {
             return 0;
         }
-        let at = unsafe {
-            leaf::primitives_pg::TupleDescAttr::new(9, varattno, (rm.arg1).cast()).query()
-        };
+        let at = unsafe { leaf::primitives_pg::TupleDescAttr::new(9, varattno, rm.arg1).query() };
         return if !at.flag2 { varattno as i16 } else { 0 };
     }
     if !bq {
@@ -497,7 +485,7 @@ pub(crate) unsafe fn u_pg_where_array_ops(
 
 pub(crate) unsafe fn u_pg_rel_meta(
     host: *mut c_void,
-    store_io: *mut *const c_void,
+    store_io: &mut *const c_void,
     open_store: bool,
     td_out: *mut *mut c_void,
     hdrless_out: *mut bool,
@@ -505,23 +493,23 @@ pub(crate) unsafe fn u_pg_rel_meta(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if open_store {
-        let mut sm = leaf::primitives_pg::F2StoreOpen::new(host.cast(), true);
+        let mut sm = leaf::primitives_pg::F2StoreOpen::new(host, true);
         crate::try_status!(unsafe { sm.call(err) });
-        unsafe { *store_io = sm.arg3 };
+        *store_io = sm.arg3;
         if !hdrless_out.is_null() {
             unsafe { *hdrless_out = sm.flag2 };
         }
     } else if !hdrless_out.is_null() {
-        let st_p = unsafe { *store_io };
+        let st_p = *store_io;
         if st_p.is_null() {
             unsafe { *hdrless_out = false };
         } else {
-            let mut sm = leaf::primitives_pg::F2StoreOpen::new(host.cast(), true);
+            let mut sm = leaf::primitives_pg::F2StoreOpen::new(host, true);
             unsafe { sm.call(err) };
             unsafe { *hdrless_out = sm.flag2 };
         }
     }
-    let mut rm = leaf::primitives_pg::RelationGetDescr::new(host.cast());
+    let mut rm = leaf::primitives_pg::RelationGetDescr::new(host);
     let st = unsafe { rm.call(err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -559,7 +547,7 @@ pub(crate) unsafe fn u_pg_elem_pushes<D>(
 ) -> SiftStatus {
     let mut a = leaf::custom_scan_pg::AggStarElemPushes::new(
         x.cast_mut().cast(),
-        star.cast(),
+        star,
         elem.cast(),
         dim.cast(),
         key.cast(),
@@ -585,7 +573,7 @@ pub(crate) unsafe fn u_pg_elem_leaf_pred(
 ) -> SiftStatus {
     let mut a = leaf::custom_scan_pg::AggElemLeafPred::new(
         el.cast_mut().cast(),
-        o.cast_mut().cast(),
+        o.cast_mut(),
         p.cast(),
         v.cast(),
     );
@@ -609,9 +597,9 @@ pub(crate) unsafe fn u_pg_par_setup(
     left: bool,
     state_bytes: usize,
     sink_bytes: usize,
-    un_out: *mut *mut c_void,
-    sink_out: *mut *mut c_void,
-    ar_out: *mut *mut c_void,
+    un_out: &mut *mut c_void,
+    sink_out: &mut *mut c_void,
+    ar_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let old = unsafe { pg_mcxt_switch(cx.cast()) };
@@ -654,18 +642,14 @@ pub(crate) unsafe fn u_pg_gsink_finish(
     done: bool,
     fold_fn: unsafe extern "C" fn(*mut c_void, *const c_void),
     ctx: *mut c_void,
-    kept_out: *mut bool,
+    kept_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::AggGsinkFull::new(
-        done,
-        sink.cast(),
-        (fold_fn as usize as *mut c_void).cast(),
-        ctx.cast(),
-    );
+    let mut a =
+        leaf::custom_scan_pg::AggGsinkFull::new(done, sink, fold_fn as usize as *mut c_void, ctx);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe { *kept_out = a.flag0 };
+        *kept_out = a.flag0;
     }
     st
 }
@@ -675,7 +659,7 @@ pub(crate) unsafe fn u_pg_err_rethrow(
     we: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::primitives_pg::ErrRethrow::new(rel.cast(), we.cast_mut().cast());
+    let mut a = leaf::primitives_pg::ErrRethrow::new(rel.cast(), we.cast_mut());
     unsafe { a.call(err) }
 }
 
@@ -694,7 +678,7 @@ pub(crate) unsafe fn u_pg_par_plan_scan(
     let mut is = leaf::custom_scan_pg::IndexBeginscan {
         arg0: heap.cast(),
         arg1: index.cast(),
-        arg2: snap.cast(),
+        arg2: snap,
         ..Default::default()
     };
     let st = unsafe { is.call(err) };
@@ -702,16 +686,16 @@ pub(crate) unsafe fn u_pg_par_plan_scan(
         return st;
     }
     let scan = is.arg0;
-    let mut rs = leaf::preaggregate_pg::IndexRescan::new(scan.cast());
+    let mut rs = leaf::preaggregate_pg::IndexRescan::new(scan);
     let mut st = unsafe { rs.call(err) };
     if st == SiftStatus::Ok {
         let mut pp = leaf::custom_scan_pg::F2ScanSetScopeRouter {
             value0: bytes as u64,
-            arg0: scan.cast(),
-            arg1: r.cast_mut().cast(),
+            arg0: scan,
+            arg1: r.cast_mut(),
             arg2: out.cast(),
-            arg3: emit.cast_mut().cast(),
-            arg4: arg.cast(),
+            arg3: emit.cast_mut(),
+            arg4: arg,
         };
         st = unsafe { pp.call(err) };
     }

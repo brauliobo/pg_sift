@@ -222,10 +222,10 @@ pub(crate) unsafe fn release_set_text(
                 continue;
             }
             let jo = offset as usize;
-            let mut i = ht_next_occupied(&*ht.cast(), 0);
+            let mut i = ht_next_occupied(&*ht, 0);
             while i < cap {
                 let s = slots.add(i as usize).cast::<c_void>();
-                let ts = ptr::read(ht_ext(ht.cast(), s.cast()).add(jo).cast::<SiftTextSlot>());
+                let ts = ptr::read(ht_ext(ht, s.cast()).add(jo).cast::<SiftTextSlot>());
                 if ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0 {
                     crate::leaf::spill_stream::sift_r3_sp_tarena_resize(
                         tx,
@@ -234,7 +234,7 @@ pub(crate) unsafe fn release_set_text(
                         0,
                     )?;
                 }
-                i = ht_next_occupied(&*ht.cast(), i + 1);
+                i = ht_next_occupied(&*ht, i + 1);
             }
         }
         Ok(())
@@ -292,7 +292,7 @@ pub(crate) unsafe fn native_group_spill_set(
             crate::leaf::spill_stream::sift_r3_sp_gspill_put_ht(spill, ht)?;
         }
         release_set_text(g, ht)?;
-        crate::hash::table::sift_ht_clear(ht.cast());
+        crate::hash::table::sift_ht_clear(ht);
         crate::hash::table::shrink_to(&mut *ht, cap)?;
         (*g).spilled = true;
         Ok(())
@@ -441,7 +441,7 @@ pub(crate) unsafe fn native_group_spill_if_over(
         }
         if nsets == 1 {
             let set0 = set_at_mut(g, 0);
-            let tlht: *const c_void = (*set0.cast::<CAggSet>()).tlht;
+            let tlht: *const c_void = (*set0).tlht;
             if !tlht.is_null() {
                 if sift_tlht_bytes(tlht.cast()) > spill_cache_budget(g) {
                     return group_spill_twolevel(g, set0);
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn sift_rs_group_rows_if_over(
         let growth = tx_cap - tx_cap.min(arena_cap);
         let set0 = set_at(g, 0);
         if !group_rows_sorting(g)
-            && (*set0.cast::<CAggSet>()).tlht.is_null()
+            && (*set0).tlht.is_null()
             && bytes.wrapping_sub(growth) > lim
             && bytes <= lim.saturating_add(lim / 2)
             && !arena_full(g)
@@ -662,7 +662,7 @@ pub(crate) unsafe fn spill_next(
         (*set).out = if it.is_null() {
             ptr::null()
         } else {
-            crate::abi::pg_leaves::c_try(|| crate::host::sift_gspill_iter_next(it))?.cast()
+            crate::abi::pg_leaves::c_try(|| crate::host::sift_gspill_iter_next(it))?
         };
         Ok((*set).out)
     }

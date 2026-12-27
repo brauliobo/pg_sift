@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_f2b_np_pin(p: *mut c_void, err: *mut SiftErrBuf) -> Si
 pub(crate) unsafe fn sift_f2b_np_lookup(
     p: *mut c_void,
     part_gen: u64,
-    out_desc: *mut SiftPartDesc,
+    out_desc: &mut SiftPartDesc,
     old_descs: *mut SiftPartDesc,
     r: &mut CBridgeRecord,
     err: *mut SiftErrBuf,
@@ -463,8 +463,8 @@ pub(crate) unsafe fn sift_f2b_np_deletes(
     index: u32,
     part_id: u64,
     sig: u64,
-    dead: *mut CBridgeDeletes,
-    ok: *mut bool,
+    dead: &mut CBridgeDeletes,
+    ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let d = if !retired_desc.is_null() {

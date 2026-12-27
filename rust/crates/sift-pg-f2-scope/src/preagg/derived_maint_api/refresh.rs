@@ -57,11 +57,11 @@ pub(crate) use crate::host::sift_maint_step_cap_yield;
 pub(crate) use crate::host::sift_maint_step_lock_waiter;
 
 #[inline]
-pub(crate) unsafe fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
+pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
     crate::host::sift_maint_stage(phase as _, done, total)
 }
 #[inline]
-pub(crate) unsafe fn sift_maint_set_phase(phase: c_int) {
+pub(crate) fn sift_maint_set_phase(phase: c_int) {
     crate::host::sift_maint_set_phase(phase as _)
 }
 #[cfg(feature = "testing")]

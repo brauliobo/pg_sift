@@ -237,9 +237,9 @@ pub(super) unsafe fn maint_leaves_emit_close_rs(
                 let kind = if scalar_out { c"scalar" } else { c"group" };
                 let fs = [
                     F2eField::i32(k as i32),
-                    F2eField::cstr(path.cast()),
+                    F2eField::cstr(path),
                     F2eField::cstr(kind.as_ptr()),
-                    F2eField::cstr(type_name.cast()),
+                    F2eField::cstr(type_name),
                     F2eField::i64(r.nconst),
                     F2eField::i64(r.nfor),
                     F2eField::i64(r.npack),
@@ -309,7 +309,7 @@ pub(super) unsafe fn insp_emit_sections_rs(
                 })?;
                 let fs = [
                     F2eField::cstr(c"chunks".as_ptr()),
-                    F2eField::cstr(name_out.cast()),
+                    F2eField::cstr(name_out),
                     F2eField::i64(*leaf.add(i) as i64),
                 ];
                 let _ = emit_fields(fcinfo, rsi, &fs)?;
@@ -370,9 +370,9 @@ pub(super) unsafe fn insp_shrink_detail_rs(
             }
             let m = read_meta_inner(rel)?;
 
-            let blk: *const c_char = blocker.cast();
-            let tname: *const c_char = tail_out.cast();
-            let policy: *const c_char = policy_out.cast();
+            let blk: *const c_char = blocker;
+            let tname: *const c_char = tail_out;
+            let policy: *const c_char = policy_out;
             let cause = sift_f2s3_insp_block_cause_rs(
                 blocks,
                 vac_reading,
@@ -478,13 +478,13 @@ unsafe fn for_each_part_entry(
         let nents = mr.n.max(0) as usize;
         let mut res = Ok(());
         for i in 0..nents {
-            let e = mr.entries.add(i).cast::<CSiftPartitionEntry>();
+            let e = mr.entries.add(i);
             let mut np: c_int = 0;
             let pd =
                 read_parts_bounded_inner(rel, e.cast(), &mut np, ptr::null_mut(), ptr::null_mut());
             match pd {
                 Ok(pd) => {
-                    let r = f(e, pd, np, mr.entries.cast(), mr.n);
+                    let r = f(e, pd, np, mr.entries, mr.n);
                     if !pd.is_null() {
                         pg_free(pd.cast());
                     }
@@ -565,7 +565,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 let st = inspect_free_inner(g.rel)?;
                 let nb = g.nblocks;
                 let hw = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                    sift_rs_fsm_effective_high_water(g.rel.cast(), m.high_water, nb, output, eb)
+                    sift_rs_fsm_effective_high_water(g.rel, m.high_water, nb, output, eb)
                 })?;
                 let fb = st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks;
                 let used = u64::from(hw.min(nb)).saturating_sub(fb);
@@ -594,7 +594,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 let mut name_out = ptr::null();
                 f2e_shrink_name(why, &mut name_out);
                 let fs = [
-                    F2eField::opt(why != 0, F2eField::cstr(name_out.cast())),
+                    F2eField::opt(why != 0, F2eField::cstr(name_out)),
                     F2eField::opt(m.last_shrink_at != 0, F2eField::ts(m.last_shrink_at)),
                 ];
                 *datum_out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
@@ -672,7 +672,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 let ok_at = m.maint_ok_at != 0;
                 let fs = [
                     F2eField::opt(ok_at, F2eField::ts(m.maint_ok_at)),
-                    F2eField::opt(ok_at, F2eField::cstr(name_out.cast())),
+                    F2eField::opt(ok_at, F2eField::cstr(name_out)),
                     F2eField::opt(ok_at, F2eField::i64(i64::from(m.maint_ok_ms))),
                     F2eField::i64(i64::from(m.failures_total)),
                 ];
@@ -777,7 +777,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     F2eField::i32(cnt.slabs as i32),
                     F2eField::i32(ncols_out),
                     F2eField::null(),
-                    F2eField::cstr(simd.cast()),
+                    F2eField::cstr(simd),
                     F2eField::i64(preagg_bytes),
                     F2eField::i64(preagg_units),
                 ];
@@ -900,7 +900,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     slabs = slabs_out;
                 }
 
-                let em: *const c_char = detail.cast();
+                let em: *const c_char = detail;
                 let has_em = !em.is_null() && *em != 0;
                 let fs = [
                     F2eField::i32(parts as i32),
@@ -912,7 +912,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         F2eField::ts(m.maint_failed_at),
                     ),
                     F2eField::opt(skipped, F2eField::ts(retry_out)),
-                    F2eField::opt(ss != 0, F2eField::cstr(sqlstate.cast())),
+                    F2eField::opt(ss != 0, F2eField::cstr(sqlstate)),
                     F2eField::opt(has_em, F2eField::cstr(em)),
                 ];
                 *datum_out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
@@ -942,8 +942,8 @@ pub(super) unsafe fn maint_verify_rs(
                     eb,
                 )
             })?;
-            let res = host_try(|eb| f2e_verify(idx.cast(), check_heap, eb));
-            f2e_close(idx.cast(), true, errctx.as_mut_ptr().cast());
+            let res = host_try(|eb| f2e_verify(idx, check_heap, eb));
+            f2e_close(idx, true, errctx.as_mut_ptr().cast());
             res
         })
     }

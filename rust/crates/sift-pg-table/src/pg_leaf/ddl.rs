@@ -550,7 +550,7 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host
     let mut store: *mut CSiftF2Store = ptr::null_mut();
     for e in &mr {
         let mut tv: CSiftPartTailView = unsafe { zeroed() };
-        part_tail_read_inner(rel, e, unsafe { &mut *ptr::from_mut(&mut tv).cast() })?;
+        part_tail_read_inner(rel, e, unsafe { &mut *ptr::from_mut(&mut tv) })?;
         if tv.l0_head != INVALID_BLOCK_NUMBER {
             if store.is_null() {
                 store = store_open_impl(rel)?;
@@ -567,10 +567,10 @@ pub unsafe fn ddl_before_try(
     rel: *mut HostRel,
     stmt: *mut c_void,
     ek: &mut c_int,
-    co: *mut *const c_char,
-    ow: *mut *const c_char,
-    to_t: *mut *const c_char,
-    qc: *mut *const c_char,
+    co: &mut *const c_char,
+    ow: &mut *const c_char,
+    to_t: &mut *const c_char,
+    qc: &mut *const c_char,
     is_s: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let s = unsafe { &*store_open_impl(rel)? };
@@ -607,11 +607,9 @@ pub unsafe fn ddl_before_try(
             if unsafe { sift_ttl_policy_of(rel, &mut ttl) }
                 && unsafe { cstr_str(ttl.col) == cstr_str(cname) }
             {
-                unsafe {
-                    *ek = 2;
-                    *co = cname;
-                    *ow = c"drop NOT NULL of".as_ptr();
-                }
+                *ek = 2;
+                *co = cname;
+                *ow = c"drop NOT NULL of".as_ptr();
                 return Ok(());
             }
         } else if sub == DDL_AT_DROP_CONSTRAINT {
@@ -624,33 +622,27 @@ pub unsafe fn ddl_before_try(
                 c_op(38, &mut nio)?;
                 if !nio.cp1.is_null() && unsafe { cstr_str(nio.cp1.cast()) == cstr_str(cname) } {
                     let dup = strdup_cx(unsafe { crate::host::sift_r3_mcxt_current() }, ttl.col)?;
-                    unsafe {
-                        *ek = 2;
-                        *co = dup;
-                        *ow = c"drop NOT NULL of".as_ptr();
-                    }
+                    *ek = 2;
+                    *co = dup;
+                    *ow = c"drop NOT NULL of".as_ptr();
                     return Ok(());
                 }
             }
         } else if sub == AT_DROP_COLUMN {
             for &(nm, val) in &topts {
                 if unsafe { sift_names_option_names_column(nm.as_ptr(), val, rid, cname) } {
-                    unsafe {
-                        *ek = 1;
-                        *co = cname;
-                        *ow = nm.as_ptr();
-                    }
+                    *ek = 1;
+                    *co = cname;
+                    *ow = nm.as_ptr();
                     return Ok(());
                 }
             }
             if unsafe { sift_ttl_policy_of(rel, &mut ttl) }
                 && unsafe { cstr_str(ttl.col) == cstr_str(cname) }
             {
-                unsafe {
-                    *ek = 2;
-                    *co = cname;
-                    *ow = c"drop".as_ptr();
-                }
+                *ek = 2;
+                *co = cname;
+                *ow = c"drop".as_ptr();
                 return Ok(());
             }
             fence = true;
@@ -666,11 +658,9 @@ pub unsafe fn ddl_before_try(
                 && unsafe { sift_ttl_policy_of(rel, &mut ttl) }
                 && unsafe { cstr_str(ttl.col) == cstr_str(cname) }
             {
-                unsafe {
-                    *ek = 2;
-                    *co = cname;
-                    *ow = c"change the type of".as_ptr();
-                }
+                *ek = 2;
+                *co = cname;
+                *ow = c"change the type of".as_ptr();
                 return Ok(());
             }
             if (tio.a as i32) > 0 {
@@ -685,13 +675,11 @@ pub unsafe fn ddl_before_try(
                     (tio.b & (1 << 18)) != 0,
                 );
                 if !sf && !tio.b0 {
-                    unsafe {
-                        *ek = 3;
-                        *co = cname;
-                        *to_t = tio.cp1.cast();
-                        *qc = tio.p2.cast();
-                        *is_s = u32::from(kt) == SIFT_CELL_STR;
-                    }
+                    *ek = 3;
+                    *co = cname;
+                    *to_t = tio.cp1.cast();
+                    *qc = tio.p2.cast();
+                    *is_s = u32::from(kt) == SIFT_CELL_STR;
                     return Ok(());
                 }
             }

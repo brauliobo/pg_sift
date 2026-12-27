@@ -547,7 +547,7 @@ fn refresh_shard(
         unsafe {
             sift_r3_uniq_refresh_batches_try(
                 index,
-                heap.cast(),
+                heap,
                 f.part_id,
                 tail,
                 rev,
@@ -756,7 +756,7 @@ pub unsafe fn sift_r3_uniq_slab_prune(
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
     cx: *mut c_void,
-    out: *mut *const c_void,
+    out: &mut *const c_void,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     if plan_tails(plan).is_null() {
@@ -842,13 +842,10 @@ pub unsafe fn sift_r3_uniq_slab_prune(
             *tv_l0_head_mut(tv_m) = INVALID_BLOCK_NUMBER;
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        *out = if !pruned.is_null() {
-            pruned.cast_const()
-        } else {
-            plan
-        }
+    *out = if !pruned.is_null() {
+        pruned.cast_const()
+    } else {
+        plan
     };
     Ok(())
 }

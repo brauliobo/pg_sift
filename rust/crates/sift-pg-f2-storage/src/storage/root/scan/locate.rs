@@ -43,7 +43,7 @@ unsafe fn free_cached_index(p: *mut TidIndex) {
     unsafe {
         let cx = sift_r3_gp_chunk_context(p.cast());
         ptr::drop_in_place(p);
-        crate::host::sift_cache_delete_context(cx.cast());
+        crate::host::sift_cache_delete_context(cx);
     }
 }
 

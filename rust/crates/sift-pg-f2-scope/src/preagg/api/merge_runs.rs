@@ -230,7 +230,7 @@ pub unsafe fn sift_merge_build_gran_runs(
     relevant_fold: bool,
     corrs: *const c_void,
     previous: *const SiftDerivedLedger,
-    lplan: *mut CMergeLookupPlan,
+    lplan: &mut CMergeLookupPlan,
     runs: *mut CMergeGranRun,
     any_rewrite_out: &mut bool,
 ) -> c_int {
@@ -335,7 +335,7 @@ pub unsafe fn sift_merge_emit_carried_run(
     base_rel: *mut c_void,
     base_part: *const c_void,
     desc: *const SiftPartDesc,
-    dir: *mut *const CSiftGranuleDesc,
+    dir: &mut *const CSiftGranuleDesc,
     run: *const CMergeGranRun,
     build: *mut SiftDerivedBuildPrefix,
 ) {
@@ -381,7 +381,7 @@ pub unsafe fn sift_merge_emit_carried_run(
 pub unsafe fn sift_merge_try_col_lineage_carry(
     spec: *const c_void,
     desc: *const SiftPartDesc,
-    lin: *const CSiftCompactLineageView,
+    lin: &CSiftCompactLineageView,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
@@ -513,7 +513,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_merge_lookup_plan_begin(
-    p: *mut CMergeLookupPlan,
+    p: &mut CMergeLookupPlan,
     index: *mut sift_abi::HostRel,
     spec: *const c_void,
     previous: *const SiftDerivedLedger,

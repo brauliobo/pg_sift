@@ -94,14 +94,14 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                 for i in 0..cnt {
                     let d = &**at_d.add(i);
                     *src.add(i) = crate::f2::storage::part::base::format_exports::sift_part_open(
-                        rel.cast(),
+                        rel,
                         d.header_blk,
                         d.part_gen,
                         part_id as u32,
                     );
                 }
                 *out_ok = super::part_io::sift_compact_parts_joinable(
-                    rel.cast(),
+                    rel,
                     src.cast_const(),
                     at_d.cast(),
                     n,
@@ -122,7 +122,7 @@ pub(crate) unsafe fn sift_f2c_fold_vtable() -> *const CCompactFoldCallbacks {
 
 pub(crate) unsafe fn sift_f2c_fold_open(
     rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     parts: *const CSiftPartDesc,
     nparts: c_int,
     gens: *const u64,
@@ -200,15 +200,15 @@ pub(crate) unsafe fn sift_f2c_fold_prepare(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2c_fold_commit(
     fold: *mut c_void,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     parts: *const CSiftPartDesc,
     nparts: c_int,
     out: *const CSiftPartDesc,
     nout: c_int,
     edit: *mut c_void,
-    rel_ext: *mut *mut CExtent,
-    nrel: *mut c_int,
-    stripped: *mut u64,
+    rel_ext: &mut *mut CExtent,
+    nrel: &mut c_int,
+    stripped: &mut u64,
 ) -> bool {
     unsafe {
         match (*sift_compact_fold).commit {
@@ -284,13 +284,13 @@ pub(crate) unsafe fn sift_f2c_edit_set_publish(
     nadd: c_int,
     release: *const CExtent,
     nrelease: c_int,
-    committed: *mut bool,
+    committed: &mut bool,
 ) {
     unsafe {
         let ed = &mut *edit.cast::<CSiftManifestEdit>();
         ed.add_parts = add_parts.cast();
         ed.nadd = nadd;
-        ed.release = release.cast();
+        ed.release = release;
         ed.nrelease = nrelease;
         ed.committed = committed;
     }
@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
         nupdate_scopes: 1,
         expect_scopes: old_ref.cast(),
         scope_applied: &mut applied,
-        release: rel_ext.cast(),
+        release: rel_ext,
         nrelease: nrel,
         ..Default::default()
     };
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
     nrows: u16,
     dicts: *const *const c_void,
     data_len: u32,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
         let mut rows: CSiftRows = zeroed();

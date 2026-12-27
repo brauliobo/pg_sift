@@ -114,8 +114,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_meta_peek_page(
 
 /// Replaces `sift_meta_inspect_compatible` from `src/core/meta_peek.c`.
 pub fn sift_meta_inspect_compatible(peek: CMetaPeek, am: i32) -> bool {
-    // SAFETY: checks derived AM enum.
-    !unsafe { sift_r3_host_api_am_is_derived(am) }
+    !sift_r3_host_api_am_is_derived(am)
         || peek.status != SIFT_FMT_KNOWN
         || peek.major == SIFT_FORMAT2_MAJOR
 }

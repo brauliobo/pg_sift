@@ -6,7 +6,7 @@ use sift_pg_base::pg::frame::pg_result;
 
 #[inline]
 unsafe fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
+    (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast()
 }
 #[inline]
 unsafe fn sift_derived_cache_prefetch_fks(

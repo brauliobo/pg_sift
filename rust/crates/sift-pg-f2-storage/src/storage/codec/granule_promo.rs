@@ -393,7 +393,7 @@ pub(crate) unsafe fn sift_rs_prefix_get_head(
     avail: usize,
     cx: *mut CSiftPromoPrefix,
     consumed_out: &mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         if b.is_null() || cx.is_null() || avail < 8 {

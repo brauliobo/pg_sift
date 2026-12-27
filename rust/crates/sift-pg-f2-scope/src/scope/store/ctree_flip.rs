@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
     r: *const CScopeChunkReader,
     hlz4_len: u32,
     new_hot_hdr_crc: u32,
-    pfx_out: *mut *mut u8,
+    pfx_out: &mut *mut u8,
     pfx_len_out: &mut u64,
     spans_out: *mut CF2bFlipSpan,
     nspans_out: &mut i32,

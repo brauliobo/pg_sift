@@ -17,7 +17,7 @@ use crate::spill::rows_abi::*;
 
 unsafe fn rows_of(
     g: *mut CSiftAggGroup,
-    out_rs: *mut *mut AggRows,
+    out_rs: &mut *mut AggRows,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {

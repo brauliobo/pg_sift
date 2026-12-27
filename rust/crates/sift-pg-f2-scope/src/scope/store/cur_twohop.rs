@@ -324,7 +324,7 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
     max_hops: u32,
     ctx: *mut c_void,
     lookup_cb: BridgeCovLookupFn,
-    covered_out: *mut *mut u64,
+    covered_out: &mut *mut u64,
     ncovered_out: &mut u32,
     unnamed_rows_out: &mut u64,
     ok_out: &mut bool,
@@ -376,21 +376,15 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
     match res {
         Some((cov, unnamed)) => {
             let ptr = super::state::alloc_copy_host(&cov)?;
-            // SAFETY: output pointers are writable.
-            unsafe {
-                *covered_out = ptr;
-                *ncovered_out = cov.len() as u32;
-                *unnamed_rows_out = unnamed;
-                *ok_out = true;
-            }
+            *covered_out = ptr;
+            *ncovered_out = cov.len() as u32;
+            *unnamed_rows_out = unnamed;
+            *ok_out = true;
         }
         None => {
-            // SAFETY: output pointers are writable.
-            unsafe {
-                *covered_out = core::ptr::null_mut();
-                *ncovered_out = 0;
-                *ok_out = false;
-            }
+            *covered_out = core::ptr::null_mut();
+            *ncovered_out = 0;
+            *ok_out = false;
         }
     }
     Ok(())

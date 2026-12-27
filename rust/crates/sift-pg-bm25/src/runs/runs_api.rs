@@ -299,7 +299,7 @@ unsafe fn merge_to_run_status(
         let res = (|| -> SiftStatus {
             let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
             mo.run = out;
-            mo.home = home.cast();
+            mo.home = home;
             let mut positions = false;
             let mut rd: *mut CRunReader = ptr::null_mut();
             crate::try_status!(sift_rs_r3_io_init_write(&raw mut mo.io, out, budget, eb));
@@ -517,7 +517,7 @@ pub(super) unsafe fn runs_open_and_begin(
     mcxt: *mut c_void,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> (SiftStatus, *mut CRunReader, bool, CMergeOut) {
     // SAFETY: opens run readers and initializes segment writer for merge.
     unsafe {

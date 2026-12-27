@@ -497,7 +497,7 @@ pub unsafe fn sift_rs_shred_jsonb(
 pub unsafe fn sift_rs_shred_array(
     sh: *mut CSiftShred,
     arr: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: enters list frame in `sh`.

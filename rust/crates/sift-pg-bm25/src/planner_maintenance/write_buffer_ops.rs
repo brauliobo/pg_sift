@@ -186,7 +186,7 @@ pub(super) fn lock_tail(
         }
     })
 }
-pg_function!(end_edit(index: *mut sift_abi::HostRel, edit: *mut c_void) -> () => sift_page_edit_end(index, edit.cast(), 1));
+pg_function!(end_edit(index: *mut sift_abi::HostRel, edit: *mut c_void) -> () => sift_page_edit_end(index, edit, 1));
 
 pub(super) struct LinkLane {
     pub crossed: bool,

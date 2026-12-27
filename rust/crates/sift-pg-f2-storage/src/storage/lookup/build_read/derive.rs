@@ -163,7 +163,7 @@ pub(super) unsafe fn derive_granule(
     selected: *const bool,
     out: *mut SiftColIn,
     dependent: &mut bool,
-    refs: *mut LookupRefs,
+    refs: &mut LookupRefs,
 ) -> bool {
     // SAFETY: zero live `Drop` locals; runs entity prefetch and lookup probes.
     unsafe {

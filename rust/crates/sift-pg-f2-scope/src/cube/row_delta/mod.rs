@@ -369,8 +369,7 @@ unsafe fn fold_granule(
 ) -> SiftStatus {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_row_delta(2) };
-    // SAFETY: gets current memory context.
-    let caller_cx = unsafe { sift_host_current_mcxt() };
+    let caller_cx = sift_host_current_mcxt();
     let mut gran_cx = ptr::null_mut();
     // SAFETY: creates temporary granule context.
     crate::try_status!(unsafe {

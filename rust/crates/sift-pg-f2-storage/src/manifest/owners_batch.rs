@@ -46,12 +46,12 @@ pub unsafe fn sift_rs_mf_source_next(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     max_steps: u64,
-    state: *mut CRsSourceState,
+    state: &mut CRsSourceState,
     image_buf: *mut u8,
-    out_first: *mut u32,
-    out_n: *mut u32,
+    out_first: &mut u32,
+    out_n: &mut u32,
     out_parts: *mut SiftPartDesc,
-    out_more: *mut bool,
+    out_more: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let (ent, st, first_dst, n_dst, more_dst) = unsafe {
         (

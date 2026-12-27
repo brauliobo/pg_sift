@@ -342,14 +342,13 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
 /// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_dead_fits(
     seg: *mut SiftColSegmentC,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: `seg` is valid.
         let ok = unsafe { cseg_dead_fits_impl(seg)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
+        *out = ok;
         Ok(())
     })
 }

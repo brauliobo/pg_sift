@@ -33,12 +33,11 @@ pub(crate) unsafe fn sift_rs_cseg_set(
     col: c_int,
     u: u32,
     len: &mut u32,
-    out: *mut *const u8,
+    out: &mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `seg` and `len` are valid.
     let b = unsafe { cseg_set_impl(seg, col, u, &mut *len)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = b };
+    *out = b;
     Ok(())
 }
 
@@ -168,7 +167,7 @@ pub unsafe fn sift_rs_cseg_ktab(
     if pv.ktdim.is_null() {
         let mut buf = vec![0u8; len as usize];
         // SAFETY: reads key table bytes.
-        unsafe { seg_read_impl(seg, off, len as usize, buf.as_mut_ptr().cast()) }?;
+        unsafe { seg_read_impl(seg, off, len as usize, buf.as_mut_ptr()) }?;
         // SAFETY: `s.schema` is valid.
         let ncols = unsafe { (*s.schema).ncols as usize };
         // SAFETY: allocates `dim[ncols]` in `s.mcxt`.
@@ -193,7 +192,7 @@ pub unsafe fn sift_rs_cseg_ktab(
                     buf.as_ptr().add(at),
                     ((len as usize) - at) as u32,
                     s.mcxt,
-                    d.cast(),
+                    d,
                 )
             };
             // SAFETY: checks valid decode and non-duplicate leaf.
@@ -218,12 +217,11 @@ pub unsafe fn sift_rs_cseg_ktab(
 pub unsafe fn sift_rs_cseg_hll_kinds(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `seg` is valid.
     let fl = unsafe { hll_leaf_impl(seg, col)? }.map_or(0, |r| r.flags);
-    // SAFETY: `out` is valid.
-    unsafe { *out = fl };
+    *out = fl;
     Ok(())
 }
 
@@ -263,13 +261,13 @@ pub unsafe fn sift_rs_cseg_set_kinds(
 pub(crate) unsafe fn sift_rs_cseg_run_blob(
     seg: *mut SiftColSegmentC,
     at: u64,
-    r: *const SiftCRunC,
+    r: &SiftCRunC,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `sift_crun_total` is a Rust FFI helper.
     let len = unsafe { sift_crun_total(r) } as usize;
     // SAFETY: reads `len` bytes into `dst`.
-    unsafe { seg_read_impl(seg, at, len, dst.cast()) }
+    unsafe { seg_read_impl(seg, at, len, dst) }
 }
 
 /// FFI entrypoint for `sift_cseg_run_heads`.
@@ -312,7 +310,7 @@ pub(crate) unsafe fn sift_rs_cseg_run_bytes_read(
     let off = at + (SIFT_CRUN_HDR as u64) + u64::from(pos) * w;
     let len = (u64::from(cnt) * w) as usize;
     // SAFETY: reads `len` bytes into `dst`.
-    unsafe { seg_read_impl(seg, off, len, dst.cast()) }
+    unsafe { seg_read_impl(seg, off, len, dst) }
 }
 
 /// FFI entrypoint for `sift_cseg_prune_sets`.

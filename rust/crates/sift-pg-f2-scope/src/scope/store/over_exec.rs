@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
     key: i64,
     owns_cb: unsafe extern "C" fn(*mut c_void, i64, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus,
     owns_arg: *mut c_void,
-    runs_out: *mut *mut u32,
+    runs_out: &mut *mut u32,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: borrows all CSR and rowset slices.
@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_rs_f2b_added_months(
     time: *const i64,
     time_null: *const u8,
     nrows: u32,
-    months_out: *mut *mut i32,
+    months_out: &mut *mut i32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let months = if time.is_null() || time_null.is_null() || nruns_sel == 0 {
@@ -128,11 +128,8 @@ pub(crate) unsafe fn sift_rs_f2b_added_months(
         }
     };
     let buf = alloc_copy_min1(&months)?;
-    // SAFETY: writes outputs.
-    unsafe {
-        *months_out = buf;
-        *n_out = months.len() as u32;
-    }
+    *months_out = buf;
+    *n_out = months.len() as u32;
     Ok(())
 }
 
@@ -323,7 +320,7 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     owns_arg: *mut c_void,
     members_out: *mut i64,
     rows_out: *mut u16,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

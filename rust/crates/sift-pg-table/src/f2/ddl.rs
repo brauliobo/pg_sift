@@ -85,7 +85,7 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
 pub unsafe fn sift_rs_tbl_f2_define_leaves(
     rel: *mut HostRel,
     store: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: defines leaves from catalog or rewrite source inside `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_ffi(err, || ddl_define_leaves_try(rel, store)) }

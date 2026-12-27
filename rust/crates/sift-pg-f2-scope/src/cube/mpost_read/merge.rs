@@ -72,8 +72,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
         limit: SIFT_SCOPE_POOL_INLINE,
         live_cx: ptr::null_mut(),
     };
-    // SAFETY: gets current context and initializes `acc`.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     // SAFETY: initializes accumulator.
     let st = unsafe { sift_rs_f2a_mpost_init(acc.as_mut_ptr(), mcxt, &mut budget, err) };
     if !st.is_ok() {
@@ -324,8 +323,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     // SAFETY: reads `out_pool` metadata.
     unsafe { sift_f2a_scpool_meta(out_pool.cast(), &mut out_limit, &mut out_shared) };
     let mut w = MaybeUninit::<SiftMpostWriterC>::zeroed();
-    // SAFETY: gets current memory context.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     // SAFETY: initializes `w`.
     crate::try_status!(unsafe {
         sift_rs_f2a_mpost_mw_init(w.as_mut_ptr(), mcxt, out_limit, out_shared, err)

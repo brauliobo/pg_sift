@@ -37,13 +37,13 @@ use sift_abi::pg::JSONBOID;
 
 pub unsafe fn sift_r3_recheck_value_text(
     v: *const CR3JsonbVal,
-    out: *mut *mut c_char,
+    out: &mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res: *mut c_void = ptr::null_mut();
     let st = unsafe { values::sift_cm_recheck_value_text(v as *mut c_void, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c_res.cast() };
+        *out = c_res.cast();
     }
     st
 }
@@ -204,13 +204,13 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
     values: *const usize,
     isnull: *const bool,
     rc: *mut c_void,
-    text_out: *mut *const c_char,
+    text_out: &mut *const c_char,
 ) -> bool {
     let old = unsafe { sift_cpg_mcxt_switch(mcxt.cast()) };
     let sh = unsafe { &mut *sh_p.cast::<CSiftShred>() };
     let saved_limits = sh.limits;
     let saved_pay = sh.pay_fn;
-    unsafe { *text_out = ptr::null() };
+    *text_out = ptr::null();
     if !rc.is_null() {
         sh.limits.max_elems = saved_limits.max_elems.max(SIFT_SHRED_RECHECK_ELEMS);
         sh.limits.max_bytes = saved_limits.max_bytes.max(SIFT_SHRED_RECHECK_BYTES);
@@ -357,14 +357,14 @@ pub unsafe fn sift_flip7_jsonb_doc_group_key(
     sh_p: *const c_void,
     grp: c_int,
     idx: u32,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) -> *const c_char {
     let sh = unsafe { &*sh_p.cast::<CSiftShred>() };
     let id = unsafe { *(*sh.doc.grp.add(grp as usize)).keyid.add(idx as usize) };
     if id == SIFT_SHRED_NO_KEY {
         ptr::null()
     } else {
-        unsafe { crate::host::table::sift_cdict_str(sh.dict.cast(), id, len_out) }
+        unsafe { crate::host::table::sift_cdict_str(sh.dict, id, len_out) }
     }
 }
 
@@ -372,8 +372,8 @@ pub unsafe fn sift_flip7_jsonb_doc_pay(
     sh_p: *const c_void,
     key: i32,
     slot: u32,
-    len_out: *mut u32,
-    tag_out: *mut u8,
+    len_out: &mut u32,
+    tag_out: &mut u8,
 ) -> *const c_char {
     let doc = unsafe { &(*sh_p.cast::<CSiftShred>()).doc };
     unsafe { sift_shred_pay(doc, key, slot, len_out, tag_out) }
@@ -469,14 +469,14 @@ pub unsafe fn col_shred_create_try(
     mcxt: *mut HostMemCtx,
     index: *const c_void,
     present: u32,
-    out: *mut *mut SiftColShredAdapter,
+    out: &mut *mut SiftColShredAdapter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut desc = ptr::null();
     let mut natts = 0;
     let paths = unsafe { sift_rs_col_shred_index_paths(index, &mut desc, &mut natts) };
     if paths.is_null() {
-        unsafe { *out = ptr::null_mut() };
+        *out = ptr::null_mut();
         return SiftStatus::Ok;
     }
     let dup = match unsafe { cm_pstrdup(paths, eb) } {

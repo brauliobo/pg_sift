@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_f2s_cache_added_part(
     a: *const CScopeRowSetFull,
     p_ptr: *mut CScopeParts,
     s_ptr: *const CScopeSlot,
-    key: *const CSiftSlabCacheKey,
+    key: &CSiftSlabCacheKey,
     at: u32,
 ) {
     let p = unsafe { &*p_ptr };
@@ -243,7 +243,7 @@ pub(super) unsafe fn slab_exact(
     p_ptr: *const CScopeParts,
     rb_ptr: *const CRowBuf,
     want: CSlabExact,
-    span: *const CSiftScopeSpan,
+    span: &CSiftScopeSpan,
 ) -> CSlabExact {
     let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
@@ -350,7 +350,7 @@ pub(super) unsafe fn cache_slab_entry(
     p_ptr: *mut CScopeParts,
     px: *const c_void,
     rb_ptr: *const CRowBuf,
-    key: *const CSiftSlabCacheKey,
+    key: &CSiftSlabCacheKey,
     href: bool,
     settled: bool,
     settled_after: u64,
@@ -508,7 +508,7 @@ pub(super) unsafe extern "C" fn slab_owns_any_cb(
 /// Replaces `sift_f2s_added_slab_cached` (`src/col/f2/scope/over_delta.c`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_added_slab_cached(
-    a_ptr: *mut *mut CScopeRowSetFull,
+    a_ptr: &mut *mut CScopeRowSetFull,
     p_ptr: *mut CScopeParts,
     e_ptr: *const CSiftPartitionEntry,
     tv_ptr: *const CSiftPartTailView,

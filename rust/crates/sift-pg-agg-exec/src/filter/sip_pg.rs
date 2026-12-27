@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_agg_sip_finish(sip: *mut c_void) {
 /// `sip`, `ps`, `batch`, and `mask[..32]` must be valid.
 pub unsafe fn sift_rs_sip_filter_batch(
     sip: *const c_void,
-    ps: *mut CSiftSipProbeState,
+    ps: &mut CSiftSipProbeState,
     batch: *mut CSiftAggBatch,
     key_slot: c_int,
     mask: *mut u64,

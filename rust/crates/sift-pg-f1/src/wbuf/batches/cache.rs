@@ -14,7 +14,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches(
     mcxt: *mut HostMemCtx,
     n: &mut c_int,
     stamp: *mut SiftXWaitC,
-    out: *mut *mut *mut SiftColBatchC,
+    out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
     let mut kr = KeyRead::default();
     // SAFETY: caller provides valid pointers.
@@ -31,8 +31,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches(
             &mut kr,
         )?
     };
-    // SAFETY: `out` is valid.
-    unsafe { *out = b };
+    *out = b;
     Ok(())
 }
 

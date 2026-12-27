@@ -150,19 +150,18 @@ pub unsafe fn pr_part(p_raw: *const c_void, hc: bool, d_raw: *const c_void) -> b
     }
     let p = unsafe { &*p_raw.cast::<PruneStateRs>() };
     let d = unsafe { &*d_raw.cast::<CSiftPartDesc>() };
-    pr_kp(p, hc, d)
-        && !unsafe { sift_f2_part_overlaps(d_raw.cast(), ptr::from_ref(&p.keys).cast()) }
+    pr_kp(p, hc, d) && !unsafe { sift_f2_part_overlaps(d_raw, ptr::from_ref(&p.keys)) }
 }
 
 pub unsafe fn pr_slab(p_raw: *const c_void, tv: *const c_void) -> bool {
     let p = unsafe { &*p_raw.cast::<PruneStateRs>() };
     let ks = if p.plan.state == SIFT_KEY_PLAN_RANGES || p.keys.n_in_vals > 0 {
-        ptr::from_ref(&p.keys).cast()
+        ptr::from_ref(&p.keys)
     } else {
         ptr::null()
     };
     let sig = unsafe { sift_f2_spec_key_sig(ptr::from_ref(&p.f.spec).cast()) };
-    !unsafe { sift_f2_l0_bounds_wanted(tv.cast(), ks, ptr::from_ref(&p.tw).cast(), sig) }
+    !unsafe { sift_f2_l0_bounds_wanted(tv, ks, ptr::from_ref(&p.tw), sig) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -191,12 +190,12 @@ pub unsafe fn pr_spans_try(
             let cur = unsafe { sift_r3_mcxt_current() };
             ns = unsafe {
                 sift_f2_granule_spans(
-                    rel.cast(),
+                    rel,
                     pin.part.cast(),
                     ptr::from_ref(&p.f).cast(),
-                    ptr::from_ref(&p.keys).cast(),
+                    ptr::from_ref(&p.keys),
                     ptr::from_ref(&p.plan).cast(),
-                    sp_raw.cast(),
+                    sp_raw,
                     cur.cast(),
                 )
             };
@@ -240,7 +239,7 @@ pub unsafe fn pr_granule_try(
             pm.preds.cast(),
             pm.npreds,
             g,
-            pm.psets.cast(),
+            pm.psets,
         )
     } {
         unsafe { *o = true };
@@ -262,7 +261,7 @@ pub unsafe fn pr_granule_try(
         pm.part_dict = vec![ptr::null_mut(); np];
         pm.part_sq = vec![ptr::null_mut(); np];
         pm.part_miss = vec![false; np];
-        pm.part_skip = unsafe { sift_skip_open(rel, pin.part.cast()).cast() };
+        pm.part_skip = unsafe { sift_skip_open(rel, pin.part.cast()) };
         for k in 0..np {
             let pr_ptr = unsafe { pm.preds.cast::<u8>().add(k * 32) };
             let pr = unsafe { &*pr_ptr.cast::<CSiftColPredPrefix>() };
@@ -300,20 +299,19 @@ pub unsafe fn pr_granule_try(
                 let pset_k = unsafe { pm.psets.cast::<CSiftPredSet>().add(k) };
                 pm.part_sq[k] = unsafe {
                     sift_skip_query(
-                        pm.part_skip.cast(),
+                        pm.part_skip,
                         df.cast(),
                         pr_ptr.cast(),
                         pm.part_dict[k].cast(),
                         pset_k.cast(),
                     )
-                    .cast()
                 };
             }
         }
         unsafe { sift_r3_mcxt_switch(old) };
     }
     let mut nexc = 0i32;
-    let exc = unsafe { sift_f2_pin_exc(rel, pin_raw.cast(), &mut nexc) };
+    let exc = unsafe { sift_f2_pin_exc(rel, pin_raw, &mut nexc) };
     let mut ex = false;
     for k in 0..np {
         if ex {
@@ -330,9 +328,9 @@ pub unsafe fn pr_granule_try(
             && !unsafe {
                 sift_f2_exc_blocks_pred(
                     rel,
-                    pin_raw.cast(),
+                    pin_raw,
                     pin.part.cast(),
-                    (*st.schema).cols.add(lf).cast(),
+                    (*st.schema).cols.add(lf),
                     pr_ptr.cast(),
                     exc,
                     nexc,
@@ -343,15 +341,15 @@ pub unsafe fn pr_granule_try(
         {
             ex = true;
         } else if !pm.part_sq[k].is_null() {
-            let z = unsafe { sift_f2_pin_zones(rel, pin_raw.cast(), ph) };
+            let z = unsafe { sift_f2_pin_zones(rel, pin_raw, ph) };
             let no_nulls =
                 !z.is_null() && unsafe { (*z.cast::<CSiftZone>().add(g as usize)).nnull == 0 };
             if unsafe {
                 sift_skip_probe(
                     rel,
                     pin.part.cast(),
-                    pm.part_skip.cast(),
-                    pm.part_sq[k].cast(),
+                    pm.part_skip,
+                    pm.part_sq[k],
                     g,
                     no_nulls,
                 )
@@ -446,14 +444,14 @@ pub unsafe fn pr_rows_try(
                         xpay: ptr::null(),
                         xplen: ptr::null(),
                         dcode: cd.as_ptr(),
-                        dict: ptr::from_ref(&dt).cast(),
+                        dict: ptr::from_ref(&dt),
                     };
                     unsafe {
                         sift_f2_pred_refuse(
                             df.cast(),
                             pr_ptr.cast(),
-                            pset_k.cast(),
-                            ptr::from_ref(&v).cast(),
+                            pset_k,
+                            ptr::from_ref(&v),
                             c_int::from(gb.nrows),
                             sel,
                         )
@@ -493,8 +491,8 @@ pub unsafe fn pr_rows_try(
                         sift_f2_pred_refuse(
                             df.cast(),
                             pr_ptr.cast(),
-                            pset_k.cast(),
-                            ptr::from_ref(&v).cast(),
+                            pset_k,
+                            ptr::from_ref(&v),
                             c_int::from(gb.nrows),
                             sel,
                         )
@@ -519,12 +517,12 @@ pub unsafe fn pr_rows_try(
                 dcode: ptr::null(),
                 dict: ptr::null(),
             };
-            let p_v = ptr::from_ref(&v).cast();
+            let p_v = ptr::from_ref(&v);
             unsafe {
                 sift_f2_pred_refuse(
                     df.cast(),
                     pr_ptr.cast(),
-                    pset_k.cast(),
+                    pset_k,
                     p_v,
                     c_int::from(gb.nrows),
                     sel,
@@ -588,7 +586,7 @@ pub unsafe fn sp_freeze_parts(par_raw: *mut c_void, view_raw: *const c_void, mut
     par.root.version = v.manifest_version;
     par.root.block = INVALID_BLOCK_NUMBER;
     for i in 0..v.npartitions.max(0) as usize {
-        let mut tv = unsafe { *v.tails.cast::<CSiftPartTailView>().add(i) };
+        let mut tv = unsafe { *v.tails.add(i) };
         let bytes = (tv.ncd_entries as usize) * size_of::<CSiftColDeltaDirEntry>();
         if bytes > 0 {
             end -= bytes;
@@ -706,7 +704,7 @@ pub unsafe fn sp_next_partition_try(
         rel,
         unsafe { &*ptr::from_ref(&e).cast::<SiftPartitionEntry>() },
         rt.version,
-        unsafe { &mut *ptr::from_mut(&mut c.tail).cast() },
+        unsafe { &mut *ptr::from_mut(&mut c.tail) },
     )?;
     unsafe { sift_source_begin(&mut c.source, ptr::from_ref(&e).cast()) };
     c.open = true;

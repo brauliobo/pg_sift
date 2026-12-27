@@ -231,7 +231,7 @@ pub(crate) fn maint_sql_impl(
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 unsafe {
                     sift_rs_maint_repair_scan(
-                        index.cast(),
+                        index,
                         mcxt,
                         dc.segments,
                         dc.nsegs,
@@ -280,22 +280,12 @@ pub(crate) fn maint_sql_impl(
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 unsafe {
                     sift_rs_maint_index_info_scan(
-                        index.cast(),
-                        mcxt,
-                        segs,
-                        nsegs,
-                        plain_segs,
-                        nplain_ptr,
-                        &mut rows,
-                        &mut bytes,
-                        &mut units,
-                        &mut pb,
-                        &mut pu,
-                        &mut nwbuf,
+                        index, mcxt, segs, nsegs, plain_segs, nplain_ptr, &mut rows, &mut bytes,
+                        &mut units, &mut pb, &mut pu, &mut nwbuf,
                     )
                 }?;
                 let mut fc = crate::maint::worker_dispatch::SqlInfoAux {
-                    arg0: (plain).cast(),
+                    arg0: (plain),
                     flag0: true,
                     ..Default::default()
                 };
@@ -404,7 +394,7 @@ pub(crate) fn maint_sql_impl(
                 unsafe {
                     sift_rs_maint_segments_sql(
                         rsi,
-                        index.cast(),
+                        index,
                         mcxt,
                         dc.segments,
                         dc.nsegs,
@@ -433,7 +423,7 @@ pub(crate) fn maint_sql_impl(
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 unsafe {
                     sift_rs_maint_leaves_scan(
-                        index.cast(),
+                        index,
                         mcxt,
                         sc,
                         dc.segments,
@@ -628,8 +618,8 @@ fn promote_write_impl(
         unsafe { sift_rs_maint_overlay_rows(imm.as_ptr(), imm.len() as c_int, ptr::null(), 0) };
     unsafe { sift_rs_maint_set_unordered(p.pagg, p.schema, nbr + ovr, idx_rows) };
     unsafe { sift_rs_colw_set_preagg(w, p.pagg) }?;
-    let use_floor = !p.key_cut
-        && unsafe { sift_rs_maint_unit_floor_applies(p.unit_floor, nbr, nb.max(0) as u64) };
+    let use_floor =
+        !p.key_cut && sift_rs_maint_unit_floor_applies(p.unit_floor, nbr, nb.max(0) as u64);
     if p.key_cut || use_floor {
         let (c_ptr, c_n, u_rows) = if p.key_cut {
             (p.cut, p.ncut, sift_colk_unit_rows(p.aim))
@@ -640,18 +630,7 @@ fn promote_write_impl(
         let mut bs = ptr::null_mut();
         unsafe { sift_rs_cwbuf_stream_collect(p.st, p.cx, &mut bs) }?;
         sift_pg_base::guard::result_out(0i32, |output| unsafe {
-            sift_rs_colk_write(
-                w.cast(),
-                bs,
-                nb,
-                p.schema,
-                c_ptr,
-                c_n,
-                u_rows,
-                p.cx,
-                0,
-                output,
-            )
+            sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, p.cx, 0, output)
         })?;
     } else {
         loop {

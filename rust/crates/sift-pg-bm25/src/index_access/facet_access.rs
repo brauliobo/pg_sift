@@ -158,7 +158,7 @@ pub(crate) unsafe fn facet_open_check_rs(
             }
             *index_out = idx.cast();
             *findex_out = fidx;
-            *heap_out = h.cast();
+            *heap_out = h;
         })
     }
 }
@@ -265,7 +265,7 @@ struct RsFctFwd {
 pub(crate) unsafe fn facet_fwd_open_rs(
     heap: *mut HostRel,
     findex: *mut c_void,
-    out_fwd: *mut *mut c_void,
+    out_fwd: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -360,11 +360,11 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
     kb: c_int,
     rec: *const u8,
     rec_len: c_int,
-    state_slot: *mut *mut c_void,
+    state_slot: &mut *mut c_void,
     out_buf: *mut u8,
     out_cap: c_int,
-    out_len: *mut c_int,
-    ok_out: *mut bool,
+    out_len: &mut c_int,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -574,6 +574,6 @@ pub(crate) unsafe fn facet_reduce_op_rs(
     }
 }
 
-pub(crate) unsafe fn facet_sort_kb_rs(kb: c_int) -> c_int {
+pub(crate) fn facet_sort_kb_rs(kb: c_int) -> c_int {
     sift_mem_sort_kb(kb)
 }

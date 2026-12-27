@@ -26,12 +26,12 @@ use super::transaction_hooks::*;
 pub(crate) unsafe fn sift_r3_drop_worker_take_work(
     slot_p: *mut c_void,
     first: bool,
-    last_seq: *mut u64,
-    seen_seq: *mut u64,
+    last_seq: &mut u64,
+    seen_seq: &mut u64,
     out_xids: *mut u32,
     max_xids: c_int,
-    out_nxids: *mut c_int,
-    out_new_work: *mut bool,
+    out_nxids: &mut c_int,
+    out_new_work: &mut bool,
 ) {
     let shm = unsafe { orphan_shm_ptr() };
     let slot = slot_p.cast::<OrphanDbSlotC>();
@@ -43,12 +43,10 @@ pub(crate) unsafe fn sift_r3_drop_worker_take_work(
         unsafe { ptr::copy_nonoverlapping(sr.xids.as_ptr(), out_xids, take) };
         sr.nxids = 0;
     }
-    unsafe {
-        *seen_seq = seq;
-        *out_new_work = (!first && seq != *last_seq) || take > 0;
-        *last_seq = seq;
-        *out_nxids = take as c_int;
-    }
+    *seen_seq = seq;
+    *out_new_work = (!first && seq != *last_seq) || take > 0;
+    *last_seq = seq;
+    *out_nxids = take as c_int;
     unsafe { orphan_spin(shm, false) };
 }
 
@@ -73,7 +71,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_wait_xids(
 
 pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
     funcoid: u32,
-    out_arr: *mut *mut TrackTriggerC,
+    out_arr: &mut *mut TrackTriggerC,
     out_n: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -111,7 +109,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
     seen_seq: u64,
     all: bool,
     expired: bool,
-    out_done: *mut bool,
+    out_done: &mut bool,
     out_rerun: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -142,7 +140,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_nap(nap_ms: c_int) -> Result<(), sift_h
     unsafe { pg::worker_nap(i64::from(nap_ms)) }
 }
 
-pub(crate) unsafe fn sift_r3_drop_worker_leave(eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_drop_worker_leave(eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::lock_release(eb).0 }
 }
 

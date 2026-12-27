@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_scope_overlay_classify(
     changed: *const i64,
     kept: *const bool,
     n: u32,
-    out: *mut SiftScopeEditC,
+    out: &mut SiftScopeEditC,
 ) {
     // SAFETY: delegates via `rs_void`.
     unsafe {
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_scope_topk_get_ring(
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_topk_get(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     out: *mut SiftScopeNewestC,
 ) -> u32 {
@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_scope_monthmap_buckets(
 pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
-    b: *const SiftScopeMonthBucketC,
+    b: &SiftScopeMonthBucketC,
     out: *mut u32,
     max: u32,
 ) -> u32 {
@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_scope_latest(
     filtered: bool,
     e: *const c_void,
     out: *mut SiftScopeNewestC,
-    from_ring: *mut u32,
+    from_ring: &mut u32,
 ) -> u32 {
     // SAFETY: delegates via `rs_out`.
     unsafe {
@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_scope_latest_ring(
     filtered: bool,
     e: *const c_void,
     out: *mut SiftScopeNewestC,
-    from_ring: *mut u32,
+    from_ring: &mut u32,
     tie_at_cut: *mut bool,
 ) -> u32 {
     // SAFETY: delegates via `rs_out`.

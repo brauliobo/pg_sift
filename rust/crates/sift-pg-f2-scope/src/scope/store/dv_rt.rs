@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_info(
     prefix_ptr: *const CScopeDvDeltaEntry,
     ndirty: &mut i32,
     nsel: &mut u32,
-    sel: *mut *const u64,
+    sel: &mut *const u64,
 ) {
     let dv = unsafe { &*dv_ptr };
     unsafe {
@@ -261,7 +261,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
     p_ptr: *mut c_void,
     nparts: &mut i32,
     max_out: &mut u64,
-    mask_out: *mut *const c_void,
+    mask_out: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
@@ -290,9 +290,9 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
                 sift_rs_f2b_keys_mask(p_ptr, &p.gone_span, &mut m_ptr)
             })
         });
-        unsafe { *mask_out = m_ptr };
+        *mask_out = m_ptr;
     } else {
-        unsafe { *mask_out = (&raw const NONE_RMASK).cast() };
+        *mask_out = (&raw const NONE_RMASK).cast();
     }
     SiftStatus::Ok
 }
@@ -301,14 +301,12 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     p_ptr: *mut c_void,
     idx: i32,
     mask_ptr: *const SiftScopeReadMaskC,
-    grans: *mut *mut u32,
+    grans: &mut *mut u32,
     ng_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *grans = ptr::null_mut();
-        *ng_out = 0;
-    }
+    *grans = ptr::null_mut();
+    *ng_out = 0;
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let s_ptr = unsafe { p.s.add(idx as usize) };
     let s = unsafe { &*s_ptr };
@@ -421,10 +419,8 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     if cnt == 0 {
         unsafe { sift_host_free(out.cast()) };
     } else {
-        unsafe {
-            *grans = out;
-            *ng_out = cnt as u32;
-        }
+        *grans = out;
+        *ng_out = cnt as u32;
     }
     SiftStatus::Ok
 }
@@ -432,14 +428,14 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     p_ptr: *mut c_void,
     total: u32,
-    rowset: *mut *mut c_void,
-    page: *mut *mut c_void,
-    old_cx: *mut *mut c_void,
+    rowset: &mut *mut c_void,
+    page: &mut *mut c_void,
+    old_cx: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let gone_cx = unsafe { (*p_ptr.cast::<CScopeParts>()).gone_cx };
     let old = unsafe { sift_pg_mcxt_switch(gone_cx) };
-    unsafe { *old_cx = old };
+    *old_cx = old;
     crate::try_status!(unsafe { sift_pg_over_rowset_new_room(p_ptr, total, rowset, err) });
     let pg = unsafe {
         crate::f2::scope::store::common::host_alloc_cur(SIFT_PART_READ_PAGE_SIZE, true, err)
@@ -447,7 +443,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     if pg.is_null() {
         return SiftStatus::ErrOom;
     }
-    unsafe { *page = pg };
+    *page = pg;
     SiftStatus::Ok
 }
 
@@ -531,16 +527,14 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     hm: &mut bool,
     kf: &mut bool,
     nm: &mut u32,
-    ms: *mut *mut i32,
+    ms: &mut *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr };
-    unsafe {
-        *hm = !p.meta.is_null();
-        *kf = false;
-        *nm = 0;
-        *ms = ptr::null_mut();
-    }
+    *hm = !p.meta.is_null();
+    *kf = false;
+    *nm = 0;
+    *ms = ptr::null_mut();
     if p.meta.is_null() {
         return SiftStatus::Ok;
     }
@@ -580,25 +574,21 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     for (i, b) in bk.iter().enumerate() {
         unsafe { *m_out.add(i) = b.month_id };
     }
-    unsafe {
-        *nm = nmonths;
-        *ms = m_out;
-    }
+    *nm = nmonths;
+    *ms = m_out;
     SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
     p_ptr: *const CScopeParts,
     nk: &mut u32,
-    ks: *mut *mut i64,
+    ks: &mut *mut i64,
     ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *nk = 0;
-        *ks = ptr::null_mut();
-        *ok = false;
-    }
+    *nk = 0;
+    *ks = ptr::null_mut();
+    *ok = false;
     let p = unsafe { &*p_ptr };
     if p.nfkeys > 0 {
         let bytes = (p.nfkeys as usize) * size_of::<i64>();
@@ -641,11 +631,9 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
             } else {
                 ptr::null_mut()
             };
-            unsafe {
-                *nk = m_nkeys;
-                *ks = buf;
-                *ok = true;
-            }
+            *nk = m_nkeys;
+            *ks = buf;
+            *ok = true;
         }
     }
     SiftStatus::Ok

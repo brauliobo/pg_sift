@@ -155,7 +155,7 @@ unsafe fn part_buf_bytes(b: &SiftPartBuf) -> &[u8] {
 /// All array/buffer pointers must satisfy C caller invariants from `rollup_elide.c`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_rollup_elide(
-    _full: *const SiftPreaggCubeDesc,
+    _full: &SiftPreaggCubeDesc,
     ffirst: *const u32,
     fcells: *const SiftPartBuf,
     cd: *const SiftPreaggCubeDesc,

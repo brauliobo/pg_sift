@@ -148,14 +148,14 @@ pub unsafe fn mc_build_slot_rs(
     bst: u32,
     sk_ctx: *mut c_void,
     sk_fn: unsafe extern "C" fn(*mut c_void, u32) -> bool,
-    og: *mut *mut CMapGenResult,
-    ong: *mut c_int,
-    oskip: *mut u64,
-    ocut: *mut bool,
-    ost: *mut u32,
-    oown: *mut bool,
-    osm: *mut *mut c_void,
-    oadv: *mut bool,
+    og: &mut *mut CMapGenResult,
+    ong: &mut c_int,
+    oskip: &mut u64,
+    ocut: &mut bool,
+    ost: &mut u32,
+    oown: &mut bool,
+    osm: &mut *mut c_void,
+    oadv: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _ = (sift_col_delta_watch_read, cd_vt_entries);
@@ -246,16 +246,13 @@ pub unsafe fn mc_build_slot_rs(
                 &mut adv,
             )
         }?;
-        // SAFETY: initializes caller output pointers.
-        unsafe {
-            *og = ptr::null_mut();
-            *ong = 0;
-            *osm = ptr::null_mut();
-            *oskip = 0;
-            *ocut = false;
-            *ost = n.settled_through;
-            *oown = false;
-        }
+        *og = ptr::null_mut();
+        *ong = 0;
+        *osm = ptr::null_mut();
+        *oskip = 0;
+        *ocut = false;
+        *ost = n.settled_through;
+        *oown = false;
         let n_gens = unsafe { sift_rs_mc_gens_len(mc_gens) }.max(0) as usize;
         let mut g_pgs = vec![0u64; n_gens];
         let mut g_cols = vec![ptr::null_mut::<c_void>(); n_gens];
@@ -280,7 +277,7 @@ pub unsafe fn mc_build_slot_rs(
             unsafe {
                 if has_cut {
                     let cp = cd_page_chain_pages(n.cut_pg);
-                    sift_col_delta_watch_cover(w.cast(), &r, cp, n.cut_blk, n.cut_pg, n.cut_used);
+                    sift_col_delta_watch_cover(w, &r, cp, n.cut_blk, n.cut_pg, n.cut_used);
                     sift_host_free(n.cut_pg.cast());
                     n.cut_pg = ptr::null_mut();
                 } else {
@@ -343,10 +340,8 @@ pub unsafe fn mc_build_slot_rs(
                 };
                 // SAFETY: caller provides readable `bgens[0..nbgens]` when non-null.
                 let bg_slice = unsafe { crate::guard::opt_slice(bgens, nbgens.max(0) as usize) };
-                unsafe {
-                    *og = arr;
-                    *ong = n_gens as c_int;
-                }
+                *og = arr;
+                *ong = n_gens as c_int;
                 for i in 0..n_gens {
                     let pg_i = g_pgs[i];
                     let mut ob = if pg_i == rpg { bmap } else { ptr::null_mut() };
@@ -429,7 +424,7 @@ pub unsafe fn mc_build_slot_rs(
                         }
                     });
                     match st {
-                        Ok(()) => unsafe { *osm = sm },
+                        Ok(()) => *osm = sm,
                         Err(err_v) => res = Err(err_v),
                     }
                 }

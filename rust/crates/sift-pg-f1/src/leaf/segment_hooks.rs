@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_r3_dead_cache_init() -> Result<*mut HostMemCtx, sift_h
 pub(crate) unsafe fn sift_r3_dead_entry_alloc(
     parent: *mut HostMemCtx,
     n: u32,
-    cx_out: *mut *mut HostMemCtx,
+    cx_out: &mut *mut HostMemCtx,
     buf_out: *mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_r3_dv_has_unit(seg: *const SiftColSegmentC, u: u32) ->
 pub(crate) unsafe fn sift_r3_cseg_unit_view(
     seg: *mut SiftColSegmentC,
     u: u32,
-    v: *mut SiftCUnitViewC,
+    v: &mut SiftCUnitViewC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -261,7 +261,7 @@ pub(crate) unsafe fn ensure_keyed_body(
 }
 
 pub(crate) unsafe fn sift_r3_cunit_row_keys(
-    v: *const SiftCUnitViewC,
+    v: &SiftCUnitViewC,
     sb: u32,
     ords: *const u32,
     n: u32,
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
 
 pub(crate) unsafe fn sift_r3_probe_open_rel(
     hrel: u32,
-    rel_out: *mut *mut HostRel,
+    rel_out: &mut *mut HostRel,
     nblocks_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -602,7 +602,7 @@ pub(crate) unsafe fn sift_r3_dir_read(
     index: *mut HostRel,
     kind: c_int,
     keys: *const c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut snap: *mut CSiftDirSnapshot = ptr::null_mut();
@@ -612,15 +612,14 @@ pub(crate) unsafe fn sift_r3_dir_read(
         _ => dir_read_rs(index, true, keys, &mut snap, err),
     };
     if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = snap.cast() };
+        *out = snap.cast();
     }
     st
 }
 
 pub(crate) unsafe fn sift_r3_dir_copy(
     snap: *const c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let call = unsafe { pg::raw::dir_copy(snap.cast_mut(), err) };

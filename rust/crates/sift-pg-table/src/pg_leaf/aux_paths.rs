@@ -22,7 +22,7 @@ pub unsafe fn pth_table_paths_try(
     prid: u32,
     attno: i16,
     spec_of: *const c_char,
-    out: *mut *mut c_char,
+    out: &mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     let natts = rel_natts(rel)?;
     let mut ctx = PthCollectCtx {
@@ -63,7 +63,7 @@ pub unsafe fn pth_table_paths_try(
     if dup.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
-    unsafe { *out = dup };
+    *out = dup;
     Ok(())
 }
 
@@ -75,7 +75,7 @@ unsafe extern "C" fn take_paths_opt_cb(name: *const c_char, val: *const c_char, 
 
 pub unsafe fn pth_option_val_try(
     prid: u32,
-    ov: *mut *const c_char,
+    ov: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let mut v: *const c_char = ptr::null();
     host_try(|eb| unsafe {
@@ -93,7 +93,7 @@ pub unsafe fn pth_option_val_try(
             eb,
         )
     })?;
-    unsafe { *ov = v };
+    *ov = v;
     Ok(())
 }
 
@@ -125,7 +125,7 @@ pub unsafe fn pth_leaf_count_try(
     for a in 1..=store.natts {
         let (f, _) = crate::pg_leaf::def_att_info(rel, a)?;
         if (f & 4) != 0 {
-            n += unsafe { sift_col_shred_nleaves(sh.cast(), a) };
+            n += unsafe { sift_col_shred_nleaves(sh, a) };
         }
     }
     unsafe { *on = n };
@@ -169,13 +169,13 @@ pub unsafe fn pth_validate_spec_try(
             let k = if sh.is_null() {
                 0
             } else {
-                unsafe { sift_col_shred_nleaves(sh.cast(), a) }
+                unsafe { sift_col_shred_nleaves(sh, a) }
             };
             if k > 0 {
                 let mut metas = Vec::with_capacity(k as usize);
                 for i in 0..k {
                     let mut d: sift_abi::ffi::CSiftColDef = unsafe { zeroed() };
-                    unsafe { sift_col_shred_leaf(sh.cast(), a, i, ptr::from_mut(&mut d).cast()) };
+                    unsafe { sift_col_shred_leaf(sh, a, i, ptr::from_mut(&mut d).cast()) };
                     metas.push(CR3PathDefMeta {
                         path: d.path,
                         name: nm,
@@ -237,16 +237,16 @@ pub unsafe fn pth_add_leaves_try(
     a: c_int,
     n: c_int,
     ko: &mut c_int,
-    nm: *mut *const c_char,
+    nm: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let store = unsafe { &mut *store_p.cast::<CSiftF2Store>() };
-    let k = unsafe { sift_col_shred_nleaves(store.paths.cast(), a) };
+    let k = unsafe { sift_col_shred_nleaves(store.paths, a) };
     let (_, name) = crate::pg_leaf::def_att_info(rel, a)?;
     unsafe { *store.path_first.add(a as usize) = if k > 0 { n } else { -1 } };
     for i in 0..k {
         let idx = (n + i) as usize;
         let d = unsafe { &mut *store.path_def.add(idx) };
-        unsafe { sift_col_shred_leaf(store.paths.cast(), a, i, ptr::from_mut(d).cast()) };
+        unsafe { sift_col_shred_leaf(store.paths, a, i, ptr::from_mut(d).cast()) };
         let old_cx = unsafe { sift_r3_mcxt_switch(store.cx.cast()) };
         let mut eb = SiftErrBuf::zeroed();
         let dup_name = unsafe { sift_r3_host_pstrdup_in_cur(name, &mut eb) };
@@ -273,10 +273,8 @@ pub unsafe fn pth_add_leaves_try(
             store.has_groups = true;
         }
     }
-    unsafe {
-        *ko = k;
-        *nm = name;
-    }
+    *ko = k;
+    *nm = name;
     Ok(())
 }
 
@@ -295,7 +293,7 @@ pub unsafe fn pth_ready_try(
         })?;
         x.path_parts = store_p;
     }
-    let s = unsafe { &*snap.cast::<CSiftPlanSnapshot>() };
+    let s = unsafe { &*snap };
     let mut all_ok = true;
     for i in 0..s.npartitions.max(0) as usize {
         if !all_ok {
@@ -357,7 +355,7 @@ pub unsafe fn blob_read_extents_try(
     ne: u16,
     slen: u32,
     dst: *mut u8,
-    done_out: *mut u64,
+    done_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut done = 0u64;
     let target = u64::from(slen);
@@ -409,7 +407,7 @@ pub unsafe fn blob_read_extents_try(
             done += u64::from(n);
         }
     }
-    unsafe { *done_out = done };
+    *done_out = done;
     Ok(())
 }
 
@@ -445,7 +443,7 @@ pub unsafe fn blob_decompress_datum_try(
                 c_int::from(SIFT_CC_ALG_LZ4),
                 stored.cast(),
                 slen as usize,
-                raw.cast(),
+                raw,
                 rlen as usize,
             )
         } {

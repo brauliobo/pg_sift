@@ -683,7 +683,7 @@ unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
 pub unsafe fn sift_parallel_check_build() {
     // SAFETY: checks parallel worker build parity.
     if unsafe { pg::sift_crt_pg_parallel_worker() != 0 } {
-        let sess = unsafe { (super::pg_syms::sift_r3_session_build_val).cast::<c_char>() };
+        let sess = unsafe { super::pg_syms::sift_r3_session_build_val };
         unsafe { build_check_raise(sess, 0) };
     }
 }

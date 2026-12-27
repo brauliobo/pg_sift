@@ -508,16 +508,13 @@ unsafe fn apply_dead(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: pure classification helper.
-    let cov = unsafe {
-        sift_f2a_derived_classify_leaf_full(
-            true,
-            true,
-            ndead > 0,
-            true,
-            !heavy_granule(ndead, nrows),
-        )
-    };
+    let cov = sift_f2a_derived_classify_leaf_full(
+        true,
+        true,
+        ndead > 0,
+        true,
+        !heavy_granule(ndead, nrows),
+    );
     if cov == SIFT_COV_DIRECT {
         return Ok(true);
     }

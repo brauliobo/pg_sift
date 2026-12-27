@@ -432,7 +432,7 @@ fn ensure_gc_inval() {
 
 unsafe fn init_cache_kind(
     name: &core::ffi::CStr,
-    kind: *const CCacheKind,
+    kind: &CCacheKind,
     with_inval: bool,
 ) -> *mut c_void {
     let mut cx = ptr::null_mut();
@@ -504,7 +504,7 @@ pub unsafe fn cc_rel_info(
     rel: *mut HostRel,
     entry: *const c_void,
     loc_out: &mut RelFileLocator,
-    rh_out: *mut u32,
+    rh_out: &mut u32,
     pid_out: &mut u64,
     mg_out: &mut u64,
     rec_out: &mut bool,
@@ -545,25 +545,23 @@ pub unsafe fn cc_read_pd_head_try(
     rel: *mut HostRel,
     entry: *const c_void,
     ver: u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut tv: CSiftPartTailView = unsafe { zeroed() };
     let ent = unsafe { &*entry.cast::<SiftPartitionEntry>() };
     if ver != 0 {
-        part_tail_read_captured_inner(rel, ent, ver, unsafe {
-            &mut *ptr::from_mut(&mut tv).cast()
-        })?;
+        part_tail_read_captured_inner(rel, ent, ver, unsafe { &mut *ptr::from_mut(&mut tv) })?;
     } else {
-        part_tail_read_inner(rel, ent, unsafe { &mut *ptr::from_mut(&mut tv).cast() })?;
+        part_tail_read_inner(rel, ent, unsafe { &mut *ptr::from_mut(&mut tv) })?;
     }
-    unsafe { *out = tv.pd_head };
+    *out = tv.pd_head;
     Ok(())
 }
 
 pub unsafe fn cc_stamp_read_try(
     rel: *mut HostRel,
     blk: u32,
-    out: *mut CPageStamp,
+    out: &mut CPageStamp,
 ) -> Result<(), sift_host::SiftError> {
     let mut buf = 0i32;
     let mut page = ptr::null_mut();
@@ -588,11 +586,11 @@ pub unsafe fn cc_pd_load_try(
     rel: *mut HostRel,
     entry: *const c_void,
     head: u32,
-    cx_out: *mut *mut c_void,
-    log_out: *mut *mut c_void,
-    stamp_out: *mut CPageStamp,
-    is_probe_out: *mut bool,
-    stable_out: *mut bool,
+    cx_out: &mut *mut c_void,
+    log_out: &mut *mut c_void,
+    stamp_out: &mut CPageStamp,
+    is_probe_out: &mut bool,
+    stable_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
     let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
@@ -756,13 +754,11 @@ pub unsafe fn cc_pd_load_try(
     })();
     match res {
         Ok((raw, stamp, is_probe, stable)) => {
-            unsafe {
-                *cx_out = cx;
-                *log_out = raw.cast();
-                *stamp_out = stamp;
-                *is_probe_out = is_probe;
-                *stable_out = stable;
-            }
+            *cx_out = cx;
+            *log_out = raw.cast();
+            *stamp_out = stamp;
+            *is_probe_out = is_probe;
+            *stable_out = stable;
             Ok(())
         }
         Err(e) => {
@@ -870,11 +866,11 @@ pub unsafe fn cc_cd_follow_try(
             e.manifest_blk,
             e.manifest_gen,
             partentry_disk_tail_blk(e),
-            ptr::from_ref(&a).cast(),
+            ptr::from_ref(&a),
             t.cd_entries.cast(),
             &l.watch,
             ptr::null(),
-            ptr::from_ref(&reader).cast(),
+            ptr::from_ref(&reader),
             sift_pg_cd_watch_read_page_try,
             sift_pg_cd_watch_visit_try,
             cc_cd_idx_pg_cb as *mut c_void,

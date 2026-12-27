@@ -58,7 +58,7 @@ fn validate_scope_opt(
     let s = if text.is_null() {
         return Ok((
             false,
-            pg_strdup_in(ptr::null_mut(), b"a name is expected here")?.cast(),
+            pg_strdup_in(ptr::null_mut(), b"a name is expected here")?,
         ));
     } else {
         match unsafe { CStr::from_ptr(text) }.to_str() {
@@ -66,7 +66,7 @@ fn validate_scope_opt(
             Err(_) => {
                 return Ok((
                     false,
-                    pg_strdup_in(ptr::null_mut(), b"invalid UTF-8 in scope option")?.cast(),
+                    pg_strdup_in(ptr::null_mut(), b"invalid UTF-8 in scope option")?,
                 ));
             }
         }
@@ -74,10 +74,7 @@ fn validate_scope_opt(
     let decls = match parse_scope_option_strict(s) {
         Ok(d) => d,
         Err(pe) => {
-            return Ok((
-                false,
-                pg_strdup_in(ptr::null_mut(), pe.message.as_bytes())?.cast(),
-            ));
+            return Ok((false, pg_strdup_in(ptr::null_mut(), pe.message.as_bytes())?));
         }
     };
     if !rel.is_null() {
@@ -215,7 +212,7 @@ fn config_delete_rs(
         crate::f2::leaf_fast::missing_options()?;
     }
     let cfg = crate::f2::pg::open_table(cid, ROW_EXCL_LOCK as i32)?;
-    let scan = crate::f2::pg::config_scan(cfg.cast(), relid, false)?;
+    let scan = crate::f2::pg::config_scan(cfg, relid, false)?;
     let target = if name.is_null() {
         None
     } else {
@@ -225,7 +222,7 @@ fn config_delete_rs(
     let mut found = false;
     let mut res = Ok(());
     loop {
-        match crate::f2::pg::config_next(cfg.cast(), scan) {
+        match crate::f2::pg::config_next(cfg, scan) {
             Ok(step) => {
                 if step.tuple.is_null() {
                     break;
@@ -236,7 +233,7 @@ fn config_delete_rs(
                         continue;
                     }
                 }
-                if let Err(e) = crate::f2::pg::delete_tuple(cfg.cast(), step.tuple) {
+                if let Err(e) = crate::f2::pg::delete_tuple(cfg, step.tuple) {
                     res = Err(e);
                     break;
                 }
@@ -250,7 +247,7 @@ fn config_delete_rs(
     }
     let _ = crate::f2::pg::end_scan(scan);
     if !(keep_open && res.is_ok()) {
-        let _ = crate::f2::pg::close_table(cfg.cast(), 0);
+        let _ = crate::f2::pg::close_table(cfg, 0);
     }
     res?;
     Ok((cfg.cast(), found))
@@ -535,7 +532,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.i0 = 2;
                 }
                 if io.i0 == 0 {
-                    opt_require_any_priv(rel.cast())?;
+                    opt_require_any_priv(rel)?;
                     let mut t = config_get_rs(io.u32_0, io.cp0)?;
                     if t.is_null() && io.b0 {
                         let mut setting: *const c_char = ptr::null();
@@ -553,7 +550,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 }
                 Ok(())
             })();
-            let _ = crate::f2::pg::close_relation(rel.cast(), ACCESS_SHARE_LOCK);
+            let _ = crate::f2::pg::close_relation(rel, ACCESS_SHARE_LOCK);
             res?;
         }
         _ => {}

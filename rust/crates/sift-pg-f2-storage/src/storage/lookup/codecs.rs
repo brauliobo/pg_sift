@@ -564,9 +564,9 @@ pub(crate) unsafe fn sift_lookup_raw_add(
                 sift_rs_preagg_v2_add_selected(
                     pa,
                     g,
-                    all.cast(),
+                    all,
                     nrows,
-                    adict.cast(),
+                    adict,
                     selected,
                     bytes,
                     &mut add_ok,
@@ -770,13 +770,7 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
         if !images.is_null() {
             let mut remap_ok = false;
             pg_result(ptr::null_mut(), || {
-                sift_rs_preagg_v2_remap_images(
-                    pa,
-                    ng,
-                    images.cast(),
-                    (*rc).base_ncols,
-                    &mut remap_ok,
-                )
+                sift_rs_preagg_v2_remap_images(pa, ng, images, (*rc).base_ncols, &mut remap_ok)
             });
             if !remap_ok {
                 return ptr::null_mut();

@@ -620,8 +620,8 @@ pub(crate) unsafe fn sift_shm_host_retired_view(pools: *mut c_void, out: *mut CR
 pub(crate) unsafe fn sift_shm_host_retired_shard(
     pools: *mut c_void,
     sh: u32,
-    lock: *mut *mut c_void,
-    seq: *mut *mut u32,
+    lock: &mut *mut c_void,
+    seq: &mut *mut u32,
 ) {
     let mut ptrs = [ptr::null_mut::<c_void>(); 2];
     unsafe {
@@ -682,10 +682,8 @@ pub(crate) unsafe fn sift_shm_host_lease_ensure_fill_exit() {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_shm_host_lease_retire_pause() {
-    unsafe {
-        super::leaf_queries::shm_lease_ret_pause();
-    }
+pub(crate) fn sift_shm_host_lease_retire_pause() {
+    super::leaf_queries::shm_lease_ret_pause();
 }
 
 pub(crate) fn sift_crt_lease_fill_exit() {
@@ -801,8 +799,8 @@ pub(crate) unsafe fn sift_shm_host_tid_idx_view(out: *mut CTidIdxView) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_shm_host_tid_dyn_ready() -> bool {
-    unsafe { super::leaf_queries::shm_tid_dyn_ready() != 0 }
+pub(crate) fn sift_shm_host_tid_dyn_ready() -> bool {
+    super::leaf_queries::shm_tid_dyn_ready() != 0
 }
 
 #[inline]

@@ -870,7 +870,7 @@ pub(crate) unsafe fn sift_rs_colk_merge(
 #[inline]
 unsafe fn sift_r3_ord_bound_unpack(ctx: *const OrderCtxC, b: *const u8, bk: *mut BoundKeyC) {
     // SAFETY: caller upholds `sift_colk_bound_unpack` contract.
-    unsafe { crate::core::order_bound::sift_colk_bound_unpack(ctx.cast(), b.cast(), bk.cast()) }
+    unsafe { crate::core::order_bound::sift_colk_bound_unpack(ctx, b.cast(), bk) }
 }
 #[inline]
 unsafe fn sift_r3_ord_bound_cmp(
@@ -880,7 +880,7 @@ unsafe fn sift_r3_ord_bound_cmp(
     bk: *const BoundKeyC,
 ) -> c_int {
     // SAFETY: caller upholds `sift_colk_bound_cmp` contract.
-    unsafe { crate::core::order_bound::sift_colk_bound_cmp(ctx.cast(), b.cast(), r, bk.cast()) }
+    unsafe { crate::core::order_bound::sift_colk_bound_cmp(ctx, b, r, bk) }
 }
 #[inline]
 unsafe fn sift_r3_ord_bound_order(a: *const BoundKeyC, b: *const BoundKeyC) -> c_int {
@@ -898,18 +898,17 @@ unsafe fn sift_r3_ord_slice_bound(
     // SAFETY: caller upholds `sift_colk_slice_bound` contract.
     unsafe {
         crate::core::order_bound::sift_colk_slice_bound(
-            bk.cast(),
+            bk,
             n,
             j,
             nslices,
             slack_pct,
             core::ptr::null_mut(),
         )
-        .cast()
     }
 }
 #[inline]
 unsafe fn sift_r3_ord_row_bytes(schema: *const SiftColSchema) -> u64 {
     // SAFETY: caller upholds `sift_colk_row_bytes` contract.
-    unsafe { crate::core::order_bound::sift_colk_row_bytes(schema.cast()) }
+    unsafe { crate::core::order_bound::sift_colk_row_bytes(schema) }
 }

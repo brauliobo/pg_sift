@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
-    excl: *mut *mut SiftKeyExclC,
+    excl: &mut *mut SiftKeyExclC,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -590,11 +590,11 @@ pub unsafe fn sift_rs_f2a_pcontrib_load_cold(
     dirty_parts: *const u64,
     ndirty_parts: u32,
     shape: SiftScopeShapeC,
-    kept_all: *mut *mut SiftScopeCubeAccC,
-    kept_months: *mut *mut SiftScopeMonthTableC,
-    kept_days: *mut *mut SiftScopeDayTableC,
-    kept_excl: *mut *mut SiftKeyExclC,
-    ok_out: *mut bool,
+    kept_all: &mut *mut SiftScopeCubeAccC,
+    kept_months: &mut *mut SiftScopeMonthTableC,
+    kept_days: &mut *mut SiftScopeDayTableC,
+    kept_excl: &mut *mut SiftKeyExclC,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `pcontrib_load_cold_inner` and stores result flag.

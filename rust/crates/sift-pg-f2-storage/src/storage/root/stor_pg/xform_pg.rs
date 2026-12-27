@@ -90,11 +90,11 @@ pub unsafe fn sift_r3_uniq_xid_is_current(xid: u32) -> bool {
     r.i32s[1] != 0
 }
 
-pub unsafe fn sift_r3_uniq_cur_xid_try(out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_uniq_cur_xid_try(out: &mut u32, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2StorReq::default().with_i32s([4]);
     let st = unsafe { st_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.u32s[0] };
+        *out = r.u32s[0];
     }
     st
 }
@@ -141,7 +141,7 @@ pub unsafe fn sift_r3_uniq_key_exact(typid: u32, collation: u32) -> bool {
 pub unsafe fn sift_r3_uniq_lock_page_try(
     index: *mut HostRel,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5])
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_rs_test_uniq_shm_reserve_one(stripe: i32, xid: u32
 pub unsafe fn sift_f2d_make_strinfo_bytes_try(
     data: *const u8,
     len: c_int,
-    out_si: *mut *mut c_void,
+    out_si: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
@@ -207,7 +207,7 @@ pub unsafe fn sift_f2d_make_strinfo_bytes_try(
         .p(0, data.cast_mut());
     let st = unsafe { st_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_si = r.p[2] };
+        *out_si = r.p[2];
     }
     st
 }
@@ -298,7 +298,7 @@ pub unsafe fn sift_f2d_l0_gc_submit_try(
     }
     let stripe = unsafe {
         sift_part_shard_stripe(
-            (&raw const req.locator).cast(),
+            (&raw const req.locator),
             req.part_id,
             u32::from(req.shard_id) & SIFT_L0_GC_SHARD_MASK as u32,
         )
@@ -334,7 +334,7 @@ pub unsafe fn sift_f2d_part_stripe_unlock(stripe: u32) {
 pub unsafe fn sift_f2d_l0_io_release_one_try(
     io: *const c_void,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([10, 0])
@@ -437,7 +437,7 @@ pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
         if schema_ptr.is_null() {
             return Ok(false);
         }
-        let schema = unsafe { &*schema_ptr.cast::<CSiftColSchema>() };
+        let schema = unsafe { &*schema_ptr };
         let pgc = unsafe { stor_mcxt_alloc_zero(cx, size_of::<UniqFilterPgCtx>())? }
             .cast::<UniqFilterPgCtx>();
         // Allocate FmgrInfo array (64 bytes max per FmgrInfo -> 128 bytes safety margin * nkeys)

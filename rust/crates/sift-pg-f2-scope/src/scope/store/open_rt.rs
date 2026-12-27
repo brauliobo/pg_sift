@@ -608,9 +608,9 @@ pub(crate) unsafe fn sift_f2b_open_take_edits(o_ptr: *mut F2bScopeOpen) -> bool 
 
 pub(crate) unsafe fn sift_f2b_open_translate_stored(
     o_ptr: *mut F2bScopeOpen,
-    fits: *mut bool,
-    all_stored: *mut bool,
-    n: *mut u32,
+    fits: &mut bool,
+    all_stored: &mut bool,
+    n: &mut u32,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     let o = unsafe { &mut *o_ptr };
@@ -649,8 +649,8 @@ unsafe fn finish_translate(
 
 pub(crate) unsafe fn sift_f2b_open_translate_transient(
     o_ptr: *mut F2bScopeOpen,
-    fits: *mut bool,
-    n: *mut u32,
+    fits: &mut bool,
+    n: &mut u32,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     let o = unsafe { &mut *o_ptr };

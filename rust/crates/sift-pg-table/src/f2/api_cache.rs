@@ -193,7 +193,7 @@ pub unsafe fn sift_f2_gcache_cell_str(
     phys: c_int,
     row: u16,
     keep: *mut c_void,
-    cell: *mut CStrCell,
+    cell: &mut CStrCell,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -213,7 +213,7 @@ pub unsafe fn sift_f2_gcache_cell_f8(
     phys: c_int,
     row: u16,
     keep: *mut c_void,
-    val: *mut f64,
+    val: &mut f64,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -244,7 +244,7 @@ pub unsafe fn sift_f2_gcache_row_pack_block(
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator` pointer.
-pub unsafe fn sift_f2_gcache_forget(loc: *const RelFileLocator) {
+pub unsafe fn sift_f2_gcache_forget(loc: &RelFileLocator) {
     // SAFETY: forwards to infallible Rust eviction.
     unsafe { crate::f2::gcache_fb::sift_rs_f2_gcache_forget(loc) }
 }

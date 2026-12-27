@@ -508,8 +508,8 @@ pub unsafe fn sift_rs_col_delta_scan_point(
     entry: *const c_void,
     gb: *const c_void,
     manifest_ver: u64,
-    map_out: *mut *const c_void,
-    current_out: *mut bool,
+    map_out: &mut *const c_void,
+    current_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `ds` is valid.
     let s = unsafe { &mut *ds };

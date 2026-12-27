@@ -267,8 +267,8 @@ pub unsafe fn sift_col_delta_mapcache_get(
     sc: u32,
     v: *mut c_void,
     ab: u64,
-    m: *mut *mut c_void,
-    set: *mut bool,
+    m: &mut *mut c_void,
+    set: &mut bool,
 ) -> bool {
     // SAFETY: delegates via `rs_out`.
     unsafe {

@@ -59,8 +59,8 @@ fn read_cov_pages(
 fn dv_read_coverage_impl(
     rel: *mut HostRel,
     d: *const CPartDesc,
-    bits_out: *mut *mut u64,
-    nwords_out: *mut u32,
+    bits_out: &mut *mut u64,
+    nwords_out: &mut u32,
     stream_len_out: *mut u32,
 ) -> Result<bool, SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -207,7 +207,7 @@ pub(crate) fn dv_v2_dirty_granules_impl(
     d: *const CPartDesc,
     ngranules: u32,
     dirty_bits: *mut u64,
-    ndirty_out: *mut u32,
+    ndirty_out: &mut u32,
 ) -> Result<bool, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_dv_phase_visit(2) };
@@ -244,8 +244,7 @@ pub(crate) fn dv_v2_dirty_granules_impl(
 
 fn note_xid(h: &mut CDvHeaderData, xid: u32, next: u64) {
     if xid != 0 {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let f = unsafe { sift_r3_dv_xid_fxid_at(next, xid) };
+        let f = sift_r3_dv_xid_fxid_at(next, xid);
         if h.xid_min == 0 || f < h.xid_min {
             h.xid_min = f;
         }
@@ -491,11 +490,11 @@ fn dv_prepare_delta_impl(
 pub unsafe fn sift_r3_dv_read_coverage(
     rel: *mut HostRel,
     d: *const CPartDesc,
-    bits_out: *mut *mut u64,
-    nwords_out: *mut u32,
-    stream_len_out: *mut u32,
+    bits_out: &mut *mut u64,
+    nwords_out: &mut u32,
+    stream_len_out: &mut u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let ok = dv_read_coverage_impl(rel, d, bits_out, nwords_out, stream_len_out)?;
@@ -512,11 +511,10 @@ pub unsafe fn sift_r3_dv_prepare_delta(
     marks: *const CDvMark,
     n: c_int,
     cx: *mut c_void,
-    out: *mut *mut CDvAppend,
+    out: &mut *mut CDvAppend,
 ) -> Result<(), SiftError> {
     let app = dv_prepare_delta_impl(d, img, marks, n, cx)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = app };
+    *out = app;
     Ok(())
 }
 
@@ -524,7 +522,7 @@ pub unsafe fn sift_r3_dv_write_delta(
     rel: *mut HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_dv_write_delta_try(rel, d, append, eb)) }

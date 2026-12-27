@@ -261,7 +261,7 @@ pub(super) unsafe fn colb_spill_price(
                         const_arr.len() as c_int,
                         u64::from(n),
                         blk_sz,
-                        ptr::from_mut(&mut scr).cast(),
+                        ptr::from_mut(&mut scr),
                         &mut pr,
                     )
                 })
@@ -351,7 +351,7 @@ pub(super) unsafe fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftErro
         in_b: *const *mut SiftColBatchC,
         n: c_int,
     ) -> u32 {
-        unsafe { sift_colk_run_rows(index.cast(), in_b.cast(), n) }
+        unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
     }
     unsafe {
         sift_rs_colb_spill_start_run(
@@ -380,7 +380,7 @@ pub(super) unsafe fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftErro
             &mut s.chunk,
             &mut s.file,
             &mut s.rows,
-            ptr::addr_of_mut!(s.scratch).cast(),
+            ptr::addr_of_mut!(s.scratch),
             &mut b.spill_aim,
             &mut b.spill_run_rows,
             &mut started,

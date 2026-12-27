@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_init(
 ) -> SiftStatus {
     let o = unsafe { &mut *obj };
     o.limit = limit;
-    let cx = unsafe { sift_host_current_mcxt() };
+    let cx = sift_host_current_mcxt();
     unsafe {
         sift_rs_f2a_scpool_init_blk(
             &mut o.pool,
@@ -100,8 +100,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_read(
     unsafe { sift_rs_f2a_scpool_read(&raw mut o.pool, off, len, dst, err) }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_obj_limit() -> u64 {
-    unsafe { sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_budget_maint(8, 1)) }
+pub(crate) fn sift_f2b_hook_cow_obj_limit() -> u64 {
+    sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_budget_maint(8, 1))
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_reserve_pub(
@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reserve_pub(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe { &*st_ptr };
-    let res = !unsafe { sift_pg_maint_step_active() }
+    let res = !sift_pg_maint_step_active()
         || unsafe {
             sift_pg_maint_step_can_reserve_since(
                 part_cost(st.summaries.cast(), 1, true) + st.publication_cost,
@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
     } else {
         None
     };
-    if unsafe { sift_pg_maint_step_lock_waiter() } {
+    if sift_pg_maint_step_lock_waiter() {
         unsafe {
             sift_scpool_close(&mut (*out.cast::<CScopeObjectOutput>()).pool);
             *sref = CSiftManifestScopeRef::default();
@@ -698,7 +698,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     if nb > 0 {
         all.extend_from_slice(unsafe { slice::from_raw_parts(blks, nb as usize) });
     }
-    let parent_cx = unsafe { sift_host_current_mcxt() };
+    let parent_cx = sift_host_current_mcxt();
     let mut cx: *mut c_void = ptr::null_mut();
     let mut status = unsafe {
         sift_pg_mcxt_create(

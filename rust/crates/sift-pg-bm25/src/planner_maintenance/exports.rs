@@ -37,7 +37,7 @@ pub(super) unsafe fn call_void(
     rel: *mut sift_abi::HostRel,
     f: impl FnOnce() -> Result<(), SiftError>,
 ) {
-    unsafe { pg_rs_call(rel.cast(), |eb| run_ffi(eb, f)) };
+    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, f)) };
 }
 
 #[inline]
@@ -47,7 +47,7 @@ pub(super) unsafe fn call_val<T>(
     f: impl FnOnce() -> Result<T, SiftError>,
 ) -> T {
     unsafe {
-        pg_rs_call_out(rel.cast(), init, |out, eb| {
+        pg_rs_call_out(rel, init, |out, eb| {
             run_ffi(eb, || {
                 *out = f()?;
                 Ok(())
@@ -79,14 +79,14 @@ pub unsafe extern "C" fn sift_wbuf_has_field_totals(entry: *const SiftSegEntry) 
 /// `index` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wbuf_seal(index: *mut sift_abi::HostRel, force: bool) -> u64 {
-    unsafe { call_val(index.cast(), 0, || wbuf::wbuf_seal(index, force)) }
+    unsafe { call_val(index, 0, || wbuf::wbuf_seal(index, force)) }
 }
 
 /// # Safety
 /// `index` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> u64 {
-    unsafe { call_val(index.cast(), 0, || wbuf::wbuf_seal_vacuum(index)) }
+    unsafe { call_val(index, 0, || wbuf::wbuf_seal_vacuum(index)) }
 }
 
 /// # Safety
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_wbuf_open(
     filter_arg: *mut c_void,
 ) -> *mut RsPgWbufReader {
     unsafe {
-        call_val(index.cast(), ptr::null_mut(), || {
+        call_val(index, ptr::null_mut(), || {
             wread::wbuf_open(index, &*entry, mcxt, filter, filter_arg)
         })
     }
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_wbuf_close(r: *mut RsPgWbufReader) {
 /// `r` must be a valid `RsPgWbufReader`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wbuf_note_walked(r: *const RsPgWbufReader) {
-    unsafe { call_void((*r).st.index.cast(), || wread::wbuf_note_walked(&*r)) };
+    unsafe { call_void((*r).st.index, || wread::wbuf_note_walked(&*r)) };
 }
 
 /// # Safety
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_wbuf_skipped_fields(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wbuf_next(r: *mut RsPgWbufReader, doc: *mut CSiftWbufDoc) -> bool {
     unsafe {
-        call_val((*r).st.index.cast(), false, || {
+        call_val((*r).st.index, false, || {
             wread::wbuf_next(&mut *r, &mut *doc)
         })
     }
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_wbuf_has_docs(
     index: *mut sift_abi::HostRel,
     entry: *const SiftSegEntry,
 ) -> bool {
-    unsafe { call_val(index.cast(), false, || wread::wbuf_has_docs(index, &*entry)) }
+    unsafe { call_val(index, false, || wread::wbuf_has_docs(index, &*entry)) }
 }
 
 /// # Safety
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_wbuf_bulkdelete(
     stats: *mut c_void,
 ) -> i64 {
     unsafe {
-        call_val(index.cast(), 0, || {
+        call_val(index, 0, || {
             wread::wbuf_bulkdelete(index, &*entry, cb, cbstate, stats)
         })
     }
@@ -275,7 +275,7 @@ pub unsafe extern "C" fn bm25_wbuf_collect_docs_cb(
 ) -> c_int {
     unsafe {
         let rel = (*arg.cast::<RsPgWbufReader>()).st.index;
-        call_val(rel.cast(), 0, || {
+        call_val(rel, 0, || {
             let (data, used) = page_data_used(page);
             wread::collect_docs_cb(arg, data.cast(), offs.cast(), tids.cast(), used as u64)
         })
@@ -344,14 +344,14 @@ pub unsafe extern "C" fn sift_read_promote_worker_main(main_arg: usize) {
 /// `index` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn claim(index: *mut sift_abi::HostRel, seg_gen: u64, wait: bool) -> bool {
-    unsafe { call_val(index.cast(), false, || step::claim(index, seg_gen, wait)) }
+    unsafe { call_val(index, false, || step::claim(index, seg_gen, wait)) }
 }
 
 /// # Safety
 /// `index` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unclaim(index: *mut sift_abi::HostRel, seg_gen: u64) {
-    unsafe { call_void(index.cast(), || step::unclaim(index, seg_gen)) };
+    unsafe { call_void(index, || step::unclaim(index, seg_gen)) };
 }
 
 /// # Safety
@@ -363,7 +363,7 @@ pub unsafe extern "C" fn promote_next(
     busy: *mut u64,
 ) -> c_int {
     unsafe {
-        call_val(index.cast(), 0, || {
+        call_val(index, 0, || {
             let mut b = 0u64;
             let rc = step::promote_next(index, propagate, &mut b)?;
             if !busy.is_null() && b != 0 {
@@ -378,14 +378,14 @@ pub unsafe extern "C" fn promote_next(
 /// `index` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_report_exhaustion(index: *mut sift_abi::HostRel) {
-    unsafe { call_void(index.cast(), || step::report_exhaustion(index)) };
+    unsafe { call_void(index, || step::report_exhaustion(index)) };
 }
 
 /// # Safety
 /// `index` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn merge_locked(index: *mut sift_abi::HostRel, force: bool) -> c_int {
-    unsafe { call_val(index.cast(), 0, || step::merge_locked(index, force)) }
+    unsafe { call_val(index, 0, || step::merge_locked(index, force)) }
 }
 
 /// # Safety
@@ -399,7 +399,7 @@ pub unsafe extern "C" fn merge_next(
     busy: *mut u64,
 ) -> c_int {
     unsafe {
-        call_val(index.cast(), 0, || {
+        call_val(index, 0, || {
             let mut b = 0u64;
             let rc = step::merge_next(index, force, goal, propagate, &mut b)?;
             if !busy.is_null() && b != 0 {
@@ -421,7 +421,7 @@ pub unsafe extern "C" fn bm25_bd_imm_cb(
     stats: *mut c_void,
 ) {
     unsafe {
-        call_void(index.cast(), || {
+        call_void(index, || {
             maint::bulkdelete_immutable(index, &*entry, cb, state, stats)
         });
     }
@@ -431,7 +431,7 @@ pub unsafe extern "C" fn bm25_bd_imm_cb(
 /// `SiftMaintOps.refresh_dead` callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_refresh_dead_cb(index: *mut sift_abi::HostRel) {
-    unsafe { call_void(index.cast(), || maint::refresh_dead_tables(index)) };
+    unsafe { call_void(index, || maint::refresh_dead_tables(index)) };
 }
 
 /// # Safety
@@ -441,11 +441,7 @@ pub(crate) unsafe extern "C" fn bm25_promote_one_cb(
     wt: *mut c_void,
     arg: *const c_void,
 ) {
-    unsafe {
-        call_void(index.cast(), || {
-            step::promote_one_cb(index, wt, &*arg.cast())
-        })
-    };
+    unsafe { call_void(index, || step::promote_one_cb(index, wt, &*arg.cast())) };
 }
 
 /// # Safety
@@ -455,11 +451,7 @@ pub(crate) unsafe extern "C" fn bm25_merge_segments_cb(
     wt: *mut c_void,
     arg: *const c_void,
 ) {
-    unsafe {
-        call_void(index.cast(), || {
-            step::merge_segments_cb(index, wt, arg.cast_mut())
-        })
-    };
+    unsafe { call_void(index, || step::merge_segments_cb(index, wt, arg.cast_mut())) };
 }
 
 /// # Safety

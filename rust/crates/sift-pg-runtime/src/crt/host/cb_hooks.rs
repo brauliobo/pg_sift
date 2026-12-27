@@ -430,7 +430,7 @@ pub(crate) unsafe extern "C" fn object_access(
     }
 }
 
-pub(crate) unsafe fn index_retire_begin() {
+pub(crate) fn index_retire_begin() {
     // SAFETY: registers `index_retire_xact` for the current statement.
     sift_xact_keep_for_statement(Some(index_retire_xact));
     let _ = (IsTransactionState, get_rel_relkind);

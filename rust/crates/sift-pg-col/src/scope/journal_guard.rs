@@ -10,20 +10,14 @@ pub fn sift_rs_scope_journal_rank(tag_att: i16, scope_key_att: i16) -> c_int {
 }
 
 /// Resolves `(member_att, scope_key_att)` for a scope hop (`col/scope/guard.c::sift_scope_hop_journal`).
-///
-/// # Safety
-/// `member_out` and `scope_key_out` must be writable.
-pub unsafe fn sift_rs_scope_hop_attrs(
+pub fn sift_rs_scope_hop_attrs(
     hop: c_int,
     a: i16,
     b: i16,
-    member_out: *mut i16,
-    scope_key_out: *mut i16,
+    member_out: &mut i16,
+    scope_key_out: &mut i16,
 ) {
     let (m, k) = hop_journal_attrs(hop, a, b);
-    // SAFETY: out pointers are writable.
-    unsafe {
-        *member_out = m;
-        *scope_key_out = k;
-    }
+    *member_out = m;
+    *scope_key_out = k;
 }

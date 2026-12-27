@@ -144,7 +144,7 @@ pub(super) unsafe fn walk_corrupt(seg: *mut CSiftSegment, msg: &str) -> ! {
     unsafe { walk_corrupt_fmt(seg, format_args!("{msg}")) }
 }
 
-pub(super) unsafe fn dl_row_of(dm: *mut CDocMap, page: c_int, eb: *mut SiftErrBuf) -> *const u16 {
+pub(super) unsafe fn dl_row_of(dm: *mut CDocMap, page: c_int, eb: &mut SiftErrBuf) -> *const u16 {
     // SAFETY: expands row if compressed (dlcode != 0) or returns row pointer directly.
     unsafe {
         let p = page as usize;

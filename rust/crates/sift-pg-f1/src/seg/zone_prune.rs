@@ -317,7 +317,7 @@ pub(crate) unsafe fn zone_arrays_impl(
         // SAFETY: allocates raw zone block in `cx`.
         let blk: *mut u8 = unsafe { host_alloc(cx, sz.max(1), 8, false) }.cast();
         // SAFETY: reads `sz` bytes into `blk`.
-        unsafe { seg_read_impl(seg, sec.off + off, sz, blk.cast()) }?;
+        unsafe { seg_read_impl(seg, sec.off + off, sz, blk) }?;
 
         let nsb = s.nsb as usize;
         // SAFETY: populates pointers into `blk`.
@@ -594,7 +594,7 @@ pub(crate) unsafe fn lst_block(seg: *mut SiftColSegmentC) -> Result<*const u8, S
             // SAFETY: allocates `blk` in `s.mcxt` and reads block.
             let blk: *mut u8 = unsafe { host_alloc(s.mcxt, h.len as usize, 8, false) }.cast();
             // SAFETY: reads `h.len` bytes into `blk`.
-            unsafe { seg_read_impl(seg, at, h.len as usize, blk.cast()) }?;
+            unsafe { seg_read_impl(seg, at, h.len as usize, blk) }?;
             pv.lst = blk;
         }
     }

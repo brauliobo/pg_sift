@@ -203,7 +203,7 @@ pub(crate) unsafe fn unit_chunk_sel_impl(
 pub(crate) unsafe fn unit_chunk_impl(
     cu: *mut ColUnitC,
     col: c_int,
-    c: *mut SiftCChunkC,
+    c: &mut SiftCChunkC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: Delegates to `unit_chunk_sel_impl`.

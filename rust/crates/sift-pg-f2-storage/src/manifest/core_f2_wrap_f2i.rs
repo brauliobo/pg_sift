@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_f2i_pg_derived_space_try(
 pub(crate) unsafe fn sift_f2i_pg_space_extras(
     rel: *mut HostRel,
     shrink_blocked: u16,
-    out_shrink_by: *mut *const c_char,
+    out_shrink_by: &mut *const c_char,
     out_vblock_cursor: &mut u64,
 ) {
     unsafe {
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
     rel: *mut HostRel,
     part_id: u64,
     pd_head: u32,
-    out_tids: *mut *mut u64,
+    out_tids: &mut *mut u64,
     out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -183,11 +183,11 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
 pub(crate) unsafe fn sift_f2i_pg_pdel_idx_build_try(
     tids: *const u64,
     n: c_int,
-    out_px: *mut *mut c_void,
+    out_px: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2PendingIndex; p0: tids.cast_mut().cast(), i0: i64::from(n));
     let st = unsafe { a.try_call() };
-    unsafe { *out_px = if st.is_ok() { a.p1 } else { ptr::null_mut() } };
+    *out_px = if st.is_ok() { a.p1 } else { ptr::null_mut() };
     st
 }
 #[inline]
@@ -338,11 +338,11 @@ pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
     part_id: u32,
     d: *const SiftPartDesc,
     pend_px: *const c_void,
-    out_secs: *mut *const CSecDirEntry,
+    out_secs: &mut *const CSecDirEntry,
     out_nsec: &mut i32,
     out_stream_bytes: &mut u64,
     out_ngranules: &mut u32,
-    out_dirty_granules: *mut u32,
+    out_dirty_granules: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2OpenDesc; p1: d.cast_mut().cast(), p0: rel.cast(), n0: part_id);
@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_f2i_pg_part_dirty_remote_try(
     rel: *mut HostRel,
     d: *const SiftPartDesc,
     pend_px: *const c_void,
-    out_dirty: *mut u32,
+    out_dirty: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

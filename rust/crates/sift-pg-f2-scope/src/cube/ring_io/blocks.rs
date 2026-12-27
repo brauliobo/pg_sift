@@ -37,8 +37,7 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
     if !b.meta.is_null() {
         // SAFETY: checks if `b.meta->topk` points to `b`.
         let MetaTopkGet { mut topk, .. } = unsafe { meta_topk_get(b.meta) };
-        // SAFETY: gets C callback pointer for `sift_scope_topk_read_blocks`.
-        let read_fn = unsafe { sift_f2a_topk_read_blocks_fn() };
+        let read_fn = sift_f2a_topk_read_blocks_fn();
         if topk.read == read_fn && topk.arg == ptr::from_mut(b).cast::<c_void>() {
             // SAFETY: `b.count` is valid.
             let raw_total = unsafe { (*b.fences.add(b.count as usize)).raw_off };
@@ -177,8 +176,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         ntr,
         ..
     } = unsafe { meta_topk_get(m) };
-    // SAFETY: gets C callback pointer.
-    let read_fn = unsafe { sift_f2a_topk_read_blocks_fn() };
+    let read_fn = sift_f2a_topk_read_blocks_fn();
     if topk.read == read_fn {
         // SAFETY: `topk.arg` is an existing `TopKBlocks`.
         let b = unsafe { &mut *(topk.arg.cast::<TopKBlocks>()) };
@@ -220,8 +218,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
     }
     // SAFETY: allocates zeroed `TopKBlocks` in `CurrentMemoryContext`.
     let b_ptr = unsafe { palloc(size_of::<TopKBlocks>(), true) }.cast::<TopKBlocks>();
-    // SAFETY: queries `CurrentMemoryContext`.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     // SAFETY: initializes `b_ptr`.
     let b = unsafe { &mut *b_ptr };
     b.disk = topk;
@@ -299,8 +296,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
         unsafe { *ok_out = false };
         return SiftStatus::Ok;
     }
-    // SAFETY: gets C callback pointer.
-    let read_fn = unsafe { sift_f2a_topk_read_blocks_fn() };
+    let read_fn = sift_f2a_topk_read_blocks_fn();
     if topk.read != read_fn {
         // SAFETY: `ok_out` is valid.
         unsafe { *ok_out = !topk_packed };
@@ -348,8 +344,7 @@ unsafe fn topk_copy_all(
     if sr.len == 0 {
         return SiftStatus::Ok;
     }
-    // SAFETY: gets C callback pointer.
-    let read_fn = unsafe { sift_f2a_topk_read_blocks_fn() };
+    let read_fn = sift_f2a_topk_read_blocks_fn();
     if sr.read != read_fn {
         if !out.is_null() {
             // SAFETY: streams range verbatim.
@@ -420,8 +415,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
 ) -> SiftStatus {
     // SAFETY: queries `old->topk`.
     let MetaTopkGet { topk: old_topk, .. } = unsafe { meta_topk_get(old) };
-    // SAFETY: gets C callback pointer.
-    let read_fn = unsafe { sift_f2a_topk_read_blocks_fn() };
+    let read_fn = sift_f2a_topk_read_blocks_fn();
     if old_topk.read != read_fn {
         // SAFETY: writes outputs.
         unsafe {

@@ -220,10 +220,7 @@ pub(crate) unsafe fn sift_rs_rcache_bytes(
 }
 
 /// Releases one pin on a cached `TransformRoot` entry.
-///
-/// # Safety
-/// Always safe to call with any `pin_id` and `tick`.
-pub(crate) unsafe fn sift_rs_rcache_pin_release(
+pub(crate) fn sift_rs_rcache_pin_release(
     pin_id: u64,
     tick: u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -278,7 +275,7 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_fast(
     view_out: *mut CSiftTransformRootView,
     ext_out: *mut *mut CExtent,
     next_out: *mut c_int,
-    pin_id_out: *mut u64,
+    pin_id_out: &mut u64,
     hit_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if locator.is_null() || hit_out.is_null() {
@@ -319,7 +316,7 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
     view_out: *mut CSiftTransformRootView,
     ext_out: *mut *mut CExtent,
     next_out: *mut c_int,
-    pin_id_out: *mut u64,
+    pin_id_out: &mut u64,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if locator.is_null() {
@@ -386,7 +383,7 @@ pub(crate) unsafe fn sift_rs_rcache_install(
     tick: u64,
     want_pin: bool,
     view_out: *mut CSiftTransformRootView,
-    pin_id_out: *mut u64,
+    pin_id_out: &mut u64,
     rc_out: *mut c_int,
     ver_out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {

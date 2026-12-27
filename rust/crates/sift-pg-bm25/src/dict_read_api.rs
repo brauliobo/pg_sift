@@ -114,7 +114,7 @@ pub(crate) unsafe fn dict_iter_open_status(
     lo: *const c_char,
     lolen: c_int,
     mcxt: *mut c_void,
-    out: *mut *mut CSiftDictIter,
+    out: &mut *mut CSiftDictIter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: allocates zeroed `CSiftDictIter` in `mcxt`.
@@ -400,7 +400,7 @@ pub(crate) unsafe fn sift_dict_samples(
 
 pub(crate) unsafe fn matcher_create_status(
     leaf: *const SiftQNode,
-    out: *mut *mut CSiftTermMatcher,
+    out: &mut *mut CSiftTermMatcher,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: allocates zeroed `CSiftTermMatcher` in `CurrentMemoryContext`.

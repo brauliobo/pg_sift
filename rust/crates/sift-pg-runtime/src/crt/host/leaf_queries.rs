@@ -455,12 +455,12 @@ pub(super) unsafe fn shm_epoch_view(p0: *const c_void, p1: *const c_void, i0: i6
         out.used = &raw mut r.used;
         out.wide = &raw mut r.wide;
         out.wide_epoch = &raw mut r.wide_epoch;
-        out.slots = r.slots.as_mut_ptr().cast();
+        out.slots = r.slots.as_mut_ptr();
         0
     }
 }
 
-pub(super) unsafe fn shm_epoch_xact_touch() -> u64 {
+pub(super) fn shm_epoch_xact_touch() -> u64 {
     sift_xact_touch();
     0
 }
@@ -757,7 +757,7 @@ pub(super) unsafe fn shm_lease_fill_exit() -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_lease_ret_pause() -> u64 {
+pub(super) fn shm_lease_ret_pause() -> u64 {
     0
 }
 
@@ -796,7 +796,7 @@ pub(super) unsafe fn shm_tid_idx_v(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_tid_dyn_ready() -> u64 {
+pub(super) fn shm_tid_dyn_ready() -> u64 {
     u64::from(!dyn_ctrl_get().is_null())
 }
 
@@ -874,7 +874,7 @@ pub(super) unsafe fn shm_exit_after_conn(i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_budget_reg_xact() -> u64 {
+pub(super) fn shm_budget_reg_xact() -> u64 {
     if !BUDGET_XACT_REG.with(Cell::get) {
         BUDGET_XACT_REG.with(|c| c.set(true));
         sift_xact_callback(Some(shm_budget_xact_cb), ptr::null_mut());

@@ -69,7 +69,7 @@ unsafe fn keytab_pay(t: &CSiftKeyTab, e: *mut u64) -> *mut u64 {
 }
 
 #[inline]
-unsafe fn keytab_intern_of(t: *mut CSiftKeyTab, e: *const u64) -> u32 {
+unsafe fn keytab_intern_of(t: &mut CSiftKeyTab, e: *const u64) -> u32 {
     // SAFETY: `t` and `e` are valid.
     unsafe {
         let k = CSiftTabKey {

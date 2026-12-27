@@ -408,7 +408,7 @@ pub(crate) unsafe extern "C" fn sift_bm25_row_max_bound(
                 // SAFETY: `w * 64 + bit < 512`.
                 let dl_val = u32::from(unsafe { *drow.add(w * 64 + bit) });
                 // SAFETY: `bm` is valid.
-                let q = unsafe { sift_kern_bound_u8(bm.cast(), tf_val, dl_val) };
+                let q = unsafe { sift_kern_bound_u8(bm, tf_val, dl_val) };
                 if q > max_q {
                     max_q = q;
                     if max_q >= cur_bound {

@@ -260,7 +260,7 @@ pub(crate) fn peek_struct_head(
 pub(crate) unsafe fn collect_held(
     rel: *mut sift_abi::HostRel,
     root: *const u8,
-    out_held: *mut CFsmExtVec,
+    out_held: &mut CFsmExtVec,
 ) -> Result<(), SiftError> {
     let mut pages = CFsmExtVec {
         v: ptr::null_mut(),

@@ -149,7 +149,7 @@ pub(super) unsafe fn verify_hll(
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_hll_build_buf`.
     let wlen = unsafe {
         sift_hll_build_buf(
-            (def as *const SiftColDef).cast(),
+            def as *const SiftColDef,
             (col as *const SiftCPaggColC).cast(),
             dict.cast(),
             want.as_mut_ptr(),

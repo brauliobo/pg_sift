@@ -23,26 +23,23 @@ unsafe fn sel_run_at(
 }
 
 unsafe fn member_rows(
-    m: *mut SiftMembershipsC,
+    m: &mut SiftMembershipsC,
     sel: *mut u32,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_f2a_bld_phase_visit(6) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let group = unsafe { (*m).head >> 31 };
+    let group = (*m).head >> 31;
     let mut n = 0usize;
     loop {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let head = unsafe { (*m).head };
+        let head = (*m).head;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *sel.add(n) = (head & (i32::MAX as u64)) as u32 };
         n += 1;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         crate::try_status!(unsafe { sift_rs_f2a_sbld_member_next(m, err) });
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if (unsafe { (*m).head } >> 31) != group || n >= SIFT_GRANULE_ROWS {
+        if ((*m).head >> 31) != group || n >= SIFT_GRANULE_ROWS {
             break;
         }
     }

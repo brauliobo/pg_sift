@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
     }
     // SAFETY: `i < s.nscope_maps`.
     let elem_sz = unsafe { sift_f2s3_cache_scope_map_sizeof() };
-    let m = unsafe { s.scope_maps.byte_add((i as usize) * elem_sz).cast() };
+    let m = unsafe { s.scope_maps.byte_add((i as usize) * elem_sz) };
     // SAFETY: reads `SiftPlanScopeMap` fields via thin C leaf.
     unsafe {
         sift_f2s3_cache_scope_map_read(
@@ -171,7 +171,7 @@ pub unsafe fn sift_plan_scope_map_put(
     let i = unsafe { scope_position(sr, ord) };
     if i >= 0 {
         // SAFETY: `i < nscope_maps`.
-        let dst = unsafe { sr.scope_maps.byte_add((i as usize) * elem_sz).cast() };
+        let dst = unsafe { sr.scope_maps.byte_add((i as usize) * elem_sz) };
         unsafe {
             sift_f2s3_cache_scope_map_write(
                 dst,
@@ -196,11 +196,11 @@ pub unsafe fn sift_plan_preagg_get(
     header_blk: u32,
     schema_hash: u32,
     nphys: c_int,
-    ncubes: *mut c_int,
-    cubes: *mut *const c_void,
-    phys: *mut *const i16,
-    cov_loaded: *mut u64,
-    cov: *mut *const f64,
+    ncubes: &mut c_int,
+    cubes: &mut *const c_void,
+    phys: &mut *const i16,
+    cov_loaded: &mut u64,
+    cov: &mut *const f64,
 ) -> bool {
     // SAFETY: `snap` is valid; delegates to thin C struct accessor.
     unsafe {

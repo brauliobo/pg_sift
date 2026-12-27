@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_r3_trk_open_heap_briefly(
 pub(crate) unsafe fn sift_r3_trk_table_close(
     rel: *mut HostRel,
     lockmode: c_int,
-    _eb: *mut SiftErrBuf,
+    _eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_table_close(rel, lockmode) };
     SiftStatus::Ok
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_r3_trk_index_open(
 pub(crate) unsafe fn sift_r3_trk_index_close(
     rel: *mut HostRel,
     lockmode: c_int,
-    _eb: *mut SiftErrBuf,
+    _eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_index_close(rel, lockmode) };
     SiftStatus::Ok
@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_r3_dv_slot_cut_val(
     cut_att: i16,
     cut_def: *const c_void,
     cut_name: bool,
-    out_isnull: *mut bool,
+    out_isnull: &mut bool,
     out_val: *mut i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -424,9 +424,9 @@ pub(crate) unsafe fn sift_r3_dv_dir_read(
     has_null: bool,
     lo: i64,
     hi: i64,
-    out_snap: *mut *mut c_void,
+    out_snap: &mut *mut c_void,
     out_partial: &mut bool,
-    out_segs: *mut *mut TrackSegInfoC,
+    out_segs: &mut *mut TrackSegInfoC,
     out_nsegs: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -541,8 +541,8 @@ pub(crate) unsafe fn sift_r3_dv_stamp_format(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_dv_encode_into(
     slots_ptr: *mut *mut SiftTombC,
-    nslots: *mut u32,
-    capslots: *mut u32,
+    nslots: &mut u32,
+    capslots: &mut u32,
     mcxt: *mut HostMemCtx,
     seg_gen: u64,
     unit: u32,
@@ -550,7 +550,7 @@ pub(crate) unsafe fn sift_r3_dv_encode_into(
     cid: u32,
     rows: *const u32,
     nrows: u32,
-    _eb: *mut SiftErrBuf,
+    _eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust `sift_dv_encode` (allocates in `mcxt` via host alloc).
     unsafe {
@@ -558,7 +558,7 @@ pub(crate) unsafe fn sift_r3_dv_encode_into(
             slots_ptr.cast(),
             nslots,
             capslots,
-            mcxt.cast(),
+            mcxt,
             seg_gen,
             unit,
             xid,
@@ -582,7 +582,7 @@ pub(crate) unsafe fn sift_r3_dv_addr_idx_make(
 }
 
 pub(crate) unsafe fn sift_r3_dv_mem_begin(
-    mt: *mut SiftMemTrackerC,
+    mt: &mut SiftMemTrackerC,
     mcxt: *mut HostMemCtx,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -591,7 +591,7 @@ pub(crate) unsafe fn sift_r3_dv_mem_begin(
 }
 
 pub(crate) unsafe fn sift_r3_dv_mem_check(
-    mt: *mut SiftMemTrackerC,
+    mt: &mut SiftMemTrackerC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_mem_assert_within(mt, eb) }

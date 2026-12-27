@@ -456,8 +456,7 @@ unsafe fn nodes_cube(
             } else {
                 false
             };
-            // SAFETY: classifies leaf coverage.
-            let cov = unsafe { sift_f2a_derived_classify_leaf(l1_ok, false, has_dv, has_rel) };
+            let cov = sift_f2a_derived_classify_leaf(l1_ok, false, has_dv, has_rel);
             if cov != SIFT_COV_DIRECT {
                 // SAFETY: scans live rows of node.
                 crate::check_status(unsafe {

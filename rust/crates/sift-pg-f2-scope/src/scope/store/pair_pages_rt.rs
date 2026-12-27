@@ -264,7 +264,7 @@ unsafe fn alloc_ppages_in_cx(
     name: &'static core::ffi::CStr,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut PPages), SiftStatus> {
-    let parent_cx = unsafe { sift_host_current_mcxt() };
+    let parent_cx = sift_host_current_mcxt();
     let mut cx: *mut c_void = ptr::null_mut();
     crate::check_status(unsafe {
         sift_pg_mcxt_create(parent_cx.cast(), name.as_ptr(), false, &mut cx, err)

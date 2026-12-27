@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
             (*opt).alg,
             (*opt).framed,
             (*opt).framed_large,
-            cref.cast(),
+            cref,
             &mut ptr,
             &mut len,
             &mut cap,
@@ -437,12 +437,7 @@ pub unsafe extern "C" fn sift_prefix_put_head(s: *mut c_void, cx: *const CSiftPr
     let h: [u8; 8] = unsafe { [(*cx).plen, (*cx).min_digits, 0, 0, 0, 0, 0, 0] };
     unsafe {
         append_bytes(s, h.as_ptr(), 8, false);
-        append_bytes(
-            s,
-            (*cx).prefix.as_ptr().cast(),
-            usize::from((*cx).plen),
-            true,
-        );
+        append_bytes(s, (*cx).prefix.as_ptr(), usize::from((*cx).plen), true);
     }
 }
 

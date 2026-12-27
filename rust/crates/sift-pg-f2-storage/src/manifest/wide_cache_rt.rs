@@ -231,7 +231,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
     });
 }
 
-pub fn sift_ios_wide_stats() -> *const CSiftWideIoStats {
+pub fn sift_ios_wide_stats() -> CSiftWideIoStats {
     #[cfg(feature = "testing")]
     {
         let ws = super::core_f2_dsm_rt::wide_shm_slot();
@@ -249,7 +249,7 @@ pub fn sift_ios_wide_stats() -> *const CSiftWideIoStats {
             });
         }
     }
-    WIDE_IO_STATS.with(|c| c.as_ptr().cast_const())
+    WIDE_IO_STATS.with(|c| *c.borrow())
 }
 
 pub fn sift_ios_wide_stats_reset() {

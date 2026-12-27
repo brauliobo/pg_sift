@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
     nleaves: c_int,
     fn_cb: *const c_void,
     arg: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _res: bool = 'body: {

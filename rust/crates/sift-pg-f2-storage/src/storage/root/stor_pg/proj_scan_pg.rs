@@ -116,7 +116,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
     writer_slot: *mut *mut c_void,
     part_gen_slot: *mut u64,
     budget: u64,
-    new_rows_out: *mut *mut c_void,
+    new_rows_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let layout = unsafe { &*layout_ptr.cast::<CSiftProjPartSpec>() };
@@ -183,10 +183,8 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
         host_try(|eb| unsafe {
             sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), &mut nr, eb)
         })?;
-        unsafe {
-            *new_rows_out = nr.cast();
-            sift_mem_release_os(budget as usize);
-        }
+        *new_rows_out = nr.cast();
+        sift_mem_release_os(budget as usize);
         Ok(())
     })()
 }
@@ -200,13 +198,13 @@ pub unsafe fn sift_r3_pa_write_setup_try(
     part_ptr: *const c_void,
     part_id: u32,
     build_ptr: *mut c_void,
-    cursor_out: *mut *mut c_void,
-    pred_out: *mut *mut c_void,
-    source_out: *mut *mut c_void,
-    want_out: *mut *mut bool,
-    ncols_out: *mut c_int,
-    kinds_out: *mut *const c_int,
-    budget_out: *mut u64,
+    cursor_out: &mut *mut c_void,
+    pred_out: &mut *mut c_void,
+    source_out: &mut *mut c_void,
+    want_out: &mut *mut bool,
+    ncols_out: &mut c_int,
+    kinds_out: &mut *const c_int,
+    budget_out: &mut u64,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let base = unsafe { &*base_ptr.cast::<CDerivedBase>() };
@@ -294,15 +292,13 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             unsafe { sift_proj_cursor_columns(cur, want) };
         }
         let bpref = unsafe { &*build_ptr.cast::<SiftDerivedBuildPrefix>() };
-        unsafe {
-            *source_out = src.cast();
-            *pred_out = pred.cast();
-            *cursor_out = cur.cast();
-            *want_out = want;
-            *ncols_out = layout.spec.ncols;
-            *kinds_out = layout.spec.kinds.cast();
-            *budget_out = (bpref.budget / 2).max(65_536);
-        }
+        *source_out = src.cast();
+        *pred_out = pred.cast();
+        *cursor_out = cur.cast();
+        *want_out = want;
+        *ncols_out = layout.spec.ncols;
+        *kinds_out = layout.spec.kinds;
+        *budget_out = (bpref.budget / 2).max(65_536);
         Ok(())
     })()
 }
@@ -316,9 +312,9 @@ pub unsafe fn sift_r3_pa_eval_row_try(
     build_ptr: *mut c_void,
     rb_ptr: *const c_void,
     row: c_int,
-    pass_out: *mut bool,
-    where_exc_out: *mut bool,
-    tid_out: *mut u64,
+    pass_out: &mut bool,
+    where_exc_out: &mut bool,
+    tid_out: &mut u64,
     key_out: *mut u8,
     cells_out: *mut CCell,
 ) -> Result<(), SiftError> {
@@ -334,9 +330,9 @@ pub unsafe fn sift_r3_pa_eval_row_try(
         pr.p[2] = rb_ptr.cast_mut();
         unsafe { st_op_res(7, &mut pr)? };
         let pass = pr.i32s[2] != 0;
-        unsafe { *pass_out = pass };
+        *pass_out = pass;
         if !pass {
-            unsafe { *where_exc_out = pr.i32s[4] != 0 };
+            *where_exc_out = pr.i32s[4] != 0;
         } else {
             let layout = unsafe { &*layout_ptr.cast::<CSiftProjPartSpec>() };
             let spec = unsafe { &*spec_ptr.cast::<CSiftProjSpec>() };
@@ -351,10 +347,8 @@ pub unsafe fn sift_r3_pa_eval_row_try(
                 exc |= unsafe { (*cells_out.add(k)).tag } != 0;
             }
             let tid = unsafe { *rb.tid.add(row as usize) };
-            unsafe {
-                *where_exc_out = exc;
-                *tid_out = tid;
-            }
+            *where_exc_out = exc;
+            *tid_out = tid;
             host_try(|eb| unsafe {
                 sift_r3_row_key(
                     (&raw const layout.spec).cast(),
@@ -426,7 +420,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
         } else {
             rec.link.src_gen = part.part_gen;
         }
-        unsafe { sift_derived_append(build_ptr.cast(), &rec) };
+        unsafe { sift_derived_append(build_ptr, &rec) };
         let mut er = SiftF2StorReq::default().with_i32s([6, 5]).p(0, pred);
         unsafe { st_op_res(7, &mut er)? };
         unsafe {
@@ -499,10 +493,10 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
     d: *const c_void,
     part_id: u32,
     read_in: *mut c_void,
-    read_out: *mut *mut c_void,
-    owned_out: *mut *mut c_void,
-    gcx_out: *mut *mut c_void,
-    io_out: *mut *mut c_void,
+    read_out: &mut *mut c_void,
+    owned_out: &mut *mut c_void,
+    gcx_out: &mut *mut c_void,
+    io_out: &mut *mut c_void,
     ng_out: &mut u32,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
@@ -514,12 +508,10 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
                 let rd = unsafe { proj_read_open_inner(rel, d.cast(), part_id)? };
                 let gcx = unsafe { stor_mcxt_create(cx, c"sift proj granule".as_ptr(), 0)? };
                 let io = unsafe { stor_mcxt_alloc_zero(cx, size_of::<ProjIo>())? };
-                unsafe {
-                    *read_out = rd.cast();
-                    *gcx_out = gcx;
-                    *io_out = io;
-                    *owned_out = cx;
-                }
+                *read_out = rd.cast();
+                *gcx_out = gcx;
+                *io_out = io;
+                *owned_out = cx;
                 Ok(())
             })();
             unsafe { sift_r3_mcxt_switch(cur) };
@@ -527,12 +519,10 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
         } else {
             let gcx = unsafe { stor_mcxt_create(cur, c"sift proj granule".as_ptr(), 0)? };
             let io = scope_alloc(size_of::<ProjIo>(), true)?;
-            unsafe {
-                *read_out = read_in;
-                *owned_out = ptr::null_mut();
-                *gcx_out = gcx;
-                *io_out = io;
-            }
+            *read_out = read_in;
+            *owned_out = ptr::null_mut();
+            *gcx_out = gcx;
+            *io_out = io;
         }
         let rd = unsafe { &*(*read_out).cast::<SiftProjRead>() };
         *ng_out = part_ngranules(rd.part);
@@ -545,20 +535,18 @@ pub unsafe fn sift_r3_proj_seek_try(
     read_ptr: *mut c_void,
     ks: *const c_void,
     plan: *const c_void,
-    spans_out: *mut *mut [u32; 2],
-    nspans_out: *mut c_int,
-    ng_out: *mut u32,
-    found_out: *mut bool,
+    spans_out: &mut *mut [u32; 2],
+    nspans_out: &mut c_int,
+    ng_out: &mut u32,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let read = unsafe { &mut *read_ptr.cast::<SiftProjRead>() };
     let ng = part_ngranules(read.part);
-    unsafe {
-        *found_out = false;
-        *spans_out = ptr::null_mut();
-        *nspans_out = 0;
-        *ng_out = ng;
-    }
+    *found_out = false;
+    *spans_out = ptr::null_mut();
+    *nspans_out = 0;
+    *ng_out = ng;
     let res = (|| -> Result<(), SiftError> {
         if unsafe { sift_part_section(read.part, SIFT_PROJ_SEC_KEY_MARKS) }.is_null() {
             return Ok(());
@@ -592,11 +580,9 @@ pub unsafe fn sift_r3_proj_seek_try(
         let sp =
             scope_alloc((cap.max(1) as usize) * size_of::<[u32; 2]>(), false)?.cast::<[u32; 2]>();
         let ns = unsafe { sift_key_marks_spans(&read.marks, plan.cast(), sp) };
-        unsafe {
-            *spans_out = sp;
-            *nspans_out = ns;
-            *found_out = true;
-        }
+        *spans_out = sp;
+        *nspans_out = ns;
+        *found_out = true;
         Ok(())
     })();
     unsafe { unit_to_status(res, err) }
@@ -650,7 +636,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
             unsafe { sift_dv_granule(read.dv.cast(), g) }
         };
         unsafe {
-            sift_f2d_dv_cursor_init((&raw mut io.dgc).cast(), dvg.cast());
+            sift_f2d_dv_cursor_init((&raw mut io.dgc).cast(), dvg);
             *gn_out = gd.nrows;
         }
         Ok(())
@@ -799,7 +785,7 @@ pub unsafe fn sift_r3_proj_load_whole_try(
     key_lo: i64,
     key_hi: i64,
     gn: u16,
-    rb_out: *mut *mut c_void,
+    rb_out: &mut *mut c_void,
     r0_out: &mut c_int,
     n_out: &mut c_int,
 ) -> Result<(), SiftError> {
@@ -867,7 +853,7 @@ pub unsafe fn sift_r3_proj_load_window_try(
     hi: u16,
     gn: u16,
     use_point: bool,
-    rb_out: *mut *mut c_void,
+    rb_out: &mut *mut c_void,
     n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -905,7 +891,7 @@ pub unsafe fn sift_r3_proj_dv_dead(io_ptr: *mut c_void, row: u16, backward: bool
     let io = unsafe { &mut *io_ptr.cast::<ProjIo>() };
     let mut dead = false;
     if backward && !io.dgc.gran.is_null() {
-        let _ = unsafe { sift_dv_find(io.dgc.gran.cast(), row, &mut dead) };
+        let _ = unsafe { sift_dv_find(io.dgc.gran, row, &mut dead) };
     } else {
         dead = !unsafe { sift_f2d_dv_cursor_find((&raw mut io.dgc).cast(), c_int::from(row)) }
             .is_null();

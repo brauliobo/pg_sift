@@ -54,18 +54,12 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     part_id: u64,
     tail: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf = sift_abi::HostBuf::INVALID;
     // SAFETY: reads `tail` under `SIFT_HOST_TRY` and releases before returning.
     let st = unsafe {
-        crate::c_host::sift_host_buf_read(
-            rel.cast::<HostRel>(),
-            tail,
-            sift_abi::SIFT_BUF_LOCK_SHARE,
-            &mut buf,
-            err,
-        )
+        crate::c_host::sift_host_buf_read(rel, tail, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf, err)
     };
     if st != SiftStatus::Ok {
         return st;
@@ -168,7 +162,7 @@ pub unsafe fn sift_href_unique_blocks(refs: *const CL0HeapRef, n: u32, out: *mut
 pub unsafe fn sift_href_prefilter(
     p_0: *mut CL0HeapRef,
     p_1: u32,
-    p_2: *const CHrefVis,
+    p_2: &CHrefVis,
     p_3: bool,
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -230,11 +224,10 @@ pub unsafe fn sift_r3_href_prefilter(
 pub unsafe fn sift_r3_href_resolve(
     refs: *const CL0HeapRef,
     n: u32,
-    heap: *const CHrefHeap,
+    heap: &CHrefHeap,
     out: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let h = unsafe { &*heap };
+    let h = &*heap;
     let mut hits = 0u32;
     let mut eb = SiftErrBuf::zeroed();
     for i in 0..n as usize {
@@ -353,11 +346,10 @@ pub unsafe fn sift_r3_l0_href_refs(
     rel: *mut HostRel,
     part_id: u64,
     tail: u32,
-    n: *mut u32,
-    out: *mut *mut CL0HeapRef,
+    n: &mut u32,
+    out: &mut *mut CL0HeapRef,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = read_chain_impl(rel, part_id, tail, n, ptr::null_mut(), ptr::null_mut())? };
+    *out = read_chain_impl(rel, part_id, tail, n, ptr::null_mut(), ptr::null_mut())?;
     Ok(())
 }
 
@@ -385,7 +377,7 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
     rel: *mut HostRel,
     part_id: u64,
     tail: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let mut is_dir = false;
@@ -395,8 +387,7 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
         let mut rows = 0u64;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_l0_dir_rows(rel, part_id, tail, &mut rows) }?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = rows as u32 };
+        *out = rows as u32;
         return Ok(());
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

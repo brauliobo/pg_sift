@@ -409,7 +409,7 @@ pub unsafe fn sift_rs_cc_decode_bits(
     len: usize,
     nbits: u32,
     words: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         if blob.is_null() || ((blob as usize) & 7) != 0 {

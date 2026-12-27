@@ -210,7 +210,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                 }
             }
             20 => {
-                let _ = sift_compact_merge_neighbours(cr.rel.cast());
+                let _ = sift_compact_merge_neighbours(cr.rel);
             }
             21 => {
                 let _ = sift_compact_pack_tails(cr.rel);
@@ -246,7 +246,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                         (*e).key_lo.as_ptr(),
                         &mut fresh,
                     )
-                    && sift_compact_merge_due(cr.rel.cast(), (&raw const fresh).cast());
+                    && sift_compact_merge_due(cr.rel, (&raw const fresh).cast());
                 sift_f2s_bridge_prune(cr.rel);
             }
             30 => {

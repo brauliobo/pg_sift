@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
 }
 
 unsafe fn fuse_finish_cx(
-    srcs: *mut CFuseParSrcs,
+    srcs: &mut CFuseParSrcs,
     prev: *mut c_void,
     scx: *mut c_void,
     release_os: bool,

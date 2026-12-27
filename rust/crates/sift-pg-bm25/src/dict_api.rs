@@ -173,18 +173,15 @@ unsafe extern "C" fn dr_unlock_cb(ctx: *mut c_void) {
 }
 
 unsafe extern "C" fn dr_on_probe_cb() {
-    // SAFETY: testing stat increment.
-    unsafe { pg_dict_stat(0, 1) };
+    pg_dict_stat(0, 1);
 }
 
 unsafe extern "C" fn dr_on_scan_block_cb() {
-    // SAFETY: testing stat increment.
-    unsafe { pg_dict_stat(1, 1) };
+    pg_dict_stat(1, 1);
 }
 
 unsafe extern "C" fn dr_on_fst_bytes_cb(n: u64) {
-    // SAFETY: testing stat high-water mark.
-    unsafe { pg_dict_stat(2, n) };
+    pg_dict_stat(2, n);
 }
 
 pub(super) static DR_OPS: SiftDictReadOps = SiftDictReadOps {

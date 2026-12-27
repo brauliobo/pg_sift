@@ -16,7 +16,7 @@ pub(super) unsafe fn sift_f2s3_hp_vm_contains(vm_ptr: *const c_void, blk: u32) -
     }
 }
 
-pub(super) unsafe fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
+pub(super) fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
     sift_maint_step_spent(budget)
 }
 
@@ -27,7 +27,7 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
     pd_out: &mut u32,
     slab_rows_out: &mut u64,
     want_rows: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -60,7 +60,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
     e: *const CSiftPartitionEntry,
     action: c_int,
     changed_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -148,7 +148,7 @@ pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
     callback_state: *mut c_void,
     validate: bool,
     probe_all: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {

@@ -92,7 +92,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     let st = unsafe { sift_rs_r3_store_block_extents(cand2, &mut n, &mut ext, err) };
     let st = if st.is_ok() && n > 0 {
         let mut chg = CSiftDirChange::default();
-        chg.release = ext.cast();
+        chg.release = ext;
         chg.nrelease = n;
         chg.extra = INVALID_BUFFER;
         dir_update_rs(index, &chg, err)
@@ -384,7 +384,7 @@ pub(crate) unsafe fn insp_space_dir_rs(
     s.shrink_blocked_by = sift_api_shrink_blocked_by(sb);
     unsafe {
         sift_dir_free(snap);
-        sift_inspect_set_busy(s_ptr.cast(), sift_maintenance_busy(rel));
+        sift_inspect_set_busy(s_ptr, sift_maintenance_busy(rel));
     }
     SiftStatus::Ok
 }
@@ -438,7 +438,7 @@ pub(crate) unsafe fn insp_space_tbl_rs(
     s.vblocks_left = i64::from(0xFFFF_FFFEu32) - next_vb as i64;
     let mut ba = pg_leaf!(InspectRuntime; n0: 7, p0: rel.cast());
     unsafe { ba.read() };
-    unsafe { sift_inspect_set_busy(s_ptr.cast(), ba.b0) };
+    unsafe { sift_inspect_set_busy(s_ptr, ba.b0) };
     SiftStatus::Ok
 }
 

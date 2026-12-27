@@ -277,7 +277,7 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
     let mut sa = pg_leaf!(PeekSwitchContext; p0: old);
     unsafe {
         sa.read();
-        MemoryContextDelete(cx.cast());
+        MemoryContextDelete(cx);
     }
     res?;
     Ok(c)
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
         op.rows = rows;
         op.bytes = u64::from(rel_nblocks(index)?) * (SIFT_RS_BLCKSZ as u64);
         op.heap_bytes = u64::from(rel_nblocks(heap)?) * (SIFT_RS_BLCKSZ as u64);
-        let _ = sift_ux_build_line(line.as_mut_ptr(), line.len(), (&raw const op).cast());
+        let _ = sift_ux_build_line(line.as_mut_ptr(), line.len(), (&raw const op));
         if server {
             pg_ereport(2, line.as_ptr(), ptr::null(), ptr::null());
         }
@@ -444,7 +444,7 @@ pub unsafe fn sift_f2_say_vacuum(
         let mut op: SiftUxOp = core::mem::zeroed();
         let mut line = [0; SIFT_UX_LINE];
         sift_f2_ux_vacuum_op(&mut op, &v);
-        let s = sift_ux_vacuum_line(line.as_mut_ptr(), line.len(), (&raw const op).cast());
+        let s = sift_ux_vacuum_line(line.as_mut_ptr(), line.len(), (&raw const op));
         pg_ereport(3, s, ptr::null(), ptr::null());
         Ok(())
     });
@@ -464,7 +464,7 @@ pub unsafe extern "C" fn sift_f2_say_maintain(t: *const CSiftF2Trace) {
         let mut op: SiftUxOp = core::mem::zeroed();
         let mut line = [0; SIFT_UX_LINE];
         sift_f2_ux_maintain_op(&mut op, &v);
-        let _ = sift_ux_maintain_line(line.as_mut_ptr(), line.len(), (&raw const op).cast());
+        let _ = sift_ux_maintain_line(line.as_mut_ptr(), line.len(), (&raw const op));
         if server {
             pg_ereport(2, line.as_ptr(), ptr::null(), ptr::null());
         }

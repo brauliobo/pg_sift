@@ -347,13 +347,12 @@ pub unsafe fn sift_rs_f2a_sbld_member_next(
 /// # Safety
 /// `m` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_member_sort(
-    m: *mut SiftMembershipsC,
+    m: &mut SiftMembershipsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_member(4) };
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &mut *m };
+    let mr = &mut *m;
     if mr.file.is_null() {
         if !mr.sorted && mr.total > 1 {
             // SAFETY: `mr.items` has `mr.total` entries.

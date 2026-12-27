@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
 
 pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     heap: *mut HostRel,
-    oids_out: *mut *mut u32,
+    oids_out: &mut *mut u32,
     n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -157,10 +157,8 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
         ptr::null_mut()
     };
     p_list_free(oids as usize as u64);
-    unsafe {
-        *oids_out = arr;
-        *n_out = n as i32;
-    }
+    *oids_out = arr;
+    *n_out = n as i32;
     SiftStatus::Ok
 }
 
@@ -305,7 +303,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     index: *mut HostRel,
     hdr: u32,
     gen_val: u64,
-    vec: *mut CExtVec,
+    vec: &mut CExtVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cp: *mut c_void = ptr::null_mut();
@@ -373,17 +371,15 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
     rel: *mut HostRel,
     part_id: u64,
     desc: *const D,
-    dvext_out: *mut *mut CSiftExtent,
+    dvext_out: &mut *mut CSiftExtent,
     ndv_out: &mut i32,
-    blocks_out: *mut *mut CSiftExtent,
-    nblocks_out: *mut i32,
-    err: *mut SiftErrBuf,
+    blocks_out: &mut *mut CSiftExtent,
+    nblocks_out: &mut i32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *dvext_out = ptr::null_mut();
-        *blocks_out = ptr::null_mut();
-        *nblocks_out = 0;
-    }
+    *dvext_out = ptr::null_mut();
+    *blocks_out = ptr::null_mut();
+    *nblocks_out = 0;
     crate::try_status!(unsafe {
         host_try_copy(err, || {
             *ndv_out = crate::host::sift_dv_extents(rel, desc.cast(), dvext_out)

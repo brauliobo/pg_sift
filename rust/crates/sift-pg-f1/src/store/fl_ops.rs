@@ -184,9 +184,8 @@ pub fn store_free_profile_rs(
     if !st.is_ok() {
         return st;
     }
-    *fp_out = unsafe {
-        sift_rs_free_profile_build(exts.as_ptr().cast(), exts.len() as c_int, min_run).cast()
-    };
+    *fp_out =
+        unsafe { sift_rs_free_profile_build(exts.as_ptr(), exts.len() as c_int, min_run).cast() };
     SiftStatus::Ok
 }
 

@@ -306,8 +306,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
     disk_len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes spill reader in current memory context.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     crate::try_status!(unsafe { sift_f2b_hook_spill_init(r_ptr, f, cur_cx.cast(), err) });
     let ft_sz = size_of::<Lz4Footer>() as u64;
     if disk_len < ft_sz {
@@ -432,7 +431,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_consumed(r: *const CSiftHandoffRe
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_log_dirty_chunks(total: u32, dirty: u32, visits: u32) {
+pub(crate) fn sift_f2b_hook_log_dirty_chunks(total: u32, dirty: u32, visits: u32) {
     debug1_str(&format!(
         "scope dirty chunks: total={total} dirty={dirty} visits={visits}"
     ));
@@ -446,7 +445,7 @@ pub(crate) unsafe fn sift_f2b_hook_log_pub_live() {
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_log_pair_sort(
+pub(crate) fn sift_f2b_hook_log_pair_sort(
     rows: u64,
     passes: u32,
     reads: u64,

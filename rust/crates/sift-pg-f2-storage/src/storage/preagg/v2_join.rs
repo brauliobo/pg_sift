@@ -586,10 +586,10 @@ pub unsafe fn sift_rs_preagg_v2_join(
             sift_preagg_v2_assemble(
                 c_int::from(h0.ncubes),
                 cube.as_ptr(),
-                sketches.as_ptr().cast(),
+                sketches.as_ptr(),
                 ng,
                 flags,
-                first.as_ptr().cast(),
+                first.as_ptr(),
                 cells.as_ptr(),
                 &dist,
                 len_out,

@@ -70,7 +70,7 @@ fn delete_slot_cx(slot: Option<HostSlot>) {
         && !s.cx.is_null()
     {
         // SAFETY: deletes PG cache memory context owned by this evicted/dropped slot.
-        unsafe { sift_cache_delete_context(s.cx.cast()) };
+        unsafe { sift_cache_delete_context(s.cx) };
     }
 }
 
@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_pend_del_log(
     entry: *const c_void,
     captured_version: u64,
     epoch: u64,
-    out: *mut *const c_void,
+    out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: reads relation & partition entry metadata.
     let info = unsafe { read_cc_rel_info(rel, entry) };
@@ -234,8 +234,7 @@ pub unsafe fn sift_rs_pend_del_log(
     };
 
     if pd_head == CHAIN_INVALID_BLOCK {
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = ptr::null() };
+        *out = ptr::null();
         return Ok(());
     }
 
@@ -254,8 +253,7 @@ pub unsafe fn sift_rs_pend_del_log(
             if !is_uncached {
                 touch_key(&key);
             }
-            // SAFETY: caller provides writable `out`.
-            unsafe { *out = found.log };
+            *out = found.log;
             return Ok(());
         }
         let mut now_stamp = CPageStamp::default();
@@ -275,8 +273,7 @@ pub unsafe fn sift_rs_pend_del_log(
                 });
                 touch_key(&key);
             }
-            // SAFETY: caller provides writable `out`.
-            unsafe { *out = found.log };
+            *out = found.log;
             return Ok(());
         }
         let dropped = CC.with(|c| {
@@ -326,8 +323,7 @@ pub unsafe fn sift_rs_pend_del_log(
     } else {
         cc_commit_or_uncached(false, slot)
     };
-    // SAFETY: caller provides writable `out`.
-    unsafe { *out = ret_ptr };
+    *out = ret_ptr;
     Ok(())
 }
 

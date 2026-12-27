@@ -544,7 +544,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     // SAFETY: `sift_rs_vis_f2_granule_filter` returns `SiftStatus`.
                     unsafe {
                         sift_rs_vis_f2_granule_filter(
-                            vis_ptr.cast(),
+                            vis_ptr,
                             guard_ptr.cast(),
                             tid_min,
                             tid_max,

@@ -99,8 +99,8 @@ pub(crate) unsafe fn sift_r3_host_heap_free_bytes() -> usize {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_have_mallinfo2() -> bool {
-    unsafe { super::leaf_q_rt::have_mallinfo2() != 0 }
+pub(crate) fn sift_r3_host_have_mallinfo2() -> bool {
+    super::leaf_q_rt::have_mallinfo2() != 0
 }
 
 #[unsafe(no_mangle)]
@@ -361,8 +361,8 @@ pub unsafe extern "C" fn sift_extend_zeroed_locked_to(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_check_is_problem(sqlerrcode: i32) -> bool {
-    unsafe { super::leaf_q_rt::check_is_prob(i64::from(sqlerrcode)) != 0 }
+pub(crate) fn sift_r3_host_check_is_problem(sqlerrcode: i32) -> bool {
+    super::leaf_q_rt::check_is_prob(i64::from(sqlerrcode)) != 0
 }
 
 pub(crate) unsafe fn sift_r3_host_check_run_direct(

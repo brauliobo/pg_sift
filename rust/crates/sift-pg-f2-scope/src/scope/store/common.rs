@@ -461,8 +461,7 @@ pub(crate) unsafe fn mcxt_create_child(
     exact: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: fetches `CurrentMemoryContext` and creates a child context via `SIFT_HOST_TRY`.
-    let parent = unsafe { super::pg_leaf::sift_host_current_mcxt() };
+    let parent = super::pg_leaf::sift_host_current_mcxt();
     let mut cx: *mut c_void = ptr::null_mut();
     let rs = unsafe {
         super::pg_host::sift_pg_mcxt_create(parent.cast(), name.as_ptr(), exact, &mut cx, err)

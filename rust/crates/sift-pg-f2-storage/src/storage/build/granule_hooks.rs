@@ -128,7 +128,7 @@ fn set_err_msg(err: *mut SiftErrBuf, status: SiftStatus, msg: &str) -> SiftStatu
         unsafe {
             (*err).status = status as u32;
             (*err).msg_len = n as u32;
-            ptr::copy_nonoverlapping(bytes.as_ptr(), (*err).msg.as_mut_ptr().cast(), n);
+            ptr::copy_nonoverlapping(bytes.as_ptr(), (*err).msg.as_mut_ptr(), n);
             *(*err).msg.as_mut_ptr().add(n) = 0;
         }
     }
@@ -142,7 +142,7 @@ pub unsafe fn sift_f2d_part_key_marks_load_try(
     part: *mut c_void,
     spec: *const CKeySpec,
     km_out: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *km_out = ptr::null() };
     let p = unsafe { &mut *part.cast::<CSiftPart>() };
@@ -261,7 +261,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
     preds: *const CColPred,
     npreds: c_int,
     af: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let dr = unsafe { &*d.cast::<CSiftPartDesc>() };
     let afr = unsafe { &mut *af.cast::<SiftAdaptiveFilter>() };
@@ -317,12 +317,12 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     rb: *const c_void,
     from: c_int,
     to_in: c_int,
-    to_out: *mut c_int,
-    si_out: *mut *mut c_void,
-    wide_out: *mut bool,
+    to_out: &mut c_int,
+    si_out: &mut *mut c_void,
+    wide_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *wide_out = false };
+    *wide_out = false;
     let rbr = unsafe { &*rb.cast::<CSiftRowBuf>() };
     let ncols = rbr.ncols.max(0) as usize;
     let mut cols: Vec<CColIn> = vec![unsafe { zeroed() }; ncols.max(1)];
@@ -332,7 +332,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     let all = unsafe {
         crate::f2::storage::l0::rowbuf::sift_rowbuf_rows(
             rb.cast_mut().cast(),
-            cols.as_mut_ptr().cast(),
+            cols.as_mut_ptr(),
             ptr::addr_of!(spec).cast(),
         )
     };
@@ -350,7 +350,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
         return st;
     }
     let to = to_in.min(from + room);
-    let all_cols = all.cols.cast::<CColIn>();
+    let all_cols = all.cols;
     for c in 0..ncols {
         let col = unsafe { all_cols.add(c) };
         let g1 = unsafe { (*col).group1 };
@@ -374,7 +374,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
         return st;
     }
     if wide {
-        unsafe { *wide_out = true };
+        *wide_out = true;
         return SiftStatus::Ok;
     }
     let zeros = [0u8; SIFT_L0_BATCH_HDR_SIZE];
@@ -500,8 +500,8 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
                 sift_pg_base::guard::run_ffi(err, || {
                     crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                         rb.cast(),
-                        ptr::addr_of!(v).cast(),
-                        vers.as_ptr().cast(),
+                        ptr::addr_of!(v),
+                        vers.as_ptr(),
                         spec.cast(),
                         ptr::null(),
                         ptr::null(),
@@ -519,7 +519,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
             sift_pg_base::guard::run_ffi(err, || {
                 crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                     rb.cast(),
-                    ptr::addr_of!(v).cast(),
+                    ptr::addr_of!(v),
                     ptr::null(),
                     spec.cast(),
                     ptr::null(),
@@ -536,8 +536,8 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
         sift_pg_base::guard::run_ffi(err, || {
             crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                 rb.cast(),
-                ptr::addr_of!(v).cast(),
-                vers.as_ptr().cast(),
+                ptr::addr_of!(v),
+                vers.as_ptr(),
                 spec.cast(),
                 ptr::null(),
                 ptr::null(),
@@ -592,7 +592,7 @@ pub unsafe fn sift_f2d_l0_dir_release_try(
     io: *const c_void,
     anchor: u32,
     follow_draining: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let io_p = io.cast::<CL0PageIO>();
     let mut pages = W5RelPages {

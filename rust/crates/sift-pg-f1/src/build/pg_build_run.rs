@@ -72,7 +72,7 @@ pub(super) unsafe fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), 
     let st = unsafe {
         sift_pg_base::guard::run_ffi(&mut eb, || {
             sift_rs_colk_write(
-                b.w.cast(),
+                b.w,
                 arr.as_ptr(),
                 n,
                 b.r.schema,
@@ -505,7 +505,7 @@ pub(super) unsafe fn colb_begin(
         let st =
             unsafe { sift_rs_scope_fill_begin(b.index, b.cxt, b.share, &mut b.sfill, &mut eb) };
         check_host_st(st, &eb)?;
-        b.fill = unsafe { sift_scope_fill_hook(b.sfill, b.fill.cast(), b.r.nconn).cast() };
+        b.fill = unsafe { sift_scope_fill_hook(b.sfill, b.fill, b.r.nconn).cast() };
         for s in 0..b.nscope {
             let mut sb = unsafe {
                 colb_alloc(

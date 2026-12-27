@@ -56,7 +56,7 @@ const XLTW_INSERT_INDEX: c_int = 5;
 pub(crate) unsafe fn table_open_rs(
     relid: u32,
     must_exist: bool,
-    out: *mut *mut HostRel,
+    out: &mut *mut HostRel,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -110,8 +110,8 @@ pub(crate) unsafe fn scan_compile_query_rs(
 pub(crate) unsafe fn doc_deconstruct_array_rs(
     datum: u64,
     elemtype_out: &mut u32,
-    elems_out: *mut *mut u64,
-    nulls_out: *mut *mut bool,
+    elems_out: &mut *mut u64,
+    nulls_out: &mut *mut bool,
     n_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -220,7 +220,7 @@ pub(crate) unsafe fn extract_analyze_source_rs(
     read_arg: *mut c_void,
     emit_cb: unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool),
     emit_arg: *mut c_void,
-    dl_out: *mut u32,
+    dl_out: &mut u32,
 ) -> Result<(), SiftError> {
     let mut buf = [0u8; 8192];
     guarded_call(|| unsafe {
@@ -410,7 +410,7 @@ pub(crate) unsafe fn build_home_init_rs(
     shared: *mut c_void,
     worker: c_int,
     resident_budget: usize,
-    out_home: *mut *mut c_void,
+    out_home: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -108,7 +108,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
     stored: *mut c_void,
     ce: *mut CMapStoredPartCache,
     rec: *const SiftDerivedRecord,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rejected = false;
@@ -436,7 +436,7 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
     ce: *const CMapStoredPartCache,
     o: *const CSiftF2GranOffer,
     rec: *const SiftDerivedRecord,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rej = false;
@@ -499,7 +499,7 @@ pub(crate) unsafe fn map_budget_dir_rejects_rs(
     cube: c_int,
     slot: u32,
     rspec: &CSiftPreaggReadSpec,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rej = false;

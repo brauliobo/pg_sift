@@ -307,7 +307,7 @@ pub(super) fn write_rows_impl(
                 sift_r3_gpw_codecs_train_try(
                     rows,
                     tier,
-                    dicts.cast(),
+                    dicts,
                     promos,
                     input.adopt_dicts.cast::<CPartDicts>(),
                     &mut codecs,
@@ -483,9 +483,7 @@ pub unsafe extern "C" fn sift_part_add_section(
 
 // ---- Throwing C entrypoints ----
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub(crate) unsafe fn sift_r3_row_elems_fit(n: u64) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_row_elems_fit(n: u64) -> Result<(), sift_host::SiftError> {
     row_elems_fit_impl(n)
 }
 

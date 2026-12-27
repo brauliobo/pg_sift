@@ -362,7 +362,7 @@ pub(crate) unsafe fn dayblock_raw_inner<'a>(
 pub(crate) unsafe fn dayblock_put_inner(
     out: *mut SiftScopeCubeAccC,
     any: *mut bool,
-    c: *mut SiftScopeCubeAccC,
+    c: &mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `any` is valid.

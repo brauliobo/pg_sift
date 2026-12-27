@@ -128,7 +128,7 @@ unsafe fn add_pair_paths(
     let rte1 = unsafe { pg::resname(te1) };
     let kvar = rte1.0;
     let kvi = unsafe { node_inspect(kvar) };
-    if kvi.0 != TAG_VAR || !unsafe { sift_col_ordered_type(kvi.1) } {
+    if kvi.0 != TAG_VAR || !sift_col_ordered_type(kvi.1) {
         return Ok(());
     }
     let kvtype = kvi.1;
@@ -243,7 +243,7 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
             let rte0 = unsafe { pg::resname(te0) };
             let var = rte0.0;
             let vi = unsafe { node_inspect(var) };
-            if vi.0 != TAG_VAR || !unsafe { sift_col_ordered_type(vi.1) } {
+            if vi.0 != TAG_VAR || !sift_col_ordered_type(vi.1) {
                 continue;
             }
             let vtype = vi.1;

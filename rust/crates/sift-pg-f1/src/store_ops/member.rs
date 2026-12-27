@@ -162,8 +162,7 @@ pub unsafe fn sift_f1_num_match(f: f64, wanted: i64, match_out: *mut i64) -> boo
     let eq = f == (wanted as f64);
     // SAFETY: `match_out` is valid.
     unsafe { *match_out = i64::from(eq) };
-    // SAFETY: `f8_exact_int` is infallible.
-    !eq || unsafe { f8_exact_int(f) }
+    !eq || f8_exact_int(f)
 }
 
 /// Direct infallible C-ABI export of `sift_f1_put_f8_int`.

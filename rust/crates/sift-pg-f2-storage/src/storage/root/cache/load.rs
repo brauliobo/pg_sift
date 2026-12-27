@@ -183,7 +183,7 @@ unsafe fn load_snap(
                 let mut old_ords = vec![0u16; nsm];
                 let mut old_gens = vec![0u64; nsm];
                 for k in 0..nsm {
-                    let m = unsafe { sr.scope_maps.byte_add(k * elem_sz).cast() };
+                    let m = unsafe { sr.scope_maps.byte_add(k * elem_sz) };
                     unsafe {
                         sift_f2s3_cache_scope_map_key(
                             m,

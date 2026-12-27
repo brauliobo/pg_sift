@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
     key: i64,
     sh: *mut CSiftScopeShape,
     ue: &mut bool,
-    ch: *mut *const i64,
+    ch: &mut *const i64,
     nch: &mut u32,
     ha: &mut bool,
     hr: &mut bool,
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     qq_ptr: *const CSiftScopeQueryNeeds,
     out_ptr: *mut c_void,
     ex: *mut bool,
-    have: *mut bool,
+    have: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sc = unsafe { &*sc_ptr };
@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     let span = super::over_core::span_month(qq.month);
     if !hr {
         if sc.entity.added_cube.is_null() {
-            unsafe { *have = false };
+            *have = false;
             return SiftStatus::Ok;
         }
         return unsafe {
@@ -215,13 +215,13 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
         }
     }
     if !unsafe { *ex } {
-        unsafe { *have = false };
+        *have = false;
         return SiftStatus::Ok;
     }
     crate::try_status!(unsafe {
         merge_added_cube_opt(sc, key, span, out_ptr.cast(), &mut hv, err)
     });
-    unsafe { *have = hv };
+    *have = hv;
     SiftStatus::Ok
 }
 
@@ -360,16 +360,14 @@ pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
     sc_ptr: *mut CScopeHandle,
     key: i64,
     nch: &mut u32,
-    ms: *mut *mut i32,
-    nm: *mut u32,
+    ms: &mut *mut i32,
+    nm: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sc = unsafe { &*sc_ptr };
-    unsafe {
-        *nch = sc.nchanged;
-        *ms = ptr::null_mut();
-        *nm = 0;
-    }
+    *nch = sc.nchanged;
+    *ms = ptr::null_mut();
+    *nm = 0;
     if sc.nchanged != 0 {
         return SiftStatus::Ok;
     }
@@ -426,7 +424,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_find_root_ord(
     sc_ptr: *mut CScopeHandle,
     key: i64,
     found: &mut bool,
-    ord: *mut u32,
+    ord: &mut u32,
     rb: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -530,8 +528,8 @@ pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
     sc_ptr: *const CScopeHandle,
     cand_ptr: *const SiftScopeCubeAccC,
     out_ptr: *mut SiftScopeCubeAccC,
-    ids: *mut *const i64,
-    nent: *mut u32,
+    ids: &mut *const i64,
+    nent: &mut u32,
     d1m: &mut i32,
     ok: &mut bool,
 ) {
@@ -565,11 +563,11 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_day_presence(
     d1: i32,
     ue: bool,
     mm: CSiftMeasMask,
-    ar: *mut bool,
+    ar: &mut bool,
     pr: *mut CSiftMeasMask,
     sk: *mut CSiftMeasMask,
-    un: *mut bool,
-    err: *mut SiftErrBuf,
+    un: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let sc = unsafe { &*sc_ptr };
     let mm_c = SiftMeasMaskC { w: mm.w };
@@ -638,7 +636,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_time(
     hhi: bool,
     hi: i64,
     ks: *mut c_void,
-    ok: *mut bool,
+    ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = unsafe { (*p_ptr).rel };
@@ -649,13 +647,11 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
     p_ptr: *mut c_void,
     mr_ptr: *const c_void,
     nm: &mut u32,
-    mids: *mut *const i64,
+    mids: &mut *const i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *nm = 0;
-        *mids = ptr::null();
-    }
+    *nm = 0;
+    *mids = ptr::null();
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let mut need = p.nadd > 0
         || unsafe { super::query_rt::sift_f2b_hook_pend_need_mask(p_ptr.cast(), mr_ptr) };
@@ -678,10 +674,8 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
     if !pm.is_null() {
         let pmr = unsafe { &*pm };
         if pmr.probe.is_null() && pmr.base.is_null() {
-            unsafe {
-                *nm = pmr.nmembers;
-                *mids = pmr.member_ids;
-            }
+            *nm = pmr.nmembers;
+            *mids = pmr.member_ids;
         }
     }
     SiftStatus::Ok
@@ -698,7 +692,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
     lo: i64,
     hi: i64,
     ks: *mut c_void,
-    any: *mut bool,
+    any: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = unsafe { (*p_ptr).rel };
@@ -736,10 +730,10 @@ pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
     p_ptr: *const CScopeParts,
     nke: &mut u32,
     st: &mut usize,
-    ep: *mut *const u8,
+    ep: &mut *const u8,
     ank: &mut u32,
-    kv: *mut *const i64,
-    ko: *mut *const u32,
+    kv: &mut *const i64,
+    ko: &mut *const u32,
 ) {
     let p = unsafe { &*p_ptr };
     unsafe {

@@ -247,7 +247,7 @@ pub(super) unsafe fn bridge_input_extents(
     ext: &mut CExtVec,
 ) -> bool {
     let mut cx: *mut c_void = ptr::null_mut();
-    let cur = unsafe { sift_host_current_mcxt() };
+    let cur = sift_host_current_mcxt();
     unsafe {
         pg_rs_call(rel, |eb| {
             sift_pg_mcxt_create(

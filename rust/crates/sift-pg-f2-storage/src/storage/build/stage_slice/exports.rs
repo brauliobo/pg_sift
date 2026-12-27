@@ -122,8 +122,8 @@ fn buffile_write_raw(out: *mut c_void, data: *const u8, len: usize) -> Result<()
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_stream_begin(
     out: *mut c_void,
-    fileno: *mut c_int,
-    offset: *mut i64,
+    fileno: &mut c_int,
+    offset: &mut i64,
     written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let shdr = CStageSliceHdr {
@@ -132,8 +132,7 @@ pub unsafe fn sift_r3_stage_stream_begin(
         nrows: 0,
         ndels: 0,
     };
-    // SAFETY: progress hook takes a scalar bool.
-    unsafe { sift_r3_stage_progress_spill(true) };
+    sift_r3_stage_progress_spill(true);
     crate::guard::host_try(|eb| {
         // SAFETY: `out`, `fileno`, `offset` are caller-validated.
         unsafe { sift_r3_stage_buffile_tell(out, fileno, offset, eb) }
@@ -189,11 +188,8 @@ pub unsafe fn sift_r3_stage_stream_end(
     let sentinel = CStageChunkHdr::default();
     let sz = core::mem::size_of::<CStageChunkHdr>();
     buffile_write_raw(out, (&sentinel as *const CStageChunkHdr).cast(), sz)?;
-    // SAFETY: progress hook takes a scalar bool and `written_out` is writable.
-    unsafe {
-        sift_r3_stage_progress_spill(false);
-        *written_out = sz;
-    }
+    sift_r3_stage_progress_spill(false);
+    *written_out = sz;
     Ok(())
 }
 

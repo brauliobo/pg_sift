@@ -103,7 +103,7 @@ fn remote_load_v2(
             sift_tier_obj_parse_v2_root(
                 root.as_ptr().cast(),
                 root_len,
-                (&raw const r.ref_data).cast(),
+                (&raw const r.ref_data),
                 &mut r.hdr,
                 &mut r.image,
                 (&raw mut rmeta).cast(),
@@ -120,11 +120,7 @@ fn remote_load_v2(
     if rc == SIFT_TIER_OK {
         // SAFETY: non-throwing cache stage commit.
         unsafe {
-            sift_tier_cache_stage_commit(
-                via.cache.cast(),
-                (&raw const r.ref_data).cast(),
-                &mut stage,
-            )
+            sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage)
         };
         r.index_levels = rmeta.index_levels;
         r.root_nentries = rmeta.nentries;
@@ -136,7 +132,7 @@ fn remote_load_v2(
         unsafe {
             sift_tier_cache_stage_abort(
                 via.cache.cast(),
-                (&raw const r.ref_data).cast(),
+                (&raw const r.ref_data),
                 &mut stage,
                 root_off,
                 u64::from(root_len),
@@ -181,7 +177,7 @@ fn remote_load(
         unsafe {
             sift_tier_cache_stage_abort(
                 via.cache.cast(),
-                (&raw const r.ref_data).cast(),
+                (&raw const r.ref_data),
                 &mut stage,
                 0,
                 hdr_sz,
@@ -190,9 +186,7 @@ fn remote_load(
         return Ok(rc);
     }
     // SAFETY: non-throwing commit.
-    unsafe {
-        sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data).cast(), &mut stage)
-    };
+    unsafe { sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage) };
 
     let img_len = u64::from(r.hdr.header_len);
     r.image = pg_alloc_cur(img_len as usize, false)?;
@@ -218,7 +212,7 @@ fn remote_load(
         unsafe {
             sift_tier_cache_stage_abort(
                 via.cache.cast(),
-                (&raw const r.ref_data).cast(),
+                (&raw const r.ref_data),
                 &mut stage,
                 hdr_sz,
                 img_len,
@@ -227,9 +221,7 @@ fn remote_load(
         return Ok(rc);
     }
     // SAFETY: non-throwing commit.
-    unsafe {
-        sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data).cast(), &mut stage)
-    };
+    unsafe { sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage) };
 
     let tail_len = r.hdr.total_len - r.hdr.footer_off;
     let mut tail = vec![0u8; tail_len as usize];
@@ -257,11 +249,7 @@ fn remote_load(
     if rc == SIFT_TIER_OK {
         // SAFETY: non-throwing commit.
         unsafe {
-            sift_tier_cache_stage_commit(
-                via.cache.cast(),
-                (&raw const r.ref_data).cast(),
-                &mut stage,
-            )
+            sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage)
         };
         if r.hdr.nranges > 0 {
             r.verified_gen = pg_alloc_cur((r.hdr.nranges as usize) * 8, true)?.cast::<u64>();
@@ -271,7 +259,7 @@ fn remote_load(
         unsafe {
             sift_tier_cache_stage_abort(
                 via.cache.cast(),
-                (&raw const r.ref_data).cast(),
+                (&raw const r.ref_data),
                 &mut stage,
                 r.hdr.footer_off,
                 tail_len,
@@ -296,7 +284,7 @@ pub(crate) fn range_verified_resident(via: &CTierVia, r: &CTierRemote, i: u32) -
     let cur = unsafe {
         sift_tier_cache_slot_gen(
             via.cache.cast(),
-            (&raw const r.ref_data).cast(),
+            (&raw const r.ref_data),
             stream_base(r) + g.off,
             u64::from(g.len),
         )
@@ -356,11 +344,7 @@ fn verify_run_ranges(
     if rc == SIFT_TIER_OK {
         // SAFETY: non-throwing commit.
         unsafe {
-            sift_tier_cache_stage_commit(
-                via.cache.cast(),
-                (&raw const r.ref_data).cast(),
-                &mut stage,
-            )
+            sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage)
         };
         if track_gen && !r.verified_gen.is_null() {
             for i in first..=last {
@@ -369,7 +353,7 @@ fn verify_run_ranges(
                     let g = *ranges.add(i as usize);
                     let sg = sift_tier_cache_slot_gen(
                         via.cache.cast(),
-                        (&raw const r.ref_data).cast(),
+                        (&raw const r.ref_data),
                         base + g.off,
                         u64::from(g.len),
                     );
@@ -392,7 +376,7 @@ fn verify_run_ranges(
         unsafe {
             sift_tier_cache_stage_abort(
                 via.cache.cast(),
-                (&raw const r.ref_data).cast(),
+                (&raw const r.ref_data),
                 &mut stage,
                 base + start,
                 bytes,
@@ -477,18 +461,14 @@ fn v2_find_leaf(
         if rc == SIFT_TIER_OK {
             // SAFETY: non-throwing commit.
             unsafe {
-                sift_tier_cache_stage_commit(
-                    via.cache.cast(),
-                    (&raw const r.ref_data).cast(),
-                    &mut stage,
-                )
+                sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage)
             };
         } else {
             // SAFETY: non-throwing abort.
             unsafe {
                 sift_tier_cache_stage_abort(
                     via.cache.cast(),
-                    (&raw const r.ref_data).cast(),
+                    (&raw const r.ref_data),
                     &mut stage,
                     target.blk_off,
                     u64::from(target.blk_len),
@@ -685,7 +665,7 @@ pub(crate) fn remote_read_impl(
                 unsafe {
                     sift_tier_cache_stage_abort(
                         via.cache.cast(),
-                        (&raw const r.ref_data).cast(),
+                        (&raw const r.ref_data),
                         &mut stage,
                         base + at,
                         to - at,
@@ -700,7 +680,7 @@ pub(crate) fn remote_read_impl(
                 unsafe {
                     sift_tier_cache_stage_abort(
                         via.cache.cast(),
-                        (&raw const r.ref_data).cast(),
+                        (&raw const r.ref_data),
                         &mut stage,
                         base + at,
                         to - at,

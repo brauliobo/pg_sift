@@ -13,8 +13,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
     let mr = unsafe { &mut *m };
     let mut ok = true;
     if mr.topk_packed {
-        // SAFETY: compares callback pointer.
-        if mr.topk.read == unsafe { sift_f2a_topk_read_blocks_fn() } {
+        if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
             // SAFETY: opens topk blocks.
             crate::try_status!(unsafe {
                 sift_rs_f2a_scope_topk_open_blocks(m.cast::<c_void>(), false, &mut ok, err)
@@ -507,8 +506,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     }
     if topk_flags == SIFT_SEC_LZ4 && (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0 {
         mr.topk_stored = mr.topk.len;
-        // SAFETY: reads `CurrentMemoryContext`.
-        mr.topk_cx = unsafe { sift_host_current_mcxt() };
+        mr.topk_cx = sift_host_current_mcxt();
         mr.topk_packed = true;
         // SAFETY: `ok_out` is valid.
         unsafe { *ok_out = true };

@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     snap: *mut c_void,
     mut out: *mut ScopeSpool,
     read: *mut CMemberRead,
-    out_io: *mut *mut ScopeSpool,
+    out_io: &mut *mut ScopeSpool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ix: *mut HostRel = ptr::null_mut();

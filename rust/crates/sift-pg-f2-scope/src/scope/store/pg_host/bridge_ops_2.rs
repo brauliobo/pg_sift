@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_pg_scan_parts_new(
     snap: *mut c_void,
     pm: *mut c_void,
     cap: i32,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_pg_scan_parts_add(
     part_id: u64,
     base: u32,
     ng: u32,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_pg_scope_dirty_fast(
     edits: *mut SiftScopePairMapC,
     members: *const i64,
     nm: u32,
-    dirty_out: *mut *mut SiftScopeDirtyC,
+    dirty_out: &mut *mut SiftScopeDirtyC,
     nd_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_pg_w4_scope_open_raw(
     distinct: bool,
     complete_maps: bool,
     dim_bins: bool,
-    out: *mut *mut CScopeHandle,
+    out: &mut *mut CScopeHandle,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -421,8 +421,8 @@ pub(crate) unsafe fn sift_pg_w4_granule_elems(
     want: *const bool,
     parent: i32,
     child: i32,
-    out: *mut *mut CSiftStrCell,
-    n_out: *mut u32,
+    out: &mut *mut CSiftStrCell,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -483,12 +483,12 @@ pub(crate) unsafe fn sift_pg_w5b_bridge_lookup<D>(
     p: *mut CScopeParts,
     part_gen: u64,
     out_desc: *mut D,
-    part_id_out: *mut u64,
+    part_id_out: &mut u64,
     old_descs: *mut D,
-    nold_out: *mut u32,
+    nold_out: &mut u32,
     new_gens: *mut u64,
     new_sigs: *mut u64,
-    nnew_out: *mut u32,
+    nnew_out: &mut u32,
     found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -612,7 +612,7 @@ pub(crate) unsafe fn sift_pg_v3_refresh_write(
     diff: *const CSiftF2PartDiff,
     ch: *mut c_void,
     pm: *mut SiftScopePairMapC,
-    ref_out: *mut CSiftManifestScopeRef,
+    ref_out: &mut CSiftManifestScopeRef,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -651,7 +651,7 @@ pub(crate) unsafe fn sift_pg_v3_load_pairs(
     snap: *mut c_void,
     km: *mut c_void,
     build_mode: bool,
-    out: *mut *mut SiftScopePairMapC,
+    out: &mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

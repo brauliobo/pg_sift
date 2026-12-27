@@ -85,8 +85,7 @@ pub unsafe fn sift_rs_fsm_release_guard(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_rs_fsm_release_guard_check_batch(ext, n) }?;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_r3_fsm_testing_assert_enabled() } && n > 0 {
+    if sift_r3_fsm_testing_assert_enabled() && n > 0 {
         let mut held = CFsmExtVec {
             v: ptr::null_mut(),
             n: 0,

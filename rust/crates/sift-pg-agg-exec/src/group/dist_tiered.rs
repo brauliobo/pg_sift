@@ -531,7 +531,7 @@ pub unsafe fn sift_rs_group_dist_gflat_emit(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     k: i32,
-    by_gid_io: *mut *mut *const CSiftAggSlot64,
+    by_gid_io: &mut *mut *const CSiftAggSlot64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(group_dist_gflat_emit(g, set, k, by_gid_io), err) }

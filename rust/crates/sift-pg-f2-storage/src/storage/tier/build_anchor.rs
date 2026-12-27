@@ -114,7 +114,7 @@ unsafe fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
         };
     }
     // SAFETY: `idx < lt.k`.
-    let cur = unsafe { *lt.cursors.add(idx as usize) }.cast::<CStageSliceCursor>();
+    let cur = unsafe { *lt.cursors.add(idx as usize) };
     // SAFETY: `cur` points to a valid `StageSliceCursor` when non-null.
     if cur.is_null() || unsafe { (*cur).done } {
         return CLoserNode {
@@ -575,7 +575,7 @@ pub unsafe fn sift_tier_release_extents(
     p_4: *const u64,
     p_5: c_int,
     p_6: bool,
-    p_7: *mut *mut CExtent,
+    p_7: &mut *mut CExtent,
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {

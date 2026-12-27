@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube(
     month: i32,
     distinct: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates through `SIFT_HOST_TRY` to `sift_scope_excl_cube_mask`.
@@ -350,7 +350,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
     year: i32,
     distinct: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates through `SIFT_HOST_TRY`.
@@ -376,8 +376,8 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    out: &mut SiftScopeCubeAccC,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut is_pl = false;
@@ -397,8 +397,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
     let slen = unsafe { sift_f2a_section_len(excl_sec.cast()) };
     let ft_sz = size_of::<SiftScopeExclFooterC>() as u64;
     if lo_day > hi_day || slen < ft_sz {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     // SAFETY: reads `SiftScopeExclFooterC` from section.
@@ -409,8 +408,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
         };
     let db_bytes = u64::from(ft.ndayblocks) * (size_of::<SiftScopeDayBlockEntryC>() as u64);
     if ft.ndayblocks == 0 || ft.dayblocks_off > slen || db_bytes > slen - ft.dayblocks_off {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let mut any = false;
@@ -432,8 +430,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
         )
     };
     if st.is_ok() {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = ok && any };
+        *ok_out = ok && any;
     }
     st
 }
@@ -450,7 +447,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     hi_day: i32,
     day: *mut SiftScopeCubeAccC,
     has: *mut bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut is_pl = false;
@@ -469,14 +466,12 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     // SAFETY: `excl_sec` is valid.
     let slen = unsafe { sift_f2a_section_len(excl_sec.cast()) };
     if lo_day > hi_day || slen == 0 {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     let ft_sz = size_of::<SiftScopeExclFooterC>() as u64;
     if slen < ft_sz {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     // SAFETY: reads `SiftScopeExclFooterC` from section.
@@ -486,14 +481,12 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
             Err(st) => return st,
         };
     if ft.ndayblocks == 0 {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     let db_bytes = u64::from(ft.ndayblocks) * (size_of::<SiftScopeDayBlockEntryC>() as u64);
     if ft.dayblocks_off > slen || db_bytes > slen - ft.dayblocks_off {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     // SAFETY: reads dayblocks range via `SIFT_HOST_TRY`.
@@ -521,15 +514,12 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
 pub unsafe fn sift_rs_f2a_scope_excl_months(
     m: *const c_void,
     key_ord: u32,
-    months: *mut *mut i32,
-    n_out: *mut u32,
+    months: &mut *mut i32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: output pointers are valid.
-    unsafe {
-        *months = ptr::null_mut();
-        *n_out = 0;
-    }
+    *months = ptr::null_mut();
+    *n_out = 0;
     let mut is_pl = false;
     // SAFETY: checks v3 part-local flag.
     crate::try_status!(unsafe { sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl, err) });
@@ -570,11 +560,8 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
         // SAFETY: `i < nm`.
         unsafe { *out.add(i) = mc.month_id };
     }
-    // SAFETY: writes outputs.
-    unsafe {
-        *months = out;
-        *n_out = u32::from(ek.nmonths);
-    }
+    *months = out;
+    *n_out = u32::from(ek.nmonths);
     SiftStatus::Ok
 }
 

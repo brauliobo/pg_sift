@@ -44,7 +44,7 @@ use crate::abi::bm::SIFT_COL_FORMAT_EXCEPT;
 #[inline]
 unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
     // SAFETY: forwarded to `f1::store::eng::sift_col_unit_net_dead`.
-    unsafe { crate::store::eng::sift_col_unit_net_dead(unit.cast()) }
+    unsafe { crate::store::eng::sift_col_unit_net_dead(unit) }
 }
 
 fn seg_try(
@@ -98,12 +98,12 @@ unsafe fn unit_preagg_ok(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
     let mut seg = ptr::null_mut();
     let mut u = 0u32;
     // SAFETY: checks whether unit is stored.
-    if !unsafe { sift_col_unit_stored(unit.cast(), &mut seg, &mut u) } {
+    if !unsafe { sift_col_unit_stored(unit, &mut seg, &mut u) } {
         return Ok(false);
     }
     // SAFETY: checks whether unit pages are all-visible.
     let exact = host_out(false, |output, err| unsafe {
-        sift_rs_col_unit_allvisible(unit.cast(), output, err)
+        sift_rs_col_unit_allvisible(unit, output, err)
     })?;
     // SAFETY: checks net-dead count on unit.
     Ok(exact || unsafe { sift_col_unit_net_dead(unit) } != 0)
@@ -157,7 +157,7 @@ unsafe fn x_rollup(
     }
     let mut len = 0u32;
     // SAFETY: extracts list rollup slice from exception element cube.
-    let blob = unsafe { sift_cpagg_elem_cube((*seg).schema.cast(), e, elen, list, &mut len) };
+    let blob = unsafe { sift_cpagg_elem_cube((*seg).schema, e, elen, list, &mut len) };
     if len == u32::MAX {
         return Err(corrupt_cube(seg, u));
     }
@@ -165,7 +165,7 @@ unsafe fn x_rollup(
         return Ok(false);
     }
     // SAFETY: decodes exception rollup into `x`.
-    if !unsafe { sift_cpagg_rollup_decode((*seg).schema.cast(), blob, len, mcxt, x) } {
+    if !unsafe { sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, x) } {
         return Err(corrupt_cube(seg, u));
     }
     Ok(true)
@@ -206,7 +206,7 @@ unsafe fn hist_except(
     }
     // SAFETY: projects exception rollup onto `dim` and subtracts from `h`.
     Ok(unsafe {
-        sift_cpagg_rollup_dim((*seg).schema.cast(), r.as_ptr(), dim, mcxt, x.as_mut_ptr())
+        sift_cpagg_rollup_dim((*seg).schema, r.as_ptr(), dim, mcxt, x.as_mut_ptr())
             && sift_rs_col_hist_subtract(h, x.as_ptr())
     })
 }
@@ -260,11 +260,11 @@ unsafe fn seg_hist(
     }
     let mut r = MaybeUninit::<SiftCRollupC>::zeroed();
     // SAFETY: decodes list rollup and sums by `dim`.
-    if !unsafe { sift_cpagg_rollup_decode((*seg).schema.cast(), blob, len, mcxt, r.as_mut_ptr()) } {
+    if !unsafe { sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, r.as_mut_ptr()) } {
         return Err(corrupt_cube(seg, u));
     }
     // SAFETY: projects rollup onto `dim`.
-    Ok(unsafe { sift_cpagg_rollup_dim((*seg).schema.cast(), r.as_ptr(), dim, mcxt, out) })
+    Ok(unsafe { sift_cpagg_rollup_dim((*seg).schema, r.as_ptr(), dim, mcxt, out) })
 }
 
 /// Decodes a histogram dimension from `blob`, treating a negative result as corruption.
@@ -279,8 +279,7 @@ unsafe fn decode_dim_or_corrupt(
     out: *mut SiftCHistDimC,
 ) -> Result<c_int, SiftError> {
     // SAFETY: decodes dim histogram from cube blob.
-    let found =
-        unsafe { sift_cpagg_decode_dim((*seg).schema.cast(), blob, len, mcxt, dim, need, out) };
+    let found = unsafe { sift_cpagg_decode_dim((*seg).schema, blob, len, mcxt, dim, need, out) };
     if found < 0 {
         return Err(corrupt_cube(seg, u));
     }
@@ -325,12 +324,12 @@ pub unsafe fn sift_rs_col_unit_agg(
     unit: *const SiftColUnitC,
     col: c_int,
     a: *mut SiftCAggC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut seg_raw = ptr::null_mut();
     let mut u = 0u32;
     // SAFETY: checks super-unit case first.
-    if unsafe { sift_col_unit_super(unit.cast(), &mut seg_raw, &mut u) } {
+    if unsafe { sift_col_unit_super(unit, &mut seg_raw, &mut u) } {
         let seg = seg_raw.cast::<SiftColSegmentC>();
         // SAFETY: reads super-unit agg.
         seg_try(seg, |eb| unsafe {
@@ -340,12 +339,11 @@ pub unsafe fn sift_rs_col_unit_agg(
     }
     // SAFETY: checks exception flag and preagg eligibility.
     if unsafe { (*unit).except >= 0 || !unit_preagg_ok(unit)? } {
-        // SAFETY: `out` is writable.
-        unsafe { *out = false };
+        *out = false;
         return Ok(());
     }
     // SAFETY: retrieves stored segment and unit ordinal.
-    let _ = unsafe { sift_col_unit_stored(unit.cast(), &mut seg_raw, &mut u) };
+    let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
     let seg = seg_raw.cast::<SiftColSegmentC>();
     // SAFETY: checks net-dead path.
     if unsafe { sift_col_unit_net_dead(unit) } != 0 {
@@ -370,18 +368,17 @@ pub unsafe fn col_unit_src_presence(
     col: c_int,
     mcxt: *mut HostMemCtx,
     p: *mut SiftSrcPresenceC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut seg_raw = ptr::null_mut();
     let mut u = 0u32;
     // SAFETY: validates eligibility for presence read.
     if unsafe {
-        sift_col_unit_super(unit.cast(), &mut seg_raw, &mut u)
+        sift_col_unit_super(unit, &mut seg_raw, &mut u)
             || (*unit).except >= 0
             || sift_col_unit_net_dead(unit) != 0
     } {
-        // SAFETY: `out` is writable.
-        unsafe { *out = false };
+        *out = false;
         return Ok(());
     }
     let mut a = MaybeUninit::<SiftCAggC>::zeroed();
@@ -389,9 +386,8 @@ pub unsafe fn col_unit_src_presence(
     // SAFETY: verifies unit agg is usable.
     unsafe { sift_rs_col_unit_agg(unit, col, a.as_mut_ptr(), &mut agg_ok) }?;
     // SAFETY: checks stored segment.
-    if !agg_ok || !unsafe { sift_col_unit_stored(unit.cast(), &mut seg_raw, &mut u) } {
-        // SAFETY: `out` is writable.
-        unsafe { *out = false };
+    if !agg_ok || !unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) } {
+        *out = false;
         return Ok(());
     }
     let seg = seg_raw.cast::<SiftColSegmentC>();
@@ -435,7 +431,7 @@ pub unsafe fn sift_rs_col_unit_hll(
     // SAFETY: checks net-dead, super-unit, and preagg eligibility.
     if unsafe {
         sift_col_unit_net_dead(unit) != 0
-            || sift_col_unit_super(unit.cast(), &mut seg_raw, &mut u)
+            || sift_col_unit_super(unit, &mut seg_raw, &mut u)
             || !unit_preagg_ok(unit)?
     } {
         // SAFETY: `out` is writable.
@@ -443,7 +439,7 @@ pub unsafe fn sift_rs_col_unit_hll(
         return Ok(());
     }
     // SAFETY: retrieves stored segment and unit ordinal.
-    let _ = unsafe { sift_col_unit_stored(unit.cast(), &mut seg_raw, &mut u) };
+    let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
     let seg = seg_raw.cast::<SiftColSegmentC>();
     let mut len = 0u32;
     let mut b = ptr::null();
@@ -469,7 +465,7 @@ pub unsafe fn sift_rs_col_unit_keeps_except(
     let mut seg_raw = ptr::null_mut();
     let mut u = 0u32;
     // SAFETY: checks stored segment and exception cube leaf.
-    let ok = if unsafe { sift_col_unit_stored(unit.cast(), &mut seg_raw, &mut u) } {
+    let ok = if unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) } {
         let seg = seg_raw.cast::<SiftColSegmentC>();
         unsafe { x_cube(seg, u)? }.is_some_and(|(xl, _, _)| xl == leaf)
     } else {
@@ -526,7 +522,7 @@ pub unsafe fn sift_rs_col_unit_hist(
 ) -> Result<(), SiftError> {
     let mut seg_raw = ptr::null_mut();
     let mut u = 0u32;
-    let (ok, seg) = if unsafe { sift_col_unit_super(unit.cast(), &mut seg_raw, &mut u) } {
+    let (ok, seg) = if unsafe { sift_col_unit_super(unit, &mut seg_raw, &mut u) } {
         let seg = seg_raw.cast::<SiftColSegmentC>();
         // SAFETY: reads super-unit histogram.
         (unsafe { super_hist(seg, u, dim, mcxt, need, d)? }, seg)
@@ -534,7 +530,7 @@ pub unsafe fn sift_rs_col_unit_hist(
         (false, ptr::null_mut())
     } else {
         // SAFETY: retrieves stored segment and unit ordinal.
-        let _ = unsafe { sift_col_unit_stored(unit.cast(), &mut seg_raw, &mut u) };
+        let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
         let seg = seg_raw.cast::<SiftColSegmentC>();
         // SAFETY: reads unit histogram and applies exception subtraction if active.
         let net = unsafe { sift_col_unit_net_dead(unit) } != 0;
@@ -586,20 +582,19 @@ pub unsafe fn sift_rs_col_unit_rollup(
     list: c_int,
     mcxt: *mut HostMemCtx,
     need: *const SiftCRollupNeedC,
-    r: *mut SiftCRollupC,
+    r: &mut SiftCRollupC,
     dict: *mut SiftColDictC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut seg_raw = ptr::null_mut();
     let mut u = 0u32;
     // SAFETY: checks super-unit and preagg eligibility.
-    if unsafe { sift_col_unit_super(unit.cast(), &mut seg_raw, &mut u) || !unit_preagg_ok(unit)? } {
-        // SAFETY: `out` is writable.
-        unsafe { *out = false };
+    if unsafe { sift_col_unit_super(unit, &mut seg_raw, &mut u) || !unit_preagg_ok(unit)? } {
+        *out = false;
         return Ok(());
     }
     // SAFETY: retrieves stored segment and unit ordinal.
-    let _ = unsafe { sift_col_unit_stored(unit.cast(), &mut seg_raw, &mut u) };
+    let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
     let seg = seg_raw.cast::<SiftColSegmentC>();
     // SAFETY: checks net-dead count.
     let net_dead = unsafe { sift_col_unit_net_dead(unit) };
@@ -619,8 +614,7 @@ pub unsafe fn sift_rs_col_unit_rollup(
         })?;
     }
     if blob.is_null() {
-        // SAFETY: `out` is writable.
-        unsafe { *out = false };
+        *out = false;
         return Ok(());
     }
     // SAFETY: decodes rollup with optional need filter.
@@ -629,13 +623,12 @@ pub unsafe fn sift_rs_col_unit_rollup(
     } else {
         need
     };
-    if !unsafe { sift_cpagg_rollup_decode_need((*seg).schema.cast(), blob, len, mcxt, eff_need, r) }
-        || unsafe { (*r).list } != list
+    if !unsafe { sift_cpagg_rollup_decode_need((*seg).schema, blob, len, mcxt, eff_need, r) }
+        || (*r).list != list
     {
         return Err(corrupt_cube(seg, u));
     }
-    // SAFETY: validates row count sum on root rollups.
-    let ntuples = unsafe { (*r).ntuples as usize };
+    let ntuples = (*r).ntuples as usize;
     let mut rows = 0u64;
     for t in 0..ntuples {
         // SAFETY: `t < ntuples`.
@@ -651,20 +644,16 @@ pub unsafe fn sift_rs_col_unit_rollup(
             x_rollup(seg, u, list, mcxt, x.as_mut_ptr())?
                 && sift_rs_col_rollup_subtract(r, x.as_ptr())
         } {
-            // SAFETY: `out` is writable.
-            unsafe { *out = false };
+            *out = false;
             return Ok(());
         }
     }
-    // SAFETY: attaches dictionary views for string dimensions.
-    let ndims = unsafe { (*r).ndims as usize };
+    let ndims = (*r).ndims as usize;
     for j in 0..ndims {
-        // SAFETY: reads dim leaf id and attaches dictionary view.
-        let dleaf = unsafe { c_int::from((*r).dim[j]) };
+        let dleaf = c_int::from((*r).dim[j]);
         unsafe { attach_seg_dict_view(seg, dleaf, dict.add(j), true)? };
     }
-    // SAFETY: `out` is writable.
-    unsafe { *out = true };
+    *out = true;
     Ok(())
 }
 
@@ -675,7 +664,7 @@ pub unsafe fn sift_rs_pagg_seg_hist(
     u: u32,
     dim: c_int,
     mcxt: *mut HostMemCtx,
-    out_hd: *mut SiftCHistDimC,
+    out_hd: &mut SiftCHistDimC,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: reads stored unit histogram directly for SQL inspection.
@@ -687,7 +676,7 @@ pub unsafe fn sift_rs_pagg_seg_hist(
 /// # Safety
 /// Caller upholds `SiftColUnitC` pointer contract.
 pub unsafe fn sift_rs_pagg_unit_preagg_ok(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: checks preagg eligibility.

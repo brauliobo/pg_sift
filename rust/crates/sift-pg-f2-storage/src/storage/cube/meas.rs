@@ -139,9 +139,9 @@ fn maps_from_c(c: &CMapMeasures) -> SiftScopeMapMeasures {
 /// `maps` is valid; `out_*` are writable.
 pub(crate) unsafe fn sift_rs_scope_map_meas_write(
     maps: *const CMapMeasures,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
 ) {
     if maps.is_null() {
         // SAFETY: caller guarantees `out_*` are writable.
@@ -241,9 +241,9 @@ pub unsafe fn sift_scope_base_bins_of(
 /// `bins` is valid; `out_*` are writable.
 pub(crate) unsafe fn sift_rs_scope_base_bins_write(
     bins: *const CBaseBins,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
 ) {
     if bins.is_null() {
         // SAFETY: caller guarantees `out_*` are writable.
@@ -297,9 +297,9 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_read(
 /// `lists` is valid; `out_*` are writable.
 pub(crate) unsafe fn sift_rs_scope_list_meas_write(
     lists: *const CListMeasures,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
 ) {
     if lists.is_null() {
         // SAFETY: caller guarantees `out_*` are writable.

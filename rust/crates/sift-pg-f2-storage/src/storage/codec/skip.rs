@@ -40,10 +40,10 @@ pub(crate) unsafe fn sift_rs_skip_join(
     exp_cap: u64,
     off_max: u64,
     wrote_out: &mut bool,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         *wrote_out = false;

@@ -329,7 +329,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
     arg: *mut c_void,
     allow_cover: bool,
     cx: *mut c_void,
-    out: *mut *const c_void,
+    out: &mut *const c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let first = unsafe {
@@ -410,11 +410,8 @@ unsafe { sift_r3_uniq_parts_lru_find(&loc, part_key, &mut entry, &mut used) }
         let pfp = plan_parts_fp(plan);
         let mut bypass = false;
         if f.tombstone {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            if f.tomb_budget_bytes == unsafe { sift_r3_uniq_cache_limit_bytes() }
-                && (f.parts_fp == pfp
-// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-|| unsafe { sift_r3_uniq_cache_used_in_xact(f.tomb_xact_used) })
+            if f.tomb_budget_bytes == sift_r3_uniq_cache_limit_bytes()
+                && (f.parts_fp == pfp || sift_r3_uniq_cache_used_in_xact(f.tomb_xact_used))
             {
                 bypass = true;
             } else {
@@ -477,7 +474,6 @@ unsafe { core::slice::from_raw_parts(f.covered, f.ncovered as usize) };
             }
         }
     };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = candidate_parts(plan, lists, &probe, cx)? };
+    *out = candidate_parts(plan, lists, &probe, cx)?;
     Ok(())
 }

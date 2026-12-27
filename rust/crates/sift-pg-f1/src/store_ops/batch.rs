@@ -366,8 +366,7 @@ unsafe fn datum_of(
                 // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
                 unsafe { *(v.data as *const f64).add(r as usize) }
             };
-            // SAFETY: pure conversion.
-            Ok(unsafe { f4_datum(f) })
+            Ok(f4_datum(f))
         }
         FLOAT8OID => {
             // SAFETY: `v.ovf` and `v.data` cover `r`.
@@ -377,8 +376,7 @@ unsafe fn datum_of(
                 // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
                 unsafe { *(v.data as *const f64).add(r as usize) }
             };
-            // SAFETY: pure conversion.
-            Ok(unsafe { f8_datum(f) })
+            Ok(f8_datum(f))
         }
         _ => {
             // SAFETY: queries `get_typtype` via `SIFT_HOST_TRY`.

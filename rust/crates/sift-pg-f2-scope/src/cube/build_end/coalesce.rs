@@ -11,8 +11,8 @@ unsafe fn coalesce_end_run(
     start: u32,
     cur: &mut EndNode,
     next: &mut EndNode,
-    d: *mut SiftScopeL1NodeC,
-    blk: *mut StringInfoDataC,
+    d: &mut SiftScopeL1NodeC,
+    blk: &mut StringInfoDataC,
     next_j_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -93,14 +93,11 @@ unsafe fn coalesce_end_run(
         let cn = cur.nrefs as usize;
         refs[nrefs as usize..(nrefs as usize) + cn].copy_from_slice(&cur.refs[..cn]);
         nrefs += cur.nrefs;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            if (nd.flags & SIFT_L1_HAS_IMPURE) != 0 {
-                (*d).flags = SIFT_L1_HAS_IMPURE;
-            }
-            (*d).member_lo = (*d).member_lo.min(nd.member_lo);
-            (*d).member_hi = (*d).member_hi.max(nd.member_hi);
+        if (nd.flags & SIFT_L1_HAS_IMPURE) != 0 {
+            (*d).flags = SIFT_L1_HAS_IMPURE;
         }
+        (*d).member_lo = (*d).member_lo.min(nd.member_lo);
+        (*d).member_hi = (*d).member_hi.max(nd.member_hi);
         mcount_sum += u64::from(nd.member_count);
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         status = unsafe {
@@ -344,7 +341,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
     sp: &SiftBuildSpecSnapC,
     st: *mut SiftEmitStreamState,
     l1_sec: &SiftScopeSectionC,
-    ev_nodes: *const SiftScopeSectionC,
+    ev_nodes: &SiftScopeSectionC,
     ev_n: u32,
     final_node: *const NodeRecC,
     final_blk: *const StringInfoDataC,
@@ -368,8 +365,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             .max((unsafe { *v.budget } as u64) / 4)
             .min(SIFT_EMIT_STREAM_POOL_CAP)
     };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     let mut coal_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
     let mut have_coal = false;
     let ordered = v.end_ordered;
@@ -672,9 +668,9 @@ pub(super) unsafe fn emit_node_direct(
 }
 
 unsafe fn settle_tables(
-    c: *mut SiftScopeCubeAccC,
-    m: *mut SiftScopeMonthTableC,
-    d: *mut SiftScopeDayTableC,
+    c: &mut SiftScopeCubeAccC,
+    m: &mut SiftScopeMonthTableC,
+    d: &mut SiftScopeDayTableC,
     sh: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -797,7 +793,7 @@ pub(super) unsafe fn end_next_key(
     b: *mut c_void,
     v: &SiftBuildViewC,
     raw: *mut SiftSbldRawIterState,
-    l1_sec: *const SiftScopeSectionC,
+    l1_sec: &SiftScopeSectionC,
     ki: u32,
     n: &mut u32,
     nodes: &mut SiftScopeSectionC,

@@ -505,7 +505,7 @@ pub unsafe fn sift_rs_col_delta_part_map_merge(
     c: *mut CSiftColDeltaCollector,
     part_gen: u64,
     ngranules: u32,
-    out: *mut *mut CSiftColDeltaPartMap,
+    out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
     // SAFETY: caller provides valid collector.
     let col = unsafe { &mut *c };
@@ -551,8 +551,7 @@ pub unsafe fn sift_rs_col_delta_part_map_merge(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { lay_over(&mut *m, under)? };
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = m };
+    *out = m;
     Ok(())
 }
 
@@ -641,7 +640,7 @@ pub unsafe fn sift_rs_col_delta_build_part_map(
     ops: *const c_void,
     why: *mut *const c_char,
     observer: *const c_void,
-    out: *mut *mut CSiftColDeltaPartMap,
+    out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
     // SAFETY: allocates collector in current host context.
     let c = unsafe { alloc_collector_in_current_cx()? };
@@ -715,7 +714,7 @@ pub unsafe fn sift_rs_col_delta_build_gran_map_at_cut(
     max_cut: u64,
     ops: *const c_void,
     why: *mut *const c_char,
-    out: *mut *mut CSiftColDeltaPartMap,
+    out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
     // SAFETY: allocates collector in current host context.
     let c = unsafe { alloc_collector_in_current_cx()? };

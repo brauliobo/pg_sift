@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_f2a_scope_shift_u32(
     delta: i64,
     what: *const c_char,
     out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let w = if what.is_null() {
         "scope"

@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
             }
             let mut part: *mut c_void = ptr::null_mut();
             // SAFETY: opens part descriptor via Rust `sift_r3_part_open_desc`.
-            let st1 = unsafe { sift_r3_part_open_desc(rel, d.cast(), part_id, &mut part, &mut eb) };
+            let st1 = unsafe { sift_r3_part_open_desc(rel, d, part_id, &mut part, &mut eb) };
             if st1 != SiftStatus::Ok {
                 return Err(err_from_buf(st1, &eb));
             }

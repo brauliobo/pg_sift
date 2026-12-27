@@ -279,8 +279,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut local = crate::f2::cube::empty_write();
-    // SAFETY: returns the static `sift_scope_write_flat` C callback pointer.
-    local.append = unsafe { sift_f2a_scope_write_flat_fn() };
+    local.append = sift_f2a_scope_write_flat_fn();
     local.arg = flat.cast::<c_void>();
     local.len = if !flat.is_null() {
         // SAFETY: `flat` is non-null.

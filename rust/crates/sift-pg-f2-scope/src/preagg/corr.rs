@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_rs_preagg_contrib_patch_sections(
     nadded: c_int,
     retired: *const SiftContribPatchInputC,
     nretired: c_int,
-    out_data: *mut *mut c_void,
+    out_data: &mut *mut c_void,
     out_len: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: pointers and slices are valid per caller contract.
@@ -532,7 +532,7 @@ pub(crate) unsafe fn sift_rs_preagg_synopsis_to_family_meta(
 /// # Safety
 /// `fm`, `syn` must be valid.
 pub unsafe fn sift_rs_preagg_synopsis_from_family_meta(
-    fm: *const SiftPreaggFamilyMeta,
+    fm: &SiftPreaggFamilyMeta,
     is_global: bool,
     syn: *mut SiftPreaggCostSynopsisC,
 ) -> Result<(), sift_host::SiftError> {

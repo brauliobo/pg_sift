@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_derived_append_carried(
 /// # Safety
 /// `a` and `b` must be valid.
 pub(crate) unsafe fn derived_same_records(
-    a: *const SiftDerivedLedger,
+    a: &SiftDerivedLedger,
     b: *const SiftDerivedLedger,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SAME_RECORDS);

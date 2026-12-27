@@ -320,12 +320,12 @@ pub(crate) unsafe fn sift_cpg_f1_cube_extract(
     va: *const c_void,
     vscan: *const c_void,
     cx: *mut HostMemCtx,
-    out: *mut CubeBindInC,
-    ok_out: *mut bool,
+    out: &mut CubeBindInC,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     let ok =
         unsafe { cube_extract_body(&*va.cast::<SiftSrcFoldArgsC>(), vscan.cast(), cx, &mut *out)? };
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     Ok(())
 }
 
@@ -405,27 +405,27 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
     va: *const c_void,
     vscan: *const c_void,
     cx: *mut HostMemCtx,
-    out: *mut DcBindInC,
-    ok_out: *mut bool,
+    out: &mut DcBindInC,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     let a = unsafe { &*va.cast::<SiftSrcFoldArgsC>() };
-    let out = unsafe { &mut *out };
+    let out = &mut *out;
     let rd = unsafe { count_only_reader_impl(a, vscan.cast()) };
     if rd.is_null() {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     let mut rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
     unsafe { rcaps.try_call()? };
     if !rcaps.b2 {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     let spec = unsafe { &*a.spec.cast::<CSiftAggSpec>() };
     let n1 = unsafe { list_len(spec.vqual) } as usize;
     let n2 = unsafe { list_len(a.quals) } as usize;
     if n1 + n2 == 0 {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     let old = unsafe { mcxt_switch(cx) };
@@ -482,7 +482,7 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
         out.stats = a.stats;
         out.offer_tramp = dc_offer_tramp;
     }
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     Ok(())
 }
 

@@ -77,7 +77,7 @@ unsafe fn open_base_no_remap(
     base: *const super::abi::CDerivedBase,
     part: *const SiftPartDesc,
     part_id: u32,
-    base_rel_out: *mut *mut c_void,
+    base_rel_out: &mut *mut c_void,
 ) -> *mut super::abi::CPart {
     // SAFETY: opens base part and rejects remapped schema.
     unsafe {

@@ -123,7 +123,7 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
         unsafe { sift_cpg_wt_expect(o.wt, o.expect) };
     }
     let mut pc = crate::maint::merge_hooks::PaceWorker {
-        arg0: (o.wt).cast(),
+        arg0: (o.wt),
         ..Default::default()
     };
     pc.execute()?;
@@ -187,7 +187,7 @@ pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     let fr = (|| -> Result<(), SiftError> {
         unsafe { sift_rs_colw_finish(o.w, &mut e) }?;
         let mut fc = crate::maint::merge_hooks::EndConnection {
-            arg0: (o.fill).cast(),
+            arg0: (o.fill),
             ..Default::default()
         };
         fc.execute()?;
@@ -236,9 +236,7 @@ fn out_next(
             open,
         );
     let cut_by_bud = o.by_budget
-        && unsafe {
-            sift_rs_maint_out_full(w.cast(), o.budget, o.held, o.rows_done, o.live_rows, open)
-        };
+        && unsafe { sift_rs_maint_out_full(w, o.budget, o.held, o.rows_done, o.live_rows, open) };
     if cut_by_parts || cut_by_bud {
         o.units_left = o.units_left.saturating_sub(wb);
         o.rows_done += unsafe { sift_colw_rows(w) };
@@ -377,8 +375,8 @@ impl<'a> TidInputs for TidMergeRs<'a> {
 
     fn emit(&mut self, sb: u32) -> Result<(), SiftError> {
         let mut ac = crate::maint::merge_hooks::CheckMemory {
-            arg0: (self.inputs_mt).cast(),
-            arg1: (self.window_mt).cast(),
+            arg0: (self.inputs_mt),
+            arg1: (self.window_mt),
             ..Default::default()
         };
         ac.execute()?;

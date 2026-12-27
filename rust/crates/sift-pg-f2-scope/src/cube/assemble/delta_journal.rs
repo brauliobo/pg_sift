@@ -105,8 +105,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         delta_em.hdr.flags &= !(SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3);
     }
 
-    // SAFETY: gets current context.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     let mut delta_pcw = MaybeUninit::<SiftPartContribWriterC>::zeroed();
     // SAFETY: initializes `delta_pcw`.
     crate::try_status!(unsafe {

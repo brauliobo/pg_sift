@@ -80,10 +80,7 @@ pub unsafe fn sift_rs_fsm_check_root(page: *const u8) -> Result<(), sift_host::S
 }
 
 /// Live `fsm.c:sift_fsm_high_water_check`.
-///
-/// # Safety
-/// `err` valid or null.
-pub unsafe fn sift_rs_fsm_high_water_check(start: u32, n: u32) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_fsm_high_water_check(start: u32, n: u32) -> Result<(), sift_host::SiftError> {
     high_water_check(BlockNo::new(start), n)
 }
 

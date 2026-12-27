@@ -163,7 +163,7 @@ pub unsafe fn mc_xid_settled_status(
     let is_cur = (fl & 1) != 0;
     *cur = is_cur;
     if v.xc.is_mvcc {
-        let st = unsafe { sift_xid_cache_status(ptr::from_mut(&mut v.xc).cast(), x) };
+        let st = unsafe { sift_xid_cache_status(ptr::from_mut(&mut v.xc), x) };
         let did_abort = if st != SIFT_XSTAT_COMMITTED {
             let mut aio = CSiftF2PgIo {
                 a: 2,
@@ -274,7 +274,7 @@ pub unsafe fn mc_tail_info_try(
         tv = unsafe { *vt_p.cast::<CSiftPartTailView>() };
     } else {
         part_tail_read_inner(rel, unsafe { &*e_p.cast::<SiftPartitionEntry>() }, unsafe {
-            &mut *ptr::from_mut(&mut tv).cast()
+            &mut *ptr::from_mut(&mut tv)
         })?;
     }
     let anc: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
@@ -449,8 +449,7 @@ pub unsafe fn cdf_stage_rs(
                 true,
                 &mut eb,
             )
-        }
-        .cast();
+        };
         if cd_p.is_null() {
             return Err(SiftError::oom("col_delta stage", ""));
         }
@@ -481,7 +480,7 @@ pub unsafe fn cdf_stage_rs(
         },
     )?;
     let bytes = unsafe { (*cd_p.cast::<CSiftColDeltaStage>()).bytes };
-    unsafe { sift_stage_host_staged(txn.cast(), bytes) };
+    unsafe { sift_stage_host_staged(txn, bytes) };
     Ok(())
 }
 
@@ -509,7 +508,7 @@ pub unsafe fn cdf_subxact_rs(
                 },
             )?;
         }
-        unsafe { sift_stage_host_dropped(txn.cast(), bytes) };
+        unsafe { sift_stage_host_dropped(txn, bytes) };
     }
     Ok(())
 }
@@ -597,7 +596,7 @@ pub unsafe fn cdf_flush_rs(
             ..Default::default()
         },
     )?;
-    unsafe { sift_stage_host_dropped(txn.cast(), cd.bytes) };
+    unsafe { sift_stage_host_dropped(txn, cd.bytes) };
     Ok(())
 }
 

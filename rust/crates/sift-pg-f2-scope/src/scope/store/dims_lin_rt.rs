@@ -192,27 +192,25 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_aff_set_off(
 pub(crate) unsafe fn sift_f2b_hook_lineage_ev_info(
     log_ptr: *const CSiftLineageLog,
     e: u32,
-    evp: *mut *const c_void,
+    evp: &mut *const c_void,
     fl: &mut u32,
     pid: &mut u64,
     nm: &mut u32,
-    gm: *mut *const CSiftLineageGranMap,
+    gm: &mut *const CSiftLineageGranMap,
 ) {
     let log = unsafe { &*log_ptr };
     let ev = unsafe { &*log.events.add(e as usize) };
-    unsafe {
-        *evp = (ev as *const CSiftLineageEvent).cast();
-        *fl = ev.hdr.flags;
-        *pid = ev.hdr.part_id;
-        *nm = u32::from(ev.hdr.nmap);
-        *gm = ev.gran_map;
-    }
+    *evp = (ev as *const CSiftLineageEvent).cast();
+    *fl = ev.hdr.flags;
+    *pid = ev.hdr.part_id;
+    *nm = u32::from(ev.hdr.nmap);
+    *gm = ev.gran_map;
 }
 
 pub(crate) unsafe fn sift_f2b_hook_gen_map_find(
     gm: *const c_void,
     key: u64,
-    val: *mut u32,
+    val: &mut u32,
 ) -> bool {
     unsafe { sift_pg_gen_map_find(gm, key, val) }
 }
@@ -241,14 +239,14 @@ pub(crate) unsafe fn sift_f2b_hook_cdict_intern(
 pub(crate) unsafe fn sift_f2b_hook_dim_repalloc(
     old_ptr: *mut c_void,
     bytes: usize,
-    out_ptr: *mut *mut c_void,
+    out_ptr: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { sift_host_realloc(old_ptr, ptr::null_mut(), bytes.max(1), err) };
     if p.is_null() {
         return SiftStatus::ErrOom;
     }
-    unsafe { *out_ptr = p };
+    *out_ptr = p;
     SiftStatus::Ok
 }
 

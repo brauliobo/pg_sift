@@ -29,15 +29,14 @@ pub unsafe fn sift_rs_look_str(
     look: *const SiftCDictLookC,
     code: u32,
     len: *mut u32,
-    out: *mut *const c_char,
+    out: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let l = look as *mut DictLookC;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_code_str_impl`.
         let p = unsafe { look_code_str_impl(l, code, len, (*l).buf.as_mut_ptr())? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = p };
+        *out = p;
         Ok(())
     })
 }

@@ -41,7 +41,7 @@ unsafe fn emit_stream_sec(
 pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    nsec: &mut u32,
     em: *const SiftEmitC,
     hdr: *mut SiftScopeMetaHeaderC,
     nkeys: u32,

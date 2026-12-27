@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
     key: &CSiftDvDeltaKey,
     snap: *const c_void,
     snap_xmin: u64,
-    pin: *mut *mut SiftCachePin,
+    pin: &mut *mut SiftCachePin,
     exact: &mut bool,
 ) -> *const c_void {
     with_hot(|st| {
@@ -410,7 +410,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_get(
     key: &CSiftSlabCacheKey,
     snap: *const c_void,
     snap_xmin: u64,
-    pin: *mut *mut SiftCachePin,
+    pin: &mut *mut SiftCachePin,
 ) -> *const c_void {
     with_hot(|st| {
         let mut hit: *mut SlabSlot = ptr::null_mut();

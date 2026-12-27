@@ -114,7 +114,7 @@ fn disk_release_blks_quiet(rel: *mut sift_abi::HostRel, blks: &[u32]) {
             nblocks: 1,
         })
         .collect();
-    unsafe { sift_fsm_release_quiet(rel, ext.as_ptr().cast(), ext.len() as c_int, 0) };
+    unsafe { sift_fsm_release_quiet(rel, ext.as_ptr(), ext.len() as c_int, 0) };
 }
 
 pub unsafe fn cd_disk_release_and_free(d_p: *mut c_void, is_abort: bool) {
@@ -228,9 +228,7 @@ pub(super) fn append_in_place_rs(
         };
         let room = sift_rs_cd_page_append_room(h_flags, used);
         if !whole && unsafe { (*b).nbytes } > room {
-            unsafe {
-                sift_col_delta_batch_split(b.cast(), room, next, ptr::from_mut(&mut part).cast())
-            };
+            unsafe { sift_col_delta_batch_split(b, room, next, ptr::from_mut(&mut part)) };
             batch = &part;
         }
         let bre = unsafe { &*batch };
@@ -244,7 +242,7 @@ pub(super) fn append_in_place_rs(
             }?;
             if !unsafe { sift_rs_cddir_cov_can_widen_last(dpage.cast(), bre.bytes, bre.nbytes) } {
                 if ptr::eq(batch, &part) {
-                    unsafe { sift_col_delta_batch_free(ptr::from_mut(&mut part).cast()) };
+                    unsafe { sift_col_delta_batch_free(ptr::from_mut(&mut part)) };
                 }
                 return Ok(false);
             }
@@ -266,7 +264,7 @@ pub(super) fn append_in_place_rs(
             } else {
                 ptr::from_mut(&mut part)
             };
-            unsafe { sift_col_delta_batch_free(to_free.cast()) };
+            unsafe { sift_col_delta_batch_free(to_free) };
         }
         Ok(true)
     })();
@@ -420,7 +418,7 @@ pub(super) unsafe extern "C" fn dd_op_rs(
                 ptr::null_mut(),
                 ptr::null_mut(),
             );
-            sift_fsm_note_orphans(ptr::from_ref(&loc).cast());
+            sift_fsm_note_orphans(ptr::from_ref(&loc));
         }
         return SiftStatus::Ok;
     }
@@ -463,7 +461,7 @@ pub(super) unsafe extern "C" fn dd_op_rs(
                         d.rel.cast(),
                         x.hbuf,
                         tbf,
-                        a.xl.cast(),
+                        a.xl,
                         ptr::null(),
                         a.ents.cast(),
                         a.cov.cast(),
@@ -490,9 +488,9 @@ pub(super) unsafe extern "C" fn dd_op_rs(
                     unsafe {
                         sift_cddir_cov_page_append(
                             p,
-                            a.ents.cast(),
+                            a.ents,
                             a.i32_a,
-                            a.cov.cast(),
+                            a.cov,
                             a.u32_a,
                             a.u32_b,
                             CFullTransactionId { value: a.u64_a },
@@ -501,14 +499,7 @@ pub(super) unsafe extern "C" fn dd_op_rs(
                     }
                 } else {
                     unsafe {
-                        sift_cddir_page_append_batch(
-                            p,
-                            a.ents.cast(),
-                            a.i32_a,
-                            a.u32_b,
-                            a.u64_a,
-                            a.u64_b,
-                        );
+                        sift_cddir_page_append_batch(p, a.ents, a.i32_a, a.u32_b, a.u64_a, a.u64_b);
                     }
                 }
                 let mut lio = CSiftF2PgIo {
@@ -558,8 +549,8 @@ pub(super) unsafe extern "C" fn dd_op_rs(
                         d.rel.cast(),
                         obuf,
                         x.tbuf,
-                        a.xl.cast(),
-                        a.nh.cast(),
+                        a.xl,
+                        a.nh,
                         a.ents.cast(),
                         a.cov.cast(),
                         a.u32_a,
@@ -579,10 +570,10 @@ pub(super) unsafe extern "C" fn dd_op_rs(
                 a.next_blk,
                 a.u32_b,
                 a.blks as usize as u32,
-                a.ents.cast(),
+                a.ents,
                 a.i32_a,
                 a.flag_a,
-                a.cov.cast(),
+                a.cov,
                 a.u32_a,
                 a.u64_b,
                 a.u64_c,

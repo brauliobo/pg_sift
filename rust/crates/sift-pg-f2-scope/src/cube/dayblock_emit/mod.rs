@@ -432,8 +432,7 @@ unsafe fn emit_dir_section<T>(
 ) -> SiftStatus {
     // SAFETY: reads starting offset and current MemoryContext.
     let base = unsafe { sift_f2a_write_len(out.cast()) };
-    // SAFETY: queries `CurrentMemoryContext`.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     let mut dir: *mut T = ptr::null_mut();
     let mut n = 0u32;
     let mut cap = 0u32;

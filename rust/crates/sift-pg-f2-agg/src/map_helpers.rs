@@ -189,7 +189,7 @@ pub(crate) unsafe fn map_offer_int_zone_at(
     o: *const elem_month::CSiftF2GranOffer,
     phys: core::ffi::c_int,
     g: u32,
-    out: *mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
+    out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
 ) -> bool {
     use sift_pg_f2_storage::consts::SEC_ZONES;
 
@@ -452,7 +452,7 @@ pub(crate) unsafe fn map_set_corrupt(err: *mut SiftErrBuf, msg: &[u8]) {
 /// `layout` must be valid; `pp` may be null or a valid `CMapPreaggPart`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_bind_same_layout(
-    layout: *const crate::map::abi::CMapBindLayout,
+    layout: &crate::map::abi::CMapBindLayout,
     pp: *const crate::map::abi::CMapPreaggPart,
 ) -> bool {
     // SAFETY: `layout` is valid; `pp` checked non-null.
@@ -491,7 +491,7 @@ pub(crate) unsafe fn map_bind_same_layout(
 /// `layout` must be valid; `pp` may be null or a valid `CMapPreaggPart`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_bind_save_layout(
-    layout: *mut crate::map::abi::CMapBindLayout,
+    layout: &mut crate::map::abi::CMapBindLayout,
     pp: *const crate::map::abi::CMapPreaggPart,
 ) {
     // SAFETY: `layout` is valid; `pp` checked non-null.

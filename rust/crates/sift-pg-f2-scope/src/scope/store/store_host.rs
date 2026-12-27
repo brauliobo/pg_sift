@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_pg_w6b_mem_init_maint(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_write_barrier() {
+pub(crate) fn sift_pg_w6b_write_barrier() {
     fence(Ordering::Release);
 }
 
@@ -173,8 +173,8 @@ pub(crate) unsafe fn sift_pg_w6b_part_is_packed_or_remote(part: *const c_void) -
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_maint_stage(phase: i32, s: i32, n: i32) {
-    unsafe { sift_maint_stage(phase, s as u64, n as u64) };
+pub(crate) fn sift_pg_w6b_maint_stage(phase: i32, s: i32, n: i32) {
+    sift_maint_stage(phase, s as u64, n as u64);
 }
 
 #[inline]
@@ -265,7 +265,7 @@ pub(crate) unsafe fn scope_root_at(
 pub(crate) unsafe fn scope_part_at(
     m: *const SiftScopeMetaC,
     idx: u32,
-    out: *mut SiftScopePartMapEntryC,
+    out: &mut SiftScopePartMapEntryC,
 ) -> *const SiftScopePartMapEntryC {
     unsafe {
         pg_rs_call(core::ptr::null_mut(), |eb| {
@@ -486,7 +486,7 @@ pub(crate) unsafe fn sift_pg_w6a_uncommitted_track(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mem_pool_cap(budget: u64, div: i32) -> usize {
+pub(crate) fn sift_pg_w6b_mem_pool_cap(budget: u64, div: i32) -> usize {
     let share = budget / (div.max(1) as u64);
     share
         .min(((super::MAX_ALLOC_SIZE / 2) - 1) as u64)

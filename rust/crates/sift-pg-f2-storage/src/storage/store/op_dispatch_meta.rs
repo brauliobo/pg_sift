@@ -555,7 +555,7 @@ pub(super) fn build_storage_router(
                     keys.cast(),
                     count as u32,
                     ptr::null_mut(),
-                    (&raw const span).cast(),
+                    (&raw const span),
                     context,
                 )
             }

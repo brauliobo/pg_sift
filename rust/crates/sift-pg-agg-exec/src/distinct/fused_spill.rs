@@ -247,11 +247,10 @@ pub(crate) unsafe fn fused_spill_put(
     gkey_len: u32,
     val: u64,
     mask: u64,
-    check_int: *mut bool,
+    check_int: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if mask == 0 {
-        // SAFETY: `check_int` is writable.
-        unsafe { *check_int = false };
+        *check_int = false;
         return Ok(());
     }
     // SAFETY: `p` is valid.

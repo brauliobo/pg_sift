@@ -221,7 +221,7 @@ pub unsafe fn sift_r3_stage_part_get(
     rel: *mut HostRel,
     st: *mut c_void,
     key: *const u8,
-    out: *mut *mut CStagePart,
+    out: &mut *mut CStagePart,
 ) -> Result<(), sift_host::SiftError> {
     let mut part_id = 0u64;
     let mut key_lo = [0u8; SIFT_BOUND_BYTES];
@@ -244,8 +244,7 @@ pub unsafe fn sift_r3_stage_part_get(
     }
     let existing = stage_part_find(st, part_id, &key_lo, &key_hi);
     if !existing.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = existing };
+        *out = existing;
         return Ok(());
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

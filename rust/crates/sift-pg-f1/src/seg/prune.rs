@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_cseg_gorder_chunks(
     flags: u32,
     complete_only: bool,
     out: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: `seg.schema` is valid.

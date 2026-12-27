@@ -453,8 +453,7 @@ unsafe fn build_pass_common(
                             crate::try_status!(unsafe {
                                 sift_f2a_gran_source_head(src, gran_at(i + j), &mut h, err)
                             });
-                            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                            unsafe { sift_f2a_bld_progress_rows(u64::from(h.nrows)) };
+                            sift_f2a_bld_progress_rows(u64::from(h.nrows));
                         }
                         i += p.ngranules;
                         continue;
@@ -467,8 +466,7 @@ unsafe fn build_pass_common(
         crate::try_status!(unsafe { sift_f2a_gran_source_head(src, gi, &mut h, err) });
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         crate::try_status!(unsafe { sift_rs_f2a_scope_build_on_granule(b, src, gi, err) });
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_f2a_bld_progress_rows(u64::from(h.nrows)) };
+        sift_f2a_bld_progress_rows(u64::from(h.nrows));
         i += 1;
     }
     SiftStatus::Ok

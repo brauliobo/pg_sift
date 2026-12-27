@@ -310,7 +310,7 @@ pub(crate) unsafe fn docmap_rs(
             }
         }
         dm.cur = -1;
-        seg.docmap = raw_dm.cast();
+        seg.docmap = raw_dm;
         seg_sr_release(&raw mut seg.sr);
         Ok(seg.docmap)
     }

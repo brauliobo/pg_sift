@@ -673,8 +673,7 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
         let sp = bld_spec(&v);
         (v, sp)
     };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let cur = unsafe { sift_host_current_mcxt() };
+    let cur = sift_host_current_mcxt();
     let cx = if cur == v.acc_cx {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *v.excl_cx_ptr }

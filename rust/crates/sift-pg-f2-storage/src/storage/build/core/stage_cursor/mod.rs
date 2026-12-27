@@ -197,7 +197,7 @@ unsafe fn cursor_read_spill(
             } else if cur.io_buf.is_null() || n >= cur.io_cap as usize {
                 cursor_seek(cur)?;
                 crate::guard::host_try(|eb| {
-                    sift_host_buffile_read_exact(cur.spill_file.cast(), out.cast(), n, eb)
+                    sift_host_buffile_read_exact(cur.spill_file.cast(), out, n, eb)
                 })?;
                 if !cur.owns_file {
                     crate::guard::host_try(|eb| {

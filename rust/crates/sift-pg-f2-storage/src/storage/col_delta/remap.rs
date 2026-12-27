@@ -155,15 +155,11 @@ pub(crate) unsafe extern "C" fn sift_rs_cd_remap_inval_cb(hashvalue: u32) {
     }
 }
 
-/// # Safety
-/// Xact callback registered in `src/host_pg/f2_coldelta_pg.c`.
-pub(crate) unsafe fn sift_rs_cd_remap_xact_end_cb(commit: bool) {
+pub(crate) fn sift_rs_cd_remap_xact_end_cb(commit: bool) {
     remap_own_end(commit);
 }
 
-/// # Safety
-/// Subxact callback registered in `src/host_pg/f2_coldelta_pg.c`.
-pub(crate) unsafe fn sift_rs_cd_remap_sub_abort_cb() {
+pub(crate) fn sift_rs_cd_remap_sub_abort_cb() {
     remap_own_end(false);
 }
 
@@ -289,7 +285,7 @@ unsafe fn remap_store(
     if !cx.is_null() {
         let parent = CD_REMAPS_CX.with(Cell::get) as *mut c_void;
         // SAFETY: adopts `cx` into the root remap cache context.
-        unsafe { sift_cache_adopt_in(cx.cast(), parent.cast()) };
+        unsafe { sift_cache_adopt_in(cx, parent) };
     }
     let w = writers.unwrap_or_default();
     let entry_val = CdRemapEntry {
@@ -437,7 +433,7 @@ fn store_built_remap(
 unsafe fn indexed_point_lookup(
     rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
-    tv: *const CSiftPartTailView,
+    tv: &CSiftPartTailView,
     ver: u64,
     tid: u64,
 ) -> Result<CSiftCdRemap, SiftError> {
@@ -573,7 +569,7 @@ unsafe fn cd_remap_build(
 
 pub(crate) unsafe fn remap_lookup_impl(
     rel: *mut HostRel,
-    entry: *const CSiftPartitionEntry,
+    entry: &CSiftPartitionEntry,
     ver: u64,
     tid: u64,
     tail_out: *mut CSiftPartTailView,
@@ -583,8 +579,7 @@ pub(crate) unsafe fn remap_lookup_impl(
         // SAFETY: `rebuilt` is writable.
         unsafe { *rebuilt = false };
     }
-    // SAFETY: `entry` is valid.
-    let e = unsafe { &*entry };
+    let e = &*entry;
     let (loc, relhash) = rel_loc_and_hash(rel);
     // SAFETY: reads partition column-delta append counter.
     let cd_appends = unsafe { sift_part_cd_appends(&loc, e.part_id as u32) };
@@ -748,7 +743,7 @@ pub(crate) unsafe fn sift_cdi_remap_is_current(
     row: u16,
     raw_tid: u64,
     tail_out: *mut CSiftPartTailView,
-    rebuilt: *mut bool,
+    rebuilt: &mut bool,
 ) -> bool {
     run_pg_out(rel, false, || {
         // SAFETY: caller guarantees valid pointers.

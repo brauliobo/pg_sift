@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_fc_shm_unpin(
     hi: u64,
     lo: u64,
     idx: u32,
-    unlink_out: *mut CFcEvicted,
+    unlink_out: &mut CFcEvicted,
 ) -> bool {
     // SAFETY: locks shard exclusively while unpinning.
     unsafe {

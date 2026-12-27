@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
 pub(crate) unsafe fn sift_rs_f1_shrink_layout(
     rel: *mut HostRel,
     snap: *const c_void,
-    out: *mut *mut RsShrinkLayout,
+    out: &mut *mut RsShrinkLayout,
 ) -> Result<(), sift_host::SiftError> {
     let (mut segs_ptr, mut nsegs) = (ptr::null(), 0i32);
     let (mut chain_ptr, mut nchain) = (ptr::null(), 0i32);
@@ -149,8 +149,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
     let all_free = load_free_extents(rel)?;
     let free: Vec<CSiftFreeExtent> = all_free.into_iter().filter(|e| e.safexid == 0).collect();
     let boxed = Box::into_raw(Box::new(RsShrinkLayout { segs, chain, free }));
-    // SAFETY: `out` is writable.
-    unsafe { *out = boxed };
+    *out = boxed;
     Ok(())
 }
 

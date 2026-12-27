@@ -243,7 +243,7 @@ pub(super) unsafe fn del_bulk_locked(
     }
 
     let remapped = unsafe { build_remapped_set(rm_ptr) };
-    let budgeted = n_in == 0 && unsafe { sift_r3_del_maint_step_active() };
+    let budgeted = n_in == 0 && sift_r3_del_maint_step_active();
     let remaining = (0..comb.n.max(0) as usize).filter(|&i| !done[i]).count() as c_int;
     let mut dv_gen_cur = 0u64;
     let mut gen_end = 0u64;

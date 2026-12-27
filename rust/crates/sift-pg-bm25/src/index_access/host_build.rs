@@ -252,7 +252,7 @@ pub(crate) unsafe fn bm25a_build_index_info_concurrent(info: *mut c_void) -> boo
     let a = Bm25aCall::new((info,));
     unsafe { a.invoke_infallible(bm25a_leaf_build, 2).b[0] }
 }
-pub(crate) unsafe fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
+pub(crate) fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
     crate::bm25_host::sift_progress_build_mem(scan_bytes as u64, budget as u64, spills);
 }
 #[allow(clippy::too_many_arguments)]
@@ -268,7 +268,7 @@ pub(crate) unsafe fn bm25a_build_inv_create_try(
 ) -> Result<*mut crate::inv_api::CSiftInvBuf, SiftError> {
     unsafe {
         guarded_call(|| {
-            let inv = crate::inv_api::sift_inv_create(budget, cxt.cast(), positions);
+            let inv = crate::inv_api::sift_inv_create(budget, cxt, positions);
             crate::inv_api::sift_inv_set_build_limit(inv, scan_budget, fill);
             crate::inv_api::sift_inv_f21(inv, f21);
             crate::inv_api::sift_inv_attrs(inv, attr_layout);
@@ -323,11 +323,11 @@ pub(crate) unsafe fn bm25a_build_inv_spill_try(
     inv: *mut crate::inv_api::CSiftInvBuf,
     home: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    guarded_call(|| unsafe { crate::inv_api::sift_inv_spill_fileset(inv, home.cast()).cast() })
+    guarded_call(|| unsafe { crate::inv_api::sift_inv_spill_fileset(inv, home).cast() })
 }
 pub(crate) unsafe fn bm25a_build_analyzer_setup_try(
     anctx: *mut c_void,
-    cfg: *const SiftAnalyzerConfig,
+    cfg: &SiftAnalyzerConfig,
     positions: bool,
     budget: usize,
 ) -> Result<*mut c_void, SiftError> {
@@ -345,20 +345,12 @@ pub(crate) unsafe fn bm25a_build_inv_write_tracked_try(
     wt: *mut c_void,
     seg_gen: u64,
     sref: *const CSiftScoreRef,
-    entry_out: *mut SiftSegEntry,
+    entry_out: &mut SiftSegEntry,
     cb: unsafe extern "C" fn(*mut c_void, u64),
     cb_arg: *mut c_void,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
-        crate::inv_api::sift_inv_write_tracked(
-            inv,
-            wt,
-            seg_gen,
-            sref.cast(),
-            entry_out,
-            Some(cb),
-            cb_arg,
-        )
+        crate::inv_api::sift_inv_write_tracked(inv, wt, seg_gen, sref, entry_out, Some(cb), cb_arg)
     })
 }
 pub(crate) unsafe fn bm25a_build_runs_write_tracked_try(
@@ -487,7 +479,7 @@ pub(crate) unsafe fn bm25a_build_merge_to_run_try(
     count: c_int,
     budget: usize,
     home: *mut c_void,
-    out_run: *mut *mut c_void,
+    out_run: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
         *out_run =
@@ -513,10 +505,10 @@ pub(crate) unsafe fn bm25a_build_shrink_runs_try(
         crate::runs::runs_api::sift_shrink_runs(runs.cast(), n, target, budget, home.cast())
     })
 }
-pub(crate) unsafe fn bm25a_build_spool_arena_size(budget: usize) -> usize {
+pub(crate) fn bm25a_build_spool_arena_size(budget: usize) -> usize {
     sift_spool_arena_size(budget)
 }
-pub(crate) unsafe fn bm25a_build_par_divisor(nworkers: c_int) -> f64 {
+pub(crate) fn bm25a_build_par_divisor(nworkers: c_int) -> f64 {
     crate::bm25_host::sift_par_divisor(nworkers)
 }
 pub(crate) unsafe fn bm25a_build_shared_info(
@@ -535,24 +527,22 @@ pub(crate) unsafe fn bm25a_build_par_add_counts(shared: *mut c_void, reltuples: 
 pub(crate) unsafe fn bm25a_build_worker_begin_try(
     seg: *mut c_void,
     toc: *mut c_void,
-    out_w: *mut *mut c_void,
-    out_shared: *mut *mut c_void,
-    out_part: *mut *mut c_void,
-    out_heap: *mut *mut HostRel,
-    out_index: *mut *mut HostRel,
-    out_info: *mut *mut c_void,
+    out_w: &mut *mut c_void,
+    out_shared: &mut *mut c_void,
+    out_part: &mut *mut c_void,
+    out_heap: &mut *mut HostRel,
+    out_index: &mut *mut HostRel,
+    out_info: &mut *mut c_void,
     worker_num_out: &mut c_int,
 ) -> Result<(), SiftError> {
     let a = unsafe { Bm25aCall::new((seg, toc)).invoke(bm25a_leaf_build, 44) }?;
-    unsafe {
-        *out_w = a.p[2];
-        *out_shared = a.p[3];
-        *out_part = a.p[4];
-        *out_heap = a.p[5].cast();
-        *out_index = a.p[6].cast();
-        *out_info = a.p[7];
-        *worker_num_out = a.i[0] as c_int;
-    };
+    *out_w = a.p[2];
+    *out_shared = a.p[3];
+    *out_part = a.p[4];
+    *out_heap = a.p[5].cast();
+    *out_index = a.p[6].cast();
+    *out_info = a.p[7];
+    *worker_num_out = a.i[0] as c_int;
     Ok(())
 }
 pub(crate) unsafe fn bm25a_build_worker_end_try(w: *mut c_void) -> Result<(), SiftError> {

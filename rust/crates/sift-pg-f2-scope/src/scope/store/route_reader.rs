@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     crc32c: RouteCrc32cFn,
     ok_out: &mut bool,
     rawlen_out: &mut u64,
-    handle_out: *mut *mut c_void,
+    handle_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let opened = SafeRouteReader::open(sec_len, |off, dst| {
         crate::guard::host_try(|eb| {
@@ -107,20 +107,14 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
             ROUTE_READERS.with(|reg| {
                 reg.borrow_mut().0.insert(handle as usize);
             });
-            // SAFETY: output pointers are valid.
-            unsafe {
-                *ok_out = true;
-                *rawlen_out = rawlen;
-                *handle_out = handle.cast::<c_void>();
-            }
+            *ok_out = true;
+            *rawlen_out = rawlen;
+            *handle_out = handle.cast::<c_void>();
         }
         None => {
-            // SAFETY: output pointers are valid.
-            unsafe {
-                *ok_out = false;
-                *rawlen_out = 0;
-                *handle_out = ptr::null_mut();
-            }
+            *ok_out = false;
+            *rawlen_out = 0;
+            *handle_out = ptr::null_mut();
         }
     }
     Ok(())

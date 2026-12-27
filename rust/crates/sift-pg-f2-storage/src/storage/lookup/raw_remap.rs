@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
     intern_arg: *mut c_void,
     note_ref: Option<RawNoteRefFn>,
     ref_arg: *mut c_void,
-    dependent_out: *mut bool,
+    dependent_out: &mut bool,
 ) -> bool {
     if out_pa.is_null() || src.is_null() || cache.is_null() {
         return false;

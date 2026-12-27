@@ -662,7 +662,7 @@ pub unsafe fn sift_rs_seg_gord_plain_addrs(
             seg,
             gr.at + u64::from(dr.off) + (klen8 as u64),
             alen8,
-            raw.as_mut_ptr().cast(),
+            raw.as_mut_ptr(),
         )
     }?;
     let mut a0 = from;

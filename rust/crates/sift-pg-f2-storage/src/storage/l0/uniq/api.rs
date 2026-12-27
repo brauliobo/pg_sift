@@ -15,11 +15,7 @@ use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey, CUniqLookup};
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_uniq_shm_reserve`.
-pub unsafe fn sift_uniq_shm_reserve(
-    k: *const CUniqKey,
-    xid: u32,
-    tid: *const CItemPointerData,
-) -> bool {
+pub unsafe fn sift_uniq_shm_reserve(k: &CUniqKey, xid: u32, tid: &CItemPointerData) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(ptr::null_mut(), false, |ok| {

@@ -296,7 +296,7 @@ fn scan_open_state_rs(rel: *mut sift_abi::HostRel, s: *mut c_void) -> Result<(),
     let (nseg, ndpages, nunits, nwbuf_par) = if !par.is_null() {
         let dir_len: usize = unsafe { rd_at(par, scan_off::par(scan_off::PAR_DIR_LEN)) };
         let dir = unsafe { ptr_at(par, scan_off::par(scan_off::PAR_DATA)) };
-        unsafe { sift_tomb_sync_at(rel, tomb_ptr.cast(), dir.cast()) };
+        unsafe { sift_tomb_sync_at(rel, tomb_ptr.cast(), dir) };
         let seg = unsafe { ptr_at(par, par_segs_at(dir_len)) };
         let ns: c_int = unsafe { rd_at(par, scan_off::par(scan_off::PAR_NSEGS)) };
         let np: u64 = unsafe { rd_at(par, scan_off::par(scan_off::PAR_NWBUF)) };
@@ -560,9 +560,7 @@ pub(crate) fn scan_next_stored_rs(
     unsafe { sift_errctx_push(errctx.as_mut_ptr().cast(), relid) };
     let mut found = false;
     let res: Result<(), SiftError> = (|| {
-        unsafe {
-            sift_rs_f1_scan_next_ver(rs, scan, (rv as *mut CSiftTblRowVer).cast(), &mut found)
-        }?;
+        unsafe { sift_rs_f1_scan_next_ver(rs, scan, rv as *mut CSiftTblRowVer, &mut found) }?;
         if found {
             let in_groups = unsafe { sift_rs_f1_scan_in_groups(rs) };
             rv.tuple = scan_version_tuple_rs(rel, scan, in_groups, rv)?;
@@ -796,13 +794,8 @@ pub(crate) fn filter_page_vers_rs(
 ) -> Result<c_int, SiftError> {
     let s = unsafe { &*ss };
     let mut copy = [0u8; BLCKSZ];
-    let loaded = crate::table::f2::pg::load_vblock(
-        rel,
-        s.wbuf.cast(),
-        copy.as_mut_ptr().cast(),
-        vblock,
-        s.nwbuf,
-    )?;
+    let loaded =
+        crate::table::f2::pg::load_vblock(rel, s.wbuf, copy.as_mut_ptr().cast(), vblock, s.nwbuf)?;
     let mut t = VblockTestRs {
         rel,
         st: s.st,

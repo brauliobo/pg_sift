@@ -299,10 +299,10 @@ pub(crate) unsafe fn dir_read_try(
 
 pub(crate) unsafe fn dir_read_segs_try(
     index: *mut HostRel,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = unsafe {
+    let st = {
         {
             let mut snap = ptr::null_mut();
             let st = crate::store::store_abi::dir_read_segs_rs(index, &mut snap, err);
@@ -341,7 +341,7 @@ pub(crate) unsafe fn tomb_deleted_offsets_try(
 }
 
 pub(crate) unsafe fn cunit_find_rows_try(
-    v: *const SiftCUnitViewC,
+    v: &SiftCUnitViewC,
     sb: u32,
     tids: *const u64,
     n: u32,
@@ -378,7 +378,7 @@ pub(crate) unsafe fn cseg_gorder_count_try(
     is_str: bool,
     lo: i64,
     hi: i64,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_cseg_gorder_count(seg.cast(), col, is_str, false, lo, hi, out, err) }
@@ -390,8 +390,8 @@ pub(crate) unsafe fn cchunk_istr_codes_try(
     arena: *mut HostMemCtx,
     idx: *const u32,
     m: u32,
-    dict: *mut *mut SiftCDictC,
-    out_chunk: *mut SiftCChunkC,
+    dict: &mut *mut SiftCDictC,
+    out_chunk: &mut SiftCChunkC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut hit = false;
@@ -539,7 +539,7 @@ pub(crate) unsafe fn tomb_deleted_in_try(
     first: u32,
     nblocks: u32,
     lacking: *const u64,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { hf_tomb_call(src_p, first, nblocks, lacking, false, out, err) }
@@ -549,7 +549,7 @@ pub(crate) unsafe fn vis_range_av_try(
     src_p: *mut c_void,
     lo: u32,
     hi: u32,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let vis = unsafe { &raw mut (*src_p.cast::<SiftColSourceC>()).vis };
@@ -580,9 +580,9 @@ pub(crate) unsafe fn cseg_gorder_strkeys_try(
     seg: *mut c_void,
     col: c_int,
     r: *const SiftColRangeC,
-    lo: *mut i64,
-    hi: *mut i64,
-    out: *mut bool,
+    lo: &mut i64,
+    hi: &mut i64,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let rr = unsafe { &*r };
@@ -609,7 +609,7 @@ unsafe extern "C" fn exact_tid_cb(arg: *mut c_void, tid: u64) {
     let ctx = unsafe { &mut *arg.cast::<ExactCtxC>() };
     let blk = (tid >> 16) as u32;
     let sb = blk >> 8;
-    let u = unsafe { sift_cseg_unit_of_sb(ctx.seg.cast(), sb) };
+    let u = unsafe { sift_cseg_unit_of_sb(ctx.seg, sb) };
     let nsb = unsafe { (*ctx.seg).nsb };
     if u < nsb && unsafe { *ctx.exact.add(u as usize) } {
         ctx.n += 1;
@@ -625,7 +625,7 @@ pub(crate) unsafe fn cseg_gorder_each_exact_try(
     hi: i64,
     exact: *const bool,
     n_out: &mut u64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ctx = ExactCtxC {

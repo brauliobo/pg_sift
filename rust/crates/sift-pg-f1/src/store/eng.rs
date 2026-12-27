@@ -238,7 +238,7 @@ pub(crate) unsafe fn dirpart_arrange_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cap = sift_dirchain_leaf_cap();
-    let ng = unsafe { sift_rs_dirpart_arrange(e.cast(), segs.cast(), n, cap, parts.cast()) };
+    let ng = unsafe { sift_rs_dirpart_arrange(e.cast(), segs.cast(), n, cap, parts) };
     if ng < 0 {
         let rname = rel_name_string(index);
         let msg = format!(
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
                     MemoryContextDelete(cx);
                     return st;
                 }
-                found = sift_colk_batch_bound(&mut ctx, b.cast(), last, out.cast());
+                found = sift_colk_batch_bound(&mut ctx, b, last, out.cast());
             }
             MemoryContextDelete(cx);
             SiftStatus::Ok

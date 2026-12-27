@@ -13,9 +13,7 @@ use crate::build::{
 
 use crate::build::pg_build_ops::sift_r3_bld_segs_bound;
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
+pub fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
     match phase {
         PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE => c"initializing".as_ptr(),
         SIFT_COL_PHASE_SCAN => c"scanning table".as_ptr(),
@@ -30,13 +28,12 @@ pub unsafe fn sift_rs_col_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut c_void,
-    out_res: *mut *mut c_void,
+    out_res: &mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let res = crate::build::build_driver::ambuild_impl(heap, index, info)?;
-        // SAFETY: `out_res` is writable.
-        unsafe { *out_res = res };
+        *out_res = res;
         Ok(())
     })
 }

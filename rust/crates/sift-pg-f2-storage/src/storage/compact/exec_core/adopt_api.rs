@@ -108,11 +108,7 @@ unsafe fn sift_manifest_read_parts(
     n_out: *mut c_int,
 ) -> *mut CSiftPartDesc {
     unsafe {
-        crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts(
-            rel,
-            e.cast(),
-            n_out,
-        )
+        crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts(rel, e, n_out)
     }
 }
 
@@ -295,8 +291,7 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
             };
             if (*part_ptr).is_null() {
                 let mut icx_raw: *mut c_void = ptr::null_mut();
-                *part_ptr =
-                    sift_compact_open_input(rel.cast(), d.cast(), part_id, &mut icx_raw).cast();
+                *part_ptr = sift_compact_open_input(rel, d.cast(), part_id, &mut icx_raw).cast();
                 *icx_ptr = icx_raw.cast();
                 *dir_ptr = sift_part_granule_dir(rel, *part_ptr);
             }
@@ -322,7 +317,7 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
 pub unsafe fn sift_compact_collect_meanwhile(
     rel: *mut HostRel,
     part_id: u32,
-    d: *const CSiftPartDesc,
+    d: &CSiftPartDesc,
     committed: *const *const u64,
     now: *const CSiftDv,
     fold: *mut c_void,
@@ -406,7 +401,7 @@ pub unsafe fn sift_compact_collect_meanwhile(
 pub unsafe fn sift_compact_collect_settled_dead(
     rel: *mut HostRel,
     part_id: u64,
-    d: *const CSiftPartDesc,
+    d: &CSiftPartDesc,
     ngranules: u32,
     grows: *const u16,
     settled: *const *const u64,
@@ -619,7 +614,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                         };
                         let mut marks_out: *mut CDvMark = ptr::null_mut();
                         let nm = sift_del_locate(
-                            rel.cast(),
+                            rel,
                             part.cast(),
                             dir,
                             twice_ptr,
@@ -699,7 +694,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                             ptr::null_mut(),
                         );
                         *outk = replacement;
-                        sift_compact_release_outputs_dv(rel.cast(), (&raw const original).cast());
+                        sift_compact_release_outputs_dv(rel, (&raw const original).cast());
                     })?;
                     drop(_sw);
                     sift_f2d_mcxt_reset(scratch);
@@ -726,8 +721,8 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
     // SAFETY: test helper deleting first `count` rows from granule 0.
     unsafe {
         let mut icx: *mut c_void = ptr::null_mut();
-        let part = sift_compact_open_input(rel.cast(), d.cast(), part_id as u32, &mut icx)
-            .cast::<CSiftPart>();
+        let part =
+            sift_compact_open_input(rel, d.cast(), part_id as u32, &mut icx).cast::<CSiftPart>();
         let dir = sift_part_granule_dir(rel, part);
         let tids = sift_part_read_tids(rel, part, dir, 0);
         let n = count.min(c_int::from((*dir).nrows)).max(0) as usize;
@@ -762,7 +757,7 @@ pub unsafe fn sift_compact_test_delete_meanwhile(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    d: *const CSiftPartDesc,
+    d: &CSiftPartDesc,
     spec: *const CSiftPartSpec,
 ) {
     // SAFETY: reads and clears `sift_test_compact_delete` and deletes rows.

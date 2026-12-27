@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         return SiftStatus::Ok;
     }
     let lcb = unsafe { sift_rs_slc_builder_new(groups.as_ptr().cast::<CListCubeGroup>(), ng) };
-    let parent_cx = unsafe { sift_host_current_mcxt() };
+    let parent_cx = sift_host_current_mcxt();
     let mut gcx: *mut c_void = ptr::null_mut();
     let rs = unsafe {
         sift_pg_mcxt_create(

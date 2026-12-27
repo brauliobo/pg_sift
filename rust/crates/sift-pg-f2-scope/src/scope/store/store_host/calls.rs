@@ -12,7 +12,7 @@ pub(crate) use crate::f2::scope::store::store_structs::sift_maint_step_active;
 pub(crate) use crate::f2::scope::store::store_structs::sift_maint_step_lock_waiter;
 
 #[inline]
-pub(crate) unsafe fn sift_maint_step_bytes() -> u64 {
+pub(crate) fn sift_maint_step_bytes() -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_maint_step_bytes()
 }
@@ -48,13 +48,13 @@ pub(super) unsafe fn sift_meta_resolve_minor(rel: *mut sift_abi::HostRel) -> u16
 pub(super) use crate::f2::scope::store::mem_repl_rt::sift_mem_init;
 
 #[inline]
-pub(super) unsafe fn sift_maint_stage(phase: i32, done: u64, total: u64) {
+pub(super) fn sift_maint_stage(phase: i32, done: u64, total: u64) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_maint_stage(phase as u32, done, total)
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2_progress_phase(phase: i32) {
+pub(crate) fn sift_f2_progress_phase(phase: i32) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_f2_progress_phase(phase)
 }
@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_f2_progress_phase(phase: i32) {
 pub(crate) use crate::f2::scope::store::store_structs::sift_maint_step_spent;
 
 #[inline]
-pub(crate) unsafe fn sift_maint_aux_workers(delta: i32) {
+pub(crate) fn sift_maint_aux_workers(delta: i32) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_maint_aux_workers(delta)
 }
@@ -116,9 +116,8 @@ pub(crate) unsafe fn sift_par_worker_end(w: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_core::sift_scope_build_key_bytes(shape, timed) }
+pub(crate) fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
+    crate::f2::cube::api_core::sift_scope_build_key_bytes(shape, timed)
 }
 
 #[inline]

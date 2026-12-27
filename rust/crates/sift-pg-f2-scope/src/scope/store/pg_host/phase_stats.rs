@@ -67,7 +67,7 @@ pub(crate) unsafe fn sift_pg_meta_probe_step() {
     }
 }
 
-pub(crate) unsafe fn sift_pg_refreshes_inc(kind: i32) {
+pub(crate) fn sift_pg_refreshes_inc(kind: i32) {
     with_refreshes(|r| match kind {
         1 => r.prebuilt_flipped += 1,
         2 => r.prebuilt_patched += 1,
@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_pg_replace_xs_fb(
     match kind {
         0 if xs.fallback.is_null() => {
             xs.fallback = msg;
-            let d = unsafe { &mut *(&raw mut xs.delta).cast::<[u64; 16]>() };
+            let d = unsafe { &mut *(&raw mut xs.delta) };
             if !slug.is_null() {
                 let bytes = unsafe { CStr::from_ptr(slug) }.to_bytes();
                 let dst = d.as_mut_ptr().cast::<u8>().wrapping_add(11 * 8);
@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_pg_replace_xs_fb(
     }
 }
 
-pub(crate) unsafe fn sift_pg_w5a_note_decoded(part_id: u64, n: u32) {
+pub(crate) fn sift_pg_w5a_note_decoded(part_id: u64, n: u32) {
     #[cfg(feature = "testing")]
     super::super::stats_test::sift_f2_scope_note_decoded(part_id, u64::from(n));
     #[cfg(not(feature = "testing"))]
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_pg_w6b_note_stat(kind: i32, a_val: u64, b_val: u64, s:
     }
 }
 
-pub(crate) unsafe fn sift_pg_w6b_build_stats_ptr() -> *mut c_void {
+pub(crate) fn sift_pg_w6b_build_stats_ptr() -> *mut c_void {
     #[cfg(feature = "testing")]
     {
         super::test_sql::SIFT_F2_SCOPE_LAST_BUILD.as_ptr().cast()
@@ -435,14 +435,14 @@ pub(crate) unsafe fn sift_pg_w5a_snap_is_mvcc(snap: *mut c_void) -> bool {
 }
 pub(crate) unsafe fn sift_pg_w5b_snap_fields(
     snap: *mut c_void,
-    xmin: *mut u32,
-    xmax: *mut u32,
-    curcid: *mut u32,
-    xcnt: *mut u32,
-    subxcnt: *mut i32,
-    subovf: *mut bool,
-    xip: *mut *const u32,
-    subxip: *mut *const u32,
+    xmin: &mut u32,
+    xmax: &mut u32,
+    curcid: &mut u32,
+    xcnt: &mut u32,
+    subxcnt: &mut i32,
+    subovf: &mut bool,
+    xip: &mut *const u32,
+    subxip: &mut *const u32,
 ) {
     unsafe {
         super::pg_reads::sift_f2s_pg_w5b_snap_fields(
@@ -551,10 +551,10 @@ pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(
 }
 pub(crate) unsafe fn sift_pg_col_meta_caps(
     rel: *mut HostRel,
-    is_scope_am: *mut bool,
-    minor_out: *mut u16,
-    ext_write_ok: *mut bool,
-    f25_ok: *mut bool,
+    is_scope_am: &mut bool,
+    minor_out: &mut u16,
+    ext_write_ok: &mut bool,
+    f25_ok: &mut bool,
 ) {
     unsafe {
         super::pg_reads::sift_f2s_pg_meta_resolve_minor(
@@ -596,7 +596,7 @@ pub(crate) unsafe fn sift_pg_rel_and_store_meta(
     tbl_schema_hash_out: &mut u32,
     is_table_out: &mut bool,
     ncols_out: &mut i32,
-    cols_out: *mut *const CSiftColDef,
+    cols_out: &mut *const CSiftColDef,
 ) {
     let mut a_i0: i64 = 0;
     let mut a_p3: *mut c_void = core::ptr::null_mut();

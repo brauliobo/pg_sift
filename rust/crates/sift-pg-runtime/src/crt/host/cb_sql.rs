@@ -36,8 +36,7 @@ pub(crate) unsafe extern "C" fn sift_crt_start_worker(
 ) -> crate::crt::worker::CWorkerMainFn {
     // SAFETY: `p0` points to `MyBgworkerEntry->bgw_extra` containing `CWorkerExtra`.
     let ex = unsafe { &*p0.cast::<CWorkerExtra>() };
-    // SAFETY: delegates to worker main lookup.
-    let f = unsafe { worker_par::sift_crt_worker_get_main(ex.kind) };
+    let f = worker_par::sift_crt_worker_get_main(ex.kind);
     worker_par::sift_crt_worker_started(ex.slot, ex.claim, ex.kind);
     f
 }
@@ -53,8 +52,8 @@ pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1:
             crate::maint::pace_crash::sift_f2_pace_begin();
         }
         if !p0.is_null() && !p1.is_null() {
-            let ty = core::ffi::CStr::from_ptr(p0.cast::<c_char>()).to_bytes();
-            let nm = core::ffi::CStr::from_ptr(p1.cast::<c_char>()).to_bytes();
+            let ty = core::ffi::CStr::from_ptr(p0).to_bytes();
+            let nm = core::ffi::CStr::from_ptr(p1).to_bytes();
             let target = if nm.len() > ty.len() {
                 &nm[ty.len() + 1..]
             } else {
@@ -320,8 +319,7 @@ pub(crate) unsafe extern "C" fn cache_assign_cb(newval: c_int, extra: *mut c_voi
 }
 
 pub(crate) unsafe extern "C" fn prog_exit_cb(_code: c_int, _arg: usize) {
-    // SAFETY: releases progress slot on backend exit.
-    unsafe { cache_prog::sift_crt_prog_exit() };
+    cache_prog::sift_crt_prog_exit();
 }
 
 pub(crate) unsafe extern "C" fn prog_xact_cb(ev: c_int, _arg: *mut c_void) {
@@ -332,13 +330,10 @@ pub(crate) unsafe extern "C" fn prog_xact_cb(ev: c_int, _arg: *mut c_void) {
             | XACT_EVENT_PARALLEL_COMMIT
             | XACT_EVENT_PARALLEL_ABORT
     ) {
-        // SAFETY: updates progress state at transaction end.
-        unsafe {
-            cache_prog::sift_crt_prog_xact_end(matches!(
-                ev,
-                XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT
-            ));
-        }
+        cache_prog::sift_crt_prog_xact_end(matches!(
+            ev,
+            XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT
+        ));
     }
 }
 
@@ -349,8 +344,7 @@ pub(crate) unsafe extern "C" fn prog_subxact_cb(
     _arg: *mut c_void,
 ) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
-        // SAFETY: updates progress state at subtransaction end.
-        unsafe { cache_prog::sift_crt_prog_subxact(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent) };
+        cache_prog::sift_crt_prog_subxact(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
     }
 }
 

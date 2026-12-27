@@ -440,8 +440,7 @@ pub unsafe fn sift_hybrid_match_col_lineage(
             let ddc = unsafe { *dd.add(c) };
             if sdc.attnum != ddc.attnum || sdc.hash_lo != ddc.hash_lo || sdc.hash_hi != ddc.hash_hi
             {
-                // SAFETY: computes column delta attribute bloom bit.
-                diff_bloom |= unsafe { sift_f2d_cd_att_bit(ddc.attnum) };
+                diff_bloom |= sift_f2d_cd_att_bit(ddc.attnum);
             } else {
                 same_cols += 1;
             }
@@ -460,10 +459,9 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
     ev: *const c_void,
     nsrcs: u32,
     srcs: *const u8,
-    out_ptr: *mut *mut c_void,
+    out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_ptr` is writable.
-    unsafe { *out_ptr = ptr::null_mut() };
+    *out_ptr = ptr::null_mut();
     if ev.is_null() {
         return Ok(());
     }

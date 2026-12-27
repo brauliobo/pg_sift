@@ -355,7 +355,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     job: *const c_void,
     pcw: *mut SiftPartContribWriterC,
     pool_limit: u64,
-    out_sec: *mut SiftScopeSectionC,
+    out_sec: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: zeroes `*out_sec`.
@@ -415,8 +415,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         }
     }
 
-    // SAFETY: gets current context and initializes `pcw`.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     // SAFETY: initializes `pcw`.
     let st = unsafe { sift_rs_f2a_pcw_init_budget(pcw, mcxt, pool_limit, pool_budget, err) };
     if !st.is_ok() {

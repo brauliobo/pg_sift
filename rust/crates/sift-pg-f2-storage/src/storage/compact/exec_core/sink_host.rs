@@ -238,7 +238,7 @@ impl SinkHost for PgCompact<'_> {
                 let (ad, acx) = pg_try(move || {
                     let mut acx_raw: *mut c_void = ptr::null_mut();
                     let ad = sift_compact_adopt_part_dicts(
-                        rel.cast(),
+                        rel,
                         (&raw const pending).cast(),
                         part_id,
                         cx.cast(),
@@ -379,10 +379,10 @@ impl GranuleHost for PgCompact<'_> {
                 let map = (*dm).map.add(input * ((*dm).ncols as usize));
                 sift_rowbuf_add_granule_mapped(
                     probe,
-                    view_ptr.cast(),
+                    view_ptr,
                     vers.cast(),
                     mspec_ptr.cast(),
-                    map.cast(),
+                    map,
                     (*ins).remap.cast(),
                     0,
                     nrows,
@@ -428,17 +428,17 @@ impl GranuleHost for PgCompact<'_> {
                 let map = (*dm).map.add(input * ((*dm).ncols as usize));
                 sift_rowbuf_add_granule_mapped(
                     one,
-                    view_ptr.cast(),
+                    view_ptr,
                     vers.cast(),
                     mspec_ptr.cast(),
-                    map.cast(),
+                    map,
                     (*ins).remap.cast(),
                     r0,
                     r1,
                 );
                 if !(*ins).remap.is_null() {
                     sift_compact_drop_cols_wide(
-                        rel.cast(),
+                        rel,
                         view_ptr.cast(),
                         (*ins).remap,
                         r0,

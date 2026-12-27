@@ -5,7 +5,7 @@ use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
+use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::plan::cost::{CAmCostPgInput, CScatteredInArg};
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut 
             }
             crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(bc.glob);
             let n = bc.count as usize;
-            let list_ptr: *mut *mut c_void = bc.indexes.cast();
+            let list_ptr: *mut *mut c_void = bc.indexes;
             let mut out_st = SiftStatus::Ok;
             for i in 0..n {
                 let st = leaf::f2r_withhold_order(*list_ptr.add(i), eb);
@@ -99,9 +99,9 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut c_void, rel: *mut 
             if st != SiftStatus::Ok {
                 return st;
             }
-            let paths: *mut *mut c_void = c.paths.cast();
+            let paths: *mut *mut c_void = c.paths;
             let npaths = c.npaths as usize;
-            let rinfos: *mut *mut c_void = c.restrictions.cast();
+            let rinfos: *mut *mut c_void = c.restrictions;
             let nrinfos = c.nrestrictions as usize;
             let mut added: Vec<*mut c_void> = Vec::new();
             let mut out_st = SiftStatus::Ok;
@@ -220,10 +220,9 @@ pub(super) unsafe fn cost_gather_rust(
         let sel = c0.sel;
         let f_mark = c0.f_mark;
         let rel_tuples = c0.rel_tuples.max(1.0);
-        let loc = core::ptr::read(
-            crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(irel.cast())
-                .cast::<CRelFileLocator>(),
-        );
+        let loc = core::ptr::read(crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(
+            irel.cast(),
+        ));
 
         let lead_corr = if has_pathkeys && has_sortopfamily {
             let mut cc = 0.0;
@@ -252,7 +251,7 @@ pub(super) unsafe fn cost_gather_rust(
                 continue;
             }
             n_filt += 1;
-            let rinfos: *mut *mut c_void = kc.clauses.cast();
+            let rinfos: *mut *mut c_void = kc.clauses;
             let integer = ord_key_type(kc.expr_type);
             let fam = kc.family;
             let col_sel = kc.selectivity;
@@ -403,7 +402,7 @@ pub(super) unsafe fn cost_gather_rust(
                 return st;
             }
             let nr = kc.count as usize;
-            let rinfos: *mut *mut c_void = kc.clauses.cast();
+            let rinfos: *mut *mut c_void = kc.clauses;
             let fam = kc.family;
             let mut cs_loaded = false;
             let mut cs_has_range = false;
@@ -476,7 +475,7 @@ pub(super) unsafe fn cost_gather_rust(
                 let mut ac = leaf::RootArrayValues::default();
                 let st = leaf::f2r_array_values(
                     arr,
-                    (&raw mut (*sin).list_vals[val_off as usize]).cast(),
+                    (&raw mut (*sin).list_vals[val_off as usize]),
                     256 - val_off,
                     &mut ac,
                     err,

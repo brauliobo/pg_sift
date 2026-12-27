@@ -254,7 +254,7 @@ pub(super) unsafe fn limit_info(_p0: *const c_void) -> u64 {
     0
 }
 
-pub(super) unsafe fn xact_touch() -> u64 {
+pub(super) fn xact_touch() -> u64 {
     sift_xact_touch();
     0
 }
@@ -390,7 +390,7 @@ pub(super) unsafe fn vac_cond_excl(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn reg_hor_cbs() -> u64 {
+pub(super) fn reg_hor_cbs() -> u64 {
     if !HOR_CBS_DONE.with(Cell::get) {
         HOR_CBS_DONE.with(|c| c.set(true));
         sift_xact_callback(Some(hor_xact_cb), ptr::null_mut());
@@ -437,7 +437,7 @@ pub(super) unsafe fn heap_free_bytes() -> u64 {
     }
 }
 
-pub(super) unsafe fn have_mallinfo2() -> u64 {
+pub(super) fn have_mallinfo2() -> u64 {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
         1
@@ -512,7 +512,7 @@ pub(super) unsafe fn ext_held(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn check_is_prob(i0: i64) -> u64 {
+pub(super) fn check_is_prob(i0: i64) -> u64 {
     let code = i0 as c_int;
     // `ERRCODE_DATA_CORRUPTED` (XX001) or `ERRCODE_INDEX_CORRUPTED` (XX002).
     let c1 = super::pg_sqlstate(b"XX001") as c_int;
@@ -580,7 +580,7 @@ pub(super) unsafe fn wrk_reg_held_exit() -> u64 {
     }
 }
 
-pub(super) unsafe fn wrk_queue_enter_io() -> u64 {
+pub(super) fn wrk_queue_enter_io() -> u64 {
     sift_f2_pace_reset();
     sift_f2_pace_begin();
     0
@@ -769,11 +769,9 @@ pub(super) unsafe fn maint_ctx_push(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn pg_index_retire_begin() -> u64 {
-    unsafe {
-        index_retire_begin();
-        0
-    }
+pub(super) fn pg_index_retire_begin() -> u64 {
+    index_retire_begin();
+    0
 }
 
 pub(super) unsafe fn test_disk_check(_i0: i64) -> u64 {

@@ -10,8 +10,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
-    BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS,
-    SIFT_SEG_IMMUTABLE, SiftSegHeaderDataC,
+    BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_IMMUTABLE,
 };
 
 use crate::bm25::SiftSegEntry;
@@ -73,7 +72,7 @@ fn add_segment(
     // SAFETY: `sr.schema` and `sr.hdr` are valid pointers owned by `seg`.
     let sc = unsafe { &*sr.schema };
     // SAFETY: `sr.hdr` points to `SiftSegHeaderDataC`.
-    let h = unsafe { &*(sr.hdr.cast::<SiftSegHeaderDataC>()) };
+    let h = unsafe { &*(sr.hdr) };
     let ncols = sc.ncols as usize;
 
     let mut chunk_total: i64 = 0;

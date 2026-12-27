@@ -225,7 +225,7 @@ fn run_section_damage(
                 pg_leaf!(
                     crate::host::f1::sift_rs_cseg_open,
                     index.cast(),
-                    entry.cast_mut().cast(),
+                    entry.cast_mut(),
                     sift_cpg_mcxt_current(),
                     &mut seg
                 )
@@ -233,7 +233,7 @@ fn run_section_damage(
             let entry = entry.cast_mut().cast();
             let (mut off, mut len, mut used, mut has) = (0u64, 0u64, ptr::null_mut::<u8>(), false);
             let sr = unsafe {
-                sift_rs_test_seg_span(which, seg.cast(), &mut off, &mut len, &mut used, &mut has)
+                sift_rs_test_seg_span(which, seg, &mut off, &mut len, &mut used, &mut has)
             };
             let cr = unsafe { pg_leaf!(crate::host::f1::sift_rs_cseg_close, seg) };
             sr.and(cr)?;
@@ -485,9 +485,9 @@ fn dispatch_store(
                             sift_rs_test_col_tids(
                                 rsi,
                                 src,
-                                scan.top.cast(),
+                                scan.top,
                                 scan.ntop,
-                                scan.grp.cast(),
+                                scan.grp,
                                 scan.ngrp,
                                 flags as c_int,
                                 scan.sb_shift as u32,
@@ -578,9 +578,9 @@ fn dispatch_store(
                 fcinfo.cast(),
                 ac_p4,
                 ac_p5,
-                pk.cast(),
+                pk,
                 pk_len,
-                ps.cast(),
+                ps,
                 ps_len,
                 ac_p1,
                 ac_p2,

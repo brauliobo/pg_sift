@@ -39,10 +39,10 @@ pub fn read_option_rows_rs(
         return Ok(());
     }
     let cfg = crate::f2::pg::open_table(cid, ACCESS_SHARE_LOCK)?;
-    let scan = crate::f2::pg::config_scan(cfg.cast(), relid, missing_ok)?;
+    let scan = crate::f2::pg::config_scan(cfg, relid, missing_ok)?;
     let mut res = Ok(());
     loop {
-        match crate::f2::pg::config_next(cfg.cast(), scan) {
+        match crate::f2::pg::config_next(cfg, scan) {
             Ok(step) => {
                 if step.tuple.is_null() {
                     break;
@@ -59,7 +59,7 @@ pub fn read_option_rows_rs(
         }
     }
     let _ = crate::f2::pg::end_scan(scan);
-    let _ = crate::f2::pg::close_table(cfg.cast(), ACCESS_SHARE_LOCK);
+    let _ = crate::f2::pg::close_table(cfg, ACCESS_SHARE_LOCK);
     res
 }
 
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
                 }
                 Ok(())
             })();
-            let _ = crate::f2::pg::close_relation(rel.cast(), ACCESS_SHARE_LOCK);
+            let _ = crate::f2::pg::close_relation(rel, ACCESS_SHARE_LOCK);
             res
         });
     }

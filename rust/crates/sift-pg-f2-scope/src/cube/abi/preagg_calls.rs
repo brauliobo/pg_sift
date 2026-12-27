@@ -21,8 +21,8 @@ pub(crate) unsafe fn sift_f2a_scope_cube_live(
     q: *const SiftScopeQueryNeedsC,
     e: *const c_void,
     out: *mut SiftScopeCubeAccC,
-    st_out: *mut SiftScopeDeltaStatsC,
-    has_out: *mut bool,
+    st_out: &mut SiftScopeDeltaStatsC,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_f2a_scope_excl_merge_key(
     meta: *const c_void,
     ord: u32,
     shape: SiftScopeShapeC,
-    excl: *mut *mut SiftKeyExclC,
+    excl: &mut *mut SiftKeyExclC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -68,9 +68,9 @@ pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_
 pub(crate) unsafe fn sift_f2a_scope_gidx_part(
     meta: *const c_void,
     gidx: u32,
-    part_gen: *mut u64,
-    granule_id: *mut u32,
-    found_out: *mut bool,
+    part_gen: &mut u64,
+    granule_id: &mut u32,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_f2a_scope_key_cube(
     r: *const SiftScopeL2RootC,
     month: i32,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_f2a_scope_key_refs(
     meta: *const c_void,
     r: *const SiftScopeL2RootC,
     out: *mut SiftScopeGranRefC,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -149,10 +149,10 @@ pub(crate) unsafe fn sift_f2a_scope_key_refs(
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_node_gross_cube(
     meta: *const c_void,
-    nd: *const SiftScopeL1NodeC,
+    nd: &SiftScopeL1NodeC,
     q: *const SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -171,9 +171,9 @@ pub(crate) unsafe fn sift_f2a_scope_node_gross_cube(
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_node_has_member(
     meta: *const c_void,
-    nd: *const SiftScopeL1NodeC,
+    nd: &SiftScopeL1NodeC,
     member: i64,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -191,10 +191,10 @@ pub(crate) unsafe fn sift_f2a_scope_node_has_member(
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_node_hits_any(
     meta: *const c_void,
-    nd: *const SiftScopeL1NodeC,
+    nd: &SiftScopeL1NodeC,
     sorted: *const i64,
     nm: u32,
-    hit_out: *mut bool,
+    hit_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_f2a_scope_node_refs(
     meta: *const c_void,
     nd: *const SiftScopeL1NodeC,
     buf: *mut SiftScopeGranRefC,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -243,7 +243,7 @@ pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_ring_depth as sift_
 pub(crate) unsafe fn sift_f2a_scope_root_ordinal(
     meta: *const c_void,
     r: *const c_void,
-    ord_out: *mut u32,
+    ord_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -781,10 +781,10 @@ pub(crate) unsafe fn sift_f2a_v3_key_days_cubes(
 pub(crate) unsafe fn sift_f2a_sbld_preagg_fold_key(
     b: *mut c_void,
     k: *mut KeyAccC,
-    gc: *const SiftScopeGranCubeC,
+    gc: &SiftScopeGranCubeC,
     member: i64,
     coded: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates directly to `sift_rs_f2a_sbld_fold_gran_cube` and `sift_rs_f2a_sbld_member_note`.
     crate::try_status!(unsafe {

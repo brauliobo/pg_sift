@@ -115,10 +115,7 @@ unsafe extern "C" fn dead_term_cb(
                         return false;
                     }
                     seg_sr_unlock(&raw mut seg.sr);
-                    n += crate::chunk::sift_grp_and_count(
-                        g.cast(),
-                        (&raw const ds.groups[i].rows).cast(),
-                    ) as u32;
+                    n += crate::chunk::sift_grp_and_count(g, (&raw const ds.groups[i].rows)) as u32;
                     i += 1;
                 } else {
                     let tail = &ds.groups[i + 1..];

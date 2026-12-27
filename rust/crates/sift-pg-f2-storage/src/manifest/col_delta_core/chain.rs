@@ -550,7 +550,7 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
     reader: *const c_void,
     prune: *const c_void,
     out: *mut CSiftColDeltaChain,
-    out_why: *mut *const c_char,
+    out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid pointers.
     let anc = unsafe { &*anchor };
@@ -565,13 +565,11 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
         nchain: 0,
     };
     if !anchor_sane(anc) {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_why = c"the anchor of a chain is not one of this format".as_ptr() };
+        *out_why = c"the anchor of a chain is not one of this format".as_ptr();
         return Ok(());
     }
     if !anchor_has_chain(anc) {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_why = ptr::null() };
+        *out_why = ptr::null();
         return Ok(());
     }
     let mut eb = SiftErrBuf::default();
@@ -632,8 +630,7 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_col_delta_chain_free(chain) };
     }
-    // SAFETY: `out_why` is writable.
-    unsafe { *out_why = why };
+    *out_why = why;
     Ok(())
 }
 

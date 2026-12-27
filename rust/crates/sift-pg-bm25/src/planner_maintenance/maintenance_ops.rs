@@ -136,7 +136,7 @@ unsafe fn inv_add_one(
             let sp = sift_inv_spill(h.inv);
             runlist_add(h, sp);
         }
-        sift_inv_add(h.inv, tid.cast(), t, n, dl);
+        sift_inv_add(h.inv, tid, t, n, dl);
         if !dt.is_null() {
             let analyzer = host::analyzer(dt);
             if !analyzer.is_null() {
@@ -173,7 +173,7 @@ unsafe extern "C" fn heal_docs_cb(
             if sift_doctext_terms(
                 h.dt,
                 (&raw const tid).cast(),
-                (&raw mut terms).cast(),
+                (&raw mut terms),
                 &mut nt,
                 &mut doclen,
                 &mut len,
@@ -192,7 +192,7 @@ unsafe fn inv_create_for(
 ) -> *mut CSiftInvBuf {
     // SAFETY: mirrors C `inv_create_for`.
     unsafe {
-        let inv = sift_inv_create(budget, cx.cast(), positions);
+        let inv = sift_inv_create(budget, cx, positions);
         sift_inv_f21(inv, sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT));
         let mut cfg = SiftAnalyzerConfig::zeroed();
         let mut eb = SiftErrBuf::zeroed();
@@ -331,7 +331,7 @@ pub(super) fn segment_cuts(
         ));
         let _ = pg_mcxt_switch(old);
         result.cuts = cuts.cast();
-        result.fields = sift_seg_index_nfields((*segs).cast()) > 0;
+        result.fields = sift_seg_index_nfields(*segs) > 0;
     })?;
     Ok(result)
 }
@@ -495,7 +495,7 @@ pub(super) fn finish_promotion(
                 && !sift_doctext_terms(
                     docs,
                     (&raw const tid).cast(),
-                    (&raw mut terms).cast(),
+                    (&raw mut terms),
                     &mut nt,
                     &mut dl,
                     &mut len,
@@ -528,7 +528,7 @@ pub(super) fn finish_promotion(
                     h.inv,
                     writer,
                     sift_store_new_gen(index),
-                    (&raw mut rf).cast(),
+                    (&raw mut rf),
                     &mut neu,
                 );
             } else {

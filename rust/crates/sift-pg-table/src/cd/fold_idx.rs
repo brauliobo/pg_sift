@@ -25,7 +25,6 @@ use crate::host_helpers::host_free;
 use crate::types::{CSiftColDeltaCollector, CSiftColDeltaGranMap, CSiftColDeltaPatchIter};
 use sift_f2_part::granule_state::GranuleColDigest;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
-use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as CColDeltaPatch;
 use sift_pg_base::c_host::sift_host_hash_bytes_ext;
 
 use crate::common::{host_call, host_err, init_page_recs};
@@ -296,7 +295,7 @@ fn next_patch_from_iter(it: &mut CSiftColDeltaPatchIter) -> Option<&FmPatch> {
 #[inline]
 fn fm_patch_bits(p: &FmPatch) -> i64 {
     // SAFETY: `FmPatch` has identical C-ABI layout (16 bytes) to `CSiftColDeltaPatch`.
-    unsafe { sift_col_delta_patch_bits((p as *const FmPatch).cast::<CSiftColDeltaPatch>()) }
+    unsafe { sift_col_delta_patch_bits(p as *const FmPatch) }
 }
 
 /// Callback reading fold page `page_idx` under `SIFT_HOST_TRY`.
@@ -476,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_state_from_gm(
                 &mut cols,
                 &mut ncols,
                 &mut cap,
-                (p as *const FmPatch).cast::<CColDeltaPatch>(),
+                p as *const FmPatch,
             );
         }
         if !any {

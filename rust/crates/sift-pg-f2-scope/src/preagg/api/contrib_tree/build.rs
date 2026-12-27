@@ -2,7 +2,7 @@
 
 use super::*;
 
-unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: *const SiftDerivedRecord, carried: bool) {
+unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carried: bool) {
     // SAFETY: `out` and `rec` are valid.
     unsafe {
         if (*out).nnodes == (*out).cap {
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
     build: *mut SiftDerivedBuildPrefix,
     leaves: *const SiftDerivedRecord,
     nleaves: c_int,
-    out: *mut CContribTreeOut,
+    out: &mut CContribTreeOut,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_GLOBAL_MERGE);
     // SAFETY: zero live `Drop` locals across PG_TRY/PG calls.

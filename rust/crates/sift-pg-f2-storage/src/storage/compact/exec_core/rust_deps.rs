@@ -42,7 +42,7 @@ pub use crate::f2::storage::root::tail::rehome::sift_f2_tail_rehome_settled;
 #[inline]
 pub unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
     // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
-    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc.cast()) };
+    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc) };
 }
 
 #[inline]
@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_manifest_read_leaf_from(
     // SAFETY: forwards to canonical `mf_rt_read::sift_manifest_read_leaf_from`.
     let r = unsafe { crate::f2::manifest::mf_rt_read::sift_manifest_read_leaf_from(rel, key) };
     CSiftManifestRead {
-        entries: r.entries.cast(),
+        entries: r.entries,
         n: r.n,
         pages: r.pages,
         version: r.version,
@@ -133,7 +133,7 @@ pub unsafe fn sift_manifest_batch_expect(
 #[inline]
 pub unsafe fn sift_manifest_batch_retire(list: *mut c_void, ext: *const CExtent, n: c_int) {
     // SAFETY: forwards to canonical `manifest_batch_ffi::sift_manifest_batch_retire`.
-    unsafe { crate::f2::manifest::batch::sift_manifest_batch_retire(list, ext.cast(), n) };
+    unsafe { crate::f2::manifest::batch::sift_manifest_batch_retire(list, ext, n) };
 }
 
 #[inline]
@@ -152,7 +152,7 @@ pub unsafe fn sift_part_tail_read(
     out: *mut CSiftPartTailView,
 ) {
     // SAFETY: forwards to canonical `mf_rt_tail::sift_part_tail_read`.
-    unsafe { crate::f2::manifest::mf_rt_tail::sift_part_tail_read(rel, e.cast(), out.cast()) };
+    unsafe { crate::f2::manifest::mf_rt_tail::sift_part_tail_read(rel, e.cast(), out) };
 }
 
 #[inline]

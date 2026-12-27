@@ -192,7 +192,7 @@ pub unsafe fn rel_or_att_name(rel: *mut HostRel, att: i16) -> Result<String, Sif
 
 pub type EditFn = unsafe extern "C" fn(*mut c_void, *const Edit);
 
-pub unsafe fn sift_f2s3_jrnl_test_add(tag: c_int, delta: u64) {
+pub fn sift_f2s3_jrnl_test_add(tag: c_int, delta: u64) {
     crate::f2::storage::root::journal::host_ops::jrnl_test_add_rs(tag, delta);
 }
 
@@ -225,7 +225,7 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
     blk: u32,
     exclusive: bool,
     buf_out: &mut c_int,
-    payload_out: *mut *const u8,
+    payload_out: &mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::manifest::pg_io::{
@@ -327,7 +327,7 @@ unsafe fn jrnl_write_page_inner(
         let _ = pw.seal();
         if !is_hdr || inval {
             crate::f2::storage::root::journal::host_ops::sift_f2s3_jrnl_shm_inval_rs(
-                sift_f2_pg_rel_locator(index).cast(),
+                sift_f2_pg_rel_locator(index),
             );
         }
     }
@@ -349,7 +349,7 @@ pub unsafe fn sift_f2s3_jrnl_store_page_try(
     buf: c_int,
     payload: *const u8,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -360,8 +360,8 @@ pub unsafe fn sift_f2s3_jrnl_store_page_try(
 
 pub unsafe fn sift_f2s3_jrnl_create_pages_try(
     index: *mut HostRel,
-    h: *mut SiftKeyJrnlHeader,
-    err: *mut SiftErrBuf,
+    h: &mut SiftKeyJrnlHeader,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
     use crate::f2::manifest::fsm_rt_release::{
@@ -436,7 +436,7 @@ pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
     index: *mut HostRel,
     h: *const SiftKeyJrnlHeader,
     is_v2: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let blk = match unsafe { jrnl_meta_blk(index, err) } {
         Ok(b) => b,
@@ -521,7 +521,7 @@ pub unsafe fn sift_f2s3_jrnl_restore_empty_try(
     lineage: u64,
     max_trim: u32,
     restored_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *restored_out = false;
     let mut changed = false;
@@ -547,7 +547,7 @@ pub unsafe fn sift_f2s3_jrnl_peek_pages_try(
     index: *mut HostRel,
     blk: u32,
     page_out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
     use sift_f2_wire::page::BLCKSZ;

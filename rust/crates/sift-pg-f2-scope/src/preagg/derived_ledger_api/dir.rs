@@ -237,8 +237,8 @@ pub(crate) unsafe fn derived_tree_shape_levels(
     leaves: c_int,
     count: *mut c_int,
     offset: *mut c_int,
-    levels_out: *mut c_int,
-    npages_out: *mut c_int,
+    levels_out: &mut c_int,
+    npages_out: &mut c_int,
 ) {
     // SAFETY: delegates to `sift_rs_derived_tree_shape_levels`.
     unsafe {

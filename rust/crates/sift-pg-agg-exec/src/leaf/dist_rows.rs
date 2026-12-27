@@ -156,12 +156,12 @@ unsafe fn try_with_dict<T: Copy>(
 
 pub unsafe fn sift_r3_dist_dict_batch(
     ds: *mut CAggDictSlot,
-    src: *const CSiftDictSrc,
+    src: &CSiftDictSrc,
     codes: *const c_void,
     take: *const u64,
     valid: *const u64,
     n_raw: u16,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

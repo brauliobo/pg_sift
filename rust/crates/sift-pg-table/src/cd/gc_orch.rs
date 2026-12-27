@@ -67,7 +67,7 @@ unsafe extern "C" fn count_page_cb(ctx: *mut c_void, page: *mut CSiftColDeltaBat
     // SAFETY: increments caller's page count and frees batch.
     unsafe {
         *ctx.cast::<c_int>() += 1;
-        crate::host::sift_col_delta_batch_free(page.cast());
+        crate::host::sift_col_delta_batch_free(page);
     }
 }
 
@@ -141,15 +141,7 @@ unsafe extern "C" fn gc_op_cb(
                 let mut ndir = 0;
                 let rl = sift_rs_trail_extents(g.t.rs, 0, 0, &mut nr);
                 let db = sift_rs_trail_copy_dir_blks(g.t.rs, &mut ndir);
-                sift_pg_cd_gc_commit_empty(
-                    g.rel,
-                    g.pid,
-                    g.e.as_ptr().cast(),
-                    rl.cast(),
-                    nr,
-                    db,
-                    ndir,
-                );
+                sift_pg_cd_gc_commit_empty(g.rel, g.pid, g.e.as_ptr().cast(), rl, nr, db, ndir);
                 if !db.is_null() {
                     sift_host_free(db.cast());
                 }
@@ -329,8 +321,8 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
     np: c_int,
     hz_u64: u64,
     fs: bool,
-    orank: *mut *mut CFoldDensity,
-    onr: *mut c_int,
+    orank: &mut *mut CFoldDensity,
+    onr: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: reads anchor, checks fold due, opens trail, and collects densities.
     unsafe {
@@ -364,14 +356,14 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
                 t.rs,
                 pin.as_ptr(),
                 np,
-                (&raw const hz).cast(),
+                (&raw const hz),
                 trail_read_blk_cb,
                 (&raw mut t).cast(),
                 &mut rank_eng,
                 onr,
                 &mut why,
             )?;
-            *orank = rank_eng.cast();
+            *orank = rank_eng;
             trail_free(&mut t);
             if !why.is_null() {
                 sift_pg_cd_corrupt_why(rel, why, pid);
@@ -570,7 +562,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             &f.new_anchor,
             rel_ext,
             nrel,
-            fr.cast(),
+            fr,
             nf,
             db,
             ndir,

@@ -385,7 +385,7 @@ pub unsafe fn sift_semi_cache_get(
     quals: *const c_char,
     snapshot: *mut c_void,
     into: *mut c_void,
-    set: *mut *mut i64,
+    set: &mut *mut i64,
     nset: &mut c_int,
 ) -> bool {
     let mut xmax: u64 = 0;

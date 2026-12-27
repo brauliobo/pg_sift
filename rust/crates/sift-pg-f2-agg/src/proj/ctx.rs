@@ -107,7 +107,7 @@ pub unsafe fn sift_r3_pg_proj_ctx_open_parts(
 
 pub unsafe fn sift_r3_pg_proj_ctx_choose_env(
     c: *const crate::proj::ctx_key::CSiftAggProjCtx,
-    cost_out: *mut sift_pg_agg_exec::f2_proj::CSiftAggProjCost,
+    cost_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjCost,
     base_order_out: *mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,
     ncols_out: &mut c_int,
 ) {

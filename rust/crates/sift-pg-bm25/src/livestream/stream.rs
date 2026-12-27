@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_readers(
         if let Err(st) = docset_init_rs(&mut pool.docs, dcxt, budget, true, err) {
             return st;
         }
-        *out = raw.cast();
+        *out = raw;
     }
     SiftStatus::Ok
 }

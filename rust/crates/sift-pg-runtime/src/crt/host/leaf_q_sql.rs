@@ -167,11 +167,11 @@ pub(super) unsafe fn qual_const_info(p0: *const c_void, p1: *const c_void) -> u6
     }
 }
 
-pub(super) unsafe fn qual_f4_nan(i0: i64) -> u64 {
+pub(super) fn qual_f4_nan(i0: i64) -> u64 {
     u64::from(f32::from_bits(i0 as u32).is_nan())
 }
 
-pub(super) unsafe fn qual_f8_nan(i0: i64) -> u64 {
+pub(super) fn qual_f8_nan(i0: i64) -> u64 {
     u64::from(f64::from_bits(i0 as u64).is_nan())
 }
 
@@ -260,7 +260,7 @@ pub(super) unsafe fn par_lease_get() -> u64 {
     }
 }
 
-pub(super) unsafe fn par_lease_clear() -> u64 {
+pub(super) fn par_lease_clear() -> u64 {
     PAR_LEASE.with(|c| c.set(ptr::null_mut()));
     PAR_LEASE_TRIED.with(|c| c.set(false));
     0
@@ -278,12 +278,12 @@ pub(super) unsafe fn par_pool_reg_exit() -> u64 {
     }
 }
 
-pub(super) unsafe fn par_colz_init() -> u64 {
+pub(super) fn par_colz_init() -> u64 {
     sift_colz_thread_init();
     0
 }
 
-pub(super) unsafe fn par_colz_fini() -> u64 {
+pub(super) fn par_colz_fini() -> u64 {
     sift_colz_thread_fini();
     0
 }

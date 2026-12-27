@@ -279,7 +279,7 @@ fn decode_list_restarts(raw: &[u8], count: usize) -> Vec<SiftListRestart> {
 /// `l1`, `nib`, optional `list_restarts[..nlist_restart*24]`, and `pos_io` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tf_list_seek(
-    pos_io: *mut sift_bm25::posting::tf_ops::CTfPos,
+    pos_io: &mut sift_bm25::posting::tf_ops::CTfPos,
     r: u32,
     list_restarts: *const u8,
     nlist_restart: u32,
@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
     l1: *const u8,
     nib: *const u8,
     nnib: u32,
-    pos_out: *mut sift_bm25::posting::tf_ops::CTfPos,
+    pos_out: &mut sift_bm25::posting::tf_ops::CTfPos,
 ) -> bool {
     let l1_bytes = ((base as usize) + (blk_rank as usize)).div_ceil(8);
     // SAFETY: caller guarantees valid slices and pointers.
@@ -361,8 +361,7 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
         base, n, blk_rank, gs_ref, gidx, cks, l1_s, nib_s, nnib,
     ) {
         Ok(p) => {
-            // SAFETY: `pos_out` is writable.
-            unsafe { *pos_out = p };
+            *pos_out = p;
             true
         }
         Err(_) => false,

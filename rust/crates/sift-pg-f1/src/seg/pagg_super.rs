@@ -158,7 +158,7 @@ pub(crate) unsafe fn super_header(
                     seg,
                     base + (size_of::<SuperHeaderC>() as u64),
                     total_raw,
-                    raw.cast(),
+                    raw,
                 )
             }?;
             // SAFETY: `raw + bytes_g` is 8-aligned (`nsu * 8`) and holds repeated fan `u64`.
@@ -323,7 +323,7 @@ pub(crate) unsafe fn super_blob(
 pub(crate) unsafe fn cseg_super_rollup_impl(
     seg: *mut SiftColSegmentC,
     k: u32,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
     // SAFETY: `seg` and `len_out` are valid.
     unsafe { super_blob(seg, k, SuperPart::Rollup, len_out) }

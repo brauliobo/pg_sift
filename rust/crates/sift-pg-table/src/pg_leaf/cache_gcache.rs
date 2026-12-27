@@ -5,8 +5,8 @@ pub unsafe fn cc_cd_create_try(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     tv: *const c_void,
-    cx_out: *mut *mut c_void,
-    log_out: *mut *mut c_void,
+    cx_out: &mut *mut c_void,
+    log_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
@@ -40,11 +40,11 @@ pub unsafe fn cc_cd_create_try(
             e.manifest_blk,
             e.manifest_gen,
             partentry_disk_tail_blk(e),
-            ptr::from_ref(&a).cast(),
+            ptr::from_ref(&a),
             t.cd_entries.cast(),
             &(*raw).watch,
             ptr::null(),
-            ptr::from_ref(&reader).cast(),
+            ptr::from_ref(&reader),
             sift_pg_cd_watch_read_page_try,
             sift_pg_cd_watch_visit_try,
             cc_cd_idx_pg_cb as *mut c_void,
@@ -93,10 +93,8 @@ pub unsafe fn cc_cd_create_try(
             return Err(e);
         }
     };
-    unsafe {
-        *cx_out = cx;
-        *log_out = raw.cast();
-    }
+    *cx_out = cx;
+    *log_out = raw.cast();
     Ok(())
 }
 
@@ -104,7 +102,7 @@ unsafe extern "C" fn cc_cnt_rows_cb(arg: *mut c_void, page: *const c_char, _d: c
     let mut b = CSiftColDeltaBatch::default();
     let mut eb = SiftErrBuf::zeroed();
     unsafe {
-        if sift_rs_col_delta_page_summary(page.cast(), ptr::from_mut(&mut b).cast(), &mut eb)
+        if sift_rs_col_delta_page_summary(page.cast(), ptr::from_mut(&mut b), &mut eb)
             == SiftStatus::Ok
         {
             *arg.cast::<u64>() += u64::from(b.nentries);
@@ -135,8 +133,8 @@ pub unsafe fn cc_cd_fits_read_try(
         let mut why: *const c_char = ptr::null();
         unsafe {
             sift_rs_walk_reverse_run(
-                a_p.cast(),
-                ptr::from_ref(&r).cast(),
+                a_p,
+                ptr::from_ref(&r),
                 sift_pg_cd_walk_rev_read_try,
                 sift_pg_cd_walk_rev_visit_try,
                 cc_cnt_rows_cb as *mut c_void,
@@ -187,8 +185,8 @@ pub unsafe fn gc_g_key(
     store: *mut c_void,
     pin: *mut c_void,
     g: u32,
-    uc: *mut bool,
-    rh: *mut u32,
+    uc: &mut bool,
+    rh: &mut u32,
     k: &mut GKey,
 ) {
     let (locator, part_gen, header_blk) = unsafe { pin_key_base(rel, pin, uc, rh) };
@@ -378,7 +376,7 @@ pub unsafe fn gc_g_track_uncached_try(gb: *mut c_void) -> Result<(), sift_host::
 pub unsafe fn gc_g_adopt_and_attach_try(
     k: *const GKey,
     gb: *mut c_void,
-    eo: *mut *mut c_void,
+    eo: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let gcx = CACHE_CX.get().gc_g_cx;
     let mut eb = SiftErrBuf::zeroed();

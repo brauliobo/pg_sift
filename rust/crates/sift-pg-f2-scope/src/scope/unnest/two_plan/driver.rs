@@ -55,7 +55,7 @@ pub(crate) unsafe fn ts_fold_output(
     spine: *mut c_void,
     probe: *mut c_void,
     spine_keys: *const c_void,
-    last_spine: *mut *mut c_void,
+    last_spine: &mut *mut c_void,
     reuse_spine: bool,
     probed_spine: &mut bool,
     arm_idx: i32,
@@ -133,7 +133,7 @@ pub(crate) unsafe fn ts_fold_output(
             }
         }
         if same {
-            let ls = unsafe { *last_spine };
+            let ls = *last_spine;
             if !ls.is_null() {
                 return unsafe {
                     sift_rs_two_fold_values(
@@ -185,10 +185,8 @@ pub(crate) unsafe fn ts_fold_output(
     crate::try_status!(unsafe { sift_rs_two_hash_probe(spine.cast(), probe, err) });
     let mut sp: *mut c_void = ptr::null_mut();
     crate::try_status!(unsafe { sift_rs_two_hash_next(spine.cast(), &mut sp, err) });
-    unsafe {
-        *last_spine = sp;
-        *probed_spine = reuse_spine;
-    }
+    *last_spine = sp;
+    *probed_spine = reuse_spine;
     while !sp.is_null() {
         crate::try_status!(unsafe {
             sift_rs_two_fold_values(
@@ -415,15 +413,13 @@ pub(crate) unsafe fn ts_genkeys_prep(
     budget: u64,
     bs: *const c_void,
     keys: *const *mut CSiftVec,
-    keys_out: *mut *const *mut CSiftVec,
+    keys_out: &mut *const *mut CSiftVec,
     rej: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let bytes = unsafe { sift_agg_genkeys_bytes(codes) };
-    unsafe {
-        *rej = false;
-        *keys_out = keys;
-    }
+    *rej = false;
+    *keys_out = keys;
     if bytes >= budget {
         *rej = true;
         return SiftStatus::Ok;

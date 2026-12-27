@@ -12,13 +12,13 @@ fn anchor_sane(a: &CSiftColDeltaAnchor) -> bool {
 pub unsafe fn vm_cd_newest_try(
     rel: *mut sift_abi::HostRel,
     e: *const c_void,
-    out_nw: *mut u64,
-    out_ok: *mut bool,
+    out_nw: &mut u64,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ent = unsafe { &*e.cast::<CSiftPartitionEntry>() };
-    unsafe { *out_nw = 0 };
+    *out_nw = 0;
     if (ent.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
-        unsafe { *out_ok = true };
+        *out_ok = true;
         return Ok(());
     }
     let a_raw = read_col_delta_inner(rel, unsafe { &*e.cast::<SiftPartitionEntry>() })?;
@@ -26,11 +26,11 @@ pub unsafe fn vm_cd_newest_try(
         core::ptr::read((&a_raw as *const sift_f2_manifest::wire::SiftColDeltaAnchor).cast())
     };
     if !anchor_sane(&a) {
-        unsafe { *out_ok = false };
+        *out_ok = false;
         return Ok(());
     }
     if a.delta_head_blkno == INVALID_BLOCK_NUMBER {
-        unsafe { *out_ok = true };
+        *out_ok = true;
         return Ok(());
     }
     let mut d = CdDiskReader {
@@ -53,7 +53,7 @@ pub unsafe fn vm_cd_newest_try(
                 unsafe { &*e.cast::<SiftPartitionEntry>() },
                 0,
                 0,
-                unsafe { &mut *ptr::from_mut(&mut tv).cast() },
+                unsafe { &mut *ptr::from_mut(&mut tv) },
             )?;
             let tv_cd: CSiftColDeltaAnchor =
                 unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
@@ -83,7 +83,7 @@ pub unsafe fn vm_cd_newest_try(
         for _ in 0..a.npages {
             if blk == INVALID_BLOCK_NUMBER
                 || !unsafe { (r.read)(r.ctx, blk, page.as_mut_ptr().cast()) }.is_null()
-                || !unsafe { sift_col_delta_page_check(page.as_ptr().cast()) }.is_null()
+                || !unsafe { sift_col_delta_page_check(page.as_ptr()) }.is_null()
             {
                 ok = false;
                 break;
@@ -99,9 +99,9 @@ pub unsafe fn vm_cd_newest_try(
         }
     }
     if ok {
-        unsafe { *out_nw = hi };
+        *out_nw = hi;
     }
-    unsafe { *out_ok = ok };
+    *out_ok = ok;
     Ok(())
 }
 
@@ -128,7 +128,7 @@ pub unsafe fn vm_fold_col_deltas_try(
         ptr::null(),
     )?;
     let nx = unsafe { sift_f2d_read_next_fxid() };
-    let horizon = unsafe { sift_r3_vac_cutoff_allowable(nx, oldest_xid as u32) };
+    let horizon = sift_r3_vac_cutoff_allowable(nx, oldest_xid as u32);
     *out_err = 0;
     unsafe { crate::pg_leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
     let meta = crate::pg_leaf::read_col_meta(rel)?;
@@ -154,7 +154,7 @@ pub unsafe fn vm_fold_col_deltas_try(
         let np = parts.len() as c_int;
         let mut gens = vec![0u64; parts.len().max(1)];
         let mut ngens: c_int = 0;
-        unsafe { crate::pg_leaf::cd_fold::cd_phase_visit(2) };
+        crate::pg_leaf::cd_fold::cd_phase_visit(2);
         unsafe {
             sift_rs_col_delta_fold_gens(
                 rel,
@@ -204,7 +204,7 @@ pub unsafe fn vm_fold_col_deltas_try(
         part_tail_read_inner(
             rel,
             unsafe { &*(&fresh as *const CSiftPartitionEntry).cast::<SiftPartitionEntry>() },
-            unsafe { &mut *ptr::from_mut(&mut tv).cast() },
+            unsafe { &mut *ptr::from_mut(&mut tv) },
         )?;
         if tv.has_col_delta {
             *out_err = if remote { 2 } else { 1 };
@@ -392,9 +392,7 @@ pub unsafe fn vm_io_try(
                     let cur_ref = unsafe {
                         &*(&cur as *const CSiftPartitionEntry).cast::<SiftPartitionEntry>()
                     };
-                    part_tail_read_inner(c.rel, cur_ref, unsafe {
-                        &mut *ptr::from_mut(&mut tv).cast()
-                    })?;
+                    part_tail_read_inner(c.rel, cur_ref, unsafe { &mut *ptr::from_mut(&mut tv) })?;
                     let v =
                         read_parts_vec(c.rel, cur_ref, None, None, None, None)?.unwrap_or_default();
                     parts = v
@@ -615,7 +613,7 @@ pub unsafe fn vm_io_try(
             let res = (|| -> Result<(), SiftError> {
                 let pin = unsafe { &*pin_held.cast::<CSiftF2PartPin>() };
                 let ng = unsafe { (*pin.part).hdr.ngranules };
-                let gdir = pin.gdir.cast::<CGranuleDesc>();
+                let gdir = pin.gdir;
                 let cb: unsafe extern "C" fn(*mut c_void, u64) =
                     unsafe { core::ptr::read((&io.p0 as *const *mut c_void).cast()) };
                 let mut tids = vec![0u64; SIFT_GRANULE_ROWS];

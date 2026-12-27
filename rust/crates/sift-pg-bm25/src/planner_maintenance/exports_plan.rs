@@ -341,21 +341,21 @@ pub unsafe extern "C" fn sift_bm25_stats_snap(
     snap: *const c_void,
     st: *mut CSiftIndexStats,
 ) {
-    unsafe { call_void(index.cast(), || seg_sql::bm25_stats_snap(index, snap, st)) };
+    unsafe { call_void(index, || seg_sql::bm25_stats_snap(index, snap, st)) };
 }
 
 /// # Safety
 /// `index` and `st` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_stats(index: *mut sift_abi::HostRel, st: *mut CSiftIndexStats) {
-    unsafe { call_void(index.cast(), || seg_sql::bm25_stats(index, st)) };
+    unsafe { call_void(index, || seg_sql::bm25_stats(index, st)) };
 }
 
 /// # Safety
 /// `index` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maintenance_busy(index: *mut sift_abi::HostRel) -> bool {
-    unsafe { call_val(index.cast(), false, || seg_sql::maintenance_busy(index)) }
+    unsafe { call_val(index, false, || seg_sql::maintenance_busy(index)) }
 }
 
 /// # Safety
@@ -375,7 +375,7 @@ pub unsafe extern "C" fn sift_bm25_check(ck: *mut c_void, indexoid: u32, heapall
 pub unsafe extern "C" fn bm25_v_step_seg(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
-        call_void(bv.index.cast(), || {
+        call_void(bv.index, || {
             seg_sql::verify_step_segment(bv.index, bv.snap, bv.seg, bv.cxt, bv.rs_vctx)
         });
     }
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn bm25_v_step_seg(arg: *mut c_void) {
 pub unsafe extern "C" fn bm25_v_step_totals(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
-        call_void(bv.index.cast(), || {
+        call_void(bv.index, || {
             seg_sql::verify_step_totals(bv.index.cast(), bv.snap, bv.rs_vctx)
         });
     }
@@ -399,7 +399,7 @@ pub unsafe extern "C" fn bm25_v_step_totals(arg: *mut c_void) {
 pub unsafe extern "C" fn bm25_v_step_heap(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
-        call_void(bv.index.cast(), || {
+        call_void(bv.index, || {
             seg_sql::verify_step_heap(bv.index, bv.snap, bv.snapshot, bv.cxt, bv.rs_vctx)
         });
     }

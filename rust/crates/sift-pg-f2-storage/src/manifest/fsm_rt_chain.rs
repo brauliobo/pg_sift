@@ -563,7 +563,7 @@ pub(crate) unsafe fn dir_add_inner(
 
 pub(crate) unsafe fn spill_root_slab_inner(
     c: *mut CFsmCtx,
-    x: *mut CSiftXlog,
+    x: &mut CSiftXlog,
     root: *mut u8,
     capacity: u32,
 ) -> Result<bool, SiftError> {

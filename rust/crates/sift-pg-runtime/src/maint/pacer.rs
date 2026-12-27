@@ -677,7 +677,7 @@ pub unsafe fn sift_pacer_rel_wal_bucket(m: *mut c_void, rel: u32) -> *mut c_void
     fetch_shmem_ptrs(m)[74]
 }
 
-pub unsafe fn sift_pacer_get_worker_state(
+pub fn sift_pacer_get_worker_state(
     delay: &mut c_int,
     rate: &mut c_int,
     bucket_rel: &mut u32,

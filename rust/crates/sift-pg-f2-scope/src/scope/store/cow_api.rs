@@ -182,7 +182,7 @@ pub(crate) unsafe extern "C" fn sift_ctree_read(
     // SAFETY: reads `r->rel` and invokes Rust implementation under `pg_rs_call`.
     unsafe {
         let rel = (*r).rel;
-        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_ctree_read(r, off, len, out.cast()));
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_ctree_read(r, off, len, out));
     }
 }
 
@@ -408,7 +408,7 @@ pub(crate) unsafe fn sift_handoff_reader_close(r: *mut CSiftHandoffReader) {
 /// # Safety
 /// `key`, `snap`, and `val` must be valid.
 pub(crate) unsafe fn sift_scope_dv_delta_put(
-    key: *const CSiftDvDeltaKey,
+    key: &CSiftDvDeltaKey,
     snap: *const c_void,
     settled: bool,
     settled_after: u64,
@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_scope_live_cube_get(
     snap: *const c_void,
     snap_xmin: u64,
     out: *mut c_void,
-    is_empty: *mut bool,
+    is_empty: &mut bool,
 ) -> bool {
     let mut found = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.

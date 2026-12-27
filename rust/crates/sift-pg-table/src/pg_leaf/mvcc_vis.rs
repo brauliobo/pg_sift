@@ -191,7 +191,7 @@ pub unsafe fn pdel_build_in_try(
     part_id: u64,
     pd_head: u32,
     cx: *mut c_void,
-    idx_out: *mut *mut c_void,
+    idx_out: &mut *mut c_void,
     bytes_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let vr = unsafe { &*vis.cast::<CSiftTblVis>() };
@@ -205,10 +205,8 @@ pub unsafe fn pdel_build_in_try(
         let mask = unsafe { (*ix.cast::<CSiftPendDelIndex>()).mask } as usize;
         64 + size_of::<CSiftPendDelIndex>() + (mask + 1) * size_of::<u64>()
     };
-    unsafe {
-        *idx_out = ix;
-        *bytes_out = bytes;
-    }
+    *idx_out = ix;
+    *bytes_out = bytes;
     Ok(())
 }
 
@@ -461,7 +459,7 @@ pub unsafe fn locate_visible_try(
     hold_gb: bool,
     loc: *mut c_void,
     mver: *mut u64,
-    waiting: *mut bool,
+    waiting: &mut bool,
     packed: *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

@@ -671,11 +671,11 @@ pub(crate) unsafe fn pos_cursor_view(
     df: &mut u32,
     nck: &mut u32,
     flags: &mut u8,
-    inline_pos: *mut *const u8,
+    inline_pos: &mut *const u8,
     sr: *mut *mut c_void,
     posoff: &mut u64,
     cache_slot: *mut *mut *mut RsPosCache,
-    mcxt: *mut *mut c_void,
+    mcxt: &mut *mut c_void,
 ) {
     // SAFETY: caller provides valid pointers.
     unsafe {

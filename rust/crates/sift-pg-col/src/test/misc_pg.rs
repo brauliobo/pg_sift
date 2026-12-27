@@ -411,7 +411,7 @@ pub(super) fn open_test_scan(
             &mut src,
         )
     }?;
-    unsafe { sift_rs_col_begin_zones(src, top.cast(), ntop, ptr::null(), 0, 0, u32::MAX) }?;
+    unsafe { sift_rs_col_begin_zones(src, top, ntop, ptr::null(), 0, 0, u32::MAX) }?;
     if (flags & 4) != 0 {
         unsafe { pg_leaf!(testing::sift_cm_test_wait_scan) }?;
     }
@@ -463,7 +463,7 @@ pub(super) fn select_unit(
 ) -> Result<bool, SiftError> {
     unsafe { pg_leaf!(sift_rs_col_sel_all, unit, sel) }?;
     let (mut ok, mut used) = (false, false);
-    unsafe { sift_rs_col_filter_points(unit, ts.top.cast(), ts.ntop, sel, &mut used, &mut ok) }?;
+    unsafe { sift_rs_col_filter_points(unit, ts.top, ts.ntop, sel, &mut used, &mut ok) }?;
     if !ok {
         return Ok(false);
     }
@@ -566,9 +566,7 @@ pub(super) fn run_col_read_or_counters(
             let mut vec = MaybeUninit::<SiftColVecC>::zeroed();
             for col in 0..ncols {
                 if col != leaf {
-                    unsafe {
-                        pg_leaf!(sift_rs_col_read, uref, col, sref, vec.as_mut_ptr().cast())
-                    }?;
+                    unsafe { pg_leaf!(sift_rs_col_read, uref, col, sref, vec.as_mut_ptr()) }?;
                 }
             }
             if cnt > 1 {
@@ -581,9 +579,9 @@ pub(super) fn run_col_read_or_counters(
                 let f0 = first[0] as usize;
                 bits[f0 >> 6] &= !(1u64 << (f0 & 63));
                 let _ = unsafe { crate::host::f1::sift_col_sel_count(&mut less) };
-                unsafe { pg_leaf!(sift_rs_col_read, uref, leaf, &less, vec.as_mut_ptr().cast()) }?;
+                unsafe { pg_leaf!(sift_rs_col_read, uref, leaf, &less, vec.as_mut_ptr()) }?;
             }
-            unsafe { pg_leaf!(sift_rs_col_read, uref, leaf, sref, vec.as_mut_ptr().cast()) }?;
+            unsafe { pg_leaf!(sift_rs_col_read, uref, leaf, sref, vec.as_mut_ptr()) }?;
             let vref = unsafe { vec.assume_init_ref() };
             let def = unsafe { sift_col_def(ts.src, leaf) };
             let vlanes = {

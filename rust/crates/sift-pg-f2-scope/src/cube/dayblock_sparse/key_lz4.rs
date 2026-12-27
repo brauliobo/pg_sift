@@ -18,8 +18,7 @@ pub(crate) unsafe fn sparse_merge_day_inner(
     let mut cube = unsafe { cube.assume_init() };
     // SAFETY: `dst` is valid.
     let dr = unsafe { &*dst };
-    // SAFETY: checks shape compatibility when `dst` is initialized.
-    let compat = dr.cap == 0 || unsafe { sift_scope_shape_compatible(&dr.shape, &cube.shape) };
+    let compat = dr.cap == 0 || sift_scope_shape_compatible(&dr.shape, &cube.shape);
     if !compat {
         // SAFETY: frees decoded cube.
         unsafe { sift_scube_free(&mut cube) };
@@ -329,7 +328,7 @@ pub(crate) fn lz4_wrap_write_alg_vec(raw: &[u8], alg_base: u8, out: &mut Vec<u8>
 pub(crate) unsafe fn lz4_wrap_read_ex_inner(
     bytes: *const c_char,
     len: u32,
-    raw_out: *mut *mut c_char,
+    raw_out: &mut *mut c_char,
     raw_len: &mut u32,
     owned: &mut bool,
     is_sparse: *mut bool,
@@ -383,11 +382,8 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
         unsafe { crate::f2::cube::pfree(raw.cast::<c_void>()) };
         return Ok(false);
     }
-    // SAFETY: output pointers are valid.
-    unsafe {
-        *raw_out = raw.cast::<c_char>();
-        *raw_len = rlen;
-        *owned = true;
-    }
+    *raw_out = raw.cast::<c_char>();
+    *raw_len = rlen;
+    *owned = true;
     Ok(true)
 }

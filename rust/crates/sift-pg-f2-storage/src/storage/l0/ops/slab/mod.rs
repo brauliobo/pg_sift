@@ -318,8 +318,7 @@ pub unsafe fn sift_l0_slab_eff_limits(max_pages: &mut u32, flush_rows: &mut u32)
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if unsafe { sift_r3_l0c_maint_available() } {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let active = unsafe { sift_r3_l0c_maint_active_workers() };
+        let active = sift_r3_l0c_maint_active_workers();
         let scale: u32 = if active >= 2 {
             8
         } else if active >= 1 {
@@ -454,7 +453,7 @@ pub unsafe fn sift_r3_l0_slab_stamp(
     if unsafe { sift_l0_page_is_dir(first.page_ptr()) } {
         drop(first);
         // SAFETY: delegates directory stamp to Rust `sift_r3_l0_dir_stamp`.
-        unsafe { sift_r3_l0_dir_stamp(rel, part_id, head, out.cast()) }?;
+        unsafe { sift_r3_l0_dir_stamp(rel, part_id, head, out) }?;
         return Ok(());
     }
     let mut cs = CChainStamp::default();
@@ -558,8 +557,8 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
     head: u32,
     spec: *const c_void,
     stamp: *mut CChainStamp,
-    tid_min: *mut u64,
-    tid_max: *mut u64,
+    tid_min: &mut u64,
+    tid_max: &mut u64,
 ) -> Result<(), SiftError> {
     let first = BufGuard::read_share(rel, head)?;
     let mut tb = TidBoundsCtx {

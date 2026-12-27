@@ -78,9 +78,7 @@ pub unsafe extern "C" fn sift_rs_eng_cmp_holds(op: c_int, c: c_int) -> bool {
     }
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub(crate) unsafe fn sift_rs_eng_grain_in(cells: c_int, grain: c_int) -> bool {
+pub(crate) fn sift_rs_eng_grain_in(cells: c_int, grain: c_int) -> bool {
     match grain {
         SIFT_CAL_DAY => (cells & SIFT_AGG_CELL_DAY) != 0,
         SIFT_CAL_MONTH => (cells & SIFT_AGG_CELL_MONTH) != 0,
@@ -191,9 +189,7 @@ pub unsafe extern "C" fn sift_rs_eng_walk_budget_calc(
     true
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub(crate) unsafe fn sift_rs_eng_walk_rows_est(
+pub(crate) fn sift_rs_eng_walk_rows_est(
     pinned: bool,
     gord_cover: f64,
     ndistinct: f64,

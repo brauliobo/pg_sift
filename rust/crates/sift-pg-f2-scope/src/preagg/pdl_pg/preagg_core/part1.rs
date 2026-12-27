@@ -33,23 +33,23 @@ pub(crate) unsafe fn sift_host_with_stage_guard(
     })
 }
 
-pub unsafe fn sift_f2c_current_mem_ctx() -> *mut c_void {
+pub fn sift_f2c_current_mem_ctx() -> *mut c_void {
     sift_pdl_current_context()
 }
 
-pub(crate) unsafe fn sift_f2c_limit_preagg_dims() -> c_int {
+pub(crate) fn sift_f2c_limit_preagg_dims() -> c_int {
     sift_pdl_max_dims()
 }
 
-pub(crate) unsafe fn sift_f2c_limit_preagg_meas() -> c_int {
+pub(crate) fn sift_f2c_limit_preagg_meas() -> c_int {
     sift_pdl_max_measures()
 }
 
-pub(crate) unsafe fn sift_f2c_limit_preagg_rleaves() -> c_int {
+pub(crate) fn sift_f2c_limit_preagg_rleaves() -> c_int {
     sift_pdl_max_leaves()
 }
 
-pub unsafe fn sift_f2c_limit_preagg_off_max() -> u64 {
+pub fn sift_f2c_limit_preagg_off_max() -> u64 {
     sift_pdl_max_offset()
 }
 
@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: *const c_char) -> ! {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_host_preagg_set_cancel_pending() {
+pub(crate) fn sift_host_preagg_set_cancel_pending() {
     sift_pdl_cancel();
 }
 
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_host_preagg_mem_commit(batch: *mut c_void, charge: u64
 
 pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_index_has_lookup as sift_host_preagg_index_has_lookup;
 
-pub(crate) unsafe fn sift_host_preagg_is_parallel_worker() -> bool {
+pub(crate) fn sift_host_preagg_is_parallel_worker() -> bool {
     sift_pdl_parallel_worker() != 0
 }
 
@@ -111,14 +111,14 @@ pub unsafe fn sift_r3_memctx_delete(cx: *mut c_void) {
     pg_call(|| mcxt_delete(cx));
 }
 
-pub(crate) unsafe fn sift_host_f25_write_allowed() -> bool {
+pub(crate) fn sift_host_f25_write_allowed() -> bool {
     pg_call_val(|| {
         let a = sift_pdl_pg_f25_write_allowed();
         Ok(a != 0)
     })
 }
 
-pub(crate) unsafe fn sift_host_stat_add(kind: c_int, n: i64) {
+pub(crate) fn sift_host_stat_add(kind: c_int, n: i64) {
     pg_call(|| sift_pdl_pg_stat_add(i64::from(kind), n));
 }
 
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_preagg_host_unseen_rows(
     })
 }
 
-pub(crate) unsafe fn sift_preagg_host_pending_mask_visit() {
+pub(crate) fn sift_preagg_host_pending_mask_visit() {
     f2c_phase_visit(169);
 }
 

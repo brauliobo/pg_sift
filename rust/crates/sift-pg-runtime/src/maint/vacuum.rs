@@ -151,15 +151,15 @@ fn quarantine_run<T>(index: *mut c_void, kind: i64, state: &mut T) -> Result<(),
 
 fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
     let mut ca = maintenance_pg::MemAllocsetCreate {
-        arg0: (leaf_q(4, ptr::null(), ptr::null(), 0) as usize as *mut c_void).cast(),
-        arg1: (ptr::null_mut::<c_void>()).cast(),
+        arg0: (leaf_q(4, ptr::null(), ptr::null(), 0) as usize as *mut c_void),
+        arg1: (ptr::null_mut::<c_void>()),
         arg2: (c"sift index vacuum".as_ptr().cast_mut()).cast(),
         ..Default::default()
     };
     ca.execute()?;
     let cx = ca.arg1;
     let mut sw = maintenance_pg::MemAllocsetCreate {
-        arg0: (cx).cast(),
+        arg0: (cx),
         number1: 1,
         ..Default::default()
     };
@@ -185,7 +185,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
         let mut ctx = Scratch256([0; 256]);
         let mut mi = maintenance_pg::MemInitSub {
             arg0: (&raw mut mt).cast(),
-            arg1: (cx).cast(),
+            arg1: (cx),
         };
         mi.execute()?;
         // SAFETY: `index` is valid.
@@ -208,8 +208,8 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
         let mut out = false;
         for &ord in order.iter().take(n.max(0) as usize) {
             let mut ba = maintenance_pg::IndexKnownOut {
-                arg0: (arg).cast(),
-                arg1: (snap).cast(),
+                arg0: (arg),
+                arg1: (snap),
                 number1: i64::from(ord),
                 ..Default::default()
             };
@@ -228,8 +228,8 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                 // SAFETY: `segs` has `nsegs` entries; `SIFT_SEG_TOMB == 4`.
                 if unsafe { (*segs.add(i as usize)).kind } == 4 {
                     let mut ta = maintenance_pg::BulkdeleteTomb {
-                        arg0: (arg).cast(),
-                        arg1: (snap).cast(),
+                        arg0: (arg),
+                        arg1: (snap),
                         number1: i64::from(i),
                     };
                     ta.execute()?;
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             sift_dir_free(snap);
         }
         let mut sw = maintenance_pg::MemAllocsetCreate {
-            arg0: (old).cast(),
+            arg0: (old),
             number1: 1,
             ..Default::default()
         };
@@ -339,7 +339,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         let mut ctx = Scratch256([0; 256]);
         let mut mi = maintenance_pg::MemInitSub {
             arg0: (&raw mut mt).cast(),
-            arg1: (st.cx).cast(),
+            arg1: (st.cx),
         };
         mi.execute()?;
         // SAFETY: `vc.ops` is valid.
@@ -361,14 +361,14 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         let began = pa.value0 != 0;
 
         let mut va = maintenance_pg::VacuumSeal {
-            arg0: (vc.ops.cast_mut()).cast(),
+            arg0: (vc.ops.cast_mut()),
             arg2: (index).cast(),
         };
         va.execute()?;
         // SAFETY: promotes sealed write buffers.
         let _ = unsafe { promote_locked(vc.ops, index, false, false) };
         let mut va = maintenance_pg::VacuumLog {
-            arg0: (vc.ops.cast_mut()).cast(),
+            arg0: (vc.ops.cast_mut()),
             arg1: (vc.info).cast(),
             arg2: (index).cast(),
             ..Default::default()
@@ -391,7 +391,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         };
         ma.execute()?;
         let mut va = maintenance_pg::SiftTestGate {
-            arg0: (vc.ops.cast_mut()).cast(),
+            arg0: (vc.ops.cast_mut()),
             arg2: (index).cast(),
         };
         va.execute()?;
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         pa.arg1 = c"space".as_ptr().cast_mut().cast();
         pa.execute()?;
         let mut va = maintenance_pg::VacuumOwes {
-            arg0: (vc.ops.cast_mut()).cast(),
+            arg0: (vc.ops.cast_mut()),
             arg1: (vc.info).cast(),
             ..Default::default()
         };
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             let _ = unsafe { sift_maint_enqueue_here(&req) };
         }
         let mut va = maintenance_pg::VacuumDone {
-            arg0: (vc.ops.cast_mut()).cast(),
+            arg0: (vc.ops.cast_mut()),
             arg2: (index).cast(),
         };
         va.execute()?;
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             sift_dir_free(snap);
         }
         let mut sw = maintenance_pg::MemAllocsetCreate {
-            arg0: (st.old).cast(),
+            arg0: (st.old),
             number1: 1,
             ..Default::default()
         };
@@ -553,7 +553,7 @@ pub unsafe extern "C" fn sift_rs_maint_owed_space_cb(arg: *mut c_void) {
     // SAFETY: `arg` points to `OwedRun`.
     unsafe {
         let r = &*arg.cast::<OwedRun>();
-        (r.space)(r.index.cast(), r.arg, r.message_level);
+        (r.space)(r.index, r.arg, r.message_level);
     }
 }
 
@@ -579,15 +579,15 @@ pub unsafe extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
                 index: idx.cast(),
             };
             let mut qa = maintenance_pg::QuarantineRun {
-                arg0: (idx).cast(),
+                arg0: (idx),
                 arg1: (&raw mut run).cast(),
                 number1: 2,
                 ..Default::default()
             };
             let qres = qa.execute();
             let mut ca = maintenance_pg::VacUpdateRelstats {
-                arg0: (heap).cast(),
-                arg1: (idx).cast(),
+                arg0: (heap),
+                arg1: (idx),
                 value1: u64::from(qres.is_ok() && qa.value1 != 0),
             };
             let cres = ca.execute();
@@ -696,7 +696,7 @@ fn online_shrink_impl(
     elevel: c_int,
 ) -> Result<u64, SiftError> {
     let mut a = maintenance_pg::MaintBufferAboveShrink {
-        arg0: (ops.cast_mut()).cast(),
+        arg0: (ops.cast_mut()),
         arg2: (index).cast(),
         number1: i64::from(elevel),
         ..Default::default()
@@ -739,7 +739,7 @@ fn online_fallback_impl(
     }
     sift_maint_online_fallback(true);
     let mut a = maintenance_pg::RsMaintVaccleanupBodyCb {
-        arg0: (ops.cast_mut()).cast(),
+        arg0: (ops.cast_mut()),
         arg1: (index).cast(),
         number1: 1,
         number2: i64::from(elevel),
@@ -752,7 +752,7 @@ fn online_fallback_impl(
 
 fn can_reclaim_space(ops: *const c_void, index: *mut HostRel) -> Result<bool, SiftError> {
     let mut ta = maintenance_pg::VacuumTruncate {
-        arg0: (ops.cast_mut()).cast(),
+        arg0: (ops.cast_mut()),
         arg2: (index).cast(),
         ..Default::default()
     };

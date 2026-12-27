@@ -13,7 +13,7 @@ use super::prims::{CScopeChunkExtent, CTail, sift_f2s3_tail_fsm_action_try};
 pub unsafe fn sift_f2s3_tail_xform_root_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
-    rv_out: *mut CSiftTransformRootView,
+    rv_out: &mut CSiftTransformRootView,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -54,8 +54,8 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
 pub unsafe fn sift_f2s3_tail_rehome_packed_try(
     rel: *mut HostRel,
     from: u32,
-    t: *const CTail,
-    err: *mut SiftErrBuf,
+    t: &CTail,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::f2::storage::root::maint::pack::rehome_packed_try(rel, from, t, err) }
 }

@@ -35,7 +35,7 @@ use crate::planner_maintenance::plan_ast::{list_len, list_nth, node_inspect};
 pub(crate) unsafe fn type_outfn_setup_rs(
     typid: u32,
     mcxt: *mut c_void,
-    out_finfo: *mut *mut c_void,
+    out_finfo: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -51,7 +51,7 @@ pub(crate) unsafe fn type_outfn_setup_rs(
 pub(crate) unsafe fn outfn_call_rs(
     finfo: *mut c_void,
     val: u64,
-    out_cstr: *mut *mut c_char,
+    out_cstr: &mut *mut c_char,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out_cstr = OutputFunctionCall(finfo, val as usize) })
 }
@@ -220,7 +220,7 @@ pub(crate) unsafe fn build_wt_begin_rs(
     bulk_pages_bytes: usize,
     analyzer_hash: u32,
     analyzer_cfg: *const c_char,
-    out_wt: *mut *mut c_void,
+    out_wt: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -275,8 +275,8 @@ pub(crate) unsafe fn build_mem_tracker_rs(
 pub(crate) unsafe fn am_bitmap_open_rs(
     scan: *mut c_void,
     cxt: *mut c_void,
-    st_out: *mut *mut c_void,
-    errctx_out: *mut *mut c_void,
+    st_out: &mut *mut c_void,
+    errctx_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -324,8 +324,8 @@ pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> 
 pub(crate) unsafe fn attr_src_alloc_rs(
     wt: *mut c_void,
     mcxt: *mut c_void,
-    heap_out: *mut *mut HostRel,
-    slot_out: *mut *mut c_void,
+    heap_out: &mut *mut HostRel,
+    slot_out: &mut *mut c_void,
     attnos_out: *mut i16,
     types_out: *mut u32,
     ncols_out: &mut c_int,
@@ -352,7 +352,7 @@ pub(crate) unsafe fn attr_src_alloc_rs(
                 } else {
                     ptr::null_mut()
                 };
-                *heap_out = h.cast();
+                *heap_out = h;
                 *slot_out = sl;
             }
         })
@@ -362,7 +362,7 @@ pub(crate) unsafe fn attr_src_alloc_rs(
 pub(crate) unsafe fn support_make_match_idx_rs(
     req: *mut c_void,
     analyzer_oid: u32,
-    out_node: *mut *mut c_void,
+    out_node: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -379,7 +379,7 @@ pub(crate) unsafe fn support_make_match_idx_rs(
 
 pub(crate) unsafe fn support_make_index_cond_rs(
     req: *mut c_void,
-    out_node: *mut *mut c_void,
+    out_node: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -431,7 +431,7 @@ pub(crate) unsafe fn keyed_indexes_rs(
                     ChangeVarNodes(ex, 1, relid, 0);
                     if crate::planner_maintenance::exports_plan::sift_key_is_whole(
                         info.nkeyatts,
-                        ks.as_ptr().cast(),
+                        ks.as_ptr(),
                         ex,
                         relid as u32,
                         expr,
@@ -508,7 +508,7 @@ pub(crate) unsafe fn call_quiet_check_rs(
     args: *mut c_void,
     query: *const c_void,
     mode_out: &mut c_int,
-    q_text_out: *mut *mut c_void,
+    q_text_out: &mut *mut c_void,
     idx_oid_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -564,9 +564,9 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
     scan_budget: usize,
     f21: bool,
     lay: *const SiftBuildParLayoutC,
-    out_ldr: *mut *mut c_void,
-    out_shared: *mut *mut c_void,
-    out_pcxt: *mut *mut c_void,
+    out_ldr: &mut *mut c_void,
+    out_shared: &mut *mut c_void,
+    out_pcxt: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -610,9 +610,9 @@ pub(crate) unsafe fn extract_key_outfn_rs(
     keys: *mut c_void,
     col: c_int,
     val: u64,
-    out_cstr: *mut *mut c_char,
+    out_cstr: &mut *mut c_char,
     space_out: &mut usize,
-    scratch_out: *mut *mut c_void,
+    scratch_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -646,7 +646,7 @@ pub(crate) unsafe fn doc_key_to_text_rs(
     keys: *mut c_void,
     col: c_int,
     val: u64,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -666,10 +666,10 @@ pub(crate) unsafe fn doc_key_to_text_rs(
 
 pub(crate) unsafe fn doctext_open_rs(
     index: *mut HostRel,
-    cfg: *const crate::SiftAnalyzerConfig,
+    cfg: &crate::SiftAnalyzerConfig,
     settle: bool,
     windowed: bool,
-    out_dt: *mut *mut c_void,
+    out_dt: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {

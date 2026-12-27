@@ -446,7 +446,7 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
                         let mut d: CSiftPartDesc = zeroed();
                         sift_spool_read(outputs, (&raw mut d).cast(), size_of::<CSiftPartDesc>());
                         if d.header_blk == INVALID_BLOCK_NUMBER {
-                            sift_compact_release_outputs_dv(rel.cast(), (&raw const d).cast());
+                            sift_compact_release_outputs_dv(rel, (&raw const d).cast());
                         } else {
                             sift_compact_release_outputs_quiet(
                                 rel,

@@ -166,7 +166,7 @@ unsafe fn open_conn_ctx<T>(
         unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
         return Err(st);
     }
-    Ok((heap.cast(), ptr_t, sc))
+    Ok((heap, ptr_t, sc))
 }
 
 pub(crate) unsafe fn conn_fill_begin_rs(
@@ -300,14 +300,13 @@ pub(crate) unsafe fn conn_fill_begin_rs(
 pub(crate) unsafe fn conn_stale_begin_rs(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
-    out: *mut *mut SiftConnStaleC,
+    out: &mut *mut SiftConnStaleC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let c = crate::pg_value!(unsafe { pg::raw::col_is_index(index.cast(), mcxt.cast(), err) });
     let n = c.0 as c_int;
     if n == 0 {
-        // SAFETY: valid out pointer.
-        unsafe { *out = ptr::null_mut() };
+        *out = ptr::null_mut();
         return SiftStatus::Ok;
     }
     let specs = c.2;
@@ -342,8 +341,7 @@ pub(crate) unsafe fn conn_stale_begin_rs(
     }
     unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
     if out_st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = s };
+        *out = s;
     }
     out_st
 }
@@ -375,7 +373,7 @@ pub(crate) unsafe fn conn_stale_rs(
     }
 }
 
-pub(crate) unsafe fn conn_stale_end_rs(s: *mut SiftConnStaleC, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn conn_stale_end_rs(s: *mut SiftConnStaleC, err: &mut SiftErrBuf) -> SiftStatus {
     // SAFETY: closes opened parent indexes and heaps.
     let sr = unsafe { &*s };
     for i in 0..(sr.n.max(0) as usize) {

@@ -99,8 +99,7 @@ pub(crate) fn range_within(off: u64, len: u64, total: u64) -> bool {
 
 #[inline]
 fn span_index(spans: &[CScopeCowSpan], off: u64) -> usize {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2b_phase_visit_cow_span_index() };
+    sift_f2b_phase_visit_cow_span_index();
     spans.partition_point(|s| s.off + s.len <= off)
 }
 
@@ -117,7 +116,7 @@ pub extern "C" fn sift_scope_cow_size(n: u32) -> u64 {
 pub(crate) unsafe fn sift_rs_f2b_cow_encode(
     dir: *const CScopeCowDir,
     len_out: &mut u64,
-    ptr_out: *mut *mut c_void,
+    ptr_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -164,11 +163,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
             }
             raw
         };
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *len_out = (hdr + body_len) as u64;
-            *ptr_out = bytes.cast::<c_void>();
-        }
+        *len_out = (hdr + body_len) as u64;
+        *ptr_out = bytes.cast::<c_void>();
         Ok(())
     })
 }
@@ -227,12 +223,11 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
     rel: *mut HostRel,
     root: *const c_void,
     data_sec: *const c_void,
-    dir_out: *mut *const CScopeCowDir,
+    dir_out: &mut *const CScopeCowDir,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: default null output.
-        unsafe { *dir_out = ptr::null() };
+        *dir_out = ptr::null();
         // SAFETY: forwards validated PG pointers to `sift_f2b_hook_cow_open_raw`.
         let CowOpenRaw {
             root_gen,
@@ -316,8 +311,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
                 c"Scope chunk directory does not match the root stream.",
             );
         }
-        // SAFETY: `dir_out` is writable.
-        unsafe { *dir_out = dir };
+        *dir_out = dir;
         Ok(())
     })
 }
@@ -393,8 +387,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
     len: u64,
     tag: u16,
     new_off: u64,
-    spans_p: *mut *mut CScopeCowSpan,
-    borrowed_p: *mut *mut u64,
+    spans_p: &mut *mut CScopeCowSpan,
+    borrowed_p: &mut *mut u64,
     nspans_p: &mut u32,
     cap_p: &mut u32,
     borrowed_total: &mut u64,

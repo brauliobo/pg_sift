@@ -407,9 +407,9 @@ pub unsafe fn sift_rs_colb_scan_report_fmt(
     leaf_name_cb: unsafe extern "C" fn(ctx: *mut c_void, leaf: c_int) -> *const c_char,
     terms_cb: unsafe extern "C" fn(z: f64, l: f64, raw: f64, out: *mut SiftCcScanTermsC),
     ctx: *mut c_void,
-    nlz4_out: *mut c_int,
-    nkept_out: *mut c_int,
-    detail_out: *mut *mut c_char,
+    nlz4_out: &mut c_int,
+    nkept_out: &mut c_int,
+    detail_out: &mut *mut c_char,
 ) -> bool {
     let mut detail = String::new();
     let mut nlz4: c_int = 0;
@@ -482,10 +482,8 @@ pub unsafe fn sift_rs_colb_scan_report_fmt(
             "\nLZ4 blocks of dictionaries need column format minor 29, which releases before 3.6 refuse.",
         );
     }
-    unsafe {
-        *nlz4_out = nlz4;
-        *nkept_out = nkept;
-        *detail_out = alloc_cstr(mcxt, &detail);
-    }
+    *nlz4_out = nlz4;
+    *nkept_out = nkept;
+    *detail_out = alloc_cstr(mcxt, &detail);
     true
 }

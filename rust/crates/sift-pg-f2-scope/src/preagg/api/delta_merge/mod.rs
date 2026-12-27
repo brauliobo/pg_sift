@@ -616,19 +616,13 @@ fn cube_keeps_fact_lists(cd: &SiftPreaggCubeDesc) -> bool {
 }
 
 /// Checks whether any cube in `plan` retains per-fact or element-enum lists (`sift_preagg_plan_keeps_fact_lists`).
-///
-/// # Safety
-/// `plan` must be valid.
-pub(crate) unsafe fn sift_preagg_plan_keeps_fact_lists(plan: *const SiftPreaggPlan) -> bool {
-    // SAFETY: `plan` is valid.
-    unsafe {
-        for k in 0..((*plan).ncubes.max(0) as usize) {
-            if cube_keeps_fact_lists(&(*plan).cube[k]) {
-                return true;
-            }
+pub(crate) fn sift_preagg_plan_keeps_fact_lists(plan: &SiftPreaggPlan) -> bool {
+    for k in 0..((*plan).ncubes.max(0) as usize) {
+        if cube_keeps_fact_lists(&(*plan).cube[k]) {
+            return true;
         }
-        false
     }
+    false
 }
 
 /// Applies DV row-subtraction across `deltas[..ndeltas]` to `target` (`sift_preagg_dv_subtract_section`).

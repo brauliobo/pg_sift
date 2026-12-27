@@ -458,8 +458,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
     // SAFETY: reads worker budgets from spec.
     unsafe { sift_f2a_par_worker_budgets(job, &mut part_budget, &mut shard_lim, &mut spec_pb) };
 
-    // SAFETY: gets current context and creates worker allocset.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     let mut wcx: *mut HostMemCtx = ptr::null_mut();
     // SAFETY: creates worker allocset.
     crate::try_status!(unsafe {

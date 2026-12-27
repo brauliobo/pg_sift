@@ -161,8 +161,7 @@ pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
     unsafe { *out_pf = ptr::null_mut() };
     unsafe {
         pg_try_into_err(err, move || {
-            *out_pf =
-                crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(rel.cast(), remote);
+            *out_pf = crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(rel, remote);
         })
     }
 }
@@ -528,7 +527,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     let mut rel_ext: *mut CExtent = ptr::null_mut();
                     let mut nrel =
                         crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
-                            a.rel.cast(),
+                            a.rel,
                             (*a.e).part_id,
                             a.p0,
                             a.n0,

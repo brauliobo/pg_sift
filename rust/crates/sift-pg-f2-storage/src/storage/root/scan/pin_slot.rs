@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
                 a.cast(),
                 err.cast(),
                 memo.cast(),
-                (&raw const s.view).cast(),
+                (&raw const s.view),
                 cf_k,
                 active,
                 mask.as_mut_ptr(),

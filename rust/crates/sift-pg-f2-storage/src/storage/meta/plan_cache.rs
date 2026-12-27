@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_plan_cache_register(snap_cx: *mut c_void) -> u64 {
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-pub unsafe fn sift_rs_plan_cache_pin(snap_id: u64, state_out: *mut CPlanViewState) -> bool {
+pub unsafe fn sift_rs_plan_cache_pin(snap_id: u64, state_out: &mut CPlanViewState) -> bool {
     // SAFETY: `state_out` validity is guaranteed by caller precondition.
     unsafe { apply_state_op(state_out, |lc| lc.pin(SnapId(snap_id))) }
 }
@@ -182,12 +182,12 @@ pub unsafe fn sift_rs_plan_cache_pin(snap_id: u64, state_out: *mut CPlanViewStat
 /// Pointer outputs must be null or valid writable pointers; `acts` must hold `cap` elements.
 pub unsafe fn sift_rs_plan_cache_unpin(
     snap_id: u64,
-    deleted_out: *mut bool,
-    became_unpinned_live_out: *mut bool,
-    state_out: *mut CPlanViewState,
+    deleted_out: &mut bool,
+    became_unpinned_live_out: &mut bool,
+    state_out: &mut CPlanViewState,
     acts: *mut CPlanCtxAction,
     cap: usize,
-    more_out: *mut bool,
+    more_out: &mut bool,
 ) -> usize {
     let res = PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().unpin(SnapId(snap_id)));
     // SAFETY: all out-pointers satisfy caller preconditions.
@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_plan_cache_unpin(
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-pub unsafe fn sift_rs_plan_cache_mark_live(snap_id: u64, state_out: *mut CPlanViewState) -> bool {
+pub unsafe fn sift_rs_plan_cache_mark_live(snap_id: u64, state_out: &mut CPlanViewState) -> bool {
     // SAFETY: `state_out` validity is guaranteed by caller precondition.
     unsafe { apply_state_op(state_out, |lc| lc.mark_live(SnapId(snap_id))) }
 }
@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_plan_cache_mark_live(snap_id: u64, state_out: *mut CPlanVi
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
 pub unsafe fn sift_rs_plan_cache_unlink_for_refresh(
     snap_id: u64,
-    state_out: *mut CPlanViewState,
+    state_out: &mut CPlanViewState,
 ) -> bool {
     // SAFETY: `state_out` validity is guaranteed by caller precondition.
     unsafe { apply_state_op(state_out, |lc| lc.unlink_for_refresh(SnapId(snap_id))) }
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_plan_cache_unlink_for_refresh(
 pub unsafe fn sift_rs_plan_cache_mark_private(
     snap_id: u64,
     drop_temp_pin: bool,
-    state_out: *mut CPlanViewState,
+    state_out: &mut CPlanViewState,
 ) -> bool {
     // SAFETY: `state_out` validity is guaranteed by caller precondition.
     unsafe {
@@ -243,12 +243,12 @@ pub unsafe fn sift_rs_plan_cache_mark_private(
 /// Pointer outputs must be null or valid writable pointers; `acts` must hold `cap` elements.
 pub unsafe fn sift_rs_plan_cache_retire(
     snap_id: u64,
-    deleted_out: *mut bool,
-    still_pinned_out: *mut bool,
-    state_out: *mut CPlanViewState,
+    deleted_out: &mut bool,
+    still_pinned_out: &mut bool,
+    state_out: &mut CPlanViewState,
     acts: *mut CPlanCtxAction,
     cap: usize,
-    more_out: *mut bool,
+    more_out: &mut bool,
 ) -> usize {
     let res = PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().retire(SnapId(snap_id)));
     // SAFETY: all out-pointers satisfy caller preconditions.
@@ -267,10 +267,10 @@ pub unsafe fn sift_rs_plan_cache_retire(
 pub unsafe fn sift_rs_plan_cache_replace_card(
     snap_id: u64,
     new_card_cx: *mut c_void,
-    state_out: *mut CPlanViewState,
+    state_out: &mut CPlanViewState,
     acts: *mut CPlanCtxAction,
     cap: usize,
-    more_out: *mut bool,
+    more_out: &mut bool,
 ) -> usize {
     let (st, actions) = PLAN_LIFECYCLE.with(|cell| {
         cell.borrow_mut()
@@ -291,10 +291,10 @@ pub unsafe fn sift_rs_plan_cache_share_card(
     from_snap_id: u64,
     to_snap_id: u64,
     shared_parent: *mut c_void,
-    to_state_out: *mut CPlanViewState,
+    to_state_out: &mut CPlanViewState,
     acts: *mut CPlanCtxAction,
     cap: usize,
-    more_out: *mut bool,
+    more_out: &mut bool,
 ) -> usize {
     let Some(parent_id) = ptr_to_ctx(shared_parent) else {
         // SAFETY: `more_out` validity is guaranteed by caller precondition.
@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_plan_cache_on_context_deleted(
     snap_id: u64,
     acts: *mut CPlanCtxAction,
     cap: usize,
-    more_out: *mut bool,
+    more_out: &mut bool,
 ) -> usize {
     let actions = PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().on_context_deleted(SnapId(snap_id)));
     // SAFETY: all out-pointers satisfy caller preconditions.
@@ -336,7 +336,7 @@ pub unsafe fn sift_rs_plan_cache_on_context_deleted(
 pub unsafe fn sift_rs_plan_cache_drain_actions(
     acts: *mut CPlanCtxAction,
     cap: usize,
-    more_out: *mut bool,
+    more_out: &mut bool,
 ) -> usize {
     let mut batch = Vec::new();
     let mut has_more = false;

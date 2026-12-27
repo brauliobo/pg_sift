@@ -118,8 +118,8 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
     crate::index_access::pg_call(ptr::null_mut(), || {
         let idx = unsafe { *bv_raw.cast::<*mut sift_abi::HostRel>() };
         pg_try(|| unsafe {
-            crate::bm25_host::sift_store_verify(idx.cast());
-            let snap = crate::bm25_host::sift_dir_read(idx.cast());
+            crate::bm25_host::sift_store_verify(idx);
+            let snap = crate::bm25_host::sift_dir_read(idx);
             *bv_raw.cast::<*mut c_void>().add(1) = snap.cast();
             let mut cfg = SiftAnalyzerConfig::zeroed();
             crate::pg_misc_api::sift_analyzer_config_from_index(idx, &mut cfg);

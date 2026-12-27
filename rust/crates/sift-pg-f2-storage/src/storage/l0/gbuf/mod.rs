@@ -83,7 +83,7 @@ pub use self::{
 pub unsafe fn sift_r3_gb_cache_create_cx_in(
     parent: *mut c_void,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut out = core::ptr::null_mut();
     // SAFETY: `sift_r3_host_cache_create_child` runs under `SIFT_HOST_TRY`.

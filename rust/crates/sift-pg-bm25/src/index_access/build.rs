@@ -200,7 +200,7 @@ pub(crate) fn build_begin(
             )
         }?;
 
-        let blcksz = unsafe { bm25a_blcksz() };
+        let blcksz = bm25a_blcksz();
         let pt_knob = unsafe { bm25a_testing_knob(KNOB_PAGE_TEXT) };
         let page_text = if pt_knob > 0 {
             (pt_knob as usize).min(blcksz)
@@ -378,8 +378,8 @@ fn build_cb_impl(
             &raw_sizes[..nv],
             &toast_sizes[..nv],
             &ext_comp[..nv],
-            unsafe { bm25a_varhdrsz() },
-            unsafe { bm25a_alloc_small_max() },
+            bm25a_varhdrsz(),
+            bm25a_alloc_small_max(),
         )
     };
     let left = build_scan_left(bs);
@@ -394,7 +394,7 @@ fn build_cb_impl(
             }
         }
         if convert {
-            let blcksz = unsafe { bm25a_blcksz() };
+            let blcksz = bm25a_blcksz();
             let mut source = BuildTextBuf::new(blcksz);
             extract_key_text(bs, &mut source, values, isnull)?;
             doc.len = source.len as u32;
@@ -509,8 +509,8 @@ fn build_participant_minimum(index: *mut HostRel, unique: bool) -> Result<usize,
     let inv_sp = crate::inv_api::sift_inv_build_space(c_int::from(cfg.nfields), attrs);
     let doc_sp = build_document_space();
     let key_sp = unsafe { bm25a_build_key_space(index) };
-    let blcksz = unsafe { bm25a_blcksz() };
-    let small_max = unsafe { bm25a_alloc_small_max() };
+    let blcksz = bm25a_blcksz();
+    let small_max = bm25a_alloc_small_max();
     Ok(build_participant_min(
         unique, inv_sp, doc_sp, key_sp, blcksz, small_max,
     ))
@@ -524,7 +524,7 @@ fn ambuild_impl(
     let began = unsafe { bm25a_now_us() };
     let mut idx_info = Bm25aIndexInfo::default();
     unsafe { bm25a_index_info(index, &mut idx_info) };
-    let total_budget = unsafe { bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) };
+    let total_budget = bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
     let unique = idx_info.is_unique;
     let minimum = build_participant_minimum(index, unique)?;
     let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
@@ -534,7 +534,7 @@ fn ambuild_impl(
     if testing && unsafe { bm25a_testing_knob(KNOB_CREATE_FORMAT1) } != 0 {
         f21 = false;
     }
-    let blcksz = unsafe { bm25a_blcksz() };
+    let blcksz = bm25a_blcksz();
     let (reserve, workspace, inv_budget) = build_serial_budgets(
         total_budget,
         unique,
@@ -587,7 +587,7 @@ fn ambuild_impl(
                     scan_end,
                     spool_ref_sz,
                     RANGE_QUEUE_BYTES,
-                    |b| unsafe { bm25a_build_spool_arena_size(b) },
+                    |b| bm25a_build_spool_arena_size(b),
                 );
                 let lay = SiftBuildParLayoutC::from(lay_rs);
                 unsafe {
@@ -700,8 +700,7 @@ fn ambuild_impl(
 
         let mut heap_tuples = 0.0f64;
         if ldr.is_null()
-            || unsafe { bm25a_build_par_divisor(sinfo.nworkers_launched) }
-                > f64::from(sinfo.nworkers_launched)
+            || bm25a_build_par_divisor(sinfo.nworkers_launched) > f64::from(sinfo.nworkers_launched)
         {
             heap_tuples = build_scan(&mut bs, heap, info, !ldr.is_null(), true)?;
         }

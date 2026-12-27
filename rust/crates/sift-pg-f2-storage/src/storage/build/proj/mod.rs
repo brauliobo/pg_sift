@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_r3_proj_own_try(
     cx: *mut c_void,
     ptr: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-    slot_out: *mut *mut c_void,
+    slot_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let target = if cx.is_null() {
         unsafe { crate::f2::storage::abi::base::sift_f2d_current_mcxt().cast() }
@@ -230,7 +230,7 @@ pub unsafe fn sift_rs_proj_cursor_open(
     part_id: u32,
     spec: *const c_void,
     dead_only: bool,
-    out: *mut *mut ProjCursor,
+    out: &mut *mut ProjCursor,
 ) -> Result<(), SiftError> {
     let cur = create_cursor_impl(rel, d, part_id, ptr::null_mut(), spec, dead_only)?;
     // SAFETY: `out` is null-checked by `write_opt`.
@@ -381,7 +381,7 @@ pub unsafe fn sift_rs_proj_cursor_next(
 
 /// # Safety
 /// `c` must be a valid `ProjCursor` pointer.
-pub unsafe fn sift_proj_cursor_stats(c: *const ProjCursor, skipped: *mut u32, read: *mut u32) {
+pub unsafe fn sift_proj_cursor_stats(c: *const ProjCursor, skipped: &mut u32, read: &mut u32) {
     // SAFETY: pointers are null-checked.
     unsafe {
         let Some(cur) = c.as_ref() else {

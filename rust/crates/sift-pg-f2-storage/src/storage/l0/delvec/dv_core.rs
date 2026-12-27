@@ -62,8 +62,7 @@ pub(super) fn xmax_bounds(g: &CDvGran, next: u64) -> (u64, u64) {
         // SAFETY: `g.xmax` has `g.ndead` elements.
         let xm = unsafe { (*g.xmax.add(r)).xmax };
         if xid_is_valid(xm) {
-            // SAFETY: `sift_r3_dv_xid_fxid_at` is a pure C helper.
-            let f = unsafe { sift_r3_dv_xid_fxid_at(next, xm) };
+            let f = sift_r3_dv_xid_fxid_at(next, xm);
             if !fxid_is_valid(lo) || fxid_precedes(f, lo) {
                 lo = f;
             }

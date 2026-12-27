@@ -35,8 +35,8 @@ use crate::f2::storage::build::core::build::check_host;
 unsafe fn range_reserve(
     bs: CBuildPtr,
     dsa: *mut c_void,
-    ref_slot: *mut u64,
-    cap: *mut usize,
+    ref_slot: &mut u64,
+    cap: &mut usize,
     used: usize,
     need: usize,
 ) -> Result<*mut c_void, SiftError> {
@@ -149,7 +149,7 @@ pub unsafe fn sift_r3_f2_build_use_range_out(bs: *mut c_void, out: *mut CBuildRa
 pub unsafe fn sift_r3_f2_build_refresh_budget(
     bs: *mut c_void,
     nparticipants: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
@@ -331,7 +331,7 @@ pub unsafe fn sift_r3_f2_build_stage_merge(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_f2_build_stage_end(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_f2_build_stage_end(bs: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -368,7 +368,7 @@ pub unsafe fn sift_r3_f2_build_part_id(bs: *const c_void, range: c_int) -> u64 {
 pub unsafe fn sift_r3_f2_build_record_part(
     bs: *mut c_void,
     range: c_int,
-    desc: *const CPartDesc,
+    desc: &CPartDesc,
     ended: *const CPendDelRec,
     nended: c_int,
     err: *mut SiftErrBuf,
@@ -502,7 +502,7 @@ pub unsafe fn sift_r3_f2_build_fuse_attach(
     at: *mut c_void,
     fs: *mut c_void,
     who: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {

@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_f2a_meta_em_sec(meta: *const SiftScopeMetaC) -> *const
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_dict_info(
     meta: *const SiftScopeMetaC,
-    sec_out: *mut *const c_void,
+    sec_out: &mut *const c_void,
     wide_out: &mut bool,
 ) {
     let m = meta;
@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_f2a_meta_dict_info(
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_excl_info(
     meta: *const SiftScopeMetaC,
-    sec_out: *mut *const c_void,
+    sec_out: &mut *const c_void,
     flags_out: &mut u32,
 ) {
     let m = meta;
@@ -116,9 +116,9 @@ pub(crate) unsafe fn sift_f2a_meta_rmask_counts(
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_dayblock_emit_secs(
     meta: *const SiftScopeMetaC,
-    l2_year: *mut *const c_void,
-    dayblocks: *mut *const c_void,
-    excl: *mut *const c_void,
+    l2_year: &mut *const c_void,
+    dayblocks: &mut *const c_void,
+    excl: &mut *const c_void,
 ) {
     let m = meta;
     // SAFETY: pointers are valid per caller contract.
@@ -247,88 +247,88 @@ unsafe extern "C" fn topk_read_blocks_tr(arg: *mut c_void, off: u64, len: u64, d
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_merge_entries_cb() -> *const c_void {
+pub(crate) fn sift_f2a_merge_entries_cb() -> *const c_void {
     merge_entries_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_merge_sliced_ref_cb() -> *const c_void {
+pub(crate) fn sift_f2a_merge_sliced_ref_cb() -> *const c_void {
     merge_sliced_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_merge_sec_win_cb() -> *const c_void {
+pub(crate) fn sift_f2a_merge_sec_win_cb() -> *const c_void {
     merge_sec_win_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_merge_win_l1_cb() -> *const c_void {
+pub(crate) fn sift_f2a_merge_win_l1_cb() -> *const c_void {
     merge_win_l1_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_merge_win_excl_cb() -> *const c_void {
+pub(crate) fn sift_f2a_merge_win_excl_cb() -> *const c_void {
     merge_win_excl_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_par_stitch_shards_cb() -> *const c_void {
+pub(crate) fn sift_f2a_par_stitch_shards_cb() -> *const c_void {
     par_stitch_shards_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_par_stitch_members_cb() -> *const c_void {
+pub(crate) fn sift_f2a_par_stitch_members_cb() -> *const c_void {
     par_stitch_members_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_write_cb_fn() -> *const c_void {
+pub(crate) fn sift_f2a_scpool_write_cb_fn() -> *const c_void {
     crate::f2::cube::api_io::sift_scpool_write_cb as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_borrow_fn() -> *const c_void {
+pub(crate) fn sift_f2a_scpool_borrow_fn() -> *const c_void {
     crate::f2::cube::api_build::sift_scpool_borrow as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_read_fn() -> *const c_void {
+pub(crate) fn sift_f2a_scpool_read_fn() -> *const c_void {
     crate::f2::cube::api_build::sift_scpool_read as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scope_write_flat_fn() -> *const c_void {
+pub(crate) fn sift_f2a_scope_write_flat_fn() -> *const c_void {
     crate::f2::cube::api_build::sift_scope_write_flat as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_topk_read_blocks_fn() -> *const c_void {
+pub(crate) fn sift_f2a_topk_read_blocks_fn() -> *const c_void {
     topk_read_blocks_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_sec_cursor_cb() -> *const c_void {
+pub(crate) fn sift_f2a_sec_cursor_cb() -> *const c_void {
     sec_cursor_read_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_ranked_ref_cb() -> *const c_void {
+pub(crate) fn sift_f2a_ranked_ref_cb() -> *const c_void {
     ranked_ref_tr as *const c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_refresh_mpost_hit_cb() -> *const c_void {
+pub(crate) fn sift_f2a_refresh_mpost_hit_cb() -> *const c_void {
     crate::f2::cube::refresh::sift_rs_f2a_refresh_mpost_hit as *const c_void
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_opt_info(
     meta: *const SiftScopeMetaC,
-    dset_sec: *mut *const SiftScopeSectionC,
-    group_sec: *mut *const SiftScopeSectionC,
-    opt_dir: *mut *const SiftScopeSectionC,
-    cache0: *mut *mut SiftOptStreamCacheC,
-    cache1: *mut *mut SiftOptStreamCacheC,
+    dset_sec: &mut *const SiftScopeSectionC,
+    group_sec: &mut *const SiftScopeSectionC,
+    opt_dir: &mut *const SiftScopeSectionC,
+    cache0: &mut *mut SiftOptStreamCacheC,
+    cache1: &mut *mut SiftOptStreamCacheC,
 ) {
     let m = meta.cast_mut();
     // SAFETY: pointers are valid per caller contract.
@@ -430,7 +430,7 @@ pub(crate) unsafe fn sift_f2a_meta_pcontrib_info(
 pub(crate) unsafe fn sift_f2a_meta_topk_get(
     meta: *const SiftScopeMetaC,
     topk: &mut SiftScopeSectionC,
-    topk_raw: *mut *mut c_char,
+    topk_raw: &mut *mut c_char,
     topk_packed: &mut bool,
     nkeys: &mut u32,
     ntopk_rings: &mut u32,

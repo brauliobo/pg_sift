@@ -218,7 +218,7 @@ fn build_run(
             unsafe {
                 sift_rs_cdp_scan_page_postings(
                     page.as_ptr().cast::<c_char>(),
-                    (&raw mut recs).cast(),
+                    (&raw mut recs),
                     &mut n,
                 )
             }
@@ -361,7 +361,7 @@ pub unsafe fn sift_rs_col_delta_index_pages(
     part_id: u32,
     head: u32,
     added: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         if sift_cache_limit_bytes() == 0 {

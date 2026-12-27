@@ -153,7 +153,7 @@ pub unsafe fn sift_r3_dv_fsm_alloc_stream(
             rel,
             u64::from(npages),
             SIFT_FSM_MAX_EXTENT as u32,
-            exts.cast(),
+            exts,
             cap,
             &mut n,
         )
@@ -167,7 +167,7 @@ pub unsafe fn sift_r3_dv_fsm_alloc_stream(
 
 pub unsafe fn sift_r3_dv_guard_track_blocks(
     g: *mut c_void,
-    blks: *const u32,
+    blks: &u32,
     n: c_int,
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_uncommitted_guard_track_blocks(g.cast(), blks, n) }
@@ -178,7 +178,7 @@ pub unsafe fn sift_r3_dv_guard_track_extents(
     exts: *const CExtent,
     n: c_int,
 ) -> Result<(), SiftError> {
-    unsafe { sift_rs_uncommitted_guard_track_extents(g.cast(), exts.cast(), n) }
+    unsafe { sift_rs_uncommitted_guard_track_extents(g.cast(), exts, n) }
 }
 
 pub unsafe fn sift_r3_dv_write_fn_try(
@@ -186,7 +186,7 @@ pub unsafe fn sift_r3_dv_write_fn_try(
     rel: *mut HostRel,
     q: *const CDvQPage,
     nq: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default().with_i32s([3, nq]).ptrs((
         rel,
@@ -203,7 +203,7 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
     xid: u64,
     out_ptr: *mut *mut c_void,
     out_i32: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if op == 0 {
         let (v, st) = unsafe { res_to_status(store_open_impl(rel), err) };
@@ -260,7 +260,7 @@ pub unsafe fn sift_r3_dv_conflict_out_try(
     unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
 }
 
-pub unsafe fn sift_r3_dv_horizon_open_try(hz: *mut CDvHorizon, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_dv_horizon_open_try(hz: &mut CDvHorizon, err: *mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2DuReq::default().with_i32s([5]).p(0, hz);
     unsafe { du_op(1, &mut r, err) }
 }
@@ -477,7 +477,7 @@ unsafe fn dv_folds_flush(
             edit.key_lo = key_lo;
             edit.update_parts = updated.as_ptr().cast();
             edit.nupdate = cnt;
-            edit.release = release.cast();
+            edit.release = release;
             edit.nrelease = nrel;
             edit.committed = &mut committed_flag;
             let commit_res = manifest_commit_inner(rel, &edit);
@@ -580,8 +580,8 @@ pub unsafe fn sift_r3_dv_consolidate_try(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    out_total: *mut c_int,
-    err: *mut SiftErrBuf,
+    out_total: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<c_int, SiftError> {
         let mut total: c_int = 0;
@@ -661,7 +661,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
     })();
     let (v, st) = unsafe { res_to_status(res, err) };
     if let Some(t) = v {
-        unsafe { *out_total = t };
+        *out_total = t;
     }
     st
 }

@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_route_init_probe(
-    v: *const SiftRouteViewC,
+    v: &SiftRouteViewC,
     npairs: u64,
     nsingle: u32,
     repeat: bool,

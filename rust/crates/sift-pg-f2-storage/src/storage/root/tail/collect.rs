@@ -458,7 +458,7 @@ pub(super) unsafe fn tail_collect(
                                 rel,
                                 SIFT_MK_COMPACT_PART,
                                 e.part_id,
-                                e.key_lo.as_ptr().cast(),
+                                e.key_lo.as_ptr(),
                             )
                         };
                         if resuming {

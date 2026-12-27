@@ -176,7 +176,7 @@ pub(crate) unsafe fn decode_unit_impl(
     if want.is_null() && seg_has_vers(s) {
         let mut sum = SiftColVerSumC::default();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_sum`.
-        unsafe { sift_rs_cseg_ver_sum(seg, u, (&mut sum as *mut SiftColVerSumC).cast()) }?;
+        unsafe { sift_rs_cseg_ver_sum(seg, u, &mut sum as *mut SiftColVerSumC) }?;
         if sum.any {
             let mut xm = vec![0u32; r.nrows as usize];
             let mut cm = vec![0u32; r.nrows as usize];

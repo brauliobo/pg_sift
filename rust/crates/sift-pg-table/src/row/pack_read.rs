@@ -169,11 +169,10 @@ pub unsafe fn sift_rs_row_pack_decode_block(
     data_off: u64,
     sec_len: u64,
     payload: *const u8,
-    out_blk: *mut *mut SiftRowPackBlkC,
+    out_blk: &mut *mut SiftRowPackBlkC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `out_blk` is valid writable.
-    unsafe { *out_blk = ptr::null_mut() };
+    *out_blk = ptr::null_mut();
     if entry.is_null() || cols_bytes.is_null() || ncols <= 0 {
         return SiftStatus::ErrCorruptData;
     }
@@ -287,8 +286,7 @@ pub unsafe fn sift_rs_row_pack_decode_block(
     if cfg!(feature = "testing") {
         BLOCKS_READ.fetch_add(1, Ordering::Relaxed);
     }
-    // SAFETY: `out_blk` is valid writable.
-    unsafe { *out_blk = blk_ptr };
+    *out_blk = blk_ptr;
     SiftStatus::Ok
 }
 

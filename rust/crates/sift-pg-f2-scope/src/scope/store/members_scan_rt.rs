@@ -75,7 +75,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
     let store = unsafe { &*p.store.cast::<CF2Store>() };
     let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast::<c_void>();
     let mem = sc.mem;
-    let cx = unsafe { sift_host_current_mcxt() }.cast::<c_void>();
+    let cx = sift_host_current_mcxt().cast::<c_void>();
     let mut batch: *mut c_void = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_mcxt_create(
@@ -180,7 +180,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let store = unsafe { &*p.store.cast::<CF2Store>() };
     let mem = sc.mem;
-    let out_cx = unsafe { sift_host_current_mcxt() }.cast::<c_void>();
+    let out_cx = sift_host_current_mcxt().cast::<c_void>();
     if !mem.is_null() {
         unsafe { sift_f2s_mem_hold(mem.cast()) };
     }

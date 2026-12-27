@@ -85,7 +85,7 @@ crate::col::build_request!(ParentRelations {
     unsafe { sift_rs_conn_parents(heap.cast(),
                 index.cast(),
                 c.arg2.cast(),
-                refs.as_mut_ptr().cast(),
+                refs.as_mut_ptr(),
                 &mut n) }?;
     let cnt = n.max(1) as usize;
     let tbls = unsafe { palloc_cur(cnt * size_of::<u32>(), false)? }.cast::<u32>();

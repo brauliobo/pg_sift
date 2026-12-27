@@ -56,17 +56,14 @@ pub unsafe fn sift_rs_two_stream_par_new(
     rejected_ptr: *mut bool,
     fold: *mut c_void,
     outer_plan: *const c_void,
-    out_par: *mut *mut c_void,
+    out_par: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = CStreamParPlanInfo::default();
     // SAFETY: reads scalar metadata from `plan` and optional `outer_plan`.
     unsafe { two_par_plan_info(plan.cast(), outer_plan.cast(), &mut info) };
     if info.available_threads < 2 || info.exact_float || !info.outer_aggs_ok {
-        // SAFETY: `out_par` is writable.
-        unsafe {
-            *out_par = ptr::null_mut();
-        }
+        *out_par = ptr::null_mut();
         return SiftStatus::Ok;
     }
     let narms = info.narms as usize;
@@ -93,10 +90,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
         partial_bytes,
         STREAM_PAR_MAX_SLOTS,
     ) else {
-        // SAFETY: `out_par` is writable.
-        unsafe {
-            *out_par = ptr::null_mut();
-        }
+        *out_par = ptr::null_mut();
         return SiftStatus::Ok;
     };
     let slots = slots_i as usize;
@@ -182,10 +176,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
         arg,
         rejected_ptr,
     });
-    // SAFETY: `out_par` is writable.
-    unsafe {
-        *out_par = Box::into_raw(state).cast::<c_void>();
-    }
+    *out_par = Box::into_raw(state).cast::<c_void>();
     SiftStatus::Ok
 }
 

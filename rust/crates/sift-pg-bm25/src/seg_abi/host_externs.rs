@@ -80,7 +80,7 @@ pub unsafe fn seg_postw_open(
 ) -> SiftStatus {
     // SAFETY: direct Rust posting writer creation.
     unsafe {
-        let pw = crate::postw_api::sift_postw_begin(sw, rf.cast(), mcxt);
+        let pw = crate::postw_api::sift_postw_begin(sw, rf, mcxt);
         if spool_bytes != 0 {
             crate::postw_api::sift_postw_spool(pw, spool_bytes);
         }

@@ -802,7 +802,7 @@ impl<'a> RsTwoFoldHost<'a> {
 
 pub(crate) unsafe fn two_preagg_fold_cells(
     ctx: &mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
+    o: &CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     f: *const TwoFoldGran,
     err: *mut SiftErrBuf,
@@ -816,7 +816,7 @@ pub(crate) unsafe fn two_preagg_fold_cells(
 
 pub(crate) unsafe fn two_preagg_fold_dist(
     ctx: &mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
+    o: &CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     f: *const TwoFoldGran,
     err: *mut SiftErrBuf,

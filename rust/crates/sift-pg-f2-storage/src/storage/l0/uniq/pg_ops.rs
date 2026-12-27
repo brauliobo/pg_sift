@@ -35,8 +35,8 @@ use crate::host::sift_mem_budget_bytes;
 pub unsafe fn sift_r3_uniq_insert_state_try(
     index: *mut HostRel,
     info: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<*mut c_void, SiftError> {
         let mut ir = SiftF2DuReq::default().with_i32s([2]).p(0, info);
@@ -84,7 +84,7 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
     })();
     let (v, st) = unsafe { res_to_status(res, err) };
     if let Some(u) = v {
-        unsafe { *out = u };
+        *out = u;
     }
     st
 }
@@ -95,18 +95,18 @@ pub unsafe fn sift_r3_uniq_insert_prep_try(
     index: *mut HostRel,
     values: *const usize,
     isnull: *const bool,
-    skip_null_out: *mut bool,
-    hash_out: *mut u32,
-    rk_out: *mut CUniqKey,
-    err: *mut SiftErrBuf,
+    skip_null_out: &mut bool,
+    hash_out: &mut u32,
+    rk_out: &mut CUniqKey,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let u = unsafe { &*u_ptr.cast::<UniqueInsert>() };
         let skip = unsafe { key_has_null(&u.k, isnull) } && !u.k.nulls_not_distinct;
-        unsafe { *skip_null_out = skip };
+        *skip_null_out = skip;
         if !skip {
             let h = unsafe { key_hash(&u.k, values, isnull)? };
-            unsafe { *hash_out = h };
+            *hash_out = h;
             unsafe { registry_key(&u.k, index, h, values, isnull, rk_out)? };
         }
         Ok(())
@@ -119,7 +119,7 @@ pub unsafe fn sift_r3_uniq_stage_row_try(
     values: *const usize,
     isnull: *const bool,
     heap_tid: *const CItemPointerData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default().with_i32s([4]).ptrs((
         index,
@@ -134,12 +134,12 @@ pub unsafe fn sift_r3_uniq_stage_row_try(
 pub unsafe fn sift_r3_uniq_warm_probe_try(
     u_ptr: *mut c_void,
     heap: *mut HostRel,
-    rk: *const CUniqKey,
+    rk: &CUniqKey,
     values: *const usize,
     isnull: *const bool,
     allow_cover: bool,
     warm_buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let u = unsafe { &mut *u_ptr.cast::<UniqueInsert>() };
     let (v, st) = unsafe {
@@ -170,10 +170,10 @@ pub unsafe fn sift_r3_uniq_reset_probe_cx(u_ptr: *mut c_void) {
 
 pub unsafe fn sift_r3_uniq_wait_conflict_try(
     heap: *mut HostRel,
-    c: *const CUniqConflict,
-    err: *mut SiftErrBuf,
+    c: &CUniqConflict,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let cr = unsafe { &*c };
+    let cr = &*c;
     let mut r = SiftF2DuReq::default()
         .with_i32s([5])
         .ptrs((heap, (&raw const cr.at).cast_mut()))
@@ -185,19 +185,19 @@ pub unsafe fn sift_r3_uniq_wait_conflict_try(
 pub unsafe fn sift_r3_uniq_find_conflict_try(
     u_ptr: *mut c_void,
     heap: *mut HostRel,
-    rk: *const CUniqKey,
+    rk: &CUniqKey,
     values: *const usize,
     isnull: *const bool,
     self_tid: *const CItemPointerData,
     warm_buf: *mut c_void,
-    c_out: *mut CUniqConflict,
-    err: *mut SiftErrBuf,
+    c_out: &mut CUniqConflict,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *c_out = CUniqConflict::default() };
+    *c_out = CUniqConflict::default();
     let res = (|| -> Result<(), SiftError> {
         let u = unsafe { &mut *u_ptr.cast::<UniqueInsert>() };
         let warm = unsafe { &mut *warm_buf.cast::<PublishedProbe>() };
-        let c = unsafe { &mut *c_out };
+        let c = &mut *c_out;
         let self_t = unsafe { *self_tid };
         let mut hits = CUniqHits {
             n: 0,
@@ -357,7 +357,7 @@ pub unsafe fn sift_r3_uniq_lookup_try(
     cx: *mut c_void,
     out: *mut CUniqLookup,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *ok_out = false };
     let res = (|| -> Result<bool, SiftError> {
@@ -508,7 +508,7 @@ pub unsafe fn sift_r3_uniq_build_begin_try(
     npart: c_int,
     sort: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = ptr::null_mut() };
     let res = (|| -> Result<*mut c_void, SiftError> {
@@ -564,7 +564,7 @@ pub unsafe fn sift_r3_uniq_build_add_try(
     u_ptr: *mut c_void,
     values: *const usize,
     isnull: *const bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let u = unsafe { &*u_ptr.cast::<UniqueBuild>() };
     if unsafe { key_has_null(&u.key, isnull) } && !u.key.nulls_not_distinct {
@@ -647,7 +647,7 @@ pub unsafe fn sift_r3_uniq_order_matches_try(
     index: *mut HostRel,
     f_ptr: *const c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<bool, SiftError> {
         let im = unsafe { index_meta(index, -1) };
@@ -695,10 +695,10 @@ pub unsafe fn sift_r3_uniq_check_live_self_try(
     heap: *mut HostRel,
     info: *mut c_void,
     tid: *const CItemPointerData,
-    skip_out: *mut bool,
-    err: *mut SiftErrBuf,
+    skip_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *skip_out = false };
+    *skip_out = false;
     let mut iir = SiftF2DuReq::default().with_i32s([2]).p(0, info);
     unsafe { du_fast(8, &mut iir) };
     if iir.i32s[2] == 0 {
@@ -710,7 +710,7 @@ pub unsafe fn sift_r3_uniq_check_live_self_try(
         .ptrs((heap, &raw mut cand));
     let st = unsafe { du_op(13, &mut cr, err) };
     if st == SiftStatus::Ok && cr.i32s[1] == 0 {
-        unsafe { *skip_out = true };
+        *skip_out = true;
     }
     st
 }

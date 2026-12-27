@@ -92,8 +92,8 @@ unsafe fn stored_rec_and_budget_rs(
     o: *const CSiftF2GranOffer,
     st: *mut c_void,
     stored_idx: c_int,
-    rec_out: *mut *const SiftDerivedRecord,
-    ce_out: *mut *mut CMapStoredPartCache,
+    rec_out: &mut *const SiftDerivedRecord,
+    ce_out: &mut *mut CMapStoredPartCache,
     err: *mut SiftErrBuf,
 ) -> c_int {
     // SAFETY: pointers validated by caller.

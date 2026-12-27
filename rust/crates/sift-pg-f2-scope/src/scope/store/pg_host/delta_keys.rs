@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_pg_replace_delta_open(
     part: *mut c_void,
     mt: *mut sift_pg_base::abi::engine::CMemTracker,
     rdr_buf: *mut c_void,
-    map_out: *mut *const c_void,
+    map_out: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p4: *mut c_void = core::ptr::null_mut();
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_pg_replace_delta_open(
 }
 pub(crate) unsafe fn sift_pg_replace_delta_next(
     rdr_buf: *mut c_void,
-    gm_out: *mut *const c_void,
+    gm_out: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p1: *mut c_void = core::ptr::null_mut();
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
 }
 pub(crate) unsafe fn sift_pg_w5a_rowbuf_new(
     store: *const CF2Store,
-    out: *mut *mut CRowBuf,
+    out: &mut *mut CRowBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_pg_w5b_keymap_collect_begin(
 }
 pub(crate) unsafe fn sift_pg_w5b_keymap_collect_end(
     km: *mut c_void,
-    codes_out: *mut *mut u32,
+    codes_out: &mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -454,12 +454,12 @@ pub(crate) unsafe fn sift_pg_par_barrier_step(
     st
 }
 pub(crate) unsafe fn sift_pg_w6b_par_enter(
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p0: *mut c_void = core::ptr::null_mut();
     let st = unsafe { super::pg_storage::sift_f2s_pg_par_enter(&raw mut a_p0, err) };
-    unsafe { *out = a_p0 };
+    *out = a_p0;
     st
 }
 pub(crate) unsafe fn sift_pg_w6b_par_setup(
@@ -614,7 +614,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
     pfx: *const c_char,
     scx: *mut c_void,
     mem_budget: u64,
-    pk_io: *mut u64,
+    pk_io: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut mem: super::super::store_abi::CMemTracker = unsafe { core::mem::zeroed() };
@@ -647,7 +647,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
             err,
         )
     };
-    unsafe { *pk_io = (*pk_io).max(ma_u1) };
+    *pk_io = (*pk_io).max(ma_u1);
 
     let _ = unsafe { super::pg_access::sift_f2s_pg_mem_end((&raw mut mem).cast(), err) };
     st2

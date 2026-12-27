@@ -107,7 +107,7 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
     // SAFETY: marks point read and reads 32-byte header.
     unsafe { sift_r3_sr_point(seg) };
     // SAFETY: reads `SIFT_CGORD_HDR` bytes into `raw`.
-    unsafe { seg_read_impl(seg, gr.at, SIFT_CGORD_HDR as usize, raw.cast()) }?;
+    unsafe { seg_read_impl(seg, gr.at, SIFT_CGORD_HDR as usize, raw) }?;
     // SAFETY: zero-init `SiftCGOrdHdrC` and parse header.
     let mut h: SiftCGOrdHdrC = unsafe { core::mem::zeroed() };
     // SAFETY: `seg.schema` is valid.
@@ -162,7 +162,7 @@ pub(crate) unsafe fn seg_gord_dir_read_impl(
         // SAFETY: marks point read.
         unsafe { sift_r3_sr_point(seg) };
         // SAFETY: reads `len` directory bytes.
-        unsafe { seg_read_impl(seg, gr.at + SIFT_CGORD_HDR, len, hd.ents.cast()) }?;
+        unsafe { seg_read_impl(seg, gr.at + SIFT_CGORD_HDR, len, hd.ents) }?;
         if head_cached() {
             // SAFETY: updates cache budget accounting.
             unsafe { sift_cseg_gordh_grew(seg.cast(), col, len) };
@@ -202,7 +202,7 @@ pub(crate) unsafe fn seg_gord_dirent_impl(
                 seg,
                 gr.at + SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT,
                 SIFT_CGORD_DIRENT as usize,
-                one.as_mut_ptr().cast(),
+                one.as_mut_ptr(),
             )
         }?;
         one.as_ptr()
@@ -267,7 +267,7 @@ pub(crate) unsafe fn seg_gord_strs_impl(
     if gr.sbno == 0 && gr.nstr == 0 {
         let mut head = [0u8; 16];
         // SAFETY: reads 16-byte string section header.
-        unsafe { seg_read_impl(seg, sec, 16, head.as_mut_ptr().cast()) }?;
+        unsafe { seg_read_impl(seg, sec, 16, head.as_mut_ptr()) }?;
         let mut nblk = 0u32;
         // SAFETY: validates string section header.
         let ok = if gr.hdr.strperm {
@@ -301,7 +301,7 @@ pub(crate) unsafe fn seg_gord_perm_impl(
     let nb = ((bit & 7) + u64::from(pbits)).div_ceil(8) as usize;
     let mut buf = [0u8; 8];
     // SAFETY: reads `nb <= 8` bytes into `buf`.
-    unsafe { seg_read_impl(seg, base + 16 + bit / 8, nb, buf.as_mut_ptr().cast()) }?;
+    unsafe { seg_read_impl(seg, base + 16 + bit / 8, nb, buf.as_mut_ptr()) }?;
     Ok(ckeyed_get(&buf[..nb], (bit & 7) as usize, pbits))
 }
 
@@ -390,7 +390,7 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
         }
         let blen = (off[1] - off[0]) as usize;
         // SAFETY: reads block bytes into `gr.sblk`.
-        unsafe { seg_read_impl(seg, sec + u64::from(off[0]), blen, gr.sblk.cast()) }?;
+        unsafe { seg_read_impl(seg, sec + u64::from(off[0]), blen, gr.sblk) }?;
         gr.sbno = b;
         gr.sblen = blen as u32;
         gr.spos = SiftCStrPosC::default();
@@ -402,7 +402,7 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
         sift_cgord_str_get(
             gr.sblk,
             gr.sblen,
-            (&mut gr.spos as *mut SiftCStrPosC).cast(),
+            &mut gr.spos as *mut SiftCStrPosC,
             r % SIFT_CGORD_STR_BLK,
             str_out,
             len_out,
@@ -478,14 +478,7 @@ pub(crate) unsafe fn seek_load(
         unsafe { sift_r3_sr_point(seg) };
     }
     // SAFETY: reads chunk bytes.
-    unsafe {
-        seg_read_impl(
-            seg,
-            g.at + u64::from(d.off),
-            kl + al,
-            raw.as_mut_ptr().cast(),
-        )
-    }?;
+    unsafe { seg_read_impl(seg, g.at + u64::from(d.off), kl + al, raw.as_mut_ptr()) }?;
     // SAFETY: opens positional or seekable chunk.
     let ok = if (d.pad & SIFT_CGORD_POS) != 0 {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_pos_open`.
@@ -562,7 +555,7 @@ unsafe fn plain_load(
     // SAFETY: allocates raw chunk buffer in `seg.mcxt`.
     let raw: *mut u8 = unsafe { host_alloc((*seg).mcxt, kl + al + SIFT_COL_PAD, 8, false) }.cast();
     // SAFETY: reads chunk bytes.
-    unsafe { seg_read_impl(seg, pgr.at + u64::from(d.off), kl + al, raw.cast()) }?;
+    unsafe { seg_read_impl(seg, pgr.at + u64::from(d.off), kl + al, raw) }?;
     if !pc.raw.is_null() {
         // SAFETY: frees previous cached raw buffer.
         unsafe { host_free(pc.raw.cast()) };

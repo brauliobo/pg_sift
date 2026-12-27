@@ -74,12 +74,12 @@ const _: () = assert!(size_of::<CSiftByteRange>() == 16);
 const _: () = assert!(size_of::<CSiftTidHashHdr>() == 16);
 const _: () = assert!(size_of::<CSiftGranuleDesc>() == 64);
 
-unsafe fn sift_r3_vac_vm_info(vm: *const c_void, out_all_dirty: *mut bool, out_nheap: *mut u32) {
+unsafe fn sift_r3_vac_vm_info(vm: *const c_void, out_all_dirty: &mut bool, out_nheap: &mut u32) {
     let ds = unsafe { &*vm.cast::<crate::f2::storage::compact::vacuum_vm::CVmDirtySet>() };
-    unsafe { (*out_all_dirty, *out_nheap) = (ds.all_dirty, ds.nheap_blocks) };
+    (*out_all_dirty, *out_nheap) = (ds.all_dirty, ds.nheap_blocks);
 }
 
-unsafe fn sift_r3_vac_maint_budget(div: c_int) -> usize {
+fn sift_r3_vac_maint_budget(div: c_int) -> usize {
     crate::host::sift_mem_budget_bytes(2, div, 1)
 }
 
@@ -89,7 +89,7 @@ unsafe fn sift_r3_vac_vm_dirty_collect_try(
     hi: u32,
     out_blks: *mut u32,
     max_blks: c_int,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
 ) -> Result<(), SiftError> {
     let n = unsafe {
         crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_collect(
@@ -100,7 +100,7 @@ unsafe fn sift_r3_vac_vm_dirty_collect_try(
             max_blks,
         )
     };
-    unsafe { *out_n = n };
+    *out_n = n;
     Ok(())
 }
 
@@ -112,7 +112,7 @@ unsafe fn sift_r3_vac_open_part_masks_try(
     part_p: *mut *mut c_void,
     dir_p: *mut *mut CSiftGranuleDesc,
     masks_p: *mut *const c_void,
-    out_ngranules: *mut u32,
+    out_ngranules: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartitionEntry};
@@ -176,9 +176,9 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
     rel: *mut HostRel,
     part: *const c_void,
     nrows: u64,
-    out_se_off: *mut u64,
-    out_se_flags: *mut u32,
-    out_inline_payload: *mut *const u8,
+    out_se_off: &mut u64,
+    out_se_flags: &mut u32,
+    out_inline_payload: &mut *const u8,
     out_hdr: *mut CSiftTidHashHdr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -190,7 +190,7 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
         crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(
             rel,
             part,
-            se.cast(),
+            se,
             nrows,
             out_hdr.cast(),
             err,
@@ -224,7 +224,7 @@ unsafe fn sift_r3_vac_part_read_tids_try(
     part: *const c_void,
     dir: *const CSiftGranuleDesc,
     g: u32,
-    out_tids: *mut *mut u64,
+    out_tids: &mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -380,8 +380,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
     if all_dirty || nheap == 0 {
         return Ok(());
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let dirty_budget = unsafe { sift_r3_vac_maint_budget(8) };
+    let dirty_budget = sift_r3_vac_maint_budget(8);
     let max_dirty = SIFT_SPARSE_VACUUM_BLOCKS.min(
         ((nheap as usize) / SIFT_SPARSE_DIRTY_SHARE).min((dirty_budget / size_of::<u32>()).max(64)),
     );
@@ -408,8 +407,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         return Ok(());
     }
     let ndirty = ndirty_i as usize;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let dead_budget = unsafe { sift_r3_vac_maint_budget(4) };
+    let dead_budget = sift_r3_vac_maint_budget(4);
     let max_dead = (dead_budget / size_of::<u64>())
         .min(MAX_ALLOC_SIZE / size_of::<u64>())
         .max(64);

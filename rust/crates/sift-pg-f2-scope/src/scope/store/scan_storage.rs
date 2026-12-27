@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_rs_f2b_storage_publish(
     storage: *const CSiftScopeStorage,
     sref: *mut CSiftManifestScopeRef,
     expected: *const CSiftManifestScopeRef,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `storage` is valid.
@@ -145,7 +145,7 @@ pub(crate) use super::storage_rt::sift_f2b_hook_write_sections_run as sift_rs_f2
 pub(crate) unsafe fn sift_rs_f2b_expect_refs(
     rel: *mut HostRel,
     nscope: i32,
-    out: *mut *mut CSiftManifestScopeRef,
+    out: &mut *mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
     let mut old: *mut CSiftManifestScopeRef = ptr::null_mut();
     let mut n = 0i32;
@@ -183,11 +183,10 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes(
     refs: *mut CSiftManifestScopeRef,
     nrefs: i32,
     committed: *mut bool,
-    released_out: *mut bool,
+    released_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if nrefs == 0 {
-        // SAFETY: writes output.
-        unsafe { *released_out = false };
+        *released_out = false;
         return Ok(());
     }
     crate::guard::host_try(|eb| {

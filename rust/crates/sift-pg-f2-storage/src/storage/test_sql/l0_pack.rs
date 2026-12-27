@@ -208,9 +208,7 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         };
         let key = encode_key(i64::from(i));
         // SAFETY: `sift_r3_stage_delete_spec_abort` returns `SiftStatus`.
-        unsafe {
-            sift_r3_stage_delete_spec_abort(stage_ptr.cast(), key.as_ptr(), make_tid(tid_base, i))
-        }?;
+        unsafe { sift_r3_stage_delete_spec_abort(stage_ptr, key.as_ptr(), make_tid(tid_base, i)) }?;
         // SAFETY: check whether `array[-1].xmax` transitioned to `FrozenTransactionId`.
         let hit = unsafe {
             !array.is_null()
@@ -332,7 +330,7 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let mut sealed: CChainStamp = unsafe { zeroed() };
     if draining != INVALID_BLOCK_NUMBER {
         // SAFETY: `sift_r3_l0_dir_stamp` returns `SiftStatus`.
-        unsafe { sift_r3_l0_dir_stamp(rel.raw(), e.part_id, draining, (&raw mut sealed).cast()) }?;
+        unsafe { sift_r3_l0_dir_stamp(rel.raw(), e.part_id, draining, (&raw mut sealed)) }?;
     }
     drop(rel);
     let vals = [

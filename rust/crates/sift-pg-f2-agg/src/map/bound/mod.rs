@@ -526,7 +526,7 @@ pub(crate) unsafe fn map_try_bound_rs(
     sp: *mut CMapCombineSpan,
     miss_reason: *mut *const c_char,
     miss_fixable: *mut bool,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut done = false;

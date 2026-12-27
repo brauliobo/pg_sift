@@ -358,15 +358,14 @@ pub(crate) unsafe fn sift_rs_f2b_dims_append(
     nleaves: u32,
     stored: u32,
     seen: *mut c_void,
-    vec: *mut CSiftDimStrVec,
+    vec: &mut CSiftDimStrVec,
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes a live vector and `nleaves` leaves.
     let (leaves, held) = unsafe { (opt_slice(leaves, nleaves as usize), *vec) };
     let mut sink = HostStrVec { vec: held, seen };
     let done = append_dim_dicts(&mut HostRows::new(reader), &mut sink, leaves, stored);
-    // SAFETY: hands the grown vector back.
-    unsafe { *vec = sink.vec };
+    *vec = sink.vec;
     *ok = done?;
     Ok(())
 }

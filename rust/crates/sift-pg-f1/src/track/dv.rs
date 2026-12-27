@@ -403,7 +403,7 @@ pub unsafe fn sift_rs_col_dead_begin(
     index: *mut HostRel,
     log: *mut c_void,
     old_rel: *mut c_void,
-    out: *mut *mut SiftColDeadRs,
+    out: &mut *mut SiftColDeadRs,
 ) -> Result<(), SiftError> {
     // SAFETY: `index` and `old_rel` are valid PG Relations.
     let init = host_out(DvCutInitC::default(), |output, err| unsafe {
@@ -443,8 +443,7 @@ pub unsafe fn sift_rs_col_dead_begin(
         cut_lo: 0,
         cut_hi: 0,
     });
-    // SAFETY: `out` is a valid non-null out pointer from C caller.
-    unsafe { *out = Box::into_raw(state) };
+    *out = Box::into_raw(state);
     Ok(())
 }
 

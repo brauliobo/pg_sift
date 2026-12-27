@@ -92,7 +92,7 @@ pub fn dml_blcksz() -> c_int {
 unsafe fn forget_file(rel: *mut HostRel) {
     let sloc = crate::pg_leaf::rel_locator(rel);
     unsafe {
-        sift_f2_forget_file(rel.cast());
+        sift_f2_forget_file(rel);
         sift_f2_gcache_forget(&sloc);
         sift_col_delta_foreign_forget(&sloc);
         sift_tbl_vm_recycle_drop_rel(&sloc);
@@ -318,17 +318,17 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
         let spec = ptr::from_ref(unsafe { &(*r.bulk.store).spec }).cast();
         let bsl = unsafe {
             sift_del_route(
-                rel.cast(),
+                rel,
                 e.part_id,
                 e.key_lo.as_ptr(),
-                recs.as_ptr().cast(),
+                recs.as_ptr(),
                 recs.len() as c_int,
                 spec,
             )
         };
         unsafe {
             sift_part_lock_release(rel, e.part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
-            sift_del_route_finish(rel.cast(), e.part_id, e.key_lo.as_ptr(), spec, bsl);
+            sift_del_route_finish(rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
         }
         i = j;
     }

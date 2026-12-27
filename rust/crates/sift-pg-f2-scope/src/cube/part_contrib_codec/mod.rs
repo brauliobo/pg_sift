@@ -163,19 +163,17 @@ pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
 pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if r.is_null() {
-        // SAFETY: `out` is valid.
-        unsafe { *out = 0 };
+        *out = 0;
         return SiftStatus::Ok;
     }
     // SAFETY: `r` is non-null.
     let rr = unsafe { &*r };
     if rr.l1_count == 0 {
-        // SAFETY: `out` is valid.
-        unsafe { *out = 0 };
+        *out = 0;
         return SiftStatus::Ok;
     }
     let mut nd = SiftScopeL1NodeC::default();
@@ -375,14 +373,13 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
 pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
-    excl: *mut *mut SiftKeyExclC,
+    excl: &mut *mut SiftKeyExclC,
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: sorts `months` before encoding.
     unsafe { sift_smonth_sort(months) };
-    // SAFETY: `excl` is valid.
-    let ex = unsafe { *excl };
+    let ex = *excl;
     let (ea, em) = if ex.is_null() {
         (ptr::null(), ptr::null())
     } else {

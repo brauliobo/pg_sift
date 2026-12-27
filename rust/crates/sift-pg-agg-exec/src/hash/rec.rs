@@ -55,8 +55,7 @@ unsafe fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftErr
         cap = PG_MAX_ALLOC_SIZE;
     }
     let new_p = if b.p.is_null() {
-        // SAFETY: allocates in `CurrentMemoryContext`.
-        let cx = unsafe { sift_host_current_mcxt() };
+        let cx = sift_host_current_mcxt();
         // SAFETY: allocates record buffer via `SIFT_HOST_TRY`.
         unsafe { allocate(cx, cap, 8, false) }?
     } else {

@@ -603,8 +603,7 @@ pub(crate) unsafe fn l1_excl_fold_inner(
                     // SAFETY: `mc` was initialized.
                     let mut mc = unsafe { mc.assume_init() };
                     // SAFETY: checks shape compatibility.
-                    let compat =
-                        i == 0 || unsafe { sift_scope_shape_compatible(&mc.shape, &mshape) };
+                    let compat = i == 0 || sift_scope_shape_compatible(&mc.shape, &mshape);
                     if !compat {
                         c.bad = true;
                     } else {

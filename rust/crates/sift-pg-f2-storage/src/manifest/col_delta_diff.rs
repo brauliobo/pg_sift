@@ -173,12 +173,11 @@ pub(crate) unsafe fn sift_f2_leaf_diff(
     olde: *const *mut CSiftCell,
     newc: *const CSiftCell,
     newe: *const *mut CSiftCell,
-    out: *mut CSiftF2LeafDiff,
+    out: &mut CSiftF2LeafDiff,
 ) {
     // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
     unsafe { ptr::write_bytes(out, 0, 1) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let res = unsafe { &mut *out };
+    let res = &mut *out;
     let nc = ncols.max(0) as usize;
     let mut is_len = vec![false; nc.max(1)];
     for &p in unsafe { sift_pg_base::guard::opt_slice(parent, nc) } {

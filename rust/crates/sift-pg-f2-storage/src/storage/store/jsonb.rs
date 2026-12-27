@@ -16,8 +16,7 @@ use sift_host::SiftError;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::CExcReader;
 use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
-    CSiftRowBuf,
+    CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRowBuf,
 };
 
 use super::pg_ops::{pg_part_open_desc, pg_pin_exc, pg_pin_open, pg_pin_release, pg_pin_zones};
@@ -456,8 +455,8 @@ impl PathCoverage for SealedHost<'_> {
         // SAFETY: `self.plan` is hydrated and `partition < npartitions`.
         let (e, l0_head) = unsafe {
             let pl = &*self.plan;
-            let ep = pl.partitions.cast::<CSiftPartitionEntry>().add(partition);
-            let tv = pl.tails.cast::<CSiftPartTailView>().add(partition);
+            let ep = pl.partitions.add(partition);
+            let tv = pl.tails.add(partition);
             (&*ep, (*tv).l0_head)
         };
         if l0_head == PG_INVALID_BLOCK {
@@ -496,12 +495,9 @@ impl PathCoverage for SealedHost<'_> {
         // SAFETY: `self.plan` is hydrated and indices are in range.
         let (e, tv, d, mver) = unsafe {
             let pl = &*self.plan;
-            let ep = pl.partitions.cast::<CSiftPartitionEntry>().add(partition);
-            let tp = pl.tails.cast::<CSiftPartTailView>().add(partition);
-            let dp = (*pl.partlists.add(partition))
-                .parts
-                .cast::<CSiftPartDesc>()
-                .add(part);
+            let ep = pl.partitions.add(partition);
+            let tp = pl.tails.add(partition);
+            let dp = (*pl.partlists.add(partition)).parts.add(part);
             (ep, tp, dp, pl.manifest_version)
         };
         let cx = self
@@ -694,12 +690,10 @@ pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(
         let pl = unsafe { &*pl_op_plan.cast::<CPlanSnapshot>() };
         let np = pl.npartitions.max(0) as usize;
         if !pl.tails.is_null() {
-            let tails =
-                unsafe { crate::guard::opt_slice(pl.tails.cast::<CSiftPartTailView>(), np) };
+            let tails = unsafe { crate::guard::opt_slice(pl.tails, np) };
             return Ok(tails.iter().all(|t| t.l0_head == PG_INVALID_BLOCK));
         }
-        let parts =
-            unsafe { crate::guard::opt_slice(pl.partitions.cast::<CSiftPartitionEntry>(), np) };
+        let parts = unsafe { crate::guard::opt_slice(pl.partitions, np) };
         Ok(parts
             .iter()
             .all(|e| partentry_disk_tail_blk(e) == PG_INVALID_BLOCK))

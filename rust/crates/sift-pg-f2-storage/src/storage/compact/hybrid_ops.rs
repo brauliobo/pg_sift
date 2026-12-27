@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_rs_hyb_pack_str_dict_flat(
     // SAFETY: allocates PG-owned copies.
     let o_ptr = unsafe { pg_dup_slice(&offs)? };
     // SAFETY: allocates PG-owned byte buffer.
-    let b_ptr = unsafe { pg_alloc(ptr::null_mut(), bytes.len(), false) }.cast::<u8>();
+    let b_ptr = unsafe { pg_alloc(ptr::null_mut(), bytes.len(), false) };
     if b_ptr.is_null() {
         return Err(oom_err());
     }

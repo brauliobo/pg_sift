@@ -68,7 +68,7 @@ fn dv_rekey_impl(
     let loop_res = (|| -> Result<(), SiftError> {
         loop {
             let mut nc = crate::maint::maintenance_dispatch::DvWalkNext {
-                arg0: (state).cast(),
+                arg0: (state),
                 flag0: false,
                 ..Default::default()
             };
@@ -118,7 +118,7 @@ fn dv_rekey_impl(
             }
             if plan == 2 {
                 let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
-                    arg0: (state).cast(),
+                    arg0: (state),
                     value0: g2,
                     value1: u64::from(u2),
                     flag0: true,
@@ -146,7 +146,7 @@ fn dv_rekey_impl(
                     )
                 })?;
                 let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
-                    arg0: (state).cast(),
+                    arg0: (state),
                     arg1: (keys_buf.as_ptr().cast_mut()).cast(),
                     value0: u64::from(nm),
                     flag0: false,
@@ -158,7 +158,7 @@ fn dv_rekey_impl(
         Ok(())
     })();
     let mut end_c = crate::maint::maintenance_dispatch::EndWalk {
-        arg0: (state).cast(),
+        arg0: (state),
         fold: false,
         ..Default::default()
     };
@@ -175,7 +175,7 @@ pub(crate) fn dv_fold_exec_impl(
 ) -> Result<u64, SiftError> {
     let mut bc = crate::maint::maintenance_dispatch::DvFoldBegin {
         arg0: (index).cast(),
-        arg1: (log).cast(),
+        arg1: (log),
         value0: u64::from(hz),
         value1: u64::from(newest),
         ..Default::default()
@@ -187,7 +187,7 @@ pub(crate) fn dv_fold_exec_impl(
     let loop_res = (|| -> Result<(), SiftError> {
         loop {
             let mut nc = crate::maint::maintenance_dispatch::DvWalkNext {
-                arg0: (state).cast(),
+                arg0: (state),
                 flag0: true,
                 ..Default::default()
             };
@@ -214,7 +214,7 @@ pub(crate) fn dv_fold_exec_impl(
         Ok(())
     })();
     let mut ec = crate::maint::maintenance_dispatch::EndWalk {
-        arg0: (state).cast(),
+        arg0: (state),
         value0: cl,
         fold: true,
         ..Default::default()
@@ -265,7 +265,7 @@ pub unsafe fn sift_rs_col_adopt_partitions(
             if np >= 2 {
                 let mut cc = crate::maint::maintenance_dispatch::AdoptCommit {
                     arg0: (index).cast(),
-                    arg1: (c.arg2).cast(),
+                    arg1: (c.arg2),
                     arg2: (idx.as_mut_ptr()).cast(),
                     arg3: (los.as_mut_ptr()).cast(),
                     number0: i64::from(np),
@@ -441,7 +441,7 @@ pub unsafe fn sift_rs_maint_reap_overflow(
         )
     };
     let mut ec = crate::maint::maintenance_dispatch::ReapEnd {
-        arg0: (state).cast(),
+        arg0: (state),
         ..Default::default()
     };
     let end_res = ec.execute();

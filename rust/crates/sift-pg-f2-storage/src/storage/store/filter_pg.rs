@@ -9,7 +9,7 @@ use sift_host::SiftError;
 unsafe fn sift_dyn_part_stats(p: *const c_void) -> CSiftDynStats {
     let s = unsafe { crate::f2::storage::root::api::sift_dyn_part_stats(p) };
     // SAFETY: layout-identical 56-byte `#[repr(C)]` mirrors of `SiftDynStats`.
-    unsafe { ptr::read((&raw const s).cast()) }
+    unsafe { ptr::read((&raw const s)) }
 }
 
 #[inline]

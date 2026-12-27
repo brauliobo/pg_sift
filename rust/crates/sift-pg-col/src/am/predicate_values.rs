@@ -153,7 +153,7 @@ pub unsafe fn sift_r3_pred_shape_test_try(
     let mut buf = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_cpg_palloc(
-            sift_cpg_mcxt_current().cast(),
+            sift_cpg_mcxt_current(),
             core::mem::size_of::<SiftColWTest>(),
             false,
             &mut buf,
@@ -164,7 +164,7 @@ pub unsafe fn sift_r3_pred_shape_test_try(
     let st = unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             crate::host::f1::sift_rs_colw_test(
-                def.cast(),
+                def,
                 coltype,
                 op,
                 1,

@@ -87,12 +87,12 @@ pub(super) unsafe fn pck2_read_hdr_opt(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pck2_stage_flush_pool(
-    stage: *mut SiftPck2StageC,
+    stage: &mut SiftPck2StageC,
     pool: *mut c_void,
-    blocks: *mut *mut SiftPairBlockV2C,
-    nblocks: *mut u64,
-    bcap: *mut u64,
-    any_mult: *mut bool,
+    blocks: &mut *mut SiftPairBlockV2C,
+    nblocks: &mut u64,
+    bcap: &mut u64,
+    any_mult: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: flushes staged block into `pool`.
@@ -692,8 +692,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_pairs(
     let mut it: *mut SiftPairIterC = ptr::null_mut();
     // SAFETY: opens pairmap iterator.
     crate::try_status!(unsafe { sift_rs_f2a_spm_iter_open(pm, &mut it, err) });
-    // SAFETY: gets current memory context.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     // SAFETY: writes checkpoint from iterator.
     let st = unsafe { sift_rs_f2a_pck2_write_iter(out, it, mcxt, SIFT_SCOPE_POOL_INLINE, err) };
     let mut eb_c = SiftErrBuf::zeroed();

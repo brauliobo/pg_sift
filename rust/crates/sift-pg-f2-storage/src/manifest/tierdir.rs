@@ -83,22 +83,22 @@ struct TierEditCtx<'a> {
 
 impl TierEditCtx<'_> {
     fn rel_handle(&self) -> RelHandle {
-        RelHandle::from_raw(self.rel.cast())
+        RelHandle::from_raw(self.rel)
     }
 
-    unsafe fn edit_gen(&mut self) -> Result<u64, SiftError> {
+    fn edit_gen(&mut self) -> Result<u64, SiftError> {
         if self.pgen == 0 {
             self.pgen = new_gen_inner(self.rel, 1)?;
         }
         Ok(self.pgen)
     }
 
-    unsafe fn add_old(&mut self, blk: u32) -> Result<(), SiftError> {
+    fn add_old(&mut self, blk: u32) -> Result<(), SiftError> {
         self.ch.old.push(blk);
         Ok(())
     }
 
-    unsafe fn alloc_blks(&mut self, n: usize) -> Result<Vec<u32>, SiftError> {
+    fn alloc_blks(&mut self, n: usize) -> Result<Vec<u32>, SiftError> {
         let mut blks = Vec::with_capacity(n);
         for _ in 0..n {
             blks.push(self.created.alloc_page(self.rel)?);
@@ -106,7 +106,7 @@ impl TierEditCtx<'_> {
         Ok(blks)
     }
 
-    unsafe fn read_page(
+    fn read_page(
         &mut self,
         blk: u32,
         expected_level: Option<u16>,
@@ -143,10 +143,8 @@ impl TierEditCtx<'_> {
         let n = items.len();
         let npages = n.div_ceil(cap_per_page);
         let per = n.div_ceil(npages);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pgen = unsafe { self.edit_gen()? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let blks = unsafe { self.alloc_blks(npages)? };
+        let pgen = self.edit_gen()?;
+        let blks = self.alloc_blks(npages)?;
         let mut imgs = vec![0u8; npages * BLCKSZ];
         let mut keys = Vec::with_capacity(npages);
         for (i, page_buf) in imgs
@@ -225,8 +223,7 @@ impl TierEditCtx<'_> {
         parent: Option<&SiftTierDirKey>,
         ops: &[TierOp],
     ) -> Result<(Vec<SiftTierDirKey>, u16, bool), SiftError> {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let page = unsafe { self.read_page(blk, expected_level, max_gen, is_root, parent)? };
+        let page = self.read_page(blk, expected_level, max_gen, is_root, parent)?;
         match page {
             TierDirPage::Leaf { refs, .. } => {
                 let (merged, changed) = merge_leaf_ops(&refs, ops);
@@ -239,8 +236,7 @@ impl TierEditCtx<'_> {
                     };
                     return Ok((vec![k], 0, false));
                 }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { self.add_old(blk)? };
+                self.add_old(blk)?;
                 if merged.is_empty() {
                     Ok((Vec::new(), 0, true))
                 } else {
@@ -269,16 +265,13 @@ impl TierEditCtx<'_> {
                         && i + 1 < nc
                         && (oi == ops.len() || int_route(&keys, ops[oi].part_gen) > i + 1)
                     {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let lp = unsafe {
-                            self.read_page(
-                                keys[i].child_blk,
-                                Some(0),
-                                tier_dir_gen,
-                                false,
-                                Some(&keys[i]),
-                            )?
-                        };
+                        let lp = self.read_page(
+                            keys[i].child_blk,
+                            Some(0),
+                            tier_dir_gen,
+                            false,
+                            Some(&keys[i]),
+                        )?;
                         let TierDirPage::Leaf { refs: lrefs, .. } = lp else {
                             return Err(corrupt_err("Expected leaf tier directory page."));
                         };
@@ -287,28 +280,23 @@ impl TierEditCtx<'_> {
                             nk.push(keys[i]);
                         } else {
                             any_changed = true;
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe { self.add_old(keys[i].child_blk)? };
+                            self.add_old(keys[i].child_blk)?;
                             if !merged.is_empty()
                                 && merged.len() <= SIFT_TIERDIR_CAP / 4
                                 && merged.len() + keys[i + 1].nrefs as usize <= SIFT_TIERDIR_CAP
                             {
-                                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                                let rp = unsafe {
-                                    self.read_page(
-                                        keys[i + 1].child_blk,
-                                        Some(0),
-                                        tier_dir_gen,
-                                        false,
-                                        Some(&keys[i + 1]),
-                                    )?
-                                };
+                                let rp = self.read_page(
+                                    keys[i + 1].child_blk,
+                                    Some(0),
+                                    tier_dir_gen,
+                                    false,
+                                    Some(&keys[i + 1]),
+                                )?;
                                 let TierDirPage::Leaf { refs: rrefs, .. } = rp else {
                                     return Err(corrupt_err("Expected leaf tier directory page."));
                                 };
                                 merged.extend_from_slice(&rrefs);
-                                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                                unsafe { self.add_old(keys[i + 1].child_blk)? };
+                                self.add_old(keys[i + 1].child_blk)?;
                                 i += 1;
                             }
                             if !merged.is_empty() {
@@ -343,8 +331,7 @@ impl TierEditCtx<'_> {
                     };
                     return Ok((vec![k], level, false));
                 }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { self.add_old(blk)? };
+                self.add_old(blk)?;
                 if nk.is_empty() {
                     Ok((Vec::new(), level, true))
                 } else if is_root && nk.len() == 1 {
@@ -359,20 +346,16 @@ impl TierEditCtx<'_> {
         }
     }
 
-    unsafe fn restamp_promoted_root(
+    fn restamp_promoted_root(
         &mut self,
         old_blk: u32,
         expected_level: u16,
         max_gen: u64,
         key: &SiftTierDirKey,
     ) -> Result<u32, SiftError> {
-        let p =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { self.read_page(old_blk, Some(expected_level), max_gen, false, Some(key))? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pgen = unsafe { self.edit_gen()? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let new_blk = unsafe { self.alloc_blks(1)? }[0];
+        let p = self.read_page(old_blk, Some(expected_level), max_gen, false, Some(key))?;
+        let pgen = self.edit_gen()?;
+        let new_blk = self.alloc_blks(1)?[0];
         let mut img = [0u8; BLCKSZ];
         match p {
             TierDirPage::Leaf { refs, .. } => {
@@ -383,8 +366,7 @@ impl TierEditCtx<'_> {
             }
         }
         write_image_inner(self.rel, new_blk, &img)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { self.add_old(old_blk)? };
+        self.add_old(old_blk)?;
         Ok(new_blk)
     }
 }
@@ -609,28 +591,26 @@ pub(crate) fn build_tier_inner(
         if !top.is_empty() {
             root_blk = top[0].child_blk;
             while ctx.root_shrank && top_level > 0 {
-                let g = unsafe { ctx.edit_gen()? };
-                let p =
-                    unsafe { ctx.read_page(root_blk, Some(top_level), g, false, Some(&top[0]))? };
+                let g = ctx.edit_gen()?;
+                let p = ctx.read_page(root_blk, Some(top_level), g, false, Some(&top[0]))?;
                 let TierDirPage::Interior { keys, .. } = p else {
                     break;
                 };
                 if keys.len() != 1 {
                     break;
                 }
-                unsafe { ctx.add_old(root_blk)? };
+                ctx.add_old(root_blk)?;
                 top[0] = keys[0];
                 root_blk = top[0].child_blk;
                 top_level -= 1;
             }
             if !ctx.created.blks[ctx.created_start..].contains(&root_blk) {
-                root_blk = unsafe {
-                    ctx.restamp_promoted_root(root_blk, top_level, meta.tier_dir_gen, &top[0])?
-                };
+                root_blk =
+                    ctx.restamp_promoted_root(root_blk, top_level, meta.tier_dir_gen, &top[0])?;
             }
         }
         let ntier_parts = if top.is_empty() { 0 } else { top[0].nrefs };
-        let dir_gen = unsafe { ctx.edit_gen()? };
+        let dir_gen = ctx.edit_gen()?;
         ctx.ch.set_tier = true;
         ctx.ch.tier_has_v2 = has_v2;
         ctx.ch.tier_dir_blk = root_blk;

@@ -228,7 +228,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
-    gran: *const CPreaggGran,
+    gran: &CPreaggGran,
     nmatch: u32,
     sel: *const u32,
     nsel: u32,

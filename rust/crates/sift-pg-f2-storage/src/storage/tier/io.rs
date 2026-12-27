@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_tier_key_ok(key: *const c_char) -> bool {
 ///
 /// # Safety
 /// `uri` may be null or a valid NUL-terminated C string; `err` may be null or writable.
-pub(crate) unsafe fn sift_tier_uri_check(uri: *const c_char, err: *mut SiftTierErrC) -> c_int {
+pub(crate) unsafe fn sift_tier_uri_check(uri: *const c_char, err: &mut SiftTierErrC) -> c_int {
     let Some(s) = cstr_to_str(uri) else {
         // SAFETY: `err` is null or writable.
         return unsafe {
@@ -742,14 +742,13 @@ pub(crate) unsafe extern "C" fn sift_r3_file_close(be: *mut CTierBackend) {
 /// # Safety
 /// `o` must be valid; `tier_err` and `out_be` valid.
 pub(crate) unsafe fn sift_rs_tier_open(
-    o: *const CTierOpen,
+    o: &CTierOpen,
     tier_err: *mut SiftTierErrC,
     out_be: *mut *mut CTierBackend,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `out_be` is writable.
     unsafe { out_be.write(ptr::null_mut()) };
-    // SAFETY: `o` is valid per caller contract.
-    let open_ref = unsafe { &*o };
+    let open_ref = &*o;
     let Some(uri_s) = cstr_to_str(open_ref.uri) else {
         // SAFETY: `tier_err` is null or writable.
         unsafe {

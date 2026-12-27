@@ -169,8 +169,7 @@ pub unsafe fn sift_rs_extlist_read(
     out_ext: *mut *mut CSiftExtent,
 ) -> Result<(), SiftError> {
     let count = n.max(1) as usize;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if n < 0 || !unsafe { sift_r3_alloc_size_valid(count * size_of::<CSiftExtent>()) } {
+    if n < 0 || !sift_r3_alloc_size_valid(count * size_of::<CSiftExtent>()) {
         return Err(corrupt_err(format!(
             "The part {part_gen} names {n} extents, more than one allocation holds."
         )));

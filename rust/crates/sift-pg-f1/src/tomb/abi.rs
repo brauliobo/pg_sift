@@ -223,11 +223,11 @@ pub(crate) unsafe fn sift_srun_reset(s: *mut CTombSortRunSet) {
 #[inline]
 pub(crate) unsafe fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u32 {
     // SAFETY: caller upholds `sift_dv_slots_of` pointer contract.
-    unsafe { crate::dml::tomb_dv::sift_dv_slots_of(e.cast(), avail) }
+    unsafe { crate::dml::tomb_dv::sift_dv_slots_of(e, avail) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mut c_void) {
     // SAFETY: caller upholds `sift_dv_decode` pointer contract.
-    unsafe { crate::dml::tomb_dv::sift_dv_decode(e.cast(), nslots, r.cast()) }
+    unsafe { crate::dml::tomb_dv::sift_dv_decode(e, nslots, r.cast()) }
 }

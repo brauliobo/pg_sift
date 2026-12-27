@@ -35,7 +35,7 @@ pub(crate) unsafe fn u_pg_estate_open(
         return st;
     }
     ur.estate = ce.arg0;
-    let mut ei = leaf::preaggregate_pg::EsQueryCxt::new(ur.estate.cast());
+    let mut ei = leaf::preaggregate_pg::EsQueryCxt::new(ur.estate);
     unsafe { ei.call(err) };
     unsafe { pg_mcxt_switch(ei.arg0.cast()) };
     let sp = unsafe { &*ur.spec };
@@ -43,7 +43,7 @@ pub(crate) unsafe fn u_pg_estate_open(
     let mut rm = leaf::primitives_pg::RelationGetDescr::new(heap.cast());
     let mut st = unsafe { rm.call(err) };
     if st == SiftStatus::Ok {
-        let mut sl = leaf::custom_scan_pg::MakeSingleTupleTableSlot::new((rm.arg1).cast());
+        let mut sl = leaf::custom_scan_pg::MakeSingleTupleTableSlot::new(rm.arg1);
         st = unsafe { sl.call(err) };
         ur.hrow = sl.arg0;
     }
@@ -67,15 +67,13 @@ pub(crate) unsafe fn u_pg_prep_in_estate(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if op == 0 {
-        let (st, r) = unsafe {
-            leaf::custom_scan_pg::AggRecfnNew::new(a0.cast(), b0.cast()).with_status(err)
-        };
+        let (st, r) = unsafe { leaf::custom_scan_pg::AggRecfnNew::new(a0, b0).with_status(err) };
         if st == SiftStatus::Ok {
             unsafe { *out = r.arg0 };
         }
         return st;
     }
-    let (_, ei) = unsafe { leaf::preaggregate_pg::EsQueryCxt::new(es.cast()).with_status(err) };
+    let (_, ei) = unsafe { leaf::preaggregate_pg::EsQueryCxt::new(es).with_status(err) };
     let old = unsafe { pg_mcxt_switch(ei.arg0.cast()) };
     let mut a = F2AggLeafArgs::default();
     a.s[0] = if op == 1 { 19 } else { 20 };
@@ -118,11 +116,8 @@ pub(crate) unsafe fn u_pg_row_tests_open(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::AggRowTestsOpenExec::new(
-        u.cast(),
-        (cb as usize as *mut c_void).cast(),
-        arg.cast(),
-    );
+    let mut a =
+        leaf::custom_scan_pg::AggRowTestsOpenExec::new(u.cast(), cb as usize as *mut c_void, arg);
     unsafe { a.call(err) }
 }
 
@@ -138,7 +133,7 @@ pub(crate) unsafe fn u_pg_row_tests_eval(
 }
 
 pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
-    let mut pv = leaf::preaggregate_pg::AggPgexprVars::new(ke.cast());
+    let mut pv = leaf::preaggregate_pg::AggPgexprVars::new(ke);
     if unsafe { pv.call(ptr::null_mut()) } != SiftStatus::Ok
         || !pv.flag0
         || unsafe { pg_list_len(pv.arg1) } != 1
@@ -162,7 +157,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let old = unsafe { pg_mcxt_switch(cx.cast()) };
-    let mut pv = leaf::preaggregate_pg::AggPgexprVars::new(ke.cast());
+    let mut pv = leaf::preaggregate_pg::AggPgexprVars::new(ke);
     let mut st = unsafe { pv.call(err) };
     let mut pin = crate::shared::CSiftAggPgIn {
         typid: it,
@@ -180,7 +175,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
         st = unsafe { call_c(202, &mut op, err) };
     }
     if st == SiftStatus::Ok {
-        let mut et = leaf::primitives_pg::ExprType::new(3, ke.cast());
+        let mut et = leaf::primitives_pg::ExprType::new(3, ke);
         st = unsafe { et.call(err) };
         let mut bt = leaf::primitives_pg::GetBaseType::new(et.oid0);
         if st == SiftStatus::Ok {
@@ -190,7 +185,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
         if st == SiftStatus::Ok {
             let pgr = op.p[0].cast::<crate::shared::CSiftAggPgExpr>();
             unsafe { (*pgr).restype = restype };
-            let mut vx = leaf::custom_scan_pg::VxOutInit::new(vx_out.cast(), cx.cast());
+            let mut vx = leaf::custom_scan_pg::VxOutInit::new(vx_out, cx);
             st = unsafe { vx.call(err) };
         }
         if st == SiftStatus::Ok {
@@ -220,10 +215,10 @@ pub(crate) unsafe fn u_pg_pgexpr_derive(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::preaggregate_pg::AggPgexprDerive::new(
-        pg.cast(),
+        pg,
         in_p.cast_mut().cast(),
         bs.cast_mut().cast(),
-        out.cast(),
+        out,
     );
     unsafe { a.call(err) }
 }
@@ -281,9 +276,9 @@ pub(crate) unsafe fn u_pg_member_meta(
     spec: *const CSiftAggSpec,
     jmember: c_int,
     length: bool,
-    path_out: *mut *mut c_void,
-    nm_out: *mut *const c_void,
-    key_out: *mut *const c_char,
+    path_out: &mut *mut c_void,
+    nm_out: &mut *const c_void,
+    key_out: &mut *const c_char,
     klen_out: &mut c_int,
 ) {
     let a = unsafe {
@@ -299,8 +294,7 @@ pub(crate) unsafe fn u_pg_member_meta(
         c"".as_ptr()
     } else {
         let sv = unsafe {
-            leaf::primitives_pg::StrVal::new((pg_list_nth(path, pg_list_len(path) - 1)).cast())
-                .query()
+            leaf::primitives_pg::StrVal::new(pg_list_nth(path, pg_list_len(path) - 1)).query()
         };
         sv.arg0.cast()
     };
@@ -328,7 +322,7 @@ pub(crate) unsafe fn u_pg_doc_payload(
     let c = unsafe { &*ur.cols.add(i as usize) };
     let jb = if from_slot {
         let slot = ur.vet.slot;
-        let mut ga = leaf::custom_scan_pg::SlotGetattr::new(i32::from(c.heap_att), slot.cast());
+        let mut ga = leaf::custom_scan_pg::SlotGetattr::new(i32::from(c.heap_att), slot);
         let st = unsafe { ga.call(err) };
         if st != SiftStatus::Ok {
             unsafe { pg_mcxt_switch(old) };
@@ -350,7 +344,7 @@ pub(crate) unsafe fn u_pg_doc_payload(
             i32::from(c.heap_att),
             tid,
             u.cast(),
-            ur.bcx.cast(),
+            ur.bcx,
         );
         let st = unsafe { dc.call(err) };
         if st != SiftStatus::Ok {
@@ -364,12 +358,7 @@ pub(crate) unsafe fn u_pg_doc_payload(
     if !jb.is_null() {
         // `VARSIZE(jb)` = `(*(u32*)jb) >> 2` (standard 4-byte PG varlena after DatumGetJsonbP!).
         let vsz = (unsafe { *jb.cast::<u32>() }) >> 2;
-        let mut pm = leaf::custom_scan_pg::AggJsonPayloadMember::new(
-            vsz,
-            jb.cast(),
-            c.path.cast(),
-            ur.bcx.cast(),
-        );
+        let mut pm = leaf::custom_scan_pg::AggJsonPayloadMember::new(vsz, jb, c.path, ur.bcx);
         st = unsafe { pm.call(err) };
         if st == SiftStatus::Ok && pm.flag0 {
             found = true;
@@ -455,8 +444,7 @@ pub(crate) unsafe fn u_pg_scope_row_wanted(
         x ^= x >> 33;
         (x as u32) & wr.mask
     } else {
-        let mut fc =
-            leaf::primitives_pg::DatumGetUint32::new(C_COLLATION_OID, wr.hash.cast(), v as u64);
+        let mut fc = leaf::primitives_pg::DatumGetUint32::new(C_COLLATION_OID, wr.hash, v as u64);
         if unsafe { fc.call(err) } != SiftStatus::Ok {
             return false;
         }
@@ -472,7 +460,7 @@ pub(crate) unsafe fn u_pg_scope_row_wanted(
         } else {
             let mut fc = leaf::primitives_pg::DatumGetInt32::new(
                 C_COLLATION_OID,
-                wr.cmp.cast(),
+                wr.cmp,
                 e.member as u64,
                 v as u64,
             );

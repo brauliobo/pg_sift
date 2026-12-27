@@ -99,7 +99,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Resul
                 let lf0 = *ph.leaf as usize;
                 if (*p.leaves.add(lf0)).optional == i as c_int {
                     rs.phrase_score[i] =
-                        seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p.cast(), mcxt, err)?;
+                        seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt, err)?;
                 }
             }
             rs.cs.ops = cs2.ops;

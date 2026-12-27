@@ -464,17 +464,15 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
     pred: *const c_void,
-    rows: *mut u64,
-    ok: *mut bool,
+    rows: &mut u64,
+    ok: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 12, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut().cast(), p3: pred.cast_mut());
     let res = unsafe { r.try_call() };
     if res.is_ok() {
-        unsafe {
-            *rows = r.u64s_0;
-            *ok = r.b0;
-        }
+        *rows = r.u64s_0;
+        *ok = r.b0;
     }
     status_from_res(res, eb)
 }

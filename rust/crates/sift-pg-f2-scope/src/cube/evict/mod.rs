@@ -194,9 +194,8 @@ pub(crate) unsafe fn sbld_hard_cap(
 }
 
 #[inline]
-pub(crate) unsafe fn sbld_excl_free(e: *mut *mut KeyExclAccC) {
-    // SAFETY: `e` is valid.
-    let p = unsafe { *e };
+pub(crate) unsafe fn sbld_excl_free(e: &mut *mut KeyExclAccC) {
+    let p = *e;
     if !p.is_null() {
         // SAFETY: frees cube/month/day tables and `KeyExclAcc`.
         unsafe {
@@ -413,9 +412,8 @@ struct SpillHead {
     comp_bytes: u32,
 }
 
-unsafe fn spill_codec() -> i32 {
-    // SAFETY: queries compression availability.
-    if unsafe { sift_f2a_bld_colz_available(i32::from(SIFT_CC_ALG_ZSTD)) } {
+fn spill_codec() -> i32 {
+    if sift_f2a_bld_colz_available(i32::from(SIFT_CC_ALG_ZSTD)) {
         i32::from(SIFT_CC_ALG_ZSTD)
     } else {
         i32::from(SIFT_CC_ALG_LZ4)

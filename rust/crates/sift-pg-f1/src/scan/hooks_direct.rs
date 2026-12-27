@@ -17,7 +17,7 @@ pub unsafe fn cseg_point_stream_open_try(
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_point_stream_open`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::points_stream::sift_rs_cseg_point_stream_open(
                 seg.cast(),
                 col,
@@ -43,7 +43,7 @@ pub unsafe fn cseg_point_stream_open_places_try(
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_point_stream_open_places`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::points_stream::sift_rs_cseg_point_stream_open_places(
                 seg.cast(),
                 col,
@@ -64,15 +64,15 @@ pub unsafe fn cseg_point_tids_try(
     keys: *const i64,
     nkeys: c_int,
     keep: *const u64,
-    tids: *mut *mut u64,
-    n: *mut u32,
+    tids: &mut *mut u64,
+    n: &mut u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_point_tids`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::points::sift_rs_cseg_point_tids(
                 seg.cast(),
                 col,
@@ -95,15 +95,15 @@ pub unsafe fn cseg_point_rows_try(
     col: c_int,
     keys: *const i64,
     nkeys: c_int,
-    rows: *mut *mut u32,
-    nrows: *mut u32,
+    rows: &mut *mut u32,
+    nrows: &mut u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_point_rows`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::points::sift_rs_cseg_point_rows(
                 seg.cast(),
                 col,
@@ -125,15 +125,15 @@ pub unsafe fn cseg_dict_places_try(
     col: c_int,
     op: c_int,
     val: *const SiftColValueC,
-    from: *mut u32,
-    to: *mut u32,
+    from: &mut u32,
+    to: &mut u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_dict_places`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::dict_search_exports::sift_rs_cseg_dict_places(
                 seg.cast(),
                 col,
@@ -161,7 +161,7 @@ pub unsafe fn cseg_dict_codes_try(
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_dict_codes`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::points_stream::sift_rs_cseg_dict_codes(
                 seg.cast(),
                 col,
@@ -190,7 +190,7 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_gorder_tids_group_range`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group_range(
                 seg.cast(),
                 col,
@@ -216,15 +216,15 @@ pub unsafe fn cseg_gorder_tids_group_try(
     lo: i64,
     hi: i64,
     limit: u32,
-    tids: *mut *mut u64,
-    n: *mut u32,
+    tids: &mut *mut u64,
+    n: &mut u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_gorder_tids_group`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group(
                 seg.cast(),
                 col,
@@ -258,7 +258,7 @@ pub unsafe fn cseg_gorder_tids_keys_try(
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_gorder_tids_keys`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::gorder_scan::sift_rs_cseg_gorder_tids_keys(
                 seg.cast(),
                 col,
@@ -290,7 +290,7 @@ pub unsafe fn cseg_gorder_tids_groups_try(
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_gorder_tids_groups`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_groups(
                 seg.cast(),
                 col,
@@ -311,7 +311,7 @@ pub unsafe fn cseg_gorder_tids_groups_try(
 pub unsafe fn cseg_prune_full_try(
     seg: *mut c_void,
     col: c_int,
-    t: *const SiftCTestC,
+    t: &SiftCTestC,
     keep: *mut u64,
     ulo: u32,
     uhi: u32,
@@ -322,7 +322,7 @@ pub unsafe fn cseg_prune_full_try(
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_prune`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::prune::sift_rs_cseg_prune(
                 seg.cast(),
                 col,
@@ -343,7 +343,7 @@ pub unsafe fn cseg_prune_full_try(
 pub unsafe fn cseg_prune_sets_try(
     seg: *mut c_void,
     col: c_int,
-    t: *const SiftCTestC,
+    t: &SiftCTestC,
     keep: *mut u64,
     ulo: u32,
     uhi: u32,
@@ -353,7 +353,7 @@ pub unsafe fn cseg_prune_sets_try(
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_prune_sets`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::sets_exports::sift_rs_cseg_prune_sets(
                 seg.cast(),
                 col,
@@ -380,7 +380,7 @@ pub unsafe fn cseg_unit_fill_try(
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_unit_fill`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::seg_core_exports::sift_rs_cseg_unit_fill(seg.cast(), u, off, len, err),
         )
     }
@@ -391,13 +391,13 @@ pub unsafe fn cseg_unit_fill_try(
 pub unsafe fn cseg_dict_try(
     seg: *mut c_void,
     col: c_int,
-    out: *mut *mut SiftCDictC,
+    out: &mut *mut SiftCDictC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_dict`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::dict_exports::sift_rs_cseg_dict(seg.cast(), col, out, err),
         )
     }
@@ -409,13 +409,13 @@ pub unsafe fn cseg_dict_search_try(
     seg: *mut c_void,
     col: c_int,
     op: c_int,
-    out: *mut *mut SiftCDictC,
+    out: &mut *mut SiftCDictC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_dict_search`.
     unsafe {
         seg_direct_status(
-            seg.cast(),
+            seg,
             crate::seg::dict_search_exports::sift_rs_cseg_dict_search(
                 seg.cast(),
                 col,

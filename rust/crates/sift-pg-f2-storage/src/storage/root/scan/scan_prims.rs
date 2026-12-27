@@ -14,10 +14,10 @@ use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 
-pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut HostRel, loc_out: *mut CRelFileLocator) {
+pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut HostRel, loc_out: &mut CRelFileLocator) {
     unsafe {
         let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(rel);
-        core::ptr::copy_nonoverlapping(loc.cast::<CRelFileLocator>(), loc_out, 1);
+        core::ptr::copy_nonoverlapping(loc, loc_out, 1);
     }
 }
 
@@ -28,9 +28,9 @@ pub(super) unsafe fn sift_f2s3_slab_read_try(
     head: u32,
     limit: c_int,
     tid: u64,
-    rb_out: *mut *mut c_void,
-    nrows_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    rb_out: &mut *mut c_void,
+    nrows_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::slab_host::slab_read_rs(
@@ -46,8 +46,8 @@ pub(super) unsafe fn sift_f2s3_slab_build_part_try(
     rb: *mut c_void,
     copy_first: bool,
     d_out: *mut CSiftPartDesc,
-    part_out: *mut *mut CSiftPart,
-    err: *mut SiftErrBuf,
+    part_out: &mut *mut CSiftPart,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::slab_host::slab_build_part_rs(
@@ -78,8 +78,8 @@ pub(super) unsafe fn sift_f2s3_slab_hydrated_try(
     match_fn: *const c_void,
     arg: *mut c_void,
     flush_stage: bool,
-    snap_out: *mut *const CSiftPlanSnapshot,
-    err: *mut SiftErrBuf,
+    snap_out: &mut *const CSiftPlanSnapshot,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::slab_host::slab_hydrated_rs(rel, mcxt, match_fn, arg, flush_stage, snap_out, err)
@@ -91,10 +91,7 @@ pub(super) unsafe fn sift_f2s3_slab_tail_head(snap: *const CSiftPlanSnapshot, id
         if (*snap).tails.is_null() {
             sift_abi::pg::INVALID_BLOCK_NUMBER
         } else {
-            let tv = (*snap)
-                .tails
-                .cast::<crate::f2::manifest::common::CSiftPartTailView>()
-                .add(idx as usize);
+            let tv = (*snap).tails.add(idx as usize);
             (*tv).l0_head
         }
     }
@@ -104,14 +101,14 @@ pub(super) unsafe fn sift_f2s3_slab_flush_part_try(
     rel: *mut HostRel,
     store: *const c_void,
     e: *const CSiftPartitionEntry,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::slab_host::slab_flush_part_rs(rel, store, e, ok_out, err) }
 }
 
-pub(super) unsafe fn sift_f2s3_par_stream_fixed() -> usize {
-    unsafe { super::par_host::par_stream_fixed_rs() }
+pub(super) fn sift_f2s3_par_stream_fixed() -> usize {
+    super::par_host::par_stream_fixed_rs()
 }
 
 pub(super) unsafe fn sift_f2s3_par_stream_ref_try(
@@ -132,7 +129,7 @@ pub(super) unsafe fn sift_f2s3_par_stream_parts_try(
     visit: *const c_void,
     state: *mut c_void,
     peak_out: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::par_host::par_stream_parts_rs(
@@ -205,12 +202,12 @@ pub(super) unsafe fn sift_f2s3_loc_pin_gidx(
 pub(super) unsafe fn sift_f2s3_loc_pin_meta(
     pin: *const CSiftF2PartPin,
     ng_out: &mut u32,
-    gdir_out: *mut *const CGranuleDesc,
+    gdir_out: &mut *const CGranuleDesc,
     tid_min_out: &mut u64,
     tid_max_out: &mut u64,
     nrows_out: &mut u64,
     ext_flags_out: &mut u8,
-    part_out: *mut *const c_void,
+    part_out: &mut *const c_void,
 ) {
     unsafe {
         *ng_out = (*(*pin).part).hdr.ngranules;
@@ -228,10 +225,10 @@ pub(super) unsafe fn sift_f2s3_loc_tid_dir_grans_try(
     pin: *mut CSiftF2PartPin,
     tid: u64,
     build: bool,
-    gids_out: *mut *mut u32,
-    n_out: *mut c_int,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    gids_out: &mut *mut u32,
+    n_out: &mut c_int,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::part::tid::sift_rs_f2_tid_dir_granules(
@@ -252,7 +249,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
     pin: *mut CSiftF2PartPin,
     range: *const c_void,
     gids: *mut u32,
-    n_inout: *mut c_int,
+    n_inout: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let metadata_out = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
@@ -315,7 +312,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
     store: *mut c_void,
     desc: *const CSiftPartDesc,
     part_id: u32,
-    pin_out: *mut *mut CSiftF2PartPin,
+    pin_out: &mut *mut CSiftF2PartPin,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut p = core::ptr::null_mut();
@@ -330,7 +327,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
             err,
         )
     };
-    unsafe { *pin_out = p.cast() };
+    *pin_out = p.cast();
     st
 }
 
@@ -343,8 +340,8 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
     pin: *mut CSiftF2PartPin,
     tid: u64,
     hits_out: *mut *mut TidHashHitC,
-    nhits_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    nhits_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
@@ -364,8 +361,8 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
 pub(super) unsafe fn sift_f2s3_loc_tidx_try(
     rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
-    tidx_out: *mut *const TidIndexEntryC,
-    err: *mut SiftErrBuf,
+    tidx_out: &mut *const TidIndexEntryC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut out = core::ptr::null();
     let st = unsafe {
@@ -373,7 +370,7 @@ pub(super) unsafe fn sift_f2s3_loc_tidx_try(
             crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel, pin.cast(), &mut out)
         })
     };
-    unsafe { *tidx_out = out.cast() };
+    *tidx_out = out.cast();
     st
 }
 
@@ -384,7 +381,7 @@ pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
     g: u32,
     load_fn: *const c_void,
     has_out: &mut bool,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let is_gc = load_fn == (crate::host::sift_f2_gcache_get as *const c_void);
@@ -405,7 +402,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
     one_block: bool,
     load_fn: *const c_void,
     visitor: GranuleVisitor<'_>,
-    stop_out: *mut bool,
+    stop_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *stop_out = false;
@@ -529,18 +526,18 @@ pub(super) unsafe fn sift_f2s3_loc_slab_env_try(
     store: *const c_void,
     snap_ver: u64,
     entry: *const CSiftPartitionEntry,
-    l0_head_inout: *mut u32,
-    appends_inout: *mut u64,
-    l0_known_inout: *mut bool,
-    head_inout: *mut u32,
-    stamp_inout: *mut CChainStamp,
-    tid_min_inout: *mut u64,
-    tid_max_inout: *mut u64,
-    known_inout: *mut bool,
+    l0_head_inout: &mut u32,
+    appends_inout: &mut u64,
+    l0_known_inout: &mut bool,
+    head_inout: &mut u32,
+    stamp_inout: &mut CChainStamp,
+    tid_min_inout: &mut u64,
+    tid_max_inout: &mut u64,
+    known_inout: &mut bool,
     tid: u64,
     refresh: bool,
-    in_range_out: *mut bool,
-    err: *mut SiftErrBuf,
+    in_range_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe {
         super::loc_host::loc_slab_check_rs(
@@ -596,7 +593,7 @@ pub(super) unsafe fn sift_f2s3_loc_stage_flush_if_try(
     rel: *mut HostRel,
     tid: u64,
     staged_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::l0::ops::stage::stage_exports::{
         sift_r3_stage_flush, sift_r3_stage_holds_in,
@@ -618,10 +615,7 @@ pub(super) unsafe fn sift_f2s3_loc_tail_at(
         if (*v).tails.is_null() {
             core::ptr::null()
         } else {
-            (*v).tails
-                .cast::<crate::f2::manifest::common::CSiftPartTailView>()
-                .add(part_idx as usize)
-                .cast()
+            (*v).tails.add(part_idx as usize).cast()
         }
     }
 }

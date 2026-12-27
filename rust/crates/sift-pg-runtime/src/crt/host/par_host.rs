@@ -60,10 +60,8 @@ pub(crate) unsafe fn sift_par_host_lease_get() -> *mut CParLease {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_lease_clear() {
-    unsafe {
-        super::leaf_q_sql::par_lease_clear();
-    }
+pub(crate) fn sift_par_host_lease_clear() {
+    super::leaf_q_sql::par_lease_clear();
 }
 
 #[inline]
@@ -74,22 +72,18 @@ pub(crate) unsafe fn sift_par_host_register_exit() {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_aux_workers(delta: c_int) {
+pub(crate) fn sift_par_host_aux_workers(delta: c_int) {
     super::pg_syms::sift_maint_aux_workers((i64::from(delta)) as c_int);
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_colz_init() {
-    unsafe {
-        super::leaf_q_sql::par_colz_init();
-    }
+pub(crate) fn sift_par_host_colz_init() {
+    super::leaf_q_sql::par_colz_init();
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_colz_fini() {
-    unsafe {
-        super::leaf_q_sql::par_colz_fini();
-    }
+pub(crate) fn sift_par_host_colz_fini() {
+    super::leaf_q_sql::par_colz_fini();
 }
 
 #[inline]
@@ -135,7 +129,7 @@ pub(crate) unsafe fn sift_par_host_call_feed(
     f: FeedSlotFn,
     ctx: *mut c_void,
     item: u32,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -157,7 +151,7 @@ pub(crate) unsafe fn sift_par_host_call_release(
 pub(crate) unsafe fn sift_par_host_call_may_feed(
     f: MayFeedFn,
     ctx: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -181,7 +175,7 @@ pub(crate) unsafe fn sift_par_host_call_seal(
     ctx: *mut c_void,
     nparts: *mut u32,
     serr: *mut CShmErr,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -322,7 +316,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
                 let sizes = [sz0, sz1, sz2];
                 super::leaf_q_sql::par_arena_init(
                     (&raw mut ar.w[t]).cast(),
-                    slab.cast(),
+                    slab,
                     sizes.as_ptr() as usize as i64,
                 );
             }

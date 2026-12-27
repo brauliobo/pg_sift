@@ -265,7 +265,7 @@ impl FacetReduceState {
             let wm = unsafe { bm25a_work_mem_kb() };
             let qtr = wm / 4;
             let lim_kb = unsafe { bm25a_limit(LIMIT_FACET_SORT_KB, qtr.max(0) as u64) } as c_int;
-            let kb = unsafe { facet_sort_kb_rs(qtr.min(lim_kb)) };
+            let kb = facet_sort_kb_rs(qtr.min(lim_kb));
             let mut r = Self {
                 rsinfo,
                 lim,

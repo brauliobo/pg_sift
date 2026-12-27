@@ -119,11 +119,7 @@ impl RepackHost for PgRepackHost {
 
     fn read_chain_page(&self, blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
         let mut buf = [0u8; BLCKSZ];
-        CAbiHost.read_page(
-            sift_host::RelHandle::from_raw(self.rel.cast::<HostRel>()),
-            blk,
-            &mut buf,
-        )?;
+        CAbiHost.read_page(sift_host::RelHandle::from_raw(self.rel), blk, &mut buf)?;
         Ok(buf)
     }
 
@@ -294,7 +290,7 @@ pub unsafe fn sift_rs_fsm_walk_list(
 pub unsafe fn sift_rs_fsm_queue_head_has_room(
     page: *const u8,
     n: i32,
-    out_room: *mut bool,
+    out_room: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides a readable BLCKSZ page and writable `out_room`.
     let (buf, dst) =
@@ -309,7 +305,7 @@ pub unsafe fn sift_rs_fsm_queue_head_has_room(
 /// `root_page` points to `BLCKSZ` readable bytes; `out_idle` and `err` are writable.
 pub unsafe fn sift_rs_fsm_root_is_maint_idle(
     root_page: *const u8,
-    out_idle: *mut bool,
+    out_idle: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides a readable BLCKSZ root page and writable `out_idle`.
     let (buf, dst) =
@@ -330,7 +326,7 @@ pub unsafe fn sift_rs_fsm_coalesce_lists_should_repack(
     horizon: u64,
     lag: u64,
     vacuum_reading: bool,
-    out_small: *mut bool,
+    out_small: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides a readable BLCKSZ root page and writable `out_small`.
     let (buf, dst) = unsafe {
@@ -367,7 +363,7 @@ pub unsafe fn sift_rs_fsm_eval_quarantine_head(
     vacuum_reading: bool,
     eligible_out: *mut bool,
     eligible_cap: usize,
-    out_conflict: *mut u64,
+    out_conflict: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides a readable BLCKSZ page and writable `out_conflict`.
     let (buf, conflict_dst) =

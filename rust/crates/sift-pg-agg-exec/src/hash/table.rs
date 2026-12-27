@@ -720,7 +720,7 @@ pub(crate) unsafe fn upsert_wide(
     nulls: u64,
     lazy: bool,
     found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
+    out: &mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
     let k = InsertKey::Wide(key, len, ptr::null(), 0, nulls);
     // SAFETY: caller forwards valid table, key and output pointers.
@@ -735,8 +735,8 @@ pub(crate) unsafe fn upsert_lenpfx_lazy(
     hash: u64,
     p: *const c_void,
     len: u32,
-    found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
+    found: &mut bool,
+    out: &mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
     // SAFETY: `ht`, `p`, `found`, `out`, and `err` are valid caller pointers.
     unsafe {
@@ -763,7 +763,7 @@ pub(crate) unsafe fn upsert_str(
     t: &mut CSiftSaltedHT,
     v: &CSiftStrView,
     found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
+    out: &mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
     unsafe {
         let bytes = v.as_bytes();

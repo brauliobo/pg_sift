@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     r.root_prefix = root_prefix;
     r.nextents = nextents;
     r.extents = extents;
-    r.cx = unsafe { sift_host_current_mcxt().cast() };
+    r.cx = sift_host_current_mcxt().cast();
     r.no_put = want_cache;
     r.nlru = SIFT_SCOPE_SUB_LRU_SLOTS as u32;
     if want_cache {

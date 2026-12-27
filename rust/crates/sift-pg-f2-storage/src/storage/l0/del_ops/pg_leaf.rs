@@ -544,8 +544,8 @@ pub(super) unsafe fn write_chain_pages_inner(
 unsafe fn extend_chain_inner(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
-    entry: *const CPartitionEntryBuf,
-    tv: *const CPartTailViewBuf,
+    entry: &CPartitionEntryBuf,
+    tv: &CPartTailViewBuf,
     key_lo: *const u8,
     head: &mut u32,
     buf: c_int,

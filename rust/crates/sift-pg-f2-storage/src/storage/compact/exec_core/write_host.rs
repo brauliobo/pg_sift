@@ -298,7 +298,7 @@ impl WriteHost for PgCompact<'_> {
                     ptr::null()
                 };
                 let dm = sift_dict_merge_plan_from(
-                    rel.cast(),
+                    rel,
                     part_id,
                     at_ptr.cast(),
                     opened_ptr.cast(),
@@ -310,7 +310,7 @@ impl WriteHost for PgCompact<'_> {
                 );
                 let mspec = sift_dict_merge_spec(dm, spec);
                 let cx = sift_f2d_current_mcxt();
-                sift_epoch_sink_init(es_ptr.cast(), cx.cast(), slack);
+                sift_epoch_sink_init(es_ptr.cast(), cx, slack);
                 let merge = sift_compact_merge_begin(at_ptr.cast(), ngens, false);
                 let gcx = sift_mem_allocset_exact_create(cx, c"sift compact granule".as_ptr());
                 (dm, mspec, cx, merge, gcx)

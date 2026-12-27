@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_lf_init(
         ptr::write_bytes(lf, 0, 1);
         (*lf).ops = ops;
         (*lf).ctx = ctx;
-        sift_afilt_init((&raw mut (*lf).af).cast(), init.cast(), n, io_cold);
+        sift_afilt_init((&raw mut (*lf).af), init, n, io_cold);
     }
 }
 
@@ -127,10 +127,9 @@ pub unsafe extern "C" fn sift_lf_granule(
     // SAFETY: `lfr.ops` was set by `sift_lf_init`.
     let ops = unsafe { &*lfr.ops };
     // SAFETY: `lfr.af` is valid.
-    let order = unsafe { sift_afilt_order((&raw const lfr.af).cast()) };
+    let order = unsafe { sift_afilt_order((&raw const lfr.af)) };
     // SAFETY: `lfr.af` is valid.
-    let timed =
-        unsafe { sift_afilt_sample_cpu((&raw const lfr.af).cast()) } && ops.now_ns.is_some();
+    let timed = unsafe { sift_afilt_sample_cpu((&raw const lfr.af)) } && ops.now_ns.is_some();
     // SAFETY: `active` holds `(nrows + 63) / 64` u64s.
     let mut live = unsafe { sift_lf_count(active, nrows) };
 
@@ -138,7 +137,7 @@ pub unsafe extern "C" fn sift_lf_granule(
         && let Some(load_whole) = ops.load_whole
     {
         // SAFETY: `lfr.af` is valid; callback contract upheld by caller.
-        let dense = unsafe { sift_afilt_dense((&raw const lfr.af).cast()) };
+        let dense = unsafe { sift_afilt_dense((&raw const lfr.af)) };
         // SAFETY: invokes caller's `load_whole` callback.
         r.dense_read = unsafe { load_whole(lfr.ctx, g, dense, &mut r.filter_bytes) };
     }
@@ -155,7 +154,7 @@ pub unsafe extern "C" fn sift_lf_granule(
         }
         if live == 0 {
             // SAFETY: `lfr.af` is valid and `slot < lfr.af.n`.
-            unsafe { sift_afilt_skipped((&raw mut lfr.af).cast(), slot) };
+            unsafe { sift_afilt_skipped((&raw mut lfr.af), slot) };
             lfr.stats.conjunct_skips += 1;
             continue;
         }
@@ -196,7 +195,7 @@ pub unsafe extern "C" fn sift_lf_granule(
             0.0
         };
         // SAFETY: `lfr.af` is valid.
-        unsafe { sift_afilt_record((&raw mut lfr.af).cast(), slot, before, live, t1, io, nrows) };
+        unsafe { sift_afilt_record((&raw mut lfr.af), slot, before, live, t1, io, nrows) };
         lfr.stats.conjunct_runs += 1;
     }
 
@@ -214,6 +213,6 @@ pub unsafe extern "C" fn sift_lf_granule(
     lfr.stats.sparse += u64::from(r.mode == SIFT_LF_SPARSE);
     lfr.stats.dense += u64::from(r.mode == SIFT_LF_DENSE);
     // SAFETY: `lfr.af` is valid.
-    unsafe { sift_afilt_granule_done((&raw mut lfr.af).cast(), live > 0) };
+    unsafe { sift_afilt_granule_done((&raw mut lfr.af), live > 0) };
     r
 }

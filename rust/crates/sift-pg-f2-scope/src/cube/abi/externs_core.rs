@@ -240,7 +240,7 @@ pub unsafe fn sift_f2a_opt_stream_verify_ranges(
 pub unsafe fn sift_f2a_v3_key_is_part_local(
     meta: *const c_void,
     key_ord: u32,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(&[2, key_ord], &[meta.cast_mut()]);
@@ -445,13 +445,13 @@ pub unsafe fn sift_f2a_gran_source_head(
 pub unsafe fn sift_f2a_allocset_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    out: *mut *mut HostMemCtx,
+    out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[0], &[parent.cast(), name.cast_mut().cast()]);
     let st = unsafe { f2a_op(10, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = a.p[2].cast() };
+        *out = a.p[2].cast();
     }
     st
 }
@@ -483,9 +483,9 @@ pub unsafe fn sift_f2a_gran_source_runs(
 #[inline]
 pub unsafe fn sift_f2a_meta_route_info(
     meta: *const SiftScopeMetaC,
-    ent_route: *mut *const SiftScopeSectionC,
-    member_keys: *mut *const SiftScopeSectionC,
-    pair_ckpt_v2: *mut *const SiftScopeSectionC,
+    ent_route: &mut *const SiftScopeSectionC,
+    member_keys: &mut *const SiftScopeSectionC,
+    pair_ckpt_v2: &mut *const SiftScopeSectionC,
     flags: &mut u32,
 ) {
     unsafe {
@@ -503,7 +503,7 @@ pub unsafe fn sift_f2a_temp_file_limit() -> u64 {
 }
 
 #[inline]
-pub unsafe fn sift_f2a_derived_classify_leaf(
+pub fn sift_f2a_derived_classify_leaf(
     l1_ok: bool,
     has_delta: bool,
     has_dv: bool,
@@ -651,7 +651,7 @@ pub unsafe fn sift_f2a_ent_strides(
     e: *const c_void,
     gidx: u32,
     st_out: *mut *const SiftTimeStrideC,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(&[7, gidx], &[e.cast_mut(), st_out.cast()]);
@@ -663,7 +663,7 @@ pub unsafe fn sift_f2a_ent_strides(
 pub unsafe fn sift_f2a_meta_overlay_info(
     meta: *const c_void,
     flags_out: &mut u32,
-    slot_cut_out: *mut *const [f64; 2],
+    slot_cut_out: &mut *const [f64; 2],
 ) {
     let mut a = SiftF2aPgArgs::new(&[0], &[meta.cast_mut()]);
     unsafe {

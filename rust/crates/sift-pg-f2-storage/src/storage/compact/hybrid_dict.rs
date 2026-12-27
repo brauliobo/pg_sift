@@ -164,8 +164,7 @@ fn build_col_dict_inner(
         }
     }
 
-    // SAFETY: queries dict max cap for `est_nn`.
-    let dmax = unsafe { sift_f2d_part_dict_max(est_nn.max(1).min(u64::from(u32::MAX)) as u32) };
+    let dmax = sift_f2d_part_dict_max(est_nn.max(1).min(u64::from(u32::MAX)) as u32);
     match build_union_str_dict(
         &part_slices,
         &rew_strs,
@@ -465,7 +464,7 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
     pcx: *mut c_void,
     body: *mut c_void,
     body_data: *const *const u8,
-    body_len: *const c_int,
+    body_len: &c_int,
     out_buf: *mut CPartBuf,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -593,9 +592,8 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
     let body_sl = unsafe { opt_slice(bd, bl) };
     let wire = assemble_point_dir_wire(&kept, body_sl);
     // SAFETY: appends assembled `PNTD` wire to PG `SiftPartBuf`.
-    let st = unsafe {
-        sift_f2d_part_buf_append_try(out_buf, wire.as_ptr().cast(), wire.len() as u64, &mut eb)
-    };
+    let st =
+        unsafe { sift_f2d_part_buf_append_try(out_buf, wire.as_ptr(), wire.len() as u64, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }

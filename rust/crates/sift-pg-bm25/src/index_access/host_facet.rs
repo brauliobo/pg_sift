@@ -20,9 +20,9 @@ pub(crate) unsafe fn bm25a_facet_open_check_try(
     _fcinfo: *mut sift_abi::HostCallInfo,
     index_oid: u32,
     findex_oid: u32,
-    index_out: *mut *mut HostRel,
-    findex_out: *mut *mut c_void,
-    heap_out: *mut *mut HostRel,
+    index_out: &mut *mut HostRel,
+    findex_out: &mut *mut c_void,
+    heap_out: &mut *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -80,9 +80,9 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
     state_slot: *mut *mut c_void,
     out_buf: *mut u8,
     out_cap: c_int,
-    out_len: *mut c_int,
-    out_count: *mut i64,
-    ok_out: *mut bool,
+    out_len: &mut c_int,
+    out_count: &mut i64,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if op >= 6 {
@@ -107,10 +107,10 @@ pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
     ok_out: &mut bool,
     attno_out: &mut i16,
     leaf_out: &mut c_int,
-    col_idx_out: *mut *mut c_void,
-    ops_out: *mut *const c_void,
-    tquals_out: *mut *mut c_void,
-    fan_out: *mut *mut c_void,
+    col_idx_out: &mut *mut c_void,
+    ops_out: &mut *const c_void,
+    tquals_out: &mut *mut c_void,
+    fan_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -137,7 +137,7 @@ pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
     rc: *mut c_void,
     attno: i16,
     packed_tid: u64,
-    out_text: *mut *mut c_void,
+    out_text: &mut *mut c_void,
     must_free_out: &mut bool,
 ) -> Result<(), SiftError> {
     let a = unsafe {
@@ -146,9 +146,7 @@ pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
             .uints([packed_tid])
             .invoke(bm25a_leaf_facet, 31)
     }?;
-    unsafe {
-        *out_text = a.p[1];
-        *must_free_out = a.b[0];
-    };
+    *out_text = a.p[1];
+    *must_free_out = a.b[0];
     Ok(())
 }

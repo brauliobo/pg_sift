@@ -443,7 +443,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
     old_total_g: u64,
     old_max_gen: u64,
     diff: *const CSiftF2PartDiff,
-    log: *const CSiftLineageLog,
+    log: &CSiftLineageLog,
     absorbed: *const c_void,
     read_bloom: u64,
     allow_extra: bool,

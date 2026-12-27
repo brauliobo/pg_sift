@@ -58,7 +58,7 @@ pub(crate) unsafe fn live2_rs(
                 err,
             ));
         }
-        seg.l2 = raw.cast();
+        seg.l2 = raw;
         Ok(seg.l2)
     }
 }
@@ -245,7 +245,7 @@ unsafe fn live2_count(
         }
         if same {
             return Ok(u64::from(
-                crate::chunk::sift_grp_and_count(g, rows_ptr.cast()) as u32,
+                crate::chunk::sift_grp_and_count(g, rows_ptr) as u32
             ));
         }
         sum_grp_page_masks(g, pages, |page, mask| {
@@ -436,7 +436,7 @@ pub(crate) unsafe fn seg_live_count_rs(
             };
             rows.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&dm.pagemask);
             return Ok(u64::from(
-                crate::chunk::sift_grp_and_count(g, (&raw const rows).cast()) as u32,
+                crate::chunk::sift_grp_and_count(g, (&raw const rows)) as u32,
             ));
         }
         sum_grp_page_masks(g, pages, |page, mask| {

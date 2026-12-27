@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_f2a_psub_begin(
     p: *const SiftCubeKeyPlanC,
     ord: u32,
     l2: *const SiftKeySubStateC,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `p`, `l2`, `out` are valid.
@@ -155,8 +155,7 @@ pub unsafe fn sift_rs_f2a_psub_begin(
         null_filt: l2r.null_filt,
         parts: Vec::new(),
     });
-    // SAFETY: `out` is valid.
-    unsafe { *out = Box::into_raw(ctx).cast::<c_void>() };
+    *out = Box::into_raw(ctx).cast::<c_void>();
     SiftStatus::Ok
 }
 
@@ -379,7 +378,7 @@ pub unsafe fn sift_rs_f2a_psub_sub(
     ctx_v: *mut c_void,
     pid: u64,
     g: *const SiftKeySubStateC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards to `sift_rs_f2a_psub_sub_many`.
@@ -419,7 +418,7 @@ pub unsafe fn sift_rs_f2a_psub_add_many(
     pid: u64,
     adds: *const SiftKeySubStateC,
     n: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: records phase visit.

@@ -60,7 +60,7 @@ pub unsafe fn sift_scope_key_cube_mask(
     r: *const SiftScopeL2RootOpaque,
     month: i32,
     need: SiftScopeNeedMaskC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
 ) -> bool {
     // SAFETY: delegates to stored reader then widens to current meta.
     unsafe {
@@ -80,7 +80,7 @@ pub unsafe fn sift_scope_key_dayrange_cube(
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
 ) -> bool {
     // SAFETY: delegates to stored reader then widens.
     unsafe {

@@ -410,7 +410,7 @@ pub unsafe fn sift_r3_ps_spill_begin(
     cx: *mut HostMemCtx,
     spec: *const CSiftWinPsSpec,
     max_bytes: u64,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

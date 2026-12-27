@@ -392,7 +392,7 @@ pub unsafe fn sift_index_ident(rel: *mut HostRel) -> *const c_char {
 }
 
 #[inline]
-pub unsafe fn sift_shm_is_exiting() -> bool {
+pub fn sift_shm_is_exiting() -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_shm_is_exiting()
 }

@@ -48,7 +48,7 @@ unsafe extern "C" fn mc_same_group(
     b: *const crate::shm::shm_combiner::CCombHdr,
 ) -> bool {
     // SAFETY: delegates relation equality check to `sift_crt_mc_same_relation`.
-    unsafe { super::runtime::sift_crt_mc_same_relation(a.cast(), b.cast()) }
+    unsafe { super::runtime::sift_crt_mc_same_relation(a, b) }
 }
 
 unsafe extern "C" fn mc_apply_batch(
@@ -65,9 +65,9 @@ unsafe extern "C" fn mc_apply_batch(
         }
         let ad = &*ctx.cast::<CAdapter>();
         let mut deltas = std::vec![ptr::null::<crate::crt::manifest_combiner::CManifestEntryDelta>(); n as usize];
-        super::runtime::sift_crt_mc_extract_deltas(batch.cast(), n, deltas.as_mut_ptr());
+        super::runtime::sift_crt_mc_extract_deltas(batch, n, deltas.as_mut_ptr());
         let ver = (ad.publish)(ad.ctx, deltas.as_ptr().cast(), n);
-        super::runtime::sift_crt_mc_finish_batch(batch.cast(), n, ver);
+        super::runtime::sift_crt_mc_finish_batch(batch, n, ver);
     }
 }
 

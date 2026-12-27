@@ -103,7 +103,7 @@ pub unsafe fn live2_rows(seg: *mut CSiftSegment, sb: u32) -> *const SiftGrp {
 pub unsafe fn sift_seg_live_rows(
     seg: *mut CSiftSegment,
     sb: u32,
-    legacy: *mut SiftGrp,
+    legacy: &mut SiftGrp,
 ) -> *const SiftGrp {
     let mut g: *const SiftGrp = ptr::null();
     // SAFETY: delegates to Rust live rows.
@@ -145,7 +145,7 @@ pub unsafe fn sift_seg_lookup(
     seg: *mut CSiftSegment,
     term: *const c_char,
     len: c_int,
-    info: *mut SiftTermInfo,
+    info: &mut SiftTermInfo,
 ) -> bool {
     let mut ok = false;
     // SAFETY: delegates to Rust segment term lookup.

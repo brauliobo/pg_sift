@@ -292,7 +292,7 @@ fn find_leaf_rs(
 pub unsafe fn sift_rs_col_unit_pagg_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     is_hist: bool,
-    cbs: *const PaggSqlCbs,
+    cbs: &PaggSqlCbs,
 ) -> Result<(), SiftError> {
     let rsi = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_cpg_srf_init(fcinfo, output, err)

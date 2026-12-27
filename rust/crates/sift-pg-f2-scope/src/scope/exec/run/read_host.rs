@@ -64,7 +64,7 @@ pub(crate) unsafe fn pg_scope_key_cube_all(
     sc: *mut c_void,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     exact: &mut bool,
     got: &mut bool,
     err: *mut SiftErrBuf,
@@ -117,7 +117,7 @@ pub(crate) unsafe fn pg_scope_read_cube_cb(
     key: i64,
     q: *const CSiftScopeQueryNeeds,
     w: *const ScopeMonthWindowC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     inexact: *mut bool,
     got: &mut bool,
     err: *mut SiftErrBuf,
@@ -159,16 +159,14 @@ pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const c_void, out: &mut EntMon
 pub(crate) unsafe fn pg_scope_dset_ids(
     cube: *const SiftScopeCubeAccC,
     d: u32,
-    nent: *mut u32,
-    ids: *mut *const i64,
+    nent: &mut u32,
+    ids: &mut *const i64,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n = 0u32;
     let p = unsafe { scube_dset_ids(cube, d, &mut n) };
-    unsafe {
-        *nent = n;
-        *ids = p;
-    }
+    *nent = n;
+    *ids = p;
     SiftStatus::Ok
 }
 
@@ -352,7 +350,7 @@ pub(crate) unsafe fn pg_scope_dim_filter_and_group_dims(
 pub(crate) unsafe fn pg_scope_prepare_gone(
     sc: *mut c_void,
     span: ScopeSpanC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sv = unsafe { scope_view(sc) };
@@ -375,7 +373,7 @@ pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
     mo_hi: i32,
     span: ScopeSpanC,
     cube: *const SiftScopeCubeAccC,
-    ec: *mut SiftScopeCubeAccC,
+    ec: &mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { read_ent_cube(sc, &*sp, id, mo_lo, mo_hi, span, &*cube, ec, err) } {

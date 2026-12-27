@@ -253,8 +253,7 @@ impl WideStreamWriter {
             raw_bytes: self.raw_bytes,
             disk_bytes: self.disk_bytes,
         };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let mut scrc = unsafe { sift_r3_pf_crc_init() };
+        let mut scrc = sift_r3_pf_crc_init();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         scrc = unsafe {
             sift_r3_pf_crc_comp(
@@ -273,8 +272,7 @@ impl WideStreamWriter {
                 )
             };
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        hdr.crc32c = unsafe { sift_r3_pf_crc_fin(scrc) };
+        hdr.crc32c = sift_r3_pf_crc_fin(scrc);
         Ok((self.disk_bytes, hdr))
     }
 }

@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
     by_granule: bool,
     pos: *mut c_int,
     build: *mut c_void,
-    pending: *mut *mut c_void,
+    pending: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `s` starts with `SiftPartDesc`.
     let sp = unsafe { *s.cast::<SiftPartDesc>() };

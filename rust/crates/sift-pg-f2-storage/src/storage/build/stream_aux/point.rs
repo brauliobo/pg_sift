@@ -399,10 +399,8 @@ fn stream_point_finish_impl(
         if pcr.dropped || pcr.n == 0 {
             continue;
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let cost = unsafe { sift_r3_saux_point_col_bytes(pcr.n) };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if unsafe { sift_r3_saux_point_dir_fits(spent, cost, part_bytes, out.len) } {
+        let cost = sift_r3_saux_point_col_bytes(pcr.n);
+        if sift_r3_saux_point_dir_fits(spent, cost, part_bytes, out.len) {
             kept[nkeep] = pc;
             nkeep += 1;
             spent += cost;

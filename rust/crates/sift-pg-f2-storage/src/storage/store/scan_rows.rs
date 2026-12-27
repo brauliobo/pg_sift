@@ -10,7 +10,6 @@ use sift_f2_part::store_rows::{
 use sift_f2_part::store_scan::{order_granules_by_bound, pred_ops_likely_selective};
 use sift_host::SiftError;
 
-use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -90,7 +89,7 @@ impl PointRows for StoreRowHost {
 
     fn verify(&mut self) -> Result<usize, SiftError> {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &mut *(*self.p).r) };
-        let chunk = unsafe { (*r.cands.pred.cast::<CColPred>()).col + 1 };
+        let chunk = unsafe { (*r.cands.pred).col + 1 };
         let _ = pg_gbuf_ensure_chunks(o.rel, r.gb, &[chunk])?;
         let vf_verified = super::filter_pg::verify_rows(
             (&raw mut r.cands).cast(),
@@ -156,7 +155,7 @@ impl RowEval for StoreRowHost {
         let pr = unsafe { o.preds.add(pred) };
         let col = unsafe { (*pr).col as usize };
         let cdef = unsafe { (*(*s.store).schema).cols.add(col).cast() };
-        let pset = unsafe { s.psets.byte_add(pred * SIFT_PRED_SET_BYTES).cast() };
+        let pset = unsafe { s.psets.byte_add(pred * SIFT_PRED_SET_BYTES) };
         let view = unsafe { r.views.add(col).cast() };
         let mut no = 0u64;
         let mut maybe = 0u64;
@@ -203,9 +202,9 @@ impl PendingDeletes for StoreRowHost {
         let g = unsafe { (*r.gb).granule_id as usize };
         let te = unsafe { tidx_p.add(g * SIFT_TID_INDEX_ENTRY_BYTES) };
         Ok(
-            (!px.is_null() && unsafe { sift_pdel_idx_may_hit_granule(px, te.cast()) })
+            (!px.is_null() && unsafe { sift_pdel_idx_may_hit_granule(px, te) })
                 || (!s.staged_px.is_null()
-                    && unsafe { sift_pdel_idx_may_hit_granule(s.staged_px, te.cast()) }),
+                    && unsafe { sift_pdel_idx_may_hit_granule(s.staged_px, te) }),
         )
     }
 
@@ -418,12 +417,12 @@ fn write_batch(
     // SAFETY: `b` is writable.
     unsafe {
         b.write(CScanBatchView {
-            views: r.views.cast(),
+            views: r.views,
             tid: r.tids,
             live: r.live.as_ptr(),
             scores: bscores.cast_const(),
             maybe: r.maybe.as_ptr(),
-            part: (*p).d.cast(),
+            part: (*p).d,
             n: n as c_int,
             _pad0: 0,
             _tail: tail,

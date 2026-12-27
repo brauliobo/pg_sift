@@ -84,9 +84,8 @@ const fn scope_ring_offset(r: &SiftScopeL2RootC) -> u64 {
 }
 
 #[inline]
-pub(crate) unsafe fn key_excl_free(e: *mut *mut SiftKeyExclC) {
-    // SAFETY: `e` is valid.
-    let p = unsafe { *e };
+pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
+    let p = *e;
     if !p.is_null() {
         // SAFETY: frees all sub-tables and the `SiftKeyExclC` itself.
         unsafe {
@@ -282,8 +281,7 @@ unsafe fn init_pool(
     crate::try_status!(unsafe { sift_rs_f2a_scpool_init(p, mcxt, limit, err) });
     if let Some(w) = wr {
         *w = zero_write();
-        // SAFETY: returns the static `sift_scpool_write_cb` C callback pointer.
-        w.append = unsafe { sift_f2a_scpool_write_cb_fn() };
+        w.append = sift_f2a_scpool_write_cb_fn();
         w.arg = p.cast::<c_void>();
     }
     *flag = true;
@@ -306,8 +304,7 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
             p: ptr::null(),
             len: pr.len,
             off: 0,
-            // SAFETY: returns the static `sift_scpool_read` C callback pointer.
-            read: unsafe { sift_f2a_scpool_read_fn() },
+            read: sift_f2a_scpool_read_fn(),
             arg: p.cast::<c_void>(),
         };
         // SAFETY: streams pool with borrowed refs.

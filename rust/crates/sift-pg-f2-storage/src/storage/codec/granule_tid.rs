@@ -38,9 +38,9 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
     framed: bool,
     framed_large: bool,
     cref: *mut CSiftChunkRef,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
     n: c_int,
     w: c_int,
     out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         if w <= 0 {

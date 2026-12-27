@@ -123,8 +123,8 @@ unsafe fn col_tomb_keep(
 unsafe fn col_scan_unit(
     so: *mut ColScanOpaqueC,
     snap: *mut c_void,
-    unit: *mut SiftColUnitC,
-    sel: *mut SiftColSelC,
+    unit: &mut SiftColUnitC,
+    sel: &mut SiftColSelC,
     vet: bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -219,9 +219,9 @@ unsafe fn col_fill_batch(scan: *mut c_void, err: *mut SiftErrBuf) -> Result<bool
 pub(crate) unsafe fn unordered_batch_impl(
     scan: *mut c_void,
     n: &mut u32,
-    tids: *mut *const CItemPointerData,
-    vals: *mut *const i64,
-    nulls: *mut *const u64,
+    tids: &mut *const CItemPointerData,
+    vals: &mut *const i64,
+    nulls: &mut *const u64,
     vals2: *mut *const i64,
     nulls2: *mut *const u64,
     err: *mut SiftErrBuf,

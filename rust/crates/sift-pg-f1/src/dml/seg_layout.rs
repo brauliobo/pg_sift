@@ -181,7 +181,7 @@ pub(crate) fn layout_build_rs(
 ) -> Result<*mut CSiftTblLayout, SiftError> {
     let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
-    let l = pg_alloc_in(cxt, 48, true)?.cast::<c_void>();
+    let l = pg_alloc_in(cxt, 48, true)?;
     let leaf = pg_alloc_in(cxt, (natts + 1) * size_of::<c_int>(), false)?.cast::<c_int>();
     let first = pg_alloc_in(cxt, (natts + 1) * size_of::<c_int>(), true)?.cast::<c_int>();
     let shred = if let Some(p) = paths {
@@ -550,7 +550,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                 } else {
                     INVALID_OID
                 };
-                let arr_ok = sift_tbl_is_f2(r.cast())
+                let arr_ok = sift_tbl_is_f2(r)
                     && typid != INVALID_OID
                     && sift_shred_array_elem_ok(crate::table::f2::pg::element_type(typid)?);
                 let col_s = cstr_str(col_p);
@@ -671,7 +671,7 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
                             && crate::table::f2::tuple_ops::resolve_major(r)?
                                 == u64::from(SIFT_FORMAT_MAJOR)
                         {
-                            layout_check_rs(r.cast())
+                            layout_check_rs(r)
                         } else {
                             Ok(())
                         };

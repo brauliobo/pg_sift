@@ -39,7 +39,7 @@ pub(crate) unsafe fn allocset_create(
     out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_cpg_mcxt_create(parent.cast(), name, false, out.cast(), err) }
+    unsafe { sift_cpg_mcxt_create(parent, name, false, out, err) }
 }
 
 #[inline]
@@ -118,21 +118,19 @@ pub(crate) unsafe fn ctest_make_try(
 #[inline]
 pub(crate) unsafe fn cseg_meta(
     seg: *const c_void,
-    schema_out: *mut *const SiftColSchema,
+    schema_out: &mut *const SiftColSchema,
     nsb_out: &mut u32,
 ) {
     let s = unsafe { &*seg.cast::<crate::seg::SiftColSegmentC>() };
-    unsafe {
-        *schema_out = s.schema.cast();
-        *nsb_out = s.nsb;
-    }
+    *schema_out = s.schema;
+    *nsb_out = s.nsb;
 }
 
 pub(crate) unsafe fn colw_alts_try(
     t: *const SiftColWTestC,
     alt: *mut *const SiftColPredC,
     npred: *mut c_int,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let call = unsafe { pg::raw::colw_alts(t.cast_mut().cast(), alt.cast(), npred.cast(), err) };
@@ -286,8 +284,8 @@ pub(crate) unsafe fn unit_net_rows_try(
 }
 
 #[inline]
-pub(crate) unsafe fn crun_head_info(r: *const SiftCRunC, nlo: *mut u32, nhi: *mut u32) -> bool {
-    let rr = unsafe { &*r.cast::<crate::table::col::runs::SiftCRunC>() };
+pub(crate) unsafe fn crun_head_info(r: *const SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bool {
+    let rr = unsafe { &*r };
     if rr.heads == 0 {
         return false;
     }
@@ -331,7 +329,7 @@ pub(crate) unsafe fn index_meta_copy_try(
     heapoid: &mut u32,
     natts: &mut c_int,
     ncols: &mut c_int,
-    cols: *mut *const SiftColDef,
+    cols: &mut *const SiftColDef,
     tupdesc: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -365,17 +363,15 @@ pub(crate) unsafe fn col_index_meta_try(
     index: *mut HostRel,
     memo: *mut SiftColLeafMemoC,
     ncols_out: &mut c_int,
-    cols_out: *mut *const SiftColDef,
+    cols_out: &mut *const SiftColDef,
     stats_out: *mut [u8; 80],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) =
         unsafe { pg::raw::col_index_meta(index.cast(), memo.cast(), stats_out.cast(), err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *ncols_out = c.0 as c_int;
-            *cols_out = c.1.cast();
-        }
+        *ncols_out = c.0 as c_int;
+        *cols_out = c.1.cast();
     }
     st
 }

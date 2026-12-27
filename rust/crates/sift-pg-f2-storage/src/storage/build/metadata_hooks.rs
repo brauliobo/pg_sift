@@ -348,9 +348,9 @@ pub unsafe fn sift_f2d_daymask_open_into(
     len: u64,
     ngranules: u32,
     cx: *mut HostMemCtx,
-    out_ptr: *mut *mut c_void,
+    out_ptr: &mut *mut c_void,
 ) {
-    unsafe { *out_ptr = ptr::null_mut() };
+    *out_ptr = ptr::null_mut();
     let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = unsafe { zeroed() };
     let err_msg = unsafe {
         crate::f2::storage::meta::daymask::sift_daymask_open(kept, len, ngranules, &mut dm)
@@ -426,10 +426,7 @@ pub unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool {
 #[inline]
 pub unsafe fn sift_f2d_dv_cursor_init(dc: *mut c_void, dg: *const CDvGran) {
     unsafe {
-        *dc.cast::<CDvCursor>() = CDvCursor {
-            gran: dg.cast(),
-            pos: 0,
-        };
+        *dc.cast::<CDvCursor>() = CDvCursor { gran: dg, pos: 0 };
     }
 }
 
@@ -447,7 +444,7 @@ pub unsafe fn sift_f2d_dv_cursor_find(dc: *mut c_void, row: c_int) -> *const CDv
     if c.pos == g.ndead || unsafe { *g.rows.add(c.pos as usize) } != r {
         return ptr::null();
     }
-    unsafe { g.xmax.add(c.pos as usize).cast() }
+    unsafe { g.xmax.add(c.pos as usize) }
 }
 
 /* ---- Point dir & prune Rust hooks (formerly in f2_storage_pg_prune.c) ---- */
@@ -465,15 +462,14 @@ pub unsafe fn sift_f2d_limit_point_cols() -> c_int {
 pub unsafe fn sift_f2d_strinfo_append_zeros_try(
     out: *mut c_void,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     static ZEROS: [u8; 256] = [0u8; 256];
     let mut rem = n.max(0) as usize;
     while rem > 0 {
         let take = rem.min(ZEROS.len());
-        let st = unsafe {
-            crate::c_host::sift_host_stringinfo_append(out, ZEROS.as_ptr().cast(), take, err)
-        };
+        let st =
+            unsafe { crate::c_host::sift_host_stringinfo_append(out, ZEROS.as_ptr(), take, err) };
         if st != SiftStatus::Ok {
             return st;
         }
@@ -490,7 +486,7 @@ pub unsafe fn sift_f2d_granule_point_ints_try(
     n: u16,
     vals: *mut i64,
     isnull: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::granule::core::sift_rs_granule_point_ints(
@@ -512,7 +508,7 @@ pub unsafe fn sift_f2d_granule_point_strs_try(
     rows: *const u16,
     n: u16,
     cells: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::granule::codes::sift_rs_granule_point_strs(
@@ -561,7 +557,7 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
     hi_out: *mut u8,
     has_hi_out: &mut bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use sift_pg_core::sys::root::range::{
         SiftBound, sift_bound_pack, sift_bound_prefix_next, sift_bound_unpack,
@@ -589,7 +585,7 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
             unsafe {
                 (*err).status = SiftStatus::ErrCorruptIndex as u32;
                 (*err).msg_len = (msg.len() - 1) as u32;
-                sift_pg_base::guard::write_slice((*err).msg.as_mut_ptr().cast(), msg.as_ref());
+                sift_pg_base::guard::write_slice((*err).msg.as_mut_ptr(), msg.as_ref());
             }
             return SiftStatus::ErrCorruptIndex;
         }
@@ -673,7 +669,7 @@ pub unsafe fn sift_f2d_cfilt_compile(
         crate::f2::storage::granule::filter::sift_r3_cfilt_compile(
             cf.cast(),
             col_def.cast(),
-            pred.cast(),
+            pred,
             &mut ok,
             &mut eb,
         )
@@ -738,12 +734,7 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
     let mut dc = ptr::null_mut();
     let st = unsafe {
         crate::f2::storage::granule::filter::sift_r3_dict_pred_prepare(
-            pred.cast(),
-            dr.n,
-            dr.off,
-            dr.bytes,
-            &mut dc,
-            err,
+            pred, dr.n, dr.off, dr.bytes, &mut dc, err,
         )
     };
     if st != SiftStatus::Ok {
@@ -781,7 +772,7 @@ pub unsafe fn sift_f2d_zone_verdict_try(
 }
 
 #[inline]
-pub unsafe fn sift_f2d_skip_kind_is_bloom(kind: c_int) -> bool {
+pub fn sift_f2d_skip_kind_is_bloom(kind: c_int) -> bool {
     kind == 4 || kind == 5
 }
 
@@ -791,7 +782,7 @@ pub unsafe fn sift_f2d_granule_filter_live_try(
     cp: *const c_void,
     live: *const u64,
     out_mask: *mut u64,
-    res_out: *mut c_int,
+    res_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -809,9 +800,9 @@ pub unsafe fn sift_f2d_granule_filter_live_try(
 #[inline]
 pub unsafe fn sift_f2d_mf_read_all_entries_try(
     rel: *mut HostRel,
-    n_out: *mut c_int,
-    ents_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    n_out: &mut c_int,
+    ents_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut mr: crate::f2::storage::abi::structs::CSiftManifestRead = unsafe { zeroed() };
     let st = unsafe {
@@ -824,10 +815,8 @@ pub unsafe fn sift_f2d_mf_read_all_entries_try(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe {
-            *n_out = mr.n;
-            *ents_out = mr.entries.cast();
-        }
+        *n_out = mr.n;
+        *ents_out = mr.entries.cast();
     }
     st
 }

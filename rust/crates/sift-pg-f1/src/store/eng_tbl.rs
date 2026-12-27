@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> 
     if !qa.b0 {
         return -1;
     }
-    let (keys, _) = crate::store::host::col_rel_key_info(index.cast());
+    let (keys, _) = crate::store::host::col_rel_key_info(index);
     unsafe { *(keys.cast::<c_int>()) }
 }
 
@@ -436,15 +436,8 @@ pub unsafe fn sift_f1_src_vet(s_ptr: *mut SiftF1SrcC, b_ptr: *mut SiftAggBatchC)
     let mut left = 0u64;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let bits = sift_host_alloc(
-                s.batch_cx.cast(),
-                ptr::null_mut(),
-                bit_words * 8,
-                8,
-                true,
-                eb,
-            )
-            .cast::<u64>();
+            let bits = sift_host_alloc(s.batch_cx, ptr::null_mut(), bit_words * 8, 8, true, eb)
+                .cast::<u64>();
             if bits.is_null() {
                 return SiftStatus::ErrOom;
             }
@@ -488,7 +481,7 @@ pub unsafe fn sift_f1_src_vet(s_ptr: *mut SiftF1SrcC, b_ptr: *mut SiftAggBatchC)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge: *const c_void) {
     let s = unsafe { &mut *s_ptr };
-    s.bridge = bridge.cast();
+    s.bridge = bridge;
     if !bridge.is_null() && s.r#in.is_table {
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {

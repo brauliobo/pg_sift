@@ -827,11 +827,10 @@ pub(crate) unsafe extern "C" fn sift_rs_chunkplan_layer(p: *const c_void) -> *co
 pub(crate) unsafe fn sift_rs_chunkspool_create(
     parent: *mut HostMemCtx,
     plan: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let sp = create_spool_inner(parent, plan.cast(), false)?;
-    // SAFETY: `out` is writable.
-    unsafe { *out = sp.cast() };
+    *out = sp.cast();
     Ok(())
 }
 

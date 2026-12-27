@@ -486,8 +486,8 @@ unsafe fn plan_with_ranges(
     parts: *const CSiftPartDesc,
     np: c_int,
     budget: u64,
-    cut: *const CSiftCompactCut,
-    chain: *mut CSiftCompactChain,
+    cut: &CSiftCompactCut,
+    chain: &mut CSiftCompactChain,
     ngroups: *mut c_int,
 ) -> *mut CSiftCompactGroup {
     // SAFETY: builds compaction range cache, plans chained groups, frees ranges.
@@ -495,7 +495,7 @@ unsafe fn plan_with_ranges(
         (*chain).rel = rel;
         (*chain).part_id = part_id;
         (*chain).ranges =
-            sift_compact_ranges_begin(rel.cast(), part_id as u32, spec.cast(), parts.cast(), np);
+            sift_compact_ranges_begin(rel, part_id as u32, spec.cast(), parts.cast(), np);
         let groups = sift_compact_plan_chained_cut(parts, np, budget, cut, chain, ngroups);
         sift_compact_ranges_end((*chain).ranges);
         groups
@@ -517,7 +517,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
     mode: c_int,
     compact: u8,
     budget: u64,
-    ngroups: *mut c_int,
+    ngroups: &mut c_int,
     settle_deltas: &mut bool,
     selected: bool,
 ) -> *mut CSiftCompactGroup {
@@ -653,15 +653,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 }
             }
             pg_result(rel, || {
-                sift_rs_vac_drop_hopeless_light(
-                    mode,
-                    compact,
-                    groups.cast(),
-                    ngroups,
-                    parts,
-                    settled,
-                    np,
-                )
+                sift_rs_vac_drop_hopeless_light(mode, compact, groups, ngroups, parts, settled, np)
             });
         }
         pg_free(settled.cast());

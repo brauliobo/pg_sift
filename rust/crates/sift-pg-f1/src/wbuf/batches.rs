@@ -596,9 +596,7 @@ unsafe fn fresh_stamp(f: &Fresh, w: &mut SiftXWaitC) {
         // SAFETY: `w` is valid.
         let bad = (h.xst != XST_COMMITTED && h.xst != XST_OPEN)
             || (h.xst == XST_OPEN
-                && !unsafe {
-                    crate::core::xstamp::sift_xwait_note((w as *mut SiftXWaitC).cast(), h.xmin)
-                });
+                && !unsafe { crate::core::xstamp::sift_xwait_note(w as *mut SiftXWaitC, h.xmin) });
         if bad {
             w.top = INVALID_XID;
             return;

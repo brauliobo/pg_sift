@@ -149,7 +149,7 @@ pub unsafe fn cds_load_map_try(
     whole: bool,
     point: bool,
     bloom: u64,
-    mo: *mut *mut c_void,
+    mo: &mut *mut c_void,
     mb: &mut usize,
     set: &mut bool,
     fc: &mut bool,
@@ -199,11 +199,9 @@ pub unsafe fn cds_load_map_try(
     } else {
         0
     };
-    unsafe {
-        *mo = loaded;
-        *mb = bytes;
-        *set = settled;
-    }
+    *mo = loaded;
+    *mb = bytes;
+    *set = settled;
     Ok(())
 }
 
@@ -370,7 +368,7 @@ pub unsafe fn cds_point_read_try(
                 ptr::from_mut(&mut now).cast(),
                 ver,
                 pgen,
-                ptr::from_mut(&mut tv).cast(),
+                ptr::from_mut(&mut tv),
             )
         };
         if c && cacheable {
@@ -440,14 +438,14 @@ pub unsafe fn sift_col_delta_writers_of(
                     rel,
                     &*ptr::from_ref(&e).cast::<sift_f2_manifest::wire::SiftPartitionEntry>(),
                     loc.captured_version,
-                    &mut *ptr::from_mut(&mut tv).cast(),
+                    &mut *ptr::from_mut(&mut tv),
                 )?;
             } else if !sift_part_tail_read_chain_at(
                 guard.as_ref(),
                 ptr::from_mut(&mut e).cast(),
                 0,
                 t.part_gen,
-                ptr::from_mut(&mut tv).cast(),
+                ptr::from_mut(&mut tv),
             ) {
                 tv.has_col_delta = false;
             }
@@ -554,7 +552,7 @@ pub unsafe fn cd_chain_out_alloc(
     e: *const c_void,
     a: *mut CSiftColDeltaAnchor,
     _em: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
-    cs: *mut *mut *mut c_void,
+    cs: &mut *mut *mut c_void,
 ) -> *mut c_void {
     let boxed = Box::new(ChainOutRs {
         d: DiskChainRs::new(r.cast(), e.cast(), a),
@@ -581,7 +579,7 @@ pub unsafe fn cd_chain_out_append_page(o_p: *mut c_void, p: *mut CSiftColDeltaBa
         sift_col_delta_chain_append(
             ptr::from_ref(w).cast(),
             o.anchor.cast(),
-            p.cast(),
+            p,
             o.next.value,
             u32::MAX,
         )
@@ -670,9 +668,9 @@ pub unsafe fn cd_modify_verdict_into(
             ptr::from_ref(&rloc).cast(),
             t,
             c,
-            last.cast(),
+            last,
             ptr::from_ref(&o).cast(),
         );
-        *out = core::ptr::read(ptr::from_ref(&j).cast());
+        *out = core::ptr::read(ptr::from_ref(&j));
     }
 }

@@ -95,7 +95,7 @@ pub(crate) unsafe fn pull_col_schema(
 /// Pure-Rust `sift_f2_pull_index_begin`.
 pub(crate) unsafe fn pull_index_begin(
     p: *mut c_void,
-    host: *const CSiftF2PullHost,
+    host: &CSiftF2PullHost,
     units_only: bool,
     staged_in: *const c_void,
     err: *mut SiftErrBuf,

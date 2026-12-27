@@ -313,12 +313,12 @@ pub unsafe fn sift_rs_cdp_visit_page(
 pub unsafe fn sift_rs_decode_head_mask_page(
     page: *const c_char,
     is_dir: bool,
-    used_out: *mut u32,
-    magic_out: *mut u32,
-    ver_out: *mut u16,
-    flags_out: *mut u16,
-    count_out: *mut u32,
-    mask_out: *mut u32,
+    used_out: &mut u32,
+    magic_out: &mut u32,
+    ver_out: &mut u16,
+    flags_out: &mut u16,
+    count_out: &mut u32,
+    mask_out: &mut u32,
 ) {
     // SAFETY: `page` points to an 8192-byte page and output pointers are writable.
     unsafe {
@@ -340,10 +340,10 @@ pub unsafe fn sift_rs_decode_head_mask_page(
 /// `page` must be 8192 bytes; output pointers writable.
 pub unsafe fn sift_rs_decode_head_page_stamp(
     page: *const c_char,
-    gen_out: *mut u64,
-    lsn_out: *mut u64,
-    used_out: *mut u32,
-    crc_out: *mut u32,
+    gen_out: &mut u64,
+    lsn_out: &mut u64,
+    used_out: &mut u32,
+    crc_out: &mut u32,
 ) {
     // SAFETY: `page` points to an 8192-byte page and output pointers are writable.
     unsafe {

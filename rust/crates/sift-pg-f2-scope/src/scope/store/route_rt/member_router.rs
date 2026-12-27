@@ -358,7 +358,7 @@ pub unsafe fn sift_f2_scope_probe_members(
         return true;
     }
     let mut ok = false;
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     unsafe {
         with_scope_meta(
             storage_ptr,

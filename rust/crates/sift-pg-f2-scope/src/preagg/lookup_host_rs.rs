@@ -452,7 +452,7 @@ pub unsafe fn sift_lookup_deps_note_written(index: *mut sift_abi::HostRel, has_r
 
 /// Builds a dirty view for `view` without opening a full cache (`sift_derived_list_dirty_view_for_view`).
 pub(crate) unsafe fn sift_derived_list_dirty_view_for_view(
-    source: *const CListLookupSource,
+    source: &CListLookupSource,
     ncols: c_int,
     view: *const CDerivedListBuildView,
     h: *const CDerivedListHdr,

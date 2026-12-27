@@ -225,7 +225,7 @@ fn dim_bytes_of(s: &SiftScopeShapeC, d: &SiftScopeDimC) -> usize {
 /// `s`, `dims`, `r`, `valid` must be valid; `map`, `bin_cut`, `bytes_io` may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_dim_add_row(
-    s: *const SiftScopeShapeC,
+    s: &SiftScopeShapeC,
     dims: *mut SiftScopeDimC,
     r: *const SiftScopeRowsC,
     row: u32,
@@ -445,7 +445,7 @@ pub unsafe fn sift_rs_f2a_scube_widen(
 /// # Safety
 /// `s`, `dst_dims`, and `src` must be valid; `map` and `bytes_io` may be null.
 pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
-    s: *const SiftScopeShapeC,
+    s: &SiftScopeShapeC,
     dst_dims: *mut SiftScopeDimC,
     src: *const SiftScopeCubeAccC,
     map: *const SiftScopeDictMapC,

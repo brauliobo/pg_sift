@@ -51,7 +51,7 @@ pub unsafe fn sift_epq_ack_record(
     loc: *const RelFileLocator,
     tid: u64,
     cid: u32,
-    seen: *const CSiftColDeltaLast,
+    seen: &CSiftColDeltaLast,
 ) {
     // SAFETY: ensures TopTransactionContext reset callback is armed and records ACK.
     unsafe {
@@ -88,7 +88,7 @@ pub unsafe fn sift_col_delta_watch_matches(
     unsafe {
         cd_entry_watch_fields(entry, &mut pid, &mut mblk, &mut mgen, &mut tblk);
         sift_rs_col_delta_watch_matches_fields(
-            w.cast(),
+            w,
             mblk,
             mgen,
             tblk,
@@ -132,11 +132,11 @@ pub unsafe fn sift_col_delta_watch_read(
                 mblk,
                 mgen,
                 tblk,
-                a.cast(),
-                entries.cast(),
-                w.cast(),
-                prune.cast(),
-                (&raw const reader).cast(),
+                a,
+                entries,
+                w,
+                prune,
+                (&raw const reader),
                 sift_pg_cd_watch_read_page_try,
                 sift_pg_cd_watch_visit_try,
                 visit,
@@ -153,10 +153,10 @@ pub unsafe fn sift_col_delta_watch_read(
 pub unsafe fn sift_col_delta_watch_set(
     w: *mut CSiftColDeltaWatch,
     a: *const CSiftColDeltaAnchor,
-    r: *const CSiftColDeltaWatchRead,
+    r: &CSiftColDeltaWatchRead,
 ) {
     // SAFETY: updates watch from anchor npages and watch read result.
-    unsafe { sift_rs_col_delta_watch_set(w.cast(), c_int::from((*a).npages), r) };
+    unsafe { sift_rs_col_delta_watch_set(w, c_int::from((*a).npages), r) };
 }
 
 /// # Safety
@@ -171,8 +171,8 @@ pub unsafe fn sift_col_delta_walk_reverse(
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null(), |why| {
             sift_rs_walk_reverse_run(
-                anchor.cast(),
-                reader.cast(),
+                anchor,
+                reader,
                 sift_pg_cd_walk_rev_read_try,
                 sift_pg_cd_walk_rev_visit_try,
                 visit,
@@ -445,7 +445,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
             appends,
             tick,
             cd_xid_precedes,
-            (&raw mut watch).cast(),
+            (&raw mut watch),
             &mut need_meta,
             &mut sorted,
         );
@@ -477,7 +477,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
                 &mut r,
             ) {
                 let had_watch = watch.npages > 0;
-                sift_rs_foreign_reset_active((&raw mut watch).cast());
+                sift_rs_foreign_reset_active((&raw mut watch));
                 sorted = 0;
                 if !had_watch
                     || !sift_col_delta_watch_read(
@@ -500,14 +500,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
             sift_col_delta_watch_release(&mut r);
         }
         cd_foreign_finish_commit(changed, &mut tick);
-        sift_rs_foreign_finish(
-            changed,
-            sorted,
-            (&raw const watch).cast(),
-            appends,
-            primary,
-            tick,
-        );
+        sift_rs_foreign_finish(changed, sorted, (&raw const watch), appends, primary, tick);
         let mut emit_ctx = ForeignWriterEmit { t, ops, w: w_out };
         sift_rs_foreign_scan_writers(tr.tid, foreign_emit_writer_cb, (&raw mut emit_ctx).cast());
     }

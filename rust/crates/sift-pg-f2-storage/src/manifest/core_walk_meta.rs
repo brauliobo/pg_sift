@@ -59,11 +59,7 @@ fn cstr_of_walk_why(why: &'static str) -> *const c_char {
 
 fn read_raw_page(rel: *mut HostRel, blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
     let mut buf = [0u8; BLCKSZ];
-    CAbiHost.read_page(
-        sift_host::RelHandle::from_raw(rel.cast::<HostRel>()),
-        blk,
-        &mut buf,
-    )?;
+    CAbiHost.read_page(sift_host::RelHandle::from_raw(rel), blk, &mut buf)?;
     Ok(buf)
 }
 
@@ -108,8 +104,8 @@ pub unsafe fn sift_rs_bw_walk_chain(
     link_off: u32,
     flags_off: i32,
     unsupported: u16,
-    out_ok: *mut bool,
-    out_why: *mut *const c_char,
+    out_ok: &mut bool,
+    out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid output pointers.
     let (ok_dst, why_dst) = unsafe {
@@ -223,8 +219,8 @@ pub unsafe fn sift_rs_bw_walk_partlist(
     part_id: u64,
     entry_nparts: u32,
     nblocks: u32,
-    out_ok: *mut bool,
-    out_why: *mut *const c_char,
+    out_ok: &mut bool,
+    out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid output pointers.
     let (ok_dst, why_dst) = unsafe {
@@ -257,9 +253,9 @@ pub unsafe fn sift_rs_bw_read_tail(
     blk: u32,
     part_id: u32,
     nblocks: u32,
-    out_tv: *mut CSiftPartTailView,
-    out_ok: *mut bool,
-    out_why: *mut *const c_char,
+    out_tv: &mut CSiftPartTailView,
+    out_ok: &mut bool,
+    out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid output pointers.
     let (tv_dst, ok_dst, why_dst) = unsafe {
@@ -300,8 +296,8 @@ pub unsafe fn sift_rs_bw_walk_journal(
     jrnl_kind: u32,
     jrnl_blk: u32,
     nblocks: u32,
-    out_ok: *mut bool,
-    out_why: *mut *const c_char,
+    out_ok: &mut bool,
+    out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid output pointers.
     let (ok_dst, why_dst) = unsafe {

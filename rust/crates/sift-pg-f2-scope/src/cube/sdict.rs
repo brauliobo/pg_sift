@@ -140,8 +140,8 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
     m: *const c_void,
     code: u32,
     len_out: *mut u32,
-    owned: *mut *mut c_char,
-    out_ptr: *mut *const c_char,
+    owned: &mut *mut c_char,
+    out_ptr: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sec: *const c_void = ptr::null();
@@ -169,8 +169,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
         );
     }
     if code >= n {
-        // SAFETY: `out_ptr` is valid.
-        unsafe { *out_ptr = ptr::null() };
+        *out_ptr = ptr::null();
         return SiftStatus::Ok;
     }
     let (a, b) = if wide {

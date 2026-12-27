@@ -271,9 +271,9 @@ pub unsafe extern "C" fn sift_maint_run(
             && unsafe { sift_rs_maint_claim_next(m, host, db, true, true, &mut c) }
         {
             let mut sa = maintenance_pg::SiftMaintStepFn {
-                arg0: (step.cast_mut()).cast(),
+                arg0: (step.cast_mut()),
                 arg1: (&raw mut c).cast(),
-                arg2: (arg).cast(),
+                arg2: (arg),
                 ..Default::default()
             };
             sa.execute()?;
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_maint_run(
             let _ = unsafe { sift_maint_complete(m, host, &c, sa.value1 as u32) };
             if let Some(pace_fn) = h.pace {
                 let mut pa = maintenance_pg::SiftPacerTier {
-                    arg0: ((pace_fn as usize) as *mut c_void).cast(),
+                    arg0: ((pace_fn as usize) as *mut c_void),
                     number1: i64::from(c.tier),
                 };
                 pa.execute()?;

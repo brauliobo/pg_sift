@@ -513,16 +513,12 @@ pub unsafe extern "C" fn sift_rs_store_invalidate(hashvalue: u32) {
     }
 }
 
-/// # Safety
-/// Called from PG xact-end callback.
-pub(crate) unsafe fn sift_rs_store_xact_end() {
+pub(crate) fn sift_rs_store_xact_end() {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     STORE_XACT.with(|t| t.borrow_mut().clear());
 }
 
-/// # Safety
-/// Called from PG subxact-end callback.
-pub(crate) unsafe fn sift_rs_store_subxact_end(is_commit: bool, my_subid: u32, parent_subid: u32) {
+pub(crate) fn sift_rs_store_subxact_end(is_commit: bool, my_subid: u32, parent_subid: u32) {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     STORE_XACT.with(|t| {
         t.borrow_mut()
@@ -602,9 +598,7 @@ pub unsafe extern "C" fn sift_f2_rel_invalidate(relid: u32) {
     run_store(ptr::null_mut(), (), || op_dispatch::invalidate(relid));
 }
 
-/// # Safety
-/// Pure lookup of cached `SiftF2Store` by OID.
-pub unsafe fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store {
+pub fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store {
     STORE_CACHE.with(|c| c.borrow().cached_handle(relid) as *mut CSiftF2Store)
 }
 

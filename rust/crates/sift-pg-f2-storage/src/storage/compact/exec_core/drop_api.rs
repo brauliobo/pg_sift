@@ -112,9 +112,9 @@ pub unsafe extern "C" fn sift_part_wide_extents(
         let g = exception_granules(rel, (*pin).part, &mut ng);
         sift_f2v_drop_dsm_wide_fail();
         for k in 0..ng.max(0) as usize {
-            let gb = sift_f2_gbuf_load(rel, store.cast(), pin.cast(), *g.add(k)).cast();
+            let gb = sift_f2_gbuf_load(rel, store.cast(), pin.cast(), *g.add(k));
             sift_f2v_drop_reclaim_granule(rel, store, gb, v);
-            sift_f2_gbuf_unref(gb.cast());
+            sift_f2_gbuf_unref(gb);
         }
         pg_free(g.cast());
     }
@@ -131,7 +131,7 @@ pub unsafe fn sift_drop_wide_extents(
     np: c_int,
     gens: *const u64,
     ngens: c_int,
-    release: *mut *mut CExtent,
+    release: &mut *mut CExtent,
     nrelease: c_int,
 ) -> c_int {
     // SAFETY: opens each local dropped part and collects its wide extents into `release`.
@@ -195,7 +195,7 @@ unsafe fn commit_partition(
     cutoff: i64,
     horizon: u64,
     res: *mut SiftDropResult,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
 ) {
     // SAFETY: plans expired drops/marks, clears VM, commits manifest, tallies results.
     unsafe {
@@ -239,7 +239,7 @@ unsafe fn commit_partition(
         if (*plan).ndrop + nupd > 0 {
             let mut rel_ext: *mut CExtent = ptr::null_mut();
             let mut nrel = sift_tier_release_extents(
-                rel.cast(),
+                rel,
                 (*e).part_id,
                 parts.cast(),
                 np,
@@ -280,7 +280,7 @@ unsafe fn commit_partition(
                 pg_free(rel_ext.cast());
             }
         }
-        sift_drop_add_tally(res.cast(), (&raw const tally).cast());
+        sift_drop_add_tally(res, (&raw const tally));
         sift_ttl_plan_free(plan.cast());
         pg_free(upd.cast());
         pg_free(parts.cast());

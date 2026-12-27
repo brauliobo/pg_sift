@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_rows_meta(
     p_ptr: *const CScopeParts,
     r_ptr: *const SiftScopeRowsFullC,
     nm: &mut i32,
-    ent: *mut *const CSiftScopeMapMeasure,
+    ent: &mut *const CSiftScopeMapMeasure,
     fm: &mut CSiftMeasMask,
     rn: &mut u32,
     bm: &mut i32,
@@ -199,15 +199,15 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_group_prep(
     v_ptr: *const CGranuleView,
     parent: i32,
     key: i32,
-    eoff_o: *mut *mut u32,
+    eoff_o: &mut *mut u32,
     ne_o: &mut u32,
     hc: &mut bool,
     ipd: &mut bool,
-    code_o: *mut *mut u32,
-    kn_o: *mut *mut bool,
-    keys_o: *mut *mut CSiftStrCell,
-    gd: *mut CSiftGranuleDict,
-    pd: *mut *const CMapDispatch,
+    code_o: &mut *mut u32,
+    kn_o: &mut *mut bool,
+    keys_o: &mut *mut CSiftStrCell,
+    gd: &mut CSiftGranuleDict,
+    pd: &mut *const CMapDispatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let v = unsafe { &*v_ptr };
@@ -268,14 +268,12 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_group_prep(
                 return SiftStatus::ErrOom;
             }
             crate::try_status!(unsafe { sift_pg_granule_strs(v, key, keys, err) });
-            unsafe { *keys_o = keys };
+            *keys_o = keys;
         } else {
-            unsafe {
-                *hc = true;
-                *ipd = (*gd).part;
-                *code_o = code;
-                *kn_o = kn;
-            }
+            *hc = true;
+            *ipd = (*gd).part;
+            *code_o = code;
+            *kn_o = kn;
         }
     }
     SiftStatus::Ok
@@ -756,8 +754,8 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
     r_ptr: *const SiftScopeRowsFullC,
     sp_out: &mut CSiftScopeSpan,
     tn: &mut u32,
-    tm: *mut *const i64,
-    tnl: *mut *const u8,
+    tm: &mut *const i64,
+    tnl: &mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut t: SiftScopeRowsFullC = unsafe { core::mem::zeroed() };

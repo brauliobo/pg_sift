@@ -442,12 +442,11 @@ pub unsafe fn sift_rs_colsort_begin(
     leaf: *const c_int,
     nleaf: c_int,
     work_kb: c_int,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_begin_impl`.
     let p = unsafe { colsort_begin_impl(schema, leaf, nleaf, work_kb)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = p };
+    *out = p;
     Ok(())
 }
 

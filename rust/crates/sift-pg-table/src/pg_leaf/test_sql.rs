@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
         let leaf: c_int = 0;
         let mut opts: crate::types::CSiftStoreScanOpts = unsafe { zeroed() };
         opts.rel = rel;
-        opts.store = store.cast();
+        opts.store = store;
         opts.snap = snap;
         opts.leaves = &leaf;
         opts.nleaves = 1;
@@ -169,9 +169,9 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
             granules: 0,
             staged: 0,
         };
-        let scan = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts).cast()) };
-        let tbl = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts).cast()) };
-        probe.table = tbl.cast();
+        let scan = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
+        let tbl = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
+        probe.table = tbl;
         unsafe {
             sift_f2_store_morsel_stream(
                 tbl,
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
                 ptr::from_mut(&mut probe).cast(),
             );
             let pk = sift_f2_store_par_stream(
-                scan.cast(),
+                scan,
                 bytes,
                 sift_rs_test_plan_probe_page as *const c_void,
                 ptr::from_mut(&mut probe).cast(),
@@ -415,7 +415,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut c_void, page_p: 
         } else {
             unsafe {
                 sift_f2_store_scan_morsel(
-                    p.table.cast(),
+                    p.table,
                     rp.cast(),
                     0,
                     ng,
@@ -447,12 +447,12 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
                     ptr::null(),
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    ptr::from_mut(&mut loc).cast(),
+                    ptr::from_mut(&mut loc),
                     ptr::null_mut(),
                 )?
             };
             if f {
-                unsafe { sift_f2_gbuf_unref(loc.gb.cast()) };
+                unsafe { sift_f2_gbuf_unref(loc.gb) };
             }
             Ok(f)
         })();

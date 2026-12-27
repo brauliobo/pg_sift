@@ -108,10 +108,10 @@ pub(crate) unsafe fn sift_cpg_test_f1_ops_info(
     relid: u32,
     is_table: bool,
     att: c_int,
-    out: *mut TestF1OpsInfoC,
+    out: &mut TestF1OpsInfoC,
 ) -> Result<(), SiftError> {
     let _ = unsafe { test_ops_of(relid, is_table)? };
-    let out = unsafe { &mut *out };
+    let out = &mut *out;
     out.has_ops = true;
     out.sorted_by = unsafe { sift_rs_f1_ord_sorted_by(relid, is_table, &att, 1) };
     out.lead_att = if is_table {
@@ -460,10 +460,10 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     is_table: bool,
-    blks_out: *mut *mut u32,
-    offs_out: *mut *mut u16,
-    nt_out: *mut c_int,
-    filter_out: *mut *mut c_void,
+    blks_out: &mut *mut u32,
+    offs_out: &mut *mut u16,
+    nt_out: &mut c_int,
+    filter_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let _ = unsafe { test_ops_of(relid, is_table)? };
     let mut rarg = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: fcinfo.cast(), b1: true, b2: true);
@@ -482,12 +482,10 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
     }
     let mut rf = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: unsafe { cur_mcxt() }.cast(), b0: true);
     unsafe { rf.try_call()? };
-    unsafe {
-        *blks_out = blks;
-        *offs_out = offs;
-        *nt_out = nt as c_int;
-        *filter_out = rf.p1;
-    }
+    *blks_out = blks;
+    *offs_out = offs;
+    *nt_out = nt as c_int;
+    *filter_out = rf.p1;
     Ok(())
 }
 

@@ -626,7 +626,7 @@ pub unsafe fn scope_open_storage(
     ord: i32,
     snap: *mut c_void,
     excl_col: i32,
-    keys: *const i64,
+    keys: &i64,
     nkeys: u32,
     measures: SiftMeasMaskC,
     dim_mask: u32,

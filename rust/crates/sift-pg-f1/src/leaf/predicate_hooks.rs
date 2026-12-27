@@ -150,7 +150,7 @@ pub(crate) unsafe fn const_val(c_ptr: *const c_void) -> usize {
 }
 
 #[inline]
-pub(crate) unsafe fn f8_exact_int(f: f64) -> bool {
+pub(crate) fn f8_exact_int(f: f64) -> bool {
     const F8_INT_LIM: f64 = 9_007_199_254_740_992.0;
     f > -F8_INT_LIM && f < F8_INT_LIM && f == (f as i64 as f64)
 }
@@ -509,14 +509,12 @@ pub(crate) unsafe fn zone_scankey_quals_try(
 #[inline]
 pub(crate) unsafe fn zone_table_quals(
     q: *const c_void,
-    clauses_out: *mut *mut c_void,
-    estate_out: *mut *mut c_void,
+    clauses_out: &mut *mut c_void,
+    estate_out: &mut *mut c_void,
 ) {
     let c = unsafe { pg::estate(q.cast_mut()) };
-    unsafe {
-        *clauses_out = c.1;
-        *estate_out = c.2;
-    }
+    *clauses_out = c.1;
+    *estate_out = c.2;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -560,7 +558,7 @@ pub(crate) unsafe fn deconstruct_text_array_try(
 
 pub(crate) unsafe fn text_datum_slice_try(
     d: usize,
-    ptr_out: *mut *const c_char,
+    ptr_out: &mut *const c_char,
     len_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

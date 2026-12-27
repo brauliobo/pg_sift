@@ -603,7 +603,7 @@ pub(crate) unsafe fn alloc_zero_in_try(
 #[inline]
 pub(crate) unsafe fn palloc_try(
     bytes: usize,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to `alloc_in_try` with null context (CurrentMemoryContext).
@@ -613,7 +613,7 @@ pub(crate) unsafe fn palloc_try(
 #[inline]
 pub(crate) unsafe fn palloc0_try(
     bytes: usize,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to `alloc_zero_in_try` with null context.
@@ -624,7 +624,7 @@ pub(crate) unsafe fn palloc0_try(
 pub(crate) unsafe fn repalloc_try(
     p: *mut c_void,
     bytes: usize,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to `pg_realloc`.

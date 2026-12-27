@@ -65,8 +65,8 @@ unsafe fn memo_name_key(
     key: *const c_char,
     keylen: c_int,
     len_out: &mut usize,
-    out_buf: *mut *mut u8,
-    eb: *mut SiftErrBuf,
+    out_buf: &mut *mut u8,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: builds composite cache key bytes for `(rel, ndocs, nsegs, segs[], key)`.
     unsafe {
@@ -88,7 +88,7 @@ unsafe fn memo_name_key(
         ));
         let b = raw.cast::<u8>();
         let mut w = b;
-        let seg0 = (*(*p).seg).cast::<CSiftSegment>();
+        let seg0 = *(*p).seg;
         let rel = *pg_rel_locator((*seg0).index);
         ptr::copy_nonoverlapping(
             (&raw const rel).cast::<u8>(),
@@ -106,7 +106,7 @@ unsafe fn memo_name_key(
         ptr::copy_nonoverlapping((&raw const kl_i32).cast::<u8>(), w, size_of::<i32>());
         w = w.add(size_of::<i32>());
         for s in 0..nsegs {
-            let seg = (*(*p).seg.add(s)).cast::<CSiftSegment>();
+            let seg = *(*p).seg.add(s);
             let mut live_ndocs: u64 = 0;
             let mut sum_dl: u64 = 0;
             let lst = sift_rs_r3_seg_live_totals(seg, &mut live_ndocs, &mut sum_dl, eb);
@@ -457,9 +457,9 @@ pub(crate) unsafe fn prefix_union_status(
         let mut nterms: u64 = 0;
         let mut blob: *const u8 = ptr::null();
         crate::try_status!(sift_rs_r3_prefix_union_build(
-            seg.cast(),
+            seg,
             m.cast(),
-            ref_p.cast(),
+            ref_p,
             scoring,
             min_bound,
             sb_lo,

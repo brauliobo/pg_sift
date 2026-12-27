@@ -300,13 +300,11 @@ fn sout_next_rs(
         unsafe { sift_rs_colw_set_preagg(nw, &o.pagg) }?;
         unsafe { sift_rs_colw_set_keyed(nw, o.info.aim_rows, o.cut.as_ptr(), o.ncut) }?;
         o.w = nw;
-    } else if unsafe {
-        sift_rs_maint_out_full(w.cast(), o.budget, 0, o.rows_done, o.live_rows, open)
-    } {
-        o.rows_done += unsafe { sift_colw_rows(w.cast()) };
+    } else if unsafe { sift_rs_maint_out_full(w, o.budget, 0, o.rows_done, o.live_rows, open) } {
+        o.rows_done += unsafe { sift_colw_rows(w) };
         sout_finish(o)?;
     }
-    Ok(o.w.cast())
+    Ok(o.w)
 }
 
 unsafe extern "C" fn sr_members_tramp(
@@ -369,7 +367,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
         for s in 0..ns {
             let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
             let mut cc = crate::maint::merge_hooks::CloseScope {
-                arg0: (info.r.cast_mut()).cast(),
+                arg0: (info.r.cast_mut()),
                 arg1: (cut.as_mut_ptr()).cast(),
                 number0: s as i64,
                 ..Default::default()
@@ -451,10 +449,10 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             }
             let mut pagg = unsafe { *info.pagg };
             pagg.lean = true;
-            unsafe { sift_cpagg_spec_keep(&mut pagg, info.schema.cast(), info.scope_cols[s]) };
+            unsafe { sift_cpagg_spec_keep(&mut pagg, info.schema, info.scope_cols[s]) };
             let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
             let mut cc = crate::maint::merge_hooks::CloseScope {
-                arg0: (info.r.cast_mut()).cast(),
+                arg0: (info.r.cast_mut()),
                 arg1: (cut.as_mut_ptr()).cast(),
                 number0: s as i64,
                 ..Default::default()
@@ -525,7 +523,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                     .sum();
                 let mut rc = crate::maint::merge_hooks::ReportScope {
                     arg0: (index).cast(),
-                    arg1: (info.r.cast_mut()).cast(),
+                    arg1: (info.r.cast_mut()),
                     number0: s as i64,
                     value0: rows,
                     value1: cnt,

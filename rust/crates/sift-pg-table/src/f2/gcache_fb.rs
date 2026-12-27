@@ -368,7 +368,7 @@ pub unsafe fn sift_rs_f2_locate_cached_read(
     store: *mut c_void,
     tid: u64,
     loc: *mut c_void,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: invokes `sift_f2_locate_checked` inside `SIFT_HOST_TRY`.

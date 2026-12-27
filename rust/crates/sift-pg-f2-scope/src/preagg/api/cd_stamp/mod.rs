@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
     start: u32,
     ng: u32,
     has_delta: *mut bool,
-    len: *mut u64,
+    len: &mut u64,
 ) -> *mut c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SERIALIZE);
     // SAFETY: zero live `Drop` locals across PG calls.

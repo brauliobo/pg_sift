@@ -15,9 +15,11 @@ use crate::f2::storage::granule::core::{
     sift_rs_granule_tids_head,
 };
 use core::ffi::{c_char, c_int};
-use core::ptr;
+use core::mem::MaybeUninit;
+use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, write_slice};
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_pack, sift_bound_set_tid, sift_bound_unpack,
 };
@@ -246,20 +248,23 @@ fn add_granule_rows(
         reserve(rb, cnt)?;
         let mut tids = vec![0u64; n.max(1) as usize];
         unsafe { sift_rs_granule_tids_head(v, n, tids.as_mut_ptr()) }?;
-        for r in r0..r1 {
-            let dst_i = base + (r - r0) as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                *rb.tid.add(dst_i) = tids[r as usize];
-                if !vers.is_null() {
-                    let rv = *vers.add(r as usize);
-                    *rb.xmin.add(dst_i) = rv.xmin;
-                    *rb.cmin.add(dst_i) = rv.cmin;
-                } else {
-                    *rb.xmin.add(dst_i) = FROZEN_TRANSACTION_ID;
-                    *rb.cmin.add(dst_i) = 0;
-                }
-                *rb.subxid.add(dst_i) = 0;
+        let rows = &tids[r0 as usize..r1 as usize];
+        let (xmin, cmin, subxid) = unsafe {
+            write_slice(rb.tid.add(base), rows);
+            let slots = |p: *mut u32| {
+                slice::from_raw_parts_mut(p.add(base).cast::<MaybeUninit<u32>>(), rows.len())
+            };
+            (slots(rb.xmin), slots(rb.cmin), slots(rb.subxid))
+        };
+        subxid.fill(MaybeUninit::new(0));
+        if vers.is_null() {
+            xmin.fill(MaybeUninit::new(FROZEN_TRANSACTION_ID));
+            cmin.fill(MaybeUninit::new(0));
+        } else {
+            let versions = unsafe { slice::from_raw_parts(vers.add(r0 as usize), rows.len()) };
+            for ((x, c), version) in xmin.iter_mut().zip(cmin).zip(versions) {
+                x.write(version.xmin);
+                c.write(version.cmin);
             }
         }
         drop(tids);
@@ -297,8 +302,12 @@ fn add_granule_rows(
                 store_decoded(rb, c, base, r0, r1, v, pc, &d)?;
                 if rowbuf_is_group(rb, c) {
                     let mut es = vec![0u32; n as usize + 1];
-                    for r in 0..n as usize {
-                        es[r + 1] = es[r] + if d.nv[r] { 0 } else { d.iv[r] as u32 };
+                    let mut offset = 0;
+                    for ((next, &null), &value) in es.iter_mut().skip(1).zip(&d.nv).zip(&d.iv) {
+                        if !null {
+                            offset += value as u32;
+                        }
+                        *next = offset;
                     }
                     *first_c = Some(es);
                 }
@@ -307,34 +316,31 @@ fn add_granule_rows(
             unsafe { sift_r3_rb_ctx_reset(col_cx) };
         }
 
-        for gi in 0..rb.ngroups as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let g = unsafe { *rb.groups.add(gi) } as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let cur_nelem = unsafe { *rb.nelem.add(g) };
+        let ng = rb.ngroups as usize;
+        let (groups, offsets) =
+            unsafe { (opt_slice(rb.groups, ng), opt_slice(rb.child_off, ng + 1)) };
+        for (&group, children) in groups.iter().zip(offsets.windows(2)) {
+            let g = group as usize;
+            let (cur_nelem, starts) = unsafe {
+                let start = (*rb.estart.add(g)).add(base).cast::<MaybeUninit<u32>>();
+                (
+                    *rb.nelem.add(g),
+                    slice::from_raw_parts_mut(start, cnt as usize + 1),
+                )
+            };
             let Some(ref fg) = first[g] else {
-                for r in r0..=r1 {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { *(*rb.estart.add(g)).add(base + (r - r0) as usize) = cur_nelem };
-                }
+                starts.fill(MaybeUninit::new(cur_nelem));
                 continue;
             };
             let from = fg[r0 as usize];
             let total = fg[r1 as usize] - from;
-            for r in r0..=r1 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    *(*rb.estart.add(g)).add(base + (r - r0) as usize) =
-                        cur_nelem + fg[r as usize] - from;
-                }
+            for (slot, &offset) in starts.iter_mut().zip(&fg[r0 as usize..]) {
+                slot.write(cur_nelem + offset - from);
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let k0 = unsafe { *rb.child_off.add(gi) } as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let k1 = unsafe { *rb.child_off.add(gi + 1) } as usize;
-            for k in k0..k1 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let c = unsafe { *rb.children.add(k) } as usize;
+            let [begin, end] = [children[0] as usize, children[1] as usize];
+            let cols = unsafe { opt_slice(rb.children.add(begin), end - begin) };
+            for &child in cols {
+                let c = child as usize;
                 let pc = if !remap.is_null() {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     unsafe { *(*remap).phys.add(c) as c_int }
@@ -393,17 +399,24 @@ fn add_granule_rows(
             let _ = sift_r3_mcxt_switch(tmp);
         }
         let mut cells = vec![CCell::default(); nc];
-        for i in 0..cnt as usize {
-            for k in 0..spec.nsort as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let sc = unsafe { *spec.sort_cols.add(k) } as usize;
+        let (sort_cols, tids, keys) = unsafe {
+            (
+                opt_slice(spec.sort_cols, spec.nsort as usize),
+                opt_slice(rb.tid.add(base), cnt as usize),
+                slice::from_raw_parts_mut(
+                    rb.keys
+                        .add(base)
+                        .cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>(),
+                    cnt as usize,
+                ),
+            )
+        };
+        for (i, (&tid, key)) in tids.iter().zip(keys).enumerate() {
+            for &col in sort_cols {
+                let sc = col as usize;
                 cells[sc] = rowbuf_cell_impl(rb, sc, base + i);
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let tid = unsafe { *rb.tid.add(base + i) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let key_dst = unsafe { (*rb.keys.add(base + i)).as_mut_ptr() };
-            pack_row_key(spec, cells.as_ptr(), Some(tid), key_dst)?;
+            pack_row_key(spec, cells.as_ptr(), Some(tid), key.as_mut_ptr().cast())?;
         }
         rb.n += cnt;
         Ok(())

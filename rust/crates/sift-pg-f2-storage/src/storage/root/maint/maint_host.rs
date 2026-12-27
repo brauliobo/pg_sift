@@ -401,9 +401,9 @@ pub(super) unsafe fn insp_gran_exact_rs(
                 for i in 0..nchunks {
                     let mut ch: CChunk = core::mem::zeroed();
                     crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(
-                        (&raw const v).cast(),
+                        (&raw const v),
                         i as c_int,
-                        (&raw mut ch).cast(),
+                        (&raw mut ch),
                     )?;
                     let clen = u64::from((*ch.ref_).len);
                     chs += clen;

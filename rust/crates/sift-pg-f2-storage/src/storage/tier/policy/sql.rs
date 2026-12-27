@@ -707,7 +707,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
         let mut policy = CSiftTierPolicy::default();
         unsafe { tier_policy_by_id_impl(g.rel, r0.policy_id, &mut policy)? };
         let via = CTierVia {
-            be: unsafe { sift_tier_backend(&policy) }.cast(),
+            be: unsafe { sift_tier_backend(&policy) },
             cache: unsafe { sift_tier_cache(&policy) },
         };
         let mut key: [c_char; 160] = [0; 160];

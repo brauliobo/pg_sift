@@ -4,7 +4,7 @@ use super::*;
 unsafe fn concat_sec_vals(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    nsec: &mut u32,
     tag: u16,
     old_s: &SiftScopeSectionC,
     old_len: u64,
@@ -136,8 +136,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
     }
 
-    // SAFETY: gets current context.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     let use_opt = !emr.legacy_f2
         && !emr.no_opt_streams
         && (emr.ndims_meta > 0 || emr.nrollups_meta > 0 || (emr.hdr.flags & SIFT_SMETA_DSETS) != 0);

@@ -264,8 +264,7 @@ pub unsafe fn sift_r3_part_read_vers(
             a.vers_palette = pal;
             a.vers_palette_n = h.palette_n;
             a.vers_bit_width = h.bit_width;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            a.vers_indices_off = unsafe { sift_r3_gp_vers_v2_indices_off(h.palette_n) };
+            a.vers_indices_off = sift_r3_gp_vers_v2_indices_off(h.palette_n);
             a.vers_v2_loaded = true;
         }
         let res = scope_alloc((nr as usize).max(1) * 8, false)?.cast::<CRowVer>();
@@ -354,10 +353,9 @@ pub unsafe fn sift_r3_part_read_vers(
 pub(crate) unsafe fn sift_r3_part_tid_ends(
     rel: *mut sift_abi::HostRel,
     part: *const c_void,
-    out: *mut *const u32,
+    out: &mut *const u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = part_tid_ends_impl(rel, part)? };
+    *out = part_tid_ends_impl(rel, part)?;
     Ok(())
 }
 

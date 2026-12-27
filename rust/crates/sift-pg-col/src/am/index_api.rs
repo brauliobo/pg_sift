@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_col_rel_private(idx: *mut HostRel, cx: *mut c_void
     unsafe {
         crate::pg_prim::sift_col_test_inval(idx);
     }
-    r.cast()
+    r
 }
 
 #[unsafe(no_mangle)]
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_col_plan_rel(idx: *mut HostRel) -> *const c_void {
 pub unsafe extern "C" fn key_value(at: u32, tm: i32, d: usize, v: *mut SiftColValue) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_key_value(at, tm, d, v.cast(), eb)
+            sift_rs_col_key_value(at, tm, d, v, eb)
         })
     };
 }
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_col_eq_pred(
 ) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_col_eq_pred(leaf, eq, p.cast(), v.cast(), out)
+            sift_rs_col_eq_pred(leaf, eq, p.cast(), v, out)
         })
     }
 }

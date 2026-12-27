@@ -98,11 +98,7 @@ fn verify_batch(
     if rc == SIFT_TIER_OK {
         // SAFETY: non-throwing commit.
         unsafe {
-            sift_tier_cache_stage_commit(
-                via.cache.cast(),
-                (&raw const r.ref_data).cast(),
-                &mut stage,
-            )
+            sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage)
         };
         for (i, &(f, l)) in spans.iter().enumerate() {
             let off = reads[i].off - base;
@@ -113,7 +109,7 @@ fn verify_batch(
                         let g = *r.ranges.add(j as usize);
                         let sg = sift_tier_cache_slot_gen(
                             via.cache.cast(),
-                            (&raw const r.ref_data).cast(),
+                            (&raw const r.ref_data),
                             base + g.off,
                             u64::from(g.len),
                         );
@@ -141,18 +137,13 @@ fn verify_batch(
         unsafe {
             sift_tier_cache_stage_abort(
                 via.cache.cast(),
-                (&raw const r.ref_data).cast(),
+                (&raw const r.ref_data),
                 &mut stage,
                 0,
                 0,
             );
             for rd in reads.iter().take(spans.len()) {
-                sift_tier_cache_forget(
-                    via.cache.cast(),
-                    (&raw const r.ref_data).cast(),
-                    rd.off,
-                    rd.len,
-                );
+                sift_tier_cache_forget(via.cache.cast(), (&raw const r.ref_data), rd.off, rd.len);
             }
         }
     }

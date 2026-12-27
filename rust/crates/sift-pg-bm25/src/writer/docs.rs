@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin(
                 status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.reg, err))?;
             }
             w.termlen = -1;
-            Ok(raw.cast())
+            Ok(raw)
         })();
         pg_mcxt_switch(old);
         match res {

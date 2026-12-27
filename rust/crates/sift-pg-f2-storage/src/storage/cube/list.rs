@@ -232,9 +232,9 @@ pub unsafe fn sift_rs_slc_builder_add(
 pub unsafe fn sift_rs_slc_builder_finish(
     b: *mut c_void,
     wrote_out: *mut bool,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -286,10 +286,10 @@ pub(crate) unsafe fn sift_rs_slc_merge(
     lens: *const u64,
     nsrc: u32,
     wrote_out: *mut bool,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         if !wrote_out.is_null() {

@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
-    out_bytes: *mut f64,
+    out_bytes: &mut f64,
 ) -> Result<(), SiftError> {
     let mut bytes = 0.0f64;
     for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
         cl?;
         bytes += rb;
     }
-    unsafe { *out_bytes = bytes };
+    *out_bytes = bytes;
     Ok(())
 }
 
@@ -423,11 +423,11 @@ pub unsafe fn sift_rs_colb_old_check_segs(
     ) -> bool,
     xstamp_ok_cb: unsafe extern "C" fn(ents: *const SiftSegEntry, n: c_int) -> bool,
     in_out: *mut SiftSegEntry,
-    nin_out: *mut c_int,
+    nin_out: &mut c_int,
     bufs_out: *mut SiftSegEntry,
-    nbufs_out: *mut c_int,
-    rows_out: *mut u64,
-    why_out: *mut *const c_char,
+    nbufs_out: &mut c_int,
+    rows_out: &mut u64,
+    why_out: &mut *const c_char,
 ) -> Result<(), SiftError> {
     let mut nin: usize = 0;
     let mut nbufs: usize = 0;
@@ -449,11 +449,9 @@ pub unsafe fn sift_rs_colb_old_check_segs(
             }
         }
     }
-    unsafe {
-        *nin_out = nin as c_int;
-        *nbufs_out = nbufs as c_int;
-        *rows_out = rows;
-    }
+    *nin_out = nin as c_int;
+    *nbufs_out = nbufs as c_int;
+    *rows_out = rows;
     let mut why: *const c_char = ptr::null();
     if nin + nbufs == 0 {
         why = c"the index holds no rows".as_ptr();
@@ -516,7 +514,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
             why = c"the segments are cut by another key".as_ptr();
         }
     }
-    unsafe { *why_out = why };
+    *why_out = why;
     Ok(())
 }
 

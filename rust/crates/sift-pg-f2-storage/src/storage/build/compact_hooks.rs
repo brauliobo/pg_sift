@@ -42,7 +42,7 @@ struct CMemTrackerPrefix {
 #[inline]
 unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::abi::base::CRelFileLocator) {
     // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
-    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc.cast()) };
+    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc) };
 }
 
 use crate::f2::storage::root::stor_pg::sift_f2d_phase_compact_marks_overlap;
@@ -53,7 +53,7 @@ unsafe fn sift_r3_host_alloc_exact_cx(
     out_cx: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name.cast(), out_cx, err) }
+    unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name, out_cx, err) }
 }
 
 pub(crate) struct ScratchCx {
@@ -161,7 +161,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
                 }
                 let hs = unsafe { sift_f2d_xid_horizon_status(hc, x) };
                 if hs == SIFT_H_COMMITTED_OLD {
-                    let fx = unsafe { sift_f2d_xid_fxid_at(hc_next, x) };
+                    let fx = sift_f2d_xid_fxid_at(hc_next, x);
                     if fx > dr.stripped {
                         dr.stripped = fx;
                     }
@@ -351,7 +351,7 @@ pub unsafe fn sift_f2d_compact_ranges_overlap_try(
     b: *const c_void,
     pruning: bool,
     out_ov: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ov = !pruning;
@@ -477,9 +477,9 @@ pub unsafe fn sift_f2d_compact_open_input_try(
     rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
-    cx_out: *mut *mut c_void,
-    part_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    cx_out: &mut *mut c_void,
+    part_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx_out, part_out, err) }
 }
@@ -550,7 +550,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
         if st != SiftStatus::Ok {
             return st;
         }
-        let st = unsafe { sift_f2d_fsm_release_try(rel, blocks.cast(), nb, err) };
+        let st = unsafe { sift_f2d_fsm_release_try(rel, blocks, nb, err) };
         if st != SiftStatus::Ok {
             return st;
         }

@@ -201,24 +201,23 @@ pub(super) unsafe fn wt_init_meta(
         let wt = &mut *target.cast::<CSiftWriteTarget>();
         crate::f1::store::store::sift_dir_memo_drop(wt.index);
         crate::f1::store::dirchain_memo::sift_dirchain_memo_drop(wt.index);
-        ptr::write_bytes(wt.meta.as_mut_ptr(), 0, wt.meta.len());
-        let m = wt.meta.as_mut_ptr();
-        *m.add(0).cast::<u32>() = 0x5349_4654; // SIFT_MAGIC
-        *m.add(4).cast::<u16>() = 1; // SIFT_FORMAT_MAJOR
-        *m.add(6).cast::<u16>() = 2; // SIFT_FORMAT_MINOR_BASE
-        *m.add(8).cast::<u32>() = k1.to_bits();
-        *m.add(12).cast::<u32>() = b.to_bits();
-        *m.add(16).cast::<u32>() = hash; // analyzer_hash
-        *m.add(20).cast::<u32>() = flags; // flags
-        *m.add(24).cast::<u64>() = 1; // next_gen
-        *m.add(48).cast::<u32>() = 0xFFFF_FFFF; // freelist_head = InvalidBlockNumber
+        let meta = &mut wt.meta;
+        meta.fill(0);
+        meta[..4].copy_from_slice(&0x5349_4654_u32.to_ne_bytes());
+        meta[4..6].copy_from_slice(&1_u16.to_ne_bytes());
+        meta[6..8].copy_from_slice(&2_u16.to_ne_bytes());
+        meta[8..12].copy_from_slice(&k1.to_ne_bytes());
+        meta[12..16].copy_from_slice(&b.to_ne_bytes());
+        meta[16..20].copy_from_slice(&hash.to_ne_bytes());
+        meta[20..24].copy_from_slice(&flags.to_ne_bytes());
+        meta[24..32].copy_from_slice(&1_u64.to_ne_bytes());
+        meta[48..52].copy_from_slice(&u32::MAX.to_ne_bytes());
         if !cfg.is_null() {
-            let cfg_bytes = core::ffi::CStr::from_ptr(cfg).to_bytes();
-            if !cfg_bytes.is_empty() {
-                let n = cfg_bytes.len().min(127);
-                ptr::copy_nonoverlapping(cfg_bytes.as_ptr(), m.add(268), n);
-                *m.add(268 + n) = 0;
-                *m.add(6).cast::<u16>() = 5; // SIFT_FORMAT_MINOR_CONFIG
+            let bytes = core::ffi::CStr::from_ptr(cfg).to_bytes();
+            if !bytes.is_empty() {
+                let n = bytes.len().min(127);
+                meta[268..268 + n].copy_from_slice(&bytes[..n]);
+                meta[6..8].copy_from_slice(&5_u16.to_ne_bytes());
             }
         }
         wt.have_meta = true;

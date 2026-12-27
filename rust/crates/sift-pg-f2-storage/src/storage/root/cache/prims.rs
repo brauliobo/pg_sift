@@ -47,8 +47,8 @@ pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut sift_abi::HostRel, out: &mut 
 }
 
 pub(super) unsafe fn sift_f2s3_cache_init_cx_try(
-    cx_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    cx_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { leaf::f2r_cache_init(cx_out, err) }
 }
@@ -97,7 +97,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
                 ptr::null_mut()
             },
         )?;
-        ptr::copy_nonoverlapping((&raw const r).cast::<CSiftManifestRead>(), mr, 1);
+        ptr::copy_nonoverlapping((&raw const r), mr, 1);
         *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
         if want_scopes {
             *scopes = sc_ptr.cast();

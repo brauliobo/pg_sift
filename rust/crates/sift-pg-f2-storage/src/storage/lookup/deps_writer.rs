@@ -203,7 +203,7 @@ unsafe fn deps_replay_refs(
     spec_sig: u32,
     rdep: *mut SiftRdepBuilder,
     dst_slot: u32,
-    gbuf: *mut SiftGranDepsBuf,
+    gbuf: &mut SiftGranDepsBuf,
 ) -> bool {
     crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
     // SAFETY: caller guarantees valid `src`.

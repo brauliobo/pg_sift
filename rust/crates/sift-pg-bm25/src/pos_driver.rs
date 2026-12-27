@@ -500,8 +500,8 @@ pub unsafe fn sift_rs_phrase_filter_group(
     >,
     pred_arg: *mut c_void,
     out_grp: *mut SiftGrp,
-    matched_out: *mut bool,
-    err: *mut SiftErrBuf,
+    matched_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `g` is a valid `SiftGrp`.

@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_pg_slot_dv_gran(
     p: *mut c_void,
     s: *mut c_void,
     g: u32,
-    out: *mut *const CScopeDvGran,
+    out: &mut *const CScopeDvGran,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_pg_over_pairs_get(
 pub(crate) unsafe fn sift_pg_over_read_mask(
     p: *mut CScopeParts,
     sp: *const CSiftScopeSpan,
-    mask_out: *mut SiftScopeReadMaskC,
+    mask_out: &mut SiftScopeReadMaskC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_pg_over_slot_excl(
 pub(crate) unsafe fn sift_pg_over_slot_gdir(
     p: *mut c_void,
     s: *mut c_void,
-    out: *mut *const CSiftGranuleDesc,
+    out: &mut *const CSiftGranuleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

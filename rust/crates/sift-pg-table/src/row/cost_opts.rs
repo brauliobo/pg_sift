@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_tbl_f1_opt_check_int(
     v: c_int,
     min_default: c_int,
     max_val: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let min_eff = if id == F1OptId::WriteBufferLimit as c_int {
         host_limit(c"tbl_wbuf_min_kb", i64::from(SIFT_TBL_WBUF_MIN_KB)) as c_int

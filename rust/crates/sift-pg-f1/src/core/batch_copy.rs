@@ -407,7 +407,7 @@ fn copy_str_rows(
     let dict_bytes_lim = SIFT_COL_DICT_MAX_BYTES as u64;
     for i in 0..(n as usize) {
         // SAFETY: `rref + i * stride` is valid.
-        let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
+        let rr = unsafe { &*(rref.byte_add(i * stride)) };
         // SAFETY: `rr.b` is valid.
         let src = unsafe { &*rr.b };
         // SAFETY: `id < ncols`.
@@ -509,7 +509,7 @@ fn batch_copy_rows_inner(
     batch_reserve_rows_inner(dst, n);
     for i in 0..(n as usize) {
         // SAFETY: `rref + i * stride` is valid.
-        let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
+        let rr = unsafe { &*(rref.byte_add(i * stride)) };
         // SAFETY: `rr.b` and `rr.row` are valid; `base + i < dst.rowcap`.
         unsafe { *dst.keys.add((base as usize) + i) = *(*rr.b).keys.add(rr.row as usize) };
     }
@@ -547,7 +547,7 @@ fn batch_copy_rows_inner(
             vals_reserve_inner(mcxt, dv, n);
             for i in 0..(n as usize) {
                 // SAFETY: `rref + i * stride` is valid.
-                let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
+                let rr = unsafe { &*(rref.byte_add(i * stride)) };
                 // SAFETY: `rr.b` is valid and `id < ncols`.
                 let sv = unsafe { &*(*rr.b).col.add(id) };
                 let r = rr.row;
@@ -596,7 +596,7 @@ fn batch_copy_rows_inner(
             };
             for i in 0..(n as usize) {
                 // SAFETY: `rref + i * stride` is valid.
-                let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
+                let rr = unsafe { &*(rref.byte_add(i * stride)) };
                 // SAFETY: `rr.b` is valid.
                 let src = unsafe { &*rr.b };
                 let r = rr.row;
@@ -633,7 +633,7 @@ fn batch_copy_rows_inner(
     }
     for i in 0..(n as usize) {
         // SAFETY: `rref + i * stride` is valid.
-        let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
+        let rr = unsafe { &*(rref.byte_add(i * stride)) };
         // SAFETY: `rr.b` is valid.
         let src = unsafe { &*rr.b };
         let xmin = if src.hasver {
@@ -697,41 +697,22 @@ fn batch_copy_run(
 ) -> Result<(), SiftError> {
     let mcxt = dst.mcxt;
     batch_reserve_rows_inner(dst, len);
-    for k in 0..len {
-        // SAFETY: `r + k < src.nrows`.
-        let key = unsafe { *src.keys.add((r + k) as usize) };
-        let prev = if k > 0 {
-            // SAFETY: `r + k - 1 < src.nrows`.
-            unsafe { *src.keys.add((r + k - 1) as usize) }
-        } else if dst.nrows > 0 {
-            // SAFETY: `dst.nrows > 0`.
-            unsafe { *dst.keys.add((dst.nrows - 1) as usize) }
-        } else {
-            0
-        };
-        batch_check_key_inner(dst, key, dst.nrows + k == 0, prev)?;
+    let keys = unsafe { slice::from_raw_parts(src.keys.add(r as usize), len as usize) };
+    let mut prev = unsafe { opt_slice(dst.keys, dst.nrows as usize) }
+        .last()
+        .copied();
+    for &key in keys {
+        batch_check_key_inner(dst, key, prev.is_none(), prev.unwrap_or_default())?;
+        prev = Some(key);
     }
-    // SAFETY: `dst.keys` has room for `dst.nrows + len`; `src.keys` has `r + len`.
-    unsafe {
-        ptr::copy_nonoverlapping(
-            src.keys.add(r as usize),
-            dst.keys.add(dst.nrows as usize),
-            len as usize,
-        );
-    }
-    // SAFETY: `dst.schema` is valid.
+    unsafe { sift_pg_base::guard::write_slice(dst.keys.add(dst.nrows as usize), keys) };
     let ncols = unsafe { (*dst.schema).ncols }.max(0) as usize;
-    for (id, sv) in unsafe { opt_slice(src.col, ncols) }.iter().enumerate() {
-        // SAFETY: `id < ncols`.
-        let dv = unsafe { &mut *dst.col.add(id) };
+    let (source, target) = unsafe { (opt_slice(src.col, ncols), opt_slice_mut(dst.col, ncols)) };
+    for (sv, dv) in source.iter().zip(target) {
         vals_reserve_inner(mcxt, dv, len);
-        // SAFETY: `dv.key` and `sv.key` have matching ranges.
         unsafe {
-            ptr::copy_nonoverlapping(
-                sv.key.add(r as usize),
-                dv.key.add(dv.n as usize),
-                len as usize,
-            );
+            let values = slice::from_raw_parts(sv.key.add(r as usize), len as usize);
+            sift_pg_base::guard::write_slice(dv.key.add(dv.n as usize), values);
         }
         for k in 0..len {
             // SAFETY: `sv.ovf`/`sv.nulls` cover `r + k`.

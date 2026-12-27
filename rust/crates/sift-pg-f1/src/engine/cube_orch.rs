@@ -151,7 +151,7 @@ impl CubeState {
         if h.grain > 0 {
             return self.cell_keep.get(r as usize).copied().unwrap_or(false);
         }
-        let cbs = unsafe { sift_f1_pred_cbs_ptr() };
+        let cbs = sift_f1_pred_cbs_ptr();
         for p in &self.preds {
             if p.leaf == self.hist_leaf && !unsafe { sift_rs_f1_pred_passes(p, h, r, cbs) } {
                 return false;
@@ -747,9 +747,9 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
     a: *const c_void,
     scan: *const c_void,
     cx: *mut HostMemCtx,
-    out_sink: *mut *mut c_void,
+    out_sink: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { *out_sink = ptr::null_mut() };
+    *out_sink = ptr::null_mut();
     let mut bi = CubeBindInC {
         group: ptr::null_mut(),
         stats: ptr::null_mut(),
@@ -904,7 +904,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
     };
     let raw = register_box(cx, state)?;
     unsafe { (*raw).sink.arg = raw.cast() };
-    unsafe { *out_sink = raw.cast() };
+    *out_sink = raw.cast();
     Ok(())
 }
 

@@ -140,7 +140,7 @@ unsafe extern "C" fn disk_dir_add_cb(
                 is_idx,
                 dh,
                 blks,
-                parts.cast(),
+                parts,
                 n,
                 d.alloc_blks.as_ptr(),
                 d.alloc_blks.len() as c_int,
@@ -201,12 +201,12 @@ unsafe extern "C" fn disk_new_page_cb(
             };
             cd_op(7, &mut nio)?;
             let page: *mut u8 = nio.p2.cast();
-            sift_col_delta_page_init(page.cast(), gen_id, pid, prev, depth);
+            sift_col_delta_page_init(page, gen_id, pid, prev, depth);
             let h_flags = page.add(SIFT_PAGE_HDR_SIZE + 4).cast::<u16>();
             let h_mask = page.add(SIFT_PAGE_HDR_SIZE + 20).cast::<u32>();
             *h_flags |= SIFT_CDPG_CHAIN_MASK;
             *h_mask = if depth == 1 { 0 } else { d.chain_mask };
-            if !sift_col_delta_page_append(page.cast(), b.cast()) {
+            if !sift_col_delta_page_append(page, b) {
                 return Err(SiftError::invariant(
                     "a column delta batch of one page did not fit an empty page",
                 ));
@@ -265,7 +265,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
                 part_tail_read_inner(
                     rel,
                     &*d.entry.cast::<SiftPartitionEntry>(),
-                    &mut *ptr::from_mut(&mut tv).cast(),
+                    &mut *ptr::from_mut(&mut tv),
                 )?;
             }
             crate::pg_leaf::cd_check_dsm_fail(c"col_delta_dir_commit")?;
@@ -286,15 +286,15 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
             edit.release = if rel_ext.is_empty() {
                 ptr::null()
             } else {
-                rel_ext.as_ptr().cast()
+                rel_ext.as_ptr()
             };
             edit.nrelease = rel_ext.len() as c_int;
             edit.committed = ptr::from_mut(&mut d.committed);
             sift_part_tail_commit_heads(
                 rel,
                 d.entry.cast(),
-                ptr::from_ref(&tv).cast(),
-                ptr::from_ref(&edit).cast(),
+                ptr::from_ref(&tv),
+                ptr::from_ref(&edit),
             );
             d.alloc_blks.clear();
             d.replace_blks.clear();

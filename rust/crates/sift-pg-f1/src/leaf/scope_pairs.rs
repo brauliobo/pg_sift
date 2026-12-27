@@ -142,7 +142,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
         let mut p: *mut SiftConnProbeC = ptr::null_mut();
         crate::try_status!(unsafe {
             conn_probe_begin_on_rs(
-                cur_cx.cast(),
+                cur_cx,
                 ps.rel.cast(),
                 ps.btree,
                 ps.skey,

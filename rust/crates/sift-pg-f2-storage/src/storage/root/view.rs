@@ -279,7 +279,7 @@ unsafe fn strs_view(
             if sift_granule_str_codes_cap(v, c, dc, cap as u32, nl, d) {
                 ptr::write_bytes(dc.add(nu).cast::<u8>(), 0, SIFT_VEC_PAD);
                 cv.dcode = dc.cast_const();
-                cv.dict = d.cast();
+                cv.dict = d;
                 return;
             }
             sift_free(dc.cast::<c_void>());
@@ -330,7 +330,7 @@ unsafe fn sparse_codes(
         }
         scatter(rows, sc, nrows, dc, n);
         (*cv).dcode = dc.cast_const();
-        (*cv).dict = d.cast();
+        (*cv).dict = d;
         true
     }
 }
@@ -374,7 +374,7 @@ unsafe fn sparse_view(
     rows: *const u16,
     nrows: c_int,
     nl: *mut bool,
-    cv: *mut CColView,
+    cv: &mut CColView,
 ) {
     let nu = n.max(0) as usize;
     let nru = nrows.max(0) as usize;

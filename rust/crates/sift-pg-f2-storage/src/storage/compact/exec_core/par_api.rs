@@ -157,7 +157,7 @@ unsafe fn share_directories(
             let d = ins.add(i);
             let (dir, cx, ng) = pg_try(move || {
                 let mut cx_raw: *mut c_void = ptr::null_mut();
-                let part = sift_compact_open_input(rel.cast(), d.cast(), part_id, &mut cx_raw)
+                let part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw)
                     .cast::<CSiftPart>();
                 let dir = sift_part_granule_dir(rel, part);
                 (dir, cx_raw.cast::<HostMemCtx>(), (*part).hdr.ngranules)
@@ -255,7 +255,7 @@ unsafe fn run_share(
             (*sh).horizon,
             (*sh).nparticipants as c_int,
             &mut (*slot).res,
-            (&raw mut wide).cast(),
+            (&raw mut wide),
             slot_out_parts(slot),
             (*sh).slot_cap as c_int,
             &mut nout,
@@ -508,7 +508,7 @@ pub unsafe fn sift_compact_par_write(
                 sift_fsm_note_orphans(&loc);
                 if !space && ab_nout > 0 {
                     let _ = pg_try_void(move || {
-                        sift_compact_release_outputs(rel.cast(), part_id, ab_out.cast(), ab_nout);
+                        sift_compact_release_outputs(rel, part_id, ab_out.cast(), ab_nout);
                     });
                 }
                 return Err(err);
@@ -520,7 +520,7 @@ pub unsafe fn sift_compact_par_write(
             if (stopped & (1u32 << (SIFT_COMPACT_PAR_OFF as u32))) != 0 {
                 pg_try_void(move || {
                     sift_par_end(ldr.cast());
-                    sift_compact_release_outputs(rel.cast(), part_id, out_p.cast(), nout_v);
+                    sift_compact_release_outputs(rel, part_id, out_p.cast(), nout_v);
                 })?;
                 pg_free(out_p.cast());
                 *out = ptr::null_mut();
@@ -606,19 +606,15 @@ pub unsafe fn sift_compact_par_run(
             nout,
         );
         if par == SIFT_COMPACT_PAR_UNSETTLED {
-            sift_compact_release_outputs(rel.cast(), part_id, (*out).cast(), *nout);
+            sift_compact_release_outputs(rel, part_id, (*out).cast(), *nout);
             *out = ptr::null_mut();
             *nout = 0;
         }
         if par == SIFT_COMPACT_PAR_DONE {
             for i in 0..ngens.max(0) as usize {
                 let mut icx: *mut c_void = ptr::null_mut();
-                let part = sift_compact_open_input(
-                    rel.cast(),
-                    descs.add(i).cast(),
-                    part_id as u32,
-                    &mut icx,
-                );
+                let part =
+                    sift_compact_open_input(rel, descs.add(i).cast(), part_id as u32, &mut icx);
                 sift_compact_release_part(part, rel_ext, nrel);
                 sift_f2d_mcxt_delete(icx.cast());
             }

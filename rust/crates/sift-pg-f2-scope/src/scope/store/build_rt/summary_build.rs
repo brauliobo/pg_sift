@@ -19,7 +19,7 @@ pub(super) unsafe fn build_summary_parts(
     let mut spec: CScopeBuildSpec = unsafe { core::mem::zeroed() };
     let mut dim_plan: CScopeDimPlan = unsafe { core::mem::zeroed() };
     let mut out = [0u64; 185];
-    let started = unsafe { sift_pg_w6a_maint_step_bytes() };
+    let started = sift_pg_w6a_maint_step_bytes();
     if !unsafe {
         sift_f2s_reserve_publication((storage as *const CScopeStorageFull).cast(), started)
     } {
@@ -69,7 +69,7 @@ pub(super) unsafe fn build_summary_parts(
             )
         };
     }
-    if unsafe { sift_pg_w6a_maint_step_lock_waiter() } {
+    if sift_pg_w6a_maint_step_lock_waiter() {
         unsafe { sift_f2s_cursor_close((scan as *mut CScopeCursor).cast()) };
         return unsafe { core::mem::zeroed() };
     }
@@ -123,7 +123,7 @@ pub(super) unsafe fn build_summary_parts(
             sift_pg_w6b_scan_progress((*scan.input).pages, spec.nrows);
         }
     }
-    if unsafe { sift_pg_w6a_maint_step_lock_waiter() } {
+    if sift_pg_w6a_maint_step_lock_waiter() {
         return unsafe { core::mem::zeroed() };
     }
     let mut rbudget: CScopeRefreshBudget = unsafe { core::mem::zeroed() };
@@ -153,7 +153,7 @@ pub(super) unsafe fn build_summary_parts(
                 ptr::null_mut(),
             )
         };
-    if unsafe { sift_pg_w6a_maint_step_lock_waiter() } {
+    if sift_pg_w6a_maint_step_lock_waiter() {
         unsafe { sift_f2s_obj_close(out.as_mut_ptr().cast()) };
         return unsafe { core::mem::zeroed() };
     }
@@ -165,7 +165,7 @@ pub(super) unsafe fn build_summary_parts(
             sift_pg_w6b_scope_note(c"build".as_ptr(), true);
         }
     }
-    if unsafe { sift_pg_w6a_maint_step_lock_waiter() } {
+    if sift_pg_w6a_maint_step_lock_waiter() {
         unsafe { sift_f2s_obj_close(out.as_mut_ptr().cast()) };
         return unsafe { core::mem::zeroed() };
     }
@@ -313,8 +313,8 @@ pub(crate) unsafe fn sift_scope_storage_build(
     storage_ptr: *const CScopeStorageFull,
     fact: *mut c_void,
     store: *mut CF2Store,
-    base: *const CScopeCfgFull,
-    parts: *const CManifestRead,
+    base: &CScopeCfgFull,
+    parts: &CManifestRead,
     pairs: *mut SiftScopePairMapC,
     snap: *mut c_void,
     summary: *mut SiftPartDesc,
@@ -423,8 +423,8 @@ pub(crate) unsafe fn sift_f2s_build_scratch(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut CF2Store,
-    base: *const CScopeCfgFull,
-    mr: *const CManifestRead,
+    base: &CScopeCfgFull,
+    mr: &CManifestRead,
     snap: *mut c_void,
 ) -> CSiftManifestScopeRef {
     let (cx, old) = unsafe { mcxt_create_switch(rel, c"sift scope summary", false) };

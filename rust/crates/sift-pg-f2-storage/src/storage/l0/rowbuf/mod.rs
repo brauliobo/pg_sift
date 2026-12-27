@@ -240,7 +240,7 @@ unsafe fn sift_r3_host_alloc_exact_cx(
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_create_exact(
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut cx = core::ptr::null_mut();
     // SAFETY: `sift_r3_host_alloc_exact_cx` runs under `SIFT_HOST_TRY`.
@@ -306,12 +306,11 @@ pub unsafe fn sift_r3_rb_str_arena_copy(
     arena: *mut c_void,
     s: *const c_char,
     len: u32,
-    out: *mut *const c_char,
+    out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: direct Rust call to `sift_str_arena_copy`.
     let p = unsafe { crate::f2::storage::root::entry::sift_str_arena_copy(arena.cast(), s, len) };
-    // SAFETY: `out` is writable.
-    unsafe { *out = p };
+    *out = p;
     Ok(())
 }
 
@@ -353,7 +352,7 @@ pub unsafe extern "C" fn sift_r3_rb_granule_rows() -> c_int {
 pub unsafe fn sift_r3_rb_num64_datum_try(
     v: i64,
     scale: u8,
-    out_ptr: *mut *const c_char,
+    out_ptr: &mut *const c_char,
     out_len: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -374,11 +373,8 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
             (hdr >> 2) & 0x3FFF_FFFF
         }
     };
-    // SAFETY: caller provides writable `out_ptr` and `out_len`.
-    unsafe {
-        *out_ptr = p.cast::<c_char>();
-        *out_len = len;
-    }
+    *out_ptr = p.cast::<c_char>();
+    *out_len = len;
     SiftStatus::Ok
 }
 
@@ -393,7 +389,7 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     n: c_int,
     rf: &mut CChunkRef,
     o: &CChunkOpts,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
     use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};

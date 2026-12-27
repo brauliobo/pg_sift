@@ -309,11 +309,7 @@ fn int_in_verdict(
         let mut n: u32 = 0;
         // SAFETY: `ps` points to a valid `SiftPredSet` and `p` is a valid `SiftColPred`.
         let ivals = unsafe {
-            crate::host::sift_f2_pred_i64_set(
-                ps.cast_mut().cast(),
-                (p as *const SiftColPred).cast(),
-                &mut n,
-            )
+            crate::host::sift_f2_pred_i64_set(ps.cast_mut().cast(), p as *const SiftColPred, &mut n)
         };
         if !ivals.is_null() {
             // SAFETY: `ivals` holds `n` sorted distinct `i64`s.

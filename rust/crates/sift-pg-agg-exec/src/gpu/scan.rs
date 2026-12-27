@@ -746,7 +746,7 @@ pub unsafe fn sift_rs_gpu_drive_agg(
     cfg: *const CGpuScanCfg,
     translated_why: *const c_char,
     host_ctx: *mut c_void,
-    vtbl: *const CGpuScanHostVtbl,
+    vtbl: &CGpuScanHostVtbl,
     run_out: *mut CSiftGpuRun,
     diag_out: *mut CGpuDriveDiag,
     err: *mut SiftErrBuf,
@@ -785,10 +785,10 @@ pub unsafe fn sift_rs_gpu_drive_topn(
     prunable: bool,
     translated_why: *const c_char,
     host_ctx: *mut c_void,
-    vtbl: *const CGpuScanHostVtbl,
+    vtbl: &CGpuScanHostVtbl,
     run_out: *mut CSiftGpuRun,
     diag_out: *mut CGpuDriveDiag,
-    cand_out: *mut *mut CSiftGpuCand,
+    cand_out: &mut *mut CSiftGpuCand,
     ncand_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -827,11 +827,8 @@ pub unsafe fn sift_rs_gpu_drive_topn(
                     *d = cand_from_safe(src);
                 }
             }
-            // SAFETY: output pointers are writable.
-            unsafe {
-                *cand_out = dst_ptr;
-                *ncand_out = if driver.run.used { n } else { 0 };
-            }
+            *cand_out = dst_ptr;
+            *ncand_out = if driver.run.used { n } else { 0 };
             SiftStatus::Ok
         }
         Err(st) => st,

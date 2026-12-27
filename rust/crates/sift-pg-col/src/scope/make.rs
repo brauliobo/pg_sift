@@ -220,7 +220,9 @@ pub unsafe fn sift_rs_scope_hop_journal(
     crate::ffi_guard!(eb, {
         let mut member = 0i16;
         let mut scope_key = 0i16;
-        unsafe { sift_rs_scope_hop_attrs(hop, a, b, &mut member, &mut scope_key) };
+        {
+            sift_rs_scope_hop_attrs(hop, a, b, &mut member, &mut scope_key)
+        };
         unsafe { *out = journal_index_inner(rel, member, scope_key, btree)? };
         Ok(())
     })
@@ -239,7 +241,7 @@ pub unsafe fn sift_rs_scope_journal_make(
     key: i16,
     btree: u32,
     make: c_int,
-    out_oid: *mut u32,
+    out_oid: &mut u32,
 ) -> Result<(), SiftError> {
     crate::guard::host_try(|eb| unsafe {
         super::host_b2::journal_make_lock_check(
@@ -258,11 +260,11 @@ pub unsafe fn sift_rs_scope_journal_make(
     let existing = {
         let mut m = 0i16;
         let mut k = 0i16;
-        unsafe { sift_rs_scope_hop_attrs(hop, a, b, &mut m, &mut k) };
+        sift_rs_scope_hop_attrs(hop, a, b, &mut m, &mut k);
         journal_index_inner(rel, m, k, btree)?
     };
     if existing != 0 {
-        unsafe { *out_oid = existing };
+        *out_oid = existing;
         return Ok(());
     }
     let mut bc_journal: u32 = Default::default();
@@ -277,7 +279,7 @@ pub unsafe fn sift_rs_scope_journal_make(
             eb,
         )
     })?;
-    unsafe { *out_oid = bc_journal };
+    *out_oid = bc_journal;
     Ok(())
 }
 
@@ -291,7 +293,7 @@ pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
     crate::guard::host_try(|eb| unsafe {
         super::ffi::sift_sc_managed_journals(&mut sc_journals, &mut sc_count, eb)
     })?;
-    let ptr = sc_journals.cast::<u32>();
+    let ptr = sc_journals;
     let n = sc_count as usize;
     let made: Vec<u32> = if n > 0 && !ptr.is_null() {
         unsafe { core::slice::from_raw_parts(ptr, n) }.to_vec()

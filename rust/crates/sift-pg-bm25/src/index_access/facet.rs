@@ -601,7 +601,7 @@ impl FacetSession {
             }?;
             unsafe { bm25a_facet_stat_inc(STAT_BINDS, 1) };
             let wm = unsafe { bm25a_work_mem_kb() };
-            self.sort_kb = unsafe { facet_sort_kb_rs(256.min(wm / 4)) };
+            self.sort_kb = facet_sort_kb_rs(256.min(wm / 4));
             let mut fst: *mut c_void = ptr::null_mut();
             let mut dir_nsegs = 0;
             let mut grand_total = 0i64;

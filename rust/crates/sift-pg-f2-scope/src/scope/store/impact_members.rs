@@ -162,8 +162,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
         );
     }
     if nkey_chunks == 0 || nkeys == 0 {
-        // SAFETY: optional SIFT_TESTING debug log hook.
-        unsafe { sift_f2b_hook_log_dirty_chunks(u32::from(total_chunks), 0, 0) };
+        sift_f2b_hook_log_dirty_chunks(u32::from(total_chunks), 0, 0);
         return 0;
     }
     let nkc = usize::from(nkey_chunks);
@@ -265,8 +264,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
             }
         }
     }
-    // SAFETY: optional SIFT_TESTING debug log hook.
-    unsafe { sift_f2b_hook_log_dirty_chunks(u32::from(total_chunks), dirty, visits) };
+    sift_f2b_hook_log_dirty_chunks(u32::from(total_chunks), dirty, visits);
     dirty
 }
 

@@ -282,7 +282,7 @@ pub(crate) fn load_write_group_rs(
         let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
         let mut sw = CSealWriter {
             rel,
-            l: l.cast(),
+            l: l,
             policy: pol,
             cxt: cx,
             batch: batch.cast(),
@@ -339,7 +339,7 @@ pub(crate) fn load_write_group_rs(
                         isnull.as_mut_ptr().cast(),
                     )?;
                     crate::dml::datum_io::row_in_rs(
-                        l.cast(),
+                        l,
                         desc,
                         tid,
                         values.as_ptr().cast(),

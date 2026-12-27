@@ -132,7 +132,7 @@ pub(crate) unsafe fn join_key_plain(
     dst: *mut SiftEmitStreamState,
     job: *mut c_void,
     fresh: *const SiftScopeMetaC,
-    kp: *const SiftCubeKeyPlanC,
+    kp: &SiftCubeKeyPlanC,
     old_ord: u32,
     fbuf: Option<&SiftScopeL2RootC>,
     wide: bool,
@@ -166,7 +166,7 @@ pub(crate) unsafe fn merge_mpost_checked(
     fresh: *const SiftScopeMetaC,
     job: *const c_void,
     mp_pool: *mut c_void,
-    out_sec: *mut SiftScopeSectionC,
+    out_sec: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut mpok = false;
@@ -361,8 +361,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     if pr.old.is_null() {
         return SiftStatus::Ok;
     }
-    // SAFETY: gets current context and creates temporary repair context.
-    let cx = unsafe { sift_host_current_mcxt() };
+    let cx = sift_host_current_mcxt();
     let mut repair_cx: *mut HostMemCtx = ptr::null_mut();
     // SAFETY: creates `repair_cx`.
     crate::try_status!(unsafe {

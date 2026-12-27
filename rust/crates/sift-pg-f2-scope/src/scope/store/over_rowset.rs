@@ -913,17 +913,14 @@ pub(crate) unsafe fn sift_rs_f2b_route_collect_members(
     vals: *const i64,
     nulls: *const bool,
     n: u32,
-    out_ptr: *mut *mut i64,
+    out_ptr: &mut *mut i64,
     out_n: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid input slices.
     let (vs, nls) = unsafe { (opt_slice(vals, n as usize), opt_slice(nulls, n as usize)) };
     let uniq = collect_unique_sorted_nonnull_i64(vs, nls);
     let ptr = alloc_copy_host(&uniq)?;
-    // SAFETY: `out_ptr` and `out_n` are writable.
-    unsafe {
-        *out_ptr = ptr;
-        *out_n = uniq.len() as u32;
-    }
+    *out_ptr = ptr;
+    *out_n = uniq.len() as u32;
     Ok(())
 }

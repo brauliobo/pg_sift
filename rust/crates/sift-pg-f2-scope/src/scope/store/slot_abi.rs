@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
     rel: *mut HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_part_open_desc(rel, d.cast(), part_id, out, err) }
@@ -436,7 +436,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_section(
     part: *mut c_void,
     tag: u16,
     out: *mut *mut c_void,
-    len_out: *mut u64,
+    len_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_part_read_sec(rel, part, tag, len_out, out.cast(), err) }
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_pg_w5a_bridge_is_replacement(
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_bridge_unnamed(
     p: *const CScopeParts,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> *const CBridgeUnnamed {
     unsafe { super::bridge_skip::sift_f2s_bridge_unnamed(p.cast(), n_out).cast() }
 }

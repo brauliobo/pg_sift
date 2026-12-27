@@ -17,8 +17,7 @@ unsafe fn rebuild_affected_em(
     let has_time = sinfo.time_leaf >= 0;
     let dual = (sinfo.flags & SIFT_SMETA_DUAL_EXCL) != 0;
     let filt = (sinfo.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
-    // SAFETY: gets current context and creates `em_cx` and `gcx`.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     let mut em_cx: *mut HostMemCtx = ptr::null_mut();
     let mut gcx: *mut HostMemCtx = ptr::null_mut();
     // SAFETY: creates `em_cx`.
@@ -279,8 +278,7 @@ unsafe fn finish_em_merge_into_pool(
     if added_grans > 0 && fresh_em.len > 0 && extras.len() < 2 {
         extras.push(fresh_em);
     }
-    // SAFETY: initializes `out_pool`.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     // SAFETY: initializes `out_pool` in current context.
     let st = unsafe { sift_rs_f2a_scpool_init(out_pool, cur_cx, pool_inline, err) };
     if !st.is_ok() {
@@ -439,11 +437,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     added_grans: u64,
     pool_inline: u64,
     out_pool: *mut SiftScopePoolC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes `*ok_out`.
-    unsafe { *ok_out = false };
+    *ok_out = false;
     let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads job snapshot and spec info.

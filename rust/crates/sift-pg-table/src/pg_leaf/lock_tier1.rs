@@ -148,13 +148,13 @@ pub fn lrow_cur_xid_try(out: &mut u32) -> Result<(), sift_host::SiftError> {
     *out = io.u0 as u32;
     Ok(())
 }
-pub unsafe fn lrow_latest_snap_try(out: *mut *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn lrow_latest_snap_try(out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         a: 5,
         ..Default::default()
     };
     lock_op(8, &mut io)?;
-    unsafe { *out = io.p1 };
+    *out = io.p1;
     Ok(())
 }
 pub unsafe fn lrow_stage_flush_try(
@@ -314,7 +314,7 @@ pub unsafe fn lrow_fetch_and_ack_try(
         && sift_epq_ack_scope_id() == 0
     {
         let loc = unsafe { t1_rel_loc(rel) };
-        unsafe { sift_f2_slot_note_epq_ack(slot, ptr::from_ref(&loc).cast(), pk, cid) };
+        unsafe { sift_f2_slot_note_epq_ack(slot, ptr::from_ref(&loc), pk, cid) };
     }
     let mut info = CSiftF2PgIo {
         p1: slot,
@@ -696,7 +696,7 @@ pub unsafe fn esc_page_lock_try(
     unsafe { *acq = io.b1 };
     Ok(())
 }
-pub unsafe fn esc_page_unlock(db: u32, r: u32, blk: u32, mode: c_int) {
+pub fn esc_page_unlock(db: u32, r: u32, blk: u32, mode: c_int) {
     let _ = lock_op(
         9,
         &mut CSiftF2PgIo {
@@ -709,7 +709,7 @@ pub unsafe fn esc_page_unlock(db: u32, r: u32, blk: u32, mode: c_int) {
         },
     );
 }
-pub unsafe fn esc_xact_wait_try(xid: u32) -> Result<(), sift_host::SiftError> {
+pub fn esc_xact_wait_try(xid: u32) -> Result<(), sift_host::SiftError> {
     lock_op(
         11,
         &mut CSiftF2PgIo {

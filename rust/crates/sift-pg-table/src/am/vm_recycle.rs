@@ -310,7 +310,7 @@ pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut sift_abi::HostRel) {
 ///
 /// # Safety
 /// `rel` and `floor` must be valid.
-pub unsafe fn sift_tbl_vm_recycle_resv_floor(rel: *mut sift_abi::HostRel, floor: *mut u64) {
+pub unsafe fn sift_tbl_vm_recycle_resv_floor(rel: *mut sift_abi::HostRel, floor: &mut u64) {
     let mut loc = RelFileLocator::default();
     // SAFETY: reads snapshot and clamps floor.
     unsafe {

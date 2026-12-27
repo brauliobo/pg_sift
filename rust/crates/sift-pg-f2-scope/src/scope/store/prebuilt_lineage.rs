@@ -471,11 +471,10 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
     nretired: u32,
     deltas_only: bool,
     rows: *mut u64,
-    folded_out: *mut bool,
+    folded_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if nretired == 0 {
-        // SAFETY: writes output.
-        unsafe { *folded_out = false };
+        *folded_out = false;
         return Ok(());
     }
     crate::guard::host_try(|eb| {
@@ -502,18 +501,16 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
     rel: *mut HostRel,
     diff: *const CSiftF2PartDiff,
     parts: *const c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if diff.is_null() {
-        // SAFETY: writes output.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     // SAFETY: `diff` is non-null.
     let d = unsafe { &*diff };
     if d.nretired == 0 || d.nadded == 0 {
-        // SAFETY: writes output.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return Ok(());
     }
     crate::guard::host_try(|eb| {

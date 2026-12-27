@@ -523,7 +523,7 @@ unsafe fn inv_write_tracked_inner(
     entry: *mut SiftSegEntry,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cxt: *mut c_void = ptr::null_mut();
     // SAFETY: creates temporary memory context under `b->parent`.

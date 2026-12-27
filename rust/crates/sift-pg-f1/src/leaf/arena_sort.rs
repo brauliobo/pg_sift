@@ -54,7 +54,7 @@ pub(crate) unsafe fn tuplesort_sort_try(ts: *mut c_void) -> Result<(), sift_host
 
 pub(crate) unsafe fn tuplesort_get_try(
     ts: *mut c_void,
-    ptr_out: *mut *mut u8,
+    ptr_out: &mut *mut u8,
     len_out: &mut usize,
     got_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -64,10 +64,8 @@ pub(crate) unsafe fn tuplesort_get_try(
         let got = c.0 != 0;
         unsafe { *got_out = got };
         if got {
-            unsafe {
-                *ptr_out = c.1.cast();
-                *len_out = c.2 as usize;
-            }
+            *ptr_out = c.1.cast();
+            *len_out = c.2 as usize;
         }
     }
     st
@@ -139,7 +137,7 @@ pub(crate) unsafe extern "C" fn cache_register_sets() {
     unsafe { pg::register_sets() };
 }
 
-pub(crate) unsafe fn cache_commit_try(out: &mut bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn cache_commit_try(out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::cache_commit(err) };
     if st == SiftStatus::Ok {
         *out = c != 0;
@@ -153,7 +151,7 @@ pub(crate) unsafe fn allocset_cache_try(
     out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_cpg_mcxt_create(parent.cast(), name, true, out.cast(), err) }
+    unsafe { sift_cpg_mcxt_create(parent, name, true, out, err) }
 }
 
 pub(crate) unsafe fn gen_context_create_try(
@@ -466,7 +464,7 @@ pub(crate) unsafe fn arena_cv_prepare(a: *mut c_void) {
     unsafe { ConditionVariablePrepareToSleep(cv.cast()) };
 }
 
-pub(crate) unsafe fn arena_cv_sleep_try(a: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn arena_cv_sleep_try(a: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::arena_sleep(a, err).0 }
 }
 

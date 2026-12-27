@@ -93,10 +93,7 @@ pub unsafe fn sift_rs_colb_key_of(def: *const SiftColDef, v: *const SiftColValue
 ///
 /// # Safety
 /// `g` and `v` must be valid pointers.
-pub(crate) unsafe fn sift_rs_colb_range_of_val(
-    g: *const ColRangesC,
-    v: *const SiftColValueC,
-) -> c_int {
+pub(crate) unsafe fn sift_rs_colb_range_of_val(g: &ColRangesC, v: *const SiftColValueC) -> c_int {
     let (gr, vr) = unsafe { (&*g, &*v) };
     if vr.isnull || vr.overflow {
         gr.n - 1
@@ -288,8 +285,8 @@ unsafe fn finish_writer(
 ///
 /// # Safety
 /// `env` and all pointers inside it must be valid.
-pub(crate) unsafe fn sift_rs_colb_make_room(env: *const BuildWriterEnvC) -> Result<(), SiftError> {
-    let e = unsafe { &*env };
+pub(crate) unsafe fn sift_rs_colb_make_room(env: &BuildWriterEnvC) -> Result<(), SiftError> {
+    let e = &*env;
     unsafe { make_room_inner(e) }
 }
 
@@ -363,7 +360,7 @@ unsafe fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
             let urows = sift_colk_unit_rows(env.aim);
             unsafe {
                 sift_rs_colk_merge(
-                    w.cast(),
+                    w,
                     in_ents[0].as_ptr(),
                     segs.as_ptr(),
                     n as c_int,
@@ -480,9 +477,9 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
     raw_unit: f64,
     packed_unit: f64,
     nranges: c_int,
-    out: *mut *mut ColOpenRs,
+    out: &mut *mut ColOpenRs,
 ) -> Result<(), SiftError> {
-    unsafe { *out = ptr::null_mut() };
+    *out = ptr::null_mut();
     if ksample.is_null() || entries == 0 {
         return Ok(());
     }
@@ -636,7 +633,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
         units: 0,
         evictions: 0,
     });
-    unsafe { *out = Box::into_raw(o) };
+    *out = Box::into_raw(o);
     Ok(())
 }
 
@@ -684,7 +681,7 @@ unsafe fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Res
             let ub = unsafe { *env.unit_base };
             unsafe {
                 sift_rs_colk_write(
-                    o.w.cast(),
+                    o.w,
                     x_arr.as_ptr(),
                     1,
                     env.schema,
@@ -794,7 +791,7 @@ pub(crate) unsafe fn open_take_inner(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_colb_open_take_held(
-    env: *const BuildWriterEnvC,
+    env: &BuildWriterEnvC,
     o: *mut ColOpenRs,
     batches: *const *mut SiftColBatchC,
     nbatches: c_int,
@@ -824,10 +821,10 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
 /// # Safety
 /// All pointers must be valid; `o` is consumed and freed.
 pub(crate) unsafe fn sift_rs_colb_open_finish(
-    env: *const BuildWriterEnvC,
+    env: &BuildWriterEnvC,
     o: *mut ColOpenRs,
 ) -> Result<(), SiftError> {
-    let e = unsafe { &*env };
+    let e = &*env;
     let mut ob = unsafe { Box::from_raw(o) };
     for i in 0..(ob.g.n.max(0) as usize) {
         if !ob.cx[i].is_null() {

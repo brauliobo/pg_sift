@@ -45,12 +45,10 @@ use super::fm_leaf::{
 /// Direct C-ABI export replacing `sift_fsm_tail_policy`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_fsm_tail_policy() -> *const c_char {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if !unsafe { sift_f2_pg_standby_streams() } {
+    if !sift_f2_pg_standby_streams() {
         return c"allowed".as_ptr();
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_f2_pg_standby_blocks_tail() } {
+    if sift_f2_pg_standby_blocks_tail() {
         c"standby_deferred".as_ptr()
     } else {
         c"standby_horizon".as_ptr()
@@ -205,8 +203,7 @@ pub unsafe fn sift_rs_fsm_suffix_blocks(
     out_blocks: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut standby = INVALID_FULL_XID;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_f2_pg_standby_streams() } {
+    if sift_f2_pg_standby_streams() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby) }?;
     }
@@ -237,8 +234,7 @@ unsafe fn tail_shrink_pass(
     }
     drain_meta_pool(rel)?;
     let mut standby = INVALID_FULL_XID;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_f2_pg_standby_streams() } {
+    if sift_f2_pg_standby_streams() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby) }?;
     }
@@ -289,8 +285,7 @@ relocated && (standby == INVALID_FULL_XID || standby < unsafe { sift_f2_pg_next_
         }
     }
     let _lock = AccessExclGuard(rel.cast());
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_f2_pg_standby_blocks_tail() } {
+    if sift_f2_pg_standby_blocks_tail() {
         res.standby_skipped = true;
         return Ok(res);
     }
@@ -306,8 +301,7 @@ relocated && (standby == INVALID_FULL_XID || standby < unsafe { sift_f2_pg_next_
         res.standby_skipped = !trunc_ok;
         if trunc_ok {
             res.pages_freed = u64::from(cur_nblocks - new_hw);
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_fsm_maint_step_note_cut() };
+            sift_r3_fsm_maint_step_note_cut();
         }
     }
     Ok(res)
@@ -324,8 +318,7 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_fsm_gate_tail_shrink_try() }?;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_f2_pg_standby_blocks_tail() } {
+    if sift_f2_pg_standby_blocks_tail() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if unsafe { may_shrink(rel, relocated)? } {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

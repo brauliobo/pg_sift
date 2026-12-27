@@ -554,7 +554,7 @@ pub unsafe fn open_scan_run_inner(
         // SAFETY: `i < ncols`.
         *ft = unsafe { (*cols_ptr.add(i)).r#type };
     }
-    let cur_cx = unsafe { crate::abi::vec::sift_host_current_mcxt().cast::<c_void>() };
+    let cur_cx = crate::abi::vec::sift_host_current_mcxt().cast::<c_void>();
     // SAFETY: creates pipe and binds key/arg slots without `pg_rs_call`.
     let pipe = unsafe {
         pipe_new_inner(

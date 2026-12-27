@@ -53,8 +53,8 @@ pub use super::pg_stream::*;
 
 pub unsafe fn sift_r3_bld_f2_rel_try(
     index: *mut HostRel,
-    out: *mut *const CF2Rel,
-    _err: *mut SiftErrBuf,
+    out: &mut *const CF2Rel,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = sift_f2_rel(index).cast() };
     SiftStatus::Ok
@@ -63,7 +63,7 @@ pub unsafe fn sift_r3_bld_f2_rel_try(
 pub unsafe fn sift_r3_bld_manifest_commit_try(
     index: *mut HostRel,
     edit: *const CManifestEdit,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = commit_many_inner(index, edit.cast(), 1).map(|_| ());
     unsafe { unit_to_status(res, err) }
@@ -104,7 +104,7 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
     level: u16,
     tier: c_int,
     rows: *const CRows,
-    out: *mut CPartDesc,
+    out: &mut CPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_r3_part_write_rows(
@@ -244,7 +244,7 @@ pub unsafe fn sift_r3_bld_table_index_scan_try(
     bs: *mut c_void,
     scan: *mut c_void,
     out: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(2, 0, heap.cast(), index.cast());
     r.i32s[2] = i32::from(progress);
@@ -304,9 +304,9 @@ pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel, err: *mut SiftErrBu
             sift_f2_gbuf_forget(rel);
             sift_fsm_cache_discard_rel(rel);
             sift_manifest_anchor_forget();
-            sift_uniq_parts_forget((&raw const loc).cast());
-            sift_uniq_slab_forget((&raw const loc).cast());
-            sift_uniq_shm_release((&raw const loc).cast());
+            sift_uniq_parts_forget((&raw const loc));
+            sift_uniq_slab_forget((&raw const loc));
+            sift_uniq_shm_release((&raw const loc));
         }
         let mut r = SiftF2BlReq::default().with_i32s([2, 4]).p(0, rel);
         unsafe { bl_op_res(1, &mut r)? };
@@ -404,17 +404,17 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut c_void,
-    choices: *const [u8; 3],
+    choices: &[u8; 3],
     cx: *mut c_void,
     budget: usize,
     plan: *mut CColSample,
-    bs_out: *mut *mut c_void,
-    sample_cx_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    bs_out: &mut *mut c_void,
+    sample_cx_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let sample_cx = unsafe { stor_mcxt_create(cx, c"sift f2 auto sample".as_ptr(), 0)? };
-        unsafe { *sample_cx_out = sample_cx };
+        *sample_cx_out = sample_cx;
         let old = unsafe { sift_r3_mcxt_current() };
         unsafe { sift_r3_mcxt_switch(sample_cx) };
         let mut pending: u32 = 0;
@@ -422,7 +422,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
             let mut mr = SiftF2BlReq::default().with_i32s([3, 2]).p(0, index);
             unsafe { bl_op_res(1, &mut mr)? };
             let auto_pend = mr.i32s[2] != 0;
-            let ch_paths = unsafe { (*choices)[1] != 0 };
+            let ch_paths = (*choices)[1] != 0;
             let do_sample = auto_pend || ch_paths;
             if do_sample {
                 unsafe { sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE) };
@@ -501,7 +501,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
             .p(0, index)
             .with_u32s([compat, mr.u32s[0], flags]);
         unsafe { bl_op_res(1, &mut ir)? };
-        unsafe { *bs_out = bs };
+        *bs_out = bs;
         Ok(())
     })();
     unsafe { unit_to_status(res, err) }
@@ -511,7 +511,7 @@ pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
     index: *mut HostRel,
     sample_cx: *mut c_void,
     heap: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([3, 3])
@@ -529,7 +529,7 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
     choices: *const [u8; 3],
     tiny: bool,
     fused: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let mut r = SiftF2BlReq::default()
@@ -567,7 +567,7 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
 
 pub unsafe fn sift_r3_bld_ambuildempty_try(
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let f = unsafe { sift_f2_rel(index) };

@@ -26,8 +26,7 @@ use crate::dml::leaf::{
     CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, Q_F1_XID_OP, SIFT_TBL_MAX_OFF, key_tid,
 };
 use crate::dml::mvcc::{
-    CSiftTblDel, CSiftTblRowVer, sift_tbl_chain_skip, sift_tbl_del_state, sift_tbl_hot_next,
-    sift_tbl_visible,
+    CSiftTblDel, sift_tbl_chain_skip, sift_tbl_del_state, sift_tbl_hot_next, sift_tbl_visible,
 };
 use crate::dml::scan::{CF1ScanIo, CSiftTblRowVer as ScanRowVer, sift_rs_f1_scan_in_range};
 use crate::dml::scan_exec::{
@@ -147,14 +146,7 @@ pub(crate) fn scan_io_impl(
             let (mut si, mut pi) = (0i32, 0u32);
             let mut ok = false;
             if unsafe {
-                sift_rs_f1_scan_resolve_ordinal(
-                    segs.cast(),
-                    nseg,
-                    cur_p.cast(),
-                    io.u0,
-                    &mut si,
-                    &mut pi,
-                )
+                sift_rs_f1_scan_resolve_ordinal(segs, nseg, cur_p.cast(), io.u0, &mut si, &mut pi)
             } {
                 let seg = unsafe { &*segs.add(si as usize) };
                 let rs: *const c_void = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_RS)) };
@@ -244,11 +236,11 @@ pub(crate) fn scan_io_impl(
             } else {
                 unsafe { rd_at(ctx, scan_off::BASE_RS_SNAPSHOT) }
             };
-            io.b0 = unsafe { sift_tbl_visible(rel, st, snap, (&raw const io.rv).cast()) };
+            io.b0 = unsafe { sift_tbl_visible(rel, st, snap, (&raw const io.rv)) };
         }
         10 => {
             let rel: *mut sift_abi::HostRel = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
-            let rv = unsafe { &mut *(&raw mut io.rv).cast::<CSiftTblRowVer>() };
+            let rv = unsafe { &mut *(&raw mut io.rv) };
             scan_store_rs(rel, ctx, rv, io.p0)?;
         }
         11 => {
@@ -265,7 +257,7 @@ pub(crate) fn scan_io_impl(
             let segs: *const CSiftTblScanSeg =
                 unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_SEG)) };
             let nseg: c_int = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_NSEG)) };
-            let idx = unsafe { sift_rs_f1_scan_find_vblock_seg(segs.cast(), nseg, io.u0) };
+            let idx = unsafe { sift_rs_f1_scan_find_vblock_seg(segs, nseg, io.u0) };
             if idx >= 0 {
                 let rel: *mut sift_abi::HostRel = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
                 let map = unsafe {
@@ -457,7 +449,7 @@ pub(crate) fn scan_io_impl(
             let ndocs: u64 = unsafe { rd_at(dir, dir_off::META_NDOCS) };
             unsafe {
                 sift_rs_f1_analyze_plan(
-                    segs.cast(),
+                    segs,
                     nseg,
                     next_vb,
                     ndocs,
@@ -560,9 +552,7 @@ pub(crate) fn scan_io_impl(
             let mut del = CSiftTblDel::default();
             let mut xid = 0u32;
             unsafe { sift_tbl_del_state(fc.st, io.a, &mut del) };
-            if unsafe {
-                sift_rs_f1_fetch_chain_dead(fc.rel, fc.st, (&raw const del).cast(), &mut xid)
-            } {
+            if unsafe { sift_rs_f1_fetch_chain_dead(fc.rel, fc.st, (&raw const del), &mut xid) } {
                 io.b0 = true;
                 io.u0 = xid;
             } else if !io.b1 && del.state == SIFT_TBL_DEL_NONE {
@@ -674,7 +664,7 @@ pub(crate) fn scan_io_impl(
                     sift_rs_f1_build_verdict(
                         bc.rel,
                         bc.st,
-                        (&raw const cur).cast(),
+                        (&raw const cur),
                         bc.oldest,
                         bc.anyvisible,
                         bc.mvcc,

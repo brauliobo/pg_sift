@@ -80,9 +80,9 @@ pub(crate) unsafe fn sift_rs_alp_put_bytes(
     keys: *const i64,
     nn: c_int,
     npatch: u32,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
 ) {
     let mut out = Vec::with_capacity(8 + blob_len + 8 + (npatch as usize) * 12);
     out.extend_from_slice(&(blob_len as u32).to_le_bytes());

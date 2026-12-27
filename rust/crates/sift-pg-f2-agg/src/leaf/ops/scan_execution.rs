@@ -25,12 +25,8 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
 ) -> *mut c_void {
     match op {
         5 => {
-            let mut a = leaf::custom_scan_pg::IndexBeginscan::new(
-                n,
-                a0.cast_mut().cast(),
-                b0.cast_mut().cast(),
-                c0.cast(),
-            );
+            let mut a =
+                leaf::custom_scan_pg::IndexBeginscan::new(n, a0.cast_mut(), b0.cast_mut(), c0);
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
@@ -41,8 +37,8 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
                 n,
                 e0 as usize as c_int,
                 d0 as usize as u32,
-                a0.cast_mut().cast(),
-                c0.cast(),
+                a0.cast_mut(),
+                c0,
             );
             unsafe { a.call(err) };
             ptr::null_mut()
@@ -53,7 +49,7 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
             let mut ii = leaf::custom_scan_pg::AggInputInitRel::new(
                 !sr.is_table,
                 inp.as_mut_ptr().cast(),
-                sr.host.cast(),
+                sr.host,
             );
             if unsafe { ii.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
@@ -77,7 +73,7 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
             ptr::null_mut()
         }
         9 => {
-            let mut a = leaf::preaggregate_pg::AggTidMask::new(a0.cast_mut().cast());
+            let mut a = leaf::preaggregate_pg::AggTidMask::new(a0.cast_mut());
             unsafe {
                 let u = b0.cast::<u64>();
                 a.value0 = *u;
@@ -246,8 +242,8 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
     index: *mut HostRel,
     snap: *mut c_void,
     nkeys: c_int,
-    plan_out: *mut *const c_void,
-    scan_out: *mut *mut c_void,
+    plan_out: &mut *const c_void,
+    scan_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) {
     let mut a = leaf::preaggregate_pg::StageHasPending::new(
@@ -255,13 +251,11 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
         s.cast(),
         heap.cast(),
         index.cast(),
-        snap.cast(),
+        snap,
     );
     if unsafe { a.call(err) } == SiftStatus::Ok {
-        unsafe {
-            *plan_out = a.arg4;
-            *scan_out = a.arg5;
-        }
+        *plan_out = a.arg4;
+        *scan_out = a.arg5;
     }
 }
 

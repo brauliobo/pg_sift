@@ -91,10 +91,10 @@ pub unsafe fn sift_f2a_sbld_time_info(
     shape: &mut SiftScopeShapeC,
     budget: &mut usize,
     pool_budget: *mut *mut c_void,
-    order: *mut *mut c_void,
-    cubes: *mut *mut c_void,
-    directory: *mut *mut c_void,
-    block: *mut *mut c_void,
+    order: &mut *mut c_void,
+    cubes: &mut *mut c_void,
+    directory: &mut *mut c_void,
+    block: &mut *mut c_void,
 ) {
     unsafe {
         let br = &mut *b;
@@ -220,8 +220,8 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
     key_shard_id: &mut u32,
     nrings: &mut u32,
     pm: *mut *const SiftScopePairMapC,
-    acc_cx: *mut *mut HostMemCtx,
-    gran_cx: *mut *mut HostMemCtx,
+    acc_cx: &mut *mut HostMemCtx,
+    gran_cx: &mut *mut HostMemCtx,
     dset_filter_meas: &mut i32,
     em_live: &mut bool,
 ) {
@@ -252,8 +252,8 @@ pub unsafe fn sift_f2a_sbld_preagg_mask_info(
     has_mask: &mut bool,
     all_lo: &mut u32,
     all_hi: &mut u32,
-    off: *mut *const u32,
-    gidx: *mut *const u32,
+    off: &mut *const u32,
+    gidx: &mut *const u32,
 ) {
     unsafe {
         let b = &*b_v;
@@ -393,10 +393,10 @@ pub unsafe fn sift_f2a_pcw_pools_abort(p_v: *mut RustPcwPools) {
 #[inline]
 pub unsafe fn sift_f2a_pcw_pools_fields(
     p_v: *mut RustPcwPools,
-    blob_pool: *mut *mut c_void,
-    dir_pool: *mut *mut c_void,
-    entry_sort: *mut *mut c_void,
-    sort_budget: *mut *mut c_void,
+    blob_pool: &mut *mut c_void,
+    dir_pool: &mut *mut c_void,
+    entry_sort: &mut *mut c_void,
+    sort_budget: &mut *mut c_void,
 ) {
     unsafe {
         let p = &mut *p_v;
@@ -417,17 +417,17 @@ pub unsafe fn sift_f2a_sbld_pcontrib_info(
     shape: &mut SiftScopeShapeC,
     time_leaf: &mut i16,
     flags: &mut u32,
-    run_cx: *mut *mut HostMemCtx,
-    acc_cx: *mut *mut HostMemCtx,
+    run_cx: &mut *mut HostMemCtx,
+    acc_cx: &mut *mut HostMemCtx,
     l1pool_limit: &mut u64,
-    pool_budget: *mut *mut SiftScopePoolBudgetC,
-    pcw: *mut *mut SiftPartContribWriterC,
-    pcw_sec: *mut *mut SiftScopeSectionC,
-    pcw_hdr: *mut *mut SiftScopePartContribHdrC,
+    pool_budget: &mut *mut SiftScopePoolBudgetC,
+    pcw: &mut *mut SiftPartContribWriterC,
+    pcw_sec: &mut *mut SiftScopeSectionC,
+    pcw_hdr: &mut *mut SiftScopePartContribHdrC,
     pcw_ready: &mut bool,
     nruns: &mut u32,
     nactive: &mut u32,
-    keys: *mut *mut *mut KeyAccC,
+    keys: &mut *mut *mut KeyAccC,
 ) {
     unsafe {
         let b = &mut *b_v;

@@ -159,7 +159,7 @@ unsafe fn write_opt_ptr(next: Option<usize>, out: *mut *mut c_void) -> bool {
 /// # Safety
 /// `cxt_out` must be a valid writable pointer.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_relcache_pop_delete(cxt_out: *mut *mut c_void) -> bool {
+pub(crate) unsafe fn sift_rs_f1_relcache_pop_delete(cxt_out: &mut *mut c_void) -> bool {
     let next = F1_REL_CACHE.with(|c| c.borrow_mut().drain.delete_cxts.pop());
     // SAFETY: caller upholds `cxt_out` contract.
     unsafe { write_opt_ptr(next, cxt_out) }
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_rs_f1_relcache_pop_delete(cxt_out: *mut *mut c_void) -
 /// # Safety
 /// `st_out` must be a valid writable pointer.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_relcache_pop_keep(st_out: *mut *mut c_void) -> bool {
+pub(crate) unsafe fn sift_rs_f1_relcache_pop_keep(st_out: &mut *mut c_void) -> bool {
     let next = F1_REL_CACHE.with(|c| c.borrow_mut().drain.keep_states.pop());
     // SAFETY: caller upholds `st_out` contract.
     unsafe { write_opt_ptr(next, st_out) }

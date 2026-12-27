@@ -220,7 +220,7 @@ pub unsafe fn sift_f2as_pg_stage_plan_init(
     rel: *mut HostRel,
     snap: *mut c_void,
     cx: *mut HostMemCtx,
-    staged_out: *mut *const c_void,
+    staged_out: &mut *const c_void,
     plan_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) {
@@ -236,7 +236,7 @@ pub unsafe fn sift_f2as_pg_stage_plan_init(
     if unsafe { f2_op_err(4, &mut sr, err) } != SiftStatus::Ok {
         return;
     }
-    unsafe { *staged_out = sr.p[1] };
+    *staged_out = sr.p[1];
     if !plan_out.is_null() {
         let mut pr = SiftF2AsPgReq::sub(5).i(1, 2).p(0, rel).p(2, cx);
         if unsafe { f2_op_err(4, &mut pr, err) } == SiftStatus::Ok {
@@ -712,14 +712,14 @@ pub unsafe fn sift_f2as_pg_store_scan_close(sc: *mut c_void, err: *mut SiftErrBu
 }
 pub unsafe fn sift_f2as_pg_store_scan_next(
     sc: *mut c_void,
-    part_io: *mut *mut c_void,
-    run_io: *mut *mut c_void,
+    part_io: &mut *mut c_void,
+    run_io: &mut *mut c_void,
     at_io: &mut c_int,
     b_out: *mut CF2Batch,
     err: *mut SiftErrBuf,
 ) -> bool {
     loop {
-        let p = unsafe { *part_io };
+        let p = *part_io;
         if !p.is_null() {
             let mut r = SiftF2AsPgReq::sub(10).ptrs((p, b_out));
             if unsafe { f2_op_err(9, &mut r, err) } != SiftStatus::Ok {
@@ -729,7 +729,7 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
                 return true;
             }
         }
-        let run = unsafe { *run_io };
+        let run = *run_io;
         let at = *at_io;
         if at < unsafe { sift_r3_pg_list_len(run) } {
             unsafe {
@@ -738,12 +738,12 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
             }
             continue;
         }
-        unsafe { *part_io = ptr::null_mut() };
+        *part_io = ptr::null_mut();
         let mut nr = SiftF2AsPgReq::sub(9).p(0, sc).b(0, false);
         if unsafe { f2_op_err(9, &mut nr, err) } != SiftStatus::Ok {
             return false;
         }
-        unsafe { *run_io = nr.p[1] };
+        *run_io = nr.p[1];
         if nr.p[1].is_null() {
             return false;
         }

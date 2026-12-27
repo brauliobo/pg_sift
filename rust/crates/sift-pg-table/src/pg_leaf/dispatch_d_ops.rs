@@ -478,7 +478,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 (*shell).rel = io.p0.cast();
                 (*shell).rs = io.p3;
             }
-            io.p1 = raw.cast();
+            io.p1 = raw;
             Ok(())
         }
         8 if io.a != 0 => {

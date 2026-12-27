@@ -126,9 +126,9 @@ pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *
                 req_raw
             } else {
                 let old_rel = crate::f2::pg::open_relation(from, 0)?;
-                let ops = crate::f2::pg::format_ops(old_rel.cast())?;
-                let major = crate::f2::tuple_ops::resolve_major(old_rel.cast())? as u16;
-                let _ = crate::f2::pg::close_relation(old_rel.cast(), 0);
+                let ops = crate::f2::pg::format_ops(old_rel)?;
+                let major = crate::f2::tuple_ops::resolve_major(old_rel)? as u16;
+                let _ = crate::f2::pg::close_relation(old_rel, 0);
                 let _ = ops;
                 let old_raw = major;
                 match (
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::
             let id = u64::from(crate::f2::pg::require_relation(relid)?);
             crate::f2::pg::require_acl(id as u32, ACL_MAINTAIN as u32)?;
             let r = crate::f2::pg::open_table(relid, ACCESS_SHARE_LOCK)?;
-            crate::f2::pg::require_table(r.cast())?;
+            crate::f2::pg::require_table(r)?;
             crate::f2::pg::require_acl(relid, ACL_MAINTAIN as u32)?;
             Ok(r)
         })
@@ -232,9 +232,9 @@ fn oid_is_f2_pair(relid: u32) -> Result<(bool, bool), SiftError> {
     if is_s {
         let r = crate::f2::pg::open_table(relid, 0)?;
         // SAFETY: `r` is a valid open PG `Relation`.
-        f2 = unsafe { sift_tbl_is_table(r.cast()) }
-            && crate::f2::tuple_ops::resolve_major(r.cast())? == u64::from(SIFT_FORMAT2_MAJOR);
-        let _ = crate::f2::pg::close_table(r.cast(), 0);
+        f2 = unsafe { sift_tbl_is_table(r) }
+            && crate::f2::tuple_ops::resolve_major(r)? == u64::from(SIFT_FORMAT2_MAJOR);
+        let _ = crate::f2::pg::close_table(r, 0);
     }
     Ok((f2, is_s))
 }
@@ -265,9 +265,9 @@ pub unsafe fn sift_tbl_paths_trg_notify(old_relid: u32, has_new: bool, new_relid
         let rel_am = crate::f2::pg::rel_am(id)?;
         if tbl_am != INVALID_OID && rel_am == tbl_am {
             let rel = crate::f2::pg::open_relation(id, ACCESS_EXCL_LOCK as i32)?;
-            let ops = crate::f2::pg::format_ops(rel.cast())?;
-            let res = crate::f2::pg::paths_changed(ops, rel.cast()).map(|_| ());
-            let _ = crate::f2::pg::close_relation(rel.cast(), 0);
+            let ops = crate::f2::pg::format_ops(rel)?;
+            let res = crate::f2::pg::paths_changed(ops, rel).map(|_| ());
+            let _ = crate::f2::pg::close_relation(rel, 0);
             res?;
         }
         Ok(())

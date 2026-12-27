@@ -248,12 +248,7 @@ unsafe fn col_ints(
     }
 }
 
-unsafe fn col_f8(
-    v: *const CGranuleView,
-    leaf: i32,
-    sel: RowSel,
-    nulls: &mut *const u8,
-) -> *const c_void {
+unsafe fn col_f8(v: &CGranuleView, leaf: i32, sel: RowSel, nulls: &mut *const u8) -> *const c_void {
     unsafe {
         col_decode_num::<f64>(sel, nulls, |o, nl, eb| {
             if !sel.at.is_null() {
@@ -267,7 +262,7 @@ unsafe fn col_f8(
 }
 
 unsafe fn scaled_ints(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     leaf: i32,
     sel: RowSel,
     unit: i64,
@@ -671,7 +666,7 @@ pub(crate) unsafe fn decode_sel(
             }
         }
     }
-    unsafe { sift_pg_w5a_note_decoded(s.part_id, r.n) };
+    sift_pg_w5a_note_decoded(s.part_id, r.n);
 }
 
 /// Replaces `sift_f2s_decode_cols` (`src/col/f2/scope/ent.c`).

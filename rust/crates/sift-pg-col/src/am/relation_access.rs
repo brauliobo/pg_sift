@@ -317,33 +317,33 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
 
 pub unsafe fn sift_r3_proj_quote_ident(
     ident: *const c_char,
-    out: *mut *const c_char,
+    out: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = ptr::null() };
+    *out = ptr::null();
     let mut c_res: *mut c_void = ptr::null_mut();
     let c_source: u64 = 0;
     let st = unsafe {
         access::sift_cm_proj_quote_ident(false, c_source, ident as *mut c_void, &mut c_res, err)
     };
     if st == SiftStatus::Ok {
-        unsafe { *out = c_res.cast() };
+        *out = c_res.cast();
     }
     st
 }
 
 pub unsafe fn sift_r3_proj_source_qualname(
     source: u32,
-    out: *mut *mut c_char,
+    out: &mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = ptr::null_mut() };
+    *out = ptr::null_mut();
     let c_p0: *mut c_void = ptr::null_mut();
     let mut c_res: *mut c_void = ptr::null_mut();
     let st =
         unsafe { access::sift_cm_proj_quote_ident(true, source as u64, c_p0, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c_res.cast() };
+        *out = c_res.cast();
     }
     st
 }
@@ -377,7 +377,7 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
 
 pub unsafe fn sift_r3_col_format1_only_try(
     index: *mut sift_abi::HostRel,
-    out_only: *mut bool,
+    out_only: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let hoid = unsafe { cm_rel_info(index) }.heap_oid;

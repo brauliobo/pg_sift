@@ -49,7 +49,7 @@ unsafe fn parse_seg_unit_view(
     let rec = unsafe { cseg_unit_impl(seg, u, &mut rlen) }?;
     let mut uv = MaybeUninit::<SiftCUnitViewC>::zeroed();
     // SAFETY: parses unit view.
-    if !unsafe { sift_cunit_parse(rec, rlen, sc.cast(), uv.as_mut_ptr()) } {
+    if !unsafe { sift_cunit_parse(rec, rlen, sc, uv.as_mut_ptr()) } {
         return Err(SiftError::Invariant {
             msg: "unit does not parse".into(),
         });
@@ -309,9 +309,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
             // SAFETY: checks intact run header and matches.
             if unsafe { sift_crun_head(orig.as_ptr(), len, r.n, r2.as_mut_ptr()) } {
                 d.intact += 1;
-                if unsafe {
-                    sift_crun_matches(def.cast(), &pcol, addr.as_ptr(), orig.as_ptr(), len)
-                } {
+                if unsafe { sift_crun_matches(def, &pcol, addr.as_ptr(), orig.as_ptr(), len) } {
                     d.matching += 1;
                 }
             }
@@ -344,13 +342,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
                         } {
                             d.accepted += 1;
                             if unsafe {
-                                sift_crun_matches(
-                                    def.cast(),
-                                    &pcol,
-                                    addr.as_ptr(),
-                                    copy.as_ptr(),
-                                    len,
-                                )
+                                sift_crun_matches(def, &pcol, addr.as_ptr(), copy.as_ptr(), len)
                             } {
                                 d.missed += 1;
                             }

@@ -371,8 +371,7 @@ unsafe fn lbcur_skip_windows(
     }
     if skipped > 0 {
         c.cur_gid = min_g;
-        // SAFETY: updates optional test stats.
-        unsafe { rank_stat_inc(STAT_BMW_WINDOW_SKIPS, skipped) };
+        rank_stat_inc(STAT_BMW_WINDOW_SKIPS, skipped);
         return Ok(true);
     }
     Ok(false)

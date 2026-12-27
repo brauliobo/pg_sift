@@ -161,7 +161,7 @@ pub unsafe fn sift_rs_col_delta_xlog_append(
         if dbuf != 0 {
             unsafe { sift_f2_pg_xlog_register_try(&mut x, dbuf, 0, &mut p1) }?;
         }
-        unsafe { sift_rs_cdxl_apply(p0.cast(), p1.cast(), b_ptr) };
+        unsafe { sift_rs_cdxl_apply(p0, p1, b_ptr) };
         unsafe { sift_f2_pg_xlog_finish_try(&mut x) }?;
         return Ok(());
     }

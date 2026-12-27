@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_rs_prefix_cache_pin(
     p: &PrefixProbe,
     info_out: *mut SiftTermInfo,
     left_out: *mut u8,
-    blob_out: *mut *const u8,
+    blob_out: &mut *const u8,
 ) -> u64 {
     // SAFETY: `p.rel` and `p.key[..p.keylen]` are valid.
     unsafe {

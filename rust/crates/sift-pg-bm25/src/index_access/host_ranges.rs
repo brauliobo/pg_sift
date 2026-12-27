@@ -41,7 +41,7 @@ pub(crate) unsafe fn bm25a_extract_toast_slice_try(
     Ok(())
 }
 pub(crate) unsafe fn bm25a_extract_buffile_create_try(
-    out_f: *mut *mut c_void,
+    out_f: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out_f = BufFileCreateTemp(false) })
 }
@@ -60,7 +60,7 @@ pub(crate) unsafe fn bm25a_extract_key_fn_kind(keys: *const c_void, col: c_int) 
 pub(crate) unsafe fn bm25a_extract_numeric_out_try(
     raw: *const u8,
     len: c_int,
-    out_cstr: *mut *mut c_char,
+    out_cstr: &mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -102,7 +102,7 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_perform_try(
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
     sort: *mut c_void,
-    ptr_out: *mut *const u8,
+    ptr_out: &mut *const u8,
     len_out: &mut usize,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,

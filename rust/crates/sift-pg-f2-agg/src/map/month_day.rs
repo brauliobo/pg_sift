@@ -312,21 +312,17 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
     range_leaf: c_int,
     hull_lo: i64,
     hull_hi: i64,
-    tmp_lo: *mut SiftColValue,
-    tmp_hi: *mut SiftColValue,
+    tmp_lo: &mut SiftColValue,
+    tmp_hi: &mut SiftColValue,
     sub_o: &mut CSiftF2GranOffer,
-    orig_preds_out: *mut *mut SiftColPred,
+    orig_preds_out: &mut *mut SiftColPred,
 ) -> bool {
-    // SAFETY: `orig_preds_out` is valid.
-    unsafe { *orig_preds_out = ptr::null_mut() };
+    *orig_preds_out = ptr::null_mut();
     if preds.is_null() || npred <= 0 || o.is_null() {
         return false;
     }
-    // SAFETY: `tmp_lo` and `tmp_hi` are valid writable pointers.
-    unsafe {
-        (*tmp_lo).v.i = hull_lo;
-        (*tmp_hi).v.i = hull_hi;
-    }
+    (*tmp_lo).v.i = hull_lo;
+    (*tmp_hi).v.i = hull_hi;
     // SAFETY: `o` is valid.
     let or = unsafe { &*o };
     let mut orig_preds: *mut SiftColPred = ptr::null_mut();
@@ -383,7 +379,6 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
             unsafe { *sub_decided.add(k) = false };
         }
     }
-    // SAFETY: `orig_preds_out` is valid.
-    unsafe { *orig_preds_out = orig_preds };
+    *orig_preds_out = orig_preds;
     rewrote
 }

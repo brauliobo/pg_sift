@@ -368,7 +368,7 @@ pub(crate) unsafe fn parse_root_bytes_try(
     // SAFETY: parses root bytes into `out`.
     let st = unsafe {
         *out = zeroed();
-        sift_rs_xform_parse_root(raw.cast(), len, out.cast(), &mut rc, &mut ver, &mut eb)
+        sift_rs_xform_parse_root(raw.cast(), len, out, &mut rc, &mut ver, &mut eb)
     };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
@@ -466,8 +466,7 @@ pub(crate) unsafe fn rcache_lookup_try(
     } {
         return Ok(true);
     }
-    // SAFETY: counts cache miss.
-    unsafe { sift_xform_pg_cache_counted(false) };
+    sift_xform_pg_cache_counted(false);
     Ok(false)
 }
 

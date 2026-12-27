@@ -289,10 +289,10 @@ pub unsafe fn sift_rs_test_f2_framed_chunks(
     is_str: bool,
     n_in: c_int,
     seed: c_int,
-    is_framed_out: *mut c_int,
-    abytes_out: *mut u32,
-    bbytes_out: *mut u32,
-    failures_out: *mut c_int,
+    is_framed_out: &mut c_int,
+    abytes_out: &mut u32,
+    bbytes_out: &mut u32,
+    failures_out: &mut c_int,
 ) -> Result<(), SiftError> {
     if n_in < 1 || (n_in as usize) > SIFT_GRANULE_ROWS {
         return Err(SiftError::InvalidParam {
@@ -389,13 +389,10 @@ pub unsafe fn sift_rs_test_f2_framed_chunks(
             failures += 1;
         }
     }
-    // SAFETY: output pointers are valid.
-    unsafe {
-        *is_framed_out = is_framed;
-        *abytes_out = abytes;
-        *bbytes_out = bbytes;
-        *failures_out = failures;
-    }
+    *is_framed_out = is_framed;
+    *abytes_out = abytes;
+    *bbytes_out = bbytes;
+    *failures_out = failures;
     Ok(())
 }
 

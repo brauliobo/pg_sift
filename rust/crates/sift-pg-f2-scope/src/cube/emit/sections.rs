@@ -391,7 +391,7 @@ unsafe fn l0_expand_entry(
 pub unsafe fn sift_rs_f2a_emit_l0_section(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    nsec: &mut u32,
     em: *const SiftEmitC,
     off64: &mut bool,
     err: *mut SiftErrBuf,

@@ -327,18 +327,14 @@ pub(super) unsafe fn evaluate_tests(
         for w in 0..words {
             u.poison[w] |= u.bs.mask[w] & !u.held[w];
         }
-        let mut rrt = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: u.tests, p1: sin.as_ptr().cast_mut().cast(), p2: b.col.cast_mut().cast(), p3: u.outer_slot.as_ptr().cast_mut().cast(), p4: u.held.as_ptr().cast_mut().cast(), p5: u.yes.as_mut_ptr().cast(), p6: u.known.as_mut_ptr().cast(), b0: true);
+        let mut rrt = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: u.tests, p1: sin.as_ptr().cast_mut().cast(), p2: b.col.cast_mut(), p3: u.outer_slot.as_ptr().cast_mut().cast(), p4: u.held.as_ptr().cast_mut().cast(), p5: u.yes.as_mut_ptr().cast(), p6: u.known.as_mut_ptr().cast(), b0: true);
         unsafe { rrt.try_call()? };
     }
     un_fill_test_meta(u, meta);
     Ok(())
 }
 
-pub(super) unsafe fn set_flags(
-    u: &mut UnRun,
-    m: &UnTestMetaC,
-    len: c_int,
-) -> Result<(), SiftError> {
+pub(super) fn set_flags(u: &mut UnRun, m: &UnTestMetaC, len: c_int) -> Result<(), SiftError> {
     for k in 0..u.ntests as usize {
         if m.fneed[k] {
             u.flagv[k] = SiftVecC {
@@ -662,7 +658,7 @@ pub(super) unsafe fn open_shared(
 ) -> Result<*mut c_void, SiftError> {
     let mut scan: SiftF1ScanC = unsafe { MaybeUninit::zeroed().assume_init() };
     if elems {
-        scan.elem = elem.cast();
+        scan.elem = elem;
         scan.nelem = 1;
     }
     let mut rso = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: unsafe { cur_mcxt() }.cast(), p1: snap, p2: input.cast(), p4: ptr::from_mut(&mut scan).cast());

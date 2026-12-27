@@ -542,7 +542,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
     dir: *const CGranuleDesc,
     ng: u32,
     nrows: u64,
-    len: *mut u64,
+    len: &mut u64,
 ) -> *mut c_char {
     // SAFETY: the caller provides the live hybrid context.
     let h = unsafe { &*hx };
@@ -634,8 +634,7 @@ pub unsafe fn sift_dicts_section(
             let mut eb = SiftErrBuf::default();
             let hdr = [(nd as u32).to_le_bytes(), 0u32.to_le_bytes()].concat();
             // SAFETY: appends 8-byte header to `sec_out`.
-            let st =
-                unsafe { sift_f2d_part_buf_append_try(sec_out, hdr.as_ptr().cast(), 8, &mut eb) };
+            let st = unsafe { sift_f2d_part_buf_append_try(sec_out, hdr.as_ptr(), 8, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));
             }
@@ -644,7 +643,7 @@ pub unsafe fn sift_dicts_section(
             let st = unsafe {
                 sift_f2d_part_buf_append_try(
                     sec_out,
-                    dir_zeros.as_ptr().cast(),
+                    dir_zeros.as_ptr(),
                     dir_zeros.len() as u64,
                     &mut eb,
                 )
@@ -720,12 +719,7 @@ pub unsafe fn sift_dicts_section(
                         let z = [0u8; 8];
                         // SAFETY: appends padding zeros.
                         let st = unsafe {
-                            sift_f2d_part_buf_append_try(
-                                sec_out,
-                                z.as_ptr().cast(),
-                                pad as u64,
-                                &mut eb,
-                            )
+                            sift_f2d_part_buf_append_try(sec_out, z.as_ptr(), pad as u64, &mut eb)
                         };
                         if st != SiftStatus::Ok {
                             return Err(err_from_buf(st, &eb));
@@ -735,7 +729,7 @@ pub unsafe fn sift_dicts_section(
             }
             // SAFETY: patches `entries` at byte offset 8 inside `sec_out->data`.
             unsafe {
-                let dst = sec_out.data.cast::<u8>().add(8);
+                let dst = sec_out.data.add(8);
                 for (k, e) in entries.iter().enumerate() {
                     ptr::copy_nonoverlapping(e.as_ptr(), dst.add(k * 24), 24);
                 }

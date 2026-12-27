@@ -91,11 +91,11 @@ pub(crate) unsafe fn sift_derived_read_root_branches_raw(
     });
 }
 
-pub(crate) unsafe fn sift_derived_v3_phase_visit(which: i32) {
+pub(crate) fn sift_derived_v3_phase_visit(which: i32) {
     f2c_phase_visit(if which == 0 { 140 } else { 141 });
 }
 
-pub(crate) unsafe fn sift_derived_guard_in_parallel() -> bool {
+pub(crate) fn sift_derived_guard_in_parallel() -> bool {
     sift_pdl_parallel_mode() != 0
 }
 
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_host_derived_run_with_try(
     unsafe { sift_host_derived_run_with_try_post(body, Some(on_catch), None, ctx) };
 }
 
-pub(crate) unsafe fn sift_host_derived_ledger_crash_and_phase(which: c_int, cond: bool) {
+pub(crate) fn sift_host_derived_ledger_crash_and_phase(which: c_int, cond: bool) {
     pg_call(|| {
         if which == 0 {
             sift_pdl_pg_tail_move_crash(u64::from(cond))?;
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_host_derived_meta_xlog_begin(
 
 /* ---- 2. Ops leaves (formerly f2_derived_pg_ops.c) ---- */
 
-pub(crate) unsafe fn sift_host_derived_too_many_parts() -> ! {
+pub(crate) fn sift_host_derived_too_many_parts() -> ! {
     pg_call(|| ereport_err(PDL_ERR_PROGRAM_LIMIT, "too many derived parts", None, None));
     unreachable!()
 }
@@ -359,11 +359,11 @@ pub unsafe fn sift_host_derived_seg_corrupt(
     unreachable!()
 }
 
-pub(crate) unsafe fn sift_host_derived_check_interrupts() {
+pub(crate) fn sift_host_derived_check_interrupts() {
     pg_call(|| sift_pdl_pg_check_for_interrupts());
 }
 
-pub(crate) unsafe fn sift_host_derived_crash_tail_move_post_p2() {
+pub(crate) fn sift_host_derived_crash_tail_move_post_p2() {
     pg_call(|| sift_pdl_pg_crash_point());
 }
 
@@ -380,7 +380,7 @@ pub(crate) unsafe fn sift_host_derived_rel_nblocks(rel: *mut sift_abi::HostRel) 
     rel_nblocks(rel.cast())
 }
 
-pub(crate) unsafe fn sift_host_derived_my_db_id() -> u32 {
+pub(crate) fn sift_host_derived_my_db_id() -> u32 {
     sift_pdl_my_database()
 }
 

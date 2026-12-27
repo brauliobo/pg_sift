@@ -542,7 +542,7 @@ pub(crate) unsafe fn nan_probe_add(
     op: c_int,
     prev_sig: bool,
     next_sig: bool,
-    want_bits: *mut u64,
+    want_bits: &mut u64,
 ) -> u64 {
     let prev = if prev_sig {
         0x7ff0_0000_0000_0001u64
@@ -579,29 +579,27 @@ pub(crate) unsafe fn nan_probe_add(
     r.u32s_0 = p4;
     r.u32s_1 = n4;
     let _ = unsafe { r.call(&mut eb) };
-    unsafe { *want_bits = want };
+    *want_bits = want;
     r.u64s_2
 }
 
 pub(crate) unsafe fn pg_snap_read(
     snap: *const c_void,
-    out: *mut crate::root::vis_snapkey::PgSnapFields,
+    out: &mut crate::root::vis_snapkey::PgSnapFields,
 ) {
     let mut r = EntrySnapshot::default();
     let mut eb = SiftErrBuf::zeroed();
     r.p0 = snap.cast_mut();
     let _ = unsafe { r.call(&mut eb) };
-    unsafe {
-        (*out).mvcc = r.b0;
-        (*out).suboverflowed = r.b1;
-        (*out).recovery = r.b2;
-        (*out).xmin = r.u32s_0;
-        (*out).xmax = r.u32s_1;
-        (*out).xcnt = r.u32s_2;
-        (*out).subxcnt = r.i32s_0;
-        (*out).xip = r.p1.cast();
-        (*out).subxip = r.p2.cast();
-    }
+    (*out).mvcc = r.b0;
+    (*out).suboverflowed = r.b1;
+    (*out).recovery = r.b2;
+    (*out).xmin = r.u32s_0;
+    (*out).xmax = r.u32s_1;
+    (*out).xcnt = r.u32s_2;
+    (*out).subxcnt = r.i32s_0;
+    (*out).xip = r.p1.cast();
+    (*out).subxip = r.p2.cast();
 }
 
 pub(crate) unsafe fn tz_is_utc(tz: *const c_void) -> bool {
@@ -612,8 +610,8 @@ pub(crate) unsafe fn tz_is_utc(tz: *const c_void) -> bool {
 pub(crate) unsafe fn tz_next_dst(
     tz: *const c_void,
     unix_secs: i64,
-    before_secs: *mut i64,
-    boundary_secs: *mut i64,
+    before_secs: &mut i64,
+    boundary_secs: &mut i64,
 ) -> c_int {
     let mut boundary = 0i64;
     let (mut before, mut after): (c_long, c_long) = (0, 0);
@@ -629,10 +627,8 @@ pub(crate) unsafe fn tz_next_dst(
             tz,
         )
     };
-    unsafe {
-        *before_secs = before;
-        *boundary_secs = boundary;
-    }
+    *before_secs = before;
+    *boundary_secs = boundary;
     r
 }
 

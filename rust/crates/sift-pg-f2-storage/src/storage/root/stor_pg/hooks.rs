@@ -20,7 +20,7 @@ use crate::f2::manifest::mf_rt_read::{struct_read_end_inner, struct_read_push_in
 use crate::f2::manifest::mf_state::sift_mf_blk_add;
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
+use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::build::du_pg::{
     buf_page_and_blk, res_to_status, reset_mcxt, unit_to_status,
 };
@@ -161,12 +161,7 @@ pub unsafe fn sift_f2d_fsm_release_try(
     if n <= 0 || exts.is_null() {
         return SiftStatus::Ok;
     }
-    let slice = unsafe {
-        core::slice::from_raw_parts(
-            exts.cast::<crate::f2::manifest::common::CSiftExtent>(),
-            n as usize,
-        )
-    };
+    let slice = unsafe { core::slice::from_raw_parts(exts, n as usize) };
     unsafe { unit_to_status(release_inner(rel, slice, 0), err) }
 }
 
@@ -187,22 +182,18 @@ pub unsafe fn sift_f2d_format_version() -> c_int {
 pub unsafe fn sift_f2d_pred_i64_set_try(
     ps: *mut c_void,
     pred: *const c_void,
-    out_ptr: *mut *const i64,
-    out_n: *mut u32,
+    out_ptr: &mut *const i64,
+    out_n: &mut u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        *out_ptr = ptr::null();
-        *out_n = 0;
-    }
+    *out_ptr = ptr::null();
+    *out_n = 0;
     let mut r = SiftF2StorReq::default()
         .with_i32s([6])
         .ptrs((ps, pred.cast_mut()));
     unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
 
-    unsafe {
-        *out_ptr = r.p[2].cast();
-        *out_n = r.u32s[0];
-    }
+    *out_ptr = r.p[2].cast();
+    *out_n = r.u32s[0];
 
     Ok(())
 }
@@ -215,20 +206,16 @@ pub unsafe fn sift_f2d_cache_stats_zone(hit: bool) {
 pub unsafe fn sift_f2d_range_zone_read_try(
     rel: *mut HostRel,
     part: *const c_void,
-    n_out: *mut c_int,
-    out_ptr: *mut *mut c_void,
+    n_out: &mut c_int,
+    out_ptr: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe {
-        *n_out = 0;
-        *out_ptr = ptr::null_mut();
-    }
+    *n_out = 0;
+    *out_ptr = ptr::null_mut();
     let mut r = crate::f2::storage::root::stor_pg::st_req(7, 0, rel.cast(), part.cast_mut());
     unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
 
-    unsafe {
-        *n_out = r.i32s[1];
-        *out_ptr = r.p[2];
-    }
+    *n_out = r.i32s[1];
+    *out_ptr = r.p[2];
 
     Ok(())
 }
@@ -237,9 +224,9 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
     cx: *mut HostMemCtx,
     buf: *const c_void,
     len: u64,
-    out_ptr: *mut *mut c_void,
+    out_ptr: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { *out_ptr = ptr::null_mut() };
+    *out_ptr = ptr::null_mut();
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch(cx.cast()) };
     let mut r = SiftF2StorReq::default()
@@ -250,7 +237,7 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
     unsafe { sift_r3_mcxt_switch(old) };
     result?;
 
-    unsafe { *out_ptr = r.p[1] };
+    *out_ptr = r.p[1];
 
     Ok(())
 }
@@ -387,7 +374,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             rel_number: 0,
         };
         unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-        unsafe { sift_col_meta_plan_put_page((&raw const loc).cast(), pg.cast()) };
+        unsafe { sift_col_meta_plan_put_page((&raw const loc), pg) };
         if !tail_len_out.is_null() {
             unsafe { *tail_len_out = tlen };
         }
@@ -410,8 +397,8 @@ pub unsafe fn sift_r3_vac_scan_block_cb_try(
     blk: u32,
     out_tids: *mut u64,
     max_out: c_int,
-    out_n: *mut c_int,
-    err: *mut SiftErrBuf,
+    out_n: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r =
         crate::f2::storage::root::stor_pg::st_req(0, max_out, callback.cast_mut(), callback_state);
@@ -419,7 +406,7 @@ pub unsafe fn sift_r3_vac_scan_block_cb_try(
     r.p[2] = out_tids.cast();
     let st = unsafe { st_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_n = r.i32s[2] };
+        *out_n = r.i32s[2];
     }
     st
 }
@@ -475,17 +462,17 @@ unsafe fn diff_shred(
     for a in 0..natts {
         masked[a] = unsafe { *isnull.add(a) } || ((changed >> a) & 1) == 0;
     }
-    let tid_ptr = unsafe { t.byte_add(4).cast::<c_void>() };
+    let tid_ptr = unsafe { t.byte_add(4) };
     unsafe {
         sift_f2_row(
             env.index,
-            env.f.cast(),
+            env.f,
             rowcxt,
-            tid_ptr.cast(),
+            tid_ptr,
             v.cast(),
             masked.as_ptr(),
-            cells.cast(),
-            elem.cast(),
+            cells,
+            elem,
             key.as_mut_ptr(),
         );
     }
@@ -607,14 +594,14 @@ pub unsafe fn sift_r3_diff_update_try(
                 diff_shred(env, rowcxt, oldt, ov.as_ptr(), on.as_ptr(), changed, oc, oe)?;
                 diff_shred(env, rowcxt, newt, nv.as_ptr(), nn.as_ptr(), changed, nc, ne)?;
             }
-            let sc = unsafe { &*schema.cast::<CSiftColSchema>() };
+            let sc = unsafe { &*schema };
             for c in 0..nc_n {
                 let attno = unsafe { (*sc.cols.add(c)).attno };
                 unsafe { *want.add(c) = ((changed >> (attno - 1)) & 1) != 0 };
             }
             let fin_res = unsafe {
                 sift_rs_diff_finish_shred(
-                    schema.cast(),
+                    schema,
                     f.kinds.cast(),
                     f.parent,
                     f.ncols,
@@ -625,9 +612,9 @@ pub unsafe fn sift_r3_diff_update_try(
                     changed,
                     want,
                     oc,
-                    oe.cast(),
+                    oe,
                     nc,
-                    ne.cast(),
+                    ne,
                     env.cx.cast(),
                     res,
                 )

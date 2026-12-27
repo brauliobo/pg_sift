@@ -87,7 +87,7 @@ pub(crate) unsafe fn map_dim_bind_rcol_in_rs(
     m: *mut CMapPreagg,
     src_kind: *mut u8,
     pay: *mut c_int,
-    rc: *const CSiftAggCol,
+    rc: &CSiftAggCol,
     attr_slot: c_int,
     pin: &mut CMapAggPgIn,
 ) -> bool {

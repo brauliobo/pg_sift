@@ -101,10 +101,7 @@ pub(crate) unsafe extern "C" fn sift_rs_par_res_add(
 /// Classifies one row in `sift_compact_filter_row` (`compact.c`).
 /// Returns packed bits: low 2 bits = outcome (0=keep, 1=freeze, 2=drop dead, 3=drop aborted),
 /// bit 2 = mark_settled, bit 3 = strip_xid.
-///
-/// # Safety
-/// Pure scalar computation.
-pub unsafe fn sift_rs_compact_filter_row_cls(
+pub fn sift_rs_compact_filter_row_cls(
     keep_dead: bool,
     is_dead: bool,
     xmin: u32,

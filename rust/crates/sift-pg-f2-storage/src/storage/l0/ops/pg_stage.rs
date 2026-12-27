@@ -61,7 +61,7 @@ pub unsafe fn sift_r3_stg_work_mem_bytes() -> u64 {
 
 pub unsafe fn sift_r3_stg_check_ser_conflict_try(
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([2, 0])
@@ -72,13 +72,13 @@ pub unsafe fn sift_r3_stg_check_ser_conflict_try(
 
 pub unsafe fn sift_r3_stg_open_rel_for_del_try(
     relid: u32,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([2, 1]).with_u32s([relid]);
     let st = unsafe { bl_op(5, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[1] };
+        *out = r.p[1];
     }
     st
 }
@@ -90,8 +90,8 @@ pub unsafe fn sift_r3_stg_rel_close(rel: *mut HostRel) {
 
 pub unsafe fn sift_r3_stg_stage_rel_open_try(
     st_ptr: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let st = st_ptr.cast::<u8>();
@@ -121,7 +121,7 @@ pub unsafe fn sift_r3_stg_stage_rel_open_try(
             unsafe { *relid_p = fr.u32s[0] };
             rel = try_open(fr.u32s[0])?;
         }
-        unsafe { *out = rel };
+        *out = rel;
         Ok(())
     })();
     unsafe { unit_to_status(res, err) }
@@ -249,7 +249,7 @@ pub unsafe fn sift_r3_stg_update_pool_set_budget(b: usize) {
 pub unsafe fn sift_r3_stg_bulk_when_loading_try(
     rel: *mut HostRel,
     st_ptr: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let st = st_ptr.cast::<u8>();
@@ -299,7 +299,7 @@ pub unsafe fn sift_r3_sf_is_serializable() -> bool {
 pub unsafe fn sift_r3_sf_conflict_in_page_try(
     rel: *mut HostRel,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([2, 0])
@@ -382,9 +382,7 @@ pub unsafe fn sift_r3_sf_release_rb_wide(rel: *mut HostRel, rb_raw: *mut c_void)
         }
     }
     if ok && ev.n > 0 {
-        let exts = unsafe {
-            core::slice::from_raw_parts(ev.ext.cast::<sift_abi::ffi::CSiftExtent>(), ev.n as usize)
-        };
+        let exts = unsafe { core::slice::from_raw_parts(ev.ext, ev.n as usize) };
         if release_inner(rel, exts, 0).is_err() {
             ok = false;
         }
@@ -393,7 +391,7 @@ pub unsafe fn sift_r3_sf_release_rb_wide(rel: *mut HostRel, rb_raw: *mut c_void)
         let mut loc = CRelFileLocator::default();
         unsafe {
             stor_rel_info(rel, (&raw mut loc).cast());
-            sift_fsm_note_orphans((&raw const loc).cast());
+            sift_fsm_note_orphans((&raw const loc));
         }
     }
     if !ev.ext.is_null() {
@@ -463,7 +461,7 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
     key_lo: *const u8,
     d: *const CPartDesc,
     key_sig: u32,
-    committed_out: *mut bool,
+    committed_out: &mut bool,
     is_table_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -486,7 +484,7 @@ pub unsafe fn sift_r3_sf_href_stage_values_try(
     rel: *mut HostRel,
     dst_rb: *mut c_void,
     src_rb: *const c_void,
-    next_inout: *mut c_int,
+    next_inout: &mut c_int,
     budget: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -49,14 +49,14 @@ const SEG_SAMPLES: c_int = 256;
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-pub unsafe fn sift_seg_read_plan_add(plan: *mut CSegReadPlan, seg: *const SiftSegEntry) {
+pub unsafe fn sift_seg_read_plan_add(plan: &mut CSegReadPlan, seg: *const SiftSegEntry) {
     // SAFETY: delegates to Rust read plan helper.
     unsafe { sift_rs_seg_read_plan_add(plan, (*seg).sb_lo, (*seg).sb_hi, sift_seg_input_bytes()) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-pub unsafe fn sift_seg_read_plan_fits(plan: *const CSegReadPlan, budget: usize) -> bool {
+pub unsafe fn sift_seg_read_plan_fits(plan: &CSegReadPlan, budget: usize) -> bool {
     // SAFETY: delegates to Rust read plan helper.
     unsafe { sift_rs_seg_read_plan_fits(plan, budget, sift_seg_term_bytes(), sift_seg_sb_bytes()) }
 }
@@ -68,15 +68,12 @@ pub unsafe fn sift_seg_read_plan_admit(
     n: c_int,
     max_workers: c_int,
     budget_for: unsafe extern "C" fn(c_int) -> usize,
-    out_workers: *mut c_int,
-    out_stream: *mut bool,
+    out_workers: &mut c_int,
+    out_stream: &mut bool,
 ) -> c_int {
     if n <= 0 {
-        // SAFETY: valid output pointers.
-        unsafe {
-            *out_workers = 0;
-            *out_stream = false;
-        }
+        *out_workers = 0;
+        *out_stream = false;
         return 0;
     }
     let mut los = [0u32; MAX_MERGE_FANIN];
@@ -110,7 +107,7 @@ unsafe fn open_seg_readers(
     terms: bool,
     lo: *const CSiftTermCut,
     positions: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> *mut CRunReader {
     // SAFETY: opens `CRunReader` array over segment cursors.
     unsafe {
@@ -283,7 +280,7 @@ pub unsafe fn sift_segs_cuts(
                 }
                 nall += ss.n;
             }
-            let ncuts = runs_choose_cuts(all.cast(), nall, min_bytes, target, cuts.cast());
+            let ncuts = runs_choose_cuts(all, nall, min_bytes, target, cuts.cast());
             pg_mem_sample();
             ncuts
         })

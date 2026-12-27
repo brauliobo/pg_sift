@@ -335,7 +335,7 @@ unsafe fn decode_one_list(
 pub(crate) unsafe fn sift_f2s_lists_decode(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
-    v: *const CGranuleView,
+    v: &CGranuleView,
     at: *const u16,
     list_mask: CSiftMeasMask,
     r: *mut CScopeRows,

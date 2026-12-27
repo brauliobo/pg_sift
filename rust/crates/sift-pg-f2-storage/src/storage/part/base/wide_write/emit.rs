@@ -86,8 +86,7 @@ pub(crate) fn wide_write_impl(
                 if fbuf.is_empty() {
                     fbuf.resize(SIFT_WIDE_BLOCK_SIZE, 0);
                 }
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                let mut scrc = unsafe { sift_r3_pf_crc_init() };
+                let mut scrc = sift_r3_pf_crc_init();
                 let mut off = 0u64;
                 while off < s.len {
                     let take = (s.len - off).min(SIFT_WIDE_BLOCK_SIZE as u64) as usize;
@@ -109,8 +108,7 @@ pub(crate) fn wide_write_impl(
                     hdr_w.append(&mut spool, &mut comp_buf, &fbuf[..take], false)?;
                     off += take as u64;
                 }
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                let fin = unsafe { sift_r3_pf_crc_fin(scrc) };
+                let fin = sift_r3_pf_crc_fin(scrc);
                 d.crc32c = if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
                     0
                 } else {
@@ -126,8 +124,7 @@ pub(crate) fn wide_write_impl(
         nongran.sort_by_key(|x| x.virt_off);
 
         // Pass 1b: stream granules into hdr_w + per-column streams
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let mut gran_crc = unsafe { sift_r3_pf_crc_init() };
+        let mut gran_crc = sift_r3_pf_crc_init();
         let mut gbuf: Vec<u8> = Vec::new();
         let mut cum_bytes = 0u64;
         let mut mark_bytes = 0u64;
@@ -245,8 +242,7 @@ pub(crate) fn wide_write_impl(
             row_cursor += gd_nrows(gd) as u64;
         }
         if gran_sec.fill.is_some() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let fin = unsafe { sift_r3_pf_crc_fin(gran_crc) };
+            let fin = sift_r3_pf_crc_fin(gran_crc);
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 (*dir.add(gran_idx)).crc32c = if (gran_sec.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
@@ -298,8 +294,7 @@ pub(crate) fn wide_write_impl(
             n_marks: marks.len() as u32,
             crc32c: 0,
         };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let mut icrc = unsafe { sift_r3_pf_crc_init() };
+        let mut icrc = sift_r3_pf_crc_init();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         icrc = unsafe {
             sift_r3_pf_crc_comp(
@@ -322,8 +317,7 @@ pub(crate) fn wide_write_impl(
         icrc = crc_slice(icrc, &gidx);
         icrc = crc_slice(icrc, &chunks);
         icrc = crc_slice(icrc, &marks);
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        ih.crc32c = unsafe { sift_r3_pf_crc_fin(icrc) };
+        ih.crc32c = sift_r3_pf_crc_fin(icrc);
 
         *meta_out = CWideMeta {
             magic: SIFT_WIDE_META_MAGIC,

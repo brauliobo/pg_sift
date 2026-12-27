@@ -101,7 +101,7 @@ unsafe fn cost_part_count(
         return Ok(s);
     }
     let mut ps = CPlanPartStats::default();
-    if unsafe { !sift_plan_cache_nparts(rel.cast(), version, &mut ps) } {
+    if unsafe { !sift_plan_cache_nparts(rel, version, &mut ps) } {
         let mut ents = ptr::null_mut();
         let mut nents: c_int = 0;
         let mut eb = SiftErrBuf::zeroed();
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                 }
                 let cres = (|| -> Result<(), sift_host::SiftError> {
                     let rows = ((inp.total_rows as f64) - (inp.total_dead as f64)).max(1.0);
-                    let ps = cost_part_count(rel.cast(), inp.locator, inp.manifest_version)?;
+                    let ps = cost_part_count(rel, inp.locator, inp.manifest_version)?;
                     let total_granules = (rows / SIFT_COST_GRANULE_ROWS).ceil().max(1.0);
                     let (parts_surv, total_units) = estimate_parts_surv(
                         rows,
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                     }
                     Ok(())
                 })();
-                sift_f2s3_cost_finish_close(rel.cast());
+                sift_f2s3_cost_finish_close(rel);
                 cres
             })
         });

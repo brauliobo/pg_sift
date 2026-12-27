@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_preagg_cd_record_current(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
-    record: *const SiftDerivedRecord,
+    record: &SiftDerivedRecord,
     cd_map: *const c_void,
     start: u32,
     ng: u32,
@@ -239,7 +239,7 @@ pub(crate) unsafe fn sift_preagg_rollup_partials(
     granule_rows: u32,
     level: u8,
     partials: CSecInput,
-    out_len: *mut u64,
+    out_len: &mut u64,
 ) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

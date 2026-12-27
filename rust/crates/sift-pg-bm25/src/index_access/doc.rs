@@ -76,7 +76,7 @@ pub(crate) fn keys_doc_impl(
                 total_len += l.max(0) as usize;
             }
         }
-        let max_text = unsafe { bm25a_max_alloc_size() - bm25a_varhdrsz() };
+        let max_text = bm25a_max_alloc_size() - bm25a_varhdrsz();
         if total_len > max_text {
             let rname = unsafe { core::ffi::CStr::from_ptr(bm25a_rel_name(index)) }
                 .to_str()
@@ -526,7 +526,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
     let (mut saved_key, mut saved_any, mut _maxt, mut _terms) =
         (0u64, false, 0u32, ptr::null_mut());
     unsafe { bm25a_doccursor_meta(c, &mut saved_key, &mut saved_any, &mut _maxt, &mut _terms) };
-    let limit = unsafe { bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) } / 4;
+    let limit = bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 4;
     let mut st = Bm25aDocTextState::default();
     unsafe { bm25a_doctext_get_state(dt, &mut st) };
     host_try(|eb| unsafe { doctext_wcx_reset_rs(dt, eb) })?;
@@ -819,8 +819,8 @@ pub unsafe fn sift_bm25_keys_unique(
 pub unsafe fn sift_attr_array_set(
     d: u64,
     max_n: c_int,
-    out_set: *mut *mut i64,
-    any_null: *mut bool,
+    out_set: &mut *mut i64,
+    any_null: &mut bool,
 ) -> c_int {
     pg_call(ptr::null_mut(), || {
         attr_array_set_impl(d, max_n, out_set, any_null)
@@ -878,9 +878,9 @@ pub unsafe fn sift_doctext_terms(
     dt: *mut c_void,
     tid: *const c_void,
     terms_out: *mut *mut SiftTermFreq,
-    nterms_out: *mut c_int,
-    dl_out: *mut u32,
-    len_out: *mut c_int,
+    nterms_out: &mut c_int,
+    dl_out: &mut u32,
+    len_out: &mut c_int,
 ) -> bool {
     pg_call(ptr::null_mut(), || {
         let (blk, off) = unsafe { read_tid(tid) };

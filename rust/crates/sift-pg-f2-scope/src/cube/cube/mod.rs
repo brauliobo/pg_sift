@@ -118,14 +118,8 @@ pub(crate) fn shape_equal_ref(a: &SiftScopeShapeC, b: &SiftScopeShapeC) -> bool 
     true
 }
 
-/// # Safety
-/// `a` and `b` must be valid pointers.
-pub unsafe fn sift_scope_shape_compatible(
-    a: *const SiftScopeShapeC,
-    b: *const SiftScopeShapeC,
-) -> bool {
-    // SAFETY: `a` and `b` are valid.
-    let (ar, br) = unsafe { (&*a, &*b) };
+pub fn sift_scope_shape_compatible(a: &SiftScopeShapeC, b: &SiftScopeShapeC) -> bool {
+    let (ar, br) = (&*a, &*b);
     let n = ar.nmeas.min(br.nmeas);
     let mask = mm_low_bits(u32::from(n));
     let mut x = *ar;

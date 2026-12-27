@@ -245,11 +245,7 @@ unsafe fn read_positions(
                         } else {
                             unit_dict_impl(cu, col, err)?
                         };
-                        crate::table::col::dict::sift_cdict_view(
-                            raw_d.cast(),
-                            dict_id_impl(cu, col),
-                            d.cast(),
-                        );
+                        crate::table::col::dict::sift_cdict_view(raw_d, dict_id_impl(cu, col), d);
                     }
                     check_status(ccodes_below_try(codes, m, (*d).n + 1, err))?;
                     (*vec).dict = d;

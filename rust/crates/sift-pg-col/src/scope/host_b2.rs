@@ -233,7 +233,7 @@ pub(super) unsafe fn dir_summary(
             eb,
         )
     });
-    let seg_arr = segs.cast::<crate::host::types::agg::SiftSegEntry>();
+    let seg_arr = segs;
     let (mut paid, mut rows, mut entries, mut ecol, mut stored) = (0u64, 0u64, 0u64, 0.0f64, false);
     // SAFETY: `seg_arr` covers the input range.
     for s in unsafe { sift_pg_base::guard::opt_slice(seg_arr, nsegs as usize) } {
@@ -628,9 +628,9 @@ pub(super) unsafe fn journal_cand_rank(
         }
     }
     let mut att = 0;
-    let st = unsafe { ffi::sift_sc_tagatt(idx.cast(), &mut att, eb) };
+    let st = unsafe { ffi::sift_sc_tagatt(idx, &mut att, eb) };
     if open_here {
-        unsafe { sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK) };
+        unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
     }
     if st == SiftStatus::Ok {
         *out_att = i64::from(att);

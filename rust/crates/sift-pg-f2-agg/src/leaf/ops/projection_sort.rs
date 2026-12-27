@@ -30,7 +30,7 @@ pub(crate) unsafe fn sift_pg_ps_pack_ints(
 ) -> *mut c_void {
     let mut ints: *mut c_void = ptr::null_mut();
     for i in 0..n as usize {
-        let mut ap = leaf::primitives_pg::LappendInt::new(unsafe { *vals.add(i) }, ints.cast());
+        let mut ap = leaf::primitives_pg::LappendInt::new(unsafe { *vals.add(i) }, ints);
         if unsafe { ap.call(err) } != SiftStatus::Ok {
             return ptr::null_mut();
         }
@@ -42,11 +42,11 @@ pub(crate) unsafe fn sift_pg_ps_pack_ints(
     }
     let mut m5 = leaf::primitives_pg::ListMake1 {
         index0: 5,
-        arg0: ints.cast(),
-        arg1: keys.cast(),
-        arg2: (ms.arg0).cast(),
-        arg3: lim.cast(),
-        arg4: off.cast(),
+        arg0: ints,
+        arg1: keys,
+        arg2: (ms.arg0),
+        arg3: lim,
+        arg4: off,
     };
     if unsafe { m5.call(err) } != SiftStatus::Ok {
         return ptr::null_mut();
@@ -68,7 +68,7 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
     let v = if nu.kind == 2 {
         nu.value
     } else if econtext.is_null() {
-        let mut et = leaf::primitives_pg::ExprType::new(3, arg.cast());
+        let mut et = leaf::primitives_pg::ExprType::new(3, arg);
         if unsafe { et.call(err) } != SiftStatus::Ok {
             return;
         }
@@ -84,14 +84,13 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
         val
     } else {
         let mut ie = leaf::custom_scan_pg::ExecInitExpr {
-            arg0: arg.cast(),
+            arg0: arg,
             ..Default::default()
         };
         if unsafe { ie.call(err) } != SiftStatus::Ok {
             return;
         }
-        let mut ev =
-            leaf::custom_scan_pg::ExecEvalExprSwitchContext::new((ie.arg0).cast(), econtext.cast());
+        let mut ev = leaf::custom_scan_pg::ExecEvalExprSwitchContext::new(ie.arg0, econtext);
         if unsafe { ev.call(err) } != SiftStatus::Ok {
             return;
         }
@@ -105,7 +104,7 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
         oid1: unsafe { pg_list_nth_int(a_list, 2) } as u32,
         oid2: unsafe { pg_list_nth_int(a_list, 3) } as u32,
         oid3: unsafe { pg_list_nth_int(a_list, 5) } as u32,
-        arg0: sk.cast(),
+        arg0: sk,
         index0: unsafe { pg_list_nth_int(a_list, 4) },
         index1: unsafe { pg_list_nth_int(a_list, 0) },
         index2: unsafe { pg_list_nth_int(a_list, 1) },
@@ -191,8 +190,7 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     opf_ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a =
-        leaf::custom_scan_pg::PathkeySortop::new(1, root.cast(), rel.cast(), pk.cast_mut().cast());
+    let mut a = leaf::custom_scan_pg::PathkeySortop::new(1, root, rel.cast(), pk.cast_mut());
     if unsafe { a.call(err) } != SiftStatus::Ok || !a.flag0 {
         return false;
     }
@@ -208,7 +206,7 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     if unsafe { rm.call(err) } != SiftStatus::Ok {
         return false;
     }
-    let mut at = leaf::primitives_pg::TupleDescAttr::new(9, vatt, (rm.arg1).cast());
+    let mut at = leaf::primitives_pg::TupleDescAttr::new(9, vatt, rm.arg1);
     if unsafe { at.call(err) } != SiftStatus::Ok {
         return false;
     }
@@ -262,17 +260,15 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
             if pred.is_null() {
                 return false;
             }
-            let mut rc = leaf::custom_scan_pg::ContainVolatileFunctions::new(c0.cast());
+            let mut rc = leaf::custom_scan_pg::ContainVolatileFunctions::new(c0);
             if unsafe { rc.call(err) } != SiftStatus::Ok {
                 return false;
             }
-            let mut imp =
-                leaf::primitives_pg::PredicateImpliedBy::new(true, (rc.arg0).cast(), pred.cast());
+            let mut imp = leaf::primitives_pg::PredicateImpliedBy::new(true, rc.arg0, pred);
             unsafe { imp.call(err) == SiftStatus::Ok && imp.flag0 }
         }
         1 => {
-            let mut a =
-                leaf::custom_scan_pg::ClauselistSelectivity::new(a0.cast(), b0.cast(), c0.cast());
+            let mut a = leaf::custom_scan_pg::ClauselistSelectivity::new(a0, b0, c0);
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -280,29 +276,27 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
             true
         }
         2 => {
-            let mut sh = leaf::custom_scan_pg::PlannerRtFetch::new(7, a0.cast(), b0.cast());
+            let mut sh = leaf::custom_scan_pg::PlannerRtFetch::new(7, a0, b0);
             if unsafe { sh.call(err) } != SiftStatus::Ok {
                 return false;
             }
             let heap_oid = sh.oid0;
             let relid = sh.index0 as u32;
             let mut need: *mut c_void = ptr::null_mut();
-            let mut pv =
-                leaf::primitives_pg::PullVarattnos::new(relid, need.cast(), (sh.arg2).cast());
+            let mut pv = leaf::primitives_pg::PullVarattnos::new(relid, need, sh.arg2);
             if unsafe { pv.call(err) } != SiftStatus::Ok {
                 return false;
             }
             need = pv.arg0;
             let nri = unsafe { sift_pg_f2_storage::storage::leaf_bridge::pg_list_len(sh.arg3) };
             for i in 0..nri {
-                let mut rc = leaf::custom_scan_pg::ContainVolatileFunctions::new(
-                    (unsafe { pg_list_nth(sh.arg3, i) }).cast(),
-                );
+                let mut rc = leaf::custom_scan_pg::ContainVolatileFunctions::new(unsafe {
+                    pg_list_nth(sh.arg3, i)
+                });
                 if unsafe { rc.call(err) } != SiftStatus::Ok {
                     return false;
                 }
-                let mut pv2 =
-                    leaf::primitives_pg::PullVarattnos::new(relid, need.cast(), (rc.arg0).cast());
+                let mut pv2 = leaf::primitives_pg::PullVarattnos::new(relid, need, rc.arg0);
                 if unsafe { pv2.call(err) } != SiftStatus::Ok {
                     return false;
                 }
@@ -329,8 +323,7 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
             true
         }
         4 => {
-            let mut a =
-                leaf::custom_scan_pg::Min::new(a0.cast(), b0.cast(), c0.cast(), unsafe { *f0 });
+            let mut a = leaf::custom_scan_pg::Min::new(a0, b0, c0, unsafe { *f0 });
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -341,7 +334,7 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
             true
         }
         5 => {
-            let mut a = leaf::custom_scan_pg::MakeNode::new(a0.cast(), b0.cast(), c0.cast());
+            let mut a = leaf::custom_scan_pg::MakeNode::new(a0, b0, c0);
             unsafe {
                 let ds = d0.cast::<f64>();
                 a.cost0 = *ds;
@@ -351,17 +344,12 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
             unsafe { a.call(err) == SiftStatus::Ok }
         }
         6 => {
-            let (st, r) = unsafe {
-                leaf::custom_scan_pg::ContainVolatileFunctions::new(a0.cast()).with_status(err)
-            };
-            if st == SiftStatus::Ok {
-                unsafe { *b0.cast::<*mut c_void>() = r.arg0 };
-            }
-            st == SiftStatus::Ok && r.flag0
+            let (st, r) =
+                unsafe { leaf::custom_scan_pg::ContainVolatileFunctions::new(a0).with_status(err) };
+            unsafe { super::store_expression_result(st, b0, r.arg0, r.flag0) }
         }
         7 => {
-            let (st, et) =
-                unsafe { leaf::primitives_pg::ExprType::new(3, a0.cast()).with_status(err) };
+            let (st, et) = unsafe { leaf::primitives_pg::ExprType::new(3, a0).with_status(err) };
             if st != SiftStatus::Ok {
                 return false;
             }
@@ -442,7 +430,7 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
             if unsafe { call_a(A_LIST_OP, &mut m6, err) } != SiftStatus::Ok {
                 return false;
             }
-            let mut m2 = leaf::primitives_pg::ListMake1::new(2, (m6.p[0]).cast(), arg.cast());
+            let mut m2 = leaf::primitives_pg::ListMake1::new(2, m6.p[0], arg);
             if unsafe { m2.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -487,7 +475,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
     u0: u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut ni = leaf::custom_scan_pg::CustomPrivate::new(node.cast());
+    let mut ni = leaf::custom_scan_pg::CustomPrivate::new(node);
     unsafe { ni.call(err) };
     let (cpriv, sc_slot, snap, heap, ec, per_tup, qcx) = (
         ni.arg0, ni.arg1, ni.arg2, ni.arg3, ni.arg4, ni.arg5, ni.arg6,
@@ -500,12 +488,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
             true
         }
         1 => {
-            let mut a = leaf::custom_scan_pg::AggVetFetchTid::new(
-                br.fetch.cast(),
-                snap.cast(),
-                a0.cast(),
-                u0,
-            );
+            let mut a = leaf::custom_scan_pg::AggVetFetchTid::new(br.fetch, snap, a0, u0);
             unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
         }
         2 => {
@@ -520,7 +503,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
         }
         3 => unsafe { ps_eval_qual(node, b, err) },
         4 => {
-            let mut a = leaf::custom_scan_pg::TableBeginscan::new(heap.cast(), snap.cast());
+            let mut a = leaf::custom_scan_pg::TableBeginscan::new(heap, snap);
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -530,7 +513,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                 br.rel_scan = scan;
                 return true;
             }
-            let mut rm = leaf::primitives_pg::RelationGetDescr::new(heap.cast());
+            let mut rm = leaf::primitives_pg::RelationGetDescr::new(heap);
             if unsafe { rm.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -538,7 +521,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
             let old = unsafe { pg_mcxt_switch(br.cx.cast()) };
             let mut ts = leaf::custom_scan_pg::TuplesortBeginHeap::new(
                 sp.norder,
-                td.cast(),
+                td,
                 sp.heap_att.as_ptr().cast_mut().cast(),
                 sp.sortop.as_ptr().cast_mut().cast(),
                 sp.collid.as_ptr().cast_mut().cast(),
@@ -548,7 +531,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
             br.sort = ts.arg0;
             let mut sl = leaf::custom_scan_pg::MakeSingleTupleTableSlot {
                 flag0: true,
-                arg0: td.cast(),
+                arg0: td,
             };
             let st2 = if st1 == SiftStatus::Ok {
                 unsafe { sl.call(err) }
@@ -561,19 +544,14 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                 return false;
             }
             if sp.limit > 0 {
-                let mut sb = leaf::custom_scan_pg::TuplesortSetBound::new(
-                    br.sort.cast(),
-                    i64::from(sp.limit),
-                );
+                let mut sb =
+                    leaf::custom_scan_pg::TuplesortSetBound::new(br.sort, i64::from(sp.limit));
                 if unsafe { sb.call(err) } != SiftStatus::Ok {
                     return false;
                 }
             }
             loop {
-                let mut gn = leaf::custom_scan_pg::TableScanGetnextslot::new(
-                    scan.cast(),
-                    br.vet_slot.cast(),
-                );
+                let mut gn = leaf::custom_scan_pg::TableScanGetnextslot::new(scan, br.vet_slot);
                 if unsafe { gn.call(err) } != SiftStatus::Ok {
                     return false;
                 }
@@ -585,36 +563,33 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                     return false;
                 }
                 if unsafe { ps_eval_qual(node, b, err) } {
-                    let mut pt = leaf::custom_scan_pg::TuplesortPuttupleslot::new(
-                        br.sort.cast(),
-                        br.vet_slot.cast(),
-                    );
+                    let mut pt =
+                        leaf::custom_scan_pg::TuplesortPuttupleslot::new(br.sort, br.vet_slot);
                     if unsafe { pt.call(err) } != SiftStatus::Ok {
                         return false;
                     }
                 }
             }
-            let mut es = leaf::custom_scan_pg::TableEndscan::new(scan.cast());
+            let mut es = leaf::custom_scan_pg::TableEndscan::new(scan);
             let _ = unsafe { es.call(err) };
-            let mut pf = leaf::custom_scan_pg::TuplesortPerformsort::new(br.sort.cast());
+            let mut pf = leaf::custom_scan_pg::TuplesortPerformsort::new(br.sort);
             unsafe { pf.call(err) == SiftStatus::Ok }
         }
         5 => {
             let mut a = leaf::custom_scan_pg::AggSourceEnter::new(
-                (if !br.index.is_null() {
+                if !br.index.is_null() {
                     br.index.cast()
                 } else {
                     heap
-                })
-                .cast(),
-                snap.cast(),
+                },
+                snap,
                 br.index.is_null(),
             );
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return false;
             }
             let mut mc = leaf::primitives_pg::MemAllocsetCreate::new(
-                qcx.cast(),
+                qcx,
                 (c"sift proj sort scan".as_ptr().cast_mut()).cast(),
             );
             if unsafe { mc.call(err) } != SiftStatus::Ok {
@@ -625,12 +600,12 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
             true
         }
         6 => {
-            let mut a = leaf::custom_scan_pg::TableSlotCreate::new(heap.cast());
+            let mut a = leaf::custom_scan_pg::TableSlotCreate::new(heap);
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return false;
             }
             br.vet_slot = a.arg0;
-            let mut ft = leaf::custom_scan_pg::TableIndexFetchBegin::new(heap.cast());
+            let mut ft = leaf::custom_scan_pg::TableIndexFetchBegin::new(heap);
             if unsafe { ft.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -695,14 +670,14 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
             let es = unsafe { *a0.cast::<*mut c_void>() };
             let pname = unsafe { *a0.cast::<*const c_char>().add(1) };
             let st = unsafe { &*(u0 as usize as *const CSiftAggSortStats) };
-            let mut an = leaf::custom_scan_pg::Analyze::new(es.cast());
+            let mut an = leaf::custom_scan_pg::Analyze::new(es);
             unsafe { an.call(err) };
             let analyze = an.flag0;
             if !br.derived.is_null() {
                 let mut ex = leaf::custom_scan_pg::AggProjAmExplain::new(
                     if analyze { st.nparts } else { -1 },
-                    br.derived.cast(),
-                    es.cast(),
+                    br.derived,
+                    es,
                 );
                 unsafe { ex.call(err) };
             }
@@ -716,7 +691,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
             if sp.ios {
                 let mut eb = leaf::custom_scan_pg::ExplainPropertyBool::new(
                     true,
-                    es.cast(),
+                    es,
                     (c"Index Only".as_ptr().cast_mut()).cast(),
                 );
                 unsafe { eb.call(err) };
@@ -735,7 +710,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                 if sp.ios && !br.scan.is_null() {
                     let mut ei = leaf::custom_scan_pg::ExplainPropertyInteger::new(
                         br.nfetch,
-                        es.cast(),
+                        es,
                         (c"Heap Fetches".as_ptr().cast_mut()).cast(),
                     );
                     unsafe { ei.call(err) };
@@ -753,7 +728,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                 for (k, v) in rows {
                     let mut ei = leaf::custom_scan_pg::ExplainPropertyInteger::new(
                         v,
-                        es.cast(),
+                        es,
                         k.as_ptr().cast_mut().cast(),
                     );
                     unsafe { ei.call(err) };

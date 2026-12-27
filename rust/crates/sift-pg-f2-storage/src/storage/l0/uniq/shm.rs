@@ -327,7 +327,7 @@ fn reserve_slot(u: &mut UniqShm, st_idx: usize) -> u32 {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_uniq_key_begin(
     k: *mut CUniqKey,
-    locator: *const CRelFileLocator,
+    locator: &CRelFileLocator,
     hash: u32,
     ncols: c_int,
 ) {

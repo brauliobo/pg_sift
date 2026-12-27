@@ -539,7 +539,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_subs_to(
     level: i32,
     out: *mut c_void,
     raw_crc_out: *mut u32,
-    patch: *mut CScopeSubIndexPatch,
+    patch: &mut CScopeSubIndexPatch,
     plen_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let plen = pack_subs_core(

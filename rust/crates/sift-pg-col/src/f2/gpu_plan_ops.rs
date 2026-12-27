@@ -137,7 +137,7 @@ pub unsafe fn sift_r3_gpu_switch_cx(cx: *mut sift_abi::HostMemCtx) -> *mut sift_
     unsafe { crate::host::f2_store::sift_f2d_mcxt_switch(cx) }
 }
 
-pub unsafe fn sift_r3_gpu_stage_has_pending(rel: *mut HostRel, out: *mut bool) {
+pub unsafe fn sift_r3_gpu_stage_has_pending(rel: *mut HostRel, out: &mut bool) {
     // SAFETY: direct Rust call to `sift_stage_has_pending`.
     unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel) };
 }
@@ -148,7 +148,7 @@ pub unsafe fn sift_r3_gpu_dv_mask(
     gl: u32,
     snap: *mut c_void,
     mask_out: *mut u64,
-    has_dg_out: *mut bool,
+    has_dg_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut dg = ptr::null();
@@ -157,12 +157,10 @@ pub unsafe fn sift_r3_gpu_dv_mask(
         crate::host::f2_part::sift_r3_pin_dv_granule(rel, pin, gl, &mut dg, err)
     });
     if dg.is_null() {
-        // SAFETY: `has_dg_out` is writable.
-        unsafe { *has_dg_out = false };
+        *has_dg_out = false;
         return SiftStatus::Ok;
     }
-    // SAFETY: `has_dg_out` is writable; direct Rust call to `sift_r3_dv_mask64`.
-    unsafe { *has_dg_out = true };
+    *has_dg_out = true;
     let mut n = 0u16;
     // SAFETY: direct Rust call to `sift_r3_dv_mask64`.
     unsafe { crate::host::f2_store::sift_r3_dv_mask64(dg, snap, mask_out, &mut n, err) }

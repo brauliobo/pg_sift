@@ -118,8 +118,7 @@ pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool
     let mut rows = [0u16; PREAGG_DEAD_MAX];
     // SAFETY: `o` is valid; zero live `Drop` locals.
     let n = unsafe { sift_preagg_host_pending_rows(o, rows.as_mut_ptr(), PREAGG_DEAD_MAX as u16) };
-    // SAFETY: telemetry visit counter.
-    unsafe { sift_preagg_host_pending_mask_visit() };
+    sift_preagg_host_pending_mask_visit();
     if usize::from(n) > PREAGG_DEAD_MAX {
         return false;
     }

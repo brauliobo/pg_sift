@@ -588,7 +588,7 @@ pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut sift_abi::HostCallIn
                 crate::table::f2::pg::init_srf(fcinfo)?;
                 let st = tbl_rel_impl(rel)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
-                let kd = key_order_rs(rel.cast(), st, &mut att)? > 0;
+                let kd = key_order_rs(rel, st, &mut att)? > 0;
                 let ord = f1_opt_str_rs(st_opts(st), SIFT_TBL_OPT_KEY_ORDER);
                 let mut ks = CSiftTblKeyState::default();
                 key_state_rs(rel, st, &mut ks)?;
@@ -698,7 +698,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(
                             1,
                         )?;
                     }
-                    maintain_rs(rel.cast(), false, true, &mut r)
+                    maintain_rs(rel, false, true, &mut r)
                 })();
                 let _ = crate::table::f2::pg::close_table(rel, NO_LOCK);
                 mres?;

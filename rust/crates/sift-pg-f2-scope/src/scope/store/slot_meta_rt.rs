@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_f2s_granule_excl(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     g: u32,
-    rows: *mut *const u16,
+    rows: &mut *const u16,
 ) -> u32 {
     unsafe { granule_excl_mode(p, s, g, rows, false) }
 }
@@ -682,7 +682,7 @@ pub(crate) unsafe fn sift_f2s_slot_excl(p_ptr: *mut CScopeParts, s_ptr: *mut CSc
 }
 
 /// Replaces `sift_f2s_plan_part_map` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe fn sift_f2s_plan_part_map(plan_ptr: *const CPlanSnapshot, gm: *mut CGenMap) {
+pub(crate) unsafe fn sift_f2s_plan_part_map(plan_ptr: *const CPlanSnapshot, gm: &mut CGenMap) {
     let plan = unsafe { &*plan_ptr };
     unsafe { sift_f2s_gen_map_init(gm, plan.npartitions.max(0) as u32) };
     for k in 0..plan.npartitions.max(0) as usize {

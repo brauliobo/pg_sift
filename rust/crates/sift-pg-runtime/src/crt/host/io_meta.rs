@@ -30,7 +30,7 @@ use crate::pg::externs::sift_host_pg_buffile_write;
 
 pub(crate) unsafe fn sift_r3_host_verify_hwm(
     index: *mut HostRel,
-    out_hwm: *mut u32,
+    out_hwm: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads metapage high_water under SHARE lock.
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_r3_host_verify_wbuf_next(
 
 pub(crate) unsafe fn sift_r3_host_verify_freelist_walk(
     index: *mut HostRel,
-    out_hwm: *mut u32,
+    out_hwm: &mut u32,
     cb: unsafe extern "C" fn(u32, *const CFreeExtent, u32, *mut c_void) -> bool,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_r3_host_verify_freelist_walk(
 pub(crate) unsafe fn sift_r3_host_store_removable(
     index: *mut HostRel,
     fxid: u64,
-    out_rem: *mut bool,
+    out_rem: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: invokes `sift_store_removable` under `SIFT_HOST_TRY`.
@@ -189,9 +189,9 @@ struct CSnapInfoOut {
 
 pub(crate) unsafe fn sift_r3_host_verify_snap_info(
     snap: *const c_void,
-    out_segs: *mut *const CSegEntry,
+    out_segs: &mut *const CSegEntry,
     out_nsegs: &mut i32,
-    out_chain: *mut *const u32,
+    out_chain: &mut *const u32,
     out_nchain: &mut i32,
     out_version: &mut u32,
     out_next_gen: &mut u64,
@@ -296,11 +296,11 @@ pub(crate) unsafe fn sift_r3_host_verify_call_visit(
 }
 
 pub(crate) unsafe fn sift_r3_host_bms_add(
-    bms: *mut *mut c_void,
+    bms: &mut *mut c_void,
     b: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cur = unsafe { *bms };
+    let cur = *bms;
     // SAFETY: `bms_add_member` under `SIFT_HOST_TRY`.
     unsafe {
         super::return_value(bms, |result| {
@@ -388,7 +388,7 @@ pub unsafe extern "C" fn sift_store_verify(index: *mut sift_abi::HostRel) {
 pub(crate) unsafe fn sift_r3_host_srun_alloc_in(
     cxt: *mut c_void,
     bytes: usize,
-    out_ptr: *mut *mut c_void,
+    out_ptr: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `MemoryContextAlloc` under `SIFT_HOST_TRY`.
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_r3_host_srun_repalloc_huge(
 
 pub(crate) unsafe fn sift_r3_host_srun_resowner_enter(
     slot: *mut *mut c_void,
-    out_old: *mut *mut c_void,
+    out_old: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: creates/enters `sift_sortruns` ResourceOwner under `SIFT_HOST_TRY`.
@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_r3_host_srun_resowner_release(owner: *mut c_void) {
 
 pub(crate) unsafe fn sift_r3_host_srun_buffile_create(
     cxt: *mut c_void,
-    out_file: *mut *mut c_void,
+    out_file: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: creates temp BufFile in `cxt` under `SIFT_HOST_TRY`.
@@ -616,9 +616,9 @@ pub(crate) unsafe fn sift_crt_meta_peek_page(
 }
 
 pub(crate) unsafe fn sift_r3_host_meta_inspect_ops_ptrs(
-    out_f2: *mut *const c_void,
-    out_f1_tbl: *mut *const c_void,
-    out_f1_dir: *mut *const c_void,
+    out_f2: &mut *const c_void,
+    out_f1_tbl: &mut *const c_void,
+    out_f1_dir: &mut *const c_void,
 ) {
     let mut ptrs = [ptr::null::<c_void>(); 3];
     // SAFETY: reads static inspect ops vtable pointers.
@@ -631,7 +631,7 @@ pub(crate) unsafe fn sift_r3_host_meta_inspect_ops_ptrs(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_api_am_is_derived(am: i32) -> bool {
+pub(crate) fn sift_r3_host_api_am_is_derived(am: i32) -> bool {
     matches!(am, 3..=5)
 }
 

@@ -33,7 +33,7 @@ use crate::group::dist_tiered::{
 };
 
 pub(crate) unsafe fn group_dist_slots_by_gid(
-    ht: *const CSiftSaltedHT,
+    ht: &CSiftSaltedHT,
     out: *mut *mut *const CSiftAggSlot64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: maps `ext_idx -> slot pointer` for all occupied slots of `ht`.

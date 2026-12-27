@@ -177,9 +177,7 @@ pub struct PickSimResultC {
     pub btree_us: f64,
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_pick_sim_new(cache_blocks: u32) -> *mut PickSimRs {
+pub fn sift_rs_pick_sim_new(cache_blocks: u32) -> *mut PickSimRs {
     Box::into_raw(Box::new(PickSimRs::new(cache_blocks)))
 }
 
@@ -269,15 +267,11 @@ pub fn sift_rs_bld_price_files(
     *out_break_even_us = break_even;
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_bld_clamp_us(us: f64) -> f64 {
+pub fn sift_rs_bld_clamp_us(us: f64) -> f64 {
     us.clamp(COST_MIN_US, COST_MAX_US)
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_bld_key_type_ordered(typid: u32) -> bool {
+pub fn sift_rs_bld_key_type_ordered(typid: u32) -> bool {
     matches!(
         typid,
         INT2OID
@@ -292,9 +286,7 @@ pub unsafe fn sift_rs_bld_key_type_ordered(typid: u32) -> bool {
     )
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_bld_choose_source(
+pub fn sift_rs_bld_choose_source(
     old_serves: bool,
     old_us_in: f64,
     has_btree: bool,
@@ -348,21 +340,15 @@ pub unsafe fn sift_rs_bld_choose_source(
     }
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_bld_old_us(blocks: u32, seq_us: f64, rows: u64) -> f64 {
+pub fn sift_rs_bld_old_us(blocks: u32, seq_us: f64, rows: u64) -> f64 {
     f64::from(blocks) * seq_us + (rows as f64) * COLB_OLD_ROW_US
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_bld_heap_floor_us(blocks: u32, seq_us: f64, rows: u64) -> f64 {
+pub fn sift_rs_bld_heap_floor_us(blocks: u32, seq_us: f64, rows: u64) -> f64 {
     f64::from(blocks) * seq_us + (rows as f64) * COLB_HEAP_ROW_US
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_bld_new_layout_refusal(
+pub fn sift_rs_bld_new_layout_refusal(
     format_minor: c_int,
     nscope: c_int,
     nconn: c_int,

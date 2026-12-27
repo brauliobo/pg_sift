@@ -491,7 +491,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
     grain: u32,
     emit_fn: *const c_void,
     arg: *mut c_void,
-    inexact: *mut bool,
+    inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = ScopeSpecInfo::default();
@@ -543,10 +543,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
     let Some((sd_ptr, nk, dim_slot, _has_dist)) =
         crate::f2::scope::exec::map_dim::setup_dim_view(sp, ext, cube)
     else {
-        // SAFETY: `inexact` is writable.
-        unsafe {
-            *inexact = true;
-        }
+        *inexact = true;
         return SiftStatus::Ok;
     };
     let aggs_desc = crate::f2::scope::exec::map_dim::read_aggs_desc(sp, naggs);
@@ -598,10 +595,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 &mut inex,
             );
             if inex {
-                // SAFETY: `inexact` is writable.
-                unsafe {
-                    *inexact = true;
-                }
+                *inexact = true;
                 return SiftStatus::Ok;
             }
         }
@@ -663,10 +657,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 let dslot = dim_slot[gm.dim as usize] as usize;
                 // SAFETY: `rv.keys[dslot]` is valid.
                 if unsafe { *rv.keys.add(dslot) } == SIFT_SCOPE_DIM_DICT_UNSEEN {
-                    // SAFETY: `inexact` is writable.
-                    unsafe {
-                        *inexact = true;
-                    }
+                    *inexact = true;
                     return SiftStatus::Ok;
                 }
             }
@@ -704,10 +695,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 Err(st) => return st,
             };
             if inex {
-                // SAFETY: `inexact` is writable.
-                unsafe {
-                    *inexact = true;
-                }
+                *inexact = true;
                 return SiftStatus::Ok;
             }
             if !ok {
@@ -746,10 +734,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             &mut inex,
         );
         if inex {
-            // SAFETY: `inexact` is writable.
-            unsafe {
-                *inexact = true;
-            }
+            *inexact = true;
             return SiftStatus::Ok;
         }
     }

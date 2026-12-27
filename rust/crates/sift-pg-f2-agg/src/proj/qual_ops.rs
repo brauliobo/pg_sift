@@ -31,7 +31,7 @@ use sift_pg_agg_plan::plan::consts::SIFT_AGG_BQ_RELID;
 /* ---- 1. agg/range_qual.c ---- */
 
 #[inline]
-unsafe fn col_def_is_range_shape(d: &CColDef) -> bool {
+fn col_def_is_range_shape(d: &CColDef) -> bool {
     d.lane == 0
         && d.r#type == sift_abi::col::SIFT_COLT_VARLENA
         && (d.flags & 0x0004) != 0
@@ -39,7 +39,7 @@ unsafe fn col_def_is_range_shape(d: &CColDef) -> bool {
 }
 
 #[inline]
-unsafe fn col_def_is_wide(d: &CColDef) -> bool {
+fn col_def_is_wide(d: &CColDef) -> bool {
     use sift_abi::col::*;
     d.lanes > 0
         || d.lane > 0
@@ -470,7 +470,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                 if d.parent < 0
                     && d.lane == 0
                     && d.store == SIFT_COLS_INT
-                    && !unsafe { col_def_is_wide(d) }
+                    && !col_def_is_wide(d)
                     && (d.flags & SIFT_COLD_LOSSY) == 0
                 {
                     leaf = fa;

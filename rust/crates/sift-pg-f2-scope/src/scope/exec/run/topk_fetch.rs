@@ -62,18 +62,15 @@ pub unsafe fn topk_run(
     nrows_out: &mut i32,
     cap_out: &mut i32,
     heap_fetches: &mut u64,
-    fallback: *mut *const c_char,
+    fallback: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut sp = *sp_in;
     let sv = unsafe { scope_view(sc) };
     let meta_flags = unsafe { (*sv.meta).hdr.flags };
     if sp.excl_col == 0 && (meta_flags & SIFT_SMETA_NULL_FILTERED) != 0 {
-        unsafe {
-            *fallback =
-                c"the summary leaves out the rows of a column the statement does not exclude"
-                    .as_ptr();
-        }
+        *fallback =
+            c"the summary leaves out the rows of a column the statement does not exclude".as_ptr();
         return Ok(false);
     }
     let cm = unsafe { css_meta(css) };
@@ -83,9 +80,7 @@ pub unsafe fn topk_run(
         let (d, isnull) = unsafe { eval_expr(limit_expr, cm.ec, err)? };
         limit = d as i64;
         if isnull || limit < 1 || limit > SCOPE_TOPK_MAX {
-            unsafe {
-                *fallback = c"the LIMIT is NULL or out of the range a ring keeps".as_ptr();
-            }
+            *fallback = c"the LIMIT is NULL or out of the range a ring keeps".as_ptr();
             return Ok(false);
         }
     }
@@ -94,9 +89,7 @@ pub unsafe fn topk_run(
         offset = if isnull { 0 } else { d as i64 };
     }
     if offset < 0 || limit < 1 || offset > SCOPE_TOPK_MAX - limit {
-        unsafe {
-            *fallback = c"the LIMIT + OFFSET is out of the range a ring keeps".as_ptr();
-        }
+        *fallback = c"the LIMIT + OFFSET is out of the range a ring keeps".as_ptr();
         return Ok(false);
     }
     sp.limit = (limit + offset) as i32;
@@ -153,7 +146,7 @@ pub unsafe fn topk_run(
         }
     }
     if patched {
-        unsafe { *fallback = c"stored top rows need updated column values".as_ptr() };
+        *fallback = c"stored top rows need updated column values".as_ptr();
         return Ok(false);
     }
     let tie_leaf = if sp.tie_col > 0 {
@@ -198,9 +191,7 @@ pub unsafe fn topk_run(
             }
             let c = &cells[k * nleaves + lf];
             if c.isnull && c.tag != 0 {
-                unsafe {
-                    *fallback = c"a column of a row holds a value its leaf keeps aside".as_ptr();
-                }
+                *fallback = c"a column of a row holds a value its leaf keeps aside".as_ptr();
                 return Ok(false);
             }
             unsafe {
@@ -345,9 +336,7 @@ pub unsafe fn topk_run(
                 return Err(ret_st);
             }
             if !ok {
-                unsafe {
-                    *fallback = c"a row of the ring is not the row its unique key fetches".as_ptr();
-                }
+                *fallback = c"a row of the ring is not the row its unique key fetches".as_ptr();
                 return Ok(false);
             }
         }
@@ -363,7 +352,7 @@ pub unsafe fn topk_run(
         let (mut bctx, ktype, ok_open) =
             unsafe { btree_open(td.pk_index, false, cm.snap, ptr::null_mut(), err)? };
         if !ok_open {
-            unsafe { *fallback = c"the dimension unique key has no equality operator".as_ptr() };
+            *fallback = c"the dimension unique key has no equality operator".as_ptr();
             return Ok(false);
         }
         let mut ret_st = SiftStatus::Ok;
@@ -417,10 +406,7 @@ pub unsafe fn topk_run(
             let (fk_d, fk_null) = if td.fk_col > 0 {
                 let c = &cells[r * nleaves + dims[d].leaf_pos];
                 if c.isnull && c.tag != 0 {
-                    unsafe {
-                        *fallback =
-                            c"a column of a row holds a value its leaf keeps aside".as_ptr();
-                    }
+                    *fallback = c"a column of a row holds a value its leaf keeps aside".as_ptr();
                     ok = false;
                     break;
                 }
@@ -476,7 +462,7 @@ pub unsafe fn topk_run(
                 }
             }
             if !matched && !td.left {
-                unsafe { *fallback = c"a row of the ring has no matching dimension row".as_ptr() };
+                *fallback = c"a row of the ring has no matching dimension row".as_ptr();
                 ok = false;
                 break;
             }

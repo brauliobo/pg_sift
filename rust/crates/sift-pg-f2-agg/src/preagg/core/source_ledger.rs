@@ -758,7 +758,7 @@ unsafe fn stored_dv(
 }
 
 pub(crate) unsafe fn part_baseline_inner(
-    stored: *const CSiftPreaggStored,
+    stored: &CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     dir: *const c_void,
     ng: u32,

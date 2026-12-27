@@ -531,8 +531,8 @@ pub(crate) unsafe fn sift_pg_transform_prune_gens(
 
 pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
     rel: *mut HostRel,
-    cur: *const CSiftManifestScopeRef,
-    upd: *const CSiftManifestScopeRef,
+    cur: &CSiftManifestScopeRef,
+    upd: &CSiftManifestScopeRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

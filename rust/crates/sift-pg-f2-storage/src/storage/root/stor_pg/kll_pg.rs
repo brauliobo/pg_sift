@@ -519,7 +519,7 @@ unsafe fn kll_parts_sketch(
                 })?;
                 unsafe {
                     sift_l0_slab_read(
-                        idx.cast(),
+                        idx,
                         e.part_id,
                         tv.l0_head,
                         rb.cast(),
@@ -535,7 +535,7 @@ unsafe fn kll_parts_sketch(
                 let mut ndel: c_int = 0;
                 let _ = unsafe {
                     sift_pend_del_read(
-                        idx.cast(),
+                        idx,
                         e.part_id,
                         tv.pd_head,
                         &mut ndel,

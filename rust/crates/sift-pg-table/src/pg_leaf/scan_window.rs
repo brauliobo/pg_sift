@@ -2,7 +2,7 @@ use super::*;
 
 fn sc_drop_pin(s: &mut ScanStateRs) {
     if !s.remote_pf.is_null() {
-        unsafe { sift_tier_pf_close(s.remote_pf.cast()) };
+        unsafe { sift_tier_pf_close(s.remote_pf) };
         s.remote_pf = ptr::null_mut();
     }
     s.pf_next_g = 0;
@@ -141,9 +141,9 @@ fn sc_next_src(
                     sift_f2_slab_desc_read(
                         s.rel,
                         s.store.cast(),
-                        ptr::from_ref(&e).cast(),
+                        ptr::from_ref(&e),
                         c.tail.l0_head,
-                        ptr::from_mut(&mut d).cast(),
+                        ptr::from_mut(&mut d),
                         s.slabs,
                     )
                 } {
@@ -200,7 +200,7 @@ fn sc_cur_take(
         return Ok(Some(CScanPartRef {
             entry: unsafe { *v.partitions.add(item.partition) },
             desc: unsafe { *item.desc },
-            tail: unsafe { *v.tails.cast::<CSiftPartTailView>().add(item.partition) },
+            tail: unsafe { *v.tails.add(item.partition) },
             manifest_ver: v.manifest_version,
             cd_off: 0,
         }));
@@ -220,7 +220,7 @@ fn sc_cur_take(
     Ok(Some(CScanPartRef {
         entry: unsafe { *v.partitions.add(fz) },
         desc: unsafe { *(*v.partlists.add(fz)).parts.add(ix) },
-        tail: unsafe { *v.tails.cast::<CSiftPartTailView>().add(fz) },
+        tail: unsafe { *v.tails.add(fz) },
         manifest_ver: v.manifest_version,
         cd_off: 0,
     }))
@@ -410,7 +410,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         }?;
         s.pin = hold_pin_try(pin_raw)?.cast();
     }
-    let gd = unsafe { &*(*s.pin).gdir.cast::<CGranuleDesc>().add(g as usize) };
+    let gd = unsafe { &*(*s.pin).gdir.add(g as usize) };
     if s.has_range && (gd.tid_max < s.mintid || gd.tid_min > s.maxtid) {
         return Ok(false);
     }
@@ -455,7 +455,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 s.pin.cast(),
                 g,
                 s.cx,
-                ptr::from_mut(&mut s.remote_pf).cast(),
+                ptr::from_mut(&mut s.remote_pf),
                 &mut s.pf_next_g,
                 &mut s.pf_cb_armed,
                 if s.prune.is_null() {
@@ -488,7 +488,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
     }?;
     if !s.pdel_valid || s.pdel_part != p.entry.part_id {
         let refresh = |index: &mut *mut c_void, snap| -> Result<(), SiftError> {
-            unsafe { sift_pdel_idx_free(core::mem::replace(index, ptr::null_mut()).cast()) };
+            unsafe { sift_pdel_idx_free(core::mem::replace(index, ptr::null_mut())) };
             *index = unsafe {
                 crate::pg_leaf::mvcc::pending_index_head_res(
                     s.rel,
@@ -609,7 +609,7 @@ pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
             if par.has_image {
                 unsafe {
                     ptr::copy_nonoverlapping(
-                        par.cursor.source.image.cast::<u8>(),
+                        par.cursor.source.image,
                         par.image.as_mut_ptr(),
                         BLCKSZ,
                     );

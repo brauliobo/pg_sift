@@ -132,7 +132,7 @@ pub(super) fn ks_comment_cstr(col: *const c_char, tbl: *const c_char) -> std::ff
 pub unsafe fn sift_ks_drop_unused_for_heap_try(
     heapoid: u32,
     cleaned_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *cleaned_out = false;
     let mut oc_res: *mut c_void = ptr::null_mut();
@@ -365,7 +365,7 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
                     core::ffi::CStr::from_ptr(target).to_bytes()
                         != core::ffi::CStr::from_ptr(cur_name).to_bytes()
                 } {
-                    target.cast()
+                    target
                 } else {
                     ptr::null_mut()
                 };

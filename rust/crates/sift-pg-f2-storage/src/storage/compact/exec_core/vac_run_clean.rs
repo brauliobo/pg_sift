@@ -72,7 +72,7 @@ pub(crate) unsafe fn settle_due(
                 && part_pd_head(rel, e) != INVALID_BLOCK_NUMBER
                 && (!sift_f2v_is_autovac()
                     || sift_pend_del_foldable(
-                        rel.cast(),
+                        rel,
                         (*e).part_id,
                         (*e).key_lo.as_ptr(),
                         0,
@@ -145,8 +145,8 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(
         let entries = arg
             .byte_add(size_of::<OwedCompactHdr>())
             .cast::<CSiftPartitionEntry>();
-        let f = sift_f2_rel(rel.cast());
-        let horizon = sift_standby_safe_horizon(rel.cast(), false);
+        let f = sift_f2_rel(rel);
+        let horizon = sift_standby_safe_horizon(rel, false);
         let cut_raw = sift_f2_rel_cut(f.cast());
         let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
         let cx =
@@ -154,7 +154,7 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(
         let (mut written, mut folded) = (0u64, 0u64);
         for i in 0..hdr.n.max(0) as usize {
             if sift_compact_foreground(
-                rel.cast(),
+                rel,
                 &(*f).spec,
                 entries.add(i),
                 horizon,
@@ -192,25 +192,25 @@ pub(crate) unsafe extern "C" fn owed_tail(
     // SAFETY: executes deferred scope refresh + tail shrink/relocate.
     unsafe {
         let mut skip_scope = false;
-        let scoped = sift_f2_scoped(rel.cast());
-        let backpressure = sift_fsm_quarantine_backpressure(rel.cast());
+        let scoped = sift_f2_scoped(rel);
+        let backpressure = sift_fsm_quarantine_backpressure(rel);
         if scoped && !backpressure {
-            skip_scope = sift_f2_scope_refresh(rel.cast()) > 0;
+            skip_scope = sift_f2_scope_refresh(rel) > 0;
         } else {
-            defer_scopes(rel.cast(), scoped);
+            defer_scopes(rel, scoped);
         }
-        let _ = sift_fsm_tail_shrink(rel.cast(), false);
+        let _ = sift_fsm_tail_shrink(rel, false);
         let _ = sift_f2_tail_relocate_ex(
-            rel.cast(),
-            sift_f2_store_open(rel.cast()),
-            sift_standby_safe_horizon(rel.cast(), false),
-            sift_f2_hot_cut(sift_f2_rel(rel.cast()).cast()),
+            rel,
+            sift_f2_store_open(rel),
+            sift_standby_safe_horizon(rel, false),
+            sift_f2_hot_cut(sift_f2_rel(rel).cast()),
             skip_scope,
             false,
             0,
             ptr::null_mut(),
         );
-        let _ = sift_fsm_tail_shrink(rel.cast(), false);
+        let _ = sift_fsm_tail_shrink(rel, false);
     }
 }
 
@@ -379,7 +379,7 @@ pub(crate) unsafe fn clean_maint_record(
     }
 }
 
-pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: *const CSiftColMeta, lock_skipped: bool) {
+pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: &CSiftColMeta, lock_skipped: bool) {
     // SAFETY: updates PG stats, pops errctx, logs trace.
     unsafe {
         let vr = &mut *v;

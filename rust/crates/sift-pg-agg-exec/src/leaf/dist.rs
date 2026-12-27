@@ -254,7 +254,7 @@ pub(crate) unsafe fn dist_group_state(
     set: *mut CAggSet,
     prefix: *const u8,
     plen: u32,
-    out: *mut *mut u8,
+    out: &mut *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     use crate::hash::table::{InsertKey, ht_probe_insert, reserve, upsert_batch};
     unsafe {
@@ -299,7 +299,7 @@ pub(crate) unsafe fn dist_create_for_set(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     budget: u64,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: creates `DistinctWrap` backed by `sift_rs_distinct_create` and registers PG cleanup.
     unsafe {

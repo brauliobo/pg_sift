@@ -649,7 +649,7 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
     pp: *const CPreaggPart,
     k: c_int,
     gran: &CPreaggGran,
-    v: *const CGranuleView,
+    v: &CGranuleView,
     excluded: *const bool,
 ) -> c_int {
     // SAFETY: zero live `Drop` locals across PG calls.

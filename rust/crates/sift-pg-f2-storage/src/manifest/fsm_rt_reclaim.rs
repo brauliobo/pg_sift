@@ -266,7 +266,7 @@ fn release_class(
 
 fn promote_entries(
     c: &mut CFsmCtx,
-    x: *mut CSiftXlog,
+    x: &mut CSiftXlog,
     root: *mut u8,
     q: *mut CSiftFsmPageHdr,
     eligible: &[bool],

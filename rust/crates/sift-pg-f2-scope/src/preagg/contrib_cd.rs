@@ -170,11 +170,11 @@ pub unsafe fn sift_rs_preagg_contrib_serialize(
     cube_mask: u32,
     stream_caps: u32,
     meas_caps: *const u32,
-    key_lo: *const SiftPreaggKeyBoundC,
-    key_hi: *const SiftPreaggKeyBoundC,
+    key_lo: &SiftPreaggKeyBoundC,
+    key_hi: &SiftPreaggKeyBoundC,
     children: *const SiftPreaggContribChildC,
     nchildren: c_int,
-    out_data: *mut *mut c_void,
+    out_data: &mut *mut c_void,
     out_len: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let nc = nchildren.max(0) as usize;
@@ -448,7 +448,7 @@ pub fn sift_rs_preagg_record_mergeable(
 pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
     raw: *const u8,
     raw_len: u64,
-    out_sec: *mut *mut c_void,
+    out_sec: &mut *mut c_void,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let slice = if raw.is_null() || raw_len == 0 {

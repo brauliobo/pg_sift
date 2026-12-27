@@ -210,16 +210,12 @@ pub(crate) unsafe fn gmem_ranges_impl(
 ) -> Result<(), SiftStatus> {
     // SAFETY: `g` and `pv` are valid.
     unsafe {
-        let mut kmin = if nv > 0 { (*pv).key } else { 0 };
+        let pairs = sift_pg_base::guard::opt_slice(pv, nv as usize);
+        let mut kmin = pairs.first().map_or(0, |p| p.key);
         let mut kmax = kmin;
-        for i in 1..nv as usize {
-            let k = (*pv.add(i)).key;
-            if k < kmin {
-                kmin = k;
-            }
-            if k > kmax {
-                kmax = k;
-            }
+        for p in pairs.iter().skip(1) {
+            kmin = kmin.min(p.key);
+            kmax = kmax.max(p.key);
         }
         (*g).kmin = kmin;
         let range = (kmax as u64).wrapping_sub(kmin as u64);
@@ -241,23 +237,25 @@ pub(crate) unsafe fn gmem_ranges_impl(
         (*g).bstart = crate::common::alloc_zero_in_typed::<u32>(mcxt, nb + 2, err)?;
         (*g).bdone = crate::common::alloc_zero_in_typed::<bool>(mcxt, nb + 1, err)?;
         (*g).raw = crate::common::alloc_in_typed::<GOrdPairC>(mcxt, nv as usize + 1, err)?;
+        let bucket = |key: i64| ((key as u64).wrapping_sub(kmin as u64) >> (*g).shift) as usize;
         let cnt = (*g).bstart.add(1);
-        for i in 0..nv as usize {
-            let d = (((*pv.add(i)).key as u64).wrapping_sub(kmin as u64) >> (*g).shift) as usize;
-            *cnt.add(d) += 1;
+        for p in pairs {
+            *cnt.add(bucket(p.key)) += 1;
         }
-        for b in 0..nb {
-            *cnt.add(b) += *(*g).bstart.add(b);
+        let counts = core::slice::from_raw_parts_mut(cnt, nb);
+        let mut sum = 0;
+        for count in counts {
+            sum += *count;
+            *count = sum;
         }
-        for &p in sift_pg_base::guard::opt_slice(pv, nv as usize) {
-            let d = (((p.key as u64).wrapping_sub(kmin as u64)) >> (*g).shift) as usize;
+        for &p in pairs {
+            let d = bucket(p.key);
             let dst = *(*g).bstart.add(d) as usize;
             *(*g).bstart.add(d) += 1;
             *(*g).raw.add(dst) = p;
         }
-        for b in (1..=nb).rev() {
-            *(*g).bstart.add(b) = *(*g).bstart.add(b - 1);
-        }
+        let starts = core::slice::from_raw_parts_mut((*g).bstart, nb + 1);
+        starts.rotate_right(1);
         *(*g).bstart = 0;
         for b in 0..nb as u32 {
             if *(*g).bstart.add(b as usize + 1) - *(*g).bstart.add(b as usize) <= 1 {
@@ -317,7 +315,7 @@ pub(crate) unsafe fn gord_mem_text_impl(
                 } else {
                     let mut slen = 0u32;
                     let s = crate::table::col::dict_order::sift_cdict_str(
-                        (*b.dict.add(leaf as usize)).cast(),
+                        *b.dict.add(leaf as usize),
                         *col_v.key.add(r as usize) as u32,
                         &mut slen,
                     );

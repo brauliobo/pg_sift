@@ -200,7 +200,7 @@ pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const c_void) -> bool 
 pub(crate) unsafe fn sift_pg_pp_rel_schema(
     heap: *mut HostRel,
     base: *mut c_void,
-    sc_out: *mut *const SiftColSchema,
+    sc_out: &mut *const SiftColSchema,
     first_out: *mut *const c_int,
     nkey_out: *mut c_int,
     key_cols_out: *mut *const u16,
@@ -447,8 +447,7 @@ pub(crate) const fn sift_pag_month_first_day(month_id: i32) -> i32 {
 
 #[inline]
 pub(crate) unsafe fn sift_host_current_mcxt() -> *mut c_void {
-    // SAFETY: calls canonical `sift_host_current_mcxt`.
-    unsafe { sift_pg_agg_exec::sift_host_current_mcxt().cast() }
+    sift_pg_agg_exec::sift_host_current_mcxt().cast()
 }
 
 #[inline]

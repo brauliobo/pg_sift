@@ -169,13 +169,13 @@ unsafe fn range_out_of(sh: *mut CF2BuildShared) -> *mut CBuildRangeOut {
 }
 
 #[inline]
-pub unsafe fn sift_r3_par_barrier_join(member: *mut CParMember, bar: *mut u8, pcxt: *mut c_void) {
+pub unsafe fn sift_r3_par_barrier_join(member: &mut CParMember, bar: *mut u8, pcxt: *mut c_void) {
     unsafe {
         crate::host::sift_par_barrier_join(member, bar.cast(), pcxt);
     }
 }
 #[inline]
-pub unsafe fn sift_r3_par_barrier_finish(member: *mut CParMember) {
+pub unsafe fn sift_r3_par_barrier_finish(member: &mut CParMember) {
     unsafe { crate::host::sift_par_barrier_finish(member) };
 }
 #[inline]

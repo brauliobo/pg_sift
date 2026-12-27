@@ -183,7 +183,7 @@ unsafe fn write_to_spill(
         })?;
         sift_r3_stage_progress_spill(true);
         let wres = (|| -> Result<(), SiftError> {
-            crate::guard::host_try(|eb| sift_host_buffile_write(f.cast(), data.cast(), len, eb))?;
+            crate::guard::host_try(|eb| sift_host_buffile_write(f.cast(), data, len, eb))?;
             crate::guard::host_try(|eb| {
                 sift_r3_stage_buffile_tell(f, &mut head.disk.fileno, &mut head.disk.offset, eb)
             })?;
@@ -679,7 +679,7 @@ pub(crate) unsafe fn stage_drop_bucket_impl(
 pub(crate) unsafe fn stage_collect_slices_impl(
     st: &CF2Stage,
     part_idx: c_int,
-    out: *mut *mut CStageSlice,
+    out: &mut *mut CStageSlice,
     total_rows_out: &mut u64,
     est_bytes_out: &mut u64,
 ) -> Result<c_int, SiftError> {

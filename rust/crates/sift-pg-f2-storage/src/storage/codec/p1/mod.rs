@@ -246,7 +246,7 @@ pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut c_void) -> usize {
 }
 
 #[inline]
-pub unsafe fn sift_r3_p1_mem_release_os(bytes: usize) {
+pub fn sift_r3_p1_mem_release_os(bytes: usize) {
     crate::host::sift_mem_release_os(bytes);
 }
 
@@ -256,7 +256,7 @@ pub unsafe fn sift_r3_p1_mem_delete_release(cx: *mut c_void) {
 }
 
 #[inline]
-pub unsafe fn sift_r3_p1_mem_trim_if_free(min_bytes: usize) {
+pub fn sift_r3_p1_mem_trim_if_free(min_bytes: usize) {
     crate::host::sift_mem_trim_if_free(min_bytes);
 }
 
@@ -274,7 +274,7 @@ pub unsafe fn sift_r3_p1_promo_infer_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = crate::f2::storage::granule::promo::sift_promo_infer(
-            col.cast(),
+            col,
             n,
             core::ptr::null(),
             out.cast(),

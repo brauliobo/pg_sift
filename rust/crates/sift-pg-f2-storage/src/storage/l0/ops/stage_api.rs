@@ -58,9 +58,9 @@ pub unsafe extern "C" fn sift_stage_delete(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_stage_rows_among`.
 pub unsafe fn sift_stage_rows_among(
     rel: *mut sift_abi::HostRel,
-    tids: *const u64,
+    tids: &u64,
     n: c_int,
-    held: *mut bool,
+    held: &mut bool,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {

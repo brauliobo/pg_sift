@@ -100,7 +100,7 @@ unsafe fn col_maint_tick_kind(
             return SiftStatus::Ok;
         }
         let mut due = false;
-        let s = unsafe { crate::guard::run_ffi(eb, || due_fn(index.cast(), &mut due)) };
+        let s = unsafe { crate::guard::run_ffi(eb, || due_fn(index, &mut due)) };
         if s != SiftStatus::Ok || !due {
             return s;
         }

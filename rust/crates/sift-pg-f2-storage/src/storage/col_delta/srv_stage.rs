@@ -292,7 +292,7 @@ unsafe extern "C" fn locate_remapped_cb(
             let first = sift_f2_key_partitions(
                 view.partitions.cast(),
                 view.npartitions,
-                cur.range.cast(),
+                cur.range,
                 &mut end,
             );
             for i in first..end {
@@ -575,7 +575,7 @@ unsafe fn stage_update_impl(
             new_tid,
             f.kinds.cast(),
             res.leaves.leaf.as_ptr(),
-            res.leaves.cell.as_ptr().cast(),
+            res.leaves.cell.as_ptr(),
             absent.as_ptr(),
             res.leaves.group_replace.as_ptr(),
             res.leaves.nchanged,

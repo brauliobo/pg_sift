@@ -142,7 +142,7 @@ pub unsafe fn sift_f2_scope_dim_setup(
     sp: *const c_void,
     ext: *const c_void,
     cube: *const SiftScopeCubeAccC,
-    sd_out: *mut *const SiftScopeDimC,
+    sd_out: &mut *const SiftScopeDimC,
     nk_out: &mut u32,
     dim_slot: *mut i32,
     has_dist_out: &mut bool,
@@ -414,8 +414,8 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
     cube: *const SiftScopeCubeAccC,
     mo_lo: &mut i32,
     mo_hi: &mut i32,
-    ids_out: *mut *const i64,
-    nent_out: *mut u32,
+    ids_out: &mut *const i64,
+    nent_out: &mut u32,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -674,7 +674,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
     member_key_datum: Datum,
     emit_fn: *const c_void,
     arg: *mut c_void,
-    inexact: *mut bool,
+    inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = ScopeSpecInfo::default();
@@ -693,10 +693,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
             (unsafe { (*c.leaf.add(att)).zflags } & SIFT_SLA_SKIP) != 0
         };
         if bad {
-            // SAFETY: `inexact` is writable.
-            unsafe {
-                *inexact = true;
-            }
+            *inexact = true;
             return SiftStatus::Ok;
         }
     }
@@ -736,10 +733,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         ) {
             Ok(true) => {}
             Ok(false) => {
-                // SAFETY: `inexact` is writable.
-                unsafe {
-                    *inexact = inex;
-                }
+                *inexact = inex;
                 return SiftStatus::Ok;
             }
             Err(st) => return st,
@@ -784,10 +778,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         }
         apply_merge_view(&mut syn_leaf, &dst_view);
         if (syn_leaf.zflags & SIFT_SLA_SKIP) != 0 {
-            // SAFETY: `inexact` is writable.
-            unsafe {
-                *inexact = true;
-            }
+            *inexact = true;
             return SiftStatus::Ok;
         }
         let use_c: *const SiftScopeCubeAccC = if ngroups != nmap {
@@ -846,8 +837,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 err,
             )
         });
-        // SAFETY: `inexact` is valid.
-        if unsafe { *inexact } {
+        if *inexact {
             return SiftStatus::Ok;
         }
         emitted |= grp_emitted;

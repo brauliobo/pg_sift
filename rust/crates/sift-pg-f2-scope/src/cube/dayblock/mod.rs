@@ -554,11 +554,8 @@ pub unsafe fn sift_rs_f2a_sday_merge(
     SiftStatus::Ok
 }
 
-/// # Safety
-/// `t` must be valid.
-pub unsafe fn sift_sday_bytes(t: *const SiftScopeDayTableC) -> usize {
-    // SAFETY: `t` is valid.
-    let tr = unsafe { &*t };
+pub fn sift_sday_bytes(t: &SiftScopeDayTableC) -> usize {
+    let tr = &*t;
     tr.bytes + (tr.ht_cap as usize) * size_of::<u32>()
 }
 

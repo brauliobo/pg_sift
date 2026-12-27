@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
     store: *mut CF2Store,
     s: i32,
     p_ptr: *mut CScopeParts,
-    pm: *mut SiftScopePairMapC,
+    pm: &mut SiftScopePairMapC,
 ) -> bool {
     let fz = unsafe { &mut *fz_ptr };
     let p = unsafe { &mut *p_ptr };
@@ -430,7 +430,7 @@ pub(super) unsafe fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) {
 pub(super) unsafe fn manifest_parts(
     fz: &mut CF2ScopeFuse,
     store: *mut CF2Store,
-    mr: *const CManifestRead,
+    mr: &CManifestRead,
     s: i32,
     flags: u8,
     cfg: &mut CScopeCfgFull,

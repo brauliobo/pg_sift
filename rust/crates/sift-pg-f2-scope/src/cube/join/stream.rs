@@ -137,10 +137,8 @@ unsafe fn coalesce_run(
                 sift_join_coalescible_state(mode, nrefs, cbloom_len, amem, &ns[k + 1].nd)
             };
             // SAFETY: checks bloom candidate.
-            let bloom_chk = !meta_ok
-                && unsafe {
-                    sift_join_bloom_pair_candidate(mode, nrefs, cbloom_len, &ns[k + 1].nd)
-                };
+            let bloom_chk =
+                !meta_ok && sift_join_bloom_pair_candidate(mode, nrefs, cbloom_len, &ns[k + 1].nd);
             if meta_ok || bloom_chk {
                 // SAFETY: loads next node with refs.
                 status = unsafe {
@@ -442,15 +440,12 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             && ns[i].part_id == ns[i + 1].part_id
             && (ns[i].nd.flags & SIFT_L1_FULL_SHAPE) == 0
             && (ns[i].nd.flags & SIFT_L1_HAS_BLOOM) != 0
-            // SAFETY: pure bloom candidate check.
-            && unsafe {
-                sift_join_bloom_pair_candidate(
-                    SIFT_COAL_MEM_BLOOM,
-                    u32::from(ns[i].nd.nrefs),
-                    ns[i].nd.bloom_len,
-                    &ns[i + 1].nd,
-                )
-            };
+            && sift_join_bloom_pair_candidate(
+                SIFT_COAL_MEM_BLOOM,
+                u32::from(ns[i].nd.nrefs),
+                ns[i].nd.bloom_len,
+                &ns[i + 1].nd,
+            );
         if can_coal || bloom_start {
             // SAFETY: decodes refs of `cur` and loads `next`.
             status = unsafe { ensure_refs(&mut cur, &ns[i], s, ref_fn, ref_arg, err) };

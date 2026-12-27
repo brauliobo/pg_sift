@@ -57,7 +57,7 @@ unsafe fn finish_patch_plan(
     p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
     psub: *mut c_void,
-    gone: *const SiftDsetGoneC,
+    gone: &SiftDsetGoneC,
     dl: &mut Delta,
     patched: *mut SiftKeyNodeRecC,
     mut ok: bool,
@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     nlive: u32,
     p: *mut SiftCubeKeyPlanC,
     job: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: records phase visit.
@@ -425,8 +425,7 @@ unsafe fn patch_mem_node(
             unsafe { sift_scope_sub_state_free(&mut g_st) };
             break;
         }
-        // SAFETY: gets current memory context.
-        let caller_cx = unsafe { sift_host_current_mcxt() };
+        let caller_cx = sift_host_current_mcxt();
         let mut gran_cx = ptr::null_mut();
         // SAFETY: creates temporary granule context.
         status = unsafe {

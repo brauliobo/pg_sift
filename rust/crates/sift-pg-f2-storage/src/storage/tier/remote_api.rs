@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_tier_upload_opts(
     now: i64,
     v2: bool,
     rref: *mut SiftTierPartRefC,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_tier_mark_exists(
     be: *mut CTierBackend,
     scope: u64,
     key: *const c_char,
-    probe: *mut CTierListing,
+    probe: &mut CTierListing,
     err: *mut SiftTierErrC,
 ) -> c_int {
     // SAFETY: records phase visit and calls `sift_rs_tier_mark_exists`.
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_tier_sweep_key(
     key: *const c_char,
     refs: *const SiftTierPartRefC,
     n: c_int,
-    gate: *const CTierSweepGate,
+    gate: &CTierSweepGate,
     tally: *mut CTierSweepTally,
     err: *mut SiftTierErrC,
 ) -> c_int {
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_curl_multi_submit(
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
-            sift_rs_curl_multi_submit(c.cast(), owner, r.cast(), ud, out.cast(), err, rc)
+            sift_rs_curl_multi_submit(c.cast(), owner, r.cast(), ud, out, err, rc)
         })
     }
 }
@@ -268,9 +268,9 @@ pub(crate) unsafe fn sift_curl_multi_pop(
     c: *mut c_void,
     owner: *mut c_void,
     req_out: *mut *mut c_void,
-    ud_out: *mut *mut c_void,
-    status_out: *mut c_int,
-    err: *mut SiftTierErrC,
+    ud_out: &mut *mut c_void,
+    status_out: &mut c_int,
+    err: &mut SiftTierErrC,
 ) -> bool {
     let mut held: *mut c_void = ptr::null_mut();
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_curl_multi_cancel(c: *mut c_void, target: *mut c_void)
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_curl_multi_cancel(c.cast(), target.cast())
+            sift_rs_curl_multi_cancel(c.cast(), target)
         });
     }
 }
@@ -311,8 +311,8 @@ pub(crate) unsafe fn curl_perform_batch_status(
     requests: *mut CSiftCurlReq,
     n: c_int,
     tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    rc_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut held: *mut c_void = ptr::null_mut();
     // SAFETY: runs batch transfer in Rust without PG longjmp.
@@ -335,7 +335,7 @@ pub(crate) unsafe fn curl_perform_status(
     r: *mut CSiftCurlReq,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut attempt: c_int = 1;
     loop {

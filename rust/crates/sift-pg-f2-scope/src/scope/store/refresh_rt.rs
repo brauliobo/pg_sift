@@ -76,14 +76,14 @@ const _: () = {
 
 pub(crate) use super::pg_host::sift_pg_temp_file_limit as sift_f2b_hook_temp_file_limit;
 
-pub(crate) unsafe fn sift_f2b_hook_budget_member_cap_env(out: &mut u64) {
-    unsafe { *out = sift_pg_mem_budget_maint(1, 64) };
+pub(crate) fn sift_f2b_hook_budget_member_cap_env(out: &mut u64) {
+    *out = sift_pg_mem_budget_maint(1, 64);
 }
 
 pub(crate) use super::pg_host::sift_pg_limit_or_refresh_members as sift_f2b_hook_budget_limit_or_members;
 
-pub(crate) unsafe fn sift_f2b_hook_budget_pair_cap_base() -> u64 {
-    unsafe { sift_pg_mem_budget_maint(1, 32) }
+pub(crate) fn sift_f2b_hook_budget_pair_cap_base() -> u64 {
+    sift_pg_mem_budget_maint(1, 32)
 }
 
 pub(crate) unsafe fn sift_f2b_hook_budget_attach(
@@ -139,7 +139,7 @@ unsafe fn read_input_part(
         return Ok(inp.local[i as usize]);
     }
     if file.is_null() {
-        let cur = unsafe { sift_host_current_mcxt() };
+        let cur = sift_host_current_mcxt();
         crate::check_status(unsafe {
             sift_pg_fileset_open_parts_rd(
                 cur.cast(),

@@ -257,7 +257,7 @@ unsafe fn derived_dirty_summary(
     index: *mut sift_abi::HostRel,
     meta: *const c_void,
     binding: *const c_void,
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     scope_root: *const SiftDerivedRecord,
     state: u8,
 ) -> SiftDerivedDirty {

@@ -60,7 +60,7 @@ fn scan_seg_candidates(
         return Ok(());
     }
     let cur = guarded_call(|| unsafe {
-        let sr = (&raw mut (*seg.cast::<CSiftSegment>()).sr).cast();
+        let sr = (&raw mut (*seg.cast::<CSiftSegment>()).sr);
         let pc = crate::posting_api::sift_post_open(sr, &info, cx);
         crate::posting_api::sift_post_cursor(pc)
     })?;

@@ -166,7 +166,7 @@ unsafe fn sift_part_read_granule_into(
 
 #[inline]
 unsafe fn sift_exc_reader_open(v: *const CSiftGranuleView, col: c_int, er: *mut c_void) {
-    unsafe { crate::host::sift_exc_reader_open(v.cast(), col, er.cast()) };
+    unsafe { crate::host::sift_exc_reader_open(v, col, er.cast()) };
 }
 
 #[inline]
@@ -294,7 +294,7 @@ pub(super) fn agg_class(typid: u32) -> c_int {
 unsafe extern "C" fn store_xact_end_cb_rs(event: c_int, _arg: *mut c_void) {
     // XACT_EVENT_{COMMIT=0, PARALLEL_COMMIT=1, ABORT=2, PARALLEL_ABORT=3, PREPARE=4}
     if matches!(event, 0..=4) {
-        unsafe { super::sift_rs_store_xact_end() };
+        super::sift_rs_store_xact_end();
     }
 }
 
@@ -306,7 +306,7 @@ unsafe extern "C" fn store_subxact_end_cb_rs(
 ) {
     // SUBXACT_EVENT_COMMIT_SUB=1, SUBXACT_EVENT_ABORT_SUB=2
     if event == 1 || event == 2 {
-        unsafe { super::sift_rs_store_subxact_end(event == 1, my_subid, parent_subid) };
+        super::sift_rs_store_subxact_end(event == 1, my_subid, parent_subid);
     }
 }
 
@@ -416,11 +416,8 @@ pub(super) fn has_top_key(def: *mut c_void) -> Result<bool, SiftError> {
         pg_try(move || {
             let mut k: *const c_char = ptr::null();
             let mut kl: c_int = 0;
-            let has_key: bool = crate::f2::storage::root::rel::rel::sift_f2_def_top_key(
-                def.cast(),
-                &mut k,
-                &mut kl,
-            );
+            let has_key: bool =
+                crate::f2::storage::root::rel::rel::sift_f2_def_top_key(def, &mut k, &mut kl);
             has_key
         })
     }

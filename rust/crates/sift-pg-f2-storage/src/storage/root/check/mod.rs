@@ -181,7 +181,7 @@ unsafe fn section_of_size(
         return Ok(ptr::null_mut());
     }
     // SAFETY: `e` points to a valid `SiftSecDirEntry` whose `len` is at offset 16.
-    let elen = unsafe { (*e.cast::<crate::f2::storage::abi::base::CSecDirEntry>()).len };
+    let elen = unsafe { (*e).len };
     if elen != size {
         return Ok(ptr::null_mut());
     }
@@ -552,7 +552,7 @@ pub(crate) unsafe fn check_part_impl(
     let ex_ent = unsafe { sift_part_section(part_ptr.cast(), SEC_VARIANT_EXC) };
     if !ex_ent.is_null() {
         // SAFETY: `ex_ent` is a valid `CSecDirEntry`.
-        let ex_len = unsafe { (*ex_ent.cast::<crate::f2::storage::abi::base::CSecDirEntry>()).len };
+        let ex_len = unsafe { (*ex_ent).len };
         let stride = size_of::<CVariantExcSummary>() as u64;
         if ex_len % stride == 0 {
             exc = unsafe { section_of_size(rel, part, SEC_VARIANT_EXC, ex_len)? }.cast();

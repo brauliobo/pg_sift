@@ -710,7 +710,7 @@ pub(super) unsafe fn plan_cube_ast_ok_rs(
     c: &PlanAstCtx,
     cd: *const CSiftPreaggCubeDesc,
     is_map: bool,
-    dim_direct_out: *mut bool,
+    dim_direct_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: `c` fields and `cd` valid.
@@ -767,7 +767,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
     cube_stats: *const CMapPreaggCubeStats,
     matched_cube: *mut c_int,
     cov_out: *mut CMapCubeCoverage,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;

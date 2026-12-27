@@ -343,8 +343,7 @@ pub(crate) unsafe fn scan_slab_impl(
         &mut live_rows,
     );
     for &r in &live_rows[..nlive] {
-        let verdict =
-            unsafe { sift_f2_row_verdict(schema.cast(), s, views.cast(), decided, r) } as c_int;
+        let verdict = unsafe { sift_f2_row_verdict(schema.cast(), s, views, decided, r) } as c_int;
         if has_sink {
             let mut sop = CScanOp {
                 s,
@@ -473,8 +472,7 @@ pub(crate) unsafe fn walk_units_impl(
         if !unsafe { sift_f2_select_entry(e, tv, info.keys_ptr, info.time_ptr.cast(), &mut win) } {
             continue;
         }
-        let in_window =
-            unsafe { sift_f2_entry_meets_time(e.cast(), (&win as *const CF2TimeWin).cast()) };
+        let in_window = unsafe { sift_f2_entry_meets_time(e.cast(), &win as *const CF2TimeWin) };
         let mut mop = CScanOp {
             rel,
             e,
@@ -521,7 +519,7 @@ pub(crate) unsafe fn walk_units_impl(
             } else if !unsafe { sift_f2_part_wanted(s, tv, d) } {
                 continue;
             } else if !in_window
-                || !unsafe { sift_f2_part_meets_time(d.cast(), (&win as *const CF2TimeWin).cast()) }
+                || !unsafe { sift_f2_part_meets_time(d.cast(), &win as *const CF2TimeWin) }
             {
                 unsafe { sift_scan_pg_stat(STAT_PARTS_TIME_SKIPPED, 1) };
                 continue;

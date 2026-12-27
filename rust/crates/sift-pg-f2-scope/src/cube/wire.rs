@@ -151,7 +151,7 @@ impl WireCurC {
         }
         // SAFETY: `self.avail() >= dst.len()`.
         unsafe {
-            ptr::copy_nonoverlapping(self.p.cast::<u8>(), dst.as_mut_ptr(), dst.len());
+            dst.copy_from_slice(core::slice::from_raw_parts(self.p.cast(), dst.len()));
             self.p = self.p.add(dst.len());
         }
     }

@@ -206,7 +206,7 @@ pub(super) unsafe fn refresh_object(
         spec.rebuild_cost = Some(rebuild_smaller);
         spec.rebuild_arg = old.chunk_reader;
     }
-    let stats = unsafe { sift_pg_w6b_build_stats_ptr() };
+    let stats = sift_pg_w6b_build_stats_ptr();
     let deferred = |s: &CScopeBuildSpec| !s.defer_rebuild.is_null() && unsafe { *s.defer_rebuild };
     if rmode == 2 {
         unsafe {
@@ -344,7 +344,7 @@ pub(super) unsafe fn refresh_write_budgeted(
     let mut dim_plan: CScopeDimPlan = unsafe { core::mem::zeroed() };
     let mut pm = pairs;
     let member_cap = unsafe { sift_f2s_refresh_member_cap(rb_in.cast()) };
-    let started = unsafe { sift_pg_w6a_maint_step_bytes() };
+    let started = sift_pg_w6a_maint_step_bytes();
     if !unsafe {
         sift_f2s_reserve_publication((storage as *const CScopeStorageFull).cast(), started)
     } {
@@ -631,7 +631,7 @@ pub(super) unsafe fn refresh_write_budgeted(
         }
         return false;
     }
-    if unsafe { sift_pg_w6a_maint_step_lock_waiter() } {
+    if sift_pg_w6a_maint_step_lock_waiter() {
         unsafe {
             if !delta_buf.data.is_null() {
                 sift_host_free(delta_buf.data.cast());
@@ -844,7 +844,7 @@ pub(super) unsafe fn refresh_restamp_only(
     let mut new_hdr = old.hdr;
     let nj = unsafe { sift_pg_scope_njournals(sift_pg_scope_spec_at(owner.cast(), ord).cast()) }
         .clamp(0, 3) as usize;
-    let started = unsafe { sift_pg_w6a_maint_step_bytes() };
+    let started = sift_pg_w6a_maint_step_bytes();
     if old.len < (size_of::<crate::f2::cube::abi::SiftScopeMetaHeaderC>() + tr_raw.len()) as u64 {
         return false;
     }

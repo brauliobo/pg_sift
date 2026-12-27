@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_r3_gp_cc_strs_bytes_try(
     blen: u32,
     nstr: u32,
     out: &mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut total = 0u32;
     // SAFETY: forwards directly to Rust `sift_rs_cc_strs_bytes`.
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
     off: *mut u32,
     bytes: *mut c_char,
     cap: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_cc_decode_strs_into`.
     unsafe {
@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_r3_gp_part_read_sec_kept_try(
     off: u64,
     len: u64,
     cx: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_section_kept`.
     unsafe { sift_r3_part_read_section_kept(rel, part, sec.cast(), off, len, cx, out) }
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_r3_gp_vers_v2_validate_hdr(
     unsafe { sift_vers_v2_validate_hdr(buf.cast(), sec_len, total_rows, out.cast()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_gp_vers_v2_indices_off(palette_n: u32) -> u64 {
+pub(crate) fn sift_r3_gp_vers_v2_indices_off(palette_n: u32) -> u64 {
     16 + u64::from(palette_n) * 8
 }
 #[inline]

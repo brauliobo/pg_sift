@@ -135,7 +135,7 @@ pub(super) unsafe fn lf_attempt(
         })
         .collect();
 
-    let budgeted = n_in == 0 && unsafe { sift_r3_del_maint_step_active() };
+    let budgeted = n_in == 0 && sift_r3_del_maint_step_active();
     let mut resolved = 0;
     let mut dv_gen_cur = 0u64;
     let mut gen_end = 0u64;

@@ -355,7 +355,7 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
         }
     }
 
-    let cur_cx = unsafe { sift_pg_agg_exec::sift_host_current_mcxt() };
+    let cur_cx = sift_pg_agg_exec::sift_host_current_mcxt();
     let need_pin = with_log_state(|st| {
         st.entries
             .get(&relid)

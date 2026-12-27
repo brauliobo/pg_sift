@@ -80,8 +80,7 @@ pub unsafe extern "C" fn sift_vis_snap_xmin(snap: *const c_void) -> u64 {
     }
     // SAFETY: calls `ReadNextFullTransactionId` and `sift_xid_fxid_at`.
     let next = unsafe { sift_f2d_read_next_fxid() };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe { sift_f2d_xid_fxid_at(next, xmin) }
+    sift_f2d_xid_fxid_at(next, xmin)
 }
 
 /// # Safety
@@ -503,7 +502,7 @@ pub unsafe fn sift_rs_part_count_visible(
 && unsafe {
 sift_f2d_pdel_idx_may_hit(
 px,
-tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE).cast::<c_void>(),
+tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE),
 )
 };
         let dv_xid = if dg.is_null() {

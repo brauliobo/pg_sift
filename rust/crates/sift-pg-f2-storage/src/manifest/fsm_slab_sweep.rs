@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_fsm_apply_empty_victim(
     victim: *const CRsEmptyVictim,
     hw: u32,
     truncating: bool,
-    out: *mut CRsEmptyDropOut,
+    out: &mut CRsEmptyDropOut,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid writable page buffers and victim/out pointers.
     let root_buf = unsafe { page_mut(root_page, "sift_rs_fsm_apply_empty_victim") }?;
@@ -151,7 +151,7 @@ pub unsafe fn sift_rs_fsm_apply_suffix_victim(
     owner_page: *mut u8,
     victim: *const CRsSuffixVictim,
     hw: u32,
-    out: *mut CRsSuffixTrimOut,
+    out: &mut CRsSuffixTrimOut,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid writable page buffers and victim/out pointers.
     let (root_buf, owner_buf) = unsafe {
@@ -193,9 +193,9 @@ pub unsafe fn sift_rs_fsm_apply_suffix_victim(
 pub unsafe fn sift_rs_fsm_validate_host_move(
     owner_page: *const u8,
     plan: *const CRsHostMovePlan,
-    out_valid: *mut bool,
-    out_target_idx: *mut u32,
-    out_new_blk: *mut u32,
+    out_valid: &mut bool,
+    out_target_idx: &mut u32,
+    out_new_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid readable page and writable output pointers.
     let (obuf, v_dst) =
@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_fsm_apply_host_move(
     plan: *const CRsHostMovePlan,
     target_idx: u32,
     new_blk: u32,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid readable `owner_page`, writable `out_ok`, and valid `plan`.
     let (obuf, ok_dst) =
@@ -349,8 +349,8 @@ pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists(
     hw: u32,
     max_pages: u32,
     scan_max: u32,
-    out_moved: *mut u32,
-    out_scanned: *mut bool,
+    out_moved: &mut u32,
+    out_scanned: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: caller passes valid pointers.
     let (l, m_dst, s_dst) = unsafe {
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_fsm_eval_meta_batch_take(
     pool_lost: bool,
     names_all_extents: bool,
     pool_span: u32,
-    out_limit: *mut i32,
+    out_limit: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides a readable `BLCKSZ` root page and writable `out_limit`.
     let (buf, dst) =
@@ -403,7 +403,7 @@ pub unsafe fn sift_rs_fsm_expand_pool_window(
     pool_span: u32,
     out: *mut u32,
     out_cap: u32,
-    out_n: *mut u32,
+    out_n: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let blks = expand_pool_window(lo, mask, pool_span);
     // SAFETY: caller provides valid output buffer `out[0..out_cap]` and `out_n`.

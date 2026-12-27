@@ -454,7 +454,7 @@ pub unsafe fn lock_dirty_snap_apply(
     }
 }
 
-pub unsafe fn lock_2pc_acquire_try(
+pub fn lock_2pc_acquire_try(
     dbid: u32,
     relid: u32,
     tid: u64,
@@ -475,7 +475,7 @@ pub unsafe fn lock_2pc_acquire_try(
     )
 }
 
-pub unsafe fn lock_2pc_present(dbid: u32, relid: u32) -> bool {
+pub fn lock_2pc_present(dbid: u32, relid: u32) -> bool {
     let mut io = CSiftF2PgIo {
         a: 1,
         b: dbid,

@@ -442,7 +442,7 @@ pub unsafe fn sift_r3_saux_skip_write_section(
     desc: *const CSkipColDesc,
     nslots: c_int,
     kept: c_int,
-    body: *mut CPartBuf,
+    body: &mut CPartBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let shift = ((nslots - kept) as u32) * (core::mem::size_of::<CSkipColDesc>() as u32);
@@ -477,24 +477,19 @@ pub unsafe fn sift_r3_saux_skip_write_section(
         if st != SiftStatus::Ok {
             return st;
         }
-        let st = append((*body).data.cast(), (*body).len);
+        let st = append((*body).data, (*body).len);
         sift_r3_saux_part_buf_free(body);
         st
     }
 }
 
 #[inline]
-pub unsafe fn sift_r3_saux_point_col_bytes(n: u32) -> u64 {
+pub fn sift_r3_saux_point_col_bytes(n: u32) -> u64 {
     crate::f2::storage::part::point_dir::sift_point_col_bytes(n)
 }
 
 #[inline]
-pub unsafe fn sift_r3_saux_point_dir_fits(
-    spent: u64,
-    cost: u64,
-    part_bytes: u64,
-    out_len: c_int,
-) -> bool {
+pub fn sift_r3_saux_point_dir_fits(spent: u64, cost: u64, part_bytes: u64, out_len: c_int) -> bool {
     crate::f2::storage::part::point_dir::sift_point_dir_fits(spent, cost, part_bytes, out_len)
 }
 
@@ -507,13 +502,7 @@ pub unsafe fn sift_r3_saux_point_col_put(
     col: *mut CPointCol,
 ) -> Result<(), SiftError> {
     unsafe {
-        crate::f2::storage::part::point_dir::sift_point_col_put(
-            hashes,
-            refs,
-            n,
-            out.cast(),
-            col.cast(),
-        );
+        crate::f2::storage::part::point_dir::sift_point_col_put(hashes, refs, n, out.cast(), col);
     }
     Ok(())
 }

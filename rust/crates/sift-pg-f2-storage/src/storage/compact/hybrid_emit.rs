@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
             }
             let mut eb = SiftErrBuf::default();
             // SAFETY: appends slice to PG `SiftPartBuf`.
-            let st = unsafe { sift_f2d_part_buf_append_try(buf, ptr.cast(), len as u64, &mut eb) };
+            let st = unsafe { sift_f2d_part_buf_append_try(buf, ptr, len as u64, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));
             }
@@ -580,7 +580,7 @@ unsafe fn splice_col_stats(
         .collect();
     let wire = b.finish(&dict_n);
     // SAFETY: allocates copy in PG MemoryContext.
-    let ptr = unsafe { pg_alloc(ptr::null_mut(), wire.len().max(1), false) }.cast::<u8>();
+    let ptr = unsafe { pg_alloc(ptr::null_mut(), wire.len().max(1), false) };
     if ptr.is_null() {
         return Err(oom_err());
     }

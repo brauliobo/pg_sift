@@ -207,12 +207,7 @@ pub unsafe extern "C" fn sift_tbl_page_rec(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_tbl_vers_rowver(
-    vp: *const CSiftTblVerPage,
-    off: u32,
-    xmin: *mut u32,
-    cmin: *mut u32,
-) {
+pub unsafe fn sift_tbl_vers_rowver(vp: &CSiftTblVerPage, off: u32, xmin: &mut u32, cmin: &mut u32) {
     // SAFETY: forwards to infallible Rust rowver reader.
     unsafe { sift_rs_f1_vers_rowver(vp, off, xmin, cmin) }
 }
@@ -441,13 +436,8 @@ pub unsafe fn sift_tbl_vers_build(
                 }
                 let mut sbs = vec![0u32; (nsb as usize).max(1)];
                 let mut sums = vec![CSiftColVerSum::default(); (nsb as usize).max(1)];
-                let _ = sift_rs_f1_gcache_vg_copy(
-                    st,
-                    gen_id,
-                    sbs.as_mut_ptr(),
-                    sums.as_mut_ptr().cast::<GcColVerSum>(),
-                    nsb,
-                );
+                let _ =
+                    sift_rs_f1_gcache_vg_copy(st, gen_id, sbs.as_mut_ptr(), sums.as_mut_ptr(), nsb);
                 sbs.truncate(nsb as usize);
                 sums.truncate(nsb as usize);
                 groups.push(F1VerGroup { sbs, sums });

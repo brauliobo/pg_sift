@@ -141,9 +141,7 @@ use crate::pg::externs::sift_f2_invalidator_register;
 
 #[inline]
 unsafe fn sift_col_rel_private(rel: *mut HostRel, cx: *mut c_void) -> *const c_void {
-    (unsafe { crate::host::sift_col_rel_private(rel, cx) })
-        .cast_const()
-        .cast()
+    (unsafe { crate::host::sift_col_rel_private(rel, cx) }).cast_const()
 }
 
 #[inline]
@@ -198,7 +196,7 @@ static CD_REMAP_KIND: SyncCacheKind = SyncCacheKind(crate::host::CCacheKind {
 
 unsafe extern "C" fn cd_xact_cb_rs(event: c_int, _arg: *mut c_void) {
     if matches!(event, 0..=4) {
-        unsafe { super::remap::sift_rs_cd_remap_xact_end_cb(event == 0 || event == 1) };
+        super::remap::sift_rs_cd_remap_xact_end_cb(event == 0 || event == 1);
     }
 }
 
@@ -209,7 +207,7 @@ unsafe extern "C" fn cd_subxact_cb_rs(
     _arg: *mut c_void,
 ) {
     if event == 2 {
-        unsafe { super::remap::sift_rs_cd_remap_sub_abort_cb() };
+        super::remap::sift_rs_cd_remap_sub_abort_cb();
     }
 }
 
@@ -241,7 +239,7 @@ pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
     unsafe {
         pg_try_into_err(err, move || {
             *r_out = sift_col_rel_private(rel, cx);
-            *f_out = crate::f2::storage::root::rel::rel::sift_f2_rel(rel).cast();
+            *f_out = crate::f2::storage::root::rel::rel::sift_f2_rel(rel);
             *skip_out = sift_col_options_skip_index(rel);
             *tslice_out = sift_col_options_time_slice(rel);
             *track_out = sift_col_track_on(rel);

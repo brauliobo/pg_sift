@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     let building =
         !previous.is_null() && unsafe { (*previous).header.derived_state == SIFT_DERIVED_BUILDING };
     let step_cap = if info.is_null() { cap } else { 0 };
-    let entry_bytes = unsafe { sift_pg_w6a_maint_step_bytes() };
+    let entry_bytes = sift_pg_w6a_maint_step_bytes();
     let mut has_staging = false;
     let mut result = SIFT_SCOPE_REFRESH_REBUILD;
 
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             unsafe { note_scope_full_build(c"fallback".as_ptr(), parts.n.max(0) as u64, true) };
         }
     } else if !old.is_null() && !(building && run.workers > 0) {
-        let started = unsafe { sift_pg_w6a_maint_step_bytes() };
+        let started = sift_pg_w6a_maint_step_bytes();
         result = unsafe {
             sift_scope_storage_refresh(
                 &storage,
@@ -354,15 +354,14 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         })
     };
     if result == SIFT_SCOPE_REFRESH_DEFERRED {
-        if unsafe { sift_pg_w6a_maint_step_lock_waiter() } {
+        if sift_pg_w6a_maint_step_lock_waiter() {
             return SIFT_MSTEP_BUSY;
         }
-        if unsafe {
-            sift_pg_w6a_maint_step_active()
-                && entry_bytes == 0
-                && sift_pg_w6a_maint_step_bytes() == 0
-        } {
-            let budget = unsafe { sift_pg_w6a_f2_step_budget() };
+        if sift_pg_w6a_maint_step_active()
+            && entry_bytes == 0
+            && sift_pg_w6a_maint_step_bytes() == 0
+        {
+            let budget = sift_pg_w6a_f2_step_budget();
             unsafe {
                 pg_rs_call(index, |eb| {
                     sift_pg_w6a_err_budget_small(budget, storage.publication_cost, eb)
@@ -562,10 +561,10 @@ unsafe fn release_old_blocks(
 pub(crate) unsafe fn sift_scope_am_release_superseded(
     index: *mut sift_abi::HostRel,
     old_root_ptr: *const SiftPartDesc,
-    new_root_ptr: *const SiftPartDesc,
+    new_root_ptr: &SiftPartDesc,
 ) {
     let old_root = unsafe { &*old_root_ptr };
-    let new_root = unsafe { &*new_root_ptr };
+    let new_root = &*new_root_ptr;
     let (cx, old_cx) = unsafe {
         crate::f2::scope::store::common::mcxt_create_switch(
             index,

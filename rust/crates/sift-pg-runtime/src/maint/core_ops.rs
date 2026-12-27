@@ -139,7 +139,7 @@ pub unsafe fn host_mops_is_index_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = maintenance_pg::IsIndex {
-        arg0: (ops.cast_mut()).cast(),
+        arg0: (ops.cast_mut()),
         arg1: (index).cast(),
         ..Default::default()
     };
@@ -297,7 +297,7 @@ pub unsafe fn host_promote_next_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = maintenance_pg::PromoteNext {
-        arg0: (ops.cast_mut()).cast(),
+        arg0: (ops.cast_mut()),
         arg1: (index).cast(),
         value0: u64::from(propagate),
         ..Default::default()
@@ -319,7 +319,7 @@ pub unsafe fn host_merge_next_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = maintenance_pg::MergeNext {
-        arg0: (ops.cast_mut()).cast(),
+        arg0: (ops.cast_mut()),
         arg1: (index).cast(),
         number2: i64::from(goal),
         value0: u64::from(force),
@@ -339,7 +339,7 @@ pub unsafe fn host_seal_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = maintenance_pg::Seal {
-        arg0: (ops.cast_mut()).cast(),
+        arg0: (ops.cast_mut()),
         arg1: (index).cast(),
         value0: u64::from(force),
     };
@@ -380,7 +380,7 @@ pub unsafe fn host_progress_begin_try(
     st
 }
 
-pub unsafe fn host_progress_end(began: bool) {
+pub fn host_progress_end(began: bool) {
     sift_progress_end(began);
 }
 pub unsafe fn host_errctx_push(ctx: *mut c_void, index: *mut HostRel) {
@@ -449,7 +449,7 @@ pub unsafe fn host_rewrite_due_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = maintenance_pg::RewriteDue {
-        arg0: (ops.cast_mut()).cast(),
+        arg0: (ops.cast_mut()),
         arg1: (index).cast(),
         ..Default::default()
     };

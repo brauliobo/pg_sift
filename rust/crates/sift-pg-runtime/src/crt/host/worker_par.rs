@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_r3_host_worker_register_bgw(
     main_arg: usize,
     slot: i32,
     claim: u64,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -117,10 +117,8 @@ pub(crate) unsafe fn sift_r3_host_worker_register_held_exit() {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_worker_queue_enter_io() {
-    unsafe {
-        super::leaf_q_rt::wrk_queue_enter_io();
-    }
+pub(crate) fn sift_r3_host_worker_queue_enter_io() {
+    super::leaf_q_rt::wrk_queue_enter_io();
 }
 
 #[inline]
@@ -132,7 +130,7 @@ pub(crate) unsafe fn sift_r3_host_worker_nap_io(ms: i64) {
 
 // ---- Worker direct C-ABI exports & callbacks ----
 
-pub(crate) unsafe fn sift_crt_worker_get_main(kind: c_int) -> CWorkerMainFn {
+pub(crate) fn sift_crt_worker_get_main(kind: c_int) -> CWorkerMainFn {
     sift_rs_r3_worker_get_main(kind)
 }
 
@@ -206,8 +204,8 @@ pub(crate) unsafe fn sift_r3_host_par_register_exit() {
 
 pub(crate) unsafe fn sift_r3_host_par_barrier_ptrs(
     b: *mut c_void,
-    out_joined: *mut *mut AtomicU32,
-    out_aborted: *mut *mut AtomicU32,
+    out_joined: &mut *mut AtomicU32,
+    out_aborted: &mut *mut AtomicU32,
 ) {
     let mut ptrs = [ptr::null_mut::<c_void>(); 2];
     unsafe {
@@ -280,7 +278,7 @@ pub(crate) unsafe fn sift_r3_host_par_launch_core(
     _what: *const c_char,
     _index: *mut c_void,
     _nworkers: i32,
-    out_attached: *mut bool,
+    out_attached: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -519,9 +517,7 @@ pub unsafe fn sift_dispatch_end() {
 }
 
 pub unsafe fn sift_index_retirement_begin() {
-    unsafe {
-        super::leaf_q_rt::pg_index_retire_begin();
-    }
+    super::leaf_q_rt::pg_index_retire_begin();
 }
 
 pub unsafe fn sift_ops_init() {

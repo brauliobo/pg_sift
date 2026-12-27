@@ -112,9 +112,9 @@ use crate::f2::storage::root::stor_pg::gbuf_pg::{sift_f2_pin_hold, sift_f2_pin_u
 
 #[inline]
 unsafe fn sift_col_delta_disk_reader(d: *mut CSiftColDeltaDiskReader) -> CSiftColDeltaPageReader {
-    let r = unsafe { crate::host::sift_col_delta_disk_reader(d.cast()) };
+    let r = unsafe { crate::host::sift_col_delta_disk_reader(d) };
     // SAFETY: layout-identical `#[repr(C)]` mirrors of `SiftColDeltaPageReader`.
-    unsafe { ptr::read((&raw const r).cast()) }
+    unsafe { ptr::read((&raw const r)) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -133,12 +133,12 @@ unsafe fn sift_col_delta_load_chain_view(
     unsafe {
         crate::host::sift_col_delta_load_chain_view(
             rel,
-            e.cast(),
-            tv.cast(),
-            reader.cast(),
+            e,
+            tv,
+            reader,
             prune.cast(),
             ver,
-            chain.cast(),
+            chain,
             why_out,
             recycled,
         )
@@ -235,16 +235,11 @@ pub(crate) unsafe fn sift_cd_pg_part_tail_read_captured_try(
     e: *const CSiftPartitionEntry,
     ver: u64,
     tv: *mut CSiftPartTailView,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            crate::f2::manifest::mf_rt_tail::sift_part_tail_read_captured(
-                rel,
-                e.cast(),
-                ver,
-                tv.cast(),
-            );
+            crate::f2::manifest::mf_rt_tail::sift_part_tail_read_captured(rel, e.cast(), ver, tv);
         })
     }
 }
@@ -258,7 +253,7 @@ pub(crate) unsafe fn sift_cd_pg_col_delta_point_try(
     target: *mut CSiftColDeltaTarget,
     ops: *const CCdOps,
     collector: *mut CSiftColDeltaCollector,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
@@ -267,7 +262,7 @@ pub(crate) unsafe fn sift_cd_pg_col_delta_point_try(
                 part_id as u32,
                 tv.cast(),
                 ver,
-                target.cast(),
+                target,
                 ops.cast(),
                 collector.cast(),
             );
@@ -324,7 +319,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                     e.cast(),
                     ver,
                     part_gen,
-                    (&raw mut local_tv).cast(),
+                    (&raw mut local_tv),
                 ) {
                     *moved_p = true;
                     return;
@@ -349,12 +344,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
         pg_try_into_err(err, move || {
             if tv.is_null() {
                 *loaded = ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) != 0
-                    && crate::host::sift_col_delta_load_chain(
-                        rel.cast(),
-                        e.cast(),
-                        ver,
-                        chain.cast(),
-                    );
+                    && crate::host::sift_col_delta_load_chain(rel.cast(), e.cast(), ver, chain);
             } else {
                 let mut disk = CSiftColDeltaDiskReader {
                     rel,
@@ -378,7 +368,7 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
     leaf: c_int,
     vals: *mut i64,
     nulls: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
@@ -396,7 +386,7 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
             let v = sift_granule_open_part(
                 rel,
                 (*pin).part.cast(),
-                lg.rec.cast(),
+                lg.rec,
                 lg.gd.data_len,
                 (&raw const lg.gd).cast(),
             );
@@ -461,7 +451,7 @@ pub(crate) unsafe fn sift_cd_pg_stage_action_try(
     manifest_gen: u64,
     rec: *const u8,
     anchor_tid: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if action == 0 {
         return unsafe { sift_cd_pg_stage_peek_route(rel, st_arg, key_lo, err) };
@@ -508,7 +498,7 @@ pub(crate) unsafe fn sift_cd_pg_locate_pub_if_try(
                 accept as *const c_void,
                 remap as *const c_void,
                 arg,
-                loc.cast(),
+                loc,
             );
         })
     }
@@ -535,7 +525,7 @@ pub(crate) unsafe fn sift_cd_pg_locate_ord_try(
                 d,
                 g,
                 row,
-                loc.cast(),
+                loc,
             );
         })
     }
@@ -665,7 +655,7 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
                 part.cast(),
                 part_id,
             ));
-            let dg = crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(index.cast(), pin, g);
+            let dg = crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(index, pin, g);
             *del_out = !dg.is_null()
                 && crate::f2::storage::l0::delvec::api::sift_dv_row_deleted(dg, row, xc.cast());
             sift_f2_pin_unhold(pin);
@@ -698,7 +688,7 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
     xc: *mut c_void,
     on_tid: unsafe extern "C" fn(*mut c_void, u64),
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut bad_batch = false;
     let bad_p = &raw mut bad_batch;
@@ -720,12 +710,7 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
                 let mut off = size_of::<CL0SlabPageData>() as u32;
                 for i in 0..c_int::from(sl.nbatches) {
                     let bp = crate::f2::storage::l0::ops::slab::sift_l0_page_batch_at(
-                        index.cast(),
-                        blk,
-                        i,
-                        data,
-                        used,
-                        off,
+                        index, blk, i, data, used, off,
                     );
                     let b = &*bp.cast::<CL0BatchHeaderPrefix>();
                     off = off.wrapping_add(b.bytes);
@@ -786,7 +771,7 @@ pub(crate) unsafe fn sift_cd_pg_validate_locate_try(
                 xc,
                 cb as *const c_void,
                 arg,
-                (&raw mut loc).cast(),
+                (&raw mut loc),
             );
             *found_out = found;
             if found && !loc.gb.is_null() {

@@ -83,9 +83,9 @@ unsafe fn pg_eval_estimate_with_errctx(
 #[inline]
 unsafe fn pg_index_key_info(
     index: *mut HostRel,
-    opts_out: *mut *const c_void,
-    explicit_fields_out: *mut *const c_char,
-    relname_out: *mut *const c_char,
+    opts_out: &mut *const c_void,
+    explicit_fields_out: &mut *const c_char,
+    relname_out: &mut *const c_char,
     attnames_out: *mut *const c_char,
     attnames_cap: c_int,
 ) -> c_int {
@@ -97,11 +97,9 @@ unsafe fn pg_index_key_info(
     a.p[1] = attnames_out.cast();
     let st = unsafe { crate::index_access::host_system::bm25a_leaf_sys(70, &mut a, &mut eb) };
     unsafe { check_r3(st, &eb) };
-    unsafe {
-        *opts_out = a.p[2];
-        *explicit_fields_out = a.p[3].cast();
-        *relname_out = a.p[4].cast();
-    }
+    *opts_out = a.p[2];
+    *explicit_fields_out = a.p[3].cast();
+    *relname_out = a.p[4].cast();
     a.i[2] as c_int
 }
 
@@ -176,7 +174,7 @@ pub unsafe fn sift_estimate_cached(
     index: *mut HostRel,
     queries: *mut *mut c_void,
     nqueries: c_int,
-    est: *mut CSiftEstimate,
+    est: &mut CSiftEstimate,
 ) {
     let mut srcs = [CSiftQuerySrc {
         texts: ptr::null_mut(),

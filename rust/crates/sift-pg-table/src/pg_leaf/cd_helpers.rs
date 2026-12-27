@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_rs_cdxl_apply(
     dpage: *mut u8,
     b: *const CSiftColDeltaBatch,
 ) {
-    if !unsafe { sift_col_delta_page_append(page, b.cast()) } {
+    if !unsafe { sift_col_delta_page_append(page, b) } {
         unsafe { cd_invariant_fail(c"a column delta batch that fit the page did not".as_ptr()) };
     }
     if !dpage.is_null() {
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
     }
     unsafe {
         sift_rs_cddir_apply_tail_anchor(
-            ptr::from_mut(&mut a).cast(),
+            ptr::from_mut(&mut a),
             dblk,
             ntot,
             rec.flags,
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
     let mut plan: CSiftKeyPlan = unsafe { zeroed() };
     if unsafe {
         sift_f2_key_set(
-            rel.cast(),
+            rel,
             ptr::from_ref(&f).cast(),
             preds.cast(),
             npreds,

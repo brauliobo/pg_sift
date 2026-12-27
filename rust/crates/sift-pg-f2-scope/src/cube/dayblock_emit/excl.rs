@@ -264,18 +264,18 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
     r: *const SiftKeyRecC,
     out: *mut c_void,
     base: u64,
-    keys: *mut *mut SiftScopeExclKeyC,
-    nk: *mut u32,
-    ck: *mut u32,
-    years: *mut *mut SiftScopeYearCellC,
-    ny: *mut u32,
-    cy: *mut u32,
-    months: *mut *mut SiftScopeExclMonthCellC,
-    nm: *mut u32,
-    cm: *mut u32,
-    dbs: *mut *mut SiftScopeDayBlockEntryC,
-    ndb: *mut u32,
-    cdb: *mut u32,
+    keys: &mut *mut SiftScopeExclKeyC,
+    nk: &mut u32,
+    ck: &mut u32,
+    years: &mut *mut SiftScopeYearCellC,
+    ny: &mut u32,
+    cy: &mut u32,
+    months: &mut *mut SiftScopeExclMonthCellC,
+    nm: &mut u32,
+    cm: &mut u32,
+    dbs: &mut *mut SiftScopeDayBlockEntryC,
+    ndb: &mut u32,
+    cdb: &mut u32,
     dir_mcxt: *mut HostMemCtx,
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
@@ -357,8 +357,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         Ok(v) => v,
         Err(st) => return st,
     };
-    // SAFETY: reads `*ny`.
-    ek.year_dir_off = unsafe { *ny };
+    ek.year_dir_off = *ny;
     ek.nyears = ex.years.n as u16;
     // SAFETY: streams excluded year cells.
     crate::try_status!(unsafe {
@@ -368,8 +367,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
     });
     // SAFETY: sorts excluded months.
     unsafe { sift_smonth_sort(&ex.months) };
-    // SAFETY: reads `*nm`.
-    ek.month_dir_off = unsafe { *nm };
+    ek.month_dir_off = *nm;
     ek.nmonths = ex.months.n as u16;
     for j in 0..ex.months.n {
         // SAFETY: `j < ex.months.n`.
@@ -408,8 +406,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
 ) -> SiftStatus {
     // SAFETY: reads starting offset and current MemoryContext.
     let base = unsafe { sift_f2a_write_len(out.cast()) };
-    // SAFETY: queries `CurrentMemoryContext`.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     let mut keys: *mut SiftScopeExclKeyC = ptr::null_mut();
     let mut years: *mut SiftScopeYearCellC = ptr::null_mut();
     let mut months: *mut SiftScopeExclMonthCellC = ptr::null_mut();

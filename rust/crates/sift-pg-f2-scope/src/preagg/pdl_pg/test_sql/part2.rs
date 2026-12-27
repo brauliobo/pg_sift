@@ -26,7 +26,7 @@ pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) {
     }
 }
 
-pub(crate) unsafe fn sift_host_derived_test_add_pages_records(pages: u64, records: u64) {
+pub(crate) fn sift_host_derived_test_add_pages_records(pages: u64, records: u64) {
     sift_pdl_note_reads(pages as usize, records as usize);
 }
 
@@ -116,13 +116,13 @@ pub(crate) unsafe fn sift_host_rel_is_derived(rel: *mut sift_abi::HostRel) -> bo
     unsafe { sift_am_oid_is_derived(rel_am(rel.cast())) }
 }
 
-pub(crate) unsafe fn sift_host_test_nan_add(is_f4: bool, a: f64, b: f64) -> f64 {
+pub(crate) fn sift_host_test_nan_add(is_f4: bool, a: f64, b: f64) -> f64 {
     pg_call_val(|| {
         let pa = sift_pdl_pg_f4_datum_wide(a.to_bits(), b.to_bits(), u64::from(is_f4))?;
         Ok(f64::from_bits(pa))
     })
 }
 
-pub(crate) unsafe fn sift_pag_date_month_rs(days: i32) -> i32 {
+pub(crate) fn sift_pag_date_month_rs(days: i32) -> i32 {
     sift_pdl_date_month(days as isize as usize)
 }

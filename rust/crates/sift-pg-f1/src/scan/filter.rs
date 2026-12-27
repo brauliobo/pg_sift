@@ -93,7 +93,7 @@ unsafe fn chunk_filter_impl(
         let body = (|| -> Result<bool, SiftStatus> {
             let mut t = core::mem::zeroed::<SiftCTestC>();
             if inl {
-                crate::core::ctest::sift_ctest_make_strs(p.cast(), (&raw mut t).cast());
+                crate::core::ctest::sift_ctest_make_strs(p, (&raw mut t));
             } else if !(*cu).seg.is_null() && !nulltest && (*def).store == SIFT_COLS_STR {
                 seg_test_status(src, (*cu).seg, def, p, &mut t, err)?;
             } else {
@@ -167,7 +167,7 @@ unsafe fn chunk_filter_impl(
                 }
                 if !window {
                     check_status(crate::core::ctest_run::sift_rs_ctest_run(
-                        (&raw const t).cast(),
+                        (&raw const t),
                         &c,
                         (*sel).bits,
                         err,
@@ -253,7 +253,7 @@ unsafe fn unit_kinds(cu: *const ColUnitC) -> bool {
     // SAFETY: `cu` is valid.
     unsafe {
         if (*cu).seg.is_null() {
-            crate::core::batch_copy::sift_cbatch_kinds_exact((*cu).batch.cast())
+            crate::core::batch_copy::sift_cbatch_kinds_exact((*cu).batch)
         } else {
             let ent = &*(((*cu).seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC);
             u16::from(ent.format) >= SIFT_COL_FORMAT_KINDS
@@ -279,7 +279,7 @@ unsafe fn types_known(
             err,
         ))?;
         let tagged = tp as *mut u64;
-        crate::core::chunk::sift_cchunk_tag_bits(c.cast(), SIFT_COLTAG_UNKNOWN, tagged);
+        crate::core::chunk::sift_cchunk_tag_bits(c, SIFT_COLTAG_UNKNOWN, tagged);
         let mut unknown = 0u64;
         let mut nulls_in = 0u64;
         let mut vals_in = 0u64;
@@ -468,18 +468,14 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
                     ));
                 }
                 for tag in SIFT_COLTAG_STRING..=SIFT_COLTAG_MAX {
-                    crate::core::chunk::sift_cchunk_tag_bits((&raw const c).cast(), tag, tagged);
+                    crate::core::chunk::sift_cchunk_tag_bits((&raw const c), tag, tagged);
                     if ((tagmask >> tag) & 1) != 0 {
                         for w in 0..nw as usize {
                             *keep.add(w) |= *tagged.add(w);
                         }
                     }
                 }
-                crate::core::chunk::sift_cchunk_tag_bits(
-                    (&raw const c).cast(),
-                    SIFT_COLTAG_JNULL,
-                    tagged,
-                );
+                crate::core::chunk::sift_cchunk_tag_bits((&raw const c), SIFT_COLTAG_JNULL, tagged);
                 let has_def = ((tagmask >> deftag) & 1) != 0;
                 let has_none = ((tagmask >> SIFT_COLTAG_NONE) & 1) != 0;
                 for w in 0..nw as usize {

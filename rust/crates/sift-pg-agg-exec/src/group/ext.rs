@@ -245,7 +245,7 @@ unsafe fn varlena_bytes(p: *const u8) -> (*const u8, usize) {
 }
 
 #[inline]
-unsafe fn tslot_bytes(s: &CAggAcc) -> (*const u8, usize) {
+fn tslot_bytes(s: &CAggAcc) -> (*const u8, usize) {
     let len = s.v1 as usize;
     let ptr_b = if (s.aux & SIFT_TSLOT_INLINE as i64) != 0 {
         ptr::from_ref(&s.v0).cast::<u8>()
@@ -305,8 +305,7 @@ unsafe fn tslot_offer(
     len: usize,
 ) -> Result<(), SiftError> {
     if s.n > 0 {
-        // SAFETY: reads current winner bytes.
-        let (wp, wlen) = unsafe { tslot_bytes(s) };
+        let (wp, wlen) = tslot_bytes(s);
         // SAFETY: both slices are valid for their lengths.
         let a = unsafe { slice::from_raw_parts(p, len) };
         // SAFETY: `wp` covers `wlen`.
@@ -595,8 +594,7 @@ pub(crate) unsafe fn group_ext_merge(
             if s.n == 0 {
                 return Ok(());
             }
-            // SAFETY: reads bytes from `s`.
-            let (p, _) = unsafe { tslot_bytes(s) };
+            let (p, _) = tslot_bytes(s);
             // SAFETY: merges text state into `d`.
             unsafe { merge_text(&mut (*g).tx, a, d, s, p) }
         }
@@ -661,8 +659,7 @@ pub unsafe extern "C" fn sift_rs_group_ext_final(
             3
         }
         _ => {
-            // SAFETY: reads text bytes from `acc`.
-            let (p, len) = unsafe { tslot_bytes(acc) };
+            let (p, len) = tslot_bytes(acc);
             // SAFETY: outputs are writable.
             unsafe {
                 *p_out = p.cast();

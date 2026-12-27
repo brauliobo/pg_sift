@@ -300,7 +300,7 @@ pub unsafe fn sl_getattr_single_try(
 pub unsafe fn sl_gbuf_tid_pin_gran(
     gb: *mut c_void,
     r: u16,
-    po: *mut *mut c_void,
+    po: &mut *mut c_void,
     go: &mut u32,
     to: &mut u64,
 ) {
@@ -421,7 +421,7 @@ pub unsafe fn sl_store_source_try(
             let old_m = ss.part_map;
             ss.part_map = unsafe { crate::pg_leaf::col_delta_part_map_ref(map) };
             if !old_m.is_null() {
-                unsafe { sift_col_delta_part_map_unref(old_m.cast()) };
+                unsafe { sift_col_delta_part_map_unref(old_m) };
             }
         }
         d2_op(

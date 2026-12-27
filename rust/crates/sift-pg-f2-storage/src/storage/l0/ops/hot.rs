@@ -391,15 +391,14 @@ pub unsafe fn sift_r3_l0_settle(
     e: *const c_void,
     href: bool,
     busy: bool,
-    out: *mut i32,
-    err: *mut SiftErrBuf,
+    out: &mut i32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let t = unsafe { sift_r3_l0_hot_table_try_c() };
         if t.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = SIFT_L0_COLD };
+            *out = SIFT_L0_COLD;
             return Ok(());
         }
         let mut is_dir = false;
@@ -423,19 +422,15 @@ pub unsafe fn sift_r3_l0_settle(
 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
 || (!is_dir && !unsafe { sift_r3_l0_hot_partition_is_hot(rel, part_id, busy) })
         {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = SIFT_L0_COLD };
+            *out = SIFT_L0_COLD;
             return Ok(());
         }
         let shm = claim_held(t, rel, part_id)?;
         if shm.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                *out = if is_dir {
-                    SIFT_L0_REFUSED
-                } else {
-                    SIFT_L0_COLD
-                }
+            *out = if is_dir {
+                SIFT_L0_REFUSED
+            } else {
+                SIFT_L0_COLD
             };
             return Ok(());
         }
@@ -461,8 +456,7 @@ pub unsafe fn sift_r3_l0_settle(
             unsafe { sift_r3_l0_fsm_note_orphans(rel) };
             return Err(error);
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = SIFT_L0_HOT };
+        *out = SIFT_L0_HOT;
         Ok(())
     })
 }
@@ -665,7 +659,7 @@ pub unsafe fn sift_r3_l0_hot_test_draining(
     rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

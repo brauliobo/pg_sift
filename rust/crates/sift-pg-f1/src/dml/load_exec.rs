@@ -532,7 +532,7 @@ fn flush_and_drop_rs(ld: *mut c_void) -> Result<(), SiftError> {
     let rel = crate::table::f2::pg::try_open_table(relid, ROW_EXCL_LOCK as i32)?;
     let res = if !rel.is_null() {
         let r = if !load_refused_c_rs(ld) {
-            flush_load_rs(ld, rel.cast(), false)
+            flush_load_rs(ld, rel, false)
         } else {
             Ok(())
         };
@@ -657,7 +657,7 @@ pub(crate) fn load_wanted_rs(
             stream = true;
             sw = Some(CSealWriter {
                 rel,
-                l: l.cast(),
+                l: l,
                 policy: pol,
                 cxt: cx,
                 batch: batch.cast(),
@@ -759,7 +759,7 @@ pub(crate) fn load_row_rs(
         let mut col_row = [0u8; 32];
         let step = (|| -> Result<(), SiftError> {
             crate::dml::datum_io::row_in_rs(
-                sw.l.cast(),
+                sw.l,
                 ld.desc,
                 tid,
                 values.cast(),

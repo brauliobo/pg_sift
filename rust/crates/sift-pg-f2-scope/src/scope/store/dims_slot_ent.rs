@@ -358,7 +358,7 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
     owns_cb: EntOwnsFn,
     owns_arg: *mut c_void,
     out: *mut CSiftScopeNewest,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: slices cover `n` / `ndead` entries.
     let cols = unsafe {
@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
     owns_cb: EntOwnsFn,
     owns_arg: *mut c_void,
     out: *mut CSiftScopeNewest,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: slices cover `n` / `ngone` entries.
     let cols = unsafe {
@@ -515,7 +515,7 @@ pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
     few: bool,
     ndims: u16,
     nmeas: u16,
-    out_ptr: *mut *mut SiftScopeRowsFullC,
+    out_ptr: &mut *mut SiftScopeRowsFullC,
 ) -> Result<(), sift_host::SiftError> {
     let nd_u = nd as usize;
     // SAFETY: `all` and `ords` are valid caller pointers.
@@ -545,8 +545,7 @@ pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
             r.meas_null[m] = gather_col(src.meas_null[m], ord_sl, few, nd_u)?;
         }
     }
-    // SAFETY: `out_ptr` is writable.
-    unsafe { *out_ptr = r_ptr };
+    *out_ptr = r_ptr;
     Ok(())
 }
 

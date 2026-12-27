@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan, &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        if sift_rs_f1_copy_keep((&raw const rv).cast(), cctx) {
+                        if sift_rs_f1_copy_keep((&raw const rv), cctx) {
                             crate::table::f2::pg::put_tuple(sort, rv.tuple)?;
                         }
                         free_row_rs(&mut rv);
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         if !fetch_row_rs(old_table.cast(), old_st, key_tid(tid_a.key), &mut rv)? {
                             continue;
                         }
-                        if sift_rs_f1_copy_keep((&raw const rv).cast(), cctx) {
+                        if sift_rs_f1_copy_keep((&raw const rv), cctx) {
                             bulk_tuple_rs(&mut bulk, rv.tuple)?;
                         }
                         free_row_rs(&mut rv);
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan, &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        if sift_rs_f1_copy_keep((&raw const rv).cast(), cctx) {
+                        if sift_rs_f1_copy_keep((&raw const rv), cctx) {
                             crate::table::f2::pg::put_slot(sort, in_slot, rv.tuple)?;
                         }
                         free_row_rs(&mut rv);
@@ -154,17 +154,14 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     }
                     crate::table::f2::tuple_ops::drop_sort(sort, out_slot)?;
                 } else if !bulk_copy_rs(&mut bulk, old_table, old_st, |rv| {
-                    sift_rs_f1_copy_keep(
-                        (rv as *const crate::dml::mvcc::CSiftTblRowVer).cast(),
-                        cctx,
-                    )
+                    sift_rs_f1_copy_keep(rv as *const crate::dml::mvcc::CSiftTblRowVer, cctx)
                 })? {
                     let scan =
                         crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan, &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        if sift_rs_f1_copy_keep((&raw const rv).cast(), cctx) {
+                        if sift_rs_f1_copy_keep((&raw const rv), cctx) {
                             bulk_tuple_rs(&mut bulk, rv.tuple)?;
                         }
                         free_row_rs(&mut rv);

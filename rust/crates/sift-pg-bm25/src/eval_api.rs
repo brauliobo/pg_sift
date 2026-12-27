@@ -28,7 +28,7 @@ use crate::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
 use crate::liveness::sift_rs_r3_seg_live_totals;
 use crate::query_api::check_r3;
-use crate::seg_abi::{CSiftSegment, SIFT_MAX_FIELDS, seg_sr_release};
+use crate::seg_abi::{SIFT_MAX_FIELDS, seg_sr_release};
 use crate::segment::sift_rs_r3_seg_nfields;
 use crate::wbind::{
     sift_rs_r3_dir_export, sift_rs_r3_index_dir_export, sift_rs_r3_plan_export,
@@ -443,7 +443,7 @@ pub(crate) unsafe fn bind_field_totals_rs(
             return SiftStatus::Ok;
         }
         for s in 0..((*p).nsegs as usize) {
-            let seg = (*(*p).seg.add(s)).cast::<CSiftSegment>();
+            let seg = *(*p).seg.add(s);
             let mut nf: c_int = 0;
             crate::try_status!(sift_rs_r3_seg_nfields(seg, &mut nf, eb));
             if nf == 0 {
@@ -484,7 +484,7 @@ pub unsafe fn bind_field_params(p: *mut CSiftPlan, k1: f32, b: f32) {
         );
         for (f, &avg) in avgs.iter().enumerate().take((*p).nfields as usize) {
             if (((*p).fmask >> f) & 1) != 0 {
-                sift_kern_bm25_init((&raw mut (*p).bmf[f]).cast(), k1, b, avg);
+                sift_kern_bm25_init((&raw mut (*p).bmf[f]), k1, b, avg);
             }
         }
     }
@@ -500,7 +500,7 @@ pub unsafe fn sift_leaf_ub_weight(
 ) -> f32 {
     // SAFETY: computes quantized upper-bound weight for leaf `l` in segment `s`.
     unsafe {
-        let seg = (*(*p).seg.add(s as usize)).cast::<CSiftSegment>();
+        let seg = *(*p).seg.add(s as usize);
         let mut avg = (*p).stats.avgdl;
         let mut ref_v = f64::from((*(*seg).hdr).avgdl_ref);
         if (*l).field != 0 {
@@ -655,7 +655,7 @@ pub unsafe fn sift_eval_estimate_src(
                 .enumerate()
             {
                 *q.add(i) = if src.any {
-                    sift_state_query_any(st, src.texts.cast(), src.ntexts)
+                    sift_state_query_any(st, src.texts, src.ntexts)
                 } else {
                     let mut ptr_c: *const c_char = ptr::null();
                     let mut len_c: c_int = 0;

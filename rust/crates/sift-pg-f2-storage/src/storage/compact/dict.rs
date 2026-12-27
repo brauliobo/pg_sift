@@ -494,8 +494,7 @@ pub unsafe fn sift_dict_merge_finish(
             ptr::write_unaligned(col.cast::<i32>(), SIFT_CELL_STR as i32);
             ptr::write_unaligned(col.add(8).cast::<*const i64>(), ptr::null());
         }
-        // SAFETY: checks part dictionary threshold.
-        if nd > 0 && nd <= unsafe { sift_f2d_part_dict_max(nn) } {
+        if nd > 0 && nd <= sift_f2d_part_dict_max(nn) {
             // SAFETY: allocates `SiftDictEnc`, `p`, `len`, `dcode`.
             let pd = unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictEnc>(), true) }
                 .cast::<CDictEnc>();

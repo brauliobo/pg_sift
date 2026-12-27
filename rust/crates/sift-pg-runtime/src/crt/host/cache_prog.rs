@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_r3_host_cache_stress() -> bool {
 
 pub(crate) unsafe fn sift_r3_host_cache_create_slab(
     slot_size: usize,
-    out_cx: *mut *mut c_void,
+    out_cx: &mut *mut c_void,
     out_hdr: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -165,11 +165,8 @@ pub(crate) unsafe fn sift_r3_host_cache_create_slab(
         })
     } {
         Ok((result_ret, result_u1)) => {
-            // SAFETY: callers pass writable out pointers.
-            unsafe {
-                *out_cx = result_ret as usize as *mut c_void;
-                *out_hdr = result_u1 as usize;
-            }
+            *out_cx = result_ret as usize as *mut c_void;
+            *out_hdr = result_u1 as usize;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -179,7 +176,7 @@ pub(crate) unsafe fn sift_r3_host_cache_create_slab(
 pub(crate) unsafe fn sift_r3_host_cache_slab_alloc(
     track_cx: *mut c_void,
     slot_size: usize,
-    out_ptr: *mut *mut c_void,
+    out_ptr: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: allocates zeroed slab entry under `SIFT_HOST_TRY`.
@@ -191,7 +188,7 @@ pub(crate) unsafe fn sift_r3_host_cache_slab_alloc(
 }
 
 pub(crate) unsafe fn sift_r3_host_cache_create_root(
-    out_cx: *mut *mut c_void,
+    out_cx: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: creates backend cache root context under `SIFT_HOST_TRY`.
@@ -215,7 +212,7 @@ pub(crate) unsafe fn sift_r3_host_cache_create_retired(
 
 pub(crate) unsafe fn sift_r3_host_cache_call_oldest(
     kind: *const CCacheKind,
-    out_tick: *mut u64,
+    out_tick: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: invokes `kind->oldest` under `SIFT_HOST_TRY`.
@@ -228,7 +225,7 @@ pub(crate) unsafe fn sift_r3_host_cache_call_oldest(
 
 pub(crate) unsafe fn sift_r3_host_cache_call_evict_one(
     kind: *const CCacheKind,
-    out_did: *mut bool,
+    out_did: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: invokes `kind->evict_one` under `SIFT_HOST_TRY`.
@@ -391,7 +388,7 @@ pub(crate) unsafe fn sift_r3_host_prog_resource_bound(
 
 pub(crate) unsafe fn sift_r3_host_prog_copy_row(
     cx: *mut c_void,
-    row: *const CProgressRow,
+    row: &CProgressRow,
 ) -> *mut CProgressRow {
     let mut dst: *mut c_void = ptr::null_mut();
     let sz = core::mem::size_of::<CProgressRow>() as u64;
@@ -612,14 +609,14 @@ pub(crate) unsafe fn sift_crt_cache_assign(
     unsafe { sift_rs_r3_cache_assign(newval, is_explicit, err) }
 }
 
-pub(crate) unsafe fn sift_crt_prog_exit() {
+pub(crate) fn sift_crt_prog_exit() {
     sift_rs_r3_progress_exit();
 }
 
-pub(crate) unsafe fn sift_crt_prog_xact_end(is_abort: bool) {
+pub(crate) fn sift_crt_prog_xact_end(is_abort: bool) {
     sift_rs_r3_progress_xact_end(is_abort);
 }
 
-pub(crate) unsafe fn sift_crt_prog_subxact(is_abort: bool, sub: u32, parent: u32) {
+pub(crate) fn sift_crt_prog_subxact(is_abort: bool, sub: u32, parent: u32) {
     sift_rs_r3_progress_subxact(is_abort, sub, parent);
 }

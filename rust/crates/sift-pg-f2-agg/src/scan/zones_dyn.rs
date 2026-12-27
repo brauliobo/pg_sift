@@ -24,7 +24,7 @@ use sift_pg_agg_plan::plan::consts::{F_JSONB_TYPEOF, SIFT_AGG_BQ_RELID};
 unsafe fn f2as_dyn_typeof_num(
     clause: *const c_void,
     jatt: i16,
-    kout: *mut *const c_char,
+    kout: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> bool {
     if clause.is_null() {
@@ -84,7 +84,7 @@ unsafe fn f2as_dyn_typeof_num(
     if jatt > 0 && vr.i32s[2] != i32::from(jatt) {
         return false;
     }
-    unsafe { *kout = jr.p[2].cast() };
+    *kout = jr.p[2].cast();
     true
 }
 
@@ -194,9 +194,9 @@ unsafe fn f2as_dyn_extract_int(
     spec: *const c_void,
     host_rf: &SiftF2AsPgReq,
     n: *const c_void,
-    aout: *mut i16,
-    kout: *mut *const c_char,
-    lout: *mut u32,
+    aout: &mut i16,
+    kout: &mut *const c_char,
+    lout: &mut u32,
     cg: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -273,11 +273,9 @@ unsafe fn f2as_dyn_extract_int(
             return false;
         }
     }
-    unsafe {
-        *aout = hatt;
-        *kout = key;
-        *lout = typid;
-    }
+    *aout = hatt;
+    *kout = key;
+    *lout = typid;
     true
 }
 

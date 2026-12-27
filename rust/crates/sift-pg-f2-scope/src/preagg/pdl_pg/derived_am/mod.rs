@@ -192,7 +192,7 @@ pub(crate) fn call_ops_covers(
 pub(super) fn derived_validate_spec(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
+    base: &CDerivedBase,
     creating: bool,
     async_build: bool,
 ) -> Result<bool, SiftError> {

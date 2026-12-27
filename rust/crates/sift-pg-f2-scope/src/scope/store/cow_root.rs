@@ -73,8 +73,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_logical_to_phys(
 
 /// Replaces `sift_f2s_obj_limit` (`src/col/f2/scope/cow.c`).
 pub(crate) fn sift_f2s_obj_limit() -> u64 {
-    // SAFETY: reads inline pool cap from maintenance memory budget.
-    unsafe { sift_f2b_hook_cow_obj_limit() }
+    sift_f2b_hook_cow_obj_limit()
 }
 
 pub(crate) use super::cow_ext_rt::sift_f2b_hook_cow_obj_init as sift_rs_f2b_obj_init;
@@ -104,7 +103,7 @@ pub(crate) unsafe fn sift_rs_f2b_publish_borrowed_object(
     sref: *mut CSiftManifestScopeRef,
     summary: *mut c_void,
     started: u64,
-    written_out: *mut bool,
+    written_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     super::run_eb(err, |eb| {
@@ -151,7 +150,7 @@ pub(crate) unsafe fn sift_rs_f2b_move_chunk(
     nto: i32,
     root_to: *const c_void,
     nroot_to: i32,
-    applied_out: *mut bool,
+    applied_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     super::run_eb(err, |eb| {

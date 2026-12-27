@@ -221,7 +221,7 @@ pub(super) unsafe fn locate_part_if_candidate(
             n,
             done.as_mut_ptr(),
             &mut hit.mk,
-            (&raw mut hit.dead_rows).cast(),
+            (&raw mut hit.dead_rows),
             rm_ptr.cast(),
             &mut hit.ngranules,
             &mut hit.grows,
@@ -695,7 +695,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
             if attempt > 0 {
                 check_st(unsafe { sift_f2_pg_check_interrupts_try(&mut eb) }, &eb)?;
                 if n_in == 0
-                    && unsafe { sift_r3_del_maint_step_active() }
+                    && sift_r3_del_maint_step_active()
                     && unsafe { sift_f2_pg_maint_step_budget_spent() }
                 {
                     return Ok(0);
@@ -743,7 +743,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                 return Ok(resolved);
             }
         }
-        if !fell_back_l0 && n_in == 0 && unsafe { sift_r3_del_maint_step_active() } {
+        if !fell_back_l0 && n_in == 0 && sift_r3_del_maint_step_active() {
             return Ok(0);
         }
     }

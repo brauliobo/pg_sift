@@ -341,9 +341,7 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                 let mut cs_count: u64 = 0;
                 if tail != INVALID_BLOCK_NUMBER {
                     let mut stamp = unsafe { core::mem::zeroed::<CChainStamp>() };
-                    unsafe {
-                        sift_r3_l0_slab_stamp(rel, entry.part_id, tail, (&raw mut stamp).cast())
-                    }?;
+                    unsafe { sift_r3_l0_slab_stamp(rel, entry.part_id, tail, (&raw mut stamp)) }?;
                     cs_pages = stamp.pages;
                     cs_count = stamp.count;
                 }
@@ -367,7 +365,7 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                 Ok(())
             }
             Err(e) => {
-                unsafe { sift_fsm_note_orphans((&raw const loc).cast()) };
+                unsafe { sift_fsm_note_orphans((&raw const loc)) };
                 Err(e)
             }
         }
@@ -389,7 +387,7 @@ pub(super) unsafe fn edit_set_l0_bounds(
         let nb = unsafe {
             crate::f2::manifest::aux::sift_l0_bounds_widen(
                 widen_existing,
-                (&raw const tv.l0_bounds).cast(),
+                (&raw const tv.l0_bounds),
                 bounds.cast(),
             )
         };
@@ -647,7 +645,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
         let would_widen = tbr.i32s[2] != 0
             && tv.l0_head != INVALID_BLOCK_NUMBER
             && !bounds.is_null()
-            && !unsafe { sift_l0_bounds_contains((&raw const tv.l0_bounds).cast(), bounds.cast()) };
+            && !unsafe { sift_l0_bounds_contains((&raw const tv.l0_bounds), bounds.cast()) };
         let mut pd_buf: c_int = 0;
         let mut l0_buf: c_int = 0;
         if tv.l0_head != INVALID_BLOCK_NUMBER && tv.pd_head != INVALID_BLOCK_NUMBER && !would_widen

@@ -315,19 +315,19 @@ pub fn pd_section_flags_mut(d: *mut CPartDesc) -> *mut u32 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_section_known(tag: u16) -> bool {
+pub(crate) fn sift_r3_pf_section_known(tag: u16) -> bool {
     section_known(tag)
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_section_flags_allowed(tag: u16, flags: u16) -> bool {
+pub(crate) fn sift_r3_pf_section_flags_allowed(tag: u16, flags: u16) -> bool {
     section_flags_allowed(tag, flags)
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_desc_f21_flags(hdr_ver: u16, fmt21_flags: u32) -> u32 {
+pub(crate) fn sift_r3_pf_desc_f21_flags(hdr_ver: u16, fmt21_flags: u32) -> u32 {
     part_desc_f21_flags(hdr_ver, fmt21_flags)
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_crc_init() -> u32 {
+pub(crate) fn sift_r3_pf_crc_init() -> u32 {
     0xFFFF_FFFF
 }
 #[inline]
@@ -337,7 +337,7 @@ pub(crate) unsafe fn sift_r3_pf_crc_comp(crc: u32, data: *const c_void, len: usi
     sift_simd::agg::crc32c_update(crc, bytes)
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_crc_fin(crc: u32) -> u32 {
+pub(crate) fn sift_r3_pf_crc_fin(crc: u32) -> u32 {
     crc ^ 0xFFFF_FFFF
 }
 #[inline]
@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
     part_id: u32,
     from: u32,
     to: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut img = [0u8; BLCKSZ];
     // SAFETY: reads `from` block into `img` and validates page header.
@@ -479,12 +479,12 @@ pub(crate) unsafe fn sift_r3_pf_extlist_write_try(
     n: c_int,
     guard: *mut c_void,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_extlist_write_guarded` (`guard` may be null).
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_extlist_write_guarded(rel, part_gen, part_id, ext.cast(), n, guard, out)
+            sift_rs_extlist_write_guarded(rel, part_gen, part_id, ext, n, guard, out)
         })
     }
 }
@@ -498,21 +498,12 @@ pub(crate) unsafe fn sift_r3_pf_extlist_read_try(
     pages_out: *mut *mut u32,
     npages_out: *mut c_int,
     out: *mut *mut CExtent,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_extlist_read`.
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_extlist_read(
-                rel,
-                blk,
-                part_gen,
-                part_id,
-                n,
-                pages_out,
-                npages_out,
-                out.cast(),
-            )
+            sift_rs_extlist_read(rel, blk, part_gen, part_id, n, pages_out, npages_out, out)
         })
     }
 }
@@ -521,21 +512,19 @@ pub(crate) unsafe fn sift_r3_pf_pack_read_try(
     _rel: *mut c_void,
     slot: *const CPackedSlot,
     src: *const c_char,
-    len_out: *mut u32,
-    out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
+    len_out: &mut u32,
+    out: &mut *mut c_char,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_pack_read`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_rs_pack_read(slot.cast(), src, len_out, out))
-    }
+    unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_pack_read(slot, src, len_out, out)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_wide_open_try(
     rel: *mut HostRel,
     part: *const c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_wide_open`.
     unsafe { sift_r3_wide_open(rel, part, out.cast(), err) }
@@ -579,11 +568,7 @@ unsafe fn sift_host_pg_blk_read_copy(
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::build::scan::op_dispatch::sift_host_pg_blk_read_copy(
-            rel,
-            blk,
-            bas,
-            dst,
-            err.cast(),
+            rel, blk, bas, dst, err,
         )
     }
 }

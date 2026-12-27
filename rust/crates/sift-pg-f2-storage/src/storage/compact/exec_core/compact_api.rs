@@ -219,9 +219,7 @@ pub unsafe fn sift_compact_write_slice(
             if *nout > out_cap {
                 let wr = written;
                 let no = *nout;
-                pg_try_void(move || {
-                    sift_compact_release_outputs(rel.cast(), part_id, wr.cast(), no)
-                })?;
+                pg_try_void(move || sift_compact_release_outputs(rel, part_id, wr.cast(), no))?;
                 *nout = 0;
                 result = SIFT_COMPACT_PAR_OFF;
             }
@@ -270,7 +268,7 @@ pub unsafe fn sift_compact_batch_write(
                 let nb = sift_f2s_bridge_needed(rel);
                 let nx = nb || sift_transform_has_preagg(rel);
                 let ins = sift_compact_read_inputs(
-                    rel.cast(),
+                    rel,
                     id,
                     ptr::null(),
                     0,

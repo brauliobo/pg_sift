@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
 /// `w` must be valid.
 pub unsafe fn sift_rs_f2a_mpost_mw_close(
     w: *mut SiftMpostWriterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `w` is valid.
     let wr = unsafe { &mut *w };
@@ -436,8 +436,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         out_shared
     };
     let mut w = core::mem::MaybeUninit::<SiftMpostWriterC>::zeroed();
-    // SAFETY: gets current memory context.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     // SAFETY: initializes `w`.
     crate::try_status!(unsafe {
         sift_rs_f2a_mpost_mw_init(w.as_mut_ptr(), mcxt, out_limit, budget, err)

@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_f2a_scope_member_keys(
     member: i64,
     keys: *mut i64,
     max: u32,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: queries route sections.

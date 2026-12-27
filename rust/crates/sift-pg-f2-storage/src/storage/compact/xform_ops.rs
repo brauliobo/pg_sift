@@ -117,9 +117,7 @@ pub(crate) unsafe fn sift_f2_pg_u64set_add_try(
 ) -> SiftStatus {
     (unsafe {
         crate::f2::storage::compact::exec_core::xform_lineage_api::sift_f2_pg_u64set_add_try(
-            set,
-            val,
-            err.cast(),
+            set, val, err,
         )
     }) as SiftStatus
 }
@@ -678,7 +676,7 @@ pub unsafe fn sift_rs_xform_to_scope_log(
             },
             nevents: ndir,
             pad: 0,
-            events: evs_ptr.cast(),
+            events: evs_ptr,
             raw: raw_ptr,
         };
         *ok_out = true;

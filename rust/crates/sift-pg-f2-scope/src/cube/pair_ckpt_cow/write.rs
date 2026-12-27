@@ -51,8 +51,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
     }
 
     let mut pool = [0u64; 184];
-    // SAFETY: gets current memory context.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     // SAFETY: initializes pool.
     crate::try_status!(unsafe {
         sift_f2a_scpool_init(
@@ -351,8 +350,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
     };
     ch.sort_unstable();
     ch.dedup();
-    // SAFETY: gets current context.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     let repeat = (h.flags & SIFT_PCK2_MULT) != 0
         || (!edits.is_null() && {
             // SAFETY: `edits` is non-null.
@@ -473,7 +471,7 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     lo: u32,
     hi: u32,
     n: &mut u32,
-    keys_out: *mut *mut i64,
+    keys_out: &mut *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     *n = 0;
@@ -491,11 +489,8 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     // SAFETY: allocates PG-owned sorted key array.
     let out_p = unsafe { palloc(keys.len().max(1) * size_of::<i64>(), false) }.cast::<i64>();
     unsafe { sift_pg_base::guard::write_slice(out_p, keys.as_ref()) };
-    // SAFETY: writes outputs.
-    unsafe {
-        *keys_out = out_p;
-        *n = keys.len() as u32;
-    }
+    *keys_out = out_p;
+    *n = keys.len() as u32;
     SiftStatus::Ok
 }
 
@@ -557,11 +552,11 @@ pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64,
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
     old: *const SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
+    nd: &SiftScopeL1NodeC,
     pm: *const SiftScopePairMapC,
-    ents: *mut *mut i64,
-    n: *mut u32,
-    cap: *mut u32,
+    ents: &mut *mut i64,
+    n: &mut u32,
+    cap: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `nd` and `pm` are valid.

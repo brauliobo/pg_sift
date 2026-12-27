@@ -102,13 +102,12 @@ unsafe fn ref_missing(r: &mut SiftCWbufReaderC) -> Vec<*mut RefRowC> {
 unsafe fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
     if r.refpay.data.is_null() {
         let cx = if r.mcxt.is_null() {
-            // SAFETY: reads CurrentMemoryContext.
-            unsafe { sift_host_current_mcxt() }
+            sift_host_current_mcxt()
         } else {
             r.mcxt
         };
         // SAFETY: `cx` and `&mut r.refpay` are valid PG handles.
-        unsafe { sift_r3_si_init(cx, (&raw mut r.refpay).cast()) }?;
+        unsafe { sift_r3_si_init(cx, (&raw mut r.refpay)) }?;
     }
     // SAFETY: resets `r.refpay`.
     unsafe { sift_host_stringinfo_reset((&raw mut r.refpay).cast()) };

@@ -299,7 +299,7 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     a: *const c_void,
     b: *const c_void,
     pruning: bool,
-    out_ov: *mut bool,
+    out_ov: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: checks key-mark overlap under SIFT_HOST_TRY.

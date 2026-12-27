@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_col_point_sel(
 /// Caller must pass valid pointers.
 pub(crate) unsafe fn sift_rs_col_point_narrow(
     unit: *const SiftColUnitC,
-    sel: *mut SiftColSelC,
+    sel: &mut SiftColSelC,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `unit` and `unit.priv_ptr` are valid.
     let cu = unsafe { &*((*unit).priv_ptr as *const ColUnitC) };

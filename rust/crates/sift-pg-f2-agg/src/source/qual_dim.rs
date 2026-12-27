@@ -82,7 +82,7 @@ pub(crate) fn sift_r3_rs_dyn_int_range(
 pub unsafe fn sift_r3_rs_agg_dyn_preds(
     spec: *const c_void,
     host: *mut c_void,
-    n: *mut c_int,
+    n: &mut c_int,
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_r3_rs_agg_time_bound_zones(
 
 pub unsafe fn sift_r3_rs_map_dim_init_resid(
     m: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = unsafe { sift_r3_pg_map_dim_init_resid(m, err) };

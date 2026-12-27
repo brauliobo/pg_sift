@@ -10,7 +10,7 @@ pub(crate) unsafe fn sift_rs_col_read_idx(
     idx: *const u32,
     m: u32,
     vec: *mut SiftColVecC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn sift_rs_col_read(
 
 /// # Safety
 /// `unit` must be a valid `SiftColUnit`.
-pub unsafe fn sift_col_unit_lazy_dict(unit: *const SiftColUnitC, on: bool) {
+pub unsafe fn sift_col_unit_lazy_dict(unit: &SiftColUnitC, on: bool) {
     // SAFETY: Caller supplies a valid `unit`.
     unsafe {
         (*((*unit).priv_ptr as *mut ColUnitC)).dict_lazy = on;
@@ -75,11 +75,8 @@ pub unsafe fn sift_rs_col_unit_dict_match(
             if (op as u32) != SIFT_COLOP_EQ {
                 check_status(cdict_match_try(d, op, c, lut, err))?;
             } else {
-                let code = crate::table::col::dict::sift_cdict_find(
-                    d.cast(),
-                    (*c).v as *const c_char,
-                    (*c).len,
-                );
+                let code =
+                    crate::table::col::dict::sift_cdict_find(d, (*c).v as *const c_char, (*c).len);
                 if code >= 0 {
                     *lut.add((code >> 6) as usize) |= 1u64 << (code & 63);
                 }
@@ -328,7 +325,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
     lane: c_int,
     dst: *mut c_void,
     isnull: *mut u8,
-    info: *mut SiftColLaneInfoC,
+    info: &mut SiftColLaneInfoC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
@@ -376,9 +373,9 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                 } else {
                     let dict = unit_dict_impl(cu, col, err)?;
                     crate::table::col::dict::sift_cdict_view(
-                        dict.cast(),
+                        dict,
                         dict_id_impl(cu, col),
-                        (&raw mut (*info).dict).cast(),
+                        (&raw mut (*info).dict),
                     );
                 }
             }

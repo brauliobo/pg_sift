@@ -24,7 +24,7 @@ unsafe extern "C" fn chain_out_page_cb(ctx: *mut c_void, p: *mut CSiftColDeltaBa
     // SAFETY: appends batch page via disk writer and frees batch.
     unsafe {
         cd_chain_out_append_page(ctx, p);
-        sift_col_delta_batch_free(p.cast());
+        sift_col_delta_batch_free(p);
     }
 }
 
@@ -35,7 +35,7 @@ unsafe extern "C" fn chain_out_page_cb(ctx: *mut c_void, p: *mut CSiftColDeltaBa
 pub unsafe fn sift_col_delta_chain_out_begin(
     r: *mut c_void,
     e: *const c_void,
-    a: *mut CSiftColDeltaAnchor,
+    a: &mut CSiftColDeltaAnchor,
 ) -> *mut c_void {
     let mut carry_slot = ptr::null_mut();
     // SAFETY: allocates `SiftColDeltaChainOut` in PG context and attaches Rust carry.

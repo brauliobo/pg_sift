@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
     nrows: c_int,
     sb_shift: u32,
     open_io: *mut *mut ColOpenRs,
-    open_env: *const BuildWriterEnvC,
+    open_env: &BuildWriterEnvC,
     batch_io: *mut *mut SiftColBatchC,
     flush_batch_cb: unsafe extern "C" fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
     flush_ctx: *mut c_void,
@@ -283,7 +283,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
     buffers: *const SiftSegEntry,
     nbuffers: c_int,
     in_segs: *mut SiftSegEntry,
-    nin_io: *mut c_int,
+    nin_io: &mut c_int,
     fill_begin_cb: unsafe extern "C" fn(
         *mut c_void,
         *mut HostMemCtx,
@@ -298,8 +298,8 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
         c_int,
     ) -> u32,
     set_xstamp_cb: unsafe extern "C" fn(*mut SiftSegEntry, *const c_void),
-    rel_out: *mut *mut SiftExtent,
-    nrel_out: *mut c_int,
+    rel_out: &mut *mut SiftExtent,
+    nrel_out: &mut c_int,
 ) -> Result<(), SiftError> {
     let mut rel: Vec<SiftExtent> = Vec::new();
     let b1 = unsafe { sift_rs_colb_budget(1) };
@@ -337,11 +337,11 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 unsafe { sift_colw_set_index_rows(w, br) };
                 unsafe { sift_rs_colw_set_preagg(w, pagg) }?;
                 if key_cut {
-                    let aim = unsafe { run_rows_cb(index.cast(), bs, nb) };
+                    let aim = unsafe { run_rows_cb(index, bs, nb) };
                     unsafe { sift_rs_colw_set_keyed(w, aim, cut, ncut) }?;
                     sift_pg_base::guard::result_out(0i32, |output| unsafe {
                         sift_rs_colk_write(
-                            w.cast(),
+                            w,
                             bs,
                             nb,
                             sc,
@@ -359,7 +359,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                         unsafe { sift_rs_colw_add(w, bj) }?;
                     }
                 }
-                let idx = unsafe { *nin_io };
+                let idx = *nin_io;
                 let dst = unsafe { in_segs.add(idx as usize) };
                 unsafe { sift_rs_colw_finish(w, dst) }?;
                 unsafe { (*dst).flags |= (*be).flags & SIFT_SEG_ROOTS };
@@ -374,7 +374,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 if k > 0 {
                     rel.extend_from_slice(unsafe { core::slice::from_raw_parts(exts, k as usize) });
                 }
-                unsafe { *nin_io = idx + 1 };
+                *nin_io = idx + 1;
             }
             Ok(())
         })();
@@ -387,15 +387,11 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
         let sz = rel.len() * size_of::<SiftExtent>();
         host_try(|eb| unsafe { sift_cpg_palloc(cx, sz, false, &mut p, eb) })?;
         unsafe { sift_pg_base::guard::write_slice(p.cast(), rel.as_ref()) };
-        unsafe {
-            *rel_out = p.cast();
-            *nrel_out = rel.len() as c_int;
-        }
+        *rel_out = p.cast();
+        *nrel_out = rel.len() as c_int;
     } else {
-        unsafe {
-            *rel_out = ptr::null_mut();
-            *nrel_out = 0;
-        }
+        *rel_out = ptr::null_mut();
+        *nrel_out = 0;
     }
     Ok(())
 }
@@ -429,19 +425,19 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
         *const *mut SiftColBatchC,
         c_int,
     ) -> u32,
-    g_out: *mut ColRangesC,
+    g_out: &mut ColRangesC,
     open_out: *mut *mut ColOpenRs,
-    scx_out: *mut *mut HostMemCtx,
-    plan_out: *mut *mut c_void,
-    chunks_out: *mut *mut *mut c_void,
-    files_out: *mut *mut *mut c_void,
-    rows_out: *mut *mut u64,
+    scx_out: &mut *mut HostMemCtx,
+    plan_out: &mut *mut c_void,
+    chunks_out: &mut *mut *mut c_void,
+    files_out: &mut *mut *mut c_void,
+    rows_out: &mut *mut u64,
     scratch_out: *mut StringInfoDataC,
-    spill_aim_io: *mut u32,
-    spill_run_rows_out: *mut u64,
-    started_out: *mut bool,
+    spill_aim_io: &mut u32,
+    spill_run_rows_out: &mut u64,
+    started_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe { *started_out = false };
+    *started_out = false;
     let fname = unsafe { CStr::from_ptr(final_name) }.to_str().unwrap_or("");
     let held_bytes = unsafe { sift_cpg_mcxt_mem_alloc_rec(heldcxt, true) };
     let spill_row_bytes = |blk: usize| -> Result<f64, SiftError> {
@@ -472,8 +468,8 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             !unsafe { fits_cb(need, &mut lim, &mut rm) }
         };
         if try_open {
-            let aim = unsafe { run_rows_cb(index.cast(), held, nheld) };
-            unsafe { *spill_aim_io = aim };
+            let aim = unsafe { run_rows_cb(index, held, nheld) };
+            *spill_aim_io = aim;
             let urows = sift_colk_unit_rows(aim);
             let ocx = unsafe { create_context(cxt, c"sift_col build open unit probe", true) }?;
             let x = unsafe { sift_cbatch_create(ocx, sc) };
@@ -574,7 +570,7 @@ allow / 1_048_576.0
     if !ok_cut {
         return Ok(());
     }
-    let gn = unsafe { (*g_out).n.max(0) as usize };
+    let gn = (*g_out).n.max(0) as usize;
     let mut plan: *mut c_void = ptr::null_mut();
     if scope_leaf < 0 {
         let mut cnt = vec![0u64; gn.max(1)];
@@ -646,7 +642,7 @@ hint: "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or 
     }
     unsafe {
         *spill_run_rows_out = run_rows;
-        *spill_aim_io = run_rows_cb(index.cast(), held, nheld);
+        *spill_aim_io = run_rows_cb(index, held, nheld);
     }
     let scx = unsafe { create_context(cxt, c"sift_col build spool", true) }?;
     let rows_p = host_out(ptr::null_mut(), |output, err| unsafe {
@@ -719,13 +715,11 @@ hint: "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or 
         )
     };
     emit_notice(&msg)?;
-    unsafe {
-        *scx_out = scx;
-        *plan_out = plan;
-        *chunks_out = chunks_p.cast();
-        *files_out = files_p.cast();
-        *rows_out = rows_p.cast();
-        *started_out = true;
-    }
+    *scx_out = scx;
+    *plan_out = plan;
+    *chunks_out = chunks_p.cast();
+    *files_out = files_p.cast();
+    *rows_out = rows_p.cast();
+    *started_out = true;
     Ok(())
 }

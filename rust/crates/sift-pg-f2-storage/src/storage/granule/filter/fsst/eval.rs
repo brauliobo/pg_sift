@@ -35,7 +35,7 @@ pub(super) fn dense_rows(
     live: *const u64,
     dense: *mut u64,
     recheck_dense: *mut u64,
-    has_recheck: *mut bool,
+    has_recheck: &mut bool,
 ) -> Result<c_int, SiftError> {
     let mut dense_live = [0u64; SIFT_CFILT_DENSE_WORDS];
     let mut live_nn = c.nnonnull as u32;

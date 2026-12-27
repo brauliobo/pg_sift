@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hll(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
     leaf: c_int,
-    blob: *mut *const u8,
+    blob: &mut *const u8,
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -275,8 +275,8 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_count(
     op: c_int,
     vp: *const u8,
     vl: u32,
-    rows: *mut u64,
-    out: *mut bool,
+    rows: &mut u64,
+    out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let r = ParallelPlanner {
@@ -308,19 +308,19 @@ pub(crate) unsafe fn sift_cpg_f1_sink_offer(
 
 pub(crate) unsafe fn sift_cpg_f1_pre_stats_ratio(
     index: *mut HostRel,
-    ratio: *mut f64,
+    ratio: &mut f64,
 ) -> Result<(), sift_host::SiftError> {
     let pre_p = unsafe { col_pre_stats_impl(index, false)? };
     let pre = unsafe { &*pre_p.cast::<crate::root::relation_access::SiftColPreStatsC>() };
-    unsafe { *ratio = (pre.rows / pre.units.max(1.0)).min(1.0) };
+    *ratio = (pre.rows / pre.units.max(1.0)).min(1.0);
     Ok(())
 }
 
 pub(crate) unsafe fn sift_cpg_f1_leaf_typid_text(
     va: *const c_void,
     leaf: c_int,
-    typid: *mut u32,
-    is_text: *mut bool,
+    typid: &mut u32,
+    is_text: &mut bool,
 ) {
     let a = unsafe { &*va.cast::<SiftSrcFoldArgsC>() };
     let mut rlay =
@@ -328,19 +328,17 @@ pub(crate) unsafe fn sift_cpg_f1_leaf_typid_text(
     let _ = unsafe { rlay.try_call() };
     let lay = rlay.p3.cast::<SiftSrcLayoutC>();
     let l = unsafe { &*(*lay).leaf.add(leaf as usize) };
-    unsafe {
-        *is_text = l.vtype == SCV_CODE;
-        *typid = if leaf < SIFT_SRC_CAL { l.typid } else { 0 };
-    }
+    *is_text = l.vtype == SCV_CODE;
+    *typid = if leaf < SIFT_SRC_CAL { l.typid } else { 0 };
 }
 
 pub(crate) unsafe fn sift_cpg_f1_preagg_rollups(
     pa_p: *const c_void,
     rds: *mut SiftRollupCoverDescC,
-    nr: *mut c_int,
+    nr: &mut c_int,
 ) {
     let pa = unsafe { &*pa_p.cast::<SiftSrcPreaggC>() };
-    unsafe { *nr = pa.nrollups };
+    *nr = pa.nrollups;
     for r in 0..pa.nrollups as usize {
         let ru = &pa.rollup[r];
         unsafe {

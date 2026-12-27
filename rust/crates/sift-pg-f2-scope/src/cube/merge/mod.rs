@@ -314,13 +314,12 @@ pub unsafe fn sift_rs_f2a_merge_sliced_ref(
 }
 
 unsafe fn find_first_root_ge(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     target: i64,
     pos_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` is valid.
-    let nkeys = unsafe { (*m).hdr.nkeys };
+    let nkeys = (*m).hdr.nkeys;
     let mut rbuf = SiftScopeL2RootC::default();
     let lo = match crate::f2::cube::lower_bound_u32(nkeys, |mid| {
         // SAFETY: reads root `mid`.
@@ -570,15 +569,12 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
 unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {
     // SAFETY: `sw` is valid and pinned in `Vec`.
     let swr = unsafe { &mut *sw };
-    // SAFETY: gets C callback addresses.
-    let (sec_cb, l1_cb, excl_cb, topk_blk_fn) = unsafe {
-        (
-            sift_f2a_merge_sec_win_cb(),
-            sift_f2a_merge_win_l1_cb(),
-            sift_f2a_merge_win_excl_cb(),
-            sift_f2a_topk_read_blocks_fn(),
-        )
-    };
+    let (sec_cb, l1_cb, excl_cb, topk_blk_fn) = (
+        sift_f2a_merge_sec_win_cb(),
+        sift_f2a_merge_win_l1_cb(),
+        sift_f2a_merge_win_excl_cb(),
+        sift_f2a_topk_read_blocks_fn(),
+    );
     if m.l2.p.is_null() && !m.l2.read.is_null() && m.hdr.nkeys > 0 {
         let end = m.roots_off + u64::from(m.hdr.nkeys) * (size_of::<SiftScopeL2RootC>() as u64);
         swr.l2.init(&m.l2, m.roots_off, end);

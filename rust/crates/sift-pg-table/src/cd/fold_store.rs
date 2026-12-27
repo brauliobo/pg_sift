@@ -98,12 +98,11 @@ pub fn sift_rs_fold_store_new() -> *mut c_void {
 ///
 /// # Safety
 /// `ptr` must be null or a live fold store; the outputs must be writable.
-pub unsafe fn sift_rs_fold_store_visits(ptr: *const c_void, searches: *mut u64, splits: *mut u64) {
+pub unsafe fn sift_rs_fold_store_visits(ptr: *const c_void, searches: &mut u64, splits: &mut u64) {
     // SAFETY: the caller's contract.
     let store = unsafe { ptr.cast::<PgFoldStore>().as_ref() };
     let (found, split) = store.map_or((0, 0), |s| (s.searches, s.splits));
-    // SAFETY: the caller's contract.
-    unsafe { (*searches, *splits) = (found, split) };
+    (*searches, *splits) = (found, split);
 }
 
 /// Drops a `FoldBTree` handle and closes any spill `BufFile`.
@@ -125,7 +124,7 @@ pub unsafe fn sift_rs_fold_store_want_add(
     ptr: *mut c_void,
     tid: u64,
     added_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller guarantees `ptr` is a valid `PgFoldStore` handle.

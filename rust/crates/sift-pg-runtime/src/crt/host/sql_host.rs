@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_sql_host_rel_am(rel: *mut sift_abi::HostRel) -> u32 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_sql_host_shrink_block_name(why: c_int) -> *const c_char {
+pub(crate) fn sift_sql_host_shrink_block_name(why: c_int) -> *const c_char {
     // Direct Rust-to-Rust call!
     sift_shrink_block_name(why as u32)
 }
@@ -174,8 +174,8 @@ pub(crate) unsafe fn sift_sql_host_api_close(r: *mut CApiRel, lock: c_int) {
 
 pub(crate) unsafe fn sift_sql_host_resolve_format(
     rel: *mut HostRel,
-    major_out: *mut u16,
-    minor_out: *mut u16,
+    major_out: &mut u16,
+    minor_out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // Direct Rust-to-Rust calls!
@@ -185,7 +185,7 @@ pub(crate) unsafe fn sift_sql_host_resolve_format(
 
 pub(crate) unsafe fn sift_sql_host_inspect_long_words(
     r: *const CApiRel,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -226,7 +226,7 @@ unsafe fn cstr_to_datum_datum_cstr_text(
 
 pub(crate) unsafe fn sift_sql_host_text_datum(
     s: *const c_char,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { cstr_to_datum_datum_cstr_text(s, out, err) }
@@ -281,7 +281,7 @@ pub(crate) unsafe fn sift_sql_host_raise_bm25_no_parts(
 
 pub(crate) unsafe fn sift_sql_host_maintain_f2_probe(
     relid: u32,
-    out_can_promote: *mut bool,
+    out_can_promote: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -331,13 +331,13 @@ pub(crate) unsafe fn sift_sql_host_maintain_fg_pace_pay(err: *mut SiftErrBuf) ->
 }
 
 #[inline]
-pub(crate) unsafe fn sift_sql_host_maintain_fg_pace_leave() {
+pub(crate) fn sift_sql_host_maintain_fg_pace_leave() {
     super::pg_syms::sift_f2_pace_fg_leave();
 }
 
 pub(crate) unsafe fn sift_sql_host_relid_is_derived(
     relid: u32,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_sql_host_note_maintain_obs(
     start_ts: i64,
     wal_delta: u64,
     duration_ms: u64,
-    res: *const CMaintainResult,
+    res: &CMaintainResult,
     eff_step: u32,
 ) {
     let args = CNoteMaintObs {
@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_sql_host_may_inspect(
 
 pub(crate) unsafe fn sift_sql_host_try_open_listed(
     relid: u32,
-    out_rel: *mut *mut HostRel,
+    out_rel: &mut *mut HostRel,
     out_busy: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -441,8 +441,8 @@ pub(crate) unsafe fn sift_sql_host_status_peek_and_ops(
     r: *mut CApiRel,
     compat_out: &mut bool,
     quar_flag_out: &mut bool,
-    quar_reason_out: *mut *const c_char,
-    inspect_note_out: *mut *const c_char,
+    quar_reason_out: &mut *const c_char,
+    inspect_note_out: &mut *const c_char,
     scope_journal_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -460,13 +460,11 @@ pub(crate) unsafe fn sift_sql_host_status_peek_and_ops(
         })
     } {
         Ok((result_u0, result_u1, result_p1, result_p2, result_u2)) => {
-            unsafe {
-                *compat_out = result_u0 != 0;
-                *quar_flag_out = result_u1 != 0;
-                *quar_reason_out = result_p1.cast();
-                *inspect_note_out = result_p2.cast();
-                *scope_journal_out = result_u2 != 0;
-            }
+            *compat_out = result_u0 != 0;
+            *quar_flag_out = result_u1 != 0;
+            *quar_reason_out = result_p1.cast();
+            *inspect_note_out = result_p2.cast();
+            *scope_journal_out = result_u2 != 0;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -476,7 +474,7 @@ pub(crate) unsafe fn sift_sql_host_status_peek_and_ops(
 pub(crate) unsafe fn sift_sql_host_derived_base_oid(
     heap: *mut HostRel,
     relid: u32,
-    out_oid: *mut u32,
+    out_oid: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -515,7 +513,7 @@ pub(crate) unsafe fn sift_sql_host_inspect_status(
 pub(crate) unsafe fn sift_sql_host_status_collect_candidates(
     has_relid: bool,
     relid: u32,
-    out_ptr: *mut *mut CStatusCandidate,
+    out_ptr: &mut *mut CStatusCandidate,
     out_n: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -531,10 +529,8 @@ pub(crate) unsafe fn sift_sql_host_status_collect_candidates(
         })
     } {
         Ok((result_p0, result_u0)) => {
-            unsafe {
-                *out_ptr = result_p0.cast();
-                *out_n = result_u0 as usize;
-            }
+            *out_ptr = result_p0.cast();
+            *out_n = result_u0 as usize;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -542,7 +538,7 @@ pub(crate) unsafe fn sift_sql_host_status_collect_candidates(
 }
 
 pub(crate) unsafe fn sift_sql_host_status_active_indexes(
-    out_oids: *mut *mut u32,
+    out_oids: &mut *mut u32,
     out_n: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -552,10 +548,8 @@ pub(crate) unsafe fn sift_sql_host_status_active_indexes(
         })
     } {
         Ok((result_p0, result_u0)) => {
-            unsafe {
-                *out_oids = result_p0.cast();
-                *out_n = result_u0 as usize;
-            }
+            *out_oids = result_p0.cast();
+            *out_n = result_u0 as usize;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -591,7 +585,7 @@ pub(crate) unsafe fn sift_sql_host_status_guarded(
     cand: *const CStatusCandidate,
     row: *mut CStatusResult,
     scratch: *mut c_void,
-    out_emit: *mut bool,
+    out_emit: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -650,7 +644,7 @@ pub(crate) unsafe fn sift_sql_host_check_interrupts(err: *mut SiftErrBuf) -> Sif
 
 pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(
     rel: *mut HostRel,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -662,7 +656,7 @@ pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(
 
 pub(crate) unsafe fn sift_sql_host_l0_backlog_due_rel(
     rel: *mut HostRel,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

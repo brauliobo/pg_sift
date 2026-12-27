@@ -274,8 +274,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_init(
 /// `rb` may be null or a valid `SiftScopeRefreshBudget` pointer.
 pub(crate) unsafe fn sift_f2s_refresh_member_cap(rb: *const CSiftScopeRefreshBudget) -> u32 {
     let mut base_raw = 0u64;
-    // SAFETY: reads maintenance mem budget.
-    unsafe { sift_f2b_hook_budget_member_cap_env(&mut base_raw) };
+    sift_f2b_hook_budget_member_cap_env(&mut base_raw);
     let base_cap = base_raw.min((MAX_ALLOC_SIZE as u64) / 64);
     let val = if rb.is_null() {
         base_cap
@@ -303,8 +302,7 @@ pub(crate) unsafe fn sift_f2s_refresh_member_cap(rb: *const CSiftScopeRefreshBud
 /// # Safety
 /// `rb` may be null or a valid `SiftScopeRefreshBudget` pointer.
 pub(crate) unsafe fn sift_f2s_refresh_pair_cap(rb: *const CSiftScopeRefreshBudget) -> u64 {
-    // SAFETY: reads base pair cap from maintenance budget.
-    let base_cap = unsafe { sift_f2b_hook_budget_pair_cap_base() }.max(256);
+    let base_cap = sift_f2b_hook_budget_pair_cap_base().max(256);
     if rb.is_null() {
         return base_cap;
     }
@@ -417,7 +415,7 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
     cap: u64,
     partial_out: *mut bool,
     total_out: *mut u32,
-    out_ptr: *mut *mut c_void,
+    out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: initializes output flags.
     unsafe {

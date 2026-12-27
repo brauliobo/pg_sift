@@ -413,7 +413,7 @@ pub unsafe fn sift_rs_block_walk_lost_pool(
     high_water: u32,
     out: *mut u32,
     out_cap: u32,
-    out_n: *mut u32,
+    out_n: &mut u32,
 ) -> Result<(), SiftError> {
     let blks = lost_pool_blocks(pool_lo, pool_mask, pool_seen, pool_span, high_water);
     // SAFETY: caller provides writable `out[0..out_cap]` and `out_n`.

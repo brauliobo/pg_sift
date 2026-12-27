@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_r3_sp_ht_any_overflow(
     g: *const crate::group::abi::CSiftAggGroup,
     mask: u32,
     ht: *const crate::abi::vec::CSiftSaltedHT,
-    out_any: *mut bool,
+    out_any: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::grp_rec_out::native_group_ht_any(
@@ -451,12 +451,12 @@ pub(crate) unsafe fn sift_r3_rw_alloc_rows(
     slot_sz: usize,
     input_sz: usize,
     _vec_bytes: usize,
-    out_rs: *mut *mut c_void,
-    out_cx: *mut *mut c_void,
-    out_slot: *mut *mut c_void,
-    out_input: *mut *mut c_void,
-    out_keyvec: *mut *mut c_void,
-    out_argvec: *mut *mut c_void,
+    out_rs: &mut *mut c_void,
+    out_cx: &mut *mut c_void,
+    out_slot: &mut *mut c_void,
+    out_input: &mut *mut c_void,
+    out_keyvec: &mut *mut c_void,
+    out_argvec: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_out(
@@ -497,7 +497,7 @@ pub(crate) unsafe fn sift_r3_rw_init_slot(
     cx: *mut c_void,
     vec_bytes: usize,
     hb: *mut c_void,
-    out_data: *mut *mut u8,
+    out_data: &mut *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let [_, _, slot_data, ..] = SiftAggLeafArgs::new(&[cx, hb], &[vec_bytes as u64], &[])

@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
     ) -> SiftStatus,
     gran_cb: unsafe extern "C" fn(*mut c_void, u32, u32, *mut u64, *mut SiftErrBuf) -> SiftStatus,
     cb_arg: *mut c_void,
-    rows_out: *mut u64,
+    rows_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `slots` spans `n`.
     let list: Vec<PartRunSlot> = unsafe { opt_slice(slots, n as usize) }
@@ -138,8 +138,7 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
     if let Some(e) = first_err.into_inner() {
         return Err(e);
     }
-    // SAFETY: `rows_out` is valid.
-    unsafe { *rows_out = total };
+    *rows_out = total;
     Ok(())
 }
 
@@ -382,7 +381,7 @@ pub(crate) unsafe fn sift_rs_f2b_diff_cow_superseded(
     new_blks: *const u32,
     nnew: u32,
     invalid_blk: u32,
-    out_refs: *mut *mut CCowBlockRef,
+    out_refs: &mut *mut CCowBlockRef,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: slices valid for declared counts.
@@ -402,11 +401,8 @@ pub(crate) unsafe fn sift_rs_f2b_diff_cow_superseded(
         })
         .collect();
     let ptr = alloc_copy_host(&diff)?;
-    // SAFETY: outputs valid.
-    unsafe {
-        *out_refs = ptr;
-        *n_out = diff.len() as u32;
-    }
+    *out_refs = ptr;
+    *n_out = diff.len() as u32;
     Ok(())
 }
 

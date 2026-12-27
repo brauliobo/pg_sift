@@ -452,12 +452,8 @@ unsafe fn pred_holds(p: &CSiftPred, v: &CSiftVec, r: usize) -> bool {
 }
 
 /// Checks whether any predicate in `c` reads vector index `vec` (`sift_clause_reads`).
-///
-/// # Safety
-/// `c` must be a valid `CSiftClause` pointer.
-pub unsafe fn sift_clause_reads(c: *const CSiftClause, vec: c_int) -> bool {
-    // SAFETY: `c` is valid.
-    let cl = unsafe { &*c };
+pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
+    let cl = &*c;
     let n = (cl.npred as usize).min(SIFT_CLAUSE_MAX_PREDS);
     cl.pred[..n].iter().any(|p| p.vec == vec)
 }

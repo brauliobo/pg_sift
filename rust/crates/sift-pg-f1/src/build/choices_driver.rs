@@ -588,7 +588,7 @@ pub(crate) fn index_choices_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                     .as_ref()
                     .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()))
                 .cast(),
-                arg4: qname.cast(),
+                arg4: qname,
                 ..Default::default()
             };
             unsafe { put.execute() }?;
@@ -596,8 +596,8 @@ pub(crate) fn index_choices_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
         Ok(())
     })();
     let mut cl = pg_choices_par::CloseChoices {
-        arg0: heap.cast(),
-        arg1: index.cast(),
+        arg0: heap,
+        arg1: index,
         ..Default::default()
     };
     let cl_res = unsafe { cl.execute() };

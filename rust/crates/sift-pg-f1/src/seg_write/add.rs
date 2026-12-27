@@ -515,7 +515,7 @@ unsafe fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) {
         // SAFETY: `w.dict[c]` is null or valid `SiftCDictC` whose head layout matches `SiftCDictHead`.
         let n = unsafe {
             sift_hll_build_buf(
-                (*w.schema).cols.add(c).cast(),
+                (*w.schema).cols.add(c),
                 (col as *const SiftCPaggColC).cast(),
                 (*w.dict.add(c)).cast(),
                 tmp.as_mut_ptr(),

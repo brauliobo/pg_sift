@@ -20,7 +20,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
     slots: *mut CStageWorkerSlot,
     shared_pool_used: *mut u64,
     stats: *mut c_void,
-    out: *mut *mut CF2Stage,
+    out: &mut *mut CF2Stage,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -342,7 +342,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
 
 pub unsafe fn sift_r3_f2_stage_scan_done(
     st_ptr: *mut CF2Stage,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {

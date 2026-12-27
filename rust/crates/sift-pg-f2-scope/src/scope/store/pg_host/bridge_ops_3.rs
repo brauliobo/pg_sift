@@ -20,7 +20,7 @@ pub(crate) unsafe fn sift_pg_v3_probe_pairs(
     km: *mut c_void,
     fkeys: *const i64,
     nfkeys: u32,
-    out: *mut *mut SiftScopePairMapC,
+    out: &mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

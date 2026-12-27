@@ -692,8 +692,8 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                     let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
                     let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
                     let r = (|| -> Result<i64, SiftError> {
-                        let st = tbl_rel_impl(rel.cast())?;
-                        refresh_rs(rel.cast(), st)?;
+                        let st = tbl_rel_impl(rel)?;
+                        refresh_rs(rel, st)?;
                         let dir: *mut c_void = rd_at(st, rel_off::DIR);
                         let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
                         let segs = ptr_at(dir, dir_off::SEGS).cast::<CSiftSegEntry>();
@@ -727,7 +727,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
                             let mut grains = [0i64; 4];
                             let mut damage = sift_pg_col::host::types::SiftTestDamageC::default();
-                            let wr = walk_imm_segs(rel.cast(), segs, nsegs, |seg| {
+                            let wr = walk_imm_segs(rel, segs, nsegs, |seg| {
                                 let nsb: u32 = rd_at(seg, col_off::SEG_NSB);
                                 let sc: *mut c_void = rd_at(seg, col_off::SEG_SCHEMA);
                                 for u in 0..nsb {
@@ -836,7 +836,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         page.as_mut_ptr().cast(),
                         (600 + iarg0) as u64,
                     )?;
-                    let r = sift_tbl_ovf_piece(page.as_ptr().cast(), 7);
+                    let r = sift_tbl_ovf_piece(page.as_ptr(), 7);
                     if !out_i64.is_null() {
                         *out_i64 = i64::from(r);
                     }

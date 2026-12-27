@@ -136,18 +136,12 @@ pub(crate) unsafe fn sift_rs_derived_least_loaded(
 }
 
 /// Computes the worker load cap for claim scheduling (`dispatch` in `schedule.c`).
-///
-/// # Safety
-/// `out_cap` must be valid.
-pub(crate) unsafe fn sift_rs_derived_claim_worker_cap(
+pub(crate) fn sift_rs_derived_claim_worker_cap(
     total_granules: u64,
     participants: c_int,
-    out_cap: *mut u64,
+    out_cap: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_cap` is writable.
-    unsafe {
-        *out_cap = claim_worker_cap(total_granules, participants.max(0) as usize);
-    }
+    *out_cap = claim_worker_cap(total_granules, participants.max(0) as usize);
     Ok(())
 }
 

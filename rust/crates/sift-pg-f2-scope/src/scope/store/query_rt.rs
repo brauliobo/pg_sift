@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_f2b_hook_mcxt_alloc_of(
     owner: *const c_void,
     bytes: usize,
     zero: bool,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cx = unsafe { sift_pg_mcxt_of(owner) };
@@ -155,18 +155,18 @@ pub(crate) unsafe fn sift_f2b_hook_mcxt_alloc_of(
     if p.is_null() {
         return SiftStatus::ErrOom;
     }
-    unsafe { *out = p };
+    *out = p;
     SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_allocset_create(
     name: *const c_char,
     cx: *mut *mut HostMemCtx,
-    cur: *mut *mut HostMemCtx,
+    cur: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = unsafe { sift_host_current_mcxt() };
-    unsafe { *cur = c };
+    let c = sift_host_current_mcxt();
+    *cur = c;
     unsafe { sift_pg_mcxt_create(c.cast(), name, false, cx.cast(), err) }
 }
 
@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_f2b_hook_spm_owners(
     let _ = unsafe { sift_rs_f2a_spm_owners(pm.cast(), m, it.cast::<SiftScopeOwnersC>(), &mut eb) };
 }
 
-pub(crate) unsafe fn sift_f2b_hook_spm_next(it: *mut CSiftScopeOwners, ord: *mut u32) -> bool {
+pub(crate) unsafe fn sift_f2b_hook_spm_next(it: *mut CSiftScopeOwners, ord: &mut u32) -> bool {
     let mut has = false;
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_rs_f2a_spm_next(it.cast::<SiftScopeOwnersC>(), ord, &mut has, &mut eb) };
@@ -271,7 +271,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_dset_append(
     out: *mut c_void,
     d: u32,
     id: i64,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_scube_dset_append(out.cast(), d, &id, 1) };
     SiftStatus::Ok
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_take_out(
     d: *mut c_void,
     s: *const c_void,
     q: *const CSiftScopeQueryNeeds,
-    ok: *mut bool,
+    ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -340,12 +340,12 @@ pub(crate) unsafe fn sift_f2b_hook_delta_added_cube_span(
     k: i64,
     sp: CSiftScopeSpan,
     out: *mut c_void,
-    has: *mut bool,
+    has: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sc = unsafe { &*sc_ptr };
     if sc.entity.added_cube.is_null() {
-        unsafe { *has = false };
+        *has = false;
         return SiftStatus::Ok;
     }
     unsafe { sift_pg_call_added_cube(sc.entity.added_cube, sc.entity.arg, k, sp, out, has, err) }
@@ -361,18 +361,16 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_index_prep(
     p_ptr: *mut c_void,
     a_ptr: *mut CScopeRowSet,
     nr: &mut u32,
-    rf: *mut *const u32,
-    mem: *mut *const i64,
-    pm_out: *mut *mut c_void,
+    rf: &mut *const u32,
+    mem: &mut *const i64,
+    pm_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = unsafe { &*a_ptr };
-    unsafe {
-        *nr = a.nruns;
-        *rf = a.run_first;
-        *mem = a.member;
-        *pm_out = ptr::null_mut();
-    }
+    *nr = a.nruns;
+    *rf = a.run_first;
+    *mem = a.member;
+    *pm_out = ptr::null_mut();
     if a.nruns == 0 {
         return SiftStatus::Ok;
     }
@@ -394,9 +392,9 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_run_info(
     run: u32,
     f: &mut u32,
     l: &mut u32,
-    t: *mut *const i64,
-    tn: *mut *const u8,
-    r: *mut *const c_void,
+    t: &mut *const i64,
+    tn: &mut *const u8,
+    r: &mut *const c_void,
 ) {
     let a = unsafe { &*a_ptr };
     unsafe {
@@ -413,7 +411,7 @@ pub(crate) unsafe fn sift_f2b_hook_px_slot_state(
     px: *mut *const CSiftPendDelIndex,
     built: &mut bool,
     slab: &mut bool,
-    g: *mut *const u32,
+    g: &mut *const u32,
     ng: &mut u32,
 ) {
     let s = unsafe { &*s_ptr };
@@ -431,7 +429,7 @@ pub(crate) unsafe fn sift_f2b_hook_px_build_granules(
     s_ptr: *mut c_void,
     tids: *mut u64,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let s = unsafe { &mut *s_ptr.cast::<CScopeSlot>() };
     s.px_gran_built = true;
@@ -480,19 +478,19 @@ pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
 pub(crate) unsafe fn sift_f2b_hook_keys_mask_lookup_or_slot(
     p_ptr: *mut CScopeParts,
     sp_ptr: *const CSiftScopeSpan,
-    found: *mut *const c_void,
+    found: &mut *const c_void,
     slot: &mut i32,
 ) {
     let p = unsafe { &mut *p_ptr };
     let sp = unsafe { &*sp_ptr };
-    unsafe { *found = ptr::null() };
+    *found = ptr::null();
     for km in &p.keys_mask {
         let a = km.span;
         if !km.mask.want.is_null()
             && a.all == sp.all
             && (a.all || (a.lo == sp.lo && a.hi_open == sp.hi_open && (a.hi_open || a.hi == sp.hi)))
         {
-            unsafe { *found = (&raw const km.mask).cast() };
+            *found = (&raw const km.mask).cast();
             return;
         }
     }
@@ -531,17 +529,15 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
 
 pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
     p_ptr: *mut c_void,
-    ex: *mut *const CMapDispatch,
+    ex: &mut *const CMapDispatch,
     n: &mut i32,
-    ent: *mut *const CSiftScopeMapMeasure,
-    al: *mut *mut CMapDispatch,
+    ent: &mut *const CSiftScopeMapMeasure,
+    al: &mut *mut CMapDispatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
-    unsafe {
-        *ex = p.map_strings.cast();
-        *al = ptr::null_mut();
-    }
+    *ex = p.map_strings.cast();
+    *al = ptr::null_mut();
     if !p.map_strings.is_null() {
         return SiftStatus::Ok;
     }
@@ -551,11 +547,9 @@ pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
     };
     p.map_strings = ptr_md;
     let mm = unsafe { &*(*p.sc).map_meas.cast::<MapMeasuresPrefix>() };
-    unsafe {
-        *n = i32::from(mm.n);
-        *ent = &raw const mm.first_entry;
-        *al = ptr_md.cast();
-    }
+    *n = i32::from(mm.n);
+    *ent = &raw const mm.first_entry;
+    *al = ptr_md.cast();
     SiftStatus::Ok
 }
 

@@ -59,7 +59,7 @@ use crate::pg_leaf::{
     sift_f2_pg_ser_op_try, sift_f2_pg_slot_tid, sift_f2_pg_snap_info,
 };
 use crate::types::{
-    CGranuleDesc, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
+    CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
     CSiftPartitionEntry, CSiftPlanSnapshot, CSiftSourceCursor, CSiftSourcePage, CSiftTblVis,
 };
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -286,8 +286,7 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
             let v = unsafe { &*view };
             for i in 0..v.npartitions.max(0) as usize {
                 let np = unsafe { (*v.partlists.add(i)).nparts }.max(0) as usize;
-                let ncd =
-                    unsafe { (*v.tails.cast::<CSiftPartTailView>().add(i)).ncd_entries } as usize;
+                let ncd = unsafe { (*v.tails.add(i)).ncd_entries } as usize;
                 bytes = bytes
                     .saturating_add(np.saturating_mul(size_of::<CScanPartRef>()))
                     .saturating_add(ncd.saturating_mul(size_of::<CSiftColDeltaDirEntry>()));

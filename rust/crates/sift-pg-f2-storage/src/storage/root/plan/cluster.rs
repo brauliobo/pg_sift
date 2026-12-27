@@ -59,9 +59,8 @@ unsafe extern "C" fn collect_part_cb(
         let mut part_ptr = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `sift_f2s3_chk_part_open_try` uses `SIFT_HOST_TRY`.
-        let rc = unsafe {
-            sift_f2s3_chk_part_open_try(rel.cast(), d, part_id as u32, &mut part_ptr, &mut eb)
-        };
+        let rc =
+            unsafe { sift_f2s3_chk_part_open_try(rel, d, part_id as u32, &mut part_ptr, &mut eb) };
         if rc != SiftStatus::Ok {
             st.err = Some(err_from_buf(rc, &eb));
             return false;

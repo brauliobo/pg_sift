@@ -104,7 +104,7 @@ unsafe fn merge_immutables(
     snap: *const c_void,
     pol: *const SiftMergePolicy,
     q: *mut SiftMergeQueue,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nsegs: c_int = 0;
     let mut comps: i64 = 0;
@@ -167,7 +167,7 @@ unsafe fn merge_pick_dead_inner(
     q: *mut SiftMergeQueue,
     sel: *mut SiftSegEntry,
     picked_out: &mut c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: iterates merge queue checking dead threshold.
     unsafe {

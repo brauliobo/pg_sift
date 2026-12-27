@@ -87,7 +87,7 @@ const PAR_STREAM_FIXED: usize = size_of::<CPlanStream>()
     + 64
     + size_of::<SiftPartDesc>();
 
-pub(super) unsafe fn par_stream_fixed_rs() -> usize {
+pub(super) fn par_stream_fixed_rs() -> usize {
     PAR_STREAM_FIXED
 }
 

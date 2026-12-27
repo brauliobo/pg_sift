@@ -70,13 +70,11 @@ impl DerivedPageHost for CPageHost {
     }
 
     fn note_v3_check_branch(&mut self) {
-        // SAFETY: pure phase-visit counter increment in C.
-        unsafe { sift_derived_v3_phase_visit(0) };
+        sift_derived_v3_phase_visit(0);
     }
 
     fn note_v3_branch_summary(&mut self) {
-        // SAFETY: pure phase-visit counter increment in C.
-        unsafe { sift_derived_v3_phase_visit(1) };
+        sift_derived_v3_phase_visit(1);
     }
     fn read_page(&mut self, blk: u32, out: &mut [u8; BLCKSZ]) -> Result<(), SiftError> {
         let Some(f) = self.0.read_page else {
@@ -480,7 +478,7 @@ unsafe fn prepare_dir_write_base(
 /// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
-    host: *const SiftDerivedIoHostC,
+    host: &SiftDerivedIoHostC,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     cur_ctx: *mut c_void,
@@ -495,8 +493,8 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     allow_lz4: bool,
     blocks_out: *mut *mut u32,
     nblocks_out: *mut c_int,
-    reused_out: *mut u64,
-    root_out: *mut u32,
+    reused_out: &mut u64,
+    root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `host`, `ledger`, optional `previous`, optional `root_branches` are valid.
     let (mut h, led, epochs, ext_ok, rb_vec) =
@@ -639,7 +637,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
 /// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
-    host: *const SiftDerivedIoHostC,
+    host: &SiftDerivedIoHostC,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     cur_ctx: *mut c_void,
@@ -657,8 +655,8 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     below: u32,
     blocks_out: *mut *mut u32,
     nblocks_out: *mut c_int,
-    reused_out: *mut u64,
-    root_out: *mut u32,
+    reused_out: &mut u64,
+    root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `host`, `ledger`, optional `previous`, optional `root_branches` are valid.
     let (mut h, led, epochs, ext_ok, rb_vec) =

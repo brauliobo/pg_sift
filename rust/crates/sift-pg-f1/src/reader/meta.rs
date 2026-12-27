@@ -400,7 +400,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_layout(
 }
 
 #[inline]
-unsafe fn max_layout_leaves() -> usize {
+fn max_layout_leaves() -> usize {
     // SAFETY: static NUL-terminated limit name.
     let lim = f1_limit(c"layout_leaves", SIFT_COLSRC_MAX_LEAVES as i64);
     (lim.max(0) as usize).min(SIFT_COLSRC_MAX_LEAVES)
@@ -418,8 +418,7 @@ pub unsafe fn sift_src_leaf_stats(
     wjnull: *const bool,
     st: *mut SiftSrcStatsC,
 ) {
-    // SAFETY: `max_layout_leaves` is infallible.
-    let max_leaves = unsafe { max_layout_leaves() };
+    let max_leaves = max_layout_leaves();
     let n = (ncols.max(0) as usize).min(max_leaves);
     // SAFETY: `st` is valid writable memory.
     let st = unsafe { &mut *st };
@@ -599,8 +598,7 @@ pub(crate) unsafe fn f1_idx_stats_impl(
             0.0
         };
 
-    // SAFETY: infallible limit query.
-    let max_leaves = unsafe { max_layout_leaves() };
+    let max_leaves = max_layout_leaves();
     let n = (ncols.max(0) as usize).min(max_leaves);
     let mut wovf = [false; SIFT_COLSRC_MAX_LEAVES];
     let mut wjnull = [false; SIFT_COLSRC_MAX_LEAVES];

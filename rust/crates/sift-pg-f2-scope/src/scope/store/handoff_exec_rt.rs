@@ -497,7 +497,7 @@ pub(crate) unsafe fn sift_f2s_lineage_compose_handoff(
     diff_ptr: *mut CSiftF2PartDiff,
     read_bloom: u64,
     plan_ptr: *mut CScopeHandoffPlan,
-    handed_off: *mut SiftScopeMetaC,
+    handed_off: &mut SiftScopeMetaC,
 ) -> bool {
     if !unsafe { sift_f2s_lineage_plan_handoff(rel, old, diff_ptr, read_bloom, true, plan_ptr) } {
         return false;
@@ -536,7 +536,7 @@ pub(crate) unsafe fn sift_f2s_lineage_try_handoff(
     summary: *mut c_void,
 ) -> bool {
     let mut plan: CScopeHandoffPlan = unsafe { core::mem::zeroed() };
-    let started = unsafe { sift_pg_w4_maint_step_bytes() };
+    let started = sift_pg_w4_maint_step_bytes();
     if !unsafe { sift_f2s_lineage_plan_handoff(rel, old_ptr, diff, read_bloom, false, &mut plan) } {
         return false;
     }

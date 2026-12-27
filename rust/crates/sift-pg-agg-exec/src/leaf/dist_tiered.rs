@@ -465,7 +465,7 @@ pub(crate) unsafe fn dt_fused_finish_one(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
-    by_gid_io: *mut *mut *const CSiftAggSlot64,
+    by_gid_io: &mut *mut *const CSiftAggSlot64,
     avail: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -530,11 +530,11 @@ pub(crate) unsafe fn dt_fused_spill_of(
     set: *mut CAggSet,
     f: i32,
     avail: u64,
-    fs_out: *mut *mut c_void,
+    fs_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     match unsafe { crate::leaf::dist_tiered::ensure_fused_spill(g, set, f, Some(avail)) } {
         Ok(fs) => {
-            unsafe { *fs_out = fs };
+            *fs_out = fs;
             Ok(())
         }
         Err(st) => Err(st),

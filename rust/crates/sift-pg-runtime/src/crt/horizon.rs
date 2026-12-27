@@ -191,12 +191,10 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_vac_acquire(
     }
     // SAFETY: `LockPage` wrapped in `SIFT_HOST_TRY`.
     st_try!(unsafe { sift_r3_host_vac_lock_share(index, err) });
-    // SAFETY: `sift_xact_touch` is infallible.
-    unsafe { sift_r3_host_xact_touch() };
+    sift_r3_host_xact_touch();
 
     if HORIZON.with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true)) {
-        // SAFETY: registers xact/subxact callbacks.
-        unsafe { sift_r3_host_register_horizon_cbs() };
+        sift_r3_host_register_horizon_cbs();
     }
 
     let need_fence = HORIZON.with(|cell| {

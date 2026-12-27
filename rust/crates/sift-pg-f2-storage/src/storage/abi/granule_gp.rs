@@ -441,7 +441,7 @@ pub unsafe fn sift_colz_decompress(
     dst: *mut c_void,
     dst_len: usize,
 ) -> bool {
-    unsafe { crate::host::sift_colz_decompress(alg, src.cast(), src_len, dst.cast(), dst_len) }
+    unsafe { crate::host::sift_colz_decompress(alg, src, src_len, dst, dst_len) }
 }
 
 /// # Safety
@@ -468,7 +468,7 @@ pub unsafe fn sift_fsst_train(
 /// Caller upholds `sift_fsst_encode` invariants.
 #[inline]
 pub unsafe fn sift_fsst_encode(t: *const c_void, s: *const c_char, len: u32, out: *mut u8) -> u32 {
-    unsafe { crate::codec::sift_fsst_encode(t.cast(), s.cast(), len, out) }
+    unsafe { crate::codec::sift_fsst_encode(t.cast(), s, len, out) }
 }
 
 /// # Safety
@@ -481,7 +481,7 @@ pub unsafe fn sift_fsst_encode_safe_prefix(
     out: *mut u8,
     raw_out: *mut u32,
 ) -> u32 {
-    unsafe { crate::codec::sift_fsst_encode_safe_prefix(t.cast(), s.cast(), len, out, raw_out) }
+    unsafe { crate::codec::sift_fsst_encode_safe_prefix(t.cast(), s, len, out, raw_out) }
 }
 
 /// # Safety

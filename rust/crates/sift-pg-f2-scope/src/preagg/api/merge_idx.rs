@@ -355,7 +355,7 @@ pub unsafe fn sift_preagg_global_merge(
     adjusted: *const c_void,
     mut count: c_int,
     mut largest: u64,
-    record: *mut SiftDerivedRecord,
+    record: &mut SiftDerivedRecord,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

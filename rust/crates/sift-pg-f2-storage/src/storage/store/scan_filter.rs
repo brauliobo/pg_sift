@@ -78,7 +78,7 @@ pub(crate) fn store_partition_in_window_impl(
         sift_f2_l0_bounds_wanted(
             (tv as *const CSiftPartTailView).cast(),
             s.ks.as_ptr().cast(),
-            (&raw const s.tw).cast(),
+            (&raw const s.tw),
             key_sig,
         )
     };
@@ -346,7 +346,7 @@ impl PartFilter for StorePartHost {
             (*pp).col = pcol;
             let cf = r.cf.add(pred);
             cf.write(*s.cf.add(pred));
-            (*cf).pred = pp.cast();
+            (*cf).pred = pp;
             (*cf).part = ptr::null_mut();
             (*cf).fsst_part = ptr::null_mut();
             let ok = *s.cf_ok.add(pred) && pcol >= 0;
@@ -602,19 +602,19 @@ impl DynGranule for StoreDynHost<'_> {
     fn str_may_match(&mut self, pred: usize, subcol: i32) -> Result<bool, SiftError> {
         let zp = pg_dyn_subcol_zone(self.dp, subcol, self.g)?;
         let d = &self.preds[pred];
-        Ok(unsafe { sift_dyn_skip_may_match_str(zp.cast(), d.str, d.slen) })
+        Ok(unsafe { sift_dyn_skip_may_match_str(zp, d.str, d.slen) })
     }
 
     fn range_may_match(&mut self, pred: usize, subcol: i32) -> Result<bool, SiftError> {
         let zp = pg_dyn_subcol_zone(self.dp, subcol, self.g)?;
         let d = &self.preds[pred];
-        Ok(unsafe { sift_dyn_zone_may_match_i64(zp.cast(), d.lo, d.hi) })
+        Ok(unsafe { sift_dyn_zone_may_match_i64(zp, d.lo, d.hi) })
     }
 
     fn int_may_match(&mut self, pred: usize, subcol: i32) -> Result<bool, SiftError> {
         let zp = pg_dyn_subcol_zone(self.dp, subcol, self.g)?;
         let d = &self.preds[pred];
-        Ok(unsafe { sift_dyn_skip_may_match_i64(zp.cast(), d.lo) })
+        Ok(unsafe { sift_dyn_skip_may_match_i64(zp, d.lo) })
     }
 }
 

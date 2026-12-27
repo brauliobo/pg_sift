@@ -600,9 +600,8 @@ pub(crate) fn verify_step_heap(
                         } else {
                             let mut off = 0usize;
                             for i in 0..nt {
-                                let tb = unsafe {
-                                    opt_slice(doc.terms.cast::<u8>().add(off), usize::from(lens[i]))
-                                };
+                                let tb =
+                                    unsafe { opt_slice(doc.terms.add(off), usize::from(lens[i])) };
                                 ctx.bf.add(sift_bm25::varint::term_hash64(tb), key, tfs[i]);
                                 off += usize::from(lens[i]);
                             }

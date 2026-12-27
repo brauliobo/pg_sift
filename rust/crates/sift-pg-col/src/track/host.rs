@@ -32,20 +32,18 @@ use crate::{pg_rs_call, pg_rs_call_out};
 
 pub unsafe fn sift_r3_th_direct_parents(
     relid: u32,
-    out_oids: *mut *mut u32,
+    out_oids: &mut *mut u32,
     out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *out_oids = ptr::null_mut();
-        *out_n = 0;
-    }
+    *out_oids = ptr::null_mut();
+    *out_n = 0;
     let mut c_i0: i64 = 0;
     let mut c_p0: *mut c_void = ptr::null_mut();
     let st =
         unsafe { access::sift_cm_th_direct_parents(u64::from(relid), &mut c_p0, &mut c_i0, err) };
     if st == SiftStatus::Ok {
-        unsafe { (*out_oids, *out_n) = (c_p0.cast(), c_i0 as c_int) };
+        (*out_oids, *out_n) = (c_p0.cast(), c_i0 as c_int);
     }
     st
 }
@@ -154,7 +152,7 @@ pub unsafe fn sift_r3_th_track_ctid(
 pub unsafe fn sift_r3_th_cond_lock_rel(
     relid: u32,
     mode: c_int,
-    got_out: *mut bool,
+    got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_lock_conditional_oid_try(relid, mode, got_out, err) }
@@ -257,11 +255,11 @@ pub unsafe fn sift_r3_th_ric_find_origin(
     am: u32,
     seen: *const u32,
     nseen: c_int,
-    origin_out: *mut u32,
+    origin_out: &mut u32,
     register_cleanup: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *origin_out = 0 };
+    *origin_out = 0;
     let mut c_res: u64 = 0;
     let st =
         unsafe { access::sift_cm_reindex_heap(u64::from(copy), u64::from(am), &mut c_res, err) };
@@ -334,7 +332,7 @@ pub unsafe fn sift_r3_th_ric_find_origin(
     if register_cleanup {
         crate::try_status!(unsafe { access::sift_cm_register_reset(err) });
     }
-    unsafe { *origin_out = origin };
+    *origin_out = origin;
     SiftStatus::Ok
 }
 
@@ -369,7 +367,7 @@ pub unsafe fn sift_r3_th_lock_not_avail(
     msg: *const c_char,
     detail: *const c_char,
     hint: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_raise_err_try(4, msg, detail, hint, err) }
 }

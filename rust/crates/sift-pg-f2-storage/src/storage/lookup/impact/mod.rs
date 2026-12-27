@@ -320,14 +320,14 @@ unsafe fn verify_first_payload_identity(
 /// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_lookup_plan_ctx_init(
-    lctx: *mut CLookupPlanCtx,
+    lctx: &mut CLookupPlanCtx,
     index: *mut sift_abi::HostRel,
     spec: *const c_void,
     ledger: *const SiftDerivedLedger,
     view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
     cx: *mut c_void,
-    budget: *mut SiftPlanBudget,
+    budget: &mut SiftPlanBudget,
 ) {
     // SAFETY: zero live `Drop` locals; initializes `lctx`.
     unsafe {

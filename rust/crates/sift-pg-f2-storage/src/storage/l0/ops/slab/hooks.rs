@@ -13,7 +13,7 @@ use super::{CPartAdmission, CPartDesc, sift_r3_l0_slab_write_part};
 #[inline]
 pub unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::l0::uniq::CRelFileLocator) {
     // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
-    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc.cast()) };
+    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc) };
 }
 
 use crate::f2::storage::l0::ops::pg_slab::sift_r3_l0c_manifest_publish_try;
@@ -26,7 +26,7 @@ pub unsafe fn sift_r3_l0c_maint_available() -> bool {
     unsafe { sift_r3_sf_maint_here_available() }
 }
 #[inline]
-pub unsafe fn sift_r3_l0c_maint_active_workers() -> c_int {
+pub fn sift_r3_l0c_maint_active_workers() -> c_int {
     sift_maint_active_workers()
 }
 #[inline]

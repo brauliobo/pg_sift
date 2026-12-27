@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_granule_open_part(
     gd: *const CGranuleDesc,
 ) -> CSiftGranuleView {
     let r = unsafe { crate::host::sift_granule_open_part(rel, part.cast(), rec, len, gd.cast()) };
-    unsafe { core::ptr::read((&raw const r).cast()) }
+    unsafe { core::ptr::read((&raw const r)) }
 }
 
 pub(crate) use crate::f2::storage::compact::exec_core::hybrid_init_api::sift_part_read_vers;
@@ -292,7 +292,7 @@ pub unsafe fn sift_f2s_lineage_attach_run(
             lineage,
             edit,
             rel_ext.cast(),
-            nrel.cast(),
+            nrel,
         )
     };
 }
@@ -407,8 +407,7 @@ impl CompactJobState {
             if (*c).part.is_null() {
                 pg_try_void(move || {
                     let mut cx_raw: *mut c_void = ptr::null_mut();
-                    (*c).part =
-                        sift_compact_open_input(rel.cast(), d.cast(), part_id, &mut cx_raw).cast();
+                    (*c).part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw).cast();
                     (*c).cx = cx_raw.cast();
                 })?;
             }

@@ -640,8 +640,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
 /// Public C entrypoint `sift_col_ambuildphasename`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambuildphasename(phase: i64) -> *mut c_char {
-    // SAFETY: returns static string literal pointer as PG AM API expects.
-    unsafe { sift_rs_col_ambuildphasename(phase).cast_mut() }
+    sift_rs_col_ambuildphasename(phase).cast_mut()
 }
 
 /// Public C entrypoint `sift_col_ambuild`.

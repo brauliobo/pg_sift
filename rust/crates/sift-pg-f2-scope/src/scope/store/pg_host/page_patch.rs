@@ -423,7 +423,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     nranges: i32,
     conc: bool,
     held_out: &mut bool,
-    pl_io: *mut *mut CSiftScopePartMapEntry,
+    pl_io: &mut *mut CSiftScopePartMapEntry,
     npl_io: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -574,7 +574,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             })
         };
     }
-    if st_loop == SiftStatus::Ok && unsafe { *held_out && (*pl_io).is_null() } {
+    if st_loop == SiftStatus::Ok && (*held_out && (*pl_io).is_null()) {
         let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
         if p.n > 0 {
             let _ = unsafe { sift_pg_mcxt_switch(plcx) };
@@ -594,10 +594,8 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                             };
                         }
                     }
-                    unsafe {
-                        *npl_io = n as u32;
-                        *pl_io = arr;
-                    }
+                    *npl_io = n as u32;
+                    *pl_io = arr;
                 }
             }
         }
@@ -615,12 +613,12 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
     start_member: i64,
     cb: unsafe extern "C" fn(*mut c_void, i64, i64, u64, u64),
     arg: *mut c_void,
-    op_out: *mut u64,
-    np_out: *mut u64,
-    has_iter_out: *mut bool,
+    op_out: &mut u64,
+    np_out: &mut u64,
+    has_iter_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *has_iter_out = false };
+    *has_iter_out = false;
     let mut oi: *mut c_void = ptr::null_mut();
     crate::try_status!(unsafe {
         host_try_copy(err, || {
@@ -661,7 +659,7 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
         }
     }
     if st2 == SiftStatus::Ok {
-        unsafe { *has_iter_out = true };
+        *has_iter_out = true;
     }
     st2
 }

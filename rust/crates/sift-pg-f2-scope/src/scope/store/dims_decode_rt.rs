@@ -236,7 +236,7 @@ unsafe fn get_flag_str(p: *mut CScopeParts, code: u32, len: &mut u32) -> *const 
 pub(crate) unsafe fn sift_f2s_dims_decode(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
-    v: *const CGranuleView,
+    v: &CGranuleView,
     at: *const u16,
     nsel: u32,
     dim_mask: u32,

@@ -141,13 +141,13 @@ pub(crate) unsafe fn rel_uses_local_bufs(index: *const c_void) -> bool {
 
 pub(crate) unsafe fn rel_schema_and_hint(
     index: *mut HostRel,
-    schema_out: *mut *const SiftColSchema,
+    schema_out: &mut *const SiftColSchema,
     hint_out: *mut SiftCWbufHintC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::buffer_relation(index.cast(), hint_out.cast(), err) };
     if st == SiftStatus::Ok {
-        unsafe { *schema_out = c.1.cast() };
+        *schema_out = c.1.cast();
     }
     st
 }

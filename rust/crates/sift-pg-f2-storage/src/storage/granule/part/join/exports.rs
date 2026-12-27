@@ -563,7 +563,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut tmax = [0i64; SIFT_MANIFEST_TIME_COLS];
         let mut gr = SIFT_GRANULE_ROWS as u32;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if unsafe { sift_r3_gpw_is_testing() } {
+        if sift_r3_gpw_is_testing() {
             gr = part_granule_rows(s0);
             for i in 1..n as usize {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

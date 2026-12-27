@@ -499,7 +499,7 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
     total_nrows: u64,
     write_direct: bool,
     out_record: &mut SiftDerivedRecord,
-    out_desc: *mut SiftPartDesc,
+    out_desc: &mut SiftPartDesc,
 ) -> *const c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

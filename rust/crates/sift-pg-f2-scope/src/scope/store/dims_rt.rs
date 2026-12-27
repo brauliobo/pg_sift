@@ -139,8 +139,8 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
     r_ptr: *mut CDimReader,
     sample: u32,
     leaf: u32,
-    vals: *mut *const i64,
-    nulls: *mut *const bool,
+    vals: &mut *const i64,
+    nulls: &mut *const bool,
     n: &mut u32,
     readable: &mut bool,
     err: *mut SiftErrBuf,
@@ -202,12 +202,10 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
             return SiftStatus::ErrOom;
         }
         crate::try_status!(unsafe { sift_pg_granule_ints(&gv, phys, iv, nl, err) });
-        unsafe {
-            *vals = iv;
-            *nulls = nl;
-            *n = u32::from(gd.nrows);
-            *readable = true;
-        }
+        *vals = iv;
+        *nulls = nl;
+        *n = u32::from(gd.nrows);
+        *readable = true;
         SiftStatus::Ok
     })();
     let _ = unsafe { sift_pg_mcxt_switch(old) };
@@ -296,14 +294,12 @@ pub(crate) unsafe fn sift_f2b_dim_part(
 pub(crate) unsafe fn sift_f2b_dim_granule(
     r_ptr: *mut CDimReader,
     off: u32,
-    cells: *mut *const CSiftStrCell,
+    cells: &mut *const CSiftStrCell,
     n: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *cells = ptr::null();
-        *n = 0;
-    }
+    *cells = ptr::null();
+    *n = 0;
     let r = unsafe { &mut *r_ptr };
     crate::try_status!(unsafe { sift_host_pg_mcxt_reset(r.scratch.cast(), err) });
     let old = unsafe { sift_pg_mcxt_switch(r.scratch) };
@@ -351,10 +347,8 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
                 return SiftStatus::ErrOom;
             }
             crate::try_status!(unsafe { sift_pg_granule_strs(&gv, r.phys, out, err) });
-            unsafe {
-                *cells = out;
-                *n = nc;
-            }
+            *cells = out;
+            *n = nc;
         }
         SiftStatus::Ok
     })();
@@ -365,8 +359,8 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
 pub(crate) unsafe fn sift_f2b_dim_stored_str(
     r_ptr: *mut CDimReader,
     code: u32,
-    s: *mut *const u8,
-    len: *mut u32,
+    s: &mut *const u8,
+    len: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let r = unsafe { &mut *r_ptr };
@@ -385,18 +379,18 @@ pub(crate) unsafe fn sift_f2b_dim_stored_str(
     };
     let _ = unsafe { sift_pg_mcxt_switch(old) };
     if rs == SiftStatus::Ok {
-        unsafe { *s = out_s.cast() };
+        *s = out_s.cast();
     }
     rs
 }
 
 pub(crate) unsafe fn sift_f2b_dim_seen_begin(
     r_ptr: *mut CDimReader,
-    seen: *mut *mut c_void,
+    seen: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let r = unsafe { &mut *r_ptr };
-    let parent = unsafe { sift_host_current_mcxt() };
+    let parent = sift_host_current_mcxt();
     crate::try_status!(unsafe {
         sift_pg_mcxt_create(
             parent.cast(),

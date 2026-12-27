@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
     n: c_int,
     read: RangeReadFn,
     arg: *const c_void,
-    len: *mut u64,
+    len: &mut u64,
 ) -> *mut c_void {
     let info = unsafe { read_spec_info(spec) };
     let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32

@@ -83,8 +83,7 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
     eor.out = out;
     // SAFETY: reads `out->len`.
     eor.base = unsafe { sift_f2a_write_len(out.cast()) };
-    // SAFETY: reads current PG memory context.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     // SAFETY: initializes `entries_pool`.
     crate::try_status!(unsafe {
         sift_f2a_scpool_init(
@@ -280,7 +279,7 @@ pub unsafe fn sift_rs_f2a_em_out_push(
 /// `eo`, `k`, and `cube` must be valid; `dm` may be null.
 pub unsafe fn sift_rs_f2a_em_out_emit_cube(
     eo: *mut EmOutC,
-    k: *const EmKeyC,
+    k: &EmKeyC,
     cube: *const SiftScopeCubeAccC,
     dm: *const SiftEmDayMasksC,
     err: *mut SiftErrBuf,

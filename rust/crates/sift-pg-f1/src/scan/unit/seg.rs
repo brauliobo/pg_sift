@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_rs_col_unit_seg_count(
 /// # Safety
 /// Pointers must be valid for the call.
 pub(crate) unsafe fn sift_rs_col_unit_seg_elems(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     p: *const SiftColPredC,
     rows: *mut u64,
     out: *mut bool,
@@ -522,7 +522,7 @@ pub unsafe extern "C" fn sift_rs_col_unit_seg_ktab(
 /// # Safety
 /// Pointers must be valid for the call.
 pub(crate) unsafe fn sift_rs_col_unit_seg_range(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     r: *const SiftColRangeC,
     cx: *mut sift_abi::HostMemCtx,
@@ -690,8 +690,8 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
 /// Pointers must be valid for the call.
 pub unsafe fn sift_col_unit_super(
     unit: *const SiftColUnitC,
-    seg: *mut *mut c_void,
-    k: *mut u32,
+    seg: &mut *mut c_void,
+    k: &mut u32,
 ) -> bool {
     // SAFETY: Caller supplies valid pointers.
     unsafe {

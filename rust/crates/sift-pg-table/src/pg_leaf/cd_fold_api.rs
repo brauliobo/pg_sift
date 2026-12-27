@@ -59,11 +59,11 @@ pub unsafe fn cd_gc_commit_empty(
     edit.key_lo = unsafe { (*e.cast::<CSiftPartitionEntry>()).key_lo.as_ptr() };
     edit.set_col_delta = true;
     edit.new_col_delta = unsafe { core::ptr::read(ptr::from_ref(&cd_anchor_none()).cast()) };
-    edit.release = rl.cast();
+    edit.release = rl;
     edit.nrelease = nr;
     edit.struct_release = db;
     edit.nstruct_release = ndir;
-    unsafe { sift_manifest_commit(rel, ptr::from_ref(&edit).cast()) };
+    unsafe { sift_manifest_commit(rel, ptr::from_ref(&edit)) };
 }
 
 pub unsafe fn cd_gc_replace_segment(
@@ -145,7 +145,7 @@ pub unsafe fn cd_gc_replace_segment(
     edit.key_lo = e.key_lo.as_ptr();
     edit.set_col_delta = true;
     edit.new_col_delta = unsafe { core::ptr::read(ptr::from_ref(&out_a).cast()) };
-    edit.release = rl.cast();
+    edit.release = rl;
     edit.nrelease = nrel;
     edit.struct_release = if sr_vec.is_empty() {
         ptr::null_mut()
@@ -154,7 +154,7 @@ pub unsafe fn cd_gc_replace_segment(
     };
     edit.nstruct_release = sr_vec.len() as c_int;
     unsafe {
-        sift_manifest_commit(rel, ptr::from_ref(&edit).cast());
+        sift_manifest_commit(rel, ptr::from_ref(&edit));
         d.replace_blks.clear();
         sift_col_delta_disk_finish(cd_p);
         sift_col_delta_chain_out_free(co);
@@ -182,7 +182,7 @@ pub unsafe fn cd_fold_due(
     unsafe {
         sift_f2_fold_due(
             rel,
-            core::ptr::read(a.cast()),
+            core::ptr::read(a),
             (*e.cast::<CSiftPartitionEntry>()).total_bytes,
         )
     }
@@ -222,9 +222,9 @@ pub unsafe fn cd_hc_new_on_stack(
     };
     unsafe {
         sift_xid_horizon_init(hc.cast(), CFullTransactionId { value: hz_u64 });
-        *out_hc = hc.cast();
+        *out_hc = hc;
         *out_hz = CSiftColDeltaHorizon {
-            ctx: hc.cast(),
+            ctx: hc,
             status: core::ptr::read(
                 ptr::from_ref(&(sift_col_delta_horizon_status as *const c_void)).cast(),
             ),
@@ -418,20 +418,18 @@ pub unsafe fn cd_par_cdview_attach_set(
 
 pub unsafe fn cd_par_cdview_read(
     tv_p: *const c_void,
-    e: *mut *const CSiftColDeltaDirEntry,
+    e: &mut *const CSiftColDeltaDirEntry,
     ne: &mut c_int,
-    c: *mut *const CSiftCdCoverage,
+    c: &mut *const CSiftCdCoverage,
     nc: &mut u32,
     comp: &mut bool,
 ) {
     let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
-    unsafe {
-        *e = tv.cd_entries.cast();
-        *ne = tv.ncd_entries;
-        *c = tv.cd_cov.cast();
-        *nc = tv.ncd_cov;
-        *comp = tv.cd_cov_complete;
-    }
+    *e = tv.cd_entries.cast();
+    *ne = tv.ncd_entries;
+    *c = tv.cd_cov.cast();
+    *nc = tv.ncd_cov;
+    *comp = tv.cd_cov_complete;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -714,7 +712,7 @@ pub unsafe extern "C" fn cd_fold_collect_rec_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        unsafe { sift_col_delta_collect_record(c, rec, h.cast()) };
+        unsafe { sift_col_delta_collect_record(c, rec, h) };
         Ok(())
     })
 }
@@ -783,7 +781,7 @@ pub unsafe fn cd_foreign_emit_one(
     w: *mut c_void,
     h: *const ForeignEntryHdr,
 ) -> bool {
-    let hdr = unsafe { &*h.cast::<CSiftColDeltaEntryHdr>() };
+    let hdr = unsafe { &*h };
     let tgt = unsafe { &*t };
     let wr = unsafe { &mut *w.cast::<CSiftColDeltaWriters>() };
     let op = unsafe { &*ops.cast::<CSiftColDeltaOps>() };
@@ -794,7 +792,7 @@ pub unsafe fn sift_col_delta_foreign_writers(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     anchor: *const CSiftColDeltaAnchor,
-    t: *const CSiftColDeltaTarget,
+    t: &CSiftColDeltaTarget,
     ops: *const CSiftColDeltaOps,
     appends: u64,
 ) -> CSiftColDeltaWriters {

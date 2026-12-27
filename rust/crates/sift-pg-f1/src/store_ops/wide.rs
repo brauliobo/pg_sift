@@ -235,8 +235,7 @@ pub(crate) unsafe fn srcwide_build_impl(
     let lanes = unsafe { slice::from_raw_parts(lanes_ptr, nlanes) };
 
     if w.cxt.is_null() {
-        // SAFETY: infallible query of `CurrentMemoryContext`.
-        w.cxt = unsafe { sift_host_current_mcxt() };
+        w.cxt = sift_host_current_mcxt();
     }
     if image && w.txt.is_null() {
         // SAFETY: `w.cxt` is valid.

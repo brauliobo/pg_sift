@@ -176,7 +176,7 @@ pub(super) unsafe fn sift_scope_cow_needs_repack(
 }
 
 #[inline]
-pub(super) unsafe fn sift_maint_skip(reason: c_int) {
+pub(super) fn sift_maint_skip(reason: c_int) {
     crate::host::sift_maint_skip(reason as _)
 }
 

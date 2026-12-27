@@ -216,15 +216,11 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_parts(
     base.max(by_rows)
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_maint_rows_sparse(rows: u64, sbs: u64, unit: u32) -> bool {
+pub fn sift_rs_maint_rows_sparse(rows: u64, sbs: u64, unit: u32) -> bool {
     unit > 0 && rows < sbs.saturating_mul(u64::from(unit)) / 2
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_maint_unit_floor_applies(unit: u32, rows: u64, sbs: u64) -> bool {
+pub fn sift_rs_maint_unit_floor_applies(unit: u32, rows: u64, sbs: u64) -> bool {
     #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
     let mut least: u64 = 16;
     #[cfg(feature = "testing")]
@@ -234,8 +230,7 @@ pub unsafe fn sift_rs_maint_unit_floor_applies(unit: u32, rows: u64, sbs: u64) -
             least = f as u64;
         }
     }
-    // SAFETY: pure arithmetic helper.
-    sbs >= least && unsafe { sift_rs_maint_rows_sparse(rows, sbs, unit) }
+    sbs >= least && sift_rs_maint_rows_sparse(rows, sbs, unit)
 }
 
 /// # Safety

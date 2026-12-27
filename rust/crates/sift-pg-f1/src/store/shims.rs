@@ -143,8 +143,8 @@ pub(crate) use crate::store::shims::prelude::page_set_used as sift_f1c_set_page_
 
 pub(crate) unsafe fn sift_f1c_meta_hwm_head(
     metabuf: i32,
-    hwm_out: *mut u32,
-    fl_head_out: *mut u32,
+    hwm_out: &mut u32,
+    fl_head_out: &mut u32,
 ) {
     unsafe { f1c_meta_hwm_head(metabuf, hwm_out, fl_head_out) };
 }
@@ -164,7 +164,7 @@ pub(crate) unsafe fn sift_f1c_dir_snap_info(
     ndocs_out: &mut u64,
     sum_dl_out: &mut u64,
     nsegs_out: &mut i32,
-    segs_out: *mut *const CSiftSegEntry,
+    segs_out: &mut *const CSiftSegEntry,
 ) {
     unsafe {
         let s = &*(snap.cast::<CSiftDirSnapshot>());
@@ -288,7 +288,7 @@ pub(crate) use crate::store::shims::prelude::f1c_err_no_free_below_rs as sift_f1
 pub(crate) unsafe fn sift_f1c_err_live_corrupt_try(
     index: *mut sift_abi::HostRel,
     detail: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let d = if detail.is_null() {
         ""
@@ -333,9 +333,9 @@ pub(crate) unsafe fn sift_f1c_dir_read_raw_try(
     index: *mut sift_abi::HostRel,
     with_meta: bool,
     keys: *const c_void,
-    snap_out: *mut *mut c_void,
-    bytes_out: *mut usize,
-    ver_out: *mut u32,
+    snap_out: &mut *mut c_void,
+    bytes_out: &mut usize,
+    ver_out: &mut u32,
     cacheable_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -477,14 +477,14 @@ pub(crate) fn sift_f1s_test_shrink_gate_try() -> Result<(), sift_host::SiftError
 pub unsafe fn sift_f1s_imm_extents_try(
     rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
-    ext_out: *mut *mut CSiftExtent,
+    ext_out: &mut *mut CSiftExtent,
     n_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut raw = ptr::null_mut();
     let st = unsafe { sift_rs_r3_store_immutable_extents(rel, e.cast(), n_out, &mut raw, err) };
     if st.is_ok() {
-        unsafe { *ext_out = raw.cast() };
+        *ext_out = raw;
     }
     st
 }
@@ -492,9 +492,9 @@ pub unsafe fn sift_f1s_imm_extents_try(
 pub(crate) unsafe fn sift_f1s_lane_extents_try(
     rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
-    ext_out: *mut *mut CSiftExtent,
-    n_out: *mut i32,
-    err: *mut SiftErrBuf,
+    ext_out: &mut *mut CSiftExtent,
+    n_out: &mut i32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nb = 0;
     let mut blks = ptr::null_mut();
@@ -505,9 +505,9 @@ pub(crate) unsafe fn sift_f1s_lane_extents_try(
 
 pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
     snap: *const c_void,
-    segs_out: *mut *const CSiftSegEntry,
+    segs_out: &mut *const CSiftSegEntry,
     nsegs_out: &mut i32,
-    chain_out: *mut *const u32,
+    chain_out: &mut *const u32,
     nchain_out: &mut i32,
 ) {
     unsafe {
@@ -522,12 +522,12 @@ pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f1s_dir_read_try(
     rel: *mut sift_abi::HostRel,
-    snap_out: *mut *mut c_void,
+    snap_out: &mut *mut c_void,
     hwm_out: &mut u32,
     in_backoff_out: &mut bool,
-    segs_out: *mut *const CSiftSegEntry,
+    segs_out: &mut *const CSiftSegEntry,
     nsegs_out: &mut i32,
-    chain_out: *mut *const u32,
+    chain_out: &mut *const u32,
     nchain_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

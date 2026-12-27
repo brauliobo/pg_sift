@@ -156,8 +156,7 @@ unsafe fn route_merge_parts(
     } else {
         u64::from(SIFT_SCOPE_SPILL_BLK)
     };
-    // SAFETY: queries `CurrentMemoryContext`.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
 
     let mut ids_p = [0u64; 184];
     let mut refs_p = [0u64; 184];

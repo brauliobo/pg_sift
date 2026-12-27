@@ -308,7 +308,7 @@ pub unsafe fn sift_rs_scope_resolve(
     crate::guard::host_try(|eb| unsafe {
         super::host_a3::resolve_precheck(
             heap.cast(),
-            index.cast(),
+            index,
             sticky,
             &mut pc_count,
             &mut pc_owner,
@@ -497,14 +497,14 @@ pub unsafe fn sift_rs_scope_resolve(
     work_res?;
     crate::guard::host_try(|eb| unsafe {
         super::host_a3::sync_edges(
-            index.cast(),
+            index,
             keep.as_ptr().cast_mut().cast(),
             keep.len() as u64,
             eb,
         )
     })?;
     if nscopes > 0 && !sticky && is_col {
-        crate::guard::host_try(|eb| unsafe { super::host_a3::record_limits(index.cast(), eb) })?;
+        crate::guard::host_try(|eb| unsafe { super::host_a3::record_limits(index, eb) })?;
     }
     Ok(())
 }
@@ -522,9 +522,7 @@ pub unsafe fn sift_rs_scope_alter(
         let mut has_stamp = false;
         unsafe { sift_rs_scope_stamp_key(index, &mut has_stamp) }?;
         if has_stamp {
-            crate::guard::host_try(|eb| unsafe {
-                super::host_a3::alter_check_major(index.cast(), eb)
-            })?;
+            crate::guard::host_try(|eb| unsafe { super::host_a3::alter_check_major(index, eb) })?;
         }
         unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN) }?;
         unsafe { sift_rs_scope_journal_drop_unused() }?;
@@ -575,7 +573,7 @@ pub unsafe fn sift_rs_scope_coded(index: *mut HostRel, out: &mut bool) -> Result
         let mut tc_member_text: bool = Default::default();
         crate::guard::host_try(|eb| unsafe {
             super::host_a3::scope_text_columns(
-                index.cast(),
+                index,
                 c as i64,
                 &mut tc_key_text,
                 &mut tc_member_text,
@@ -602,7 +600,7 @@ pub unsafe fn sift_rs_scope_stamp_key_of(
 ) -> Result<(), SiftError> {
     let mut c_stamp: bool = Default::default();
     crate::guard::host_try(|eb| unsafe {
-        super::host_a3::stamp_key_of(index.cast(), i64::from(ord), &mut c_stamp, eb)
+        super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
     })?;
     unsafe { *out = c_stamp };
     Ok(())
@@ -621,7 +619,7 @@ pub unsafe fn sift_rs_scope_stamp_key(
     for ord in 0..n {
         let mut c_stamp: bool = Default::default();
         crate::guard::host_try(|eb| unsafe {
-            super::host_a3::stamp_key_of(index.cast(), i64::from(ord), &mut c_stamp, eb)
+            super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
         })?;
         if c_stamp {
             any = true;
@@ -661,7 +659,7 @@ pub unsafe fn sift_rs_scope_leaves(
         let mut n = n_in;
         for c in 0..nsp {
             crate::guard::host_try(|eb| unsafe {
-                super::host_a3::init_scope_leaf(index.cast(), defs, i64::from(c), i64::from(n), eb)
+                super::host_a3::init_scope_leaf(index, defs, i64::from(c), i64::from(n), eb)
             })?;
             unsafe { *leaf.add(c as usize) = n };
             n += 1;
@@ -675,7 +673,7 @@ pub unsafe fn sift_rs_scope_leaves(
             let mut kc_count: u64 = Default::default();
             crate::guard::host_try(|eb| unsafe {
                 super::host_a3::scope_kept_data(
-                    index.cast(),
+                    index,
                     c as i64,
                     &mut kc_has_cols,
                     &mut kc_attrs,
@@ -753,7 +751,7 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
     let mut pc_key: i64 = Default::default();
     crate::guard::host_try(|eb| unsafe {
         super::host_a3::pairs_multiset_index(
-            index.cast(),
+            index,
             spec.cast_mut(),
             &mut pc_relation,
             &mut pc_member,

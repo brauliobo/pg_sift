@@ -165,7 +165,7 @@ unsafe extern "C" fn mc_inval_db(db: u32) {
     });
 }
 
-pub unsafe fn sift_mf_combine_init() {
+pub fn sift_mf_combine_init() {
     crate::host::sift_shm_manifest_register_invalidator(Some(mc_inval_rel), Some(mc_inval_db));
 }
 
@@ -429,7 +429,7 @@ unsafe extern "C" fn orphan_hints_init_cb(raw: *mut c_void, _area: *mut c_void) 
 
 pub(crate) fn orphan_hints_get() -> *mut c_void {
     let cur = HINTS_PTR.load(Ordering::Relaxed);
-    if cur.is_null() && !HINTS_TRIED.load(Ordering::Relaxed) && !unsafe { sift_shm_is_exiting() } {
+    if cur.is_null() && !HINTS_TRIED.load(Ordering::Relaxed) && !sift_shm_is_exiting() {
         HINTS_TRIED.store(true, Ordering::Relaxed);
         /* MEM[MEM-SHM-19]: DSM orphan hints sift_orphan_hint_2 (1 kB fixed) */
         let p = dsm_try(

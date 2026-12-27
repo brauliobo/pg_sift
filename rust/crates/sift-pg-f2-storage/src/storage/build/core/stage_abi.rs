@@ -328,7 +328,7 @@ pub fn stage_rowbuf_used(rb: &CRowBuf) -> u64 {
 
 pub use crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit as sift_r3_st_temp_file_limit;
 #[inline]
-pub unsafe fn sift_r3_st_mem_maint_kb() -> usize {
+pub fn sift_r3_st_mem_maint_kb() -> usize {
     crate::host::sift_mem_maint_kb() as usize
 }
 #[inline]
@@ -340,8 +340,8 @@ pub use crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts as sift_r3_st_
 pub unsafe fn sift_r3_st_unique_order_matches_try(
     index: *mut HostRel,
     f: *const CF2Rel,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
@@ -410,7 +410,7 @@ pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(
     rb: *const CRowBuf,
     spec: *const CPartSpec,
     perm: *mut c_int,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort_perm(rb.cast(), spec.cast(), perm);
@@ -427,11 +427,11 @@ pub unsafe fn sift_r3_st_shared_codecs_free(sc: *mut c_void) {
     unsafe { crate::f2::storage::codec::p1::sift_shared_codecs_free(sc.cast()) };
 }
 #[inline]
-pub unsafe fn sift_r3_st_progress_build_mem(used: usize, budget: usize, spilled: u64) {
+pub fn sift_r3_st_progress_build_mem(used: usize, budget: usize, spilled: u64) {
     crate::host::sift_progress_build_mem(used as u64, budget as u64, spilled);
 }
 #[inline]
-pub unsafe fn sift_r3_st_progress_build_unit() {
+pub fn sift_r3_st_progress_build_unit() {
     crate::host::sift_progress_build_unit();
 }
 #[inline]
@@ -441,7 +441,7 @@ pub unsafe fn sift_r3_st_loser_create_try(
     k: c_int,
     keys_cover_order: bool,
     cut: *const u8,
-    out: *mut *mut CLoserTree,
+    out: &mut *mut CLoserTree,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = crate::f2::storage::tier::build_anchor::sift_loser_tree_create(
@@ -450,22 +450,21 @@ pub unsafe fn sift_r3_st_loser_create_try(
             k,
             keys_cover_order,
             cut.cast(),
-        )
-        .cast();
+        );
     }
     Ok(())
 }
 #[inline]
 pub unsafe fn sift_r3_st_loser_winner(lt: *const CLoserTree) -> *mut CStageSliceCursor {
-    unsafe { crate::f2::storage::tier::build_anchor::sift_loser_tree_winner(lt.cast()).cast() }
+    unsafe { crate::f2::storage::tier::build_anchor::sift_loser_tree_winner(lt).cast() }
 }
 #[inline]
 pub unsafe fn sift_r3_st_loser_advance_try(
     lt: *mut CLoserTree,
-    exhausted: *mut c_int,
+    exhausted: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::tier::build_anchor::sift_loser_tree_advance(lt.cast(), exhausted);
+        crate::f2::storage::tier::build_anchor::sift_loser_tree_advance(lt, exhausted);
     }
     Ok(())
 }

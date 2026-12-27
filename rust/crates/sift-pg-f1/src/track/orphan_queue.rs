@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32, eb: *mut SiftErrBuf) -> 
 #[inline]
 pub(crate) unsafe fn sift_r3_drop_track_func(
     missing_ok: bool,
-    out_oid: *mut u32,
+    out_oid: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_col_track_function(missing_ok, out_oid, eb) }
@@ -200,7 +200,7 @@ pub(crate) unsafe fn sift_r3_drop_track_func(
 pub(crate) unsafe fn sift_r3_drop_list_orphans(
     funcoid: u32,
     heapoid_filter: u32,
-    out_arr: *mut *mut TrackTriggerC,
+    out_arr: &mut *mut TrackTriggerC,
     out_n: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_r3_drop_test_gate_and_mutant() -> Result<bool, sift_ho
 }
 
 pub(crate) unsafe fn sift_r3_drop_init_callbacks(
-    out_in_xact: *mut bool,
+    out_in_xact: &mut bool,
     out_stmt_ts: *mut i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -375,8 +375,8 @@ pub(crate) unsafe fn sift_r3_drop_init_callbacks(
 
 pub(crate) unsafe fn sift_r3_drop_worker_enter(
     xid: u32,
-    out_run: *mut bool,
-    out_funcoid: *mut u32,
+    out_run: &mut bool,
+    out_funcoid: &mut u32,
     out_slot: *mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -101,7 +101,7 @@ unsafe fn sift_agg_two_dead_jexpr_elem(
 }
 
 #[inline]
-unsafe fn sift_agg_type_native(typid: u32) -> bool {
+fn sift_agg_type_native(typid: u32) -> bool {
     sift_pg_agg_plan::plan::node::datum::sift_agg_type_native(typid)
 }
 
@@ -184,10 +184,10 @@ unsafe fn cached_map_preagg_spec_rs(
     schema: *const CSiftColSchema,
     preds: *const SiftColPred,
     npred: c_int,
-    group_leaf_out: *mut c_int,
+    group_leaf_out: &mut c_int,
     gran_out: &mut u32,
     layout_out: *mut CMapBindLayout,
-    implied_out: *mut *mut c_void,
+    implied_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: pointers validated by caller.

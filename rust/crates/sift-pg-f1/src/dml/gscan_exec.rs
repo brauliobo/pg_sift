@@ -136,7 +136,7 @@ unsafe extern "C" fn gscan_vis_pg(arg: *mut c_void, blk: u32, om: *mut u64) -> c
     // SAFETY: `arg` points to live `VisArg` inside `GscanState`.
     unsafe {
         let v = &*arg.cast::<VisArg>();
-        sift_tbl_filter_page_vers(v.rel, (&raw const v.ss).cast(), blk, om, false)
+        sift_tbl_filter_page_vers(v.rel, (&raw const v.ss), blk, om, false)
     }
 }
 
@@ -843,8 +843,7 @@ pub(crate) fn gscan_nav_io_impl(
                     (&raw mut gs.usum).cast(),
                     u64::from(gs.uu),
                 )?;
-                state =
-                    unsafe { sift_tbl_ver_state(gs.rel, gs.snapshot, (&raw const gs.usum).cast()) };
+                state = unsafe { sift_tbl_ver_state(gs.rel, gs.snapshot, (&raw const gs.usum)) };
             }
             gs.hidden = state == SIFT_TBL_VER_NONE;
             let ncols: c_int = unsafe { rd_at(gs.sources[gs.cur].schema, col_off::SCHEMA_NCOLS) };

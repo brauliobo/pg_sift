@@ -82,7 +82,7 @@ const _: () = assert!(core::mem::size_of::<CSliceStageDel>() == 12);
 const _: () = assert!(core::mem::size_of::<CStageDelHash>() == 24);
 
 #[inline]
-pub unsafe fn sift_r3_stage_progress_spill(active: bool) {
+pub fn sift_r3_stage_progress_spill(active: bool) {
     crate::host::sift_progress_spill(active);
 }
 

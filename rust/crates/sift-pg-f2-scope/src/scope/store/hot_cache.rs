@@ -749,8 +749,7 @@ pub(crate) unsafe fn sift_scope_hot_sub_get(
             return ptr::null();
         }
         st.counts.hits += 1;
-        // SAFETY: pure tick query.
-        st.sub_slots[idx as usize].used = unsafe { sift_cache_tick() };
+        st.sub_slots[idx as usize].used = sift_cache_tick();
         if st.sub_lru_head != idx {
             sub_lru_unlink(st, idx);
             sub_lru_push_head(st, idx);
@@ -803,7 +802,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
         if idx != HOT_SUB_NONE {
             if st.sub_slots[idx as usize].len == len {
                 // SAFETY: pure tick query.
-                st.sub_slots[idx as usize].used = unsafe { sift_cache_tick() };
+                st.sub_slots[idx as usize].used = sift_cache_tick();
                 if st.sub_lru_head != idx {
                     sub_lru_unlink(st, idx);
                     sub_lru_push_head(st, idx);
@@ -874,7 +873,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
         let b = sub_hash(&key);
         let old_bhead = st.sub_buckets[b];
         // SAFETY: pure tick query.
-        let used = unsafe { sift_cache_tick() };
+        let used = sift_cache_tick();
         st.sub_slots[nidx as usize] = SubChunkSlot {
             in_use: true,
             key,

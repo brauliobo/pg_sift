@@ -115,7 +115,7 @@ pub unsafe fn sift_uncommitted_guard_track_part(
 /// All pointers must be valid.
 pub unsafe fn sift_preagg_write_payload(
     index: *mut sift_abi::HostRel,
-    part_in: *mut CPartIn,
+    part_in: &mut CPartIn,
     record: &mut SiftDerivedRecord,
     build: *mut SiftDerivedBuildPrefix,
 ) {
@@ -144,7 +144,7 @@ pub unsafe fn sift_preagg_write_payload(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_preagg_serialize_dv(dv: *const c_void, len: *mut u32) -> *mut c_char {
+pub unsafe fn sift_preagg_serialize_dv(dv: *const c_void, len: &mut u32) -> *mut c_char {
     // SAFETY: delegates horizon open + serialize to PG leaf.
     unsafe { sift_host_preagg_serialize_dv(dv, len) }
 }

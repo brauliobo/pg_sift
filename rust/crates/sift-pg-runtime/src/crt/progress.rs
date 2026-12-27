@@ -641,8 +641,7 @@ pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
         // SAFETY: registers exit, xact, subxact callbacks.
         unsafe { sift_r3_host_prog_register_hooks() };
     }
-    // SAFETY: `sift_xact_touch` is infallible.
-    unsafe { sift_r3_host_xact_touch() };
+    sift_r3_host_xact_touch();
     super::progress_ops::sift_progress_checkpoint();
     // SAFETY: reads `GetCurrentSubTransactionId`.
     let sub = unsafe { sift_r3_host_current_subxid() };

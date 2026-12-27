@@ -46,7 +46,7 @@ pub unsafe fn sift_f2a_mpost_write_v2() -> bool {
 pub unsafe fn sift_f2a_scpool_meta(
     p: *const SiftScopePoolC,
     limit_out: &mut u64,
-    shared_out: *mut *mut SiftScopePoolBudgetC,
+    shared_out: &mut *mut SiftScopePoolBudgetC,
 ) {
     unsafe {
         let pr = &*p;
@@ -239,7 +239,7 @@ pub unsafe fn sift_f2a_pair_iter_next(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_pair_iter_close(it: *mut SiftPairIterC, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_f2a_pair_iter_close(it: *mut SiftPairIterC, err: &mut SiftErrBuf) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[9], &[it.cast()]);
     unsafe { f2a_op(16, &mut a, err) }
 }

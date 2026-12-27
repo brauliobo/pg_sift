@@ -225,7 +225,7 @@ pub unsafe fn sift_r3_part_admission_accept(
     rel: *mut sift_abi::HostRel,
     adm: *const CPartAdmission,
     bytes: u64,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

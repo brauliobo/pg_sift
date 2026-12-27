@@ -283,7 +283,7 @@ pub(super) unsafe fn open_table_and_cols(
             )
         });
     }
-    Ok((rel.cast(), a, b))
+    Ok((rel, a, b))
 }
 
 pub(super) unsafe fn check_select(
@@ -528,7 +528,7 @@ pub unsafe fn scope_relation_rs(
         }
     }
     let mut mc = ffi::ScopeColumn::default();
-    crate::try_status!(unsafe { ffi::sift_sc_column(rel.cast(), member, &mut mc, eb) });
+    crate::try_status!(unsafe { ffi::sift_sc_column(rel, member, &mut mc, eb) });
     if !sift_keymap_same_kind(hc.typid, mc.typid) {
         let ra = unsafe { cstr_lossy(sv.a) };
         let rn = unsafe { cstr_lossy(sv.name) };

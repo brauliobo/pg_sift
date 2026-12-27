@@ -69,9 +69,9 @@ use crate::pg_leaf::{
     tbl_extra,
 };
 use crate::types::{
-    CCacheKind, CDHashLocal, CGranuleDesc, CPendDelRec, CSiftColDeltaPageData, CSiftF2PartPin,
-    CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED,
-    StructReadGuard, sift_f2_pg_vac_delay_point_try,
+    CCacheKind, CDHashLocal, CPendDelRec, CSiftColDeltaPageData, CSiftF2PartPin, CSiftF2Store,
+    CSiftPartTailView, CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, StructReadGuard,
+    sift_f2_pg_vac_delay_point_try,
 };
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::host_try;
@@ -354,7 +354,7 @@ unsafe extern "C" fn vm_orphan_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe { sift_shm_dhash_ctrl_init(s.counts.as_mut_ptr().cast(), s.tranche, 8, 16) };
 }
 
-unsafe fn vm_dsm_attach(which: c_int, create: bool, ctrl_out: *mut *mut c_void) -> *mut c_void {
+unsafe fn vm_dsm_attach(which: c_int, create: bool, ctrl_out: &mut *mut c_void) -> *mut c_void {
     let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     if which == 0 {
@@ -533,7 +533,7 @@ pub unsafe fn vmc_lock_stripe_try(
     rel: *mut HostRel,
     stripe: u32,
     out_loc: &mut RelFileLocator,
-    out_new: *mut bool,
+    out_new: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let cloc = crate::pg_leaf::file_locator(rel);
     *out_loc = to_shm_loc(cloc);
@@ -602,7 +602,7 @@ struct VmClearRangesCtx {
 
 pub unsafe fn vmc_clear_ranges_begin_try(
     rel: *mut HostRel,
-    ctx_out: *mut *mut c_void,
+    ctx_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let _ = crate::pg_leaf::vm_call_u64_b(
         rel,
@@ -617,7 +617,7 @@ pub unsafe fn vmc_clear_ranges_begin_try(
         ptr::null(),
     )?;
     let ctx = Box::into_raw(Box::new(VmClearRangesCtx { rel, vmbuf: 0 }));
-    unsafe { *ctx_out = ctx.cast() };
+    *ctx_out = ctx.cast();
     Ok(())
 }
 

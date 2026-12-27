@@ -147,8 +147,8 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
     s_ptr: *mut CScopeSlot,
     g: u32,
     bm: &mut i32,
-    nc: *mut u32,
-    cells: *mut *const CSiftScopeAbsorbedCell,
+    nc: &mut u32,
+    cells: &mut *const CSiftScopeAbsorbedCell,
 ) {
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
@@ -166,8 +166,8 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
     r_ptr: *mut SiftScopeRowsFullC,
     m: i32,
     att: &mut i16,
-    mp: *mut *mut u64,
-    np: *mut *mut u8,
+    mp: &mut *mut u64,
+    np: &mut *mut u8,
 ) {
     let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };

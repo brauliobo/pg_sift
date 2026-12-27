@@ -293,8 +293,8 @@ unsafe fn b_stage_stats(b: CBuildPtr) -> *mut c_void {
 pub unsafe fn sift_r3_bld_small_allocset_try(
     parent: *mut c_void,
     name: *const core::ffi::c_char,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_host_pg_mcxt_create_small(parent, name, out, err) }
 }
@@ -342,15 +342,11 @@ pub unsafe fn sift_r3_bld_progress_build_phase(name: *const core::ffi::c_char, t
     unsafe { crate::host::sift_progress_build_phase(name, total as u64) };
 }
 #[inline]
-pub unsafe fn sift_r3_bld_progress_build_count(done: c_int, total: c_int) {
+pub fn sift_r3_bld_progress_build_count(done: c_int, total: c_int) {
     crate::host::sift_progress_build_count(done as u64, total as u64);
 }
 #[inline]
-pub unsafe fn sift_r3_bld_row_key_prefix(
-    spec: *const CPartSpec,
-    cells: *const CCell,
-    out: *mut u8,
-) {
+pub unsafe fn sift_r3_bld_row_key_prefix(spec: &CPartSpec, cells: *const CCell, out: *mut u8) {
     unsafe { crate::f2::storage::l0::rowbuf::api::sift_row_key_prefix(spec, cells, out) };
 }
 #[inline]
@@ -400,12 +396,7 @@ unsafe fn sift_host_pg_mcxt_create_small(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::pg::externs::sift_host_pg_mcxt_create_small(
-            parent.cast(),
-            name.cast(),
-            out.cast(),
-            err,
-        )
+        crate::pg::externs::sift_host_pg_mcxt_create_small(parent.cast(), name, out.cast(), err)
     }
 }
 

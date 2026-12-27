@@ -172,7 +172,7 @@ unsafe fn rec_state_rs(
     key: *const i64,
     str_in: *const CSiftAggStrIn,
     key_nulls: u64,
-    out: *mut *mut u8,
+    out: &mut *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

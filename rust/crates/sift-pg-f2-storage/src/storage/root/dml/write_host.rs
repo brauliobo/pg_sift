@@ -306,7 +306,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
         let mut scanned = 0u64;
         let nents = mr.n.max(0) as usize;
         for i in 0..nents {
-            let e = mr.entries.add(i).cast::<CSiftPartitionEntry>();
+            let e = mr.entries.add(i);
             let prev_cx = sift_f2s3_chk_mcxt_switch(p_cx);
             env.old_cx = prev_cx;
 
@@ -595,7 +595,7 @@ unsafe fn wr_offer_part_rs(
             let dir_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_part_granule_dir(rel, part.cast(), output, eb)
             })?;
-            dir = dir_raw.cast();
+            dir = dir_raw;
         }
         if (*d).dv_blk != INVALID_BLOCK_NUMBER && masks.is_null() {
             let mut m_raw = ptr::null_mut();

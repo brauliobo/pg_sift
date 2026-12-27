@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_f2a_spm_find(
     lo: &mut u64,
     hi: &mut u64,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = crate::f2::cube::empty_owners();
     // SAFETY: looks up member owners and writes results to caller outputs.
@@ -339,7 +339,7 @@ unsafe fn diff_ffi_pairmaps(
 pub unsafe fn sift_rs_f2a_spm_diff(
     a: *const SiftScopePairMapC,
     b: *const SiftScopePairMapC,
-    dirty_out: *mut *mut SiftScopeDirtyC,
+    dirty_out: &mut *mut SiftScopeDirtyC,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

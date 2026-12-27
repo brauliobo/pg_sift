@@ -339,8 +339,7 @@ unsafe fn build_end_emit(
         }
     }
 
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let cmp_u32_cb = unsafe { sift_f2a_bld_cmp_u32_cb() };
+    let cmp_u32_cb = sift_f2a_bld_cmp_u32_cb();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let nrings = unsafe { *v.nrings };
     let mut n = 0u32;
@@ -735,8 +734,7 @@ unsafe fn build_end_emit(
                 status = unsafe { sift_rs_f2a_emit_stream_key_finish(st, rec, err) };
             }
             if status.is_ok() && !sp.partial {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_f2a_bld_progress_unit() };
+                sift_f2a_bld_progress_unit();
             }
         }
 

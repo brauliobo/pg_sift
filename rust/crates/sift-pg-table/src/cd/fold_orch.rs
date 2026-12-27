@@ -188,8 +188,8 @@ unsafe fn trail_finish(
         pg_result(rel, || {
             sift_rs_trail_open(
                 pid,
-                (&raw const a).cast(),
-                ent.cast(),
+                (&raw const a),
+                ent,
                 dir_blks,
                 ndir,
                 pre_rs,
@@ -415,7 +415,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
                     f.gens.len() as c_int,
                     live,
                     np,
-                    (&raw const f.hz).cast(),
+                    (&raw const f.hz),
                     f.idx,
                     f.folded_leaf.as_mut_ptr(),
                     ncols,
@@ -478,7 +478,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_folds_part(fold: *mut c_void, pg: u64) -
     }
 }
 
-unsafe fn fo_active_trail(f: &mut FoldState) -> *mut Trail {
+fn fo_active_trail(f: &mut FoldState) -> *mut Trail {
     if f.trail.npages > 0 {
         &raw mut f.trail
     } else {
@@ -514,7 +514,6 @@ unsafe fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> 
                 f.nrecords,
                 tids_only,
             )
-            .cast()
         } else {
             ptr::null()
         }

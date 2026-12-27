@@ -192,7 +192,7 @@ unsafe fn root_at(
 unsafe fn node_at(
     m: &SiftScopeMetaC,
     idx: u32,
-    scratch: *mut SiftScopeL1NodeC,
+    scratch: &mut SiftScopeL1NodeC,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopeL1NodeC, SiftStatus> {
     // SAFETY: forwards validated table/section bounds.
@@ -213,7 +213,7 @@ unsafe fn node_at(
 unsafe fn slice_at(
     m: &SiftScopeMetaC,
     idx: u32,
-    scratch: *mut SiftScopeL0SliceEntryC,
+    scratch: &mut SiftScopeL0SliceEntryC,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopeL0SliceEntryC, SiftStatus> {
     // SAFETY: forwards validated table/section bounds.
@@ -234,7 +234,7 @@ unsafe fn slice_at(
 unsafe fn part_at(
     m: &SiftScopeMetaC,
     idx: u32,
-    scratch: *mut SiftScopePartMapEntryC,
+    scratch: &mut SiftScopePartMapEntryC,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopePartMapEntryC, SiftStatus> {
     // SAFETY: forwards validated table/section bounds.
@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
 pub unsafe fn sift_rs_f2a_scope_l1_base(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `m` and `n` are valid.
@@ -502,12 +502,8 @@ pub(crate) unsafe fn sift_scope_null_filter_leaf(m: *const SiftScopeMetaC) -> i3
 ///
 /// # Safety
 /// `m` must be valid.
-pub(crate) unsafe fn sift_scope_serves_null_filter(
-    m: *const SiftScopeMetaC,
-    is_null_leaf: i32,
-) -> bool {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &*m };
+pub(crate) unsafe fn sift_scope_serves_null_filter(m: &SiftScopeMetaC, is_null_leaf: i32) -> bool {
+    let mr = &*m;
     // SAFETY: `m` is valid.
     let nfl = unsafe { sift_scope_null_filter_leaf(m) };
     (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
@@ -693,8 +689,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_close(
             // SAFETY: frees delta buffer.
             unsafe { pfree(mr.delta_buf.cast::<c_void>()) };
         }
-        // SAFETY: gets pointer to `sift_scope_topk_read_blocks`.
-        if mr.topk.read == unsafe { sift_f2a_topk_read_blocks_fn() } {
+        if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
             if !mr.topk_cx.is_null() {
                 // SAFETY: deletes topk cache context.
                 unsafe { sift_f2a_mcxt_delete(mr.topk_cx) };

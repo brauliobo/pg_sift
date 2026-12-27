@@ -82,9 +82,9 @@ unsafe fn pack_sort_row(
 pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
     pg_ts: *mut c_void,
     schema: *const SiftColSchema,
-    row: *const SiftColRowC,
+    row: &SiftColRowC,
     k: *const SortKeysC,
-    buf: *mut StringInfoDataC,
+    buf: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: packs row into `buf` in Rust, then puts slot into PG tuplesort under `SIFT_HOST_TRY`.
@@ -97,11 +97,11 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
 
 pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
     schema: *const SiftColSchema,
-    row: *const SiftColRowC,
-    k: *const SortKeysC,
-    buf: *mut StringInfoDataC,
-    len_out: *mut u32,
-    _err: *mut SiftErrBuf,
+    row: &SiftColRowC,
+    k: &SortKeysC,
+    buf: &mut StringInfoDataC,
+    len_out: &mut u32,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: packs row and reads `buf.len`.
     unsafe {
@@ -122,7 +122,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     pg_ts: *mut c_void,
     schema: *const SiftColSchema,
     rcx: *mut HostMemCtx,
-    in_row: *mut SiftColRowC,
+    in_row: &mut SiftColRowC,
     b: *mut SiftColBatchC,
     got_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::sort_drop(pg_ts, err).0 }
 }
 

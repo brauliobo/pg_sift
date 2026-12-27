@@ -383,14 +383,13 @@ pub(crate) unsafe fn sift_cdi_encode_group(
 /// # Safety
 /// `*p` and `end` must delimit a valid readable byte range; `out` writable.
 pub(crate) unsafe fn sift_cdi_decode_group_cell(
-    p: *mut *const u8,
+    p: &mut *const u8,
     end: *const u8,
     kind: u32,
     out: &mut CSiftCell,
 ) -> bool {
     let mut cell = CSiftCell::default();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut cur = unsafe { *p };
+    let mut cur = *p;
     if cur >= end {
         *out = cell;
         return false;
@@ -402,11 +401,8 @@ pub(crate) unsafe fn sift_cdi_decode_group_cell(
     cell.isnull = (cflags & 1) != 0;
     if (cflags & 4) != 0 {
         if cur >= end {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                *p = cur;
-                *out = cell;
-            }
+            *p = cur;
+            *out = cell;
             return false;
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -450,11 +446,8 @@ pub(crate) unsafe fn sift_cdi_decode_group_cell(
     };
     if (cflags & 2) != 0 {
         let Some((xp, xplen)) = take_bytes(&mut cur) else {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                *p = cur;
-                *out = cell;
-            }
+            *p = cur;
+            *out = cell;
             return false;
         };
         cell.xp = xp.cast();
@@ -462,11 +455,8 @@ pub(crate) unsafe fn sift_cdi_decode_group_cell(
     } else if !cell.isnull {
         if kind == SIFT_CELL_INT || kind == SIFT_CELL_F8 {
             let Some(b) = take_bytes8(&mut cur) else {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    *p = cur;
-                    *out = cell;
-                }
+                *p = cur;
+                *out = cell;
                 return false;
             };
             if kind == SIFT_CELL_INT {
@@ -476,22 +466,16 @@ pub(crate) unsafe fn sift_cdi_decode_group_cell(
             }
         } else {
             let Some((s, slen)) = take_bytes(&mut cur) else {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    *p = cur;
-                    *out = cell;
-                }
+                *p = cur;
+                *out = cell;
                 return false;
             };
             cell.s = s.cast();
             cell.slen = slen;
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        *p = cur;
-        *out = cell;
-    }
+    *p = cur;
+    *out = cell;
     true
 }
 

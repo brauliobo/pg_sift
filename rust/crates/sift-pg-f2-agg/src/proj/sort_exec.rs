@@ -600,8 +600,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
 /// `s`, `tid`, and `row` must be valid pointers.
 pub(crate) unsafe fn sift_agg_proj_sort_next(
     s: *mut SiftAggSortScan,
-    tid: *mut u64,
-    row: *mut *const CSiftCell,
+    tid: &mut u64,
+    row: &mut *const CSiftCell,
 ) -> bool {
     if s.is_null() {
         return false;

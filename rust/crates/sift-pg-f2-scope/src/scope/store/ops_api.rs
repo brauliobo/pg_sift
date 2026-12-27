@@ -88,8 +88,8 @@ pub(crate) unsafe fn sift_f2s_input_slice_budget(
     full: *const c_void,
     mr: *const c_void,
     cap: u64,
-    partial_out: *mut bool,
-    total_out: *mut u32,
+    partial_out: &mut bool,
+    total_out: &mut u32,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_input_slice_budget` under `pg_rs_call`.
@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_f2s_mem_release(mem: *mut CSiftF2Mem) {
 pub(crate) unsafe fn sift_f2s_mem_bytes(
     mem: *mut CSiftF2Mem,
     code: i64,
-    len: *mut u32,
+    len: &mut u32,
 ) -> *const c_char {
     let mut ret_val = ptr::null();
     // SAFETY: invokes `sift_rs_f2b_mem_bytes` under `pg_rs_call`.
@@ -207,8 +207,8 @@ pub(crate) unsafe fn sift_f2s_mem_translate_stored(
     sc: *const c_void,
     words: *const i64,
     nwords: u32,
-    changed: *mut *mut i64,
-    nchanged: *mut u32,
+    changed: &mut *mut i64,
+    nchanged: &mut u32,
     limit: u32,
     all_stored: *mut bool,
 ) -> bool {
@@ -240,8 +240,8 @@ pub(crate) unsafe fn sift_f2s_mem_translate_transient(
     sc: *const c_void,
     words: *const i64,
     nwords: u32,
-    changed: *mut *mut i64,
-    nchanged: *mut u32,
+    changed: &mut *mut i64,
+    nchanged: &mut u32,
     limit: u32,
 ) -> bool {
     let mut ret_val = false;
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_f2s_mem_slab(
     sc: *const c_void,
     rb: *const c_void,
     r: i32,
-    member_out: *mut i64,
+    member_out: &mut i64,
 ) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_mem_slab` under `pg_rs_call`.

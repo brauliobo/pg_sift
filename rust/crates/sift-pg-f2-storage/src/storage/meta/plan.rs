@@ -168,7 +168,7 @@ unsafe fn sift_f2d_meta_seal(page: *mut u8, size: usize) {
     unsafe { sift_rs_f2_meta_seal(page, size) };
 }
 #[inline]
-unsafe fn sift_f2d_struct_read_active() -> bool {
+fn sift_f2d_struct_read_active() -> bool {
     sift_struct_read_active()
 }
 
@@ -264,8 +264,7 @@ unsafe fn with_meta_plan_slot(
     skip_struct_read: bool,
     f: impl FnOnce(&MetaPlanSlot) -> bool,
 ) -> bool {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    if locator.is_null() || (skip_struct_read && unsafe { sift_f2d_struct_read_active() }) {
+    if locator.is_null() || (skip_struct_read && sift_f2d_struct_read_active()) {
         return false;
     }
     // SAFETY: `locator` is readable.
@@ -519,8 +518,7 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
         // SAFETY: `tail_len_out` is writable.
         unsafe { *tail_len_out = 0 };
     }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    if !unsafe { sift_f2d_struct_read_active() } {
+    if !sift_f2d_struct_read_active() {
         let mut loc = CRelFileLocator::default();
         // SAFETY: reads `rel->rd_locator`.
         unsafe { sift_f2d_rel_locator(rel, &mut loc) };

@@ -259,7 +259,7 @@ pub unsafe fn sift_cdi_part_map(
                 p.hdr.ngranules,
                 (&ops as *const CCdOps).cast(),
                 &mut why,
-                observer.cast(),
+                observer,
                 &mut map,
             )?;
             if !why.is_null() {
@@ -629,7 +629,7 @@ unsafe fn map_exceptions_impl(
     // SAFETY: calls Rust exceptions merger directly.
     unsafe {
         sift_rs_cdi_exceptions(
-            map.cast(),
+            map,
             exc.cast(),
             *nexc,
             (*info.cd.cast::<SiftCdiScan>()).pruned_leaf,
@@ -721,7 +721,7 @@ pub(crate) unsafe fn sift_cdi_part_patches(
             let _g = McxtRestoreGuard::switch_to(info.cx);
             let mut res: *const CSiftVariantExcSummary = ptr::null();
             sift_rs_cdi_exceptions(
-                map.cast(),
+                map,
                 ptr::null(),
                 0,
                 (*info.cd.cast::<SiftCdiScan>()).pruned_leaf,
@@ -781,9 +781,9 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
                 return Ok(false);
             }
             let mut parent = ptr::null_mut();
-            sift_rs_cdi_schema_parent(schema.cast(), cx.cast(), &mut parent)?;
+            sift_rs_cdi_schema_parent(schema, cx.cast(), &mut parent)?;
             sift_rs_cdi_patch_granule_att(
-                gm.cast(),
+                gm,
                 (*schema).ncols,
                 parent,
                 ptr::null(),
@@ -814,7 +814,7 @@ pub unsafe extern "C" fn sift_cdi_map_remap_tids(
             let gm = sift_cdi_map_granule(map, g);
             if !gm.is_null() {
                 let mut reb = SiftErrBuf::zeroed();
-                let st = sift_rs_cdi_remap_tids(gm.cast(), tids, n, &mut reb);
+                let st = sift_rs_cdi_remap_tids(gm, tids, n, &mut reb);
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &reb));
                 }
@@ -846,7 +846,7 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
             if gran_remaps(gm) {
                 let mut reb = SiftErrBuf::zeroed();
                 let rst = sift_rs_cdi_remap_tids(
-                    gm.cast(),
+                    gm,
                     tids,
                     (*dir.add(g as usize)).nrows as c_int,
                     &mut reb,

@@ -126,7 +126,7 @@ pub(super) unsafe fn verify_live(w: &mut Walk) {
     }
 }
 
-pub(super) unsafe fn verify_live2(w: *mut Walk) {
+pub(super) unsafe fn verify_live2(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: verifies format >= 2 live2 rows, dirty bitmap, and persisted bound overrides.
     unsafe {

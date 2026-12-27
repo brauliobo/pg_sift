@@ -173,7 +173,7 @@ pub(crate) unsafe fn upsert(
     hash: u64,
     key: *const [u64; 2],
     found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
+    out: &mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
     unsafe {
         if !t.two_level && t.single.count >= SIFT_TWOLEVEL_THRESHOLD {

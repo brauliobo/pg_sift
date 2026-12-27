@@ -56,21 +56,15 @@ unsafe fn sift_part_move_tail(
 ) -> CSiftPartMove {
     // SAFETY: forwards to canonical `f2_part_ffi::api::sift_part_move_tail`.
     let r = unsafe {
-        crate::f2::storage::part::base::api::sift_part_move_tail(
-            rel,
-            part.cast(),
-            cut,
-            to.cast(),
-            nto,
-        )
+        crate::f2::storage::part::base::api::sift_part_move_tail(rel, part.cast(), cut, to, nto)
     };
     CSiftPartMove {
         header_blk: r.header_blk,
         _pad0: r._pad0,
-        made: r.made.cast(),
+        made: r.made,
         nmade: r.nmade,
         _pad1: r._pad1,
-        freed: r.freed.cast(),
+        freed: r.freed,
         nfreed: r.nfreed,
         _pad2: r._pad2,
     }
@@ -120,7 +114,7 @@ unsafe fn parse_raw_or_free(
 unsafe fn read_part_root_view_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
-    rv: *mut CSiftTransformRootView,
+    rv: &mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
     if part.is_null() {
         return Ok(false);

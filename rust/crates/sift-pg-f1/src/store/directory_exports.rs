@@ -48,7 +48,7 @@ pub unsafe fn invalidate_mapping(index: *mut sift_abi::HostRel) {
 
 pub(crate) unsafe fn dir_pin_rs(
     index: *mut sift_abi::HostRel,
-    out: *mut i32,
+    out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
@@ -68,7 +68,7 @@ pub(crate) unsafe fn dir_pin_rs(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { *out = b };
+        *out = b;
     }
     st
 }

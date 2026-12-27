@@ -33,9 +33,9 @@ use crate::f2::storage::compact::exec_core::xform_log_api::{
 };
 use crate::f2::storage::compact::xform_batch::sift_transform_draft_free;
 use crate::f2::storage::compact::xform_draft::{
-    CSiftLineageGranMap, CSiftLineagePartRef, CSiftTransformDraft, write_draft_build_out,
+    CSiftLineagePartRef, CSiftTransformDraft, write_draft_build_out,
 };
-use crate::f2::storage::compact::xform_ops::{CSiftLineageEvent, pg_dup_slice};
+use crate::f2::storage::compact::xform_ops::pg_dup_slice;
 use crate::f2::storage::compact::xform_root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
@@ -450,23 +450,14 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                 next_seq = next_seq.max(llog.hdr.next_seq);
                 let res = (|| -> Result<(), SiftError> {
                     // SAFETY: `llog.events` points to `nev` entries.
-                    let levs = unsafe { opt_slice(llog.events.cast::<CSiftLineageEvent>(), nev) };
+                    let levs = unsafe { opt_slice(llog.events, nev) };
                     for lev in levs {
                         // SAFETY: legacy lineage arrays cover `nold`, `nnew`, `nmap`.
                         let (old_s, new_s, gmap_s) = unsafe {
                             (
-                                opt_slice(
-                                    lev.old_parts.cast::<CSiftLineagePartRef>(),
-                                    lev.hdr.nold as usize,
-                                ),
-                                opt_slice(
-                                    lev.new_parts.cast::<CSiftLineagePartRef>(),
-                                    lev.hdr.nnew as usize,
-                                ),
-                                opt_slice(
-                                    lev.gran_map.cast::<CSiftLineageGranMap>(),
-                                    lev.hdr.nmap as usize,
-                                ),
+                                opt_slice(lev.old_parts, lev.hdr.nold as usize),
+                                opt_slice(lev.new_parts, lev.hdr.nnew as usize),
+                                opt_slice(lev.gran_map, lev.hdr.nmap as usize),
                             )
                         };
                         let to_tup = |s: &[CSiftLineagePartRef]| -> Vec<(u64, u64, u64, u32)> {
@@ -680,9 +671,9 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
         unsafe {
             pg_try_void(move || {
                 if !commit {
-                    sift_f2s_release_made_quiet(rel, sref_p.cast(), 1);
+                    sift_f2s_release_made_quiet(rel, sref_p, 1);
                     if nnew_evs > 0 && !new_evs.is_null() {
-                        sift_f2s_release_made_quiet(rel, new_evs.cast(), nnew_evs);
+                        sift_f2s_release_made_quiet(rel, new_evs, nnew_evs);
                     }
                 }
                 sift_f2s_unnamed_named(rel);

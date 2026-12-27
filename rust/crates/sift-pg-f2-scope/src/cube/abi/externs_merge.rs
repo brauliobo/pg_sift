@@ -280,7 +280,7 @@ pub unsafe fn sift_f2a_mcxt_reset_release(cx: *mut HostMemCtx) {
 }
 
 #[inline]
-pub unsafe fn sift_f2a_progress_build_count(done: u32, total: u32) {
+pub fn sift_f2a_progress_build_count(done: u32, total: u32) {
     sift_progress_build_count(u64::from(done), u64::from(total));
 }
 
@@ -305,13 +305,13 @@ pub unsafe fn sift_f2a_merge_spec_info(
     total_out: &mut u32,
     part_budget_out: &mut usize,
     pool_limit_out: &mut u64,
-    pool_budget_out: *mut *mut SiftScopePoolBudgetC,
-    output_out: *mut *mut SiftScopeWriteC,
-    source_out: *mut *const c_void,
+    pool_budget_out: &mut *mut SiftScopePoolBudgetC,
+    output_out: &mut *mut SiftScopeWriteC,
+    source_out: &mut *const c_void,
     schema_hash_out: &mut u64,
     meta_epoch_out: &mut u64,
     stamps_out: *mut u64,
-    absorbed_out: *mut *const SiftScopeAbsorbedC,
+    absorbed_out: &mut *const SiftScopeAbsorbedC,
     nrows_out: &mut u64,
     legacy_f2_out: &mut bool,
     opt_v2_out: &mut bool,
@@ -455,7 +455,7 @@ pub unsafe fn sift_f2a_par_worker_budgets(
     job: *const SiftScopeMergeJobC,
     part_budget_out: &mut usize,
     shard_lim_out: &mut u64,
-    pb_out: *mut *mut SiftScopePoolBudgetC,
+    pb_out: &mut *mut SiftScopePoolBudgetC,
 ) {
     unsafe {
         let j = &*job;

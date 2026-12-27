@@ -127,8 +127,7 @@ fn quals_match_cube(
             return Ok(false);
         }
         // SAFETY: `sift_agg_preagg_find_dim` is pure.
-        let dim =
-            unsafe { sift_agg_preagg_find_dim((cd as *const SiftPreaggCubeDesc).cast(), leaf) };
+        let dim = unsafe { sift_agg_preagg_find_dim(cd as *const SiftPreaggCubeDesc, leaf) };
         if q.is_nulltest {
             if q.argisrow {
                 return Ok(false);
@@ -171,7 +170,7 @@ fn cube_matches_unnest(
     if (cd.flags & SIFT_PCUBE_KIND) != want_kind || sp.has_resid {
         return Ok(false);
     }
-    let cd_ptr = (cd as *const SiftPreaggCubeDesc).cast();
+    let cd_ptr = cd as *const SiftPreaggCubeDesc;
     for d in 0..sp.ndims.max(0) as usize {
         let mode = sp.dim_mode[d];
         if mode == SAGG_J_RANGE_SMALL as u8 {
@@ -233,7 +232,7 @@ fn cube_matches_unnest(
             let cal = if leaf >= 0 {
                 unsafe {
                     sift_agg_preagg_find_cal_dim(
-                        (&raw const offer).cast(),
+                        (&raw const offer),
                         cd_ptr,
                         raw_leaf,
                         leaf,
@@ -475,7 +474,7 @@ fn part_preagg_cov(
         for k in 0..ncubes {
             // SAFETY: `pp` is non-null and `k < ncubes`.
             let pp_ref = unsafe { &*pp };
-            let cd = unsafe { &*(&raw const pp_ref.cube[k]).cast() };
+            let cd = unsafe { &*(&raw const pp_ref.cube[k]) };
             let ok = cube_matches_any(rel, st, phys, cd, sp, elem_dims, fonly, quals)?;
             if ok {
                 let c = cube_granule_coverage(rel, part, pp_ref, cd)?;
@@ -637,12 +636,8 @@ fn preagg_answered_impl(
         let mut rows_vec: Vec<PreaggPartRows> = Vec::new();
         let np = pl.npartitions.max(0) as usize;
         for plist in unsafe { sift_pg_base::guard::opt_slice(pl.partlists, np) } {
-            let parts = unsafe {
-                crate::guard::opt_slice(
-                    plist.parts.cast::<CSiftPartDesc>(),
-                    plist.nparts.max(0) as usize,
-                )
-            };
+            let parts =
+                unsafe { crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize) };
             for d in parts {
                 if (d.ext_flags & SIFT_PART_EXT_PREAGG) == 0
                     || d.nrows == 0

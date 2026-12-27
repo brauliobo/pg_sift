@@ -370,7 +370,7 @@ pub unsafe fn sift_rs_mc_collect_page(
     tail_ops: *const c_void,
     for_gen_fn: *const c_void,
     for_gen_ctx: *mut c_void,
-    cut_pg_io: *mut *mut c_char,
+    cut_pg_io: &mut *mut c_char,
     cut_blk_io: &mut u32,
     cut_used_io: &mut u32,
     ok_out: &mut bool,

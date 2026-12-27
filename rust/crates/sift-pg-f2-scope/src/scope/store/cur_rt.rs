@@ -86,7 +86,7 @@ use crate::host::sift_conn_why_name;
 use crate::host::sift_mem_budget_bytes;
 
 #[inline]
-pub(super) unsafe fn sift_pg_w5b_conn_why_name(why: i32) -> *const c_char {
+pub(super) fn sift_pg_w5b_conn_why_name(why: i32) -> *const c_char {
     sift_conn_why_name(why)
 }
 #[inline]
@@ -103,7 +103,7 @@ pub(super) unsafe fn sift_pg_w5b_scope_take(
     ord: i32,
     snap: *mut c_void,
     st: *mut u8,
-    why_out: *mut i32,
+    why_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_w6a_scope_take(rel, ord, snap, st.cast(), why_out, err) }
@@ -245,7 +245,7 @@ pub(super) unsafe fn parts_match(
 /// Replaces `sift_f2s_named_rows` (`src/col/f2/scope/cur.c`).
 pub(crate) unsafe fn sift_f2s_named_rows(
     plan_ptr: *const CPlanSnapshot,
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
 ) -> u64 {
     let plan = unsafe { &*plan_ptr };
     let mut gm = CGenMap {
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_f2s_read_bloom(
 pub(crate) unsafe fn sift_f2s_table_deltas_clear(
     rel: *mut HostRel,
     store: *const CF2Store,
-    cfg: *const CScopeCfgFull,
+    cfg: &CScopeCfgFull,
 ) -> bool {
     let bloom = unsafe { sift_f2s_read_bloom(rel, store, cfg, ptr::null()) };
     let mut clear = false;

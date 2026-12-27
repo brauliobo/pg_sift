@@ -7,9 +7,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_f2_part::store_scan::jpath_hash_words;
 use sift_host::SiftError;
 
-use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store};
 use crate::f2::storage::col_delta::cd_anchor_of;
 
 use super::types::{
@@ -121,12 +119,8 @@ pub(crate) fn plan_unhydrated_tail_hash(
     let info_recovery = unsafe { super::types::sift_store_recovery() };
     let in_recovery = info_recovery;
     // SAFETY: `plan.partitions` holds `plan.npartitions` entries.
-    let parts = unsafe {
-        crate::guard::opt_slice(
-            plan.partitions.cast::<CSiftPartitionEntry>(),
-            plan.npartitions.max(0) as usize,
-        )
-    };
+    let parts =
+        unsafe { crate::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize) };
     let mut h = 0u64;
     let mut has_l0 = false;
     for e in parts {
@@ -164,7 +158,7 @@ pub(crate) fn extract_bms(bms: *const c_void) -> Result<(Vec<i32>, bool), SiftEr
             let mut overflow = false;
             let count = super::types::sift_store_bitmap(
                 bms.cast_mut(),
-                out.as_mut_ptr().cast(),
+                out.as_mut_ptr(),
                 JPATH_MAX_LEAF as c_int,
                 &mut overflow,
             );
@@ -202,8 +196,8 @@ pub(crate) fn jpath_make_key(
         // SAFETY: `plan.partitions` and `plan.tails` hold `np` entries.
         let (parts, tails) = unsafe {
             (
-                crate::guard::opt_slice(plan.partitions.cast::<CSiftPartitionEntry>(), np),
-                crate::guard::opt_slice(plan.tails.cast::<CSiftPartTailView>(), np),
+                crate::guard::opt_slice(plan.partitions, np),
+                crate::guard::opt_slice(plan.tails, np),
             )
         };
         for p in 0..np {

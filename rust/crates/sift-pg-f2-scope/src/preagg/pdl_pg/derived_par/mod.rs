@@ -587,9 +587,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                         return Err(crate::guard::err_from_buf(st2, &eb));
                     }
                     #[cfg(feature = "testing")]
-                    unsafe {
-                        crate::host::sift_f2_build_set_derived_workers(launched);
-                    }
+                    crate::host::sift_f2_build_set_derived_workers(launched);
                 }
             }
             Ok(())

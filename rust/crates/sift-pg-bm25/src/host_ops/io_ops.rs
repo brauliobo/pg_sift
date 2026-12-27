@@ -264,7 +264,7 @@ pub(crate) unsafe fn pg_walk_visit_try(
     tf: *const u8,
     dl: *const u16,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = cb else {
         return SiftStatus::Ok;
@@ -277,7 +277,7 @@ pub(crate) unsafe fn pg_call_mostly_dead_try(
     cb: unsafe extern "C" fn(*mut c_void, *const SiftSegEntry) -> bool,
     index: *mut HostRel,
     e: *const SiftSegEntry,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(index.cast(), e)) }

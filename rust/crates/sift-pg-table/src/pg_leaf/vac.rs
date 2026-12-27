@@ -85,9 +85,9 @@ use crate::pg_leaf::{
     CSiftF2PgIo, c_op, d_op, d2_op, hold_pin_try, sift_f2_pg_rel_info, sift_f2_pg_xid_flags,
 };
 use crate::types::{
-    CGranuleDesc, CSiftCompactBatch, CSiftCompactGroup, CSiftF2PartPin, CSiftF2Store,
-    CSiftMaintWindow, CSiftPartTailView, CSiftPartitionEntry, CSiftSourceCursor, CSiftSourcePage,
-    CXidHorizonCache, sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
+    CSiftCompactBatch, CSiftF2PartPin, CSiftF2Store, CSiftMaintWindow, CSiftPartTailView,
+    CSiftPartitionEntry, CSiftSourceCursor, CSiftSourcePage, CXidHorizonCache,
+    sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
 };
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::host_try;
@@ -213,7 +213,7 @@ pub(super) fn tbl_vacuum_tid_cost(nindexes: c_int) -> u64 {
     2 * (sift_abi::pg::BLCKSZ as u64) * (nindexes as u64)
 }
 
-pub unsafe fn vac_compact_dead_due(nd: u64, nr: u64, ds: f64) -> bool {
+pub fn vac_compact_dead_due(nd: u64, nr: u64, ds: f64) -> bool {
     nd > 0 && (nd as f64) / (nr as f64) >= ds
 }
 
@@ -238,7 +238,7 @@ pub unsafe fn vac_part_info(
     *mx = d.min_xid;
 }
 
-pub unsafe fn vac_cutoff_allowable(nx: u64, x: u32) -> u64 {
+pub fn vac_cutoff_allowable(nx: u64, x: u32) -> u64 {
     let mut io = CSiftF2PgIo {
         u0: nx,
         a: x,
@@ -349,7 +349,7 @@ fn vc_chain_old(
             return Err(e);
         }
         let data = unsafe { page.add(SIFT_PAGE_HDR_SIZE) };
-        let min_x = unsafe { chain_min_xid(data.cast(), tp) };
+        let min_x = unsafe { chain_min_xid(data, tp) };
         let next_b = unsafe { *data.add(12).cast::<u32>() };
         unsafe { sift_f2_pg_buf_unlock_release(buf) };
         lo = fx_older(lo, min_x);
@@ -388,7 +388,7 @@ fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Resul
     part_tail_read_inner(
         rel,
         unsafe { &*ptr::from_ref(e).cast::<SiftPartitionEntry>() },
-        unsafe { &mut *ptr::from_mut(&mut tv).cast() },
+        unsafe { &mut *ptr::from_mut(&mut tv) },
     )?;
     lo = vc_slab_old(rel, e.part_id, tv.l0_head, lo)?;
     lo = vc_chain_old(rel, e.part_id, tv.pd_head, SIFT_PT_PEND_DEL, lo)?;
@@ -454,7 +454,7 @@ fn vc_cmp_grp(
     ox: u64,
 ) -> u64 {
     let mut res = crate::types::CSiftCompactResult::default();
-    let spec = ptr::from_ref(unsafe { &(*s).spec }).cast();
+    let spec = ptr::from_ref(unsafe { &(*s).spec });
     let cut = unsafe { sift_f2_store_cut(s.cast()) };
     let cut_c: crate::types::CSiftCompactCut =
         unsafe { core::ptr::read(ptr::from_ref(&cut).cast()) };
@@ -464,7 +464,7 @@ fn vc_cmp_grp(
         sift_f2_vac_compact_group(
             r.cast(),
             spec,
-            e.cast(),
+            e,
             g,
             ng,
             mode,
@@ -474,7 +474,7 @@ fn vc_cmp_grp(
             ox,
             cut_c,
             ptr::null_mut(),
-            ptr::from_mut(&mut res).cast(),
+            ptr::from_mut(&mut res),
             ptr::null_mut(),
         )
     };
@@ -522,14 +522,13 @@ fn vc_cmp_planned(
         sift_compact_plan_rewrites_cut(
             pts.as_ptr().cast(),
             pts.len() as c_int,
-            bf.cast(),
+            bf,
             nb,
             bud,
             ptr::from_ref(&cut).cast(),
             &mut ng,
         )
-    }
-    .cast::<CSiftCompactGroup>();
+    };
     for k in 0..ng.max(0) as usize {
         if *rl == 0 {
             break;
@@ -600,7 +599,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
         part_tail_read_inner(
             vr.rel,
             unsafe { &*ptr::from_ref(&cand).cast::<SiftPartitionEntry>() },
-            unsafe { &mut *ptr::from_mut(&mut tv).cast() },
+            unsafe { &mut *ptr::from_mut(&mut tv) },
         )?;
         let has_l0 = tv.l0_head != INVALID_BLOCK_NUMBER;
         let has_pd = tv.pd_head != INVALID_BLOCK_NUMBER;
@@ -611,7 +610,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
             && !has_pd
             && vc_slab_old(vr.rel, cand.part_id, tv.l0_head, vr.raw_o)? < vr.raw_o;
         let srows = if lt_raw && !vr.ag {
-            unsafe { sift_l0_slab_rows(vr.rel.cast(), cand.part_id, tv.l0_head) }
+            unsafe { sift_l0_slab_rows(vr.rel, cand.part_id, tv.l0_head) }
         } else {
             0
         };
@@ -716,7 +715,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                         let mut hc: CXidHorizonCache = unsafe { zeroed() };
                         let old_x = vr.old_fx as u32;
                         let nx = unsafe { sift_f2d_read_next_fxid() };
-                        let hfx = unsafe { vac_cutoff_allowable(nx, old_x) };
+                        let hfx = vac_cutoff_allowable(nx, old_x);
                         unsafe {
                             sift_xid_horizon_init(&mut hc, CFullTransactionId { value: hfx })
                         };
@@ -724,7 +723,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                             if sift_maint_step_spent(bdg) {
                                 break;
                             }
-                            let gd = unsafe { &*pin.gdir.cast::<CGranuleDesc>().add(g as usize) };
+                            let gd = unsafe { &*pin.gdir.add(g as usize) };
                             let dvg =
                                 sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
                                     sift_r3_pin_dv_granule(vr.rel, pin_held, g, output, eb)

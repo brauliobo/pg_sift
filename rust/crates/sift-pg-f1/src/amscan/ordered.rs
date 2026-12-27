@@ -215,7 +215,7 @@ unsafe fn ord_spill(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<(), SiftStat
 unsafe fn ord_room(
     o: *mut ColOrd,
     arr: *mut *mut c_void,
-    cap: *mut u32,
+    cap: &mut u32,
     esize: usize,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -891,9 +891,7 @@ pub(crate) unsafe fn ordered_end_impl(
     }
 }
 
-/// # Safety
-/// Pure OID predicate.
-pub unsafe fn sift_col_ordered_type(oid: u32) -> bool {
+pub fn sift_col_ordered_type(oid: u32) -> bool {
     matches!(
         oid,
         INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID

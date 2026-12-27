@@ -310,8 +310,7 @@ unsafe extern "C" fn cb_rows_within(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: `sift_colk_rows_within` is a direct Rust function.
-        let ok =
-            unsafe { crate::store::eng::sift_colk_rows_within(seg.cast(), lo.cast(), hi.cast()) };
+        let ok = unsafe { crate::store::eng::sift_colk_rows_within(seg.cast(), lo, hi) };
         // SAFETY: `ok_out` is non-null.
         unsafe { *ok_out = ok };
         Ok(())

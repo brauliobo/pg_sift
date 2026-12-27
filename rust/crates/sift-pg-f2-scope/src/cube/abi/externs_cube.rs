@@ -336,7 +336,7 @@ pub unsafe fn sift_f2a_scope_key_year_cube_mask(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_derived_classify_leaf_full(
+pub fn sift_f2a_derived_classify_leaf_full(
     has_derived: bool,
     live_enabled: bool,
     has_dv_delta: bool,
@@ -377,8 +377,8 @@ pub unsafe fn sift_f2a_ent_granule_cube(
     gidx: u32,
     month: i32,
     out: *mut SiftScopeCubeAccC,
-    map_out: *mut *const SiftScopeDictMapC,
-    ok_out: *mut bool,
+    map_out: &mut *const SiftScopeDictMapC,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut has_cb = false;
@@ -452,13 +452,13 @@ pub unsafe fn sift_f2a_ent_added_months(
 pub unsafe fn sift_f2a_allocset_exact_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    out: *mut *mut HostMemCtx,
+    out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[1], &[parent.cast(), name.cast_mut().cast()]);
     let st = unsafe { f2a_op(10, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = a.p[2].cast() };
+        *out = a.p[2].cast();
     }
     st
 }
@@ -513,8 +513,8 @@ pub unsafe fn sift_f2a_gran_source_rows(
 pub unsafe fn sift_f2a_spec_sub_info(
     spec: *const SiftScopeBuildSpecC,
     shape: &mut SiftScopeShapeC,
-    old_src: *mut *const c_void,
-    bin_cut: *mut *const [f64; 2],
+    old_src: &mut *const c_void,
+    bin_cut: &mut *const [f64; 2],
     retired_lossless: &mut bool,
 ) {
     unsafe {
@@ -530,8 +530,8 @@ pub unsafe fn sift_f2a_spec_sub_info(
 pub unsafe fn sift_f2a_spec_row_delta_info(
     spec: *const SiftScopeBuildSpecC,
     shape: &mut SiftScopeShapeC,
-    bin_cut: *mut *const [f64; 2],
-    taken_src: *mut *const c_void,
+    bin_cut: &mut *const [f64; 2],
+    taken_src: &mut *const c_void,
     moves: &mut bool,
 ) {
     unsafe {
@@ -562,7 +562,7 @@ pub unsafe fn sift_f2a_call_dset_gone(
 #[inline]
 pub unsafe fn sift_f2a_refresh_job_row_delta_info(
     job: *mut RustRefreshJob,
-    sub_granules_ptr: *mut *mut u64,
+    sub_granules_ptr: &mut *mut u64,
     new_l0_slices: &mut u32,
 ) {
     unsafe {

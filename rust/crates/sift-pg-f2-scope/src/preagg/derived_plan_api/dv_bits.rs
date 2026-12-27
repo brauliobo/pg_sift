@@ -203,7 +203,7 @@ pub(super) unsafe fn check_part_lineage(
 }
 
 unsafe fn dv_cache_get(
-    cache: *mut *mut CDvCacheEntry,
+    cache: &mut *mut CDvCacheEntry,
     len: &mut usize,
     cap: &mut usize,
     index: *mut sift_abi::HostRel,

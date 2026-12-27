@@ -284,7 +284,7 @@ pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
 pub unsafe fn sift_rs_scope_lookup_prepare(
     css: *mut c_void,
     sp: *const c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -528,10 +528,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         map_null_vals,
         map_null_nulls,
     });
-    // SAFETY: `out` and `ok_out` are writable.
-    unsafe {
-        *out = Box::into_raw(state).cast::<c_void>();
-        *ok_out = true;
-    }
+    *out = Box::into_raw(state).cast::<c_void>();
+    *ok_out = true;
     SiftStatus::Ok
 }

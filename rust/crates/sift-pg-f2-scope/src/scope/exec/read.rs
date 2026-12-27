@@ -31,18 +31,15 @@ pub unsafe fn sift_rs_scope_read_months(
     add_row: *const c_void,
     add_arg: *mut c_void,
     keys_read: &mut u64,
-    inexact: *mut bool,
-    fallback: *mut *const core::ffi::c_char,
-    ok_out: *mut bool,
+    inexact: &mut bool,
+    fallback: &mut *const core::ffi::c_char,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `w` is valid.
     let win = unsafe { &*w };
     if win.empty {
-        // SAFETY: `ok_out` is writable.
-        unsafe {
-            *ok_out = true;
-        }
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     *keys_read = keys_read.wrapping_add(1);
@@ -51,10 +48,7 @@ pub unsafe fn sift_rs_scope_read_months(
     unsafe { read_spec_info(sp, sc, &mut info) };
     if grain != GRAIN_MONTH {
         if grain == GRAIN_DAY && merging && info.month_shifted && info.shift_months != 0 {
-            // SAFETY: `ok_out` is writable.
-            unsafe {
-                *ok_out = false;
-            }
+            *ok_out = false;
             return SiftStatus::Ok;
         }
         // SAFETY: delegates to year/quarter/week/day reader under `SIFT_HOST_TRY`.
@@ -92,16 +86,12 @@ pub unsafe fn sift_rs_scope_read_months(
             err,
         )
     });
-    // SAFETY: `inexact` is valid.
-    if unsafe { *inexact } {
+    if *inexact {
         if !months_ptr.is_null() {
             // SAFETY: frees PG-allocated `months_ptr`.
             unsafe { crate::f2::scope::exec::run::pg_leaf::pg_pfree(months_ptr.cast::<c_void>()) };
         }
-        // SAFETY: `ok_out` is writable.
-        unsafe {
-            *ok_out = false;
-        }
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let months = if nm > 0 && !months_ptr.is_null() {
@@ -185,10 +175,7 @@ pub unsafe fn sift_rs_scope_read_months(
         unsafe { crate::f2::scope::exec::run::pg_leaf::pg_pfree(months_ptr.cast::<c_void>()) };
     }
     if win.ranged {
-        // SAFETY: `ok_out` is writable.
-        unsafe {
-            *ok_out = true;
-        }
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     // SAFETY: populated by `pg_scope_key_cube_all`.
@@ -202,11 +189,8 @@ pub unsafe fn sift_rs_scope_read_months(
     };
     crate::try_status!(st);
     if !got {
-        // SAFETY: `inexact` and `ok_out` are writable.
-        unsafe {
-            *inexact |= !exact;
-            *ok_out = in_months == 0;
-        }
+        *inexact |= !exact;
+        *ok_out = in_months == 0;
         return SiftStatus::Ok;
     }
     let eq_cnt = all.row_count == in_months;
@@ -234,7 +218,7 @@ pub unsafe fn sift_rs_scope_read_merged(
     add_arg: *mut c_void,
     keys_read: &mut u64,
     merged_keys: &mut i64,
-    inexact: *mut bool,
+    inexact: &mut bool,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -399,10 +383,7 @@ pub unsafe fn sift_rs_scope_read_merged(
             });
         }
     }
-    // SAFETY: `inexact` and `ok_out` are valid.
-    unsafe {
-        *ok_out = !*inexact;
-    }
+    *ok_out = !*inexact;
     SiftStatus::Ok
 }
 

@@ -592,10 +592,10 @@ pub unsafe extern "C" fn sift_agg_pipe_cells(
 pub unsafe fn sift_spill_get_in(
     s: *mut CSiftSpillSet,
     part: u32,
-    tag: *mut u64,
+    tag: &mut u64,
     buf: *mut *mut u8,
     cap: *mut u32,
-    len: *mut u32,
+    len: &mut u32,
 ) -> bool {
     unsafe extern "C" {
         fn sift_spill_get(

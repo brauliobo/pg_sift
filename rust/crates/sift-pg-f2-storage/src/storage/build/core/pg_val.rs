@@ -29,7 +29,7 @@ pub unsafe fn sift_r3_val_concurrent_scan_try(
     index: *mut HostRel,
     scan: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([0, 0])
@@ -45,7 +45,7 @@ pub unsafe fn sift_r3_val_capture_try(
     scan: *mut c_void,
     ctx: *mut c_void,
     out: *mut *mut CBuildSnapshot,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([0, 1]).ptrs((scan, ctx));
     let st = unsafe { bl_op(3, &mut r, err) };
@@ -66,7 +66,7 @@ pub unsafe fn sift_r3_val_cv_init(cv: *mut u8) {
     unsafe { bl_fast(1, &mut r) };
 }
 
-pub unsafe fn sift_r3_val_cv_sleep_try(cv: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_val_cv_sleep_try(cv: *mut u8, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([0, 3]).p(0, cv);
     unsafe { bl_op(3, &mut r, err) }
 }
@@ -76,7 +76,7 @@ pub unsafe fn sift_r3_val_cv_broadcast(cv: *mut u8) {
     unsafe { bl_fast(1, &mut r) };
 }
 
-pub unsafe fn sift_r3_val_open_temp_try(out_fd: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_val_open_temp_try(out_fd: *mut c_int, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([1, 0]);
     let st = unsafe { bl_op(3, &mut r, err) };
     if st == SiftStatus::Ok {
@@ -90,7 +90,7 @@ pub unsafe fn sift_r3_val_file_write_try(
     buf: *const c_void,
     bytes: usize,
     off: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([1, 1, fd])
@@ -105,7 +105,7 @@ pub unsafe fn sift_r3_val_file_read_try(
     buf: *mut c_void,
     bytes: usize,
     off: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([1, 2, fd])
@@ -129,7 +129,7 @@ pub unsafe fn sift_r3_val_fill_vm_window_try(
     count: u32,
     words: *mut u64,
     selected_add: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let mut vm = *vm_buf;
@@ -169,16 +169,14 @@ pub unsafe fn sift_r3_val_release_vm_buf(vm_buf: c_int) {
 pub unsafe fn sift_r3_val_scan_ctx_begin_try(
     heap: *mut HostRel,
     snap: *mut c_void,
-    slot_out: *mut *mut c_void,
-    moves_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    slot_out: &mut *mut c_void,
+    moves_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(2, 0, heap.cast(), snap);
     let st = unsafe { bl_op(3, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            (*slot_out, *moves_out) = (r.p[2], r.p[3]);
-        }
+        (*slot_out, *moves_out) = (r.p[2], r.p[3]);
     }
     st
 }
@@ -196,7 +194,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
     index: *mut HostRel,
     snap: *mut c_void,
     moves: *mut c_void,
-    scan_io: *mut *mut c_void,
+    scan_io: &mut *mut c_void,
     slot: *mut c_void,
     build_snap: *mut c_void,
     lo_blk: u32,
@@ -205,17 +203,17 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
     arg: *mut c_void,
     scanned: &mut u64,
     cont_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *cont_out = true;
     let res = (|| -> Result<(), SiftError> {
         let mut br = SiftF2BlReq::default()
             .with_i32s([2, 1])
-            .ptrs((heap, snap, unsafe { *scan_io }))
+            .ptrs((heap, snap, *scan_io))
             .with_u32s([lo_blk, hi_blk]);
         unsafe { bl_op_res(3, &mut br)? };
         let scan = br.p[2];
-        unsafe { *scan_io = scan };
+        *scan_io = scan;
         let mut roots = [0u16; 292];
         let mut rblk = INVALID_BLOCK_NUMBER;
         loop {
@@ -286,15 +284,15 @@ pub unsafe fn sift_r3_val_progress_incr_blocks(progress: u32) {
 
 pub unsafe fn sift_r3_val_restore_snap_try(
     raw: *const u8,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([0, 2])
         .p(0, raw.cast_mut());
     let st = unsafe { bl_op(3, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[1] };
+        *out = r.p[1];
     }
     st
 }
@@ -309,7 +307,7 @@ pub unsafe fn sift_r3_val_workers_try(
     heap: *mut HostRel,
     selected: u32,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([3, 0])
@@ -344,7 +342,7 @@ pub unsafe fn sift_r3_val_setup_par_try(
     parts_sz: usize,
     snap: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, ldr.cast(), snap);
     r.i32s[2] = workers;
@@ -361,7 +359,7 @@ pub unsafe fn sift_r3_val_setup_par_try(
 pub unsafe fn sift_r3_val_mq_create_receivers_try(
     parts: *mut c_void,
     workers: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     for w in 0..workers {
         let mut r = SiftF2BlReq::default().with_i32s([3, 1, w]).p(0, parts);
@@ -376,7 +374,7 @@ pub unsafe fn sift_r3_val_mq_create_receivers_try(
 pub unsafe fn sift_r3_val_launch_workers_try(
     ldr: *mut CParLeader,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([3, 5]).p(0, ldr);
     let st = unsafe { bl_op(2, &mut r, err) };
@@ -390,15 +388,15 @@ pub unsafe fn sift_r3_val_worker_mq_attach_try(
     parts: *mut c_void,
     worker: c_int,
     seg: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([3, 2, worker])
         .ptrs((parts, seg));
     let st = unsafe { bl_op(3, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[2] };
+        *out = r.p[2];
     }
     st
 }
@@ -411,25 +409,23 @@ pub unsafe fn sift_r3_val_mq_detach(handle: *mut c_void) {
 pub unsafe fn sift_r3_val_cands_begin_try(
     _cx: *mut c_void,
     payload_kb: c_int,
-    desc_out: *mut *mut c_void,
-    rows_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    desc_out: &mut *mut c_void,
+    rows_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([4, 0, payload_kb]);
     let st = unsafe { bl_op(3, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *desc_out = r.p[1];
-            *rows_out = r.p[2];
-        }
+        *desc_out = r.p[1];
+        *rows_out = r.p[2];
     }
     st
 }
 
 pub unsafe fn sift_r3_val_cands_collect_try(
     ldr: *mut CParLeader,
-    c: *mut CCandidateRows,
-    err: *mut SiftErrBuf,
+    c: &mut CCandidateRows,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let nw = unsafe { sift_r3_par_pcxt_nworkers((*ldr).pcxt) };
@@ -502,15 +498,15 @@ pub unsafe fn sift_r3_val_ins_begin_try(
     index: *mut HostRel,
     info: *mut c_void,
     state: *mut CValidateIndexState,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(4, 4, heap.cast(), index.cast());
     r.p[2] = info;
     r.p[3] = state.cast();
     let st = unsafe { bl_op(3, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[4] };
+        *out = r.p[4];
     }
     st
 }
@@ -523,7 +519,7 @@ pub unsafe fn sift_r3_val_ins_end(ins: *mut c_void, info: *mut c_void) {
 pub unsafe fn sift_r3_val_progress_start_try(
     index: *mut HostRel,
     selected: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 5])
@@ -532,7 +528,7 @@ pub unsafe fn sift_r3_val_progress_start_try(
     unsafe { bl_op(3, &mut r, err) }
 }
 
-pub unsafe fn sift_r3_val_progress_finish_try(completed: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_val_progress_finish_try(completed: u32, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 6])
         .with_u32s([completed]);

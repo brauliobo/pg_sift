@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_host_derived_build_guard_cx(build: *const c_void) -> *
 #[inline]
 pub(crate) unsafe fn sift_host_derived_output_guard_armed(
     build: *const c_void,
-    rel_out: *mut *mut sift_abi::HostRel,
+    rel_out: &mut *mut sift_abi::HostRel,
 ) -> bool {
     // SAFETY: reads `guard.rel` and `guard.armed`.
     unsafe {
@@ -549,7 +549,7 @@ pub(crate) unsafe fn sift_host_derived_base_has_rel(base: *const c_void) -> bool
 pub(crate) unsafe fn sift_host_derived_identity(
     base: *const c_void,
     index: *mut sift_abi::HostRel,
-    out: *mut SiftDerivedLinkHeader,
+    out: &mut SiftDerivedLinkHeader,
 ) {
     // SAFETY: direct call.
     unsafe { *out = sift_derived_identity(base, index) }
@@ -615,7 +615,7 @@ pub(crate) unsafe fn sift_host_derived_preagg_verdict_certify(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_maint_budget_div(div: c_int) -> usize {
+pub(crate) fn sift_host_derived_maint_budget_div(div: c_int) -> usize {
     // SAFETY: direct call.
     sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / (div as usize)
 }
@@ -637,7 +637,7 @@ pub(crate) unsafe fn sift_host_derived_bsort_begin(budget: usize) -> *mut c_void
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_step_budget_spent() -> bool {
+pub(crate) fn sift_host_derived_step_budget_spent() -> bool {
     sift_maint_step_spent(sift_f2_step_budget())
 }
 
@@ -681,15 +681,14 @@ pub(crate) unsafe fn sift_host_derived_spec_is_global(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_maint_skip_snapshot() {
-    // SAFETY: direct call.
-    unsafe { sift_maint_skip(SKIP_HELD_SNAPSHOT) }
+pub(crate) fn sift_host_derived_maint_skip_snapshot() {
+    sift_maint_skip(SKIP_HELD_SNAPSHOT)
 }
 
 pub(crate) use crate::host::sift_f2_pace_pay as sift_host_derived_vac_pace_pay;
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_trim_part_scratch() {
+pub(crate) fn sift_host_derived_trim_part_scratch() {
     sift_colz_cctx_release();
     sift_mem_trim_os();
 }

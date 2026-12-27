@@ -546,8 +546,7 @@ pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> b
                 && cur_epoch != st.locks[ri].probe_epoch);
         if need_probe {
             st.locks[ri].probe_epoch = cur_epoch;
-            // SAFETY: checks lock manager for 2PC page lock marker.
-            let present = unsafe { sift_lock_2pc_present(dbid, relid) };
+            let present = sift_lock_2pc_present(dbid, relid);
             st.locks[ri].prepared_probe = if present { 2 } else { 1 };
         }
         st.locks[ri].prepared_probe == 2

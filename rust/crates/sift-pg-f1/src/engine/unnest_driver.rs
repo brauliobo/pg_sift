@@ -110,8 +110,7 @@ unsafe extern "C" fn un_cube_strview_cb(
         return;
     }
     let c = unsafe { &mut *ctx.c };
-    let sv = (&mut c.ev_data[e as usize][row as usize] as *mut SiftStrViewC)
-        .cast::<crate::abi::ws::SiftStrViewC>();
+    let sv = &mut c.ev_data[e as usize][row as usize] as *mut SiftStrViewC;
     if let Err(err) = unsafe {
         crate::store_ops::elem::f1_strview_impl(
             c.cx,

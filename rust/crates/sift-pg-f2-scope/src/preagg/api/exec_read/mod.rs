@@ -828,7 +828,7 @@ unsafe fn try_passthrough_dcode(
 unsafe fn encode_dictionaries(
     input: *const CPreaggPartInput,
     spec: *const CPreaggIndexSpec,
-    view: *const CGranuleView,
+    view: &CGranuleView,
     dicts: *const *const SiftDictEnc,
     images: *mut c_void,
     passthrough: *const bool,

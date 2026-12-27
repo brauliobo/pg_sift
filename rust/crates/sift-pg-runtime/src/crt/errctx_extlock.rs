@@ -458,8 +458,7 @@ pub unsafe extern "C" fn sift_rs_r3_check_step(
         unsafe { *out_ok = true };
         return SiftStatus::Ok;
     }
-    // SAFETY: classifies SQLSTATE.
-    if !unsafe { sift_r3_host_check_is_problem(sqlerrcode) } {
+    if !sift_r3_host_check_is_problem(sqlerrcode) {
         // SAFETY: stashes/rethrows non-corruption ErrorData via `SIFT_HOST_TRY`.
         return unsafe { sift_r3_host_check_rethrow_edata(edata, err) };
     }

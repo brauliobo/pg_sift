@@ -101,13 +101,11 @@ fn table_value_exact(
 ) -> SiftStatus {
     match typid {
         FLOAT4OID => {
-            // SAFETY: unpacks float4 Datum and checks NaN.
-            *out = !unsafe { sift_qual_host_f4_is_nan(datum) };
+            *out = !sift_qual_host_f4_is_nan(datum);
             SiftStatus::Ok
         }
         FLOAT8OID => {
-            // SAFETY: unpacks float8 Datum and checks NaN.
-            *out = !unsafe { sift_qual_host_f8_is_nan(datum) };
+            *out = !sift_qual_host_f8_is_nan(datum);
             SiftStatus::Ok
         }
         NUMERICOID => {

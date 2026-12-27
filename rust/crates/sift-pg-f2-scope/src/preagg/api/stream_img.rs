@@ -150,8 +150,8 @@ unsafe extern "C" fn stream_free_cb(arg: *mut c_void) {
 /// # Safety
 /// `plan` and `budget` must be valid.
 pub(crate) unsafe fn sift_preagg_stream_begin(
-    plan: *const SiftPreaggPlan,
-    budget: *mut CPreaggBudget,
+    plan: &SiftPreaggPlan,
+    budget: &mut CPreaggBudget,
     runs: *const CPreaggSectionOpener,
 ) -> *mut CPreaggStream {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -403,7 +403,7 @@ unsafe extern "C" fn stream_read_run(arg: *const c_void, at: c_int) -> CPreaggMe
 pub(crate) unsafe fn sift_preagg_stream_finish(
     s: *mut CPreaggStream,
     images: *const *const SiftDictEnc,
-    len: *mut u64,
+    len: &mut u64,
 ) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -531,7 +531,7 @@ pub(crate) unsafe fn sift_preagg_image_intern(
     leaf: c_int,
     bytes: *const c_char,
     len: u32,
-    code_out: *mut u32,
+    code_out: &mut u32,
 ) -> bool {
     let mut ok = false;
     // SAFETY: delegates directly to `sift_rs_preagg_image_intern`.

@@ -41,9 +41,7 @@ pub(crate) unsafe fn sift_rs_eng_unnest_apply_need(
     }
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub(crate) unsafe fn sift_rs_eng_unnest_need_met(
+pub(crate) fn sift_rs_eng_unnest_need_met(
     need: c_int,
     nullable: bool,
     yes: bool,

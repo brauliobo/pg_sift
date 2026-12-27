@@ -71,36 +71,27 @@ pub unsafe fn sift_opt_get_dim_head(
     }
     // SAFETY: `a` and `d_ptr` are valid.
     let (sh, dref) = unsafe { (&(*a).shape, &*d_ptr) };
+    let mut previous: &[i64] = &[];
     for g in 0..(ng as u32) {
-        // SAFETY: `g < ng`.
-        let k = unsafe { dim_rec(sh, dref, g) }.cast::<i64>();
-        let prev = if g == 0 {
-            ptr::null()
-        } else {
-            // SAFETY: `g - 1 < ng`.
-            unsafe { dim_rec(sh, dref, g - 1) }.cast::<i64>()
+        let keys = unsafe {
+            let k = dim_rec(sh, dref, g).cast::<i64>();
+            sift_pg_base::guard::opt_slice_mut(k, nk as usize)
         };
-        for j in 0..(nk as usize) {
-            let v = cr.get_var();
-            let val = if nk == 1 {
-                if prev.is_null() {
-                    wire_unzig(v)
+        if g == 0 {
+            for key in keys.iter_mut() {
+                *key = wire_unzig(cr.get_var());
+            }
+        } else {
+            for (key, &prev) in keys.iter_mut().zip(previous) {
+                let delta = cr.get_var();
+                *key = prev.wrapping_add(if nk == 1 {
+                    delta as i64
                 } else {
-                    // SAFETY: `j < nk`.
-                    (unsafe { *prev.add(j) } as u64).wrapping_add(v) as i64
-                }
-            } else {
-                let pv = if prev.is_null() {
-                    0u64
-                } else {
-                    // SAFETY: `j < nk`.
-                    unsafe { *prev.add(j) as u64 }
-                };
-                pv.wrapping_add(wire_unzig(v) as u64) as i64
-            };
-            // SAFETY: `j < nk`.
-            unsafe { *k.add(j) = val };
+                    wire_unzig(delta)
+                });
+            }
         }
+        previous = keys;
     }
     for g in 0..(ng as u32) {
         let cnt = cr.get_var();

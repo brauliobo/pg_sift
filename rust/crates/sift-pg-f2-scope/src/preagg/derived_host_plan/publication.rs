@@ -4,7 +4,7 @@ pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
     ops: *const c_void,
     plan: *const CPlanSnapshot,
     nparts_out: &mut c_int,
-    cd_parts_out: *mut *mut u32,
+    cd_parts_out: &mut *mut u32,
     ncd_out: &mut c_int,
 ) -> bool {
     // SAFETY: inspects `CPlanSnapshot.tails`.
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_host_derived_scope_pre_publish(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
     build: *mut c_void,
-    superseded_out: *mut SiftPartDesc,
+    superseded_out: &mut SiftPartDesc,
 ) -> bool {
     // SAFETY: direct call.
     unsafe { sift_scope_am_replay_lineage(heap, index, base, build, superseded_out) }
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_host_derived_scope_pre_publish(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_post_publish(
     index: *mut sift_abi::HostRel,
-    superseded: *const SiftPartDesc,
+    superseded: &SiftPartDesc,
     build: *const SiftDerivedBuildPrefix,
 ) {
     // SAFETY: direct call.
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_host_derived_max_transform_seq(base_rel: *mut c_void, 
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_pub_can_write(cost: u64) -> bool {
+pub(crate) fn sift_host_derived_pub_can_write(cost: u64) -> bool {
     // SAFETY: direct call.
     sift_maint_step_can_write_est(sift_f2_step_budget(), cost, true)
 }
@@ -246,13 +246,12 @@ pub(crate) unsafe fn sift_host_derived_progress_phase(name: *const c_char, total
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_stat_add_rescanned(rows: u64) {
-    // SAFETY: direct call.
-    unsafe { sift_stat_add(SIFT_STAT_BASE_ROWS_RESCANNED, rows as i64) }
+pub(crate) fn sift_host_derived_stat_add_rescanned(rows: u64) {
+    sift_stat_add(SIFT_STAT_BASE_ROWS_RESCANNED, rows as i64)
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_step_watch_rel(oid: u32) {
+pub(crate) fn sift_host_derived_step_watch_rel(oid: u32) {
     // SAFETY: direct call.
     sift_maint_step_watch_rel(oid)
 }
@@ -264,9 +263,8 @@ pub(crate) unsafe fn sift_host_derived_index_quarantined(index: *mut sift_abi::H
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_skip_dep_quarantined() {
-    // SAFETY: direct call.
-    unsafe { sift_maint_skip(SKIP_QUARANTINED_DEPENDENCY) }
+pub(crate) fn sift_host_derived_skip_dep_quarantined() {
+    sift_maint_skip(SKIP_QUARANTINED_DEPENDENCY)
 }
 
 #[inline]
@@ -278,7 +276,7 @@ pub(crate) unsafe fn sift_host_derived_progress_begin_rollup(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_progress_end_more(began: bool, more: bool) {
+pub(crate) fn sift_host_derived_progress_end_more(began: bool, more: bool) {
     // SAFETY: direct call.
     sift_progress_end_more(began, more)
 }
@@ -310,7 +308,7 @@ pub(crate) unsafe fn sift_host_derived_meta_note_ok(index: *mut sift_abi::HostRe
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_maint_budget_bytes() -> u64 {
+pub(crate) fn sift_host_derived_maint_budget_bytes() -> u64 {
     // SAFETY: direct call.
     sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64
 }

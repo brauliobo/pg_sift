@@ -111,7 +111,7 @@ pub unsafe fn sift_rs_tbl_f2_page_open(
     delta: *mut c_void,
     parent: *mut c_void,
     rowcx: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut rel: *mut sift_abi::HostRel = ptr::null_mut();
     let mut owner: *mut c_void = ptr::null_mut();
@@ -143,8 +143,7 @@ pub unsafe fn sift_rs_tbl_f2_page_open(
         pdel_part: 0,
         sample: None,
     });
-    // SAFETY: caller provides writable `out`.
-    unsafe { *out = Box::into_raw(pg).cast() };
+    *out = Box::into_raw(pg).cast();
     Ok(())
 }
 
@@ -239,8 +238,8 @@ fn get_scan_page_or_create<'a>(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_scan_page_view(
     scan: *mut c_void,
-    owner_out: *mut *mut c_void,
-    view_out: *mut *const c_void,
+    owner_out: &mut *mut c_void,
+    view_out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     let pg = get_scan_page_or_create(scan)?;
     // SAFETY: returns snapshot view of `tid_scan` and writes outputs.
@@ -257,11 +256,10 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_view(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_scan_page_store(
     scan: *mut c_void,
-    store_out: *mut *mut c_void,
+    store_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let pg = get_scan_page_or_create(scan)?;
-    // SAFETY: caller provides writable `store_out`.
-    unsafe { *store_out = pg.store };
+    *store_out = pg.store;
     Ok(())
 }
 

@@ -542,16 +542,14 @@ pub unsafe fn verify_member_cover(
     member_cover: *mut c_void,
     member_cover_type: Oid,
     keys: &[i64],
-    fallback: *mut *const c_char,
+    fallback: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     if !sp.has_member_cover && !sp.has_member_rel && !sp.has_cover_probe {
         return Ok(true);
     }
     if keys.len() != 1 {
-        unsafe {
-            *fallback = c"member coverage proof requires a single bound scope key".as_ptr();
-        }
+        *fallback = c"member coverage proof requires a single bound scope key".as_ptr();
         return Ok(false);
     }
     let sv = unsafe { scope_view(sc) };
@@ -573,9 +571,7 @@ pub unsafe fn verify_member_cover(
             )
         };
         if !opened {
-            unsafe {
-                *fallback = c"covering scope probe indexes are unavailable".as_ptr();
-            }
+            *fallback = c"covering scope probe indexes are unavailable".as_ptr();
             return Ok(false);
         }
         let mut leg_match = false;
@@ -651,10 +647,8 @@ pub unsafe fn verify_member_cover(
             crate::host::sift_agg_scope_union_probe_close(&mut pr);
         }
         if !ok {
-            unsafe {
-                *fallback =
-                    c"covering scope does not contain all live members of the scope key".as_ptr();
-            }
+            *fallback =
+                c"covering scope does not contain all live members of the scope key".as_ptr();
         }
         return Ok(ok);
     }
@@ -662,16 +656,14 @@ pub unsafe fn verify_member_cover(
     let (live, nlive, got_live) =
         unsafe { fetch_live_key_members(base, owner, sp, snap, km, keys[0], err)? };
     if !got_live {
-        unsafe {
-            *fallback = c"live scope member set exceeds memory budget for coverage proof".as_ptr();
-        }
+        *fallback = c"live scope member set exceeds memory budget for coverage proof".as_ptr();
         return Ok(false);
     }
     let live_sl = unsafe { crate::guard::opt_slice(live, nlive as usize) };
     let mut ok = false;
     if sp.has_member_cover {
         if member_cover.is_null() {
-            unsafe { *fallback = c"missing member filter expression".as_ptr() };
+            *fallback = c"missing member filter expression".as_ptr();
         } else {
             let eval_res = unsafe { eval_expr(member_cover, cm.ec, err) };
             match eval_res {
@@ -679,7 +671,7 @@ pub unsafe fn verify_member_cover(
                     unsafe { pg_pfree(live.cast()) };
                     return Err(st);
                 }
-                Ok((_, true)) => unsafe { *fallback = c"member filter is NULL".as_ptr() },
+                Ok((_, true)) => *fallback = c"member filter is NULL".as_ptr(),
                 Ok((d, false)) => {
                     let mut stack = [0i64; 64];
                     let mut vals: *mut i64 = ptr::null_mut();
@@ -711,11 +703,9 @@ pub unsafe fn verify_member_cover(
                     if nvals >= 0 && subset_sorted_i64(live_sl, vsl) {
                         ok = true;
                     } else {
-                        unsafe {
-                            *fallback =
-                                c"member filter does not cover all live members of the scope key"
-                                    .as_ptr();
-                        }
+                        *fallback =
+                            c"member filter does not cover all live members of the scope key"
+                                .as_ptr();
                     }
                     if !vals.is_null() && vals != stack.as_mut_ptr() {
                         unsafe { pg_pfree(vals.cast()) };
@@ -795,15 +785,11 @@ pub unsafe fn verify_member_cover(
                 !bad && nseen == live_sl.len()
             };
             if !ok {
-                unsafe {
-                    *fallback = if sp.has_member_subset {
-                        c"covering scope does not contain all live members of the scope key"
-                            .as_ptr()
-                    } else {
-                        c"materialized scope does not match all live members of the scope key"
-                            .as_ptr()
-                    };
-                }
+                *fallback = if sp.has_member_subset {
+                    c"covering scope does not contain all live members of the scope key".as_ptr()
+                } else {
+                    c"materialized scope does not match all live members of the scope key".as_ptr()
+                };
             }
         }
     }

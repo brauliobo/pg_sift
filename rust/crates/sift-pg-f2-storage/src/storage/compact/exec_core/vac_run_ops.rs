@@ -307,7 +307,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                     );
                 }
                 sift_f2d_mcxt_switch(old);
-                if !sift_vacuum_owes(vr.info.cast(), owed_lookup_compact, buf.cast()) {
+                if !sift_vacuum_owes(vr.info, owed_lookup_compact, buf.cast()) {
                     pg_free(buf.cast());
                 }
             }
@@ -385,7 +385,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
             }
             50 => {
-                let _ = sift_compact_merge_neighbours(vr.rel.cast());
+                let _ = sift_compact_merge_neighbours(vr.rel);
             }
             51 => sift_vacuum_say_deferred((*vr.info).message_level, mr.u0),
             52 => sift_f2_pace_pay(),
@@ -440,7 +440,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                     && sift_manifest_pack_due(vr.rel);
             }
             63 => sift_fsm_meta_pool_drain(vr.rel),
-            70 => mr.b0 = sift_vacuum_owes(vr.info.cast(), owed_tail, ptr::null()),
+            70 => mr.b0 = sift_vacuum_owes(vr.info, owed_tail, ptr::null()),
             71 => {
                 sift_f2_trace_phase(vr.tr, c"shrink".as_ptr());
                 let shrink = sift_fsm_tail_shrink(vr.rel, false);

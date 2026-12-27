@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_pg_mcxt_create(
 pub(crate) unsafe fn sift_pg_mcxt_create_exact(
     parent: *mut c_void,
     name: *const c_char,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p2: *mut c_void = core::ptr::null_mut();
@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_pg_mcxt_create_exact(
 }
 pub(crate) unsafe fn sift_pg_cache_create_cx<T>(
     name: *const c_char,
-    cx_out: *mut *mut T,
+    cx_out: &mut *mut T,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p2: *mut c_void = core::ptr::null_mut();
@@ -67,7 +67,7 @@ pub(crate) unsafe fn sift_pg_cache_create_cx<T>(
             err,
         )
     };
-    unsafe { *cx_out = a_p2.cast() };
+    *cx_out = a_p2.cast();
     st
 }
 pub(crate) unsafe fn sift_pg_mem_delete_release(
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_pg_w6b_alloc_huge(
 }
 pub(crate) unsafe fn sift_pg_w5a_mcxt_alloc_huge(
     bytes: usize,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_w6b_alloc_huge(bytes, false, out, err) }
@@ -135,20 +135,20 @@ pub(crate) unsafe fn sift_pg_w5a_mcxt_alloc_huge(
 pub(crate) unsafe fn sift_pg_w6b_repalloc_huge(
     p: *mut c_void,
     sz: usize,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p0: *mut c_void = core::ptr::null_mut();
     let st =
         unsafe { super::pg_access::sift_f2s_pg_repalloc_huge(p, sz as u64, &raw mut a_p0, err) };
-    unsafe { *out = a_p0 };
+    *out = a_p0;
     st
 }
 pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
     p: *mut CScopeParts,
     cx: *mut c_void,
     size: usize,
-    out: *mut *mut c_char,
+    out: &mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let bm = unsafe { (*p).batch_mem };
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
     let mut a_p2: *mut c_void = core::ptr::null_mut();
     let st =
         unsafe { super::pg_access::sift_f2s_pg_mem_alloc(bm, cx, size as u64, &raw mut a_p2, err) };
-    unsafe { *out = a_p2.cast() };
+    *out = a_p2.cast();
     st
 }
 pub(crate) unsafe fn sift_pg_w5b_mem_init(
@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_pg_buffile_create_temp(
     }
 }
 pub(crate) unsafe fn sift_pg_w6b_buffile_create_temp(
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_buffile_create_temp(ptr::null_mut(), out, err) }
@@ -399,10 +399,10 @@ pub(crate) unsafe fn sift_pg_fileset_export_close(
 }
 pub(crate) unsafe fn sift_pg_fileset_create_parts(
     fs: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = ptr::null_mut() };
+    *out = ptr::null_mut();
 
     crate::try_status!(unsafe {
         super::pg_access::sift_f2s_pg_palloc_object(
@@ -598,7 +598,7 @@ pub(crate) unsafe fn sift_pg_part_write_scope(
 pub(crate) unsafe fn sift_pg_w5a_part_set_read_page(
     part: *mut c_void,
     install_new: bool,
-    saved_rp: *mut *mut c_void,
+    saved_rp: &mut *mut c_void,
     saved_mask: &mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -624,10 +624,8 @@ pub(crate) unsafe fn sift_pg_w5a_part_set_read_page(
         )
     };
     if install_new {
-        unsafe {
-            *saved_rp = a_p1;
-            *saved_mask = a_u2 as u8;
-        }
+        *saved_rp = a_p1;
+        *saved_mask = a_u2 as u8;
     }
     st
 }
@@ -647,7 +645,7 @@ pub(crate) unsafe fn sift_pg_manifest_new_gen(
 pub(crate) unsafe fn sift_pg_manifest_read_parts(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
-    parts_out: *mut *mut CSiftPartDesc,
+    parts_out: &mut *mut CSiftPartDesc,
     np_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -774,7 +772,7 @@ pub(crate) unsafe fn sift_pg_w6b_pace_pay(err: *mut SiftErrBuf) -> SiftStatus {
 pub(crate) unsafe fn sift_pg_w6a_bridge_shm(
     create: bool,
     payload_bytes: usize,
-    payload_out: *mut *mut c_void,
+    payload_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p0: *mut c_void = core::ptr::null_mut();
@@ -786,7 +784,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_shm(
             err,
         )
     };
-    unsafe { *payload_out = a_p0 };
+    *payload_out = a_p0;
     st
 }
 pub(crate) unsafe fn sift_pg_w4_scope_am_options<O>(

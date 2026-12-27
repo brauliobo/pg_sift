@@ -110,7 +110,7 @@ pub(crate) fn update_merge_work(f: impl FnOnce(&mut Bm25MergeWorkStats)) {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_dict_stat(kind: c_int, val: u64) {
+pub(crate) fn pg_dict_stat(kind: c_int, val: u64) {
     #[cfg(feature = "testing")]
     STATS.with(|s| {
         let st = &mut s.borrow_mut().cur;
@@ -127,7 +127,7 @@ pub(crate) unsafe fn pg_dict_stat(kind: c_int, val: u64) {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_post_stat(kind: c_int, val: u64) {
+pub(crate) fn pg_post_stat(kind: c_int, val: u64) {
     #[cfg(feature = "testing")]
     STATS.with(|s| {
         let st = &mut s.borrow_mut().cur;
@@ -156,7 +156,7 @@ pub(crate) unsafe fn pg_post_stat(kind: c_int, val: u64) {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_post_stats_push() {
+pub(crate) fn pg_post_stats_push() {
     #[cfg(feature = "testing")]
     STATS.with(|s| {
         let mut st = s.borrow_mut();
@@ -165,7 +165,7 @@ pub(crate) unsafe fn pg_post_stats_push() {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_post_stats_pop() {
+pub(crate) fn pg_post_stats_pop() {
     #[cfg(feature = "testing")]
     STATS.with(|s| {
         let mut st = s.borrow_mut();
@@ -199,7 +199,7 @@ pub(crate) unsafe extern "C" fn pos_on_ckpt_bytes(n: u64) {
 }
 
 #[inline]
-pub(crate) unsafe fn seg_note_stream_docs(ndocs: u32) {
+pub(crate) fn seg_note_stream_docs(ndocs: u32) {
     #[cfg(feature = "testing")]
     STATS.with(|s| s.borrow_mut().cur.stream_docs += u64::from(ndocs));
     #[cfg(not(feature = "testing"))]
@@ -207,7 +207,7 @@ pub(crate) unsafe fn seg_note_stream_docs(ndocs: u32) {
 }
 
 #[inline]
-pub(crate) unsafe fn eval_prefix_stat(kind: c_int, val: u64) {
+pub(crate) fn eval_prefix_stat(kind: c_int, val: u64) {
     #[cfg(feature = "testing")]
     STATS.with(|s| {
         let st = &mut s.borrow_mut().cur;
@@ -225,7 +225,7 @@ pub(crate) unsafe fn eval_prefix_stat(kind: c_int, val: u64) {
 }
 
 #[inline]
-pub(crate) unsafe fn eval_tail_stat(kind: c_int) {
+pub(crate) fn eval_tail_stat(kind: c_int) {
     #[cfg(feature = "testing")]
     STATS.with(|s| {
         let st = &mut s.borrow_mut().cur;
@@ -241,7 +241,7 @@ pub(crate) unsafe fn eval_tail_stat(kind: c_int) {
 }
 
 #[inline]
-pub(crate) unsafe fn rank_stat_inc(kind: c_int, delta: u64) {
+pub(crate) fn rank_stat_inc(kind: c_int, delta: u64) {
     #[cfg(feature = "testing")]
     STATS.with(|s| {
         let st = &mut s.borrow_mut().cur;
@@ -266,7 +266,7 @@ pub(crate) unsafe fn rank_stat_inc(kind: c_int, delta: u64) {
 }
 
 #[inline]
-pub(crate) unsafe fn rank_note_stream() {
+pub(crate) fn rank_note_stream() {
     #[cfg(feature = "testing")]
     STATS.with(|s| s.borrow_mut().cur.rank_streams += 1);
 }

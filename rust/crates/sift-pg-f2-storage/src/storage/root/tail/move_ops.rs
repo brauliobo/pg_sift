@@ -305,7 +305,7 @@ unsafe fn publish_move(
     let nfreed = usize::try_from(mv.nfreed).unwrap_or(0);
     let mut freed = Vec::with_capacity(nfreed + dv.from.len());
     // SAFETY: `mv.freed` holds `nfreed` extents.
-    freed.extend_from_slice(unsafe { opt_slice(mv.freed.cast::<CExtent>(), nfreed) });
+    freed.extend_from_slice(unsafe { opt_slice(mv.freed, nfreed) });
     freed.extend_from_slice(&dv.from);
 
     let matches = {
@@ -355,7 +355,7 @@ unsafe fn publish_move(
     if !matches {
         let nmade = usize::try_from(mv.nmade).unwrap_or(0);
         // SAFETY: `mv.made` holds `nmade` extents.
-        let made = unsafe { opt_slice(mv.made.cast::<CExtent>(), nmade) };
+        let made = unsafe { opt_slice(mv.made, nmade) };
         unsafe {
             release_extents(rel, made)?;
             release_extents(rel, &dv.to)?;

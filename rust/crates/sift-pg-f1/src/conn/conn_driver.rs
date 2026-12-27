@@ -306,7 +306,7 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut HostRel, index: *mut HostRel) -> Resu
         let mut one = pg_conn_cpg::ForeignKey {
             arg0: heap.cast(),
             arg1: index.cast(),
-            arg2: fk.cast(),
+            arg2: fk,
             ..Default::default()
         };
         unsafe { one.execute() }?;
@@ -317,8 +317,8 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut HostRel, index: *mut HostRel) -> Resu
         if !one.flag0 {
             let mut logc = pg_conn_cpg::LogConnection {
                 arg0: index.cast(),
-                arg1: one.arg3.cast(),
-                arg2: one.arg4.cast(),
+                arg1: one.arg3,
+                arg2: one.arg4,
                 flag0: one.flag1,
                 ..Default::default()
             };
@@ -333,8 +333,8 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut HostRel, index: *mut HostRel) -> Resu
         n += 1;
         let mut say = pg_conn_cpg::ExplainConnection {
             arg0: index.cast(),
-            arg1: one.arg3.cast(),
-            arg2: one.arg4.cast(),
+            arg1: one.arg3,
+            arg2: one.arg4,
             ..Default::default()
         };
         unsafe { say.execute() }?;
@@ -409,7 +409,7 @@ where
         d.value0 as u32,
     );
     let mut fr = pg_conn_cpg::FreeDirectory {
-        arg0: d.arg1.cast(),
+        arg0: d.arg1,
         ..Default::default()
     };
     let fr_res = unsafe { fr.execute() };
@@ -515,7 +515,7 @@ pub unsafe fn sift_rs_conn_fill_one(
     parent_rows: f64,
     no_horizon: bool,
     stamp_out: *mut SiftConnStampC,
-    keys_out: *mut *mut c_void,
+    keys_out: &mut *mut c_void,
     probing_out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -545,12 +545,10 @@ pub unsafe fn sift_rs_conn_fill_one(
         let mut ks: *mut c_void = ptr::null_mut();
         if !sift_conn_probe_cheaper(rows, parent_rows) {
             let lim = sift_fill_list_limit();
-            unsafe { sift_rs_conn_keyset_load(mcxt.cast(), parent, key_att, snap, lim, &mut ks) }?;
+            unsafe { sift_rs_conn_keyset_load(mcxt, parent, key_att, snap, lim, &mut ks) }?;
         }
-        unsafe {
-            *keys_out = ks;
-            *probing_out = ks.is_null();
-        }
+        *keys_out = ks;
+        *probing_out = ks.is_null();
         Ok(())
     })
 }

@@ -216,7 +216,7 @@ pub unsafe fn sift_pack_key(
     ps: *const CSiftPackSpec,
     x: *const i64,
     nulls: u64,
-    k: *mut CSiftInlineKey16,
+    k: &mut CSiftInlineKey16,
 ) -> u64 {
     // SAFETY: `ps`, `x[..ps.nk]`, and `k` are valid per caller contract.
     let (spec, vals) = unsafe {
@@ -225,8 +225,7 @@ pub unsafe fn sift_pack_key(
     };
     let n = spec.nk as usize;
     let (u64s, h) = inline_pack_key(&spec.width[..n], &spec.shift[..n], vals, nulls);
-    // SAFETY: `k` is writable.
-    unsafe { *k = CSiftInlineKey16 { u64s } };
+    *k = CSiftInlineKey16 { u64s };
     h
 }
 
@@ -626,7 +625,7 @@ pub(crate) unsafe fn wide_batch_upsert(
             ht_probe_insert(
                 &mut *ht,
                 h,
-                InsertKey::Wide(b.buf.add(off).cast(), len, ptr::null(), 0, nulls),
+                InsertKey::Wide(b.buf.add(off), len, ptr::null(), 0, nulls),
                 true,
                 &mut found,
                 &mut slot,
@@ -848,7 +847,7 @@ pub(crate) unsafe fn wide_dict_upsert(
             ht_probe_insert(
                 &mut *ht,
                 gh,
-                InsertKey::Wide(b.buf.cast(), at as u32, ptr::null(), 0, nulls),
+                InsertKey::Wide(b.buf, at as u32, ptr::null(), 0, nulls),
                 true,
                 &mut found,
                 &mut slot,

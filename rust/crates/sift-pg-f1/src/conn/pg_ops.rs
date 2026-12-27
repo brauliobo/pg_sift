@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_r3_scope_register_drop(
     mcxt: *mut HostMemCtx,
     state: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct call to `sift_host_mcxt_register_cb`.
     unsafe { crate::execution_kernels::sift_host_mcxt_register_cb(mcxt, drop_fn, state, err) }
@@ -256,14 +256,13 @@ pub(crate) unsafe fn sift_r3_scope_close_rel(
 
 pub(crate) unsafe fn sift_r3_scope_carry_info(
     index: *mut HostRel,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     nj_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::scope_config(index.cast(), nj_out.cast(), err) };
     if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *n_out = c as c_int };
+        *n_out = c as c_int;
     }
     st
 }
@@ -489,7 +488,7 @@ pub(crate) unsafe fn sift_r3_meta_floor_put(
 
 pub(crate) unsafe fn sift_r3_dir_read_full(
     index: *mut HostRel,
-    dir_out: *mut *mut c_void,
+    dir_out: &mut *mut c_void,
     meta_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -535,17 +534,14 @@ pub(crate) unsafe fn sift_r3_scope_dir_update_put(
 pub(crate) unsafe fn sift_r3_scope_precheck_info(
     heap: *mut HostRel,
     index: *mut HostRel,
-    n_out: *mut c_int,
-    nblocks_out: *mut u32,
+    n_out: &mut c_int,
+    nblocks_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::scope_count(index.cast(), heap, err) };
     if st == SiftStatus::Ok {
-        // SAFETY: valid out pointers.
-        unsafe {
-            *n_out = c.1 as c_int;
-            *nblocks_out = c.0 as u32;
-        }
+        *n_out = c.1 as c_int;
+        *nblocks_out = c.0 as u32;
     }
     st
 }
@@ -558,7 +554,7 @@ pub(crate) unsafe fn sift_r3_scope_precheck_minor_err(
 
 pub(crate) unsafe fn sift_r3_scope_sample_open(
     heap: *mut HostRel,
-    snap_out: *mut *mut c_void,
+    snap_out: &mut *mut c_void,
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -576,7 +572,7 @@ pub(crate) unsafe fn sift_r3_scope_sample_open(
 pub(crate) unsafe fn sift_r3_scope_sample_close(
     snap: *mut c_void,
     slot: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::snapshot_slot_drop(slot, snap, err) }.0
 }
@@ -591,9 +587,9 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
     slot: *mut c_void,
     start: u32,
     nblocks: u32,
-    fk: *mut *mut i64,
-    nulls: *mut *mut u64,
-    cap: *mut u32,
+    fk: &mut *mut i64,
+    nulls: &mut *mut u64,
+    cap: &mut u32,
     nrows_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

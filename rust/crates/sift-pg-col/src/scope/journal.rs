@@ -243,7 +243,7 @@ pub(super) fn journals_open(
                     eb,
                 )
             })?;
-            j_out.add(tc_relation.cast(), m.jidx[j], lock)?;
+            j_out.add(tc_relation, m.jidx[j], lock)?;
         }
         return Ok(true);
     }
@@ -296,7 +296,7 @@ pub(super) fn journals_open(
         }
         Ok(true)
     })();
-    unsafe { crate::pg_prim::sift_cpg_table_close(heap.cast(), 0) };
+    unsafe { crate::pg_prim::sift_cpg_table_close(heap, 0) };
     let opened = loop_res?;
 
     if !opened {

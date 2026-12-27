@@ -250,7 +250,7 @@ fn merge_passes(s: &mut ScopeSpool, run_rows: u32) -> Result<(), SiftError> {
 pub(crate) unsafe fn sift_rs_f2b_spool_new(
     mem: *mut c_void,
     kind: i32,
-    spool_out: *mut *mut ScopeSpool,
+    spool_out: &mut *mut ScopeSpool,
 ) -> Result<(), sift_host::SiftError> {
     let mut root_cx: *mut c_void = ptr::null_mut();
     let mut budget = 0usize;
@@ -318,8 +318,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
         run_limit,
         rows: rows_ptr.cast::<CSiftScopeMemberKey>(),
     });
-    // SAFETY: `spool_out` is writable.
-    unsafe { *spool_out = Box::into_raw(boxed) };
+    *spool_out = Box::into_raw(boxed);
     Ok(())
 }
 
@@ -395,7 +394,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_put(
 /// `s_ptr`, `keys_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_spool_sort(
     s_ptr: *mut ScopeSpool,
-    keys_out: *mut *mut ScopeSpool,
+    keys_out: &mut *mut ScopeSpool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `s_ptr` is valid.
     let s = unsafe { &mut *s_ptr };
@@ -409,8 +408,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_sort(
         });
         s.comparisons += comps;
         s.at = 0;
-        // SAFETY: `keys_out` is writable.
-        unsafe { *keys_out = ptr::null_mut() };
+        *keys_out = ptr::null_mut();
         return Ok(());
     }
     spill(s)?;
@@ -428,8 +426,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_sort(
         Some(k) => (&raw mut **k),
         None => ptr::null_mut(),
     };
-    // SAFETY: `keys_out` is writable.
-    unsafe { *keys_out = kptr };
+    *keys_out = kptr;
     Ok(())
 }
 
@@ -479,22 +476,16 @@ pub(crate) unsafe fn sift_scope_spool_free(s_ptr: *mut ScopeSpool) {
     }
     // SAFETY: takes ownership of the `Box<ScopeSpool>` allocated in `sift_rs_f2b_spool_new`.
     let mut s = unsafe { Box::from_raw(s_ptr) };
-    // SAFETY: optional SIFT_TESTING debug log hook.
-    unsafe {
-        sift_f2b_hook_log_pair_sort(
-            s.total,
-            s.passes,
-            s.reads,
-            s.writes,
-            s.comparisons,
-            s.keys.is_some(),
-        );
-    }
+    sift_f2b_hook_log_pair_sort(
+        s.total,
+        s.passes,
+        s.reads,
+        s.writes,
+        s.comparisons,
+        s.keys.is_some(),
+    );
     if let Some(mut k) = s.keys.take() {
-        // SAFETY: optional SIFT_TESTING debug log hook for key stream.
-        unsafe {
-            sift_f2b_hook_log_pair_sort(k.total, k.passes, k.reads, k.writes, k.comparisons, false);
-        }
+        sift_f2b_hook_log_pair_sort(k.total, k.passes, k.reads, k.writes, k.comparisons, false);
         if !k.file.is_null() {
             // SAFETY: closes PG temp BufFile.
             unsafe { sift_host_buffile_close(k.file) };
@@ -578,13 +569,12 @@ unsafe fn remap_raw_code(codes: *const u32, code: i64) -> i64 {
 /// # Safety
 /// `pairs_io`, `mem` must be valid; `member_codes` / `key_codes` may be null.
 pub(crate) unsafe fn sift_rs_f2b_spool_remap_codes(
-    pairs_io: *mut *mut ScopeSpool,
+    pairs_io: &mut *mut ScopeSpool,
     mem: *mut c_void,
     member_codes: *const u32,
     key_codes: *const u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: reads current spool pointer.
-    let pairs = unsafe { *pairs_io };
+    let pairs = *pairs_io;
     // SAFETY: checks whether `pairs` spilled to disk.
     let spilled = unsafe { sift_scope_spool_spilled(pairs) };
     if spilled {

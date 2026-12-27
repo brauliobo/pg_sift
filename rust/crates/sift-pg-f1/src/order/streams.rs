@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_colk_streams(
     leaf: *const c_int,
     nleaf: c_int,
     cx: *mut HostMemCtx,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut probe_cx: *mut HostMemCtx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
@@ -337,8 +337,7 @@ pub unsafe fn sift_rs_colk_streams(
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_delete`.
     let _ = unsafe { sift_r3_mcxt_delete(probe_cx, &mut eb) };
     let sorted = res?;
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = sorted };
+    *out = sorted;
     Ok(())
 }
 

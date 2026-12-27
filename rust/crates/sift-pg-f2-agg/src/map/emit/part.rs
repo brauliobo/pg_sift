@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_pg_map_mcxt_reset(cx: *mut c_void, delete_children: bo
 /// # Safety
 /// `derived_ptr` must be a valid writable pointer.
 #[inline]
-pub(crate) unsafe fn sift_pg_map_derived_list_release(derived_ptr: *mut *mut c_void) {
+pub(crate) unsafe fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut c_void) {
     // SAFETY: `derived_ptr` is valid.
     unsafe {
         let d = *derived_ptr;

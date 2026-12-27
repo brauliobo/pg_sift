@@ -84,8 +84,8 @@ fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), SiftError
     let (e, tv, plist) = unsafe {
         let v = &*(*s).view;
         (
-            v.partitions.cast::<CSiftPartitionEntry>().add(idx as usize),
-            v.tails.cast::<CSiftPartTailView>().add(idx as usize),
+            v.partitions.add(idx as usize),
+            v.tails.add(idx as usize),
             &*v.partlists.add(idx as usize),
         )
     };
@@ -99,12 +99,7 @@ fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), SiftError
     })?;
     let apx_updated = super::op_dispatch_scan::append(unsafe { (*s).pxs }, px)?;
     unsafe { (*s).pxs = apx_updated };
-    let parts = unsafe {
-        crate::guard::opt_slice(
-            plist.parts.cast::<CSiftPartDesc>(),
-            plist.nparts.max(0) as usize,
-        )
-    };
+    let parts = unsafe { crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize) };
     let has_cd = unsafe { (*tv).has_col_delta };
     for d in parts {
         if store_part_wanted_impl(unsafe { &*s }, has_cd, d, &dirty)? {
@@ -527,7 +522,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_next_run(
                 while ordered && unsafe { (*s).next < (*(*s).view).npartitions } {
                     let nxt = unsafe { (*s).next };
                     let same = unsafe {
-                        let pts = (*(*s).view).partitions.cast::<CSiftPartitionEntry>();
+                        let pts = (*(*s).view).partitions;
                         (*pts.add(first as usize)).key_lo == (*pts.add(nxt as usize)).key_lo
                     };
                     if !same {

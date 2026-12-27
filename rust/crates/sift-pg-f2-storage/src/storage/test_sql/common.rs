@@ -242,7 +242,7 @@ pub fn fsm_check_rs(rel: *mut HostRel) -> Result<CSiftFsmStats, SiftError> {
     // SAFETY: `rel` is an open relation; `sift_rs_fsm_check` returns `SiftStatus`.
     unsafe {
         sift_rs_fsm_check(
-            rel.cast(),
+            rel,
             info.relkind == crate::f2::storage::test_sql::host::RELKIND_INDEX_BYTE,
             &mut out,
         )
@@ -625,7 +625,7 @@ pub fn part_dicts_rs(
         sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_part_dicts(rel, part.cast(), &mut out))
     };
     check_st(st, &eb)?;
-    Ok(out.cast::<CPartDicts>())
+    Ok(out)
 }
 
 pub fn part_dict_load_rs(

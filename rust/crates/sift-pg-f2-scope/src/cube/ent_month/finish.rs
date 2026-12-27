@@ -435,11 +435,10 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     mut gc: *const SiftScopeGranCubeC,
     by_month: bool,
     is_excl: u8,
-    used_rows_out: *mut bool,
+    used_rows_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes `*used_rows_out` and checks liveness.
-    unsafe { *used_rows_out = false };
+    *used_rows_out = false;
     // SAFETY: checks liveness.
     if !unsafe { sift_em_live(a) } {
         return SiftStatus::Ok;

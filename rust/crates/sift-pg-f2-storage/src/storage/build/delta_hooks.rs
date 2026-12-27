@@ -513,7 +513,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             }
         }
         dvin.push(CDvJoinIn {
-            dv: dv.cast(),
+            dv: dv,
             ngranules: ng,
             _pad: 0,
         });
@@ -543,16 +543,8 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     };
     if !dv.is_null() {
         let mut ext_ign = CExtent::default();
-        let st = unsafe {
-            sift_r3_dv_write(
-                rel,
-                dv.cast(),
-                part_id as u32,
-                out_p.cast(),
-                &mut ext_ign,
-                err,
-            )
-        };
+        let st =
+            unsafe { sift_r3_dv_write(rel, dv, part_id as u32, out_p.cast(), &mut ext_ign, err) };
         if st != SiftStatus::Ok {
             return st;
         }
@@ -587,16 +579,11 @@ pub unsafe fn sift_f2d_part_dict_load_str_try(
     part: *const c_void,
     phys_col: c_int,
     out_dict: *mut *const crate::f2::storage::compact::dict::CPartDict,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
-            rel,
-            part,
-            phys_col,
-            0,
-            out_dict.cast(),
-            err,
+            rel, part, phys_col, 0, out_dict, err,
         )
     }
 }
@@ -622,16 +609,16 @@ pub unsafe fn sift_f2d_f24_ext_write_allowed() -> bool {
 }
 
 #[inline]
-pub unsafe fn sift_f2d_cd_att_bit(attnum: i16) -> u64 {
+pub fn sift_f2d_cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as u32) & 63)
 }
 
 pub unsafe fn sift_f2d_corr_row_enabled_try(
     rel: *mut HostRel,
-    enabled_out: *mut bool,
+    enabled_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *enabled_out = false };
+    *enabled_out = false;
     if rel.is_null() {
         return SiftStatus::Ok;
     }

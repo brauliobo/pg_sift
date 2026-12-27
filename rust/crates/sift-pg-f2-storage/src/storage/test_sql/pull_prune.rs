@@ -316,9 +316,9 @@ impl PullTest {
         self.spec.group = self.grp_buf.as_mut_ptr();
         if hint {
             self.spec.npred = self.nrt as c_int;
-            self.spec.pred = self.rpred.as_ptr().cast();
+            self.spec.pred = self.rpred.as_ptr();
             self.spec.nelem_pred = self.net as c_int;
-            self.spec.elem_pred = self.epred.as_ptr().cast();
+            self.spec.elem_pred = self.epred.as_ptr();
         }
         Ok(())
     }
@@ -405,8 +405,8 @@ impl PullTest {
             es.child_type[c0] == SVEC_DICT32 && c1.is_none_or(|c| es.child_type[c] == SVEC_DICT32);
         if coded {
             // SAFETY: `child_dict[c0]` (and `c1` if set) are valid `CSiftGranuleDict`s.
-            let d0 = unsafe { &*es.child_dict[c0].cast::<CSiftGranuleDict>() };
-            let d1 = c1.map(|c| unsafe { &*es.child_dict[c].cast::<CSiftGranuleDict>() });
+            let d0 = unsafe { &*es.child_dict[c0] };
+            let d1 = c1.map(|c| unsafe { &*es.child_dict[c] });
             let stride = d1.map_or(1, |d| d.n as usize + 1);
             let mut cells = vec![0u64; (d0.n as usize + 1) * stride];
             // SAFETY: `sift_unnest_count_codes` is pure Rust.

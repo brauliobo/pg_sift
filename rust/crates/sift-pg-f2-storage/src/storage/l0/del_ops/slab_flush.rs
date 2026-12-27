@@ -474,7 +474,7 @@ pub(crate) unsafe fn next_forced_blocker_impl(
                     pid,
                     tv.pd_head(),
                     SIFT_PD_CHAIN_UNSETTLED,
-                    (&raw mut stamp).cast(),
+                    (&raw mut stamp),
                 )
             });
             if st_op == SiftStatus::Ok && stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {

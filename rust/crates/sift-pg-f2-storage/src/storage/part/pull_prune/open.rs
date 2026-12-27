@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         // SAFETY: reads schema.
         let schema_void = unsafe { sift_f2d_col_rel_schema(index) };
         // SAFETY: `schema_void` points to a valid `SiftColSchema`.
-        let sch = unsafe { &*schema_void.cast::<CSiftColSchema>() };
+        let sch = unsafe { &*schema_void };
         let sc_ncols = sch.ncols;
         let mut pruned_leaf = vec![false; sc_ncols.max(1) as usize];
         for k in 0..nleaf {
@@ -395,7 +395,7 @@ pub(super) unsafe fn zones_rule_out(
     nrows: u32,
 ) -> Result<bool, sift_host::SiftError> {
     // SAFETY: reads schema cols.
-    let cols = unsafe { (*sift_f2d_col_rel_schema(pr.index).cast::<CSiftColSchema>()).cols };
+    let cols = unsafe { (*sift_f2d_col_rel_schema(pr.index)).cols };
     let npred = pr.npred;
     let pred = pr.pred;
     let elem = pr.elem;
@@ -581,7 +581,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                     }
                     if res == SIFT_SKIP_PRUNE {
                         // SAFETY: classifies skip index kind.
-                        if unsafe { sift_f2d_skip_kind_is_bloom(kind) } {
+                        if sift_f2d_skip_kind_is_bloom(kind) {
                             stats.granules_bloom_skipped += 1;
                         } else {
                             stats.granules_skip_skipped += 1;

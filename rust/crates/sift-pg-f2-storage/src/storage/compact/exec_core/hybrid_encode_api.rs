@@ -215,7 +215,7 @@ pub unsafe fn sift_hybrid_encode_slice(
         let cols = pg_alloc(ptr::null_mut(), nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
         let gcols = pg_alloc(ptr::null_mut(), nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
         let mut rows: CSiftRows = zeroed();
-        let r_tmp = sift_rowbuf_rows(rb.cast(), cols.cast(), h.spec.cast());
+        let r_tmp = sift_rowbuf_rows(rb.cast(), cols, h.spec.cast());
         ptr::copy_nonoverlapping(
             (&raw const r_tmp).cast::<u8>(),
             (&raw mut rows).cast::<u8>(),
@@ -310,7 +310,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             part_cdict: if codecs.is_null() {
                 ptr::null()
             } else {
-                (*codecs).cdict.cast()
+                (*codecs).cdict
             },
             framed: rows.ncol_ids > 0,
             framed_large: rows.ncol_ids == 0
@@ -319,8 +319,8 @@ pub unsafe fn sift_hybrid_encode_slice(
                 && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
             _pad2: [0; 6],
         };
-        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel.cast()) {
-            ogr.out_col_digests = sift_col_digest_cols(h.rel.cast(), gcols.cast(), nc, cnt).cast();
+        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
+            ogr.out_col_digests = sift_col_digest_cols(h.rel, gcols.cast(), nc, cnt).cast();
         }
         let mut gbuf: CPartBuf = zeroed();
         ogr.gd = sift_granule_encode_buf(&mut gbuf, &gi);

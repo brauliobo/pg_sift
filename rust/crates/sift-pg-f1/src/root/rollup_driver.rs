@@ -75,11 +75,11 @@ fn refresh_segment(index: *mut HostRel, rgen: u64) -> Result<u64, SiftError> {
                 let mut entry = *s;
                 let mut m = crate::leaf::rollup_callbacks::RefreshSegment {
                     arg0: (index).cast(),
-                    arg1: (schema).cast(),
-                    arg2: (policy).cast(),
-                    arg3: (pagg).cast(),
+                    arg1: (schema),
+                    arg2: (policy),
+                    arg3: (pagg),
                     arg4: (ptr::from_mut(&mut entry)).cast(),
-                    arg5: (snap).cast(),
+                    arg5: (snap),
                     number0: minor,
                     ..Default::default()
                 };
@@ -92,7 +92,7 @@ fn refresh_segment(index: *mut HostRel, rgen: u64) -> Result<u64, SiftError> {
     })();
     let mut u = crate::leaf::rollup_callbacks::UnlockSnapshot {
         arg0: (index).cast(),
-        arg1: (snap).cast(),
+        arg1: (snap),
         ..Default::default()
     };
     let unl = u.execute();
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
             value0: u64::from(r.index),
             value1: u64::from(r.hash),
             arg0: (name_slot).cast(),
-            arg1: (rcx).cast(),
+            arg1: (rcx),
             ..Default::default()
         };
         c.execute()?;
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
             ok = seg_gen != 0;
         }
         let mut fin = crate::leaf::rollup_callbacks::FinishRefresh {
-            arg0: (index).cast(),
+            arg0: (index),
             flag0: ok,
             number0: start,
             ..Default::default()
@@ -149,10 +149,7 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
 }
 
 /// Background worker loop for Format 1 rollup refreshes.
-///
-/// # Safety
-/// `eb` must be valid.
-pub unsafe fn sift_rs_col_rollup_worker_main() -> Result<(), SiftError> {
+pub fn sift_rs_col_rollup_worker_main() -> Result<(), SiftError> {
     let mut init = crate::leaf::rollup_callbacks::RegisterRollup::default();
     init.execute()?;
     if !init.flag0 {
@@ -195,7 +192,7 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
         let mut n = 0i32;
         while let Some(r) = pop_req(db, relid)? {
             let mut h = crate::leaf::rollup_callbacks::AggregateHash {
-                arg0: (index).cast(),
+                arg0: (index),
                 ..Default::default()
             };
             h.execute()?;
@@ -210,7 +207,7 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
             }
         }
         let mut cl = crate::leaf::rollup_callbacks::CloseIndex {
-            arg0: (index).cast(),
+            arg0: (index),
             flag0: false,
             ..Default::default()
         };
@@ -244,7 +241,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
         op.execute()?;
         let (index, hash, relid) = (op.arg1, op.value2 as u32, op.value3 as u32);
         let mut snap_op = crate::leaf::rollup_callbacks::ReadSnapshot {
-            arg0: (index).cast(),
+            arg0: (index),
             flag0: false,
             refresh: false,
             ..Default::default()
@@ -273,7 +270,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
             )
         };
         let mut fr = crate::leaf::rollup_callbacks::FreeDirectory {
-            arg0: (snap).cast(),
+            arg0: (snap),
             ..Default::default()
         };
         let fr_res = fr.execute();
@@ -291,7 +288,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
             visited += 1;
         }
         let mut cl = crate::leaf::rollup_callbacks::CloseIndex {
-            arg0: (index).cast(),
+            arg0: (index),
             flag0: true,
             ..Default::default()
         };
@@ -333,7 +330,7 @@ pub unsafe fn sift_rs_col_caps_entry(
         )
     };
     let mut fr = crate::leaf::rollup_callbacks::FreeDirectory {
-        arg0: (snap).cast(),
+        arg0: (snap),
         ..Default::default()
     };
     let fr_res = fr.execute();

@@ -124,7 +124,7 @@ pub unsafe fn sift_f1_elem_spec(
     child_leaf: *const c_int,
     child_type: *const c_int,
     child_kind: *const bool,
-    out: *mut SiftF1ElemSpecC,
+    out: &mut SiftF1ElemSpecC,
 ) -> bool {
     // SAFETY: `lay` is valid.
     let lay_ref = unsafe { &*lay };
@@ -142,8 +142,7 @@ pub unsafe fn sift_f1_elem_spec(
     }
     // SAFETY: zero-init `out`.
     unsafe { ptr::write_bytes(out, 0, 1) };
-    // SAFETY: `out` is valid.
-    let o = unsafe { &mut *out };
+    let o = &mut *out;
     o.group_leaf = group_leaf;
     o.nchild = nchild;
     for c in 0..(nchild as usize) {
@@ -176,7 +175,7 @@ pub unsafe fn sift_f1_image_spec(
     leaf: c_int,
     kind: u32,
     typ: c_int,
-    out: *mut SiftF1ElemSpecC,
+    out: &mut SiftF1ElemSpecC,
 ) -> bool {
     // SAFETY: `lay` is valid.
     let lay_ref = unsafe { &*lay };
@@ -200,8 +199,7 @@ pub unsafe fn sift_f1_image_spec(
     }
     // SAFETY: zero-init `out`.
     unsafe { ptr::write_bytes(out, 0, 1) };
-    // SAFETY: `out` is valid.
-    let o = unsafe { &mut *out };
+    let o = &mut *out;
     o.image = kind;
     o.group_leaf = leaf;
     o.nchild = 1;

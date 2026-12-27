@@ -482,7 +482,7 @@ pub(super) unsafe fn read_granule_pred_sel(
     gd: *const CSiftGranuleDesc,
     pred_want: *const bool,
     pred_phys: *const bool,
-    selected_out: *mut *const bool,
+    selected_out: &mut *const bool,
 ) -> bool {
     // SAFETY: runs inside `gran_cx` with zero live `Drop` locals and restores caller context.
     unsafe {

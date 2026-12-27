@@ -205,11 +205,8 @@ pub(crate) unsafe extern "C" fn sift_post_blob_cached(
 unsafe fn cursor_buf_alloc(mcxt: *mut c_void, info: *const SiftTermInfo) -> *mut u8 {
     // SAFETY: computes buffer size and allocates SIMD-aligned buffer in `mcxt`.
     let size = unsafe { sift_rs_post_cursor_buf_size((*info).flags, (*info).df) };
-    // SAFETY: testing stats.
-    unsafe {
-        pg_post_stat(0, 1);
-        pg_post_stat(1, size as u64);
-    }
+    pg_post_stat(0, 1);
+    pg_post_stat(1, size as u64);
     let mut raw: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates aligned buffer.
@@ -256,23 +253,19 @@ unsafe extern "C" fn ps_on_phase_cb(code: c_int) {
 }
 
 unsafe extern "C" fn ps_on_meta_bytes_cb(n: usize) {
-    // SAFETY: testing stat.
-    unsafe { pg_post_stat(5, n as u64) };
+    pg_post_stat(5, n as u64);
 }
 
 unsafe extern "C" fn ps_on_meta_decoded_cb(n: u32) {
-    // SAFETY: testing stat.
-    unsafe { pg_post_stat(6, u64::from(n)) };
+    pg_post_stat(6, u64::from(n));
 }
 
 unsafe extern "C" fn ps_on_resident_groups_cb(n: u32) {
-    // SAFETY: testing stat.
-    unsafe { pg_post_stat(7, u64::from(n)) };
+    pg_post_stat(7, u64::from(n));
 }
 
 unsafe extern "C" fn ps_on_stream_group_cb() {
-    // SAFETY: testing stat.
-    unsafe { pg_post_stat(8, 1) };
+    pg_post_stat(8, 1);
 }
 
 unsafe extern "C" fn ps_on_stream_bytes_cb(ctx: *mut c_void, rs_bytes: usize) {
@@ -288,11 +281,8 @@ unsafe extern "C" fn ps_on_stream_bytes_cb(ctx: *mut c_void, rs_bytes: usize) {
 }
 
 unsafe extern "C" fn ps_on_tf_decode_cb(is_block: bool, cnt: u32) {
-    // SAFETY: testing stats.
-    unsafe {
-        pg_post_stat(if is_block { 10 } else { 11 }, 1);
-        pg_post_stat(12, u64::from(cnt));
-    }
+    pg_post_stat(if is_block { 10 } else { 11 }, 1);
+    pg_post_stat(12, u64::from(cnt));
 }
 
 unsafe extern "C" fn ps_tf_decode_cb(

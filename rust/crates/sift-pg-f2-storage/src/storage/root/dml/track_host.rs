@@ -18,7 +18,7 @@ pub(crate) fn add_write_cells(detoasts: u64, leaves: u64) {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) fn sift_f2s3_write_cells_take_rs(reset: bool, det_out: *mut u64, lvs_out: *mut u64) {
+pub(crate) fn sift_f2s3_write_cells_take_rs(reset: bool, det_out: &mut u64, lvs_out: &mut u64) {
     let d = if reset {
         WRITE_DETOASTS.swap(0, Ordering::Relaxed)
     } else {
@@ -29,10 +29,8 @@ pub(crate) fn sift_f2s3_write_cells_take_rs(reset: bool, det_out: *mut u64, lvs_
     } else {
         WRITE_LEAVES.load(Ordering::Relaxed)
     };
-    unsafe {
-        *det_out = d;
-        *lvs_out = l;
-    }
+    *det_out = d;
+    *lvs_out = l;
 }
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -191,7 +189,7 @@ unsafe fn extract_leaf_call(
                 t.info,
                 t.estate,
                 t.slot,
-                t.pred.cast(),
+                t.pred,
                 t.index_att.as_ptr(),
                 t.heap_att.as_ptr(),
                 rb,
@@ -297,7 +295,7 @@ unsafe fn stage_for_target(
                     t.info,
                     t.estate,
                     t.slot,
-                    t.pred.cast(),
+                    t.pred,
                     tid_u64,
                     queued,
                     t.plain,
@@ -667,7 +665,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     let heard = m.as_ref().ok().and_then(|_| {
                         super::track::track_readiness_ver(
                             idx.cast(),
-                            heap.cast(),
+                            heap,
                             snap,
                             ptr::null_mut(),
                             ptr::null_mut(),

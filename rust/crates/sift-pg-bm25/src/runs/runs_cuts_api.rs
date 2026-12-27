@@ -81,7 +81,7 @@ pub unsafe fn sift_runs_cuts(
     nruns: c_int,
     min_bytes: u64,
     target: c_int,
-    plan: *mut CSiftRunPlan,
+    plan: &mut CSiftRunPlan,
     name: *const c_char,
 ) -> c_int {
     let mut eb = SiftErrBuf::zeroed();

@@ -26,10 +26,8 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
     let mut a = F2AggLeafArgs::default();
     match op {
         0 => {
-            let mut a = leaf::preaggregate_pg::F2AggEvalConstOrRuntime::new(
-                a0.cast_mut().cast(),
-                b0.cast_mut().cast(),
-            );
+            let mut a =
+                leaf::preaggregate_pg::F2AggEvalConstOrRuntime::new(a0.cast_mut(), b0.cast_mut());
             if unsafe { a.call(err) } != SiftStatus::Ok || !a.flag0 {
                 return false;
             }
@@ -91,22 +89,21 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
                 index2: i32::from(unsafe { *out1.cast::<i16>() }),
                 index3: unsafe { *out2.cast::<c_int>() },
                 value0: d0,
-                arg0: a0.cast_mut().cast(),
-                arg1: b0.cast_mut().cast(),
-                arg2: c0.cast_mut().cast(),
-                arg3: out0.cast(),
+                arg0: a0.cast_mut(),
+                arg1: b0.cast_mut(),
+                arg2: c0.cast_mut(),
+                arg3: out0,
                 ..Default::default()
             };
             unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
         }
         6 => {
-            let mut rm = leaf::primitives_pg::RelationGetDescr::new(a0.cast_mut().cast());
+            let mut rm = leaf::primitives_pg::RelationGetDescr::new(a0.cast_mut());
             if unsafe { rm.call(err) } != SiftStatus::Ok {
                 return false;
             }
             let tbl = rm.index1 as u8 != b'i';
-            let mut ii =
-                leaf::custom_scan_pg::AggInputInitRel::new(!tbl, out0.cast(), a0.cast_mut().cast());
+            let mut ii = leaf::custom_scan_pg::AggInputInitRel::new(!tbl, out0, a0.cast_mut());
             if unsafe { ii.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -130,7 +127,7 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
                 ptr::null_mut()
             };
             if !es.is_null() {
-                let mut ib = leaf::preaggregate_pg::AggInputBind::new(out0.cast(), es.cast());
+                let mut ib = leaf::preaggregate_pg::AggInputBind::new(out0, es);
                 if unsafe { ib.call(err) } != SiftStatus::Ok {
                     return false;
                 }
@@ -140,7 +137,7 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
             }
             if !out2.is_null() {
                 let pli = if !es.is_null() {
-                    let mut ei = leaf::preaggregate_pg::EsQueryCxt::new(es.cast());
+                    let mut ei = leaf::preaggregate_pg::EsQueryCxt::new(es);
                     unsafe { ei.call(err) };
                     ei.arg2
                 } else {
@@ -152,7 +149,7 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
         }
         7 => {
             let mut sm = leaf::primitives_pg::F2StoreOpen {
-                arg0: a0.cast_mut().cast(),
+                arg0: a0.cast_mut(),
                 flag1: true,
                 ..Default::default()
             };
@@ -165,8 +162,7 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
             true
         }
         8 => {
-            let mut a =
-                leaf::primitives_pg::OidIsValid3013::new(13, o0, i0 + 1, a0.cast_mut().cast());
+            let mut a = leaf::primitives_pg::OidIsValid3013::new(13, o0, i0 + 1, a0.cast_mut());
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -174,14 +170,14 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
             true
         }
         9 => {
-            let mut io = leaf::primitives_pg::IsOrclause404::new(b0.cast_mut().cast());
+            let mut io = leaf::primitives_pg::IsOrclause404::new(b0.cast_mut());
             unsafe { io.call(err) };
             unsafe { *out0.cast::<bool>() = io.flag0 };
             if io.flag0 {
                 unsafe { *out1.cast::<*mut c_void>() = io.arg0 };
                 return true;
             }
-            let mut oc = leaf::preaggregate_pg::ColOrConsts::new(2, 2, b0.cast_mut().cast());
+            let mut oc = leaf::preaggregate_pg::ColOrConsts::new(2, 2, b0.cast_mut());
             if unsafe { oc.call(err) } != SiftStatus::Ok || !oc.flag0 {
                 return false;
             }
@@ -197,12 +193,12 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
         }
         _ => {
             let mut a = leaf::preaggregate_pg::AggStarAttrPushes::new(
-                a0.cast_mut().cast(),
-                b0.cast_mut().cast(),
-                c0.cast_mut().cast(),
-                out1.cast(),
-                out2.cast(),
-                (d0 as *mut c_void).cast(),
+                a0.cast_mut(),
+                b0.cast_mut(),
+                c0.cast_mut(),
+                out1,
+                out2,
+                d0 as *mut c_void,
             );
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return false;
@@ -229,7 +225,7 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     err: *mut SiftErrBuf,
 ) -> bool {
     *has_or_out = false;
-    let mut io = leaf::primitives_pg::IsOrclause404::new(clause.cast_mut().cast());
+    let mut io = leaf::primitives_pg::IsOrclause404::new(clause.cast_mut());
     unsafe { io.call(err) };
     if io.flag0 {
         let mut has_or = false;
@@ -251,12 +247,7 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
         }
         *has_or_out = has_or;
     }
-    let mut ro = leaf::preaggregate_pg::AggRangesOf::new(
-        clause.cast_mut().cast(),
-        params.cast(),
-        in_p.cast(),
-        set_out.cast(),
-    );
+    let mut ro = leaf::preaggregate_pg::AggRangesOf::new(clause.cast_mut(), params, in_p, set_out);
     unsafe { ro.call(err) == SiftStatus::Ok && ro.flag0 }
 }
 
@@ -275,20 +266,14 @@ pub(crate) unsafe fn sift_pg_card_op(
     let mut a = F2AggLeafArgs::default();
     match op {
         0 => {
-            let mut a =
-                leaf::preaggregate_pg::F2StorePartPhys::new(rel.cast(), a0.cast(), b0.cast());
+            let mut a = leaf::preaggregate_pg::F2StorePartPhys::new(rel.cast(), a0, b0);
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
             a.arg0
         }
         1 => {
-            let mut lg = leaf::preaggregate_pg::LazyGranuleOpenDesc::new(
-                u0,
-                rel.cast(),
-                a0.cast(),
-                b0.cast(),
-            );
+            let mut lg = leaf::preaggregate_pg::LazyGranuleOpenDesc::new(u0, rel.cast(), a0, b0);
             if unsafe { lg.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
@@ -296,10 +281,8 @@ pub(crate) unsafe fn sift_pg_card_op(
             let cols: *const u16 = c0.cast();
             let out: *mut bool = d0.cast();
             for i in 0..n as usize {
-                let mut ov = leaf::preaggregate_pg::Chunks::new(
-                    i32::from(unsafe { *cols.add(i) }),
-                    hdr.cast(),
-                );
+                let mut ov =
+                    leaf::preaggregate_pg::Chunks::new(i32::from(unsafe { *cols.add(i) }), hdr);
                 unsafe { ov.call(err) };
                 unsafe { *out.add(i) = ov.flag0 };
             }
@@ -325,7 +308,7 @@ pub(crate) unsafe fn sift_pg_card_op(
             }
         }
         3 => {
-            let mut a = leaf::preaggregate_pg::PlanTailStats::new(rel.cast(), a0.cast(), b0.cast());
+            let mut a = leaf::preaggregate_pg::PlanTailStats::new(rel.cast(), a0, b0);
             if unsafe { a.call(err) } == SiftStatus::Ok && a.flag0 {
                 1usize as *mut c_void
             } else {
@@ -347,14 +330,7 @@ pub(crate) unsafe fn sift_pg_card_op(
         }
         5 => unsafe { F2AggLeafArgs::ws(2, 11).ptrs((a0,)).ptr_b(108, err) },
         6 => {
-            let mut a = leaf::preaggregate_pg::PlanCardPut::new(
-                u0,
-                n,
-                a0.cast(),
-                b0.cast(),
-                c0.cast(),
-                d0.cast(),
-            );
+            let mut a = leaf::preaggregate_pg::PlanCardPut::new(u0, n, a0, b0, c0, d0);
             unsafe { a.call(err) };
             ptr::null_mut()
         }
@@ -367,7 +343,7 @@ pub(crate) unsafe fn sift_pg_card_op(
             a.p[0]
         }
         8 => {
-            let mut a = leaf::preaggregate_pg::PartSetReadPage::new(a0.cast(), c0.cast());
+            let mut a = leaf::preaggregate_pg::PartSetReadPage::new(a0, c0);
             unsafe { a.call(err) };
             ptr::null_mut()
         }
@@ -413,14 +389,14 @@ pub(crate) unsafe fn sift_pg_src_store_op(
             }
         }
         6 => {
-            let mut a = leaf::custom_scan_pg::TableSlotCreate::new(a0.cast());
+            let mut a = leaf::custom_scan_pg::TableSlotCreate::new(a0);
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
             a.arg0
         }
         7 => {
-            let mut a = leaf::custom_scan_pg::ExecDropSingleTupleTableSlot::new(a0.cast());
+            let mut a = leaf::custom_scan_pg::ExecDropSingleTupleTableSlot::new(a0);
             unsafe { a.call(err) };
             ptr::null_mut()
         }
@@ -436,44 +412,40 @@ pub(crate) unsafe fn sift_pg_src_store_op(
             if unsafe { call_b(108, &mut ep, err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
-            let mut ei = leaf::preaggregate_pg::EsQueryCxt::new(sink_arg.cast());
+            let mut ei = leaf::preaggregate_pg::EsQueryCxt::new(sink_arg);
             unsafe { ei.call(err) };
             let mut is = leaf::custom_scan_pg::IndexBeginscan {
-                arg0: b0.cast(),
-                arg1: a0.cast(),
-                arg2: (ei.arg1).cast(),
+                arg0: b0,
+                arg1: a0,
+                arg2: (ei.arg1),
                 ..Default::default()
             };
             if unsafe { is.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
             let scan = is.arg0;
-            let mut rs = leaf::preaggregate_pg::IndexRescan::new(scan.cast());
+            let mut rs = leaf::preaggregate_pg::IndexRescan::new(scan);
             let _ = unsafe { rs.call(err) };
             let mut pp = leaf::custom_scan_pg::F2ScanSetScopeRouter::new(
-                scan.cast(),
-                (ptr::null_mut::<core::ffi::c_void>()).cast(),
-                sink.cast_mut().cast(),
+                scan,
+                ptr::null_mut::<core::ffi::c_void>(),
+                sink.cast_mut(),
             );
             let _ = unsafe { pp.call(err) };
-            let mut es = leaf::custom_scan_pg::IndexEndscan::new(scan.cast());
+            let mut es = leaf::custom_scan_pg::IndexEndscan::new(scan);
             unsafe { es.call(err) };
             ptr::null_mut()
         }
         10 => {
-            let mut a = leaf::preaggregate_pg::AggVexprFilter::new(
-                a0.cast(),
-                b0.cast(),
-                sink.cast_mut().cast(),
-                sink_arg.cast(),
-            );
+            let mut a =
+                leaf::preaggregate_pg::AggVexprFilter::new(a0, b0, sink.cast_mut(), sink_arg);
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
             a.value0 as usize as *mut c_void
         }
         11 => {
-            let mut a = leaf::preaggregate_pg::EsQueryCxt::new(a0.cast());
+            let mut a = leaf::preaggregate_pg::EsQueryCxt::new(a0);
             if unsafe { a.call(err) } == SiftStatus::Ok {
                 unsafe {
                     *b0.cast::<*mut c_void>() = a.arg0;
@@ -499,7 +471,7 @@ pub(crate) unsafe fn sift_pg_src_store_op(
             for i in 0..n as usize {
                 let mut ga = leaf::custom_scan_pg::SlotGetattr::new(
                     i32::from(unsafe { *atts.add(i) }),
-                    sink_arg.cast(),
+                    sink_arg,
                 );
                 if unsafe { ga.call(err) } != SiftStatus::Ok {
                     return ptr::null_mut();

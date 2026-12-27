@@ -440,7 +440,7 @@ pub unsafe fn sift_rs_f2_part_key_sig(
                     ));
                 }
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let attnum = unsafe { ptr::read_unaligned(ids.byte_add(c * 8).cast::<i16>()) };
+                let attnum = unsafe { ptr::read_unaligned(ids.byte_add(c * 8)) };
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 let flags = unsafe { *sort.add(nsort * 2 + k) };
                 *slot = KeyCol {
@@ -598,8 +598,8 @@ pub unsafe fn sift_rs_f2_pending_dead(
     rel: *mut HostRel,
     entry: *const c_void,
     snap: *const c_void,
-    n_out: *mut c_int,
-    out_ptr: *mut *mut u64,
+    n_out: &mut c_int,
+    out_ptr: &mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut head = INVALID_BLOCK_NUMBER;
     crate::guard::host_try(|eb| {
@@ -750,13 +750,13 @@ pub unsafe fn sift_rs_f2_check_l0(
     rel: *mut HostRel,
     spec: *const c_void,
     entry: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: runs L0 check under SIFT_HOST_TRY.
     unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_l0_try(rel, spec, entry, eb)) }
 }
 
-pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     // SAFETY: runs scope object checks under SIFT_HOST_TRY.
     unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_objects_try(rel, eb)) }
 }

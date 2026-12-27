@@ -514,7 +514,7 @@ pub unsafe extern "C" fn sift_rs_ps_group_all_tf1(
 pub(crate) unsafe fn sift_rs_ps_tf_range(
     s: *mut RsPostStream,
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     gr_i: u32,
     base: u32,
     n: u32,
@@ -522,7 +522,7 @@ pub(crate) unsafe fn sift_rs_ps_tf_range(
     blk_cnt: u32,
     tf_out: *mut u8,
     is_block: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `s` and `ops` are valid.
@@ -578,7 +578,7 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
     s: *mut RsPostStream,
     cur: *mut SiftCur,
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     target: u32,
     ls_seek_try: Option<
         unsafe extern "C" fn(
@@ -588,8 +588,8 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
             *mut SiftErrBuf,
         ) -> SiftStatus,
     >,
-    out_grp: *mut *const sift_pg_core::bm25_simd::SiftGrp,
-    err: *mut SiftErrBuf,
+    out_grp: &mut *const sift_pg_core::bm25_simd::SiftGrp,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `s`, `cur`, and `ops` are valid.

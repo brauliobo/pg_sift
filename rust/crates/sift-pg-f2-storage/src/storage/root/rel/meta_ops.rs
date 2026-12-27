@@ -45,7 +45,7 @@ impl Drop for StructReadEndGuard {
 pub(crate) fn read_meta_inner(rel: *mut HostRel) -> Result<SiftColMetaPageData, SiftError> {
     let mut copy = SiftColMetaPageData::default();
     let loc = unsafe { sift_f2_pg_rel_locator(rel) };
-    if unsafe { sift_col_meta_plan_get_meta(loc.cast(), (&raw mut copy).cast()) } {
+    if unsafe { sift_col_meta_plan_get_meta(loc, (&raw mut copy).cast()) } {
         return Ok(copy);
     }
     let mut read: CSiftStructRead = unsafe { core::mem::zeroed() };
@@ -54,7 +54,7 @@ pub(crate) fn read_meta_inner(rel: *mut HostRel) -> Result<SiftColMetaPageData, 
     unsafe {
         let pg = sift_f2_pg_buf_page(g.0.meta);
         copy = ptr::read(pg.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>());
-        sift_col_meta_plan_put_page(loc.cast(), pg);
+        sift_col_meta_plan_put_page(loc, pg);
     }
     Ok(copy)
 }
@@ -72,7 +72,7 @@ pub(crate) fn read_meta_now_inner(
         return Ok(true);
     }
     let loc = unsafe { sift_f2_pg_rel_locator(rel) };
-    if unsafe { sift_col_meta_plan_get_meta(loc.cast(), out.cast()) } {
+    if unsafe { sift_col_meta_plan_get_meta(loc, out.cast()) } {
         return Ok(true);
     }
     let mut c = leaf::RootTryMetaLock::default();
@@ -84,7 +84,7 @@ pub(crate) fn read_meta_now_inner(
     let pg = unsafe { sift_f2_pg_buf_page(b) };
     unsafe {
         *out = ptr::read(pg.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>());
-        sift_col_meta_plan_put_page(loc.cast(), pg);
+        sift_col_meta_plan_put_page(loc, pg);
         sift_f2_pg_buf_unlock_release(b);
     }
     Ok(true)
@@ -98,7 +98,7 @@ pub(crate) fn read_meta_inline_inner(
     let mut copy = SiftColMetaPageData::default();
     let loc = unsafe { sift_f2_pg_rel_locator(rel) };
     if unsafe {
-        sift_col_meta_plan_get_inline(loc.cast(), (&raw mut copy).cast(), inline_entries.cast(), n)
+        sift_col_meta_plan_get_inline(loc, (&raw mut copy).cast(), inline_entries.cast(), n)
     } {
         return Ok(copy);
     }
@@ -109,7 +109,7 @@ pub(crate) fn read_meta_inline_inner(
         let pg = sift_f2_pg_buf_page(g.0.meta);
         copy = ptr::read(pg.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>());
         copy_inline_inner(pg, inline_entries, n)?;
-        sift_col_meta_plan_put_page(loc.cast(), pg);
+        sift_col_meta_plan_put_page(loc, pg);
     }
     Ok(copy)
 }

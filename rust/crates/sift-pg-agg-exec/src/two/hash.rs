@@ -356,7 +356,7 @@ pub unsafe fn sift_rs_two_hash_next(
 /// `h_ptr`, `rows`, `n_io`, `cap_io`, `found_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_two_hash_collect(
     h_ptr: *mut CTwoHash,
-    rows: *mut *mut i64,
+    rows: &mut *mut i64,
     n_io: &mut u32,
     cap_io: &mut u32,
     cx: *mut HostMemCtx,

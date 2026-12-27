@@ -131,7 +131,7 @@ pub unsafe fn sift_f2d_gran_range_zone_types(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_col_range_span(image: *const u64, lo: *mut i64, hi: *mut i64) -> bool {
+pub unsafe fn sift_f2d_gran_col_range_span(image: *const u64, lo: &mut i64, hi: &mut i64) -> bool {
     unsafe { crate::host::sys::sift_col_range_span(image as usize, lo, hi) }
 }
 
@@ -148,7 +148,7 @@ pub unsafe fn sift_r3_part_buf_append(
 pub unsafe fn sift_r3_alloc_aligned(
     bytes: usize,
     align: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut c_res: *mut c_void = ptr::null_mut();
     if unsafe { granules::sift_cm_alloc_aligned(bytes as u64, align as u64, &mut c_res, err) }

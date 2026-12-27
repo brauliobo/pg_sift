@@ -373,8 +373,8 @@ unsafe fn copy_cube_in_cx(
 
 pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
     cube: *const c_void,
-    cx_out: *mut *mut HostMemCtx,
-    copy_out: *mut *mut c_void,
+    cx_out: &mut *mut HostMemCtx,
+    copy_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cx: *mut HostMemCtx = ptr::null_mut();
@@ -386,10 +386,8 @@ pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
         Ok(p) => p,
         Err(st) => return st,
     };
-    unsafe {
-        *cx_out = cx;
-        *copy_out = copy;
-    }
+    *cx_out = cx;
+    *copy_out = copy;
     SiftStatus::Ok
 }
 
@@ -458,7 +456,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
 
 pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(
     p_ptr: *const CScopeParts,
-    out: *mut CGonePartsKey,
+    out: &mut CGonePartsKey,
 ) {
     let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc };

@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
 /// `entries` and `slot_cuts` cover `SIFT_SCOPE_MEAS_CAP`; `key_ptr` covers `key_len`.
 pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
     entries: *mut CSiftScopeMapMeasure,
-    n_io: *mut u16,
+    n_io: &mut u16,
     slot_cuts: *mut [f64; 2],
     rep: *const CSiftScopeMapMeasure,
     key_ptr: *const u8,
@@ -238,8 +238,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
             ent_sl[i] = map_entry_to_c(*e);
         }
         cuts_sl.copy_from_slice(&cuts);
-        // SAFETY: `n_io` writable.
-        unsafe { *n_io = vec.len() as u16 };
+        *n_io = vec.len() as u16;
     }
     ok
 }
@@ -698,24 +697,22 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_fill_plan(
     hlen: u64,
     spans: *const CF2bFlipSpan,
     nspans: u32,
-    cur_io: *mut i32,
+    cur_io: &mut i32,
     off: u64,
     len: u64,
     ops_out: *mut FlipFillOpC,
     max_ops: u32,
-    nops_out: *mut u32,
-    bad_off_out: *mut u64,
+    nops_out: &mut u32,
+    bad_off_out: &mut u64,
 ) -> bool {
     // SAFETY: slices valid for caller counts.
     let sp_sl = unsafe { opt_slice(spans, nspans as usize) };
     let tuples: Vec<(u64, u64, u64)> = sp_sl.iter().map(|s| (s.dst, s.src, s.len)).collect();
-    // SAFETY: `cur_io` is valid.
-    let mut cur = unsafe { (*cur_io).max(0) as usize };
+    let mut cur = (*cur_io).max(0) as usize;
     match fast_flip_plan_fill(mlen, hlen, &tuples, &mut cur, off, len) {
         Ok(ops) => {
             if ops.len() > max_ops as usize {
-                // SAFETY: `bad_off_out` writable.
-                unsafe { *bad_off_out = off };
+                *bad_off_out = off;
                 return false;
             }
             // SAFETY: `ops_out`, `cur_io`, `nops_out` writable.
@@ -736,8 +733,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_fill_plan(
             true
         }
         Err(bad) => {
-            // SAFETY: `bad_off_out` writable.
-            unsafe { *bad_off_out = bad };
+            *bad_off_out = bad;
             false
         }
     }

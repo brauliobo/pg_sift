@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_xform_pg_cache_register(
     unsafe { crate::host::sift_cache_register(&kind.0) };
 }
 
-pub(crate) unsafe fn sift_xform_pg_cache_counted(hit: bool) {
+pub(crate) fn sift_xform_pg_cache_counted(hit: bool) {
     if hit {
         ROOT_CACHE_COUNTS.hits.fetch_add(1, Ordering::Relaxed);
     } else {
@@ -398,8 +398,8 @@ pub(crate) unsafe fn sift_f2v_vac_update_costs() {
 
 pub(crate) unsafe fn sift_f2v_policy_raw(
     rel: *mut HostRel,
-    l0: *mut c_int,
-    sc: *mut f64,
+    l0: &mut c_int,
+    sc: &mut f64,
     pct: &mut c_int,
 ) {
     unsafe {
@@ -517,8 +517,8 @@ pub(crate) unsafe fn sift_f2v_settle_log_before(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     l0_out: &mut u64,
-    wal_out: *mut u64,
-    fpi_out: *mut i64,
+    wal_out: &mut u64,
+    fpi_out: &mut i64,
 ) {
     unsafe {
         *l0_out = l0_bytes_rs(rel, e);

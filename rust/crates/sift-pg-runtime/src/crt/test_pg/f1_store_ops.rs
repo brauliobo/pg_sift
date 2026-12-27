@@ -162,7 +162,7 @@ pub(crate) fn sweep_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> C
     };
     let st = if st.is_ok() && n > 0 {
         let chg = CSiftDirChange {
-            release: ext.cast(),
+            release: ext,
             nrelease: n,
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()

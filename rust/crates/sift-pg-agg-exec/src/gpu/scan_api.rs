@@ -895,7 +895,7 @@ pub unsafe fn gpu_agg_run(
     q: *const CSiftGpuQueryFull,
     gcx: *mut HostMemCtx,
     desc: *mut c_void,
-    runp: *mut *mut CSiftGpuRun,
+    runp: &mut *mut CSiftGpuRun,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut h = unsafe { init_scan_host(q, gcx, desc, runp, eb) }?;
@@ -943,8 +943,8 @@ pub unsafe fn gpu_topn_run(
     nulls_first: bool,
     prunable: bool,
     cx: *mut HostMemCtx,
-    runp: *mut *mut CSiftGpuRun,
-    cand_out: *mut *mut CSiftGpuCand,
+    runp: &mut *mut CSiftGpuRun,
+    cand_out: &mut *mut CSiftGpuCand,
     ncand_out: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -983,12 +983,10 @@ pub unsafe fn gpu_topn_run(
         }
     }
     let used = unsafe { (*h.run).used };
-    unsafe {
-        (*cand_out, *ncand_out) = if used {
-            (cands, nc)
-        } else {
-            (ptr::null_mut(), 0)
-        };
-    }
+    (*cand_out, *ncand_out) = if used {
+        (cands, nc)
+    } else {
+        (ptr::null_mut(), 0)
+    };
     Ok(used)
 }

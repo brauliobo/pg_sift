@@ -515,7 +515,7 @@ unsafe fn least_loaded(s: *const CSchedule) -> c_int {
     at
 }
 
-unsafe fn assign_split(s: *mut CSchedule, src: *const SiftDerivedSourcePart) {
+unsafe fn assign_split(s: *mut CSchedule, src: &SiftDerivedSourcePart) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_host_sched_phase_visit(3);

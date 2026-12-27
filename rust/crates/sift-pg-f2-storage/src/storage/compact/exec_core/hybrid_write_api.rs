@@ -112,7 +112,7 @@ unsafe fn sift_granule_open(
 ) -> CSiftGranuleView {
     {
         let _r = unsafe { crate::host::sift_granule_open(rel, rec, len, gd.cast()) };
-        unsafe { core::ptr::read((&raw const _r).cast()) }
+        unsafe { core::ptr::read((&raw const _r)) }
     }
 }
 
@@ -124,7 +124,7 @@ unsafe fn sift_f2_kll_begin(
     kll_spec: *const c_void,
     part_gen: u64,
 ) -> *mut CSiftF2KllBuild {
-    unsafe { super::rust_deps::sift_f2_kll_begin(cx, kll_spec, part_gen).cast() }
+    unsafe { super::rust_deps::sift_f2_kll_begin(cx, kll_spec, part_gen) }
 }
 
 #[inline]
@@ -134,7 +134,7 @@ unsafe fn sift_f2_kll_add_granule(
     kinds: *const i32,
     scales: *const u8,
 ) {
-    unsafe { super::rust_deps::sift_f2_kll_add_granule(kll.cast(), v.cast(), kinds, scales) };
+    unsafe { super::rust_deps::sift_f2_kll_add_granule(kll, v.cast(), kinds, scales) };
 }
 
 #[inline]
@@ -143,7 +143,7 @@ unsafe fn sift_f2_kll_add_section(
     secs: *mut CCrcSecInput,
     nsec: *mut c_int,
 ) {
-    unsafe { super::rust_deps::sift_f2_kll_add_section(kll.cast(), secs.cast(), nsec) };
+    unsafe { super::rust_deps::sift_f2_kll_add_section(kll, secs.cast(), nsec) };
 }
 
 #[inline]
@@ -322,7 +322,7 @@ unsafe fn granule_range(
             )
         };
         let v = sift_granule_open(h.rel, rec, gd.data_len, &gd);
-        sift_granule_key_range(h.spec.cast(), (&raw const v).cast(), kr.cast());
+        sift_granule_key_range(h.spec.cast(), (&raw const v), kr.cast());
         if rec != ogr.rec {
             pg_free(rec.cast());
         }
@@ -400,7 +400,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
         let v = sift_granule_open_part(h.rel, inp.part.cast(), rec, gd.data_len, gd);
         sift_rowbuf_add_granule_rows(
             rb.cast(),
-            (&raw const v).cast(),
+            (&raw const v),
             h.spec.cast(),
             0,
             c_int::from(gd.nrows),
@@ -437,7 +437,7 @@ pub(super) unsafe fn add_kll_section(
     ng: u32,
     part_gen: u64,
     secs: *mut CCrcSecInput,
-    nsec: *mut c_int,
+    nsec: &mut c_int,
 ) {
     // SAFETY: accumulates KLL quantiles across `ng` granules in scratch MemoryContext.
     unsafe {

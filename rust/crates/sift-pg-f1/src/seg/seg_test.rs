@@ -238,7 +238,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_ktab_span(
         let res = (|| -> Result<(), SiftError> {
             let mut buf = vec![0u8; sec_len as usize];
             // SAFETY: reads key table section.
-            unsafe { seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr().cast()) }?;
+            unsafe { seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr()) }?;
             let mut at = 0usize;
             while at < (sec_len as usize) {
                 // SAFETY: zero-initialized `SiftCHistDimC` for `sift_ktab_decode`.
@@ -250,7 +250,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_ktab_span(
                         buf.as_ptr().add(at),
                         ((sec_len as usize) - at) as u32,
                         cx,
-                        (&mut d as *mut SiftCHistDimC).cast(),
+                        &mut d as *mut SiftCHistDimC,
                     )
                 };
                 if n == 0 {

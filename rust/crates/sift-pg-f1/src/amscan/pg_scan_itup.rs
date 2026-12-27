@@ -159,10 +159,8 @@ pub(crate) unsafe fn scan_begin_pg_try(
                     for i in 0..(*so).npreds {
                         let pr = &*(*so).preds.add(i as usize);
                         let def = &*(*so).defs.add(pr.col as usize);
-                        if sift_col_wbuf_lookup_ok(
-                            ptr::from_ref(def).cast(),
-                            ptr::from_ref(pr).cast(),
-                        ) && (wl < 0 || pr.nvals < (*(*so).preds.add(wl as usize)).nvals)
+                        if sift_col_wbuf_lookup_ok(ptr::from_ref(def), ptr::from_ref(pr))
+                            && (wl < 0 || pr.nvals < (*(*so).preds.add(wl as usize)).nvals)
                         {
                             wl = i;
                         }
@@ -591,8 +589,8 @@ unsafe fn am_fast_init(scan: *mut c_void) -> Result<(), SiftError> {
 pub(crate) unsafe fn fill_batch_itup_pg_try(
     scan: *mut c_void,
     so: *mut ColScanOpaqueC,
-    unit: *const SiftColUnitC,
-    sel: *const SiftColSelC,
+    unit: &SiftColUnitC,
+    sel: &SiftColSelC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {

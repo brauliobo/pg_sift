@@ -69,8 +69,8 @@ pub unsafe fn sift_r3_first_pass_new_pg(
     keys: *const CSiftAggFirstKeys,
     budget: u64,
     make_sort: bool,
-    cx_out: *mut *mut HostMemCtx,
-    sort_out: *mut *mut c_void,
+    cx_out: &mut *mut HostMemCtx,
+    sort_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
@@ -83,7 +83,7 @@ pub unsafe fn sift_r3_first_pass_new_pg(
         )
     } {
         Ok(a) => {
-            unsafe {
+            {
                 let [_, _, _, context, sort_state, ..] = a.p;
                 *cx_out = context.cast();
                 *sort_out = sort_state;
@@ -148,7 +148,7 @@ pub unsafe fn sift_r3_first_sorts_before_held(
     pg_state: *mut c_void,
     keys: *const CSiftAggFirstKeys,
     slot: *mut c_void,
-    before_out: *mut bool,
+    before_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -199,7 +199,7 @@ pub unsafe fn sift_r3_first_over_budget(
 
 pub unsafe fn sift_r3_first_spill_put(
     cx: *mut HostMemCtx,
-    part_io: *mut *mut c_void,
+    part_io: &mut *mut c_void,
     slot: *mut c_void,
     kb: i32,
     err: *mut SiftErrBuf,
@@ -274,14 +274,14 @@ pub unsafe fn sift_r3_first_sort_next(
 pub unsafe fn sift_r3_first_tstore_get(
     pg_state: *mut c_void,
     tstore: *mut c_void,
-    slot_out: *mut *mut c_void,
+    slot_out: &mut *mut c_void,
     got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[pg_state, tstore], &[], &[]);
     let st = unsafe { leaf_op(LOP_FIRST_TSTORE_GET, &mut a, err) };
     if st.is_ok() {
-        unsafe {
+        {
             let [_, _, tuple_slot, ..] = a.p;
             *slot_out = tuple_slot;
             let [has_row, ..] = a.u;
@@ -384,7 +384,7 @@ pub unsafe fn sift_r3_cells_enter_pg(
     argvec: *const *mut CSiftVec,
     eval_fclause_mask: u64,
     eval_filters: bool,
-    old_cx_out: *mut *mut c_void,
+    old_cx_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -472,7 +472,7 @@ pub unsafe fn sift_r3_win_frame_create(
 
 pub unsafe fn sift_r3_win_frame_push(
     fb: *mut c_void,
-    batch: *const CSiftWinBatch,
+    batch: &CSiftWinBatch,
     r: u32,
     tag: u64,
     peer_start: bool,
@@ -631,10 +631,10 @@ pub unsafe fn sift_r3_win_dict_intern(
 }
 
 pub unsafe fn sift_r3_win_dict_spill(
-    d: *const CSiftWinDict,
+    d: &CSiftWinDict,
     cx: *mut HostMemCtx,
     var_spill: *mut HostBufFile,
-    var_off: *mut i64,
+    var_off: &mut i64,
     out: *mut *mut CSiftWinVarLoc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -644,7 +644,7 @@ pub unsafe fn sift_r3_win_dict_spill(
 pub unsafe fn sift_r3_win_var_write(
     cxt: *mut HostMemCtx,
     var_spill: *mut *mut HostBufFile,
-    var_off: *mut i64,
+    var_off: &mut i64,
     is_str: bool,
     typbyval: bool,
     typlen: i16,

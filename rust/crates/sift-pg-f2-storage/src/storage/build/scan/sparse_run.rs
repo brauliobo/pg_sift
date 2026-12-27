@@ -224,11 +224,11 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             let gm = unsafe { sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g) };
             if !gm.is_null() {
                 let mut parent = ptr::null_mut();
-                unsafe { sift_rs_cdi_schema_parent(d.schema.cast(), d.gcx.cast(), &mut parent) }?;
+                unsafe { sift_rs_cdi_schema_parent(d.schema, d.gcx.cast(), &mut parent) }?;
                 let mut extra = vec![0i32; nc_sch];
                 let nextra = unsafe {
                     sift_cdi_gran_group_leaves(
-                        gm.cast(),
+                        gm,
                         parent,
                         nc_sch as c_int,
                         extra.as_mut_ptr(),
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 pg_op(40, &mut dop)?;
                 if !info.grans.is_null() {
                     let bdec = unsafe {
-                        sift_f2_colview_decoded_bytes(d.views.add(lu).cast(), d.n, rows_ptr, nrows)
+                        sift_f2_colview_decoded_bytes(d.views.add(lu), d.n, rows_ptr, nrows)
                     };
                     unsafe { sift_scan_pg_gran_stat(d.s, GSTAT_BYTES_DEC, bdec) };
                 }

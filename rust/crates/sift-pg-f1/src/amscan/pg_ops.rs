@@ -189,7 +189,7 @@ pub(crate) unsafe fn cgord_str_order_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `sift_cgord_str_order` is a Rust helper in `am_table_ffi::f1_gorder_meta`.
-    unsafe { *out = sift_cgord_str_order(a.cast(), alen, b.cast(), blen, collid) };
+    unsafe { *out = sift_cgord_str_order(a, alen, b, blen, collid) };
     SiftStatus::Ok
 }
 
@@ -197,13 +197,13 @@ pub(crate) unsafe fn cgord_str_order_try(
 pub(crate) unsafe fn ord_tuples_pg_try(
     scan: *mut c_void,
     pair: bool,
-    out_type: *mut u32,
-    out_gtype: *mut u32,
-    out_ktup: *mut *mut c_void,
-    out_ntup: *mut *mut c_void,
-    out_koff: *mut usize,
-    out_goff: *mut usize,
-    out_goffn: *mut usize,
+    out_type: &mut u32,
+    out_gtype: &mut u32,
+    out_ktup: &mut *mut c_void,
+    out_ntup: &mut *mut c_void,
+    out_koff: &mut usize,
+    out_goff: &mut usize,
+    out_goffn: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
@@ -214,11 +214,10 @@ pub(crate) unsafe fn ord_tuples_pg_try(
         let probe: i64 = 0x0102_0304_0506_0708;
         let gprobe: i64 = 0x1112_1314_1516_1718;
         let d = int_datum_of(otype, probe);
-        // SAFETY: caller provides valid output pointers.
-        unsafe { *out_type = otype };
+        *out_type = otype;
         let group = if pair {
             let (gtype, gattlen, _, _) = unsafe { tdesc_attr(desc, 0, 0) };
-            unsafe { *out_gtype = gtype };
+            *out_gtype = gtype;
             nulls[0] = false;
             vals[0] = int_datum_of(gtype, gprobe);
             Some((gtype, gattlen))
@@ -391,9 +390,9 @@ pub(crate) unsafe fn ord_sort_begin_pg_try(
     desc: bool,
     pair: bool,
     mem_kb: usize,
-    sort_out: *mut *mut c_void,
-    sput_out: *mut *mut c_void,
-    sget_out: *mut *mut c_void,
+    sort_out: &mut *mut c_void,
+    sput_out: &mut *mut c_void,
+    sget_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r: (*mut c_void, *mut c_void, *mut c_void) = Default::default();
@@ -403,12 +402,9 @@ pub(crate) unsafe fn ord_sort_begin_pg_try(
         })
     };
     if res.is_ok() {
-        // SAFETY: output pointers are valid.
-        unsafe {
-            *sort_out = r.2;
-            *sput_out = r.0;
-            *sget_out = r.1;
-        }
+        *sort_out = r.2;
+        *sput_out = r.0;
+        *sget_out = r.1;
     }
     status_from_res(res, err)
 }
@@ -525,7 +521,7 @@ pub(crate) unsafe fn ord_check_open_pg_try(
 ) -> SiftStatus {
     let (_, _, _, desc, _, nkeys, _, _) = unsafe { scan_fields(scan) };
     let (typid, _, _, _) = unsafe { tdesc_attr(desc, 0, 0) };
-    let ok = (nkeys == 0 || (ordpair && nkeys == 1)) && unsafe { sift_col_ordered_type(typid) };
+    let ok = (nkeys == 0 || (ordpair && nkeys == 1)) && sift_col_ordered_type(typid);
     if !ok {
         return status_from_res(
             Err(inv_err(

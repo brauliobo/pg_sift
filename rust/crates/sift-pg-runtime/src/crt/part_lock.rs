@@ -76,7 +76,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_lock_conditional(
     // SAFETY: stripe index is bounded and `out_ok` is writable.
     unsafe {
         let idx = sift_part_lock_stripe(locator, part_id) as usize;
-        let lock = base.byte_add(idx * STRIPE_SIZE).cast::<c_void>();
+        let lock = base.byte_add(idx * STRIPE_SIZE);
         *out_ok = sift_r3_host_lwlock_cond_acquire(lock, mode);
     }
     SiftStatus::Ok
@@ -97,7 +97,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_unlock(
     // SAFETY: stripe index is bounded and lock is at offset 0 of `SiftPartStripe`.
     unsafe {
         let idx = sift_part_lock_stripe(locator, part_id) as usize;
-        let lock = base.byte_add(idx * STRIPE_SIZE).cast::<c_void>();
+        let lock = base.byte_add(idx * STRIPE_SIZE);
         sift_r3_host_lwlock_release(lock);
     }
     SiftStatus::Ok
@@ -125,7 +125,7 @@ unsafe fn resolve_stripe_pair(
 #[inline]
 unsafe fn stripe_ptr(base: *mut c_void, idx: usize) -> *mut c_void {
     // SAFETY: `idx` is within stripe table bounds.
-    unsafe { base.byte_add(idx * STRIPE_SIZE).cast::<c_void>() }
+    unsafe { base.byte_add(idx * STRIPE_SIZE) }
 }
 
 /// Acquires two partition stripes in ascending order (deduplicating identical stripes).

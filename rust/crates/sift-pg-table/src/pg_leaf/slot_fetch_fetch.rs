@@ -193,7 +193,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
         if !unsafe { sift_row_pack_holds(blk.cast(), h.row_idx % SIFT_ROW_PACK_ROWS, p.tid) } {
             continue;
         }
-        let gd = unsafe { &*pin.gdir.cast::<CGranuleDesc>().add(h.granule_id as usize) };
+        let gd = unsafe { &*pin.gdir.add(h.granule_id as usize) };
         let xm = gd.min_xid as u32;
         let ins = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0
             || (f.vis.snap_xmin != 0
@@ -610,7 +610,7 @@ pub unsafe fn ft_prepare_one_try(
     tid: u64,
     s: *mut c_void,
     sl: *mut c_void,
-    ro: *mut *mut sift_abi::HostRel,
+    ro: &mut *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
     if f.reset {
@@ -632,7 +632,7 @@ pub unsafe fn ft_prepare_one_try(
     )?;
     unsafe {
         pg_mcxt_reset(f.rowcx);
-        *ro = f.rel.cast();
+        *ro = f.rel;
     }
     Ok(())
 }
@@ -736,7 +736,7 @@ pub unsafe fn ft_fetch_order_try(
 
 pub unsafe fn ft_tx_for_try(
     rel: *mut sift_abi::HostRel,
-    fo: *mut *mut c_void,
+    fo: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let store = store_open_impl(rel)?;
     let v = unsafe { sift_vis_f2_manifest_now(rel) };
@@ -773,6 +773,6 @@ pub unsafe fn ft_tx_for_try(
         }
         Ok(tx.shell)
     })?;
-    unsafe { *fo = shell };
+    *fo = shell;
     Ok(())
 }

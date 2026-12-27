@@ -106,7 +106,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
     secs: *const CSecInput,
     nsec: c_int,
     out: &mut CDynProbe,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *out = CDynProbe::default();
     let res = (|| -> Result<(), SiftError> {
@@ -296,8 +296,8 @@ pub unsafe fn sift_r3_dyn_builder_create_try(
     granule_rows: u32,
     gran_ends: *const u32,
     ng: u32,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let cfg = CSiftDynConfig {
         max_subcols: SIFT_DYN_SUBCOL_DEFAULT,
@@ -313,7 +313,7 @@ pub unsafe fn sift_r3_dyn_builder_create_try(
         .p(0, (&raw const cfg).cast_mut());
     let st = unsafe { st_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[1] };
+        *out = r.p[1];
     }
     st
 }
@@ -331,18 +331,16 @@ pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
     b: *mut c_void,
     is_index: bool,
     out_cx: *mut c_void,
-    wire_out: *mut *mut c_void,
+    wire_out: &mut *mut c_void,
     len_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = st_req(12, 4, b, out_cx);
     r.i32s[2] = i32::from(is_index);
     let st = unsafe { st_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *wire_out = r.p[2];
-            *len_out = r.u64s[0];
-        }
+        *wire_out = r.p[2];
+        *len_out = r.u64s[0];
     }
     st
 }
@@ -378,7 +376,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
     scratch: *mut c_void,
     non_empty: &mut u64,
     incomplete: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let gd = unsafe { &*gd_ptr.cast::<CGranuleDesc>() };
@@ -390,14 +388,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
         host_try(|eb| unsafe {
             if has_dicts {
                 sift_pg_base::guard::run_ffi(eb, || {
-                    sift_rs_granule_open_part(
-                        rel,
-                        tmp_part.cast(),
-                        rec,
-                        data_len,
-                        gd_ptr.cast(),
-                        &mut v,
-                    )
+                    sift_rs_granule_open_part(rel, tmp_part, rec, data_len, gd_ptr.cast(), &mut v)
                 })
             } else {
                 sift_rs_granule_open(rec, data_len, gd_ptr.cast(), &mut v, eb)

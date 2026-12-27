@@ -483,7 +483,7 @@ unsafe fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWid
     // SAFETY: `r.wgen[idx]` is valid.
     if unsafe { *r.wgen.add(idx) } != r.ugen {
         // SAFETY: `r.cs` is valid.
-        let def = unsafe { crate::scan::source::ops::sift_col_def(r.cs, leaf).cast() };
+        let def = unsafe { crate::scan::source::ops::sift_col_def(r.cs, leaf) };
         // SAFETY: `def` is valid.
         let nlanes = unsafe { def_value_lanes(def) } as usize;
         // SAFETY: zero-init `SiftColVecC` array.

@@ -148,12 +148,12 @@ pub fn st_cx(st: *const c_void) -> *mut c_void {
 #[inline]
 pub fn st_spec(st: *const c_void) -> *const c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(24).cast() }
+    unsafe { st.byte_add(24) }
 }
 #[inline]
 pub fn st_routing_mut(st: *mut c_void) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(200).cast() }
+    unsafe { st.byte_add(200) }
 }
 #[inline]
 pub fn st_updates_slot(st: *mut c_void) -> *mut *mut c_void {
@@ -291,7 +291,7 @@ pub unsafe fn sift_r3_l0_rowbuf_free(rb: *mut c_void) {
 pub unsafe fn sift_r3_l0_rowbuf_drop_at_try(
     rb: *mut c_void,
     idx: c_int,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_at(rb.cast(), idx) };
     SiftStatus::Ok
@@ -301,8 +301,8 @@ pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
     rb: *mut c_void,
     pred: unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> bool,
     arg: *mut c_void,
-    out: *mut c_int,
-    _err: *mut SiftErrBuf,
+    out: &mut c_int,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     struct RowDropPredicate {
         pred: unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> bool,
@@ -342,7 +342,7 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     rel: *mut HostRel,
     key_lo: *const u8,
     entry_buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::l0::del_ops::sift_r3_del_manifest_find_key_try(
@@ -385,9 +385,7 @@ unsafe extern "C" {
 #[inline]
 pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut HostRel) {
     let loc = unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel) };
-    unsafe {
-        crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(core::ptr::from_ref(&loc).cast())
-    };
+    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(core::ptr::from_ref(&loc)) };
 }
 
 /// Pure-Rust replacement for `sift_r3_l0_bound_set_tid`.
@@ -471,8 +469,8 @@ pub(crate) unsafe fn sift_r3_l0_slab_is_href_try(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     #[cfg(feature = "testing")]
     {
@@ -569,7 +567,7 @@ pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(
     part_id: u64,
     anchor: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut hbuf = [0u64; 80];
     // SAFETY: initializes `SiftHrefIo` and reads directory header via Rust `sift_r3_l0_dir_read`.

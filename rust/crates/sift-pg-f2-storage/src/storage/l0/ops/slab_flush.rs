@@ -172,7 +172,7 @@ pub unsafe fn sift_r3_l0_slab_flush_cold(
     spec: *const c_void,
     head: u32,
     started: *const u64,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

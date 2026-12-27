@@ -665,7 +665,7 @@ unsafe fn fold_global(
     parts: *const CLivePart,
     n: c_int,
     total: c_int,
-    filter: *const CSiftF2GranOffer,
+    filter: &CSiftF2GranOffer,
     skip: *mut u64,
     nskip: *mut c_int,
     err: *mut SiftErrBuf,

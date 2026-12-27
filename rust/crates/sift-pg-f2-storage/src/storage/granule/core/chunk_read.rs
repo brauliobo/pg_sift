@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
     nmap: u32,
     out: *mut i64,
     isnull: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();

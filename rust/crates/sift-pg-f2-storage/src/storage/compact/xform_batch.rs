@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
     header_blk: u32,
     out: *mut CSiftTransformEventView,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         if out.is_null() || ok_out.is_null() {

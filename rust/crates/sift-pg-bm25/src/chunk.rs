@@ -252,10 +252,9 @@ pub unsafe fn sift_rs_chunk_grp(
     gid: u32,
     g: *mut SiftGrp,
     buf: *mut u8,
-    err_out: *mut *const c_char,
+    err_out: &mut *const c_char,
 ) {
-    // SAFETY: `err_out` is writable.
-    unsafe { *err_out = ptr::null() };
+    *err_out = ptr::null();
     // SAFETY: `chunk` has at least 4 bytes.
     let h = unsafe { ld32(chunk) };
     let w = h & 0x7f;
@@ -286,8 +285,7 @@ pub unsafe fn sift_rs_chunk_grp(
     };
     let mut pages = [0u64; 4];
     if let Err(msg) = chunk_decode_array_into(entries, n, w as usize, &mut pages, dst_buf) {
-        // SAFETY: `err_out` is writable.
-        unsafe { *err_out = msg.as_ptr() };
+        *err_out = msg.as_ptr();
         return;
     }
     // SAFETY: `g` is writable.

@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_f2s_rowset_sink(
     a: *mut c_void,
     k: i64,
     sp: CSiftScopeSpan,
-    sk: *mut CSiftF2sSink,
+    sk: &mut CSiftF2sSink,
 ) {
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
@@ -200,7 +200,7 @@ pub(crate) unsafe fn sift_f2s_map_accum_cells(
     c: i32,
     dn: u32,
     cnt: *mut u64,
-    ix: *mut bool,
+    ix: &mut bool,
 ) -> bool {
     let mut r = false;
     // SAFETY: invokes Rust FFI via `pg_rs_call`.
@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_f2s_added_keyset(
     mr: *const c_void,
     f: *const c_void,
     ks: *mut c_void,
-    em: *mut bool,
+    em: &mut bool,
 ) -> bool {
     let mut r = false;
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.

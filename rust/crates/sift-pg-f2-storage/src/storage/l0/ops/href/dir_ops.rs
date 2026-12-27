@@ -260,7 +260,7 @@ pub unsafe fn sift_r3_l0_href_append(
     refs: *const CL0HeapRef,
     n: u32,
     spec: *const c_void,
-    bounds: *const CL0Bounds,
+    bounds: &CL0Bounds,
     flush_cold: bool,
     out: &mut c_int,
     err: *mut SiftErrBuf,

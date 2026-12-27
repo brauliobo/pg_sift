@@ -198,7 +198,7 @@ fn write_stream_impl(
     let nsec = secs.len();
     let npages = payload_pages(stream_bytes);
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let mut crc = vec![unsafe { sift_r3_pf_crc_init() }; nsec.max(1)];
+    let mut crc = vec![{ sift_r3_pf_crc_init() }; nsec.max(1)];
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let holdoff = unsafe { sift_r3_pf_holdoff_count() };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -304,8 +304,7 @@ fn write_stream_impl(
     unsafe { crate::c_host::sift_host_free(bw) };
     for i in 0..nsec {
         if secs[i].fill.is_some() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let fin = unsafe { sift_r3_pf_crc_fin(crc[i]) };
+            let fin = sift_r3_pf_crc_fin(crc[i]);
             dir[i].crc32c = if (secs[i].flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
                 0
             } else {
@@ -562,8 +561,7 @@ fn parse_part_impl(
                 "Install the pg_sift release that wrote the index.",
             ));
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if !unsafe { sift_r3_pf_section_known(s.tag) } && (s.flags & SIFT_SEC_FLAG_REQUIRED) != 0 {
+        if !sift_r3_pf_section_known(s.tag) && (s.flags & SIFT_SEC_FLAG_REQUIRED) != 0 {
             let rn = relname_str(rel);
             return Err(unsupported_err(
                 format!(
@@ -573,8 +571,7 @@ fn parse_part_impl(
                 "Install the pg_sift release that wrote the index.",
             ));
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if !unsafe { sift_r3_pf_section_flags_allowed(s.tag, s.flags) }
+        if !sift_r3_pf_section_flags_allowed(s.tag, s.flags)
             || ((s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0
                 && (h.fmt21_flags & SIFT_PART_F21_SEC_COMP) == 0)
             || ((s.flags & SIFT_SEC_FLAG_BLOCKED) != 0

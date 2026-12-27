@@ -231,7 +231,7 @@ unsafe fn adjust_part(
     pa: *mut CSiftAggPreagg,
     gran: *mut CSiftPreaggGran,
     base_cells: u32,
-    work_cap: *mut u32,
+    work_cap: &mut u32,
     p: &CLivePart,
     filter: *const CSiftF2GranOffer,
     cost: *mut CSiftDeltaStats,
@@ -444,12 +444,12 @@ unsafe fn adjust_part(
 
 pub(super) unsafe fn prepare_live(
     pa: *mut CSiftAggPreagg,
-    gran: *mut CSiftPreaggGran,
+    gran: &mut CSiftPreaggGran,
     o: *const CSiftF2GranOffer,
     record: *const SiftDerivedRecord,
     parts: *const CLivePart,
     count: c_int,
-    cost: *mut CSiftDeltaStats,
+    cost: &mut CSiftDeltaStats,
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: pointers valid.

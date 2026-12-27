@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
 pub(crate) unsafe fn sift_rs_f1_journal_next(
     walk: *mut CSiftJournalWalk,
     out: *mut *const CSiftTomb,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         sift_f1lt_visit_journal_phase(3);

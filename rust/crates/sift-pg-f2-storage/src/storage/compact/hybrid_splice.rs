@@ -274,7 +274,7 @@ fn splice_one_gran_cells(
         let st = unsafe {
             sift_f2d_part_buf_append_try(
                 ptr::from_mut(dist).cast::<CPartBuf>(),
-                dist_append.as_ptr().cast(),
+                dist_append.as_ptr(),
                 dist_append.len() as u64,
                 &mut eb,
             )

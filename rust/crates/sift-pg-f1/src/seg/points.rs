@@ -798,7 +798,7 @@ unsafe fn row_point_leaf<'a>(
 pub unsafe fn sift_rs_cseg_point_ndense(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads `ndense` from point leaf `col`.

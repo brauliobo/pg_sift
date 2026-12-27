@@ -368,7 +368,7 @@ pub unsafe fn sift_rs_cseg_find_live(
     idx: *const c_void,
     fn_ptr: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: walks units with live matching keys and invokes `fn_ptr`.

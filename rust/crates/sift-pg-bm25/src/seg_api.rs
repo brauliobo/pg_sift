@@ -196,7 +196,7 @@ pub unsafe fn sift_segw_receive_term(
     w: *mut CSiftSegmentWriter,
     term: *const c_char,
     len: c_int,
-    info: *mut SiftTermInfo,
+    info: &mut SiftTermInfo,
     read_cb: unsafe extern "C" fn(*mut c_void, *mut c_void, usize),
     arg: *mut c_void,
 ) {
@@ -220,7 +220,7 @@ pub unsafe fn sift_segw_adopt_fst(w: *mut CSiftSegmentWriter, sp: *mut c_void, e
 pub unsafe fn sift_segw_range_entry(
     ent: *mut c_void,
     term: *mut c_char,
-    info: *mut SiftTermInfo,
+    info: &mut SiftTermInfo,
 ) -> c_int {
     let mut len: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
@@ -335,7 +335,7 @@ pub unsafe extern "C" fn sift_seg_docs_next(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-pub unsafe fn sift_seg_docs(seg: *mut CSiftSegment, sb: u32, dc: *mut CSiftDocChunk) -> bool {
+pub unsafe fn sift_seg_docs(seg: *mut CSiftSegment, sb: u32, dc: &mut CSiftDocChunk) -> bool {
     // SAFETY: checks exact SB match.
     unsafe { sift_seg_docs_next(seg, sb, dc) && (*dc).sb == sb }
 }
@@ -379,7 +379,7 @@ pub unsafe fn sift_seg_attr_ncols(seg: *mut CSiftSegment) -> c_int {
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_seg_block_attr(
     seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
+    dc: &CSiftDocChunk,
     block: c_int,
     want: u32,
     col: c_int,

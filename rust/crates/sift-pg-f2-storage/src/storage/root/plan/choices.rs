@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
 ) {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel.cast(), |eb| {
+        pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::zeroed();
                 let mut ncols: c_int = 0;
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                 );
                 check_eb(st, &ceb)?;
                 let tally_res = (|| -> Result<(), SiftError> {
-                    let mr = mf_read_range(rel.cast(), ptr::null(), ptr::null())?;
+                    let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
                     let nmr = usize::try_from(mr.n).unwrap_or(0);
                     let entries = opt_slice(mr.entries, nmr);
                     for ent in entries {
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                         if has_l0 {
                             t.slab_partitions += 1;
                         }
-                        let (pd_ptr, np) = mf_read_parts(rel.cast(), ent)?;
+                        let (pd_ptr, np) = mf_read_parts(rel, ent)?;
                         let npu = usize::try_from(np).unwrap_or(0);
                         for p in 0..npu {
                             let d = &*pd_ptr.cast::<CSiftPartDesc>().add(p);
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             }
                             let mut part_ptr = ptr::null_mut();
                             let st = sift_f2s3_chk_part_open_try(
-                                rel.cast(),
+                                rel,
                                 d,
                                 ent.part_id as u32,
                                 &mut part_ptr,

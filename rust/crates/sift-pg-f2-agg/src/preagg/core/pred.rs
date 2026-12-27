@@ -673,7 +673,7 @@ unsafe fn qual_exact_node(
 pub(crate) unsafe fn sift_agg_preagg_quals_exact(
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
-    hdr: *mut *const c_void,
+    hdr: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: `pb`, `o`, `hdr` are valid.

@@ -206,9 +206,7 @@ pub unsafe extern "C" fn sift_f2_build_unique_stats_error(stage: *const c_void) 
     set_unique_stats_locked(&mut bs, stage, true);
 }
 
-/// # Safety
-/// Test-only telemetry hook.
-pub unsafe fn sift_f2_build_set_derived_parts(partitions: i32, parts_written: i32) {
+pub fn sift_f2_build_set_derived_parts(partitions: i32, parts_written: i32) {
     let mut bs = lock_build();
     bs.partitions = partitions;
     bs.parts_written = parts_written;
@@ -223,9 +221,7 @@ pub unsafe extern "C" fn sift_f2_build_add_derived_temp(bytes: u64) {
     bs.ambuild_temp_files += 1;
 }
 
-/// # Safety
-/// Test-only telemetry hook.
-pub unsafe fn sift_f2_build_set_derived_workers(workers_launched: i32) {
+pub fn sift_f2_build_set_derived_workers(workers_launched: i32) {
     lock_build().workers_launched = workers_launched;
 }
 

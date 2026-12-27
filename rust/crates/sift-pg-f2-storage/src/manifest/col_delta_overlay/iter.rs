@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
 /// `cx` and `out` must be valid.
 pub unsafe fn sift_rs_col_delta_part_map_context(
     cx: *mut HostMemCtx,
-    out: *mut *mut HostMemCtx,
+    out: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -68,8 +68,7 @@ pub unsafe fn sift_rs_col_delta_part_map_context(
     if res.is_null() {
         return Err(err_from_buf_u32(eb.status, &eb));
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = res };
+    *out = res;
     Ok(())
 }
 
@@ -78,7 +77,7 @@ pub unsafe fn sift_rs_col_delta_part_map_context(
 pub unsafe fn sift_rs_col_delta_part_map_share(
     map_cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
-    out: *mut *mut CSiftColDeltaPartMap,
+    out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
     if map.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -117,8 +116,7 @@ pub unsafe fn sift_rs_col_delta_part_map_share(
     };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     m.bytes = unsafe { sift_r3_mcxt_mem_allocated(map_cx, true) } + under_bytes;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = map };
+    *out = map;
     Ok(())
 }
 

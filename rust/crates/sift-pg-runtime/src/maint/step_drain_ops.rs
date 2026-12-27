@@ -62,7 +62,7 @@ fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
     pg_call(|| {
         for d in drained.iter().take(n) {
             let mut a = maintenance_pg::MaintWakeHere {
-                arg0: (m).cast(),
+                arg0: (m),
                 number1: 1,
                 value1: u64::from(committed && d.settled),
                 value2: u64::from(d.db),
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff:
     let held = sift_rs_vac_holds_push(db, relid, sub);
     pg_call(|| {
         let mut ta = maintenance_pg::RsMaintVaccleanupBodyCb {
-            arg0: (m).cast(),
+            arg0: (m),
             number1: 2,
             value1: u64::from(relid),
             ..Default::default()
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
         // SAFETY: `uargs` is `void *[8]`, with `uargs[0] == pstmt`.
         let pstmt = unsafe { *uargs.cast::<*mut c_void>() };
         let mut ia = maintenance_pg::CastNode {
-            arg0: (pstmt).cast(),
+            arg0: (pstmt),
             ..Default::default()
         };
         ia.execute()?;
@@ -258,9 +258,7 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
             ptr::null_mut()
         };
         if m.is_null() {
-            let mut pa = maintenance_pg::PrevUtility {
-                arg0: (uargs).cast(),
-            };
+            let mut pa = maintenance_pg::PrevUtility { arg0: (uargs) };
             pa.execute()?;
             if kind == 1 {
                 sift_maint_wake_here();
@@ -294,9 +292,7 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
                 };
                 wa.execute()?;
             }
-            let mut pa = maintenance_pg::PrevUtility {
-                arg0: (uargs).cast(),
-            };
+            let mut pa = maintenance_pg::PrevUtility { arg0: (uargs) };
             pa.execute()?;
             if kind == 2 || kind == 3 {
                 // SAFETY: `m` is valid.
@@ -398,7 +394,7 @@ pub extern "C" fn sift_rs_maint_startup_rescan_main() {
         a.execute()?;
         let mut a = maintenance_pg::PushActiveSnapshot::default();
         a.execute()?;
-        let mut sa = maintenance_pg::MaintRescanDatabase { arg0: (m).cast() };
+        let mut sa = maintenance_pg::MaintRescanDatabase { arg0: (m) };
         sa.execute()?;
         let mut a = maintenance_pg::PopActiveSnapshot::default();
         a.execute()?;
@@ -444,7 +440,7 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
             sift_maint_unlock(index.cast());
         }
         let mut ca = maintenance_pg::IndexClose {
-            arg0: (index).cast(),
+            arg0: (index),
             number1: ROW_EXCLUSIVE_LOCK,
         };
         ca.execute()
@@ -481,8 +477,8 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
         let has_ml = leaf_q(4, ops, ptr::null(), 12) != 0;
         if has_ml {
             let mut ma = maintenance_pg::MergeLocked {
-                arg0: (ops.cast_mut()).cast(),
-                arg1: (index).cast(),
+                arg0: (ops.cast_mut()),
+                arg1: (index),
                 value1: 0,
                 value2: u64::from(force),
             };
@@ -491,8 +487,8 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
         } else {
             loop {
                 let mut ma = maintenance_pg::MergeNext {
-                    arg0: (ops.cast_mut()).cast(),
-                    arg1: (index).cast(),
+                    arg0: (ops.cast_mut()),
+                    arg1: (index),
                     number2: i64::from(SIFT_GOAL_ANY),
                     value0: u64::from(force && n == 0),
                     value1: 1,
@@ -514,7 +510,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
             sift_mops_cut_free_end(ops, index.cast());
         }
         let mut ca = maintenance_pg::IndexClose {
-            arg0: (index).cast(),
+            arg0: (index),
             number1: ROW_EXCLUSIVE_LOCK,
         };
         ca.execute()
@@ -536,7 +532,7 @@ fn ops_of_oid(indexoid: u32) -> Result<*const c_void, sift_host::SiftError> {
         // SAFETY: `rn` is a valid C string.
         let rns = unsafe { CStr::from_ptr(rn) }.to_string_lossy().into_owned();
         let mut ca = maintenance_pg::RelationClose {
-            arg0: (idx).cast(),
+            arg0: (idx),
             number1: i64::from(ACCESS_SHARE_LOCK),
         };
         let _ = ca.execute();
@@ -548,7 +544,7 @@ fn ops_of_oid(indexoid: u32) -> Result<*const c_void, sift_host::SiftError> {
         ));
     }
     let mut ca = maintenance_pg::RelationClose {
-        arg0: (idx).cast(),
+        arg0: (idx),
         number1: i64::from(ACCESS_SHARE_LOCK),
     };
     ca.execute()?;

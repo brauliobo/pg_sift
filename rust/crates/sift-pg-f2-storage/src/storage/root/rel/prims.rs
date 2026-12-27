@@ -42,22 +42,19 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
                 let _sg = SnapPopGuard;
                 crate::guard::host_try(|eb| {
                     crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
-                        heap.cast(),
+                        heap,
                         idx.cast(),
                         true,
                         eb,
                     )
                 })?;
-                crate::f2::storage::root::dml::track_prims::journal_if_whole(
-                    heap.cast(),
-                    idx.cast(),
-                )?;
+                crate::f2::storage::root::dml::track_prims::journal_if_whole(heap, idx.cast())?;
             }
             let mut w = crate::f2::storage::root::dml::track::CTrackWitness::default();
             let mut whole = false;
             crate::guard::host_try(|eb| {
                 crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_trigger_whole_try(
-                    heap.cast(),
+                    heap,
                     idx.cast(),
                     true,
                     &mut w,
@@ -113,7 +110,7 @@ pub(super) unsafe fn sift_f2s3_meta_maybe_24_info_try(
     rel: *mut HostRel,
     eligible_out: &mut bool,
     minor_out: &mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootUpgradeInfo::default();
     let st = unsafe { leaf::f2r_upgrade_info(rel, &mut c, err) };
@@ -141,7 +138,7 @@ pub(super) unsafe fn sift_f2s3_relops_hook_try(
     index: *mut HostRel,
     relid_out: &mut u32,
     subid_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootHookRelops::default();
     let st = unsafe { leaf::f2r_hook_relops(index, &mut c, err) };
@@ -178,7 +175,7 @@ pub(super) unsafe fn sift_f2s3_relops_stored_meta_try(
     relid_out: &mut u32,
     hash_out: &mut u32,
     state_flags_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -203,7 +200,7 @@ pub(super) unsafe fn sift_f2s3_relops_rekey_hash_try(
     to: *const c_char,
     before_hash_out: &mut u32,
     schema_hash_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootRenameHash::default();
     let st = unsafe { leaf::f2r_rename_hash(schema, attno as i16, from, to, &mut c, err) };
@@ -216,7 +213,7 @@ pub(super) unsafe fn sift_f2s3_relops_take_leaves_try(
     index: *mut HostRel,
     holds_out: &mut bool,
     schema_hash_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootSchemaHash::default();
     let st = unsafe { leaf::f2r_schema_hash(index, &mut c, err) };
@@ -227,7 +224,7 @@ pub(super) unsafe fn sift_f2s3_relops_take_leaves_try(
 
 pub(super) unsafe fn sift_f2s3_relops_inval_try(
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { leaf::f2r_invalidate(index, err) }
 }
@@ -325,23 +322,21 @@ pub(super) unsafe fn sift_f2s3_rel_scope_key_order_try(
 pub(super) unsafe fn sift_f2s3_rel_build_prep_try(
     index: *mut HostRel,
     ctx_out: *mut CRelBuildCtx,
-    defs_out: *mut *mut CColDefInfo,
-    is_json_out: *mut *mut bool,
-    err: *mut SiftErrBuf,
+    defs_out: &mut *mut CColDefInfo,
+    is_json_out: &mut *mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootBuildRel::default();
     let st = unsafe { leaf::f2r_build_rel(index, ctx_out.cast(), &mut c, err) };
-    unsafe {
-        *defs_out = c.defs.cast();
-        *is_json_out = c.is_json.cast();
-    }
+    *defs_out = c.defs.cast();
+    *is_json_out = c.is_json;
     st
 }
 
 pub(super) unsafe fn sift_f2s3_rel_build_finish_try(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { leaf::f2r_publish_rel(index, f.cast(), err) }
 }
@@ -470,7 +465,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
                     c.detoasted.cast(),
                     a as i32,
                     docs[a],
-                    (*(*f).key.add(k)).cast(),
+                    *(*f).key.add(k),
                     (*(*f).key_len.add(k)) as u32,
                     &mut kc,
                     err,
@@ -624,21 +619,19 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
 pub(super) unsafe fn sift_f2s3_rel_stage_prep_try(
     index: *mut HostRel,
     f: *const CSiftF2Rel,
-    col_rel_out: *mut *const c_void,
-    rowcxt_out: *mut *mut c_void,
-    stage_out: *mut *mut c_void,
+    col_rel_out: &mut *const c_void,
+    rowcxt_out: &mut *mut c_void,
+    stage_out: &mut *mut c_void,
     row_source_out: &mut c_int,
     tid_in: *const c_void,
     tid_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootStageRow::default();
     let st = unsafe { leaf::f2r_stage_row(index, f.cast_mut().cast(), tid_in, &mut c, err) };
-    unsafe {
-        (*col_rel_out, *rowcxt_out, *stage_out) = (c.r, c.rowcxt, c.stage);
-        *row_source_out = c.source;
-        *tid_out = c.tid;
-    }
+    (*col_rel_out, *rowcxt_out, *stage_out) = (c.r, c.rowcxt, c.stage);
+    *row_source_out = c.source;
+    *tid_out = c.tid;
     st
 }
 
@@ -650,7 +643,7 @@ pub(super) unsafe fn sift_f2s3_rel_stage_add_try(
     by: sift_pg_table::types::CStageBy,
     cells: *const CSiftCell,
     elem: *const *const CSiftCell,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
@@ -669,8 +662,8 @@ pub(super) unsafe fn sift_f2s3_rel_stage_add_try(
 pub(super) unsafe fn sift_f2s3_rel_holds_check_try(
     rel: *mut HostRel,
     entry: *const c_void,
-    holds_out: *mut bool,
-    err: *mut SiftErrBuf,
+    holds_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if entry.is_null() {

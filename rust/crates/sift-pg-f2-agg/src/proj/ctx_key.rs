@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_ctx_open(
     c: *mut CSiftAggProjCtx,
     h: *const c_void,
     flush: bool,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _res: bool = 'body: {
@@ -342,7 +342,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_plan_rest_rows(
 pub(crate) unsafe fn sift_r3_rs_proj_part_of(
     s: *const CSiftAggProjSource,
     gen_id: u64,
-    out: *mut *const CSiftPartDesc,
+    out: &mut *const CSiftPartDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _res: *const CSiftPartDesc = 'body: {

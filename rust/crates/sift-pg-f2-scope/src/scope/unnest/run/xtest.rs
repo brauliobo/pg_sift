@@ -119,8 +119,7 @@ unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> 
     if fid == F_TEXTEQ || fid == F_TEXTNE {
         if vi.oid != UN_OID_TEXT
             || ci.oid != UN_OID_TEXT
-            // SAFETY: non-throwing `sift_text_bytes_equal`.
-            || !unsafe { sift_text_bytes_equal(ni.i2 as u32) }
+            || !sift_text_bytes_equal(ni.i2 as u32)
             || st.etype[col as usize] != SVEC_STRVIEW
         {
             return None;

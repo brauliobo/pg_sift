@@ -232,7 +232,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 for j in 0..io.i0 as usize {
                     wb.entries[j] = vr.entries[*idxs.add(j) as usize];
                 }
-                io.b0 = sift_maint_window(vr.rel, ptr::from_mut(&mut **wb).cast());
+                io.b0 = sift_maint_window(vr.rel, ptr::from_mut(&mut **wb));
                 if io.b0 {
                     for j in 0..io.i0 as usize {
                         *defs.add(j) = wb.steps[j] != 0;
@@ -294,7 +294,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
         30 => {
             let (idef, asw) = (io.b0, io.b1);
             let mut tot_dead = 0u64;
-            unsafe { sift_f2_tier_maintain(vr.rel, vr.store.cast(), vr.old_fx, vr.kd) };
+            unsafe { sift_f2_tier_maintain(vr.rel, vr.store, vr.old_fx, vr.kd) };
             let vm_ok = unsafe {
                 sift_tbl_vm_vacuum_opts(
                     vr.rel,
@@ -642,7 +642,7 @@ pub unsafe fn vac_compact_chunks_try(
             if inp.is_empty() {
                 ptr::null()
             } else {
-                inp.as_ptr().cast()
+                inp.as_ptr()
             },
             np,
             gens,

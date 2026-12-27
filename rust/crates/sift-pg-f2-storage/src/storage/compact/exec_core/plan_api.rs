@@ -215,7 +215,7 @@ pub unsafe fn sift_compact_plan_all_cut(
     nparts: c_int,
     budget: u64,
     cut: *const CSiftCompactCut,
-    ngroups: *mut c_int,
+    ngroups: &mut c_int,
 ) -> *mut CSiftCompactGroup {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
@@ -243,7 +243,7 @@ pub unsafe fn sift_hybrid_lookup_open(hx: *mut CSiftHybridCtx, in_part: *mut CSi
             return;
         }
         let inp = &mut *in_part;
-        let part = sift_derived_list_open(h.rel, inp.part.cast());
+        let part = sift_derived_list_open(h.rel, inp.part);
         if part.is_null() {
             return;
         }
@@ -257,8 +257,8 @@ pub unsafe fn sift_hybrid_lookup_open(hx: *mut CSiftHybridCtx, in_part: *mut CSi
         sift_derived_list_unlock(part);
         inp.derived = part.cast();
         let mut len = 0u64;
-        let raw = sift_part_read_section(h.rel, inp.part.cast(), SEC_DERIVED_LIST, &mut len)
-            .cast::<c_char>();
+        let raw =
+            sift_part_read_section(h.rel, inp.part, SEC_DERIVED_LIST, &mut len).cast::<c_char>();
         let off = sift_f2c_derived_part_preagg_off(part.cast()) as usize;
         inp.derived_pa = raw.add(off);
     }
@@ -297,7 +297,7 @@ pub unsafe fn sift_hybrid_lookup_splice(
     hx: *const CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
     ng: u32,
-    len: *mut u64,
+    len: &mut u64,
 ) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
@@ -315,7 +315,7 @@ pub unsafe fn sift_hybrid_lookup_splice(
                 view.header.as_ptr().cast(),
                 n_out,
                 view.where_str,
-                cube.cast(),
+                cube,
                 sketches.cast(),
                 ncubes,
                 grans,

@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_lookup_raw_decode(
     unsafe { sift_rs_lookup_raw_decode_api(sec, len, ncols, h.cast(), dict.cast()) }
 }
 
-pub(crate) unsafe fn sift_host_lookup_phase_visit(which: c_int) {
+pub(crate) fn sift_host_lookup_phase_visit(which: c_int) {
     f2c_phase_visit(if which == 0 { 157 } else { 158 });
 }
 

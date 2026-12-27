@@ -142,11 +142,8 @@ const _: () = assert!(core::mem::size_of::<CXlPdAppend>() == 40);
 const _: () = assert!(core::mem::size_of::<CSlabDue>() == 16);
 
 /// Direct Rust call to `sift_xid_to_fxid`.
-///
-/// # Safety
-/// Safe in PostgreSQL backend context.
 #[inline]
-pub unsafe fn sift_r3_del_xid_to_fxid(xid: u32) -> u64 {
+pub fn sift_r3_del_xid_to_fxid(xid: u32) -> u64 {
     crate::f2::storage::granule::core::sift_xid_to_fxid(xid)
 }
 
@@ -315,7 +312,7 @@ pub unsafe extern "C" fn sift_del_bulk(
 ) -> c_int {
     unsafe {
         delete::sift_del_bulk_range(
-            rel.cast(),
+            rel,
             part_id,
             key_lo,
             core::ptr::null(),
@@ -333,7 +330,7 @@ pub unsafe extern "C" fn sift_del_bulk(
 pub(crate) unsafe fn sift_r3_del_l0_slab_flush_available_try(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: delegates to Rust `sift_r3_l0_slab_flush_available`.
     unsafe {
@@ -346,7 +343,7 @@ pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
-    out: *mut CChainStamp,
+    out: &mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: delegates to Rust `sift_r3_pend_del_stamp` with `SIFT_PD_CHAIN_UNSETTLED (1)`.
     unsafe { pend::sift_r3_pend_del_stamp(rel, part_id, head, 1, out) }
@@ -363,7 +360,7 @@ pub(crate) unsafe fn sift_r3_del_bulk_try(
     n: c_int,
     fold: bool,
     spec: *const c_void,
-    out: *mut c_int,
+    out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: delegates to Rust `sift_r3_del_bulk_range` (handles both null and non-null `key_hi`).
     unsafe {
@@ -399,10 +396,10 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
 /// Pure-Rust replacement for `sift_r3_del_next_forced_blocker_try`.
 pub(crate) unsafe fn sift_r3_del_next_forced_blocker_try(
     rel: *mut HostRel,
-    part_id: *mut u64,
+    part_id: &mut u64,
     key_lo: *mut u8,
-    blocked_slab: *mut u32,
-    out_more: *mut bool,
+    blocked_slab: &mut u32,
+    out_more: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to Rust `slab_flush::next_forced_blocker_impl`.

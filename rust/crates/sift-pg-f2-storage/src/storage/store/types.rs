@@ -623,7 +623,7 @@ pub(crate) fn pg_check_interrupts() -> Result<(), SiftError> {
 #[inline]
 pub(crate) unsafe fn pin_gdir(pin: *const CSiftF2PartPin, g: u32) -> *const CGranuleDesc {
     // SAFETY: caller ensures `pin` is valid and `g < ngranules`.
-    unsafe { (*pin).gdir.cast::<CGranuleDesc>().add(g as usize) }
+    unsafe { (*pin).gdir.add(g as usize) }
 }
 
 /// Helper to read `SiftF2GranOffer` size check.

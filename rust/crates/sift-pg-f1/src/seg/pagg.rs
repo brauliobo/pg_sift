@@ -552,8 +552,8 @@ unsafe fn read_xcube_blob(
 pub(crate) unsafe fn sift_rs_cseg_xcube(
     seg: *mut SiftColSegmentC,
     u: u32,
-    len: *mut u32,
-    out: *mut *const u8,
+    len: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), SiftError> {
     // SAFETY: caller provides valid pointers.
     unsafe { read_xcube_blob(seg, u, false, len, out) }

@@ -662,7 +662,7 @@ pub unsafe fn sift_scope_am_stored_share(base: *mut c_void, summary: *mut c_void
 
 pub(super) unsafe fn checkpoint_pairs_changed(
     index: *mut sift_abi::HostRel,
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     snap: *mut c_void,
     for_refresh: bool,
 ) -> bool {
@@ -681,7 +681,7 @@ pub(super) unsafe fn checkpoint_pairs_changed(
     }
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     cfg.spec = sp;
-    if (unsafe { (*old).hdr.flags } & SIFT_SMETA_CODED_MEM) != 0 {
+    if ((*old).hdr.flags & SIFT_SMETA_CODED_MEM) != 0 {
         cfg.mem =
             unsafe { sift_f2s_mem_open(heap, index, ptr::null(), (&raw const cfg).cast(), false) }
                 .cast();

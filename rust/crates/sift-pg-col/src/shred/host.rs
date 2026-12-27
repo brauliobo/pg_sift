@@ -123,15 +123,15 @@ pub unsafe fn sift_r3_shred_ctx_create(
     _name: *const c_char,
     cached: bool,
     small: bool,
-    out: *mut *mut HostMemCtx,
+    out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = ptr::null_mut() };
+    *out = ptr::null_mut();
     let mut c_res: *mut c_void = ptr::null_mut();
     let st =
         unsafe { values::sift_cm_shred_ctx_create(small, parent.cast(), cached, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c_res.cast() };
+        *out = c_res.cast();
     }
     st
 }
@@ -154,13 +154,11 @@ pub unsafe fn sift_r3_shred_call_pay_fn(
     pay_fn: PayFn,
     ev: *const c_void,
     len_out: &mut u32,
-    bytes_out: *mut *const c_char,
+    bytes_out: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *len_out = 0;
-        *bytes_out = ptr::null();
-    }
+    *len_out = 0;
+    *bytes_out = ptr::null();
     let c_p0: *mut c_void;
     let c_p1: *mut c_void;
     let mut c_p2: *mut c_void = ptr::null_mut();
@@ -168,7 +166,7 @@ pub unsafe fn sift_r3_shred_call_pay_fn(
     (c_p0, c_p1) = (pay_fn as *mut c_void, ev.cast_mut());
     let st = unsafe { values::sift_cm_shred_call_pay_fn(c_p0, c_p1, &mut c_p2, &mut c_u0, err) };
     if st == SiftStatus::Ok {
-        unsafe { (*bytes_out, *len_out) = (c_p2.cast(), c_u0 as u32) };
+        (*bytes_out, *len_out) = (c_p2.cast(), c_u0 as u32);
     }
     st
 }
@@ -306,18 +304,16 @@ pub(super) unsafe fn fast_jb_fill(
 pub unsafe fn sift_r3_jb_root_info(
     jb: *const c_void,
     is_scalar: &mut bool,
-    cont_out: *mut *const c_void,
+    cont_out: &mut *const c_void,
     cont_len_out: &mut c_int,
 ) {
     let vl_hdr = unsafe { *jb.cast::<u32>() };
     let varsize = (vl_hdr >> 2) as c_int;
     let cont = unsafe { jb.cast::<u8>().add(4) };
     let jc_hdr = unsafe { *cont.cast::<u32>() };
-    unsafe {
-        *is_scalar = (jc_hdr & JB_FSCALAR) != 0;
-        *cont_out = cont.cast();
-        *cont_len_out = varsize - 4;
-    }
+    *is_scalar = (jc_hdr & JB_FSCALAR) != 0;
+    *cont_out = cont.cast();
+    *cont_len_out = varsize - 4;
 }
 
 pub unsafe fn sift_r3_jb_container_size(cont: *const c_void) -> u32 {
@@ -406,10 +402,10 @@ pub unsafe fn sift_r3_jb_get_key(
 
 pub unsafe fn sift_r3_jb_iter_init(
     cont: *const c_void,
-    it_out: *mut *mut c_void,
+    it_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *it_out = ptr::null_mut() };
+    *it_out = ptr::null_mut();
     let hdr = unsafe { *cont.cast::<u32>() };
     let is_obj = (hdr & JB_FOBJECT) != 0;
     let is_arr = (hdr & JB_FARRAY) != 0;
@@ -450,14 +446,14 @@ pub unsafe fn sift_r3_jb_iter_init(
             })
         });
         if !pooled.is_null() {
-            unsafe { *it_out = pooled };
+            *it_out = pooled;
             return SiftStatus::Ok;
         }
     }
     let mut c_res: *mut c_void = ptr::null_mut();
     let st = unsafe { values::sift_cm_jb_iter_init(cont as *mut c_void, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *it_out = c_res };
+        *it_out = c_res;
     }
     st
 }

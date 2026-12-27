@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
     out_dims: *mut *const c_char,
     out_ndims: *mut c_int,
     out_nsets: *mut c_int,
-    why_out: *mut *const c_char,
+    why_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `value` is a valid C string.
     let s = unsafe { CStr::from_ptr(value) }.to_str().unwrap_or("");
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
 /// `cubes` covers `SIFT_PREAGG_MAX_CUBES`; `elem_dims` covers `nelem` ints.
 pub unsafe fn sift_rs_preagg_per_fact_rollups(
     cubes: *mut SiftPreaggCubeDesc,
-    ncubes: *mut c_int,
+    ncubes: &mut c_int,
     elem_dims: *const c_int,
     nelem: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -147,7 +147,7 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
     dist_kinds: *const u8,
     ndist: c_int,
     out_cubes: *mut SiftPreaggCubeDesc,
-    why_out: *mut *const c_char,
+    why_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: inputs cover `nsets` and `ndist` entries.
     let (tmpl_r, sets_v, dist_v) = unsafe {

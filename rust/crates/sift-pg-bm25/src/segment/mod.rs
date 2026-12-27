@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_open(
                 err,
             ))?;
             seg_sr_release(&raw mut seg.sr);
-            Ok(raw.cast())
+            Ok(raw)
         })();
         pg_mcxt_switch(old);
         match res {

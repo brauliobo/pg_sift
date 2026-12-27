@@ -93,9 +93,9 @@ fn cdf_relocate_stale(
                     sift_cdi_locate_published(
                         rel,
                         st.cast(),
-                        ts.cast(),
+                        ts,
                         it.anchor_tid,
-                        ptr::from_mut(&mut loc).cast(),
+                        ptr::from_mut(&mut loc),
                         ptr::null_mut(),
                         ptr::null_mut(),
                     )
@@ -104,12 +104,12 @@ fn cdf_relocate_stale(
                 unsafe {
                     locate_checked_packed_res(
                         rel,
-                        st.cast(),
+                        st,
                         h.tid(),
                         ptr::null(),
                         ptr::null_mut(),
                         ptr::null_mut(),
-                        ptr::from_mut(&mut loc).cast(),
+                        ptr::from_mut(&mut loc),
                         ptr::null_mut(),
                     )?
                 }
@@ -133,7 +133,7 @@ fn cdf_relocate_stale(
             } else {
                 it.manifest_gen = loc.entry.manifest_gen;
             }
-            unsafe { sift_f2_gbuf_unref(loc.gb.cast()) };
+            unsafe { sift_f2_gbuf_unref(loc.gb) };
         }
         Ok(moved)
     })();
@@ -184,7 +184,7 @@ fn cdf_append_locked(
         sift_col_delta_chain_append(
             ptr::from_ref(&w).cast(),
             ptr::from_mut(&mut a).cast(),
-            b.cast(),
+            b,
             next,
             maxp,
         )
@@ -343,7 +343,7 @@ fn cdf_table_fallback(
                 let end: *const u8 = unsafe { it.rec.add(usize::from(h.rec_bytes)) };
                 for _ in 0..h.ncols {
                     let mut pt: CSiftColDeltaPatch = unsafe { zeroed() };
-                    p = unsafe { sift_col_delta_decode_col(p, end, ptr::from_mut(&mut pt).cast()) };
+                    p = unsafe { sift_col_delta_decode_col(p, end, ptr::from_mut(&mut pt)) };
                     if p.is_null() {
                         return Err(SiftError::invariant(
                             "invalid staged column delta record in fallback",
@@ -394,7 +394,7 @@ fn cdf_table_fallback(
                         rcx,
                         ptr::from_ref(&nip).cast(),
                         vals.cast(),
-                        nulls.cast(),
+                        nulls,
                         true,
                         cells.as_mut_ptr(),
                         if elem.is_empty() {
@@ -529,8 +529,7 @@ fn cdf_run_stable(
     .unwrap_or_default();
     let live = unsafe { sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int) };
     *preads += 1;
-    let ok =
-        unsafe { sift_rs_cdf_run_gens_in(cd_p.cast(), ord, lo, hi, live, parts.len() as c_int) };
+    let ok = unsafe { sift_rs_cdf_run_gens_in(cd_p, ord, lo, hi, live, parts.len() as c_int) };
     if !live.is_null() {
         unsafe { sift_host_free(live.cast()) };
     }
@@ -661,14 +660,7 @@ pub unsafe fn cdf_flush_part_try(
             }
             let mut b = CSiftColDeltaBatch::default();
             unsafe {
-                sift_rs_cdf_build_batch(
-                    cd_p.cast(),
-                    ord,
-                    lo,
-                    hi,
-                    next_u64,
-                    ptr::from_mut(&mut b).cast(),
-                )
+                sift_rs_cdf_build_batch(cd_p.cast(), ord, lo, hi, next_u64, ptr::from_mut(&mut b))
             }?;
             unsafe { sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA_RUN) };
             pbytes = e.total_bytes;
@@ -712,7 +704,7 @@ pub unsafe fn cdf_flush_part_try(
                 if let Err(err) = share_res {
                     let cap = b.cap as usize;
                     unsafe {
-                        sift_col_delta_batch_free(ptr::from_mut(&mut b).cast());
+                        sift_col_delta_batch_free(ptr::from_mut(&mut b));
                         sift_mem_release_os(cap);
                     }
                     return Err(err);
@@ -720,7 +712,7 @@ pub unsafe fn cdf_flush_part_try(
                 if done {
                     let cap = b.cap as usize;
                     unsafe {
-                        sift_col_delta_batch_free(ptr::from_mut(&mut b).cast());
+                        sift_col_delta_batch_free(ptr::from_mut(&mut b));
                         sift_mem_release_os(cap);
                     }
                     break;
@@ -757,7 +749,7 @@ pub unsafe fn cdf_flush_part_try(
                 };
                 let cap = b.cap as usize;
                 unsafe {
-                    sift_col_delta_batch_free(ptr::from_mut(&mut b).cast());
+                    sift_col_delta_batch_free(ptr::from_mut(&mut b));
                     sift_mem_release_os(cap);
                 }
                 excl_res?;
@@ -776,7 +768,7 @@ pub unsafe fn cdf_flush_part_try(
             } else {
                 let cap = b.cap as usize;
                 unsafe {
-                    sift_col_delta_batch_free(ptr::from_mut(&mut b).cast());
+                    sift_col_delta_batch_free(ptr::from_mut(&mut b));
                     sift_mem_release_os(cap);
                 }
             }
@@ -786,9 +778,7 @@ pub unsafe fn cdf_flush_part_try(
             unsafe { *re += 1 };
         }
         if !done_early {
-            if unsafe {
-                sift_f2_fold_due(rel, core::ptr::read(ptr::from_ref(&anchor).cast()), pbytes)
-            } {
+            if unsafe { sift_f2_fold_due(rel, core::ptr::read(ptr::from_ref(&anchor)), pbytes) } {
                 let hi_p = anchor.npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
                 unsafe {
                     sift_f2_maint_request_tier(

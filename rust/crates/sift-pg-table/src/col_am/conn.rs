@@ -380,7 +380,7 @@ fn serving_parent_impl(
     index: *mut HostRel,
     spec: *const CSiftConnSpec,
     parent_out: *mut *mut c_void,
-    key_out: *mut i16,
+    key_out: &mut i16,
     want_major: u16,
 ) -> Result<u32, sift_host::SiftError> {
     let mut err_kind: c_int = 0;
@@ -451,8 +451,7 @@ fn serving_parent_impl(
     }
     // SAFETY: `parent_out` and `key_out` were populated by `sift_r3_conn_resolve_parent_rel_try`.
     let parent = unsafe { *parent_out };
-    // SAFETY: `key_out` was populated by `sift_r3_conn_resolve_parent_rel_try`.
-    let key = unsafe { *key_out };
+    let key = *key_out;
     serving_index_impl(parent, key, want_major)
 }
 
@@ -460,7 +459,7 @@ fn route_parent_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
     spec: *const CSiftConnSpec,
-    parent_out: *mut *mut c_void,
+    parent_out: &mut *mut c_void,
     want_major: u16,
 ) -> Result<u32, sift_host::SiftError> {
     let mut key: i16 = 0;
@@ -468,8 +467,7 @@ fn route_parent_impl(
     if pidx != INVALID_OID {
         return Ok(pidx);
     }
-    // SAFETY: `parent_out` was populated by `serving_parent_impl`.
-    let parent = unsafe { *parent_out };
+    let parent = *parent_out;
     fn fetch_rel_name_and_major(oid: u32) -> Result<(String, u16), sift_host::SiftError> {
         let mut rname: *mut c_char = ptr::null_mut();
         let mut maj: u16 = 0;

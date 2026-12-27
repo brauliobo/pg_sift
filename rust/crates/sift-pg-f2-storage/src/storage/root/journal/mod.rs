@@ -402,8 +402,7 @@ pub(crate) unsafe fn append_run(
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    // SAFETY: bumps testing probe counter.
-    unsafe { sift_f2s3_jrnl_test_add(0, probes) };
+    sift_f2s3_jrnl_test_add(0, probes);
     res
 }
 

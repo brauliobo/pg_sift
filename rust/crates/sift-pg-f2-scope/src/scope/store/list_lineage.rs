@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
     gran_rows: u64,
     first_key_cb: unsafe extern "C" fn(*const c_void, u32, *mut i64, *mut SiftErrBuf) -> SiftStatus,
     cb_arg: *const c_void,
-    flags_out: *mut u32,
+    flags_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let flags = fuse_clustering_decide(
         want_flags,
@@ -387,7 +387,6 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
             Ok::<_, sift_host::SiftError>(if v < 0 { None } else { Some(v as u32) })
         },
     )?;
-    // SAFETY: `flags_out` is valid.
-    unsafe { *flags_out = flags };
+    *flags_out = flags;
     Ok(())
 }

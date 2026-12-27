@@ -623,9 +623,7 @@ pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sif
         // SAFETY: `col < k.ndefs` and `k.defs` is valid.
         let def = unsafe { &*k.defs.add(col as usize) };
         // SAFETY: pure lookup predicate check.
-        if !unsafe {
-            sift_col_wbuf_lookup_ok(ptr::from_ref(def).cast(), (&raw const preds[i]).cast())
-        } {
+        if !unsafe { sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const preds[i]).cast()) } {
             continue;
         }
         for j in 0..n {
@@ -634,9 +632,8 @@ pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sif
             }
             let other = preds[j];
             // SAFETY: pure lookup predicate check.
-            if unsafe {
-                sift_col_wbuf_lookup_ok(ptr::from_ref(def).cast(), (&raw const other).cast())
-            } && !common_constants(def, &mut preds[i], &other)?
+            if unsafe { sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const other).cast()) }
+                && !common_constants(def, &mut preds[i], &other)?
             {
                 return Ok(false);
             }

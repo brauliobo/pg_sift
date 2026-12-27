@@ -78,7 +78,7 @@ unsafe fn lineage_gmap_is_concat_c(v: *const CSiftCompactLineageView) -> bool {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         pg_result_out(ptr::null_mut(), false, |ok| {
-            sift_rs_lineage_gmap_is_concat(v.cast(), ok)
+            sift_rs_lineage_gmap_is_concat(v, ok)
         })
     }
 }
@@ -92,7 +92,7 @@ pub unsafe fn sift_compact_lineage_build_hybrid(
     nrows: u64,
     concat: bool,
     res: *const CSiftCompactResult,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
@@ -107,7 +107,7 @@ pub unsafe fn sift_compact_lineage_build_hybrid(
         pg_result_out(h.rel, ptr::null_mut::<u8>(), |out| {
             sift_rs_lineage_build_from_inputs(
                 h.rel,
-                h.spec.cast(),
+                h.spec,
                 ptr::null(),
                 ptr::null(),
                 h.in_parts,
@@ -142,7 +142,7 @@ pub unsafe fn sift_compact_lineage_build_full(
     whole_parts: bool,
     concat: bool,
     out_nrows: u64,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
@@ -155,7 +155,7 @@ pub unsafe fn sift_compact_lineage_build_full(
         pg_result_out(rel, ptr::null_mut::<u8>(), |out| {
             sift_rs_lineage_build_from_inputs(
                 rel,
-                spec.cast(),
+                spec,
                 at,
                 src_ngranules,
                 ptr::null(),
@@ -254,7 +254,7 @@ pub unsafe fn sift_compact_granule_state_build(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_granule_state_build_hybrid`.
 pub unsafe fn sift_compact_granule_state_build_hybrid(
     hx: *const CSiftHybridCtx,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     // SAFETY: `hx` is valid per C contract.
     unsafe {
@@ -356,7 +356,7 @@ pub unsafe fn sift_compact_lineage_dict_map(
     unsafe {
         sift_xform_pg_visit(7);
         pg_result_out(ptr::null_mut(), ptr::null(), |codes_ptr| {
-            sift_rs_lineage_dict_map(v.cast(), src_idx, leaf, unmapped, ncodes, codes_ptr)
+            sift_rs_lineage_dict_map(v, src_idx, leaf, unmapped, ncodes, codes_ptr)
         })
     }
 }
@@ -389,7 +389,7 @@ unsafe fn capture_draft_core(
         if ngens <= 0 || out_desc.is_null() {
             return;
         }
-        let allow_v2 = sift_col_lineage_write_allowed(rel.cast());
+        let allow_v2 = sift_col_lineage_write_allowed(rel);
         let (hx_in, hx_dp) = if !hx.is_null() {
             ((*hx).in_parts as *const _, &(*hx).dp as *const _)
         } else {
@@ -400,7 +400,7 @@ unsafe fn capture_draft_core(
                 d,
                 rel,
                 part_id,
-                spec.cast(),
+                spec,
                 descs,
                 src_ngranules,
                 hx_in,
@@ -433,7 +433,7 @@ pub unsafe fn sift_transform_draft_capture_hybrid(
     nrows: u64,
     concat: bool,
     res: *const CSiftCompactResult,
-    out_desc: *const CSiftPartDesc,
+    out_desc: &CSiftPartDesc,
 ) {
     // SAFETY: `hx` and `res` are valid per C contract.
     unsafe {
@@ -476,7 +476,7 @@ pub unsafe fn sift_transform_draft_capture_full(
     fold: *mut c_void,
     whole_parts: bool,
     concat: bool,
-    out_desc: *const CSiftPartDesc,
+    out_desc: &CSiftPartDesc,
     out_nrows: u64,
 ) {
     // SAFETY: forwards to `capture_draft_core`.
@@ -521,7 +521,7 @@ pub unsafe fn sift_transform_capture_inline_full(
     concat: bool,
     part_gen: u64,
     out_nrows: u64,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     // SAFETY: switches to `cx` during capture, restores caller context before encoding.
     unsafe {
@@ -575,7 +575,7 @@ pub unsafe fn sift_transform_draft_add_folds(
         }
         let fb = &*fold_buf;
         pg_result(ptr::null_mut(), || {
-            sift_rs_xform_draft_add_folds(d, fb.rows.cast(), fb.n, fb.ndel, fb.nupd, fb.overflow)
+            sift_rs_xform_draft_add_folds(d, fb.rows, fb.n, fb.ndel, fb.nupd, fb.overflow)
         });
     }
 }
@@ -687,7 +687,7 @@ pub unsafe fn sift_transform_collect_inline_inputs(
     inputs: *const c_char,
     stride: usize,
     nold: c_int,
-    out_drafts: *mut *mut CSiftTransformDraft,
+    out_drafts: &mut *mut CSiftTransformDraft,
 ) -> c_int {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`; frees `rv` after call.
     unsafe {

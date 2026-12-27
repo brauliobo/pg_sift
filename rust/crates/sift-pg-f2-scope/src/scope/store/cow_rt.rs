@@ -47,8 +47,7 @@ pub(crate) unsafe fn enter_mcxt(
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
     let mut cx: *mut c_void = ptr::null_mut();
-    // SAFETY: creates a child MemoryContext under CurrentMemoryContext and switches to it.
-    let cur = unsafe { sift_host_current_mcxt() };
+    let cur = sift_host_current_mcxt();
     crate::check_status(unsafe { sift_pg_mcxt_create(cur.cast(), name, small, &mut cx, err) })?;
     // SAFETY: switches into `cx`.
     let prev = unsafe { sift_pg_mcxt_switch(cx) };
@@ -136,11 +135,10 @@ pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
     root_blk_out: &mut u32,
     data_len_out: &mut u64,
     sec_len_out: &mut u64,
-    raw_out: *mut *mut u8,
+    raw_out: &mut *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `raw_out` is writable.
-    unsafe { *raw_out = ptr::null_mut() };
+    *raw_out = ptr::null_mut();
     // SAFETY: queries `SEC_SCOPE_COW_DIR`.
     let sec = unsafe { sift_pg_part_section(root, SEC_SCOPE_COW_DIR) };
     if sec.is_null() {
@@ -591,7 +589,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                             ninline,
                         )
                     };
-                if !unsafe { sift_pg_maint_can_write_since(cost, true, started) } {
+                if !sift_pg_maint_can_write_since(cost, true, started) {
                     *done_out = false;
                 } else {
                     let dir = unsafe {
@@ -783,16 +781,14 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
 pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     rel: *mut HostRel,
     root: *const c_void,
-    dir_out: *mut *const CScopeCowDir,
-    cx_out: *mut *mut c_void,
-    prev_out: *mut *mut c_void,
+    dir_out: &mut *const CScopeCowDir,
+    cx_out: &mut *mut c_void,
+    prev_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *dir_out = ptr::null();
-        *cx_out = ptr::null_mut();
-        *prev_out = ptr::null_mut();
-    }
+    *dir_out = ptr::null();
+    *cx_out = ptr::null_mut();
+    *prev_out = ptr::null_mut();
     let (cx, prev) = match unsafe { enter_mcxt(c"sift scope cow inspect".as_ptr(), false, err) } {
         Ok(pair) => pair,
         Err(st) => return st,
@@ -819,11 +815,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
         let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast::<HostMemCtx>(), err) };
         return st;
     }
-    unsafe {
-        *dir_out = dir;
-        *cx_out = cx;
-        *prev_out = prev;
-    }
+    *dir_out = dir;
+    *cx_out = cx;
+    *prev_out = prev;
     SiftStatus::Ok
 }
 
@@ -843,7 +837,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_stats_add(kind: u32) {
     }
 }
 
-pub(crate) unsafe fn sift_f2b_phase_visit_cow_span_index() {
+pub(crate) fn sift_f2b_phase_visit_cow_span_index() {
     Phase::SpanIndex.visit();
 }
 

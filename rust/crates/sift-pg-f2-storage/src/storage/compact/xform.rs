@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
     out_view: *mut CSiftTransformRootView,
     rc_out: *mut c_int,
     ver_out: *mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `raw` holds `len` bytes.
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_rs_compact_par_share(
     nshares: u32,
     out_slices: *mut CParShareSlice,
     n_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let n = nin.max(0) as usize;

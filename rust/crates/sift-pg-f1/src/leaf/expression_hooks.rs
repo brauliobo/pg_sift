@@ -189,8 +189,7 @@ pub(crate) unsafe fn shape_ways_rs(
     let cur_cx = unsafe { sift_cpg_mcxt_current() };
     for i in 0..(nvals as usize) {
         let mut t: SiftColWTestC = unsafe { core::mem::zeroed() };
-        let st =
-            unsafe { shape_test_try(def, vartype, shop, *vals.add(i), cur_cx.cast(), &mut t, err) };
+        let st = unsafe { shape_test_try(def, vartype, shop, *vals.add(i), cur_cx, &mut t, err) };
         if st != SiftStatus::Ok {
             return Err(st);
         }
@@ -381,7 +380,7 @@ pub(crate) unsafe fn f1_rel_open_try(
     unsafe { pg::f1_rel_close(false, out.cast(), u64::from(relid), is_table) }.map(|_| ())
 }
 
-pub(crate) unsafe fn f1_rel_close_try(r: *const SiftF1RelC, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn f1_rel_close_try(r: *const SiftF1RelC, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::f1_rel_close(true, r.cast_mut().cast(), 0, false, err) }.0
 }
 
@@ -444,8 +443,8 @@ pub(crate) unsafe fn src_filter_key_try(
     s: *mut c_void,
     t: *const SiftF1TypeTestC,
     bits: *mut u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let call = unsafe { pg::raw::f1_src_filter_key(s, t.cast_mut().cast(), bits.cast(), err) };
     // SAFETY: valid out pointer.
@@ -457,8 +456,8 @@ pub(crate) unsafe fn src_filter_types_try(
     l: *const SiftSrcLeafC,
     types: u32,
     bits: *mut u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let call = unsafe {
         pg::raw::f1_src_filter_types(s, l.cast_mut().cast(), u64::from(types), bits.cast(), err)
@@ -523,7 +522,7 @@ pub(crate) unsafe fn cstring_to_text_datum_try(
 }
 
 #[inline]
-pub(crate) unsafe fn f4_datum(d: f64) -> usize {
+pub(crate) fn f4_datum(d: f64) -> usize {
     let b: u32 = if !d.is_nan() {
         (d as f32).to_bits()
     } else {
@@ -538,7 +537,7 @@ pub(crate) unsafe fn f4_datum(d: f64) -> usize {
 }
 
 #[inline]
-pub(crate) unsafe fn f8_datum(f: f64) -> usize {
+pub(crate) fn f8_datum(f: f64) -> usize {
     f.to_bits() as usize
 }
 
@@ -628,7 +627,7 @@ pub(crate) unsafe fn open_reader_key_range_try(
     nbound: c_int,
     s: *const c_void,
     keys_out: *mut SiftKeyRangeC,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut k = SrcKeysC {

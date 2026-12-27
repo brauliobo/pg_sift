@@ -65,8 +65,7 @@ fn take_modes(
     if r == TM_OK && modes.row != NO_LOCK {
         r = take_page(l.dbid, l.relid, rblk, modes.row, wait_policy, waited)?;
         if r != TM_OK && key_taken {
-            // SAFETY: releases just-taken key lock on row-lock failure.
-            unsafe { sift_r3_esc_page_unlock(l.dbid, l.relid, kblk, modes.key) };
+            sift_r3_esc_page_unlock(l.dbid, l.relid, kblk, modes.key);
         }
     }
     Ok(r)
@@ -135,8 +134,7 @@ fn take_coarse(
         if wait_policy != LOCK_WAIT_BLOCK {
             r = TM_BEING_MODIFIED;
         } else {
-            // SAFETY: waits for `holder` via `XactLockTableWait` inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_esc_xact_wait_try(holder) }?;
+            sift_r3_esc_xact_wait_try(holder)?;
             *waited = true;
         }
     }
@@ -424,7 +422,7 @@ pub unsafe fn esc_promote_impl(
     wait_policy: c_int,
     stripe_full: bool,
     release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
-    escalated_out: *mut bool,
+    escalated_out: &mut bool,
     reread_out: *mut bool,
     tmfd: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {

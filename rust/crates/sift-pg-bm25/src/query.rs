@@ -551,9 +551,9 @@ pub unsafe fn sift_rs_query_weigh(
     nf: c_int,
     names: *const *const c_char,
     weights: *const f64,
-    lim: *const SiftBm25Limits,
+    lim: &SiftBm25Limits,
     utf8: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller guarantees valid `raw`.

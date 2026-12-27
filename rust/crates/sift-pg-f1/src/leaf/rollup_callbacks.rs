@@ -444,7 +444,7 @@ crate::col::maintenance_request!(RefreshSegment { number0: i64, arg0: *mut c_voi
     };
     let mut bn = 0;
     let bsegs = unsafe { sift_r3_dir_segs(cr.arg5, &mut bn) };
-    cr.value0 = unsafe { sift_rs_col_rollup_new_gen(bsegs.cast(), bn, asegs.cast(), ansegs) };
+    cr.value0 = unsafe { sift_rs_col_rollup_new_gen(bsegs, bn, asegs, ansegs) };
     unsafe { sift_cpg_dir_free(after) };
     SiftStatus::Ok
 });

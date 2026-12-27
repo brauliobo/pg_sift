@@ -473,7 +473,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                 pt: pt_copy,
                 go: go_copy,
             };
-            sift_cseg_pts_keep(seg.cast(), cx.cast(), p.cast());
+            sift_cseg_pts_keep(seg.cast(), cx, p.cast());
         }
     }
     Ok(pv.pt)

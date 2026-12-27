@@ -175,12 +175,7 @@ pub(crate) fn writer_with_append(
 /// Returns an append-only `SiftScopeWriteC` wired to `pool`.
 #[inline]
 pub(crate) fn pool_append_writer(pool: *mut abi::SiftScopePoolC) -> abi::SiftScopeWriteC {
-    writer_with_append(
-        // SAFETY: returns the static `sift_scpool_write_cb` C callback pointer.
-        unsafe { abi::sift_f2a_scpool_write_cb_fn() },
-        pool.cast::<c_void>(),
-        0,
-    )
+    writer_with_append(abi::sift_f2a_scpool_write_cb_fn(), pool.cast::<c_void>(), 0)
 }
 
 /// Returns a `SiftScopeWriteC` wired to `pool` (optionally with borrow callback).
@@ -190,11 +185,9 @@ pub(crate) fn pool_writer(
     with_borrow: bool,
 ) -> abi::SiftScopeWriteC {
     let mut wr = pool_append_writer(pool);
-    // SAFETY: returns the static `sift_scpool_read` C callback pointer.
-    wr.read = unsafe { abi::sift_f2a_scpool_read_fn() };
+    wr.read = abi::sift_f2a_scpool_read_fn();
     if with_borrow {
-        // SAFETY: returns the static `sift_scpool_borrow` C callback pointer.
-        wr.borrow = unsafe { abi::sift_f2a_scpool_borrow_fn() };
+        wr.borrow = abi::sift_f2a_scpool_borrow_fn();
     }
     wr
 }
@@ -346,10 +339,10 @@ pub(crate) unsafe fn ensure_key_excl(
 /// All non-null pointers must be valid PG-allocated structures.
 #[inline]
 pub(crate) unsafe fn free_excl_tables(
-    all: *mut abi::SiftScopeCubeAccC,
+    all: &mut abi::SiftScopeCubeAccC,
     years: Option<*mut abi::SiftScopeYearTableC>,
-    months: *mut abi::SiftScopeMonthTableC,
-    days: *mut abi::SiftScopeDayTableC,
+    months: &mut abi::SiftScopeMonthTableC,
+    days: &mut abi::SiftScopeDayTableC,
     owner: *mut c_void,
 ) {
     // SAFETY: frees cube/time tables and owning struct.
@@ -373,8 +366,7 @@ pub(crate) unsafe fn create_temp_mcxt(
     name: *const core::ffi::c_char,
     err: *mut SiftErrBuf,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
-    // SAFETY: gets current memory context.
-    let caller_cx = unsafe { crate::host::sift_host_current_mcxt() };
+    let caller_cx = crate::host::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
     // SAFETY: creates temporary child context.
     let st = unsafe { abi::sift_f2a_allocset_exact_create(caller_cx, name, &mut cx, err) };

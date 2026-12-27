@@ -258,14 +258,14 @@ unsafe fn pack_batch(
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    let budget = unsafe { sift_f2s3_pack_step_budget() };
+    let budget = sift_f2s3_pack_step_budget();
     let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
     let bin_counts: Vec<i32> = bins.iter().map(|b| b.n as i32).collect();
     let mut packed: c_int = 0;
     let res = (|| -> Result<(), SiftError> {
         let mut b = 0usize;
         let mut at = 0usize;
-        while b < bins.len() && !unsafe { sift_f2s3_pack_step_spent(budget) } {
+        while b < bins.len() && !sift_f2s3_pack_step_spent(budget) {
             let first = b;
             let (bins_used, n) = plan_next_pack_batch(&from_blks, &bin_counts, b, at);
             b += bins_used;

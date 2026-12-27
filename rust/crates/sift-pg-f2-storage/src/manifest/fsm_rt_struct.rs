@@ -133,7 +133,7 @@ pub(crate) unsafe fn walk_struct_queue_inner(
     rel: *mut sift_abi::HostRel,
     root: *mut u8,
     out: *mut CFsmExtVec,
-    pages: *mut CFsmExtVec,
+    pages: &mut CFsmExtVec,
 ) -> Result<(), SiftError> {
     if unsafe { fsm_meta_mut(root).version } != SIFT_FSM_VERSION {
         return Ok(());
@@ -367,7 +367,7 @@ fn link_batch_inner(
 
 pub(crate) fn attach_batches_inner(
     rel: *mut sift_abi::HostRel,
-    x: *mut CSiftXlog,
+    x: &mut CSiftXlog,
     release: *const CSiftRetire,
     safexid: u64,
 ) -> Result<(), SiftError> {
@@ -613,7 +613,7 @@ pub(crate) fn reclaim_struct_batch_inner(
         return Ok(0);
     }
     let replayed = if unsafe { sift_f2_pg_rel_needs_wal(rel) && !sift_f2_pg_rel_is_new_file(rel) } {
-        unsafe { sift_f2_pg_standby_replay_floor() }
+        sift_f2_pg_standby_replay_floor()
     } else {
         u64::MAX
     };

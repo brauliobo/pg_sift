@@ -115,8 +115,8 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_try(
     rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
-    len_out: *mut u64,
-    out: *mut *mut c_void,
+    len_out: &mut u64,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_section`.
@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_try(
 }
 pub(crate) use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_r3_del_part_read_tids_try;
 #[inline]
-pub(crate) unsafe fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
+pub(crate) fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
     (sift_f2_l0::wire::fmix64(tid) >> (64 - log2_buckets)) as u32
 }
 
@@ -142,19 +142,12 @@ pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
     probe: *mut CTidHashProbe,
     cb: unsafe extern "C" fn(*mut c_void, u32, u16),
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
-                rel,
-                part,
-                dir.cast(),
-                nrows,
-                tid,
-                probe.cast(),
-                cb,
-                arg,
+                rel, part, dir, nrows, tid, probe, cb, arg,
             )
         })
     }
@@ -170,14 +163,14 @@ pub(crate) unsafe fn sift_r3_del_bulk_range_try(
     n_in: c_int,
     fold: bool,
     spec: *const c_void,
-    out_resolved: *mut c_int,
+    out_resolved: &mut c_int,
 ) -> Result<(), SiftError> {
     let res = unsafe {
         super::bulk_orch::del_bulk_range_orch(
             rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec,
         )?
     };
-    unsafe { *out_resolved = res };
+    *out_resolved = res;
     Ok(())
 }
 
@@ -450,8 +443,7 @@ fn locate_via_tid_hash(
             k += 1;
         }
         if let Some(fu) = first_unres {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let bkt = unsafe { sift_r3_del_tid_hash_bucket(tid, hdr.log2_buckets) };
+            let bkt = sift_r3_del_tid_hash_bucket(tid, hdr.log2_buckets);
             targets.push((bkt, fu));
         }
     }
@@ -666,7 +658,7 @@ pub unsafe fn sift_del_locate(
     p_3: *const CPendDelRec,
     p_4: c_int,
     p_5: *mut bool,
-    p_6: *mut *mut CDvMark,
+    p_6: &mut *mut CDvMark,
     p_7: *const CDvImage,
     p_8: *const c_void,
 ) -> c_int {
@@ -780,7 +772,7 @@ pub(crate) unsafe fn sift_r3_del_drop_aborted(
     recs: *mut CPendDelRec,
     n: c_int,
     running_out: *mut bool,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
 ) -> Result<(), SiftError> {
     let mut hc = CXidHorizonCacheBuf([0; 528]);
     let mut eb = SiftErrBuf::zeroed();
@@ -811,8 +803,7 @@ pub(crate) unsafe fn sift_r3_del_drop_aborted(
             out += 1;
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out_n = out as c_int };
+    *out_n = out as c_int;
     Ok(())
 }
 

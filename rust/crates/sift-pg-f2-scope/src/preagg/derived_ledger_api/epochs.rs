@@ -79,7 +79,7 @@ unsafe fn read_epochs(
 /// All pointers must be valid.
 pub(crate) unsafe fn derived_read_epochs(
     index: *mut sift_abi::HostRel,
-    mark: *const SiftDerivedWatermark,
+    mark: &SiftDerivedWatermark,
     check: *const SiftDerivedEpoch,
     ledger: *mut SiftDerivedLedger,
 ) -> bool {
@@ -96,7 +96,7 @@ pub(crate) unsafe fn derived_read_epochs(
 /// All pointers must be valid.
 pub(crate) unsafe fn derived_read_epoch_tree(
     index: *mut sift_abi::HostRel,
-    mark: *const SiftDerivedWatermark,
+    mark: &SiftDerivedWatermark,
     levels: u16,
     expected_pages: u32,
     check: *const SiftDerivedEpoch,
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_derived_ledger_read(
 pub(crate) unsafe fn sift_derived_previous(
     index: *mut sift_abi::HostRel,
     meta: *const c_void,
-    ledger: *mut SiftDerivedLedger,
+    ledger: &mut SiftDerivedLedger,
 ) {
     // SAFETY: `index` and `meta` are valid.
     unsafe {

@@ -152,9 +152,9 @@ pub unsafe extern "C" fn sift_derived_list_add(
                 sift_rs_preagg_v2_add_selected(
                     pa,
                     g,
-                    all.cast(),
+                    all,
                     nrows,
-                    adict.cast(),
+                    adict,
                     selected,
                     gbytes,
                     &mut complete,
@@ -217,9 +217,9 @@ pub unsafe extern "C" fn sift_derived_list_abort(b: *mut SiftDerivedListBuild) {
 /// `b` must be null or valid.
 pub unsafe fn sift_derived_list_set_deps_out(
     b: *mut SiftDerivedListBuild,
-    deps_sec: *mut CSecInput,
+    deps_sec: &mut CSecInput,
     raw_sec: *mut CSecInput,
-    deps_has_refs: *mut bool,
+    deps_has_refs: &mut bool,
 ) {
     if !b.is_null() {
         // SAFETY: `b` is valid.
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                 let pa = (*b).pa;
                 let ncols = (*b).ncols;
                 pg_result(ptr::null_mut(), || {
-                    sift_rs_preagg_v2_remap_images(pa, ng, images.cast(), ncols, &mut ok)
+                    sift_rs_preagg_v2_remap_images(pa, ng, images, ncols, &mut ok)
                 });
                 ok
             }

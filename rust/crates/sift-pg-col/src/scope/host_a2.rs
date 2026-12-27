@@ -422,7 +422,7 @@ pub(super) unsafe fn choose_err_or_notice(
         let pred_txt = if text.is_null() {
             std::string::String::new()
         } else {
-            format!(" that satisfy {}", unsafe { cstr_lossy(text.cast()) })
+            format!(" that satisfy {}", unsafe { cstr_lossy(text) })
         };
         if !uniq {
             let label = if !sv.has_joined { "pairs" } else { what };

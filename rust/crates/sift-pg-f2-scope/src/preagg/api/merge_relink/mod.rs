@@ -407,7 +407,7 @@ unsafe fn open_list_merge_sources(
     relevant_fold: bool,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
-    srcs: *mut CMergeLookupSources,
+    srcs: &mut CMergeLookupSources,
     gstate: *mut c_int,
     all_base_ref: &mut bool,
     any_base_ref: &mut bool,

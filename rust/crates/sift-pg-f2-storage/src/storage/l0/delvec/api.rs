@@ -187,7 +187,7 @@ pub unsafe fn sift_dv_image_read(
     rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
-    unaborted: *mut bool,
+    unaborted: &mut bool,
 ) -> *mut CDvImage {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
@@ -207,7 +207,7 @@ pub unsafe fn sift_dv_image_merge(
     dv_gen: u64,
     ngranules: u32,
     granule_rows: *const u16,
-    len: *mut u32,
+    len: &mut u32,
 ) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {

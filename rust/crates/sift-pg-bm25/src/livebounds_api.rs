@@ -720,14 +720,8 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             entries = eraw.cast::<SiftLive2BoundEntryC>();
             sift_rs_lb_drain(bs.sess, entries.cast());
         }
-        let st_set = crate::host_ops::io_ops::pg_live2_set_bounds(
-            &l,
-            &h,
-            entries.cast(),
-            nout,
-            h.ndead,
-            &mut eb,
-        );
+        let st_set =
+            crate::host_ops::io_ops::pg_live2_set_bounds(&l, &h, entries, nout, h.ndead, &mut eb);
         (*l2).bounds_loaded = false;
         (*l2).rok = false;
         seg_sr_release(&raw mut (*seg).sr);

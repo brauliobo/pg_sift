@@ -60,7 +60,7 @@ pub(super) unsafe fn dlist_delete(node: *mut DListNode) {
 }
 
 #[inline]
-pub(super) unsafe fn dlist_move_tail(head: *mut DListHead, node: *mut DListNode) {
+pub(super) unsafe fn dlist_move_tail(head: &mut DListHead, node: *mut DListNode) {
     // SAFETY: `node` is linked and `head` is valid.
     unsafe {
         dlist_delete(node);

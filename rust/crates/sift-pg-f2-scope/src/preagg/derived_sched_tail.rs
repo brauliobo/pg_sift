@@ -84,7 +84,7 @@ impl SiftScheduleVisitStateC {
 /// `st` and `sort_key_out` are writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_schedule_visit_part(
-    st: *mut SiftScheduleVisitStateC,
+    st: &mut SiftScheduleVisitStateC,
     part_gen: u64,
     nrows: u64,
     nbytes: u64,
@@ -92,8 +92,7 @@ pub(crate) unsafe fn sift_derived_schedule_visit_part(
     dv_blk: u32,
     sort_key_out: *mut u64,
 ) -> u8 {
-    // SAFETY: `st` is valid and writable.
-    let c = unsafe { &mut *st };
+    let c = &mut *st;
     let mut s = c.to_state();
     let res = schedule_visit_part(&mut s, part_gen, nrows, nbytes, ngranules, dv_blk);
     c.apply_state(s);

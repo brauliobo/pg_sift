@@ -65,13 +65,12 @@ pub(crate) unsafe fn sift_preagg_cond_op(name: *const c_char, swapped: bool) -> 
 /// # Safety
 /// `term` is writable and `lit` readable; a text literal covers `len` bytes.
 pub(crate) unsafe fn sift_preagg_cond_value(
-    term: *mut SiftPreaggCondTerm,
+    term: &mut SiftPreaggCondTerm,
     store: u8,
     ty: u8,
-    lit: *const SiftCondLiteral,
+    lit: &SiftCondLiteral,
 ) -> bool {
-    // SAFETY: both pointers are valid per the caller contract.
-    let (term, lit) = unsafe { (&mut *term, &*lit) };
+    let (term, lit) = (&mut *term, &*lit);
     // SAFETY: `s` covers `len` bytes for the literal kinds that carry text.
     let bytes = unsafe { opt_slice(lit.s.cast::<u8>(), lit.len) };
     let literal = match lit.kind {
@@ -138,7 +137,7 @@ pub use crate::f2::preagg::common::SiftPreaggSketchSpec;
 /// # Safety
 /// `cube` is readable and `specs` covers its `nsketches`.
 pub(crate) unsafe fn sift_preagg_quantile_sketch_column(
-    cube: *const SiftPreaggCubeDesc,
+    cube: &SiftPreaggCubeDesc,
     specs: *const SiftPreaggSketchSpec,
     leaf: c_int,
 ) -> c_int {

@@ -315,7 +315,7 @@ pub(crate) unsafe fn maint_use_partitions_rs(snap: *mut c_void, eb: *mut SiftErr
 
 pub(crate) unsafe fn maint_floor_rows_rs(
     index: *mut HostRel,
-    out: *mut u32,
+    out: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let floor = sift_col_unit_floor.load(core::sync::atomic::Ordering::Relaxed);
@@ -326,13 +326,13 @@ pub(crate) unsafe fn maint_floor_rows_rs(
         || sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
             < c_int::from(SIFT_COL_FORMAT_PRESENCE)
     {
-        unsafe { *out = 0 };
+        *out = 0;
         return SiftStatus::Ok;
     }
     let ac = crate::pg_value!(unsafe { pg::raw::colk_aim_rows(index.cast(), eb) });
     let aim = ac as u32;
     let fl = floor as u32;
-    unsafe { *out = (if aim > 0 { aim.min(fl) } else { fl }).max(64) };
+    *out = (if aim > 0 { aim.min(fl) } else { fl }).max(64);
     SiftStatus::Ok
 }
 

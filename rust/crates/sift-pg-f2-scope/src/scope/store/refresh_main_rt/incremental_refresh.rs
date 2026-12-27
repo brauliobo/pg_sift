@@ -16,7 +16,7 @@ pub(super) unsafe fn refresh_incremental(
     frontier: u64,
     partial_out: *mut bool,
     held_out: *mut bool,
-    out_ref: *mut CSiftManifestScopeRef,
+    out_ref: &mut CSiftManifestScopeRef,
     summary: *mut SiftPartDesc,
     fallback_reason_out: *mut *const c_char,
 ) -> bool {
@@ -257,7 +257,7 @@ pub(super) unsafe fn refresh_incremental(
                     summary.cast(),
                 )
             } {
-                if (unsafe { (*out_ref).flags } & SIFT_SCOPEREF_ACTIVE) != 0 {
+                if ((*out_ref).flags & SIFT_SCOPEREF_ACTIVE) != 0 {
                     sift_pg_w6a_progress_build_inputs(
                         u64::from(diff.nkept) + u64::from(diff.nadded),
                         0,
@@ -387,7 +387,7 @@ pub(super) unsafe fn refresh_incremental(
         }
         return false;
     }
-    if (unsafe { (*out_ref).flags } & SIFT_SCOPEREF_ACTIVE) != 0 {
+    if ((*out_ref).flags & SIFT_SCOPEREF_ACTIVE) != 0 {
         sift_pg_w6a_progress_build_inputs(
             u64::from(diff.nkept) + u64::from(diff.nadded),
             u64::from(total_added - diff.nadded),
@@ -428,10 +428,10 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
     storage: &CScopeStorageFull,
     heap: *mut sift_abi::HostRel,
     store: *mut CF2Store,
-    cfg: *const CScopeCfgFull,
-    mr: *const CManifestRead,
+    cfg: &CScopeCfgFull,
+    mr: &CManifestRead,
     snap: *mut c_void,
-    summary: *mut SiftPartDesc,
+    summary: &mut SiftPartDesc,
     cap: u64,
     building: bool,
     frontier: u64,
@@ -445,11 +445,11 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
     };
     let mut mem: CMemTracker = unsafe { core::mem::zeroed() };
     let mut out_ref = CSiftManifestScopeRef {
-        scope_ord: unsafe { (*cfg).ord as u16 },
+        scope_ord: (*cfg).ord as u16,
         flags: SIFT_SCOPEREF_ACTIVE,
         pad: 0,
-        header_blk: unsafe { (*summary).header_blk },
-        meta_gen: unsafe { (*summary).part_gen },
+        header_blk: (*summary).header_blk,
+        meta_gen: (*summary).part_gen,
     };
     let mut old: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let (mut partial, mut held) = (false, false);
@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
         );
         cap_maint_reader_lru(&mut old);
     }
-    let patched = !unsafe { sift_pg_w6a_maint_step_lock_waiter() }
+    let patched = !sift_pg_w6a_maint_step_lock_waiter()
         && unsafe {
             refresh_incremental(
                 storage,
@@ -502,7 +502,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
         sift_pg_w6b_mem_delete_release(cx);
     }
     let res = sift_rs_f2b_storage_refresh_classify(
-        unsafe { sift_pg_w6a_maint_step_lock_waiter() },
+        sift_pg_w6a_maint_step_lock_waiter(),
         patched,
         (out_ref.flags & SIFT_SCOPEREF_ACTIVE) != 0,
         partial,
@@ -638,7 +638,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
         h
     };
     let mut keystores_ensured = heap == rel;
-    let budget = unsafe { sift_pg_w6a_f2_step_budget() };
+    let budget = sift_pg_w6a_f2_step_budget();
     let mut nnews = 0i32;
     let mut attempt = 0;
     while attempt < 16 {
@@ -688,7 +688,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                     keystores_ensured = true;
                 }
                 for s in 0..nscope {
-                    if unsafe { sift_pg_w6b_maint_step_spent(budget) } {
+                    if sift_pg_w6b_maint_step_spent(budget) {
                         break;
                     }
                     if !needs_refresh[s as usize] {

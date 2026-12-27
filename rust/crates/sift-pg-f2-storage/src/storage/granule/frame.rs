@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
     vals: *const f64,
     cnt: c_int,
     alg: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let raw_bytes = (cnt.max(0) as usize) * 8;
@@ -434,7 +434,7 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
         let mut hdr = [0u32, raw_bytes as u32, raw_bytes as u32];
         let cap = if alg > 0 {
             // SAFETY: queries compression bound.
-            unsafe { sift_f2d_colz_bound(alg, raw_bytes) }
+            sift_f2d_colz_bound(alg, raw_bytes)
         } else {
             0
         };

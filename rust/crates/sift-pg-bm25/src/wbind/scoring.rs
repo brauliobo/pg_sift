@@ -241,7 +241,7 @@ pub(crate) unsafe fn score_wbuf_rs(p: &mut CSiftPlan) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const c_void {
     // SAFETY: directory immediately follows `CSharedBind`.
-    unsafe { shared.byte_add(size_of::<CSharedBind>()).cast() }
+    unsafe { shared.byte_add(size_of::<CSharedBind>()) }
 }
 
 /// Exported directly as `score_wbuf`.

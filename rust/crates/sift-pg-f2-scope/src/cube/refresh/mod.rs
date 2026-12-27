@@ -374,8 +374,7 @@ unsafe fn granules_hit(
                 }
                 if !runs.is_empty() {
                     let mut nr = 0u32;
-                    // SAFETY: gets current context and reads coded entity runs for granule `g`.
-                    let caller = unsafe { sift_host_current_mcxt() };
+                    let caller = sift_host_current_mcxt();
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     status = unsafe {
                         sift_f2a_gran_source_runs(src, g, runs.as_mut_ptr(), caller, &mut nr, err)

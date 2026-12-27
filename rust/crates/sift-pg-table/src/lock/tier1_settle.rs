@@ -234,11 +234,7 @@ pub fn resolve_updater(e: &mut RowLockEntry, committed: bool) {
     }
 }
 
-pub unsafe fn reap_prepared(
-    e: &mut RowLockEntry,
-    seen: *const CSiftMxMembers,
-    a: *mut CSiftXidAsk,
-) {
+pub unsafe fn reap_prepared(e: &mut RowLockEntry, seen: &CSiftMxMembers, a: *mut CSiftXidAsk) {
     let updater = updater_of(e);
     // SAFETY: queries `sift_ask_running` / `sift_hold_*` on valid entry.
     unsafe {

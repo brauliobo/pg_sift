@@ -459,13 +459,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
     );
     for i in 0..nact {
         verdicts[i] = unsafe {
-            sift_f2_row_verdict(
-                schema.cast(),
-                s,
-                views.cast(),
-                decided,
-                c_int::from(act_rows[i]),
-            )
+            sift_f2_row_verdict(schema.cast(), s, views, decided, c_int::from(act_rows[i]))
         } as u8;
     }
     let mut res_active = [0u64; SIFT_CFILT_WORDS + 2];

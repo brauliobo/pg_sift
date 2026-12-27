@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
             }
         }
     }
-    let parent_cx = unsafe { sift_host_current_mcxt() };
+    let parent_cx = sift_host_current_mcxt();
     crate::try_status!(unsafe {
         sift_pg_mcxt_create(
             parent_cx.cast(),

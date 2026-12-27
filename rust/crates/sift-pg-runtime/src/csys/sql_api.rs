@@ -237,8 +237,7 @@ pub extern "C" fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_ch
     if shrink_blocked == SIFT_SHRINK_OPEN {
         ptr::null()
     } else {
-        // SAFETY: calls `sift_shrink_block_name`.
-        unsafe { sift_sql_host_shrink_block_name(shrink_blocked as c_int) }
+        sift_sql_host_shrink_block_name(shrink_blocked as c_int)
     }
 }
 
@@ -577,8 +576,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maintain_exec(
         st = unsafe { sift_sql_host_maintain_fg_pace_pay(err) };
     }
     if fg_paced {
-        // SAFETY: mirrors `PG_FINALLY` release of foreground pace token.
-        unsafe { sift_sql_host_maintain_fg_pace_leave() };
+        sift_sql_host_maintain_fg_pace_leave();
     }
     if st == SiftStatus::Ok {
         // SAFETY: caller provides writable `res_out`.

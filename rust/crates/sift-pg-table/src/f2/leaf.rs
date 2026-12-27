@@ -19,7 +19,7 @@ pub use sift_pg_base::pg::externs::list_free;
 pub use sift_pg_base::pg::externs::sift_tbl_is_table;
 
 #[inline]
-pub unsafe fn sift_db_has_extension() -> bool {
+pub fn sift_db_has_extension() -> bool {
     crate::f2::pg::has_extension()
         .map(|value| value as u64)
         .unwrap_or(0)

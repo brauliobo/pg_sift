@@ -643,7 +643,7 @@ pub unsafe fn sift_rs_tier_check_object(
                 sift_tier_obj_parse_v2_root(
                     root.as_ptr().cast(),
                     root_len,
-                    (r as *const SiftTierPartRefC).cast(),
+                    r as *const SiftTierPartRefC,
                     &mut hdr,
                     &mut image,
                     (&raw mut rmeta).cast(),

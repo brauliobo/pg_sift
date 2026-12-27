@@ -9,12 +9,8 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeGate};
 
 /// Returns whether `SiftAggPipeGate` has any active read/raise gate configured.
-///
-/// # Safety
-/// `g` must point to a valid `SiftAggPipeGate`.
-pub unsafe fn sift_agg_gate_reads(g: *const CSiftAggPipeGate) -> bool {
-    // SAFETY: `g` points to a valid `SiftAggPipeGate`.
-    let g = unsafe { &*g };
+pub fn sift_agg_gate_reads(g: &CSiftAggPipeGate) -> bool {
+    let g = &*g;
     let mut reads = g.raise_groups
         || !g.raise_jexpr.is_null()
         || !g.filter_col.is_null()

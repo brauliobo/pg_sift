@@ -193,7 +193,7 @@ pub(super) fn read_scope_agg_items(spec: *const c_void) -> (ScopeSpecInfo, Vec<S
 /// `spec`, `out_merge`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_scope_merge_begin(
     spec: *const c_void,
-    out_merge: *mut *mut c_void,
+    out_merge: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (info, aggs) = read_scope_agg_items(spec);
@@ -240,10 +240,7 @@ pub unsafe fn sift_rs_scope_merge_begin(
         shape,
         spilled: false,
     });
-    // SAFETY: `out_merge` is writable.
-    unsafe {
-        *out_merge = Box::into_raw(state).cast::<c_void>();
-    }
+    *out_merge = Box::into_raw(state).cast::<c_void>();
     SiftStatus::Ok
 }
 

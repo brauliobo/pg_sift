@@ -637,7 +637,7 @@ pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
 }
 
 pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
-    dp: *const crate::preagg::dist::CSiftPreaggDictPred,
+    dp: &crate::preagg::dist::CSiftPreaggDictPred,
     dict: *const sift_pg_agg_exec::CSiftGranuleDict,
     mask: *mut crate::preagg::dist::CSiftPreaggDictMask,
     pcx: *mut c_void,

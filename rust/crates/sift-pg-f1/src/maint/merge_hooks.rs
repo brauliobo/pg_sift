@@ -84,7 +84,7 @@ pub(super) unsafe fn seg_spans_rs(
             let by_tid = keyed && (e.flags & SIFT_SEG_BYTID) != 0;
             unsafe {
                 *out = SbSpansC {
-                    r: r.cast(),
+                    r: r,
                     n,
                     by_tid,
                     _pad0: 0,
@@ -235,7 +235,7 @@ pub(super) unsafe fn view_open_rs(
 pub(crate) unsafe fn mrg_mostly_dead_rs(
     index: *mut HostRel,
     e: *const SiftSegEntry,
-    out: *mut bool,
+    out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_maint_mostly_dead_idx(index, e, out, eb) }
@@ -243,7 +243,7 @@ pub(crate) unsafe fn mrg_mostly_dead_rs(
 
 pub(crate) unsafe fn maint_wbuf_read_due_rs(
     index: *mut HostRel,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_maint_wbuf_read_due_idx(index, out) }
 }
@@ -443,7 +443,7 @@ crate::col::maintenance_request!(BeginConnection { flag0: bool, number0: i64, ar
         crate::try_status!(unsafe {
             sift_rs_scope_fill_carry(cr.arg0.cast(), cr.arg1.cast(), cr.arg2.cast(), &mut sf, eb)
         });
-        fill = unsafe { sift_scope_fill_hook(sf, fill.cast(), cr.number0 as c_int) }.cast();
+        fill = unsafe { sift_scope_fill_hook(sf, fill.cast(), cr.number0 as c_int) };
     }
     cr.arg3 = fill.cast();
     SiftStatus::Ok

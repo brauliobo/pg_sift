@@ -24,7 +24,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     keys: *const c_void,
     plan: *const c_void,
     sp_buf: *mut c_void,
-    items_out: *mut *const [u32; 2],
+    items_out: &mut *const [u32; 2],
     n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -55,16 +55,14 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
     vals: *const CColVal,
     n: u32,
     ps_cx: *mut c_void,
-    sk_out: *mut *mut c_void,
-    q_out: *mut *mut c_void,
+    sk_out: &mut *mut c_void,
+    q_out: &mut *mut c_void,
     skip_all_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *sk_out = ptr::null_mut();
-        *q_out = ptr::null_mut();
-        *skip_all_out = false;
-    }
+    *sk_out = ptr::null_mut();
+    *q_out = ptr::null_mut();
+    *skip_all_out = false;
     let mut pr: CColPred = unsafe { core::mem::zeroed() };
     pr.col = lf;
     pr.op = COLOP_IN;

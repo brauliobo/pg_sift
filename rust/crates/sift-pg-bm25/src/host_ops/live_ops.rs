@@ -345,7 +345,7 @@ pub(crate) unsafe fn seg_live2_clear(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            sift_live2_clear(l.cast(), h.cast(), sbidx, bits, nd, dead.cast());
+            sift_live2_clear(l.cast(), h.cast(), sbidx, bits, nd, dead);
             #[cfg(not(feature = "host-pg"))]
             embed_live2_clear(l, h, sbidx, bits, nd, dead);
         })
@@ -415,8 +415,8 @@ pub(crate) unsafe fn pg_live2_bounds_read(
     h: *const CSiftLive2HeaderData,
     bounds_out: *mut *mut c_void,
     mcxt: *mut c_void,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_out(n_out, err, || {
@@ -437,8 +437,8 @@ pub(crate) unsafe fn pg_live2_bounds_header(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     bh: *mut CSiftLive2BoundsHdr,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_out(ok_out, err, || {
@@ -461,7 +461,7 @@ pub(crate) unsafe fn pg_live2_set_bounds(
     entries: *const SiftLive2BoundEntryC,
     nout: u32,
     ndead: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -478,8 +478,8 @@ pub(crate) unsafe fn pg_live2_dead_fields(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     out: *mut u64,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_out(ok_out, err, || {
@@ -500,7 +500,7 @@ pub(crate) unsafe fn pg_live2_dead_all(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -716,7 +716,7 @@ pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
 pub(crate) unsafe fn pg_seg_index_nfields_pg(
     index: *mut HostRel,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     #[cfg(feature = "host-pg")]
     {
@@ -757,7 +757,7 @@ pub(crate) unsafe fn pg_budget_check_label(
     limit_kb: c_int,
     what: *const c_char,
     guc: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {

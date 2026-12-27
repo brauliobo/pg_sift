@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     em: *const SiftEmitC,
     pool_limit: u64,
     parent: *mut HostMemCtx,
-    st_out: *mut *mut SiftEmitStreamState,
+    st_out: &mut *mut SiftEmitStreamState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: gets caller context and borrows `em`.
@@ -231,8 +231,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         unsafe { (*s.opt).v2 = emr.opt_stream_v2 };
     }
     s.local_out = zero_write();
-    // SAFETY: returns the static `sift_scope_write_flat` C callback pointer.
-    s.local_out.append = unsafe { sift_f2a_scope_write_flat_fn() };
+    s.local_out.append = sift_f2a_scope_write_flat_fn();
     s.local_out.arg = flat.cast::<c_void>();
     s.local_out.len = if !flat.is_null() {
         // SAFETY: `flat` is non-null.
@@ -250,8 +249,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         && unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) };
     // SAFETY: reads `s.out->borrow_source`.
     let bsrc = unsafe { (*s.out).borrow_source };
-    // SAFETY: returns the static `sift_scpool_borrow` C callback pointer.
-    let bfn = unsafe { sift_f2a_scpool_borrow_fn() };
+    let bfn = sift_f2a_scpool_borrow_fn();
     s.topk_pool.borrow_source = bsrc;
     s.topk_wr.borrow = bfn;
     s.mm_pool.borrow_source = bsrc;
@@ -294,8 +292,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         unsafe { stream_close(raw, true) };
         return st;
     }
-    // SAFETY: `st_out` is valid.
-    unsafe { *st_out = raw };
+    *st_out = raw;
     SiftStatus::Ok
 }
 
@@ -305,17 +302,16 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
 /// `l1_out` and `st_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
-    l1_out: *mut SiftScopeWriteC,
+    l1_out: &mut SiftScopeWriteC,
     wide: bool,
     nrings: u32,
     has_time: bool,
     has_excl: bool,
     pool_limit: u64,
-    st_out: *mut *mut SiftEmitStreamState,
+    st_out: &mut *mut SiftEmitStreamState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: gets current memory context.
-    let caller = unsafe { sift_host_current_mcxt() };
+    let caller = sift_host_current_mcxt();
     // SAFETY: allocates shard stream state.
     let raw = match unsafe {
         emit_stream_alloc_init(

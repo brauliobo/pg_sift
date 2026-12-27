@@ -447,13 +447,13 @@ pub unsafe extern "C" fn sift_wt_finish(wt: *mut c_void) {
             pg_rs_call(idx, |eb| super::leaf_op_io::wt_finish_layout(wt, eb));
         } else if sift_r3_host_wt_is_bulk(wt) {
             sift_rs_r3_bulk_trim_spare(
-                (*target).spare.cast(),
+                (*target).spare,
                 &raw mut (*target).nspare,
                 &raw mut (*target).next,
             );
             pg_rs_call(idx, |eb| super::leaf_op_io::wt_finish_bulk(wt, eb));
         } else if (*target).nspare > 0 {
-            sift_wt_release(wt, (*target).spare.cast(), (*target).nspare);
+            sift_wt_release(wt, (*target).spare, (*target).nspare);
         } else {
             (*target).nspare = 0;
         }
@@ -473,7 +473,7 @@ pub unsafe extern "C" fn sift_wt_release(wt: *mut c_void, ext: *mut CExtent, n: 
                 eb
             ));
             let target = wt.cast::<super::pg_syms::CSiftWriteTarget>();
-            let taken_p = (*target).taken.cast();
+            let taken_p = (*target).taken;
             let mut ntaken = (*target).ntaken;
             let mut out_taken: *mut CExtent = ptr::null_mut();
             st_try!(sift_rs_r3_extents_subtract(
@@ -485,7 +485,7 @@ pub unsafe extern "C" fn sift_wt_release(wt: *mut c_void, ext: *mut CExtent, n: 
                 &mut out_taken,
                 eb
             ));
-            (*target).taken = out_taken.cast();
+            (*target).taken = out_taken;
             (*target).ntaken = ntaken;
             (*target).maxtaken = ntaken;
             (*target).nspare = 0;

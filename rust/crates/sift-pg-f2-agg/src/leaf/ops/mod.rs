@@ -42,3 +42,16 @@ pub(crate) use two_level_expressions::*;
 pub(crate) use two_level_plan_state::*;
 pub(crate) use two_level_storage::*;
 pub(crate) use zone_and_topn::*;
+
+unsafe fn store_expression_result(
+    status: sift_abi::SiftStatus,
+    output: *mut core::ffi::c_void,
+    expression: *mut core::ffi::c_void,
+    flag: bool,
+) -> bool {
+    if status != sift_abi::SiftStatus::Ok {
+        return false;
+    }
+    unsafe { *output.cast::<*mut core::ffi::c_void>() = expression };
+    flag
+}

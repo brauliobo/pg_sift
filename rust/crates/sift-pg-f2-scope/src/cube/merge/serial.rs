@@ -41,8 +41,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     let mut rbuf = vec![SiftScopeL2RootC::default(); nsrc.max(1)];
     let mut cursor = vec![0u32; nsrc.max(1)];
 
-    // SAFETY: gets current context and creates per-key resettable allocset.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     let mut key_cx: *mut HostMemCtx = ptr::null_mut();
     // SAFETY: creates `key_cx`.
     crate::try_status!(unsafe {
@@ -68,8 +67,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
         }
     }
 
-    // SAFETY: gets `sliced_ref` C callback pointer.
-    let sliced_cb = unsafe { sift_f2a_merge_sliced_ref_cb() };
+    let sliced_cb = sift_f2a_merge_sliced_ref_cb();
 
     for o in key_lo..key_hi {
         if !status.is_ok() {
@@ -211,8 +209,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
             }
         }
         if jr.range_done.is_null() && ((o & 63) == 63 || o + 1 == key_hi) {
-            // SAFETY: updates PG build progress counter.
-            unsafe { sift_f2a_progress_build_count(o + 1, key_hi) };
+            sift_f2a_progress_build_count(o + 1, key_hi);
         }
     }
 
@@ -288,8 +285,7 @@ unsafe fn merge_entity_months(
         return SiftStatus::Ok;
     }
     if secs.len() > 1 {
-        // SAFETY: gets current context.
-        let mcxt = unsafe { sift_host_current_mcxt() };
+        let mcxt = sift_host_current_mcxt();
         // SAFETY: initializes `pool`.
         crate::try_status!(unsafe { sift_rs_f2a_scpool_init(pool, mcxt, pool_limit, err) });
         let mut em_wr = crate::f2::cube::pool_append_writer(pool);
@@ -329,8 +325,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let nsrc = jr.nsrc as usize;
     // SAFETY: `jr.src[0].meta` is valid.
     let m0 = unsafe { &*(*jr.src).meta };
-    // SAFETY: gets current memory context.
-    let root_cx = unsafe { sift_host_current_mcxt() };
+    let root_cx = sift_host_current_mcxt();
 
     let mut total = 0u32;
     let mut part_budget = 0usize;
@@ -411,8 +406,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     }
 
     let mut flat = crate::f2::cube::writer_with_append(
-        // SAFETY: returns the static `sift_scope_write_flat` C callback pointer.
-        unsafe { sift_f2a_scope_write_flat_fn() },
+        sift_f2a_scope_write_flat_fn(),
         out.cast::<c_void>(),
         if !out.is_null() {
             // SAFETY: `out` is non-null.

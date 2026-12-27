@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
     // SAFETY: `impl_ptr`, `agg`, `out` are valid.
     let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
     // SAFETY: `r.cs` is valid.
-    let def = unsafe { &*crate::scan::source::ops::sift_col_def(r.cs, leaf).cast() };
+    let def = unsafe { &*crate::scan::source::ops::sift_col_def(r.cs, leaf) };
     // SAFETY: `r.unit`, `def`, `agg` are valid.
     let ok = unsafe { f1_unit_agg_impl(&r.unit, leaf, def, &mut *agg)? };
     // SAFETY: `out` is valid.
@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
     // SAFETY: `r` is valid.
     let hcx = unsafe { unit_cx(r)? };
     // SAFETY: `r.cs` is valid.
-    let def = unsafe { &*crate::scan::source::ops::sift_col_def(r.cs, dim % SIFT_SRC_CAL).cast() };
+    let def = unsafe { &*crate::scan::source::ops::sift_col_def(r.cs, dim % SIFT_SRC_CAL) };
     // SAFETY: all pointers valid.
     let ok = unsafe {
         f1_unit_hist_impl(

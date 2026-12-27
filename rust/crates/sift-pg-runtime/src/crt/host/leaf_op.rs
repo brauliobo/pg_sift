@@ -368,9 +368,9 @@ pub(super) unsafe fn meta_peek_blk0(
                 rel_number: o[3],
             };
             let plan_peek: sift_pg_f2_storage::storage::meta::plan::CMetaPeek =
-                ptr::read((&raw const peek).cast());
+                ptr::read((&raw const peek));
             sift_pg_f2_storage::storage::meta::plan::sift_col_meta_plan_cache_put_peek(
-                (&raw const loc).cast(),
+                (&raw const loc),
                 plan_peek,
             );
         }

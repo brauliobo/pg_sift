@@ -126,7 +126,7 @@ pub(super) unsafe fn ereport_b2(
 // `sift_r3_trk_*` drop-in replacements (replacing `f1_pg_track.c`)
 // =========================================================================
 
-pub(crate) unsafe fn sift_r3_trk_current_xid(out: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_trk_current_xid(out: &mut u32, eb: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: direct `col_pg_prim` call.
     unsafe { sift_cpg_cur_xid(out, eb) }
 }
@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_r3_trk_check_rowkey_valid(
 pub(crate) unsafe fn sift_r3_trk_log_get(
     index: *mut HostRel,
     header_only: bool,
-    out_log: *mut *mut c_void,
+    out_log: &mut *mut c_void,
     out_chan: *mut SiftTombChanC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {

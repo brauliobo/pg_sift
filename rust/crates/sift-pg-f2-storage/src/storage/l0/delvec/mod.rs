@@ -477,7 +477,7 @@ pub unsafe fn sift_r3_dv_ext_append_try(
     n: *mut c_int,
     exts: *const CExtent,
     ne: c_int,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_core::sys::root::extent::sift_ext_append(v.cast(), n, exts.cast(), ne);
@@ -528,7 +528,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     // SAFETY: reads `blk` under share lock via `sift_host_buf_read`.
     let st = unsafe {
         crate::c_host::sift_host_buf_read(
-            rel.cast(),
+            rel,
             blk,
             sift_abi::SIFT_BUF_LOCK_SHARE,
             &mut buf,
@@ -568,7 +568,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_try(
     blk: u32,
     dv_gen: u64,
     out_data: *mut u8,
-    out_used: *mut u32,
+    out_used: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut lsn = 0u64;

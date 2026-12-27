@@ -35,7 +35,7 @@ use crate::common::pfree;
 pub use crate::two::preagg::*;
 
 #[inline]
-unsafe fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
+fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
     let arrlen_head = d.r#type == SIFT_COLT_VARLENA && d.lanes == 2 && (d.flags & 0x0004) == 0;
     let has_shape = d.lane == 0 && d.r#type == SIFT_COLT_VARLENA && (d.flags & 0x0004) != 0;
     if arrlen_head || has_shape || d.lanes < 2 {

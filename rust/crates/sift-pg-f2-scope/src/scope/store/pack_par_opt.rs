@@ -347,7 +347,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
     old_ent: *const CScopeOptSubEntry,
     old_blob_off: u64,
     old_blob_len: u64,
-    comp_buf: *mut *mut u8,
+    comp_buf: &mut *mut u8,
     comp_cap: &mut usize,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -359,8 +359,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
         return Ok(());
     }
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `comp_buf` and `comp_cap` are valid.
-    let (buf_ref, cap_ref) = unsafe { (&mut *comp_buf, &mut *comp_cap) };
+    let (buf_ref, cap_ref) = (&mut *comp_buf, &mut *comp_cap);
     if (clen as usize) > *cap_ref {
         let new_p = if (*buf_ref).is_null() {
             // SAFETY: guarded PG alloc.

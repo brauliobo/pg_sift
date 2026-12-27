@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_pg_col_meta_read_tail(
     index: *mut HostRel,
     buf: *mut c_void,
     cap: usize,
-    tlen_out: *mut usize,
+    tlen_out: &mut usize,
     meta_out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -212,8 +212,8 @@ pub(crate) unsafe fn sift_pg_w6a_col_meta_ro_compat(
 
 pub(crate) unsafe fn sift_pg_manifest_read_scopes(
     rel: *mut HostRel,
-    out: *mut *mut CSiftManifestScopeRef,
-    n_out: *mut i32,
+    out: &mut *mut CSiftManifestScopeRef,
+    n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -228,9 +228,9 @@ pub(crate) unsafe fn sift_pg_manifest_read_scopes(
 
 pub(crate) unsafe fn sift_pg_w6b_manifest_read_scopes(
     rel: *mut HostRel,
-    meta: *const SiftColMetaPageData,
-    refs_out: *mut *mut CSiftManifestScopeRef,
-    n_out: *mut i32,
+    meta: &SiftColMetaPageData,
+    refs_out: &mut *mut CSiftManifestScopeRef,
+    n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -288,10 +288,10 @@ pub(crate) unsafe fn sift_pg_manifest_commit_scopes(
 pub(crate) unsafe fn sift_pg_w6b_commit_scope_move(
     rel: *mut HostRel,
     upd: *const CSiftManifestScopeRef,
-    cur: *const CSiftManifestScopeRef,
+    cur: &CSiftManifestScopeRef,
     freed: *const c_void,
     nfreed: i32,
-    applied_out: *mut bool,
+    applied_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -494,7 +494,7 @@ pub(crate) unsafe fn sift_pg_derived_tail_cut<L>(
     ix: *mut c_void,
     prev: *const L,
     hw: u32,
-    cut_out: *mut u32,
+    cut_out: &mut u32,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

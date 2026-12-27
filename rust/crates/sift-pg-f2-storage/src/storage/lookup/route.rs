@@ -404,7 +404,7 @@ struct FreshRdepDesc {
 
 unsafe fn load_fresh_rdep(
     index: *mut sift_abi::HostRel,
-    part_desc: *const SiftPartDesc,
+    part_desc: &SiftPartDesc,
     spec64: u64,
     ord: u32,
 ) -> FreshRdepDesc {

@@ -174,7 +174,7 @@ unsafe fn head_before(m: &SiftProjMerge, a: &Head, b: &Head) -> bool {
 /// # Safety
 /// `spec` and `cols` must outlive the returned `SiftProjMerge`.
 pub(crate) unsafe fn sift_proj_merge_new(
-    spec: *const CSiftProjSpec,
+    spec: &CSiftProjSpec,
     cols: *const CSiftProjColumns,
     limit: i64,
     capacity: c_int,
@@ -539,7 +539,7 @@ unsafe fn kept_copy(
 /// # Safety
 /// `spec` and `cols` must outlive the returned `SiftProjTopK`.
 pub unsafe fn sift_proj_topk_new(
-    spec: *const CSiftProjSpec,
+    spec: &CSiftProjSpec,
     cols: *const CSiftProjColumns,
     ncols: c_int,
     limit: i64,

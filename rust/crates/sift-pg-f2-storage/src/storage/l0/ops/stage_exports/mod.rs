@@ -81,8 +81,7 @@ pub unsafe fn sift_stage_reset_parts(st: *mut c_void) {
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let mb = unsafe { *st_mem_bytes_mut(st) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_l0_mem_release_os(mb as usize) };
+    sift_r3_l0_mem_release_os(mb as usize);
     STAGES_MEM.with(|m| {
         let mut v = m.borrow_mut();
         *v = v.wrapping_sub(mb);

@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_preagg_stored_oid_allowed(oid: u32, veto: *const c_voi
 pub(crate) unsafe fn sift_pg_pp_rel_info(
     rel: *mut HostRel,
     read_nblocks: bool,
-    o: *mut CPgRelInfo,
+    o: &mut CPgRelInfo,
     err: *mut SiftErrBuf,
 ) {
     unsafe { ptr::write_bytes(o, 0, 1) };
@@ -111,25 +111,23 @@ pub(crate) unsafe fn sift_pg_pp_rel_info(
     if unsafe { r1.call(err) } != SiftStatus::Ok {
         return;
     }
-    unsafe {
-        *o = CPgRelInfo {
-            oid: r0.oid0,
-            am: r0.oid1,
-            indrelid: r0.oid2,
-            relkind: r0.index1 as u8,
-            is_index: r0.flag1,
-            indisvalid: r0.flag2,
-            indisready: r0.flag3,
-            has_pred: r1.flag0,
-            has_list_lookup: r1.flag1,
-            has_unnest: r1.flag2,
-            natts: r0.index0,
-            nblocks: r0.value0 as u32,
-            relname: r0.arg2.cast(),
-            unnest_opt: r1.arg2.cast(),
-            indpred: r1.arg1,
-        };
-    }
+    *o = CPgRelInfo {
+        oid: r0.oid0,
+        am: r0.oid1,
+        indrelid: r0.oid2,
+        relkind: r0.index1 as u8,
+        is_index: r0.flag1,
+        indisvalid: r0.flag2,
+        indisready: r0.flag3,
+        has_pred: r1.flag0,
+        has_list_lookup: r1.flag1,
+        has_unnest: r1.flag2,
+        natts: r0.index0,
+        nblocks: r0.value0 as u32,
+        relname: r0.arg2.cast(),
+        unnest_opt: r1.arg2.cast(),
+        indpred: r1.arg1,
+    };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -168,7 +166,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
             if unsafe { call_a(A_REL_META, &mut a, err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
-            let mut l = leaf::primitives_pg::OidIsValid::new(oid, (a.p[0]).cast());
+            let mut l = leaf::primitives_pg::OidIsValid::new(oid, a.p[0]);
             if unsafe { l.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
@@ -214,11 +212,11 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
                 return ptr::null_mut();
             }
             let b = a.p[0];
-            let mut rm = leaf::primitives_pg::RelationGetDescr::new(b.cast());
+            let mut rm = leaf::primitives_pg::RelationGetDescr::new(b);
             unsafe { rm.call(err) };
-            let mut adv = leaf::preaggregate_pg::AggIndexAdvice::new(b.cast(), rel.cast());
+            let mut adv = leaf::preaggregate_pg::AggIndexAdvice::new(b, rel.cast());
             let st = unsafe { adv.call(err) };
-            let mut cl = leaf::primitives_pg::RelationClose::new(b.cast());
+            let mut cl = leaf::primitives_pg::RelationClose::new(b);
             unsafe { cl.call(err) };
             if st == SiftStatus::Ok {
                 unsafe {
@@ -249,11 +247,11 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
 pub(crate) unsafe fn sift_pg_pp_node_view(
     n: *const c_void,
     strip_relabel: bool,
-    o: *mut CPgNodeView,
+    o: &mut CPgNodeView,
 ) {
     unsafe { ptr::write_bytes(o, 0, 1) };
     let a = unsafe { node_view(n.cast_mut(), strip_relabel) };
-    let ov = unsafe { &mut *o };
+    let ov = &mut *o;
     let (k, fl, opno, coll, sub, args, inner): (
         u8,
         bool,
@@ -478,7 +476,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
         }
         7 => {
             let (st, r) = unsafe {
-                leaf::preaggregate_pg::AggCellsVqualAbsentLeaf::new(out0.cast()).with_status(err)
+                leaf::preaggregate_pg::AggCellsVqualAbsentLeaf::new(out0).with_status(err)
             };
             if st == SiftStatus::Ok {
                 unsafe { *out1 = r.index1 };
@@ -525,8 +523,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             }
             let raw_u = unsafe { node_view(rhs, false) };
             let replacement = if raw_u.kind != 9 {
-                let mut rl =
-                    leaf::primitives_pg::MakeRelabelType::new((mc.arg0).cast(), rhs.cast());
+                let mut rl = leaf::primitives_pg::MakeRelabelType::new(mc.arg0, rhs);
                 if unsafe { rl.call(err) } != SiftStatus::Ok {
                     return false;
                 }
@@ -543,8 +540,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             true
         }
         _ => {
-            let mut a =
-                leaf::primitives_pg::PredicateImpliedBy::new(lim != 0, out0.cast(), out1.cast());
+            let mut a = leaf::primitives_pg::PredicateImpliedBy::new(lim != 0, out0, out1.cast());
             unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
         }
     }

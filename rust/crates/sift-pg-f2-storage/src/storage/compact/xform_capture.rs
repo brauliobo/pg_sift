@@ -527,8 +527,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
                     // SAFETY: `cptr` holds `gncols` digests.
                     let ds = unsafe { opt_slice(cptr, gncols as usize) };
                     for cd in ds {
-                        // SAFETY: computes attnum bloom bit.
-                        gbloom |= unsafe { sift_f2d_cd_att_bit(cd.attnum) };
+                        gbloom |= sift_f2d_cd_att_bit(cd.attnum);
                         col_digests.push(SiftTransformColDigest {
                             attnum: cd.attnum,
                             reserved: [0; 3],

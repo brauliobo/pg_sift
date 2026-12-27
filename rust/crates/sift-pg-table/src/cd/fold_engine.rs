@@ -126,9 +126,9 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
     hz: *const CSiftColDeltaHorizon,
     read_fn: TrailReadBlkTryFn,
     read_ctx: *mut c_void,
-    rank_out: *mut *mut CFoldDensity,
+    rank_out: &mut *mut CFoldDensity,
     nrank_out: *mut c_int,
-    why_out: *mut *const c_char,
+    why_out: &mut *const c_char,
 ) -> Result<(), SiftError> {
     let np = nparts.max(0) as usize;
     // SAFETY: `parts` has `np` readable items; outputs are writable.
@@ -241,7 +241,7 @@ pub unsafe fn sift_rs_fold_open_scan(
     has_folds_out: &mut bool,
     delta_cut_out: &mut u64,
     nrecords_out: &mut u32,
-    why_out: *mut *const c_char,
+    why_out: &mut *const c_char,
 ) -> Result<(), SiftError> {
     // SAFETY: `gens` has `ngens` sorted items; `folded_leaf` has `ncols` items.
     let (gen_slice, leaf_slice) = unsafe {
@@ -429,18 +429,15 @@ impl GcPassHost for PgGcHost {
 pub unsafe fn sift_rs_cdfo_gc_run(
     ctx: *mut c_void,
     op_fn: GcOpFn,
-    gone_out: *mut bool,
-    bytes_out: *mut u64,
+    gone_out: &mut bool,
+    bytes_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut host = PgGcHost { ctx, op_fn };
         let (gone, bytes) = run_gc_pass(&mut host)?;
-        // SAFETY: `gone_out` and `bytes_out` are writable.
-        unsafe {
-            *gone_out = gone;
-            *bytes_out = bytes;
-        }
+        *gone_out = gone;
+        *bytes_out = bytes;
         Ok(())
     })
 }

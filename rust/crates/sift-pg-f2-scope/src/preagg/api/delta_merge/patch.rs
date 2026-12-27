@@ -15,7 +15,7 @@ pub(super) unsafe fn read_rows(
     edist: &[bool; SIFT_PREAGG_MAX_DIST],
     eenum: bool,
     reads: *const SiftPreaggReadsC,
-    rv: *mut SiftDeltaRowValsC,
+    rv: &mut SiftDeltaRowValsC,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -180,11 +180,10 @@ unsafe fn load_patch_inputs_arr(
     parts: *const *const c_void,
     n: c_int,
     ncols: c_int,
-    out_arr: *mut *mut SiftContribPatchInputC,
+    out_arr: &mut *mut SiftContribPatchInputC,
 ) -> bool {
     if n <= 0 {
-        // SAFETY: `out_arr` is valid.
-        unsafe { *out_arr = ptr::null_mut() };
+        *out_arr = ptr::null_mut();
         return true;
     }
     // SAFETY: allocates in current PG MemoryContext and loads each patch input.

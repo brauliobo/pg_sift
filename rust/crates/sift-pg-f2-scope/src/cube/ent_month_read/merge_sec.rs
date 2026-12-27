@@ -570,7 +570,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
 /// # Safety
 /// `extras` (for `nextras`) and `out` must be valid; other pointers may be null.
 pub unsafe fn sift_rs_f2a_em_merge_filtered(
-    old_sec: *const SiftScopeSectionC,
+    old_sec: &SiftScopeSectionC,
     drop_ents: *const i64,
     ndrop: u32,
     extras: *const SiftScopeSectionC,

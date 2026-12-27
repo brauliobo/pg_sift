@@ -100,8 +100,7 @@ pub unsafe fn sift_pd_range_meta(recs: *const CPendDelRec, rec: *mut CXlPdAppend
     r.min_xid = 0;
     r.max_xid = 0;
     for &item in unsafe { sift_pg_base::guard::opt_slice(recs, r.take as usize) } {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let f = unsafe { sift_r3_del_xid_to_fxid(item.xmax) };
+        let f = sift_r3_del_xid_to_fxid(item.xmax);
         if (item.tid & SIFT_PD_TID_SUCC) != 0 {
             continue;
         }

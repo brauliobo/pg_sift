@@ -233,7 +233,7 @@ unsafe fn slot_take(
     loc: *const RelFileLocator,
     now: i64,
     seq: &mut u64,
-    discarded: *mut RelFileLocator,
+    discarded: &mut RelFileLocator,
     has_discarded: &mut bool,
 ) -> *mut c_void {
     // SAFETY: caller holds claim shard lock exclusively.
@@ -457,7 +457,7 @@ pub(crate) unsafe fn sift_rs_lease_take_step(
     min: u64,
     out_first: &mut u64,
     out_got: &mut u64,
-    out_slot: *mut *mut c_void,
+    out_slot: &mut *mut c_void,
     out_seq: &mut u64,
 ) -> i32 {
     // SAFETY: tries fast CAS take, else locks slot and checks if grow is needed.

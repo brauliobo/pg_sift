@@ -102,7 +102,7 @@ impl F1VacOracle for PgVacOracle {
         let mut del = CSiftTblDel::default();
         // SAFETY: `self.st` is a valid `const SiftTblRel *` for the duration of this call.
         unsafe {
-            crate::dml::mvcc::sift_tbl_del_state(self.st.cast(), key, (&raw mut del).cast());
+            crate::dml::mvcc::sift_tbl_del_state(self.st, key, (&raw mut del));
         }
         F1DelLookup {
             state: del.state,

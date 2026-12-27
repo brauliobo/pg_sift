@@ -68,7 +68,7 @@ pub unsafe fn sift_touched_add_by(k: *const RowLockKey, part_id: u64, xid: u32, 
 ///
 /// # Safety
 /// `k` must be a valid `RowLockKey`.
-pub unsafe fn sift_touched_add(k: *const RowLockKey, part_id: u64) -> bool {
+pub unsafe fn sift_touched_add(k: &RowLockKey, part_id: u64) -> bool {
     // SAFETY: reads current xid/subxid and forwards to `sift_touched_add_by`.
     unsafe {
         sift_touched_add_by(
@@ -146,7 +146,7 @@ pub extern "C" fn sift_rowlock_spill_reset() {
 ///
 /// # Safety
 /// `s` must be valid.
-pub unsafe fn sift_mx_live(s: *const CSiftMxMembers, ignore_own: bool) -> bool {
+pub unsafe fn sift_mx_live(s: &CSiftMxMembers, ignore_own: bool) -> bool {
     // SAFETY: forwards to `sift_rs_mx_live`.
     unsafe { sift_rs_mx_live(s, ignore_own, TransactionIdIsCurrentTransactionId) }
 }
@@ -191,7 +191,7 @@ pub unsafe fn sift_hold_drop_ended(e: *mut RowLockEntry, a: *mut CSiftXidAsk) {
 ///
 /// # Safety
 /// `e` and `a` must be valid.
-pub unsafe fn sift_hold_ask(e: *const RowLockEntry, mode: c_int, a: *mut CSiftXidAsk) {
+pub unsafe fn sift_hold_ask(e: *const RowLockEntry, mode: c_int, a: &mut CSiftXidAsk) {
     // SAFETY: forwards to `sift_rs_hold_ask`.
     unsafe { sift_rs_hold_ask(e, mode, a, TransactionIdIsCurrentTransactionId) };
 }
@@ -203,8 +203,8 @@ pub unsafe fn sift_hold_ask(e: *const RowLockEntry, mode: c_int, a: *mut CSiftXi
 pub unsafe fn sift_hold_conflict(
     e: *const RowLockEntry,
     mode: c_int,
-    seen: *const CSiftMxMembers,
-    a: *mut CSiftXidAsk,
+    seen: &CSiftMxMembers,
+    a: &mut CSiftXidAsk,
 ) -> u32 {
     // SAFETY: forwards to `sift_rs_hold_conflict`.
     unsafe {
@@ -491,8 +491,8 @@ fn probe_staged_key_rs(
 pub unsafe fn sift_tbl_rowlock_probe_staged(
     rel: *mut HostRel,
     tid: u64,
-    xmin: *mut u32,
-    token: *mut u32,
+    xmin: &mut u32,
+    token: &mut u32,
 ) -> c_int {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {

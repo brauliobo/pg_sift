@@ -113,7 +113,7 @@ pub unsafe fn sift_r3_part_read_page_cached_try(
     in_page: u64,
     n: u64,
     out: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut scratch = [0u8; SIFT_PAGE_PAYLOAD];
     let res = (|| -> Result<(), SiftError> {
@@ -132,12 +132,12 @@ pub unsafe fn sift_r3_part_read_streamed_try(
     mut off: u64,
     mut len: u64,
     mut out: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let pay = SIFT_PAGE_PAYLOAD as u64;
         let p0 = off / pay;
-        let blk0 = unsafe { sift_part_page_block(part.cast(), p0) };
+        let blk0 = unsafe { sift_part_page_block(part, p0) };
         let hit = unsafe { rp_find(part, blk0) };
         if !hit.is_null() {
             let ip = off % pay;
@@ -151,7 +151,7 @@ pub unsafe fn sift_r3_part_read_streamed_try(
             }
             if off / pay == (off + len - 1) / pay {
                 let mut scratch = [0u8; SIFT_PAGE_PAYLOAD];
-                let blk1 = unsafe { sift_part_page_block(part.cast(), off / pay) };
+                let blk1 = unsafe { sift_part_page_block(part, off / pay) };
                 let data = unsafe { read_page_cached_into(rel, part, blk1, &mut scratch)? };
                 unsafe {
                     ptr::copy_nonoverlapping(
@@ -284,7 +284,7 @@ pub unsafe fn sift_r3_wide_read_block_try(
     cache_put: bool,
     loader: unsafe extern "C" fn(*mut c_void, *mut c_char, u32) -> u32,
     ctx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ri = unsafe { stor_rel_info(rel, ptr::null_mut()) };
     let hblk = part_header_blk(part);
@@ -305,7 +305,7 @@ pub unsafe fn sift_r3_cf_cc_note(tag: u8, handled: bool) {
     unsafe { st_fast(2, &mut r) };
 }
 
-pub unsafe fn sift_r3_raise_disk_full_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_raise_disk_full_try(msg: *const c_char, err: &mut SiftErrBuf) -> SiftStatus {
     let s = if msg.is_null() {
         "disk full".to_owned()
     } else {
@@ -373,7 +373,7 @@ pub unsafe fn sift_r3_pf_write_hdr_xlog_try(
     rel: *mut HostRel,
     hdr_blk: u32,
     page: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([6, 1])
@@ -384,7 +384,7 @@ pub unsafe fn sift_r3_pf_write_hdr_xlog_try(
 
 pub unsafe fn sift_r3_pf_meta_minor_try(
     rel: *mut HostRel,
-    out: *mut u16,
+    out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_r3_meta_resolve_minor(rel, out, err) }
@@ -395,7 +395,7 @@ pub unsafe fn sift_r3_pf_part_write_cost_try(
     pages: u64,
     ninline: u32,
     out: *mut u64,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let listed = pages.saturating_sub(u64::from(ninline));
     let total = 1 + pages + listed.div_ceil(SIFT_EXTLIST_CAP as u64);
@@ -408,7 +408,7 @@ pub unsafe fn sift_r3_pf_admission_accept_try(
     adm: *const CPartAdmission,
     bytes: u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([2])
@@ -424,7 +424,7 @@ pub unsafe fn sift_r3_pf_admission_accept_try(
 pub unsafe fn sift_r3_pf_manifest_new_gen_try(
     rel: *mut HostRel,
     out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(new_gen_inner(rel, 1), err) };
     if let Some(g) = v {
@@ -443,16 +443,15 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
     next_out: *mut c_int,
     taken_out: *mut c_int,
     pre_ext_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let mut remaining = npages;
         let mut next: c_int = 0;
         while remaining > 0 && unsafe { sift_part_preferred_of(rel) } {
             let mut want = remaining;
-            let got = unsafe {
-                sift_part_take_preferred(rel, &mut want, chunk, ext.add(next as usize).cast())
-            };
+            let got =
+                unsafe { sift_part_take_preferred(rel, &mut want, chunk, ext.add(next as usize)) };
             next += got;
             unsafe {
                 *taken_out = next;
@@ -488,7 +487,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
                     rel,
                     remaining,
                     chunk as u32,
-                    ext.cast(),
+                    ext,
                     (npages + 1) as c_int,
                     next_out,
                 )?;
@@ -515,8 +514,8 @@ pub unsafe fn sift_r3_pf_preagg_cell_counts_try(
 pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
     rel: *mut HostRel,
     guard: *mut c_void,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if !guard.is_null() {
         return unsafe {
@@ -527,7 +526,7 @@ pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
     }
     let (v, st) = unsafe { res_to_status(alloc_meta_page_top_inner(rel), err) };
     if let Some(blk) = v {
-        unsafe { *out = blk };
+        *out = blk;
     }
     st
 }
@@ -551,7 +550,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
     };
     unsafe { sift_f2d_rel_locator(rel, &mut loc) };
     if extlist == INVALID_BLOCK_NUMBER {
-        unsafe { sift_fsm_release_quiet(rel, ext.cast(), n, 0) };
+        unsafe { sift_fsm_release_quiet(rel, ext, n, 0) };
         if hdr_blk != INVALID_BLOCK_NUMBER {
             unsafe { sift_fsm_release_blocks_quiet(rel, &hdr_blk, 1) };
         }
@@ -570,7 +569,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
                     nlisted,
                     &mut pages,
                     &mut npages,
-                    (&raw mut exts_unused).cast(),
+                    (&raw mut exts_unused),
                 )
             })
         };
@@ -590,9 +589,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
                 });
             }
             if !back.is_empty() {
-                unsafe {
-                    sift_fsm_release_quiet(rel, back.as_ptr().cast(), back.len() as c_int, 0)
-                };
+                unsafe { sift_fsm_release_quiet(rel, back.as_ptr(), back.len() as c_int, 0) };
             }
             if !pages.is_null() {
                 unsafe { sift_host_free(pages.cast()) };
@@ -601,11 +598,11 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
                 unsafe { sift_host_free(exts_unused.cast()) };
             }
         } else {
-            unsafe { sift_fsm_note_orphans((&raw const loc).cast()) };
+            unsafe { sift_fsm_note_orphans((&raw const loc)) };
         }
     }
     if note_orphans {
-        unsafe { sift_fsm_note_orphans((&raw const loc).cast()) };
+        unsafe { sift_fsm_note_orphans((&raw const loc)) };
     }
 }
 
@@ -616,23 +613,19 @@ pub unsafe fn sift_r3_pf_bulk_open_try(
     next: c_int,
     pre_ext: bool,
     bulk_tail: bool,
-    bw_out: *mut *mut c_void,
-    run_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    bw_out: &mut *mut c_void,
+    run_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *bw_out = ptr::null_mut();
-        *run_out = ptr::null_mut();
-    }
+    *bw_out = ptr::null_mut();
+    *run_out = ptr::null_mut();
     let mut r = SiftF2StorReq::default()
         .with_i32s([6, next, i32::from(pre_ext), i32::from(bulk_tail)])
         .ptrs((rel, ext.cast_mut()));
     let st = unsafe { st_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *bw_out = r.p[2];
-            *run_out = r.p[3];
-        }
+        *bw_out = r.p[2];
+        *run_out = r.p[3];
     }
     st
 }
@@ -642,7 +635,7 @@ pub unsafe fn sift_r3_pf_bulk_page_try(
     run: *mut c_void,
     blk: u32,
     fresh_out: &mut bool,
-    page_out: *mut *mut c_char,
+    page_out: &mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
@@ -651,10 +644,8 @@ pub unsafe fn sift_r3_pf_bulk_page_try(
         .ptrs((bw, run));
     let st = unsafe { st_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *fresh_out = r.i32s[1] != 0;
-            *page_out = r.p[2].cast();
-        }
+        *fresh_out = r.i32s[1] != 0;
+        *page_out = r.p[2].cast();
     }
     st
 }
@@ -663,7 +654,7 @@ pub unsafe fn sift_r3_pf_bulk_run_write_try(
     run: *mut c_void,
     blk: u32,
     page: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([8])
@@ -754,7 +745,7 @@ pub unsafe fn sift_r3_pf_write_moved_hdr_page_try(
     rel: *mut HostRel,
     blk: u32,
     page: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([7, 1])

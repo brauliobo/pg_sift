@@ -83,16 +83,14 @@ unsafe fn gwalk_rows_impl(
     } else {
         0.0
     };
-    Ok(unsafe {
-        sift_rs_eng_walk_rows_est(
-            pinned,
-            st.gord_cover[leaf as usize],
-            nd,
-            sel,
-            sh.rows,
-            GORD_SCAN_MIN.max(GORD_SCAN_MULT * sh.rows),
-        )
-    })
+    Ok(sift_rs_eng_walk_rows_est(
+        pinned,
+        st.gord_cover[leaf as usize],
+        nd,
+        sel,
+        sh.rows,
+        GORD_SCAN_MIN.max(GORD_SCAN_MULT * sh.rows),
+    ))
 }
 
 #[unsafe(no_mangle)]
@@ -351,7 +349,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let spec = &*spec_p;
             let sh = SiftF1GWalkShapeC {
                 nkeys: spec.nkeys,
-                key: spec.key.as_ptr().cast(),
+                key: spec.key.as_ptr(),
                 lead: 0,
                 collid: spec.collation[0],
                 desc: spec.order[0].desc,

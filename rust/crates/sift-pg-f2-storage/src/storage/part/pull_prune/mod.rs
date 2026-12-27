@@ -10,9 +10,7 @@ use crate::f2::storage::abi::base::{
     CPartDesc, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, CZone};
-use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::common::{err_from_buf, oom_err};
 use crate::f2::storage::part::prune::{
     CF2TimeWin, sift_f2_entry_meets_time, sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted,
@@ -124,7 +122,7 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         prr.cf = cf;
         prr.cf_ok = cf_ok;
         // SAFETY: reads schema and F2 rel.
-        let schema = unsafe { sift_f2d_col_rel_schema(index) }.cast::<CSiftColSchema>();
+        let schema = unsafe { sift_f2d_col_rel_schema(index) };
         // SAFETY: `schema` points to a valid `SiftColSchema`.
         let cols = unsafe { (*schema).cols };
         for k in 0..(npred as usize) {
@@ -239,7 +237,7 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
         // SAFETY: cleans time window.
         let clean = unsafe { sift_f2_time_window_clean_flags(cd_flags, win_ptr) };
         // SAFETY: reads `SiftF2Rel`.
-        let f = unsafe { sift_f2d_f2_rel(index) }.cast::<CSiftF2Rel>();
+        let f = unsafe { sift_f2d_f2_rel(index) };
         // SAFETY: computes key sig for L0 bounds check.
         let sig = unsafe { sift_f2_spec_key_sig(ptr::from_ref(&(*f).spec).cast::<c_void>()) };
         // SAFETY: checks entry time and L0 bounds.

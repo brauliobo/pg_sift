@@ -243,8 +243,8 @@ where
     let repacked = unsafe {
         sift_preagg_v2_assemble(
             ncubes as c_int,
-            cds.as_ptr().cast(),
-            sketches.as_ptr().cast(),
+            cds.as_ptr(),
+            sketches.as_ptr(),
             h.ngranules,
             h.flags,
             first_ptrs.as_ptr(),
@@ -440,7 +440,7 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
                 ldist_buf.len = 0;
                 let ok = unsafe {
                     sift_preagg_copy_sketches(
-                        (&raw const *cd).cast(),
+                        (&raw const *cd),
                         cells[k].data.add(off).cast(),
                         sec.as_ptr().cast(),
                         sec.len() as u64,

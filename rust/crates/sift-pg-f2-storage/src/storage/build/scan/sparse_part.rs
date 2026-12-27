@@ -82,7 +82,7 @@ unsafe fn point_zone(
         sift_r3_part_read_section_bytes(
             rel,
             part.cast(),
-            zs.cast(),
+            zs,
             off,
             size_of::<SiftZone>() as u64,
             (out as *mut SiftZone).cast(),
@@ -138,7 +138,7 @@ unsafe fn sparse_prefetch_granules(
     gds: &[CGranuleDesc],
     surv: &[usize],
 ) -> Result<(), SiftError> {
-    let gs = unsafe { sift_part_section(part.cast(), SEC_GRANULES) }.cast::<CSecDirEntry>();
+    let gs = unsafe { sift_part_section(part.cast(), SEC_GRANULES) };
     let p = unsafe { &*part };
     if info.flag(FLG_SURVEY)
         || gs.is_null()
@@ -269,7 +269,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
     };
     pg_op(47, &mut pop)?;
     let part = pop.p0.cast::<CSiftPart>();
-    let zs = unsafe { sift_part_section(part.cast(), SEC_ZONES) }.cast::<CSecDirEntry>();
+    let zs = unsafe { sift_part_section(part.cast(), SEC_ZONES) };
     let mut need_tix = CScanOp {
         s,
         px,
@@ -277,7 +277,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
     };
     unsafe { sift_scan_pg_misc_cb(6, &mut need_tix) };
     let ts = if need_tix.b0 {
-        unsafe { sift_part_section(part.cast(), SEC_TID_INDEX) }.cast::<CSecDirEntry>()
+        unsafe { sift_part_section(part.cast(), SEC_TID_INDEX) }
     } else {
         ptr::null()
     };
@@ -545,7 +545,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                 sift_r3_part_read_section_bytes(
                     rel,
                     part.cast(),
-                    ts.cast(),
+                    ts,
                     u64::from(g) * size_of::<CTidIndexEntry>() as u64,
                     size_of::<CTidIndexEntry>() as u64,
                     (&raw mut tix[i]).cast(),
@@ -673,7 +673,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
             && unsafe {
                 sift_f2_time_window_leaf(
                     stride_leaf,
-                    info.preds.cast(),
+                    info.preds,
                     info.npreds,
                     &mut use_st,
                     &mut slo,

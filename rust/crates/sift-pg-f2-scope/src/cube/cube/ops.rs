@@ -393,7 +393,7 @@ unsafe fn scube_own_copy(
 pub(super) unsafe fn scube_align(
     dst: *mut SiftScopeCubeAccC,
     mut src: *const SiftScopeCubeAccC,
-    tmp: *mut SiftScopeCubeAccC,
+    tmp: &mut SiftScopeCubeAccC,
     copied: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopeCubeAccC, SiftStatus> {

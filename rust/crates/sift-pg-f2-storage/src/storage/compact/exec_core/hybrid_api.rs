@@ -125,19 +125,16 @@ unsafe fn decode_rewrites(
                 let one = sift_rowbuf_new(h.spec.cast()).cast::<CSiftRowBuf>();
                 sift_rowbuf_add_granule(
                     one.cast(),
-                    (&raw const v).cast(),
+                    (&raw const v),
                     vers.cast(),
                     h.spec.cast(),
                     ptr::null(),
                 );
                 sift_f2d_mcxt_switch(old);
-                if !h.draft.is_null()
-                    && inp.d.level > 0
-                    && sift_col_lineage_write_allowed(h.rel.cast())
-                {
+                if !h.draft.is_null() && inp.d.level > 0 && sift_col_lineage_write_allowed(h.rel) {
                     it.src_nrows = (*one).n as u32;
                     it.src_col_digests =
-                        sift_col_digest_rowbuf(h.rel.cast(), one.cast(), h.spec.cast()).cast();
+                        sift_col_digest_rowbuf(h.rel, one.cast(), h.spec.cast()).cast();
                 }
                 let settled_ptr = inp.dead.settled.cast::<*const u64>();
                 sift_corr_row_capture_dead(
@@ -177,7 +174,7 @@ unsafe fn decode_rewrites(
                     settled_ptr,
                 );
                 let mut rf = CSiftCompactRowFilter {
-                    dead: inp.dead.settled.cast(),
+                    dead: inp.dead.settled,
                     settled: ptr::null_mut(),
                     part_gen: 0,
                     granule: it.g,
@@ -291,7 +288,7 @@ unsafe fn grow_out_grans(
 unsafe fn emit_rew_range(
     hx: *mut CSiftHybridCtx,
     rb: *mut CSiftRowBuf,
-    rows: *mut CSiftRows,
+    rows: &mut CSiftRows,
     rpos: &mut c_int,
     rto: c_int,
     epoch_id: i64,
@@ -361,7 +358,7 @@ unsafe fn interleave_side(
             };
             let mut rows: CSiftRows = zeroed();
             if !cols.is_null() {
-                let r_tmp = sift_rowbuf_rows(rb.cast(), cols.cast(), h.spec.cast());
+                let r_tmp = sift_rowbuf_rows(rb.cast(), cols, h.spec.cast());
                 ptr::copy_nonoverlapping(
                     (&raw const r_tmp).cast::<u8>(),
                     (&raw mut rows).cast::<u8>(),
@@ -439,7 +436,7 @@ unsafe fn interleave_side(
             (*res).aborted_dropped,
             cross_granule,
         )?;
-        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel.cast()) {
+        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
             pg_try_void(move || {
                 sift_hybrid_match_col_lineage(
                     hx.cast(),
@@ -600,7 +597,7 @@ pub unsafe fn sift_compact_hybrid_write(
                     false,
                 )
                 .cast::<CColIn>();
-                let tmp_r = sift_rowbuf_rows(tmp_rb, tmp_c.cast(), spec.cast());
+                let tmp_r = sift_rowbuf_rows(tmp_rb, tmp_c, spec.cast());
                 let rt = sift_range_zone_types(rel, (&raw const tmp_r).cast());
                 sift_rowbuf_free(tmp_rb);
                 pg_free(tmp_c.cast());
@@ -706,7 +703,7 @@ pub unsafe fn sift_compact_hybrid_write(
             for i in 0..ngens as usize {
                 sift_f2d_mcxt_switch(old);
                 let part = (*(*hx_ptr).in_parts.add(i)).part;
-                pg_try_void(move || sift_compact_release_part(part.cast(), rel_ext, nrel))?;
+                pg_try_void(move || sift_compact_release_part(part, rel_ext, nrel))?;
                 hres.stripped = hres.stripped.max((*deads.add(i)).stripped);
                 sift_f2d_mcxt_switch(hcx);
             }

@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_granule_open_part(
 ) -> CSiftGranuleView {
     {
         let _r = unsafe { crate::host::sift_granule_open_part(rel, part, rec, len, desc.cast()) };
-        unsafe { core::ptr::read((&raw const _r).cast()) }
+        unsafe { core::ptr::read((&raw const _r)) }
     }
 }
 

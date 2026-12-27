@@ -44,7 +44,7 @@ pub(super) unsafe fn sift_bsort_begin_raw(
     }
 }
 #[inline]
-pub(super) unsafe fn sift_maint_skip(reason: c_int) {
+pub(super) fn sift_maint_skip(reason: c_int) {
     crate::host::sift_maint_skip(reason as _)
 }
 #[inline]
@@ -121,7 +121,7 @@ pub(super) unsafe fn sift_fsm_release(
     unsafe { crate::host::sift_fsm_release(index, freed.cast(), nfreed, hz) }
 }
 #[inline]
-pub(super) unsafe fn sift_pacer_defer(tier: c_int, relid: u32) -> bool {
+pub(super) fn sift_pacer_defer(tier: c_int, relid: u32) -> bool {
     crate::host::sift_pacer_defer(tier as _, relid)
 }
 #[inline]

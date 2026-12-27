@@ -628,7 +628,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
     cd: *const CSiftPreaggCubeDesc,
     gran: *const CLiveGran,
     nmatch: u32,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _res: bool = (|| -> bool {

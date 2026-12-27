@@ -332,7 +332,7 @@ impl KeyedHost for PgKeyedHost<'_> {
 
 pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     keyed_close(ss)?;
-    let row_bytes = unsafe { bm25a_cscan_keyed_row_bytes(ss.info.nkeys) };
+    let row_bytes = bm25a_cscan_keyed_row_bytes(ss.info.nkeys);
     let need = (ss.keyed.kheld.max(0) as usize).saturating_mul(row_bytes);
     let wm = unsafe { bm25a_work_mem_kb() };
     host_try(|eb| unsafe {
@@ -466,7 +466,7 @@ pub(crate) fn keyed_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> 
             return Ok(ptr::null_mut());
         }
         let emitted = (ss.keyed.krows.len() as i64) + (ss.keyed.knties as i64);
-        let next_k = unsafe { bm25a_cscan_rank_next_k(ss.keyed.kheld) };
+        let next_k = bm25a_cscan_rank_next_k(ss.keyed.kheld);
         ss.keyed.kheld = next_k.max(emitted + 1).min(i64::from(i32::MAX));
         let mut skip = emitted;
         ss.keyed.kpos = 0;

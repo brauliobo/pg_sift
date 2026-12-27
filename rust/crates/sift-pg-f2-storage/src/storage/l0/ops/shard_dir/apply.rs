@@ -146,8 +146,7 @@ unsafe fn place_pages(
             // SAFETY: reads `ReadNextFullTransactionId` once for widening `min_xid`/`max_xid`.
             let next_fxid = unsafe { sift_r3_l0h_next_fxid() };
             shard_pd_add_raw(pd_pg, dels_raw, ndels, |xid| {
-                // SAFETY: `sift_r3_l0h_xid_fxid_at` is pure non-throwing.
-                unsafe { sift_r3_l0h_xid_fxid_at(next_fxid, xid) }
+                sift_r3_l0h_xid_fxid_at(next_fxid, xid)
             });
         }
         changed |= bytes > 0 || ndels > 0;

@@ -21,8 +21,8 @@ pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
     rel: *mut HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
-    out: *mut *mut CSiftPart,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CSiftPart,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut p = ptr::null_mut();
     let st = unsafe {
@@ -34,7 +34,7 @@ pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
             err,
         )
     };
-    unsafe { *out = p.cast() };
+    *out = p.cast();
     st
 }
 
@@ -59,7 +59,7 @@ pub(crate) unsafe fn read_open_granule_inner(
         crate::f2::storage::granule::core::sift_rs_granule_open_part(
             rel,
             part.cast(),
-            raw.cast(),
+            raw,
             (*gd).data_len,
             gd,
             v,
@@ -72,9 +72,9 @@ pub(crate) unsafe fn sift_f2s3_chk_read_gran_try(
     part: *const CSiftPart,
     g: u32,
     want: *const bool,
-    gd: *mut CGranuleDesc,
-    v: *mut CGranuleView,
-    tids_out: *mut *mut u64,
+    gd: &mut CGranuleDesc,
+    v: &mut CGranuleView,
+    tids_out: &mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::guard::host_try(|eb| {
@@ -98,11 +98,11 @@ pub(crate) unsafe fn sift_f2s3_chk_read_gran_try(
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_gran_ints_try(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
     nrows: c_int,
-    ints_out: *mut *mut i64,
-    nulls_out: *mut *mut bool,
+    ints_out: &mut *mut i64,
+    nulls_out: &mut *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = nrows.max(0) as usize;
@@ -171,9 +171,9 @@ pub(super) unsafe fn decode_chunk(
 
 pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     ck: *const CChunk,
-    f: *mut CFsstChunk,
+    f: &mut CFsstChunk,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;
     let st =
@@ -194,13 +194,13 @@ pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
     v: *const CGranuleView,
     col: c_int,
     l: *mut CSiftArrayLayout,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid(
-                v.cast(),
+                v,
                 col,
                 l.cast(),
                 ptr::null_mut(),
@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
     kind: c_int,
     row: u16,
     kv_out: *mut SiftKeyValC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(kv_out, 0, 1);
@@ -265,9 +265,9 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
     verify_dicts: bool,
-    dir_out: *mut *const CGranuleDesc,
-    dict_n_out: *mut *const u32,
-    err: *mut SiftErrBuf,
+    dir_out: &mut *const CGranuleDesc,
+    dict_n_out: &mut *const u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::granule::part::read_exports;
     unsafe {
@@ -283,8 +283,8 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
             if verify_dicts {
                 read_exports::sift_r3_part_dicts_verify(rel, part.cast())?;
             }
-            *dir_out = dir.cast();
-            *dict_n_out = dn.cast();
+            *dir_out = dir;
+            *dict_n_out = dn;
             Ok(())
         })
     }
@@ -294,8 +294,8 @@ pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
     sec: *mut CKllSec,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
@@ -315,9 +315,9 @@ pub(crate) unsafe fn sift_f2s3_chk_row_pack_try(
 pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(
     buf: *const c_char,
     len: u64,
-    st_out: *mut CDynStats,
+    st_out: &mut CDynStats,
     ok_out: &mut bool,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::codec::shred_dyn::{
         sift_rs_dyn_deserialize, sift_rs_dyn_part_drop, sift_rs_dyn_part_stats,
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
     leaks_out: &mut bool,
     complete_out: &mut bool,
     hw_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::manifest::fsm_rt_release::meta_pool_drain_inner;
     use crate::f2::manifest::fsm_rt_sweep::{

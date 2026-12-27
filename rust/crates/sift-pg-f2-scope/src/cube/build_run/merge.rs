@@ -424,8 +424,7 @@ unsafe fn runs_merge_level(
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let cur_at = unsafe { *v.raw_at };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let next = unsafe { raw_pool_at(v, 1 - cur_at) };
+    let next = raw_pool_at(v, 1 - cur_at);
     let mut merge_cx = ptr::null_mut();
     // SAFETY: creates `merge_cx` and initializes `next` pool.
     crate::try_status!(unsafe {
@@ -568,8 +567,7 @@ unsafe fn runs_merge_level(
         }
         if status.is_ok() {
             if !sp.partial {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_f2a_progress_build_count((first + fan).min(total_runs), total_runs) };
+                sift_f2a_progress_build_count((first + fan).min(total_runs), total_runs);
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
@@ -658,7 +656,7 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
 /// `b` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_raw_open(
     b: *const c_void,
-    out: *mut *mut SiftSbldRawIterState,
+    out: &mut *mut SiftSbldRawIterState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads view and opens cursors for all runs.
@@ -675,8 +673,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
     });
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     crate::try_status!(unsafe { cursors_open(&v, 0, nruns, &mut state.c, err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = Box::into_raw(state) };
+    *out = Box::into_raw(state);
     SiftStatus::Ok
 }
 
@@ -705,8 +702,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
         return SiftStatus::Ok;
     };
     let pool = v.end_nodes;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let cur_cx = unsafe { crate::host::sift_host_current_mcxt() };
+    let cur_cx = crate::host::sift_host_current_mcxt();
     // SAFETY: initializes `end_work.nodes` entries pool.
     crate::try_status!(unsafe { sift_rs_f2a_scpool_init_entries(pool, cur_cx, err) });
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

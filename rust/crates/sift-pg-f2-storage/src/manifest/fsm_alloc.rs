@@ -478,8 +478,8 @@ pub unsafe fn sift_rs_fsm_spill_root_slab(
     existing_chain_blk: u32,
     new_chain_page: *mut u8,
     capacity: u32,
-    out_action: *mut i32,
-    out_new_blk: *mut u32,
+    out_action: &mut i32,
+    out_new_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller provides valid writable page buffers and outputs.
     let (rbuf, cbuf, nbuf, act_dst, blk_dst) = unsafe {
@@ -573,10 +573,10 @@ pub unsafe fn sift_rs_fsm_slab_pick(
         unsafe extern "C" fn(*mut c_void, u32, *mut u8, *mut SiftErrBuf) -> SiftStatus,
     >,
     read_ctx: *mut c_void,
-    out_found: *mut bool,
-    out_owner_blk: *mut u32,
-    out_slab_idx: *mut i32,
-    out_new_hint: *mut u32,
+    out_found: &mut bool,
+    out_owner_blk: &mut u32,
+    out_slab_idx: &mut i32,
+    out_new_hint: &mut u32,
 ) -> Result<(), SiftError> {
     // SAFETY: caller provides readable `BLCKSZ` root page and writable outputs.
     let (rbuf, f_dst, o_dst, i_dst, h_dst) = unsafe {
@@ -631,8 +631,7 @@ pub unsafe fn sift_rs_fsm_check_release_owner(
     }
     let rel_h = require_rel(rel, "sift_rs_fsm_check_release_owner")?;
     let n = count as usize;
-    // SAFETY: pure compile-time flag query in C.
-    let check_unheld = unsafe { sift_r3_fsm_testing_assert_enabled() };
+    let check_unheld = sift_r3_fsm_testing_assert_enabled();
     if single_blocks {
         // SAFETY: caller guarantees `blocks` holds `n` readable `u32`s.
         let bs = unsafe { crate::guard::opt_slice(blocks, n) };

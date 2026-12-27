@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     nspans: i32,
     local: *mut c_void,
     cost_out: &mut u64,
-    dir_out: *mut *mut CScopeCowDir,
+    dir_out: &mut *mut CScopeCowDir,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -360,11 +360,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
             add_cost += unsafe { sift_f2b_hook_cow_batch_cost(rel, blen) };
             Ok(())
         })?;
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *cost_out += add_cost;
-            *dir_out = dir;
-        }
+        *cost_out += add_cost;
+        *dir_out = dir;
         Ok(())
     })
 }

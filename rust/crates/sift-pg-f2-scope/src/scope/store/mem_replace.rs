@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
     store: *const c_void,
     sc: *const c_void,
     write: bool,
-    out: *mut *mut CSiftF2Mem,
+    out: &mut *mut CSiftF2Mem,
 ) -> Result<(), sift_host::SiftError> {
     let mut map: *mut c_void = ptr::null_mut();
     let mut store_oid = 0u32;
@@ -102,8 +102,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
         }
     })?;
     if !ok {
-        // SAFETY: writes null output.
-        unsafe { *out = ptr::null_mut() };
+        *out = ptr::null_mut();
         return Ok(());
     }
     let mem = host_palloc(size_of::<CSiftF2Mem>(), false)? as *mut CSiftF2Mem;
@@ -248,7 +247,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
     at: *const u16,
     n: u32,
     nulls_out: *mut *const u8,
-    codes_out: *mut *const i64,
+    codes_out: &mut *const i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let count = n as usize;

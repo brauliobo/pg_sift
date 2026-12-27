@@ -76,7 +76,7 @@ pub(crate) unsafe fn sift_f2a_em_find_entity(
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_flush_frame(
     f: *mut c_void,
-    frame: *mut StringInfoDataC,
+    frame: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_f2a_em_flush_frame(
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_frame_next(
     f: *mut c_void,
-    in_f: *mut EmFrameInC,
+    in_f: &mut EmFrameInC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -104,8 +104,8 @@ pub(crate) use crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_merge_slot
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_open_sec_hdr(
     sec: *const c_void,
-    hdr: *mut SiftScopeEntityMonthHeaderC,
-    ok_out: *mut bool,
+    hdr: &mut SiftScopeEntityMonthHeaderC,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_f2a_emit_begin_section(
     dir: *mut c_void,
     nsec: *mut u32,
     tag: u16,
-    off_out: *mut u64,
+    off_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_f2a_emit_begin_section(
 #[inline]
 pub(crate) unsafe fn sift_f2a_emit_stream_stitch_info(
     st: *mut c_void,
-    out: *mut SiftEmitStreamStitchC,
+    out: &mut SiftEmitStreamStitchC,
 ) {
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe { crate::f2::cube::emit_stream::finish::sift_emit_stream_stitch_info(st.cast(), out) }
@@ -184,10 +184,10 @@ pub(crate) unsafe fn sift_f2a_emit_stream_stitch_info(
 #[inline]
 pub(crate) unsafe fn sift_f2a_fold_node_days(
     meta: *const c_void,
-    nd: *const SiftScopeL1NodeC,
+    nd: &SiftScopeL1NodeC,
     excl: bool,
     days: *mut SiftScopeDayTableC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_f2a_pcontrib_fold_cold_l1(
     kept_months: *mut *mut SiftScopeMonthTableC,
     kept_days: *mut *mut SiftScopeDayTableC,
     kept_excl: *mut *mut SiftKeyExclC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.

@@ -32,7 +32,7 @@ pub unsafe fn sift_f2d_key_plan_try(
             cols.cast(),
             preds,
             npreds,
-            keys.cast(),
+            keys,
             plan,
         );
     }
@@ -205,7 +205,7 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_part_dict_max(nn: u32) -> u32 {
+pub fn sift_f2d_part_dict_max(nn: u32) -> u32 {
     crate::f2::storage::granule::enc_str::dict::sift_part_dict_max(u64::from(nn))
 }
 pub use crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try as sift_f2d_meta_resolve_minor_try;
@@ -214,7 +214,7 @@ pub unsafe fn sift_f2d_rowbuf_to_col_in(
     rb: *mut c_void,
     cols_buf: *mut u8,
     spec: *const c_void,
-    out_cols: *mut *const u8,
+    out_cols: &mut *const u8,
 ) {
     let r = unsafe {
         crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(
@@ -223,7 +223,7 @@ pub unsafe fn sift_f2d_rowbuf_to_col_in(
             spec.cast(),
         )
     };
-    unsafe { *out_cols = r.cols.cast() };
+    *out_cols = r.cols.cast();
 }
 #[inline]
 pub unsafe fn sift_f2d_granule_state_serialize_cols_try(
@@ -335,17 +335,15 @@ pub(crate) unsafe fn read_col_meta_page(
 
 pub unsafe fn sift_f2d_key_trusted_gen_read(
     rel: *mut HostRel,
-    hash_out: *mut u32,
-    change_gen_out: *mut u64,
-    err: *mut SiftErrBuf,
+    hash_out: &mut u32,
+    change_gen_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe { read_col_meta_page(rel, &mut meta, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *hash_out = meta.active_key_order_hash;
-            *change_gen_out = meta.key_order_change_gen;
-        }
+        *hash_out = meta.active_key_order_hash;
+        *change_gen_out = meta.key_order_change_gen;
     }
     st
 }
@@ -353,10 +351,10 @@ pub unsafe fn sift_f2d_key_trusted_gen_read(
 pub unsafe fn sift_f2d_part_pd_head_try(
     rel: *mut HostRel,
     entry: *const c_void,
-    head_out: *mut u32,
+    head_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *head_out = sift_abi::pg::INVALID_BLOCK_NUMBER };
+    *head_out = sift_abi::pg::INVALID_BLOCK_NUMBER;
     let mut tv = crate::f2::storage::l0::del_ops::CPartTailViewBuf([0u8; 264]);
     let st = unsafe {
         crate::f2::storage::l0::del_ops::sift_r3_del_part_tail_read_try(
@@ -367,7 +365,7 @@ pub unsafe fn sift_f2d_part_pd_head_try(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { *head_out = tv.pd_head() };
+        *head_out = tv.pd_head();
     }
     st
 }
@@ -514,7 +512,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
     let st = unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             crate::f2::manifest::aux::sift_rs_scopedir_read(
-                rel.cast(),
+                rel,
                 &meta,
                 &mut refs,
                 &mut n,

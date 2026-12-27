@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
     nold: u32,
     new_cells: *const CSiftScopeAbsorbedCell,
     nnew: u32,
-    moved_out: *mut *mut u64,
+    moved_out: &mut *mut u64,
     nmoved_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -174,11 +174,8 @@ pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
         } else {
             alloc_copy_host(&mv)?
         };
-        // SAFETY: output pointers writable.
-        unsafe {
-            *moved_out = ptr_out;
-            *nmoved_out = mv.len() as u32;
-        }
+        *moved_out = ptr_out;
+        *nmoved_out = mv.len() as u32;
         Ok(())
     })
 }
@@ -235,7 +232,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_unretained_extents(
     owner_gen: u64,
     part_gen: u64,
     first_gen: u64,
-    idx_out: *mut *mut u32,
+    idx_out: &mut *mut u32,
     nidx_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -256,11 +253,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_unretained_extents(
         } else {
             alloc_copy_host(&drop)?
         };
-        // SAFETY: output pointers writable.
-        unsafe {
-            *idx_out = ptr_out;
-            *nidx_out = drop.len() as u32;
-        }
+        *idx_out = ptr_out;
+        *nidx_out = drop.len() as u32;
         Ok(())
     })
 }
@@ -312,7 +306,7 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
     l2_only: bool,
     max_part_gen: u64,
     mr_dirty_out: *mut bool,
-    batches_out: *mut *mut V3ReadBatchC,
+    batches_out: &mut *mut V3ReadBatchC,
     nbatches_out: &mut u32,
     total_runs_out: &mut u32,
     dirty_parts_out: &mut u32,

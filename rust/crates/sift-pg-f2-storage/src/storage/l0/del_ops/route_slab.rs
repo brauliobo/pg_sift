@@ -444,8 +444,7 @@ pub unsafe fn sift_r3_pend_del_request_ready(
     part_id: u64,
     key_lo: *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if !unsafe { sift_r3_del_maint_here_available() } {
+    if !sift_r3_del_maint_here_available() {
         return Ok(());
     }
     request_fold_if_chain_ready(rel, part_id, key_lo)
@@ -502,8 +501,7 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
     tv: *const CPartTailViewBuf,
     head_ready: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if !unsafe { sift_r3_del_maint_here_available() } {
+    if !sift_r3_del_maint_here_available() {
         return Ok(());
     }
     let do_req = head_ready
@@ -559,7 +557,7 @@ pub unsafe fn sift_r3_del_route(
     out_blk: *mut u32,
 ) -> Result<(), SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let maint = unsafe { sift_r3_del_maint_here_available() };
+    let maint = sift_r3_del_maint_here_available();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let may_flush_slab = !unsafe { sift_r3_del_part_lock_held(rel, part_id) };
     let mut blocked_slab = INVALID_BLOCK_NUMBER;
@@ -661,8 +659,8 @@ pub unsafe fn sift_r3_del_route_range(
     recs: *const CPendDelRec,
     n: c_int,
     spec: *const c_void,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    out_ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let mut resolved = 0;
@@ -681,15 +679,13 @@ pub unsafe fn sift_r3_del_route_range(
             )
         }?;
         if resolved < 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_ok = false };
+            *out_ok = false;
             return Ok(());
         }
         let blocked = blocked_forced_slab(rel, part_id, key_lo)?;
         note_dead(rel, part_id, key_lo)?;
         route_finish_impl(rel, part_id, key_lo, spec, blocked)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_ok = true };
+        *out_ok = true;
         Ok(())
     })
 }

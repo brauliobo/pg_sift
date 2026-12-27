@@ -48,7 +48,7 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
     nr: c_int,
     sample: *const i64,
     nsample: u32,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nr_u = nr.max(1) as usize;
     // SAFETY: allocates range bound and single-flag arrays in `cx`.

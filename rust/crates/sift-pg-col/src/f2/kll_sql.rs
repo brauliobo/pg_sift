@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_approx_quantile(
     scalar: bool,
     ps_datum: usize,
     out_vals: *mut f64,
-    exact_out: *mut usize,
+    exact_out: &mut usize,
     mode_out: &mut c_int,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();

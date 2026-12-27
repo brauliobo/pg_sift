@@ -121,8 +121,8 @@ pub(crate) unsafe fn build_home_merge_progress_rs(
     home: *mut c_void,
     set_cb: bool,
     cb: Option<unsafe extern "C" fn(u64, u64)>,
-    done_out: *mut u64,
-    total_out: *mut u64,
+    done_out: &mut u64,
+    total_out: &mut u64,
     add_total: u64,
 ) {
     // SAFETY: `home` is a valid `CRunHome`.
@@ -279,7 +279,7 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
     cxt: *mut c_void,
     worker: c_int,
     part: c_int,
-    spool_slot: *mut *mut c_void,
+    spool_slot: &mut *mut c_void,
     key: u64,
     blk: u32,
     off: u16,
@@ -409,8 +409,8 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
     pos_file: *mut c_void,
     pos_bytes: u64,
     pos_hdr: usize,
-    io_slot: *mut *mut c_void,
-    run_slot: *mut *mut c_void,
+    io_slot: &mut *mut c_void,
+    run_slot: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: executes run creation/emission/finish inside `SIFT_HOST_TRY` with zero `Drop` locals.
     unsafe {

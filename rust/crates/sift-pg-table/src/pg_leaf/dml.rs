@@ -104,7 +104,7 @@ use crate::pg_leaf::cd_exec::CSiftColDeltaPlan;
 
 pub unsafe fn dml_rel_ctx(
     rel: *mut HostRel,
-    relid: *mut u32,
+    relid: &mut u32,
     sub: &mut u32,
     is_temp: &mut bool,
     vm_rmgr: &mut bool,
@@ -184,7 +184,7 @@ fn alloc_cx(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut c_void, Si
 pub unsafe fn bi_stage_bulk_try(
     rel: *mut HostRel,
     store_p: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let s = unsafe { &*store_p.cast::<CSiftF2Store>() };
     let mut ts = ptr::null_mut();
@@ -270,7 +270,7 @@ pub unsafe fn bi_bulk_insert_try(
                     sift_f2_store_pack_row(
                         rel,
                         store_p.cast(),
-                        b.batch_cx.cast(),
+                        b.batch_cx,
                         ptr::from_ref(&tid).cast(),
                         sa.p2.cast(),
                         sa.p3.cast(),
@@ -300,7 +300,7 @@ pub unsafe fn bi_bulk_insert_try(
                     rel,
                     ts,
                     cnt as c_int,
-                    b.keys.cast(),
+                    b.keys,
                     b.tids,
                     by,
                     b.cells.cast(),

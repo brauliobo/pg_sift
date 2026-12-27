@@ -288,7 +288,7 @@ pub(crate) unsafe extern "C" fn pwrite_at_cb(
 }
 
 pub(crate) unsafe extern "C" fn spent_cb() -> bool {
-    unsafe { sift_pg_maint_step_spent() }
+    sift_pg_maint_step_spent()
 }
 
 pub(crate) unsafe extern "C" fn file_read_fill_cb(
@@ -669,7 +669,7 @@ unsafe extern "C" fn fill_root_cb(
 pub(crate) unsafe fn write_root_object(
     rel: *mut HostRel,
     ord: i32,
-    pk: *const CScopeWrite,
+    pk: &CScopeWrite,
     old: *const CScopeChunkReader,
     mut gen_id: u64,
     nk: u32,
@@ -710,9 +710,9 @@ pub(crate) unsafe fn write_root_object(
         + u64::from(nextents) * (size_of::<CScopeChunkExtent>() as u64)
         + u64::from(tree.hot_hdr_off)
         + u64::from(tree.hot_hdr_len);
-    let rfn = unsafe { (*pk).read.unwrap() };
-    let wfn = unsafe { (*pk).write_at.unwrap() };
-    let pk_arg = unsafe { (*pk).arg };
+    let rfn = (*pk).read.unwrap();
+    let wfn = (*pk).write_at.unwrap();
+    let pk_arg = (*pk).arg;
     unsafe {
         rfn(
             pk_arg,
@@ -732,7 +732,7 @@ pub(crate) unsafe fn write_root_object(
             );
         }
     }
-    if unsafe { sift_pg_maint_step_active() } {
+    if sift_pg_maint_step_active() {
         let mut cost = unsafe { part_cost(rel, sec_len, false) }
             + unsafe { ne_cost(rel, tree.reserved[0], tree.reserved[1]) };
         for ch in &chs {
@@ -745,7 +745,7 @@ pub(crate) unsafe fn write_root_object(
         for o in orng.iter().take(nopt) {
             cost += unsafe { ne_cost(rel, o.blob_off, o.blob_len) };
         }
-        if !unsafe { sift_pg_maint_can_write_since(cost, true, st_t) } {
+        if !sift_pg_maint_can_write_since(cost, true, st_t) {
             unsafe { *ref_out = CSiftManifestScopeRef::default() };
             return SiftStatus::Ok;
         }

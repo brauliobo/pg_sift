@@ -63,7 +63,7 @@ fn choose_plan(
     let mut init = btree_reuse::BeginRebuild {
         arg0: heap.cast(),
         arg1: index.cast(),
-        arg2: info.cast(),
+        arg2: info,
         flag0: sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed)
             == SIFT_BUILD_SOURCE_HEAP,
         ..Default::default()
@@ -100,7 +100,7 @@ fn choose_plan(
         let mut o = btree_reuse::OldIndex {
             arg0: heap.cast(),
             arg1: index.cast(),
-            arg2: info.cast(),
+            arg2: info,
             ..Default::default()
         };
         unsafe { o.execute() }?;
@@ -111,8 +111,8 @@ fn choose_plan(
         if !plan.old.is_null() {
             if old_refusal.is_null() {
                 old_seq_us = o.metric0;
-                old_us = unsafe { sift_rs_bld_old_us(old_blocks, old_seq_us, old_rows) };
-                heap_floor_us = unsafe { sift_rs_bld_heap_floor_us(hblks, old_seq_us, rows) };
+                old_us = sift_rs_bld_old_us(old_blocks, old_seq_us, old_rows);
+                heap_floor_us = sift_rs_bld_heap_floor_us(hblks, old_seq_us, rows);
             }
         }
     }
@@ -134,7 +134,7 @@ fn choose_plan(
         let mut bc = btree_reuse::ReusePlan {
             arg0: heap.cast(),
             arg1: index.cast(),
-            arg2: info.cast(),
+            arg2: info,
             arg3: caller.cast(),
             value0: u64::from(hblks),
             value1: rows,
@@ -150,7 +150,7 @@ fn choose_plan(
         btrees = bc.arg5.cast();
         if !btree.is_null() {
             let mut bi = btree_reuse::ReuseName {
-                arg0: btree.cast(),
+                arg0: btree,
                 ..Default::default()
             };
             unsafe { bi.execute() }?;
@@ -173,12 +173,11 @@ fn choose_plan(
     }
     if !btree.is_null() || os {
         if !heap_priced && os {
-            heap_us = unsafe { sift_rs_bld_heap_floor_us(hblks, old_seq_us, rows) };
+            heap_us = sift_rs_bld_heap_floor_us(hblks, old_seq_us, rows);
             ranges = key_cut;
         }
-        plan.source = unsafe {
-            sift_rs_bld_choose_source(os, old_us, !btree.is_null(), bt_us, heap_us, no_room)
-        };
+        plan.source =
+            sift_rs_bld_choose_source(os, old_us, !btree.is_null(), bt_us, heap_us, no_room);
         plan.btree = if plan.source == COLB_BTREE {
             btree
         } else {
@@ -239,9 +238,9 @@ fn choose_plan(
 
 fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
     let mut c = btree_reuse::CloseIndexes {
-        arg0: plan.old.cast(),
+        arg0: plan.old,
         arg1: plan.cx.cast(),
-        arg2: plan.bt_owned.cast(),
+        arg2: plan.bt_owned,
         ..Default::default()
     };
     unsafe { c.execute() }
@@ -261,7 +260,7 @@ pub(crate) fn ambuild_impl(
             let mut ob = btree_reuse::BuildOld {
                 arg0: heap.cast(),
                 arg1: index.cast(),
-                arg2: plan.old.cast(),
+                arg2: plan.old,
                 ..Default::default()
             };
             unsafe { ob.execute() }?;
@@ -270,8 +269,8 @@ pub(crate) fn ambuild_impl(
             let mut pb = btree_reuse::BuildBtree {
                 arg0: heap.cast(),
                 arg1: index.cast(),
-                arg2: info.cast(),
-                arg3: plan.btree.cast(),
+                arg2: info,
+                arg3: plan.btree,
                 number0: i64::from(plan.participants - 1),
                 ..Default::default()
             };

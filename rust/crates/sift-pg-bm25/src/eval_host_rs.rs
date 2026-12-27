@@ -222,7 +222,7 @@ pub(crate) unsafe fn eval_postw_mem_begin(
 ) -> SiftStatus {
     // SAFETY: direct Rust call.
     unsafe {
-        let w = sift_postw_begin(ptr::null_mut(), rf.cast(), cx);
+        let w = sift_postw_begin(ptr::null_mut(), rf, cx);
         sift_postw_field(w, field);
         *out = w.cast();
     }
@@ -367,9 +367,9 @@ pub(crate) unsafe fn eval_op_cursor(
             Err(st) => return st,
         };
         if kind == EN_AND {
-            sift_cur_and(c, kids.cast(), k, buf.cast());
+            sift_cur_and(c, kids.cast(), k, buf);
         } else {
-            sift_cur_or(c, kids.cast(), k, buf.cast());
+            sift_cur_or(c, kids.cast(), k, buf);
             if k > SIFT_OR_HEAP_MIN {
                 let mut hraw: *mut c_void = ptr::null_mut();
                 crate::try_status!(pg_alloc(
@@ -419,7 +419,7 @@ pub(crate) unsafe fn eval_andnot_cursor(
         let kid = kraw.cast::<*mut SiftCur>();
         *kid = keep.cast();
         *kid.add(1) = drop_c.cast();
-        sift_cur_andnot(an, kid, buf.cast());
+        sift_cur_andnot(an, kid, buf);
         if !cs.is_null() {
             crate::try_status!(eval_cs_append(&raw mut (*cs).ops, an.cast(), cx, err));
         }

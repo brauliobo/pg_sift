@@ -157,7 +157,7 @@ unsafe fn cal_key_open_impl(
     let cells;
     let mut x: *mut c_void = ptr::null_mut();
     let l: *const SiftSrcLeafC = if !bin.is_null() {
-        let br = unsafe { &*bin.cast::<crate::execution_kernels::agg_abi::CSiftAggBin>() };
+        let br = unsafe { &*bin };
         cells = sift_rs_eng_cal_bin_cells(br.status as c_int, br.stride_us, br.origin);
         if d.is_null() {
             unsafe { sift_f1_att_leaf(lay, key.attno) }
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_f1_cal_key_open(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
     lay: *const SiftSrcLayoutC,
-    leaf: *mut c_int,
+    leaf: &mut c_int,
 ) -> *mut SiftF1CalKeyC {
     let mut out = ptr::null_mut();
     unsafe {
@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_f1_cal_key_open(
 
 pub(crate) unsafe fn sift_cpg_f1_cal_key_fits(ck: *const c_void, hr: &SiftSrcHistC) -> bool {
     let k = unsafe { &*ck.cast::<SiftF1CalKeyC>() };
-    hr.grain == 0 || unsafe { sift_rs_eng_grain_in(k.cells, hr.grain) }
+    hr.grain == 0 || sift_rs_eng_grain_in(k.cells, hr.grain)
 }
 
 pub(crate) unsafe fn sift_cpg_f1_cal_key_put(
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_put(
 pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
     ck: *mut c_void,
     n: c_int,
-    out: *mut *mut SiftVecC,
+    out: &mut *mut SiftVecC,
 ) -> Result<(), SiftError> {
     let k = unsafe { &mut *ck.cast::<SiftF1CalKeyC>() };
     let mut bs: CSiftBatchSel = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
         };
     }
     k.valid = [0; SIFT_VEC_WORDS];
-    unsafe { *out = ptr::addr_of_mut!(k.out.vec) };
+    *out = ptr::addr_of_mut!(k.out.vec);
     Ok(())
 }
 
@@ -386,7 +386,7 @@ static PRED_CBS: PredHostCbs = PredHostCbs {
     varstr_cmp: ph_varstr_cmp,
 };
 
-pub(crate) unsafe fn sift_f1_pred_cbs_ptr() -> *const PredHostCbs {
+pub(crate) fn sift_f1_pred_cbs_ptr() -> *const PredHostCbs {
     &PRED_CBS
 }
 

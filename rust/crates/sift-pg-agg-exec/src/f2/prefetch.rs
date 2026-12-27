@@ -96,8 +96,7 @@ pub unsafe extern "C" fn sift_pf_plan(
     spans: *const [u32; 2],
     nspans: c_int,
 ) -> *mut CSiftPfPlan {
-    // SAFETY: queries `CurrentMemoryContext`.
-    let cx = unsafe { sift_host_current_mcxt() };
+    let cx = sift_host_current_mcxt();
     // SAFETY: allocates zeroed `CSiftPfPlan`.
     let Ok(p_raw) =
         (unsafe { host_alloc_huge(cx, size_of::<CSiftPfPlan>(), 8, true, ptr::null_mut()) })

@@ -116,7 +116,7 @@ pub unsafe fn sift_col_gorder_cuts(
     src: *mut c_void,
     i: c_int,
     _col: c_int,
-    cuts: *mut SiftCGOrdCutsC,
+    cuts: &mut SiftCGOrdCutsC,
 ) -> bool {
     // SAFETY: Caller supplies valid pointers.
     unsafe {

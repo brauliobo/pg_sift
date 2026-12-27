@@ -173,15 +173,15 @@ pub(super) unsafe fn open_core(
     {
         if un_reads_batch(k) {
             let has_bin = !sift_agg_key_bin_ptr(spec, i as c_int).is_null();
-            let tnan = unsafe { sift_agg_key_takes_nan(spec_p.cast(), i as c_int) };
+            let tnan = unsafe { sift_agg_key_takes_nan(spec_p, i as c_int) };
             unsafe { un_add_col(u, k, has_bin, tnan)? };
         }
     }
-    let nv = unsafe { sift_agg_spec_nvec(spec_p.cast()) };
+    let nv = unsafe { sift_agg_spec_nvec(spec_p) };
     for v in 0..nv {
-        let vc = unsafe { sift_agg_vec_col(spec_p.cast(), v) };
+        let vc = unsafe { sift_agg_vec_col(spec_p, v) };
         if !vc.is_null() && un_reads_batch(unsafe { &*vc }) {
-            let tnan = unsafe { sift_agg_vec_takes_nan(spec_p.cast(), v) };
+            let tnan = unsafe { sift_agg_vec_takes_nan(spec_p, v) };
             unsafe { un_add_col(u, &*vc, false, tnan)? };
         }
     }
@@ -422,7 +422,7 @@ pub(super) unsafe fn open_core(
                 (*held.add(0)).col = x.elem.group_leaf;
                 (*held.add(0)).op = SIFT_COLOP_LT as c_int;
                 (*held.add(0)).nvals = 1;
-                (*held.add(0)).vals = vals.add(n).cast();
+                (*held.add(0)).vals = vals.add(n);
                 (*held.add(1)).col = x.elem.group_leaf;
                 (*held.add(1)).op = SIFT_COLOP_ISNULL as c_int;
                 let make_prune = |any: bool,
@@ -448,7 +448,7 @@ pub(super) unsafe fn open_core(
         }
     }
 
-    let joins_none = !star.is_null() && unsafe { sift_agg_star_joins_none(star.cast()) };
+    let joins_none = !star.is_null() && unsafe { sift_agg_star_joins_none(star) };
     Ok((host.cast(), unsafe { cur_mcxt() }, joins_none))
 }
 
@@ -643,7 +643,7 @@ pub(super) unsafe fn open_source(
         }
     }
     scan.cube = u.cube;
-    scan.elems = u.elems.cast();
+    scan.elems = u.elems;
     scan = unsafe { sift_f1_spec_scan(&scan, u.spec.cast()) };
     let mut rso = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: unsafe { cur_mcxt() }.cast(), p1: snap, p2: ptr::addr_of_mut!(u.r#in).cast(), p3: vx, p4: ptr::from_mut(&mut scan).cast());
     unsafe { rso.try_call()? };

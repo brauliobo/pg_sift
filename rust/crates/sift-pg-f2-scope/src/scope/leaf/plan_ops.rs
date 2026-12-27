@@ -104,7 +104,7 @@ pub(crate) unsafe fn f2s_pg_rel_op(
             SiftStatus::Ok
         }
         4 => {
-            let mut a = leaf::custom_scan_pg::ScopeKeyCode::new(oid, km.cast(), d as u64);
+            let mut a = leaf::custom_scan_pg::ScopeKeyCode::new(oid, km, d as u64);
             let st = unsafe { a.call(err) };
             if st == SiftStatus::Ok {
                 unsafe { *k_out = a.number0 };
@@ -112,7 +112,7 @@ pub(crate) unsafe fn f2s_pg_rel_op(
             st
         }
         5 => {
-            let mut a = leaf::custom_scan_pg::ScopeKeyDatum::new(oid, km.cast(), k);
+            let mut a = leaf::custom_scan_pg::ScopeKeyDatum::new(oid, km, k);
             let st = unsafe { a.call(err) };
             if st == SiftStatus::Ok {
                 unsafe { *d_out = a.value0 as usize };
@@ -167,7 +167,7 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut iv: F2sVarFind = unsafe { zeroed() };
-    let mut w = leaf::custom_scan_pg::F2SFindVarWalk::new(de.cast(), (&raw mut iv).cast());
+    let mut w = leaf::custom_scan_pg::F2SFindVarWalk::new(de, (&raw mut iv).cast());
     crate::try_status!(unsafe { w.call(err) });
     let ok = !iv.bad && iv.ninputs > 0;
     *ok_out = ok;
@@ -181,26 +181,18 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     }
     let desc = td.arg0;
     for a_idx in 0..=iv.max_dim {
-        let mut e =
-            leaf::custom_scan_pg::TupleDescInitEntry::new(INT4OID, a_idx + 1, -1, desc.cast());
+        let mut e = leaf::custom_scan_pg::TupleDescInitEntry::new(INT4OID, a_idx + 1, -1, desc);
         let _ = unsafe { e.call(err) };
     }
     for i in 0..iv.ninputs as usize {
         let inp = iv.inputs[i];
         let att = inp.dim + 1;
-        let mut e = leaf::custom_scan_pg::TupleDescInitEntry::new(
-            inp.in_type,
-            att,
-            inp.in_typmod,
-            desc.cast(),
-        );
+        let mut e =
+            leaf::custom_scan_pg::TupleDescInitEntry::new(inp.in_type, att, inp.in_typmod, desc);
         let _ = unsafe { e.call(err) };
         if inp.in_collid != 0 {
-            let mut co = leaf::custom_scan_pg::TupleDescInitEntryCollation::new(
-                inp.in_collid,
-                att,
-                desc.cast(),
-            );
+            let mut co =
+                leaf::custom_scan_pg::TupleDescInitEntryCollation::new(inp.in_collid, att, desc);
             let _ = unsafe { co.call(err) };
         }
     }
@@ -210,18 +202,18 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut m = leaf::custom_scan_pg::Spec::new(css.cast());
+    let mut m = leaf::custom_scan_pg::Spec::new(css);
     unsafe { m.call(err) };
     let ps = m.arg6;
     let estate = unsafe { *ps.cast::<*mut c_void>().add(2) };
     let mut ec = leaf::custom_scan_pg::CreateStandaloneExprContext {
-        arg0: estate.cast(),
+        arg0: estate,
         ..Default::default()
     };
     crate::try_status!(unsafe { ec.call(err) });
-    let mut se = leaf::custom_scan_pg::EcxtScantuple::new((ec.arg0).cast(), (sl.arg0).cast());
+    let mut se = leaf::custom_scan_pg::EcxtScantuple::new(ec.arg0, sl.arg0);
     unsafe { se.call(err) };
-    let mut ie = leaf::custom_scan_pg::ExecInitExpr::new(de.cast(), ps.cast());
+    let mut ie = leaf::custom_scan_pg::ExecInitExpr::new(de, ps);
     crate::try_status!(unsafe { ie.call(err) });
     let in_bytes = (iv.ninputs as usize) * size_of::<CSiftScopeDerivedInput>();
     let in_buf = unsafe { pg_mcxt_alloc(ptr::null_mut(), in_bytes, 0, false, err) };
@@ -254,16 +246,14 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
     snap: *mut c_void,
     km: *mut c_void,
     key: i64,
-    out: *mut *mut i64,
+    out: &mut *mut i64,
     nout: &mut i32,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *out = ptr::null_mut();
-        *nout = 0;
-        *ok_out = false;
-    }
+    *out = ptr::null_mut();
+    *nout = 0;
+    *ok_out = false;
     let use_snap = if !snap.is_null() {
         snap
     } else {
@@ -271,14 +261,14 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
         crate::try_status!(unsafe { sn.call(err) });
         sn.arg0
     };
-    let mut ss = leaf::custom_scan_pg::ScopeSpecs::new(ord, owner.cast());
+    let mut ss = leaf::custom_scan_pg::ScopeSpecs::new(ord, owner);
     let mut st = unsafe { ss.call(err) };
     let sspec = ss.arg0;
     if st == SiftStatus::Ok && !use_snap.is_null() && !sspec.is_null() {
         let heap = if is_table {
             base
         } else {
-            let mut rm = leaf::primitives_pg::RelationGetDescr::new(base.cast());
+            let mut rm = leaf::primitives_pg::RelationGetDescr::new(base);
             unsafe { rm.call(err) };
             let mut to = leaf::primitives_pg::TableOpen::new(rm.oid2, 1);
             st = unsafe { to.call(err) };
@@ -329,11 +319,11 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     unsafe { pg_mcxt_switch(scx) };
                     let mut rm2 = leaf::custom_scan_pg::F2SReadMembers::new(
                         (&raw mut r).cast(),
-                        heap.cast(),
-                        owner.cast(),
-                        sspec.cast(),
-                        use_snap.cast(),
-                        km.cast(),
+                        heap,
+                        owner,
+                        sspec,
+                        use_snap,
+                        km,
                     );
                     st = unsafe { rm2.call(err) };
                     unsafe {
@@ -345,7 +335,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     if r.last.weight > 0 {
                         let mut sw = leaf::custom_scan_pg::SpoolBudget::new(
                             1,
-                            r.rows.cast(),
+                            r.rows,
                             (&raw mut r.last).cast(),
                             size_of::<CSiftF2MemberRow>() as u64,
                         );
@@ -367,10 +357,10 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                         }
                         .cast::<i64>();
                         if !buf.is_null() {
-                            unsafe { *out = buf };
+                            *out = buf;
                             let mut rw = leaf::custom_scan_pg::SpoolBudget {
                                 index1: 2,
-                                arg0: r.rows.cast(),
+                                arg0: r.rows,
                                 ..Default::default()
                             };
                             let _ = unsafe { rw.call(err) };
@@ -378,7 +368,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                                 let mut row: CSiftF2MemberRow = unsafe { zeroed() };
                                 let mut rd = leaf::custom_scan_pg::SpoolBudget::new(
                                     3,
-                                    r.rows.cast(),
+                                    r.rows,
                                     (&raw mut row).cast(),
                                     size_of::<CSiftF2MemberRow>() as u64,
                                 );
@@ -393,7 +383,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     let _cl = unsafe {
                         leaf::custom_scan_pg::SpoolBudget {
                             index1: 4,
-                            arg0: r.rows.cast(),
+                            arg0: r.rows,
                             ..Default::default()
                         }
                         .query()
@@ -409,7 +399,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                 }
             }
             if !is_table {
-                let _tc = unsafe { leaf::primitives_pg::TableClose::new(heap.cast()).query() };
+                let _tc = unsafe { leaf::primitives_pg::TableClose::new(heap).query() };
             }
         }
     }

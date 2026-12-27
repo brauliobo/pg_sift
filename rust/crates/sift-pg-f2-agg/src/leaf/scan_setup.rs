@@ -47,8 +47,8 @@ unsafe fn sift_agg_par_window(par: *mut c_void) -> *mut c_void {
 
 pub unsafe fn sift_f2as_pg_rel_open_pair(
     indexoid: u32,
-    idx_out: *mut *mut c_void,
-    heap_out: *mut *mut HostRel,
+    idx_out: &mut *mut c_void,
+    heap_out: &mut *mut HostRel,
     err: *mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::sub(0).i(1, 1).i(2, 1).u(0, indexoid);
@@ -56,11 +56,11 @@ pub unsafe fn sift_f2as_pg_rel_open_pair(
         return;
     }
     let idx = r.p[0];
-    unsafe { *idx_out = idx };
+    *idx_out = idx;
     let (_, ir) = unsafe { f2_rel_fields(idx.cast(), false, err) };
     let mut hr = SiftF2AsPgReq::sub(0).i(1, 1).i(2, 2).u(0, ir.u32s[1]);
     if unsafe { f2_op_err(2, &mut hr, err) } == SiftStatus::Ok {
-        unsafe { *heap_out = hr.p[0].cast() };
+        *heap_out = hr.p[0].cast();
     }
 }
 pub unsafe fn sift_f2as_pg_rel_close_pair(
@@ -363,7 +363,7 @@ pub unsafe fn sift_f2as_pg_agg_par_attach(
 pub unsafe fn sift_f2as_pg_call_chunk_fn(
     fn_ptr: *const c_void,
     arg: *mut c_void,
-    bridge_out: *mut *const c_void,
+    bridge_out: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
     if fn_ptr.is_null() {
@@ -380,7 +380,7 @@ pub unsafe fn sift_f2as_pg_filter_pred_zone_leaf(
     first: *const c_int,
     schema: *const CSiftColSchema,
     pred: *const c_void,
-    leaf_out: *mut c_int,
+    leaf_out: &mut c_int,
 ) -> bool {
     unsafe {
         sift_agg_filter_pred_zone_leaf(

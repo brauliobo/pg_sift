@@ -79,8 +79,7 @@ unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
         let mid = lo + (hi - lo) / 2;
         let (o0, o1) = (offs[mid], offs[mid + 1]);
         // SAFETY: `d.bytes[o0..o1]` and `s[..len]` are valid string slices.
-        let cmp =
-            unsafe { sift_f2_str_cmp(d.bytes.add(o0 as usize).cast(), o1 - o0, s.cast(), len) };
+        let cmp = unsafe { sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len) };
         if cmp < 0 {
             lo = mid + 1;
         } else {
@@ -90,8 +89,7 @@ unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
     if lo < d.n as usize {
         let (o0, o1) = (offs[lo], offs[lo + 1]);
         // SAFETY: `d.bytes[o0..o1]` and `s[..len]` are valid string slices.
-        if unsafe { sift_f2_str_cmp(d.bytes.add(o0 as usize).cast(), o1 - o0, s.cast(), len) } == 0
-        {
+        if unsafe { sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len) } == 0 {
             return lo as u32;
         }
     }
@@ -291,12 +289,11 @@ pub unsafe fn sift_rs_cdi_resize_elem_arr(
     new_cnt: u32,
     total: u32,
     cx: *mut HostMemCtx,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let dst = unsafe { resize_elem_arr_inner(src, esz, off, old_cnt, new_cnt, total, cx)? };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = dst.cast() };
+    *out = dst.cast();
     Ok(())
 }
 
@@ -492,7 +489,7 @@ unsafe fn patch_group_views(
                 }
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
-                    *v.xpay.cast_mut().add(idx) = cell.xp.cast();
+                    *v.xpay.cast_mut().add(idx) = cell.xp;
                     *v.xplen.cast_mut().add(idx) = cell.xplen;
                 }
             } else if !v.xpay.is_null() {

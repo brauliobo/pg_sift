@@ -118,15 +118,13 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
             unsafe { *rb.child_off.add(gi + 1) += 1 };
         }
     }
-    for gi in 0..rb.ngroups as usize {
-        // SAFETY: `gi + 1 <= nc`.
-        unsafe { *rb.child_off.add(gi + 1) += *rb.child_off.add(gi) };
+    let offsets = unsafe { core::slice::from_raw_parts_mut(rb.child_off, rb.ngroups as usize + 1) };
+    let mut sum = 0;
+    for offset in offsets.iter_mut().skip(1) {
+        sum += *offset;
+        *offset = sum;
     }
-    let mut next = vec![0i16; rb.ngroups as usize + 1];
-    for (i, slot) in next.iter_mut().enumerate() {
-        // SAFETY: `i <= rb.ngroups`.
-        *slot = unsafe { *rb.child_off.add(i) };
-    }
+    let mut next = offsets.to_vec();
     for (c, &p) in unsafe { sift_pg_base::guard::opt_slice(rb.parent, nc) }
         .iter()
         .enumerate()

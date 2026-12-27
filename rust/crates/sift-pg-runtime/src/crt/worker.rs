@@ -456,8 +456,7 @@ pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
 /// Replaces `sift_worker_queue_enter` from `src/core/worker.c`.
 pub fn sift_worker_queue_enter() {
     WORKER.with(|c| c.borrow_mut().queue_tier = SIFT_TIER_P0);
-    // SAFETY: opens maintenance ring & resets/begins f2 pacing.
-    unsafe { sift_r3_host_worker_queue_enter_io() };
+    sift_r3_host_worker_queue_enter_io();
 }
 
 /// Replaces `sift_worker_queue_tier` from `src/core/worker.c`.

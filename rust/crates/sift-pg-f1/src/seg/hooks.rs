@@ -122,8 +122,8 @@ pub unsafe fn sift_r3_keystore_open_epoch(
 #[inline]
 pub unsafe fn sift_r3_cseg_super_meta(
     seg: *mut SiftColSegmentC,
-    fan: *mut u32,
-    count: *mut u32,
+    fan: &mut u32,
+    count: &mut u32,
     keyed: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -150,7 +150,7 @@ pub unsafe fn sift_r3_cseg_super_blob(
     seg: *mut SiftColSegmentC,
     k: u32,
     which: c_int,
-    len: *mut u32,
+    len: &mut u32,
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -176,9 +176,9 @@ pub unsafe fn sift_r3_cseg_super_blob(
 pub unsafe fn sift_r3_cseg_super_flags(
     seg: *mut SiftColSegmentC,
     k: u32,
-    has_rollup: *mut bool,
-    has_sets: *mut bool,
-    dset_mask: *mut u32,
+    has_rollup: &mut bool,
+    has_sets: &mut bool,
+    dset_mask: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use super::pagg_super_exports::{

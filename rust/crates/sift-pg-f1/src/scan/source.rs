@@ -281,7 +281,7 @@ pub(crate) unsafe fn seg_test_impl(
     seg: *mut c_void,
     def: *const SiftColDef,
     p: *const SiftColPredC,
-    t: *mut SiftCTestC,
+    t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: Delegates to `seg_test_status`.

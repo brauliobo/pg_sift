@@ -239,7 +239,7 @@ unsafe fn child_run(
 ) -> Result<*mut c_void, SiftStatus> {
     let estate = unsafe { *child.cast::<*mut c_void>().add(2) };
     let (status, query) =
-        unsafe { leaf::preaggregate_pg::EsQueryCxt::new(estate.cast()).with_status(err) };
+        unsafe { leaf::preaggregate_pg::EsQueryCxt::new(estate).with_status(err) };
     crate::check_status(status)?;
     let old = unsafe { pg_mcxt_switch(query.arg0.cast()) };
     let (status, slot) = unsafe {
@@ -274,13 +274,13 @@ pub(super) unsafe fn output_attrs(
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     let (status, desc) =
-        unsafe { leaf::custom_scan_pg::ExecGetResultType::new(plan.cast()).with_status(err) };
+        unsafe { leaf::custom_scan_pg::ExecGetResultType::new(plan).with_status(err) };
     crate::check_status(status)?;
     let natts = desc.index1;
     if !desc.arg0.is_null() && natts >= skip + lengths.len() as i32 {
         for (i, (len, byval)) in lengths.iter_mut().zip(byval).enumerate() {
             let (status, attr) = unsafe {
-                leaf::primitives_pg::TupleDescAttr::new(9, skip + i as i32 + 1, (desc.arg0).cast())
+                leaf::primitives_pg::TupleDescAttr::new(9, skip + i as i32 + 1, desc.arg0)
                     .with_status(err)
             };
             crate::check_status(status)?;
@@ -297,11 +297,10 @@ pub unsafe fn slot_col(
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool, u32, i16, bool), SiftStatus> {
     let (status, value) =
-        unsafe { leaf::custom_scan_pg::SlotGetattr::new(attno, slot.cast()).with_status(err) };
+        unsafe { leaf::custom_scan_pg::SlotGetattr::new(attno, slot).with_status(err) };
     crate::check_status(status)?;
-    let (status, attr) = unsafe {
-        leaf::primitives_pg::TupleDescAttr::new(9, attno, (value.arg1).cast()).with_status(err)
-    };
+    let (status, attr) =
+        unsafe { leaf::primitives_pg::TupleDescAttr::new(9, attno, value.arg1).with_status(err) };
     crate::check_status(status)?;
     Ok((
         value.value0 as Datum,
@@ -320,9 +319,9 @@ unsafe fn eval_in_plan(
 ) -> Result<(Datum, bool), SiftStatus> {
     let (status, value) = unsafe {
         leaf::custom_scan_pg::ExecEvalExprSwitchContext {
-            arg0: es.cast(),
-            arg1: ec.cast(),
-            arg2: ps.cast(),
+            arg0: es,
+            arg1: ec,
+            arg2: ps,
             ..Default::default()
         }
         .with_status(err)
@@ -344,11 +343,10 @@ pub unsafe fn init_expr(
     expr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, u32), SiftStatus> {
-    let (status, typ) =
-        unsafe { leaf::primitives_pg::ExprType::new(3, expr.cast()).with_status(err) };
+    let (status, typ) = unsafe { leaf::primitives_pg::ExprType::new(3, expr).with_status(err) };
     crate::check_status(status)?;
     let (status, state) =
-        unsafe { leaf::custom_scan_pg::ExecInitExpr::new(expr.cast(), ps.cast()).with_status(err) };
+        unsafe { leaf::custom_scan_pg::ExecInitExpr::new(expr, ps).with_status(err) };
     crate::check_status(status)?;
     Ok((state.arg0, typ.oid0))
 }

@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
     key_to_slot: *const i16,
     key_n: u32,
     ok_out: &mut bool,
-    cells_out: *mut *mut SiftScopePreaggCellC,
+    cells_out: &mut *mut SiftScopePreaggCellC,
     ncells_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -155,21 +155,15 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
         };
         let Some(decoded) = decode_preagg_gran_cells(raw, ncells as usize, &cfg, &dc_slices, kts)
         else {
-            // SAFETY: writes failure outputs.
-            unsafe {
-                *ok_out = false;
-                *cells_out = ptr::null_mut();
-                *ncells_out = 0;
-            }
+            *ok_out = false;
+            *cells_out = ptr::null_mut();
+            *ncells_out = 0;
             return Ok(());
         };
         if decoded.is_empty() {
-            // SAFETY: writes empty success outputs.
-            unsafe {
-                *ok_out = true;
-                *cells_out = ptr::null_mut();
-                *ncells_out = 0;
-            }
+            *ok_out = true;
+            *cells_out = ptr::null_mut();
+            *ncells_out = 0;
             return Ok(());
         }
         let buf = host_palloc(decoded.len() * size_of::<SiftScopePreaggCellC>(), true)?
@@ -186,12 +180,9 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
                 dst.leaf[m] = to_c_leaf(la);
             }
         }
-        // SAFETY: writes success outputs.
-        unsafe {
-            *ok_out = true;
-            *cells_out = buf;
-            *ncells_out = decoded.len() as u32;
-        }
+        *ok_out = true;
+        *cells_out = buf;
+        *ncells_out = decoded.len() as u32;
         Ok(())
     })
 }

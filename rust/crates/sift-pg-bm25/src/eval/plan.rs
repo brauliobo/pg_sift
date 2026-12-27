@@ -100,7 +100,7 @@ unsafe fn resolve_leaf(
         let max_exp = eval_max_expansions();
         if (*node).kind == SQ_TERM as i32 {
             (*l_ptr).m = ptr::null_mut();
-            (*l_ptr).hash = crate::analyze::sift_term_hash((*node).text.cast(), (*node).textlen);
+            (*l_ptr).hash = crate::analyze::sift_term_hash((*node).text, (*node).textlen);
         } else {
             status_ok(eval_matcher_create(node, &raw mut (*l_ptr).m, err))?;
         }
@@ -573,7 +573,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                 } else {
                     0.0
                 };
-                *out = raw_p.cast();
+                *out = raw_p;
                 return SiftStatus::Ok;
             }
         }
@@ -692,7 +692,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                 score_wbuf_rs(p);
             }
         }
-        *out = raw_p.cast();
+        *out = raw_p;
     }
     SiftStatus::Ok
 }

@@ -68,10 +68,10 @@ fn hyb_vtype(cls: c_int) -> c_int {
 pub(crate) unsafe fn sift_cpg_hyb_setup(
     s_p: *const c_void,
     cx: *mut HostMemCtx,
-    out: *mut HybScanSetupC,
+    out: &mut HybScanSetupC,
 ) -> Result<(), SiftError> {
     let s = unsafe { &*s_p.cast::<HybridScan>() };
-    let out = unsafe { &mut *out };
+    let out = &mut *out;
     let is_table = s.index.is_null();
     let host = if is_table { s.heap } else { s.index };
     let hm = unsafe { rel_meta_info(host)? };
@@ -183,10 +183,10 @@ pub(crate) unsafe fn sift_cpg_hyb_teardown(
 
 pub(crate) unsafe fn sift_cpg_hyb_next(
     src: *mut c_void,
-    n_out: *mut c_int,
-    mask_out: *mut *const u64,
-    tag_out: *mut *const u64,
-    cols_out: *mut *const SiftVecC,
+    n_out: &mut c_int,
+    mask_out: &mut *const u64,
+    tag_out: &mut *const u64,
+    cols_out: &mut *const SiftVecC,
     has_next: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
     index: *mut HostRel,
     stats: *mut c_void,
     cx: *mut HostMemCtx,
-    out: *mut HybFoldSetupC,
+    out: &mut HybFoldSetupC,
 ) -> Result<(), SiftError> {
     let is_table = index.is_null();
     let host = if is_table { heap } else { index };
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
         let mut rin = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: fold);
         unsafe { rin.try_call()? };
         let inp = unsafe { &*rin.p2.cast::<SiftAggInputC>() };
-        let out = unsafe { &mut *out };
+        let out = &mut *out;
         out.fold = fold;
         out.ncols = inp.ncols;
         out.npub = 0;
@@ -323,13 +323,13 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
 pub(crate) unsafe fn sift_cpg_hyb_scaled_numeric(
     x: i64,
     scale: c_int,
-    out: *mut usize,
+    out: &mut usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 6, i64s_0: x, i32s_3: scale);
     let res = unsafe { r.try_call() };
     if res.is_ok() {
-        unsafe { *out = r.u64s_0 as usize };
+        *out = r.u64s_0 as usize;
     }
     status_from_res(res, eb)
 }
@@ -456,7 +456,7 @@ pub(crate) unsafe fn sift_cpg_scope_key_pairs(
     codes: *const i64,
     ncodes: c_int,
     pairs_out: *mut *const SiftScopePairC,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), SiftError> {
     let rsp = unsafe { pg::scan_scope_specs(rel) }?;
     let sp = unsafe { &*rsp.cast::<SiftScopeSpecsHeadC>() };
@@ -478,8 +478,8 @@ pub(crate) unsafe fn sift_cpg_scope_key_pairs(
 
 pub(crate) unsafe fn sift_cpg_scope_alloc_members(
     n: u32,
-    mem_out: *mut *mut usize,
-    nk_out: *mut *mut u32,
+    mem_out: &mut *mut usize,
+    nk_out: &mut *mut u32,
 ) -> Result<(), SiftError> {
     let cnt = n.max(1) as usize;
     unsafe {

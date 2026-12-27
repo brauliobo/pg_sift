@@ -526,10 +526,7 @@ pub unsafe fn sift_rs_f2a_smonth_merge(
     SiftStatus::Ok
 }
 
-/// # Safety
-/// `t` must be valid.
-pub unsafe fn sift_smonth_bytes(t: *const SiftScopeMonthTableC) -> usize {
-    // SAFETY: `t` is valid.
-    let tr = unsafe { &*t };
+pub fn sift_smonth_bytes(t: &SiftScopeMonthTableC) -> usize {
+    let tr = &*t;
     tr.bytes + (tr.ht_cap as usize) * size_of::<u32>()
 }

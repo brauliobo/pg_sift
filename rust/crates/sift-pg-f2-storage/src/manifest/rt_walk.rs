@@ -525,7 +525,7 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
     unsafe { ptr::copy_nonoverlapping(buf.page, w.root.as_mut_ptr(), BLCKSZ) };
     if w.keep_slabs {
         let root_copy: *mut u8 =
-            unsafe { try_alloc(sift_r3_current_mcxt(), BLCKSZ, false, false)?.cast() };
+            unsafe { try_alloc(sift_r3_current_mcxt(), BLCKSZ, false, false)? };
         unsafe { ptr::copy_nonoverlapping(w.root.as_ptr(), root_copy, BLCKSZ) };
         w.slabs = unsafe { dir_read_inner(w.rel, root_copy, ptr::null_mut())? };
         unsafe { *w.slabs.own = true };
@@ -614,7 +614,7 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
         ok = walk_partition(run, &ent)?;
     }
     if ok {
-        if unsafe { sift_f2r_pg_am_is_derived(run.w.meta.common.am_kind) } {
+        if sift_f2r_pg_am_is_derived(run.w.meta.common.am_kind) {
             let run_ptr = (run as *mut WalkRun<'_>).cast::<c_void>();
             host_try(|eb| unsafe {
                 sift_f2r_pg_walk_derived_try(

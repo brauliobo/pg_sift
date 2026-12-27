@@ -174,7 +174,7 @@ pub(crate) unsafe fn colb_seq_us(rel: *mut HostRel) -> Result<f64, SiftError> {
         }
     }
     let us = unsafe { seq_probe_us(rel)? };
-    Ok(unsafe { sift_rs_bld_clamp_us(us) })
+    Ok(sift_rs_bld_clamp_us(us))
 }
 
 unsafe fn colb_btree_costs(heap: *mut HostRel) -> Result<BtCostsC, SiftError> {
@@ -199,8 +199,8 @@ unsafe fn colb_btree_costs(heap: *mut HostRel) -> Result<BtCostsC, SiftError> {
         blk.push(unsafe { prng_range(0, u64::from(nb.saturating_sub(1))) as u32 });
     }
     let rd = unsafe { probe_read_us(heap, &blk)? };
-    let seq_us = unsafe { sift_rs_bld_clamp_us(sq) };
-    let random_us = unsafe { sift_rs_bld_clamp_us(rd) }.max(seq_us);
+    let seq_us = sift_rs_bld_clamp_us(sq);
+    let random_us = sift_rs_bld_clamp_us(rd).max(seq_us);
     Ok(BtCostsC {
         random_us,
         seq_us,
@@ -265,7 +265,7 @@ pub(crate) unsafe fn colb_btree_best(
                                 .load(Ordering::Relaxed);
                             if ov >= 0 { ov as u32 } else { cblks }
                         };
-                        let sim = unsafe { sift_rs_pick_sim_new(cblks) };
+                        let sim = sift_rs_pick_sim_new(cblks);
                         let rproc = unsafe { pg::index_getprocinfo(bt.cast()) }?;
                         let cmp = rproc;
                         let btm = unsafe { rel_meta_info(bt)? };
@@ -506,7 +506,7 @@ pub(crate) unsafe fn colb_btree_candidates(
     } else {
         0
     };
-    if !plain || !unsafe { sift_rs_bld_key_type_ordered(typid) } {
+    if !plain || !sift_rs_bld_key_type_ordered(typid) {
         return Ok(Vec::new());
     }
     let ropc = unsafe { pg::scan_get_base_type(core::ptr::null_mut(), typid, true) }?;

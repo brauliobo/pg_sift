@@ -546,7 +546,7 @@ pub unsafe fn sift_rs_cseg_verify(
                     sift_rs_cseg_ktab(seg, c as c_int, output)
                 })?;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_ktab_check`.
-            if !unsafe { sift_ktab_check(kt, dim.cast()) } {
+            if !unsafe { sift_ktab_check(kt, dim) } {
                 return Err(seg_corrupt(format!(
                     "The key table of leaf {c} differs from the units."
                 )));

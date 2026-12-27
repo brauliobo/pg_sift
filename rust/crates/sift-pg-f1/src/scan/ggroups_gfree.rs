@@ -104,9 +104,9 @@ fn gfree_home(g: i64) -> usize {
 }
 
 unsafe fn unit_leaf(
-    v: *const SiftCUnitViewC,
+    v: &SiftCUnitViewC,
     col: c_int,
-    c: *mut SiftCChunkC,
+    c: &mut SiftCChunkC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut i64, SiftStatus> {
     // SAFETY: `v` and `c` are valid.

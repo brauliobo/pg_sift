@@ -303,7 +303,7 @@ pub(crate) unsafe fn slab_pick_inner(
     rel: *mut HostRel,
     x: *mut CSiftXlog,
     root: *mut u8,
-    page: *mut *mut u8,
+    page: &mut *mut u8,
 ) -> Result<*mut SiftFsmSlab, SiftError> {
     let head = unsafe { (*root_slabs_hdr(root)).chain };
     let stamp = if head != 0 {
@@ -322,7 +322,7 @@ pub(crate) unsafe fn slab_pick_inner(
     let mut owner = 0u32;
     let mut idx: i32 = -1;
     let mut new_hint = 0u32;
-    unsafe { *page = root };
+    *page = root;
     let prefer_partial = !unsafe { sift_fsm_meta_move_active(rel) };
     unsafe {
         sift_rs_fsm_slab_pick(

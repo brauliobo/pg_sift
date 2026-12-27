@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_cseg_ver_unit(
             // SAFETY: reads version vector bytes from stream.
             let vblob_at = unsafe { (*s.priv_ptr).vblob_at };
             // SAFETY: `buf` has `total` writable bytes.
-            unsafe { seg_read_impl(seg, vblob_at + vu.off, total, buf.as_mut_ptr().cast()) }?;
+            unsafe { seg_read_impl(seg, vblob_at + vu.off, total, buf.as_mut_ptr()) }?;
             // SAFETY: `sift_cver_decode` is a Rust FFI helper.
             let ok_x = unsafe { sift_cver_decode(buf.as_ptr(), vu.xlen as usize, n, xmin) };
             // SAFETY: `vu.xlen + vu.clen == buf.len()`.
@@ -276,7 +276,7 @@ unsafe fn seg_live_units(seg: &SiftColSegmentC) -> Vec<SiftLiveUnitC> {
 /// `seg`, `a`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_live_audit(
     seg: *mut SiftColSegmentC,
-    a: *mut SiftLiveAuditC,
+    a: &mut SiftLiveAuditC,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is valid.
     let units = unsafe { seg_live_units(&*seg) };
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_rs_cseg_live_audit(
 /// `seg`, `a`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_live_repair(
     seg: *mut SiftColSegmentC,
-    a: *mut SiftLiveAuditC,
+    a: &mut SiftLiveAuditC,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is valid.
     let units = unsafe { seg_live_units(&*seg) };
@@ -339,7 +339,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
     at: u64,
     len: u64,
     mcxt: *mut HostMemCtx,
-    out: *mut *mut SiftCDictC,
+    out: &mut *mut SiftCDictC,
 ) -> Result<(), SiftError> {
     let mut head = [0u32; 5];
     // SAFETY: reads 20-byte `DICT_REF` header.
@@ -362,7 +362,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
             seg,
             at + (size_of::<[u32; 5]>() as u64),
             nbytes as usize,
-            packed.as_mut_ptr().cast(),
+            packed.as_mut_ptr(),
         )
     }?;
 
@@ -414,7 +414,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
     }
     if !all.is_empty() {
         // SAFETY: `(*d).bytes` has `all.len()` writable bytes.
-        unsafe { sift_pg_base::guard::write_slice((*d).bytes.cast::<u8>(), all.as_ref()) };
+        unsafe { sift_pg_base::guard::write_slice((*d).bytes, all.as_ref()) };
     }
     // SAFETY: validates plain dictionary.
     if !unsafe { sift_cdict_plain_valid(d) } {
@@ -422,8 +422,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
             "The dictionary of leaf {col} is malformed."
         )));
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = d };
+    *out = d;
     Ok(())
 }
 
@@ -483,14 +482,7 @@ pub(crate) unsafe fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), Sif
     }
     let blen = (o[1] - o[0]) as usize;
     // SAFETY: reads compressed block into `l.blkz`.
-    unsafe {
-        seg_read_impl(
-            l.seg,
-            l.blk_at + u64::from(o[0]),
-            blen,
-            l.blkz.as_mut_ptr().cast(),
-        )
-    }?;
+    unsafe { seg_read_impl(l.seg, l.blk_at + u64::from(o[0]), blen, l.blkz.as_mut_ptr()) }?;
     let rawlen = u32::from(l.blkz[2]) | (u32::from(l.blkz[3]) << 8);
     if (rawlen as usize) > DICT_BLOCK_RAW_MAX {
         return Err(seg_corrupt(format!(

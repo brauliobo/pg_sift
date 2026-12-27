@@ -304,7 +304,7 @@ unsafe fn verify_packed(
         let span = (last - first) as usize;
         buf[..(span + 8)].fill(0);
         // SAFETY: reads packed entries chunk.
-        unsafe { seg_read_impl(seg, pl.at + dir + first, span, buf.as_mut_ptr().cast()) }?;
+        unsafe { seg_read_impl(seg, pl.at + dir + first, span, buf.as_mut_ptr()) }?;
         for j in 0..m {
             let ej = e + j;
             let bit_at = u64::from(ej) * u64::from(width) - first * 8;
@@ -594,7 +594,7 @@ pub unsafe fn sift_rs_seg_mirror_attach(
             blk,
             room,
             payload_bytes(s.sr.npages),
-            (&mut h as *mut MirrorHeaderC).cast(),
+            &mut h as *mut MirrorHeaderC,
             &mut bad_idx,
         )
     };

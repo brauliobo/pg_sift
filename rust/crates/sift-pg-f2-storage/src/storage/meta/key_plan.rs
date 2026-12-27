@@ -360,7 +360,7 @@ unsafe fn settle(c: &SiftKeyCol, k: &mut ColCon) {
     }
 }
 
-pub(crate) unsafe fn plan_ranges_mut(plan: &mut SiftKeyPlanC) -> *mut SiftMarkRangeC {
+pub(crate) fn plan_ranges_mut(plan: &mut SiftKeyPlanC) -> *mut SiftMarkRangeC {
     if !plan.extra.is_null() {
         plan.extra
     } else {

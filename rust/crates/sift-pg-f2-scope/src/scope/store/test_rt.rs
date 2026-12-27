@@ -299,8 +299,8 @@ unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
 }
 
 /// Rust core for `sift_test_f2_scope_digest`.
-pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: *const SiftScopeMetaC, hex_out: *mut c_char) {
-    let m = unsafe { &*m_ptr };
+pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *mut c_char) {
+    let m = &*m_ptr;
     let mut d: StringInfoDataC = unsafe { core::mem::zeroed() };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -400,12 +400,12 @@ pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(
 pub(crate) unsafe fn sift_rs_f2b_test_storage(
     storage_ptr: *const CScopeStorageFull,
     fact: *mut c_void,
-    options_ptr: *const CScopeOptions,
+    options_ptr: &CScopeOptions,
     pairs: *mut SiftScopePairMapC,
     snap: *mut c_void,
     do_build: bool,
     out: &mut StringInfoDataC,
-    err_msg_out: *mut *const c_char,
+    err_msg_out: &mut *const c_char,
 ) -> bool {
     let storage = unsafe { &*storage_ptr };
     if do_build {
@@ -456,7 +456,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
         if !root.is_null() {
             unsafe { sift_scope_meta_close(&mut meta) };
         }
-        unsafe { *err_msg_out = c"scope storage test could not read the published cube".as_ptr() };
+        *err_msg_out = c"scope storage test could not read the published cube".as_ptr();
         return false;
     }
     let nrefs = unsafe { sift_scope_key_refs(&meta, root, ptr::null_mut()) };
@@ -653,11 +653,11 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 
 pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
-    m_ptr: *const SiftScopeMetaC,
+    m_ptr: &SiftScopeMetaC,
     out_i64: *mut i64,
     is_v3_out: &mut bool,
 ) {
-    let meta = unsafe { &*m_ptr };
+    let meta = &*m_ptr;
     let is_v3 = (meta.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
     if is_v3 && meta.hdr.nparts > 0 {
         let mut pe: crate::f2::cube::abi::SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };

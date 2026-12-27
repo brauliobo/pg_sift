@@ -18,7 +18,7 @@ pub unsafe fn sift_compact_open_input(
     p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: u32,
-    p_3: *mut *mut c_void,
+    p_3: &mut *mut c_void,
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
@@ -53,7 +53,7 @@ pub unsafe fn sift_compact_adopt_part_dicts(
     p_1: *const c_void,
     p_2: u32,
     p_3: *mut c_void,
-    p_4: *mut *mut c_void,
+    p_4: &mut *mut c_void,
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {

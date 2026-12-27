@@ -165,7 +165,7 @@ pub(crate) fn drop_dead_groups_rs(
     scan_res?;
     let n = gone.len() as c_int;
     if n > 0 {
-        let mi = unsafe { sift_maint_inputs(rel, gone.as_ptr().cast(), n) };
+        let mi = unsafe { sift_maint_inputs(rel, gone.as_ptr(), n) };
         let desc =
             std::ffi::CString::new(format!("dropped {n} column segments without a live row of"))
                 .unwrap();
@@ -582,7 +582,7 @@ pub(crate) fn merge_rs(
         sift_merge_pick(
             rel,
             (&raw const pol).cast(),
-            dir.cast(),
+            dir,
             false,
             sel.as_mut_ptr().cast(),
         )

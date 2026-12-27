@@ -50,7 +50,7 @@ pub use super::pg_href_ops::*;
 
 pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([1, 0]).p(0, rel);
     unsafe { bl_op(5, &mut r, err) }
@@ -65,7 +65,7 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
     key_sig: u32,
     release: *const CExtent,
     nrelease: c_int,
-    committed_out: *mut bool,
+    committed_out: &mut bool,
     is_table_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -82,7 +82,7 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
     edit.nadd = i32::from(!d.is_null());
     edit.key_sig = key_sig;
     edit.committed = committed_out;
-    edit.release = release.cast();
+    edit.release = release;
     edit.nrelease = nrelease;
     let res = commit_many_inner(rel, &edit, 1).map(|_| ());
     unsafe { unit_to_status(res, err) }
@@ -500,8 +500,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
         let mut nrecs: c_int = 0;
         let mut recs: Vec<*mut crate::f2::storage::abi::granule::CStringInfoData> =
             vec![ptr::null_mut(); (rb.n as usize) + 1];
-        let ok =
-            unsafe { sift_l0_encode_batches(rows.cast(), recs.as_mut_ptr().cast(), &mut nrecs) };
+        let ok = unsafe { sift_l0_encode_batches(rows, recs.as_mut_ptr().cast(), &mut nrecs) };
         let mut res_code = SIFT_L0_NO_ROOM;
         let run = (|| -> Result<(), SiftError> {
             if ok && nrecs == 1 && unsafe { (*recs[0]).len } <= SIFT_L0_SLAB_ROOM as c_int {

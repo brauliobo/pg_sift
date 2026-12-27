@@ -12,7 +12,7 @@ use crate::f2::preagg::pdl_pg::preagg_core::{
 
 #[inline]
 pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
+    (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast()
 }
 use crate::host::sift_derived_list_stamps_current;
 #[inline]
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_preagg_dv_slice(
     start: u32,
     ng: u32,
     out: *mut c_void,
-    grans_out: *mut *mut c_void,
+    grans_out: &mut *mut c_void,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG alloc.
     unsafe {
@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_preagg_dv_slice(
 
 unsafe fn read_list_hdr(
     index: *mut HostRel,
-    desc: *const SiftPartDesc,
+    desc: &SiftPartDesc,
     hdr: *mut CDerivedListHdr,
     part_out: *mut *mut c_void,
 ) -> *mut c_char {
@@ -641,7 +641,7 @@ pub(crate) unsafe fn sift_preagg_validate_lookup(
     lctx: *mut CLookupPlanCtx,
     note_stats: bool,
     dirty_bits: *mut u64,
-    impact: *mut CLookupPartImpact,
+    impact: &mut CLookupPartImpact,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PREAGG_VALIDATE_LOOKUP);
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_VALIDATE_PART_RECORDS);

@@ -495,7 +495,7 @@ pub unsafe fn sift_rs_vac_needs_compaction(
     }
     // SAFETY: pure threshold check.
     info.level == 0
-        || (!keep_dead && unsafe { vac_compact_dead_due(info.ndead, info.nrows, dead_scale) })
+        || (!keep_dead && vac_compact_dead_due(info.ndead, info.nrows, dead_scale))
         || ((info.flags & SIFT_PART_FLAG_UNFROZEN) != 0 && info.min_xid < target)
 }
 
@@ -518,8 +518,7 @@ pub fn sift_rs_vac_cutoff_fx(next: u64, xid: u32) -> u64 {
     if epoch == 0 && xid > next_xid {
         return u64::from(FIRST_NORMAL_XID);
     }
-    // SAFETY: invokes PG `FullTransactionIdFromAllowableAt`.
-    unsafe { sift_r3_vac_cutoff_allowable(next, xid) }
+    sift_r3_vac_cutoff_allowable(next, xid)
 }
 
 /// Entrypoint for `sift_vac_stage` orchestration.

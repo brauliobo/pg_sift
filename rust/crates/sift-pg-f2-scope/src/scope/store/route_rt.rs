@@ -313,7 +313,7 @@ pub(super) unsafe fn route_meta_acquire(
         sift_pg_rel_locator_copy(rel, &mut loc);
         *pin_out = ptr::null_mut();
     }
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     let cached = with_route_cache(|st| {
         for s in st.slots.iter_mut() {
             if s.slot.in_use
@@ -532,7 +532,7 @@ pub(super) unsafe fn named_parts_open(
     store: *mut CF2Store,
     plan: *const CPlanSnapshot,
     m: *const SiftScopeMetaC,
-    cfg: *const CScopeCfgFull,
+    cfg: &CScopeCfgFull,
     snap: *mut c_void,
     heap_out: &mut *mut c_void,
 ) -> *mut CScopeParts {

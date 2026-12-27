@@ -288,7 +288,7 @@ pub(crate) unsafe fn par_nplanned(sh: *const c_void) -> c_int {
 
 pub(crate) unsafe fn par_range_ptrs(
     sh: *mut c_void,
-    next_out: *mut *const c_void,
+    next_out: &mut *const c_void,
     morsel_out: &mut u32,
     nsb_out: &mut u32,
 ) {
@@ -329,7 +329,7 @@ pub(crate) unsafe fn par_units_grow_try(
     ncur: i64,
     ncap: i64,
     width: usize,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sh = unsafe { (*par).sh };
@@ -407,15 +407,13 @@ pub(crate) unsafe fn par_dsa_alloc_try(
     area: *mut c_void,
     bytes: usize,
     dp_out: &mut u64,
-    addr_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    addr_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { dsa_alloc_try(area, bytes, err) } {
         Ok((dp, addr)) => {
-            unsafe {
-                *dp_out = dp;
-                *addr_out = addr;
-            }
+            *dp_out = dp;
+            *addr_out = addr;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -453,7 +451,7 @@ pub(crate) unsafe fn par_slot_publish_try(
     par: *mut CSiftPar,
     hits: *const CSiftParHit,
     n: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sh = (*par).sh;
@@ -505,7 +503,7 @@ pub(crate) unsafe fn par_slot_info(
     idx: c_int,
     nhits_out: &mut i64,
     streaming_out: &mut bool,
-    addr_out: *mut *const CSiftParHit,
+    addr_out: &mut *const CSiftParHit,
 ) {
     unsafe {
         let sh = (*par).sh;
@@ -616,7 +614,7 @@ pub(crate) unsafe fn par_stream_consume_chunk(sh: *mut c_void, slot_idx: c_int) 
 pub(crate) unsafe fn par_stream_wait_ready(
     par: *mut CSiftPar,
     slot_idx: c_int,
-    buf_out: *mut *const CSiftParHit,
+    buf_out: &mut *const CSiftParHit,
     n_out: &mut i64,
 ) -> bool {
     unsafe {
@@ -659,11 +657,11 @@ pub(crate) unsafe fn par_call_next_try(
     arg: *mut c_void,
     buf: *mut CSiftParHit,
     max: c_int,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = cb else {
-        unsafe { *n_out = 0 };
+        *n_out = 0;
         return SiftStatus::Ok;
     };
     unsafe { host_try_out(n_out, err, || f(arg, buf, max)) }
@@ -672,12 +670,12 @@ pub(crate) unsafe fn par_call_next_try(
 pub(crate) unsafe fn par_call_emit_try(
     cb: SiftParEmitCb,
     arg: *mut c_void,
-    hit: *const CSiftParHit,
-    ok_out: *mut bool,
+    hit: &CSiftParHit,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = cb else {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     };
     unsafe { host_try_out(ok_out, err, || f(arg, hit)) }

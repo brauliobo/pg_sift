@@ -409,7 +409,7 @@ unsafe fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8
 pub(crate) unsafe fn sift_l0_encode_batches(
     p_0: *const c_void,
     p_1: *mut *mut c_void,
-    p_2: *mut c_int,
+    p_2: &mut c_int,
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {

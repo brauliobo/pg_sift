@@ -208,15 +208,14 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
         let r = unsafe { &mut *r };
         r.blobs += 1;
         let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
-        if unsafe { sift_cpagg_rollup_decode(sc.cast(), orig.as_ptr(), len, cx, ro.as_mut_ptr()) } {
+        if unsafe { sift_cpagg_rollup_decode(sc, orig.as_ptr(), len, cx, ro.as_mut_ptr()) } {
             r.intact += 1;
         }
         for l in 0..len {
             let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
             copy[..l as usize].copy_from_slice(&orig[..l as usize]);
             r.cut += 1;
-            if unsafe { sift_cpagg_rollup_decode(sc.cast(), copy.as_ptr(), l, cx, ro.as_mut_ptr()) }
-            {
+            if unsafe { sift_cpagg_rollup_decode(sc, copy.as_ptr(), l, cx, ro.as_mut_ptr()) } {
                 r.cut_accepted += 1;
             }
         }
@@ -229,9 +228,8 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                 copy[i] = vbyte;
                 let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
                 r.damaged += 1;
-                if unsafe {
-                    sift_cpagg_rollup_decode(sc.cast(), copy.as_ptr(), len, cx, ro.as_mut_ptr())
-                } {
+                if unsafe { sift_cpagg_rollup_decode(sc, copy.as_ptr(), len, cx, ro.as_mut_ptr()) }
+                {
                     r.accepted += 1;
                 }
             }
@@ -242,7 +240,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
         let mut ecube = ptr::null();
         unsafe { sift_rs_cseg_ecube(seg, u, &mut elen, &mut ecube) }?;
         // SAFETY: runs cube damage suite.
-        unsafe { sift_test_cube_damage(sc.cast(), spec, blob, len, ecube, elen, cx, r) };
+        unsafe { sift_test_cube_damage(sc, spec, blob, len, ecube, elen, cx, r) };
     }
     Ok(())
 }

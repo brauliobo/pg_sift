@@ -268,7 +268,7 @@ fn cdi_load_pruned_rs(
         part_tail_read_inner(
             rel,
             unsafe { &*ptr::from_ref(e).cast::<sift_f2_manifest::wire::SiftPartitionEntry>() },
-            unsafe { &mut *ptr::from_mut(&mut tv).cast() },
+            unsafe { &mut *ptr::from_mut(&mut tv) },
         )?;
         return cdi_read_cap_rs(rel, e, &tv, smv, pr, c);
     }
@@ -285,7 +285,7 @@ fn cdi_load_pruned_rs(
             ptr::from_mut(&mut now).cast(),
             smv,
             pg,
-            ptr::from_mut(&mut tv).cast(),
+            ptr::from_mut(&mut tv),
         )
     } {
         cd_op(
@@ -424,7 +424,7 @@ pub unsafe fn cdi_load_map_pruned_try(
         let mut why: *const c_char = ptr::null();
         m = unsafe {
             sift_col_delta_build_part_map(
-                ptr::from_mut(&mut ch).cast(),
+                ptr::from_mut(&mut ch),
                 (*p).part_gen,
                 ng,
                 ptr::from_ref(&ops).cast(),
@@ -480,7 +480,7 @@ pub unsafe fn cdi_part_att_bloom_try(
         cd_op(7, &mut io)?;
         unsafe {
             *bo = io.u0;
-            sift_col_delta_part_map_free(m.cast());
+            sift_col_delta_part_map_free(m);
         }
     } else {
         unsafe { *bo = 0 };
@@ -644,7 +644,7 @@ pub unsafe fn cdi_plan_try(
             hi,
             hp,
             ov,
-            plan.cols.as_ptr().cast(),
+            plan.cols.as_ptr(),
             chain_pages,
             stg.cast(),
             loc.entry.part_id,
@@ -689,11 +689,11 @@ pub unsafe fn cdi_stage_plan_try(
         sift_col_delta_encode(
             rec.as_mut_ptr(),
             rec.len() as u32,
-            ptr::from_ref(&plan.target).cast(),
+            ptr::from_ref(&plan.target),
             xio.u0 as u32,
             cid,
             fl,
-            plan.cols.as_ptr().cast(),
+            plan.cols.as_ptr(),
             plan.nchanged,
         )
     };
@@ -734,7 +734,7 @@ pub unsafe fn cdi_fresh_entry_try(
     o: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut found = false;
-    unsafe { sift_r3_del_manifest_find_entry_try(rel, pid, klo, o.cast(), &mut found) }?;
+    unsafe { sift_r3_del_manifest_find_entry_try(rel, pid, klo, o, &mut found) }?;
     if !found {
         cd_op(
             2,

@@ -42,53 +42,40 @@ const F2T_PART_DESC_F21_WIDE: u32 = 1 << 9;
 use crate::abi::consts::SEC_ROW_PACK;
 use crate::f2::consts::SEC_WIDE_STREAMS;
 
-#[repr(C)]
-struct CWideIoStats {
-    blocks_read: u64,
-    disk_bytes_read: u64,
-    raw_bytes_served: u64,
-    streams_opened: u64,
-    cache_hits: u64,
-    cache_misses: u64,
-}
+use crate::f2::manifest::wide_cache_rt::{sift_ios_wide_stats, sift_ios_wide_stats_reset};
+use crate::f2::storage::part::base::{CWideBlockDesc, CWideIdxHdr, CWideStreamHdr, CWideStreamLoc};
 
-use crate::f2::storage::part::base::CWideIdxHdr;
-
-use crate::f2::storage::part::base::CWideStreamLoc;
-
-use crate::f2::storage::part::base::CWideStreamHdr;
-
-use crate::f2::storage::part::base::CWideBlockDesc;
-
-#[inline]
-unsafe fn sift_ios_wide_stats() -> *const CWideIoStats {
-    (crate::f2::manifest::wide_cache_rt::sift_ios_wide_stats()).cast()
-}
-
-#[inline]
-unsafe fn sift_ios_wide_stats_reset() {
-    crate::f2::manifest::wide_cache_rt::sift_ios_wide_stats_reset();
+fn stats_row<const N: usize>(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    snapshot: impl FnOnce() -> [u64; N],
+    reset: impl FnOnce(),
+) -> Result<SqlRet, SiftError> {
+    let clear = arg_bool(fcinfo, 0)?;
+    let rsi = srf_begin(fcinfo)?;
+    let values = snapshot().map(|value| d_i64(value as i64));
+    if clear {
+        reset();
+    }
+    srf_put(rsi, &values, &[false; N])?;
+    Ok(SqlRet::Void)
 }
 
 pub fn sql_wide_io_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let reset = arg_bool(fcinfo, 0)?;
-    let rsi = srf_begin(fcinfo)?;
-    // SAFETY: `sift_ios_wide_stats` returns a valid pointer to backend-local counters.
-    let st = unsafe { &*sift_ios_wide_stats() };
-    let v = [
-        d_i64(st.blocks_read as i64),
-        d_i64(st.disk_bytes_read as i64),
-        d_i64(st.raw_bytes_served as i64),
-        d_i64(st.streams_opened as i64),
-        d_i64(st.cache_hits as i64),
-        d_i64(st.cache_misses as i64),
-    ];
-    if reset {
-        // SAFETY: backend-local stats reset.
-        unsafe { sift_ios_wide_stats_reset() };
-    }
-    srf_put(rsi, &v, &[false; 6])?;
-    Ok(SqlRet::Void)
+    stats_row(
+        fcinfo,
+        || {
+            let st = sift_ios_wide_stats();
+            [
+                st.blocks_read,
+                st.disk_bytes_read,
+                st.raw_bytes_served,
+                st.streams_opened,
+                st.cache_hits,
+                st.cache_misses,
+            ]
+        },
+        sift_ios_wide_stats_reset,
+    )
 }
 
 pub fn sql_wide_part_bytes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -163,9 +150,8 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 // SAFETY: `dp` is a valid `SiftDynPart`; `sift_rs_dyn_*` are pure Rust.
                 let dp = unsafe { crate::f2::storage::root::api::handle_rs(dp) };
                 let st_dyn = unsafe { sift_rs_dyn_part_stats(dp) };
-                let sc = unsafe {
-                    sift_rs_dyn_find_subcol(dp.cast(), key.as_ptr().cast(), key.len() as u32)
-                };
+                let sc =
+                    unsafe { sift_rs_dyn_find_subcol(dp, key.as_ptr().cast(), key.len() as u32) };
                 n_dyn_parts += 1;
                 total_rows += st_dyn.nrows as i32;
                 max_subcols = max_subcols.max(st_dyn.n_subcols as i32);
@@ -177,7 +163,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 if sc >= 0 {
                     for g in 0..st_dyn.ngranules {
                         // SAFETY: `sc` and `g` are in bounds for `dp`.
-                        let z = unsafe { sift_rs_dyn_subcol_zone(dp.cast(), sc, g) };
+                        let z = unsafe { sift_rs_dyn_subcol_zone(dp, sc, g) };
                         // SAFETY: `z` is valid for `dp`.
                         unsafe {
                             if !sift_dyn_zone_may_match_i64(z, probe_lo, probe_hi) {
@@ -206,7 +192,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                     let rst = unsafe {
                         sift_pg_base::guard::run_ffi(&mut reb, || {
                             sift_rs_dyn_reconstruct_jsonb(
-                                dp.cast(),
+                                dp,
                                 0,
                                 &mut found,
                                 &mut out_ptr,
@@ -475,22 +461,20 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
 }
 
 pub fn sql_blocked_sec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let reset = arg_bool(fcinfo, 0)?;
-    let rsi = srf_begin(fcinfo)?;
-    // SAFETY: `sift_blocked_sec_stats` returns valid backend-local stats pointer.
-    let st = unsafe { &*sift_blocked_sec_stats() };
-    let v = [
-        d_i64(st.blocks_decoded as i64),
-        d_i64(st.bytes_decoded as i64),
-        d_i64(st.comp_bytes_read as i64),
-        d_i64(st.dir_opens as i64),
-        d_i64(st.cache_hits as i64),
-    ];
-    if reset {
-        sift_blocked_sec_stats_reset();
-    }
-    srf_put(rsi, &v, &[false; 5])?;
-    Ok(SqlRet::Void)
+    stats_row(
+        fcinfo,
+        || {
+            let st = sift_blocked_sec_stats();
+            [
+                st.blocks_decoded,
+                st.bytes_decoded,
+                st.comp_bytes_read,
+                st.dir_opens,
+                st.cache_hits,
+            ]
+        },
+        sift_blocked_sec_stats_reset,
+    )
 }
 
 pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

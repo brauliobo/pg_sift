@@ -95,8 +95,7 @@ pub extern "C" fn sift_cache_scan_bytes() -> usize {
 /// Replaces `sift_cache_tick` from `src/core/cachebudget.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_tick() -> u64 {
-    // SAFETY: `sift_xact_touch` is infallible.
-    unsafe { sift_r3_host_xact_touch() };
+    sift_r3_host_xact_touch();
     CACHE.with(|c| {
         let mut s = c.borrow_mut();
         s.clock_now = s.clock_now.wrapping_add(1);

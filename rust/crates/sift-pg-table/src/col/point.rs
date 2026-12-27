@@ -471,12 +471,12 @@ pub unsafe fn sift_cpoint_build(
     dense: u32,
     exact: bool,
     packed: bool,
-    par: *mut SiftCPackParC,
+    par: &mut SiftCPackParC,
     out: *mut c_void,
-    nslots: *mut u32,
-    nkeys: *mut u32,
-    words: *mut u32,
-    nrows: *mut u32,
+    nslots: &mut u32,
+    nkeys: &mut u32,
+    words: &mut u32,
+    nrows: &mut u32,
 ) {
     // SAFETY: caller upholds preconditions.
     unsafe {

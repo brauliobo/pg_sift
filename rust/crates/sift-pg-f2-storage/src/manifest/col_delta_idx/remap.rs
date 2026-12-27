@@ -138,8 +138,8 @@ unsafe fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
 pub unsafe fn sift_rs_cd_remap_build(
     ch: &CSiftColDeltaChain,
     ops: *const c_void,
-    out: *mut *mut CSiftCdRemapMap,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CSiftCdRemapMap,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut v: Vec<CSiftCdRemap> = Vec::new();
@@ -189,8 +189,7 @@ pub unsafe fn sift_rs_cd_remap_build(
             }
         }
         if v.is_empty() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = ptr::null_mut() };
+            *out = ptr::null_mut();
             return Ok(());
         }
         v.sort_unstable_by(|a, b| slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq)));
@@ -456,7 +455,7 @@ pub(crate) unsafe fn sift_cd_remap_cursor_init(
 /// # Safety
 /// `cur` must be writable; `rm` null or valid.
 pub(crate) unsafe fn sift_cd_remap_part_cursor_init(
-    cur: *mut CSiftCdRemapCursor,
+    cur: &mut CSiftCdRemapCursor,
     rm: *const CSiftCdRemapMap,
     part_gen: u64,
 ) {

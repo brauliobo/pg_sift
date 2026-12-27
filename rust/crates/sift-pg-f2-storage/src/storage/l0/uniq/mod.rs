@@ -379,11 +379,8 @@ pub(crate) fn tv_l0_head_mut(tv: *mut u8) -> *mut u32 {
 }
 
 /// Returns last DSM failure reason.
-///
-/// # Safety
-/// Safe in PostgreSQL backend context.
 #[inline]
-pub unsafe fn sift_r3_uniq_dsm_why() -> *const c_char {
+pub fn sift_r3_uniq_dsm_why() -> *const c_char {
     crate::host::sift_dsm_why()
 }
 
@@ -392,20 +389,14 @@ pub use crate::f2::storage::l0::gbuf::sift_cache_room as sift_r3_uniq_cache_room
 pub use crate::f2::storage::l0::gbuf::sift_cache_commit as sift_r3_uniq_cache_commit;
 
 /// Returns cache limit bytes directly from Rust.
-///
-/// # Safety
-/// Safe in PostgreSQL backend context.
 #[inline]
-pub unsafe fn sift_r3_uniq_cache_limit_bytes() -> usize {
+pub fn sift_r3_uniq_cache_limit_bytes() -> usize {
     crate::host::sift_cache_limit_bytes()
 }
 
 /// Checks whether a cache tick was used in the current transaction directly in Rust.
-///
-/// # Safety
-/// Safe in PostgreSQL backend context.
 #[inline]
-pub unsafe fn sift_r3_uniq_cache_used_in_xact(used: u64) -> bool {
+pub fn sift_r3_uniq_cache_used_in_xact(used: u64) -> bool {
     crate::host::sift_cache_used_in_xact(used)
 }
 
@@ -417,7 +408,7 @@ pub unsafe fn sift_r3_uniq_cache_used_in_xact(used: u64) -> bool {
 pub unsafe fn sift_r3_uniq_cache_create_cx_try(
     name: *const c_char,
     parent: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -426,7 +417,7 @@ pub unsafe fn sift_r3_uniq_cache_create_cx_try(
         } else {
             let mut h = core::ptr::null_mut();
             let st = crate::host::sift_rs_r3_cache_create_context(name, &mut h, err);
-            *out = h.cast();
+            *out = h;
             st
         }
     }
@@ -448,7 +439,7 @@ pub unsafe fn sift_r3_uniq_cache_delete_cx(cx: *mut c_void) {
 #[inline]
 pub unsafe fn sift_r3_uniq_varlena_inline(
     datum: usize,
-    out_ptr: *mut *const u8,
+    out_ptr: &mut *const u8,
     out_len: &mut c_int,
 ) -> bool {
     let p = datum as *const u8;
@@ -521,7 +512,7 @@ pub unsafe fn sift_r3_uniq_manifest_overlaps(
 /// `d` and `keys` must be valid pointers.
 #[inline]
 pub unsafe fn sift_r3_uniq_part_overlaps(d: *const CPartDesc, keys: *const CF2KeySet) -> bool {
-    unsafe { crate::f2::storage::part::prune::sift_f2_part_overlaps(d.cast(), keys.cast()) }
+    unsafe { crate::f2::storage::part::prune::sift_f2_part_overlaps(d.cast(), keys) }
 }
 
 /// Direct Rust call to `sift_r3_stage_flush`.
@@ -574,7 +565,7 @@ pub unsafe fn sift_r3_uniq_walk_on_try(
     w: *mut c_void,
     blk: u32,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let wr = unsafe { &mut *w.cast::<crate::f2::storage::root::entry::CWalk>() };
     if blk == INVALID_BLOCK_NUMBER {
@@ -596,7 +587,7 @@ pub unsafe fn sift_r3_uniq_walk_on_try(
     SiftStatus::Ok
 }
 #[inline]
-pub unsafe fn sift_r3_uniq_slab_lru_find(loc: *const CRelFileLocator, part_id: u64) -> *mut c_void {
+pub unsafe fn sift_r3_uniq_slab_lru_find(loc: &CRelFileLocator, part_id: u64) -> *mut c_void {
     unsafe {
         sift_r3_uniq_lru_find(
             false,
@@ -609,10 +600,10 @@ pub unsafe fn sift_r3_uniq_slab_lru_find(loc: *const CRelFileLocator, part_id: u
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_slab_lru_enter_try(
-    loc: *const CRelFileLocator,
+    loc: &CRelFileLocator,
     part_id: u64,
     filter: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_r3_uniq_lru_enter_try(
@@ -632,21 +623,21 @@ pub unsafe fn sift_r3_uniq_slab_lru_forget(loc: *const CRelFileLocator) {
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_parts_lru_find(
-    loc: *const CRelFileLocator,
+    loc: &CRelFileLocator,
     part_id: u64,
-    entry_out: *mut *mut c_void,
-    used_out: *mut u64,
+    entry_out: &mut *mut c_void,
+    used_out: &mut u64,
 ) -> *mut c_void {
     unsafe { sift_r3_uniq_lru_find(true, loc, part_id, entry_out, used_out) }
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_parts_lru_enter_try(
-    loc: *const CRelFileLocator,
+    loc: &CRelFileLocator,
     part_id: u64,
     filter: *mut c_void,
-    entry_out: *mut *mut c_void,
-    used_out: *mut u64,
-    err: *mut SiftErrBuf,
+    entry_out: &mut *mut c_void,
+    used_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_uniq_lru_enter_try(true, loc, part_id, filter, entry_out, used_out, err) }
 }

@@ -383,14 +383,13 @@ unsafe extern "C" fn census_derived_cb(
     }
     let mut part = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_f2s3_tail_part_open_desc_try(rel.cast(), d, part_id as u32, &mut part, &mut eb)
-    };
+    let st =
+        unsafe { sift_f2s3_tail_part_open_desc_try(rel, d, part_id as u32, &mut part, &mut eb) };
     if st != SiftStatus::Ok {
         ctx.err = Some(err_from_buf(st, &eb));
         return;
     }
-    match unsafe { stream_bytes(rel.cast(), part, ctx.c) } {
+    match unsafe { stream_bytes(rel, part, ctx.c) } {
         Ok(p) => ctx.pages += p,
         Err(e) => ctx.err = Some(e),
     }

@@ -118,10 +118,10 @@ unsafe fn sift_pg_v3_validate_compat(
     store_ptr: *mut c_void,
     cfg_ptr: *mut c_void,
     old_ptr: *const c_void,
-    then_out: *mut *mut SiftScopePairMapC,
+    then_out: &mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *then_out = ptr::null_mut() };
+    *then_out = ptr::null_mut();
     let store = unsafe { &*store_ptr.cast::<super::cfg_structs::CF2Store>() };
     let cfg = unsafe { &mut *cfg_ptr.cast::<CScopeCfgFull>() };
     let old = unsafe { &*old_ptr.cast::<SiftScopeMetaC>() };
@@ -595,7 +595,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         return rs;
     }
     if !found {
-        unsafe { sift_pg_refreshes_inc(3) };
+        sift_pg_refreshes_inc(3);
         return unsafe { sift_pg_v3_build_one(heap, rel, store, base_ptr, mr, snap, ref_out, err) };
     }
     let mut then_pm: *mut SiftScopePairMapC = ptr::null_mut();
@@ -621,7 +621,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         if !then_pm.is_null() {
             let _ = unsafe { sift_rs_f2a_spm_free(then_pm, err) };
         }
-        unsafe { sift_pg_refreshes_inc(3) };
+        sift_pg_refreshes_inc(3);
         return unsafe { sift_pg_v3_build_one(heap, rel, store, base_ptr, mr, snap, ref_out, err) };
     }
     let mut mem_p: *mut super::mem_replace::CSiftF2Mem = ptr::null_mut();
@@ -728,7 +728,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                 )
             } {
                 Ok(true) => {
-                    unsafe { sift_pg_refreshes_inc(1) };
+                    sift_pg_refreshes_inc(1);
                     #[cfg(feature = "testing")]
                     unsafe {
                         use crate::pg::externs::sift_f2_scope_note;
@@ -764,14 +764,14 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         };
         if rs == SiftStatus::Ok {
             if !rw_ok {
-                unsafe { sift_pg_refreshes_inc(3) };
+                sift_pg_refreshes_inc(3);
                 rs = unsafe {
                     sift_pg_v3_build_one(heap, rel, store, base_ptr, mr, snap, &mut sref, err)
                 };
             } else if ch.n == 0 && diff.nadded == 0 && diff.nretired == 0 {
-                unsafe { sift_pg_refreshes_inc(1) };
+                sift_pg_refreshes_inc(1);
             } else {
-                unsafe { sift_pg_refreshes_inc(2) };
+                sift_pg_refreshes_inc(2);
             }
         }
     }

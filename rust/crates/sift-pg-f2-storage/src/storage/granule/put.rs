@@ -143,12 +143,10 @@ pub(crate) unsafe fn sift_rs_granule_has_wide_str(
     })
 }
 
-/// # Safety
-/// Called via granule trampoline for `sift_granule_chunk_off`.
-pub unsafe fn sift_rs_granule_chunk_off(
+pub fn sift_rs_granule_chunk_off(
     off: u64,
     len: u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     if off > u64::from(u32::MAX) || len > u64::from(u32::MAX) - off {
         return Err(limit_err(
@@ -156,8 +154,7 @@ pub unsafe fn sift_rs_granule_chunk_off(
             "Keep fewer or smaller values per row.",
         ));
     }
-    // SAFETY: `out` is writable.
-    unsafe { *out = off as u32 };
+    *out = off as u32;
     Ok(())
 }
 
@@ -292,8 +289,7 @@ pub unsafe fn sift_rs_granule_assemble_buf(
         let mut off = 0u32;
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let cur_len = unsafe { (*out).len };
-        // SAFETY: checks 4 GiB offset bound.
-        unsafe { sift_rs_granule_chunk_off(cur_len - start, b.len, &mut off) }?;
+        sift_rs_granule_chunk_off(cur_len - start, b.len, &mut off)?;
         r.off = off;
         nulls |= r.nnonnull != ir.nrows as u32;
         r.len = b.len as u32;
@@ -332,8 +328,7 @@ pub unsafe fn sift_rs_granule_assemble_buf(
     let mut total_len = 0u32;
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let end_len = unsafe { (*out).len };
-    // SAFETY: checks total granule record length fits u32.
-    unsafe { sift_rs_granule_chunk_off(end_len - start, 0, &mut total_len) }?;
+    sift_rs_granule_chunk_off(end_len - start, 0, &mut total_len)?;
     // SAFETY: writes output descriptor.
     unsafe { *desc_out = fill_desc(ir, start, total_len, crc, nulls) };
     Ok(())

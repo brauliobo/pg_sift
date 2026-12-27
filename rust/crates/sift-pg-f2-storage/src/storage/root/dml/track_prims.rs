@@ -328,7 +328,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
         return SiftStatus::Ok;
     }
     let res = (|| -> Result<c_int, SiftStatus> {
-        let (whole, w, deaf, _) = unsafe { hear_whole_info(heap.cast(), index, err)? };
+        let (whole, w, deaf, _) = unsafe { hear_whole_info(heap, index, err)? };
         if deaf {
             return Ok(SIFT_MSTEP_DONE);
         }
@@ -348,7 +348,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                         let bound =
                             crate::f2::storage::root::journal::identity::peek_bound_att(index)?;
                         if bound != 0 {
-                            journal_if_whole(heap.cast(), index)?;
+                            journal_if_whole(heap, index)?;
                         }
                         let m = read_meta_inner(index)?;
                         if (m.state_flags
@@ -423,7 +423,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                 return Ok(SIFT_MSTEP_DONE);
             }
             let st = unsafe {
-                crate::f2::storage::root::dml::write::track_probe_heap_try(index, heap.cast(), err)
+                crate::f2::storage::root::dml::write::track_probe_heap_try(index, heap, err)
             };
             if st != SiftStatus::Ok {
                 return Err(st);
@@ -557,7 +557,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_ask_try(
     nap_us_out: &mut i64,
     eligible_out: &mut bool,
     do_enqueue: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if do_enqueue {
         return unsafe { leaf::f2r_enqueue_seal(index, err) };
@@ -577,11 +577,11 @@ pub(super) unsafe fn sift_f2s3_trk_seal_ask_try(
 
 pub(super) unsafe fn sift_f2s3_trk_state_try(
     index: *mut HostRel,
-    heap_out: *mut *mut HostRel,
+    heap_out: &mut *mut HostRel,
     indisvalid_out: &mut bool,
     state_flags_out: &mut u32,
     track_witness_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

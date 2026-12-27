@@ -218,7 +218,7 @@ pub unsafe fn sift_r3_l0_manifest_route_try(
     rel: *mut HostRel,
     routing: *mut c_void,
     key: *const u8,
-    part_id_out: *mut u64,
+    part_id_out: &mut u64,
     key_lo_out: *mut u8,
     key_hi_out: *mut u8,
     err: *mut SiftErrBuf,
@@ -241,8 +241,8 @@ pub unsafe fn sift_r3_l0_manifest_route_try(
 pub unsafe fn sift_r3_l0_rowbuf_new_try(
     spec: *const c_void,
     empty_spec: bool,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let z = unsafe { core::mem::zeroed::<CPartSpec>() };
     let sp = if empty_spec {
@@ -253,7 +253,7 @@ pub unsafe fn sift_r3_l0_rowbuf_new_try(
     let mut rb: *mut CRowBuf = ptr::null_mut();
     let st = unsafe { sift_r3_rowbuf_new_named(sp, c"sift f2 rowbuf".as_ptr(), &mut rb, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = rb.cast() };
+        *out = rb.cast();
     }
     st
 }
@@ -275,13 +275,13 @@ pub unsafe fn sift_r3_l0_bms_del_member(bms: *mut c_void, x: c_int) -> *mut c_vo
 pub unsafe fn sift_r3_l0_bms_add_member_try(
     bms: *mut c_void,
     x: c_int,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([1, 4, x]).p(0, bms);
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[1] };
+        *out = r.p[1];
     }
     st
 }
@@ -293,13 +293,13 @@ pub unsafe fn sift_r3_l0_bms_free(bms: *mut c_void) {
 
 pub unsafe fn sift_r3_l0_spool_pool_try(
     pool: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([1, 5]).p(0, pool);
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[1] };
+        *out = r.p[1];
     }
     st
 }
@@ -308,7 +308,7 @@ pub unsafe fn sift_r3_l0_spool_write_top_try(
     sp: *mut c_void,
     data: *const c_void,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([1, 6])
@@ -317,7 +317,7 @@ pub unsafe fn sift_r3_l0_spool_write_top_try(
     unsafe { bl_op(4, &mut r, err) }
 }
 
-pub unsafe fn sift_r3_l0_spool_rewind_try(sp: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_l0_spool_rewind_try(sp: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2StorReq::default().with_i32s([14, 3]).p(0, sp);
     unsafe { st_op(4, &mut r, err) }
 }
@@ -326,7 +326,7 @@ pub unsafe fn sift_r3_l0_spool_read_try(
     sp: *mut c_void,
     dst: *mut c_void,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([14, 2])
@@ -380,7 +380,7 @@ pub unsafe fn sift_r3_l0_part_lock_acquire_try(
     part_id: u64,
     kind: c_int,
     nowait: bool,
-    got_out: *mut bool,
+    got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let k = if kind == 0 { 20986 } else { 20987 }; // SIFT_PART_CHANGE=0x51FA, SIFT_PART_FLUSH=0x51FB
@@ -392,10 +392,10 @@ pub unsafe fn sift_r3_l0_part_lock_acquire_try(
 pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(
     rel: *mut HostRel,
     part_id: u64,
-    skip_out: *mut bool,
-    started_out: *mut u64,
-    active_out: *mut bool,
-    err: *mut SiftErrBuf,
+    skip_out: &mut bool,
+    started_out: &mut u64,
+    active_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([2, 0])
@@ -404,11 +404,9 @@ pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
         let skip = r.i32s[2] != 0 || unsafe { bl_dsm_fail(c"l0_slab_flush_skip") };
-        unsafe {
-            *started_out = r.u64s[1];
-            *active_out = r.i32s[3] != 0;
-            *skip_out = skip;
-        }
+        *started_out = r.u64s[1];
+        *active_out = r.i32s[3] != 0;
+        *skip_out = skip;
     }
     st
 }
@@ -416,7 +414,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(
 pub unsafe fn sift_r3_l0_manifest_lock_part_try(
     rel: *mut HostRel,
     part_id: *mut u64,
-    key_lo: *mut *const u8,
+    key_lo: &mut *const u8,
     entry_buf: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -425,7 +423,7 @@ pub unsafe fn sift_r3_l0_manifest_lock_part_try(
     r.i32s[1] = 7;
     r.p[0] = rel.cast();
     r.u64s[0] = unsafe { *part_id };
-    r.p[1] = unsafe { (*key_lo).cast_mut().cast() };
+    r.p[1] = (*key_lo).cast_mut().cast();
     r.p[2] = entry_buf;
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
@@ -450,7 +448,7 @@ pub unsafe fn sift_r3_l0_pace_pay_try(err: *mut SiftErrBuf) -> SiftStatus {
 pub unsafe fn sift_r3_l0_post_flush_try(
     rel: *mut HostRel,
     entry_buf: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([2, 2])
@@ -505,7 +503,7 @@ pub unsafe fn sift_r3_l0_hot_table_gc(t: *mut c_void) -> *mut c_void {
 }
 
 pub unsafe fn sift_r3_l0_hot_table_hot(t: *mut c_void) -> *mut c_void {
-    unsafe { t.byte_add(SIFT_L0_TABLE_HOT_OFF).cast() }
+    unsafe { t.byte_add(SIFT_L0_TABLE_HOT_OFF) }
 }
 
 pub unsafe fn sift_r3_l0_hot_scan_dir_try(
@@ -580,8 +578,8 @@ pub unsafe fn sift_r3_l0s_io_alloc_pooled_try(
     io: *const CL0PageIO,
     out_blks: *mut u32,
     n: c_int,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::build::bl_pg::bl_op_bool(
@@ -600,7 +598,7 @@ pub unsafe fn sift_r3_l0s_io_alloc_pooled_try(
 
 pub unsafe fn sift_r3_l0s_io_rec_abort_try(
     io: *const CL0PageIO,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 11])
@@ -608,7 +606,7 @@ pub unsafe fn sift_r3_l0s_io_rec_abort_try(
     unsafe { bl_op(4, &mut r, err) }
 }
 
-pub unsafe fn sift_r3_l0s_test_rotate_fail_try(err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_l0s_test_rotate_fail_try(err: &mut SiftErrBuf) -> SiftStatus {
     if unsafe { bl_dsm_fail(c"l0_shard_rotate") } {
         return unsafe {
             unit_to_status(
@@ -643,7 +641,7 @@ pub unsafe fn sift_r3_l0s_visit_page_try(
     v: *const CL0ScanVisitor,
     blk: u32,
     pg: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 13])
@@ -666,7 +664,7 @@ pub unsafe fn sift_r3_l0s_visit_after_try(
 pub unsafe fn sift_r3_l0s_visit_slab_try(
     v: *const CL0ScanVisitor,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 15])
@@ -679,7 +677,7 @@ pub unsafe fn sift_r3_l0s_visit_refs_try(
     v: *const CL0ScanVisitor,
     refs: *const CL0HeapRef,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 16])
@@ -691,7 +689,7 @@ pub unsafe fn sift_r3_l0s_visit_refs_try(
 pub unsafe fn sift_r3_l0s_visit_batch_try(
     v: *const CL0ScanVisitor,
     rec: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 17])
@@ -703,7 +701,7 @@ pub unsafe fn sift_r3_l0s_visit_dels_try(
     v: *const CL0ScanVisitor,
     recs: *const c_void,
     n: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 18])

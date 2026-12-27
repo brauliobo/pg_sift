@@ -142,7 +142,7 @@ pub fn bulk_end_inner(w: &mut CSiftPartBulkWriter) -> Result<(), SiftError> {
         w.page = ptr::null_mut();
     }
     if n > 0 {
-        unsafe { sift_f2r_pg_bulk_note_written(n) };
+        sift_f2r_pg_bulk_note_written(n);
     }
     Ok(())
 }
@@ -298,7 +298,7 @@ fn alloc_bulk_extent_inner(
     }
     if empty_only {
         let reusable = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-            sift_rs_fsm_reusable_blocks(rel.cast(), output, eb)
+            sift_rs_fsm_reusable_blocks(rel, output, eb)
         })?;
         if reusable != 0 {
             return Ok(false);

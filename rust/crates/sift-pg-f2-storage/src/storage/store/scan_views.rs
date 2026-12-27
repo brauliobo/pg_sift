@@ -20,9 +20,9 @@ use super::pg_ops::{
 };
 use super::scan::store_part_phys_impl;
 use super::types::{
-    CSiftColDeltaGranMap, CSiftColDeltaPatch, CSiftF2ColMap, CSiftGranuleDict, CSiftPartDict,
-    CSiftStorePart, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT,
-    SIFT_CELL_STR, SIFT_COL_TID_IDX, SIFT_COLK_GROUP, SIFT_COLTAG_WIDE_BLOB, SIFT_DICT_KIND_STR,
+    CSiftColDeltaGranMap, CSiftF2ColMap, CSiftGranuleDict, CSiftPartDict, CSiftStorePart,
+    SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
+    SIFT_COL_TID_IDX, SIFT_COLK_GROUP, SIFT_COLTAG_WIDE_BLOB, SIFT_DICT_KIND_STR,
     SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, SIFT_VIS_PART_CLEAN, cd_att_bit,
     pg_alloc, pg_alloc0, pg_mcxt_switch, run_store,
 };
@@ -113,7 +113,6 @@ fn constant_view(
     for r in selected_rows(rows, n) {
         let patch = if !gb.patch.is_null() {
             unsafe { sift_col_delta_find_row(gb.patch_arg.cast(), attno, r as u16) }
-                .cast::<CSiftColDeltaPatch>()
         } else {
             ptr::null()
         };
@@ -194,7 +193,7 @@ fn codes_view(
     v.isnull = nulls;
     v.tag = tags;
     v.dcode = codes;
-    v.dict = dict.cast();
+    v.dict = dict;
     Ok(Some(v))
 }
 

@@ -171,7 +171,7 @@ unsafe fn marks_each_new(log: *mut c_void, eb: *mut SiftErrBuf) -> Result<*mut c
 
 pub(crate) unsafe fn sift_r3_dv_fold_marks(
     log_p: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ch = crate::track::SiftTombChanC::default();
@@ -179,12 +179,12 @@ pub(crate) unsafe fn sift_r3_dv_fold_marks(
     let dvecs = q.0;
     let in_rec = unsafe { pg::recovery_in_progress() != 0 };
     if dvecs == 0 || in_rec {
-        unsafe { *out = ptr::null_mut() };
+        *out = ptr::null_mut();
         return SiftStatus::Ok;
     }
     match unsafe { marks_each_new(log_p, eb) } {
         Ok(p) => {
-            unsafe { *out = p };
+            *out = p;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -199,13 +199,13 @@ pub(crate) unsafe fn sift_r3_marks_end(marks: *mut c_void, eb: *mut SiftErrBuf) 
 
 pub(crate) unsafe fn sift_r3_fold_begin(
     index: *mut HostRel,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     hz: &mut u32,
     cap: &mut u32,
     space: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = ptr::null_mut() };
+    *out = ptr::null_mut();
 
     if unsafe { pg::recovery_in_progress() != 0 } {
         return SiftStatus::Ok;
@@ -271,19 +271,17 @@ pub(crate) unsafe fn sift_r3_fold_begin(
     crate::pg_value!(unsafe {
         pg::raw::tomb_walk_begin((&raw mut (*f).marks.walk).cast(), log, eb)
     });
-    unsafe {
-        *hz = hzc as u32;
-        *cap = c_val;
-        *space = sp_val;
-        *out = f.cast();
-    }
+    *hz = hzc as u32;
+    *cap = c_val;
+    *space = sp_val;
+    *out = f.cast();
     SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_fold_keys(
     st_p: *mut c_void,
     space: u32,
-    out: *mut *mut u64,
+    out: &mut *mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let f = unsafe { &mut *st_p.cast::<Fold>() };
@@ -296,7 +294,7 @@ pub(crate) unsafe fn sift_r3_fold_keys(
         }
         f.keys = p.cast();
     }
-    unsafe { *out = f.keys };
+    *out = f.keys;
     SiftStatus::Ok
 }
 
@@ -532,7 +530,7 @@ pub(crate) unsafe fn sift_r3_fold_end(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_fold_due_probe(
     index: *mut HostRel,
-    log_out: *mut *mut c_void,
+    log_out: &mut *mut c_void,
     state: &mut c_int,
     foldable: &mut u64,
     foldable_dv: &mut u64,
@@ -542,13 +540,11 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
 ) -> SiftStatus {
     let lc = crate::pg_value!(unsafe { pg::raw::col_log_header(false, index.cast(), eb) });
     let log = lc;
-    unsafe {
-        *log_out = log;
-        *rows = 0;
-        *paid = 0;
-        *foldable = 0;
-        *foldable_dv = 0;
-    }
+    *log_out = log;
+    *rows = 0;
+    *paid = 0;
+    *foldable = 0;
+    *foldable_dv = 0;
     if log.is_null() {
         *state = 0;
         return SiftStatus::Ok;
@@ -585,17 +581,15 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
 
 pub(crate) unsafe fn sift_r3_fold_due_marks(
     log_p: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     hz: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let hzc = crate::pg_value!(unsafe { pg::raw::get_oldest_non_removable_transaction_id(eb) });
     match unsafe { marks_each_new(log_p, eb) } {
         Ok(p) => {
-            unsafe {
-                *hz = hzc as u32;
-                *out = p;
-            }
+            *hz = hzc as u32;
+            *out = p;
             SiftStatus::Ok
         }
         Err(st) => st,

@@ -272,7 +272,7 @@ pub(crate) unsafe fn card_shm_make_key_impl(
     is_table: bool,
     plan: *const c_void,
     has_l0: bool,
-    out: *mut CCardShmKey,
+    out: &mut CCardShmKey,
 ) -> bool {
     let mut slabs_in_mem = false;
     let mut ncols: c_int = 0;

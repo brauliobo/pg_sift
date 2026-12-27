@@ -334,7 +334,7 @@ pub unsafe fn sift_analyzer_expand_prefixes(
     a: *mut RsAnalyzer,
     in_terms: *const SiftTermFreq,
     nterms: c_int,
-    out: *mut *mut SiftTermFreq,
+    out: &mut *mut SiftTermFreq,
 ) -> c_int {
     let lim = read_bm25_limits();
     let mut nout: c_int = 0;
@@ -385,7 +385,7 @@ unsafe fn analyze_source_inner(
     emit: SiftTermEmitFn,
     out: *mut c_void,
     dl_out: &mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let lim = read_bm25_limits();
     // SAFETY: `a` is a valid `RsAnalyzer`.

@@ -307,7 +307,7 @@ pub unsafe fn exec_arith_i32(
     bk: bool,
     chk: *const u64,
     n: u16,
-    fail: *mut CVexprFail,
+    fail: &mut CVexprFail,
 ) {
     // SAFETY: delegates to Rust `vexpr_kern` i32 kernels.
     unsafe {
@@ -334,7 +334,7 @@ pub unsafe fn exec_arith_i64(
     bk: bool,
     chk: *const u64,
     n: u16,
-    fail: *mut CVexprFail,
+    fail: &mut CVexprFail,
 ) {
     // SAFETY: delegates to Rust `vexpr_kern` i64 kernels.
     unsafe {
@@ -361,7 +361,7 @@ pub unsafe fn exec_arith_f64(
     bk: bool,
     chk: *const u64,
     n: u16,
-    fail: *mut CVexprFail,
+    fail: &mut CVexprFail,
 ) {
     let n_usize = usize::from(n);
     // SAFETY: delegates to Rust `vexpr_kern` f64 kernels or unary neg/abs.

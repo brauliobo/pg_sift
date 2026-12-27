@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(
     arg: *mut c_void,
 ) -> bool {
     // SAFETY: delegates to binary search on sorted dead keys in `FoldRs`.
-    unsafe { fold_dead_cb_rs(tid.cast(), arg) }
+    unsafe { fold_dead_cb_rs(tid, arg) }
 }
 
 // ---- `maint_col_ops` vtable callbacks ----

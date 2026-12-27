@@ -123,8 +123,8 @@ pub(crate) use super::pg_leaf::scube_none;
 
 pub(crate) unsafe fn pg_scope_scratch_enter(
     name: *const c_char,
-    cx_out: *mut *mut c_void,
-    old_out: *mut *mut c_void,
+    cx_out: &mut *mut c_void,
+    old_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { pg_mcxt_create(ptr::null_mut(), name, err) } {
@@ -322,11 +322,11 @@ pub(crate) unsafe fn pg_merge_sort_perform(
 pub(crate) unsafe fn pg_merge_sort_next(
     ptr: *mut c_void,
     has_key: bool,
-    key_out: *mut Datum,
-    mo_out: *mut i32,
-    pay_out: *mut *const u8,
-    pay_len: *mut usize,
-    got_out: *mut bool,
+    key_out: &mut Datum,
+    mo_out: &mut i32,
+    pay_out: &mut *const u8,
+    pay_len: &mut usize,
+    got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -358,7 +358,7 @@ pub(crate) unsafe fn pg_merge_scube_distinct(
     cube: *const SiftScopeCubeAccC,
     d: u32,
     n_out: &mut u32,
-    ids_out: *mut *const i64,
+    ids_out: &mut *const i64,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let n = unsafe { scube_distinct(cube, d) };
@@ -371,7 +371,7 @@ pub(crate) unsafe fn pg_merge_scube_distinct(
 }
 
 pub(crate) unsafe fn pg_merge_scube_init(
-    dst: *mut SiftScopeCubeAccC,
+    dst: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -393,8 +393,8 @@ pub(crate) unsafe fn pg_merge_scube_dset_append(
 }
 
 pub(crate) unsafe fn pg_merge_scube_merge(
-    dst: *mut SiftScopeCubeAccC,
-    src: *const SiftScopeCubeAccC,
+    dst: &mut SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { scube_merge(dst, src, err) } {

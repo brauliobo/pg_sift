@@ -251,21 +251,21 @@ const _: () = {
 };
 
 #[inline]
-pub(crate) unsafe fn sift_pg_maint_step_spent() -> bool {
-    unsafe { sift_maint_step_spent(sift_f2_step_budget()) }
+pub(crate) fn sift_pg_maint_step_spent() -> bool {
+    sift_maint_step_spent(sift_f2_step_budget())
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_maint_step_can_reserve_since(
+pub(crate) fn sift_pg_maint_step_can_reserve_since(
     cost: u64,
     count_write: bool,
     started: u64,
 ) -> bool {
-    unsafe { sift_maint_step_can_reserve_since(sift_f2_step_budget(), cost, count_write, started) }
+    sift_maint_step_can_reserve_since(sift_f2_step_budget(), cost, count_write, started)
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_mem_budget_maint(div: i32, min_mb: i32) -> u64 {
+pub(crate) fn sift_pg_mem_budget_maint(div: i32, min_mb: i32) -> u64 {
     crate::host::sift_mem_budget_bytes(2, div, min_mb) as u64
 }
 
@@ -309,13 +309,13 @@ pub(crate) unsafe fn sift_scope_am_owner(st: *const CSiftScopeStorage) -> *mut c
 use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;
 
 #[inline]
-pub(crate) unsafe fn sift_maint_step_spent(budget: u64) -> bool {
+pub(crate) fn sift_maint_step_spent(budget: u64) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_maint_step_spent(budget)
 }
 
 #[inline]
-unsafe fn sift_maint_step_can_reserve_since(
+fn sift_maint_step_can_reserve_since(
     budget: u64,
     cost: u64,
     count_write: bool,
@@ -326,13 +326,13 @@ unsafe fn sift_maint_step_can_reserve_since(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_maint_step_active() -> bool {
+pub(crate) fn sift_maint_step_active() -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_maint_step_active()
 }
 
 #[inline]
-pub(crate) unsafe fn sift_maint_step_lock_waiter() -> bool {
+pub(crate) fn sift_maint_step_lock_waiter() -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_maint_step_lock_waiter()
 }

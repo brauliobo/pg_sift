@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
     or_bits_cb: unsafe extern "C" fn(rec: *const c_void, mask: *mut u64),
     rec: *const c_void,
     seg_out: *mut *mut SiftColSegmentC,
-    live_out: *mut bool,
+    live_out: &mut bool,
 ) -> Result<(), SiftError> {
     let st = unsafe { &mut *st_p.cast::<DvSettleRs>() };
     let seg = st.open_seg(seg_gen)?;
@@ -134,17 +134,17 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
         unsafe { *seg_out = seg };
     }
     if seg.is_null() {
-        unsafe { *live_out = false };
+        *live_out = false;
         return Ok(());
     }
     let nsb = unsafe { (*seg).nsb };
     if part >= nsb {
-        unsafe { *live_out = false };
+        *live_out = false;
         return Ok(());
     }
     let nrows = unsafe { (*(*seg).sbdir.add(part as usize)).nrows };
     if row_lo + span > nrows {
-        unsafe { *live_out = false };
+        *live_out = false;
         return Ok(());
     }
     let nw = ((nrows as usize) + 63) / 64;
@@ -155,7 +155,7 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
         .iter()
         .zip(st.live[..nw].iter())
         .any(|(&m, &l)| (m & l) != 0);
-    unsafe { *live_out = any };
+    *live_out = any;
     Ok(())
 }
 
@@ -239,17 +239,17 @@ pub(crate) unsafe fn sift_rs_dv_settle_fold_rec(
     count: u32,
     rows_cb: unsafe extern "C" fn(rec: *const c_void, rows: *mut u32),
     rec: *const c_void,
-    cleared_out: *mut u64,
+    cleared_out: &mut u64,
 ) -> Result<(), SiftError> {
     let st = unsafe { &mut *st_p.cast::<DvSettleRs>() };
     let seg = st.open_part_rows(seg_gen, part, row_lo, span, rows_cb, rec)?;
     if seg.is_null() {
-        unsafe { *cleared_out = 0 };
+        *cleared_out = 0;
         return Ok(());
     }
     let mut cl: i64 = 0;
     unsafe { sift_rs_cseg_clear_rows(seg, part, st.rows.as_ptr(), count, &mut cl) }?;
-    unsafe { *cleared_out = cl.max(0) as u64 };
+    *cleared_out = cl.max(0) as u64;
     Ok(())
 }
 

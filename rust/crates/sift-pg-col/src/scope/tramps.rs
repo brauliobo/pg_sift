@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_scope_take(
 ) -> c_int {
     unsafe {
         pg_result_out(index, SIFT_CONN_NO_JOURNAL, |out| {
-            sift_rs_scope_take(index, scope, snap, stamp.cast(), out)
+            sift_rs_scope_take(index, scope, snap, stamp, out)
         })
     }
 }
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn sift_scope_vouch(
 ) -> c_int {
     unsafe {
         pg_result_out(index, SIFT_CONN_NO_JOURNAL, |out| {
-            sift_rs_scope_vouch(index, scope, stamp.cast(), snap, out)
+            sift_rs_scope_vouch(index, scope, stamp, snap, out)
         })
     }
 }
@@ -194,16 +194,7 @@ pub unsafe extern "C" fn sift_scope_changed(
     unsafe {
         pg_result_out(index, SIFT_CONN_NO_JOURNAL, |out| {
             sift_rs_scope_changed(
-                index,
-                scope,
-                stamp.cast(),
-                snap,
-                cap,
-                keys,
-                nkeys,
-                km,
-                out_keys.cast(),
-                out,
+                index, scope, stamp, snap, cap, keys, nkeys, km, out_keys, out,
             )
         })
     }

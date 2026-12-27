@@ -316,7 +316,7 @@ pub(crate) unsafe fn group_key_equal(
 pub unsafe fn sift_rs_group_dist_dist_of(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(group_dist_dist_of(g, set, out), err) }
@@ -501,7 +501,7 @@ pub unsafe fn group_dist_dict_fits(src: *const CSiftDictSrc) -> bool {
 pub unsafe fn sift_rs_group_dist_dict_part(
     g: *mut CSiftAggGroup,
     attno: i32,
-    src: *const CSiftDictSrc,
+    src: &CSiftDictSrc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: registers whole-part dictionary for matching `COUNT(DISTINCT)` aggregates.

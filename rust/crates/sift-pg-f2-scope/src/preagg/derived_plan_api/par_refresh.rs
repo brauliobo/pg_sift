@@ -70,7 +70,7 @@ pub(crate) unsafe fn derived_plan_from_sorted(
     sorted: *mut c_void,
     cursor: SiftDerivedResumeCursor,
     scan_cap: u64,
-    out: *mut CDerivedDirtyPlan,
+    out: &mut CDerivedDirtyPlan,
 ) {
     // SAFETY: zero live `Drop` locals across PG bsort / allocations.
     unsafe {
@@ -216,9 +216,9 @@ pub(crate) unsafe fn derived_parallel_refresh(
     phase: c_int,
     build: *mut SiftDerivedBuildPrefix,
     more: *mut bool,
-    next_cursor: *mut SiftDerivedResumeCursor,
+    next_cursor: &mut SiftDerivedResumeCursor,
     did_work: *mut bool,
-    defer_reasons: *mut u16,
+    defer_reasons: &mut u16,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG/DSM calls.
     unsafe {

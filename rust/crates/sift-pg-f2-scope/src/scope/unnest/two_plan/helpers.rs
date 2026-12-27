@@ -189,7 +189,7 @@ pub(crate) unsafe fn two_outer_direct_val(
     att_idx: i32,
     vals: *const Datum,
     nulls: *const bool,
-    out_v: *mut Datum,
+    out_v: &mut Datum,
 ) -> bool {
     let p = unsafe { &*p_raw };
     unsafe { sift_rs_two_fold_direct_value(p.inputs.cast(), att_idx, vals, nulls, out_v) }

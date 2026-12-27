@@ -560,9 +560,9 @@ pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
     scan: *const c_void,
     cx: *mut HostMemCtx,
     next: *mut c_void,
-    out_sink: *mut *mut c_void,
+    out_sink: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { *out_sink = next };
+    *out_sink = next;
     let mut bi = DcBindInC {
         group: ptr::null_mut(),
         stats: ptr::null_mut(),
@@ -594,7 +594,7 @@ pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
     };
     let raw = register_box(cx, state)?;
     unsafe { (*raw).sink.arg = raw.cast() };
-    unsafe { *out_sink = raw.cast() };
+    *out_sink = raw.cast();
     Ok(())
 }
 
@@ -703,9 +703,9 @@ pub(crate) unsafe fn sift_rs_f1_rollup_coverage(
     sink: *const c_void,
     pa: *const c_void,
     index: *mut HostRel,
-    out_cov: *mut f64,
+    out_cov: &mut f64,
 ) -> Result<(), SiftError> {
-    unsafe { *out_cov = 0.0 };
+    *out_cov = 0.0;
     let s = unsafe { &*sink.cast::<SiftF1UnitSinkC>() };
     let c = unsafe { &*s.arg.cast::<CubeState>() };
     let needs_rollup = c.nkeys > 1 || c.preds.iter().any(|p| p.leaf != c.hist_leaf);
@@ -748,6 +748,6 @@ pub(crate) unsafe fn sift_rs_f1_rollup_coverage(
     }
     let mut ratio = 0.0;
     unsafe { sift_cpg_f1_pre_stats_ratio(index, &mut ratio) }?;
-    unsafe { *out_cov = ratio };
+    *out_cov = ratio;
     Ok(())
 }

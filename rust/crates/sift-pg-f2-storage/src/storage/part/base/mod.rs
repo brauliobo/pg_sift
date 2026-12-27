@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_r3_part_tier_read_try(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_tier_host_read`.
     unsafe {
@@ -321,18 +321,12 @@ pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
     sec: *const CSecDirEntry,
     cx: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_blocked_dir_open`.
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_part_blocked_dir_open(
-                rel,
-                part,
-                sec.cast(),
-                cx.cast::<HostMemCtx>(),
-                out.cast(),
-            )
+            sift_rs_part_blocked_dir_open(rel, part, sec, cx.cast::<HostMemCtx>(), out.cast())
         })
     }
 }
@@ -348,9 +342,9 @@ pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
     sec: *const CSecDirEntry,
     dir: *mut c_void,
     cx: *mut c_void,
-    len_out: *mut u64,
+    len_out: &mut u64,
     out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_blocked_decompress_all`.
     unsafe {
@@ -358,7 +352,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
             sift_rs_part_blocked_decompress_all(
                 rel,
                 part,
-                sec.cast(),
+                sec,
                 dir.cast(),
                 cx.cast::<HostMemCtx>(),
                 len_out,
@@ -377,7 +371,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_read_slice_try(
     len: u64,
     dst: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_part_blocked_read_slice(rel, part, sec.cast(), dir.cast(), off, len, dst) }
+    unsafe { sift_rs_part_blocked_read_slice(rel, part, sec, dir.cast(), off, len, dst) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_decomp_section_try(
@@ -386,15 +380,15 @@ pub(crate) unsafe fn sift_r3_part_decomp_section_try(
     sec: *const CSecDirEntry,
     stored: *const c_char,
     cx: *mut c_void,
-    len_out: *mut u64,
+    len_out: &mut u64,
     out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_decompress_section`.
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             sift_rs_part_decompress_section(
-                sec.cast(),
+                sec,
                 stored,
                 cx.cast::<HostMemCtx>(),
                 len_out,
@@ -411,10 +405,10 @@ pub(crate) unsafe fn sift_r3_part_decomp_prefix_try(
     stored: *const c_char,
     dst: *mut c_void,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_decompress_prefix`.
-    unsafe { sift_rs_part_decompress_prefix(sec.cast(), stored, dst, len, err) }
+    unsafe { sift_rs_part_decompress_prefix(sec, stored, dst, len, err) }
 }
 
 pub use crate::f2::storage::root::stor_pg::{

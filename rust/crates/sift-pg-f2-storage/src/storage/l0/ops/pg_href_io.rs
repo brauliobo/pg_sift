@@ -76,7 +76,7 @@ pub(super) unsafe fn bl_unlock_rel_buf(buf: c_int) {
     unsafe { crate::f2::storage::build::du_pg::unlock_release_buf(buf) };
 }
 
-unsafe fn fresh_idx(h: &CHrefIo, blk: u32) -> usize {
+fn fresh_idx(h: &CHrefIo, blk: u32) -> usize {
     for i in 0..h.nfresh as usize {
         if h.fresh[i].blk == blk {
             return i;
@@ -211,7 +211,7 @@ unsafe extern "C" fn rs_href_page(
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut xr, eb)) };
     let pg = xr.p[2].cast::<c_char>();
     if full {
-        let idx = unsafe { fresh_idx(h, blk) };
+        let idx = fresh_idx(h, blk);
         unsafe { sift_r3_pf_page_init_part(pg, ptype, h.fresh[idx].gen_id, h.part_id) };
     }
     pg
@@ -227,7 +227,7 @@ unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
     for i in 0..xn {
         if h.x.full[i] {
             let blk = unsafe { bl_buf_blkno(h.x.buf[i]) };
-            let at = unsafe { fresh_idx(h, blk) };
+            let at = fresh_idx(h, blk);
             h.nfresh -= 1;
             h.fresh[at] = h.fresh[h.nfresh as usize];
         }
@@ -324,8 +324,8 @@ pub unsafe fn sift_r3_l0h_request_flush_try(
 pub unsafe fn sift_r3_l0h_vis_xid_status_try(
     vis: *const CHrefVis,
     xid: u32,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
+    out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 1])
@@ -333,7 +333,7 @@ pub unsafe fn sift_r3_l0h_vis_xid_status_try(
         .with_u32s([xid]);
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.i32s[2] };
+        *out = r.i32s[2];
     }
     st
 }
@@ -341,8 +341,8 @@ pub unsafe fn sift_r3_l0h_vis_xid_status_try(
 pub unsafe fn sift_r3_l0h_vis_pend_del_try(
     vis: *const CHrefVis,
     href: *const CL0HeapRef,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let r = SiftF2BlReq::default()
         .with_i32s([4, 2])
@@ -354,8 +354,8 @@ pub unsafe fn sift_r3_l0h_heap_fetch_try(
     heap: *const CHrefHeap,
     href: *const CL0HeapRef,
     out: *mut CHrefTuple,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl_pg::bl_req(
         4,
@@ -372,7 +372,7 @@ pub unsafe fn sift_r3_l0h_heap_hit_try(
     href: *const CL0HeapRef,
     xmin: u32,
     cmin: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 4])
@@ -387,7 +387,7 @@ pub unsafe fn sift_r3_l0h_next_fxid() -> u64 {
     unsafe { sift_r3_host_read_next_fxid() }
 }
 
-pub unsafe fn sift_r3_l0h_xid_fxid_at(next: u64, xid: u32) -> u64 {
+pub fn sift_r3_l0h_xid_fxid_at(next: u64, xid: u32) -> u64 {
     if xid < 3 {
         return 2;
     }
@@ -407,7 +407,7 @@ pub unsafe fn sift_r3_l0h_xid_fxid_at(next: u64, xid: u32) -> u64 {
 pub unsafe fn sift_r3_l0h_io_alloc_try(
     io: *const CL0PageIO,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([4, 6]).p(0, io.cast_mut());
     let st = unsafe { bl_op(4, &mut r, err) };
@@ -430,7 +430,7 @@ pub unsafe fn sift_r3_l0h_io_rec_page_try(
     blk: u32,
     ptype: u16,
     full: bool,
-    out: *mut *mut c_char,
+    out: &mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r =
@@ -440,7 +440,7 @@ pub unsafe fn sift_r3_l0h_io_rec_page_try(
     r.u32s[1] = u32::from(ptype);
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[1].cast() };
+        *out = r.p[1].cast();
     }
     st
 }
@@ -459,7 +459,7 @@ pub unsafe fn sift_r3_l0h_io_rdlock_try(
     io: *const CL0PageIO,
     blk: u32,
     ptype: u16,
-    out: *mut *const c_char,
+    out: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -468,7 +468,7 @@ pub unsafe fn sift_r3_l0h_io_rdlock_try(
         .p(0, io.cast_mut());
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[1].cast() };
+        *out = r.p[1].cast();
     }
     st
 }
@@ -492,7 +492,7 @@ pub unsafe fn sift_r3_l0h_gc_submit_href_try(
     refs: *const CL0HeapRef,
     bytes: u32,
     out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _ = err;
     #[repr(C)]

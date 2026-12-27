@@ -416,9 +416,9 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
         unsafe { sift_maint_crash_begin(worker_id, claim) };
         sift_maint_stage(u32::from(SIFT_PHASE_SCAN), 0, 0);
         let mut sa = maintenance_pg::SiftMaintStepFn {
-            arg0: (stepper.cast_mut()).cast(),
+            arg0: (stepper.cast_mut()),
             arg1: (claim.cast_mut()).cast(),
-            arg2: (arg).cast(),
+            arg2: (arg),
             ..Default::default()
         };
         sa.execute()?;
@@ -541,7 +541,7 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(m: *mut c_void, ed: *const c
         pg_call(|| {
             let mut fa = maintenance_pg::MaintStepFailed {
                 arg0: ((&raw const claim).cast_mut()).cast(),
-                arg1: (ed.cast_mut()).cast(),
+                arg1: (ed.cast_mut()),
                 number1: 0,
             };
             fa.execute()
@@ -620,7 +620,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
         let mut ran: c_int = 0;
         pg_call(|| {
             let mut ra = maintenance_pg::MaintRun {
-                arg0: (m).cast(),
+                arg0: (m),
                 arg1: (&raw mut yielded).cast(),
                 value1: u64::from(db),
                 ..Default::default()

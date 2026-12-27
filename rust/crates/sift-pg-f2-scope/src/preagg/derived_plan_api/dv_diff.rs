@@ -578,8 +578,8 @@ pub(super) unsafe fn plan_step_part(
     plan: *const c_void,
     lookup_view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
-    lctx: *mut CLookupPlanCtx,
-    budget: *mut SiftPlanBudget,
+    lctx: &mut CLookupPlanCtx,
+    budget: &mut SiftPlanBudget,
     source: *const SiftDerivedSourcePart,
     allow_reuse: bool,
     for_health: bool,
@@ -591,7 +591,7 @@ pub(super) unsafe fn plan_step_part(
     after: bool,
     pp: *mut SiftDerivedPartPlan,
     out: *mut CDerivedDirtyPlan,
-    matched_gens: *mut c_int,
+    matched_gens: &mut c_int,
     in_window_done: &mut c_int,
 ) {
     // SAFETY: delegates to `plan_defer_budget_part` or `plan_one_part` + `plan_accum_part`.

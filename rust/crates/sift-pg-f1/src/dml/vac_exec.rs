@@ -201,7 +201,7 @@ fn group_dead_rs(
                 sift_rs_f1_vac_group_dead_step(
                     batch,
                     st,
-                    e.cast(),
+                    e,
                     if spans.is_empty() {
                         ptr::null()
                     } else {
@@ -395,7 +395,7 @@ fn relation_vacuum_rs(
                 if e.is_null() {
                     break;
                 }
-                unsafe { sift_rs_f1_vac_note_passed_step(batch, st, tomb_ptr, e.cast()) };
+                unsafe { sift_rs_f1_vac_note_passed_step(batch, st, tomb_ptr, e) };
             }
             unsafe { sift_tomb_walk_end(w1.as_mut_ptr().cast()) };
             unsafe { sift_rs_f1_vac_sort_passed(batch) };
@@ -407,7 +407,7 @@ fn relation_vacuum_rs(
                 if e.is_null() {
                     break;
                 }
-                let ep = e.cast::<crate::dml::tomb_dv::CSiftTomb>();
+                let ep = e;
                 let x_before = unsafe { (*ep).xid };
                 let kept = unsafe { sift_rs_f1_vac_tomb_keep(ep, (&raw mut tctx).cast()) };
                 let x_after = unsafe { (*ep).xid };
@@ -601,7 +601,7 @@ fn removable_tombs_rs(
         if e.is_null() {
             break;
         }
-        let xid = unsafe { (*e.cast::<crate::dml::tomb_dv::CSiftTomb>()).xid };
+        let xid = unsafe { (*e).xid };
         if sift_rs_f1_tomb_is_older(xid, horizon) {
             n += 1;
         }
@@ -774,7 +774,7 @@ fn worker_pass_rs(
     let mut ran = false;
     let pass_res: Result<(), SiftError> = (|| {
         if !rel.is_null() && locked {
-            let st = tbl_rel_impl(rel.cast())?;
+            let st = tbl_rel_impl(rel)?;
             let budget = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET);
             sift_rs_f1_maint_set_flag(
                 4,
@@ -793,7 +793,7 @@ fn worker_pass_rs(
                     101 | (i64::from(coal) << 8),
                 );
             }
-            refresh_rs(rel.cast(), st)?;
+            refresh_rs(rel, st)?;
             let dir: *mut c_void = unsafe { rd_at(st, rel_off::DIR) };
             let entries = crate::table::f2::pg::tomb_entries(rel, dir)?;
             let scans = unsafe { sift_scans_paid(rel, ptr_at(dir, dir_off::META)) };
@@ -803,7 +803,7 @@ fn worker_pass_rs(
                 r.promoted = settle_rs(rel, st, oldest, false, SIFT_TBL_SETTLE_STEPS)?;
                 r.blocks_after = crate::table::f2::pg::blocks(rel)?;
             } else {
-                let tombs = removable_tombs_rs(rel.cast(), st, true)?;
+                let tombs = removable_tombs_rs(rel, st, true)?;
                 let wtombs = sift_rs_f1_maint_get_flag(7);
                 let wscans = sift_rs_f1_maint_get_flag(8);
                 let next_vb: u64 = unsafe { rd_at(dir, dir_off::META_NEXT_VB) };
@@ -827,16 +827,16 @@ fn worker_pass_rs(
                         crate::table::f2::pg::vacuum_relation(rel, (trunc) != 0)?;
                         r.blocks_after = crate::table::f2::pg::blocks(rel)?;
                     } else {
-                        maintain_rs(rel.cast(), true, true, r)?;
+                        maintain_rs(rel, true, true, r)?;
                     }
                     sift_rs_f1_maint_set_flag(5, 1);
-                    refresh_rs(rel.cast(), st)?;
-                    sift_rs_f1_maint_set_flag(6, removable_tombs_rs(rel.cast(), st, true)?);
+                    refresh_rs(rel, st)?;
+                    sift_rs_f1_maint_set_flag(6, removable_tombs_rs(rel, st, true)?);
                     let dir2: *mut c_void = unsafe { rd_at(st, rel_off::DIR) };
-                    let sc2 = unsafe { sift_scans_paid(rel.cast(), ptr_at(dir2, dir_off::META)) };
+                    let sc2 = unsafe { sift_scans_paid(rel, ptr_at(dir2, dir_off::META)) };
                     sift_rs_f1_maint_set_flag(7, sc2);
                 } else {
-                    maintain_rs(rel.cast(), true, false, r)?;
+                    maintain_rs(rel, true, false, r)?;
                 }
             }
             ran = true;

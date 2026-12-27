@@ -229,7 +229,7 @@ pub unsafe fn sift_r3_rows_datum_f4_wide(d: u64) -> f64 {
 
 pub unsafe fn sift_r3_rows_text_worst_bytes(
     worst: u64,
-    ptr_out: *mut *const u8,
+    ptr_out: &mut *const u8,
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -241,8 +241,7 @@ unsafe extern "C" {
     -> unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 }
 
-pub unsafe fn sift_r3_rows_datum_value_fn()
--> unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64 {
+pub fn sift_r3_rows_datum_value_fn() -> unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64 {
     crate::topn::rows::sift_rs_rows_datum_value_cb
 }
 
@@ -292,7 +291,7 @@ pub unsafe fn sift_r3_th_eval_spine_row(
     h: *mut CTwoHash,
     slot: *mut c_void,
     hash_out: &mut u64,
-    tup_out: *mut *mut c_void,
+    tup_out: &mut *mut c_void,
     tlen_out: &mut u32,
     bytes_out: &mut usize,
     keep_out: &mut bool,
@@ -301,7 +300,7 @@ pub unsafe fn sift_r3_th_eval_spine_row(
     let mut a = SiftAggLeafArgs::new(&[h.cast(), slot], &[], &[]);
     let st = unsafe { leaf_op(LOP_TH_EVAL_SPINE, &mut a, err) };
     if st.is_ok() {
-        unsafe {
+        {
             let [row_hash, tuple_len, byte_count, keep_row, ..] = a.u;
             *hash_out = row_hash;
             let [_, _, tuple, ..] = a.p;
@@ -429,7 +428,7 @@ pub unsafe fn sift_r3_th_spill_row(
 pub unsafe fn sift_r3_th_spill_create(
     cx: *mut HostMemCtx,
     nparts: u32,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -518,7 +517,7 @@ pub unsafe fn sift_r3_th_spill_drop(sp: *mut c_void, p: u32) {
     unsafe { leaf_q(LQ_TH_SPILL_DROP, sp, ptr::null(), i64::from(p)) };
 }
 
-pub unsafe fn sift_r3_th_spill_level_part(hash: u64, level: u32, nparts: u32) -> u32 {
+pub fn sift_r3_th_spill_level_part(hash: u64, level: u32, nparts: u32) -> u32 {
     let mixed = if level == 0 {
         hash
     } else {

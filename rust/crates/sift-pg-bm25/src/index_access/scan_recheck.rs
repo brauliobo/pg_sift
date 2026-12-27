@@ -119,7 +119,7 @@ pub(crate) unsafe fn cscan_explain_rs(
     nsearches: i64,
     nkeys: c_int,
     kpasses: i64,
-    tot: *const sift_bm25::planner_rules::CScanTotals,
+    tot: &sift_bm25::planner_rules::CScanTotals,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -303,7 +303,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
     semi_idx: c_int,
     max_set: c_int,
     col_out: &mut c_int,
-    set_out: *mut *mut i64,
+    set_out: &mut *mut i64,
     nset_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -390,7 +390,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
 pub(crate) unsafe fn fb_bind_clause_rs(
     pg_handles: *mut c_void,
     idx: c_int,
-    root_out: *mut *const crate::SiftQNode,
+    root_out: &mut *const crate::SiftQNode,
     k1_out: &mut f32,
     b_out: &mut f32,
     ok_out: &mut bool,
@@ -491,7 +491,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
     score: f32,
     max_score: f32,
     ok_out: &mut bool,
-    ptr_out: *mut *mut c_void,
+    ptr_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if matches!(op, 0 | 1 | 2 | 4 | 6 | 9) {
@@ -501,7 +501,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
         a.b[0] = keep;
         let st = unsafe { bm25a_leaf_fb(26, &mut a, err) };
         if st == SiftStatus::Ok {
-            unsafe { (*ok_out, *ptr_out) = (a.b[1], a.p[1]) };
+            (*ok_out, *ptr_out) = (a.b[1], a.p[1]);
         }
         return st;
     }
@@ -556,7 +556,7 @@ pub(crate) unsafe fn fb_plan_build_rs(
     order: *const c_int,
     bucket: *const u8,
     n: c_int,
-    out_plan: *mut *mut c_void,
+    out_plan: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -657,7 +657,7 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
     off: u16,
     need_recheck: bool,
     pass_out: &mut bool,
-    slot_out: *mut *mut c_void,
+    slot_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -696,7 +696,7 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
     max_score: f32,
     late: bool,
     kept_out: &mut bool,
-    slot_out: *mut *mut c_void,
+    slot_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -729,7 +729,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
     _kept_only: bool,
     ok_out: &mut bool,
     doc_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -788,7 +788,7 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
     pg_handles: *mut c_void,
     score: f32,
     max_score: f32,
-    slot_out: *mut *mut c_void,
+    slot_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

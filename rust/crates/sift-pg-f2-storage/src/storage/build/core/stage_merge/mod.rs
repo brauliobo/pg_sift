@@ -106,7 +106,7 @@ unsafe fn open_batch_cursors(
     reduce: &[*mut c_void; 2],
     reduce_out: *mut c_void,
     io_cap: u32,
-    shared_comp: *mut CStringInfoData,
+    shared_comp: &mut CStringInfoData,
     cursors: &mut [*mut CStageSliceCursor],
     handles: &mut Vec<BatchSpillHandle>,
 ) -> Result<(), SiftError> {

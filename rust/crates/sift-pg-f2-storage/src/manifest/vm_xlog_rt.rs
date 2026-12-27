@@ -352,7 +352,7 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
             unsafe { sift_rs_part_tail_parse(&mut rec, data.cast(), len as usize) }?;
         }
         if rec.is_new == 0 {
-            unsafe { sift_rs_part_tail_check_redo_page(page.cast(), rec.part_id) }?;
+            unsafe { sift_rs_part_tail_check_redo_page(page, rec.part_id) }?;
         }
         unsafe {
             sift_part_tail_apply(page, &rec);

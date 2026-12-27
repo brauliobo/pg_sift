@@ -313,7 +313,7 @@ unsafe fn write_part_rust(
     if rc != SiftStatus::Ok {
         return Err(rc);
     }
-    let mut rows = unsafe { sift_rowbuf_rows(p.rb.cast(), cols.as_mut_ptr().cast(), spec.cast()) };
+    let mut rows = unsafe { sift_rowbuf_rows(p.rb.cast(), cols.as_mut_ptr(), spec.cast()) };
     let bulk_rows = unsafe { *st_bulk_rows_mut(st) };
     let gran_rows = unsafe { sift_f2d_granule_rows() } as c_int;
     rows.bulk_tail = bulk_rows > 0 && n >= gran_rows;

@@ -218,7 +218,7 @@ unsafe extern "C" fn move_tail_catch(arg: *mut c_void) {
 pub unsafe fn sift_host_derived_try_move_tail_loop(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
-    next: *mut SiftDerivedLedger,
+    next: &mut SiftDerivedLedger,
     parts: *const *const c_void,
     nparts: c_int,
     cut: u32,
@@ -398,7 +398,7 @@ pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
 pub unsafe fn sift_host_derived_check_proj_begin(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    layout_out: *mut *mut c_void,
+    layout_out: &mut *mut c_void,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -478,7 +478,7 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
     base: *const CDerivedBase,
     ledger: *const SiftDerivedLedger,
     state: u8,
-    out: *mut CInspectMetaInfo,
+    out: &mut CInspectMetaInfo,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -528,7 +528,7 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
     index: *mut sift_abi::HostRel,
     info: *const c_void,
     build: *mut c_void,
-    synced_ver_out: *mut u64,
+    synced_ver_out: &mut u64,
     consumer_out: &mut c_int,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -626,8 +626,8 @@ pub unsafe fn sift_host_derived_refresh_finish_obs(
 /// Acquires locks for `wants_restart` (`sift_host_derived_wants_restart_open`).
 pub unsafe fn sift_host_derived_wants_restart_open(
     index: *mut sift_abi::HostRel,
-    heap_out: *mut *mut sift_abi::HostRel,
-    locks_out: *mut *mut c_void,
+    heap_out: &mut *mut sift_abi::HostRel,
+    locks_out: &mut *mut c_void,
     heapoid_out: &mut u32,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.

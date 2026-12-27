@@ -358,7 +358,7 @@ pub(crate) unsafe fn read_zone_at(
 pub(crate) unsafe fn part_read_gran_zone(
     o: *const elem_month::CSiftF2GranOffer,
     phys: core::ffi::c_int,
-    zv_out: *mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
+    zv_out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
 ) -> bool {
     use sift_pg_f2_storage::consts::SEC_ZONES;
     // SAFETY: `o` is a valid `CSiftF2GranOffer`.
@@ -423,17 +423,14 @@ pub(crate) unsafe fn spec_count_star_simple(
 #[inline]
 pub(crate) unsafe fn totals_spec_header(
     spec_p: *const c_void,
-    naggs_out: *mut core::ffi::c_int,
+    naggs_out: &mut core::ffi::c_int,
     constant_groups_out: &mut bool,
 ) -> bool {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is valid.
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    // SAFETY: outputs are valid.
-    unsafe {
-        *naggs_out = s.naggs;
-        *constant_groups_out = s.constant_groups;
-    }
+    *naggs_out = s.naggs;
+    *constant_groups_out = s.constant_groups;
     s.naggs > 0
         && s.vqual.is_null()
         && s.nkeys == 0
@@ -455,24 +452,21 @@ pub(crate) unsafe fn totals_spec_header(
 pub(crate) unsafe fn totals_spec_agg(
     spec_p: *const c_void,
     j: core::ffi::c_int,
-    out: *mut totals::CTotalsAggInfo,
+    out: &mut totals::CTotalsAggInfo,
 ) {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` and `j` are in bounds.
     let a = unsafe { &*(*spec_p.cast::<CSiftAggSpec>()).agg.add(j as usize) };
-    // SAFETY: `out` is writable.
-    unsafe {
-        *out = totals::CTotalsAggInfo {
-            kind: a.kind,
-            fclause: a.fclause as u32,
-            nxcols: a.nxcols,
-            derive: a.arg.derive,
-            jleaf: a.arg.jleaf,
-            attno: a.arg.attno as i16,
-            typid: a.arg.typid,
-            scale: a.arg.scale,
-        };
-    }
+    *out = totals::CTotalsAggInfo {
+        kind: a.kind,
+        fclause: a.fclause as u32,
+        nxcols: a.nxcols,
+        derive: a.arg.derive,
+        jleaf: a.arg.jleaf,
+        attno: a.arg.attno as i16,
+        typid: a.arg.typid,
+        scale: a.arg.scale,
+    };
 }
 
 /// Reads `SiftAggSpec` header fields for `colstat.rs`.
@@ -481,7 +475,7 @@ pub(crate) unsafe fn totals_spec_agg(
 /// `spec_p` and `out` must be valid.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn colstat_spec_info(spec_p: *const c_void, out: *mut colstat::CColstatSpecInfo) {
+pub(crate) unsafe fn colstat_spec_info(spec_p: *const c_void, out: &mut colstat::CColstatSpecInfo) {
     use sift_abi::agg::SAGG_COUNT_STAR;
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is valid.
@@ -503,14 +497,11 @@ pub(crate) unsafe fn colstat_spec_info(spec_p: *const c_void, out: *mut colstat:
             break;
         }
     }
-    // SAFETY: `out` is writable.
-    unsafe {
-        *out = colstat::CColstatSpecInfo {
-            plain,
-            naggs: s.naggs,
-            count_only,
-        };
-    }
+    *out = colstat::CColstatSpecInfo {
+        plain,
+        naggs: s.naggs,
+        count_only,
+    };
 }
 
 /// Reads `SiftAggSpec::agg[j]` for `colstat.rs`.
@@ -522,25 +513,22 @@ pub(crate) unsafe fn colstat_spec_info(spec_p: *const c_void, out: *mut colstat:
 pub(crate) unsafe fn colstat_agg_info(
     spec_p: *const c_void,
     j: core::ffi::c_int,
-    out: *mut colstat::CColstatAggInfo,
+    out: &mut colstat::CColstatAggInfo,
 ) {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` and `j` are in bounds.
     let a = unsafe { &*(*spec_p.cast::<CSiftAggSpec>()).agg.add(j as usize) };
-    // SAFETY: `out` is writable.
-    unsafe {
-        *out = colstat::CColstatAggInfo {
-            kind: a.kind,
-            fclause: a.fclause as u32,
-            nxcols: a.nxcols,
-            derive: a.arg.derive,
-            jleaf: a.arg.jleaf,
-            scale: a.arg.scale,
-            typid: a.arg.typid,
-            attno: a.arg.attno as i16,
-            agg_class: sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(a.arg.typid),
-        };
-    }
+    *out = colstat::CColstatAggInfo {
+        kind: a.kind,
+        fclause: a.fclause as u32,
+        nxcols: a.nxcols,
+        derive: a.arg.derive,
+        jleaf: a.arg.jleaf,
+        scale: a.arg.scale,
+        typid: a.arg.typid,
+        attno: a.arg.attno as i16,
+        agg_class: sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(a.arg.typid),
+    };
 }
 
 /// Reads `nfcols`, `nfilters`, `ndims` from `SiftAggSpec`.
@@ -551,9 +539,9 @@ pub(crate) unsafe fn colstat_agg_info(
 #[inline]
 pub(crate) unsafe fn fcol_spec_counts(
     spec_p: *const c_void,
-    nfcols: *mut core::ffi::c_int,
-    nfilters: *mut core::ffi::c_int,
-    ndims: *mut core::ffi::c_int,
+    nfcols: &mut core::ffi::c_int,
+    nfilters: &mut core::ffi::c_int,
+    ndims: &mut core::ffi::c_int,
 ) {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is valid.
@@ -575,26 +563,23 @@ pub(crate) unsafe fn fcol_spec_counts(
 pub(crate) unsafe fn fcol_at(
     spec_p: *const c_void,
     c: core::ffi::c_int,
-    out: *mut filter::CFcolInfo,
+    out: &mut filter::CFcolInfo,
 ) {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` and `c` are in bounds.
     let fc = unsafe { &(*spec_p.cast::<CSiftAggSpec>()).fcol[c as usize] };
-    // SAFETY: `out` is writable.
-    unsafe {
-        *out = filter::CFcolInfo {
-            src: fc.src,
-            derive: fc.derive,
-            jleaf: fc.jleaf,
-            jmember: fc.jmember,
-            jtype: fc.jtype,
-            attno: fc.attno as i16,
-            dim: fc.dim,
-            slot: fc.slot,
-            typid: fc.typid,
-            agg_class: sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(fc.typid),
-        };
-    }
+    *out = filter::CFcolInfo {
+        src: fc.src,
+        derive: fc.derive,
+        jleaf: fc.jleaf,
+        jmember: fc.jmember,
+        jtype: fc.jtype,
+        attno: fc.attno as i16,
+        dim: fc.dim,
+        slot: fc.slot,
+        typid: fc.typid,
+        agg_class: sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(fc.typid),
+    };
 }
 
 /// Reads `SiftAggCall` kind and float-class flag directly.
@@ -626,19 +611,16 @@ pub(crate) unsafe fn cells_call_info(
 pub(crate) unsafe fn cells_star_key_info(
     pa_p: *const c_void,
     i: core::ffi::c_int,
-    dim_out: *mut core::ffi::c_int,
-    slot_out: *mut core::ffi::c_int,
+    dim_out: &mut core::ffi::c_int,
+    slot_out: &mut core::ffi::c_int,
 ) {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `SiftAggPreagg.spec` is at offset 0 of `SiftAggPreagg`.
     let spec = unsafe { *pa_p.cast::<*const CSiftAggSpec>() };
     // SAFETY: `i < spec.nkeys`.
     let k = unsafe { &*(*spec).key.add(i as usize) };
-    // SAFETY: outputs are writable.
-    unsafe {
-        *dim_out = k.dim;
-        *slot_out = k.slot;
-    }
+    *dim_out = k.dim;
+    *slot_out = k.slot;
 }
 
 /// Sets `acc[j].n = rows` for every `SAGG_COUNT_STAR` aggregate in `spec`.

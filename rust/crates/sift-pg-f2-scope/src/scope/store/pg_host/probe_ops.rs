@@ -382,7 +382,7 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     heap: *mut HostRel,
     index: *mut HostRel,
     locks: *mut *mut c_void,
-    locked_out: *mut bool,
+    locked_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if unsafe { sift_pg_w5b_rel_is_scope_am(index) } {
@@ -447,7 +447,7 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     }
     match unsafe { lock_inputs_vec(tables, indexes, locks, err) } {
         Ok(ok) => {
-            unsafe { *locked_out = ok };
+            *locked_out = ok;
             SiftStatus::Ok
         }
         Err(st_e) => st_e,
@@ -537,7 +537,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
     btree: u32,
     key_att: i16,
     cover_att: i16,
-    ix_out: *mut *mut c_void,
+    ix_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let key = unsafe { rel_attr_meta(rel, key_att) };
@@ -725,7 +725,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
     if found != def.cast() {
         unsafe { sift_pg_w6b_index_close_share(def) };
     }
-    unsafe { *ix_out = found };
+    *ix_out = found;
     SiftStatus::Ok
 }
 

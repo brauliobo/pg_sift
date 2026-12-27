@@ -51,12 +51,11 @@ pub unsafe fn sift_r3_part_dicts(
 pub unsafe fn sift_r3_part_dict_strings(
     rel: *mut HostRel,
     part: *const c_void,
-    out: *mut *mut u32,
+    out: &mut *mut u32,
 ) -> Result<(), SiftError> {
     let ds = part_dicts_impl(rel, part)?;
     if ds.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = ptr::null_mut() };
+        *out = ptr::null_mut();
         return Ok(());
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -74,8 +73,7 @@ pub unsafe fn sift_r3_part_dict_strings(
             unsafe { *n.add(e.col as usize) = e.n };
         }
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = n };
+    *out = n;
     Ok(())
 }
 

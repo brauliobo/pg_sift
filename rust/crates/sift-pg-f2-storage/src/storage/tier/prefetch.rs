@@ -242,7 +242,7 @@ unsafe fn remote_key_ptr(r: *const c_void) -> *const c_char {
 #[inline]
 unsafe fn remote_ref_ptr(r: *const c_void) -> *const c_void {
     // SAFETY: `r` points to a valid `SiftTierRemote`.
-    unsafe { r.byte_add(OFF_REMOTE_REF).cast::<c_void>() }
+    unsafe { r.byte_add(OFF_REMOTE_REF) }
 }
 
 impl RustTierPrefetch {

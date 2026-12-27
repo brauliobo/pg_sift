@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     let storage = unsafe { &*st_ptr.cast::<CScopeStorageFull>() };
     let rel = storage.summaries;
     let bld = storage.build;
-    let cx = unsafe { sift_host_current_mcxt() }.cast::<c_void>();
+    let cx = sift_host_current_mcxt().cast::<c_void>();
     let raw_c = unsafe { sift_scpool_section(&obj.pool) };
     let raw: CSiftScopeSection = unsafe { ptr::read((&raw const raw_c).cast()) };
     let (mut is_scope_am, mut minor, mut _ext, mut f25_ok) = (false, 0u16, false, false);
@@ -102,7 +102,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     };
     let pk_lim = obj
         .limit
-        .max(unsafe { sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_budget_maint(2, 1)) });
+        .max(sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_budget_maint(
+            2, 1,
+        )));
     let mut pk = Box::new(PackedOut::new(pk_lim, cx, prior));
     let mut loc = if !bld.is_null() {
         Some(Box::new(PackedOut::new(pk_lim, cx, ptr::null())))
@@ -222,7 +224,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                             ninline,
                         )
                     } + storage.publication_cost;
-                    if unsafe { sift_pg_maint_can_write_since(cost, true, started) } {
+                    if sift_pg_maint_can_write_since(cost, true, started) {
                         let mut tr = CScopeChunkTreeHdr::default();
                         unsafe {
                             pread_cb(

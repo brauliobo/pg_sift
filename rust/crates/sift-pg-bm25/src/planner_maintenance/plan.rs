@@ -46,7 +46,7 @@ fn split_quals(
         return Ok(None);
     }
     let mut cand = ScanCand {
-        index: ii.cast(),
+        index: ii,
         ..ScanCand::default()
     };
     let br = host::rel_info(rel).restricts;

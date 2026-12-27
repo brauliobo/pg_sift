@@ -100,7 +100,7 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
     lo_sb: u32,
     page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
     page_arg: *mut c_void,
-    total_out: *mut i64,
+    total_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: runs chunk evaluation inside `SIFT_HOST_TRY` with zero live `Drop` locals.
@@ -194,9 +194,9 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
     rls_flush_arg: *mut c_void,
     sink_cb: unsafe extern "C" fn(*mut c_void, *const Bm25aHybridBatch),
     sink_arg: *mut c_void,
-    br_slot: *mut *mut c_void,
-    rc_slot: *mut *mut c_void,
-    ntids_out: *mut u64,
+    br_slot: &mut *mut c_void,
+    rc_slot: &mut *mut c_void,
+    ntids_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: orchestrates F2 facet chunk inside `SIFT_HOST_TRY` with zero `Drop` locals.
@@ -260,9 +260,9 @@ pub(crate) unsafe fn facet_state_bind_rs(
     mcxt: *mut c_void,
     query: *const u8,
     qlen: c_int,
-    st_out: *mut *mut c_void,
-    plan_out: *mut *mut c_void,
-    snap_out: *mut *mut c_void,
+    st_out: &mut *mut c_void,
+    plan_out: &mut *mut c_void,
+    snap_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: binds query plan and predicate-locks `heap` inside `SIFT_HOST_TRY`.
     unsafe {
@@ -280,7 +280,7 @@ pub(crate) unsafe fn facet_state_bind_rs(
 pub(crate) unsafe fn facet_state_open_rs(
     findex: *mut c_void,
     mcxt: *mut c_void,
-    st_out: *mut *mut c_void,
+    st_out: &mut *mut c_void,
     nsegs_out: &mut c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: opens index state inside `SIFT_HOST_TRY`.
@@ -331,7 +331,7 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
     findex: *mut c_void,
     fst: *mut c_void,
     chunkcx: *mut c_void,
-    fsegs_out: *mut *mut c_void,
+    fsegs_out: &mut *mut c_void,
     dirty_out: *mut bool,
     cap: c_int,
     nseg_out: &mut c_int,
@@ -450,7 +450,7 @@ pub(crate) unsafe fn facet_fseg_dict_begin_rs(
 pub(crate) unsafe fn facet_fseg_dict_next_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
-    term_out: *mut *const c_char,
+    term_out: &mut *const c_char,
     len_out: &mut c_int,
     more_out: &mut bool,
 ) -> Result<(), SiftError> {
@@ -460,7 +460,7 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
             let ok = sift_dict_iter_next(
                 fs.iter.cast(),
-                (&raw mut fs.term).cast(),
+                (&raw mut fs.term),
                 &raw mut fs.len,
                 &raw mut fs.info,
             );
@@ -476,7 +476,7 @@ pub(crate) unsafe fn facet_fseg_term_info_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
     is_inline_out: &mut bool,
-    keys_out: *mut *const u64,
+    keys_out: &mut *const u64,
     df_out: &mut u32,
 ) {
     // SAFETY: reads cached `SiftTermInfo` from `FctSeg`.
@@ -492,13 +492,13 @@ pub(crate) unsafe fn facet_fseg_post_open_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
     tmpcx: *mut c_void,
-    cur_out: *mut *mut c_void,
+    cur_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: opens posting cursor for current dict term inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
-            let pc = sift_post_open((&raw mut (*fs.seg).sr).cast(), &raw const fs.info, tmpcx);
+            let pc = sift_post_open((&raw mut (*fs.seg).sr), &raw const fs.info, tmpcx);
             *cur_out = sift_post_cursor(pc).cast();
         })
     }

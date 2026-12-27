@@ -249,7 +249,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
     runs: *const SiftMemberRunC,
     nruns: u32,
     nuniq: u32,
-    out: *mut *mut SiftMemberFoldC,
+    out: &mut *mut SiftMemberFoldC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads view, spec, and `rows`.

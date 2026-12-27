@@ -206,7 +206,7 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                 vbase: u64::from(e.sb_lo) * u64::from(SIFT_TBL_VBLOCKS_SB),
                 ..Default::default()
             };
-            unsafe { sift_lane_flag_sealed_pages(c.rel, (e as *const CSiftSegEntry).cast()) };
+            unsafe { sift_lane_flag_sealed_pages(c.rel, e as *const CSiftSegEntry) };
             let _ = wbuf_page_rs(c.rel, &mut c.seg, 0)?;
             io.u0 = c.seg.npages;
         }
@@ -231,8 +231,8 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                 let batch = crate::table::f2::pg::batch_create(cx, schema)?;
                 let sw = CSealWriter {
                     rel: c.rel,
-                    l: l.cast(),
-                    policy: pol.cast(),
+                    l: l,
+                    policy: pol,
                     cxt: cx,
                     batch,
                     wt: ptr::null_mut(),
@@ -450,8 +450,8 @@ pub(crate) fn bulk_begin_rs(
         let rowcx = mcxt_create_small(cx, c"sift_table rewrite row")?;
         let sw = CSealWriter {
             rel,
-            l: l.cast(),
-            policy: pol.cast(),
+            l: l,
+            policy: pol,
             cxt: cx,
             batch,
             wt: ptr::null_mut(),

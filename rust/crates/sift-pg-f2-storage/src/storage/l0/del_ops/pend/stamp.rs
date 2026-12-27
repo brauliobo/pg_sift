@@ -171,7 +171,7 @@ pub unsafe fn sift_r3_pend_del_unpair(
     spare: c_int,
     keep: *mut *mut CPendDelRec,
     nkeep: *mut c_int,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
     let mut nk = 0usize;
@@ -298,8 +298,8 @@ pub unsafe fn sift_r3_pend_del_trim_settled(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
     head: u32,
-    released: *mut *mut u32,
-    nreleased: *mut c_int,
+    released: &mut *mut u32,
+    nreleased: &mut c_int,
     out_blk: &mut u32,
 ) -> Result<(), SiftError> {
     let b = trim_settled_impl(rel, part_id, head, released, nreleased)?;
@@ -313,15 +313,12 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
     s: &CPendDelSnap,
     prefix: *const CPendDelRec,
     nprefix: c_int,
-    suffix: *mut *mut CPendDelRec,
+    suffix: &mut *mut CPendDelRec,
     nsuffix: &mut c_int,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        *suffix = ptr::null_mut();
-        *nsuffix = 0;
-    }
+    *suffix = ptr::null_mut();
+    *nsuffix = 0;
     if s.tail_blk == INVALID_BLOCK_NUMBER {
         *out_ok = true;
         return Ok(());

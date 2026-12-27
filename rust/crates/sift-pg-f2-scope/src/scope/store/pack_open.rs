@@ -89,14 +89,13 @@ pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
     part: *const c_void,
     m: *mut c_void,
     flags: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: guarded open inside `SIFT_HOST_TRY`.
         unsafe { sift_f2b_hook_scope_open_part_run(rel, part, m, flags, output, eb) }
     })?;
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     Ok(())
 }
 
@@ -111,7 +110,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_open(
     part: *const c_void,
     m: *mut c_void,
     flags: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -119,8 +118,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_open(
             // SAFETY: guarded ctree open inside `SIFT_HOST_TRY`.
             unsafe { sift_f2b_hook_ctree_open_run(rel, part, m, flags, output, eb) }
         })?;
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = ok };
+        *ok_out = ok;
         Ok(())
     })
 }

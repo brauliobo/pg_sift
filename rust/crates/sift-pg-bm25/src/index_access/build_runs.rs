@@ -187,7 +187,7 @@ pub(crate) fn build_add_run(bs: &mut BuildCtx, run: *mut c_void) -> Result<(), S
     if rm.is_spilled {
         bs.spills += 1;
     }
-    unsafe { bm25a_build_progress_mem(bs.scan_bytes, bs.budget, bs.spills) };
+    bm25a_build_progress_mem(bs.scan_bytes, bs.budget, bs.spills);
     bs.runs.push(run);
     let (mut df, mut blob, mut dict, mut fanin) = (0u64, 0u64, 0u64, 0);
     unsafe {

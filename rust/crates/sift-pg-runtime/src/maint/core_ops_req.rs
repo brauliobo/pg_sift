@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
         }
         if !sw.neu.is_null() {
             let mut a = maintenance_pg::DirPartReplace {
-                arg0: (arg).cast(),
+                arg0: (arg),
                 arg1: (d as *mut CDirectoryHead).cast(),
                 number1: i64::from(at),
                 number2: i64::from(k),
@@ -161,7 +161,7 @@ fn replace_n(
         sift_rs_maint_add_written(bytes);
         sift_progress_step(nold as i64, bytes);
         let mut change = maintenance_pg::Switching {
-            arg0: (ops.cast_mut()).cast(),
+            arg0: (ops.cast_mut()),
             arg1: (index).cast(),
             arg2: (old.cast_mut()).cast(),
             number1: i64::from(nold),
@@ -171,13 +171,13 @@ fn replace_n(
             arg1: (index).cast(),
             arg2: (&raw mut sw).cast(),
             arg3: (release).cast(),
-            arg4: (wt).cast(),
+            arg4: (wt),
             number1: i64::from(nrelease),
             number2: i64::from(nneu.max(1)),
         };
         change.execute()?;
         let mut change = maintenance_pg::Switched {
-            arg0: (ops.cast_mut()).cast(),
+            arg0: (ops.cast_mut()),
             arg1: (index).cast(),
         };
         change.execute()?;
@@ -405,7 +405,7 @@ fn mops_open_impl(
 ) -> Result<*mut c_void, SiftError> {
     let idx = open_index_table_first(indexoid, lock, lock, false)?;
     let mut is_a = maintenance_pg::IsIndex {
-        arg0: (ops.cast_mut()).cast(),
+        arg0: (ops.cast_mut()),
         arg1: (idx).cast(),
         ..Default::default()
     };
@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_maint_register_worker(
     let mut ok = false;
     pg_call(|| {
         let mut a = maintenance_pg::WorkerRegister {
-            arg0: (ptr::null_mut::<c_void>()).cast(),
+            arg0: (ptr::null_mut::<c_void>()),
             arg1: (index).cast(),
             number1: i64::from(kind),
             value0: u64::from(rel_id(index.cast())),
@@ -617,7 +617,7 @@ pub(super) fn request_worker_impl(
     };
     change.execute()?;
     let mut ra = maintenance_pg::WorkerRegister {
-        arg0: (ptr::null_mut::<c_void>()).cast(),
+        arg0: (ptr::null_mut::<c_void>()),
         arg1: (index).cast(),
         number1: i64::from(kind),
         value0: u64::from(rel_id(index.cast())),
@@ -660,7 +660,7 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
         let mut r = 0u32;
         let call_step = |final_pass: bool| -> Result<u32, SiftError> {
             let mut a = maintenance_pg::SiftWorkerStep {
-                arg0: (step.cast_mut()).cast(),
+                arg0: (step.cast_mut()),
                 number1: start,
                 value1: 0,
                 value2: u64::from(indexoid),

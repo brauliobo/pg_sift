@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_col_key_value(
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_r3_pred_key_value_try(argtype, typmod, d, v.cast(), eb)
+            sift_r3_pred_key_value_try(argtype, typmod, d, v, eb)
         })
     }
 }
@@ -319,7 +319,7 @@ pub unsafe fn sift_rs_col_eq_pred(
     }
     crate::guard::host_try(|eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pred_key_value_try(basetype, typmod, val, v.cast(), eb) }
+        unsafe { sift_r3_pred_key_value_try(basetype, typmod, val, v, eb) }
     })?;
     // SAFETY: caller provides writable `p` and `out_ok`.
     unsafe {
@@ -539,7 +539,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
                     unsafe {
                         sift_r3_pred_shape_test_try(
-                            core::ptr::from_ref(def).cast(),
+                            core::ptr::from_ref(def),
                             kv.coltype,
                             op,
                             kv.sk_argument,
@@ -596,13 +596,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     crate::guard::host_try(|eb| {
                         // SAFETY: `vals.add(m)` is within allocation.
                         unsafe {
-                            sift_r3_pred_key_value_try(
-                                elemtype,
-                                kv.typmod,
-                                el,
-                                vals.add(m).cast(),
-                                eb,
-                            )
+                            sift_r3_pred_key_value_try(elemtype, kv.typmod, el, vals.add(m), eb)
                         }
                     })?;
                     if key_is_float(elemtype) {
@@ -684,13 +678,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                 crate::guard::host_try(|eb| {
                     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
                     unsafe {
-                        sift_r3_pred_key_value_try(
-                            kv.argtype,
-                            kv.typmod,
-                            kv.sk_argument,
-                            v.cast(),
-                            eb,
-                        )
+                        sift_r3_pred_key_value_try(kv.argtype, kv.typmod, kv.sk_argument, v, eb)
                     }
                 })?;
                 if kv.sk_strategy == COL_STRAT_LIKE || kv.sk_strategy == COL_STRAT_STARTS_WITH {

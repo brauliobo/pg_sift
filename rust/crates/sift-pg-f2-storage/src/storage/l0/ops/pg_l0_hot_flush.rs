@@ -111,7 +111,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
     admitted_out: &mut bool,
     has_part_out: &mut bool,
     part_out: &mut CPartDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *admitted_out = false;
     *has_part_out = false;
@@ -125,7 +125,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
             seal_committed: false,
             committed: false,
             seal_dir: INVALID_BLOCK_NUMBER,
-            key_sig: unsafe { sift_f2_spec_key_sig(spec.cast()) },
+            key_sig: unsafe { sift_f2_spec_key_sig(spec) },
             shards: ptr::null_mut(),
             epoch: 0,
             started: if started.is_null() {
@@ -181,7 +181,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                 if !rb.is_null() {
                     unsafe { sift_rowbuf_free(rb) };
                 }
-                unsafe { sift_fsm_note_orphans((&raw const loc).cast()) };
+                unsafe { sift_fsm_note_orphans((&raw const loc)) };
                 return Err(e);
             }
             if !rb.is_null() {
@@ -319,7 +319,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                 if !rb.is_null() {
                     unsafe { sift_rowbuf_free(rb) };
                 }
-                unsafe { sift_fsm_note_orphans((&raw const loc).cast()) };
+                unsafe { sift_fsm_note_orphans((&raw const loc)) };
                 return Err(e);
             }
         }

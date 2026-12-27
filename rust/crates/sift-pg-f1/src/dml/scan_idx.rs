@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                 loop {
                     let mut rv = zero_row_ver();
                     let mut found = false;
-                    sift_rs_f1_scan_next_ver(rs, scan, (&raw mut rv).cast(), &mut found)?;
+                    sift_rs_f1_scan_next_ver(rs, scan, (&raw mut rv), &mut found)?;
                     if !found {
                         break;
                     }
@@ -351,7 +351,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                             sift_rs_f1_build_verdict(
                                 table_rel.cast(),
                                 st,
-                                (&raw const rv).cast(),
+                                (&raw const rv),
                                 oldest,
                                 anyvisible,
                                 mvcc,

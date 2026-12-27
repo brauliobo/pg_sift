@@ -72,7 +72,7 @@ unsafe extern "C" fn index_granule_vis(p: *mut CSiftStorePart) {
             } else {
                 let tids = pg_pin_tidx(o.rel, gb.pin)?;
                 let entry = tids.add(gb.granule_id as usize * SIFT_TID_INDEX_ENTRY_BYTES);
-                sift_pdel_idx_may_hit_granule((*p).px, entry.cast())
+                sift_pdel_idx_may_hit_granule((*p).px, entry)
             };
             Ok(())
         });
@@ -284,7 +284,7 @@ pub(crate) fn store_granule_answered_impl(
         let tidx_p = pg_pin_tidx(rel, pin)?;
         // SAFETY: `tidx` holds `ngranules` 32-byte entries.
         let te = unsafe { tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES) };
-        if unsafe { sift_pdel_idx_may_hit_granule(s.staged_px, te.cast()) } {
+        if unsafe { sift_pdel_idx_may_hit_granule(s.staged_px, te) } {
             return Ok(false);
         }
     }
@@ -326,7 +326,7 @@ pub(crate) fn store_granule_answered_impl(
     let pend_hit = if !(*unsafe { &*p }).px.is_null() {
         let tidx_p = pg_pin_tidx(rel, pin)?;
         let te = unsafe { tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES) };
-        unsafe { sift_pdel_idx_may_hit_granule((*p).px, te.cast()) }
+        unsafe { sift_pdel_idx_may_hit_granule((*p).px, te) }
     } else {
         false
     };
@@ -336,7 +336,7 @@ pub(crate) fn store_granule_answered_impl(
         && unsafe {
             sift_vis_granule_inserts_settled(
                 (*p).d.cast(),
-                pin_gdir(pin, g).cast(),
+                pin_gdir(pin, g),
                 sift_vis_snap_xmin(o.snap),
             )
         };
@@ -346,7 +346,7 @@ pub(crate) fn store_granule_answered_impl(
         desc: unsafe { (*p).d.cast() },
         schema: unsafe { (*s.store).schema.cast() },
         g,
-        gd: unsafe { pin_gdir(pin, g).cast() },
+        gd: unsafe { pin_gdir(pin, g) },
         dead: dv_p,
         snap: o.snap,
         preds: o.preds.cast(),
@@ -550,9 +550,8 @@ fn part_handed_over(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
     if eligible && (!px.is_null() || !s.staged_px.is_null()) {
         let tidx_p = pg_pin_tidx(rel, pin)?;
         let te = unsafe { tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES) };
-        if (!px.is_null() && unsafe { sift_pdel_idx_may_hit_granule(px, te.cast()) })
-            || (!s.staged_px.is_null()
-                && unsafe { sift_pdel_idx_may_hit_granule(s.staged_px, te.cast()) })
+        if (!px.is_null() && unsafe { sift_pdel_idx_may_hit_granule(px, te) })
+            || (!s.staged_px.is_null() && unsafe { sift_pdel_idx_may_hit_granule(s.staged_px, te) })
         {
             eligible = false;
         }
@@ -561,9 +560,7 @@ fn part_handed_over(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         // SAFETY: `pin` and `pin.gdir` are valid.
         let frozen = unsafe { ((*pin_gdir(pin, g)).flags & SIFT_GDESC_ALL_FROZEN) != 0 };
         let settled = s.tvis.snap_xmin != 0
-            && unsafe {
-                sift_vis_part_inserts_settled((&raw const (*pin).desc).cast(), s.tvis.snap_xmin)
-            };
+            && unsafe { sift_vis_part_inserts_settled((&raw const (*pin).desc), s.tvis.snap_xmin) };
         eligible = frozen || settled;
     }
     super::op_dispatch_scan::take_pin(

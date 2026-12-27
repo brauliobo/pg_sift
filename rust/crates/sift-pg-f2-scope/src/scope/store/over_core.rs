@@ -401,18 +401,16 @@ pub unsafe fn sift_rs_f2b_slot_pending(
     p: *mut c_void,
     s: *const c_void,
     pending: *const CSiftPendDelIndex,
-    out: *mut *const CSiftPendDelIndex,
+    out: &mut *const CSiftPendDelIndex,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: reads `s->bridge_dead`.
     let bridge = unsafe { sift_f2b_hook_slot_bridge_dead(s.cast()) };
     if bridge.is_null() {
-        // SAFETY: writes output pointer.
-        unsafe { *out = pending };
+        *out = pending;
         return Ok(());
     }
     if pending.is_null() {
-        // SAFETY: writes output pointer.
-        unsafe { *out = bridge };
+        *out = bridge;
         return Ok(());
     }
     let mut raw: *mut c_void = ptr::null_mut();
@@ -553,15 +551,14 @@ pub(crate) unsafe fn sift_f2s_pend_need_mask(p: *const c_void, mr: *const c_void
 pub unsafe fn sift_rs_f2b_keys_mask(
     p: *mut c_void,
     span: *const CSiftScopeSpan,
-    out: *mut *const c_void,
+    out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut found: *const c_void = ptr::null();
     let mut slot_idx = 0i32;
     // SAFETY: checks 2-slot cache on `p->keys_mask`.
     unsafe { sift_f2b_hook_keys_mask_lookup_or_slot(p.cast(), span, &mut found, &mut slot_idx) };
     if !found.is_null() {
-        // SAFETY: writes cached mask pointer.
-        unsafe { *out = found };
+        *out = found;
         return Ok(());
     }
     crate::guard::host_try(|eb| {

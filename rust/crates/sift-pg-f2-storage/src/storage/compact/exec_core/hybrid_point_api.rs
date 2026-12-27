@@ -53,7 +53,7 @@ unsafe fn sift_granule_open(
 ) -> CSiftGranuleView {
     {
         let _r = unsafe { crate::host::sift_granule_open(rel, rec, len, gd.cast()) };
-        unsafe { core::ptr::read((&raw const _r).cast()) }
+        unsafe { core::ptr::read((&raw const _r)) }
     }
 }
 
@@ -232,7 +232,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
     want: *mut bool,
     raw_h: *mut u64,
     raw_r: *mut u32,
-    nseen_out: *mut u32,
+    nseen_out: &mut u32,
 ) -> Result<(), SiftError> {
     // SAFETY: decodes column hashes across `ng` granules under `pg_try`.
     let nseen = unsafe {
@@ -356,8 +356,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
             nseen
         })?
     };
-    // SAFETY: `nseen_out` non-null.
-    unsafe { *nseen_out = nseen };
+    *nseen_out = nseen;
     Ok(())
 }
 
@@ -400,14 +399,14 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
     ng: u32,
     nrows: u64,
     part_bytes: u64,
-    out: *mut CPartBuf,
+    out: &mut CPartBuf,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let h = &*hx;
         let dom_part = (*h.in_parts.add(h.dp.dominant as usize)).part;
         let cur = sift_f2d_current_mcxt();
-        let pd = sift_point_dir_open(h.rel.cast(), dom_part.cast(), cur);
+        let pd = sift_point_dir_open(h.rel, dom_part, cur);
         if pd.is_null() {
             return false;
         }

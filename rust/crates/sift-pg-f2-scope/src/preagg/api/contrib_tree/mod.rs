@@ -178,8 +178,8 @@ unsafe extern "C" fn contrib_remap_code(arg: *const c_void, leaf: u16, code: u32
 unsafe fn extract_part_key_bounds(
     index: *mut sift_abi::HostRel,
     pa: *const CPreaggPart,
-    lo: *mut SiftPreaggKeyBoundC,
-    hi: *mut SiftPreaggKeyBoundC,
+    lo: &mut SiftPreaggKeyBoundC,
+    hi: &mut SiftPreaggKeyBoundC,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

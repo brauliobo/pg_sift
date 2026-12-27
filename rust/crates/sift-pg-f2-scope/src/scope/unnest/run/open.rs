@@ -278,8 +278,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 -1
             };
             unsafe { *u.wcol.add(i) = wc };
-            // SAFETY: direct Rust `sift_clause_reads`.
-            u.where_flags |= fl && unsafe { sift_clause_reads(&u.r#where, i as c_int) };
+            u.where_flags |= fl && sift_clause_reads(&u.r#where, i as c_int);
             if fl {
                 let fk = (fc.attno - UN_VATT_XFLAG) as usize;
                 u.flag_used[fk] = true;

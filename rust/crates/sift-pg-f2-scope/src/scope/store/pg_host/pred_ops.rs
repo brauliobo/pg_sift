@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
     base_meas: i32,
     ms: *const c_void,
     ok_out: &mut bool,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *ok_out = true;
     let cfg = unsafe { &*c };

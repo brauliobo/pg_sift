@@ -375,8 +375,8 @@ pub unsafe extern "C" fn sift_scope_storage_open(
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_scope_storage_publish(
     storage: *const CSiftScopeStorage,
-    sref: *mut CSiftManifestScopeRef,
-    expected: *const CSiftManifestScopeRef,
+    sref: &mut CSiftManifestScopeRef,
+    expected: &CSiftManifestScopeRef,
 ) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_storage_publish` under `pg_rs_call`.

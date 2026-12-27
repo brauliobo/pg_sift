@@ -417,9 +417,9 @@ pub unsafe fn sift_rs_cwbuf_lookup(
     schema: *const SiftColSchema,
     pred: *const SiftColPredC,
     mcxt: *mut HostMemCtx,
-    n: *mut u32,
-    rows: *mut u64,
-    out: *mut *mut CItemPointerData,
+    n: &mut u32,
+    rows: &mut u64,
+    out: &mut *mut CItemPointerData,
 ) -> Result<(), SiftError> {
     // SAFETY: `entry`, `pred`, `schema` are valid.
     let (eref, pref, sref) = unsafe { (&*entry, &*pred, &*schema) };
@@ -435,8 +435,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
         unsafe { leaf_fill(&mut *lf, index, eref, schema)? };
         // SAFETY: `lf` is valid.
         let lfr = unsafe { &*lf };
-        // SAFETY: `rows` is valid.
-        unsafe { *rows = u64::from(lfr.n) + u64::from(lfr.nover) };
+        *rows = u64::from(lfr.n) + u64::from(lfr.nover);
         // SAFETY: `pref.col < sref.ncols`.
         let is_str = unsafe { (*sref.cols.add(pref.col as usize)).store == SIFT_COLS_STR };
         let mut tids = Vec::<CItemPointerData>::with_capacity((lfr.nover as usize) + 16);
@@ -473,8 +472,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
             // SAFETY: `dst` holds `m` entries.
             unsafe { ptr::copy_nonoverlapping(tids.as_ptr(), dst, m) };
         }
-        // SAFETY: `n` is valid.
-        unsafe { *n = m as u32 };
+        *n = m as u32;
         Ok(dst)
     })();
     match res {
@@ -494,8 +492,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
                 // SAFETY: evicts `lf` when over budget.
                 unsafe { leaf_free(lf) };
             }
-            // SAFETY: `out` is valid.
-            unsafe { *out = dst };
+            *out = dst;
             Ok(())
         }
         Err(e) => {
@@ -730,7 +727,7 @@ pub unsafe fn sift_rs_cwbuf_verify(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), SiftError> {
     // SAFETY: flushes pending rows.
     unsafe { wbuf_flush_for_read_impl(index)? };
@@ -758,7 +755,6 @@ pub unsafe fn sift_rs_cwbuf_verify(
     // SAFETY: closes `r`.
     unsafe { sift_cwbuf_close(r) };
     res?;
-    // SAFETY: `out` is valid.
-    unsafe { *out = live };
+    *out = live;
     Ok(())
 }

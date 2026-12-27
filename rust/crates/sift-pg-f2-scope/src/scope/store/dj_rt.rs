@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
     let rel = storage.summaries;
     let pub_cost = storage.publication_cost;
     let cost = unsafe { sift_pg_part_write_cost(rel.cast(), 0, 1) } + pub_cost;
-    if !unsafe { sift_pg_maint_can_write_since(cost, true, started) } {
+    if !sift_pg_maint_can_write_since(cost, true, started) {
         unsafe { ptr::write_bytes(ref_out, 0, 1) };
         return SiftStatus::Ok;
     }
@@ -378,7 +378,7 @@ pub(crate) unsafe fn sift_f2b_hook_preserve_check(
         return false;
     }
     let sr = unsafe { &*obj.cast::<SiftScopeSectionC>() };
-    if sr.read != unsafe { sift_f2a_scpool_read_fn() } {
+    if sr.read != sift_f2a_scpool_read_fn() {
         return false;
     }
     let p = unsafe { &*sr.arg.cast::<SiftScopePoolC>() };
@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_f2b_hook_preserve_check(
 pub(crate) unsafe fn sift_f2b_hook_pck2_read_hdr(
     s: *const CSiftScopeSection,
     h_out: *mut CSiftPairCkptV2Hdr,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -403,14 +403,12 @@ pub(crate) unsafe fn sift_f2b_hook_pck2_read_hdr(
 
 pub(crate) unsafe fn sift_f2b_hook_meta_route_secs(
     m_ptr: *const SiftScopeMetaC,
-    member_keys_out: *mut *const CSiftScopeSection,
-    pair_ckpt_v2_out: *mut *const CSiftScopeSection,
+    member_keys_out: &mut *const CSiftScopeSection,
+    pair_ckpt_v2_out: &mut *const CSiftScopeSection,
 ) {
     let m = unsafe { &*m_ptr };
-    unsafe {
-        *member_keys_out = (&raw const m.member_keys).cast::<CSiftScopeSection>();
-        *pair_ckpt_v2_out = (&raw const m.pair_ckpt_v2).cast::<CSiftScopeSection>();
-    }
+    *member_keys_out = (&raw const m.member_keys).cast::<CSiftScopeSection>();
+    *pair_ckpt_v2_out = (&raw const m.pair_ckpt_v2).cast::<CSiftScopeSection>();
 }
 
 pub(crate) unsafe fn sift_f2b_hook_rmask_member_one(
@@ -437,18 +435,16 @@ pub(crate) unsafe fn sift_f2b_hook_ocr_key_chunks(
     ocr_ptr: *const CScopeChunkReader,
     nchunks_out: &mut u16,
     nkey_chunks_out: &mut u16,
-    key_chunks_out: *mut *const u16,
-    max_hi_out: *mut *const i64,
-    chunks_out: *mut *const CScopeKeyRangeChunk,
+    key_chunks_out: &mut *const u16,
+    max_hi_out: &mut *const i64,
+    chunks_out: &mut *const CScopeKeyRangeChunk,
 ) {
     let ocr = unsafe { &*ocr_ptr };
-    unsafe {
-        *nchunks_out = ocr.hdr.nchunks;
-        *nkey_chunks_out = ocr.nkey_chunks;
-        *key_chunks_out = ocr.key_chunks;
-        *max_hi_out = ocr.key_chunk_max_hi;
-        *chunks_out = ocr.chunks;
-    }
+    *nchunks_out = ocr.hdr.nchunks;
+    *nkey_chunks_out = ocr.nkey_chunks;
+    *key_chunks_out = ocr.key_chunks;
+    *max_hi_out = ocr.key_chunk_max_hi;
+    *chunks_out = ocr.chunks;
 }
 
 pub(crate) unsafe fn open_active_ref_lazy(

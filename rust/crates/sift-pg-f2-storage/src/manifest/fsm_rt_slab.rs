@@ -311,11 +311,11 @@ pub(crate) unsafe fn slab_take_window_inner(
 /// `rel`, `x`, `root`, `lo`, and `mask` must be valid.
 pub(crate) unsafe fn sift_fsm_slab_take_window(
     rel: *mut sift_abi::HostRel,
-    x: *mut CSiftXlog,
+    x: &mut CSiftXlog,
     root: *mut u8,
     n: c_int,
-    lo: *mut u32,
-    mask: *mut u32,
+    lo: &mut u32,
+    mask: &mut u32,
 ) {
     pg_call_res(rel, || unsafe {
         slab_take_window_inner(rel, x, root, n, lo, mask)

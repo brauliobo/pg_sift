@@ -165,7 +165,7 @@ unsafe fn blob_records(
 
 unsafe fn hll_leaf_ok_wrap(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     // SAFETY: `hll_ffi::SiftColDef` and `col_api::SiftColDef` share identical C-ABI layout.
-    unsafe { sift_hll_leaf_ok(s.cast(), d.cast()) }
+    unsafe { sift_hll_leaf_ok(s.cast(), d) }
 }
 
 unsafe fn set_leaf_ok_wrap(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
@@ -480,7 +480,7 @@ pub(crate) unsafe fn cseg_run_impl(
     let mut hdr = [0u8; SIFT_CRUN_HDR as usize];
     let to_read = (SIFT_CRUN_HDR as u64).min(blen) as usize;
     // SAFETY: reads run header.
-    unsafe { seg_read_impl(seg, at, to_read, hdr.as_mut_ptr().cast()) }?;
+    unsafe { seg_read_impl(seg, at, to_read, hdr.as_mut_ptr()) }?;
     // SAFETY: `s.sbdir[u]` is valid and `sift_crun_head` is a Rust FFI helper.
     let nrows = unsafe { (*s.sbdir.add(u as usize)).nrows };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_crun_head`.

@@ -6,8 +6,8 @@ use super::*;
 
 pub(crate) unsafe fn sift_host_derived_part_blocks(
     index: *mut sift_abi::HostRel,
-    desc: *const SiftPartDesc,
-    n_out: *mut c_int,
+    desc: &SiftPartDesc,
+    n_out: &mut c_int,
 ) -> *mut SiftExtentC {
     // SAFETY: opens part and returns block extents.
     unsafe {
@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_host_derived_part_blocks(
 
 pub(crate) unsafe fn sift_host_derived_part_extents_cost(
     index: *mut sift_abi::HostRel,
-    desc: *const SiftPartDesc,
+    desc: &SiftPartDesc,
 ) -> u64 {
     // SAFETY: opens part and computes page cost.
     unsafe {
@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_host_derived_check_close_base(
 
 pub(crate) unsafe fn sift_host_derived_check_part_open(
     index: *mut sift_abi::HostRel,
-    desc: *const SiftPartDesc,
+    desc: &SiftPartDesc,
     ng_out: &mut u32,
     nrows_out: &mut u64,
     has_dv_out: &mut bool,
@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_host_derived_check_part_open(
 pub(crate) unsafe fn sift_host_derived_check_route_sec(
     index: *mut sift_abi::HostRel,
     part: *mut c_void,
-    data_out: *mut *const c_void,
+    data_out: &mut *const c_void,
     len_out: &mut u64,
 ) {
     // SAFETY: verifies routing section presence.
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_host_derived_check_preagg_part(
 pub(crate) unsafe fn sift_host_derived_check_proj_part(
     index: *mut sift_abi::HostRel,
     proj_layout: *const c_void,
-    desc: *const SiftPartDesc,
+    desc: &SiftPartDesc,
 ) {
     // SAFETY: `SiftProjPartSpec.spec` is at offset 0.
     unsafe {
@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_host_derived_check_open_base_dir(
     desc: *const SiftPartDesc,
     part_id: u32,
     ng_out: &mut u32,
-    dir_out: *mut *const c_void,
+    dir_out: &mut *const c_void,
 ) {
     // SAFETY: opens base part and reads granule dir.
     unsafe {
@@ -482,9 +482,9 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
     base: *const CDerivedBase,
     bpart: *mut c_void,
     spec: *const c_void,
-    remap_out: *mut *const c_void,
-    dicts_out: *mut *const c_void,
-    local_out: *mut *const c_void,
+    remap_out: &mut *const c_void,
+    dicts_out: &mut *const c_void,
+    local_out: &mut *const c_void,
     has_pred_out: &mut bool,
     bpart_ng_out: &mut u32,
     bpart_nrows_out: &mut u64,
@@ -543,7 +543,7 @@ pub(crate) unsafe fn sift_host_derived_dv_dicts_need_dpart(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_dv_dicts_match(
     index: *mut sift_abi::HostRel,
-    r: *const SiftDerivedRecord,
+    r: &SiftDerivedRecord,
     dpart: *mut c_void,
     spec: *const c_void,
     local: *const c_void,
@@ -600,7 +600,7 @@ pub(crate) unsafe fn sift_host_derived_dv_pred_excluded(
     bpart: *mut c_void,
     remap: *const c_void,
     spec: *const CPreaggIndexSpec,
-    pred_state: *mut *mut c_void,
+    pred_state: &mut *mut c_void,
     gdesc: *const CSiftGranuleDesc,
     g: u32,
     reuse_dv: *const c_void,

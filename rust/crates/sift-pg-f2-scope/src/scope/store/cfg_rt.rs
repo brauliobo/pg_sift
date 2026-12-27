@@ -847,7 +847,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_filter(
     v: *const c_void,
     at: *const u16,
     r: *mut c_void,
-    any_out: *mut bool,
+    any_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_pred_filter(p.cast(), s.cast(), v.cast(), at, r.cast(), any_out, err) }

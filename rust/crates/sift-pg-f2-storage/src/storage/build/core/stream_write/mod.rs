@@ -322,7 +322,7 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 };
                 let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                     sift_r3_p1_preagg_v2_plan_try(
-                        (&rows0 as *const CRows).cast(),
+                        &rows0 as *const CRows,
                         dicts_ptr.cast(),
                         gs0.as_ptr(),
                         1,

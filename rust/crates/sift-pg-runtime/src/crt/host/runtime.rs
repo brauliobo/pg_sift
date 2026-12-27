@@ -32,10 +32,8 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 // ---- Shared / xid_cache host adapters ----
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_xact_touch() {
-    unsafe {
-        super::leaf_q_rt::xact_touch();
-    }
+pub(crate) fn sift_r3_host_xact_touch() {
+    super::leaf_q_rt::xact_touch();
 }
 
 #[inline]
@@ -486,10 +484,8 @@ pub(crate) unsafe fn sift_r3_host_vac_cond_lock_excl_and_unlock(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_register_horizon_cbs() {
-    unsafe {
-        super::leaf_q_rt::reg_hor_cbs();
-    }
+pub(crate) fn sift_r3_host_register_horizon_cbs() {
+    super::leaf_q_rt::reg_hor_cbs();
 }
 
 #[inline]

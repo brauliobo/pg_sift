@@ -467,7 +467,7 @@ pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
     base: *const u8,
     total_len: u32,
     attno: i32,
-    ptr_out: *mut *const u8,
+    ptr_out: &mut *const u8,
     len_out: &mut u32,
 ) -> bool {
     if base.is_null() || total_len < 6 {
@@ -690,23 +690,20 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
 pub(crate) unsafe fn sift_rs_f1_wide_dict_view(
     dict: *const RsWideDict,
     nd_out: &mut u32,
-    off_ptr_out: *mut *const u32,
-    bytes_ptr_out: *mut *const u8,
+    off_ptr_out: &mut *const u32,
+    bytes_ptr_out: &mut *const u8,
     nbytes_out: &mut usize,
 ) {
     // SAFETY: `dict` and outputs are valid.
     let d = unsafe { &*dict };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `is_empty`, `null`.
-    unsafe {
-        *nd_out = (d.offsets.len() - 1) as u32;
-        *off_ptr_out = d.offsets.as_ptr();
-        *bytes_ptr_out = if d.bytes.is_empty() {
-            ptr::null()
-        } else {
-            d.bytes.as_ptr()
-        };
-        *nbytes_out = d.bytes.len();
-    }
+    *nd_out = (d.offsets.len() - 1) as u32;
+    *off_ptr_out = d.offsets.as_ptr();
+    *bytes_ptr_out = if d.bytes.is_empty() {
+        ptr::null()
+    } else {
+        d.bytes.as_ptr()
+    };
+    *nbytes_out = d.bytes.len();
 }
 
 /// Drops a `RsWideDict` built by `sift_rs_f1_wide_dict_new`.

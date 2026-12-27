@@ -386,9 +386,8 @@ pub unsafe fn sift_join_coalescible_state(
 ///
 /// # Safety
 /// `a` and `b` must be valid.
-pub unsafe fn sift_join_coalescible_pair(a: &SiftScopeL1NodeC, b: *const SiftScopeL1NodeC) -> bool {
-    // SAFETY: `a` and `b` are valid.
-    let (ar, br) = unsafe { (&*a, &*b) };
+pub unsafe fn sift_join_coalescible_pair(a: &SiftScopeL1NodeC, b: &SiftScopeL1NodeC) -> bool {
+    let (ar, br) = (&*a, &*b);
     if ((ar.flags | br.flags) & SIFT_L1_FULL_SHAPE) != 0 {
         return false;
     }
@@ -403,17 +402,13 @@ pub unsafe fn sift_join_coalescible_pair(a: &SiftScopeL1NodeC, b: *const SiftSco
 }
 
 /// C-ABI export for `sift_join_bloom_pair_candidate`.
-///
-/// # Safety
-/// `b` must be valid.
-pub unsafe fn sift_join_bloom_pair_candidate(
+pub fn sift_join_bloom_pair_candidate(
     amode: u32,
     arefs: u32,
     abloom_len: u32,
-    b: *const SiftScopeL1NodeC,
+    b: &SiftScopeL1NodeC,
 ) -> bool {
-    // SAFETY: `b` is valid.
-    let br = unsafe { &*b };
+    let br = &*b;
     if (br.flags & SIFT_L1_FULL_SHAPE) != 0 {
         return false;
     }
@@ -479,10 +474,10 @@ pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
     ar: &SiftScopeL1NodeC,
     ablk: *const c_char,
     ablk_len: u32,
-    b: *const SiftScopeL1NodeC,
+    b: &SiftScopeL1NodeC,
     bblk: *const c_char,
     bblk_len: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let abase = if (ar.flags & SIFT_L1_REL_OFF) != 0 {
@@ -491,8 +486,7 @@ pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
         ar.ref_off
     };
     if node_mem_mode(ar) != SIFT_COAL_MEM_BLOOM {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     if !block_fits(abase, ablk_len, ar.bloom_off, ar.bloom_len) {
@@ -575,10 +569,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
     blk_len: u32,
     first: bool,
     mode: &mut u32,
-    cmembers: *mut *mut i64,
+    cmembers: &mut *mut i64,
     ncmembers: &mut u32,
     cmembers_cap: &mut u32,
-    cbloom: *mut *mut c_char,
+    cbloom: &mut *mut c_char,
     cbloom_len: &mut u32,
     cbloom_members: &mut u64,
     err: *mut SiftErrBuf,

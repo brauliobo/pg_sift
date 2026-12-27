@@ -113,15 +113,14 @@ pub unsafe extern "C" fn sift_f2a_time_cell_cmp(a: *const c_void, b: *const c_vo
 unsafe fn save_time(
     order: *mut c_void,
     cubes: *mut c_void,
-    months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
+    months: &mut SiftScopeMonthTableC,
+    days: &mut SiftScopeDayTableC,
     excl: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_build_time(0) };
-    // SAFETY: `months` and `days` are valid.
-    let (mn, dn) = unsafe { ((*months).n, (*days).n) };
+    let (mn, dn) = ((*months).n, (*days).n);
     // SAFETY: allocates StringInfo buffer.
     let mut buf = unsafe { crate::f2::cube::stringinfo_new(1024) };
     let mut status = SiftStatus::Ok;
@@ -210,15 +209,13 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
     } = unsafe { sbld_time_info(b) };
     // SAFETY: `k` is valid; computes byte usage.
     let kr = unsafe { &mut *k };
-    // SAFETY: computes month/day/cube byte sizes.
-    let mut used = unsafe { sift_smonth_bytes(&kr.l2_months) + sift_sday_bytes(&kr.l2_days) };
+    let mut used = sift_smonth_bytes(&kr.l2_months) + sift_sday_bytes(&kr.l2_days);
     // SAFETY: computes total key bytes.
     let mut key_used = used + unsafe { sift_scube_bytes(&kr.l2_all) };
     if !kr.excl.is_null() {
         // SAFETY: `kr.excl` is non-null.
         let ex = unsafe { &*kr.excl };
-        // SAFETY: computes excl byte sizes.
-        let excl_time = unsafe { sift_smonth_bytes(&ex.months) + sift_sday_bytes(&ex.days) };
+        let excl_time = sift_smonth_bytes(&ex.months) + sift_sday_bytes(&ex.days);
         used += excl_time;
         // SAFETY: adds excl all cube size.
         key_used += excl_time + unsafe { sift_scube_bytes(&ex.all) };
@@ -231,8 +228,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
         return SiftStatus::Ok;
     }
     if order_n == 0 {
-        // SAFETY: gets current memory context.
-        let mcxt = unsafe { sift_host_current_mcxt() };
+        let mcxt = sift_host_current_mcxt();
         // SAFETY: initializes `order` sort for `TimeCellC`.
         crate::try_status!(unsafe {
             sift_f2a_scsort_init_time(order, mcxt, pool_budget, size_of::<TimeCellC>(), err)
@@ -662,8 +658,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         sift_f2a_emit_stream_stitch_info(st_stream, &mut out.st);
         sift_f2a_scpool_write_init((out.block_wr.as_mut_ptr()).cast(), blk_pool);
     }
-    // SAFETY: gets current memory context.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     // SAFETY: initializes `dir_pool`.
     crate::try_status!(unsafe { sift_f2a_scpool_init_entries(dir_pool, mcxt, err) });
     // SAFETY: adjusts limit when `temp_file_limit == 0`.

@@ -473,7 +473,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                     len: item.term.len() as c_int,
                     mb: item.mb,
                     ldf: item.ldf,
-                    info: raw_i.cast(),
+                    info: raw_i,
                 };
             }
         }

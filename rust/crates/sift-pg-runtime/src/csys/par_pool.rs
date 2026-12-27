@@ -274,8 +274,7 @@ fn worker_main(slot_idx: usize) {
     let p = pool();
     let mut seen: u64 = 0;
 
-    // SAFETY: initializes per-thread compression state (no PG calls).
-    unsafe { sift_par_host_colz_init() };
+    sift_par_host_colz_init();
 
     let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
     loop {
@@ -340,8 +339,7 @@ fn worker_main(slot_idx: usize) {
     guard.workers[slot_idx].retiring = true;
     drop(guard);
 
-    // SAFETY: releases per-thread compression state before worker exits.
-    unsafe { sift_par_host_colz_fini() };
+    sift_par_host_colz_fini();
 
     let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
     if guard.workers[slot_idx].counted_live {
@@ -431,8 +429,7 @@ fn pool_wait_impl(check_interrupts: bool, err: *mut SiftErrBuf) -> SiftStatus {
     drop(guard);
 
     lease_give(lease_shard, leased);
-    // SAFETY: updates maintenance aux worker counter.
-    unsafe { sift_par_host_aux_workers(-leased) };
+    sift_par_host_aux_workers(-leased);
     if check_interrupts {
         // SAFETY: wrapped in `SIFT_HOST_TRY` on C side; never longjmps across Rust.
         return unsafe { sift_par_host_check_interrupts(err) };
@@ -550,10 +547,7 @@ pub unsafe extern "C" fn sift_par_pool_start(
     }
     drop(guard);
 
-    // SAFETY: updates maintenance aux worker counter.
-    unsafe {
-        sift_par_host_aux_workers(leased);
-    }
+    sift_par_host_aux_workers(leased);
 }
 
 /// Waits for all active helpers and checks interrupts via `SIFT_HOST_TRY`.
@@ -595,8 +589,7 @@ pub(crate) extern "C" fn sift_rs_par_pool_before_shmem_exit() {
     }
     pool_stop_all();
     p.lease_ptr.store(ptr::null_mut(), Ordering::Release);
-    // SAFETY: clears cached lease pointer in C host shim.
-    unsafe { sift_par_host_lease_clear() };
+    sift_par_host_lease_clear();
 }
 
 pub(crate) extern "C" fn sift_rs_par_pool_proc_exit() {

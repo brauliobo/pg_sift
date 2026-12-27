@@ -35,12 +35,12 @@ pub unsafe fn sift_r3_gp_fsst_read_table(
     cx: *mut c_void,
     src: *const u8,
     len: u32,
-    out_fsst: *mut *mut c_void,
+    out_fsst: &mut *mut c_void,
     out_nsym: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut tmp = core::mem::MaybeUninit::<sift_pg_core::codec::SiftFsst>::uninit();
-    unsafe { *out_fsst = ptr::null_mut() };
+    *out_fsst = ptr::null_mut();
     if unsafe { sift_pg_core::codec::sift_fsst_read_table(tmp.as_mut_ptr(), src, len) } == 0 {
         return SiftStatus::Ok;
     }
@@ -196,7 +196,7 @@ pub unsafe fn sift_r3_gpw_buf_pad8_try(b: *mut CPartBuf, err: *mut SiftErrBuf) -
 pub unsafe fn sift_r3_gpw_buf_zero_try(
     b: *mut CPartBuf,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { granules::sift_cm_gran_part_buf_zero(b.cast(), len, err) }
 }
@@ -264,8 +264,8 @@ pub unsafe fn sift_r3_gpw_col_stats_finish_try(
     dicts: *const *mut c_void,
     ng: c_int,
     len_out: &mut u64,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let c_i0: i64;
     let c_i1: i64;
@@ -278,7 +278,7 @@ pub unsafe fn sift_r3_gpw_col_stats_finish_try(
         granules::sift_cm_gpw_col_stats_finish(c_p0, c_i0, c_p1, c_i1, &mut c_p2, &mut c_u0, err)
     };
     if st == SiftStatus::Ok {
-        unsafe { (*len_out, *out) = (c_u0, c_p2) };
+        (*len_out, *out) = (c_u0, c_p2);
     }
     st
 }

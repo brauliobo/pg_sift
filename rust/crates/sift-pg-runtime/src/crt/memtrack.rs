@@ -93,8 +93,7 @@ pub extern "C" fn sift_mem_note_freed(freed: usize) {
         next
     });
     if total >= TRIM_ACCUM_BYTES {
-        // SAFETY: `sift_xact_touch` is infallible.
-        unsafe { sift_r3_host_xact_touch() };
+        sift_r3_host_xact_touch();
     }
 }
 
@@ -633,8 +632,7 @@ pub extern "C" fn sift_mem_trim_os() {
 /// Replaces `sift_mem_trim_if_free` from `src/core/memtrack.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_trim_if_free(min_free_bytes: usize) {
-    // SAFETY: `mallinfo2` query is safe.
-    if !unsafe { sift_r3_host_have_mallinfo2() } {
+    if !sift_r3_host_have_mallinfo2() {
         return;
     }
     // SAFETY: `mallinfo2` query is safe.
@@ -702,8 +700,7 @@ pub extern "C" fn sift_mem_release_os(freed_bytes: usize) {
         next
     });
     if freed_bytes >= peak_thresh || accum >= accum_thresh {
-        // SAFETY: `mallinfo2` query is safe.
-        if unsafe { sift_r3_host_have_mallinfo2() } {
+        if sift_r3_host_have_mallinfo2() {
             if maint_bytes <= (4usize << 20)
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 || unsafe { sift_r3_host_heap_free_bytes() } >= TRIM_PEAK_BYTES

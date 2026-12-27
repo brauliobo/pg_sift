@@ -40,7 +40,7 @@ struct BVar {
 }
 
 unsafe fn two_bvar(tl: *mut c_void, slot: i16, err: *mut SiftErrBuf) -> Option<BVar> {
-    let mut te = leaf::primitives_pg::GetTleByResno::new(i32::from(slot), tl.cast());
+    let mut te = leaf::primitives_pg::GetTleByResno::new(i32::from(slot), tl);
     if unsafe { te.call(err) } != SiftStatus::Ok || te.arg0.is_null() {
         return None;
     }
@@ -107,7 +107,7 @@ unsafe fn two_op_pk(
         return true;
     }
     if ru.kind == 9 && ru.param_kind == 0 && !pli.is_null() {
-        let mut pr = leaf::custom_scan_pg::IntKey::new(1, ru.param_id, pli.cast());
+        let mut pr = leaf::custom_scan_pg::IntKey::new(1, ru.param_id, pli);
         if unsafe { pr.call(err) } == SiftStatus::Ok
             && pr.flag0
             && (pr.oid0 == INT2OID || pr.oid0 == INT4OID || pr.oid0 == INT8OID)
@@ -178,18 +178,18 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     h_ptr: *const H,
     pk_mode: bool,
     paramno: c_int,
-    out: *mut CTwoPsStep,
+    out: &mut CTwoPsStep,
     err: *mut SiftErrBuf,
 ) {
     unsafe { ptr::write_bytes(out, 0, 1) };
-    let ov = unsafe { &mut *out };
+    let ov = &mut *out;
     let hb = h_ptr.cast::<u8>();
     // Offsets in `SiftDerivedListHdr` (`src/col/f2/lookup/deps.h`, 168 bytes):
     // `entity_relid` at 8 (u32), `entity_pk_attnum` at 120 (i16), `entity_attr_attnum` at 122 (i16).
     let entity_relid = unsafe { ptr::read_unaligned(hb.add(8).cast::<u32>()) };
     let entity_pk_attnum = unsafe { ptr::read_unaligned(hb.add(120).cast::<i16>()) };
     let entity_attr_attnum = unsafe { ptr::read_unaligned(hb.add(122).cast::<i16>()) };
-    let mut pi = leaf::custom_scan_pg::OuterPlanState::new(1, ps.cast());
+    let mut pi = leaf::custom_scan_pg::OuterPlanState::new(1, ps);
     if unsafe { pi.call(err) } != SiftStatus::Ok {
         return;
     }
@@ -230,10 +230,8 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ov.next_p = p.attno;
             let nn = unsafe { pg_list_len(extra_list) };
             for i in 0..nn {
-                let mut nl = leaf::custom_scan_pg::Paramno::new(
-                    2,
-                    (unsafe { pg_list_nth(extra_list, i) }).cast(),
-                );
+                let mut nl =
+                    leaf::custom_scan_pg::Paramno::new(2, unsafe { pg_list_nth(extra_list, i) });
                 unsafe { nl.call(err) };
                 if nl.flag0
                     && nl.index1 == outer_var
@@ -356,7 +354,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     {
         return;
     }
-    let mut rt = leaf::custom_scan_pg::ExecRtFetch::new(1, p.varno as u32, ps.cast());
+    let mut rt = leaf::custom_scan_pg::ExecRtFetch::new(1, p.varno as u32, ps);
     unsafe { rt.call(err) };
     if rt.oid1 != 0 || rt.oid0 != entity_relid || rt.flag0 {
         return;

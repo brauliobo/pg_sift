@@ -319,10 +319,10 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
     part_gen: u64,
     ng: u32,
     hz_u64: u64,
-    map_out: *mut *mut c_void,
+    map_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *map_out = ptr::null_mut() };
+    *map_out = ptr::null_mut();
     let mut tv: CSiftPartTailView = unsafe { core::mem::zeroed() };
     let mut chain: crate::shared::CSiftColDeltaChain = unsafe { core::mem::zeroed() };
     let mut read_ok = false;
@@ -358,21 +358,19 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
             err,
         )
     };
-    unsafe { *map_out = a_p2 };
+    *map_out = a_p2;
     st2
 }
 
 pub(crate) unsafe fn sift_pg_cd_gran_cells(
     map: *const c_void,
     g: u32,
-    cells_out: *mut *mut SiftScopeAbsorbedCellC,
-    n_out: *mut u32,
+    cells_out: &mut *mut SiftScopeAbsorbedCellC,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *cells_out = ptr::null_mut();
-        *n_out = 0;
-    }
+    *cells_out = ptr::null_mut();
+    *n_out = 0;
     let mut it = [0u64; 9];
     let st = unsafe {
         host_try_copy(err, || {
@@ -486,9 +484,9 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
 
 pub(crate) unsafe fn sift_pg_replace_gran_patches(
     gm: *const c_void,
-    patts_out: *mut *mut i16,
-    prows_out: *mut *mut u32,
-    npat_out: *mut u32,
+    patts_out: &mut *mut i16,
+    prows_out: &mut *mut u32,
+    npat_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = [0u64; 9];

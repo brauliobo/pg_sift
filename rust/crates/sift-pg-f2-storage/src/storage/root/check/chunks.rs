@@ -143,7 +143,7 @@ unsafe fn check_fsst(
     );
     let raw_bytes = f.raw_bytes;
     // SAFETY: releases FSST buffers allocated by `sift_fsst_chunk_open`.
-    unsafe { sift_fsst_chunk_close((&raw mut f).cast()) };
+    unsafe { sift_fsst_chunk_close((&raw mut f)) };
     if let Err((rc, detail)) = fsst_res {
         if rc == 1 {
             return Err(chunk_err(
@@ -418,7 +418,7 @@ unsafe fn check_column(
         Ok(())
     })();
     // SAFETY: releases chunk-owned buffers.
-    unsafe { sift_chunk_close((&raw mut ck).cast()) };
+    unsafe { sift_chunk_close((&raw mut ck)) };
     res
 }
 

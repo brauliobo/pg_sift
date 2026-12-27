@@ -69,8 +69,8 @@ pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
     col: c_int,
     c: *mut CChunk,
     d: *mut CGranuleDict,
-    codes: *mut *const c_char,
-    codes_len: *mut u32,
+    codes: &mut *const c_char,
+    codes_len: &mut u32,
     opened_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *opened_out = false;

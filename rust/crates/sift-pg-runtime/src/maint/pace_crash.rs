@@ -335,15 +335,12 @@ pub unsafe fn sift_f2_pace_capture(out: *mut CParPace) -> bool {
                 }
             })
         };
-        // SAFETY: out pointers are writable.
-        unsafe {
-            sift_pacer_get_worker_state(
-                &mut o.delay,
-                &mut o.wal_rate,
-                &mut o.bucket_rel,
-                &mut o.queue_rel,
-            );
-        }
+        sift_pacer_get_worker_state(
+            &mut o.delay,
+            &mut o.wal_rate,
+            &mut o.bucket_rel,
+            &mut o.queue_rel,
+        );
     }
     true
 }

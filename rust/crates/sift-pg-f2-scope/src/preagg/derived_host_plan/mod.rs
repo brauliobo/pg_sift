@@ -200,7 +200,7 @@ unsafe fn sift_f2_progress_parts(index: *mut sift_abi::HostRel, total_rows: u64,
 }
 
 #[inline]
-unsafe fn sift_f2_progress_phase(phase: c_int) {
+fn sift_f2_progress_phase(phase: c_int) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_f2_progress_phase(phase)
 }
@@ -347,7 +347,7 @@ pub(crate) unsafe fn sift_host_derived_plan_collect_sources(
     base: *const CDerivedBase,
     _ops: *const c_void,
     preagg: *const CPreaggIndexSpec,
-    plan_ptr: *mut *const c_void,
+    plan_ptr: &mut *const c_void,
     cx: *mut c_void,
     n_out: &mut c_int,
 ) -> *mut SiftDerivedSourcePart {
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
     state: u8,
     dirty: &mut SiftDerivedDirty,
     lplanner_buf: *mut CLookupPlanner,
-    spec_out: *mut *const c_void,
+    spec_out: &mut *const c_void,
 ) -> c_int {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -525,11 +525,11 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     binding: *const c_void,
-    full: *const SiftDerivedLedger,
+    full: &SiftDerivedLedger,
     state: u8,
     spec_in: *const CPreaggIndexSpec,
     lplanner_buf: *mut CLookupPlanner,
-    dirty: *mut SiftDerivedDirty,
+    dirty: &mut SiftDerivedDirty,
     is_inc_check: unsafe extern "C" fn(*const c_void, c_int, u64) -> bool,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.

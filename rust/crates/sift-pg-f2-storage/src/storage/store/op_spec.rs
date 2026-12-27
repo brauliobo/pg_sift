@@ -192,15 +192,9 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
                 let ok = ext.unnest
                     && ext.elem.image == 0
                     && crate::host::sift_agg_preagg_fn_ok(ext.elem.r#fn)
-                    && crate::host::sift_agg_elem_cells_ok_f2(
-                        sp_ptr.cast(),
-                        ee,
-                        &mut dims,
-                        true,
-                        true,
-                    );
+                    && crate::host::sift_agg_elem_cells_ok_f2(sp_ptr, ee, &mut dims, true, true);
                 let filters = if ok {
-                    crate::host::sift_agg_elem_filter_only(sp_ptr.cast(), ee)
+                    crate::host::sift_agg_elem_filter_only(sp_ptr, ee)
                 } else {
                     0
                 };
@@ -210,7 +204,7 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
     }
     let ok = unsafe {
         pg_try(move || {
-            crate::host::sift_agg_spec_cubeable(sp_ptr.cast(), false, true, true)
+            crate::host::sift_agg_spec_cubeable(sp_ptr, false, true, true)
                 && crate::host::sift_agg_preagg_fcols_cubeable(sp_ptr.cast())
         })?
     };

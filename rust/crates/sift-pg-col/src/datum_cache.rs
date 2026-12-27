@@ -162,7 +162,7 @@ pub unsafe fn sift_flip7_dc_register(
 }
 
 pub unsafe fn sift_flip7_dc_mem_allocated(cx: *mut HostMemCtx) -> usize {
-    unsafe { sift_cpg_mcxt_mem_alloc_rec(cx.cast(), true) }
+    unsafe { sift_cpg_mcxt_mem_alloc_rec(cx, true) }
 }
 
 pub unsafe fn sift_flip7_dc_pin_register(
@@ -232,7 +232,7 @@ unsafe fn dc_alloc_subcx(
 
 pub unsafe fn sift_flip7_dc_alloc_bisect(
     seg_mcxt: *mut HostMemCtx,
-    cx_out: *mut *mut HostMemCtx,
+    cx_out: &mut *mut HostMemCtx,
 ) -> *mut c_void {
     let (cx, p) = unsafe {
         dc_alloc_subcx(
@@ -244,7 +244,7 @@ pub unsafe fn sift_flip7_dc_alloc_bisect(
         )
     };
     if !p.is_null() {
-        unsafe { *cx_out = cx };
+        *cx_out = cx;
     }
     p
 }
@@ -252,7 +252,7 @@ pub unsafe fn sift_flip7_dc_alloc_bisect(
 pub unsafe fn sift_flip7_dc_alloc_bisect_slots(
     seg_mcxt: *mut HostMemCtx,
     slots: u32,
-    cx_out: *mut *mut HostMemCtx,
+    cx_out: &mut *mut HostMemCtx,
 ) -> *mut c_void {
     let sz = core::mem::size_of::<SiftCBisectSlotsC>()
         + (slots as usize) * core::mem::size_of::<BisectSlotC>();
@@ -278,7 +278,7 @@ pub unsafe fn sift_flip7_dc_alloc_lens(
     n: u32,
     counts: *const u32,
     nelems: u32,
-    cx_out: *mut *mut HostMemCtx,
+    cx_out: &mut *mut HostMemCtx,
     size_out: &mut usize,
 ) -> *mut c_void {
     *size_out = 0;

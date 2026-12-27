@@ -528,7 +528,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     pruned: &mut bool,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;

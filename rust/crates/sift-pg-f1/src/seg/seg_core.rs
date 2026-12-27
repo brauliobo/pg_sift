@@ -453,8 +453,7 @@ pub(crate) unsafe fn cseg_open_impl(
 
         let mut head: *const SegHeadC = if head_cached() {
             // SAFETY: checks backend head cache.
-            unsafe { sift_cseg_head_find(index.cast(), entry.cast(), hdr.cast(), mcxt.cast()) }
-                .cast()
+            unsafe { sift_cseg_head_find(index.cast(), entry.cast(), hdr.cast(), mcxt) }.cast()
         } else {
             ptr::null()
         };
@@ -469,15 +468,7 @@ pub(crate) unsafe fn cseg_open_impl(
             unsafe { (*hd).mirror_sound = pvr.mirror_sound };
             if head_cached() {
                 // SAFETY: stores parsed head into backend cache.
-                unsafe {
-                    sift_cseg_head_keep(
-                        index.cast(),
-                        entry.cast(),
-                        cx.cast(),
-                        hd.cast(),
-                        mcxt.cast(),
-                    )
-                };
+                unsafe { sift_cseg_head_keep(index.cast(), entry.cast(), cx, hd.cast(), mcxt) };
             }
             head = hd;
         }

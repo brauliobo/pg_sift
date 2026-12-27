@@ -86,12 +86,12 @@ pub(crate) fn sift_derived_run_carried(run: &mut SiftDerivedRun, disp: u8, outsi
 /// # Safety
 /// `run`, `cursor`, `next` are readable and `ledger` is writable.
 pub(crate) unsafe fn sift_derived_run_resume(
-    run: *const SiftDerivedRun,
+    run: &SiftDerivedRun,
     budget_deferred: bool,
     last_planned_gen: u64,
     target_gen: u64,
-    cursor: *const SiftDerivedResumeCursor,
-    next: *const SiftDerivedResumeCursor,
+    cursor: &SiftDerivedResumeCursor,
+    next: &SiftDerivedResumeCursor,
     candidate_granules: u64,
     granules_read: u64,
     ledger: *mut SiftDerivedLedger,
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_derived_defers_to_backpressure(ledger: *const SiftDeri
 /// Both ledgers are readable and their `epochs` cover `validated.count` entries.
 pub(crate) unsafe fn sift_derived_watermark_stale(
     previous: *const SiftDerivedLedger,
-    fresh: *const SiftDerivedLedger,
+    fresh: &SiftDerivedLedger,
 ) -> bool {
     // SAFETY: both ledgers are readable per the caller contract.
     let (previous, fresh) = unsafe { (&*previous, &*fresh) };
@@ -213,7 +213,7 @@ pub(crate) extern "C" fn sift_derived_needs_by_state(
 /// # Safety
 /// Both ledgers are readable.
 pub(crate) unsafe fn sift_derived_publish_needed(
-    next: *const SiftDerivedLedger,
+    next: &SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     records_same: bool,
     cert_changed: bool,

@@ -107,12 +107,8 @@ pub(crate) fn sift_pg_mem_sort_kb(default_kb: i32) -> i32 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_maint_can_write_since(
-    cost: u64,
-    count_write: bool,
-    started: u64,
-) -> bool {
-    unsafe { sift_maint_step_can_write_since(sift_f2_step_budget(), cost, count_write, started) }
+pub(crate) fn sift_pg_maint_can_write_since(cost: u64, count_write: bool, started: u64) -> bool {
+    sift_maint_step_can_write_since(sift_f2_step_budget(), cost, count_write, started)
 }
 
 #[inline]
@@ -141,13 +137,13 @@ pub(crate) use crate::pg::externs::sift_host_pg_mcxt_delete;
 use crate::f2::scope::common::sift_f2_rel_hash;
 
 #[inline]
-pub(crate) unsafe fn sift_f2_step_budget() -> u64 {
+pub(crate) fn sift_f2_step_budget() -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_f2_step_budget()
 }
 
 #[inline]
-unsafe fn sift_maint_step_can_write_since(
+fn sift_maint_step_can_write_since(
     budget: u64,
     cost: u64,
     count_write: bool,
@@ -164,7 +160,7 @@ pub(crate) unsafe fn sift_part_write_cost(rel: *mut HostRel, npages: u64, ninlin
 }
 
 #[inline]
-pub(crate) unsafe fn sift_maint_objects(nbytes: u64) {
+pub(crate) fn sift_maint_objects(nbytes: u64) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_maint_objects(nbytes)
 }
@@ -211,8 +207,8 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_view(
     s_ptr: *const CSiftScopeSection,
     off: u64,
     len: u64,
-    owned_out: *mut *mut u8,
-    view_out: *mut *const u8,
+    owned_out: &mut *mut u8,
+    view_out: &mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `s_ptr`, `owned_out`, and `view_out` are valid.
@@ -313,7 +309,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_mark_reused(
     old_off: u64,
     len: u64,
     tag: u16,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `out` and `ok_out` are valid.
@@ -394,7 +390,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_em_info(
     r: *const CScopeChunkReader,
     em_start: &mut u64,
     em_off: &mut u64,
-    spans_out: *mut *const CScopeEmSpan,
+    spans_out: &mut *const CScopeEmSpan,
     nspans_out: &mut u32,
 ) {
     // SAFETY: `r` and out pointers are valid.
@@ -430,7 +426,7 @@ pub(crate) unsafe fn sift_f2b_hook_part_gen(part: *const PartHdrPrefix) -> u64 {
 
 pub(crate) unsafe fn sift_f2b_hook_mem_info(
     mem: *mut MemTrackerPrefix,
-    root_cx_out: *mut *mut c_void,
+    root_cx_out: &mut *mut c_void,
     budget_out: &mut usize,
 ) {
     // SAFETY: `mem` is a valid `SiftMemTracker`.
@@ -443,7 +439,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_info(
 
 pub(crate) unsafe fn sift_f2b_hook_pool_refs(
     obj: *const CSiftScopeSection,
-    refs_out: *mut *const u8,
+    refs_out: &mut *const u8,
     nrefs_out: &mut u32,
 ) {
     // SAFETY: `obj->arg` is a valid `SiftScopePoolC`.
@@ -457,11 +453,11 @@ pub(crate) unsafe fn sift_f2b_hook_pool_refs(
 pub(crate) unsafe fn sift_f2b_hook_ctree_reuse_meta(
     old: *const CScopeChunkReader,
     hot: bool,
-    start_out: *mut *const u64,
+    start_out: &mut *const u64,
     nchunks_out: &mut u16,
     base_out: &mut u64,
-    chunks_out: *mut *const CScopeKeyRangeChunk,
-    cow_out: *mut *const CScopeCowDir,
+    chunks_out: &mut *const CScopeKeyRangeChunk,
+    cow_out: &mut *const CScopeCowDir,
 ) {
     // SAFETY: `old` is a valid `CScopeChunkReader`.
     unsafe {
@@ -497,7 +493,7 @@ pub(crate) unsafe fn create_temp_mcxt(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let cur = unsafe { sift_host_current_mcxt() };
+    let cur = sift_host_current_mcxt();
     let mut cx: *mut c_void = ptr::null_mut();
     crate::check_status(unsafe { sift_pg_mcxt_create(cur.cast(), name, false, &mut cx, err) })?;
     Ok(cx)

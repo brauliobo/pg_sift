@@ -162,9 +162,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     #[cfg(feature = "testing")]
                     {
                         sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
-                        unsafe {
-                            crate::host::sift_f2_build_set_derived_workers(lf[4] as i32);
-                        }
+                        crate::host::sift_f2_build_set_derived_workers(lf[4] as i32);
                     }
                 }
             }
@@ -177,7 +175,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
 
 /* ---- 2. Parallel preagg span scheduler (formerly f2_derived_pg_sched.c) ---- */
 
-pub(crate) unsafe fn sift_host_sched_phase_visit(which: c_int) {
+pub(crate) fn sift_host_sched_phase_visit(which: c_int) {
     if (0..=5).contains(&which) {
         f2c_phase_visit(142 + which);
     }
@@ -191,7 +189,7 @@ pub(crate) unsafe fn sift_host_sched_barrier_finish(phase: *mut c_void) {
     pg_call(|| sift_pdl_pg_par_barrier_finish(phase));
 }
 
-pub(crate) unsafe fn sift_host_sched_build_gate(_completed: u64) {
+pub(crate) fn sift_host_sched_build_gate(_completed: u64) {
     pg_call(|| sift_pdl_pg_f2_gate());
 }
 

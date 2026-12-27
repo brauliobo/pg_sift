@@ -522,8 +522,8 @@ pub unsafe extern "C" fn sift_f2_part_wanted(
         (info.router.is_null() || sift_scope_router_wants_part(info.router.cast(), desc.part_gen))
             && sift_f2_part_overlaps(d.cast(), info.keys_ptr.cast())
             && !part_skipped_bsearch(skip_sl, desc.part_gen)
-            && !sift_f2_scan_bridge_part_skip(s, has_cd, d.cast())
-            && !sift_f2_scan_tid_part_skip(s, has_cd, d.cast())
+            && !sift_f2_scan_bridge_part_skip(s, has_cd, d)
+            && !sift_f2_scan_tid_part_skip(s, has_cd, d)
     }
 }
 

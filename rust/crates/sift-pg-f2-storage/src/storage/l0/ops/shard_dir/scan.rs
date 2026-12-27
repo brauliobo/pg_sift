@@ -275,7 +275,7 @@ unsafe fn with_locked_flush_shards<R>(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_l0_flush_epoch(f: *mut CL0Flush) -> u64 {
+pub unsafe fn sift_l0_flush_epoch(f: &mut CL0Flush) -> u64 {
     // SAFETY: locks all shards of `f` while reading `write_epoch`.
     unsafe { with_locked_flush_shards(f, |_, shm| shm.write_epoch.load(Ordering::Relaxed)) }
 }
@@ -339,7 +339,7 @@ pub unsafe fn sift_r3_l0_dir_create(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_dir_promote(
-    io: *const CL0PageIO,
+    io: &CL0PageIO,
     cold_tail: u32,
     nshards: u32,
     floor: u64,

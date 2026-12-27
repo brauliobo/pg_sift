@@ -391,10 +391,10 @@ pub(crate) fn aminsert(
     let unique_ret = prep.unique != 0;
     let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
     let crossed = if keyed || !stage_ok {
-        wbuf_append(index.cast(), tid, terms, dl, fdl)?
+        wbuf_append(index, tid, terms, dl, fdl)?
     } else {
         stage_append(
-            index.cast(),
+            index,
             relid,
             loc,
             subid,

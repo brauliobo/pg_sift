@@ -13,7 +13,7 @@ use sift_pg_base::pg_leaf;
 use sift_host::SiftError;
 
 use crate::abi::src::{SIFT_F1_MAX_TEXT_TESTS, SiftF1SrcC, SiftF1TextTestC};
-use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcDictC, SiftSrcVecC};
+use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcVecC};
 
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::misc_orch::{
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
                             let ti = s.ntexts as usize;
                             s.texts[ti] = SiftF1TextTestC {
                                 leaf: lr.id,
-                                q: q.cast(),
+                                q: q,
                                 dict: ptr::null(),
                                 pass: ptr::null_mut(),
                             };
@@ -340,7 +340,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                 if v.dict.is_null() {
                     continue;
                 }
-                let d = &*v.dict.cast::<SiftSrcDictC>();
+                let d = &*v.dict;
                 if s.texts[ti].dict != d.id {
                     if !s.texts[ti].pass.is_null() {
                         pfree(s.texts[ti].pass.cast());
@@ -380,7 +380,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                             let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 22, p0: v.dict.cast_mut().cast(), u32s_0: c, p1: buf.as_mut_ptr().cast());
                             rs.try_call()?;
                             *pass.add(c as usize) = sift_pg_agg_exec::host::sift_text_qual_holds(
-                                s.texts[ti].q.cast(),
+                                s.texts[ti].q,
                                 rs.p2.cast(),
                                 rs.u32s_1,
                             );

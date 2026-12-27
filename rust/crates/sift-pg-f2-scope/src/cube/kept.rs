@@ -64,8 +64,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
     let kept_pool = unsafe { (&raw mut (*job).kept).cast::<c_void>() };
     // SAFETY: computes inline limit and gets current memory context.
     let limit = unsafe { sift_refresh_pool_inline(spec) };
-    // SAFETY: reads PG `CurrentMemoryContext`.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     // SAFETY: initializes pool in current context.
     crate::try_status!(unsafe { sift_f2a_scpool_init(kept_pool, mcxt, limit, err) });
     // SAFETY: attaches pool budget.
@@ -363,7 +362,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
 ///
 /// # Safety
 /// `job` must be valid.
-pub unsafe fn sift_rs_f2a_refresh_free_plans(job: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_refresh_free_plans(job: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let job = job.cast::<RustRefreshJob>();
     let kept_pool = unsafe { (&raw mut (*job).kept).cast::<c_void>() };
     let (plans, nplans) = unsafe { ((*job).plans, (*job).nplans) };

@@ -73,7 +73,7 @@ pub unsafe fn scube_distinct(c: *const SiftScopeCubeAccC, d: u32) -> u32 {
 }
 
 #[inline]
-pub unsafe fn scube_dset_ids(c: *const SiftScopeCubeAccC, d: u32, n_out: *mut u32) -> *const i64 {
+pub unsafe fn scube_dset_ids(c: *const SiftScopeCubeAccC, d: u32, n_out: &mut u32) -> *const i64 {
     unsafe { crate::f2::cube::cube::sift_scube_dset_ids(c, d, n_out) }
 }
 
@@ -212,7 +212,7 @@ pub unsafe fn scope_excl_cube_checked(
     key_ord: u32,
     mo_or_yr: i32,
     is_year: bool,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
@@ -318,9 +318,9 @@ pub unsafe fn scope_dict_count(
 pub unsafe fn scope_key_cube(
     sc: *mut c_void,
     key: i64,
-    q: *const CSiftScopeQueryNeeds,
+    q: &CSiftScopeQueryNeeds,
     out: *mut SiftScopeCubeAccC,
-    exact_out: *mut bool,
+    exact_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
@@ -345,7 +345,7 @@ pub unsafe fn scope_key_cube(
 pub unsafe fn scope_window_cube(
     sc: *mut c_void,
     key: i64,
-    q: *const CSiftScopeQueryNeeds,
+    q: &CSiftScopeQueryNeeds,
     lo: i64,
     hi: i64,
     out: *mut SiftScopeCubeAccC,

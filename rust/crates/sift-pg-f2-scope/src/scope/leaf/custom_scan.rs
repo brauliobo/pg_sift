@@ -75,14 +75,14 @@ pub(crate) unsafe fn f2s_pg_state_op(
     oid_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut m = leaf::custom_scan_pg::Spec::new(st.cast());
+    let mut m = leaf::custom_scan_pg::Spec::new(st);
     unsafe { m.call(err) };
     let tail: *mut CScopeStateTail = m.arg0.cast();
     let scan_slot = m.arg8;
     if op == 1 {
-        let mut sl = leaf::custom_scan_pg::TtsValues::new(21, scan_slot.cast());
+        let mut sl = leaf::custom_scan_pg::TtsValues::new(21, scan_slot);
         unsafe { sl.call(err) };
-        let mut at = leaf::primitives_pg::TupleDescAttr::new(9, i0 + 1, (sl.arg2).cast());
+        let mut at = leaf::primitives_pg::TupleDescAttr::new(9, i0 + 1, sl.arg2);
         unsafe { at.call(err) };
         unsafe { *oid_out = at.oid0 };
         return SiftStatus::Ok;
@@ -96,7 +96,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
     let tr = unsafe { &mut *tail };
     if op == 0 {
         let old = unsafe { pg_mcxt_switch(tr.rcx.cast()) };
-        let mut sl = leaf::custom_scan_pg::TtsValues::new(21, scan_slot.cast());
+        let mut sl = leaf::custom_scan_pg::TtsValues::new(21, scan_slot);
         unsafe { sl.call(err) };
         let td = sl.arg2;
         if tr.ts.is_null() {
@@ -109,7 +109,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
             tr.ts = ts.arg0;
             let mut mk = leaf::custom_scan_pg::MakeSingleTupleTableSlot {
                 flag0: true,
-                arg0: td.cast(),
+                arg0: td,
             };
             let st2 = unsafe { mk.call(err) };
             if st2 != SiftStatus::Ok {
@@ -118,12 +118,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
             }
             tr.ts_slot = mk.arg0;
         }
-        let mut pv = leaf::custom_scan_pg::TuplestorePutvalues::new(
-            tr.ts.cast(),
-            td.cast(),
-            v.cast(),
-            n.cast(),
-        );
+        let mut pv = leaf::custom_scan_pg::TuplestorePutvalues::new(tr.ts, td, v.cast(), n.cast());
         let st3 = unsafe { pv.call(err) };
         if st3 == SiftStatus::Ok {
             tr.nrows += 1;
@@ -139,7 +134,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
         let mut mi = leaf::primitives_pg::MemInit {
             arg0: (&raw mut tr.mt).cast(),
             arg1: (c"agg_scope_summary".as_ptr().cast_mut()).cast(),
-            arg2: tr.rcx.cast(),
+            arg2: tr.rcx,
             index0: SIFT_BUDGET_WORK_MEM,
             index1: 1,
             index2: 1,
@@ -196,7 +191,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
     }
     if op == 2 {
         let mut c1 = leaf::primitives_pg::MemAllocsetCreate::new(
-            (ptr::null_mut::<core::ffi::c_void>()).cast(),
+            ptr::null_mut::<core::ffi::c_void>(),
             (c"sift scope merge".as_ptr().cast_mut()).cast(),
         );
         crate::try_status!(unsafe { c1.call(err) });
@@ -252,7 +247,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
                 oid1: key_type,
                 index1: c,
                 index2: -1,
-                arg0: r.desc.cast(),
+                arg0: r.desc,
                 arg1: (c"key".as_ptr().cast_mut()).cast(),
             };
             let _ = unsafe { e.call(err) };
@@ -268,7 +263,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
         e.w[1] = BYTEAOID;
         e.p[1] = c"state".as_ptr().cast_mut().cast();
         let _ = unsafe { call_c(201, &mut e, err) };
-        let mut fin = leaf::custom_scan_pg::TupdescFinalize::new(r.desc.cast());
+        let mut fin = leaf::custom_scan_pg::TupdescFinalize::new(r.desc);
         let _ = unsafe { fin.call(err) };
         let cols: [i16; 2] = [1, 2];
         let ops: [u32; 2] = [if flag { r.key_lt } else { INT4_LESS_OP }, INT4_LESS_OP];
@@ -279,7 +274,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
         let mut ts = leaf::custom_scan_pg::TuplesortBeginHeap {
             index1: if flag { 2 } else { 1 },
             index2: wm,
-            arg0: r.desc.cast(),
+            arg0: r.desc,
             arg1: cols.as_ptr().cast_mut().cast(),
             arg2: ops.as_ptr().cast_mut().cast(),
             arg3: coll.as_ptr().cast_mut().cast(),
@@ -308,7 +303,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
         return st;
     }
     let r = unsafe { &*mc };
-    let mut pf = leaf::custom_scan_pg::TuplesortPerformsort::new(r.sort.cast());
+    let mut pf = leaf::custom_scan_pg::TuplesortPerformsort::new(r.sort);
     unsafe { pf.call(err) }
 }
 
@@ -338,9 +333,9 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
                 ptr::copy_nonoverlapping(*pay_io, b.cast::<u8>().add(4), plen);
             }
         }
-        let mut cl = leaf::custom_scan_pg::ExecClearTuple::new(mc.put.cast());
+        let mut cl = leaf::custom_scan_pg::ExecClearTuple::new(mc.put);
         unsafe { cl.call(err) };
-        let mut sl = leaf::custom_scan_pg::TtsValues::new(21, mc.put.cast());
+        let mut sl = leaf::custom_scan_pg::TtsValues::new(21, mc.put);
         unsafe { sl.call(err) };
         let vals: *mut usize = sl.arg0.cast();
         let nulls: *mut bool = sl.arg1.cast();
@@ -357,15 +352,14 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
             *vals.add(c) = b as usize;
             *nulls.add(c) = false;
         }
-        let mut sv = leaf::custom_scan_pg::ExecStoreVirtualTuple::new(mc.put.cast());
+        let mut sv = leaf::custom_scan_pg::ExecStoreVirtualTuple::new(mc.put);
         unsafe { sv.call(err) };
-        let mut pt =
-            leaf::custom_scan_pg::TuplesortPuttupleslot::new(mc.sort.cast(), mc.put.cast());
+        let mut pt = leaf::custom_scan_pg::TuplesortPuttupleslot::new(mc.sort, mc.put);
         let st = unsafe { pt.call(err) };
         unsafe { pg_pfree(b) };
         return st;
     }
-    let mut gt = leaf::custom_scan_pg::TuplesortGettupleslot::new(mc.sort.cast(), mc.get.cast());
+    let mut gt = leaf::custom_scan_pg::TuplesortGettupleslot::new(mc.sort, mc.get);
     let st = unsafe { gt.call(err) };
     if st != SiftStatus::Ok {
         return st;

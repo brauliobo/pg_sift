@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut sift_abi::HostRel) -> *mut
             let cols: *const u8 = rd_at(cur, col_off::SCHEMA_COLS);
             for i in 0..nleaves {
                 let def = cols.add(i * col_off::DEF_SIZE);
-                let lf = leaves.byte_add(i * src_off::LEAF_SIZE).cast::<c_void>();
+                let lf = leaves.byte_add(i * src_off::LEAF_SIZE);
                 let attno: i16 = rd_at(def, col_off::DEF_ATTNO);
                 let path: *const c_char = rd_at(def, col_off::DEF_PATH);
                 if attno > 0 && !path.is_null() && *path != 0 {
@@ -256,7 +256,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                             nw,
                         );
                     }
-                    sift_tomb_sync_at(heap, tomb_ptr.cast(), d.cast());
+                    sift_tomb_sync_at(heap, tomb_ptr.cast(), d);
                     (d, wb)
                 } else {
                     sift_tomb_sync(heap, tomb_ptr.cast());

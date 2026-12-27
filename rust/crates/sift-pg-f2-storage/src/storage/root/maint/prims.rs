@@ -24,8 +24,8 @@ pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
     has_sec_out: &mut bool,
     sec_off_out: &mut u64,
     sec_len_out: &mut u64,
-    gdir_out: *mut *mut GranuleDescC,
-    err: *mut SiftErrBuf,
+    gdir_out: &mut *mut GranuleDescC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -64,7 +64,7 @@ pub(super) unsafe fn sift_f2s3_maint_read_ranges_try(
     ranges: *const CByteRange,
     n: c_int,
     buf: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
@@ -84,7 +84,7 @@ pub(super) unsafe fn sift_f2s3_maint_seg_corrupt_try(
     part_gen: u64,
     bad_g: u32,
     outside_sec: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let msg = if outside_sec {
         format!("segment {part_gen}: Granule {bad_g} of the part is outside its section.")
@@ -104,8 +104,8 @@ pub(super) unsafe fn sift_f2s3_maint_seg_corrupt_try(
 pub(super) unsafe fn sift_f2s3_maint_check_open_try(
     indexoid: u32,
     errctx_buf: *mut c_void,
-    index_out: *mut *mut HostRel,
-    err: *mut SiftErrBuf,
+    index_out: &mut *mut HostRel,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         f2e_diagnostic_open(
@@ -128,8 +128,8 @@ pub(super) unsafe fn sift_f2s3_maint_check_close(
 
 pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
     fcinfo: *mut sift_abi::HostCallInfo,
-    index_out: *mut *mut HostRel,
-    ncols_out: *mut c_int,
+    index_out: &mut *mut HostRel,
+    ncols_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut idx = core::ptr::null_mut();
@@ -155,8 +155,8 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_part_stats_try(
     part: *const CSiftPart,
     lc: *mut LeafCensusC,
     ncols: c_int,
-    has_cs_out: *mut bool,
-    err: *mut SiftErrBuf,
+    has_cs_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::maint_host::maint_leaves_part_stats_rs(index, part, lc, ncols, has_cs_out, err)
@@ -168,7 +168,7 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_emit_close_try(
     index: *mut HostRel,
     lc: *const LeafCensusC,
     ncols: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::maint_sql::maint_leaves_emit_close_rs(fcinfo, index, lc, ncols, err) }
 }
@@ -177,14 +177,14 @@ pub(super) unsafe fn sift_f2s3_maint_sql_dispatch_try(
     fn_id: c_int,
     fcinfo: *mut sift_abi::HostCallInfo,
     datum_out: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::maint_sql::maint_sql_dispatch_rs(fn_id, fcinfo, datum_out, err) }
 }
 
 pub(super) unsafe fn sift_f2s3_maint_verify_try(
     fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::maint_sql::maint_verify_rs(fcinfo, err) }
 }
@@ -199,9 +199,9 @@ pub(super) unsafe fn sift_f2s3_pack_due_try(
 
 pub(super) unsafe fn sift_f2s3_pack_read_packable_try(
     rel: *mut HostRel,
-    ents_out: *mut *mut CSiftPartitionEntry,
+    ents_out: &mut *mut CSiftPartitionEntry,
     n_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -214,7 +214,7 @@ pub(super) unsafe fn sift_f2s3_pack_read_packable_try(
                 core::ptr::null_mut(),
                 core::ptr::null_mut(),
             )?;
-            *ents_out = mr.entries.cast();
+            *ents_out = mr.entries;
             *n_out = mr.n;
             Ok(())
         })
@@ -226,7 +226,7 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
     d: *const CSiftPartDesc,
     part_id: u32,
     len_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 
@@ -257,17 +257,17 @@ pub(super) unsafe fn sift_f2s3_pack_commit_batch_try(
     n: c_int,
     groups: *const PackGroupC,
     ng: c_int,
-    swapped_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    swapped_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::maint_host::pack_commit_batch_rs(rel, cands, n, groups, ng, swapped_out, err) }
 }
 
-pub(super) unsafe fn sift_f2s3_pack_step_budget() -> u64 {
+pub(super) fn sift_f2s3_pack_step_budget() -> u64 {
     sift_f2_step_budget()
 }
 
-pub(super) unsafe fn sift_f2s3_pack_step_spent(budget: u64) -> bool {
+pub(super) fn sift_f2s3_pack_step_spent(budget: u64) -> bool {
     sift_maint_step_spent(budget)
 }
 
@@ -300,8 +300,8 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
     relid: u32,
     for_granules: bool,
     handle_buf: *mut c_void,
-    info_out: *mut CInspRelInfo,
-    err: *mut SiftErrBuf,
+    info_out: &mut CInspRelInfo,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -333,7 +333,7 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
 pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
     rel: *mut HostRel,
     is_derived: bool,
-    guarded_out: *mut bool,
+    guarded_out: &mut bool,
     meta_out: &mut CInspFastMeta,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -344,10 +344,10 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
         let nb = blocks_out;
         let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
         let mut st = crate::f2::manifest::common::CSiftFsmStats::default();
-        { crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut st) }?;
+        { crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel, &mut st) }?;
         let hw = sift_pg_base::guard::host_out(0u32, |output, eb| {
             crate::f2::manifest::fsm_check::sift_rs_fsm_effective_high_water(
-                rel.cast(),
+                rel,
                 m.high_water,
                 nb,
                 output,
@@ -407,8 +407,8 @@ pub(super) unsafe fn sift_f2s3_insp_part_open_raw_try(
     rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
-    out: *mut *mut CSiftPart,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CSiftPart,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut p = core::ptr::null_mut();
     let st = unsafe {
@@ -416,7 +416,7 @@ pub(super) unsafe fn sift_f2s3_insp_part_open_raw_try(
             rel, header_blk, part_gen, 0, &mut p, err,
         )
     };
-    unsafe { *out = p.cast() };
+    *out = p.cast();
     st
 }
 
@@ -426,8 +426,8 @@ pub(super) unsafe fn sift_f2s3_insp_gran_exact_try(
     leaf: *mut u64,
     nleaf: c_int,
     bytes: *mut u64,
-    covered_out: *mut u64,
-    err: *mut SiftErrBuf,
+    covered_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::maint_host::insp_gran_exact_rs(rel, part, leaf, nleaf, bytes, covered_out, err)
@@ -437,11 +437,11 @@ pub(super) unsafe fn sift_f2s3_insp_gran_exact_try(
 pub(super) unsafe fn sift_f2s3_insp_col_stats_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
-    has_out: *mut bool,
+    has_out: &mut bool,
     encs_out: *mut u16,
     lens_out: *mut u64,
     ncols: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::maint_host::insp_col_stats_rs(rel, part, has_out, encs_out, lens_out, ncols, err)
@@ -451,7 +451,7 @@ pub(super) unsafe fn sift_f2s3_insp_col_stats_try(
 pub(super) unsafe fn sift_f2s3_insp_scope_lens_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
-    out: *mut CInspScopeLens,
+    out: &mut CInspScopeLens,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let opened_out = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -471,7 +471,7 @@ pub(super) unsafe fn sift_f2s3_insp_derived_parts_try(
     rel: *mut HostRel,
     cb: unsafe extern "C" fn(*mut HostRel, u64, *const CSiftPartDesc, *mut c_void),
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { f2e_derived_parts(rel, cb, arg, err) }
 }
@@ -480,8 +480,8 @@ pub(super) unsafe fn sift_f2s3_insp_pages_exact_try(
     rel: *mut HostRel,
     nblocks: u32,
     bytes: *mut u64,
-    data_pages_out: *mut u64,
-    err: *mut SiftErrBuf,
+    data_pages_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::maint_host::insp_pages_exact_rs(rel, nblocks, bytes, data_pages_out, err) }
 }
@@ -523,7 +523,7 @@ pub(super) unsafe fn sift_f2s3_insp_shrink_detail_try(
     fcinfo: *mut sift_abi::HostCallInfo,
     rel: *mut HostRel,
     is_empty: bool,
-    datum_out: *mut usize,
+    datum_out: &mut usize,
     isnull_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

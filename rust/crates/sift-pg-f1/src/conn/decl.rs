@@ -112,8 +112,8 @@ pub unsafe fn sift_conn_read_name(
 /// All pointers must be valid.
 pub unsafe fn sift_conn_read_qualified(
     p: *const c_char,
-    schema: *mut *mut c_char,
-    name: *mut *mut c_char,
+    schema: &mut *mut c_char,
+    name: &mut *mut c_char,
     err: *mut *const c_char,
 ) -> *const c_char {
     let mut first: *mut c_char = ptr::null_mut();
@@ -124,8 +124,7 @@ pub unsafe fn sift_conn_read_qualified(
     }
     // SAFETY: `next` is valid and within bounds per caller contract.
     if (unsafe { *next } as u8) != b'.' {
-        // SAFETY: `name` is valid and within bounds per caller contract.
-        unsafe { *name = first };
+        *name = first;
         return next;
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_read_name`.

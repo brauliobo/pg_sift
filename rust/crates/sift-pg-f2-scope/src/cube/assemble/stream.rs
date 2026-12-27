@@ -115,14 +115,11 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
         &mut fresh.part_cubes,
         &mut fresh.key_part_route,
     ];
-    // SAFETY: wraps fresh stream-backed sections with 2-slot LRU read cursors.
-    let (topk_blk_fn, cursor_cb, ranked_cb) = unsafe {
-        (
-            sift_f2a_topk_read_blocks_fn(),
-            sift_f2a_sec_cursor_cb(),
-            sift_f2a_ranked_ref_cb(),
-        )
-    };
+    let (topk_blk_fn, cursor_cb, ranked_cb) = (
+        sift_f2a_topk_read_blocks_fn(),
+        sift_f2a_sec_cursor_cb(),
+        sift_f2a_ranked_ref_cb(),
+    );
     for ci in 0..10 {
         // SAFETY: `fresh_curs` is fixed-size and not moved during key loop.
         unsafe { fresh_curs[ci].wrap(fresh_secs[ci], topk_blk_fn, cursor_cb) };

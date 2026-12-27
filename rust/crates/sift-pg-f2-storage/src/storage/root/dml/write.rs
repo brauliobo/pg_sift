@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
     nslots: c_int,
     hits_in: *const ProbeDeadHitC,
     nhits: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -276,7 +276,7 @@ unsafe fn try_settled_manifest_impl(
     }
     let mut changed = false;
     for i in 0..nu {
-        if unsafe { sift_f2s3_wr_step_spent(budget) } {
+        if sift_f2s3_wr_step_spent(budget) {
             break;
         }
         let e = unsafe { &*mr.entries.add(i) };
@@ -299,7 +299,7 @@ unsafe fn try_settled_manifest_impl(
             }
             changed |= ch;
         }
-        if unsafe { sift_f2s3_wr_step_spent(budget) } {
+        if sift_f2s3_wr_step_spent(budget) {
             break;
         }
         if !defer_slabs && pd != INVALID_BLOCK_NUMBER {
@@ -311,7 +311,7 @@ unsafe fn try_settled_manifest_impl(
             }
             changed |= ch;
         }
-        if unsafe { sift_f2s3_wr_step_spent(budget) } {
+        if sift_f2s3_wr_step_spent(budget) {
             break;
         }
         let mut ch = false;
@@ -322,7 +322,7 @@ unsafe fn try_settled_manifest_impl(
         }
         changed |= ch;
     }
-    if unsafe { sift_f2s3_wr_step_spent(budget) } {
+    if sift_f2s3_wr_step_spent(budget) {
         unsafe { sift_host_free(mr.entries.cast()) };
         return Ok(false);
     }

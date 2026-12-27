@@ -23,7 +23,6 @@ use crate::cd::dir_cov_pg::{
     sift_cddir_entry_of_page, sift_cddir_entry_wanted, sift_cddir_page_span,
 };
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
-use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
 use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
 use crate::host_helpers::{host_alloc, host_free};
 
@@ -288,7 +287,7 @@ impl WatchReadHost for PgWatchReadHost {
         // SAFETY: calls `sift_rs_cddir_read_dir_chain` directly.
         let st = unsafe {
             sift_rs_cddir_read_dir_chain(
-                self.anchor.cast::<Anchor>(),
+                self.anchor,
                 self.reader,
                 0,
                 &mut dir_blks,

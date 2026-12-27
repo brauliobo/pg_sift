@@ -170,7 +170,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin_range(
         w.ent = ent;
         w.emit = emit;
         w.emit_arg = emit_arg;
-        *out_w = raw.cast();
+        *out_w = raw;
     }
     SiftStatus::Ok
 }

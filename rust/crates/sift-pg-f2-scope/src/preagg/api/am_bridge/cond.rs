@@ -17,7 +17,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
     first_gran: u32,
     ng: u32,
     by_granule: bool,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

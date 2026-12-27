@@ -192,13 +192,13 @@ pub(crate) unsafe fn sift_f2b_hook_exclude_absorbed_info(
     g: u32,
     r_ptr: *mut SiftScopeRowsFullC,
     v: &mut i32,
-    a: *mut *const u16,
-    na: *mut u32,
-    t: *mut *const u16,
-    nt: *mut u32,
-    m: *mut *const u16,
-    nm: *mut u32,
-    ex: *mut *mut u8,
+    a: &mut *const u16,
+    na: &mut u32,
+    t: &mut *const u16,
+    nt: &mut u32,
+    m: &mut *const u16,
+    nm: &mut u32,
+    ex: &mut *mut u8,
 ) {
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let pg = unsafe { (*s_ptr.cast::<CScopeSlot>()).part_gen };

@@ -658,9 +658,9 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
     nkeys: u32,
     emit_fn: *const c_void,
     emit_arg: *mut c_void,
-    keys_read: *mut u64,
-    inexact: *mut bool,
-    fallback: *mut *const core::ffi::c_char,
+    keys_read: &mut u64,
+    inexact: &mut bool,
+    fallback: &mut *const core::ffi::c_char,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -669,11 +669,8 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
     unsafe { read_spec_info(sp, sc, &mut info) };
     let mut inex = false;
     let Some(mut acc) = LookupAccum::new(sp, &info, ext, kdatum, grain, &mut inex) else {
-        // SAFETY: `inexact` and `ok_out` are writable.
-        unsafe {
-            *inexact = inex;
-            *ok_out = false;
-        }
+        *inexact = inex;
+        *ok_out = false;
         return SiftStatus::Ok;
     };
     if nkeys > 0 {
@@ -716,15 +713,11 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
             return SiftStatus::Ok;
         }
     }
-    // SAFETY: `inexact` is valid.
-    if unsafe { *inexact } {
+    if *inexact {
         *ok_out = false;
         return SiftStatus::Ok;
     }
     crate::try_status!(acc.emit_all(sp, ext, emit_fn, emit_arg, err));
-    // SAFETY: `inexact` and `ok_out` are valid.
-    unsafe {
-        *ok_out = !*inexact;
-    }
+    *ok_out = !*inexact;
     SiftStatus::Ok
 }

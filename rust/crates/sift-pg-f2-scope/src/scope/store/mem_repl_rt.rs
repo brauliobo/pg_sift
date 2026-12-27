@@ -45,7 +45,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_mem(sc: *const CScopeCfgFull) -> *mut CSi
 
 pub(crate) unsafe fn sift_f2b_hook_owns_cell_info(
     sc_ptr: *const CScopeHandle,
-    mem_out: *mut *mut CSiftF2Mem,
+    mem_out: &mut *mut CSiftF2Mem,
 ) {
     let sc = unsafe { &*sc_ptr };
     let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
@@ -73,8 +73,8 @@ pub(crate) unsafe fn sift_f2b_hook_mem_code_lookup(
     m_ptr: *const CSiftF2Mem,
     s: *const c_char,
     len: u32,
-    code: *mut i64,
-    found: *mut bool,
+    code: &mut i64,
+    found: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let m = unsafe { &*m_ptr };
@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
     r: i32,
     nl: &mut bool,
     iv: &mut i64,
-    sp: *mut *const c_char,
+    sp: &mut *const c_char,
     sl: &mut u32,
     mem: *mut *mut CSiftF2Mem,
 ) {

@@ -429,12 +429,12 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_begin_pass_run(
 pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
     s_ptr: *mut c_void,
     i: u32,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let s = unsafe { &mut *s_ptr.cast::<CScopeCursor>() };
     if !s.part.is_null() && s.index == i {
-        unsafe { *out = s.part };
+        *out = s.part;
         return SiftStatus::Ok;
     }
     crate::try_status!(unsafe { sift_host_check_interrupts(err) });
@@ -487,7 +487,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
     }
     let _ = unsafe { sift_pg_mcxt_switch(old) };
     if st == SiftStatus::Ok {
-        unsafe { *out = s.part };
+        *out = s.part;
     }
     st
 }
@@ -572,7 +572,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
         p.dim_plan = dims;
         p.excl_leaf = excl_leaf;
         let mut did_preagg = false;
-        if !sp.is_null() && lim > g && !unsafe { sift_pg_maint_step_lock_waiter() } {
+        if !sp.is_null() && lim > g && !sift_pg_maint_step_lock_waiter() {
             status =
                 unsafe { sift_pg_scan_build_try_preagg(b, &src, g, lim - g, &mut did_preagg, err) };
             if status != SiftStatus::Ok {
@@ -616,7 +616,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
         }
         while g < lim {
             status = unsafe { sift_host_check_interrupts(err) };
-            if status != SiftStatus::Ok || unsafe { sift_pg_maint_step_lock_waiter() } {
+            if status != SiftStatus::Ok || sift_pg_maint_step_lock_waiter() {
                 break;
             }
             status = unsafe { sift_pg_scan_build_on_granule(b, &src, g, err) };
@@ -650,7 +650,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             }
             g += 1;
         }
-        if unsafe { sift_pg_maint_step_lock_waiter() } {
+        if sift_pg_maint_step_lock_waiter() {
             break;
         }
         i += 1;

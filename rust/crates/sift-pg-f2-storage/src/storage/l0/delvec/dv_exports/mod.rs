@@ -416,8 +416,7 @@ pub unsafe fn sift_r3_dv_settle(
                     return Err(err_from_buf(st2, &eb2));
                 }
                 if hst == SIFT_H_COMMITTED_OLD {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    let f = unsafe { sift_r3_dv_xid_fxid_at(hc.next_fxid(), x.xmax) };
+                    let f = sift_r3_dv_xid_fxid_at(hc.next_fxid(), x.xmax);
                     if !fxid_is_valid(strip) || fxid_follows(f, strip) {
                         strip = f;
                     }

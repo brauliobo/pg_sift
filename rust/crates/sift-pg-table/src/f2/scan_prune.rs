@@ -57,7 +57,7 @@ pub unsafe fn sift_rs_tbl_f2_prune_granule(
     pin: *mut c_void,
     g: u32,
     gm: *const c_void,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pr_granule_try(p, rel, store, pin, g, gm, out) }?;
     Ok(())
@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_tbl_f2_prune_rows(
     p: *const c_void,
     gb: *mut c_void,
     sel: *mut u64,
-    out: *mut u16,
+    out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_pr_rows_try(p, gb, sel, out) }?;
     Ok(())

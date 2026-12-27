@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_col_delta_gc(
 pub unsafe fn sift_rs_col_delta_min_xid(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: reads trail min_xid directly in Rust.
     unsafe { cdfo_min_xid_rs(rel, entry, out) }?;

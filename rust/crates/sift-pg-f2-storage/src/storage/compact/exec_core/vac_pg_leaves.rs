@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_f2v_drop_commit_manifest(
         ndrop,
         update_parts: upd.cast(),
         nupdate: nupd,
-        release: rel_ext.cast(),
+        release: rel_ext,
         nrelease: nrel,
         ..Default::default()
     };

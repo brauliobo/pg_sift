@@ -75,9 +75,7 @@ unsafe fn sift_range_zone_read(
     part: *const CSiftPart,
     n_out: *mut c_int,
 ) -> *mut c_void {
-    (unsafe { crate::host::sift_range_zone_read(rel, part.cast(), n_out) })
-        .cast_mut()
-        .cast()
+    (unsafe { crate::host::sift_range_zone_read(rel, part.cast(), n_out) }).cast_mut()
 }
 
 #[inline]
@@ -138,7 +136,7 @@ unsafe fn part_codec_entry_matches(
         sift_part_read_section_bytes(
             rel,
             a.cast(),
-            sift_f2d_part_section(a.cast(), SEC_DICTS).cast(),
+            sift_f2d_part_section(a.cast(), SEC_DICTS),
             (*ea).off,
             (*ea).len,
             ba.cast(),
@@ -146,7 +144,7 @@ unsafe fn part_codec_entry_matches(
         sift_part_read_section_bytes(
             rel,
             b.cast(),
-            sift_f2d_part_section(b.cast(), SEC_DICTS).cast(),
+            sift_f2d_part_section(b.cast(), SEC_DICTS),
             (*eb).off,
             (*eb).len,
             bb.cast(),
@@ -400,7 +398,7 @@ pub(crate) unsafe fn init_inputs(
             } else {
                 let (p_out, cx_out) = pg_try(move || {
                     let mut cx_raw: *mut c_void = ptr::null_mut();
-                    let p = sift_compact_open_input(rel.cast(), ati.cast(), pid, &mut cx_raw)
+                    let p = sift_compact_open_input(rel, ati.cast(), pid, &mut cx_raw)
                         .cast::<CSiftPart>();
                     (p, cx_raw.cast::<HostMemCtx>())
                 })?;
@@ -409,8 +407,7 @@ pub(crate) unsafe fn init_inputs(
             };
             (*inp).part = part.cast();
             sift_f2c_hyb_set_io_seq(part);
-            let ksig_ok =
-                pg_try(move || sift_f2_part_key_sig(rel.cast(), part.cast()) == spec_ksig)?;
+            let ksig_ok = pg_try(move || sift_f2_part_key_sig(rel, part.cast()) == spec_ksig)?;
             if ((*part).hdr.flags & SIFT_PART_FLAG_UNKEYED) != 0
                 || c_int::from((*part).hdr.ncols) != nc
                 || !ksig_ok
@@ -456,7 +453,7 @@ pub(crate) unsafe fn init_inputs(
                 )
                 .is_null()
                 && (*inp).km.has_hi;
-            (*inp).tix = input_section_try(rel, part, SEC_TID_INDEX, u64::from(ng) * 24)?.cast();
+            (*inp).tix = input_section_try(rel, part, SEC_TID_INDEX, u64::from(ng) * 24)?;
             (*inp).zones =
                 input_section_try(rel, part, SEC_ZONES, (nc as u64) * u64::from(ng) * 24)?.cast();
             (*inp).tid_end =

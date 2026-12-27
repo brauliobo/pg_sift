@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
     root: *mut c_void,
     path: *mut c_void,
     loop_count: f64,
-    out: *mut CostPlanInC,
+    out: &mut CostPlanInC,
 ) -> Result<(), SiftError> {
     let env = unsafe { cost_env() };
     let rp = unsafe { pg::path_info(path) };
@@ -425,8 +425,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         }
         Ok(true) => {
             unsafe { index_close(irel, ACCESS_SHARE_LOCK)? };
-            // SAFETY: `out` is writable.
-            unsafe { (*out).skip_stale = true };
+            (*out).skip_stale = true;
             return Ok(());
         }
         Ok(false) => {}
@@ -449,8 +448,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         index_sel = handed;
 
         let scale = env.cpu_operator_cost / 0.0025 / SIFT_COST_COL_US_PER_UNIT;
-        // SAFETY: `out` is writable.
-        let o = unsafe { &mut *out };
+        let o = &mut *out;
         o.scale = scale;
         o.num_index_tuples = num_index_tuples;
         o.index_selectivity = index_sel;

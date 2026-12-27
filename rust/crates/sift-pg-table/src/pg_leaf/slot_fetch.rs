@@ -147,7 +147,7 @@ impl SlotStateRs {
         if !self.part_map.is_null() {
             let old = self.part_map;
             self.part_map = ptr::null_mut();
-            unsafe { sift_col_delta_part_map_unref(old.cast()) };
+            unsafe { sift_col_delta_part_map_unref(old) };
         }
     }
     fn drop_loc(&mut self) {
@@ -163,7 +163,7 @@ impl SlotStateRs {
     }
     fn drop_epq(&mut self) {
         if self.epq_acked {
-            unsafe { sift_epq_ack_drop_unscoped(&self.epq_loc, self.epq_tid, self.epq_cid) };
+            sift_epq_ack_drop_unscoped(&self.epq_loc, self.epq_tid, self.epq_cid);
             self.epq_acked = false;
         }
     }

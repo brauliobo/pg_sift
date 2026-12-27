@@ -199,7 +199,7 @@ fn reg_str(
             name.as_ptr(),
             desc.as_ptr(),
             show_id,
-            var.cast()
+            var
         )
     }
 }

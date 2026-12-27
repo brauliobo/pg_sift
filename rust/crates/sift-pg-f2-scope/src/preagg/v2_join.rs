@@ -120,8 +120,7 @@ pub unsafe fn sift_preagg_v2_bytes_fit(
     ncells: u64,
 ) -> bool {
     let nc = ncubes.max(0) as usize;
-    // SAFETY: pure C getter reading GUC limit.
-    let off_max = unsafe { sift_f2c_limit_preagg_off_max() };
+    let off_max = sift_f2c_limit_preagg_off_max();
     let dir_bytes = align8((u64::from(ng) + 1) * 4);
     let mut dir_off = (size_of::<SiftPreaggSecHdr>() as u64)
         + (nc as u64) * (size_of::<SiftPreaggCubeDesc>() as u64);

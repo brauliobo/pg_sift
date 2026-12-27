@@ -172,7 +172,7 @@ unsafe fn mf_stream_file_op(
 
 pub(crate) unsafe fn sift_mf_pg_spool_op_try(
     op: c_int,
-    sp: *mut *mut c_void,
+    sp: &mut *mut c_void,
     buf: *mut c_void,
     len: usize,
     out_len: *mut u64,
@@ -220,23 +220,21 @@ pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_mcxt_enter_try(
     name: *const c_char,
-    out_old: *mut *mut HostMemCtx,
-    out_cx: *mut *mut HostMemCtx,
+    out_old: &mut *mut HostMemCtx,
+    out_cx: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2Allocset; p0: name.cast_mut().cast());
     let st = unsafe { a.try_call() };
-    unsafe {
-        *out_old = if st.is_ok() {
-            a.p1.cast()
-        } else {
-            ptr::null_mut()
-        };
-        *out_cx = if st.is_ok() {
-            a.p2.cast()
-        } else {
-            ptr::null_mut()
-        };
-    }
+    *out_old = if st.is_ok() {
+        a.p1.cast()
+    } else {
+        ptr::null_mut()
+    };
+    *out_cx = if st.is_ok() {
+        a.p2.cast()
+    } else {
+        ptr::null_mut()
+    };
     st
 }
 #[inline]
@@ -264,11 +262,11 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMem
 pub(crate) unsafe fn sift_mf_pg_rs_own_try(
     ptr_val: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-    out_owned: *mut *mut c_void,
+    out_owned: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2Own; p1: (drop_fn as usize) as *mut c_void, p0: ptr_val);
     let st = unsafe { a.try_call() };
-    unsafe { *out_owned = if st.is_ok() { a.p2 } else { ptr::null_mut() } };
+    *out_owned = if st.is_ok() { a.p2 } else { ptr::null_mut() };
     st
 }
 #[inline]
@@ -494,13 +492,13 @@ pub(crate) unsafe fn sift_mf_pg_lease_take_gen_try(
     rel: *mut HostRel,
     n: u32,
     grow: unsafe extern "C" fn(*mut c_void, u64, *mut u64) -> u64,
-    out_gen: *mut u64,
+    out_gen: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2Lease; p1: (grow as usize) as *mut c_void, p0: rel.cast(), n0: n);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_gen = a.u0 };
+        *out_gen = a.u0;
     }
     st
 }
@@ -626,7 +624,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
     m: *const SiftColMetaPageData,
     mcxt: *mut HostMemCtx,
     check_match: bool,
-    out_plan: *mut *const c_void,
+    out_plan: &mut *const c_void,
     out_matched: &mut bool,
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2PlanCache; b1: false, b0: check_match);
@@ -634,7 +632,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
     a.p1 = m.cast_mut().cast();
     a.p2 = mcxt.cast();
     let st = unsafe { a.try_call() };
-    unsafe {
+    {
         let hit = st.is_ok() && a.b1;
         *out_matched = hit;
         if hit {
@@ -647,8 +645,8 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_view(
     plan: *const c_void,
     ver: &mut u64,
     nparts: &mut c_int,
-    parts: *mut *const SiftPartitionEntry,
-    tails: *mut *const CSiftPartTailView,
+    parts: &mut *const SiftPartitionEntry,
+    tails: &mut *const CSiftPartTailView,
     cacheable: &mut bool,
     stats_cached: &mut bool,
     tail_appends: &mut u64,
@@ -685,7 +683,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
     src: *const c_void,
     tails: *mut CSiftPartTailView,
     mcxt: *mut HostMemCtx,
-    out_copy: *mut *const c_void,
+    out_copy: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2Alloc; p0: mcxt.cast(), u0: 608);
@@ -738,7 +736,7 @@ pub(crate) unsafe fn sift_mf_pg_visit_part_cb_try(
     ver: u64,
     cb: *const c_void,
     arg: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2VisitPart; p4: arg, p3: cb.cast_mut(), p2: tv.cast_mut().cast(), p1: e.cast_mut().cast(), p0: rel.cast(), u0: ver);
     unsafe {
@@ -763,13 +761,13 @@ pub(crate) unsafe fn sift_mf_pg_owner_visit_cb_try(
     unsafe { a.try_call() }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_combine_available() -> bool {
+pub(crate) fn sift_mf_pg_combine_available() -> bool {
     core_f2_dsm_rt::combine_available()
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_combine_submit_try(
     rel: *mut HostRel,
-    d: *const CSiftManifestEntryDelta,
+    d: &CSiftManifestEntryDelta,
     publish: SiftMcPublishFn,
     ctx: *mut c_void,
     out_ver: *mut u64,

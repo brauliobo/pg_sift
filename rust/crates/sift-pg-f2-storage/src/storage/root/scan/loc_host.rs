@@ -110,7 +110,7 @@ pub(super) unsafe fn loc_slab_check_rs(
                     e.part_id,
                     lh,
                     spec,
-                    stamp_inout.cast(),
+                    stamp_inout,
                     &mut tmin,
                     &mut tmax,
                 )?;

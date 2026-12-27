@@ -442,7 +442,7 @@ fn put_dicts(
     unsafe {
         ptr::copy_nonoverlapping(
             ent.cast::<u8>(),
-            (*sec).data.add(8).cast::<u8>(),
+            (*sec).data.add(8),
             nd * core::mem::size_of::<CDictsEntry>(),
         );
         scope_free(ent.cast());
@@ -530,13 +530,7 @@ pub(crate) fn granule_summarize_impl(
             if pkind != SIFT_PROMO_PREFIX_INT && (enc & SIFT_ENC_MASK) == SIFT_CENC_STR_PROMO {
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 let rc = unsafe {
-                    sift_r3_gpw_promo_zone_try(
-                        promo,
-                        col,
-                        cnt,
-                        core::ptr::from_mut(z).cast(),
-                        &mut eb,
-                    )
+                    sift_r3_gpw_promo_zone_try(promo, col, cnt, core::ptr::from_mut(z), &mut eb)
                 };
                 if rc != SiftStatus::Ok {
                     return Err(err_from_buf(rc, &eb));

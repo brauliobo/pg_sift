@@ -68,22 +68,20 @@ pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut HostRel, spec: *mut Sift
 
 pub(crate) unsafe fn sift_cpg_pagg_index_info(
     index: *mut HostRel,
-    major_out: *mut u16,
-    schema_out: *mut *const SiftColSchema,
-    desc_out: *mut *mut c_void,
+    major_out: &mut u16,
+    schema_out: &mut *const SiftColSchema,
+    desc_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let mut rfm = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index.cast());
     unsafe { rfm.try_call()? };
     let major = rfm.u32s_0 as u16;
-    unsafe { *major_out = major };
+    *major_out = major;
     if major != 2 {
         let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast());
         unsafe { rcr.try_call()? };
-        unsafe {
-            *schema_out = rcr.p3.cast();
-            // Pass `index` itself as opaque `desc` handle; `sift_cpg_pagg_attname` reads via `op 4`.
-            *desc_out = index.cast();
-        }
+        *schema_out = rcr.p3.cast();
+        // Pass `index` itself as opaque `desc` handle; `sift_cpg_pagg_attname` reads via `op 4`.
+        *desc_out = index.cast();
     }
     Ok(())
 }

@@ -323,7 +323,7 @@ pub(crate) unsafe fn fb_begin_rs(
     eflags: c_int,
     nclause_out: &mut c_int,
     need_max_out: &mut bool,
-    pg_handles_out: *mut *mut c_void,
+    pg_handles_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {

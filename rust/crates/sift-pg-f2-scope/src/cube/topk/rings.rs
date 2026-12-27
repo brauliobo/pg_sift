@@ -573,7 +573,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
     ring: u32,
     value: i64,
     e: *const c_void,
-    out: *mut *mut SiftScopeNewestC,
+    out: &mut *mut SiftScopeNewestC,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -670,11 +670,8 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
     let dst = unsafe { palloc(alloc_n * size_of::<SiftScopeNewestC>(), false) }
         .cast::<SiftScopeNewestC>();
     unsafe { sift_pg_base::guard::write_slice(dst, ties.as_ref()) };
-    // SAFETY: writes outputs.
-    unsafe {
-        *out = dst;
-        *n_out = ties.len() as u32;
-    }
+    *out = dst;
+    *n_out = ties.len() as u32;
     SiftStatus::Ok
 }
 

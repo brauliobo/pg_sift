@@ -280,8 +280,8 @@ pub unsafe extern "C" fn sift_f2s_lists_of(
 pub(crate) unsafe fn sift_f2s_lists_from_p1(
     store_ptr: *const CF2Store,
     codecs_ptr: *const CBuildSharedCodecs,
-    cfg_ptr: *mut CScopeCfgFull,
-    lists: *mut CSiftScopeListMeasures,
+    cfg_ptr: &mut CScopeCfgFull,
+    lists: &mut CSiftScopeListMeasures,
 ) -> bool {
     unsafe { ptr::write_bytes(lists, 0, 1) };
     if !unsafe { sift_f2s_lists_possible(store_ptr, cfg_ptr) } {
@@ -310,7 +310,7 @@ pub(crate) unsafe fn sift_f2s_lists_from_p1(
         });
     }
     let mut ok = false;
-    let cfg = unsafe { &mut *cfg_ptr };
+    let cfg = &mut *cfg_ptr;
     unsafe {
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_f2b_lists_from_p1(

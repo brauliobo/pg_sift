@@ -63,10 +63,10 @@ pub unsafe fn sift_rs_del_combine_recs(
     npend: c_int,
     recs_in: *const CPendDelRec,
     n_in: c_int,
-    recs_out: *mut *mut CPendDelRec,
-    keep_out: *mut *mut CPendDelRec,
-    nkeep_out: *mut c_int,
-    running_out: *mut *mut bool,
+    recs_out: &mut *mut CPendDelRec,
+    keep_out: &mut *mut CPendDelRec,
+    nkeep_out: &mut c_int,
+    running_out: &mut *mut bool,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let total = (n_in as i64) + (npend as i64);
@@ -102,12 +102,9 @@ pub unsafe fn sift_rs_del_combine_recs(
     let mut out_cnt = 0;
     // SAFETY: drops aborted XIDs from `recs_ptr[..unp]` and populates `run_ptr`.
     unsafe { sift_r3_del_drop_aborted(recs_ptr, unp, run_ptr, &mut out_cnt) }?;
-    // SAFETY: writes output pointers and count.
-    unsafe {
-        *recs_out = recs_ptr;
-        *running_out = run_ptr;
-        *out_n = out_cnt;
-    }
+    *recs_out = recs_ptr;
+    *running_out = run_ptr;
+    *out_n = out_cnt;
     Ok(())
 }
 
@@ -121,7 +118,7 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     running: *const bool,
     wait: u16,
     budget_spent: bool,
-    out_ptr: *mut *mut CPendDelRec,
+    out_ptr: &mut *mut CPendDelRec,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
@@ -136,11 +133,8 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     let buf = scope_alloc_huge(nun * core::mem::size_of::<CPendDelRec>())?.cast::<CPendDelRec>();
     // SAFETY: filters unresolved waiting records into `buf`.
     let cnt = unsafe { sift_r3_del_unresolved_waiting(recs, n, done, running, keep_all, buf) };
-    // SAFETY: writes output buffer and count.
-    unsafe {
-        *out_ptr = buf;
-        *out_n = cnt;
-    }
+    *out_ptr = buf;
+    *out_n = cnt;
     Ok(())
 }
 
@@ -154,12 +148,12 @@ pub unsafe fn sift_rs_del_locate_part(
     recs: *const CPendDelRec,
     n: c_int,
     done: *mut bool,
-    mk_out: *mut *mut CDvMark,
+    mk_out: &mut *mut CDvMark,
     dead_out: *mut *const CDvImage,
     rm: *const c_void,
     ngranules_out: &mut u32,
-    grows_out: *mut *mut u16,
-    unaborted_out: *mut bool,
+    grows_out: &mut *mut u16,
+    unaborted_out: &mut bool,
     nm_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let mut part = ptr::null_mut();
@@ -273,7 +267,7 @@ pub unsafe fn sift_rs_del_lf_raced(
     v_tail_seq: u64,
     now_cd_appends: u64,
     v_cd_appends: u64,
-    raced_out: *mut bool,
+    raced_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let r = lf_view_raced(
         now_manifest_blk,

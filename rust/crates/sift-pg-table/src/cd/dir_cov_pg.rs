@@ -580,7 +580,7 @@ pub unsafe fn sift_rs_cddir_read_selected(
             })?;
             if why.is_null() {
                 // SAFETY: checks delta page.
-                why = unsafe { sift_col_delta_page_check(dst.cast()) };
+                why = unsafe { sift_col_delta_page_check(dst) };
             }
             if why.is_null() {
                 let prev = if i == 0 {
@@ -590,7 +590,7 @@ pub unsafe fn sift_rs_cddir_read_selected(
                     unsafe { (*ent.add((i - 1) as usize)).blkno }
                 };
                 // SAFETY: checks chain link.
-                why = unsafe { sift_col_delta_check_link(dst.cast(), i + 1, prev) };
+                why = unsafe { sift_col_delta_check_link(dst, i + 1, prev) };
             }
             // SAFETY: `chain.npages < count`.
             unsafe { *chain.blks.add(chain.npages as usize) = e_cur.blkno };

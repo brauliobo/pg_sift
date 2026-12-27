@@ -232,8 +232,7 @@ pub(crate) unsafe fn pre_vet_add(
     } else if d.store == UN_COLS_STR
         && d.r#type == UN_COLT_TEXT
         && uc_cls == UN_CLS_TEXT
-        // SAFETY: non-throwing `sift_text_bytes_equal`.
-        && unsafe { sift_text_bytes_equal(pred.collid) }
+        && sift_text_bytes_equal(pred.collid)
     {
         SPK_STR
     } else {

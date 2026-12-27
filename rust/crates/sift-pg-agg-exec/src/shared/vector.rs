@@ -246,7 +246,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 #[inline]
-pub unsafe fn vector_leaf(op: u32, io: *mut CTgvIo, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn vector_leaf(op: u32, io: &mut CTgvIo, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let [p0, p1, p2, p3, p4, p5, ..] = &mut (*io).p;
         let [u0, u1, u2, u3, u4, ..] = &mut (*io).u;

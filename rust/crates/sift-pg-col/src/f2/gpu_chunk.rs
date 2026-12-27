@@ -301,21 +301,20 @@ pub unsafe fn sift_gpu_granule_eligible(
     snap_xmin: u64,
 ) -> bool {
     // SAFETY: `CGranuleDesc` and `f2d_storage_ffi::abi::CGranuleDesc` are identical 64-byte layouts.
-    unsafe { sift_vis_granule_class(d, g.cast(), 0, false, snap_xmin) == SIFT_VIS_GRANULE_SETTLED }
+    unsafe { sift_vis_granule_class(d, g, 0, false, snap_xmin) == SIFT_VIS_GRANULE_SETTLED }
 }
 
 /// # Safety
 /// `v`, `z`, `out`, `why` must be valid pointers.
 pub unsafe fn sift_gpu_chunk_fill(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     phys: c_int,
     kind: c_int,
     z: *const CZone,
     out: *mut CSiftVkChunk,
     why: *mut *const c_char,
 ) -> bool {
-    // SAFETY: caller guarantees valid `v`, `z`, `out`.
-    let view = unsafe { &*v };
+    let view = &*v;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let hdr = unsafe { &*view.hdr };
     let nrows = u32::from(hdr.nrows);

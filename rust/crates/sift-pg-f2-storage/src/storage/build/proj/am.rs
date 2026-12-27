@@ -99,7 +99,7 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
     }
 }
 
-unsafe fn sift_r3_pa_mem_release(bytes: u64) {
+fn sift_r3_pa_mem_release(bytes: u64) {
     crate::host::sift_mem_release_os(bytes as usize);
 }
 
@@ -323,8 +323,7 @@ fn spill_run_impl(
         // SAFETY: creates fresh `SiftRowBuf` for `layout`.
         unsafe { sift_r3_pa_rowbuf_new_try(layout, rows, eb) }
     })?;
-    // SAFETY: advises OS memory release for spilled budget.
-    unsafe { sift_r3_pa_mem_release(budget) };
+    sift_r3_pa_mem_release(budget);
     Ok(())
 }
 
@@ -607,7 +606,7 @@ pub(crate) unsafe fn sift_rs_proj_part_reusable(
     patched: bool,
     dv_settled: bool,
     sort_sparse: bool,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -639,7 +638,7 @@ pub(crate) unsafe fn sift_rs_proj_merge_lineage_ok(
     delta_folded: bool,
     proj_bloom: u64,
     folded_att_bloom: u64,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

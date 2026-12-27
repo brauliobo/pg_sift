@@ -664,8 +664,7 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
     pin_out: *mut *mut c_void,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: checks cache limit.
-    if unsafe { sift_cache_limit_bytes() } == 0 {
+    if sift_cache_limit_bytes() == 0 {
         *hit_out = false;
         return Ok(());
     }
@@ -741,8 +740,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_put(
     let mut env = CProbeEnv::default();
     // SAFETY: pure relation/snapshot/xact field read.
     unsafe { sift_f2b_hook_probe_env(rel, ix, snap, &mut env) };
-    // SAFETY: pure budget queries.
-    let limit = unsafe { sift_cache_limit_bytes() };
+    let limit = sift_cache_limit_bytes();
     let membytes = (n as usize).max(1) * size_of::<i64>();
     // SAFETY: `snap` is valid.
     let xidbytes = unsafe { sift_snap_vis_bytes(snap) };

@@ -46,7 +46,7 @@ pub(crate) use crate::host::sift_maint_step_lock_waiter;
 
 pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_bsort_next_raw;
 #[inline]
-pub(crate) unsafe fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
+pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
     crate::host::sift_maint_stage(phase as _, done, total)
 }
 pub(super) use crate::f2::preagg::derived_host_ops::{

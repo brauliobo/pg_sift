@@ -157,7 +157,7 @@ pub unsafe fn sift_r3_opt_register_one_try(
 pub unsafe fn sift_r3_opt_check_syntax_try(
     validator_id: c_int,
     v: *const c_char,
-    out_err: *mut *const c_char,
+    out_err: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut e: *const c_char = ptr::null();
@@ -295,7 +295,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
         }
         _ => {}
     }
-    unsafe { *out_err = e };
+    *out_err = e;
     SiftStatus::Ok
 }
 
@@ -352,33 +352,31 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
 pub unsafe fn sift_r3_opt_key_order_parse_try(
     text: *const c_char,
     items: *mut CSiftKeyOrderItem,
-    n_out: *mut c_int,
-    out_err: *mut *const c_char,
+    n_out: &mut c_int,
+    out_err: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_key_order_parse(text, items, n_out, false, out_err) }
 }
 
 pub unsafe fn sift_r3_opt_read_fields(
     o: *mut c_void,
-    compact_l0: *mut c_int,
-    dead_sf: *mut f64,
-    superunit: *mut c_int,
-    key_order_str: *mut *const c_char,
-    track_str: *mut *mut c_char,
+    compact_l0: &mut c_int,
+    dead_sf: &mut f64,
+    superunit: &mut c_int,
+    key_order_str: &mut *const c_char,
+    track_str: &mut *mut c_char,
 ) {
     let option_fields = unsafe { access::sift_cm_option_fields(o) };
-    unsafe {
-        *compact_l0 = option_fields.threshold as c_int;
-        *dead_sf = option_fields.scale;
-        *superunit = option_fields.superunit as c_int;
-        *key_order_str = option_fields.order.cast();
-        *track_str = option_fields.changes.cast();
-    }
+    *compact_l0 = option_fields.threshold as c_int;
+    *dead_sf = option_fields.scale;
+    *superunit = option_fields.superunit as c_int;
+    *key_order_str = option_fields.order.cast();
+    *track_str = option_fields.changes.cast();
 }
 
 pub unsafe fn sift_r3_opt_untransform_try(
     datum: usize,
-    out_pairs: *mut *mut CDefPair,
+    out_pairs: &mut *mut CDefPair,
     out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -386,10 +384,8 @@ pub unsafe fn sift_r3_opt_untransform_try(
     let mut c_p0: *mut c_void = ptr::null_mut();
     let st = unsafe { access::sift_cm_option_pairs(datum as u64, &mut c_p0, &mut c_i1, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *out_pairs = c_p0.cast();
-            *out_n = c_i1 as c_int;
-        }
+        *out_pairs = c_p0.cast();
+        *out_n = c_i1 as c_int;
     }
     st
 }
@@ -413,17 +409,17 @@ pub unsafe fn sift_r3_opt_rel_stored_relopts_try(
 pub unsafe fn sift_r3_opt_is_build_fresh_try(
     heap: *mut HostRel,
     index: *mut HostRel,
-    out_fresh: *mut bool,
+    out_fresh: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if unsafe { access::sift_cm_reindexing(index.cast()) } {
-        unsafe { *out_fresh = false };
+        *out_fresh = false;
         return SiftStatus::Ok;
     }
     let mut orig = 0u32;
     let st = unsafe { sift_rs_col_swap_origin(heap, index, false, &mut orig, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_fresh = orig == 0 };
+        *out_fresh = orig == 0;
     }
     st
 }

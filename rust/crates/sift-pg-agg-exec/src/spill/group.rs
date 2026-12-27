@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_group_dist_live_bytes(g: *const c_void) -> u64 {
                     }
                 }
             }
-            bytes += group_dist_tiered_live_bytes(g.cast(), set.cast());
+            bytes += group_dist_tiered_live_bytes(g, set);
         }
         bytes
     }
@@ -341,7 +341,7 @@ pub(crate) unsafe fn group_keys_take(
                 continue;
             }
             let idx = k as usize;
-            if is_generic(g.cast(), k) {
+            if is_generic(g, k) {
                 key[idx] = c_try(|| crate::host::sift_agg_genkeys_get((*g).gkeys, k, &mut at))?;
             } else if sift_r3_sp_agg_class((*(*(*g).spec).key.add(idx)).typid) == SAGG_C_TEXT as i32
             {
@@ -441,11 +441,11 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
         let mut str_in = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
         let cap = (*ht).capacity;
         let slots = (*ht).slots;
-        let mut idx = ht_next_occupied(&*ht.cast(), 0);
+        let mut idx = ht_next_occupied(&*ht, 0);
         while idx < cap {
             crate::try_status!(sift_host_check_interrupts(err));
             let s = slots.add(idx as usize).cast::<c_void>();
-            let ext = ht_ext(ht.cast(), s.cast());
+            let ext = ht_ext(ht, s.cast());
             let mut nulls: u64 = 0;
             group_slot_keys(
                 g.cast(),
@@ -541,7 +541,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
             crate::try_status!(sift_r3_sp_own_put_cb(
                 put_fn, arg, hash, out_buf, len32, err
             ));
-            idx = ht_next_occupied(&*ht.cast(), idx + 1);
+            idx = ht_next_occupied(&*ht, idx + 1);
         }
         sift_r3_sp_hbytes_free(out_ptr, err)
     }
@@ -566,7 +566,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
         let mut nulls: u64 = 0;
         ptr::copy_nonoverlapping(rec.add(16), (&raw mut nulls).cast::<u8>(), 8);
         let merge = &mut *m.cast::<crate::abi::vec::CSiftRecMerge>();
-        let m_ht = merge.ht.cast::<CSiftSaltedHT>();
+        let m_ht = merge.ht;
         let mut ext_copy: *mut c_void = merge.ext_copy.cast();
         if ext_copy.is_null() {
             let ht_cxt: *mut c_void = (*m_ht).cxt.cast();
@@ -595,7 +595,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 let bytes = if inl {
                     s_acc.add(8).cast::<c_char>()
                 } else if same > 0 {
-                    record_text(owner.cast(), rec.add(OWN_HDR), first, (same - 1) as i32)
+                    record_text(owner, rec.add(OWN_HDR), first, (same - 1) as i32)
                 } else {
                     at
                 };
@@ -603,7 +603,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 crate::try_status!(crate::common::status(
                     crate::group::ext::group_ext_merge_text(
                         owner,
-                        call.cast(),
+                        call,
                         d_acc.cast(),
                         s_acc.cast(),
                         bytes
@@ -684,7 +684,7 @@ pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host
             (*set).gid_skip = 0;
         }
         (*g).fold_off = false;
-        crate::group::dist_ops::group_dist_recycle(g.cast());
+        crate::group::dist_ops::group_dist_recycle(g);
         crate::group::rec::group_bulk_free(g.cast());
         Ok(())
     }
@@ -798,7 +798,7 @@ pub unsafe extern "C" fn sift_rs_group_own_begin(
         let set = set_from_shape(sh);
         let owner = (*set).owner;
         let g = owner;
-        values_reset(g.cast(), err)
+        values_reset(g, err)
     }
 }
 
@@ -811,6 +811,6 @@ pub unsafe extern "C" fn sift_rs_group_own_held(sh: *const c_void) -> u64 {
         let set = set_from_shape(sh);
         let owner = (*set).owner;
         let g = owner;
-        values_held(g.cast())
+        values_held(g)
     }
 }

@@ -114,9 +114,6 @@ pub unsafe fn sift_epq_ack_drop(loc: *const RelFileLocator, tid: u64, cid: u32) 
 }
 
 /// Drops the unscoped (`scope_id == 0`) EPQ acknowledgement for `(loc, tid, cid)`.
-///
-/// # Safety
-/// `loc` must be a valid pointer.
-pub unsafe fn sift_epq_ack_drop_unscoped(loc: *const RelFileLocator, tid: u64, cid: u32) {
+pub fn sift_epq_ack_drop_unscoped(loc: &RelFileLocator, tid: u64, cid: u32) {
     drop_ack_entry(loc, tid, cid, true);
 }

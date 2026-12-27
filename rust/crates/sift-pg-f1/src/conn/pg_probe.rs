@@ -66,14 +66,13 @@ pub(crate) unsafe fn conn_slot_code_rs(
     slot: *mut c_void,
     att: i16,
     km: *mut c_void,
-    k_out: *mut i64,
-    ok_out: *mut bool,
+    k_out: &mut i64,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let c = crate::pg_value!(unsafe { pg::raw::slot_getattr(slot, i64::from(att), err) });
     if c.2 {
-        // SAFETY: valid out pointer.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let typid = c.0 as u32;
@@ -81,12 +80,9 @@ pub(crate) unsafe fn conn_slot_code_rs(
     if !km.is_null() {
         let (st, kc) = unsafe { pg::raw::keymap_code(km, datum, err) };
         if st == SiftStatus::Ok {
-            // SAFETY: valid out pointers.
-            unsafe {
-                *ok_out = kc.0 != 0;
-                if *ok_out {
-                    *k_out = kc.1;
-                }
+            *ok_out = kc.0 != 0;
+            if *ok_out {
+                *k_out = kc.1;
             }
         }
         return st;

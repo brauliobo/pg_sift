@@ -281,12 +281,11 @@ pub unsafe fn sift_rs_col_delta_stage_add(
     key_lo: *const u8,
     subxid: u32,
     rec: *const u8,
-    out_it: *mut *mut CSiftStageColDelta,
+    out_it: &mut *mut CSiftStageColDelta,
 ) -> Result<(), SiftError> {
     // SAFETY: caller provides valid pointers.
     let p = unsafe { stage_add_inner(&mut *st, part_id, key_lo, subxid, rec)? };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out_it = p };
+    *out_it = p;
     Ok(())
 }
 

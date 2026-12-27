@@ -85,7 +85,7 @@ pub(crate) unsafe fn bm25a_analyze_tokens_try(
     an: *mut crate::analyze::RsAnalyzer,
     doc: *const u8,
     len: c_int,
-    toks_out: *mut *const SiftTokenC,
+    toks_out: &mut *const SiftTokenC,
     ntok_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {

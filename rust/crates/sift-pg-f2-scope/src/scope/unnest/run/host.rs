@@ -152,7 +152,7 @@ pub unsafe fn sift_f2_def_top_key(
 }
 
 #[inline]
-pub unsafe fn sift_text_bytes_equal(collid: u32) -> bool {
+pub fn sift_text_bytes_equal(collid: u32) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_text_bytes_equal(collid)
 }

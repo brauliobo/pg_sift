@@ -28,7 +28,7 @@ pub(crate) use crate::store::shims::prelude::f1lt_journal_test_note as sift_f1lt
 
 pub(crate) unsafe fn sift_f1lt_dir_segs(
     dir: *const c_void,
-    segs_out: *mut *const CSiftSegEntry,
+    segs_out: &mut *const CSiftSegEntry,
 ) -> c_int {
     unsafe {
         let s = &*(dir.cast::<CSiftDirSnapshot>());
@@ -74,15 +74,15 @@ pub(crate) use crate::store::shims::prelude::f1lt_hotm_spill_rs as sift_f1lt_hot
 
 pub(crate) unsafe fn sift_f1lt_regrow_huge_try(
     cxt: *mut c_void,
-    ptr_io: *mut *mut c_void,
+    ptr_io: &mut *mut c_void,
     bytes: usize,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreTomb; n0: 2, p0: cxt);
-    a.p1 = unsafe { *ptr_io };
+    a.p1 = *ptr_io;
     a.u0 = bytes as u64;
     let st = unsafe { a.try_call() };
     if st.is_ok() {
-        unsafe { *ptr_io = a.p1 };
+        *ptr_io = a.p1;
     }
     st
 }
@@ -94,23 +94,21 @@ pub(crate) use crate::store::shims::prelude::f1lt_read_tomb_hdr_rs as sift_f1lt_
 pub(crate) use crate::store::shims::prelude::f1lt_read_tomb_page_rs as sift_f1lt_read_tomb_page_try;
 
 pub(crate) unsafe fn sift_f1lt_sync_mem_params(
-    cache_limit: *mut u64,
-    work_mem_kb: *mut u64,
-    maint_kb: *mut u64,
+    cache_limit: &mut u64,
+    work_mem_kb: &mut u64,
+    maint_kb: &mut u64,
 ) {
     let mut a = InspectLimits::default();
     unsafe { a.read() };
-    unsafe {
-        *cache_limit = sift_cache_limit_bytes() as u64;
-        *work_mem_kb = a.u0;
-        *maint_kb = sift_mem_maint_kb() as u64;
-    }
+    *cache_limit = sift_cache_limit_bytes() as u64;
+    *work_mem_kb = a.u0;
+    *maint_kb = sift_mem_maint_kb() as u64;
 }
 
 pub(crate) unsafe fn sift_f1lt_sync_batch_begin_try(
     budget_bytes: u64,
     init_cap: u32,
-    scope_out: *mut *mut c_void,
+    scope_out: &mut *mut c_void,
     buf_out: *mut *mut CSiftTomb,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -130,15 +128,15 @@ pub(crate) unsafe fn sift_f1lt_sync_batch_begin_try(
 
 pub(crate) unsafe fn sift_f1lt_sync_batch_grow_try(
     scope: *mut c_void,
-    buf_io: *mut *mut CSiftTomb,
+    buf_io: &mut *mut CSiftTomb,
     new_cap: u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreTomb; n0: 5, p0: scope);
-    a.p1 = unsafe { *buf_io }.cast();
+    a.p1 = (*buf_io).cast();
     a.n1 = new_cap;
     let st = unsafe { a.try_call() };
     if st.is_ok() {
-        unsafe { *buf_io = a.p1.cast() };
+        *buf_io = a.p1.cast();
     }
     st
 }

@@ -30,11 +30,11 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
     let res = (|| -> Result<bool, SiftError> {
         let mut spec: GWalkRunSpec = unsafe { MaybeUninit::zeroed().assume_init() };
         let mut c = pg_gorder_op::BeginWalk {
-            arg0: sh.cast_mut().cast(),
+            arg0: sh.cast_mut(),
             arg1: heap.cast(),
             arg2: index.cast(),
-            arg3: snap.cast(),
-            arg4: keep.cast(),
+            arg3: snap,
+            arg4: keep,
             arg5: (&raw mut spec).cast(),
             ..Default::default()
         };
@@ -83,9 +83,9 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
     let mut answered = false;
     let caller = unsafe { sift_cpg_mcxt_current() };
     let mut try_gord = pg_gorder_op::OrderKeys {
-        arg0: spec.cast_mut().cast(),
+        arg0: spec.cast_mut(),
         arg1: index.cast(),
-        arg2: keys.cast(),
+        arg2: keys,
         number0: i64::from(nkeys),
         flag0: totals.is_null() && star.is_null() && next_chunk.is_null(),
         ..Default::default()
@@ -97,10 +97,10 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
         let r = (|| -> Result<(), SiftError> {
             let mut pc = pg_gorder_op::PrepareRows {
                 arg0: cx.cast(),
-                arg1: spec.cast_mut().cast(),
+                arg1: spec.cast_mut(),
                 arg2: index.cast(),
-                arg3: keys.cast(),
-                arg4: keep.cast(),
+                arg3: keys,
+                arg4: keep,
                 number0: i64::from(nkeys),
                 ..Default::default()
             };
@@ -110,10 +110,10 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
                 sift_rs_f1_gwalk_exec(cx, sh_p, heap, index, snap, keep_p, &mut w, &mut answered)
             }?;
             let mut ec = pg_gorder_op::ReleaseRows {
-                arg0: rows.cast(),
-                arg1: stats.cast(),
+                arg0: rows,
+                arg1: stats,
                 arg2: (&raw mut w).cast(),
-                arg3: spec.cast_mut().cast(),
+                arg3: spec.cast_mut(),
                 flag0: answered,
                 ..Default::default()
             };
@@ -127,10 +127,10 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
         let r = (|| -> Result<(), SiftError> {
             let mut fc = pg_gorder_op::FinishOrder {
                 arg0: cx.cast(),
-                arg1: spec.cast_mut().cast(),
-                arg2: rows.cast(),
-                arg3: totals.cast(),
-                arg4: star.cast(),
+                arg1: spec.cast_mut(),
+                arg2: rows,
+                arg3: totals,
+                arg4: star,
                 arg5: heap.cast(),
                 value0: index as usize as u64,
                 value1: keys as usize as u64,

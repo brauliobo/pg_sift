@@ -169,7 +169,7 @@ unsafe fn parse_quals_ctx(
                     && d.kind == UN_COLK_SCALAR
                     && d.store == UN_COLS_STR
                     && d.r#type == UN_COLT_TEXT
-                    && unsafe { sift_text_bytes_equal(qi.i2 as u32) }
+                    && sift_text_bytes_equal(qi.i2 as u32)
                 {
                     crate::try_status!(unsafe {
                         u_pg_op_strategy(

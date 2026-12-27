@@ -353,7 +353,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_months(
 pub unsafe fn sift_rs_f2a_v3_contrib_span(
     m: *const c_void,
     ord: u32,
-    blob_sec: *mut *const c_void,
+    blob_sec: &mut *const c_void,
     dir_off: &mut u64,
     is_v3: &mut bool,
     lo: &mut u32,
@@ -366,8 +366,7 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
     let info = unsafe { query_v3_info(m) };
     *is_v3 = info.is_v3;
     if info.is_v3 {
-        // SAFETY: `blob_sec` is valid.
-        unsafe { *blob_sec = info.part_cubes };
+        *blob_sec = info.part_cubes;
         let mut rhdr = ScopeKeyPartRouteHdrC::default();
         // SAFETY: reads route header.
         let ok = match unsafe { v3_route_read_hdr_inner(m, &mut rhdr, err) } {
@@ -380,8 +379,7 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
             return unsafe { v3_route_key_range_inner(m, &rhdr, ord, &mut *lo, &mut *hi, err) };
         }
     } else {
-        // SAFETY: `blob_sec` is valid.
-        unsafe { *blob_sec = info.part_contrib };
+        *blob_sec = info.part_contrib;
         let mut hdr = SiftScopePartContribHdrC::default();
         // SAFETY: reads part_contrib header.
         let ok = match unsafe { pcontrib_read_hdr_inner(info.part_contrib, &mut hdr, err) } {
@@ -461,11 +459,11 @@ pub unsafe fn sift_rs_f2a_v3_load_cold(
     dirty_parts: *const u64,
     ndirty_parts: u32,
     shape: SiftScopeShapeC,
-    kept_all: *mut *mut SiftScopeCubeAccC,
-    kept_months: *mut *mut SiftScopeMonthTableC,
-    kept_days: *mut *mut SiftScopeDayTableC,
-    kept_excl: *mut *mut SiftKeyExclC,
-    ok_out: *mut bool,
+    kept_all: &mut *mut SiftScopeCubeAccC,
+    kept_months: &mut *mut SiftScopeMonthTableC,
+    kept_days: &mut *mut SiftScopeDayTableC,
+    kept_excl: &mut *mut SiftKeyExclC,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `pcontrib_load_cold_inner` and stores result flag.

@@ -91,7 +91,7 @@ unsafe fn append_vec_to_posbytes(
     vec: *mut u8,
     vlen: usize,
     vcap: usize,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: grows `out`, copies bytes, and frees temporary Rust `Vec<u8>`.
     unsafe {

@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_tbl_f2_vis_granule(
 pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
     v: *mut c_void,
     rel: *mut HostRel,
-    store: *mut *mut c_void,
+    store: &mut *mut c_void,
     gb: *mut c_void,
     row: u16,
     entry: *const c_void,
@@ -196,27 +196,24 @@ pub unsafe fn sift_rs_mv_page_pdel_get(
     pd_head: u32,
     vis: *mut c_void,
     cx: *mut c_void,
-    idx_out: *mut *const c_void,
+    idx_out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `pdel_ptr` is a live `SiftTblPagePdelRs`.
     let pdel = unsafe { &mut *pdel_ptr.cast::<SiftTblPagePdelRs>() };
     let key = (part_id, pd_head);
     if let Some(idx) = pdel.cache.touch_get(key) {
-        // SAFETY: caller provides writable `idx_out`.
-        unsafe { *idx_out = idx };
+        *idx_out = idx;
         return Ok(());
     }
     let mut index: *mut c_void = ptr::null_mut();
     let mut bytes: usize = 0;
     unsafe { pdel_build_in_try(vis, part_id, pd_head, cx, &mut index, &mut bytes) }?;
     let limit = sift_cache_scan_bytes();
-    let evicted = pdel
-        .cache
-        .insert_within_budget(key, index.cast(), bytes, limit);
+    let evicted = pdel.cache.insert_within_budget(key, index, bytes, limit);
     // SAFETY: frees evicted `SiftPendDelIndex` handles and writes `idx_out`.
     unsafe {
         for old_idx in evicted {
-            sift_pdel_idx_free(old_idx.cast());
+            sift_pdel_idx_free(old_idx);
         }
         *idx_out = index;
     }
@@ -231,12 +228,11 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
     vis: *mut c_void,
     vblock: u32,
     offmask: *mut u64,
-    pdel_slot: *mut *mut c_void,
+    pdel_slot: &mut *mut c_void,
     cx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads caller's `*pdel_slot`.
-    let mut pdel_ptr = unsafe { *pdel_slot };
+    let mut pdel_ptr = *pdel_slot;
     if pdel_ptr.is_null() {
         let boxed = Box::into_raw(Box::new(SiftTblPagePdelRs::default())).cast::<c_void>();
         // SAFETY: registers cleanup callback on `cx` inside `SIFT_HOST_TRY`.
@@ -249,8 +245,7 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
             return Err(err_from_buf(st, &eb));
         }
         pdel_ptr = boxed;
-        // SAFETY: writes initialized pointer to caller's slot.
-        unsafe { *pdel_slot = pdel_ptr };
+        *pdel_slot = pdel_ptr;
     }
     // SAFETY: visits granules overlapping `vblock` and filters `offmask` inside `SIFT_HOST_TRY`.
     unsafe { filter_page_visit_try(vis, vblock, offmask, pdel_ptr, cx) }?;

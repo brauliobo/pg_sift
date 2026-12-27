@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_close(arg: *mut c_void) {
 /// # Safety
 /// `s` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_ent_route_iter_open(
-    s: *const SiftScopeSectionC,
+    s: &SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -563,8 +563,7 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
     let mut keys: Vec<i64> = seen.into_iter().collect();
     keys.sort_unstable();
     let nk = keys.len() as u32;
-    // SAFETY: gets current memory context.
-    let mcxt = unsafe { sift_host_current_mcxt() };
+    let mcxt = sift_host_current_mcxt();
     let state = Box::new(Pck2ProbeState {
         mcxt,
         s,

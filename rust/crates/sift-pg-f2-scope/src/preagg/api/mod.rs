@@ -119,7 +119,7 @@ pub(super) unsafe fn try_append_copied_sec(
     part: *const c_void,
     tag: u16,
     secs: *mut crate::shared::CSecInput,
-    nsecs: *mut c_int,
+    nsecs: &mut c_int,
     read_fn: unsafe extern "C" fn(
         *mut sift_abi::HostRel,
         *const c_void,

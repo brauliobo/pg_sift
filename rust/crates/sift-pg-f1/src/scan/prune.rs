@@ -180,7 +180,7 @@ unsafe fn num_test(
     preds: *const SiftColPredC,
     i: usize,
     sig: bool,
-    t: *mut SiftCTestC,
+    t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
     let sp = src as *const SiftColSourceC;
     // SAFETY: `preds[i]` and `sp` are valid.
@@ -284,9 +284,7 @@ unsafe fn prune_set_meets(
                 continue;
             }
             // SAFETY: filters `vals` by `sift_ctest_key`.
-            vals.retain(|&v| unsafe {
-                crate::core::ctest::sift_ctest_key((&raw const u).cast(), v)
-            });
+            vals.retain(|&v| unsafe { crate::core::ctest::sift_ctest_key((&raw const u), v) });
         }
         if vals.len() < t.nset as usize {
             t.kind = if vals.is_empty() {

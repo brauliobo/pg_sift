@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
     ent: *mut CScopeOptSubEntry,
     raw_obj: *const CSiftScopeSection,
     raw_off: u64,
-    raw_buf: *mut *mut u8,
+    raw_buf: &mut *mut u8,
     raw_cap: &mut usize,
     crc_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -372,13 +372,10 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
     old_blob_off: u64,
     old_blob_len: u64,
     old_cnt_out: &mut u32,
-    ents_out: *mut *mut CScopeOptSubEntry,
+    ents_out: &mut *mut CScopeOptSubEntry,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *old_cnt_out = 0;
-        *ents_out = ptr::null_mut();
-    }
+    *old_cnt_out = 0;
+    *ents_out = ptr::null_mut();
     if old_ctree.is_null() || old_blob_len < 8 {
         return Ok(());
     }
@@ -424,11 +421,8 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
             )
         }
     })?;
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *old_cnt_out = oc;
-        *ents_out = ents;
-    }
+    *old_cnt_out = oc;
+    *ents_out = ents;
     Ok(())
 }
 
@@ -442,7 +436,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_compress_sub(
     raw_buf: *const u8,
     rlen: u32,
     level: i32,
-    comp_buf: *mut *mut u8,
+    comp_buf: &mut *mut u8,
     comp_cap: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let rlen_u = rlen as usize;

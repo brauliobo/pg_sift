@@ -104,32 +104,15 @@ static STAT_BLOCKS_DECODED: AtomicU64 = AtomicU64::new(0);
 static STAT_CACHE_HITS: AtomicU64 = AtomicU64::new(0);
 static STAT_BYTES_DECODED: AtomicU64 = AtomicU64::new(0);
 static STAT_COMP_BYTES_READ: AtomicU64 = AtomicU64::new(0);
-thread_local! {
-    static STAT_SNAPSHOT: Cell<CBlockedSecStats> = const {
-        Cell::new(CBlockedSecStats {
-            dir_opens: 0,
-            blocks_decoded: 0,
-            cache_hits: 0,
-            bytes_decoded: 0,
-            comp_bytes_read: 0,
-        })
-    };
-}
 
-/// # Safety
-/// Returns a pointer to thread-local blocked section stats (single-backend PG model).
-pub unsafe fn sift_blocked_sec_stats() -> *const CBlockedSecStats {
-    let snap = CBlockedSecStats {
+pub fn sift_blocked_sec_stats() -> CBlockedSecStats {
+    CBlockedSecStats {
         dir_opens: STAT_DIR_OPENS.load(Ordering::Relaxed),
         blocks_decoded: STAT_BLOCKS_DECODED.load(Ordering::Relaxed),
         cache_hits: STAT_CACHE_HITS.load(Ordering::Relaxed),
         bytes_decoded: STAT_BYTES_DECODED.load(Ordering::Relaxed),
         comp_bytes_read: STAT_COMP_BYTES_READ.load(Ordering::Relaxed),
-    };
-    STAT_SNAPSHOT.with(|slot| {
-        slot.set(snap);
-        slot.as_ptr().cast_const()
-    })
+    }
 }
 
 /// Resets blocked-section test counters.
@@ -224,8 +207,7 @@ unsafe fn compress_section_blocked(
     let dir_bytes = (core::mem::size_of::<SiftSecBlockHdr>() as u64)
         + u64::from(nblocks) * (core::mem::size_of::<SiftSecBlockDesc>() as u64);
     let max_out = dir_bytes + sec.len;
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let comp_bound = unsafe { sift_f2d_colz_bound(alg, blk_sz as usize) };
+    let comp_bound = sift_f2d_colz_bound(alg, blk_sz as usize);
     if !alloc_size_valid(max_out) || comp_bound == 0 {
         return Ok(false);
     }
@@ -347,14 +329,12 @@ unsafe fn compress_sections_impl(
     allow_blocked: bool,
     allow_f24_comp: bool,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let alg = if unsafe { sift_f2d_colz_available(c_int::from(SIFT_CC_ALG_ZSTD)) } {
+    let alg = if sift_f2d_colz_available(c_int::from(SIFT_CC_ALG_ZSTD)) {
         SIFT_CC_ALG_ZSTD
     } else {
         SIFT_CC_ALG_LZ4
     };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    if !unsafe { sift_f2d_colz_available(c_int::from(alg)) } {
+    if !sift_f2d_colz_available(c_int::from(alg)) {
         return Ok(ptr::null_mut());
     }
     let mut cx: *mut HostMemCtx = ptr::null_mut();
@@ -381,8 +361,7 @@ unsafe fn compress_sections_impl(
         if sec.fill.is_some() {
             continue;
         }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let bound = unsafe { sift_f2d_colz_bound(c_int::from(alg), sec.len as usize) };
+        let bound = sift_f2d_colz_bound(c_int::from(alg), sec.len as usize);
         if bound == 0 || !alloc_size_valid((bound as u64) + comp_hdr_sz) {
             continue;
         }
@@ -457,8 +436,7 @@ unsafe fn decode_one_block(
             )));
         }
     } else {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        if !unsafe { sift_f2d_colz_available(c_int::from(bd.alg)) } {
+        if !sift_f2d_colz_available(c_int::from(bd.alg)) {
             return Err(unsupported_err(
                 format!(
                     "sift: section 0x{:04x} block {blk} uses unavailable compression algorithm {}",
@@ -571,8 +549,7 @@ fn check_comp_hdr(
             sec.tag
         )));
     }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    if !unsafe { sift_f2d_colz_available(c_int::from(hdr.alg)) } {
+    if !sift_f2d_colz_available(c_int::from(hdr.alg)) {
         return Err(unsupported_err(
             format!(
                 "sift: section 0x{:04x} uses unavailable compression algorithm {}",

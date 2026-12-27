@@ -158,12 +158,11 @@ pub(crate) unsafe fn insp_maint_dir_rs(
 
         if rda.b0 {
             unsafe { sift_maint_unlock(index.cast()) };
-            let rewritten =
-                unsafe { sift_mops_rewrite_ex(ops.cast(), index.cast(), &mut res.promoted) };
+            let rewritten = unsafe { sift_mops_rewrite_ex(ops, index.cast(), &mut res.promoted) };
             res.merged = rewritten.max(0);
             job = STORE_JOB_REWRITE as i32;
         } else {
-            res.promoted = unsafe { promote_locked(ops.cast(), index.cast(), true, true) };
+            res.promoted = unsafe { promote_locked(ops, index.cast(), true, true) };
             loop {
                 let mut ma = pg_leaf!(StoreColumn; n0: 6, p0: ops.cast_mut(), p1: index);
                 let st = unsafe { ma.call(err) };

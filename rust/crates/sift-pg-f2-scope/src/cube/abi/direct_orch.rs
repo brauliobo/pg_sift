@@ -62,11 +62,11 @@ pub(crate) unsafe fn sift_f2a_bld_source_active_part_id(
 pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
     job_v: *mut c_void,
     slice_base: u32,
-    scratch_out: *mut SiftScopeWriteC,
+    scratch_out: &mut SiftScopeWriteC,
     bs_buf: *mut c_void,
     _bs_buf_len: usize,
     use_scratch_out: &mut bool,
-    out_write_ptr: *mut *mut SiftScopeWriteC,
+    out_write_ptr: &mut *mut SiftScopeWriteC,
 ) {
     unsafe {
         let j = &*job_v.cast::<super::RustRefreshJob>();
@@ -411,8 +411,8 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
     b: *mut c_void,
     member: i64,
     month_id: i32,
-    cube: *const SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    cube: &SiftScopeCubeAccC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads `b->em` via `SiftBuildViewC` and calls `sift_rs_f2a_em_add_cube`.
     unsafe {
@@ -497,7 +497,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
 pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     job: *mut c_void,
     src: *const c_void,
-    mask: *const SiftScopeGranMaskC,
+    mask: &SiftScopeGranMaskC,
     slice_base: u32,
     pool_inline: u64,
     stats: *mut c_void,
@@ -537,12 +537,9 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
                 err,
             )
         });
-        // SAFETY: wires scratch_out callbacks to `scratch_pool`.
-        unsafe {
-            scratch_out.append = sift_f2a_scpool_write_cb_fn();
-            scratch_out.arg = scratch_pool.cast();
-            scratch_out.read = sift_f2a_scpool_read_fn();
-        }
+        scratch_out.append = sift_f2a_scpool_write_cb_fn();
+        scratch_out.arg = scratch_pool.cast();
+        scratch_out.read = sift_f2a_scpool_read_fn();
         out_write = &raw mut scratch_out;
     }
     let mut b: *mut c_void = ptr::null_mut();
@@ -861,7 +858,7 @@ unsafe fn add_part_owned_at(
     ngranules: u32,
     part_ids: *const u64,
     idx: usize,
-    base_out: *mut u32,
+    base_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let pid = if part_ids.is_null() {

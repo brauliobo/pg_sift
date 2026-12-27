@@ -101,21 +101,20 @@ pub unsafe fn sift_r3_dv_read_stream(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_gran_bits(
-    g: *const CDvGran,
-    out: *mut *mut u64,
+    g: &CDvGran,
+    out: &mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let g = unsafe { &*g };
+        let g = &*g;
         let words = (g.granule_rows as usize).div_ceil(64);
         let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
         for &r in unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) } {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *bits.add((r >> 6) as usize) |= 1u64 << (r & 63) };
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = bits };
+        *out = bits;
         Ok(())
     })
 }
@@ -153,7 +152,7 @@ pub unsafe fn sift_r3_dv_read_masks(
     desc: *const CPartDesc,
     dir: *const CGranuleDesc,
     ngranules: u32,
-    out: *mut *mut CDvMask,
+    out: &mut *mut CDvMask,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let caller = unsafe { sift_r3_mcxt_current() };
@@ -226,8 +225,7 @@ pub unsafe fn sift_r3_dv_read_masks(
         sift_r3_dv_delete_release_cx(scratch);
     }
     res?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = masks };
+    *out = masks;
     Ok(())
 }
 

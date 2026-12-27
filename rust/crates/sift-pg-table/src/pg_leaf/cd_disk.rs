@@ -259,12 +259,11 @@ pub unsafe fn cdc_want_add(plan: *mut CSiftColDeltaCompactPlan, tid: u64) {
                 ..Default::default()
             },
         );
-        p.want = fold_store_new().cast();
+        p.want = fold_store_new();
     }
     let mut added = false;
     let mut eb = SiftErrBuf::zeroed();
-    if unsafe { sift_rs_fold_store_want_add(p.want.cast(), tid, &mut added, &mut eb) }
-        == SiftStatus::Ok
+    if unsafe { sift_rs_fold_store_want_add(p.want, tid, &mut added, &mut eb) } == SiftStatus::Ok
         && added
     {
         p.nwant += 1;
@@ -275,9 +274,7 @@ pub unsafe fn cdc_fate_free(plan: *mut CSiftColDeltaCompactPlan) {
     let w = unsafe { (*plan).want };
     if !w.is_null() {
         let (mut searches, mut splits) = (0u64, 0u64);
-        unsafe {
-            crate::cd::fold_store::sift_rs_fold_store_visits(w.cast(), &mut searches, &mut splits)
-        };
+        unsafe { crate::cd::fold_store::sift_rs_fold_store_visits(w, &mut searches, &mut splits) };
         if searches > 0 {
             let _ = cd_op(
                 2,
@@ -307,15 +304,15 @@ pub unsafe fn cdc_fate_free(plan: *mut CSiftColDeltaCompactPlan) {
             },
         );
     }
-    unsafe { fold_store_free(w.cast()) };
+    unsafe { fold_store_free(w) };
 }
 
 pub unsafe fn cdc_page_recs_begin_try(
     src: *const CSiftColDeltaPageSource,
     idx: c_int,
-    recs_out: *mut *mut u8,
-    offs_out: *mut *mut u32,
-    n_out: *mut u32,
+    recs_out: &mut *mut u8,
+    offs_out: &mut *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let s = unsafe { &*src };
@@ -375,12 +372,12 @@ pub unsafe fn cdc_run_new() -> *mut c_void {
     if !r.is_null() {
         unsafe { sift_col_delta_run_init(r.cast()) };
     }
-    r.cast()
+    r
 }
 
 pub unsafe fn cdc_run_free(r: *mut c_void) {
     if !r.is_null() {
-        unsafe { sift_host_free(r.cast()) };
+        unsafe { sift_host_free(r) };
     }
 }
 
@@ -393,7 +390,7 @@ pub unsafe fn cdc_batch_add_try(
     next: u64,
     rec: *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_col_delta_batch_add(b.cast(), next, rec) };
+    unsafe { sift_col_delta_batch_add(b, next, rec) };
     Ok(())
 }
 
@@ -428,7 +425,7 @@ pub unsafe fn sift_col_delta_fold_apply(
     rb_p: *mut CRowBuf,
     leaf: c_int,
     p: &CSiftColDeltaPatch,
-    old_ref: *mut *const c_char,
+    old_ref: &mut *const c_char,
     old_ref_len: &mut u32,
 ) -> bool {
     let rb = unsafe { &mut *rb_p };
@@ -440,7 +437,7 @@ pub unsafe fn sift_col_delta_fold_apply(
         let xp = unsafe { *rb.xpay.add(l) };
         if !xp.is_null() && !unsafe { *xp.add(r) }.is_null() {
             unsafe {
-                *old_ref = (*xp.add(r)).cast();
+                *old_ref = *xp.add(r);
                 *old_ref_len = *(*rb.xplen.add(l)).add(r);
                 *xp.add(r) = ptr::null_mut();
                 *(*rb.xplen.add(l)).add(r) = 0;
@@ -494,7 +491,7 @@ pub unsafe fn sift_col_delta_fold_apply(
 
 /* ---- XLog helpers (non-WAL part) ---- */
 
-pub unsafe fn cdxl_damage_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn cdxl_damage_try(msg: *const c_char, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::pg_leaf::sift_f2_pg_cd_op_try(
             2,
@@ -525,7 +522,7 @@ pub unsafe fn cdxl_check_try(
         part_tail_read_inner(
             rel,
             unsafe { &*entry.cast::<SiftPartitionEntry>() },
-            unsafe { &mut *ptr::from_mut(&mut tv).cast() },
+            unsafe { &mut *ptr::from_mut(&mut tv) },
         )?;
         if flagged != tv.has_col_delta {
             return Err(cd_corrupt_err(
@@ -539,7 +536,7 @@ pub unsafe fn cdxl_check_try(
         if tv.has_col_delta
             && unsafe { sift_col_delta_load_chain(rel.cast(), entry, 0, &mut chain) }
         {
-            unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain).cast()) };
+            unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain)) };
         }
     } else {
         let raw_a = unsafe { sift_manifest_read_col_delta(rel, entry.cast()) };
@@ -554,7 +551,7 @@ pub unsafe fn cdxl_check_try(
             ));
         }
         if unsafe { sift_col_delta_load_chain(rel.cast(), entry, 0, &mut chain) } {
-            unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain).cast()) };
+            unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain)) };
         }
     }
     Ok(())
@@ -594,7 +591,7 @@ pub unsafe fn sift_col_delta_view_tail(
     }
     let e = unsafe { &*e_p };
     let n = v.npartitions as usize;
-    let tails = v.tails.cast::<CSiftPartTailView>();
+    let tails = v.tails;
     // Binary search by key_lo then linear fallback by part_id.
     let mut lo = 0usize;
     let mut hi = n;
@@ -656,26 +653,24 @@ pub unsafe fn sift_col_delta_safe_cddir_entries(
 pub unsafe fn sift_col_delta_safe_cddir_open(
     rel: *mut HostRel,
     e_raw: *const c_void,
-    ao: *mut CSiftColDeltaAnchor,
-    ent: *mut *mut CSiftColDeltaDirEntry,
-    db: *mut *mut u32,
-    nd: *mut c_int,
+    ao: &mut CSiftColDeltaAnchor,
+    ent: &mut *mut CSiftColDeltaDirEntry,
+    db: &mut *mut u32,
+    nd: &mut c_int,
     ho: &mut bool,
 ) -> *const c_char {
     let e = e_raw.cast::<CSiftPartitionEntry>();
-    unsafe {
-        *ent = ptr::null_mut();
-        *db = ptr::null_mut();
-        *nd = 0;
-        *ho = false;
-        *ao = cd_anchor_none();
-    }
+    *ent = ptr::null_mut();
+    *db = ptr::null_mut();
+    *nd = 0;
+    *ho = false;
+    *ao = cd_anchor_none();
     let Ok(g) = crate::types::StructReadGuard::begin(rel) else {
         return ptr::null();
     };
     let mut tv: CSiftPartTailView = unsafe { zeroed() };
     let mut why: *const c_char = ptr::null();
-    if unsafe { sift_part_tail_read_current(g.as_ref(), e.cast(), ptr::from_mut(&mut tv).cast()) }
+    if unsafe { sift_part_tail_read_current(g.as_ref(), e.cast(), ptr::from_mut(&mut tv)) }
         && tv.has_col_delta
     {
         unsafe {
@@ -716,7 +711,7 @@ pub unsafe fn sift_col_delta_watch_read_safe(
     } else {
         0
     };
-    if !unsafe { sift_part_tail_read_chain(rel, e.cast(), 0, pg, ptr::from_mut(&mut tv).cast()) } {
+    if !unsafe { sift_part_tail_read_chain(rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) } {
         return false;
     }
     let t_anc: CSiftColDeltaAnchor =
@@ -772,21 +767,11 @@ pub unsafe fn sift_col_delta_load_chain_view(
             return true;
         };
         unsafe {
-            sift_col_delta_chain_read_pruned(
-                ptr::from_ref(&anc).cast(),
-                r.cast(),
-                pr.cast(),
-                c.cast(),
-            )
+            sift_col_delta_chain_read_pruned(ptr::from_ref(&anc).cast(), r.cast(), pr.cast(), c)
         }
     } else {
         unsafe {
-            sift_col_delta_chain_read_pruned(
-                ptr::from_ref(&anc).cast(),
-                r.cast(),
-                pr.cast(),
-                c.cast(),
-            )
+            sift_col_delta_chain_read_pruned(ptr::from_ref(&anc).cast(), r.cast(), pr.cast(), c)
         }
     };
     if !why.is_null() {

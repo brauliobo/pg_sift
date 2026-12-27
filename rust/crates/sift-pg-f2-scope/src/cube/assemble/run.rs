@@ -226,8 +226,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
     let fresh = unsafe { fresh.assume_init_mut() };
 
     // Assemble merged L0 slices into `pool` & `entries_pool`
-    // SAFETY: gets current context.
-    let cur_cx = unsafe { sift_host_current_mcxt() };
+    let cur_cx = sift_host_current_mcxt();
     let mut pool = MaybeUninit::<SiftScopePoolC>::zeroed();
     let mut entries_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
     // SAFETY: initializes L0 pools.

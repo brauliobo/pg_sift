@@ -127,7 +127,7 @@ pub unsafe fn sift_cache_commit() -> bool {
 }
 
 #[inline]
-pub unsafe fn sift_cache_tick() -> u64 {
+pub fn sift_cache_tick() -> u64 {
     crate::host::sift_cache_tick()
 }
 
@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     s: *mut c_void,
     tids_ptr: *mut u64,
     n_in: u32,
-    gran_out: *mut *mut u32,
+    gran_out: &mut *mut u32,
     ngran_out: &mut u32,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -607,12 +607,9 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             unsafe { sift_pin_cache_unpin(pin) };
         }
         if !named {
-            // SAFETY: outputs are writable.
-            unsafe {
-                *gran_out = ptr::null_mut();
-                *ngran_out = 0;
-                *ok_out = false;
-            }
+            *gran_out = ptr::null_mut();
+            *ngran_out = 0;
+            *ok_out = false;
             return Ok(());
         }
         grans.sort_unstable();
@@ -623,12 +620,9 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             // SAFETY: `gbuf` covers `n` entries.
             unsafe { ptr::copy_nonoverlapping(grans.as_ptr(), gbuf, n) };
         }
-        // SAFETY: outputs are writable.
-        unsafe {
-            *gran_out = gbuf;
-            *ngran_out = n as u32;
-            *ok_out = true;
-        }
+        *gran_out = gbuf;
+        *ngran_out = n as u32;
+        *ok_out = true;
         Ok(())
     })
 }

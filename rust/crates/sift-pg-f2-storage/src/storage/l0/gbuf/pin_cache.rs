@@ -485,7 +485,7 @@ pub unsafe fn sift_r3_gbuf_single_row(
     l0_head: u32,
     rb_ptr: *const CRowBuf,
     r: c_int,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: `rb_ptr` is a valid `SiftRowBuf` and `0 <= r < rb.n`.
     let rb = unsafe { &*rb_ptr };

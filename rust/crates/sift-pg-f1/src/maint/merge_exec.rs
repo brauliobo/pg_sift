@@ -328,7 +328,7 @@ pub(crate) fn merge_segments_rs(
             sift_rs_col_dir_read(dir_rel.cast(), 0, scope, ptr::null(), output, err)
         })?;
         let mut dc = crate::maint::merge_hooks::ReadSegments {
-            arg0: (dir_snap).cast(),
+            arg0: (dir_snap),
             ..Default::default()
         };
         dc.execute()?;
@@ -454,8 +454,7 @@ pub(crate) fn merge_segments_rs(
         o.expect = mi_bytes / div.max(1);
         let unit = if scope { 0 } else { maint_floor_rows_rs(&info) };
         let hsbs = if unit > 0 { info.heap_sbs } else { 0 };
-        let mut by_tid =
-            o.parts == 1 && unsafe { sift_rs_maint_unit_floor_applies(unit, lr, hsbs) };
+        let mut by_tid = o.parts == 1 && sift_rs_maint_unit_floor_applies(unit, lr, hsbs);
         for i in 0..(n.max(0) as usize) {
             if !by_tid {
                 break;
@@ -466,7 +465,7 @@ pub(crate) fn merge_segments_rs(
             } else {
                 u64::from(unsafe { (*seg[i]).nsb })
             };
-            by_tid = unsafe { sift_rs_maint_rows_sparse(live_r, sbs, unit) };
+            by_tid = sift_rs_maint_rows_sparse(live_r, sbs, unit);
         }
         let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
         let mut ncut: c_int = 0;
@@ -475,7 +474,7 @@ pub(crate) fn merge_segments_rs(
         if lr > 0 {
             if scope {
                 let mut cc = crate::maint::merge_hooks::CloseScope {
-                    arg0: (info.r.cast_mut()).cast(),
+                    arg0: (info.r.cast_mut()),
                     arg1: (cut.as_mut_ptr()).cast(),
                     number0: i64::from(o.scope),
                     ..Default::default()
@@ -537,7 +536,7 @@ pub(crate) fn merge_segments_rs(
                 };
                 let _ = unsafe {
                     colk_merge_rs(
-                        o.w.cast(),
+                        o.w,
                         in_segs,
                         seg.as_ptr(),
                         n,
@@ -675,8 +674,8 @@ pub(crate) fn merge_segments_rs(
             known,
         )?;
         let mut ac = crate::maint::merge_hooks::CheckMemory {
-            arg0: (mt_w).cast(),
-            arg1: (ptr::null_mut::<c_void>()).cast(),
+            arg0: (mt_w),
+            arg1: (ptr::null_mut::<c_void>()),
             ..Default::default()
         };
         ac.execute()?;

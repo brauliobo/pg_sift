@@ -327,7 +327,7 @@ unsafe extern "C" fn cdp_collect_try_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        unsafe { sift_col_delta_collect_record(col, rec, h.cast()) };
+        unsafe { sift_col_delta_collect_record(col, rec, h) };
         Ok(())
     })
 }
@@ -353,7 +353,7 @@ pub unsafe fn cdp_visit_page_try(
         sift_rs_cdp_visit_page(
             pg,
             rev,
-            t.cast(),
+            t,
             ops,
             col.cast(),
             cdp_vis_try_cb,
@@ -445,10 +445,10 @@ pub unsafe fn cdp_load_dir_entries_try(
     pid: u32,
     ver: u64,
     a: *const CSiftColDeltaAnchor,
-    e: *mut *mut CSiftColDeltaDirEntry,
-    c: *mut *mut CSiftCdCoverage,
-    nc: *mut u32,
-    comp: *mut bool,
+    e: &mut *mut CSiftColDeltaDirEntry,
+    c: &mut *mut CSiftCdCoverage,
+    nc: &mut u32,
+    comp: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut d = CSiftColDeltaDiskReader {
         rel,
@@ -482,17 +482,15 @@ fn alloc_zero_holder<T>(cx: *mut c_void) -> Result<*mut T, SiftError> {
 pub unsafe fn cds_alloc_holders_try(
     cx: *mut c_void,
     ds: *mut c_void,
-    ph: *mut *mut c_void,
-    pth: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    ph: &mut *mut c_void,
+    pth: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let p1 = alloc_zero_holder::<CParViewHolder>(cx)?;
         let p2 = alloc_zero_holder::<CPointTailHolder>(cx)?;
-        unsafe {
-            *ph = p1.cast();
-            *pth = p2.cast();
-        }
+        *ph = p1.cast();
+        *pth = p2.cast();
         host_try(|eb| unsafe {
             sift_host_mcxt_register_cb(
                 cx.cast::<HostMemCtx>(),
@@ -521,11 +519,11 @@ pub unsafe fn cds_set_par_tail(
     h.view.manifest_version = ver;
     h.view.npartitions = 1;
     h.view.partitions = &mut h.entry;
-    h.view.tails = ptr::from_mut(&mut h.tv).cast();
+    h.view.tails = ptr::from_mut(&mut h.tv);
     ptr::from_ref(&h.view).cast()
 }
 
-pub unsafe fn cds_vis_info(vis_p: *mut c_void, st: *mut c_int, ser: &mut bool) {
+pub unsafe fn cds_vis_info(vis_p: *mut c_void, st: &mut c_int, ser: &mut bool) {
     let v = unsafe { &*vis_p.cast::<CSiftTblVis>() };
     unsafe {
         sift_f2_pg_snap_info(

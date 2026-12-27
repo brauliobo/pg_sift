@@ -121,9 +121,9 @@ pub(super) fn run_store_alloc_cache(
                     let idx = super::misc_pg::open_arg_relation(fcinfo, ACCESS_SHARE)?;
                     let n = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
                     for _ in 0..n {
-                        let _ = unsafe { crate::host::f1::sift_col_track_on(idx.cast()) };
+                        let _ = unsafe { crate::host::f1::sift_col_track_on(idx) };
                     }
-                    unsafe { sift_cpg_rel_close(idx.cast(), ACCESS_SHARE) };
+                    unsafe { sift_cpg_rel_close(idx, ACCESS_SHARE) };
                 } else {
                     let opt_p = cstr_arg(fcinfo, 0)?;
                     let val_p = cstr_arg(fcinfo, 1)?;
@@ -269,7 +269,7 @@ pub(super) fn run_store_alloc_cache(
                 }
                 Ok(())
             })();
-            unsafe { sift_cpg_rel_close(rel.cast(), ACCESS_SHARE) };
+            unsafe { sift_cpg_rel_close(rel, ACCESS_SHARE) };
             r?;
             Ok(0)
         }
@@ -365,9 +365,7 @@ pub(super) fn run_part_op(
                     let mut seg = ptr::null_mut();
                     let mcxt = unsafe { sift_cpg_mcxt_current() };
                     let fentry = unsafe { segs.add(pf.first as usize) };
-                    unsafe {
-                        pg_leaf!(sift_rs_cseg_open, idx.cast(), fentry.cast(), mcxt, &mut seg)
-                    }?;
+                    unsafe { pg_leaf!(sift_rs_cseg_open, idx.cast(), fentry, mcxt, &mut seg) }?;
                     let mut bc_res: bool = false;
                     let br = unsafe {
                         pg_leaf!(
@@ -542,7 +540,7 @@ pub(super) fn visibility_counts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<u
     let r = (|| -> Result<[i64; 4], SiftError> {
         let nblocks = if arg < 0 {
             let mut nb = 0u32;
-            unsafe { pg_leaf!(sift_cpg_rel_nblocks, rel.cast(), &mut nb) }?;
+            unsafe { pg_leaf!(sift_cpg_rel_nblocks, rel, &mut nb) }?;
             nb
         } else {
             arg as u32
@@ -580,7 +578,7 @@ pub(super) fn visibility_counts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<u
         unsafe { pg_leaf!(testing::sift_cm_test_visibility_release, vmbuf) }?;
         Ok([vis, cln, ov, oc])
     })();
-    unsafe { sift_cpg_rel_close(rel.cast(), ACCESS_SHARE) };
+    unsafe { sift_cpg_rel_close(rel, ACCESS_SHARE) };
     let arr = r?;
     let mut out = 0usize;
     unsafe { pg_leaf!(sift_cpg_int8_array_datum, arr.as_ptr(), 4, &mut out) }?;
@@ -649,7 +647,7 @@ pub(super) fn next_stored_unit(scan: *mut c_void) -> Result<Option<(*mut c_void,
         let mut segment = ptr::null_mut();
         let mut number = 0;
         if unsafe { sift_col_unit_stored(unit.as_ptr(), &mut segment, &mut number) } {
-            return Ok(Some((segment.cast(), number)));
+            return Ok(Some((segment, number)));
         }
     }
 }
@@ -703,7 +701,7 @@ pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, 
         let r = (|| -> Result<*mut crate::shred::abi::CSiftShred, SiftError> {
             let spec = unsafe { sift_shred_spec_parse(stxt_p) };
             let mut sh = ptr::null_mut();
-            unsafe { sift_rs_shred_create(spec.cast(), ptr::null(), false, &mut sh) }?;
+            unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh) }?;
             Ok(sh)
         })();
         unsafe { sift_cpg_mcxt_switch(old) };

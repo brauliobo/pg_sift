@@ -119,7 +119,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
     want: *const bool,
     ncols: c_int,
     decided: *const bool,
-    slot: *mut CPinSlot,
+    slot: &mut CPinSlot,
     new_slab_cap: usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

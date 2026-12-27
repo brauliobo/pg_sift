@@ -161,7 +161,7 @@ unsafe fn raw_pool_init(
 }
 
 #[inline]
-unsafe fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
+fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
     if idx == 0 { v.raw0 } else { v.raw1 }
 }
 
@@ -369,7 +369,7 @@ unsafe fn keys_grow(v: &SiftBuildViewC) {
 pub unsafe fn sift_rs_f2a_sbld_key_new(
     b: *const c_void,
     ord: u32,
-    out: *mut *mut KeyAccC,
+    out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads view and spec.
@@ -435,7 +435,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
 pub unsafe fn sift_rs_f2a_sbld_key_acc(
     b: *mut c_void,
     ord: u32,
-    out: *mut *mut KeyAccC,
+    out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads view and spec.

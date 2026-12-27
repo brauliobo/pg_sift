@@ -326,16 +326,13 @@ fn read_added_keys_info(p: *const c_void) -> (u32, usize, *const u8, u32, *const
 /// `sc`, `keys`, `n_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_added_keys(
     sc: *const c_void,
-    keys: *mut *mut i64,
+    keys: &mut *mut i64,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: initializes outputs.
-        unsafe {
-            *keys = ptr::null_mut();
-            *n_out = 0;
-        }
+        *keys = ptr::null_mut();
+        *n_out = 0;
         // SAFETY: gets `p`.
         let p = unsafe { sift_f2b_hook_sc_parts(sc.cast()) };
         let (nkey_edits, stride, edits_ptr, ankeys, key_val, key_off) = read_added_keys_info(p);
@@ -388,16 +385,13 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
     n: u32,
     lo: i64,
     hi: i64,
-    out: *mut *mut CSiftF2ScopeAdded,
+    out: &mut *mut CSiftF2ScopeAdded,
     count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: initializes outputs.
-        unsafe {
-            *out = ptr::null_mut();
-            *count_out = 0;
-        }
+        *out = ptr::null_mut();
+        *count_out = 0;
         // SAFETY: gets `p` and `p->added`.
         let p = unsafe { sift_f2b_hook_sc_parts(sc.cast()) };
         // SAFETY: gets `p->added`.
@@ -511,11 +505,8 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         let out_ptr = host_palloc(picked.len().max(1) * size_of::<CSiftF2ScopeAdded>(), false)?
             as *mut CSiftF2ScopeAdded;
         unsafe { sift_pg_base::guard::write_slice(out_ptr, picked.as_ref()) };
-        // SAFETY: writes outputs.
-        unsafe {
-            *out = out_ptr;
-            *count_out = picked.len() as u32;
-        }
+        *out = out_ptr;
+        *count_out = picked.len() as u32;
         Ok(())
     })
 }

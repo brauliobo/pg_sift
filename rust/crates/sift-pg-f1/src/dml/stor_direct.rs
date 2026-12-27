@@ -816,7 +816,7 @@ pub fn cbatch_row(b: *mut c_void, row: *mut c_void, r: u64) -> Result<(), SiftEr
 
 pub fn col_drop_batches(src: *mut c_void, sb_lo: u64, sb_hi: u64) -> Result<(), SiftError> {
     unsafe {
-        sift_col_drop_batches(src.cast(), sb_lo as u32, sb_hi as u32);
+        sift_col_drop_batches(src, sb_lo as u32, sb_hi as u32);
 
         Ok(())
     }

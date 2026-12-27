@@ -268,7 +268,7 @@ pub(crate) unsafe fn bm25a_ereport_try(
 pub(crate) unsafe fn bm25a_work_mem_kb() -> c_int {
     unsafe { work_mem }
 }
-pub(crate) unsafe fn bm25a_budget_bytes(cls: c_int, npart: c_int, nops: c_int) -> usize {
+pub(crate) fn bm25a_budget_bytes(cls: c_int, npart: c_int, nops: c_int) -> usize {
     crate::bm25_host::sift_mem_budget_bytes(cls, npart, nops)
 }
 pub(crate) unsafe fn bm25a_budget_check_try(
@@ -328,16 +328,16 @@ pub(crate) use crate::pg::externs::GetCurrentTimestamp as bm25a_now_us;
 pub(crate) unsafe fn bm25a_is_utf8() -> bool {
     unsafe { GetDatabaseEncoding() == 6 }
 }
-pub(crate) unsafe fn bm25a_max_alloc_size() -> usize {
+pub(crate) fn bm25a_max_alloc_size() -> usize {
     0x3fff_ffff
 }
-pub(crate) unsafe fn bm25a_varhdrsz() -> usize {
+pub(crate) fn bm25a_varhdrsz() -> usize {
     4
 }
-pub(crate) unsafe fn bm25a_blcksz() -> usize {
+pub(crate) fn bm25a_blcksz() -> usize {
     8192
 }
-pub(crate) unsafe fn bm25a_alloc_small_max() -> usize {
+pub(crate) fn bm25a_alloc_small_max() -> usize {
     8 * 1024
 }
 pub(crate) unsafe fn bm25a_format_version() -> c_int {
@@ -387,15 +387,13 @@ pub(crate) unsafe fn bm25a_rel_nblocks_try(rel: *mut HostRel) -> Result<u32, Sif
 }
 pub(crate) unsafe fn bm25a_text_slice(
     t: *mut c_void,
-    ptr_out: *mut *const u8,
+    ptr_out: &mut *const u8,
     len_out: &mut c_int,
 ) {
     let a = Bm25aCall::new((t,));
     let r = unsafe { a.invoke_infallible(bm25a_leaf_sys, 33) };
-    unsafe {
-        *ptr_out = r.p[1].cast();
-        *len_out = r.i[0] as c_int;
-    }
+    *ptr_out = r.p[1].cast();
+    *len_out = r.i[0] as c_int;
 }
 pub(crate) unsafe fn bm25a_datum_detoast_text_try(
     d: u64,
@@ -431,7 +429,7 @@ pub(crate) unsafe fn bm25a_cstring_to_text_try(
 }
 pub(crate) unsafe fn bm25a_analyzer_cfg_from_index_try(
     index: *mut HostRel,
-    cfg: *mut SiftAnalyzerConfig,
+    cfg: &mut SiftAnalyzerConfig,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe { crate::pg_misc_api::sift_analyzer_config_from_index(index, cfg) })
 }
@@ -444,7 +442,7 @@ pub(crate) unsafe fn bm25a_analyzer_cfg_lookup_try(
     })
 }
 pub(crate) unsafe fn bm25a_analyzer_create_try(
-    cfg: *const SiftAnalyzerConfig,
+    cfg: &SiftAnalyzerConfig,
     cx: *mut c_void,
 ) -> Result<*mut crate::analyze::RsAnalyzer, SiftError> {
     guarded_call(|| unsafe { crate::analyze_api::sift_analyzer_create(cfg, cx) })
@@ -453,8 +451,8 @@ pub(crate) unsafe fn bm25a_analyze_doc_try(
     an: *mut c_void,
     text: *const u8,
     len: c_int,
-    terms_out: *mut *mut SiftTermFreq,
-    dl_out: *mut u32,
+    terms_out: &mut *mut SiftTermFreq,
+    dl_out: &mut u32,
     nterms_out: &mut c_int,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
@@ -467,8 +465,8 @@ pub(crate) unsafe fn bm25a_unique_terms_try(
     terms: *const SiftTermFreq,
     nterms: c_int,
     key: u64,
-    dl_io: *mut u32,
-    out_terms: *mut *mut SiftTermFreq,
+    dl_io: &mut u32,
+    out_terms: &mut *mut SiftTermFreq,
     out_n: &mut c_int,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
@@ -487,14 +485,14 @@ pub(crate) unsafe fn bm25a_am_scan_alloc_try(
     nkeys: c_int,
     norderbys: c_int,
     opaque: *mut c_void,
-    out_scan: *mut *mut c_void,
+    out_scan: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let a = unsafe {
         Bm25aCall::new((index, opaque))
             .ints([i64::from(nkeys), i64::from(norderbys)])
             .invoke(bm25a_leaf_sys, 50)
     }?;
-    unsafe { *out_scan = a.p[2] };
+    *out_scan = a.p[2];
     Ok(())
 }
 pub(crate) unsafe fn bm25a_am_scan_opaque(scan: *mut c_void) -> *mut c_void {
@@ -507,19 +505,17 @@ pub(crate) unsafe fn bm25a_am_scan_copy_keys(scan: *mut c_void, keys: *const c_v
 }
 pub(crate) unsafe fn bm25a_am_scan_meta(
     scan: *mut c_void,
-    index_out: *mut *mut HostRel,
-    heap_out: *mut *mut HostRel,
-    keys_out: *mut *const c_void,
+    index_out: &mut *mut HostRel,
+    heap_out: &mut *mut HostRel,
+    keys_out: &mut *const c_void,
     nkeys_out: &mut c_int,
 ) {
     let a = Bm25aCall::new((scan,));
     let r = unsafe { a.invoke_infallible(bm25a_leaf_sys, 53) };
-    unsafe {
-        *index_out = r.p[1].cast();
-        *heap_out = r.p[2].cast();
-        *keys_out = r.p[3];
-        *nkeys_out = r.i[0] as c_int;
-    }
+    *index_out = r.p[1].cast();
+    *heap_out = r.p[2].cast();
+    *keys_out = r.p[3];
+    *nkeys_out = r.i[0] as c_int;
 }
 pub(crate) unsafe fn bm25a_am_scan_get_key(
     keys: *const c_void,
@@ -588,7 +584,7 @@ pub(crate) unsafe fn bm25a_am_iter_begin_try(
 }
 pub(crate) unsafe fn bm25a_am_iter_next_try(
     it: *mut crate::eval_abi::CSiftMatchIter,
-    pm: *mut CSiftPageMatch,
+    pm: &mut CSiftPageMatch,
 ) -> Result<bool, SiftError> {
     guarded_call(|| unsafe { crate::eval_api::sift_iter_next(it, pm) })
 }
@@ -652,6 +648,6 @@ pub(crate) unsafe fn bm25a_ts_dict_lexize_try(
     Ok(())
 }
 pub(crate) use crate::bm25_host::sift_cache_room as bm25a_ts_cache_room;
-pub(crate) unsafe fn bm25a_ts_cache_tick() -> u64 {
+pub(crate) fn bm25a_ts_cache_tick() -> u64 {
     crate::bm25_host::sift_cache_tick()
 }

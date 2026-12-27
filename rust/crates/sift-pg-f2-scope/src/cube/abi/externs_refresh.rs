@@ -14,12 +14,12 @@ use crate::host::sift_progress_build_rows;
 use crate::host::sift_progress_build_unit;
 
 #[inline]
-pub unsafe fn sift_f2a_rjob_alloc(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_f2a_rjob_alloc(out: &mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let p = unsafe { palloc(core::mem::size_of::<RustRefreshJob>(), true) };
     if p.is_null() {
         return set_err(err, SiftStatus::ErrOom, "rjob palloc failed");
     }
-    unsafe { *out = p.cast() };
+    *out = p.cast();
     SiftStatus::Ok
 }
 
@@ -166,7 +166,7 @@ pub unsafe fn sift_f2a_refresh_rebuild_cost(
     nkeys: u32,
     cost_granules: u64,
     live: u64,
-    rebuild_out: *mut bool,
+    rebuild_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(&[15, nkeys], &[spec.cast_mut(), keys.cast_mut().cast()])
@@ -209,7 +209,7 @@ pub unsafe fn sift_f2a_gran_source_member_mask(
     base: u32,
     ng: u32,
     keep: *mut bool,
-    has_cb_out: *mut bool,
+    has_cb_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(
@@ -405,7 +405,7 @@ pub unsafe fn sift_f2a_bld_mem_end(vb: *mut RustScopeBuild) {
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_progress_mem(used: u64, budget: u64, spills: u64) {
+pub fn sift_f2a_bld_progress_mem(used: u64, budget: u64, spills: u64) {
     sift_progress_build_mem(used, budget, spills);
 }
 
@@ -415,17 +415,17 @@ pub unsafe fn sift_f2a_bld_progress_phase(phase: *const c_char, total: u64) {
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_progress_rows(rows: u64) {
+pub fn sift_f2a_bld_progress_rows(rows: u64) {
     sift_progress_build_rows(rows as u32);
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_progress_unit() {
+pub fn sift_f2a_bld_progress_unit() {
     sift_progress_build_unit();
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_colz_available(alg: i32) -> bool {
+pub fn sift_f2a_bld_colz_available(alg: i32) -> bool {
     crate::host::sift_colz_available(alg)
 }
 
@@ -580,7 +580,7 @@ pub unsafe fn sift_f2a_bld_src_tail_ring(
     ring: u32,
     max: u32,
     out: *mut SiftScopeTailC,
-    nt_out: *mut u32,
+    nt_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(&[4, gidx, 0, ring, max], &[src.cast_mut(), out.cast()]);
@@ -605,12 +605,12 @@ unsafe extern "C" fn f2a_cmp_u32(a: *const c_void, b: *const c_void) -> i32 {
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_cmp_u32_cb() -> Option<SiftSortCmpFn> {
+pub fn sift_f2a_bld_cmp_u32_cb() -> Option<SiftSortCmpFn> {
     Some(f2a_cmp_u32)
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_coalesced_cmp_cb() -> Option<SiftSortCmpFn> {
+pub fn sift_f2a_bld_coalesced_cmp_cb() -> Option<SiftSortCmpFn> {
     Some(crate::f2::cube::build_end::sift_rs_f2a_sbld_coalesced_cmp)
 }
 

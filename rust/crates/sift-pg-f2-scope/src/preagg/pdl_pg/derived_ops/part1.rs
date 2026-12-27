@@ -302,11 +302,11 @@ pub(crate) unsafe fn sift_host_derived_step_open(
     })
 }
 
-pub(crate) unsafe fn sift_host_derived_wal_bytes() -> u64 {
+pub(crate) fn sift_host_derived_wal_bytes() -> u64 {
     sift_pdl_wal_bytes()
 }
 
-pub(crate) unsafe fn sift_host_derived_maintain_open(indexoid: u32) -> *mut c_void {
+pub(crate) fn sift_host_derived_maintain_open(indexoid: u32) -> *mut c_void {
     pg_call_val(|| {
         let hr = sift_pdl_pg_index_get_relation(u64::from(indexoid), 0)?;
         let heap = sift_pdl_pg_table_open(

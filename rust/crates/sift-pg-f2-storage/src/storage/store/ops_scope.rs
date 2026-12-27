@@ -112,11 +112,7 @@ where
     } else {
         ptr::null_mut()
     };
-    let owner = if !summary.is_null() {
-        summary
-    } else {
-        base.cast()
-    };
+    let owner = if !summary.is_null() { summary } else { base };
     let mut ok = false;
     let mut err_out = None;
     if !base.is_null() && (summary_oid == 0 || !summary.is_null()) {
@@ -318,7 +314,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
                         (&raw const span).cast_mut().cast(),
                         ord,
                         if by_key { 1 } else { u64::from(n) },
-                        cx.cast(),
+                        cx,
                     )?;
                     // SAFETY: `router` covers `i`.
                     unsafe { router.add(i).write(br_router.cast_const()) };
@@ -711,7 +707,7 @@ fn build_router_common(
         keys.cast_mut().cast(),
         ord,
         nkeys,
-        cx.cast(),
+        cx,
         member,
     );
     pg_errctx_pop(&mut errctx);

@@ -55,7 +55,7 @@ pub unsafe fn sift_r3_f2_build_begin(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     nparticipants: c_int,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -220,7 +220,7 @@ pub unsafe fn sift_r3_f2_build_scan(
 pub unsafe fn sift_r3_f2_build_share(
     bs: *mut c_void,
     hand: *mut CBuildHand,
-    gens: *mut CBuildGens,
+    gens: &mut CBuildGens,
     commit_lock: *mut c_void,
 ) {
     // SAFETY: `bs` is a valid `SiftF2Build`.
@@ -305,7 +305,7 @@ pub unsafe fn sift_r3_f2_build_parts_written(bs: *const c_void) -> c_int {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_f2_build_end(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_f2_build_end(bs: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());

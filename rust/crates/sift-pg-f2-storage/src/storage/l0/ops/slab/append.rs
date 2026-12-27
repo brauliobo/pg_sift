@@ -187,7 +187,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
     rb_ptr: *mut c_void,
     d: *mut CPartDesc,
     admission: *const CPartAdmission,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `rb_ptr` is a valid `CRowBuf`.
     let rb = unsafe { &*rb_ptr.cast::<CRowBuf>() };
@@ -204,7 +204,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
         if !admission.is_null() {
             let mut acc = false;
             // SAFETY: calls Rust `sift_r3_part_admission_accept`.
-            unsafe { sift_r3_part_admission_accept(rel, admission.cast(), 0, &mut acc) }?;
+            unsafe { sift_r3_part_admission_accept(rel, admission, 0, &mut acc) }?;
             if !acc {
                 ok = false;
             }
@@ -321,9 +321,9 @@ pub unsafe fn sift_r3_l0_slab_append(
     key_hi: *const u8,
     rows: *const c_void,
     spec: *const c_void,
-    bounds: *const CL0Bounds,
-    committed: *mut bool,
-    out: *mut c_int,
+    bounds: &CL0Bounds,
+    committed: &mut bool,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -581,7 +581,7 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
     bounds: *const CL0Bounds,
     dels: *const c_void,
     ndel: c_int,
-    committed: *mut bool,
+    committed: &mut bool,
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

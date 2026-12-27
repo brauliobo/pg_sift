@@ -44,7 +44,7 @@ pub(crate) unsafe extern "C" fn sift_scope_meta_ensure_topk(m: *mut SiftScopeMet
 /// `m` and `obj` must be valid.
 pub(crate) unsafe fn sift_scope_meta_open_range(
     m: *mut SiftScopeMetaC,
-    obj: *const SiftScopeSectionC,
+    obj: &SiftScopeSectionC,
     flags: u32,
 ) -> bool {
     // SAFETY: delegates via `rs_out`.
@@ -230,9 +230,9 @@ pub unsafe extern "C" fn sift_scope_node_cube(
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_slice_cube(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     slice_id: u32,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
 ) -> bool {
     // SAFETY: delegates via `rs_out`.
     unsafe {
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_scope_key_year_cube(
     key_ord: u32,
     year: i32,
     distinct: bool,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
 ) -> bool {
     // SAFETY: delegates via `rs_out`.
     unsafe {

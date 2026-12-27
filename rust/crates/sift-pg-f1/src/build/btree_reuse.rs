@@ -154,7 +154,7 @@ unsafe fn colb_old_open(
     });
     let cr = unsafe { col_rel_info(index, cur_mcxt())? };
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-    o.why = unsafe { sift_rs_bld_new_layout_refusal(minor, cr.nscope, cr.nconn) };
+    o.why = sift_rs_bld_new_layout_refusal(minor, cr.nscope, cr.nconn);
     if o.why.is_null() {
         let rpk = unsafe { pg::meta_peek_format(view) }?;
         if unsafe { sift_index_quarantined(view.cast()) } {
@@ -271,7 +271,7 @@ unsafe extern "C" fn rs_colk_run_rows(
     in_b: *const *mut SiftColBatchC,
     n: c_int,
 ) -> u32 {
-    unsafe { sift_colk_run_rows(index.cast(), in_b.cast(), n) }
+    unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
 }
 
 unsafe extern "C" fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {

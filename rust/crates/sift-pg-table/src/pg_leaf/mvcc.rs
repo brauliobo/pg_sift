@@ -427,7 +427,7 @@ pub unsafe fn pending_index_head_res(
             }
         }
         if !ts.is_null() && nst > 0 {
-            let dels = st_dels(ts).cast::<crate::types::CStageDel>();
+            let dels = st_dels(ts);
             for rec in unsafe { sift_pg_base::guard::opt_slice(dels, nst as usize) } {
                 if unsafe { chg_vis(&mut v, rec.xmax, rec.cmax, false)? } {
                     dead.push(rec.tid);
@@ -439,7 +439,7 @@ pub unsafe fn pending_index_head_res(
         }
         let mut idx = ptr::null_mut();
         unsafe { sift_r3_pdel_idx_build(dead.as_ptr(), dead.len() as c_int, &mut idx) }?;
-        Ok(idx.cast())
+        Ok(idx)
     })();
     if !recs.is_null() {
         unsafe { crate::host::pg_free(recs.cast()) };

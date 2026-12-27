@@ -70,7 +70,7 @@ pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 /// `p`, `out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_strings(
     p: *mut c_void,
-    out: *mut *const CMapDispatch,
+    out: &mut *const CMapDispatch,
 ) -> Result<(), sift_host::SiftError> {
     let mut existing: *const CMapDispatch = ptr::null();
     let mut n = 0i32;
@@ -90,8 +90,7 @@ pub unsafe fn sift_rs_f2b_map_strings(
         }
     })?;
     if !existing.is_null() {
-        // SAFETY: writes cached pointer.
-        unsafe { *out = existing };
+        *out = existing;
         return Ok(());
     }
     // SAFETY: `alloc` is valid and `entries` has `n` entries.
@@ -104,8 +103,7 @@ pub unsafe fn sift_rs_f2b_map_strings(
                 as usize;
         md.bucket[b].set(u32::from(m.slot));
     }
-    // SAFETY: writes output pointer.
-    unsafe { *out = alloc as *const CMapDispatch };
+    *out = alloc as *const CMapDispatch;
     Ok(())
 }
 

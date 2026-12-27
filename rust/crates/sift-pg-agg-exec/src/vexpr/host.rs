@@ -259,7 +259,7 @@ pub extern "C" fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bo
 }
 
 pub unsafe fn sift_ht_init_str(
-    ht: *mut CSiftSaltedHT,
+    ht: &mut CSiftSaltedHT,
     min_slots: u32,
     collid: u32,
     ext_stride: u32,

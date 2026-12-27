@@ -239,9 +239,7 @@ pub fn wake_built_index(oid: u32) -> Result<(), SiftError> {
 }
 
 pub fn wake_reindex_begin() -> bool {
-    if !unsafe { sift_db_has_extension() && sift_maint_here_available() }
-        || !sift_rs_util_reindex_begin()
-    {
+    if !(sift_db_has_extension() && sift_maint_here_available()) || !sift_rs_util_reindex_begin() {
         return false;
     }
     let _ = tbl_q(Q_UTIL_REINDEX_CB, ptr::null(), ptr::null(), 1);
@@ -254,7 +252,7 @@ pub fn wake_reindex_end() {
 }
 
 pub fn defer_derived_begin() -> bool {
-    if !unsafe { sift_db_has_extension() } {
+    if !sift_db_has_extension() {
         return false;
     }
     sift_rs_util_defer_begin()

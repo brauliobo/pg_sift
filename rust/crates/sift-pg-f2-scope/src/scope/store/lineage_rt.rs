@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_f2b_hook_fold_buf_grow(
     cx: *mut HostMemCtx,
     old: *mut CSiftLineageFoldedRow,
     bytes: usize,
-    out: *mut *mut CSiftLineageFoldedRow,
+    out: &mut *mut CSiftLineageFoldedRow,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = if old.is_null() {
@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_f2b_hook_fold_buf_grow(
     if p.is_null() {
         return SiftStatus::ErrOom;
     }
-    unsafe { *out = p.cast() };
+    *out = p.cast();
     SiftStatus::Ok
 }
 
@@ -572,7 +572,7 @@ unsafe extern "C" fn collect_summary_gens_cb(sm_ptr: *const c_void, arg: *mut c_
 
 pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if unsafe { sift_f2s_lineage_has_consumers(rel.cast()) } {
         return SiftStatus::Ok;

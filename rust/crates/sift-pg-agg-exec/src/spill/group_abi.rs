@@ -156,22 +156,22 @@ pub use crate::generic::exports::{agg_gen_bytes, agg_gen_can_spill};
 
 #[inline]
 pub unsafe fn sift_agg_genkeys_is(gk: *const c_void, k: c_int) -> bool {
-    unsafe { crate::host::genkeys_sift_agg_genkeys_is(gk.cast(), k) }
+    unsafe { crate::host::genkeys_sift_agg_genkeys_is(gk, k) }
 }
 
 #[inline]
 pub unsafe fn sift_agg_genkeys_bytes(gk: *const c_void) -> u64 {
-    unsafe { crate::host::sift_agg_genkeys_bytes(gk.cast()) }
+    unsafe { crate::host::sift_agg_genkeys_bytes(gk) }
 }
 
 #[inline]
 pub unsafe fn sift_agg_genkeys_hash(gk: *const c_void, k: c_int, code: i64) -> u32 {
-    unsafe { crate::host::sift_agg_genkeys_hash(gk.cast(), k, code) }
+    unsafe { crate::host::sift_agg_genkeys_hash(gk, k, code) }
 }
 
 #[inline]
 pub unsafe fn sift_agg_genkeys_reset(gk: *mut c_void) {
-    unsafe { crate::host::sift_agg_genkeys_reset(gk.cast()) };
+    unsafe { crate::host::sift_agg_genkeys_reset(gk) };
 }
 
 #[inline]

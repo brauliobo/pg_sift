@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
     is_table: bool,
     att: c_int,
     cls: c_int,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _res: bool = 'body: {
@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
     is_table: bool,
     atts: *const c_int,
     n: c_int,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _res: bool = 'body: {

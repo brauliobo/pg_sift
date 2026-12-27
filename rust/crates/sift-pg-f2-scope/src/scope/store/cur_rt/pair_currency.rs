@@ -299,7 +299,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
     m: *const SiftScopeMetaC,
     snap: *mut c_void,
     cap: u32,
-    changed: *mut CConnKeysFull,
+    changed: &mut CConnKeysFull,
     edits: *mut *mut SiftScopePairMapC,
     allow_write: bool,
     fb: *mut *const c_char,
@@ -385,7 +385,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
     } else {
         ptr::null_mut()
     };
-    let mut old_cx = unsafe { sift_host_current_mcxt() }.cast::<c_void>();
+    let mut old_cx = sift_host_current_mcxt().cast::<c_void>();
     if !d_ptr.is_null() {
         let d = unsafe { &mut *d_ptr };
         if !d.journal_cx.is_null() {
@@ -688,7 +688,7 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
 pub(crate) unsafe fn sift_f2s_scope_tables_lock_nowait(
     rel: *mut HostRel,
     ord: i32,
-    locks: *mut *mut c_void,
+    locks: &mut *mut c_void,
 ) -> bool {
     let mut locked = false;
     unsafe {
@@ -703,7 +703,7 @@ pub(crate) unsafe fn sift_f2s_scope_tables_lock_nowait(
 pub(crate) unsafe fn sift_derived_lock_inputs(
     heap: *mut HostRel,
     index: *mut HostRel,
-    locks: *mut *mut c_void,
+    locks: &mut *mut c_void,
 ) -> bool {
     let mut locked = false;
     unsafe {

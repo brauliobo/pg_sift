@@ -138,9 +138,7 @@ unsafe fn f1_init_rel_impl(
         for d in 0..(pagg.ndims.max(0) as usize) {
             let leaf = pagg.dim[d].leaf;
             let ok = !pagg.dim[d].cal
-                && unsafe {
-                    crate::pagg::types::sift_cdsets_leaf_ok(view.schema.cast(), i32::from(leaf))
-                };
+                && unsafe { crate::pagg::types::sift_cdsets_leaf_ok(view.schema, i32::from(leaf)) };
             if (leaf as usize) < SIFT_COL_MAX_COLS {
                 pagg.dsets[leaf as usize] = ok;
             }

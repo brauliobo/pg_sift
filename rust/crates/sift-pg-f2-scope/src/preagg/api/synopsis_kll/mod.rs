@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
     root_blk: u32,
     root_gen: u64,
     dir_flags: u64,
-    out: *mut SiftPreaggCostSynopsisC,
+    out: &mut SiftPreaggCostSynopsisC,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

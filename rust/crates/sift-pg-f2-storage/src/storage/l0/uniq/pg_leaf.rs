@@ -349,8 +349,8 @@ pub(super) unsafe fn eq_keys(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn warm_probe(
-    k: *mut UniqueKey,
-    row: *const Row,
+    k: &mut UniqueKey,
+    row: &Row,
     heap: *mut HostRel,
     rk: *const CUniqKey,
     values: *const usize,
@@ -364,20 +364,18 @@ pub(super) unsafe fn warm_probe(
     let range_res = (|| -> Result<CF2KeyRange, SiftError> {
         unsafe { eq_keys(&*k, values, isnull, keys_buf.as_mut_ptr().cast())? };
         let mut range = unsafe { core::mem::zeroed::<CF2KeyRange>() };
-        let mut lr = SiftF2DuReq::default()
-            .with_i32s([1, unsafe { (*k).n }])
-            .ptrs((
-                unsafe { (*row).index },
-                keys_buf.as_mut_ptr(),
-                &raw mut range,
-            ));
+        let mut lr = SiftF2DuReq::default().with_i32s([1, (*k).n]).ptrs((
+            (*row).index,
+            keys_buf.as_mut_ptr(),
+            &raw mut range,
+        ));
         unsafe { du_op_res(10, &mut lr)? };
         Ok(range)
     })();
     unsafe { sift_r3_mcxt_switch(old) };
     let range = range_res?;
     let mut pr = SiftF2DuReq::default().with_i32s([5]).ptrs((
-        unsafe { (*row).index },
+        (*row).index,
         cx,
         (&raw const range).cast_mut(),
     ));
@@ -418,8 +416,8 @@ pub(super) unsafe fn warm_probe(
 }
 
 pub(super) unsafe fn published_plan(
-    k: *mut UniqueKey,
-    row: *const Row,
+    k: &mut UniqueKey,
+    row: &Row,
     heap: *mut HostRel,
     rk: *const CUniqKey,
     probe: &PublishedProbe,
@@ -466,11 +464,11 @@ pub(super) unsafe fn published_plan(
 pub(super) unsafe fn probe_staged(
     index: *mut HostRel,
     rk: *const CUniqKey,
-    hits: *mut CUniqHits,
+    hits: &mut CUniqHits,
 ) -> Result<(), SiftError> {
     unsafe { sift_r3_uniq_shm_probe(rk, hits) }?;
     let mut own: c_int = 0;
-    let h = unsafe { &*hits };
+    let h = &*hits;
     for i in 0..h.n as usize {
         if unsafe { sift_r3_uniq_xid_is_current((*h.hit.add(i)).xid) } {
             own += 1;
@@ -628,23 +626,23 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
 pub unsafe fn sift_r3_uniq_rel_spec_snap_try(
     index: *mut HostRel,
     need_snap: bool,
-    spec_out: *mut *const c_void,
-    snap_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    spec_out: &mut *const c_void,
+    snap_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default().with_i32s([7]).p(0, index);
     let st = unsafe { du_op(10, &mut r, err) };
     if st != SiftStatus::Ok {
         return st;
     }
-    unsafe { *spec_out = r.p[1] };
+    *spec_out = r.p[1];
     if need_snap {
         let mut sr = SiftF2DuReq::default().with_i32s([3]);
         let st2 = unsafe { du_op(10, &mut sr, err) };
         if st2 != SiftStatus::Ok {
             return st2;
         }
-        unsafe { *snap_out = sr.p[1] };
+        *snap_out = sr.p[1];
     }
     SiftStatus::Ok
 }
@@ -652,13 +650,13 @@ pub unsafe fn sift_r3_uniq_rel_spec_snap_try(
 pub unsafe fn sift_r3_uniq_plan_hydrated_get_try(
     index: *mut HostRel,
     cx: *mut c_void,
-    out: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *const c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default().with_i32s([6]).ptrs((index, cx));
     let st = unsafe { du_op(10, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.p[1] };
+        *out = r.p[1];
     }
     st
 }
@@ -685,7 +683,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
     cap: u32,
     n_out: &mut u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(u32, bool), SiftError> {
         let mut pr =
@@ -773,8 +771,8 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
     partition_id: u64,
     d: *const CPartDesc,
     len_out: &mut u64,
-    raw_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    raw_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(u64, *mut c_void), SiftError> {
         let mut pr = SiftF2DuReq::default()
@@ -795,10 +793,8 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
     })();
     let (v, st) = unsafe { res_to_status(res, err) };
     if let Some((len, raw)) = v {
-        unsafe {
-            *len_out = len;
-            *raw_out = raw;
-        }
+        *len_out = len;
+        *raw_out = raw;
     }
     st
 }

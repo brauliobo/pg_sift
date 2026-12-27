@@ -241,8 +241,8 @@ pub(crate) unsafe fn quarantine_peek_inner(
             eb,
         )
     })?;
-    p.feedback_horizon = unsafe { sift_f2_pg_feedback_horizon() };
-    p.standby_horizon = if unsafe { sift_f2_pg_standby_streams() } {
+    p.feedback_horizon = sift_f2_pg_feedback_horizon();
+    p.standby_horizon = if sift_f2_pg_standby_streams() {
         let mut sh = 0u64;
         unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut sh) }?;
         sh
@@ -299,12 +299,11 @@ pub(super) unsafe fn reclaim_blocker_inner(
 pub unsafe fn sift_rs_fsm_reclaim_blocker(
     rel: *mut sift_abi::HostRel,
     p: *const CSiftFsmQuarantinePeek,
-    out_str: *mut *const c_char,
+    out_str: &mut *const c_char,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let s = unsafe { reclaim_blocker_inner(rel, &*p)? };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out_str = s.as_ptr() };
+    *out_str = s.as_ptr();
     Ok(())
 }
 
@@ -363,8 +362,7 @@ pub unsafe fn sift_rs_fsm_shrink_block(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let p = unsafe { quarantine_peek_inner(rel)? };
     let nblocks = rel_nblocks(rel)?;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let standby_blocks = unsafe { sift_f2_pg_standby_blocks_tail() };
+    let standby_blocks = sift_f2_pg_standby_blocks_tail();
     let recorded = match shrink_blocked {
         1 => SiftShrinkBlock::Standby,
         2 => SiftShrinkBlock::Lock,

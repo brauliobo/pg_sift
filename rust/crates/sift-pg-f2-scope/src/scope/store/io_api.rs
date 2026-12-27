@@ -107,11 +107,11 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(
     store: *const c_void,
     time_leaf: i32,
     dims_layout: *mut c_void,
-    has_base_bins: *mut bool,
+    has_base_bins: &mut bool,
     base_bins: *mut c_void,
-    summary_gen: *mut u64,
-    topk: *mut i32,
-    rings: *mut *mut c_void,
+    summary_gen: &mut u64,
+    topk: &mut i32,
+    rings: &mut *mut c_void,
 ) -> bool {
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_scope_xs_explain(x: *const CSiftScopeExecStats, es
 /// # Safety
 /// `c` and `s` must be valid.
 pub(crate) unsafe fn sift_scope_pck2_cursor_open(
-    c: *mut CSiftScopePck2Cursor,
+    c: &mut CSiftScopePck2Cursor,
     s: *const CSiftScopeSection,
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
@@ -254,11 +254,11 @@ pub unsafe fn sift_scope_route_members_keys(
     m: *const c_void,
     members: *const i64,
     nmembers: u32,
-    keys: *mut *mut i64,
-    nkeys: *mut u32,
+    keys: &mut *mut i64,
+    nkeys: &mut u32,
     multi: *mut CSiftScopeMultiKeyList,
-    keyless: *mut *mut i64,
-    nkeyless: *mut u32,
+    keyless: &mut *mut i64,
+    nkeyless: &mut u32,
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {

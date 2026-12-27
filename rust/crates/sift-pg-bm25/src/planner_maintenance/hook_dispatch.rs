@@ -165,7 +165,7 @@ pub(super) fn report_exhaustion(
             let irred = if !queue.is_null() {
                 lim.irreducible as c_int
             } else {
-                crate::caches_api::sift_merge_irreducible(snapshot.cast(), bytes)
+                crate::caches_api::sift_merge_irreducible(snapshot, bytes)
             };
             if irred > 0 {
                 host::warn_exhausted(index, bytes, i64::from(irred), i64::from(nsegs));
@@ -499,7 +499,7 @@ pub(super) fn join_sources(
     let mut result: JoinSources = Default::default();
     let (rt, jr, o, i, jt, ex) = (root, join, outer, inner, kind as c_int, extra);
     pg_try(|| {
-        sift_agg_materialize_inner(rt.cast(), jr, o, i, jt, ex);
+        sift_agg_materialize_inner(rt, jr, o, i, jt, ex);
         host::semi_paths(rt, jr, o, i, ex, i64::from(jt));
     })?;
     let js = ensure_join_sources(rt)?;

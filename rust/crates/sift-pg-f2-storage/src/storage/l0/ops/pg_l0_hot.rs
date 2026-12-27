@@ -141,13 +141,7 @@ pub(super) unsafe fn hot_shm_load_sync(
         unsafe { stor_rel_info(rel, (&raw mut loc).cast()) };
         let mut held = [0u32; SIFT_L0_SHARD_ABS_MAX];
         let nheld = unsafe {
-            sift_l0_gc_lock_shards(
-                t,
-                (&raw const loc).cast(),
-                part_id,
-                nshards,
-                held.as_mut_ptr(),
-            )
+            sift_l0_gc_lock_shards(t, (&raw const loc), part_id, nshards, held.as_mut_ptr())
         };
         let res = if sh.dir_blk.load(Ordering::Relaxed) != dir_blk {
             unsafe { sift_r3_l0_shm_load(io, shm, dir_blk) }
@@ -351,17 +345,17 @@ pub(super) unsafe extern "C" fn rs_admit_hot_part(
     let f = unsafe { &mut *hf.shards };
     let res = (|| -> Result<bool, SiftError> {
         let rot = if !f.shm.is_null() {
-            unsafe { sift_maint_page_write_cost(rel.cast(), 24 + 4 * SIFT_L0_SHARD_ABS_MAX as u64) }
+            unsafe { sift_maint_page_write_cost(rel, 24 + 4 * SIFT_L0_SHARD_ABS_MAX as u64) }
         } else {
             0
         };
         let _got = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_r3_l0_part_lock_acquire_try(rel.cast(), hf.part_id, 0, false, output, eb)
+            sift_r3_l0_part_lock_acquire_try(rel, hf.part_id, 0, false, output, eb)
         })?;
-        let (found, _, cur) = unsafe { mf_find_entry_inner(rel.cast(), hf.part_id, hf.key_lo)? };
+        let (found, _, cur) = unsafe { mf_find_entry_inner(rel, hf.part_id, hf.key_lo)? };
         let mut tv = unsafe { core::mem::zeroed::<CSiftPartTailView>() };
         if found {
-            part_tail_read_inner(rel.cast(), &cur, &mut tv)?;
+            part_tail_read_inner(rel, &cur, &mut tv)?;
         }
         let mut matches = found && cur.part_id == hf.part_id && tv.l0_head == f.old_dir;
         if matches {
@@ -373,7 +367,7 @@ pub(super) unsafe extern "C" fn rs_admit_hot_part(
                 let mut now = DirFlushStamp::default();
                 unsafe {
                     sift_r3_l0_hot_scan_dir_try(
-                        rel.cast(),
+                        rel,
                         hf.part_id,
                         f.old_dir,
                         Some(rs_add_flush_stamp),
@@ -403,7 +397,7 @@ pub(super) unsafe extern "C" fn rs_admit_hot_part(
             if can {
                 if !f.shm.is_null() {
                     unsafe { sift_r3_l0_flush_seal(f, rs_flush_anchor, arg) }?;
-                    unsafe { hot_part_lock_release(rel.cast(), hf.part_id) };
+                    unsafe { hot_part_lock_release(rel, hf.part_id) };
                 }
                 return Ok(true);
             }
@@ -411,13 +405,13 @@ pub(super) unsafe extern "C" fn rs_admit_hot_part(
                 unsafe { sift_l0_flush_resume(f, f.old_dir) };
             }
         }
-        unsafe { hot_part_lock_release(rel.cast(), hf.part_id) };
+        unsafe { hot_part_lock_release(rel, hf.part_id) };
         Ok(false)
     })();
     match res {
         Ok(v) => v,
         Err(e) => unsafe {
-            crate::f2::storage::common::pg_rs_call_out(rel.cast(), false, |_, eb| {
+            crate::f2::storage::common::pg_rs_call_out(rel, false, |_, eb| {
                 crate::f2::storage::build::du_pg::unit_to_status(Err(e.clone()), eb)
             })
         },
@@ -515,7 +509,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
             let mut d =
                 unsafe { core::mem::zeroed::<crate::f2::storage::l0::uniq::CL0ShardDirData>() };
             unsafe { sift_r3_l0_dir_read(&h.io, dir, &mut d) }?;
-            let d_gc: GcL0ShardDirData = unsafe { ptr::read((&raw const d).cast()) };
+            let d_gc: GcL0ShardDirData = unsafe { ptr::read((&raw const d)) };
             let totals = unsafe { sift_l0_dir_totals((&raw const h.io).cast(), dir, d_gc, false) };
             let empty_b = if anchor == INVALID_BLOCK_NUMBER {
                 let store = store_open_impl(rel)?;
@@ -672,7 +666,7 @@ where
                 unsafe {
                     sift_r3_mcxt_switch(cx);
                     sift_r3_l0h_spare_abort((&raw mut h).cast(), ho);
-                    sift_fsm_note_orphans((&raw const loc).cast());
+                    sift_fsm_note_orphans((&raw const loc));
                 }
                 Err(e)
             }
@@ -713,7 +707,7 @@ pub unsafe fn sift_r3_l0_hot_write_refs_try(
                     sift_r3_l0_href_submit(
                         t,
                         (c as *mut L0ShardCtx).cast(),
-                        (loc as *const CRelFileLocator).cast(),
+                        loc as *const CRelFileLocator,
                         part_id,
                         shard,
                         dir,

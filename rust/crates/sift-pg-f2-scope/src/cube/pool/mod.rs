@@ -650,8 +650,7 @@ pub unsafe fn sift_rs_f2a_scpool_borrow(
         }
         return st;
     }
-    // SAFETY: returns the static `sift_scpool_read` C callback pointer.
-    let read_fn = unsafe { sift_f2a_scpool_read_fn() };
+    let read_fn = sift_f2a_scpool_read_fn();
     if sr.read != read_fn {
         return SiftStatus::Ok;
     }

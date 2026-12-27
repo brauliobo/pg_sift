@@ -73,7 +73,7 @@ unsafe fn note_inserter(s: &mut SiftCWbufStreamC, xmin: u32, st: u8) {
     // SAFETY: `s.xwait` is valid.
     let bad = (st != XST_COMMITTED && st != XST_OPEN)
         || (st == XST_OPEN
-            && !unsafe { crate::core::xstamp::sift_xwait_note((&raw mut s.xwait).cast(), xmin) });
+            && !unsafe { crate::core::xstamp::sift_xwait_note((&raw mut s.xwait), xmin) });
     if bad {
         s.xbad = true;
         s.xwait.top = INVALID_XID;
@@ -235,7 +235,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     stamp: *mut SiftXWaitC,
-    out: *mut *mut SiftCWbufStreamC,
+    out: &mut *mut SiftCWbufStreamC,
 ) -> Result<(), SiftError> {
     {
         let cx = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer stream")?;
@@ -337,8 +337,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `stream_next_impl`.
                 while unsafe { stream_next_impl(s, b)? } {
                     // SAFETY: pure batch inspection.
-                    s.kinds_exact &=
-                        unsafe { crate::core::batch_copy::sift_cbatch_kinds_exact(b.cast()) };
+                    s.kinds_exact &= unsafe { crate::core::batch_copy::sift_cbatch_kinds_exact(b) };
                 }
                 // SAFETY: rewinds tuplesort.
                 unsafe { stream_rewind_impl(s)? };
@@ -350,8 +349,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
         // SAFETY: always restores previous MemoryContext.
         unsafe { sift_r3_mcxt_switch(old) };
         let s_ptr = res?;
-        // SAFETY: `out` is valid.
-        unsafe { *out = s_ptr };
+        *out = s_ptr;
         Ok(())
     }
 }
@@ -363,7 +361,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
 pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
     s: *mut SiftCWbufStreamC,
     mcxt: *mut HostMemCtx,
-    out: *mut *mut *mut SiftColBatchC,
+    out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
     // SAFETY: `s` is valid.
     let sref = unsafe { &mut *s };

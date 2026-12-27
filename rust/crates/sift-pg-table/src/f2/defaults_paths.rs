@@ -171,14 +171,13 @@ pub unsafe fn sift_rs_tbl_f2_declared_paths(
     attno: i16,
     spec_of: *const c_char,
     cx: *mut HostMemCtx,
-    out_paths: *mut *mut c_char,
+    out_paths: &mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     let result = match resolve_table_paths_bytes(rel, paths_relid, attno, spec_of)? {
         Some(bytes) => pg_strdup_in(cx, &bytes)?,
         None => ptr::null_mut(),
     };
-    // SAFETY: caller provides writable `out_paths`.
-    unsafe { *out_paths = result };
+    *out_paths = result;
     Ok(())
 }
 
@@ -221,11 +220,10 @@ pub unsafe fn sift_rs_tbl_f2_path_leaf_count(
     rel: *mut HostRel,
     store: *mut c_void,
     paths: *const c_char,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     if paths.is_null() {
-        // SAFETY: caller provides writable `out_n`.
-        unsafe { *out_n = 0 };
+        *out_n = 0;
         return Ok(());
     }
     unsafe { pth_leaf_count_try(rel, store, paths, out_n) }?;

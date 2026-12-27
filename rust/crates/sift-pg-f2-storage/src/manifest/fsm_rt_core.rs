@@ -195,7 +195,7 @@ pub(crate) unsafe extern "C" fn sift_fsm_init_list_page(
 
 pub(crate) unsafe fn set_high_water_inner(
     c: &CFsmCtx,
-    x: *mut CSiftXlog,
+    x: &mut CSiftXlog,
     high_water: u32,
 ) -> Result<(), SiftError> {
     let p0 = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -248,13 +248,12 @@ pub unsafe fn sift_fsm_high_water(c: *mut CFsmCtx) -> u32 {
 }
 
 pub(crate) fn high_water_check_inner(start: u32, n: u32) -> Result<(), SiftError> {
-    // SAFETY: validates high-water addition bounds.
-    unsafe { sift_rs_fsm_high_water_check(start, n) }
+    sift_rs_fsm_high_water_check(start, n)
 }
 
 pub(crate) unsafe fn pop_class_in_inner(
     c: &CFsmCtx,
-    x: *mut CSiftXlog,
+    x: &mut CSiftXlog,
     root: *mut u8,
     cls: c_int,
     e: &mut SiftFsmExtent,
@@ -507,7 +506,7 @@ pub unsafe extern "C" fn sift_fsm_alloc(rel: *mut sift_abi::HostRel, nblocks: u3
 pub(crate) unsafe fn alloc_reused_locked_inner(
     c: *mut CFsmCtx,
     want_blocks: u32,
-    out: *mut CSiftExtent,
+    out: &mut CSiftExtent,
 ) -> Result<bool, SiftError> {
     let mut found = false;
     unsafe { sift_rs_fsm_alloc_reused_locked(c.cast(), want_blocks, &mut found, out) }?;
@@ -595,7 +594,7 @@ pub(crate) unsafe fn sift_fsm_alloc_stream_into(
     chunk: u32,
     out: *mut CSiftExtent,
     max: c_int,
-    next: *mut c_int,
+    next: &mut c_int,
 ) {
     pg_call_res(rel, || unsafe {
         alloc_stream_into_inner(rel, nblocks, chunk, out, max, next)

@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
     tagatt_out: &mut i16,
     snap_xmin_out: &mut u32,
     next_xid_out: &mut u32,
-    log_out: *mut *mut c_void,
+    log_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let im = unsafe { rel_meta_info(index)? };
     let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
@@ -82,15 +82,13 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
         unsafe { rsi.try_call()? };
         let (snap_xmin, is_mvcc, is_ser) = (rsi.u32s_0, rsi.b0, rsi.b1);
         let next_xid = unsafe { xid_op(3)? };
-        unsafe {
-            *why_out = SIFT_CONN_OK;
-            *lineage_out = 0;
-            *trim_out = 0;
-            *tagatt_out = 0;
-            *snap_xmin_out = snap_xmin;
-            *next_xid_out = next_xid;
-            *log_out = ptr::null_mut();
-        }
+        *why_out = SIFT_CONN_OK;
+        *lineage_out = 0;
+        *trim_out = 0;
+        *tagatt_out = 0;
+        *snap_xmin_out = snap_xmin;
+        *next_xid_out = next_xid;
+        *log_out = ptr::null_mut();
         if !is_mvcc || is_ser || snap_xmin < 3 {
             *why_out = ConnWhy::Snapshot as c_int;
             return Ok(());
@@ -114,12 +112,10 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
         if !ok_log {
             *why_out = ConnWhy::NotComplete as c_int;
         } else {
-            unsafe {
-                *lineage_out = log.keys.lineage;
-                *trim_out = log.keys.trim;
-                *tagatt_out = (log.keys.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i16;
-                *log_out = log_p;
-            }
+            *lineage_out = log.keys.lineage;
+            *trim_out = log.keys.trim;
+            *tagatt_out = (log.keys.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i16;
+            *log_out = log_p;
         }
         Ok(())
     })();
@@ -161,7 +157,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
     adds: bool,
     tags: *const SiftConnTagsC,
     tagatt: i16,
-    walk_out: *mut *mut c_void,
+    walk_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let im = unsafe { rel_meta_info(index)? };
     let walkcx = unsafe { mcxt_create(cur_mcxt(), c"sift key journal walk", true)? };
@@ -221,7 +217,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
         unsafe { mcxt_delete(walkcx) };
         return Err(e);
     }
-    unsafe { *walk_out = Box::into_raw(h).cast() };
+    *walk_out = Box::into_raw(h).cast();
     Ok(())
 }
 
@@ -267,7 +263,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
     Ok(())
 }
 
-pub(crate) unsafe fn sift_r3_conn_walk_end(walk: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_conn_walk_end(walk: *mut c_void, _err: &mut SiftErrBuf) -> SiftStatus {
     if !walk.is_null() {
         let mut h = unsafe { Box::from_raw(walk.cast::<ConnWalkHandle>()) };
         if h.pages.is_null() {
@@ -310,8 +306,8 @@ pub(crate) unsafe fn sift_r3_conn_keymap_hashes(
 pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
     index: *mut HostRel,
     e: *const SiftSegEntry,
-    is_wbuf_out: *mut bool,
-    rows_out: *mut u64,
+    is_wbuf_out: &mut bool,
+    rows_out: &mut u64,
 ) -> Result<(), SiftError> {
     let mut rwb = pg_leaf!(RootPredicate; i32s_0: 10, p1: e.cast_mut().cast());
     unsafe {
@@ -327,10 +323,8 @@ pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
             &eb2,
         )?;
     }
-    unsafe {
-        *is_wbuf_out = is_wb;
-        *rows_out = rows;
-    }
+    *is_wbuf_out = is_wb;
+    *rows_out = rows;
     Ok(())
 }
 
@@ -351,7 +345,7 @@ pub(crate) unsafe fn sift_r3_conn_register_drop(
     mcxt: *mut HostMemCtx,
     state: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_host_mcxt_register_cb(mcxt, drop_fn, state, err) }
 }
@@ -418,7 +412,7 @@ pub unsafe fn sift_conn_find(
     fk: i16,
     parent_relid: u32,
     parent_key: i16,
-    found: *mut c_int,
+    found: &mut c_int,
     parent_index: *mut u32,
 ) -> c_int {
     unsafe {
@@ -490,7 +484,7 @@ pub unsafe extern "C" fn sift_conn_take(
     }
 }
 
-pub unsafe fn sift_conn_gen(index: *mut HostRel, gen_out: *mut SiftConnGenC) -> bool {
+pub unsafe fn sift_conn_gen(index: *mut HostRel, gen_out: &mut SiftConnGenC) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
             sift_rs_conn_gen(index, gen_out, out)

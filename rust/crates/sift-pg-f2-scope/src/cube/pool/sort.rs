@@ -8,8 +8,7 @@ pub(crate) unsafe fn sift_scpool_find_source(
 ) -> Option<u64> {
     // SAFETY: `s` is valid.
     let sr = unsafe { &*s };
-    // SAFETY: returns the static `sift_scpool_read` C callback pointer.
-    if sr.read != unsafe { sift_f2a_scpool_read_fn() } || len == 0 {
+    if sr.read != sift_f2a_scpool_read_fn() || len == 0 {
         return None;
     }
     // SAFETY: `sr.arg` is `SiftScopePoolC`.
@@ -194,8 +193,7 @@ pub(crate) unsafe fn sift_scpool_section(p: *const SiftScopePoolC) -> SiftScopeS
             p: ptr::null(),
             len: pr.len,
             off: 0,
-            // SAFETY: returns the static `sift_scpool_read` C callback pointer.
-            read: unsafe { sift_f2a_scpool_read_fn() },
+            read: sift_f2a_scpool_read_fn(),
             arg: p.cast_mut().cast::<c_void>(),
         }
     } else {

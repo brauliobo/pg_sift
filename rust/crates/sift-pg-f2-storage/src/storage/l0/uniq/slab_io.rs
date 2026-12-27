@@ -116,9 +116,9 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
     index: *mut HostRel,
     part_id: u64,
     blk: u32,
-    pgen_out: *mut u64,
-    prows_out: *mut u32,
-    prev_out: *mut u32,
+    pgen_out: &mut u64,
+    prows_out: &mut u32,
+    prev_out: &mut u32,
     refs_out: *mut CL0HeapRef,
 ) -> Result<(), sift_host::SiftError> {
     let bg = BufGuard::read_share(index, blk)?;
@@ -168,15 +168,15 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
     s_nrefs: u32,
     s_pused: u32,
     s_stamp: CChainStamp,
-    out_blk: *mut u32,
-    out_pgen: *mut u64,
-    out_nrefs: *mut u32,
-    out_pused: *mut u32,
-    out_stamp: *mut CChainStamp,
-    matched_out: *mut bool,
-    skip_out: *mut bool,
-    tids_out: *mut *mut CItemPointerData,
-    ntids_out: *mut u32,
+    out_blk: &mut u32,
+    out_pgen: &mut u64,
+    out_nrefs: &mut u32,
+    out_pused: &mut u32,
+    out_stamp: &mut CChainStamp,
+    matched_out: &mut bool,
+    skip_out: &mut bool,
+    tids_out: &mut *mut CItemPointerData,
+    ntids_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: initializes output flags to safe defaults.
     unsafe {
@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
     } else {
         let mut fwd_stamp = CChainStamp::default();
         // SAFETY: computes forward chain stamp via Rust `sift_r3_l0_slab_stamp`.
-        unsafe { sift_r3_l0_slab_stamp(index, part_id, tail, (&raw mut fwd_stamp).cast()) }?;
+        unsafe { sift_r3_l0_slab_stamp(index, part_id, tail, (&raw mut fwd_stamp)) }?;
         if s_stamped
             && s_blk == tail
             && s_stamp.lsn == fwd_stamp.lsn
