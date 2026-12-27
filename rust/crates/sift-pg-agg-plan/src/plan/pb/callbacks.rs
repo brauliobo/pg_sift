@@ -54,16 +54,6 @@ pub unsafe extern "C" fn sift_rs_ap_mark_cte(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || cte::mark_cte_cb(q, c, r, w)) }
 }
-pub unsafe extern "C" fn sift_rs_ap_scope_rw(
-    op: u32,
-    a: u64,
-    b: u64,
-    c: i32,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || range_win::scope_rw_ext_cb_rs(op, a, b, c, out)) }
-}
 pub unsafe extern "C" fn sift_rs_ap_agg_explain_why(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
@@ -311,14 +301,13 @@ fn planner_params(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_0_callbacks: sift_pg_base::FnTable<18> = sift_pg_base::FnTable([
+pub static sift_fn_tbl_0_callbacks: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
     sift_rs_ap_forget_cx as *const ::core::ffi::c_void,
     sift_rs_ap_forget_arms as *const ::core::ffi::c_void,
     sift_rs_ap_assign_notice as *const ::core::ffi::c_void,
     sift_rs_ap_assign_count as *const ::core::ffi::c_void,
     sift_rs_ap_normal_reset as *const ::core::ffi::c_void,
     sift_rs_ap_mark_cte as *const ::core::ffi::c_void,
-    sift_rs_ap_scope_rw as *const ::core::ffi::c_void,
     sift_rs_ap_agg_explain_why as *const ::core::ffi::c_void,
     sift_rs_ap_agg_refusal_slugs as *const ::core::ffi::c_void,
     sift_rs_ap_agg_price as *const ::core::ffi::c_void,

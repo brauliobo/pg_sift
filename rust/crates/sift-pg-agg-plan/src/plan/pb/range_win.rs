@@ -5,7 +5,7 @@ use super::range::{
 };
 use super::{
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_nth, list_nth_int,
-    list_nth_oid, node_tag, pg_equal, pg_lappend, walk_query_tree,
+    list_nth_oid, node_tag, pg_equal, walk_query_tree,
 };
 use crate::hooks::sift_rs_win_validate_rolling_frame;
 use crate::hooks::{
@@ -20,11 +20,10 @@ use crate::plan::consts::{
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC};
 use crate::plan::host::pg;
-use crate::plan::pb::leaf::{
-    pb_list_append_int, pb_list_append_oid, pb_list_append_unique_oid, pb_list_member_oid,
-};
+use crate::plan::scope::pg_leaf::PgOnlyHost;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
@@ -33,6 +32,8 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
 use sift_pg_agg_abi::exec_window::CSiftWinVal;
+use sift_vec::scope_plan::rewrite_keyrels::{ScopeKeys, ScopeRewrite, run_scope_rewrite};
+use std::collections::HashSet;
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
 const FRAMEOPTION_ROWS: i32 = 0x00004;
 use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
@@ -480,24 +481,16 @@ pub fn scope_read_indexes_rs(heap: *mut sift_abi::HostRel) -> Result<*mut c_void
     Ok(a.relation)
 }
 pub fn scope_rewrite_rs(q: *mut c_void) -> Result<bool, SiftError> {
-    let mut a = backend::win_scope::range_win::WindowSafe {
-        query: q,
-        ..Default::default()
-    };
-    a.execute()?;
-    Ok(a.safe != 0)
+    run_scope_rewrite(&PgOnlyHost, q.cast())
 }
 fn scope_rw_see_table(
     relid: u32,
-    seen: &mut Vec<u32>,
-    key_rel: &mut *mut sift_abi::PgList,
-    key_att: &mut *mut c_void,
-    rels: &mut *mut sift_abi::PgList,
+    seen: &mut HashSet<u32>,
+    keys: &mut ScopeKeys,
 ) -> Result<(), SiftError> {
-    if seen.contains(&relid) {
+    if !seen.insert(relid) {
         return Ok(());
     }
-    seen.push(relid);
     let mut oa = backend::win_scope::range_win::RangeRelation::default();
     oa.oid = relid as u64;
     oa.execute()?;
@@ -511,11 +504,10 @@ fn scope_rw_see_table(
                 *buf.add(i * 3 + 2) as i32,
             )
         };
-        *key_rel = pb_list_append_oid(*key_rel, lr)?;
-        *key_att = pb_list_append_int((*key_att).cast(), lk)?.cast();
-        *rels = pb_list_append_unique_oid(*rels, lr)?;
+        keys.columns.push((lr, lk));
+        keys.relations.insert(lr);
         if vr != 0 {
-            *rels = pb_list_append_unique_oid(*rels, vr)?;
+            keys.relations.insert(vr);
         }
     }
     Ok(())
@@ -537,90 +529,66 @@ fn scope_rw_tables(
 }
 fn scope_rw_table(
     n: *mut c_void,
-    seen: &mut Vec<u32>,
-    key_rel: &mut *mut sift_abi::PgList,
-    key_att: &mut *mut c_void,
-    rels: &mut *mut sift_abi::PgList,
+    seen: &mut HashSet<u32>,
+    keys: &mut ScopeKeys,
 ) -> Result<bool, SiftError> {
     let rti = query::rte_info(n);
     if rti.kind == RTE_RELATION && rti.relkind == RELKIND_RELATION {
-        scope_rw_see_table(rti.relid as u32, seen, key_rel, key_att, rels)?;
+        scope_rw_see_table(rti.relid as u32, seen, keys)?;
     } else if rti.kind == RTE_RELATION && rti.relkind == RELKIND_PARTITIONED_TABLE {
         let fa = backend::sift_range::inheritors(rti.relid)?;
         for i in 0..list_len(fa) {
             let leaf = list_nth_oid(fa.cast(), i);
             if pg::relation_kind(leaf as u64)? == RELKIND_RELATION {
-                scope_rw_see_table(leaf, seen, key_rel, key_att, rels)?;
+                scope_rw_see_table(leaf, seen, keys)?;
             }
         }
     }
     Ok(false)
 }
-pub fn scope_rw_ext_cb_rs(
-    op: u32,
-    ua: u64,
-    ub: u64,
-    c: i32,
-    out: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        match op {
-            100 => {
-                let mut seen = Vec::new();
-                let (mut kr, mut ka, mut rl) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-                scope_rw_tables(ua as *mut _, &mut |n| {
-                    scope_rw_table(n, &mut seen, &mut kr, &mut ka, &mut rl)
-                })?;
-                *out = kr as usize as u64;
-                *out.add(1) = ka as usize as u64;
-                *out.add(2) = rl as usize as u64;
+impl ScopeRewrite for PgOnlyHost {
+    fn collect_scopes(&self, root: *mut PgNode) -> Result<ScopeKeys, SiftError> {
+        let mut seen = HashSet::new();
+        let mut keys = ScopeKeys::default();
+        scope_rw_tables(root.cast(), &mut |n| {
+            scope_rw_table(n, &mut seen, &mut keys)
+        })?;
+        Ok(keys)
+    }
+    fn queries(&self, root: *mut PgNode) -> Result<Vec<*mut PgNode>, SiftError> {
+        let mut queries = Vec::new();
+        walk_query_tree(root.cast(), 0, &mut |node, tag| {
+            if tag == TAG_QUERY {
+                queries.push(node.cast());
             }
-            101 => {
-                let hit = scope_rw_tables(ua as *mut _, &mut |n| {
-                    let rti = query::rte_info(n);
-                    Ok(rti.kind == RTE_RELATION
-                        && pb_list_member_oid(ub as *mut _, rti.relid as u32))
-                })?;
-                *out = u64::from(hit);
-            }
-            102 | 103 => {
-                let (left, right) = (ua as usize as *mut c_void, ub as usize as *mut c_void);
-                let value = if op == 102 {
-                    let mut request = backend::win_scope::range_win::WindowTarget {
-                        scan: left,
-                        target: right,
-                    };
-                    request.execute()?;
-                    request.scan
-                } else {
-                    let mut request = backend::win_scope::range_win::WindowExpr {
-                        inner: left,
-                        expression: right,
-                    };
-                    request.execute()?;
-                    request.inner
-                };
-                *out = value as u64;
-            }
-            104 if c == 0 => {
-                let mut qs = ptr::null_mut();
-                walk_query_tree(ua as *mut _, 0, &mut |n, tag| {
-                    if tag == TAG_QUERY {
-                        qs = pg_lappend(qs, n)?;
-                    }
-                    Ok(WalkCtrl::Recurse)
-                })?;
-                *out = qs as usize as u64;
-            }
-            104 => {
-                query::node_fields::set_quals(
-                    ua as usize as *mut c_void,
-                    ub as usize as *mut c_void,
-                );
-            }
-            _ => {}
-        }
-        Ok(())
+            Ok(WalkCtrl::Recurse)
+        })?;
+        Ok(queries)
+    }
+    fn reads_relations(&self, query: u64, relations: &HashSet<u32>) -> Result<bool, SiftError> {
+        scope_rw_tables(query as *mut _, &mut |n| {
+            let rte = query::rte_info(n);
+            Ok(rte.kind == RTE_RELATION && relations.contains(&(rte.relid as u32)))
+        })
+    }
+    fn make_in(&self, clause: u64, target: u64) -> Result<u64, SiftError> {
+        let mut request = backend::win_scope::range_win::WindowTarget {
+            scan: clause as *mut _,
+            target: target as *mut _,
+        };
+        request.execute()?;
+        Ok(request.scan as u64)
+    }
+    fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, SiftError> {
+        let mut request = backend::win_scope::range_win::WindowExpr {
+            inner: clause as *mut _,
+            expression: var as *mut _,
+        };
+        request.execute()?;
+        Ok(request.inner as u64)
+    }
+    fn set_quals(&self, jointree: u64, quals: u64) {
+        query::node_fields::set_quals(jointree as *mut _, quals as *mut _);
     }
 }
 pub(super) fn win_datum_rs(

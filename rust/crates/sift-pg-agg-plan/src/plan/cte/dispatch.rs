@@ -1,5 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_append};
 use crate::plan::cte::adaptive_keys::{
     adaptive_branch_rs, probe_once_begin_rs, probe_once_end_rs, probe_once_open_rs,
@@ -109,10 +111,16 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                 32 => out[0] = u64::from(lateral_inline_mappings_rs(g(0))?),
                 33 => out[0] = u64::from(lateral_raising_ok_rs(g(0), g(1) as u32, g(2))?),
                 34 => out[0] = u64::from(lateral_place_dimension_unnests_rs(g(0))?),
-                35 => run_plain_grouping_sets(&mut h, PgPtr(g(0)))?,
-                36 => out[0] = u64::from(run_prune_grouping_sets(&mut h, PgPtr(g(0)))?),
+                35 => run_plain_grouping_sets(&mut h, pg_ptr(g(0)))?,
+                36 => out[0] = u64::from(run_prune_grouping_sets(&mut h, pg_ptr(g(0)))?),
                 37 => out[0] = u64::from(window_isolates_key_rs(g(0), g(1) as u32, g(2))?),
-                40 => out[0] = run_collect_deferred_fences(&mut h, PgPtr(g(0)), PgPtr(g(1)))?.0,
+                40 => {
+                    out[0] = ptr_u(run_collect_deferred_fences(
+                        &mut h,
+                        pg_ptr(g(0)),
+                        pg_ptr(g(1)),
+                    )?)
+                }
                 41 => {
                     let (bms, aout) =
                         child_cols_read(g(0), g(1) as u32, g(2) != 0, g(3), 0, false)?;
@@ -122,15 +130,15 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                 42 => {
                     out[0] = u64::from(run_cte_dimension_candidate(
                         &mut h,
-                        PgPtr(g(0)),
-                        PgPtr(g(1)),
+                        pg_ptr(g(0)),
+                        pg_ptr(g(1)),
                     )?)
                 }
                 43 => {
                     let mut hc = read_ptr::<bool>(g(2));
                     let mut sc = read_ptr::<bool>(g(3));
                     let found =
-                        run_discover_scans(&mut h, PgPtr(g(0)), PgPtr(g(1)), &mut hc, &mut sc)?;
+                        run_discover_scans(&mut h, pg_ptr(g(0)), pg_ptr(g(1)), &mut hc, &mut sc)?;
                     write_ptr::<bool>(g(2), hc);
                     write_ptr::<bool>(g(3), sc);
                     out[0] = u64::from(found);
@@ -139,83 +147,83 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                 45 => {
                     out[0] = u64::from(run_fact_has_competing_index(
                         &mut h,
-                        PgPtr(g(0)),
-                        PgPtr(g(1)),
+                        pg_ptr(g(0)),
+                        pg_ptr(g(1)),
                     )?);
                 }
                 46 => {
                     out[0] = u64::from(run_float_agg_ok(
                         &mut h,
-                        PgPtr(g(0)),
-                        PgPtr(g(1)),
+                        pg_ptr(g(0)),
+                        pg_ptr(g(1)),
                         g(2) != 0,
                     )?)
                 }
                 47 => {
-                    let (ok, res) = run_fold_consts(&mut h, PgPtr(g(0)), 0, 0)?;
-                    write_ptr::<*mut c_void>(g(1), res.0 as usize as *mut c_void);
+                    let (ok, res) = run_fold_consts(&mut h, pg_ptr(g(0)), 0, 0)?;
+                    write_ptr(g(1), res.raw);
                     out[0] = u64::from(ok);
                 }
-                48 => out[0] = folded_cache_new()?,
+                48 => out[0] = ptr_u(folded_cache_new()?),
                 49 => out[0] = folded_query_cached_rs(g(0), g(1))?,
-                50 => out[0] = u64::from(run_func_series_nonempty(&mut h, PgPtr(g(0)))?),
+                50 => out[0] = u64::from(run_func_series_nonempty(&mut h, pg_ptr(g(0)))?),
                 51 => out[0] = hit_deferred_fences_rs(g(0), g(1) as i32)?,
                 52 => {
                     let mut hoisted = g(4) as i32;
                     run_hoist_in_body_and_deps(
                         &mut h,
-                        PgPtr(g(0)),
-                        PgPtr(g(1)),
-                        PgPtr(g(2)),
-                        PgPtr(g(3)),
+                        pg_ptr(g(0)),
+                        pg_ptr(g(1)),
+                        pg_ptr(g(2)),
+                        pg_ptr(g(3)),
                         &mut hoisted,
                     )?;
                     out[0] = hoisted as i64 as u64;
                 }
-                53 => out[0] = u64::from(run_cte_inlined(&mut h, PgPtr(g(0)))?),
-                54 => out[0] = u64::from(run_join_needs_deferred_fence(&mut h, PgPtr(g(0)))?),
+                53 => out[0] = u64::from(run_cte_inlined(&mut h, pg_ptr(g(0)))?),
+                54 => out[0] = u64::from(run_join_needs_deferred_fence(&mut h, pg_ptr(g(0)))?),
                 55 | 56 => {
                     let (a0, a1, a2, a3, a4) =
-                        (PgPtr(g(0)), PgPtr(g(1)), g(2), g(3) != 0, g(4) != 0);
+                        (pg_ptr(g(0)), pg_ptr(g(1)), g(2), g(3) != 0, g(4) != 0);
                     let ok = if op == 55 {
                         run_keep_shared_non_scope_dim(&mut h, a0, a1, a2 != 0, a3, a4)?
                     } else {
-                        run_lateral_share_eligible(&mut h, a0, a1, PgPtr(a2), a3, a4)?
+                        run_lateral_share_eligible(&mut h, a0, a1, pg_ptr(a2), a3, a4)?
                     };
                     out[0] = u64::from(ok);
                 }
-                57 => out[0] = run_mark_join_origins(&mut h, PgPtr(g(0)))?.0,
-                58 => run_move_readers(&mut h, PgPtr(g(0)))?,
+                57 => out[0] = ptr_u(run_mark_join_origins(&mut h, pg_ptr(g(0)))?),
+                58 => run_move_readers(&mut h, pg_ptr(g(0)))?,
                 59 => {
                     out[0] = u64::from(run_needs_materialization(
                         &mut h,
-                        PgPtr(g(0)),
-                        PgPtr(g(1)),
+                        pg_ptr(g(0)),
+                        pg_ptr(g(1)),
                         g(2) != 0,
                     )?)
                 }
                 60 => out[0] = u64::from(plan_has_repeated_lateral_work_rs(g(0), g(1))?),
                 61 => out[0] = u64::from(planner_replaces(g(0))?),
                 62 => {
-                    let items = run_prepare_filters(&mut h, PgPtr(g(0)), g(1) != 0)?;
+                    let items = run_prepare_filters(&mut h, pg_ptr(g(0)), g(1) != 0)?;
                     let mut pl = PgPtr::default();
                     for it in items {
                         pl = pg_list_append(pl, it)?;
                     }
-                    out[0] = pl.0;
+                    out[0] = ptr_u(pl);
                 }
                 63 => {
                     let res = run_prepare_safe_queries(
                         &mut h,
-                        PgPtr(g(0)),
-                        PgPtr(g(1)),
-                        PgPtr(g(2)),
-                        PgPtr(g(3)),
+                        pg_ptr(g(0)),
+                        pg_ptr(g(1)),
+                        pg_ptr(g(2)),
+                        pg_ptr(g(3)),
                         g(4) != 0,
-                        PgPtr(g(5)),
+                        pg_ptr(g(5)),
                     )?;
                     if let Some((es, fwr)) = res {
-                        write_ptr::<*mut c_void>(g(6), es.0 as usize as *mut c_void);
+                        write_ptr(g(6), es.raw);
                         write_ptr::<bool>(g(7), fwr);
                         out[0] = 1;
                     } else {
@@ -225,7 +233,7 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                 64 => out[0] = u64::from(probe_once_begin_rs()?),
                 65 => probe_once_end_rs(g(0) != 0)?,
                 66 => out[0] = u64::from(probe_once_open_rs()),
-                67 => out[0] = u64::from(run_prune_materialized_outputs(&mut h, PgPtr(g(0)))?),
+                67 => out[0] = u64::from(run_prune_materialized_outputs(&mut h, pg_ptr(g(0)))?),
                 68 => {
                     let (ok, new_l) = run_quals_ec_safe_seen_rs(g(0), g(1) as u8, 0)?;
                     p_list_free(new_l);
@@ -234,11 +242,11 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                 69 => {
                     out[0] = u64::from(run_cte_quiet_dimension(
                         &mut h,
-                        PgPtr(g(0)),
-                        PgPtr(g(1)),
-                        PgPtr(g(2)),
-                        PgPtr(g(3)),
-                        PgPtr(g(4)),
+                        pg_ptr(g(0)),
+                        pg_ptr(g(1)),
+                        pg_ptr(g(2)),
+                        pg_ptr(g(3)),
+                        pg_ptr(g(4)),
                     )?);
                 }
                 70 => {
@@ -276,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                 }
                 71 => {
                     let (sc, ma, cp, rs) =
-                        run_reads_scannable_walk(&mut h, PgPtr(g(0)), PgPtr(g(1)), PgPtr(g(2)))?;
+                        run_reads_scannable_walk(&mut h, pg_ptr(g(0)), pg_ptr(g(1)), pg_ptr(g(2)))?;
                     write_ptr::<bool>(g(3), sc);
                     write_ptr::<bool>(g(4), ma);
                     write_ptr::<i32>(g(5), cp);
@@ -290,28 +298,28 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                     out[0] = u64::from(rows != 0);
                 }
                 73 => match g(1) {
-                    0 => run_restore_deferred_fences(&mut h, PgPtr(g(0))),
-                    1 => run_tag_deferred_fences(&mut h, PgPtr(g(0)), PgPtr(g(2))),
-                    _ => run_wrap_deferred_fences(&mut h, PgPtr(g(0)), PgPtr(g(2)))?,
+                    0 => run_restore_deferred_fences(&mut h, pg_ptr(g(0))),
+                    1 => run_tag_deferred_fences(&mut h, pg_ptr(g(0)), pg_ptr(g(2))),
+                    _ => run_wrap_deferred_fences(&mut h, pg_ptr(g(0)), pg_ptr(g(2)))?,
                 },
                 74 => {
                     if g(2) == 0 {
-                        run_restore_join_origins(&mut h, PgPtr(g(0)), PgPtr(g(1)))?;
+                        run_restore_join_origins(&mut h, pg_ptr(g(0)), pg_ptr(g(1)))?;
                     } else {
-                        run_tag_join_inputs(&mut h, PgPtr(g(0)), PgPtr(g(1)))?;
+                        run_tag_join_inputs(&mut h, pg_ptr(g(0)), pg_ptr(g(1)))?;
                     }
                 }
                 75..=77 => {
-                    let (p0, p1) = (PgPtr(g(0)), PgPtr(g(1)));
+                    let (p0, p1) = (pg_ptr(g(0)), pg_ptr(g(1)));
                     let ok = match op {
-                        75 => run_join_orders_match(&mut h, p0, p1, PgPtr(g(2)), g(3) != 0)?,
+                        75 => run_join_orders_match(&mut h, p0, p1, pg_ptr(g(2)), g(3) != 0)?,
                         76 => run_cte_scope_key(
                             &mut h,
                             p0,
                             p1,
-                            PgPtr(g(2)),
-                            PgPtr(g(3)),
-                            PgPtr(g(4)),
+                            pg_ptr(g(2)),
+                            pg_ptr(g(3)),
+                            pg_ptr(g(4)),
                         )?,
                         _ => run_series_nonempty_ex(
                             &mut h,
@@ -324,14 +332,14 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                     out[0] = u64::from(ok);
                 }
                 78 => out[0] = tuplestore_cost_rs(g(0), g(1))?.to_bits(),
-                79 => out[0] = u64::from(run_cte_union_all(&mut h, PgPtr(g(0)))?),
+                79 => out[0] = u64::from(run_cte_union_all(&mut h, pg_ptr(g(0)))?),
                 80 => out[0] = u64::from(is_jsonb_srf_oid_rs(g(0) as u32)?),
                 81 => {
-                    let (ok, res) = run_fold_consts(&mut h, PgPtr(g(0)), 2, g(1) as i32)?;
+                    let (ok, res) = run_fold_consts(&mut h, pg_ptr(g(0)), 2, g(1) as i32)?;
                     out[0] = u64::from(ok);
-                    out[1] = res.0;
+                    out[1] = ptr_u(res);
                 }
-                82 => out[0] = u64::from(run_rel_unnullable_in_from(&h, PgPtr(g(0)), g(1) as u32)),
+                82 => out[0] = u64::from(run_rel_unnullable_in_from(&h, pg_ptr(g(0)), g(1) as u32)),
                 83 => {
                     let (att, ty) = member_vatt_rs(g(0), g(1))?;
                     out[0] = att as i64 as u64;
@@ -344,9 +352,9 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                     let orig = join_origins_new()?;
                     out[0] = u64::from(run_test_unmapped_cte_scan(
                         &mut h,
-                        PgPtr(g(0)),
-                        PgPtr(g(1)),
-                        PgPtr(orig),
+                        pg_ptr(g(0)),
+                        pg_ptr(g(1)),
+                        orig,
                     )?);
                 }
                 _ => {

@@ -17,8 +17,9 @@ use crate::plan::scope::multi_driver::{
 use crate::plan::scope::periods::cover::{outer_join, resolve_semi, semi_ok};
 use crate::plan::scope::periods::window::expr_grain;
 use crate::plan::scope::periods::{try_key_rels, try_periods};
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    bms_count, bms_next, cat, copy_obj, expr_eq, lappend, list_free, list_len, list_nth, p2u, pg,
+    bms_count, bms_next, cat, copy_obj, expr_eq, lappend, list_free, list_len, list_nth, p2u,
     pg_alloc_typed, pg_free, rel_at, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
@@ -42,7 +43,7 @@ pub unsafe fn sift_rs_scope_plan_add_col(p: *mut CScopePlan, e: *mut c_void, wha
             let len = list_len(p2u(plan.scan_tlist))?;
             for i in 0..len {
                 let te = list_nth(p2u(plan.scan_tlist), i)?;
-                let te_expr = pg(7, te, 0, 11)?[0];
+                let te_expr = scope_pg::node_fields(te, 0, 11)?[0];
                 if expr_eq(te_expr, p2u(e))? {
                     return Ok(());
                 }
@@ -77,7 +78,7 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
                 let e = list_nth(p2u(target_exprs), ti as c_int)?;
                 for i in 0..ncols {
                     let te = list_nth(p2u(plan.scan_tlist), i as c_int)?;
-                    if expr_eq(pg(7, te, 0, 11)?[0], e)? {
+                    if expr_eq(scope_pg::node_fields(te, 0, 11)?[0], e)? {
                         *tm = i as i32;
                         break;
                     }
@@ -95,7 +96,7 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
             let mut sorted = 0u64;
             for (i, &pi) in perm.iter().enumerate().take(n) {
                 let te = list_nth(p2u(plan.scan_tlist), pi)?;
-                let _ = pg(7, te, (i + 1) as u64, 29)?;
+                let _ = scope_pg::node_fields(te, (i + 1) as u64, 29)?;
                 sorted = lappend(sorted, te)?;
             }
             opt_slice_mut(plan.spec.col, n).copy_from_slice(&cols_out[..n]);
@@ -253,7 +254,7 @@ impl DirectCandHost {
         b.leaf_index = ptr::null_mut();
         b.table_opfamily = ptr::null();
         let rel = if b.leaf.is_null() { b.fact } else { b.leaf };
-        let n_idx = pg(10, p2u(rel), 0, 4)
+        let n_idx = scope_pg::relation(p2u(rel), 4)
             .and_then(|r| list_len(r[2]))
             .unwrap_or(0);
         Self {
@@ -287,7 +288,7 @@ impl ScopeCandidateHost for DirectCandHost {
         crate::plan::pb::scope::scope_table_usable_rs(self.cand.cast()).unwrap_or(false)
     }
     fn try_index_candidate(&mut self, idx: i32) -> bool {
-        pg(10, p2u(self.rel), 0, 4)
+        scope_pg::relation(p2u(self.rel), 4)
             .and_then(|r| list_nth(r[2], idx))
             .and_then(|ix| Ok(cat(5, p2u(self.cand), 0, 3, &[p2u(self.rel), ix])?[0] != 0))
             .unwrap_or(false)
@@ -387,7 +388,7 @@ impl ScopePlanHost for DirectUpperHost {
     }
     fn resolve_semi(&mut self) -> (i32, i32, bool) {
         let _ = resolve_semi(self.scope, self.root, self.input_rel, &mut self.semi);
-        let nji = pg(10, p2u(self.root), 0, 2).map_or(0, |r| r[0] as i32);
+        let nji = scope_pg::relation(p2u(self.root), 2).map_or(0, |r| r[0] as i32);
         let nrels = bms_count(p2u(self.semi.rels)).unwrap_or(0);
         (nji, nrels, self.semi.folded != 0)
     }

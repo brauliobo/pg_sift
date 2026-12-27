@@ -1,4 +1,7 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
+use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct, run_values_query_quiet_direct,
@@ -6,11 +9,14 @@ use crate::plan::cte::engines::{
 use crate::plan::cte::leaf::{
     FD_ALIAS_COLNAMES, FD_ALIAS_NAME, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS,
     FD_RTE_EREF, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_u64,
-    fd_get, fd_set, join_origins_new, join_origins_ref, p_list_free, p_list_vec, p_ptrs_to_list,
-    pred, pred_full, with_cstr, with_join_origins_mut,
+    fd_get, fd_set, join_origins_new, join_origins_ref, p_list_free, p_list_vec, with_cstr,
+    with_join_origins_mut,
 };
 use crate::plan::cte::tree::body_may_raise;
+use crate::plan::host::client;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
+use crate::plan::host::scope::shape::checks;
 use sift_host::SiftError;
 use sift_plan_ir::cte::join_pin_driver::{
     CteJoinPinHost, PinOriginSnap, PinRteAliasInfo, PinSublinkInfo, parse_scan_origin_id,
@@ -20,33 +26,36 @@ use sift_plan_ir::cte::read_eval_driver::run_cte_union_all;
 use sift_plan_ir::pg_ast::PgPtr;
 impl CteJoinPinHost for PgCteHost {
     fn alloc_origins(&mut self) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr(join_origins_new()?))
+        join_origins_new()
     }
     fn query_id(&self, q: PgPtr) -> i64 {
-        fd_get(q.0, FD_Q_QUERY_ID) as i64
+        client::fd_get(q.raw.cast(), FD_Q_QUERY_ID) as i64
     }
     fn set_query_id(&mut self, q: PgPtr, qid: i64) -> Result<(), SiftError> {
-        fd_set(q.0, FD_Q_QUERY_ID, qid as u64)
+        client::fd_set(q.raw.cast(), FD_Q_QUERY_ID, qid as u64);
+        Ok(())
     }
     fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
         run_cte_union_all(self, setops)
     }
     fn body_raises_non_union(&mut self, q: PgPtr, ancestors: &[PgPtr]) -> Result<bool, SiftError> {
-        let anc_u64: Vec<u64> = ancestors.iter().map(|p| p.0).collect();
-        let anc_list = p_ptrs_to_list(&anc_u64)?;
-        let resolved = crate::plan::cte::engines::resolve_values_rtes_rs(q.0, anc_list)?;
+        let anc_list = ptr_u(pg_list_from(ancestors.iter().copied())?);
+        let resolved = crate::plan::cte::engines::resolve_values_rtes_rs(ptr_u(q), anc_list)?;
         let raises = body_may_raise(resolved)?
-            && !run_values_query_quiet_direct(q.0, &anc_u64)?
-            && !run_series_query_safe(self, q, PgPtr(anc_list))?;
+            && !run_values_query_quiet_direct(
+                ptr_u(q),
+                crate::plan::cte::leaf::p_list_slice(anc_list),
+            )?
+            && !run_series_query_safe(self, q, pg_ptr(anc_list))?;
         p_list_free(anc_list);
         Ok(raises)
     }
     fn union_shell_raises(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        let q_sz = (pred(151, 0, 0, 0)? >> 32) & 0xffff;
-        let shell = pred(64, q_sz, 0, 0)?;
-        pred(150, shell, q.0, q_sz)?;
+        let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
+        let shell = expressions::alloc_zero(q_sz)?;
+        expressions::copy_bytes(shell, ptr_u(q), q_sz)?;
         fd_set(shell, FD_Q_RTABLE, 0)?;
-        let r = pred(15, shell, 0, 0)? != 0;
+        let r = checks::query_raises(shell)? != 0;
         pg::free(shell as *mut _)?;
         Ok(r)
     }
@@ -56,25 +65,24 @@ impl CteJoinPinHost for PgCteHost {
         parents_top: &[PgPtr],
         cte: PgPtr,
     ) -> Result<bool, SiftError> {
-        let raw: Vec<u64> = parents_top.iter().map(|p| p.0).collect();
-        let stk = p_ptrs_to_list(&raw)?;
-        let ok = pred(34, top.0, stk, cte.0)? != 0;
+        let stk = ptr_u(pg_list_from(parents_top.iter().copied())?);
+        let ok = checks::exact_bounded(ptr_u(top), stk, ptr_u(cte))? != 0;
         p_list_free(stk);
         Ok(ok)
     }
     fn series_nonempty(&mut self, body: PgPtr, outer: &[PgPtr]) -> Result<bool, SiftError> {
-        let raw: Vec<u64> = outer.iter().map(|p| p.0).collect();
-        if run_target_series_nonempty_direct(body.0, &raw)? {
+        let raw: Vec<u64> = outer.iter().copied().map(ptr_u).collect();
+        if run_target_series_nonempty_direct(ptr_u(body), &raw)? {
             return Ok(true);
         }
-        run_series_nonempty_direct(self, body.0, &raw)
+        run_series_nonempty_direct(self, ptr_u(body), &raw)
     }
     fn origins_find_or_add_cte(
         &mut self,
         origins: PgPtr,
         cte: PgPtr,
     ) -> Result<(i32, bool), SiftError> {
-        Ok(with_join_origins_mut(origins.0, |o| {
+        Ok(with_join_origins_mut(origins, |o| {
             if let Some(pos) = o.ctes.iter().position(|&c| c == cte) {
                 return ((pos + 1) as i32, true);
             }
@@ -89,7 +97,7 @@ impl CteJoinPinHost for PgCteHost {
         id: i32,
         raising: bool,
     ) -> Result<(), SiftError> {
-        let _ = with_join_origins_mut(origins.0, |o| {
+        let _ = with_join_origins_mut(origins, |o| {
             if raising {
                 o.raising_ctes.insert(id);
             } else {
@@ -107,8 +115,8 @@ impl CteJoinPinHost for PgCteHost {
         cte_ancestors: &[PgPtr],
         cte_id: i32,
     ) -> Result<(PgPtr, i32), SiftError> {
-        let orig_alias = fd_get(rte.0, FD_RTE_ALIAS);
-        Ok(with_join_origins_mut(origins.0, |o| {
+        let orig_alias = pg_ptr(client::fd_get(rte.raw.cast(), FD_RTE_ALIAS));
+        Ok(with_join_origins_mut(origins, |o| {
             let id = o.scans.len() as i32;
             let boxed = Box::new(ScanOriginRs {
                 id,
@@ -121,12 +129,12 @@ impl CteJoinPinHost for PgCteHost {
             });
             let stable_ptr = core::ptr::from_ref(boxed.as_ref()) as usize as u64;
             o.scans.push(boxed);
-            (PgPtr(stable_ptr), id)
+            (pg_ptr(stable_ptr), id)
         })
         .unwrap_or((PgPtr::default(), 0)))
     }
     fn origins_reserve_query(&mut self, origins: PgPtr) -> Result<i32, SiftError> {
-        Ok(with_join_origins_mut(origins.0, |o| {
+        Ok(with_join_origins_mut(origins, |o| {
             let id = o.queries.len() as i32;
             o.queries.push(Vec::new());
             id
@@ -139,7 +147,7 @@ impl CteJoinPinHost for PgCteHost {
         id: i32,
         scans: &[PgPtr],
     ) -> Result<(), SiftError> {
-        let _ = with_join_origins_mut(origins.0, |o| {
+        let _ = with_join_origins_mut(origins, |o| {
             if let Some(slot) = o.queries.get_mut(id as usize) {
                 *slot = scans.to_vec();
             }
@@ -147,7 +155,7 @@ impl CteJoinPinHost for PgCteHost {
         Ok(())
     }
     fn origins_query_scans(&self, origins: PgPtr, qid: i32) -> Vec<PinOriginSnap> {
-        let Some(o) = join_origins_ref(origins.0) else {
+        let Some(o) = join_origins_ref(origins) else {
             return Vec::new();
         };
         let Some(ptrs) = o.queries.get(qid as usize) else {
@@ -156,7 +164,7 @@ impl CteJoinPinHost for PgCteHost {
         ptrs.iter()
             .filter(|p| !p.is_null())
             .map(|p| {
-                let so = unsafe { &*(p.0 as usize as *const ScanOriginRs) };
+                let so = unsafe { &*(p.raw.cast::<ScanOriginRs>().cast_const()) };
                 PinOriginSnap {
                     id: so.id,
                     rte: so.rte,
@@ -167,7 +175,7 @@ impl CteJoinPinHost for PgCteHost {
             .collect()
     }
     fn origins_mark_quiet_lookup(&mut self, origins: PgPtr, id: i32) -> Result<(), SiftError> {
-        let _ = with_join_origins_mut(origins.0, |o| {
+        let _ = with_join_origins_mut(origins, |o| {
             o.quiet_lookups.insert(id);
         });
         Ok(())
@@ -177,31 +185,31 @@ impl CteJoinPinHost for PgCteHost {
             return PinSublinkInfo::default();
         }
         PinSublinkInfo {
-            is_any: fd_get(sl.0, FD_SL_TYPE) == PG_SL_ANY,
-            subselect: PgPtr(fd_get(sl.0, FD_SL_SUBSELECT)),
-            testexpr: PgPtr(fd_get(sl.0, FD_SL_TESTEXPR)),
+            is_any: client::fd_get(sl.raw.cast(), FD_SL_TYPE) == PG_SL_ANY,
+            subselect: pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_SUBSELECT)),
+            testexpr: pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_TESTEXPR)),
         }
     }
     fn collect_sublinks(&mut self, node: PgPtr, is_query: bool) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = pred(39, node.0, u64::from(is_query), 0)?;
-        Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
+        let lp = checks::sublinks(ptr_u(node), u64::from(is_query))?;
+        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
     }
     fn sublink_is_quiet_lookup(&mut self, sl: PgPtr, stack: &[PgPtr]) -> Result<bool, SiftError> {
-        let sub = fd_get(sl.0, FD_SL_SUBSELECT);
-        if pred(32, sub, 0, 0)? != 0 || pg_contain_volatile(sl)? {
+        let sub = client::fd_get(sl.raw.cast(), FD_SL_SUBSELECT);
+        if checks::outer_vars(sub, 0)? != 0 || pg_contain_volatile(sl)? {
             return Ok(false);
         }
-        let raw: Vec<u64> = stack.iter().map(|p| p.0).collect();
-        let stk = p_ptrs_to_list(&raw)?;
-        let raises = pred_full(17, &[stk, 0, sl.0, 0, 0])?[0] != 0;
+        let stk = ptr_u(pg_list_from(stack.iter().copied())?);
+        let raises =
+            checks::body_raises(pg_ptr(stk), Default::default(), sl, Default::default(), 0)? != 0;
         p_list_free(stk);
         Ok(!raises)
     }
     fn rte_alias_info(&self, rte: PgPtr) -> PinRteAliasInfo {
-        let alias = fd_get(rte.0, FD_RTE_ALIAS);
-        let eref = fd_get(rte.0, FD_RTE_EREF);
+        let alias = client::fd_get(rte.raw.cast(), FD_RTE_ALIAS);
+        let eref = client::fd_get(rte.raw.cast(), FD_RTE_EREF);
         PinRteAliasInfo {
-            alias_ptr: PgPtr(alias),
+            alias_ptr: pg_ptr(alias),
             alias_name: if alias != 0 {
                 cstr_u64(fd_get(alias, FD_ALIAS_NAME))
             } else {
@@ -215,17 +223,20 @@ impl CteJoinPinHost for PgCteHost {
         }
     }
     fn set_rte_origin_tag(&mut self, rte: PgPtr, name: &str) -> Result<(), SiftError> {
-        let old = fd_get(rte.0, FD_RTE_ALIAS);
+        let old = client::fd_get(rte.raw.cast(), FD_RTE_ALIAS);
         let colnames = if old != 0 {
             fd_get(old, FD_ALIAS_COLNAMES)
         } else {
             0
         };
-        let al = with_cstr(name, |s| pred(134, s, colnames, 0))?;
-        fd_set(rte.0, FD_RTE_ALIAS, al)
+        let al = with_cstr(name, |s| {
+            expressions::make_alias(pg_ptr(s), pg_ptr(colnames)).map(ptr_u)
+        })?;
+        client::fd_set(rte.raw.cast(), FD_RTE_ALIAS, al);
+        Ok(())
     }
     fn stmt_rtable(&self, stmt: PgPtr) -> PgPtr {
-        PgPtr(fd_get(stmt.0, FD_PSTMT_RTABLE))
+        pg_ptr(client::fd_get(stmt.raw.cast(), FD_PSTMT_RTABLE))
     }
     fn restore_rte_from_origin(
         &mut self,
@@ -233,12 +244,12 @@ impl CteJoinPinHost for PgCteHost {
         origins: PgPtr,
         scan_id: i32,
     ) -> Result<(), SiftError> {
-        let Some(o) = join_origins_ref(origins.0) else {
+        let Some(o) = join_origins_ref(origins) else {
             return Ok(());
         };
         if let Some(so) = o.scans.get(scan_id as usize) {
-            let cp = pred(63, so.orig_alias, 0, 0)?;
-            fd_set(rte.0, FD_RTE_ALIAS, cp)?;
+            let cp = ptr_u(expressions::copy_node(so.orig_alias)?);
+            client::fd_set(rte.raw.cast(), FD_RTE_ALIAS, cp);
         }
         Ok(())
     }

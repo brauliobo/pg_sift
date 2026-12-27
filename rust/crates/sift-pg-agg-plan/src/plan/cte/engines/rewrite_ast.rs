@@ -1,5 +1,9 @@
 use super::*;
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pt::{PlanRestHost, plan_bridge_dispatch};
+use crate::plan::host::cte::expressions;
+use crate::plan::host::scope::shape::checks;
 use sift_planner::plan_rewrites::{
     ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead,
 };
@@ -32,7 +36,7 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         Ok(p_bms_member(bms, member))
     }
     fn bms_count(&self, bms: u64) -> Result<usize, Self::Error> {
-        Ok(pred(93, bms, 0, 0)? as usize)
+        Ok(expressions::bitmap_count(pg_ptr(bms))? as usize)
     }
     fn drop_bms(&self, bms: u64) -> Result<(), Self::Error> {
         p_bms_free(bms);
@@ -122,25 +126,25 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         rewrite_function(node)
     }
     fn nodes_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(pred(101, a, b, 0)? != 0)
+        Ok(expressions::equal(pg_ptr(a), pg_ptr(b))? != 0)
     }
     fn is_volatile(&self, node: u64) -> Result<bool, Self::Error> {
-        Ok(node != 0 && pred(106, node, 0, 0)? != 0)
+        Ok(node != 0 && expressions::volatile(pg_ptr(node))? != 0)
     }
     fn may_raise(&self, node: u64) -> Result<bool, Self::Error> {
-        Ok(node != 0 && pred(108, node, 0, 0)? != 0)
+        Ok(node != 0 && checks::may_raise(pg_ptr(node))? != 0)
     }
     fn has_sublink(&self, node: u64) -> Result<bool, Self::Error> {
-        Ok(node != 0 && pred(111, node, 0, 0)? != 0)
+        Ok(node != 0 && expressions::has_sublink(pg_ptr(node))? != 0)
     }
     fn is_nonstrict(&self, node: u64) -> Result<bool, Self::Error> {
-        Ok(node != 0 && pred(112, node, 0, 0)? != 0)
+        Ok(node != 0 && checks::nonstrict(pg_ptr(node))? != 0)
     }
     fn pull_varnos(&self, node: u64) -> Result<u64, Self::Error> {
-        pred(104, node, 0, 0)
+        expressions::varnos(pg_ptr(node)).map(ptr_u)
     }
     fn ands_implicit(&self, node: u64) -> Result<u64, Self::Error> {
-        pred(102, node, 0, 0)
+        expressions::implicit_ands(pg_ptr(node)).map(ptr_u)
     }
     fn join_index(&self, node: u64) -> Result<u32, Self::Error> {
         Ok(fd_get(node, FD_JOIN_RTI) as u32)
@@ -161,13 +165,13 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         ))
     }
     fn contains_var(&self, node: u64) -> Result<bool, Self::Error> {
-        Ok(node != 0 && pred(109, node, 0, 0)? != 0)
+        Ok(node != 0 && expressions::has_vars(pg_ptr(node))? != 0)
     }
     fn next_member(&self, bms: u64, member: i32) -> Result<i32, Self::Error> {
-        Ok(pred(89, bms, member as u64, 0)? as i32)
+        Ok(expressions::bitmap_next(pg_ptr(bms), member))
     }
     fn target_entry(&self, list: u64, attno: i16) -> Result<u64, Self::Error> {
-        pred(105, list, attno as u64, 0)
+        expressions::target_by_resno(pg_ptr(list), attno as u64).map(ptr_u)
     }
     fn br(
         &self,

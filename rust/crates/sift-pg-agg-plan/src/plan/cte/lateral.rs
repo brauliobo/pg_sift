@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::pg_equal;
 use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
 use crate::plan::cte::leaf::{
@@ -12,17 +14,18 @@ use crate::plan::cte::leaf::{
     PG_NTEST_IS_NOT_NULL, PL_DEFAULT_COLLATION_OID, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, arr_get, arr_set, fd_addr, fd_get, fd_set,
     node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
-    p_list_free, p_list_len, p_list_make2, p_list_nth, p_list_vec, pred, pred_full, with_cstr,
+    p_list_free, p_list_len, p_list_make2, p_list_nth, p_list_vec, with_cstr,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, make_bool_const, make_null_const_like, make_tle, make_var, mutate_expr, mutate_query,
     walk_children, walk_expr, walk_query,
 };
 use crate::plan::host::client::read;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
+use crate::plan::host::scope::shape::checks;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_host::SiftError;
-use sift_plan_ir::pg_ast::PgPtr;
 use sift_vec::cte_plan::lateral_engine::{
     run_drop_level, run_inline_laterals, run_inline_mappings, run_lateral_raising_ok,
     run_place_dimension_unnests,
@@ -62,14 +65,22 @@ fn split_null_mut_rec(
     mutate_expr(node, &mut |n| {
         let (_, nk, _) = node_tags(n);
         if nk == NK_VAR {
-            let v = pred(63, n, 0, 0)?;
+            let v = ptr_u(expressions::copy_node(pg_ptr(n))?);
             if read::var_levelsup(v) as i32 == depth {
                 let vno = read::var_no(v) as u32;
                 let nr = read::var_nulling(v);
                 if vno == dim_rti {
-                    fd_set(v, FD_VAR_NULLING, pred(97, nr, dim_null, 0)?)?;
+                    fd_set(
+                        v,
+                        FD_VAR_NULLING,
+                        ptr_u(expressions::bitmap_union(pg_ptr(nr), pg_ptr(dim_null))?),
+                    )?;
                 } else if vno == elem_rti {
-                    fd_set(v, FD_VAR_NULLING, pred(97, nr, elem_null, 0)?)?;
+                    fd_set(
+                        v,
+                        FD_VAR_NULLING,
+                        ptr_u(expressions::bitmap_union(pg_ptr(nr), pg_ptr(elem_null))?),
+                    )?;
                 }
             }
             return Ok(Some(v));
@@ -108,20 +119,28 @@ fn inline_mut_rec(
                 && let Some(&col_expr) = spec.cols.get((att - 1) as usize)
                 && col_expr != 0
             {
-                let col = pred(63, col_expr, 0, 0)?;
+                let col = ptr_u(expressions::copy_node(pg_ptr(col_expr))?);
                 let vnull = read::var_nulling(n);
                 let r = if spec.dim_rti != 0 && spec.outer_oj != 0 {
-                    let e_null = pred(95, pred(94, vnull, 0, 0)?, u64::from(spec.rti), 0)?;
-                    let d_null = pred(
-                        95,
-                        pred(95, pred(94, vnull, 0, 0)?, u64::from(spec.rti), 0)?,
+                    let e_null = ptr_u(expressions::bitmap_delete(
+                        expressions::bitmap_copy(pg_ptr(vnull))?,
+                        u64::from(spec.rti),
+                    )?);
+                    let d_null = ptr_u(expressions::bitmap_delete(
+                        expressions::bitmap_delete(
+                            expressions::bitmap_copy(pg_ptr(vnull))?,
+                            u64::from(spec.rti),
+                        )?,
                         u64::from(spec.outer_oj),
-                        0,
-                    )?;
+                    )?);
                     split_null_mut_rec(col, spec.elem_rti, spec.dim_rti, e_null, d_null, 0)?
                 } else {
-                    let sing = pred(99, u64::from(spec.rti), 0, 0)?;
-                    pred(47, col, sing, vnull)?
+                    let sing = ptr_u(expressions::bitmap_singleton(u64::from(spec.rti))?);
+                    ptr_u(expressions::add_nulling(
+                        pg_ptr(col),
+                        pg_ptr(sing),
+                        pg_ptr(vnull),
+                    )?)
                 };
                 pg::ast_increment_levels(r as *mut _, i64::from(depth), 0)?;
                 return Ok(Some(r));
@@ -146,7 +165,7 @@ fn cols_walk_rec(
         return Ok(());
     }
     pg::ast_check_stack()?;
-    if pred(44, node, 0, 0)? != 0 {
+    if expressions::const_list(pg_ptr(node))? != 0 {
         return Ok(());
     }
     let (_, k, _) = node_tags(node);
@@ -226,7 +245,7 @@ fn agg_args_walk(node: u64, rti: u32, always: &mut u64) -> Result<(), SiftError>
     Ok(())
 }
 fn lifted_expr(e: u64) -> Result<u64, SiftError> {
-    let cp = pred(63, e, 0, 0)?;
+    let cp = ptr_u(expressions::copy_node(pg_ptr(e))?);
     pg::ast_increment_levels(cp as *mut _, -1, 1)?;
     Ok(cp)
 }
@@ -235,18 +254,23 @@ fn output_of(s: u64, rte: u64, e: u64, name: &str) -> Result<i16, SiftError> {
     let tlist = read::query_target_list(s);
     for o in p_list_vec(tlist) {
         let rj = read::tle_resjunk(o) != 0;
-        if !rj && pg_equal(PgPtr(read::tle_expr(o)), PgPtr(e))? {
+        if !rj && pg_equal(pg_ptr(read::tle_expr(o)), pg_ptr(e))? {
             return Ok(read::tle_resno(o) as i16);
         }
         if !rj {
             at += 1;
         }
     }
-    let te = make_tle(pred(63, e, 0, 0)?, (at + 1) as i16, Some(name), false)?;
-    let new_tl = pred(84, tlist, at as u64, te)?;
+    let te = make_tle(
+        ptr_u(expressions::copy_node(pg_ptr(e))?),
+        (at + 1) as i16,
+        Some(name),
+        false,
+    )?;
+    let new_tl = ptr_u(expressions::insert(pg_ptr(tlist), at as u64, pg_ptr(te))?);
     fd_set(s, FD_Q_TLIST, new_tl)?;
     let eref = fd_get(rte, FD_RTE_EREF);
-    let sn = with_cstr(name, |sp| pred(135, sp, 0, 0))?;
+    let sn = with_cstr(name, |sp| expressions::make_string(pg_ptr(sp)).map(ptr_u))?;
     fd_set(
         eref,
         FD_ALIAS_COLNAMES,
@@ -267,13 +291,13 @@ fn hoist_mut(node: u64, rti: u32, s: u64, rte: u64) -> Result<u64, SiftError> {
                     rti,
                     att,
                     read::var_type(n) as u32,
-                    pred_full(71, &[n])?[1] as i32,
+                    expressions::expression_info(pg_ptr(n))?[1] as i32,
                     read::var_collid(n) as u32,
                     0,
                 )?;
                 return Ok(Some(v));
             }
-            let cp = pred(63, n, 0, 0)?;
+            let cp = ptr_u(expressions::copy_node(pg_ptr(n))?);
             fd_set(cp, FD_VAR_LVLSUP, lvl - 1)?;
             return Ok(Some(cp));
         }
@@ -284,16 +308,16 @@ fn gate_each_expr(elem_rti: u32, dim_rti: u32, e: u64) -> Result<u64, SiftError>
     let null_without = if node_tags(e).1 == NK_VAR {
         let vno = read::var_no(e) as u32;
         read::var_levelsup(e) == 0 && (vno == elem_rti || vno == dim_rti)
-    } else if pred(112, e, 0, 0)? != 0 {
+    } else if checks::nonstrict(pg_ptr(e))? != 0 {
         false
     } else {
-        let rels = pred(104, e, 0, 0)?;
+        let rels = ptr_u(expressions::varnos(pg_ptr(e))?);
         p_bms_member(rels, elem_rti as i32) || p_bms_member(rels, dim_rti as i32)
     };
     if null_without {
         return Ok(e);
     }
-    let nt = pred(124, 0, 0, 0)?;
+    let nt = ptr_u(expressions::new_null_test()?);
     fd_set(
         nt,
         FD_NTEST_ARG,
@@ -301,7 +325,7 @@ fn gate_each_expr(elem_rti: u32, dim_rti: u32, e: u64) -> Result<u64, SiftError>
     )?;
     fd_set(nt, FD_NTEST_TYPE, PG_NTEST_IS_NOT_NULL)?;
     fd_set(nt, FD_NTEST_LOC, (-1i32) as i64 as u64)?;
-    pred(139, nt, e, 0)
+    checks::case_when(nt, e)
 }
 fn reads_walk_rec(
     node: u64,
@@ -345,7 +369,7 @@ impl PgAstHost for LatHost {
                     out[1] = fd_addr(a, FD_JOIN_RARG);
                 }
                 -1 => arr_set(a, 8, 0, b)?,
-                k if k >= 2 => out[0] = pred(118, a, (k - 2) as u64, 0)?,
+                k if k >= 2 => out[0] = expressions::list_slot(pg_ptr(a), (k - 2) as u64)?,
                 _ => {}
             },
             401 => {
@@ -374,13 +398,13 @@ impl PgAstHost for LatHost {
                     cols_walk_rec(hv, c as u32, b as u32, raising, 0, &mut whole, &mut read)?;
                     let mut always = 0u64;
                     for sgc in p_list_vec(fd_get(a, FD_Q_GCLAUSE)) {
-                        let e = pred(42, sgc, tl, 0)?;
-                        let ug = pred(31, a, e, 0)?;
+                        let e = ptr_u(expressions::sort_expression(pg_ptr(sgc), pg_ptr(tl))?);
+                        let ug = checks::ungroup_expr(a, e)?;
                         always_read_rec(ug, c as u32, &mut always)?;
                     }
                     agg_args_walk(tl, c as u32, &mut always)?;
                     agg_args_walk(hv, c as u32, &mut always)?;
-                    out[0] = pred(92, read, always, 0)?;
+                    out[0] = expressions::bitmap_subset(pg_ptr(read), pg_ptr(always))?;
                     p_bms_free(raising);
                     p_bms_free(read);
                     p_bms_free(always);
@@ -402,7 +426,7 @@ impl PgAstHost for LatHost {
                         let te = p_list_nth(read::query_target_list(sub), (idx - 1) as usize);
                         let orig = read::tle_expr(te);
                         let hoisted = hoist_mut(orig, c as u32, sub, rte)?;
-                        cols[(idx - 1) as usize] = pred(139, found, hoisted, 0)?;
+                        cols[(idx - 1) as usize] = checks::case_when(found, hoisted)?;
                         fd_set(te, FD_TE_EXPR, make_null_const_like(orig)?)?;
                     }
                 } else {
@@ -411,7 +435,7 @@ impl PgAstHost for LatHost {
                     for te in p_list_vec(read::query_target_list(sub)) {
                         let e = lifted_expr(read::tle_expr(te))?;
                         let col = if sub_quals != 0 && jtype == PG_JOIN_LEFT {
-                            pred(139, lifted_expr(sub_quals)?, e, 0)?
+                            checks::case_when(lifted_expr(sub_quals)?, e)?
                         } else {
                             e
                         };
@@ -419,7 +443,10 @@ impl PgAstHost for LatHost {
                     }
                     if jtype == PG_JOIN_INNER {
                         let qjt = fd_get(a, FD_Q_JOINTREE);
-                        let mut conds = pred(102, fd_get(qjt, FD_FROM_QUALS), 0, 0)?;
+                        let mut conds = ptr_u(expressions::implicit_ands(pg_ptr(fd_get(
+                            qjt,
+                            FD_FROM_QUALS,
+                        )))?);
                         let jq = fd_get(j, FD_JOIN_QUALS);
                         if jq != 0 {
                             conds = p_lappend(conds, jq)?;
@@ -433,7 +460,7 @@ impl PgAstHost for LatHost {
                             if conds == 0 {
                                 0
                             } else {
-                                pred(45, conds, 0, 0)?
+                                ptr_u(expressions::explicit_ands(pg_ptr(conds))?)
                             },
                         )?;
                     }
@@ -451,11 +478,13 @@ impl PgAstHost for LatHost {
                     cols,
                 };
                 let new_q = inline_mut_rec(a, &spec, -1, 0)?;
-                let q_sz = (pred(151, 0, 0, 0)? >> 32) & 0xffff;
-                pred(150, a, new_q, q_sz)?;
+                let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
+                expressions::copy_bytes(a, new_q, q_sz)?;
             }
             404 => {
-                let rls = pred(12, b, in_u64.first().copied().unwrap_or(0), 0)? != 0;
+                let rls =
+                    checks::rte_has_rls(pg_ptr(b), pg_ptr(in_u64.first().copied().unwrap_or(0)))?
+                        != 0;
                 if !rls {
                     let mut ur = crate::plan::abi::join::CSiftAggElemRte::zeroed();
                     let valid = crate::plan::unnest::jsonb::unnest_rte_function_inner(
@@ -495,7 +524,9 @@ impl PgAstHost for LatHost {
             }
             405 => {
                 let outer = in_u64.first().copied().unwrap_or(0);
-                let s = pred(63, in_u64.get(1).copied().unwrap_or(0), 0, 0)?;
+                let s = ptr_u(expressions::copy_node(pg_ptr(
+                    in_u64.get(1).copied().unwrap_or(0),
+                ))?);
                 let nrt = p_list_len(read::query_rtable(a)) as i32;
                 pg::ast_offset_vars(s as *mut _, i64::from(nrt), 0)?;
                 pg::ast_increment_levels(s as *mut _, -1, 1)?;
@@ -530,8 +561,8 @@ impl PgAstHost for LatHost {
                     cols,
                 };
                 let new_q = inline_mut_rec(a, &spec, -1, QTW_IGNORE_CTE_SUBQUERIES)?;
-                let q_sz = (pred(151, 0, 0, 0)? >> 32) & 0xffff;
-                pred(150, a, new_q, q_sz)?;
+                let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
+                expressions::copy_bytes(a, new_q, q_sz)?;
             }
             406 => {
                 let f = fd_get(a, FD_RTF_EXPR);
@@ -552,7 +583,10 @@ impl PgAstHost for LatHost {
                 fd_set(
                     arr,
                     FD_VAR_NULLING,
-                    pred(96, pred(94, nr, 0, 0)?, crossed, 0)?,
+                    ptr_u(expressions::bitmap_remove(
+                        expressions::bitmap_copy(pg_ptr(nr))?,
+                        pg_ptr(crossed),
+                    )?),
                 )?;
                 arr_set(b, 8, 0, fd_get(j, FD_JOIN_LARG))?;
                 fd_set(j, FD_JOIN_LARG, arr_get(member, 8, 0, false))?;
@@ -572,7 +606,7 @@ impl PgAstHost for LatHost {
                     in_u64.first().copied().unwrap_or(0),
                     in_u64.get(1).copied().unwrap_or(0),
                 )?;
-                let mut bad = pred(9, a, l2, 0)? != 0;
+                let mut bad = checks::dropped_raises(a, l2)? != 0;
                 p_list_free(l2);
                 if !bad {
                     let quals = fd_get(b, FD_JOIN_QUALS);

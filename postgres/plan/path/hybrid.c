@@ -105,17 +105,6 @@ static void ap_d_unnest_plan(SiftApArgs *a) {
 			*AP_M(SiftAggCol, a->p[1]) = sift_agg_xdim_key_col(AP_C(SiftAggXDim, a->p[0]), (int) a->i[1]);
 	}
 }
-static uint64 ap_d_pl_cte_pred(SiftApArgs *a) {
-	void	   *p1 = a->p[0], *p2 = a->p[1], *p3 = a->p[2], *p4 = a->p[3];
-	switch (a->u[0]) {
-		case 55: return sift_agg_ext_piped((const SiftAggExt *) p1);
-		case 147: return SIFT_U64_PTR(sift_col_is_index((Relation) p1) ? sift_col_plan_rel((Relation) p1) : NULL);
-		case 153: return ((ApAdaptiveCx *) p1)->runs_agg((const PlannedStmt *) p2);
-		case 154: return ((get_relation_stats_hook_type) p1)((PlannerInfo *) p2, (RangeTblEntry *) p3, (AttrNumber) a->i[0], (VariableStatData *) p4);
-		case 159: return (uint64) (uint32) (((AggPlan *) p1)->sch.leaves != NULL ? ((AggPlan *) p1)->sch.leaves->cols[((AggPlan *) p1)->sch.att_first[a->i[0]]].scale : ((AggPlan *) p1)->sch.atts[a->i[0] - 1].scale);
-		default: return 0;
-	}
-}
 static uint64 ap_d_pl_cte_cols(SiftApArgs *a) {
 	AggPlan    *p = AP_M(AggPlan, a->p[0]);
 	SiftAggCol *co = AP_M(SiftAggCol, a->p[1]);
@@ -687,7 +676,16 @@ static void ap_d_pb_plan_refuse(SiftApArgs *a)
 		((const SiftCardStatsView *) a->p[0])->ensure_col(a->p[0], (uint32) a->u[2]);
 }
 AP_PG_CALL(sift_ap_unnest_plan, (SiftApArgs *a, SiftErrBuf *err), ap_d_unnest_plan(a))
-AP_PG_CALL(sift_ap_cte_predicate, (SiftApArgs *a, SiftErrBuf *err), a->u[0] = ap_d_pl_cte_pred(a))
+AP_PG_CALL(sift_ap_cte_ext_piped, (SiftApArgs *a, SiftErrBuf *err), a->u[0] = sift_agg_ext_piped((const SiftAggExt *) a->p[0]))
+AP_PG_CALL(sift_ap_cte_index_relation, (SiftApArgs *a, SiftErrBuf *err), a->u[0] = SIFT_U64_PTR(sift_col_is_index((Relation) a->p[0]) ? sift_col_plan_rel((Relation) a->p[0]) : NULL))
+AP_PG_CALL(sift_ap_cte_runs_agg, (SiftApArgs *a, SiftErrBuf *err), a->u[0] = ((ApAdaptiveCx *) a->p[0])->runs_agg((const PlannedStmt *) a->p[1]))
+AP_PG_CALL(sift_ap_cte_relation_stats, (SiftApArgs *a, SiftErrBuf *err), a->u[0] = ((get_relation_stats_hook_type) a->p[0])((PlannerInfo *) a->p[1], (RangeTblEntry *) a->p[2], (AttrNumber) a->i[0], (VariableStatData *) a->p[3]))
+static uint32 ap_cte_column_scale(const AggPlan *plan, int att) {
+	if (plan->sch.leaves != NULL)
+		return (uint32) plan->sch.leaves->cols[plan->sch.att_first[att]].scale;
+	return (uint32) plan->sch.atts[att - 1].scale;
+}
+AP_PG_CALL(sift_ap_cte_column_scale, (SiftApArgs *a, SiftErrBuf *err), a->u[0] = ap_cte_column_scale(AP_C(AggPlan, a->p[0]), a->i[0]))
 AP_PG_CALL(sift_ap_cte_columns, (SiftApArgs *a, SiftErrBuf *err), a->u[0] = ap_d_pl_cte_cols(a))
 AP_PG_CALL(sift_ap_cte_host, (SiftApArgs *a, SiftErrBuf *err), ap_d_pl_cte_host(a))
 AP_PG_CALL(sift_ap_scope_catalog, (SiftApArgs *a, SiftErrBuf *err), ap_d_scope_cat(a))

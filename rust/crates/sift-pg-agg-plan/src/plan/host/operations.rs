@@ -23,15 +23,11 @@ pub(crate) fn unnest_plan(a: &mut SiftApArgs) -> Result<(), SiftError> {
         pg_unnest_plan(a)
     }
 }
-pg_operation!(pg_cte_predicate, sift_ap_cte_predicate);
-#[inline]
-pub(crate) fn cte_predicate(a: &mut SiftApArgs) -> Result<(), SiftError> {
-    if scope::run::cte_predicate(a)? || scope::shape::cte_predicate(a)? {
-        Ok(())
-    } else {
-        pg_cte_predicate(a)
-    }
-}
+pg_operation!(ext_piped, sift_ap_cte_ext_piped);
+pg_operation!(index_relation, sift_ap_cte_index_relation);
+pg_operation!(runs_agg, sift_ap_cte_runs_agg);
+pg_operation!(relation_stats, sift_ap_cte_relation_stats);
+pg_operation!(column_scale, sift_ap_cte_column_scale);
 pg_operation!(pg_cte_columns, sift_ap_cte_columns);
 #[inline]
 pub(crate) fn cte_columns(a: &mut SiftApArgs) -> Result<(), SiftError> {

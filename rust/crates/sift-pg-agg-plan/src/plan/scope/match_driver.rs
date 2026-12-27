@@ -8,7 +8,8 @@ use crate::plan::scope::matching::{
     match_union_build_one_path, match_union_eval_arms, match_union_inspect,
 };
 use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, nested_arm, reads_rel};
-use crate::plan::scope::pg_leaf::{bms_next, cat, expr_eq, list_len, p2u, pg, rel_at, u2p};
+use crate::plan::scope::pg as scope_pg;
+use crate::plan::scope::pg_leaf::{bms_next, cat, expr_eq, list_len, p2u, rel_at, u2p};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int, c_void};
@@ -65,7 +66,7 @@ impl ScopeMatchHost for DirectMatchHost {
             let raw_len = if pl.pairs_raw.is_null() {
                 0
             } else {
-                pg(8, p2u(pl.pairs_raw), 0, 0)
+                scope_pg::query_fields(p2u(pl.pairs_raw), 0)
                     .and_then(|r| list_len(r[3]))
                     .unwrap_or(0)
             };
@@ -218,7 +219,7 @@ pub unsafe fn sift_agg_scope_match_two_paths(
                 *wslot = ptr::null();
             }
             let legs_arr = [*legs, *legs.add(1)];
-            if pg(8, p2u(q), 0, 1)?[0] == 0 {
+            if scope_pg::query_fields(p2u(q), 1)?[0] == 0 {
                 res = u2p(match_left_paths(p2u(q), &legs_arr)?);
                 return Ok(());
             }

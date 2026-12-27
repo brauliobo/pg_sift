@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::scope::pg as scope_pg;
 /* ---- Cover engine (`agg_plan_scope_cover.c`) ---- */
 pub fn table_col_is_unique(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let rel = cat(3, u64::from(relid), 0, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
@@ -20,7 +21,7 @@ pub fn rel_has_scope_pairs_index(root: u64, rels: u64, cand_varno: i32) -> Resul
     if scope_am == 0 {
         return Ok(false);
     }
-    let cand_relid = pg(9, rte_fetch(root, cand_varno as u32)?, 0, 1)?[0] as u32;
+    let cand_relid = scope_pg::range_table(rte_fetch(root, cand_varno as u32)?, 1)?[0] as u32;
     if cand_relid == 0 {
         return Ok(false);
     }
@@ -29,10 +30,10 @@ pub fn rel_has_scope_pairs_index(root: u64, rels: u64, cand_varno: i32) -> Resul
         if rti != cand_varno {
             let frel = rel_at(root, rti)?;
             if frel != 0 && fact_ok(u2p(root), u2p(frel))? {
-                let ixs = pg(10, frel, 0, 4)?[2];
+                let ixs = scope_pg::relation(frel, 4)?[2];
                 for i in 0..list_len(ixs)? {
                     let ixinfo = list_nth(ixs, i)?;
-                    let info = pg(12, ixinfo, 0, 0)?;
+                    let info = scope_pg::plan_fields(ixinfo, 0, 0)?;
                     if info[1] as u32 != scope_am {
                         continue;
                     }
@@ -69,13 +70,13 @@ pub fn rel_has_scope_pairs_index(root: u64, rels: u64, cand_varno: i32) -> Resul
 }
 pub fn cover_semi_rel_ok(root: u64, rel: u64) -> Result<bool, SiftError> {
     if plain_relation(u2p(root), u2p(rel))? {
-        return Ok(pg(6, root, rel, 37)?[0] != 0);
+        return Ok(scope_pg::expression(root, rel, 37)?[0] != 0);
     }
-    let relid = pg(10, rel, 0, 0)?[0] as u32;
+    let relid = scope_pg::relation(rel, 0)?[0] as u32;
     let rte = rte_fetch(root, relid)?;
-    let r0 = pg(9, rte, 0, 0)?;
-    let r3 = pg(10, rel, 0, 3)?;
-    let r0_info = pg(10, rel, 0, 0)?;
+    let r0 = scope_pg::range_table(rte, 0)?;
+    let r3 = scope_pg::relation(rel, 3)?;
+    let r0_info = scope_pg::relation(rel, 0)?;
     if (r0[0] & 0xF) != 2
         || (r0[0] & (256 | 32)) != 0
         || (r3[0] & 1) == 0
@@ -85,22 +86,22 @@ pub fn cover_semi_rel_ok(root: u64, rel: u64) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    let subroot = pg(10, rel, 0, 4)?[3];
+    let subroot = scope_pg::relation(rel, 4)?[3];
     let sub = if subroot != 0 {
-        pg(10, subroot, 0, 6)?[0]
+        scope_pg::relation(subroot, 6)?[0]
     } else {
         r0[1]
     };
     if sub == 0 {
         return Ok(false);
     }
-    let q2 = pg(8, sub, 0, 2)?[0];
+    let q2 = scope_pg::query_fields(sub, 2)?[0];
     Ok((q2 & (8 | 4)) == 0
-        && pg(6, sub, 0, 38)?[0] == 0
-        && pg(6, sub, 0, 7)?[0] == 0
-        && pg(6, sub, 0, 9)?[0] == 0
-        && pg(6, root, rel, 37)?[0] != 0
-        && pg(6, r0_info[1], 0, 7)?[0] == 0)
+        && scope_pg::expression(sub, 0, 38)?[0] == 0
+        && scope_pg::expression(sub, 0, 7)?[0] == 0
+        && scope_pg::expression(sub, 0, 9)?[0] == 0
+        && scope_pg::expression(root, rel, 37)?[0] != 0
+        && scope_pg::expression(r0_info[1], 0, 7)?[0] == 0)
 }
 pub fn exec_scope_key_op(
     p: &CScopePlan,
@@ -194,10 +195,10 @@ pub fn cover_ext(
                     && !p.pairs.is_null()
                     && !p.pairs_raw.is_null()
                 {
-                    let p0 = pg(10, p2u(p.pairs), 0, 0)?;
-                    let p3 = pg(10, p2u(p.pairs), 0, 3)?;
+                    let p0 = scope_pg::relation(p2u(p.pairs), 0)?;
+                    let p3 = scope_pg::relation(p2u(p.pairs), 3)?;
                     let rte = rte_fetch(p2u(p.root), p0[0] as u32)?;
-                    let r0 = pg(9, rte, 0, 0)?[0];
+                    let r0 = scope_pg::range_table(rte, 0)?[0];
                     if p0[1] == 0 && p3[3] != 0 && (r0 & 0xF) == 3 && (r0 & 64) == 0 {
                         out[0] = 1;
                         out[1] = p2u(p.pairs_raw);
@@ -206,9 +207,9 @@ pub fn cover_ext(
             }
             113 => {
                 let p = &mut *u2p::<CScopePlan>(a);
-                let dv1 = pg(4, b, 0, 1)?;
-                let pr_id = pg(10, p2u(p.pairs), 0, 0)?[0];
-                let p_ch = pg(10, p2u(p.pairs), 0, 3)?[3];
+                let dv1 = scope_pg::variable(b, 1)?;
+                let pr_id = scope_pg::relation(p2u(p.pairs), 0)?[0];
+                let p_ch = scope_pg::relation(p2u(p.pairs), 3)?[3];
                 let pt = cat(1, 0, 0, 1, &[])?[0];
                 let mv = cat(
                     1,
@@ -225,8 +226,8 @@ pub fn cover_ext(
                 p.once = true;
             }
             114 => {
-                let has_rls = c != 0 && (pg(8, a, 0, 2)?[0] & 8) != 0;
-                out[0] = u64::from(has_rls || pg(6, a, 0, 38)?[0] != 0);
+                let has_rls = c != 0 && (scope_pg::query_fields(a, 2)?[0] & 8) != 0;
+                out[0] = u64::from(has_rls || scope_pg::expression(a, 0, 38)?[0] != 0);
             }
             115 => {
                 let p = &*u2p::<CScopePlan>(a);
@@ -253,7 +254,7 @@ pub fn cover_ext(
             }
             116 => {
                 let p = &*u2p::<CScopePlan>(a);
-                let rc = pg(5, b, 0, 0)?;
+                let rc = scope_pg::constant(b, 0)?;
                 let mut stack = [0i64; 64];
                 let (nvals, vals) = if rc[0] != 0 {
                     (-1, ptr::null_mut())
@@ -263,7 +264,7 @@ pub fn cover_ext(
                 if nvals > 0 {
                     let mut ok = true;
                     if !p.key_expr.is_null() && tag(p2u(p.key_expr))? == 2 {
-                        let kc = pg(5, p2u(p.key_expr), 0, 0)?;
+                        let kc = scope_pg::constant(p2u(p.key_expr), 0)?;
                         if kc[0] == 0 && is_int_type(kc[1] as u32) {
                             let kv = cat(4, kc[1], 3, 0, &[kc[2]])?[0];
                             ok = exec(
@@ -299,7 +300,7 @@ pub fn cover_ext(
                 if c == 0 {
                     let kc_ok = !p.key_expr.is_null()
                         && tag(p2u(p.key_expr))? == 2
-                        && pg(5, p2u(p.key_expr), 0, 0)?[0] == 0;
+                        && scope_pg::constant(p2u(p.key_expr), 0)?[0] == 0;
                     let has_fn = exec(5, p2u(p.scope), 1, 1, &[0; 7])?[0] != 2;
                     let ok = p.spec.ranged && p.spec.nhi > 0 && has_fn && kc_ok;
                     out[0] = u64::from(ok);
@@ -310,7 +311,7 @@ pub fn cover_ext(
                     let idx = (p.spec.nlo + c - 1) as usize;
                     out[0] = (*p.spec.bound_strat.add(idx)) as i64 as u64;
                 } else {
-                    let kc = pg(5, p2u(p.key_expr), 0, 0)?;
+                    let kc = scope_pg::constant(p2u(p.key_expr), 0)?;
                     let mut stack = [0i64; 64];
                     let (nkeys, keys) = route_keys_eval(kc[1] as u32, kc[2], &mut stack)?;
                     out[0] = if nkeys <= 0 {
@@ -326,11 +327,14 @@ pub fn cover_ext(
                 }
             }
             119 => {
-                let parse = pg(10, a, 0, 6)?[0];
-                let tlist = pg(8, parse, 0, 0)?[3];
-                let hv = pg(8, parse, 0, 1)?[2];
-                out[0] = bms_union(pg(6, a, tlist, 5)?[0], pg(6, a, hv, 5)?[0])?;
-                let r1 = pg(10, a, 0, 1)?;
+                let parse = scope_pg::relation(a, 6)?[0];
+                let tlist = scope_pg::query_fields(parse, 0)?[3];
+                let hv = scope_pg::query_fields(parse, 1)?[2];
+                out[0] = bms_union(
+                    scope_pg::expression(a, tlist, 5)?[0],
+                    scope_pg::expression(a, hv, 5)?[0],
+                )?;
+                let r1 = scope_pg::relation(a, 1)?;
                 out[1] = r1[0];
                 out[2] = r1[1];
             }
@@ -338,13 +342,13 @@ pub fn cover_ext(
                 let rel = rel_at(a, c)?;
                 if rel != 0
                     && cover_semi_rel_ok(a, rel)?
-                    && pg(10, rel, 0, 3)?[3] != 0
+                    && scope_pg::relation(rel, 3)?[3] != 0
                     && sift_agg_scope_rel_is_semi(u2p(a), c as u32)
                     && member_equality(b, in_i32[0] as u32)?
                 {
                     out[0] = 1;
-                    out[1] = pg(10, rel, 0, 3)?[1];
-                    out[2] = pg(10, rel, 0, 4)?[0];
+                    out[1] = scope_pg::relation(rel, 3)?[1];
+                    out[2] = scope_pg::relation(rel, 4)?[0];
                 }
             }
             121 => out[0] = u64::from(rel_has_scope_pairs_index(a, b, c)?),
@@ -405,7 +409,7 @@ pub fn key_state(
     if tag(p2u(pl.key_expr))? != 2 {
         return Ok(false);
     }
-    let kc = pg(5, p2u(pl.key_expr), 0, 0)?;
+    let kc = scope_pg::constant(p2u(pl.key_expr), 0)?;
     if kc[0] != 0 {
         return Ok(false);
     }
@@ -432,8 +436,8 @@ pub fn resolve_semi(
     out: *mut CSiftScopeSemi,
 ) -> Result<(), SiftError> {
     let base = bms_intersect(
-        pg(10, p2u(input_rel), 0, 3)?[1],
-        pg(10, p2u(root), 0, 6)?[1],
+        scope_pg::relation(p2u(input_rel), 3)?[1],
+        scope_pg::relation(p2u(root), 6)?[1],
     )?;
     let mut folded = unsafe { sift_agg_scope_folded_semi(root, u2p(base)) };
     let mut folded_att: i16 = 0;
@@ -463,21 +467,21 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
         if pl.spec.has_member_rel
             || pl.spec.has_cover_probe
             || crel == 0
-            || pg(10, crel, 0, 3)?[3] == 0
+            || scope_pg::relation(crel, 3)?[3] == 0
         {
             return Ok(false);
         }
         let crte = rte_fetch(p2u(pl.root), pl.folded)?;
-        let r0 = pg(9, crte, 0, 0)?;
+        let r0 = scope_pg::range_table(crte, 0)?;
         let (mt, mtm, mco) = if (r0[0] & 0xF) == 2 {
-            let subroot = pg(10, crel, 0, 4)?[3];
+            let subroot = scope_pg::relation(crel, 4)?[3];
             let sub = if subroot != 0 {
-                pg(10, subroot, 0, 6)?[0]
+                scope_pg::relation(subroot, 6)?[0]
             } else {
                 r0[1]
             };
             let te = if sub != 0 {
-                let tl = pg(8, sub, 0, 0)?[3];
+                let tl = scope_pg::query_fields(sub, 0)?[3];
                 cat(
                     2,
                     tl,
@@ -491,7 +495,7 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
             if te == 0 {
                 return Ok(false);
             }
-            let br = pg(10, crel, 0, 0)?[1];
+            let br = scope_pg::relation(crel, 0)?[1];
             if br == 0 && pl.folded_member_att == 1 {
                 let (mut cix, mut ckt) = (0u32, 0u32);
                 let (mut cord, mut ckey) = (0i32, 0i64);
@@ -511,10 +515,10 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
                     return Ok(true);
                 }
             }
-            let te_expr = pg(7, te, 0, 11)?[0];
+            let te_expr = scope_pg::node_fields(te, 0, 11)?[0];
             expr_type_mod_coll(te_expr)?
         } else {
-            let cr_oid = pg(9, crte, 0, 1)?[0];
+            let cr_oid = scope_pg::range_table(crte, 1)?[0];
             let r = cat(3, cr_oid, 0, 1, &[pl.folded_member_att as u64])?;
             (r[0] as u32, r[1] as i64 as i32, r[2] as u32)
         };
@@ -534,7 +538,7 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
         )?[0];
         let _ = cat(1, pt, 20, 1, &[mv])?;
         let _ = cat(1, p2u(pl.root), 21, 1, &[pt])?;
-        let c_ch = pg(10, crel, 0, 3)?[3];
+        let c_ch = scope_pg::relation(crel, 3)?[3];
         pl.member_cover_path = u2p(cat(1, p2u(pl.root), 4, 1, &[crel, c_ch, pt])?[0]);
         pl.spec.has_member_rel = true;
         pl.spec.has_member_subset = true;
@@ -542,7 +546,7 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
     }
 }
 pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
-    let jinfo = pg(10, p2u(root), 0, 1)?[1];
+    let jinfo = scope_pg::relation(p2u(root), 1)?[1];
     run_outer_join(&pg_only_host(), jinfo)
 }
 pub fn semi_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {

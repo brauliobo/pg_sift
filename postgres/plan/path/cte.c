@@ -28,7 +28,6 @@ extern const struct {
 	SiftStatus (*sift_rs_ap_assign_count)(bool v, SiftErrBuf *err);
 	SiftStatus (*sift_rs_ap_normal_reset)(void * arg, SiftErrBuf *err);
 	SiftStatus (*sift_rs_ap_mark_cte)(void * q, void * c, void * r, void * w, SiftErrBuf *err);
-	SiftStatus (*sift_rs_ap_scope_rw)(uint32 op, uint64 a, uint64 b, int c, uint64 * out, SiftErrBuf *err);
 	SiftStatus (*sift_rs_ap_agg_explain_why)(void * fcinfo, SiftErrBuf *err);
 	SiftStatus (*sift_rs_ap_agg_refusal_slugs)(void * fcinfo, SiftErrBuf *err);
 	SiftStatus (*sift_rs_ap_agg_price)(void * root, void * rel, const void * ix, const void * spec, void * out, SiftErrBuf *err);
@@ -50,7 +49,6 @@ extern const struct {
 #define sift_rs_ap_assign_count (sift_fn_tbl_0_callbacks.sift_rs_ap_assign_count)
 #define sift_rs_ap_normal_reset (sift_fn_tbl_0_callbacks.sift_rs_ap_normal_reset)
 #define sift_rs_ap_mark_cte (sift_fn_tbl_0_callbacks.sift_rs_ap_mark_cte)
-#define sift_rs_ap_scope_rw (sift_fn_tbl_0_callbacks.sift_rs_ap_scope_rw)
 #define sift_rs_ap_agg_explain_why (sift_fn_tbl_0_callbacks.sift_rs_ap_agg_explain_why)
 #define sift_rs_ap_agg_refusal_slugs (sift_fn_tbl_0_callbacks.sift_rs_ap_agg_refusal_slugs)
 #define sift_rs_ap_agg_price (sift_fn_tbl_0_callbacks.sift_rs_ap_agg_price)
@@ -72,17 +70,13 @@ static inline bool sift_agg_join_merge_sorts_outer(const MergePath *m) { return 
 #ifdef SIFT_TESTING
 #include "tcop/tcopprot.h"
 #endif
-typedef SiftStatus (*ApScopePgCb) (void *ctx, uint32 op, uint64 a, uint64 b, int c, uint64 *out, SiftErrBuf *err);
-typedef SiftStatus (*ApScopeExtCb) (void *ctx, uint32 op, uint64 a, uint64 b, int c, const uint64 *in_u64, int n_u64, const int32 *in_i32, int n_i32, uint8 *io_u8, int n_u8, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_rs_pl_cte_call(uint16_t op, const uint64_t *a, uint32_t na, uint64_t *o, SiftErrBuf *err);
 extern SiftStatus sift_rs_pl_rest_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans, Plan **out_plan, SiftErrBuf *err);
 extern SiftStatus sift_rs_pl_rest_order_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte, SiftErrBuf *err);
 extern SiftStatus sift_ap_try_fn(uint32 sig, void *fn, const uint64 *a, int na, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_scope_ops_run(uint32 entry, void *ctx, ApScopePgCb pg_cb, ApScopeExtCb ext_cb, const uint64 *args, int n_args, uint64 *out_vals, int out_cap, SiftErrBuf *err);
 extern SiftStatus sift_rs_scope_plan_path(void *root, void *rel, void *best, void *tlist, void *clauses, void *custom_plans, void **out_plan, SiftErrBuf *err);
 extern SiftStatus sift_rs_scope_scan_cb(uint32 op, void *node, void *a, void *b, int c, void **out_ptr, SiftErrBuf *err);
 extern SiftStatus sift_rs_union_probe_cb(uint32 op, void *a, void *b, void *c, void *d, void *e, void *f, int g, void **out_ptr, SiftErrBuf *err);
-extern SiftStatus sift_scope_pg_cb(void *ctx, uint32 op, uint64 a, uint64 b, int c, uint64 *out, SiftErrBuf *err);
 extern const CustomPathMethods sift_agg_scope_path_methods;
 extern const CustomPathMethods sift_agg_scope_union_path_methods;
 extern SiftStatus sift_rs_join_cscan_plan(uint32 kind, PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans, Plan **out, SiftErrBuf *err);
@@ -371,12 +365,6 @@ typedef struct ApScopeScanState {
 	CustomScanState css;
 	void	   *rs;
 } ApScopeScanState;
-uint64 sift_scope_run(uint32 entry, void *ctx, ApScopeExtCb ext_cb, const uint64 *args, int n_args, uint64 *out4) {
-	uint64		local[4] = {0};
-	uint64	   *dst = out4 != NULL ? out4 : local;
-	SIFT_RS_CALL(NULL, sift_rs_scope_ops_run(entry, ctx, sift_scope_pg_cb, ext_cb, args, n_args, dst, 4, &_sift_eb));
-	return dst[0];
-}
 static Plan * ap_scope_plan_path(PlannerInfo *r, RelOptInfo *rl, CustomPath *b, List *tl, List *cl, List *cp) {
 	void	   *plan = NULL;
 	SIFT_RS_CALL(NULL, sift_rs_scope_plan_path(r, rl, b, tl, cl, cp, &plan, &_sift_eb));
@@ -526,9 +514,6 @@ static void ap_pb_assign_notice(bool v, void *e pg_attribute_unused()) { SIFT_RS
 static void ap_pb_assign_count(bool v, void *e pg_attribute_unused()) { SIFT_RS_CALL(NULL, sift_rs_ap_assign_count(v,&_sift_eb)); }
 static void ap_pb_normal_rels_reset(void *arg) { SIFT_RS_CALL(NULL, sift_rs_ap_normal_reset(arg,&_sift_eb)); }
 static void ap_pb_mark_cte_cb(Query *q, CommonTableExpr *c, CteRead *r, CteWalk *w) { SIFT_RS_CALL(NULL, sift_rs_ap_mark_cte(q,c,r,w,&_sift_eb)); }
-static SiftStatus ap_pb_scope_rw_ext_cb(void *ctx, uint32 op, uint64 a, uint64 b, int c, const uint64 *in_u64, int n_u64, const int32 *in_i32, int n_i32, uint8 *io_u8, int n_u8, uint64 *out, SiftErrBuf *err) {
-	return sift_rs_ap_scope_rw(op, a, b, c, out, err);
-}
 static bool ap_pb_may_union_cb(const SiftAggFuseArm *a, const SiftAggFuseArm *b) {
 	bool result;
 	SIFT_RS_CALL(NULL, sift_rs_ap_may_union(a, b, &result, &_sift_eb));
@@ -559,7 +544,7 @@ void * sift_ap_pb_cb(uint32 idx) {
 	static void *const cbs[] = {
 		ap_pb_forget_cx_cb, ap_pb_forget_arms_xact, ap_pb_forget_arms_subxact, ap_pb_assign_notice,
 		ap_pb_assign_count, ap_pb_normal_rels_reset, ap_pb_mark_cte_cb,
-		[10] = ap_pb_scope_rw_ext_cb, ap_pb_may_union_cb,
+		[11] = ap_pb_may_union_cb,
 		ap_pb_lazy_resolve_eq_cb, ap_pb_is_agg_node, ap_pb_is_par_app
 	};
 	return idx < lengthof(cbs) ? cbs[idx] : NULL;

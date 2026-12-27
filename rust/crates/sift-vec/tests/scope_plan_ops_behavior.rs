@@ -9,8 +9,6 @@ use std::collections::HashMap;
 use sift_vec::scope_plan::OID_DATE;
 use sift_vec::scope_plan::OID_TIMESTAMP;
 use sift_vec::scope_plan::OID_TIMESTAMPTZ;
-use sift_vec::scope_plan::SP_LIST;
-use sift_vec::scope_plan::SP_NODE;
 use sift_vec::scope_plan::ScopeHost;
 use sift_vec::scope_plan::cover_engine::run_outer_join;
 use sift_vec::scope_plan::periods_math::PG_DATE_NOBEGIN;
@@ -251,23 +249,100 @@ struct MockHost {
 impl ScopeHost for MockHost {
     type Error = ();
 
-    fn pg(&self, op: u32, a: u64, _b: u64, c: i32) -> Result<[u64; 4], ()> {
-        if op == SP_LIST {
-            let m = self.lists.borrow();
-            let v = m.get(&a).map(Vec::as_slice).unwrap_or(&[]);
-            if c == -1 {
-                return Ok([v.len() as u64, 0, 0, 0]);
-            }
-            if c >= 0 {
-                return Ok([v.get(c as usize).copied().unwrap_or(0), 0, 0, 0]);
-            }
-        }
-        if op == SP_NODE && c == 21 {
-            return Ok([self.sjs.get(&a).copied().unwrap_or(0), 0, 0, 0]);
-        }
-        Ok([0; 4])
+    fn node_tag(&self, _: u64, _: u64) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
     }
-
+    fn slist_len(&self, l: u64) -> Result<i32, Self::Error> {
+        Ok(self.lists.borrow().get(&l).map_or(0, |v| v.len() as i32))
+    }
+    fn slist_nth(&self, l: u64, i: i32) -> Result<u64, Self::Error> {
+        Ok(self.lists.borrow()[&l][i as usize])
+    }
+    fn slist_nth_int(&self, _: u64, _: i32) -> Result<i32, Self::Error> {
+        unreachable!()
+    }
+    fn slist_append(&self, _: u64, _: u64) -> Result<u64, Self::Error> {
+        unreachable!()
+    }
+    fn slist_concat(&self, _: u64, _: u64) -> Result<u64, Self::Error> {
+        unreachable!()
+    }
+    fn slist_concat_copy(&self, _: u64, _: u64) -> Result<u64, Self::Error> {
+        unreachable!()
+    }
+    fn slist_make1(&self, _: u64) -> Result<u64, Self::Error> {
+        unreachable!()
+    }
+    fn slist_member(&self, _: u64, _: u64) -> Result<bool, Self::Error> {
+        unreachable!()
+    }
+    fn slist_member_int(&self, _: u64, _: i32) -> Result<bool, Self::Error> {
+        unreachable!()
+    }
+    fn slist_free(&self, _: u64) -> Result<(), Self::Error> {
+        unreachable!()
+    }
+    fn slist_make1_int(&self, _: i32) -> Result<u64, Self::Error> {
+        unreachable!()
+    }
+    fn sbms_next(&self, _: u64, _: i32) -> Result<i32, Self::Error> {
+        unreachable!()
+    }
+    fn sbms_has(&self, _: u64, _: i32) -> Result<bool, Self::Error> {
+        unreachable!()
+    }
+    fn sbms_overlap(&self, _: u64, _: u64) -> Result<bool, Self::Error> {
+        unreachable!()
+    }
+    fn sbms_subset(&self, _: u64, _: u64) -> Result<bool, Self::Error> {
+        unreachable!()
+    }
+    fn sbms_free(&self, _: u64) -> Result<(), Self::Error> {
+        unreachable!()
+    }
+    fn sbms_count(&self, _: u64) -> Result<i32, Self::Error> {
+        unreachable!()
+    }
+    fn sbms_del(&self, _: u64, _: i32) -> Result<u64, Self::Error> {
+        unreachable!()
+    }
+    fn sbms_copy(&self, _: u64) -> Result<u64, Self::Error> {
+        unreachable!()
+    }
+    fn sbms_union(&self, _: u64, _: u64) -> Result<u64, Self::Error> {
+        unreachable!()
+    }
+    fn sbms_empty(&self, _: u64) -> Result<bool, Self::Error> {
+        unreachable!()
+    }
+    fn variable(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
+    }
+    fn constant(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
+    }
+    fn expression(&self, _: u64, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
+    }
+    fn node_fields(&self, a: u64, _: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+        assert_eq!(c, 21);
+        Ok([self.sjs.get(&a).copied().unwrap_or(0), 0, 0, 0])
+    }
+    fn query_fields(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
+    }
+    fn range_table(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
+    }
+    fn relation(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
+    }
+    fn equivalence(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
+    }
+    fn plan_fields(&self, _: u64, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
+    }
     fn ext(
         &self,
         op: u32,

@@ -1,4 +1,8 @@
 use super::*;
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
+use crate::plan::host::cte::expressions;
+use crate::plan::host::scope::shape::checks;
 impl sift_vec::cte_plan::pg::CteRead for PgCteHost {
     type Error = SiftError;
     fn node_info(&self, node: u64, strip: bool) -> Result<[u64; 4], Self::Error> {
@@ -18,7 +22,7 @@ impl sift_vec::cte_plan::pg::CteRead for PgCteHost {
         Ok(())
     }
     fn bitmap_next(&self, set: u64, member: i32) -> Result<i32, Self::Error> {
-        Ok(pred(89, set, member as u64, 0)? as i32)
+        Ok(expressions::bitmap_next(pg_ptr(set), member))
     }
     fn bitmap_has(&self, set: u64, member: i32) -> Result<bool, Self::Error> {
         Ok(p_bms_member(set, member))
@@ -27,7 +31,7 @@ impl sift_vec::cte_plan::pg::CteRead for PgCteHost {
         p_bms_add(set, member)
     }
     fn bitmap_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(pred(91, a, b, 0)? != 0)
+        Ok(expressions::bitmap_overlap(pg_ptr(a), pg_ptr(b))? != 0)
     }
     fn free_bitmap(&self, set: u64) -> Result<(), Self::Error> {
         p_bms_free(set);
@@ -130,70 +134,70 @@ impl sift_vec::cte_plan::pg::CteRead for PgCteHost {
         Ok(fd_get(a, FD_RTF_EXPR))
     }
     fn fold_constants(&self, node: u64, depth: i32) -> Result<[u64; 4], Self::Error> {
-        let (ok, result) = run_fold_consts(&mut PgCteHost, PgPtr(node), 2, depth)?;
-        Ok([u64::from(ok), result.0, 0, 0])
+        let (ok, result) = run_fold_consts(&mut PgCteHost, pg_ptr(node), 2, depth)?;
+        Ok([u64::from(ok), ptr_u(result), 0, 0])
     }
     fn equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(pred(101, a, b, 0)? != 0)
+        Ok(expressions::equal(pg_ptr(a), pg_ptr(b))? != 0)
     }
     fn ands_implicit(&self, a: u64) -> Result<u64, Self::Error> {
-        pred(102, a, 0, 0)
+        expressions::implicit_ands(pg_ptr(a)).map(ptr_u)
     }
     fn pull_vars(&self, a: u64) -> Result<u64, Self::Error> {
-        pred(103, a, 0, 0)
+        expressions::pull_vars(pg_ptr(a)).map(ptr_u)
     }
     fn pull_varnos(&self, a: u64) -> Result<u64, Self::Error> {
-        pred(104, a, 0, 0)
+        expressions::varnos(pg_ptr(a)).map(ptr_u)
     }
     fn relids_jt(&self, a: u64) -> Result<u64, Self::Error> {
-        pred(46, a, 1, 0)
+        expressions::jointree_relids(pg_ptr(a), 1).map(ptr_u)
     }
     fn get_tle(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        pred(105, a, b, 0)
+        expressions::target_by_resno(pg_ptr(a), b).map(ptr_u)
     }
     fn volatile(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(pred(106, a, 0, 0)? != 0)
+        Ok(expressions::volatile(pg_ptr(a))? != 0)
     }
     fn replaces(&self, a: u64) -> Result<bool, Self::Error> {
         planner_replaces(a)
     }
     fn outer_ref(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(pred(107, a, 0, 0)? != 0)
+        Ok(checks::outer_refs(pg_ptr(a), 0)? != 0)
     }
     fn may_raise(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(pred(108, a, 0, 0)? != 0)
+        Ok(checks::may_raise(pg_ptr(a))? != 0)
     }
     fn contain_var(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(pred(109, a, 0, 0)? != 0)
+        Ok(expressions::has_vars(pg_ptr(a))? != 0)
     }
     fn contain_lvl0(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(pred(110, a, 0, 0)? != 0)
+        Ok(expressions::vars_at_level(pg_ptr(a), 0)? != 0)
     }
     fn unnullable(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(run_rel_unnullable_in_from(&PgCteHost, PgPtr(a), b as u32))
+        Ok(run_rel_unnullable_in_from(&PgCteHost, pg_ptr(a), b as u32))
     }
     fn qual_raise(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(pred(6, b, a, 0)? != 0)
+        Ok(checks::query_qual_raises(pg_ptr(b), pg_ptr(a))? != 0)
     }
     fn expr_raise(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(pred(5, b, a, 0)? != 0)
+        Ok(checks::query_expr_raises(pg_ptr(b), pg_ptr(a))? != 0)
     }
     fn sorts_raise(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(pred(7, a, 0, 0)? != 0)
+        Ok(checks::sorts_raise(pg_ptr(a))? != 0)
     }
     fn cte_raise(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(pred(15, a, 0, 0)? != 0)
+        Ok(checks::query_raises(a)? != 0)
     }
     fn has_sublink(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(pred(111, a, 0, 0)? != 0)
+        Ok(expressions::has_sublink(pg_ptr(a))? != 0)
     }
     fn nonstrict(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(pred(112, a, 0, 0)? != 0)
+        Ok(checks::nonstrict(pg_ptr(a))? != 0)
     }
     fn vars_lvl(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        pred(113, a, b, 0)
+        expressions::vars_of_level(pg_ptr(a), b).map(ptr_u)
     }
     fn cte_inlined(&self, a: u64) -> Result<bool, Self::Error> {
-        run_cte_inlined(&mut PgCteHost, PgPtr(a))
+        run_cte_inlined(&mut PgCteHost, pg_ptr(a))
     }
 }

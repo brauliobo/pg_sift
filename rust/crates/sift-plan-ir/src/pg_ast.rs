@@ -85,14 +85,17 @@ pub(crate) const EC_ALLOW_NON_HASH_OP: u8 = 8;
 /// Copy caps and `sift-abi`.
 pub(crate) const CTE_MAX_COPIES: i32 = 32;
 
-/// Opaque non-owning handle to a PostgreSQL AST node (0 = NULL).
+/// Opaque non-owning handle to a PostgreSQL AST node.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub struct PgPtr(pub u64);
+#[repr(transparent)]
+pub struct PgPtr {
+    pub raw: *mut sift_abi::PgNode,
+}
 
 impl PgPtr {
     #[inline]
     pub const fn is_null(self) -> bool {
-        self.0 == 0
+        self.raw.is_null()
     }
 }
 

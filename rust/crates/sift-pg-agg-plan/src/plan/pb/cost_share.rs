@@ -74,7 +74,7 @@ fn cte_keys_clause(
     if rti.kind != RTE_CTE {
         return Ok(None);
     }
-    let body = cte_root_rs(root, rta);
+    let body = cte_root_rs(root, rta.cast());
     if body.is_null() {
         return Ok(None);
     }
@@ -327,7 +327,7 @@ pub(super) fn export_lookups_guess(
     )?)
 }
 pub(super) fn export_cte_root(r: *mut c_void, t: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(cte_root_rs(r.cast(), t))
+    Ok(cte_root_rs(r.cast(), t.cast()).cast())
 }
 pub(super) fn export_card_leaf(
     ix: *mut sift_abi::HostIndexOptInfo,

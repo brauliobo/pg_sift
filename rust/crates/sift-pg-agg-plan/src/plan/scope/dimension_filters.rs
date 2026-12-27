@@ -5,9 +5,10 @@ use crate::plan::scope::dim_compose::dimension_groups::{
     pext_expr_single_rel, pext_match_json, pext_ref_pair, pext_topk_dim_rel_ok, pext_walk_dim_outs,
     register_dim_out_expr, scope_facts_joininfo_ok,
 };
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     bms_add, bms_count, bms_free, bms_next, copy_obj, expr_eq, lappend, lappend_int, list_len,
-    list_nth, p2u, pg, pg_alloc_typed, rel_at, u2p,
+    list_nth, p2u, pg_alloc_typed, rel_at, u2p,
 };
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -98,7 +99,7 @@ pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut c_void) ->
             let nd = plan.ndim_rels.max(0) as usize;
             let drs = opt_slice(plan.dim_rels, nd);
             for (k, dr) in drs.iter().enumerate() {
-                if pg(10, p2u(dr.rel), 0, 0)?[0] as u32 == rid {
+                if scope_pg::relation(p2u(dr.rel), 0)?[0] as u32 == rid {
                     let d = dim_rel_layout_dim(p, k as c_int)?;
                     if d >= 0 {
                         slot = register_dim_out_expr(p, k as c_int, d, n, true)?;
@@ -128,8 +129,8 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
             }
             plan.ndim_rels = 0;
             plan.dim_rels = pg_alloc_typed::<CScopeDimRel>((nbrels - 2) as usize, true)?;
-            let fact_rid = pg(10, p2u(plan.fact), 0, 0)?[0] as u32;
-            let pairs_rid = pg(10, p2u(plan.pairs), 0, 0)?[0] as u32;
+            let fact_rid = scope_pg::relation(p2u(plan.fact), 0)?[0] as u32;
+            let pairs_rid = scope_pg::relation(p2u(plan.pairs), 0)?[0] as u32;
             let mut dim_relids = 0u64;
             let mut r = bms_next(p2u(brels), -1)?;
             while r >= 0 {
@@ -200,7 +201,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
             let nd = plan.ndim_rels.max(0) as usize;
             for k in 0..nd {
                 let dr = opt_slice(plan.dim_rels, nd)[k];
-                if pg(10, p2u(dr.rel), 0, 0)?[0] as u32 != rid {
+                if scope_pg::relation(p2u(dr.rel), 0)?[0] as u32 != rid {
                     continue;
                 }
                 let d = dim_rel_layout_dim(p, k as c_int)?;

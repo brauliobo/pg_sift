@@ -73,7 +73,7 @@ pub fn range_join_list_vals(
 ) -> Result<Option<*mut c_void>, SiftError> {
     let mut rti = query::rte_info(rte);
     if rti.kind == RTE_CTE {
-        let body = cte_root_rs(root, rte);
+        let body = cte_root_rs(root, rte.cast());
         if body.is_null() {
             return Ok(None);
         }

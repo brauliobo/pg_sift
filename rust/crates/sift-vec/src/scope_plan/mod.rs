@@ -1,10 +1,4 @@
-//! Safe-Rust planner engines, interval math, spec codec, costing, routing, and
-//! AST walkers for `src/agg/scope/{cover,dim_expr,host,key_rels,keys,list_cube,
-//! path,periods,periods_case,rewrite,route_match,route_plan,spec}.c`.
-//!
-//! 100% safe Rust (`#![forbid(unsafe_code)]`) driven via the shared [`ScopeHost`]
-//! callback bridge in `src/agg/scope/host.c` (`sift_scope_pg_cb`) and thin C-ABI
-//! shims in `sift-ffi::f2f_scope_unnest_ffi`.
+//! Scope planning, costing, routing and AST rewrites.
 
 pub mod cover_engine;
 pub mod cube_dim_engine;
@@ -21,7 +15,37 @@ pub mod spec_codec;
 pub trait ScopeHost {
     type Error;
 
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+    fn node_tag(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error>;
+    fn slist_len(&self, l: u64) -> Result<i32, Self::Error>;
+    fn slist_nth(&self, l: u64, i: i32) -> Result<u64, Self::Error>;
+    fn slist_nth_int(&self, l: u64, i: i32) -> Result<i32, Self::Error>;
+    fn slist_append(&self, l: u64, p: u64) -> Result<u64, Self::Error>;
+    fn slist_concat(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
+    fn slist_concat_copy(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
+    fn slist_make1(&self, p: u64) -> Result<u64, Self::Error>;
+    fn slist_member(&self, l: u64, p: u64) -> Result<bool, Self::Error>;
+    fn slist_member_int(&self, l: u64, x: i32) -> Result<bool, Self::Error>;
+    fn slist_free(&self, l: u64) -> Result<(), Self::Error>;
+    fn slist_make1_int(&self, x: i32) -> Result<u64, Self::Error>;
+    fn sbms_next(&self, b: u64, prev: i32) -> Result<i32, Self::Error>;
+    fn sbms_has(&self, b: u64, x: i32) -> Result<bool, Self::Error>;
+    fn sbms_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
+    fn sbms_subset(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
+    fn sbms_free(&self, b: u64) -> Result<(), Self::Error>;
+    fn sbms_count(&self, b: u64) -> Result<i32, Self::Error>;
+    fn sbms_del(&self, b: u64, x: i32) -> Result<u64, Self::Error>;
+    fn sbms_copy(&self, b: u64) -> Result<u64, Self::Error>;
+    fn sbms_union(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
+    fn sbms_empty(&self, b: u64) -> Result<bool, Self::Error>;
+    fn variable(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+    fn constant(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+    fn expression(&self, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+    fn node_fields(&self, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+    fn query_fields(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+    fn range_table(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+    fn relation(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+    fn equivalence(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
+    fn plan_fields(&self, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
 
     #[allow(clippy::too_many_arguments)]
     fn ext(
@@ -115,20 +139,6 @@ pub const LC_FLT_NE: u8 = 1;
 pub(crate) const LC_FLT_IS_NULL: u8 = 2;
 pub(crate) const LC_FLT_IS_NOT_NULL: u8 = 3;
 
-/// Shared `sift_scope_pg_cb` primary opcodes.
-pub(crate) const SP_TAG: u32 = 1;
-pub const SP_LIST: u32 = 2;
-pub(crate) const SP_BMS: u32 = 3;
-pub(crate) const SP_VAR: u32 = 4;
-pub(crate) const SP_CONST: u32 = 5;
-pub(crate) const SP_EXPR: u32 = 6;
-pub const SP_NODE: u32 = 7;
-pub(crate) const SP_QUERY: u32 = 8;
-pub(crate) const SP_RTE: u32 = 9;
-pub(crate) const SP_REL: u32 = 10;
-pub(crate) const SP_EC: u32 = 11;
-pub(crate) const SP_PLAN: u32 = 12;
-
 /// Node tags returned by `SP_TAG`.
 pub(crate) const ST_NULL: u64 = 0;
 pub(crate) const ST_VAR: u64 = 1;
@@ -207,7 +217,6 @@ pub(crate) const fn is_int_type(t: u32) -> bool {
     t == OID_INT2 || t == OID_INT4 || t == OID_INT8
 }
 
-/// Convenience wrappers over [`ScopeHost`] targeting `sift_scope_pg_cb`.
 pub trait ScopeHostExt: ScopeHost {
     /// Equivalence class `i` of `ecs` as `(class, flags, members)`.
     fn eclass(&self, ecs: u64, i: i32) -> Result<(u64, u64, u64), Self::Error> {
@@ -220,7 +229,7 @@ pub trait ScopeHostExt: ScopeHost {
         Ok(if n == 0 {
             ST_NULL
         } else {
-            self.pg(SP_TAG, n, 0, 0)?[0]
+            self.node_tag(n, 0)?[0]
         })
     }
 
@@ -228,199 +237,65 @@ pub trait ScopeHostExt: ScopeHost {
         if n == 0 {
             return Ok((ST_NULL, 0));
         }
-        let r = self.pg(SP_TAG, n, 1, 0)?;
+        let r = self.node_tag(n, 1)?;
         Ok((r[0], r[1]))
     }
 
-    fn slist_len(&self, l: u64) -> Result<i32, Self::Error> {
-        Ok(if l == 0 {
-            0
-        } else {
-            self.pg(SP_LIST, l, 0, -1)?[0] as i32
-        })
-    }
-
-    fn slist_nth(&self, l: u64, i: i32) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_LIST, l, 0, i)?[0])
-    }
-
-    fn slist_nth_int(&self, l: u64, i: i32) -> Result<i32, Self::Error> {
-        Ok(self.pg(SP_LIST, l, 1, i)?[0] as i32)
-    }
-
-    fn slist_nth_oid(&self, l: u64, i: i32) -> Result<u32, Self::Error> {
-        Ok(self.pg(SP_LIST, l, 2, i)?[0] as u32)
-    }
-
-    fn slist_append(&self, l: u64, p: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_LIST, l, p, -2)?[0])
-    }
-
-    fn slist_concat(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_LIST, a, b, -4)?[0])
-    }
-
-    fn slist_concat_copy(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_LIST, a, b, -5)?[0])
-    }
-
-    fn slist_make1(&self, p: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_LIST, p, 0, -6)?[0])
-    }
-
-    fn slist_member(&self, l: u64, p: u64) -> Result<bool, Self::Error> {
-        Ok(l != 0 && self.pg(SP_LIST, l, p, -7)?[0] != 0)
-    }
-
-    fn slist_member_int(&self, l: u64, x: i32) -> Result<bool, Self::Error> {
-        Ok(l != 0 && self.pg(SP_LIST, l, x as i64 as u64, -8)?[0] != 0)
-    }
-
-    fn slist_copy(&self, l: u64) -> Result<u64, Self::Error> {
-        Ok(if l == 0 {
-            0
-        } else {
-            self.pg(SP_LIST, l, 0, -9)?[0]
-        })
-    }
-
-    fn slist_free(&self, l: u64) -> Result<(), Self::Error> {
-        if l != 0 {
-            let _ = self.pg(SP_LIST, l, 0, -3)?;
-        }
-        Ok(())
-    }
-
-    fn slist_delete_ptr(&self, l: u64, p: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_LIST, l, p, -10)?[0])
-    }
-
-    fn slist_make1_int(&self, x: i32) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_LIST, x as i64 as u64, 0, -11)?[0])
-    }
-
-    fn sbms_next(&self, b: u64, prev: i32) -> Result<i32, Self::Error> {
-        Ok(if b == 0 {
-            -1
-        } else {
-            self.pg(SP_BMS, b, prev as i64 as u64, 0)?[0] as i32
-        })
-    }
-
-    fn sbms_has(&self, b: u64, x: i32) -> Result<bool, Self::Error> {
-        Ok(b != 0 && self.pg(SP_BMS, b, x as i64 as u64, 1)?[0] != 0)
-    }
-
-    fn sbms_add(&self, b: u64, x: i32) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_BMS, b, x as i64 as u64, 2)?[0])
-    }
-
-    fn sbms_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(a != 0 && b != 0 && self.pg(SP_BMS, a, b, 3)?[0] != 0)
-    }
-
-    fn sbms_subset(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(self.pg(SP_BMS, a, b, 4)?[0] != 0)
-    }
-
-    fn sbms_free(&self, b: u64) -> Result<(), Self::Error> {
-        if b != 0 {
-            let _ = self.pg(SP_BMS, b, 0, 5)?;
-        }
-        Ok(())
-    }
-
-    fn sbms_count(&self, b: u64) -> Result<i32, Self::Error> {
-        Ok(if b == 0 {
-            0
-        } else {
-            self.pg(SP_BMS, b, 0, 6)?[0] as i32
-        })
-    }
-
-    fn sbms_del(&self, b: u64, x: i32) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_BMS, b, x as i64 as u64, 7)?[0])
-    }
-
-    fn sbms_copy(&self, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_BMS, b, 0, 8)?[0])
-    }
-
-    fn sbms_union(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_BMS, a, b, 9)?[0])
-    }
-
-    fn sbms_intersect(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_BMS, a, b, 10)?[0])
-    }
-
-    fn sbms_singleton(&self, x: i32) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_BMS, x as i64 as u64, 0, 11)?[0])
-    }
-
-    fn sbms_empty(&self, b: u64) -> Result<bool, Self::Error> {
-        Ok(b == 0 || self.pg(SP_BMS, b, 0, 12)?[0] != 0)
-    }
-
-    fn sbms_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(self.pg(SP_BMS, a, b, 13)?[0] != 0)
-    }
-
     fn svar(&self, v: u64) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_VAR, v, 0, 0)
+        self.variable(v, 0)
     }
 
     fn svar_type(&self, v: u64) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_VAR, v, 0, 1)
+        self.variable(v, 1)
     }
 
     fn sconst(&self, c: u64) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_CONST, c, 0, 0)
+        self.constant(c, 0)
     }
 
     fn sexpr_eq(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(self.pg(SP_EXPR, a, b, SE_EQUAL)?[0] != 0)
+        Ok(self.expression(a, b, SE_EQUAL)?[0] != 0)
     }
 
     fn sexpr_type(&self, n: u64) -> Result<(u32, i32, u32), Self::Error> {
-        let r = self.pg(SP_EXPR, n, 0, SE_TYPE_MOD_COLL)?;
+        let r = self.expression(n, 0, SE_TYPE_MOD_COLL)?;
         Ok((r[0] as u32, r[1] as i32, r[2] as u32))
     }
 
     fn sexpr_bool(&self, sub: i32, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(self.pg(SP_EXPR, a, b, sub)?[0] != 0)
+        Ok(self.expression(a, b, sub)?[0] != 0)
     }
 
     fn sexpr_u64(&self, sub: i32, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(SP_EXPR, a, b, sub)?[0])
+        Ok(self.expression(a, b, sub)?[0])
     }
 
     fn snode(&self, n: u64, kind: i32) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_NODE, n, 0, kind)
+        self.node_fields(n, 0, kind)
     }
 
     fn snode2(&self, n: u64, sub: u64, kind: i32) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_NODE, n, sub, kind)
+        self.node_fields(n, sub, kind)
     }
 
     fn squery(&self, q: u64, which: i32) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_QUERY, q, 0, which)
+        self.query_fields(q, which)
     }
 
     fn srte(&self, rte: u64, which: i32) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_RTE, rte, 0, which)
+        self.range_table(rte, which)
     }
 
     fn srel(&self, rel: u64, which: i32) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_REL, rel, 0, which)
+        self.relation(rel, which)
     }
 
     fn sec(&self, ec: u64, which: i32) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_EC, ec, 0, which)
+        self.equivalence(ec, which)
     }
 
     fn splan(&self, p: u64, a: u64, which: i32) -> Result<[u64; 4], Self::Error> {
-        self.pg(SP_PLAN, p, a, which)
+        self.plan_fields(p, a, which)
     }
 
     fn ext0(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {

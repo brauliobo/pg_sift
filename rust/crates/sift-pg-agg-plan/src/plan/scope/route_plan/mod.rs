@@ -9,11 +9,11 @@ use crate::plan::scope::options::{
     route_share_cache_put_rs,
 };
 use crate::plan::scope::periods::is_int_type;
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, bms_next, cat, cstr_to_pg, exec, expr_eq,
     guc_snapshot, lappend, list_append_unique_oid, list_len, list_make1, list_member_oid, list_nth,
-    list_nth_oid, p2u, pg, pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag,
-    u2p,
+    list_nth_oid, p2u, pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::route_cache::{
     CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
@@ -56,7 +56,7 @@ pub fn route_keys_eval(
     value: u64,
     stack: &mut [i64],
 ) -> Result<(i32, *mut i64), SiftError> {
-    let elem = pg(6, u64::from(typid), 0, 21)?[0] as u32;
+    let elem = scope_pg::expression(u64::from(typid), 0, 21)?[0] as u32;
     let base = if elem != 0 { elem } else { typid };
     if !is_int_type(base) {
         return Ok((-1, ptr::null_mut()));
@@ -486,15 +486,19 @@ pub unsafe extern "C" fn sift_agg_scope_route_explain(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_extra_children(p: *const c_void) -> *mut c_void {
-    unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(pg(12, p2u(p), 0, 5)?[2]))) }
+    unsafe {
+        scope_pg_call(ptr::null_mut(), || {
+            Ok(u2p(scope_pg::plan_fields(p2u(p), 0, 5)?[2]))
+        })
+    }
 }
 fn reads_scope_cscan(cs: u64) -> Result<bool, SiftError> {
-    let cs7 = pg(12, cs, 0, 7)?;
+    let cs7 = scope_pg::plan_fields(cs, 0, 7)?;
     let is_push = (cs7[3] & 1) != 0;
     let has_spec = (cs7[3] & 2) != 0;
     let is_sc = (cs7[3] & 4) != 0;
     if is_push || has_spec {
-        let priv_l = pg(12, cs, 0, 6)?[3];
+        let priv_l = scope_pg::plan_fields(cs, 0, 6)?[3];
         let src = if is_push {
             list_nth(priv_l, 0)?
         } else {
@@ -534,12 +538,12 @@ fn host_ext(
     let mut out = [0u64; 4];
     match op {
         300 if c == 0 => {
-            let ps = pg(12, a, 0, 8)?;
+            let ps = scope_pg::plan_fields(a, 0, 8)?;
             out[0] = ps[0];
             out[1] = ps[1];
         }
         300 | 303 => {
-            let p5 = pg(12, a, 0, 5)?;
+            let p5 = scope_pg::plan_fields(a, 0, 5)?;
             let t = tag(a)?;
             let mut kids = p5[2];
             if kids == 0 && t == 50 {
@@ -549,7 +553,7 @@ fn host_ext(
             out[2] = p5[1];
             out[3] = kids;
             if op == 303 {
-                let p6 = pg(12, a, 0, 6)?;
+                let p6 = scope_pg::plan_fields(a, 0, 6)?;
                 let mut found = -1i64;
                 for list in [p6[0], p5[3], p6[1], p6[2]] {
                     if list != 0 {
@@ -564,21 +568,21 @@ fn host_ext(
             } else if (1..=3).contains(&c) && t == 65 {
                 out[0] = match c {
                     1 => u64::from(reads_scope_cscan(a)?),
-                    2 => u64::from((pg(12, a, 0, 7)?[3] & 4) != 0),
-                    _ => u64::from((pg(12, a, 0, 7)?[3] & 8) != 0),
+                    2 => u64::from((scope_pg::plan_fields(a, 0, 7)?[3] & 4) != 0),
+                    _ => u64::from((scope_pg::plan_fields(a, 0, 7)?[3] & 8) != 0),
                 };
             } else if c == 10 {
-                let rtab = pg(12, b, 0, 8)?[2];
+                let rtab = scope_pg::plan_fields(b, 0, 8)?[2];
                 let rels = in_u64[0];
-                let rti = pg(12, a, 0, 9)?[0] as i32;
+                let rti = scope_pg::plan_fields(a, 0, 9)?[0] as i32;
                 if rti > 0 {
-                    let roid = pg(9, list_nth(rtab, rti - 1)?, 0, 1)?[0] as u32;
+                    let roid = scope_pg::range_table(list_nth(rtab, rti - 1)?, 1)?[0] as u32;
                     if list_member_oid(rels, roid)? {
                         out[0] = 1;
                     }
                 }
-                if out[0] == 0 && t == 65 && (pg(12, a, 0, 7)?[3] & 2) != 0 {
-                    let spec = cat(5, pg(12, a, 0, 6)?[3], 14, 4, &[0])?[0];
+                if out[0] == 0 && t == 65 && (scope_pg::plan_fields(a, 0, 7)?[3] & 2) != 0 {
+                    let spec = cat(5, scope_pg::plan_fields(a, 0, 6)?[3], 14, 4, &[0])?[0];
                     let sp = cat(5, spec, 4, 6, &[])?;
                     let is_tab = (sp[2] >> 32) != 0;
                     let target_oid = if is_tab {
@@ -592,10 +596,10 @@ fn host_ext(
                     let _ = cat(5, spec, 7, 4, &[])?;
                 }
                 if out[0] == 0 && t == 65 {
-                    let crelids = pg(12, a, 0, 7)?[2];
+                    let crelids = scope_pg::plan_fields(a, 0, 7)?[2];
                     let mut r = bms_next(crelids, -1)?;
                     while r >= 0 {
-                        let roid = pg(9, list_nth(rtab, r - 1)?, 0, 1)?[0] as u32;
+                        let roid = scope_pg::range_table(list_nth(rtab, r - 1)?, 1)?[0] as u32;
                         if list_member_oid(rels, roid)? {
                             out[0] = 1;
                             break;
@@ -604,20 +608,20 @@ fn host_ext(
                     }
                 }
             } else if c == 11 && t == 50 {
-                let rti = pg(12, a, 0, 9)?[0] as i32;
-                let rtab = pg(12, b, 0, 8)?[2];
-                if rti > 0 && (pg(9, list_nth(rtab, rti - 1)?, 0, 0)?[0] & 16) != 0 {
+                let rti = scope_pg::plan_fields(a, 0, 9)?[0] as i32;
+                let rtab = scope_pg::plan_fields(b, 0, 8)?[2];
+                if rti > 0 && (scope_pg::range_table(list_nth(rtab, rti - 1)?, 0)?[0] & 16) != 0 {
                     out[0] = p5[3];
                 }
             }
         }
         301 => {
-            let rtab = pg(12, a, 0, 8)?[2];
+            let rtab = scope_pg::plan_fields(a, 0, 8)?[2];
             let mut rels = 0u64;
             for i in 0..list_len(rtab)? {
                 let rte = list_nth(rtab, i)?;
-                let r0 = pg(9, rte, 0, 0)?;
-                let r1 = pg(9, rte, 0, 1)?;
+                let r0 = scope_pg::range_table(rte, 0)?;
+                let r1 = scope_pg::range_table(rte, 1)?;
                 if (r0[0] & 0xF) != 5 || (r1[1] as u8) != b'r' {
                     continue;
                 }
@@ -697,8 +701,8 @@ pub unsafe extern "C" fn sift_agg_scope_placed(ps: *const c_void) -> *const c_ch
     }
 }
 fn unread_plain_rel_oid(rte: u64) -> Result<Option<u64>, SiftError> {
-    let r0 = pg(9, rte, 0, 0)?;
-    let r1 = pg(9, rte, 0, 1)?;
+    let r0 = scope_pg::range_table(rte, 0)?;
+    let r1 = scope_pg::range_table(rte, 1)?;
     if (r0[0] & 0xF) != 5 || (r1[1] as u8) != b'r' {
         return Ok(None);
     }
@@ -711,7 +715,7 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
             if col_am == 0 || sift_agg_scope_planned(ps) {
                 return Ok(ptr::null());
             }
-            let rtab = pg(12, p2u(ps), 0, 8)?[2];
+            let rtab = scope_pg::plan_fields(p2u(ps), 0, 8)?[2];
             let nr = list_len(rtab)?;
             let guc = guc_snapshot()?.0;
             for i in 0..nr {
@@ -732,8 +736,8 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
                     let mut holds = false;
                     for k in 0..nr {
                         let rr = list_nth(rtab, k)?;
-                        let rr0 = pg(9, rr, 0, 0)?;
-                        let rr1 = pg(9, rr, 0, 1)?;
+                        let rr0 = scope_pg::range_table(rr, 0)?;
+                        let rr1 = scope_pg::range_table(rr, 1)?;
                         if (rr0[0] & 0xF) == 5
                             && rr1[0] != rel_oid
                             && list_member_oid(ixrels, rr1[0] as u32)?
@@ -748,8 +752,13 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
                         if !hs {
                             for k in 0..nr {
                                 let rr = list_nth(rtab, k)?;
-                                if (pg(9, rr, 0, 0)?[0] & 0xF) == 5
-                                    && pg(6, pg(9, rr, 0, 1)?[0], 0, 39)?[0] != 0
+                                if (scope_pg::range_table(rr, 0)?[0] & 0xF) == 5
+                                    && scope_pg::expression(
+                                        scope_pg::range_table(rr, 1)?[0],
+                                        0,
+                                        39,
+                                    )?[0]
+                                        != 0
                                 {
                                     rls = true;
                                 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::scope::pg as scope_pg;
 /* ---- Path engine (`agg_plan_scope_path.c`) ---- */
 pub fn path_ext(
     op: u32,
@@ -13,22 +14,22 @@ pub fn path_ext(
         let mut out = [0u64; 4];
         match op {
             105 => match c {
-                0 => out[0] = pg(10, a, 0, 5)?[1],
+                0 => out[0] = scope_pg::relation(a, 5)?[1],
                 1 => {
-                    let p2 = pg(12, a, 0, 2)?;
+                    let p2 = scope_pg::plan_fields(a, 0, 2)?;
                     out[0] = u64::from((p2[3] & 4) != 0);
                     out[1] = p2[0];
                     out[2] = p2[1];
                     out[3] = p2[2];
                 }
                 2 => {
-                    let pl = list_delete_ptr(pg(10, a, 0, 5)?[1], b)?;
+                    let pl = list_delete_ptr(scope_pg::relation(a, 5)?[1], b)?;
                     let _ = cat(1, a, 26, 1, &[pl])?;
                 }
                 3 => {
-                    let p2 = pg(12, a, 0, 2)?;
-                    let p3 = pg(12, a, 0, 3)?;
-                    let rt = pg(10, b, 0, 5)?[0];
+                    let p2 = scope_pg::plan_fields(a, 0, 2)?;
+                    let p3 = scope_pg::plan_fields(a, 0, 3)?;
+                    let rt = scope_pg::relation(b, 5)?[0];
                     let has_custom = cat(5, a, 11, 3, &[])?[0] != 0;
                     out[0] = u64::from((p2[3] & 2) != 0)
                         | (u64::from(p3[0] == rt) << 1)
@@ -37,16 +38,17 @@ pub fn path_ext(
                     out[1] = p2[1];
                 }
                 4 => {
-                    let spk = pg(12, a, 0, 3)?[1];
-                    let cpk = pg(12, b, 0, 3)?[1];
-                    let mut ok = spk == 0 || pg(6, spk, cpk, 48)?[0] != 0;
+                    let spk = scope_pg::plan_fields(a, 0, 3)?[1];
+                    let cpk = scope_pg::plan_fields(b, 0, 3)?[1];
+                    let mut ok = spk == 0 || scope_pg::expression(spk, cpk, 48)?[0] != 0;
                     if !ok {
-                        let pk0_ec = pg(7, list_nth(spk, 0)?, 0, 27)?[0];
-                        let mems = pg(11, pk0_ec, 0, 1)?[1];
-                        let cpar = pg(12, b, 0, 3)?[2];
-                        let cexprs = pg(12, pg(10, cpar, 0, 5)?[0], 1, 9)?[0];
+                        let pk0_ec = scope_pg::node_fields(list_nth(spk, 0)?, 0, 27)?[0];
+                        let mems = scope_pg::equivalence(pk0_ec, 1)?[1];
+                        let cpar = scope_pg::plan_fields(b, 0, 3)?[2];
+                        let cexprs =
+                            scope_pg::plan_fields(scope_pg::relation(cpar, 5)?[0], 1, 9)?[0];
                         for i in 0..list_len(mems)? {
-                            let em_ex = pg(11, list_nth(mems, i)?, 0, 2)?[0];
+                            let em_ex = scope_pg::equivalence(list_nth(mems, i)?, 2)?[0];
                             if list_member(cexprs, em_ex)? {
                                 ok = true;
                                 break;
@@ -56,11 +58,11 @@ pub fn path_ext(
                     out[0] = u64::from(ok);
                 }
                 5 => {
-                    let cpaths = pg(12, a, 0, 4)?[0];
+                    let cpaths = scope_pg::plan_fields(a, 0, 4)?[0];
                     let fb = if cpaths != 0 { list_nth(cpaths, 0)? } else { 0 };
                     out[0] = fb;
                     out[1] = if fb != 0 {
-                        pg(12, fb, 0, 2)?[1]
+                        scope_pg::plan_fields(fb, 0, 2)?[1]
                     } else {
                         0.0f64.to_bits()
                     };
@@ -69,7 +71,7 @@ pub fn path_ext(
             },
             106 => out[0] = cat(1, a, 8, 1, &[])?[0],
             107 => {
-                let cpriv = pg(12, a, 0, 4)?[1];
+                let cpriv = scope_pg::plan_fields(a, 0, 4)?[1];
                 if cpriv != 0 {
                     let scopes = list_nth(cpriv, 0)?;
                     if scopes != 0 {
@@ -80,7 +82,7 @@ pub fn path_ext(
                             if c != 0 {
                                 let keys_bound = sp.key_given || sp.key_rel;
                                 let sexprs = list_nth(cpriv, 3)?;
-                                let has_p = pg(6, sexprs, 0, 17)?[0] != 0;
+                                let has_p = scope_pg::expression(sexprs, 0, 17)?[0] != 0;
                                 out[1] = u64::from(!sp.has_member_subset && keys_bound && !has_p);
                             }
                         }
@@ -105,15 +107,15 @@ pub fn path_ext(
                 let cp = in_u64[0];
                 let mut alt = in_u64[1];
                 if alt != 0 {
-                    let cpk = pg(12, cp, 0, 3)?[1];
-                    let apk = pg(12, alt, 0, 3)?[1];
-                    if cpk != 0 && pg(6, cpk, apk, 48)?[0] == 0 {
+                    let cpk = scope_pg::plan_fields(cp, 0, 3)?[1];
+                    let apk = scope_pg::plan_fields(alt, 0, 3)?[1];
+                    if cpk != 0 && scope_pg::expression(cpk, apk, 48)?[0] == 0 {
                         alt = cat(1, a, 5, 1, &[b, alt, cpk])?[0];
                     }
-                    let cp4 = pg(12, cp, 0, 4)?;
+                    let cp4 = scope_pg::plan_fields(cp, 0, 4)?;
                     linitial_set(cp4[0], alt)?;
-                    let cp2 = pg(12, cp, 0, 2)?;
-                    let a2 = pg(12, alt, 0, 2)?;
+                    let cp2 = scope_pg::plan_fields(cp, 0, 2)?;
+                    let a2 = scope_pg::plan_fields(alt, 0, 2)?;
                     let psafe = ((cp2[3] & 1) != 0) && ((a2[3] & 1) != 0) && ((a2[3] & 2) != 0);
                     let _ = cat(1, cp, 24, 1, &[cp2[0], cp2[1], u64::from(psafe)])?;
                     let scopes = list_nth(cp4[1], 0)?;
@@ -147,8 +149,8 @@ pub fn scan_price(
         p2u(pl.leaf)
     };
     let ix = p2u(pl.leaf_index);
-    let in_ch = pg(10, input_rel, 0, 3)?[3];
-    let in_rows = f64::from_bits(pg(10, input_rel, 0, 4)?[0]);
+    let in_ch = scope_pg::relation(input_rel, 3)?[3];
+    let in_rows = f64::from_bits(scope_pg::relation(input_rel, 4)?[0]);
     let p1 = cat(
         5,
         p2u(p),
@@ -166,7 +168,7 @@ pub fn scan_price(
         (if pl.spec.by_key { parts } else { parts * kept }).max(1.0)
     };
     let ix_pages = if ix != 0 {
-        pg(12, ix, 0, 0)?[2] >> 40
+        scope_pg::plan_fields(ix, 0, 0)?[2] >> 40
     } else {
         0
     };
@@ -175,23 +177,31 @@ pub fn scan_price(
     let cold_share = if ix != 0 { f64::from_bits(p2[1]) } else { 0.0 };
     let psafe = (p2[2] & 1) != 0;
     let pw = (p2[2] >> 1) as u32 as i32;
-    let fid = pg(10, p2u(pl.fact), 0, 0)?[0];
+    let fid = scope_pg::relation(p2u(pl.fact), 0)?[0];
     let join_c = f64::from_bits(cat(5, in_ch, 13, 3, &[fid])?[0])
-        + f64::from_bits(pg(12, fallback, 0, 2)?[1])
-        - f64::from_bits(pg(12, in_ch, 0, 2)?[1]);
+        + f64::from_bits(scope_pg::plan_fields(fallback, 0, 2)?[1])
+        - f64::from_bits(scope_pg::plan_fields(in_ch, 0, 2)?[1]);
     let cached = !pl.summary_index.is_null()
         && ix != 0
         && !pl.ops.is_null()
-        && exec(5, p2u(pl.ops), 11, 1, &[pg(12, ix, 0, 0)?[0]])?[0] != 0;
-    let key_array_exec_param =
-        pl.spec.key_array && tag(p2u(pl.key_expr))? == 9 && pg(7, p2u(pl.key_expr), 0, 20)?[0] == 1;
+        && exec(
+            5,
+            p2u(pl.ops),
+            11,
+            1,
+            &[scope_pg::plan_fields(ix, 0, 0)?[0]],
+        )?[0]
+            != 0;
+    let key_array_exec_param = pl.spec.key_array
+        && tag(p2u(pl.key_expr))? == 9
+        && scope_pg::node_fields(p2u(pl.key_expr), 0, 20)?[0] == 1;
     let key_array_len = if pl.spec.by_key {
         cat(5, p2u(pl.key_expr), 6, 3, &[])?[0] as u32
     } else {
         0
     };
     let (cpu_op, cpu_tup, _, _, rand_pg, _) = cost_snapshot()?;
-    let rel_rows = f64::from_bits(pg(10, rel, 0, 4)?[0]);
+    let rel_rows = f64::from_bits(scope_pg::relation(rel, 4)?[0]);
     let r = scan_price_compute(ScanPriceIn {
         has_index: ix != 0,
         has_leaf: !pl.leaf.is_null(),
@@ -213,9 +223,9 @@ pub fn scan_price(
         cpu_tuple_cost: cpu_tup,
         random_page_cost: rand_pg,
     });
-    let is_nest = (pg(12, in_ch, 0, 2)?[3] & 8) != 0;
+    let is_nest = (scope_pg::plan_fields(in_ch, 0, 2)?[3] & 8) != 0;
     let pairs_est = if is_nest {
-        f64::from_bits(pg(10, p2u(pl.pairs), 0, 4)?[0])
+        f64::from_bits(scope_pg::relation(p2u(pl.pairs), 4)?[0])
             .max(1.0)
             .round()
     } else {
@@ -303,33 +313,33 @@ pub fn compile_scan_fact(
     out_rel: *mut c_void,
 ) -> Result<bool, SiftError> {
     let pl = unsafe { &mut *p };
-    let fbr = pg(10, p2u(pl.fact), 0, 0)?[1];
-    if pg(6, fbr, 0, 45)?[0] != 0 {
+    let fbr = scope_pg::relation(p2u(pl.fact), 0)?[1];
+    if scope_pg::expression(fbr, 0, 45)?[0] != 0 {
         return Ok(false);
     }
     let root = p2u(pl.root);
-    let parse = pg(10, root, 0, 6)?[0];
-    let saved_tlist = pg(8, parse, 0, 0)?[3];
-    let saved_target = pg(10, p2u(out_rel), 0, 5)?[0];
-    let saved_upper = pg(10, root, 0, 7)?[0];
-    let saved_having = pg(12, p2u(extra), 2, 9)?[0];
+    let parse = scope_pg::relation(root, 6)?[0];
+    let saved_tlist = scope_pg::query_fields(parse, 0)?[3];
+    let saved_target = scope_pg::relation(p2u(out_rel), 5)?[0];
+    let saved_upper = scope_pg::relation(root, 7)?[0];
+    let saved_having = scope_pg::plan_fields(p2u(extra), 2, 9)?[0];
     let masked = pl.spec.by_key && !pl.scan_key_var.is_null();
     if masked {
-        let kv0 = pg(4, p2u(pl.scan_key_var), 0, 0)?;
-        let kv1 = pg(4, p2u(pl.scan_key_var), 0, 1)?;
-        let tlen = pg(6, kv1[0], 0, 62)?[0];
+        let kv0 = scope_pg::variable(p2u(pl.scan_key_var), 0)?;
+        let kv1 = scope_pg::variable(p2u(pl.scan_key_var), 1)?;
+        let tlen = scope_pg::expression(kv1[0], 0, 62)?[0];
         let dummy = cat(1, kv1[0], 1, 0, &[kv1[2], tlen, 0, 0, 1, kv1[1]])?[0];
         let mut_mask = |node: u64| -> Result<u64, SiftError> {
             Ok(cat(2, node, 2, 0, &[kv0[0], kv0[1], dummy, 0, 0, 0, 0, 9])?[0])
         };
         let _ = cat(5, root, 7, 6, &[0, mut_mask(saved_tlist)?])?;
         let mt = cat(1, saved_target, 2, 1, &[])?[0];
-        let mt_exprs = mut_mask(pg(12, saved_target, 1, 9)?[0])?;
+        let mt_exprs = mut_mask(scope_pg::plan_fields(saved_target, 1, 9)?[0])?;
         let _ = cat(5, root, 7, 6, &[5, mt, mt_exprs])?;
         let _ = cat(5, root, 7, 6, &[1, p2u(out_rel), mt])?;
         if saved_upper != 0 {
             let um = cat(1, saved_upper, 2, 1, &[])?[0];
-            let um_exprs = mut_mask(pg(12, saved_upper, 1, 9)?[0])?;
+            let um_exprs = mut_mask(scope_pg::plan_fields(saved_upper, 1, 9)?[0])?;
             let _ = cat(5, root, 7, 6, &[5, um, um_exprs])?;
             let _ = cat(5, root, 7, 6, &[2, um])?;
         }
@@ -371,7 +381,7 @@ pub fn scope_exprs(p: &CScopePlan) -> Result<u64, SiftError> {
         l = list_concat(l, p2u(p.lookup_null_exprs))?;
     }
     if p.spec.topk {
-        let q3 = pg(8, pg(10, p2u(p.root), 0, 6)?[0], 0, 3)?;
+        let q3 = scope_pg::query_fields(scope_pg::relation(p2u(p.root), 6)?[0], 3)?;
         if p.spec.limit == 0 {
             l = lappend(l, q3[0])?;
         }
@@ -497,7 +507,7 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
         p2u(p.index)
     };
     let (src_oid, src_hyp, src_pages) = if src != 0 {
-        let info = pg(12, src, 0, 0)?;
+        let info = scope_pg::plan_fields(src, 0, 0)?;
         (info[0], (info[2] & 4) != 0, info[2] >> 40)
     } else {
         (0, false, 0)
@@ -509,11 +519,11 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
         0
     };
     let leaf_pages = if !p.leaf.is_null() {
-        pg(10, p2u(p.leaf), 0, 4)?[1]
+        scope_pg::relation(p2u(p.leaf), 4)?[1]
     } else {
         0
     };
-    let fact_pages = pg(10, p2u(p.fact), 0, 4)?[1];
+    let fact_pages = scope_pg::relation(p2u(p.fact), 4)?[1];
     let sum_pages = (if src != 0 {
         src_pages as f64
     } else if !p.leaf.is_null() {
@@ -530,7 +540,7 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
     } else if view_nscope > 0 {
         f64::from(view_nscope)
     } else if !p.pairs.is_null() {
-        f64::from_bits(pg(10, p2u(p.pairs), 0, 4)?[0]).max(1.0)
+        f64::from_bits(scope_pg::relation(p2u(p.pairs), 4)?[0]).max(1.0)
     } else {
         1.0
     };
@@ -553,11 +563,11 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
             p.layout.member_col as i16
         };
         if matt > 0 {
-            let fid = pg(10, p2u(p.fact), 0, 0)?[0] as u32;
-            let f_oid = pg(9, rte_fetch(p2u(p.root), fid)?, 0, 1)?[0];
+            let fid = scope_pg::relation(p2u(p.fact), 0)?[0] as u32;
+            let f_oid = scope_pg::range_table(rte_fetch(p2u(p.root), fid)?, 1)?[0];
             let mty = cat(3, f_oid, 2, 1, &[matt as u64])?[0];
             let mv = cat(1, u64::from(fid), 0, 0, &[mty, u64::MAX, 0, 0, matt as u64])?[0];
-            let frows = pg(10, p2u(p.fact), 0, 4)?[0];
+            let frows = scope_pg::relation(p2u(p.fact), 4)?[0];
             member_ndv = f64::from_bits(cat(5, p2u(p.root), 15, 3, &[list_make1(mv)?, frows])?[0])
                 .max(1.0)
                 .round();

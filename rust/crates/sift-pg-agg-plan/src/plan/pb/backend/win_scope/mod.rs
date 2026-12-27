@@ -2,7 +2,7 @@
 pub mod range_win;
 #[cfg(feature = "host-pg")]
 pub mod scope_summary;
-use super::{bridge, p2u, pb_cb, u2p};
+use super::{bridge, p2u, u2p};
 use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
 use crate::plan::host::client::{
@@ -26,16 +26,6 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostIndexOptInfo, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-unsafe extern "C" {
-    pub fn sift_scope_run(
-        entry: u32,
-        ctx: *mut c_void,
-        ext_cb: *mut c_void,
-        args: *const u64,
-        n: c_int,
-        out4: *mut u64,
-    ) -> u64;
-}
 pub fn is_marker(n: *mut c_void) -> Result<bool, SiftError> {
     if n.is_null() || node_tags(n, false).1 != 10 {
         return Ok(false);

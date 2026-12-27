@@ -30,9 +30,10 @@ use crate::plan::scope::multi_driver::{
 use crate::plan::scope::periods::cover::compile_member_cover;
 use crate::plan::scope::periods::window::{compile_window_qual, month_group};
 use crate::plan::scope::periods::{compile_periods, period_col, periods_begin};
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     bms_add, cat, expr_eq, expr_type_mod_coll, guc_snapshot, list_len, list_nth, list_nth_int, p2u,
-    pg, pg_alloc_typed, u2p,
+    pg_alloc_typed, u2p,
 };
 use crate::plan::scope::plan_driver::{
     sift_rs_scope_plan_add_col, sift_rs_scope_plan_order_target_plan,
@@ -85,7 +86,7 @@ unsafe fn compile_agg_arg_rs(p: *mut CScopePlan, arg: *const c_void, g: &mut CSi
     let Ok((typid, _, _)) = expr_type_mod_coll(p2u(arg)) else {
         return false;
     };
-    let is_f64_class = pg(6, u64::from(typid), 0, 60).is_ok_and(|r| r[0] == 3);
+    let is_f64_class = scope_pg::expression(u64::from(typid), 0, 60).is_ok_and(|r| r[0] == 3);
     let scale = i32::from(plan.layout.meas_scale[m as usize]);
     g.arg = plain_agg_col(m, typid, scale);
     if g.kind != SAGG_COUNT && is_f8_leaf {
@@ -218,10 +219,10 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            if pg(6, p2u(plan.root), p2u(plan.fact), 37)?[0] == 0 {
+            if scope_pg::expression(p2u(plan.root), p2u(plan.fact), 37)?[0] == 0 {
                 return Ok(());
             }
-            let fbr = pg(10, p2u(plan.fact), 0, 0)?[1];
+            let fbr = scope_pg::relation(p2u(plan.fact), 0)?[1];
             let n = list_len(fbr)?;
             for i in 0..n {
                 let (clause, skip) = plan_fact_rinfo_clause(p, i)?;
@@ -300,8 +301,8 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 return Ok(());
             };
             let mut grouped = false;
-            let r6 = pg(10, p2u(plan.root), 0, 6)?;
-            let tlist = pg(8, r6[0], 0, 0)?[3];
+            let r6 = scope_pg::relation(p2u(plan.root), 6)?;
+            let tlist = scope_pg::query_fields(r6[0], 0)?[3];
             let ng = list_len(r6[2])?;
             let nkr = list_len(p2u(plan.key_rel_group_exprs))?;
             for gi in 0..ng {
@@ -388,7 +389,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 }
                 plan.spec.key_rel_groups = kgs.cast();
             }
-            let q2 = pg(8, r6[0], 0, 2)?;
+            let q2 = scope_pg::query_fields(r6[0], 2)?;
             plan.spec.grouped_const = !grouped && q2[1] != 0;
             if q2[2] != 0 && cat(5, p2u(p), 3, 3, &[tlist])?[0] == 0 {
                 return Ok(());
@@ -454,7 +455,7 @@ pub unsafe fn compile_scan_rs(
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            let q2 = pg(8, pg(10, p2u(plan.root), 0, 6)?[0], 0, 2)?;
+            let q2 = scope_pg::query_fields(scope_pg::relation(p2u(plan.root), 6)?[0], 2)?;
             let (mut by_key, mut key_var_ptr) = (false, ptr::null_mut());
             let pre_ok = q2[2] == 0
                 && key_filter(p)?

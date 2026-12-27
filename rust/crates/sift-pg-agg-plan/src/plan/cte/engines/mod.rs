@@ -1,5 +1,7 @@
 #![cfg(feature = "host-pg")]
 mod rewrite_ast;
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
@@ -22,13 +24,15 @@ use crate::plan::cte::leaf::{
     PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION, PL_FIRST_NORMAL_OID,
     fd_get, fd_set, node_tags, p_bms_add, p_bms_free, p_bms_member, p_bms_members, p_lappend,
     p_list_append_unique_ptr, p_list_free, p_list_len, p_list_member_ptr, p_list_nth,
-    p_list_nth_int, p_list_nth_oid, p_ptrs_to_list, pg_is_18_plus, pred,
+    p_list_nth_int, p_list_nth_oid, p_ptrs_to_list, pg_is_18_plus,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, fold_values_expr, make_int_const, mutate_expr, planner_replaces,
     series_subst_mutator, unwrap_relabel, walk_expr,
 };
 use crate::plan::host::client::read;
+use crate::plan::host::cte::expressions;
+use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{cte, pg};
 use sift_abi::pg::BOOLOID;
 use sift_host::SiftError;
@@ -44,7 +48,7 @@ use sift_vec::cte_plan::series_engine::{
     run_values_query_inspect,
 };
 pub fn resolve_values_rtes_rs(q: u64, outer: u64) -> Result<u64, SiftError> {
-    pred(162, q, outer, 0)
+    checks::resolve_values(q, outer)
 }
 #[inline]
 fn pack_qflags_rs(q: u64) -> u64 {
@@ -104,9 +108,9 @@ pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0; 4];
     let n = if b == 1 { unwrap_relabel(a) } else { a };
     if n != 0 {
-        if pred(114, n, 0, 0)? != 0 {
+        if expressions::is_not(pg_ptr(n))? != 0 {
             out[0] = 14;
-            out[1] = pred(115, n, 0, 0)?;
+            out[1] = ptr_u(expressions::not_arg(pg_ptr(n))?);
         } else {
             let (_, k, _) = node_tags(n);
             out[0] = match k {
@@ -188,7 +192,7 @@ pub(super) fn rewrite_operator(a: u64) -> Result<[u64; 4], SiftError> {
     let args = read::op_args(a);
     let opno = read::op_no(a) as u32;
     let hj = if p_list_len(args) == 2 {
-        let t0 = pred(71, p_list_nth(args, 0), 0, 0)?;
+        let t0 = expressions::expression_info(pg_ptr(p_list_nth(args, 0)))?[0];
         u64::from((cte::operator_flags(u64::from(opno), t0)? & 2) != 0)
     } else {
         0
@@ -286,7 +290,10 @@ impl PgAstHost for SeriesHost {
                             ok = false;
                             return Ok(Some(0));
                         }
-                        return Ok(Some(pred(63, p_list_nth(b, (att - 1) as usize), 0, 0)?));
+                        return Ok(Some(ptr_u(expressions::copy_node(pg_ptr(p_list_nth(
+                            b,
+                            (att - 1) as usize,
+                        )))?)));
                     }
                     Ok(None)
                 })?;
@@ -297,7 +304,7 @@ impl PgAstHost for SeriesHost {
                 let repl = in_u64.first().copied().unwrap_or(0);
                 out[0] = mutate_expr(a, &mut |n| {
                     if n == b {
-                        Ok(Some(pred(63, repl, 0, 0)?))
+                        Ok(Some(ptr_u(expressions::copy_node(pg_ptr(repl))?)))
                     } else {
                         Ok(None)
                     }
@@ -310,7 +317,7 @@ impl PgAstHost for SeriesHost {
                 }
             }
             304 => {
-                let ct = pred(125, 0, 0, 0)?;
+                let ct = ptr_u(expressions::new_case_test()?);
                 fd_set(ct, FD_CTEST_TYPID, fd_get(a, FD_FE_RETTYPE))?;
                 fd_set(ct, FD_CTEST_TYPMOD, (-1i32) as i64 as u64)?;
                 fd_set(ct, FD_CTEST_COLL, fd_get(a, FD_FE_COLLID))?;
@@ -398,9 +405,9 @@ impl PgAstHost for SeriesHost {
                     };
                     if let Some(ex) = expr {
                         let mut host = PgCteHost;
-                        let (ok, f) = run_fold_consts(&mut host, PgPtr(ex), 2, 0)?;
+                        let (ok, f) = run_fold_consts(&mut host, pg_ptr(ex), 2, 0)?;
                         out[0] = u64::from(ok);
-                        out[1] = f.0;
+                        out[1] = ptr_u(f);
                     }
                 }
             }
@@ -410,9 +417,9 @@ impl PgAstHost for SeriesHost {
                     let want_c = in_u64.get(3).copied().unwrap_or(0) != 0;
                     let (res, _) = run_series_eval_fn(
                         &mut host,
-                        PgPtr(a),
+                        pg_ptr(a),
                         c as u32,
-                        PgPtr(b),
+                        pg_ptr(b),
                         0,
                         PgPtr::default(),
                         PgPtr::default(),
@@ -423,28 +430,28 @@ impl PgAstHost for SeriesHost {
                     )?;
                     out[0] = u64::from(res.ok);
                     out[1] = u64::from(res.multi);
-                    out[2] = res.c0.0;
+                    out[2] = ptr_u(res.c0);
                     out[3] = if res.ok {
-                        res.c1.0
+                        ptr_u(res.c1)
                     } else {
                         u64::from(res.clean_empty)
                     };
                 } else {
                     let (res, expr) = run_series_eval_fn(
                         &mut host,
-                        PgPtr(a),
+                        pg_ptr(a),
                         c as u32,
-                        PgPtr(b),
+                        pg_ptr(b),
                         in_u64.first().copied().unwrap_or(0) as u32,
-                        PgPtr(in_u64.get(1).copied().unwrap_or(0)),
-                        PgPtr(in_u64.get(2).copied().unwrap_or(0)),
+                        pg_ptr(in_u64.get(1).copied().unwrap_or(0)),
+                        pg_ptr(in_u64.get(2).copied().unwrap_or(0)),
                         false,
                         false,
                         false,
                         true,
                     )?;
                     out[0] = u64::from(res.ok);
-                    out[1] = expr.0;
+                    out[1] = ptr_u(expr);
                 }
             }
             313 => out[0] = u64::from(a as u32 == F_DATE_TIMESTAMP),
@@ -497,7 +504,13 @@ pub fn run_series_nonempty_direct(
     outer: &[u64],
 ) -> Result<bool, SiftError> {
     let oq = p_ptrs_to_list(outer)?;
-    let ok = run_series_nonempty_ex(host, PgPtr(q), PgPtr(oq), SPINE_NONEMPTY, PgPtr::default())?;
+    let ok = run_series_nonempty_ex(
+        host,
+        pg_ptr(q),
+        pg_ptr(oq),
+        SPINE_NONEMPTY,
+        PgPtr::default(),
+    )?;
     p_list_free(oq);
     Ok(ok)
 }

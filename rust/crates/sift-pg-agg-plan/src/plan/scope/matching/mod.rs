@@ -6,11 +6,12 @@ use crate::plan::scope::keys_cube::keys::pairs_attno;
 use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;
 use crate::plan::scope::periods::cover::reads_rel;
 use crate::plan::scope::periods::{is_int_eq_op, is_not_null, is_var_att};
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, bms_add, bms_copy, bms_count, bms_equal, bms_free,
     bms_is_empty, bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member,
     cat, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, lappend, lappend_int, lcons,
-    list_concat, list_copy, list_len, list_make1, list_member_oid, list_nth, list_nth_int, p2u, pg,
+    list_concat, list_copy, list_len, list_make1, list_member_oid, list_nth, list_nth_int, p2u,
     rel_at, rte_fetch, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
@@ -26,17 +27,17 @@ pub fn scope_quals(quals: u64) -> Result<u64, SiftError> {
     Ok(if quals == 0 {
         0
     } else {
-        pg(6, quals, 0, 3)?[0]
+        scope_pg::expression(quals, 0, 3)?[0]
     })
 }
 pub fn plain_select(q: u64, allow_sublinks: bool, allow_distinct: bool) -> Result<bool, SiftError> {
-    let q0 = pg(8, q, 0, 0)?;
-    let q1 = pg(8, q, 0, 1)?;
-    let q2 = pg(8, q, 0, 2)?;
-    let q3 = pg(8, q, 0, 3)?;
+    let q0 = scope_pg::query_fields(q, 0)?;
+    let q1 = scope_pg::query_fields(q, 1)?;
+    let q2 = scope_pg::query_fields(q, 2)?;
+    let q3 = scope_pg::query_fields(q, 3)?;
     let mut has_resjunk = false;
     for i in 0..list_len(q0[3])? {
-        if pg(7, list_nth(q0[3], i)?, 0, 11)?[2] != 0 {
+        if scope_pg::node_fields(list_nth(q0[3], i)?, 0, 11)?[2] != 0 {
             has_resjunk = true;
             break;
         }
@@ -63,18 +64,18 @@ pub fn plain_select(q: u64, allow_sublinks: bool, allow_distinct: bool) -> Resul
     ))
 }
 fn roles_of(q: u64, member_rel: i32, member: i16, key_rel: i32, key: i16) -> Result<u8, SiftError> {
-    let tl = pg(8, q, 0, 0)?[3];
+    let tl = scope_pg::query_fields(q, 0)?[3];
     let n = list_len(tl)?;
     let (mut m0, mut k0, mut j0) = (false, false, false);
     let (mut m1, mut k1, mut j1) = (false, false, false);
     if n >= 1 {
-        let te = pg(7, list_nth(tl, 0)?, 0, 11)?;
+        let te = scope_pg::node_fields(list_nth(tl, 0)?, 0, 11)?;
         m0 = is_var_att(te[0], member_rel, member)?;
         k0 = is_var_att(te[0], key_rel, key)?;
         j0 = te[2] != 0;
     }
     if n >= 2 {
-        let te = pg(7, list_nth(tl, 1)?, 0, 11)?;
+        let te = scope_pg::node_fields(list_nth(tl, 1)?, 0, 11)?;
         m1 = is_var_att(te[0], member_rel, member)?;
         k1 = is_var_att(te[0], key_rel, key)?;
         j1 = te[2] != 0;
@@ -84,10 +85,10 @@ fn roles_of(q: u64, member_rel: i32, member: i16, key_rel: i32, key: i16) -> Res
 pub fn key_clause(c: u64, varno: i32, attno: i16, k_out: &mut u64) -> Result<bool, SiftError> {
     let t = tag(c)?;
     let (array, args, mut opno, collid) = if t == 3 {
-        let o = pg(7, c, 0, 1)?;
+        let o = scope_pg::node_fields(c, 0, 1)?;
         (false, o[0], o[1] as u32, (o[3] >> 32) as u32)
     } else if t == 5 {
-        let sa = pg(7, c, 0, 15)?;
+        let sa = scope_pg::node_fields(c, 0, 15)?;
         if sa[2] == 0 {
             return Ok(false);
         }
@@ -102,17 +103,17 @@ pub fn key_clause(c: u64, varno: i32, attno: i16, k_out: &mut u64) -> Result<boo
     let mut r = strip_relabel(list_nth(args, 1)?)?.1;
     if !array && !is_var_att(l, varno, attno)? && is_var_att(r, varno, attno)? {
         core::mem::swap(&mut l, &mut r);
-        opno = pg(6, u64::from(opno), 0, 20)?[0] as u32;
+        opno = scope_pg::expression(u64::from(opno), 0, 20)?[0] as u32;
     }
     if opno == 0 || !is_var_att(l, varno, attno)? {
         return Ok(false);
     }
     let ltype = expr_type_mod_coll(l)?.0;
     let opf = cat(3, u64::from(ltype), 13, 1, &[0x200])?[0] as u32;
-    let collatable = (pg(6, u64::from(ltype), 0, 22)?[0] & 1) != 0;
-    let coll_det = collid == 0 || pg(6, u64::from(collid), 0, 29)?[0] != 0;
+    let collatable = (scope_pg::expression(u64::from(ltype), 0, 22)?[0] & 1) != 0;
+    let coll_det = collid == 0 || scope_pg::expression(u64::from(collid), 0, 29)?[0] != 0;
     let strat = if opf != 0 {
-        pg(6, u64::from(opno), u64::from(opf), 23)?[0] as i32
+        scope_pg::expression(u64::from(opno), u64::from(opf), 23)?[0] as i32
     } else {
         0
     };
@@ -121,13 +122,15 @@ pub fn key_clause(c: u64, varno: i32, attno: i16, k_out: &mut u64) -> Result<boo
     }
     let rty = expr_type_mod_coll(r)?.0;
     let elem_type = if array {
-        pg(6, u64::from(rty), 0, 21)?[0] as u32
+        scope_pg::expression(u64::from(rty), 0, 21)?[0] as u32
     } else {
         rty
     };
-    let stable = pg(6, r, 0, 6)?[0] == 0 && pg(6, r, 0, 7)?[0] == 0 && pg(6, r, 0, 8)?[0] == 0;
+    let stable = scope_pg::expression(r, 0, 6)?[0] == 0
+        && scope_pg::expression(r, 0, 7)?[0] == 0
+        && scope_pg::expression(r, 0, 8)?[0] == 0;
     let is_const = tag(r)? == 2;
-    let const_null = is_const && pg(5, r, 0, 0)?[0] != 0;
+    let const_null = is_const && scope_pg::constant(r, 0)?[0] != 0;
     if !key_operand_ok(ltype, elem_type, is_const, const_null, stable) {
         return Ok(false);
     }
@@ -138,7 +141,7 @@ fn join_clause(c: u64, v1: i32, a1: i16, v2: i32, a2: i16) -> Result<bool, SiftE
     if tag(c)? != 3 || !is_int_eq_op(c)? {
         return Ok(false);
     }
-    let args = pg(7, c, 0, 1)?[0];
+    let args = scope_pg::node_fields(c, 0, 1)?[0];
     let l = list_nth(args, 0)?;
     let r = list_nth(args, 1)?;
     Ok((is_var_att(l, v1, a1)? && is_var_att(r, v2, a2)?)
@@ -150,12 +153,12 @@ fn flatten_inner(n: u64, rtis: &mut u64, quals: &mut u64) -> Result<bool, SiftEr
     }
     let t = tag(n)?;
     if t == 34 {
-        let rti = pg(7, n, 0, 14)?[0] as i32;
+        let rti = scope_pg::node_fields(n, 0, 14)?[0] as i32;
         *rtis = lappend_int(*rtis, rti)?;
         return Ok(true);
     }
     if t == 33 {
-        let f = pg(7, n, 0, 13)?;
+        let f = scope_pg::node_fields(n, 0, 13)?;
         *quals = list_concat(*quals, scope_quals(f[1])?)?;
         for i in 0..list_len(f[0])? {
             if !flatten_inner(list_nth(f[0], i)?, rtis, quals)? {
@@ -165,7 +168,7 @@ fn flatten_inner(n: u64, rtis: &mut u64, quals: &mut u64) -> Result<bool, SiftEr
         return Ok(true);
     }
     if t == 32 {
-        let j = pg(7, n, 0, 19)?;
+        let j = scope_pg::node_fields(n, 0, 19)?;
         if (j[0] & 0xFF) != 0 || (j[0] & 256) != 0 {
             return Ok(false);
         }
@@ -175,11 +178,11 @@ fn flatten_inner(n: u64, rtis: &mut u64, quals: &mut u64) -> Result<bool, SiftEr
     Ok(false)
 }
 pub fn plain_rel_rte(q: u64, rtindex: i32, expected_rel: u32) -> Result<bool, SiftError> {
-    let rtable = pg(8, q, 0, 0)?[1];
+    let rtable = scope_pg::query_fields(q, 0)?[1];
     let rte = list_nth(rtable, rtindex - 1)?;
-    let r0 = pg(9, rte, 0, 0)?;
-    let r1 = pg(9, rte, 0, 1)?;
-    let r2 = pg(9, rte, 0, 2)?;
+    let r0 = scope_pg::range_table(rte, 0)?;
+    let r1 = scope_pg::range_table(rte, 1)?;
+    let r2 = scope_pg::range_table(rte, 2)?;
     let relid = r1[0] as u32;
     Ok((r0[0] & 0xF) == 5
         && (r1[1] as u8) == b'r'
@@ -187,10 +190,10 @@ pub fn plain_rel_rte(q: u64, rtindex: i32, expected_rel: u32) -> Result<bool, Si
         && (r2[0] & 2) == 0
         && (r0[0] & 32) == 0
         && !((r2[0] & 1) != 0 && cat(3, u64::from(relid), 10, 1, &[])?[0] != 0)
-        && pg(6, u64::from(relid), 0, 39)?[0] == 0)
+        && scope_pg::expression(u64::from(relid), 0, 39)?[0] == 0)
 }
 pub fn only_varno(c: u64, varno: i32) -> Result<bool, SiftError> {
-    let v = pg(6, 0, c, 5)?[0];
+    let v = scope_pg::expression(0, c, 5)?[0];
     let ok = bms_is_member(varno, v)? && bms_count(v)? == 1;
     bms_free(v)?;
     Ok(ok)
@@ -255,14 +258,14 @@ pub fn pred_exact(
     let _ = cat(2, p, 1, 0, &[varno as u64, 0, 0, 0, 0, 0, 0, 1])?;
     for i in 0..list_len(clauses)? {
         let c = list_nth(clauses, i)?;
-        if p == 0 || pg(6, list_make1(c)?, p, 56)?[0] == 0 {
+        if p == 0 || scope_pg::expression(list_make1(c)?, p, 56)?[0] == 0 {
             if let Some(eo) = extra_out.as_mut() {
                 **eo = c;
             }
             return Ok(false);
         }
     }
-    if p != 0 && (clauses == 0 || pg(6, p, clauses, 56)?[0] == 0) {
+    if p != 0 && (clauses == 0 || scope_pg::expression(p, clauses, 56)?[0] == 0) {
         if let Some(mo) = missing_out.as_mut() {
             **mo = p;
         }
@@ -296,7 +299,7 @@ fn arm_predicate_why(
         let at = arm_text(extra, varno, rel)?;
         format!("an arm of the union on {rname}: the scope relation has another condition: {at}")
     } else {
-        let ex = pg(6, missing, 0, 4)?[0];
+        let ex = scope_pg::expression(missing, 0, 4)?[0];
         let at = arm_text(ex, varno, rel)?;
         format!(
             "an arm of the union on {rname}: the pairs of the scope are the rows of its unique btree that satisfy {at}: the statement does not state it"
@@ -306,7 +309,9 @@ fn arm_predicate_why(
 }
 fn plain_arm(a: u64) -> Result<Option<(u64, u64)>, SiftError> {
     let (mut rtis, mut quals) = (0u64, 0u64);
-    if plain_select(a, false, false)? && flatten_inner(pg(8, a, 0, 0)?[2], &mut rtis, &mut quals)? {
+    if plain_select(a, false, false)?
+        && flatten_inner(scope_pg::query_fields(a, 0)?[2], &mut rtis, &mut quals)?
+    {
         Ok(Some((rtis, quals)))
     } else {
         Ok(None)
@@ -421,7 +426,7 @@ fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<u64, Si
         }
     }
     let qn = if quals != 0 {
-        pg(6, quals, 0, 4)?[0]
+        scope_pg::expression(quals, 0, 4)?[0]
     } else {
         0
     };
@@ -462,12 +467,16 @@ pub fn match_union_inspect(
     ),
     SiftError,
 > {
-    let q0 = pg(8, q, 0, 0)?;
-    let q1 = pg(8, q, 0, 1)?;
-    let q3 = pg(8, q, 0, 3)?;
+    let q0 = scope_pg::query_fields(q, 0)?;
+    let q1 = scope_pg::query_fields(q, 1)?;
+    let q3 = scope_pg::query_fields(q, 3)?;
     let so = q1[0];
     let is_so = so != 0 && tag(so)? == 48;
-    let so_info = if is_so { pg(7, so, 0, 23)? } else { [0; 4] };
+    let so_info = if is_so {
+        scope_pg::node_fields(so, 0, 23)?
+    } else {
+        [0; 4]
+    };
     let hdr_ok_union = is_so && (so_info[0] & 1) != 0;
     let hdr_both_rtref = is_so && tag(so_info[1])? == 34 && tag(so_info[2])? == 34;
     let hdr_no_extra = q1[3] == 0 && q3[0] == 0 && q3[1] == 0 && q1[1] == 0 && q3[3] == 0;
@@ -500,10 +509,10 @@ pub fn match_union_inspect(
             false,
         ));
     }
-    let li = pg(7, so_info[1], 0, 14)?[0] as i32;
-    let ri = pg(7, so_info[2], 0, 14)?[0] as i32;
-    ctx.a = pg(9, list_nth(q0[1], li - 1)?, 0, 0)?[1];
-    ctx.b = pg(9, list_nth(q0[1], ri - 1)?, 0, 0)?[1];
+    let li = scope_pg::node_fields(so_info[1], 0, 14)?[0] as i32;
+    let ri = scope_pg::node_fields(so_info[2], 0, 14)?[0] as i32;
+    ctx.a = scope_pg::range_table(list_nth(q0[1], li - 1)?, 0)?[1];
+    ctx.b = scope_pg::range_table(list_nth(q0[1], ri - 1)?, 0)?[1];
     let inspect_arm = |q: u64, r_out: &mut u64, q_out: &mut u64| -> Result<bool, SiftError> {
         if q != 0
             && let Some((r, qv)) = plain_arm(q)?

@@ -3,8 +3,13 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
+use crate::plan::host::client;
 use crate::plan::host::cte;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
+use crate::plan::host::scope::shape::checks;
 use std::collections::BTreeSet;
 
 use sift_abi::pg::{DATEOID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -39,7 +44,7 @@ use crate::plan::cte::leaf::{
     NK_CONST, NK_CVIO, NK_FSEL, NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP,
     NK_SUBREF, NK_TE, NK_VAR, PG_NTEST_IS_NOT_NULL, fd_get, fd_set, node_tags, p_bms_add,
     p_bms_free, p_lappend, p_list_free, p_list_len, p_list_make3, p_list_nth, p_list_vec,
-    pg_is_18_plus, pred,
+    pg_is_18_plus,
 };
 use crate::plan::cte::props::trunc_unit_year_or_finer_rs;
 use crate::plan::cte::tree::{
@@ -55,12 +60,12 @@ impl CteBodyHost for PgCteHost {
         cte: PgPtr,
         ancestors: PgPtr,
     ) -> Result<(PgPtr, PgPtr), SiftError> {
-        let body = fd_get(cte.0, FD_CTE_QUERY);
-        let resolved = resolve_values_rtes_rs(body, ancestors.0)?;
-        let chk_body = pred(63, resolved, 0, 0)?;
-        let name = fd_get(cte.0, FD_CTE_NAME);
-        crate::ile::jsonb::strip_srfs(chk_body, ancestors.0, owner.0, body, name)?;
-        let rest = pred(63, chk_body, 0, 0)?;
+        let body = client::fd_get(cte.raw.cast(), FD_CTE_QUERY);
+        let resolved = resolve_values_rtes_rs(body, ptr_u(ancestors))?;
+        let chk_body = ptr_u(expressions::copy_node(pg_ptr(resolved))?);
+        let name = client::fd_get(cte.raw.cast(), FD_CTE_NAME);
+        crate::ile::jsonb::strip_srfs(chk_body, ptr_u(ancestors), ptr_u(owner), body, name)?;
+        let rest = ptr_u(expressions::copy_node(pg_ptr(chk_body))?);
         strip_sublinks(rest, false)?;
         for &f in &[
             FD_Q_TLIST,
@@ -74,10 +79,13 @@ impl CteBodyHost for PgCteHost {
         }
         let cjt = fd_get(chk_body, FD_Q_JOINTREE);
         if fd_get(rest, FD_Q_JOINTREE) != 0 && cjt != 0 {
-            let fr = pred(131, fd_get(cjt, FD_FROM_LIST), 0, 0)?;
+            let fr = ptr_u(expressions::from_expr(
+                pg_ptr(fd_get(cjt, FD_FROM_LIST)),
+                Default::default(),
+            )?);
             fd_set(rest, FD_Q_JOINTREE, fr)?;
         }
-        Ok((PgPtr(chk_body), PgPtr(rest)))
+        Ok((pg_ptr(chk_body), pg_ptr(rest)))
     }
 
     fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
@@ -94,16 +102,13 @@ impl CteBodyHost for PgCteHost {
         skip_aggs: bool,
     ) -> Result<bool, SiftError> {
         let p_list = if !extra_parent.is_null() {
-            let cp = pred(79, parents.0, 0, 0)?;
-            p_lappend(cp, extra_parent.0)?
+            let cp = ptr_u(expressions::copy_list(parents)?);
+            p_lappend(cp, ptr_u(extra_parent))?
         } else {
-            parents.0
+            ptr_u(parents)
         };
-        let r = crate::plan::cte::leaf::pred_full(
-            17,
-            &[p_list, q.0, expr.0, safe_queries.0, u64::from(skip_aggs)],
-        )?[0]
-            != 0;
+        let r =
+            checks::body_raises(pg_ptr(p_list), q, expr, safe_queries, u64::from(skip_aggs))? != 0;
         if !extra_parent.is_null() {
             p_list_free(p_list);
         }
@@ -111,13 +116,17 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn clear_arm_quals(&mut self, arm: PgPtr) -> Result<(), SiftError> {
-        let jt = fd_get(arm.0, FD_Q_JOINTREE);
-        let fr = pred(131, fd_get(jt, FD_FROM_LIST), 0, 0)?;
-        fd_set(arm.0, FD_Q_JOINTREE, fr)
+        let jt = client::fd_get(arm.raw.cast(), FD_Q_JOINTREE);
+        let fr = ptr_u(expressions::from_expr(
+            pg_ptr(fd_get(jt, FD_FROM_LIST)),
+            Default::default(),
+        )?);
+        client::fd_set(arm.raw.cast(), FD_Q_JOINTREE, fr);
+        Ok(())
     }
 
     fn query_sorts_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(pred(7, q.0, 0, 0)? != 0)
+        Ok(checks::sorts_raise(q)? != 0)
     }
 
     fn projects_after_join(
@@ -131,13 +140,15 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn folds_safe_inputs(&mut self, body: PgPtr, expr: PgPtr) -> Result<bool, SiftError> {
-        if node_tags(expr.0).1 == NK_AGGREF && fd_get(expr.0, FD_AGG_LVLSUP) == 0 {
+        if client::node_tags(expr.raw.cast(), false).1 == NK_AGGREF
+            && client::fd_get(expr.raw.cast(), FD_AGG_LVLSUP) == 0
+        {
             let l3 = p_list_make3(
-                fd_get(expr.0, FD_AGG_DIRECTARGS),
-                read::agg_args(expr.0),
-                fd_get(expr.0, FD_AGG_FILTER),
+                client::fd_get(expr.raw.cast(), FD_AGG_DIRECTARGS),
+                read::agg_args(ptr_u(expr)),
+                client::fd_get(expr.raw.cast(), FD_AGG_FILTER),
             )?;
-            let raises = pred(5, body.0, l3, 0)? != 0;
+            let raises = checks::query_expr_raises(body, pg_ptr(l3))? != 0;
             p_list_free(l3);
             return Ok(!raises);
         }
@@ -150,7 +161,7 @@ impl CteBodyHost for PgCteHost {
         parents: PgPtr,
         cte: PgPtr,
     ) -> Result<bool, SiftError> {
-        Ok(pred(34, top.0, parents.0, cte.0)? != 0)
+        Ok(checks::exact_bounded(ptr_u(top), ptr_u(parents), ptr_u(cte))? != 0)
     }
 
     fn body_only_hoist_where_raises(
@@ -164,41 +175,43 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn tle_info(&self, te: PgPtr) -> (i16, bool, u32, PgPtr) {
-        let p = te.0;
+        let p = ptr_u(te);
         (
             read::tle_resno(p) as i16,
             read::tle_resjunk(p) != 0,
             fd_get(p, FD_TE_SGREF) as u32,
-            PgPtr(read::tle_expr(p)),
+            pg_ptr(read::tle_expr(p)),
         )
     }
 
     fn tle_by_resno(&self, tlist: PgPtr, resno: i16) -> (bool, bool, PgPtr) {
-        let te = pred(105, tlist.0, resno as i64 as u64, 0).unwrap_or(0);
+        let te = expressions::target_by_resno(tlist, resno as i64 as u64)
+            .map(ptr_u)
+            .unwrap_or(0);
         if te == 0 {
             (false, false, PgPtr::default())
         } else {
-            (true, read::tle_resjunk(te) != 0, PgPtr(read::tle_expr(te)))
+            (true, read::tle_resjunk(te) != 0, pg_ptr(read::tle_expr(te)))
         }
     }
 
     fn contain_var_clause(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
-        Ok(pred(109, expr.0, 0, 0)? != 0)
+        Ok(expressions::has_vars(expr)? != 0)
     }
 
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = pred(103, expr.0, 0, 0)?;
-        Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
+        let lp = ptr_u(expressions::pull_vars(expr)?);
+        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
     }
 
     fn pull_varnos(&mut self, expr: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
-        let bms = pred(104, expr.0, 0, 0)?;
-        Ok(self.bms_members(PgPtr(bms)).into_iter().collect())
+        let bms = ptr_u(expressions::varnos(expr)?);
+        Ok(self.bms_members(pg_ptr(bms)).into_iter().collect())
     }
 
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = pred(102, quals.0, 0, 0)?;
-        Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
+        let lp = ptr_u(expressions::implicit_ands(quals)?);
+        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
     }
 
     fn exists_same_srf(
@@ -224,7 +237,7 @@ impl CteBodyHost for PgCteHost {
             reader_varno,
             fn_rte,
             depth,
-            PgPtr(bms),
+            pg_ptr(bms),
             safe_queries,
         )?;
         p_bms_free(bms);
@@ -242,20 +255,20 @@ impl CteBodyHost for PgCteHost {
 
     fn query_limits(&self, q: PgPtr) -> (PgPtr, PgPtr) {
         (
-            PgPtr(fd_get(q.0, FD_Q_LIMIT_CNT)),
-            PgPtr(fd_get(q.0, FD_Q_LIMIT_OFF)),
+            pg_ptr(client::fd_get(q.raw.cast(), FD_Q_LIMIT_CNT)),
+            pg_ptr(client::fd_get(q.raw.cast(), FD_Q_LIMIT_OFF)),
         )
     }
 
     fn limit_raises(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
-        Ok(pred(20, expr.0, 0, 0)? != 0)
+        Ok(checks::limit_raises(expr)? != 0)
     }
 
     fn const_int8_info(&self, n: PgPtr) -> (bool, bool, i64) {
-        let isnull = read::const_isnull(n.0) != 0;
-        let is_i8 = read::const_type(n.0) as u32 == INT8OID;
+        let isnull = read::const_isnull(ptr_u(n)) != 0;
+        let is_i8 = read::const_type(ptr_u(n)) as u32 == INT8OID;
         let val = if !isnull && is_i8 {
-            crate::plan::host::client::read::const_value(n.0) as i64
+            crate::plan::host::client::read::const_value(ptr_u(n)) as i64
         } else {
             0
         };
@@ -273,9 +286,9 @@ impl CteBodyHost for PgCteHost {
         all: bool,
         used: PgPtr,
     ) -> Result<(bool, BTreeSet<i32>), SiftError> {
-        let (bms, aout) = child_cols_read(q.0, rti, all, used.0, 0, false)?;
+        let (bms, aout) = child_cols_read(ptr_u(q), rti, all, ptr_u(used), 0, false)?;
         let cols = self
-            .bms_members(PgPtr(bms))
+            .bms_members(pg_ptr(bms))
             .into_iter()
             .map(|x| x as i32)
             .collect();
@@ -284,7 +297,7 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn planner_replaces(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        planner_replaces(n.0)
+        planner_replaces(ptr_u(n))
     }
 
     fn conds_on_folded(
@@ -307,7 +320,7 @@ impl CteBodyHost for PgCteHost {
         run_col_evaluated_with_having(
             self,
             q,
-            PgPtr(fd_get(q.0, FD_Q_HAVING)),
+            pg_ptr(client::fd_get(q.raw.cast(), FD_Q_HAVING)),
             rti,
             col,
             all,
@@ -316,15 +329,15 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn sgc_expr(&mut self, sgc: PgPtr, tlist: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr(pred(42, sgc.0, tlist.0, 0)?))
+        Ok(expressions::sort_expression(sgc, tlist)?)
     }
 
     fn eval_col_step(&self, n: PgPtr, need_agg: bool, rti: u32, col: i16) -> EvalColStep {
-        let p = n.0;
+        let p = ptr_u(n);
         let (_, k, _) = node_tags(p);
         let step = |action: u8, next: u64| EvalColStep {
             action,
-            next: PgPtr(next),
+            next: pg_ptr(next),
         };
         match k {
             NK_AGGREF => {
@@ -395,7 +408,7 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn cal_endpoint_step(&mut self, n: PgPtr) -> Result<CalEndpointStep, SiftError> {
-        let p = n.0;
+        let p = ptr_u(n);
         let (_, k, _) = node_tags(p);
         let mut out = CalEndpointStep::default();
         if k == NK_CONST {
@@ -413,7 +426,9 @@ impl CteBodyHost for PgCteHost {
         } else if k == NK_OP {
             let opno = read::op_no(p);
             let args = read::op_args(p);
-            if pred(62, opno, 0, 0)? as u32 == F_DATE_PL_INTERVAL && p_list_len(args) == 2 {
+            if expressions::operator_function(opno)? as u32 == F_DATE_PL_INTERVAL
+                && p_list_len(args) == 2
+            {
                 let a1 = p_list_nth(args, 1);
                 if node_tags(a1).1 == NK_CONST && read::const_isnull(a1) == 0 {
                     let b = pg::interval_bounds(a1 as *mut _)?;
@@ -421,7 +436,7 @@ impl CteBodyHost for PgCteHost {
                         out.kind = 3;
                         out.val = b.lo;
                         out.val2 = b.hi;
-                        out.child = PgPtr(p_list_nth(args, 0));
+                        out.child = pg_ptr(p_list_nth(args, 0));
                     }
                 }
             }
@@ -437,7 +452,7 @@ impl CteBodyHost for PgCteHost {
                 } else {
                     0
                 };
-                out.child = PgPtr(p_list_nth(args, 1));
+                out.child = pg_ptr(p_list_nth(args, 1));
             } else if matches!(
                 fid,
                 F_DATE_TIMESTAMP | F_TIMESTAMP_DATE | F_DATE_TIMESTAMPTZ | F_TIMESTAMPTZ_DATE
@@ -448,14 +463,14 @@ impl CteBodyHost for PgCteHost {
                 } else {
                     0
                 };
-                out.child = PgPtr(p_list_nth(args, 0));
+                out.child = pg_ptr(p_list_nth(args, 0));
             }
         }
         Ok(out)
     }
 
     fn sub_qual_clause_info(&self, clause: PgPtr) -> (bool, bool, PgPtr) {
-        let p = clause.0;
+        let p = ptr_u(clause);
         let (_, k, _) = node_tags(p);
         if k == NK_CONST {
             let is_true = cte::is_true(p);
@@ -466,7 +481,7 @@ impl CteBodyHost for PgCteHost {
             && fd_get(p, FD_NTEST_ISROW) == 0
         {
             let arg = unwrap_relabel(fd_get(p, FD_NTEST_ARG));
-            return (false, true, PgPtr(arg));
+            return (false, true, pg_ptr(arg));
         }
         (false, false, PgPtr::default())
     }
@@ -478,23 +493,26 @@ impl CteBodyHost for PgCteHost {
     ) -> Result<(bool, Vec<PgPtr>), SiftError> {
         let mut lists = Vec::new();
         if pg_is_18_plus() {
-            for &rte in crate::plan::cte::leaf::p_list_slice(read::query_rtable(chk.0)) {
+            for &rte in crate::plan::cte::leaf::p_list_slice(read::query_rtable(ptr_u(chk))) {
                 let ge = fd_get(rte, FD_RTE_GROUPEXPRS);
-                if ge != 0 && pred(5, no_quals.0, ge, 0)? != 0 {
-                    lists.push(PgPtr(ge));
+                if ge != 0 && checks::query_expr_raises(no_quals, pg_ptr(ge))? != 0 {
+                    lists.push(pg_ptr(ge));
                 }
             }
             Ok((false, lists))
         } else {
-            let gc = fd_get(chk.0, FD_Q_GCLAUSE);
+            let gc = client::fd_get(chk.raw.cast(), FD_Q_GCLAUSE);
             if gc != 0 {
-                let tl = read::query_target_list(chk.0);
+                let tl = read::query_target_list(ptr_u(chk));
                 let mut groups = 0u64;
                 for &sgc in crate::plan::cte::leaf::p_list_slice(gc) {
-                    groups = p_lappend(groups, pred(42, sgc, tl, 0)?)?;
+                    groups = p_lappend(
+                        groups,
+                        ptr_u(expressions::sort_expression(pg_ptr(sgc), pg_ptr(tl))?),
+                    )?;
                 }
-                if groups != 0 && pred(5, no_quals.0, groups, 0)? != 0 {
-                    lists.push(PgPtr(groups));
+                if groups != 0 && checks::query_expr_raises(no_quals, pg_ptr(groups))? != 0 {
+                    lists.push(pg_ptr(groups));
                 } else {
                     p_list_free(groups);
                 }
@@ -510,11 +528,11 @@ impl CteBodyHost for PgCteHost {
         body: PgPtr,
         rti: u32,
     ) -> Result<bool, SiftError> {
-        if pred(6, q.0, key.0, 0)? == 0 {
+        if checks::query_qual_raises(q, key)? == 0 {
             return Ok(true);
         }
-        if let Some(input) = remap_reader_expr(key.0, body.0, rti, 0, true)? {
-            return Ok(pred(5, body.0, input, 0)? == 0);
+        if let Some(input) = remap_reader_expr(ptr_u(key), ptr_u(body), rti, 0, true)? {
+            return Ok(checks::query_expr_raises(body, pg_ptr(input))? == 0);
         }
         Ok(false)
     }
@@ -523,21 +541,21 @@ impl CteBodyHost for PgCteHost {
         if pg_is_18_plus() {
             return Ok(());
         }
-        let gvec = crate::plan::cte::leaf::p_list_slice(groups.0);
+        let gvec = crate::plan::cte::leaf::p_list_slice(ptr_u(groups));
         let strip = |node: u64| -> Result<u64, SiftError> {
             mutate_expr(node, &mut |n| {
                 for &g in gvec {
-                    if pg_equal(PgPtr(n), PgPtr(g))? {
-                        return Ok(Some(pred(141, n, 0, 0)?));
+                    if pg_equal(pg_ptr(n), pg_ptr(g))? {
+                        return Ok(Some(checks::quiet_param(n)?));
                     }
                 }
                 Ok(None)
             })
         };
-        let tl = strip(read::query_target_list(chk.0))?;
-        fd_set(chk.0, FD_Q_TLIST, tl)?;
-        let hv = strip(fd_get(chk.0, FD_Q_HAVING))?;
-        fd_set(chk.0, FD_Q_HAVING, hv)?;
+        let tl = strip(read::query_target_list(ptr_u(chk)))?;
+        client::fd_set(chk.raw.cast(), FD_Q_TLIST, tl);
+        let hv = strip(client::fd_get(chk.raw.cast(), FD_Q_HAVING))?;
+        client::fd_set(chk.raw.cast(), FD_Q_HAVING, hv);
         Ok(())
     }
 }

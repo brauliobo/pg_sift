@@ -1,4 +1,5 @@
 use crate::guard::run_ffi;
+use crate::plan::scope::pg as scope_pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -25,14 +26,7 @@ pub unsafe fn scope_pg_call<R: Copy>(default: R, f: impl FnOnce() -> Result<R, S
     }
     ret
 }
-#[inline]
-pub fn pg_raw(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    crate::plan::scope::pg::pg_raw_ap(ctx, op, a, b, c)
-}
-#[inline]
-pub fn pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    pg_raw(ptr::null_mut(), op, a, b, c)
-}
+
 #[inline]
 pub fn cat(op: u32, a: u64, b: u64, c: i32, args: &[u64]) -> Result<[u64; 4], SiftError> {
     let mut buf = [0u64; 9];
@@ -70,12 +64,137 @@ impl<'a> PgScopeHost<'a> {
         f
     }
 }
+macro_rules! scope_access {
+    () => {
+        #[inline]
+        fn node_tag(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error> {
+            scope_pg::node_tag(a, b)
+        }
+        #[inline]
+        fn slist_len(&self, l: u64) -> Result<i32, Self::Error> {
+            scope_pg::list_len(l)
+        }
+        #[inline]
+        fn slist_nth(&self, l: u64, i: i32) -> Result<u64, Self::Error> {
+            scope_pg::list_nth(l, i)
+        }
+        #[inline]
+        fn slist_nth_int(&self, l: u64, i: i32) -> Result<i32, Self::Error> {
+            scope_pg::list_nth_int(l, i)
+        }
+        #[inline]
+        fn slist_append(&self, l: u64, p: u64) -> Result<u64, Self::Error> {
+            scope_pg::lappend(l, p)
+        }
+        #[inline]
+        fn slist_concat(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
+            scope_pg::list_concat(a, b)
+        }
+        #[inline]
+        fn slist_concat_copy(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
+            scope_pg::list_concat_copy(a, b)
+        }
+        #[inline]
+        fn slist_make1(&self, p: u64) -> Result<u64, Self::Error> {
+            scope_pg::list_make1(p)
+        }
+        #[inline]
+        fn slist_member(&self, l: u64, p: u64) -> Result<bool, Self::Error> {
+            scope_pg::list_member(l, p)
+        }
+        #[inline]
+        fn slist_member_int(&self, l: u64, x: i32) -> Result<bool, Self::Error> {
+            scope_pg::list_member_int(l, x)
+        }
+        #[inline]
+        fn slist_free(&self, l: u64) -> Result<(), Self::Error> {
+            scope_pg::list_free(l)
+        }
+        #[inline]
+        fn slist_make1_int(&self, x: i32) -> Result<u64, Self::Error> {
+            scope_pg::list_make1_int(x)
+        }
+        #[inline]
+        fn sbms_next(&self, b: u64, prev: i32) -> Result<i32, Self::Error> {
+            scope_pg::bms_next(b, prev)
+        }
+        #[inline]
+        fn sbms_has(&self, b: u64, x: i32) -> Result<bool, Self::Error> {
+            scope_pg::bms_is_member(x, b)
+        }
+        #[inline]
+        fn sbms_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
+            scope_pg::bms_overlap(a, b)
+        }
+        #[inline]
+        fn sbms_subset(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
+            scope_pg::bms_is_subset(a, b)
+        }
+        #[inline]
+        fn sbms_free(&self, b: u64) -> Result<(), Self::Error> {
+            scope_pg::bms_free(b)
+        }
+        #[inline]
+        fn sbms_count(&self, b: u64) -> Result<i32, Self::Error> {
+            scope_pg::bms_count(b)
+        }
+        #[inline]
+        fn sbms_del(&self, b: u64, x: i32) -> Result<u64, Self::Error> {
+            scope_pg::bms_del(b, x)
+        }
+        #[inline]
+        fn sbms_copy(&self, b: u64) -> Result<u64, Self::Error> {
+            scope_pg::bms_copy(b)
+        }
+        #[inline]
+        fn sbms_union(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
+            scope_pg::bms_union(a, b)
+        }
+        #[inline]
+        fn sbms_empty(&self, b: u64) -> Result<bool, Self::Error> {
+            scope_pg::bms_is_empty(b)
+        }
+        #[inline]
+        fn variable(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            scope_pg::variable(a, c)
+        }
+        #[inline]
+        fn constant(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            scope_pg::constant(a, c)
+        }
+        #[inline]
+        fn expression(&self, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            scope_pg::expression(a, b, c)
+        }
+        #[inline]
+        fn node_fields(&self, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            scope_pg::node_fields(a, b, c)
+        }
+        #[inline]
+        fn query_fields(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            scope_pg::query_fields(a, c)
+        }
+        #[inline]
+        fn range_table(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            scope_pg::range_table(a, c)
+        }
+        #[inline]
+        fn relation(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            scope_pg::relation(a, c)
+        }
+        #[inline]
+        fn equivalence(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            scope_pg::equivalence(a, c)
+        }
+        #[inline]
+        fn plan_fields(&self, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            scope_pg::plan_fields(a, b, c)
+        }
+    };
+}
 impl ScopeHost for PgScopeHost<'_> {
     type Error = SiftError;
-    #[inline]
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-        pg(op, a, b, c)
-    }
+    scope_access!();
     #[inline]
     fn ext(
         &self,
@@ -94,10 +213,7 @@ impl ScopeHost for PgScopeHost<'_> {
 pub struct PgOnlyHost;
 impl ScopeHost for PgOnlyHost {
     type Error = SiftError;
-    #[inline]
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-        pg(op, a, b, c)
-    }
+    scope_access!();
     #[inline]
     fn ext(
         &self,
@@ -124,191 +240,48 @@ pub fn u2p<T>(u: u64) -> *mut T {
 /* ---- Frequently used PG AST / List / BMS / Expr / Catalog leaf helpers ---- */
 #[inline]
 pub fn tag(n: u64) -> Result<u64, SiftError> {
-    Ok(if n == 0 { 0 } else { pg(1, n, 0, 0)?[0] })
+    Ok(if n == 0 {
+        0
+    } else {
+        scope_pg::node_tag(n, 0)?[0]
+    })
 }
 #[inline]
 pub fn strip_relabel(n: u64) -> Result<(u64, u64), SiftError> {
     if n == 0 {
         return Ok((0, 0));
     }
-    let r = pg(1, n, 1, 0)?;
+    let r = scope_pg::node_tag(n, 1)?;
     Ok((r[0], r[1]))
 }
-#[inline]
-pub fn list_len(l: u64) -> Result<i32, SiftError> {
-    Ok(if l == 0 {
-        0
-    } else {
-        pg(2, l, 0, -1)?[0] as i32
-    })
-}
-#[inline]
-pub fn list_nth(l: u64, i: i32) -> Result<u64, SiftError> {
-    Ok(pg(2, l, 0, i)?[0])
-}
-#[inline]
-pub fn list_nth_int(l: u64, i: i32) -> Result<i32, SiftError> {
-    Ok(pg(2, l, 1, i)?[0] as i32)
-}
-#[inline]
-pub fn list_nth_oid(l: u64, i: i32) -> Result<u32, SiftError> {
-    Ok(pg(2, l, 2, i)?[0] as u32)
-}
-#[inline]
-pub fn lappend(l: u64, v: u64) -> Result<u64, SiftError> {
-    Ok(pg(2, l, v, -2)?[0])
-}
-#[inline]
-pub fn list_free(l: u64) -> Result<(), SiftError> {
-    if l != 0 {
-        let _ = pg(2, l, 0, -3)?;
-    }
-    Ok(())
-}
-#[inline]
-pub fn list_concat(a: u64, b: u64) -> Result<u64, SiftError> {
-    Ok(pg(2, a, b, -4)?[0])
-}
-#[inline]
-pub fn list_make1(a: u64) -> Result<u64, SiftError> {
-    Ok(pg(2, a, 0, -6)?[0])
-}
-#[inline]
-pub fn list_member(l: u64, v: u64) -> Result<bool, SiftError> {
-    Ok(l != 0 && pg(2, l, v, -7)?[0] != 0)
-}
-#[inline]
-pub fn list_copy(l: u64) -> Result<u64, SiftError> {
-    Ok(pg(2, l, 0, -9)?[0])
-}
-#[inline]
-pub fn list_delete_ptr(l: u64, v: u64) -> Result<u64, SiftError> {
-    Ok(pg(2, l, v, -10)?[0])
-}
-#[inline]
-pub fn lcons(v: u64, l: u64) -> Result<u64, SiftError> {
-    Ok(pg(2, l, v, -12)?[0])
-}
-#[inline]
-pub fn lappend_int(l: u64, v: i32) -> Result<u64, SiftError> {
-    Ok(pg(2, l, v as i64 as u64, -13)?[0])
-}
-#[inline]
-pub fn lappend_oid(l: u64, v: u32) -> Result<u64, SiftError> {
-    Ok(pg(2, l, u64::from(v), -14)?[0])
-}
-#[inline]
-pub fn list_member_oid(l: u64, v: u32) -> Result<bool, SiftError> {
-    Ok(l != 0 && pg(2, l, u64::from(v), -15)?[0] != 0)
-}
-#[inline]
-pub fn list_append_unique_oid(l: u64, v: u32) -> Result<u64, SiftError> {
-    Ok(pg(2, l, u64::from(v), -16)?[0])
-}
-#[inline]
-pub fn list_copy_tail(l: u64, nskip: i32) -> Result<u64, SiftError> {
-    Ok(pg(2, l, nskip as u64, -17)?[0])
-}
-#[inline]
-pub fn list_member_ptr(l: u64, v: u64) -> Result<bool, SiftError> {
-    Ok(l != 0 && pg(2, l, v, -18)?[0] != 0)
-}
-#[inline]
-pub fn linitial_set(l: u64, v: u64) -> Result<(), SiftError> {
-    let _ = pg(2, l, v, -19)?;
-    Ok(())
-}
-#[inline]
-pub fn bms_next(b: u64, prev: i32) -> Result<i32, SiftError> {
-    Ok(if b == 0 {
-        -1
-    } else {
-        pg(3, b, prev as i64 as u64, 0)?[0] as i32
-    })
-}
-#[inline]
-pub fn bms_is_member(x: i32, b: u64) -> Result<bool, SiftError> {
-    Ok(b != 0 && pg(3, b, x as i64 as u64, 1)?[0] != 0)
-}
-#[inline]
-pub fn bms_add(b: u64, x: i32) -> Result<u64, SiftError> {
-    Ok(pg(3, b, x as i64 as u64, 2)?[0])
-}
-#[inline]
-pub fn bms_overlap(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(a != 0 && b != 0 && pg(3, a, b, 3)?[0] != 0)
-}
-#[inline]
-pub fn bms_is_subset(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(pg(3, a, b, 4)?[0] != 0)
-}
-#[inline]
-pub fn bms_free(b: u64) -> Result<(), SiftError> {
-    if b != 0 {
-        let _ = pg(3, b, 0, 5)?;
-    }
-    Ok(())
-}
-#[inline]
-pub fn bms_count(b: u64) -> Result<i32, SiftError> {
-    Ok(if b == 0 { 0 } else { pg(3, b, 0, 6)?[0] as i32 })
-}
-#[inline]
-pub fn bms_del(b: u64, x: i32) -> Result<u64, SiftError> {
-    Ok(pg(3, b, x as i64 as u64, 7)?[0])
-}
-#[inline]
-pub fn bms_copy(b: u64) -> Result<u64, SiftError> {
-    Ok(pg(3, b, 0, 8)?[0])
-}
-#[inline]
-pub fn bms_union(a: u64, b: u64) -> Result<u64, SiftError> {
-    Ok(pg(3, a, b, 9)?[0])
-}
-#[inline]
-pub fn bms_intersect(a: u64, b: u64) -> Result<u64, SiftError> {
-    Ok(pg(3, a, b, 10)?[0])
-}
-#[inline]
-pub fn bms_singleton(x: i32) -> Result<u64, SiftError> {
-    Ok(pg(3, x as i64 as u64, 0, 11)?[0])
-}
-#[inline]
-pub fn bms_is_empty(b: u64) -> Result<bool, SiftError> {
-    Ok(b == 0 || pg(3, b, 0, 12)?[0] != 0)
-}
-#[inline]
-pub fn bms_singleton_member(b: u64) -> Result<i32, SiftError> {
-    Ok(pg(3, b, 0, 14)?[0] as i32)
-}
-#[inline]
-pub fn bms_add_range(lo: i32, hi: i32) -> Result<u64, SiftError> {
-    Ok(pg(3, lo as i64 as u64, hi as i64 as u64, 15)?[0])
-}
-#[inline]
-pub fn bms_equal(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(pg(3, a, b, 16)?[0] != 0)
-}
+pub use scope_pg::{
+    bms_add, bms_add_range, bms_copy, bms_count, bms_del, bms_equal, bms_free, bms_intersect,
+    bms_is_empty, bms_is_member, bms_is_subset, bms_next, bms_overlap, bms_singleton,
+    bms_singleton_member, bms_union, lappend, lappend_int, lappend_oid, lcons, linitial_set,
+    list_append_unique_oid, list_concat, list_copy, list_copy_tail, list_delete_ptr, list_free,
+    list_len, list_make1, list_member, list_member_oid, list_member_ptr, list_nth, list_nth_int,
+    list_nth_oid,
+};
 #[inline]
 pub fn expr_eq(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(pg(6, a, b, 1)?[0] != 0)
+    Ok(scope_pg::expression(a, b, 1)?[0] != 0)
 }
 #[inline]
 pub fn copy_obj(a: u64) -> Result<u64, SiftError> {
-    Ok(pg(6, a, 0, 2)?[0])
+    Ok(scope_pg::expression(a, 0, 2)?[0])
 }
 #[inline]
 pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
-    let r = pg(6, n, 0, 0)?;
+    let r = scope_pg::expression(n, 0, 0)?;
     Ok((r[0] as u32, r[1] as i64 as i32, r[2] as u32))
 }
 #[inline]
 pub fn rte_fetch(root: u64, rti: u32) -> Result<u64, SiftError> {
-    Ok(pg(10, root, u64::from(rti), 9)?[0])
+    Ok(crate::plan::host::pg::planner_rte(root as *mut _, u64::from(rti))? as u64)
 }
 #[inline]
 pub fn rel_at(root: u64, rti: i32) -> Result<u64, SiftError> {
-    Ok(pg(10, root, 0, 100 + rti)?[0])
+    Ok(scope_pg::relation(root, 100 + rti)?[0])
 }
 #[inline]
 pub fn guc_snapshot() -> Result<(u64, i32, i32, usize), SiftError> {
@@ -404,7 +377,7 @@ pub fn get_atttype(relid: u32, attno: i16) -> Result<u32, SiftError> {
 pub fn extract_plain_var_op2(
     op_node: u64,
 ) -> Result<Option<([u64; 4], u64, u64, [u64; 4], [u64; 4])>, SiftError> {
-    let op = pg(7, op_node, 0, 1)?;
+    let op = scope_pg::node_fields(op_node, 0, 1)?;
     if list_len(op[0])? != 2 {
         return Ok(None);
     }
@@ -413,8 +386,8 @@ pub fn extract_plain_var_op2(
     if at != 1 || bt != 1 {
         return Ok(None);
     }
-    let a0 = pg(4, a, 0, 0)?;
-    let b0 = pg(4, b, 0, 0)?;
+    let a0 = scope_pg::variable(a, 0)?;
+    let b0 = scope_pg::variable(b, 0)?;
     if a0[2] != 0 || b0[2] != 0 || !bms_is_empty(a0[3])? || !bms_is_empty(b0[3])? {
         return Ok(None);
     }

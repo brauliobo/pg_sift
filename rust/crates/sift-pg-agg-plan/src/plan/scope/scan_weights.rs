@@ -1,6 +1,7 @@
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::CSiftScopeWeights;
-use crate::plan::scope::pg_leaf::{exec, guc_snapshot, p2u, pg, scope_pg_call, u2p};
+use crate::plan::scope::pg as scope_pg;
+use crate::plan::scope::pg_leaf::{exec, guc_snapshot, p2u, scope_pg_call, u2p};
 use crate::plan::scope::scan::{scan_fold_scaled, scan_weigh_rows, weight_lookup_nonbyval};
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
@@ -140,7 +141,7 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
             let _ = scan_weigh_rows(w, member.cast(), bs, weight.as_mut_ptr(), &mut active)?;
             let n_raw = active.n_raw;
             while active.n_active != 0 {
-                let _ = pg(6, 0, 0, 34)?;
+                let _ = scope_pg::expression(0, 0, 34)?;
                 active.all_active = active.n_active == n_raw;
                 let _ = exec(
                     4,
@@ -216,7 +217,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                                     &mut active.n_active,
                                 );
                                 while active.n_active != 0 {
-                                    let _ = pg(6, 0, 0, 34)?;
+                                    let _ = scope_pg::expression(0, 0, 34)?;
                                     active.all_active = active.n_active == n_raw;
                                     let _ = exec(
                                         4,

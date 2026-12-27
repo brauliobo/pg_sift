@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::{
     PgCteHost, node_kind, pg_contain_volatile, pg_equal, var_fields,
 };
@@ -15,20 +17,23 @@ use crate::plan::cte::leaf::{
     NK_SAOP, NK_SUBLINK, NK_VAR, PG_BOOL_AND, PG_BOOL_OR, PG_BTEST_IS_FALSE, PG_BTEST_IS_TRUE,
     PG_CMD_SELECT, PG_GSET_EMPTY, PG_GSET_SETS, PG_GSET_SIMPLE, PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP,
     PG_SL_ANY, fd_get, fd_set, node_tags, p_bms_member, p_lappend, p_list_len, p_list_nth,
-    p_list_vec, pg_is_18_plus, pred,
+    p_list_vec, pg_is_18_plus,
 };
 use crate::plan::cte::tree::{WalkCtrl, postagg_raises, walk_children, walk_expr};
+use crate::plan::host::client;
 use crate::plan::host::client::read;
 use crate::plan::host::cte;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
+use crate::plan::host::scope::shape::checks;
 use sift_host::SiftError;
 use sift_plan_ir::gsets_driver::{GsetHost, GsetHostExpr};
 use sift_plan_ir::gsets_prune::{GsetBoolOp, GsetTargetIr};
 use sift_plan_ir::pg_ast::{PG_NODE_LIST, PG_NODE_VAR, PgPtr};
 fn window_clauses_volatile(q: u64) -> Result<bool, SiftError> {
     for wc in p_list_vec(fd_get(q, FD_Q_WCLAUSE)) {
-        if pg_contain_volatile(PgPtr(fd_get(wc, FD_WC_START)))?
-            || pg_contain_volatile(PgPtr(fd_get(wc, FD_WC_END)))?
+        if pg_contain_volatile(pg_ptr(fd_get(wc, FD_WC_START)))?
+            || pg_contain_volatile(pg_ptr(fd_get(wc, FD_WC_END)))?
         {
             return Ok(true);
         }
@@ -57,9 +62,9 @@ pub fn window_isolates_key_rs(q: u64, tref: u32, key_ungrouped: u64) -> Result<b
                 matched = true;
                 break;
             }
-            let ex = pred(42, sgc, tlist, 0)?;
-            let ug = pred(31, q, ex, 0)?;
-            if pg_equal(PgPtr(ug), PgPtr(key_ungrouped))? {
+            let ex = ptr_u(expressions::sort_expression(pg_ptr(sgc), pg_ptr(tlist))?);
+            let ug = checks::ungroup_expr(q, ex)?;
+            if pg_equal(pg_ptr(ug), pg_ptr(key_ungrouped))? {
                 matched = true;
                 break;
             }
@@ -75,7 +80,7 @@ fn grouping_func_walk(node: u64, depth: i32) -> Result<bool, SiftError> {
         return Ok(false);
     }
     pg::ast_check_stack()?;
-    if pred(44, node, 0, 0)? != 0 {
+    if expressions::const_list(pg_ptr(node))? != 0 {
         return Ok(false);
     }
     let (_, k, _) = node_tags(node);
@@ -101,7 +106,10 @@ fn strip_nulling_field(
     if fd_get(node, lvl_fd) as i32 == depth {
         let nr = fd_get(node, null_fd);
         if p_bms_member(nr, group_rti) {
-            let del = pred(95, pred(94, nr, 0, 0)?, group_rti as u64, 0)?;
+            let del = ptr_u(expressions::bitmap_delete(
+                expressions::bitmap_copy(pg_ptr(nr))?,
+                group_rti as u64,
+            )?);
             fd_set(node, null_fd, del)?;
         }
     }
@@ -130,12 +138,14 @@ impl GsetHost for PgCteHost {
         want_quals_pass: bool,
         want_prune: bool,
     ) -> Result<(bool, bool, bool), SiftError> {
-        let p = q.0;
+        let p = ptr_u(q);
         let (mut qs, mut ps, mut pe) = (false, false, false);
         let jt = fd_get(p, FD_Q_JOINTREE);
         if want_quals_pass
             && !rtable_has_lateral(p)
-            && (jt == 0 || (!pg_contain_volatile(PgPtr(jt))? && pred(6, p, jt, 0)? == 0))
+            && (jt == 0
+                || (!pg_contain_volatile(pg_ptr(jt))?
+                    && checks::query_qual_raises(pg_ptr(p), pg_ptr(jt))? == 0))
         {
             qs = true;
             let tl = read::query_target_list(p);
@@ -150,12 +160,12 @@ impl GsetHost for PgCteHost {
                 && fd_get(p, FD_Q_HAVING) == 0
                 && fd_get(p, FD_Q_DCLAUSE) == 0
                 && fd_get(p, FD_Q_HAS_DIST_ON) == 0
-                && !pg_contain_volatile(PgPtr(tl))?
+                && !pg_contain_volatile(pg_ptr(tl))?
                 && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(p)?)
-                && pred(7, p, 0, 0)? == 0
+                && checks::sorts_raise(pg_ptr(p))? == 0
             {
-                let stripped = pred(38, p, tl, 0)?;
-                ps = pred(5, p, stripped, 0)? == 0;
+                let stripped = checks::strip_arithmetic(p, tl)?;
+                ps = checks::query_expr_raises(pg_ptr(p), pg_ptr(stripped))? == 0;
             }
         }
         if want_prune
@@ -168,23 +178,31 @@ impl GsetHost for PgCteHost {
             && fd_get(p, FD_Q_HAS_SRFS) == 0
             && fd_get(p, FD_Q_DCLAUSE) == 0
             && fd_get(p, FD_Q_HAS_DIST_ON) == 0
-            && pred(37, p, 0, 0)? != 0
-            && !pg_contain_volatile(PgPtr(read::query_target_list(p)))?
+            && checks::having_safe(p)? != 0
+            && !pg_contain_volatile(pg_ptr(read::query_target_list(p)))?
             && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(p)?)
-            && pred(7, p, 0, 0)? == 0
+            && checks::sorts_raise(pg_ptr(p))? == 0
         {
-            let q_sz = (pred(151, 0, 0, 0)? >> 32) & 0xffff;
-            let chk = pred(64, q_sz, 0, 0)?;
-            pred(150, chk, p, q_sz)?;
-            fd_set(chk, FD_Q_TLIST, pred(38, p, read::query_target_list(p), 0)?)?;
-            fd_set(chk, FD_Q_HAVING, pred(63, fd_get(p, FD_Q_HAVING), 0, 0)?)?;
+            let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
+            let chk = expressions::alloc_zero(q_sz)?;
+            expressions::copy_bytes(chk, p, q_sz)?;
+            fd_set(
+                chk,
+                FD_Q_TLIST,
+                checks::strip_arithmetic(p, read::query_target_list(p))?,
+            )?;
+            fd_set(
+                chk,
+                FD_Q_HAVING,
+                ptr_u(expressions::copy_node(pg_ptr(fd_get(p, FD_Q_HAVING)))?),
+            )?;
             pe = !postagg_raises(chk, false, false, true)?;
             pg::free(chk as *mut _)?;
         }
         Ok((qs, ps, pe))
     }
     fn expr_step(&mut self, n: PgPtr) -> Result<GsetHostExpr, SiftError> {
-        let p = n.0;
+        let p = ptr_u(n);
         match node_kind(n) {
             PG_NODE_VAR => {
                 let v = var_fields(n);
@@ -207,7 +225,7 @@ impl GsetHost for PgCteHost {
         }
         let (_, k, _) = node_tags(p);
         Ok(match k {
-            NK_RELABEL => GsetHostExpr::Relabel(PgPtr(fd_get(p, FD_RELABEL_ARG))),
+            NK_RELABEL => GsetHostExpr::Relabel(pg_ptr(fd_get(p, FD_RELABEL_ARG))),
             NK_OP | NK_FUNC => {
                 let is_op = k == NK_OP;
                 let fid = if is_op {
@@ -215,13 +233,13 @@ impl GsetHost for PgCteHost {
                     if f != 0 {
                         f
                     } else {
-                        pred(62, read::op_no(p), 0, 0)?
+                        expressions::operator_function(read::op_no(p))?
                     }
                 } else {
                     read::func_id(p)
                 };
                 if fid != 0 && (cte::procedure_flags(fid)? & 1) != 0 {
-                    GsetHostExpr::StrictCall(PgPtr(fd_get(
+                    GsetHostExpr::StrictCall(pg_ptr(fd_get(
                         p,
                         if is_op { FD_OPER_ARGS } else { FD_FE_ARGS },
                     )))
@@ -231,7 +249,7 @@ impl GsetHost for PgCteHost {
             }
             NK_NULLTEST if fd_get(p, FD_NTEST_ISROW) == 0 => GsetHostExpr::NullTest {
                 is_not_null: fd_get(p, FD_NTEST_TYPE) == PG_NTEST_IS_NOT_NULL,
-                arg: PgPtr(fd_get(p, FD_NTEST_ARG)),
+                arg: pg_ptr(fd_get(p, FD_NTEST_ARG)),
             },
             NK_BOOL => {
                 let op = match fd_get(p, FD_BOOL_OP) {
@@ -241,13 +259,13 @@ impl GsetHost for PgCteHost {
                 };
                 GsetHostExpr::BoolOp {
                     op,
-                    args_list: PgPtr(fd_get(p, FD_BOOL_ARGS)),
+                    args_list: pg_ptr(fd_get(p, FD_BOOL_ARGS)),
                 }
             }
             NK_BOOLTEST => {
                 let bt = fd_get(p, FD_BTEST_TYPE);
                 if bt == PG_BTEST_IS_TRUE || bt == PG_BTEST_IS_FALSE {
-                    GsetHostExpr::BoolTestTrueFalse(PgPtr(fd_get(p, FD_BTEST_ARG)))
+                    GsetHostExpr::BoolTestTrueFalse(pg_ptr(fd_get(p, FD_BTEST_ARG)))
                 } else {
                     GsetHostExpr::Opaque
                 }
@@ -256,20 +274,20 @@ impl GsetHost for PgCteHost {
                 let args = fd_get(p, FD_SCALAR_ARR_ARGS);
                 let mut fid = fd_get(p, FD_SCALAR_ARR_FUNCID);
                 if fid == 0 {
-                    fid = pred(62, fd_get(p, FD_SCALAR_ARR_OPNO), 0, 0)?;
+                    fid = expressions::operator_function(fd_get(p, FD_SCALAR_ARR_OPNO))?;
                 }
                 if fd_get(p, FD_SCALAR_ARR_USEOR) != 0
                     && p_list_len(args) == 2
                     && fid != 0
                     && (cte::procedure_flags(fid)? & 1) != 0
                 {
-                    GsetHostExpr::SaopAnyStrict(PgPtr(p_list_nth(args, 0)))
+                    GsetHostExpr::SaopAnyStrict(pg_ptr(p_list_nth(args, 0)))
                 } else {
                     GsetHostExpr::Opaque
                 }
             }
             NK_SUBLINK if fd_get(p, FD_SL_TYPE) == PG_SL_ANY && fd_get(p, FD_SL_TESTEXPR) != 0 => {
-                GsetHostExpr::SubLinkAny(PgPtr(fd_get(p, FD_SL_TESTEXPR)))
+                GsetHostExpr::SubLinkAny(pg_ptr(fd_get(p, FD_SL_TESTEXPR)))
             }
             _ => GsetHostExpr::Opaque,
         })
@@ -281,8 +299,8 @@ impl GsetHost for PgCteHost {
         want_plain: bool,
         want_group: bool,
     ) -> Result<GsetTargetIr, SiftError> {
-        let p = q.0;
-        let t = te.0;
+        let p = ptr_u(q);
+        let t = ptr_u(te);
         let resno = read::tle_resno(t) as i16;
         let resjunk = read::tle_resjunk(t) != 0;
         let mut out = GsetTargetIr {
@@ -297,7 +315,7 @@ impl GsetHost for PgCteHost {
         }
         let expr = read::tle_expr(t);
         if want_plain {
-            let v = pred(30, expr, 0, 0)?;
+            let v = checks::plain_var(expr)?;
             if v != 0 {
                 let att = read::var_attno(v) as i16;
                 if att > 0 {
@@ -308,13 +326,19 @@ impl GsetHost for PgCteHost {
         }
         if want_group {
             let sgref = fd_get(t, FD_TE_SGREF) as u32;
-            let ku = pred(31, p, expr, 0)?;
+            let ku = checks::ungroup_expr(p, expr)?;
             let tl = read::query_target_list(p);
             let mut mref = 0u32;
             for sgc in p_list_vec(fd_get(p, FD_Q_GCLAUSE)) {
                 let r = fd_get(sgc, FD_SGC_REF) as u32;
                 if (sgref != 0 && r == sgref)
-                    || pg_equal(PgPtr(ku), PgPtr(pred(31, p, pred(42, sgc, tl, 0)?, 0)?))?
+                    || pg_equal(
+                        pg_ptr(ku),
+                        pg_ptr(checks::ungroup_expr(
+                            p,
+                            ptr_u(expressions::sort_expression(pg_ptr(sgc), pg_ptr(tl))?),
+                        )?),
+                    )?
                 {
                     mref = r;
                     break;
@@ -327,8 +351,11 @@ impl GsetHost for PgCteHost {
         Ok(out)
     }
     fn window_plain_var(&mut self, q: PgPtr, sgc: PgPtr) -> Result<(u32, i16), SiftError> {
-        let ex = pred(42, sgc.0, read::query_target_list(q.0), 0)?;
-        let v = pred(30, ex, 0, 0)?;
+        let ex = ptr_u(expressions::sort_expression(
+            sgc,
+            pg_ptr(read::query_target_list(ptr_u(q))),
+        )?);
+        let v = checks::plain_var(ex)?;
         if v != 0 {
             let att = read::var_attno(v) as i16;
             if att > 0 {
@@ -338,7 +365,7 @@ impl GsetHost for PgCteHost {
         Ok((0, 0))
     }
     fn asks_grouping(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        let kids = walk_children(q.0, true, 0)?;
+        let kids = walk_children(ptr_u(q), true, 0)?;
         for c in kids {
             if grouping_func_walk(c, 0)? {
                 return Ok(true);
@@ -347,16 +374,19 @@ impl GsetHost for PgCteHost {
         Ok(false)
     }
     fn expand_sets(&mut self, q: PgPtr, max_sets: i32) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr(pred(43, q.0, max_sets as i64 as u64, 0)?))
+        Ok(expressions::group_sets(q, max_sets as i64 as u64)?)
     }
     fn clear_plain_gsets(&mut self, q: PgPtr) -> Result<(), SiftError> {
-        fd_set(q.0, FD_Q_GSETS, 0)?;
-        fd_set(q.0, FD_Q_GDISTINCT, 0)?;
-        if pg_is_18_plus() && fd_get(q.0, FD_Q_HAS_GROUP_RTE) != 0 {
-            for (idx, rte) in p_list_vec(read::query_rtable(q.0)).into_iter().enumerate() {
+        client::fd_set(q.raw.cast(), FD_Q_GSETS, 0);
+        client::fd_set(q.raw.cast(), FD_Q_GDISTINCT, 0);
+        if pg_is_18_plus() && client::fd_get(q.raw.cast(), FD_Q_HAS_GROUP_RTE) != 0 {
+            for (idx, rte) in p_list_vec(read::query_rtable(ptr_u(q)))
+                .into_iter()
+                .enumerate()
+            {
                 if read::rte_kind(rte) == PG_RTE_GROUP {
                     let group_rti = (idx + 1) as i32;
-                    for c in walk_children(q.0, true, 0)? {
+                    for c in walk_children(ptr_u(q), true, 0)? {
                         strip_group_nulling_walk(c, group_rti, 0)?;
                     }
                     break;
@@ -373,23 +403,26 @@ impl GsetHost for PgCteHost {
     ) -> Result<(), SiftError> {
         let mut out = 0u64;
         for &idx in kept_indices {
-            let s = p_list_nth(sets_list.0, idx as usize);
+            let s = p_list_nth(ptr_u(sets_list), idx as usize);
             let kind = if s == 0 {
                 PG_GSET_EMPTY
             } else {
                 PG_GSET_SIMPLE
             };
-            let cp = pred(79, s, 0, 0)?;
-            let gs = pred(137, kind, cp, 0)?;
+            let cp = ptr_u(expressions::copy_list(pg_ptr(s))?);
+            let gs = ptr_u(expressions::grouping_set(kind, pg_ptr(cp))?);
             out = p_lappend(out, gs)?;
         }
         let final_gs = if p_list_len(out) == 1 {
             out
         } else {
-            p_lappend(0, pred(137, PG_GSET_SETS, out, 0)?)?
+            p_lappend(
+                0,
+                ptr_u(expressions::grouping_set(PG_GSET_SETS, pg_ptr(out))?),
+            )?
         };
-        fd_set(q.0, FD_Q_GSETS, final_gs)?;
-        fd_set(q.0, FD_Q_GDISTINCT, 0)?;
+        client::fd_set(q.raw.cast(), FD_Q_GSETS, final_gs);
+        client::fd_set(q.raw.cast(), FD_Q_GDISTINCT, 0);
         Ok(())
     }
 }

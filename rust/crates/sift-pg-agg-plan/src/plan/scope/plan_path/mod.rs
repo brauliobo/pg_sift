@@ -20,11 +20,12 @@ use crate::plan::scope::match_driver::{sift_agg_scope_pairs_joined, sift_agg_sco
 use crate::plan::scope::matching::pairs::plain_table;
 use crate::plan::scope::periods::cover::{key_state, topk_in_reach};
 use crate::plan::scope::periods::{is_int_type, period_col};
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     PgScopeHost, bms_add_range, bms_count, bms_equal, bms_intersect, bms_is_member, cat,
     collect_rtis, copy_obj, cost_snapshot, cstr_to_pg, exec, expr_eq, expr_type_mod_coll,
     guc_snapshot, lappend, lappend_oid, linitial_set, list_concat, list_copy_tail, list_delete_ptr,
-    list_len, list_make1, list_member, list_member_ptr, list_nth, list_nth_int, p2u, pg,
+    list_len, list_make1, list_member, list_member_ptr, list_nth, list_nth_int, p2u,
     pg_alloc_typed, pg_free, pg_only_host, rte_fetch, scope_pg_call, sift_agg_scope_path_methods,
     sift_agg_scope_scan_methods, strip_relabel, tag, u2p,
 };
@@ -77,8 +78,8 @@ pub struct CSiftScopeInputLayout {
 /* ---- Column / measure / fact helpers (`agg_plan_scope_path.c`) ---- */
 pub fn index_col(p: *const CScopePlan, v: *const c_void) -> Result<i32, SiftError> {
     let pl = unsafe { &*p };
-    let v0 = pg(4, p2u(v), 0, 0)?;
-    let fid = pg(10, p2u(pl.fact), 0, 0)?[0];
+    let v0 = scope_pg::variable(p2u(v), 0)?;
+    let fid = scope_pg::relation(p2u(pl.fact), 0)?[0];
     if v0[0] != fid || v0[2] != 0 {
         return Ok(-1);
     }
@@ -93,9 +94,9 @@ pub fn index_col(p: *const CScopePlan, v: *const c_void) -> Result<i32, SiftErro
             cat(5, p2u(pl.root), 8, 4, &[p2u(pl.leaf), fid, att as u64])?[0] as i64 as i32
         });
     }
-    let ncols = ((pg(12, p2u(pl.index), 0, 0)?[2] >> 24) & 0xFFFF) as i32;
+    let ncols = ((scope_pg::plan_fields(p2u(pl.index), 0, 0)?[2] >> 24) & 0xFFFF) as i32;
     for i in 0..ncols {
-        if pg(12, p2u(pl.index), i as u64, 1)?[0] as i16 == att {
+        if scope_pg::plan_fields(p2u(pl.index), i as u64, 1)?[0] as i16 == att {
             return Ok(i + 1);
         }
     }
@@ -107,12 +108,12 @@ pub unsafe extern "C" fn sift_agg_scope_index_col(p: *const CScopePlan, v: *cons
 pub fn fact_attno(p: *const CScopePlan, col: i32) -> Result<i16, SiftError> {
     let pl = unsafe { &*p };
     if !pl.index.is_null() {
-        return Ok(pg(12, p2u(pl.index), (col - 1) as u64, 1)?[0] as i16);
+        return Ok(scope_pg::plan_fields(p2u(pl.index), (col - 1) as u64, 1)?[0] as i16);
     }
     if pl.leaf.is_null() {
         return Ok(col as i16);
     }
-    let fid = pg(10, p2u(pl.fact), 0, 0)?[0];
+    let fid = scope_pg::relation(p2u(pl.fact), 0)?[0];
     Ok(cat(5, p2u(pl.root), 9, 4, &[p2u(pl.leaf), fid, col as u64])?[0] as i64 as i16)
 }
 pub fn opfamily(p: *const CScopePlan, col: i32) -> Result<u32, SiftError> {
@@ -121,7 +122,7 @@ pub fn opfamily(p: *const CScopePlan, col: i32) -> Result<u32, SiftError> {
         if pl.index.is_null() {
             Ok(*pl.table_opfamily.add(col as usize))
         } else {
-            Ok(pg(12, p2u(pl.index), (col - 1) as u64, 1)?[1] as u32)
+            Ok(scope_pg::plan_fields(p2u(pl.index), (col - 1) as u64, 1)?[1] as u32)
         }
     }
 }
@@ -157,8 +158,8 @@ pub fn fact_ok(root: *mut HostPlannerInfo, rel: *mut c_void) -> Result<bool, Sif
     if rel.is_null() {
         return Ok(false);
     }
-    let r0 = pg(10, p2u(rel), 0, 0)?;
-    let r3 = pg(10, p2u(rel), 0, 3)?;
+    let r0 = scope_pg::relation(p2u(rel), 0)?;
+    let r3 = scope_pg::relation(p2u(rel), 3)?;
     Ok((r3[0] & 1) != 0 && plain_table(rte_fetch(p2u(root), r0[0] as u32)?)? && r0[2] == 0)
 }
 /* ---- Plan compile helpers (`agg_plan_scope_plan.c`) ---- */
@@ -253,18 +254,18 @@ fn compile_walk(n: u64, p: *mut CScopePlan) -> Result<bool, SiftError> {
 }
 pub fn plan_fact_rinfo_clause(p: *const CScopePlan, idx: i32) -> Result<(u64, bool), SiftError> {
     let pl = unsafe { &*p };
-    let br = pg(10, p2u(pl.fact), 0, 0)?[1];
-    let ri = pg(7, list_nth(br, idx)?, 0, 12)?;
+    let br = scope_pg::relation(p2u(pl.fact), 0)?[1];
+    let ri = scope_pg::node_fields(list_nth(br, idx)?, 0, 12)?;
     if ri[1] != 0 {
         return Ok((0, false));
     }
     let cl = ri[0];
-    let in_ix = !pl.index.is_null() && list_member(pg(12, p2u(pl.index), 0, 0)?[3], cl)?;
+    let in_ix =
+        !pl.index.is_null() && list_member(scope_pg::plan_fields(p2u(pl.index), 0, 0)?[3], cl)?;
     let in_sum = !pl.summary_index.is_null()
-        && pg(
-            6,
+        && scope_pg::expression(
             list_make1(cl)?,
-            pg(12, p2u(pl.summary_index), 0, 0)?[3],
+            scope_pg::plan_fields(p2u(pl.summary_index), 0, 0)?[3],
             56,
         )?[0]
             != 0;
@@ -282,7 +283,7 @@ pub fn plan_inspect_qual(
     let is_op = t == 3;
     let (mut is_null_op, mut null_col) = (false, -1i32);
     if is_nt {
-        let nt = pg(7, clause, 0, 7)?;
+        let nt = scope_pg::node_fields(clause, 0, 7)?;
         is_null_op = nt[1] == 0;
         if tag(nt[0])? == 1 && nt[2] == 0 {
             null_col = index_col(p, u2p(nt[0]))?;
@@ -295,8 +296,8 @@ pub fn plan_out_walk_and_exprs(
     out: *mut c_void,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<(bool, *const c_void), SiftError> {
-    let exprs = pg(12, pg(10, p2u(out), 0, 5)?[0], 1, 9)?[0];
-    let hv = pg(12, p2u(extra), 2, 9)?[0];
+    let exprs = scope_pg::plan_fields(scope_pg::relation(p2u(out), 5)?[0], 1, 9)?[0];
+    let hv = scope_pg::plan_fields(p2u(extra), 2, 9)?[0];
     let ok = !compile_walk(exprs, p)? && (hv == 0 || !compile_walk(hv, p)?);
     Ok((ok, u2p(exprs)))
 }
@@ -307,19 +308,19 @@ pub fn plan_agg_prep(
     star_buf: *mut u64,
 ) -> Result<(*mut c_void, u32, bool, *const c_void, *const c_void), SiftError> {
     let pl = unsafe { &*p };
-    let wr = pg(7, p2u(written), 0, 17)?;
+    let wr = scope_pg::node_fields(p2u(written), 0, 17)?;
     let restype = wr[2] as u32;
     let has_distinct = (wr[3] & 1) != 0;
     let single_arg = if list_len(wr[0])? == 1 {
-        pg(7, list_nth(wr[0], 0)?, 0, 11)?[0]
+        scope_pg::node_fields(list_nth(wr[0], 0)?, 0, 11)?[0]
     } else {
         0
     };
     let mut is_rows_counted = false;
     if single_arg != 0 && tag(single_arg)? == 1 {
-        let v0 = pg(4, single_arg, 0, 0)?;
-        let fid = pg(10, p2u(pl.fact), 0, 0)?[0];
-        let fnn = pg(10, p2u(pl.fact), 0, 5)?[2];
+        let v0 = scope_pg::variable(single_arg, 0)?;
+        let fid = scope_pg::relation(p2u(pl.fact), 0)?[0];
+        let fnn = scope_pg::relation(p2u(pl.fact), 5)?[2];
         let att = v0[1] as i16;
         if v0[0] == fid
             && v0[2] == 0
@@ -359,12 +360,14 @@ pub fn plan_agg_prep(
 pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *p;
-        let r6 = pg(10, p2u(pl.root), 0, 6)?;
-        let tlist = pg(8, r6[0], 0, 0)?[3];
-        let pid = pg(10, p2u(pl.pairs), 0, 0)?[0] as i32;
+        let r6 = scope_pg::relation(p2u(pl.root), 6)?;
+        let tlist = scope_pg::query_fields(r6[0], 0)?[3];
+        let pid = scope_pg::relation(p2u(pl.pairs), 0)?[0] as i32;
         for i in 0..list_len(r6[2])? {
             let g = cat(2, list_nth(r6[2], i)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
-            if !key_var(p, u2p(g))? && bms_is_member(pid, pg(6, p2u(pl.root), g, 5)?[0])? {
+            if !key_var(p, u2p(g))?
+                && bms_is_member(pid, scope_pg::expression(p2u(pl.root), g, 5)?[0])?
+            {
                 if pl.why.is_null() {
                     let dp = cat(2, p2u(pl.root), g, 0, &[1, 0, 0, 0, 0, 0, 0, 8])?[0];
                     let txt = crate::guard::cstr_or_empty(u2p::<c_char>(dp));
@@ -384,9 +387,9 @@ pub fn plan_upper_precheck(
     out_rel: *mut c_void,
 ) -> Result<bool, SiftError> {
     let guc = guc_snapshot()?.0;
-    let q = pg(10, p2u(root), 0, 6)?[0];
-    let q2 = pg(8, q, 0, 2)?;
-    let qsec = pg(10, p2u(root), 0, 8)?[0] as u32 as i32;
+    let q = scope_pg::relation(p2u(root), 6)?[0];
+    let q2 = scope_pg::query_fields(q, 2)?;
+    let qsec = scope_pg::relation(p2u(root), 8)?[0] as u32 as i32;
     Ok((guc & 1) != 0
         && summary_shape_ok(
             (guc & 2) != 0,
@@ -398,8 +401,8 @@ pub fn plan_upper_precheck(
             (q2[0] & 4) != 0,
             list_len(q2[2])?,
         )
-        && pg(10, p2u(out_rel), 0, 5)?[0] != 0
-        && pg(10, p2u(in_rel), 0, 3)?[3] != 0)
+        && scope_pg::relation(p2u(out_rel), 5)?[0] != 0
+        && scope_pg::relation(p2u(in_rel), 3)?[3] != 0)
 }
 pub fn plan_refuse_derived(p: *const CScopePlan) -> Result<(), SiftError> {
     let sum = p2u(unsafe { (*p).summary });
@@ -414,15 +417,15 @@ pub fn plan_route_fact_ok(
     fact: *mut c_void,
 ) -> Result<bool, SiftError> {
     let guc = guc_snapshot()?.0;
-    let fid = pg(10, p2u(fact), 0, 0)?[0] as u32;
+    let fid = scope_pg::relation(p2u(fact), 0)?[0] as u32;
     Ok((guc & 1) != 0
-        && (pg(10, p2u(fact), 0, 3)?[0] & 1) != 0
+        && (scope_pg::relation(p2u(fact), 3)?[0] & 1) != 0
         && plain_table(rte_fetch(p2u(root), fid)?)?)
 }
 pub fn plan_int_keys_expr(keys: *const c_void) -> Result<bool, SiftError> {
     let t = expr_type_mod_coll(p2u(keys))?.0;
-    let base = if pg(6, u64::from(t), 1, 21)?[0] != 0 {
-        pg(6, u64::from(t), 0, 21)?[0] as u32
+    let base = if scope_pg::expression(u64::from(t), 1, 21)?[0] != 0 {
+        scope_pg::expression(u64::from(t), 0, 21)?[0] as u32
     } else {
         t
     };
@@ -432,8 +435,8 @@ fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
     if limit == 0 {
         return Ok(false);
     }
-    let b = pg(6, limit, 0, 51)?[0];
-    Ok(b != 0 && tag(b)? == 9 && pg(7, b, 0, 20)?[0] == 0)
+    let b = scope_pg::expression(limit, 0, 51)?[0];
+    Ok(b != 0 && tag(b)? == 9 && scope_pg::node_fields(b, 0, 20)?[0] == 0)
 }
 #[allow(clippy::too_many_arguments)]
 pub fn plan_topk_precheck(
@@ -441,23 +444,27 @@ pub fn plan_topk_precheck(
     in_rel: *mut c_void,
 ) -> Result<Option<(Vec<i32>, u64, u64, i32, i32)>, SiftError> {
     let guc = guc_snapshot()?.0;
-    let r6 = pg(10, p2u(root), 0, 6)?;
-    let r7 = pg(10, p2u(root), 0, 7)?;
-    let r8 = pg(10, p2u(root), 0, 8)?;
+    let r6 = scope_pg::relation(p2u(root), 6)?;
+    let r7 = scope_pg::relation(p2u(root), 7)?;
+    let r8 = scope_pg::relation(p2u(root), 8)?;
     let target = r7[1];
-    let brels = bms_intersect(pg(10, p2u(in_rel), 0, 3)?[1], r6[1])?;
+    let brels = bms_intersect(scope_pg::relation(p2u(in_rel), 3)?[1], r6[1])?;
     let q = r6[0];
-    let q0 = pg(8, q, 0, 0)?;
-    let q1 = pg(8, q, 0, 1)?;
-    let q2 = pg(8, q, 0, 2)?;
-    let q3 = pg(8, q, 0, 3)?;
+    let q0 = scope_pg::query_fields(q, 0)?;
+    let q1 = scope_pg::query_fields(q, 1)?;
+    let q2 = scope_pg::query_fields(q, 2)?;
+    let q3 = scope_pg::query_fields(q, 3)?;
     let plain = (q2[0] & (1 | 2 | 16 | 4)) == 0 && q2[1] == 0 && q2[2] == 0 && q2[3] == 0;
-    let lc = q3[0] != 0 && tag(q3[0])? == 2 && pg(5, q3[0], 0, 0)?[0] == 0;
+    let lc = q3[0] != 0 && tag(q3[0])? == 2 && scope_pg::constant(q3[0], 0)?[0] == 0;
     let oc = q3[1] != 0 && tag(q3[1])? == 2;
-    let onull = oc && pg(5, q3[1], 0, 0)?[0] != 0;
-    let lv = if lc { pg(5, q3[0], 0, 0)?[2] as i64 } else { 0 };
+    let onull = oc && scope_pg::constant(q3[1], 0)?[0] != 0;
+    let lv = if lc {
+        scope_pg::constant(q3[0], 0)?[2] as i64
+    } else {
+        0
+    };
     let ov = if oc && !onull {
-        pg(5, q3[1], 0, 0)?[2] as i64
+        scope_pg::constant(q3[1], 0)?[2] as i64
     } else {
         0
     };
@@ -473,7 +480,7 @@ pub fn plan_topk_precheck(
         r8[0] as u32 as i32,
         r8[2] == 0,
         bms_count(brels)?,
-        pg(10, p2u(root), 0, 2)?[0] as i32,
+        scope_pg::relation(p2u(root), 2)?[0] as i32,
         q3[2] != 0,
         list_len(q1[3])?,
         f64::from_bits(r8[1]),
@@ -504,13 +511,13 @@ pub fn plan_topk_pair_ok(
             && sift_agg_scope_pairs_ok(p)
             && sift_agg_scope_pairs_joined(p)
             && !pl.outer
-            && pg(10, p2u(pl.pairs), 0, 3)?[2] == 0
+            && scope_pg::relation(p2u(pl.pairs), 3)?[2] == 0
             && (nr <= 2 || { sift_agg_scope_topk_find_dims(p, u2p(brels), u2p(target)) }))
     }
 }
 fn topk_order(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
     let pl = unsafe { &mut *p };
-    let tl = pg(8, pg(10, p2u(pl.root), 0, 6)?[0], 0, 0)?[3];
+    let tl = scope_pg::query_fields(scope_pg::relation(p2u(pl.root), 6)?[0], 0)?[3];
     let v = cat(2, sgc, tl, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
     let col = if tag(v)? == 1 {
         index_col(p, u2p(v))?
@@ -522,33 +529,36 @@ fn topk_order(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
     } else {
         exec(5, p2u(pl.scope), 3, 1, &[p2u(pl.irel), col as u64])?[0] != 0
     };
-    let sgi = pg(7, sgc, 0, 22)?;
-    if col < 1 || !has_ring || pg(6, sgi[0], u64::from(opfamily(p, col)?), 23)?[0] != 5 {
+    let sgi = scope_pg::node_fields(sgc, 0, 22)?;
+    if col < 1
+        || !has_ring
+        || scope_pg::expression(sgi[0], u64::from(opfamily(p, col)?), 23)?[0] != 5
+    {
         return Ok(false);
     }
     pl.spec.ring_col = col;
     pl.spec.nulls_first = sgi[1] != 0;
-    let fnn = pg(10, p2u(pl.fact), 0, 5)?[2];
-    pl.spec.leaf_not_null = bms_is_member(pg(4, v, 0, 0)?[1] as i16 as i32, fnn)?;
+    let fnn = scope_pg::relation(p2u(pl.fact), 5)?[2];
+    pl.spec.leaf_not_null = bms_is_member(scope_pg::variable(v, 0)?[1] as i16 as i32, fnn)?;
     Ok(true)
 }
 fn topk_tie(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
     let pl = unsafe { &mut *p };
-    let tl = pg(8, pg(10, p2u(pl.root), 0, 6)?[0], 0, 0)?[3];
+    let tl = scope_pg::query_fields(scope_pg::relation(p2u(pl.root), 6)?[0], 0)?[3];
     let v = cat(2, sgc, tl, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
     if tag(v)? != 1 {
         return Ok(false);
     }
     let col = index_col(p, u2p(v))?;
-    let sgi = pg(7, sgc, 0, 22)?;
+    let sgi = scope_pg::node_fields(sgc, 0, 22)?;
     let strat = if col > 0 {
-        pg(6, sgi[0], u64::from(opfamily(p, col)?), 23)?[0] as i32
+        scope_pg::expression(sgi[0], u64::from(opfamily(p, col)?), 23)?[0] as i32
     } else {
         0
     };
-    let fnn = pg(10, p2u(pl.fact), 0, 5)?[2];
-    let nn = bms_is_member(pg(4, v, 0, 0)?[1] as i16 as i32, fnn)?;
-    let vty = pg(4, v, 0, 1)?[0] as u32;
+    let fnn = scope_pg::relation(p2u(pl.fact), 5)?[2];
+    let nn = bms_is_member(scope_pg::variable(v, 0)?[1] as i16 as i32, fnn)?;
+    let vty = scope_pg::variable(v, 1)?[0] as u32;
     let Some(tie_desc) = validate_topk_tie(col, nn, strat, vty) else {
         return Ok(false);
     };
@@ -558,14 +568,14 @@ fn topk_tie(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
 }
 fn topk_fetch_key(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let pl = unsafe { &mut *p };
-    let fid = pg(10, p2u(pl.fact), 0, 0)?[0] as u32;
-    let relid = pg(9, rte_fetch(p2u(pl.root), fid)?, 0, 1)?[0];
-    let fnn = pg(10, p2u(pl.fact), 0, 5)?[2];
-    let ixs = pg(10, p2u(pl.fact), 0, 4)?[2];
+    let fid = scope_pg::relation(p2u(pl.fact), 0)?[0] as u32;
+    let relid = scope_pg::range_table(rte_fetch(p2u(pl.root), fid)?, 1)?[0];
+    let fnn = scope_pg::relation(p2u(pl.fact), 5)?[2];
+    let ixs = scope_pg::relation(p2u(pl.fact), 4)?[2];
     let irel_oid = cat(3, p2u(pl.irel), 12, 1, &[])?[0];
     for i in 0..list_len(ixs)? {
         let ix = list_nth(ixs, i)?;
-        let info = pg(12, ix, 0, 0)?;
+        let info = scope_pg::plan_fields(ix, 0, 0)?;
         let fl = info[2];
         let nkey = ((fl >> 8) & 0xFFFF) as u16;
         if info[1] as u32 != BTREE_AM_OID
@@ -577,7 +587,7 @@ fn topk_fetch_key(p: *mut CScopePlan) -> Result<bool, SiftError> {
         {
             continue;
         }
-        let att = pg(12, ix, 0, 1)?[0] as i16;
+        let att = scope_pg::plan_fields(ix, 0, 1)?[0] as i16;
         if att <= 0 || !bms_is_member(i32::from(att), fnn)? {
             continue;
         }
@@ -587,7 +597,7 @@ fn topk_fetch_key(p: *mut CScopePlan) -> Result<bool, SiftError> {
         }
         let v = cat(1, u64::from(fid), 0, 0, &[0, 0, 0, 0, att as u64])?[0];
         let col = index_col(p, u2p(v))?;
-        let cls = pg(6, u64::from(ty), 0, 60)?[0];
+        let cls = scope_pg::expression(u64::from(ty), 0, 60)?[0];
         if col > 0
             && exec(
                 5,
@@ -609,9 +619,9 @@ fn topk_output(p: *mut CScopePlan, target: u64) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *p;
         let relid = cat(3, p2u(pl.irel), 12, 1, &[])?[0];
-        let fid = pg(10, p2u(pl.fact), 0, 0)?[0] as u32;
-        let fact_oid = pg(9, rte_fetch(p2u(pl.root), fid)?, 0, 1)?[0];
-        let exprs = pg(12, target, 1, 9)?[0];
+        let fid = scope_pg::relation(p2u(pl.fact), 0)?[0] as u32;
+        let fact_oid = scope_pg::range_table(rte_fetch(p2u(pl.root), fid)?, 1)?[0];
+        let exprs = scope_pg::plan_fields(target, 1, 9)?[0];
         let nexprs = list_len(exprs)?;
         let mut fetch = false;
         let mut dim_needed = vec![false; pl.ndim_rels.max(0) as usize];
@@ -629,7 +639,11 @@ fn topk_output(p: *mut CScopePlan, target: u64) -> Result<bool, SiftError> {
                 index_col(p, u2p(e))?
             };
             let mut what = if is_key { -1 } else { col };
-            let vty = if is_var { pg(4, e, 0, 1)?[0] as u32 } else { 0 };
+            let vty = if is_var {
+                scope_pg::variable(e, 1)?[0] as u32
+            } else {
+                0
+            };
             let holds = !is_key
                 && col >= 1
                 && exec(
@@ -641,7 +655,7 @@ fn topk_output(p: *mut CScopePlan, target: u64) -> Result<bool, SiftError> {
                         relid,
                         u64::from(pl.index.is_null()),
                         col as u64,
-                        pg(6, u64::from(vty), 0, 60)?[0],
+                        scope_pg::expression(u64::from(vty), 0, 60)?[0],
                     ],
                 )?[0]
                     != 0;
@@ -651,7 +665,7 @@ fn topk_output(p: *mut CScopePlan, target: u64) -> Result<bool, SiftError> {
                     if !is_var {
                         return Ok(false);
                     }
-                    let v0 = pg(4, e, 0, 0)?;
+                    let v0 = scope_pg::variable(e, 0)?;
                     if v0[0] as u32 != fid || v0[2] != 0 || (v0[1] as i16) <= 0 {
                         return Ok(false);
                     }
@@ -692,7 +706,12 @@ fn topk_output(p: *mut CScopePlan, target: u64) -> Result<bool, SiftError> {
                         p2u(pl.ops),
                         10,
                         1,
-                        &[relid, 0, fcol as u64, pg(6, u64::from(ftype), 0, 60)?[0]],
+                        &[
+                            relid,
+                            0,
+                            fcol as u64,
+                            scope_pg::expression(u64::from(ftype), 0, 60)?[0],
+                        ],
                     )?[0]
                         != 0
                 {
@@ -710,7 +729,7 @@ fn topk_output(p: *mut CScopePlan, target: u64) -> Result<bool, SiftError> {
 pub fn plan_topk_step(p: *mut CScopePlan, target: u64, step: u8) -> Result<bool, SiftError> {
     unsafe {
         let pl = &*p;
-        let sort_cl = pg(8, pg(10, p2u(pl.root), 0, 6)?[0], 0, 1)?[3];
+        let sort_cl = scope_pg::query_fields(scope_pg::relation(p2u(pl.root), 6)?[0], 1)?[3];
         Ok(match step {
             0 => {
                 (!pl.spec.key_array
@@ -735,13 +754,13 @@ pub fn plan_topk_emit(
     if !topk_in_reach(p)? {
         return Ok(false);
     }
-    let lim_tup = f64::from_bits(pg(10, p2u(root), 0, 8)?[1]);
+    let lim_tup = f64::from_bits(scope_pg::relation(p2u(root), 8)?[1]);
     let join = take_child(out_rel, lim_tup)?;
     if join.is_null() {
         return Ok(false);
     }
     let pl = unsafe { &mut *p };
-    let join_p2 = pg(12, p2u(join), 0, 2)?;
+    let join_p2 = scope_pg::plan_fields(p2u(join), 0, 2)?;
     let join_rows = f64::from_bits(join_p2[2]);
     let join_cost = f64::from_bits(join_p2[1]);
     let est_rows = if pl.spec.limit > 0 && pl.spec.offset >= 0 {
@@ -749,7 +768,7 @@ pub fn plan_topk_emit(
     } else {
         join_rows
     };
-    let sort_pks = pg(10, p2u(root), 0, 7)?[3];
+    let sort_pks = scope_pg::relation(p2u(root), 7)?[3];
     let cp = cat(
         1,
         p2u(out_rel),
@@ -792,7 +811,7 @@ pub fn plan_topk_emit(
         &[sort_pks, list_make1(p2u(join))?, priv_list, p2u(target)],
     )?;
     let _ = cat(5, cp, 3, 4, &[])?;
-    let cp_tot = f64::from_bits(pg(12, cp, 0, 2)?[1]);
+    let cp_tot = f64::from_bits(scope_pg::plan_fields(cp, 0, 2)?[1]);
     if pl.spec.summary_oid != 0 {
         let scope_am = cat(3, 0, 100, 4, &[])?[0];
         let _ = cat(
@@ -808,7 +827,7 @@ pub fn plan_topk_emit(
         return Ok(false);
     }
     let _ = cat(1, p2u(out_rel), 22, 1, &[cp])?;
-    if !list_member_ptr(pg(10, p2u(out_rel), 0, 5)?[1], cp)? {
+    if !list_member_ptr(scope_pg::relation(p2u(out_rel), 5)?[1], cp)? {
         let _ = cat(1, p2u(out_rel), 22, 1, &[p2u(join)])?;
     }
     Ok(true)

@@ -16,10 +16,11 @@ use crate::plan::scope::matching::pairs::{cte_query, plain_table};
 use crate::plan::scope::matching::{key_clause, plain_rel_rte};
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::periods::{is_int_eq_op, is_int_type};
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     PgScopeHost, TryAuxCtx, bms_is_member, bms_next, cat, copy_obj, cstr_to_pg, expr_eq,
     expr_type_mod_coll, init_aux_scope_plan, lappend, lcons, list_len, list_make1, list_nth,
-    list_nth_oid, p2u, pg, pg_alloc_typed, rte_fetch, scope_pg_call, strip_relabel, tag,
+    list_nth_oid, p2u, pg_alloc_typed, rte_fetch, scope_pg_call, strip_relabel, tag,
     text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
@@ -31,7 +32,6 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
-use sift_vec::scope_plan::ScopeHostExt;
 use sift_vec::scope_plan::cube_dim_engine::{
     DE_WALK_EXPR_NODE, DerivedDimState, derived_dim_visit_node, lc_assign_group_slot,
     lc_finalize_flags_ok, lc_find_or_add_out_col, lc_path_matches_col, map_path_key_ok,
@@ -42,6 +42,7 @@ use sift_vec::scope_plan::keys_engine::{
     key_count_ok_pure, run_bin_filter, run_distinct_count, run_key_filter, run_scan_by_key_ok,
 };
 use sift_vec::scope_plan::route_engine::{run_any_sublink_lhs, run_route_match_query};
+use sift_vec::scope_plan::{ScopeHost, ScopeHostExt};
 #[inline]
 pub fn mm_test(w: &[u64; 2], bit: u32) -> bool {
     let idx = (bit >> 6) as usize;
@@ -62,12 +63,12 @@ fn match_dim_ref(p: *const CScopePlan, n: u64) -> Result<Option<(i32, u32, i32, 
         return Ok(None);
     }
     let (ty, tm, coll) = if t == 1 {
-        let v1 = pg(4, n, 0, 1)?;
+        let v1 = scope_pg::variable(n, 1)?;
         (v1[0] as u32, v1[1] as i64 as i32, v1[2] as u32)
     } else {
         expr_type_mod_coll(n)?
     };
-    if pg(6, u64::from(coll), 0, 13)?[0] == 0 {
+    if scope_pg::expression(u64::from(coll), 0, 13)?[0] == 0 {
         return Ok(None);
     }
     Ok(Some((d, ty, tm, coll)))
@@ -94,15 +95,15 @@ fn de_ext(
             }
             201 => {
                 if c == 0 {
-                    if pg(6, a, b, 46)?[0] != 0 {
+                    if scope_pg::expression(a, b, 46)?[0] != 0 {
                         out[0] = 1;
-                        out[1] = pg(7, b, 0, 31)?[0];
+                        out[1] = scope_pg::node_fields(b, 0, 31)?[0];
                     }
                 } else {
-                    let sps = pg(7, b, 1, 31)?[0];
+                    let sps = scope_pg::node_fields(b, 1, 31)?[0];
                     for i in 0..list_len(sps)? {
                         let sp = list_nth(sps, i)?;
-                        if pg(6, a, sp, 46)?[0] != 0 {
+                        if scope_pg::expression(a, sp, 46)?[0] != 0 {
                             out[0] = sp;
                             break;
                         }
@@ -115,7 +116,7 @@ fn de_ext(
             203 => {
                 let (t, bare) = strip_relabel(a)?;
                 if t == 2 {
-                    let kc = pg(5, bare, 0, 0)?;
+                    let kc = scope_pg::constant(bare, 0)?;
                     if kc[0] == 0 && kc[1] as u32 == OID_TEXT {
                         let s = text_datum_to_string(kc[2])?;
                         if map_path_key_ok(s.as_bytes(), b != 0) {
@@ -127,7 +128,7 @@ fn de_ext(
                 }
             }
             204 => {
-                let cv = pg(5, a, 0, 0)?[2];
+                let cv = scope_pg::constant(a, 0)?[2];
                 let r = cat(4, cv, 1, 3, &[])?;
                 let mut ok = r[0] != 0;
                 let mut seg = 0u64;
@@ -156,10 +157,10 @@ fn de_ext(
                 let r = cat(5, a, 4, 0, &[])?;
                 let v = r[0];
                 let sub = r[1];
-                let mut ok = v != 0 && pg(4, v, 0, 0)?[2] == 0;
+                let mut ok = v != 0 && scope_pg::variable(v, 0)?[2] == 0;
                 if ok {
                     for i in 0..list_len(sub)? {
-                        let sp = pg(7, list_nth(sub, i)?, 0, 30)?[0];
+                        let sp = scope_pg::node_fields(list_nth(sub, i)?, 0, 30)?[0];
                         let s = crate::guard::cstr_or_empty(u2p::<c_char>(sp));
                         if !map_path_key_ok(s.as_bytes(), true) {
                             ok = false;
@@ -274,10 +275,10 @@ fn collect_dim_rewrites(
     let t = tag(n)?;
     if t == 20 {
         let root = p2u(unsafe { (*p).root });
-        let sps = pg(7, n, 1, 31)?[0];
+        let sps = scope_pg::node_fields(n, 1, 31)?[0];
         for i in 0..list_len(sps)? {
             let sp = list_nth(sps, i)?;
-            if pg(6, root, sp, 46)?[0] != 0 {
+            if scope_pg::expression(root, sp, 46)?[0] != 0 {
                 let cp = copy_obj(sp)?;
                 let (mut o2, mut v2) = (Vec::new(), Vec::new());
                 if !collect_dim_rewrites(p, cp, &mut o2, &mut v2)? {
@@ -327,7 +328,7 @@ pub fn derived_dim_rewrite(p: *const CScopePlan, g: *mut c_void) -> Result<*mut 
     if out == 0 {
         return Ok(ptr::null_mut());
     }
-    let _ = pg(6, out, 0, 59)?;
+    let _ = scope_pg::expression(out, 0, 59)?;
     Ok(u2p(out))
 }
 pub fn map_arg_chain(e: u64, path_out: Option<&mut u64>) -> Result<u64, SiftError> {
@@ -348,8 +349,8 @@ fn lc_var_col_idx(p: *const CScopePlan, n: u64, use_val: bool) -> Result<Option<
     if t != 1 {
         return Ok(None);
     }
-    let v0 = pg(4, inner, 0, 0)?;
-    let lc_id = pg(10, p2u(pl.lc_rel), 0, 0)?[0];
+    let v0 = scope_pg::variable(inner, 0)?;
+    let lc_id = scope_pg::relation(p2u(pl.lc_rel), 0)?[0];
     let att = v0[1] as i16 as i32;
     if v0[0] != lc_id || v0[2] != 0 || att < 1 || att > pl.lc_ncols {
         return Ok(None);
@@ -406,7 +407,7 @@ fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftError> {
         if matched < 0 {
             return Ok(None);
         }
-        let rtf_info = pg(7, rtf, 0, 24)?;
+        let rtf_info = scope_pg::node_fields(rtf, 0, 24)?;
         let nnames = list_len(rtf_info[1])?;
         if nnames <= 0 || nnames > SCOPE_MAX_LC_COLS_C as i32 {
             return Ok(None);
@@ -416,7 +417,7 @@ fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftError> {
         pl.lc_col_val[..nnames as usize].fill(-1);
         let lc = pl.layout.list_cubes[matched as usize];
         for att in 0..nnames as usize {
-            let cn_ptr = pg(7, list_nth(rtf_info[1], att as i32)?, 0, 30)?[0];
+            let cn_ptr = scope_pg::node_fields(list_nth(rtf_info[1], att as i32)?, 0, 30)?[0];
             let cn = crate::guard::cstr_or_empty(u2p::<c_char>(cn_ptr));
             let ct = list_nth_oid(rtf_info[2], att as i32)?;
             if ct == OID_TEXT {
@@ -477,13 +478,13 @@ fn lc_ext(
                 let tc = tc.unwrap();
                 let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
                 p.lc_rel = u2p(a);
-                let lc_lat = pg(10, a, 0, 0)?[2];
+                let lc_lat = scope_pg::relation(a, 0)?[2];
                 if !p.fact.is_null()
                     && !p.pairs.is_null()
                     && !p.outer
-                    && bms_is_member(pg(10, p2u(p.fact), 0, 0)?[0] as i32, lc_lat)?
+                    && bms_is_member(scope_pg::relation(p2u(p.fact), 0)?[0] as i32, lc_lat)?
                     && fact_ok(tc.root, p.fact)?
-                    && pg(10, p2u(p.pairs), 0, 3)?[2] == 0
+                    && scope_pg::relation(p2u(p.pairs), 3)?[2] == 0
                     && sift_agg_scope_pairs_ok(&mut p)
                     && sift_agg_scope_pairs_joined(&mut p)
                     && sift_agg_scope_compile_summary_rel(&mut p, tc.extra, tc.out)
@@ -517,7 +518,7 @@ fn lc_ext(
                 let mut vidx = -1i16;
                 if b != 0 {
                     vidx = list_len(p2u(p.spec.lc_filter_vals))? as i16;
-                    let s = text_datum_to_string(pg(5, b, 0, 0)?[2])?;
+                    let s = text_datum_to_string(scope_pg::constant(b, 0)?[2])?;
                     let cs = cstr_to_pg(&s)?;
                     let st_node = cat(1, p2u(cs), 3, 0, &[])?[0];
                     p.spec.lc_filter_vals = u2p(lappend(p2u(p.spec.lc_filter_vals), st_node)?);
@@ -538,7 +539,7 @@ fn lc_ext(
                     if let Some(m) = lc_prepare_schema(p)? {
                         matched_cell.unwrap().set(m);
                         out[0] = 1;
-                        out[1] = pg(10, p2u((*p).lc_rel), 0, 0)?[1];
+                        out[1] = scope_pg::relation(p2u((*p).lc_rel), 0)?[1];
                     }
                 } else {
                     let pl = &mut *p;
@@ -629,7 +630,7 @@ pub fn list_cube_agg(
     let Some((kind, att, typ, fc)) = run_lc_agg(&h, p2u(p), p2u(a))? else {
         return Ok(false);
     };
-    let restype = pg(7, p2u(written), 0, 17)?[2] as u32;
+    let restype = scope_pg::node_fields(p2u(written), 0, 17)?[2] as u32;
     unsafe {
         let mut call: CSiftAggCall = MaybeUninit::zeroed().assume_init();
         call.kind = kind as u32;

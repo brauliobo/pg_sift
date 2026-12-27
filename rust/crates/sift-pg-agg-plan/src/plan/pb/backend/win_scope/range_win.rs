@@ -224,30 +224,6 @@ impl FindIndexes {
     }
 }
 #[derive(Default)]
-pub(crate) struct WindowSafe {
-    pub(crate) query: *mut core::ffi::c_void,
-    pub(crate) safe: u64,
-}
-impl WindowSafe {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let arg = [p2u(a.query)];
-        a.safe = u64::from(
-            invoke::call!(
-                sift_scope_run,
-                u64_u32_ptr_ptr_ptr_int_ptr,
-                60,
-                0,
-                p2u(pb_cb(10)),
-                p2u(arg.as_ptr()),
-                1,
-                0
-            )? != 0,
-        );
-        Ok(())
-    }
-}
-#[derive(Default)]
 pub(crate) struct WindowStep {
     pub(crate) state: *mut core::ffi::c_void,
     pub(crate) ready: u64,

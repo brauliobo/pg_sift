@@ -1,10 +1,11 @@
 use super::*;
+use crate::plan::scope::pg as scope_pg;
 /* ---- Window & time-grain (`agg_plan_scope_window.c`) ---- */
 pub fn parse_grain_node(unit: u64) -> Result<Option<u8>, SiftError> {
     if tag(unit)? != 2 {
         return Ok(None);
     }
-    let kc = pg(5, unit, 0, 0)?;
+    let kc = scope_pg::constant(unit, 0)?;
     if kc[0] != 0 {
         return Ok(None);
     }
@@ -16,7 +17,7 @@ pub fn const_interval_val(n: u64, neg: bool) -> Result<Option<PgInterval>, SiftE
     if t != 2 {
         return Ok(None);
     }
-    let kc = pg(5, bare, 0, 0)?;
+    let kc = scope_pg::constant(bare, 0)?;
     if kc[0] != 0 || kc[1] as u32 != OID_INTERVAL {
         return Ok(None);
     }
@@ -55,7 +56,7 @@ pub fn strip_period_interval(
     }
     let mut outer_fn = 0u32;
     if t == 4 {
-        let fe = pg(7, cur, 0, 2)?;
+        let fe = scope_pg::node_fields(cur, 0, 2)?;
         if list_len(fe[0])? == 1
             && (fe[1] as u32 == F_DATE_TIMESTAMP || fe[1] as u32 == F_DATE_TIMESTAMPTZ)
         {
@@ -68,14 +69,14 @@ pub fn strip_period_interval(
     if cur == 0 || t != 3 {
         return Ok(orig);
     }
-    let op = pg(7, cur, 0, 1)?;
+    let op = scope_pg::node_fields(cur, 0, 1)?;
     if list_len(op[0])? != 2 {
         return Ok(orig);
     }
     let func_id = if op[2] != 0 {
         op[2] as u32
     } else {
-        pg(6, op[1], 0, 19)?[0] as u32
+        scope_pg::expression(op[1], 0, 19)?[0] as u32
     };
     let Some((arg_second, neg)) = classify_period_interval_op(outer_fn, func_id) else {
         return Ok(orig);
@@ -91,13 +92,13 @@ pub fn strip_period_interval(
     if let Some(iv_var_slot) = iv_var_out {
         let (it, ivn) = strip_relabel(iv_node)?;
         if it == 1 {
-            let v0 = pg(4, ivn, 0, 0)?;
-            let v1 = pg(4, ivn, 0, 1)?;
+            let v0 = scope_pg::variable(ivn, 0)?;
+            let v1 = scope_pg::variable(ivn, 1)?;
             let rel_ok = if p.is_null() {
                 true
             } else {
                 let pr = unsafe { (*p).period_rel };
-                !pr.is_null() && v0[0] == pg(10, p2u(pr), 0, 0)?[0]
+                !pr.is_null() && v0[0] == scope_pg::relation(p2u(pr), 0)?[0]
             };
             if v0[2] == 0 && (v0[1] as i16) > 0 && v1[0] as u32 == OID_INTERVAL && rel_ok {
                 *iv_var_slot = ivn;
@@ -129,10 +130,10 @@ pub fn expr_grain(e: *const c_void) -> Result<u32, SiftError> {
         return Ok(0);
     }
     if !shifted {
-        inner = pg(6, inner, 0, 50)?[0];
+        inner = scope_pg::expression(inner, 0, 50)?[0];
     }
     if tag(inner)? == 4 {
-        let fe = pg(7, inner, 0, 2)?;
+        let fe = scope_pg::node_fields(inner, 0, 2)?;
         if list_len(fe[0])? == 1
             && (fe[1] as u32 == F_DATE_TIMESTAMP || fe[1] as u32 == F_DATE_TIMESTAMPTZ)
         {
@@ -140,7 +141,7 @@ pub fn expr_grain(e: *const c_void) -> Result<u32, SiftError> {
         }
     }
     if tag(inner)? == 4 {
-        let fe = pg(7, inner, 0, 2)?;
+        let fe = scope_pg::node_fields(inner, 0, 2)?;
         if list_len(fe[0])? >= 2
             && let Some(g) = parse_grain_node(list_nth(fe[0], 0)?)?
         {
@@ -155,7 +156,7 @@ pub fn expr_has_time_var(p: *const CScopePlan, n: u64) -> Result<bool, SiftError
         return Ok(index_col(p, u2p(n))? == unsafe { (*p).layout.time_col });
     }
     if t == 4 {
-        let args = pg(7, n, 0, 2)?[0];
+        let args = scope_pg::node_fields(n, 0, 2)?[0];
         let nargs = list_len(args)?;
         if nargs == 1 {
             return expr_has_time_var(p, strip_relabel(list_nth(args, 0)?)?.1);
@@ -176,7 +177,7 @@ pub fn unwrap_time_expr(
         if tag(*l_io)? != 4 {
             return Ok(None);
         }
-        let fe = pg(7, *l_io, 0, 2)?;
+        let fe = scope_pg::node_fields(*l_io, 0, 2)?;
         let nargs = list_len(fe[0])?;
         let time_col = (*p).layout.time_col;
         if nargs == 1 {
@@ -185,7 +186,7 @@ pub fn unwrap_time_expr(
                 return Ok(None);
             }
             let fn_id = fe[1] as u32;
-            if fn_id == F_TIMESTAMP_DATE && pg(4, arg, 0, 1)?[0] as u32 == OID_DATE {
+            if fn_id == F_TIMESTAMP_DATE && scope_pg::variable(arg, 1)?[0] as u32 == OID_DATE {
                 if *strat_io == 3 {
                     return Ok(None);
                 }
@@ -197,7 +198,7 @@ pub fn unwrap_time_expr(
             {
                 let is_c = tag(*r_io)? == 2;
                 let (is_n, d) = if is_c {
-                    let kc = pg(5, *r_io, 0, 0)?;
+                    let kc = scope_pg::constant(*r_io, 0)?;
                     (kc[0] != 0, if kc[0] == 0 { kc[2] as i32 } else { 0 })
                 } else {
                     (false, 0)
@@ -226,7 +227,7 @@ pub fn unwrap_time_expr(
                 == "date_trunc"
             && tag(*r_io)? == 2
         {
-            let rc = pg(5, *r_io, 0, 0)?;
+            let rc = scope_pg::constant(*r_io, 0)?;
             let Some(grain) = (if rc[0] == 0 {
                 parse_grain_node(list_nth(fe[0], 0)?)?
             } else {
@@ -241,7 +242,7 @@ pub fn unwrap_time_expr(
             let zone_utc = if nargs == 3 {
                 let z = list_nth(fe[0], 2)?;
                 tag(z)? == 2 && {
-                    let zc = pg(5, z, 0, 0)?;
+                    let zc = scope_pg::constant(z, 0)?;
                     zc[0] == 0 && text_datum_to_string(zc[2])?.eq_ignore_ascii_case("UTC")
                 }
             } else {
@@ -249,7 +250,7 @@ pub fn unwrap_time_expr(
             };
             let u = unwrap_date_trunc_bound(
                 nargs,
-                pg(4, arg, 0, 1)?[0] as u32,
+                scope_pg::variable(arg, 1)?[0] as u32,
                 rc[1] as u32,
                 rc[2] as i64,
                 grain,
@@ -294,7 +295,7 @@ pub fn append_range_bound(
     }
     let pl = unsafe { &mut *p };
     let l_ty = if tag(l_lo)? == 1 {
-        pg(4, l_lo, 0, 1)?[0] as u32
+        scope_pg::variable(l_lo, 1)?[0] as u32
     } else {
         return Ok(false);
     };
@@ -318,11 +319,11 @@ pub fn compile_range_qual(
     mut l: u64,
     mut r: u64,
 ) -> Result<bool, SiftError> {
-    let op = pg(7, op_node, 0, 1)?;
+    let op = scope_pg::node_fields(op_node, 0, 1)?;
     let fn_id = if op[2] != 0 {
         op[2] as u32
     } else {
-        pg(6, op[1], 0, 19)?[0] as u32
+        scope_pg::expression(op[1], 0, 19)?[0] as u32
     };
     if fn_id != F_ELEM_CONTAINED_BY_RANGE && fn_id != F_RANGE_CONTAINS_ELEM {
         return Ok(false);
@@ -333,7 +334,7 @@ pub fn compile_range_qual(
     if !expr_has_time_var(p, l)? || tag(r)? != 2 {
         return Ok(false);
     }
-    let rc = pg(5, r, 0, 0)?;
+    let rc = scope_pg::constant(r, 0)?;
     let rtype = rc[1] as u32;
     if rtype != OID_DATERANGE && rtype != OID_TSRANGE && rtype != OID_TSTZRANGE {
         return Ok(false);
@@ -380,7 +381,7 @@ pub fn compile_range_qual(
 }
 pub fn compile_window_qual(p: *mut CScopePlan, op_node: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
-        let op = pg(7, p2u(op_node), 0, 1)?;
+        let op = scope_pg::node_fields(p2u(op_node), 0, 1)?;
         let time_col = (*p).layout.time_col;
         if list_len(op[0])? != 2 || time_col == 0 {
             return Ok(false);
@@ -396,15 +397,20 @@ pub fn compile_window_qual(p: *mut CScopePlan, op_node: *mut c_void) -> Result<b
         let mut opno = op[1] as u32;
         if !expr_has_time_var(p, l)? && expr_has_time_var(p, r)? {
             core::mem::swap(&mut l, &mut r);
-            opno = pg(6, u64::from(opno), 0, 20)?[0] as u32;
+            opno = scope_pg::expression(u64::from(opno), 0, 20)?[0] as u32;
         }
         if opno == 0 || !time_type_ok(expr_type_mod_coll(r)?.0) || !runtime_stable_expr(u2p(r))? {
             return Ok(false);
         }
         let l_ty = expr_type_mod_coll(l)?.0;
-        let mut strat = pg(6, u64::from(opno), pg(6, u64::from(l_ty), 0, 24)?[0], 23)?[0] as i32;
+        let mut strat = scope_pg::expression(
+            u64::from(opno),
+            scope_pg::expression(u64::from(l_ty), 0, 24)?[0],
+            23,
+        )?[0] as i32;
         if strat == 0 && tag(l)? == 1 {
-            strat = pg(6, u64::from(opno), u64::from(opfamily(p, time_col)?), 23)?[0] as i32;
+            strat = scope_pg::expression(u64::from(opno), u64::from(opfamily(p, time_col)?), 23)?[0]
+                as i32;
         }
         if !matches!(strat, 1 | 2 | 4 | 5) && !(strat == 3 && tag(l)? != 1) {
             return Ok(false);
@@ -420,7 +426,7 @@ pub fn compile_window_qual(p: *mut CScopePlan, op_node: *mut c_void) -> Result<b
         if tag(l)? != 1 {
             return Ok(false);
         }
-        let vty = pg(4, l, 0, 1)?[0] as u32;
+        let vty = scope_pg::variable(l, 1)?[0] as u32;
         if !time_type_ok(vty)
             || index_col(p, u2p(l))? != time_col
             || !time_type_ok(expr_type_mod_coll(r)?.0)
@@ -464,11 +470,11 @@ pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError
             return Ok(false);
         }
         if !shifted {
-            inner = pg(6, inner, 0, 50)?[0];
+            inner = scope_pg::expression(inner, 0, 50)?[0];
         }
         let mut outer_is_date = false;
         if tag(inner)? == 4 {
-            let fe = pg(7, inner, 0, 2)?;
+            let fe = scope_pg::node_fields(inner, 0, 2)?;
             if list_len(fe[0])? == 1
                 && (fe[1] as u32 == F_DATE_TIMESTAMP || fe[1] as u32 == F_DATE_TIMESTAMPTZ)
             {
@@ -479,7 +485,7 @@ pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError
         if tag(inner)? != 4 {
             return Ok(false);
         }
-        let fe = pg(7, inner, 0, 2)?;
+        let fe = scope_pg::node_fields(inner, 0, 2)?;
         let nargs = list_len(fe[0])?;
         if cat(3, fe[1], 8, 1, &[])?[0] as u32 != PG_CATALOG_NS
             || { crate::guard::cstr_or_empty(u2p::<c_char>(cat(3, fe[1], 7, 1, &[])?[0])) }
@@ -497,14 +503,14 @@ pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError
             if tag(z)? != 2 {
                 return Ok(false);
             }
-            let zc = pg(5, z, 0, 0)?;
+            let zc = scope_pg::constant(z, 0)?;
             if zc[0] != 0 || !text_datum_to_string(zc[2])?.eq_ignore_ascii_case("UTC") {
                 return Ok(false);
             }
         }
         let mut cast_tz = false;
         if tag(arg)? == 4 {
-            let afe = pg(7, arg, 0, 2)?;
+            let afe = scope_pg::node_fields(arg, 0, 2)?;
             if list_len(afe[0])? == 1
                 && (afe[1] as u32 == F_TIMESTAMP_DATE || afe[1] as u32 == F_TIMESTAMPTZ_DATE)
             {
@@ -515,7 +521,7 @@ pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError
         if tag(arg)? != 1 || index_col(p, u2p(arg))? != pl.layout.time_col {
             return Ok(false);
         }
-        let vty = pg(4, arg, 0, 1)?[0] as u32;
+        let vty = scope_pg::variable(arg, 1)?[0] as u32;
         let Some((month_utc, month_zoned)) = classify_month_group(
             nargs,
             outer_is_date,
@@ -570,7 +576,7 @@ pub fn window_extract_bound(
         is_null: false,
     };
     if !e.is_null() && tag(p2u(e))? == 2 {
-        let kc = pg(5, p2u(e), 0, 0)?;
+        let kc = scope_pg::constant(p2u(e), 0)?;
         out.is_const = true;
         out.is_null = kc[0] != 0;
         out.btype = kc[1] as u32;
@@ -586,7 +592,7 @@ pub fn window_extract_bound(
 }
 #[allow(unused)]
 pub fn period_label_type_ok_pg(typid: u32, coll: u32) -> Result<bool, SiftError> {
-    let coll_ok = coll == 0 || pg(6, u64::from(coll), 0, 29)?[0] != 0;
+    let coll_ok = coll == 0 || scope_pg::expression(u64::from(coll), 0, 29)?[0] != 0;
     Ok(period_label_type_ok(typid, coll_ok))
 }
 #[allow(unused)]

@@ -266,7 +266,6 @@ extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_bool_bool(void * fn_ptr, void * x0,
 extern SiftStatus sift_ap_invoke_void_u32_ptr_i64_ptr(void * fn_ptr, uint32 x0, void * x1, int64 x2, void * x3, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_invoke_ptr_u32_bool_int_ptr(void * fn_ptr, uint32 x0, bool x1, int x2, void * x3, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_invoke_void_ptr_bool_int(void * fn_ptr, void * x0, bool x1, int x2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_u32_ptr_ptr_ptr_int_ptr(void * fn_ptr, uint32 x0, void * x1, void * x2, void * x3, int x4, void * x5, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_u32_ptr(void * fn_ptr, void * x0, void * x1, uint32 x2, void * x3, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_invoke_bool_u32_bool_ptr(void * fn_ptr, uint32 x0, bool x1, void * x2, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_bool_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, bool x3, void * x4, void * x5, void * x6, void * x7, void * x8, void * x9, uint64 *out, SiftErrBuf *err);

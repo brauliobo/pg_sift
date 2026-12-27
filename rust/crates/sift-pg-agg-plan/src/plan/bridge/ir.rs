@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use super::pg_ast;
 use crate::plan::abi::rewrite::{
     REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_COALESCE as TAG_COALESCE,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_FROM_EXPR as TAG_FROM_EXPR,
@@ -7,10 +8,7 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_SAOP as TAG_SAOP, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR,
     TAG_FUNC_EXPR, TAG_NULL_TEST, TAG_OPER_EXPR, TAG_SETOP, TAG_TARGET_ENTRY,
 };
-use crate::plan::bridge::pg::{
-    bms_add_member, bms_is_empty, bms_is_member, bms_next_member, lappend, list_len, list_nth,
-    list_nth_int, list_nth_oid, list_to_vec, pg_equal, tag_of,
-};
+use crate::plan::bridge::pg::{list_to_vec, tag_of};
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
@@ -32,11 +30,11 @@ use sift_plan_ir::pg_ast::{
 };
 #[inline]
 pub fn pg_ptr(u: u64) -> PgPtr {
-    PgPtr(u)
+    PgPtr { raw: u as *mut _ }
 }
 #[inline]
 pub fn ptr_u(p: PgPtr) -> u64 {
-    p.0
+    p.raw as u64
 }
 pub fn cstr_str(p: u64) -> String {
     if p == 0 {
@@ -50,11 +48,7 @@ pub fn cstr_str(p: u64) -> String {
 pub struct PlIrHost;
 impl PlIrHost {
     pub fn list_from_ptrs(&mut self, ptrs: &[PgPtr]) -> Result<PgPtr, SiftError> {
-        let mut l = 0u64;
-        for &p in ptrs {
-            l = lappend(l, ptr_u(p))?;
-        }
-        Ok(pg_ptr(l))
+        pg_ast::pg_list_from(ptrs.iter().copied())
     }
 }
 impl PgAstRead for PlIrHost {
@@ -86,35 +80,25 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn list_len(&self, list: PgPtr) -> usize {
-        list_len(ptr_u(list)).max(0) as usize
+        pg_ast::list_len(list)
     }
     fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr {
-        pg_ptr(list_nth(ptr_u(list), idx as i32).unwrap_or(0))
+        pg_ast::list_nth(list, idx)
     }
     fn list_nth_int(&self, list: PgPtr, idx: usize) -> i32 {
-        list_nth_int(ptr_u(list), idx as i32).unwrap_or(0)
+        pg_ast::list_nth_int(list, idx)
     }
     fn list_nth_oid(&self, list: PgPtr, idx: usize) -> u32 {
-        list_nth_oid(ptr_u(list), idx as i32).unwrap_or(0)
+        pg_ast::list_nth_oid(list, idx)
     }
     fn bms_member(&self, bms: PgPtr, x: i32) -> bool {
-        bms_is_member(x, ptr_u(bms)).unwrap_or(false)
+        pg_ast::bms_member(bms, x)
     }
     fn bms_empty(&self, bms: PgPtr) -> bool {
-        bms_is_empty(ptr_u(bms))
+        bms.raw.is_null()
     }
     fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
-        let u = ptr_u(bms);
-        let mut out = Vec::new();
-        let mut prev = -1i32;
-        while let Ok(x) = bms_next_member(u, prev) {
-            if x < 0 {
-                break;
-            }
-            out.push(x as u32);
-            prev = x;
-        }
-        out
+        pg_ast::bms_members(bms)
     }
     fn query_info(&self, q: PgPtr) -> PgQueryInfo {
         let u = ptr_u(q);
@@ -344,24 +328,19 @@ impl PgAstRead for PlIrHost {
         })
     }
     fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
-        pg_equal(ptr_u(a), ptr_u(b))
+        pg_ast::pg_equal(a, b)
     }
     fn contain_volatile(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(pg_try(55, &[ptr_u(n), 0, 0])?[0] != 0)
+        pg_ast::pg_contain_volatile(n)
     }
     fn list_append(&mut self, list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(pg_ptr(lappend(ptr_u(list), ptr_u(elem))?))
+        pg_ast::pg_list_append(list, elem)
     }
     fn list_append_unique_ptr(&mut self, list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
-        let lu = ptr_u(list);
-        let eu = ptr_u(elem);
-        if list_to_vec(lu)?.contains(&eu) {
-            return Ok(list);
-        }
-        Ok(pg_ptr(lappend(lu, eu)?))
+        pg_ast::pg_list_append_unique_ptr(list, elem)
     }
     fn bms_add(&mut self, bms: PgPtr, x: i32) -> Result<PgPtr, SiftError> {
-        Ok(pg_ptr(bms_add_member(ptr_u(bms), x)?))
+        pg_ast::pg_bms_add(bms, x)
     }
     fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let l = crate::plan::bridge::ast_helpers::collect_sublinks_impl(ptr_u(q), 0)?;

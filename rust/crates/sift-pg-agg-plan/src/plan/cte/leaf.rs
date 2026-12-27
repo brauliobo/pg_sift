@@ -4,7 +4,9 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte;
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_void};
@@ -15,8 +17,6 @@ use std::ffi::CString;
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast::from_ptr;
-use crate::plan::bridge::pg_ast::to_ptr;
 use crate::plan::host::client as ap_host;
 
 #[inline]
@@ -56,20 +56,6 @@ pub fn arr_set(base: u64, elem_sz: u64, idx: u64, val: u64) -> Result<(), SiftEr
 pub fn node_tags(n: u64) -> (u32, u8, u8) {
     let (raw, ast, plan, _, _) = ap_host::node_tags(u2p(n), false);
     (raw, ast, plan)
-}
-
-#[inline]
-pub fn pred(sub: u64, a1: u64, a2: u64, a3: u64) -> Result<u64, SiftError> {
-    Ok(pred_full(sub, &[a1, a2, a3])?[0])
-}
-
-#[inline]
-pub fn pred_full(sub: u64, a: &[u64]) -> Result<[u64; 8], SiftError> {
-    let mut args = [0u64; 8];
-    args[0] = sub;
-    let n = a.len().min(7);
-    args[1..=n].copy_from_slice(&a[..n]);
-    cte::predicate(&args)
 }
 
 /// Compares two nullable NUL-terminated C string pointers without heap allocation.
@@ -123,21 +109,21 @@ pub fn with_cstr<T>(s: &str, f: impl FnOnce(u64) -> Result<T, SiftError>) -> Res
 }
 
 /// Registers a boxed Rust object with PG `CurrentMemoryContext` via `sift_rs_own`.
-pub fn own_in_pg_mcxt<T>(val: T) -> Result<u64, SiftError> {
+fn own_in_pg_mcxt<T>(val: T) -> Result<PgPtr, SiftError> {
     unsafe extern "C" fn drop_box<T>(ptr: *mut c_void) {
         if !ptr.is_null() {
             // SAFETY: `ptr` came from `Box::into_raw` in `own_in_pg_mcxt`.
             let _ = unsafe { Box::from_raw(ptr.cast::<T>()) };
         }
     }
-    let raw = Box::into_raw(Box::new(val)) as usize as u64;
-    let drop_fn = drop_box::<T> as *const () as usize as u64;
-    if let Err(e) = pred(69, raw, drop_fn, 0) {
+    let raw = Box::into_raw(Box::new(val));
+    let drop_fn = drop_box::<T> as *const ();
+    if let Err(e) = pg::own(core::ptr::null_mut(), raw.cast(), drop_fn.cast_mut().cast()) {
         // SAFETY: registration failed; reclaim allocation immediately.
-        let _ = unsafe { Box::from_raw(raw as usize as *mut T) };
+        let _ = unsafe { Box::from_raw(raw) };
         return Err(e);
     }
-    Ok(raw)
+    Ok(PgPtr { raw: raw.cast() })
 }
 
 // =========================================================================
@@ -153,7 +139,7 @@ pub fn is_adaptive_routing_active() -> bool {
 
 #[derive(Debug, Default)]
 pub struct FoldedEntry {
-    pub folded: u64,
+    pub folded: PgPtr,
     pub own_known: u8,
     pub own_raises: u8,
     pub own_pre_scan: u8,
@@ -161,22 +147,19 @@ pub struct FoldedEntry {
 
 #[derive(Debug, Default)]
 pub struct FoldedCache {
-    pub entries: HashMap<u64, FoldedEntry>,
+    pub entries: HashMap<PgPtr, FoldedEntry>,
 }
 
-pub fn folded_cache_new() -> Result<u64, SiftError> {
+pub fn folded_cache_new() -> Result<PgPtr, SiftError> {
     own_in_pg_mcxt(FoldedCache::default())
 }
 
 pub fn with_folded_cache_mut<R>(
-    cache_ptr: u64,
+    cache_ptr: PgPtr,
     f: impl FnOnce(&mut FoldedCache) -> R,
 ) -> Option<R> {
-    if cache_ptr == 0 {
-        return None;
-    }
     // SAFETY: `cache_ptr` was created by `folded_cache_new` in the active PG memory context.
-    unsafe { (cache_ptr as usize as *mut FoldedCache).as_mut() }.map(f)
+    unsafe { cache_ptr.raw.cast::<FoldedCache>().as_mut() }.map(f)
 }
 
 #[derive(Debug)]
@@ -187,7 +170,7 @@ pub struct ScanOriginRs {
     pub cte: PgPtr,
     pub cte_owner: PgPtr,
     pub cte_ancestors: Vec<PgPtr>,
-    pub orig_alias: u64,
+    pub orig_alias: PgPtr,
 }
 
 #[derive(Debug, Default)]
@@ -200,24 +183,18 @@ pub struct JoinOriginsRs {
     pub quiet_lookups: HashSet<i32>,
 }
 
-pub fn join_origins_new() -> Result<u64, SiftError> {
+pub fn join_origins_new() -> Result<PgPtr, SiftError> {
     own_in_pg_mcxt(JoinOriginsRs::default())
 }
 
-pub fn join_origins_ref(ptr: u64) -> Option<&'static JoinOriginsRs> {
-    if ptr == 0 {
-        return None;
-    }
+pub fn join_origins_ref(ptr: PgPtr) -> Option<&'static JoinOriginsRs> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
-    unsafe { (ptr as usize as *const JoinOriginsRs).as_ref() }
+    unsafe { ptr.raw.cast::<JoinOriginsRs>().as_ref() }
 }
 
-pub fn with_join_origins_mut<R>(ptr: u64, f: impl FnOnce(&mut JoinOriginsRs) -> R) -> Option<R> {
-    if ptr == 0 {
-        return None;
-    }
+pub fn with_join_origins_mut<R>(ptr: PgPtr, f: impl FnOnce(&mut JoinOriginsRs) -> R) -> Option<R> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
-    unsafe { (ptr as usize as *mut JoinOriginsRs).as_mut() }.map(f)
+    unsafe { ptr.raw.cast::<JoinOriginsRs>().as_mut() }.map(f)
 }
 
 #[derive(Debug)]
@@ -228,11 +205,11 @@ pub struct DeferredFenceRs {
 }
 
 pub fn deferred_fence_new(rtes: PgPtr, fes: PgPtr, locs: PgPtr) -> Result<PgPtr, SiftError> {
-    Ok(PgPtr(own_in_pg_mcxt(DeferredFenceRs {
+    own_in_pg_mcxt(DeferredFenceRs {
         fence_rtes: rtes,
         func_exprs: fes,
         orig_locs: locs,
-    })?))
+    })
 }
 
 pub fn deferred_fence_ref(ptr: PgPtr) -> Option<&'static DeferredFenceRs> {
@@ -240,7 +217,7 @@ pub fn deferred_fence_ref(ptr: PgPtr) -> Option<&'static DeferredFenceRs> {
         return None;
     }
     // SAFETY: `ptr` was created by `deferred_fence_new` in the active PG memory context.
-    unsafe { (ptr.0 as usize as *const DeferredFenceRs).as_ref() }
+    unsafe { (ptr.raw.cast::<DeferredFenceRs>().cast_const()).as_ref() }
 }
 
 #[derive(Debug, Default)]
@@ -756,17 +733,17 @@ pub fn p_list_nth_oid(l: u64, i: usize) -> u32 {
 
 #[inline]
 pub fn p_lappend(l: u64, v: u64) -> Result<u64, SiftError> {
-    pred(76, l, v, 0)
+    expressions::append(pg_ptr(l), pg_ptr(v)).map(ptr_u)
 }
 
 #[inline]
 pub fn p_list_append_unique_ptr(l: u64, v: u64) -> Result<u64, SiftError> {
-    pred(77, l, v, 0)
+    expressions::append_unique(pg_ptr(l), pg_ptr(v)).map(ptr_u)
 }
 
 #[inline]
 pub fn p_list_member_ptr(l: u64, v: u64) -> bool {
-    l != 0 && pred(78, l, v, 0).unwrap_or(0) != 0
+    ap_host::contains_ptr(pg_ptr(l).raw.cast(), pg_ptr(v).raw.cast()) != 0
 }
 
 #[inline]
@@ -785,34 +762,21 @@ pub fn p_bms_free(b: u64) {
 
 #[inline]
 pub fn p_bms_member(b: u64, x: i32) -> bool {
-    b != 0 && x >= 0 && pred(87, b, x as u64, 0).unwrap_or(0) != 0
+    crate::plan::bridge::pg_ast::bms_member(pg_ptr(b), x)
 }
 
 #[inline]
 pub fn p_bms_empty(b: u64) -> bool {
-    b == 0 || pred(88, b, 0, 0).unwrap_or(1) != 0
+    b == 0
 }
 
 #[inline]
 pub fn p_bms_add(b: u64, x: i32) -> Result<u64, SiftError> {
-    pred(90, b, x as u64, 0)
+    expressions::bitmap_add(pg_ptr(b), x as u64).map(ptr_u)
 }
 
 pub fn p_bms_members(b: u64) -> Vec<u32> {
-    let mut out = Vec::new();
-    if b == 0 {
-        return out;
-    }
-    let mut x = -1i32;
-    loop {
-        let nxt = pred(89, b, x as i64 as u64, 0).unwrap_or(u64::MAX) as i64 as i32;
-        if nxt < 0 {
-            break;
-        }
-        out.push(nxt as u32);
-        x = nxt;
-    }
-    out
+    crate::plan::bridge::pg_ast::bms_members(pg_ptr(b))
 }
 
 #[inline]
@@ -825,14 +789,11 @@ pub fn p_list_vec(l: u64) -> Vec<u64> {
 }
 
 pub fn p_ptrs_to_list(ptrs: &[u64]) -> Result<u64, SiftError> {
-    if ptrs.is_empty() {
-        return Ok(0);
-    }
-    pred(100, ptrs.as_ptr() as usize as u64, ptrs.len() as u64, 0)
+    ptrs.iter().try_fold(0, |list, &elem| p_lappend(list, elem))
 }
 
 pub fn pg_is_18_plus() -> bool {
-    pred_full(70, &[]).is_ok_and(|o| o[2] != 0)
+    crate::plan::host::snapshot::immutable_tags().pg_version >= 180_000
 }
 
 pub fn p_list_make2(a: u64, b: u64) -> Result<u64, SiftError> {
@@ -849,19 +810,4 @@ pub fn p_list_make4(a: u64, b: u64, c: u64, d: u64) -> Result<u64, SiftError> {
 
 pub fn p_list_make5(a: u64, b: u64, c: u64, d: u64, e: u64) -> Result<u64, SiftError> {
     p_ptrs_to_list(&[a, b, c, d, e])
-}
-
-#[inline]
-pub fn pg_ptr(v: u64) -> PgPtr {
-    PgPtr(v)
-}
-
-#[inline]
-pub fn from_cptr(p: *const c_void) -> PgPtr {
-    from_ptr(p)
-}
-
-#[inline]
-pub fn to_cptr_u64(p: PgPtr) -> *mut c_void {
-    to_ptr(p)
 }

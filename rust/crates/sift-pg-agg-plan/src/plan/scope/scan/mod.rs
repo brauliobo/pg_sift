@@ -5,9 +5,10 @@ use crate::plan::abi::scope::{
     CScopeSpec, CSiftScopeMemberWeight, CSiftScopeWeights, plain_agg_col,
 };
 use crate::plan::consts::{C_COLLATION_OID_WORD as C_COLLATION_OID, SCOPE_TOPK_MAX_KEYS};
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, bms_count, bms_is_member, cat, cost_snapshot,
-    cstr_to_pg, exec, expr_type_mod_coll, guc_snapshot, lappend, list_len, list_nth, p2u, pg,
+    cstr_to_pg, exec, expr_type_mod_coll, guc_snapshot, lappend, list_len, list_nth, p2u,
     pg_alloc_typed, pg_free, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_path::emit::sift_agg_scope_parts_kept;
@@ -397,7 +398,7 @@ pub fn scan_fold_scaled(
                 for j in 0..naggs {
                     let agg_ptr = spec.agg.add(j);
                     let agg = &*agg_ptr;
-                    let is_f64 = pg(6, u64::from(agg.arg.typid), 0, 60)?[0] == 3;
+                    let is_f64 = scope_pg::expression(u64::from(agg.arg.typid), 0, 60)?[0] == 3;
                     if scan_weight_mode(agg.kind, is_f64, exact_fl) as u8 == 1 {
                         let arg_v = *args.add(j);
                         scale_agg_cell(agg_ptr, &mut cells[row_base + j], arg_v, r, w_extra)?;

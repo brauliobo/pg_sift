@@ -1,45 +1,46 @@
 use super::*;
+use crate::plan::scope::pg as scope_pg;
 /* ---- Planner path generation (`sift_agg_union_semi_probe_paths`) ---- */
 pub fn find_join_eq_outer(
     outerrel: u64,
     innerrel: u64,
     restrictlist: u64,
 ) -> Result<u64, SiftError> {
-    let in_id = pg(10, innerrel, 0, 0)?[0];
-    let out_relids = pg(10, outerrel, 0, 3)?[1];
+    let in_id = scope_pg::relation(innerrel, 0)?[0];
+    let out_relids = scope_pg::relation(outerrel, 3)?[1];
     for i in 0..list_len(restrictlist)? {
         let ri = list_nth(restrictlist, i)?;
-        let r12 = pg(7, ri, 0, 12)?;
+        let r12 = scope_pg::node_fields(ri, 0, 12)?;
         if tag(r12[0])? != 3 {
             continue;
         }
-        let op = pg(7, r12[0], 0, 1)?;
+        let op = scope_pg::node_fields(r12[0], 0, 1)?;
         if list_len(op[0])? != 2 {
             continue;
         }
         let l = list_nth(op[0], 0)?;
         let r = list_nth(op[0], 1)?;
-        let lr = pg(7, ri, 0, 28)?;
+        let lr = scope_pg::node_fields(ri, 0, 28)?;
         let (iv, oe) = if tag(l)? == 1
-            && pg(4, l, 0, 0)?[0] == in_id
-            && pg(4, l, 0, 0)?[1] as i16 == 1
+            && scope_pg::variable(l, 0)?[0] == in_id
+            && scope_pg::variable(l, 0)?[1] as i16 == 1
             && bms_is_subset(lr[1], out_relids)?
         {
             (l, r)
         } else if tag(r)? == 1
-            && pg(4, r, 0, 0)?[0] == in_id
-            && pg(4, r, 0, 0)?[1] as i16 == 1
+            && scope_pg::variable(r, 0)?[0] == in_id
+            && scope_pg::variable(r, 0)?[1] as i16 == 1
             && bms_is_subset(lr[0], out_relids)?
         {
             (r, l)
         } else {
             continue;
         };
-        let iv_ty = pg(4, iv, 0, 1)?[0] as u32;
+        let iv_ty = scope_pg::variable(iv, 1)?[0] as u32;
         let eq_fn = i64_eq_func(iv_ty);
         if eq_fn == 0
             || expr_type_mod_coll(oe)?.0 != iv_ty
-            || pg(6, op[1], 0, 19)?[0] as u32 != eq_fn
+            || scope_pg::expression(op[1], 0, 19)?[0] as u32 != eq_fn
         {
             continue;
         }
@@ -48,13 +49,13 @@ pub fn find_join_eq_outer(
     Ok(0)
 }
 pub fn is_union_subquery_rel(rel: u64) -> Result<bool, SiftError> {
-    let r3 = pg(10, rel, 0, 3)?;
-    let sr = pg(10, rel, 0, 4)?[3];
+    let r3 = scope_pg::relation(rel, 3)?;
+    let sr = scope_pg::relation(rel, 4)?[3];
     if (r3[0] & 3) != 3 || sr == 0 {
         return Ok(false);
     }
-    let parse = pg(10, sr, 0, 6)?[0];
-    Ok(parse != 0 && pg(8, parse, 0, 1)?[0] != 0)
+    let parse = scope_pg::relation(sr, 6)?[0];
+    Ok(parse != 0 && scope_pg::query_fields(parse, 1)?[0] != 0)
 }
 pub fn inner_var_bad_walk(
     node: u64,
@@ -66,7 +67,7 @@ pub fn inner_var_bad_walk(
     }
     let t = tag(node)?;
     if t == 1 {
-        let v0 = pg(4, node, 0, 0)?;
+        let v0 = scope_pg::variable(node, 0)?;
         if v0[0] as u32 == inner_relid {
             if v0[1] as i16 != 1 || v0[2] != 0 || v0[3] != 0 {
                 return Ok(true);
@@ -78,7 +79,7 @@ pub fn inner_var_bad_walk(
         return Ok(false);
     }
     if t == 24 {
-        return bms_is_member(inner_relid as i32, pg(7, node, 2, 31)?[0]);
+        return bms_is_member(inner_relid as i32, scope_pg::node_fields(node, 2, 31)?[0]);
     }
     let kids = cat(2, node, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?[0];
     for i in 0..list_len(kids)? {
@@ -101,9 +102,9 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
         scope_pg_call((), || {
             let guc = guc_snapshot()?.0;
             let pg19_plus = (guc & 256) != 0;
-            let r6 = pg(10, p2u(root), 0, 6)?;
-            let r8 = pg(10, p2u(root), 0, 8)?;
-            if (guc & 2) == 0 || (pg(8, r6[0], 0, 0)?[0] & 1) == 0 || r8[2] != 0 {
+            let r6 = scope_pg::relation(p2u(root), 6)?;
+            let r8 = scope_pg::relation(p2u(root), 8)?;
+            if (guc & 2) == 0 || (scope_pg::query_fields(r6[0], 0)?[0] & 1) == 0 || r8[2] != 0 {
                 return Ok(());
             }
             let u_outer = ((guc >> 16) & 0xFF) as c_int;
@@ -118,7 +119,7 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             } else {
                 -1
             };
-            let sjinfo = pg(12, p2u(extra), 3, 9)?[0];
+            let sjinfo = scope_pg::plan_fields(p2u(extra), 3, 9)?[0];
             let orient = orient_union_semi_join(
                 jt_code,
                 is_union_subquery_rel(p2u(outerrel))?,
@@ -135,27 +136,27 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             } else {
                 (p2u(outerrel), p2u(innerrel))
             };
-            let pi3 = pg(10, probe_inner, 0, 3)?;
-            let po3 = pg(10, probe_outer, 0, 3)?;
-            let pi_sr = pg(10, probe_inner, 0, 4)?[3];
+            let pi3 = scope_pg::relation(probe_inner, 3)?;
+            let po3 = scope_pg::relation(probe_outer, 3)?;
+            let pi_sr = scope_pg::relation(probe_inner, 4)?[3];
             if (pi3[0] & 3) != 3
                 || pi_sr == 0
                 || po3[3] == 0
-                || (pg(12, po3[3], 0, 2)?[3] & 2) == 0
+                || (scope_pg::plan_fields(po3[3], 0, 2)?[3] & 2) == 0
                 || pi3[3] == 0
             {
                 return Ok(());
             }
-            let subq = pg(10, pi_sr, 0, 6)?[0];
+            let subq = scope_pg::relation(pi_sr, 6)?[0];
             if subq == 0 {
                 return Ok(());
             }
-            let so = pg(8, subq, 0, 1)?[0];
-            let rlist = pg(12, p2u(extra), 4, 9)?[0];
+            let so = scope_pg::query_fields(subq, 1)?[0];
+            let rlist = scope_pg::plan_fields(p2u(extra), 4, 9)?[0];
             if so == 0
                 || tag(so)? != 48
-                || (pg(7, so, 0, 23)?[0] & 3) != 1
-                || list_len(pg(8, subq, 0, 0)?[3])? != 1
+                || (scope_pg::node_fields(so, 0, 23)?[0] & 3) != 1
+                || list_len(scope_pg::query_fields(subq, 0)?[3])? != 1
                 || list_len(rlist)? != 1
             {
                 return Ok(());
@@ -164,8 +165,8 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             if outer_expr == 0 {
                 return Ok(());
             }
-            let jexprs = pg(12, pg(10, p2u(joinrel), 0, 5)?[0], 1, 9)?[0];
-            let pi_id = pg(10, probe_inner, 0, 0)?[0] as u32;
+            let jexprs = scope_pg::plan_fields(scope_pg::relation(p2u(joinrel), 5)?[0], 1, 9)?[0];
+            let pi_id = scope_pg::relation(probe_inner, 0)?[0] as u32;
             let mut inner_var = 0u64;
             if inner_var_bad_walk(jexprs, pi_id, &mut inner_var)? {
                 return Ok(());
@@ -174,8 +175,8 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             if need_unique_outer {
                 opath = cat(1, p2u(root), 10, 1, &[probe_outer, opath, sjinfo])?[0];
             }
-            let op2 = pg(12, opath, 0, 2)?;
-            let ip2 = pg(12, pi3[3], 0, 2)?;
+            let op2 = scope_pg::plan_fields(opath, 0, 2)?;
+            let ip2 = scope_pg::plan_fields(pi3[3], 0, 2)?;
             let (cpu_op, _, cpu_ix, seq_pg, _, _) = cost_snapshot()?;
             let Some(probe_cost) = check_union_probe_cost(
                 f64::from_bits(op2[2]),
@@ -199,11 +200,11 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             ) {
                 return Ok(());
             }
-            let po_id = pg(10, probe_outer, 0, 0)?[0] as u32;
+            let po_id = scope_pg::relation(probe_outer, 0)?[0] as u32;
             let outer_is_via = (po3[0] & 5) == 5
                 && via_rel != 0
-                && pg(9, rte_fetch(p2u(root), po_id)?, 0, 1)?[0] as u32 == via_rel;
-            let jr_rows = f64::from_bits(pg(10, p2u(joinrel), 0, 4)?[0]);
+                && scope_pg::range_table(rte_fetch(p2u(root), po_id)?, 1)?[0] as u32 == via_rel;
+            let jr_rows = f64::from_bits(scope_pg::relation(p2u(joinrel), 4)?[0]);
             let est_rows = estimate_union_probe_rows(
                 f64::from_bits(op2[2]),
                 f64::from_bits(ip2[2]),
@@ -428,10 +429,10 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
         let _f = || {
             match op {
                 0 => {
-                    let bp4 = pg(12, p2u(c), 0, 4)?;
+                    let bp4 = scope_pg::plan_fields(p2u(c), 0, 4)?;
                     let cpriv_in = bp4[1];
                     let outer_plan = list_nth(p2u(f), 0)?;
-                    let mut scan_tlist = copy_obj(pg(12, outer_plan, 0, 5)?[3])?;
+                    let mut scan_tlist = copy_obj(scope_pg::plan_fields(outer_plan, 0, 5)?[3])?;
                     if list_len(cpriv_in)? > 7 {
                         let iv = copy_obj(list_nth(cpriv_in, 7)?)?;
                         let te = cat(1, iv, 8, 0, &[(list_len(scan_tlist)? + 1) as u64])?[0];
@@ -466,20 +467,20 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let ps0 = exec(2, nd, 0, 1, &[])?;
                     let ps1 = exec(2, nd, 1, 1, &[])?;
                     let cscan = ps0[3];
-                    let priv_l = pg(12, cscan, 0, 6)?[3];
-                    let outer_plan = pg(12, cscan, 0, 5)?[0];
+                    let priv_l = scope_pg::plan_fields(cscan, 0, 6)?[3];
+                    let outer_plan = scope_pg::plan_fields(cscan, 0, 5)?[0];
                     let outer_ps =
                         exec(2, outer_plan, p2u(b), 0, &[g as u64, 0, 0, 0, 0, 0, 0, 0])?[0];
                     let _ = exec(2, nd, 2, 1, &[0, outer_ps])?;
                     let outer_natts = exec(2, ps1[0], 4, 1, &[outer_ps])?[1] as usize;
                     let scan_natts = exec(2, ps1[0], 3, 1, &[])?[1] as usize;
-                    let outer_expr = list_nth(pg(12, cscan, 0, 7)?[1], 0)?;
+                    let outer_expr = list_nth(scope_pg::plan_fields(cscan, 0, 7)?[1], 0)?;
                     let outer_expr_state =
                         exec(2, outer_expr, nd, 0, &[0, 0, 0, 0, 0, 0, 0, 4])?[0];
                     let mut probe = CSiftScopeUnionProbe::default();
-                    let scope_ix_oid = pg(5, list_nth(priv_l, 0)?, 0, 0)?[2] as u32;
-                    let scope_ord = pg(5, list_nth(priv_l, 1)?, 0, 0)?[2] as i32;
-                    let target_key = pg(5, list_nth(priv_l, 2)?, 0, 0)?[2] as i64;
+                    let scope_ix_oid = scope_pg::constant(list_nth(priv_l, 0)?, 0)?[2] as u32;
+                    let scope_ord = scope_pg::constant(list_nth(priv_l, 1)?, 0)?[2] as i32;
+                    let target_key = scope_pg::constant(list_nth(priv_l, 2)?, 0)?[2] as i64;
                     sift_agg_scope_union_probe_open(
                         &mut probe,
                         scope_ix_oid,
@@ -496,8 +497,10 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         let blks = cat(3, p2u(probe.leg0_idx), 2, 2, &[])?[0]
                             + cat(3, p2u(probe.leg1_idx), 2, 2, &[])?[0]
                             + cat(3, p2u(probe.via_idx), 2, 2, &[])?[0];
-                        let orows = f64::from_bits(pg(7, list_nth(priv_l, 4)?, 2, 30)?[0]);
-                        let mrows = f64::from_bits(pg(7, list_nth(priv_l, 5)?, 2, 30)?[0]);
+                        let orows =
+                            f64::from_bits(scope_pg::node_fields(list_nth(priv_l, 4)?, 2, 30)?[0]);
+                        let mrows =
+                            f64::from_bits(scope_pg::node_fields(list_nth(priv_l, 5)?, 2, 30)?[0]);
                         let budget = exec(1, 0, 2, 0, &[])?[3];
                         load_after = probes_before_load(blks, orows, mrows, budget);
                     }

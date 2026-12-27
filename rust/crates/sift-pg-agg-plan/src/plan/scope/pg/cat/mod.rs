@@ -9,6 +9,7 @@ use super::{p2u, u2p};
 use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, host_op, new_node};
+use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{operations, pg};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -62,15 +63,7 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 )?);
             }
             9 => out[0] = p2u(copy_string(u2p(a))?),
-            10 => {
-                host_op!(
-                    ap,
-                    cte_predicate,
-                    u = [140],
-                    p = [u2p(a), u2p(g(0)), u2p(g(1))]
-                )?;
-                out[0] = ap.u[0];
-            }
+            10 => out[0] = checks::single_rel_query(a, g(0), g(1))?,
             11 => {
                 let nt = new_node(
                     9,

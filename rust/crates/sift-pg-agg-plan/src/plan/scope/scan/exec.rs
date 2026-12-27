@@ -1,7 +1,8 @@
 use super::*;
+use crate::plan::scope::pg as scope_pg;
 /* ---- ScopeScanState CustomScan lifecycle ---- */
 pub fn price_f64(prices: u64, idx: i32) -> Result<f64, SiftError> {
-    let sp = pg(7, list_nth(prices, idx)?, 0, 30)?[0];
+    let sp = scope_pg::node_fields(list_nth(prices, idx)?, 0, 30)?[0];
     let s = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(sp)) };
     Ok(s.parse::<f64>().unwrap_or(0.0))
 }
@@ -74,7 +75,7 @@ pub fn scan_begin(node: u64, estate: u64, eflags: i32) -> Result<(), SiftError> 
     unsafe {
         let ps0 = exec(2, node, 0, 1, &[])?;
         let cs = ps0[3];
-        let priv_l = pg(12, cs, 0, 6)?[3];
+        let priv_l = scope_pg::plan_fields(cs, 0, 6)?[3];
         let scopes = list_nth(priv_l, 0)?;
         let scans = list_nth(priv_l, 1)?;
         let prices = list_nth(priv_l, 2)?;
@@ -103,9 +104,9 @@ pub fn scan_begin(node: u64, estate: u64, eflags: i32) -> Result<(), SiftError> 
             pairs: price_f64(first_price, 3)?,
             fallback: ptr::null(),
         });
-        let psafe = pg(7, list_nth(first_price, 7)?, 1, 30)?[0] != 0;
+        let psafe = scope_pg::node_fields(list_nth(first_price, 7)?, 1, 30)?[0] != 0;
         let pw_plan = if list_len(first_price)? > 8 {
-            pg(7, list_nth(first_price, 8)?, 1, 30)?[0] as i32
+            scope_pg::node_fields(list_nth(first_price, 8)?, 1, 30)?[0] as i32
         } else {
             0
         };
@@ -138,7 +139,7 @@ pub fn scan_begin(node: u64, estate: u64, eflags: i32) -> Result<(), SiftError> 
                 first_price,
             )?;
         }
-        let cplans = pg(12, cs, 0, 7)?[0];
+        let cplans = scope_pg::plan_fields(cs, 0, 7)?[0];
         let mut cps = 0u64;
         for i in 0..list_len(cplans)? {
             let ch = exec(
@@ -151,11 +152,11 @@ pub fn scan_begin(node: u64, estate: u64, eflags: i32) -> Result<(), SiftError> 
             cps = lappend(cps, ch)?;
         }
         let _ = exec(2, node, 2, 1, &[cps, 0])?;
-        let cexpr0 = list_nth(pg(12, cs, 0, 7)?[1], 0)?;
+        let cexpr0 = list_nth(scope_pg::plan_fields(cs, 0, 7)?[1], 0)?;
         rt.key = exec(2, cexpr0, node, 0, &[0, 0, 0, 0, 0, 0, 0, 4])?[0];
         let kty = expr_type_mod_coll(cexpr0)?.0;
         rt.key_type = if (*rt.sources[0].spec).key_array {
-            pg(6, u64::from(kty), 0, 21)?[0] as u32
+            scope_pg::expression(u64::from(kty), 0, 21)?[0] as u32
         } else {
             kty
         };
@@ -360,7 +361,7 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
         let attlen = att[1] as i64 as i16;
         let byval = (att[2] & 1) != 0;
         let align = (att[2] >> 8) as u8;
-        let scale = if pg(6, u64::from(typid), 0, 61)?[0] == 0 {
+        let scale = if scope_pg::expression(u64::from(typid), 0, 61)?[0] == 0 {
             SIFT_AGG_SCALE_DATUM
         } else {
             0
@@ -748,7 +749,7 @@ pub fn scan_explain(node: u64, st: &ScopeScanRt, ancestors: u64, es: u64) -> Res
     let src = &st.sources[0];
     let sp = unsafe { &*src.spec };
     let cs = exec(2, node, 0, 1, &[])?[3];
-    let expr0 = list_nth(pg(12, cs, 0, 7)?[1], 0)?;
+    let expr0 = list_nth(scope_pg::plan_fields(cs, 0, 7)?[1], 0)?;
     let lbl = if sp.is_table {
         c"Table".as_ptr()
     } else {

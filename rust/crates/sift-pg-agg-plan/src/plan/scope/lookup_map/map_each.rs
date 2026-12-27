@@ -1,5 +1,6 @@
 use super::*;
 pub use crate::plan::scope::keys_cube::mm_test;
+use crate::plan::scope::pg as scope_pg;
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
 #[allow(clippy::too_many_arguments)]
 pub fn fn_rel_path(
@@ -16,8 +17,8 @@ pub fn fn_rel_path(
     if rel.is_null() {
         return Ok(false);
     }
-    let r0 = pg(10, p2u(rel), 0, 0)?;
-    let r3 = pg(10, p2u(rel), 0, 3)?;
+    let r0 = scope_pg::relation(p2u(rel), 0)?;
+    let r3 = scope_pg::relation(p2u(rel), 3)?;
     if (r3[0] & 1) == 0
         || (!allow_join && (r3[2] != 0 || r0[3] != 0))
         || bms_is_empty(r0[2])?
@@ -26,13 +27,13 @@ pub fn fn_rel_path(
         return Ok(false);
     }
     let rte = rte_fetch(p2u(root), r0[0] as u32)?;
-    let re0 = pg(9, rte, 0, 0)?;
-    let re2 = pg(9, rte, 0, 2)?;
+    let re0 = scope_pg::range_table(rte, 0)?;
+    let re2 = scope_pg::range_table(rte, 2)?;
     if (re0[0] & 0xF) != 4 || (re2[0] & 4) != 0 || (re0[0] & 32) != 0 || list_len(re2[1])? != 1 {
         return Ok(false);
     }
     let rtf = list_nth(re2[1], 0)?;
-    let ri = pg(7, rtf, 0, 24)?;
+    let ri = scope_pg::node_fields(rtf, 0, 24)?;
     if ri[0] == 0 || tag(ri[0])? != 4 {
         return Ok(false);
     }
@@ -43,7 +44,7 @@ pub fn fn_rel_path(
     } else if ri[2] != 0 {
         return Ok(false);
     }
-    let fe = pg(7, ri[0], 0, 2)?;
+    let fe = scope_pg::node_fields(ri[0], 0, 2)?;
     if list_len(fe[0])? != 1 {
         return Ok(false);
     }
@@ -65,7 +66,7 @@ pub fn fn_rel_path(
             None
         },
     )?;
-    if var == 0 || !bms_is_member(pg(4, var, 0, 0)?[0] as i32, r0[2])? {
+    if var == 0 || !bms_is_member(scope_pg::variable(var, 0)?[0] as i32, r0[2])? {
         return Ok(false);
     }
     let mut col = 0i32;
@@ -94,7 +95,7 @@ pub fn mentions_rel(n: u64, relid: u32) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if tag(n)? == 1 {
-        let v0 = pg(4, n, 0, 0)?;
+        let v0 = scope_pg::variable(n, 0)?;
         return Ok(v0[0] as u32 == relid && v0[2] == 0);
     }
     let kids = cat(2, n, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?[0];
@@ -110,14 +111,16 @@ pub fn fn_rel_isolated(
     map_rel: *const c_void,
     all_rels: u64,
 ) -> Result<bool, SiftError> {
-    let mid = pg(10, p2u(map_rel), 0, 0)?[0] as u32;
-    let r1 = pg(10, p2u(root), 0, 1)?;
+    let mid = scope_pg::relation(p2u(map_rel), 0)?[0] as u32;
+    let r1 = scope_pg::relation(p2u(root), 1)?;
     let (pool, sjs) = pack_special_joins(r1[1])?;
-    if pg(6, p2u(root), u64::from(mid), 54)?[0] != 0 || !rel_sjs_isolated(&pool, mid, &sjs) {
+    if scope_pg::expression(p2u(root), u64::from(mid), 54)?[0] != 0
+        || !rel_sjs_isolated(&pool, mid, &sjs)
+    {
         return Ok(false);
     }
     for i in 0..list_len(r1[0])? {
-        let e0 = pg(11, list_nth(r1[0], i)?, 0, 0)?;
+        let e0 = scope_pg::equivalence(list_nth(r1[0], i)?, 0)?;
         if bms_is_member(mid as i32, e0[2])? && ((e0[0] & (1 | 4)) != 0 || bms_count(e0[2])? != 1) {
             return Ok(false);
         }
@@ -126,9 +129,12 @@ pub fn fn_rel_isolated(
     while r >= 0 {
         let other = rel_at(p2u(root), r)?;
         if other != 0 && other != p2u(map_rel) {
-            for br in [pg(10, other, 0, 0)?[1], pg(10, other, 0, 3)?[2]] {
+            for br in [
+                scope_pg::relation(other, 0)?[1],
+                scope_pg::relation(other, 3)?[2],
+            ] {
                 for i in 0..list_len(br)? {
-                    if mentions_rel(pg(7, list_nth(br, i)?, 0, 12)?[0], mid)? {
+                    if mentions_rel(scope_pg::node_fields(list_nth(br, i)?, 0, 12)?[0], mid)? {
                         return Ok(false);
                     }
                 }
@@ -168,7 +174,7 @@ pub fn map_each_setup(
                 }
                 map_rel = rel;
             } else if !rel.is_null() && period_rel_rows(root, rel)? != 0 {
-                let p0 = pg(10, p2u(rel), 0, 0)?;
+                let p0 = scope_pg::relation(p2u(rel), 0)?;
                 if !period_rel.is_null() || p0[1] != 0 || p0[3] != 0 || p0[2] != 0 {
                     return Ok(false);
                 }
@@ -179,12 +185,15 @@ pub fn map_each_setup(
         if map_rel.is_null() || !fn_rel_isolated(root, map_rel, rels)? {
             return Ok(false);
         }
-        let mut no_mp = bms_del(bms_copy(rels)?, pg(10, p2u(map_rel), 0, 0)?[0] as i32)?;
+        let mut no_mp = bms_del(
+            bms_copy(rels)?,
+            scope_pg::relation(p2u(map_rel), 0)?[0] as i32,
+        )?;
         if !period_rel.is_null() {
-            no_mp = bms_del(no_mp, pg(10, p2u(period_rel), 0, 0)?[0] as i32)?;
+            no_mp = bms_del(no_mp, scope_pg::relation(p2u(period_rel), 0)?[0] as i32)?;
         }
         let nm = bms_count(no_mp)?;
-        let jlen = pg(10, p2u(root), 0, 2)?[0] as i32;
+        let jlen = scope_pg::relation(p2u(root), 2)?[0] as i32;
         if nm < 2
             || (!period_rel.is_null() && (nm != 2 || outer_join(root)?))
             || jlen >= nm + i32::from(folded != 0)
@@ -203,13 +212,13 @@ pub fn map_fact_ji_check(
     pairs: *const c_void,
     period_rel: *const c_void,
 ) -> Result<bool, SiftError> {
-    let all_base = pg(10, p2u(root), 0, 6)?[1];
-    let f_ji = pg(10, p2u(fact), 0, 3)?[2];
+    let all_base = scope_pg::relation(p2u(root), 6)?[1];
+    let f_ji = scope_pg::relation(p2u(fact), 3)?[2];
     let nji = list_len(f_ji)?;
     let mut pool = Vec::new();
     let mut jis = Vec::with_capacity(nji.max(0) as usize);
     for i in 0..nji {
-        let req0 = pg(7, list_nth(f_ji, i)?, 0, 12)?[2];
+        let req0 = scope_pg::node_fields(list_nth(f_ji, i)?, 0, 12)?[2];
         let req = bms_intersect(req0, all_base)?;
         let off = pool.len() as u32;
         let mut r = bms_next(req, -1)?;
@@ -223,12 +232,12 @@ pub fn map_fact_ji_check(
             len: pool.len() as u32 - off,
         });
     }
-    let f_id = pg(10, p2u(fact), 0, 0)?[0] as u32;
-    let p_id = pg(10, p2u(pairs), 0, 0)?[0] as u32;
+    let f_id = scope_pg::relation(p2u(fact), 0)?[0] as u32;
+    let p_id = scope_pg::relation(p2u(pairs), 0)?[0] as u32;
     let pr_id = if period_rel.is_null() {
         0
     } else {
-        pg(10, p2u(period_rel), 0, 0)?[0] as u32
+        scope_pg::relation(p2u(period_rel), 0)?[0] as u32
     };
     Ok(map_each_fact_joininfo_ok(&pool, f_id, p_id, pr_id, &jis))
 }
@@ -245,25 +254,25 @@ pub fn map_key_walk(
     match t {
         28 | 29 | 11 | 49 | 7 | 6 | 15 | 45 | 46 | 47 => {}
         2 => {
-            let ccoll = pg(5, n, 0, 1)?[0];
-            return Ok(pg(6, ccoll, 0, 13)?[0] == 0);
+            let ccoll = scope_pg::constant(n, 1)?[0];
+            return Ok(scope_pg::expression(ccoll, 0, 13)?[0] == 0);
         }
         1 => {
-            let v0 = pg(4, n, 0, 0)?;
-            let v1 = pg(4, n, 0, 1)?;
+            let v0 = scope_pg::variable(n, 0)?;
+            let v1 = scope_pg::variable(n, 1)?;
             let bad = v0[0] as u32 != map_relid
                 || v0[1] as i16 != 1
                 || v0[2] != 0
-                || pg(6, v1[2], 0, 13)?[0] == 0;
+                || scope_pg::expression(v1[2], 0, 13)?[0] == 0;
             *saw_var |= !bad;
             return Ok(bad);
         }
         16 => {
-            let coll = pg(7, n, 3, 31)?[0];
-            return Ok(*case_depth <= 0 || pg(6, coll, 0, 13)?[0] == 0);
+            let coll = scope_pg::node_fields(n, 3, 31)?[0];
+            return Ok(*case_depth <= 0 || scope_pg::expression(coll, 0, 13)?[0] == 0);
         }
         10 | 44 => {
-            if pg(6, u64::from(expr_type_mod_coll(n)?.2), 0, 13)?[0] == 0 {
+            if scope_pg::expression(u64::from(expr_type_mod_coll(n)?.2), 0, 13)?[0] == 0 {
                 return Ok(true);
             }
             *case_depth += 1;
@@ -279,41 +288,40 @@ pub fn map_key_walk(
             return Ok(bad);
         }
         3 | 17 | 18 => {
-            let o3 = pg(7, n, 0, 1)?[3];
-            if pg(6, o3 as u32 as u64, 0, 13)?[0] == 0
-                || pg(6, (o3 >> 32) as u32 as u64, 0, 13)?[0] == 0
+            let o3 = scope_pg::node_fields(n, 0, 1)?[3];
+            if scope_pg::expression(o3 as u32 as u64, 0, 13)?[0] == 0
+                || scope_pg::expression((o3 >> 32) as u32 as u64, 0, 13)?[0] == 0
             {
                 return Ok(true);
             }
         }
         4 => {
-            let fe = pg(7, n, 0, 2)?;
+            let fe = scope_pg::node_fields(n, 0, 2)?;
             if fe[2] as u32 == OID_CSTRING
-                || pg(6, fe[3] as u32 as u64, 0, 13)?[0] == 0
-                || pg(6, (fe[3] >> 32) as u32 as u64, 0, 13)?[0] == 0
+                || scope_pg::expression(fe[3] as u32 as u64, 0, 13)?[0] == 0
+                || scope_pg::expression((fe[3] >> 32) as u32 as u64, 0, 13)?[0] == 0
             {
                 return Ok(true);
             }
         }
         5 => {
-            let coll = pg(7, n, 0, 15)?[3];
-            if pg(6, coll, 0, 13)?[0] == 0 {
+            let coll = scope_pg::node_fields(n, 0, 15)?[3];
+            if scope_pg::expression(coll, 0, 13)?[0] == 0 {
                 return Ok(true);
             }
         }
         39 => {
-            let mm = pg(7, n, 4, 31)?[0];
-            if pg(6, mm as u32 as u64, 0, 13)?[0] == 0
-                || pg(6, (mm >> 32) as u32 as u64, 0, 13)?[0] == 0
+            let mm = scope_pg::node_fields(n, 4, 31)?[0];
+            if scope_pg::expression(mm as u32 as u64, 0, 13)?[0] == 0
+                || scope_pg::expression((mm >> 32) as u32 as u64, 0, 13)?[0] == 0
             {
                 return Ok(true);
             }
         }
         40 => {
-            let colls = pg(7, n, 5, 31)?[0];
+            let colls = scope_pg::node_fields(n, 5, 31)?[0];
             for i in 0..list_len(colls)? {
-                if pg(
-                    6,
+                if scope_pg::expression(
                     u64::from(crate::plan::scope::pg_leaf::list_nth_oid(colls, i)?),
                     0,
                     13,
@@ -325,16 +333,16 @@ pub fn map_key_walk(
             }
         }
         12 => {
-            let ci = pg(7, n, 0, 3)?;
-            if pg(6, u64::from(expr_type_mod_coll(ci[0])?.0), 0, 31)?[0] == 0
-                || pg(6, ci[1], 0, 31)?[0] == 0
-                || pg(6, ci[3], 0, 13)?[0] == 0
+            let ci = scope_pg::node_fields(n, 0, 3)?;
+            if scope_pg::expression(u64::from(expr_type_mod_coll(ci[0])?.0), 0, 31)?[0] == 0
+                || scope_pg::expression(ci[1], 0, 31)?[0] == 0
+                || scope_pg::expression(ci[3], 0, 13)?[0] == 0
             {
                 return Ok(true);
             }
         }
         14 | 41 | 42 | 13 | 30 | 43 | 31 => {
-            if pg(6, u64::from(expr_type_mod_coll(n)?.2), 0, 13)?[0] == 0 {
+            if scope_pg::expression(u64::from(expr_type_mod_coll(n)?.2), 0, 13)?[0] == 0 {
                 return Ok(true);
             }
         }
@@ -358,14 +366,14 @@ pub fn map_key_safe(
     let pl = unsafe { &*p };
     if nd == 0
         || matches!(t, 28 | 29 | 11 | 49)
-        || pg(6, nd, 0, 35)?[0] != 0
-        || pg(6, nd, 0, 8)?[0] != 0
-        || pg(6, nd, 0, 17)?[0] != 0
-        || pg(6, p2u(pl.root), nd, 15)?[0] != 0
+        || scope_pg::expression(nd, 0, 35)?[0] != 0
+        || scope_pg::expression(nd, 0, 8)?[0] != 0
+        || scope_pg::expression(nd, 0, 17)?[0] != 0
+        || scope_pg::expression(p2u(pl.root), nd, 15)?[0] != 0
     {
         return Ok(false);
     }
-    let m_id = pg(10, p2u(pl.map_rel), 0, 0)?[0] as u32;
+    let m_id = scope_pg::relation(p2u(pl.map_rel), 0)?[0] as u32;
     let (mut depth, mut saw_var) = (0i32, false);
     let bad = map_key_walk(nd, m_id, &mut depth, &mut saw_var)?;
     Ok(!bad && (!require_var || saw_var))
@@ -411,7 +419,7 @@ pub fn expected_path(
             return Ok(None);
         };
         for i in 0..list_len(path)? {
-            let sp = pg(7, list_nth(path, i)?, 0, 30)?[0];
+            let sp = scope_pg::node_fields(list_nth(path, i)?, 0, 30)?[0];
             out.push('.');
             out.push_str(crate::guard::cstr_or_empty(u2p::<c_char>(sp)));
         }
@@ -443,9 +451,9 @@ pub fn map_prepare_cands(
         let Some(want_path) = expected_path(p, pl.map_col, map_path, ".*")? else {
             return Ok(false);
         };
-        let br = pg(10, p2u(pl.map_rel), 0, 0)?[1];
+        let br = scope_pg::relation(p2u(pl.map_rel), 0)?[1];
         for i in 0..list_len(br)? {
-            let ri = pg(7, list_nth(br, i)?, 0, 12)?;
+            let ri = scope_pg::node_fields(list_nth(br, i)?, 0, 12)?;
             if ri[1] != 0 || !map_key_safe(p, u2p(ri[0]), false)? {
                 return Ok(false);
             }
@@ -489,12 +497,12 @@ pub fn map_prepare_cands(
 }
 pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, SiftError> {
     let pl = unsafe { &*p };
-    let m0 = pg(10, p2u(pl.map_rel), 0, 0)?;
+    let m0 = scope_pg::relation(p2u(pl.map_rel), 0)?;
     let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
     for i in 0..list_len(m0[1])? {
-        let cl = pg(7, list_nth(m0[1], i)?, 0, 12)?[0];
+        let cl = scope_pg::node_fields(list_nth(m0[1], i)?, 0, 12)?[0];
         let res = eval_map_key_expr(m0[0] as u32, key_ptr, cl)?;
-        let rc = pg(5, res, 0, 0)?;
+        let rc = scope_pg::constant(res, 0)?;
         if rc[0] != 0 || (rc[2] & 0xFF) == 0 {
             return Ok(false);
         }
@@ -503,7 +511,7 @@ pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, 
 }
 pub fn map_eval_slot_row(p: *const CScopePlan, slot_m: i32) -> Result<*mut c_void, SiftError> {
     let pl = unsafe { &*p };
-    let m_id = pg(10, p2u(pl.map_rel), 0, 0)?[0] as u32;
+    let m_id = scope_pg::relation(p2u(pl.map_rel), 0)?[0] as u32;
     let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
     let mut row = 0u64;
     for i in 0..list_len(p2u(pl.map_out_exprs))? {
@@ -516,20 +524,20 @@ pub fn map_eval_slot_row(p: *const CScopePlan, slot_m: i32) -> Result<*mut c_voi
 pub fn is_empty_text_array(n: u64) -> Result<bool, SiftError> {
     let (t, b) = strip_relabel(n)?;
     if t == 2 {
-        let kc = pg(5, b, 0, 0)?;
+        let kc = scope_pg::constant(b, 0)?;
         if kc[0] == 0 && kc[1] as u32 == OID_TEXTARRAY {
             return Ok(cat(4, kc[2], 0, 3, &[])?[0] != 0);
         }
     }
-    Ok(t == 30 && list_len(pg(7, b, 0, 32)?[0])? == 0)
+    Ok(t == 30 && list_len(scope_pg::node_fields(b, 0, 32)?[0])? == 0)
 }
 pub fn is_map_var(p: &CScopePlan, n: u64, attno: i16) -> Result<bool, SiftError> {
     let (t, b) = strip_relabel(n)?;
     if t != 1 {
         return Ok(false);
     }
-    let v0 = pg(4, b, 0, 0)?;
-    let m_id = pg(10, p2u(p.map_rel), 0, 0)?[0];
+    let v0 = scope_pg::variable(b, 0)?;
+    let m_id = scope_pg::relation(p2u(p.map_rel), 0)?[0];
     Ok(v0[0] == m_id && v0[1] as i16 == attno && v0[2] == 0)
 }
 pub fn map_leaf_cast_ok_pg(p: &CScopePlan, typid: u32) -> Result<bool, SiftError> {
@@ -555,7 +563,7 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
     let guc = guc_snapshot()?.0;
     let null_cast_raises = (guc & 128) != 0;
     if !p.map_is_text && t == 4 {
-        let fe = pg(7, b, 0, 2)?;
+        let fe = scope_pg::node_fields(b, 0, 2)?;
         if list_len(fe[0])? == 1 {
             let fid = fe[1] as u32;
             let rty = fe[2] as u32;
@@ -579,7 +587,7 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
     if t != 12 {
         return Ok(None);
     }
-    let ci = pg(7, b, 0, 3)?;
+    let ci = scope_pg::node_fields(b, 0, 3)?;
     let typid = ci[1] as u32;
     let (it, inner) = strip_relabel(ci[0])?;
     if inner == 0 || !map_leaf_cast_ok_pg(p, typid)? {
@@ -594,10 +602,10 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
     }
     if it == 3 || it == 4 {
         let (fn_id, args) = if it == 3 {
-            let op = pg(7, inner, 0, 1)?;
-            (pg(6, op[1], 0, 19)?[0] as u32, op[0])
+            let op = scope_pg::node_fields(inner, 0, 1)?;
+            (scope_pg::expression(op[1], 0, 19)?[0] as u32, op[0])
         } else {
-            let fe = pg(7, inner, 0, 2)?;
+            let fe = scope_pg::node_fields(inner, 0, 2)?;
             (fe[1] as u32, fe[0])
         };
         let fname = unsafe {
@@ -616,7 +624,7 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
     Ok(None)
 }
 pub fn const_double(c_node: *const c_void, out: &mut f64) -> Result<bool, SiftError> {
-    let kc = pg(5, p2u(c_node), 0, 0)?;
+    let kc = scope_pg::constant(p2u(c_node), 0)?;
     let is_null = kc[0] != 0;
     let typid = kc[1] as u32;
     let (mut iv, mut fv) = (0i64, 0.0f64);
@@ -650,7 +658,7 @@ pub fn map_inspect_bin_node(
     let n = p2u(n_raw);
     let t = tag(n)?;
     if t == 6 {
-        let nt = pg(7, n, 0, 7)?;
+        let nt = scope_pg::node_fields(n, 0, 7)?;
         if nt[2] != 0 || match_map_val_extract(pl, nt[0])?.is_none() {
             return Ok(false);
         }
@@ -658,7 +666,7 @@ pub fn map_inspect_bin_node(
         return Ok(true);
     }
     if t == 3 {
-        let op = pg(7, n, 0, 1)?;
+        let op = scope_pg::node_fields(n, 0, 1)?;
         if list_len(op[0])? == 2 {
             let mut l = list_nth(op[0], 0)?;
             let mut r = list_nth(op[0], 1)?;
@@ -673,12 +681,13 @@ pub fn map_inspect_bin_node(
                 return Ok(false);
             }
             *kind_out = 2;
-            *strat_out = pg(6, op[1], u64::from(expr_type_mod_coll(l)?.0), 27)?[0] as i32;
+            *strat_out =
+                scope_pg::expression(op[1], u64::from(expr_type_mod_coll(l)?.0), 27)?[0] as i32;
             return Ok(true);
         }
     }
     if t == 7 {
-        let be = pg(7, n, 0, 6)?;
+        let be = scope_pg::node_fields(n, 0, 6)?;
         if be[1] == 0 || be[1] == 1 {
             *kind_out = if be[1] == 0 { 3 } else { 4 };
             *bool_args_out = u2p(be[0]);
@@ -702,7 +711,7 @@ pub fn map_agg_inspect(
     plain_valid_out: &mut bool,
 ) -> Result<(), SiftError> {
     let pl = unsafe { &*p };
-    let wr = pg(7, p2u(written_raw), 0, 17)?;
+    let wr = scope_pg::node_fields(p2u(written_raw), 0, 17)?;
     *restype_out = wr[2] as u32;
     *kind_out = 0;
     *arg_expr_out = ptr::null();
@@ -714,14 +723,14 @@ pub fn map_agg_inspect(
         *filter_out = u2p(wr[1]);
         return Ok(());
     }
-    let ar = pg(7, p2u(a_raw), 0, 17)?;
+    let ar = scope_pg::node_fields(p2u(a_raw), 0, 17)?;
     *is_star_out = (ar[3] & 4) != 0;
     *filter_out = u2p(ar[1]);
     *arg_typid_out = 0;
     let kr = cat(5, p2u(a_raw), 1, 0, &[])?;
     *plain_valid_out = list_len(ar[0])? == 1 && (ar[3] & 3) == 0 && kr[0] != 0;
     if *plain_valid_out {
-        let arg = pg(7, list_nth(ar[0], 0)?, 0, 11)?[0];
+        let arg = scope_pg::node_fields(list_nth(ar[0], 0)?, 0, 11)?[0];
         *kind_out = kr[1] as u32;
         *arg_expr_out = u2p(arg);
         *arg_is_map_var_out = is_map_var(pl, arg, 1)? || is_map_var(pl, arg, 2)?;
@@ -736,14 +745,14 @@ pub fn const_lists_equal(a: *const c_void, b: *const c_void) -> Result<bool, Sif
     for i in 0..n {
         let ca_n = list_nth(p2u(a), i)?;
         let cb_n = list_nth(p2u(b), i)?;
-        let ca = pg(5, ca_n, 0, 0)?;
-        let cb = pg(5, cb_n, 0, 0)?;
+        let ca = scope_pg::constant(ca_n, 0)?;
+        let cb = scope_pg::constant(cb_n, 0)?;
         if ca[0] != cb[0] {
             return Ok(false);
         }
         if ca[0] == 0 {
             let tc = cat(3, ca[1], 13, 1, &[0x20])?;
-            let coll = pg(5, ca_n, 0, 1)?[0];
+            let coll = scope_pg::constant(ca_n, 1)?[0];
             let eff_coll = if coll != 0 {
                 coll
             } else {

@@ -305,81 +305,70 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    match a.u[0] {
-        54 => {
-            a.u[0] = u64::from(matches!(a.u[1], 6 | 7 | 10 | 11));
-            Ok(true)
-        }
-        155 => {
-            let [ops, rid, it] = fd_batch(
-                a.p[0],
-                [FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_IS_TABLE],
-            );
-            a.u[0] = if ops != 0 {
-                invoke::bool_u32_bool_int_int(
-                    u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_LEAF_HOLDS)),
-                    rid,
-                    it,
-                    a.i[0] as u64,
-                    a.u[1],
-                )?
-            } else {
-                0
-            };
-            Ok(true)
-        }
-        156 => {
-            let [ops, rid, it] = fd_batch(
-                a.p[0],
-                [FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_IS_TABLE],
-            );
-            let jb = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB));
-            a.u[0] = invoke::bool_u32_bool_int_ptr(
-                u2p(fd_get(jb, FD_SIFTJSONBOPS_PATH_DECLARED)),
-                rid,
-                it,
-                a.i[0] as u64,
-                p2u(a.p[1]),
-            )?;
-            Ok(true)
-        }
-        158 => {
-            let ops = fd_get(a.p[0], FD_AGGPLAN_OPS);
-            a.u[0] = if ops != 0 {
-                invoke::bool_u32_bool_ptr(
-                    u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA)),
-                    a.u[1],
-                    u64::from(a.u[2] != 0),
-                    p2u(fd_addr(a.p[0], FD_AGGPLAN_SCH)),
-                )?
-            } else {
-                0
-            };
-            Ok(true)
-        }
-        160 => {
-            a.u[0] = fd_get(a.p[0], FD_ATTRMAP_ATTNUMS);
-            Ok(true)
-        }
-        161 => {
-            let [rt, rl] = fd_batch(a.p[0], [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL]);
-            let ra = pg::planner_rte(u2p(rt), read::relopt_relid(rl))?;
-            let rid = fd_get(ra, FD_RANGETBLENTRY_RELID);
-            let an = u2p(invoke::call!(
-                get_attname,
-                ptr_u32_i16_bool,
-                rid,
-                a.i[0] as u64,
-                0
-            )?);
-            let s = unsafe { CStr::from_ptr(an.cast()) }.to_str().unwrap_or("");
-            let msg = format!("the index does not hold the column \"{s}\"\0");
-            a.u[0] = p2u(pg::duplicate(msg.as_ptr().cast_mut().cast())?);
-            Ok(true)
-        }
-        _ => Ok(false),
-    }
+
+pub(crate) fn native_kind(node: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(matches!(node, 6 | 7 | 10 | 11)))
+}
+
+pub(crate) fn leaf_holds(node: u64, other: u64, third: u64) -> Result<u64, SiftError> {
+    let [ops, rid, it] = fd_batch(
+        u2p(node),
+        [FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_IS_TABLE],
+    );
+    Ok(if ops != 0 {
+        invoke::bool_u32_bool_int_int(
+            u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_LEAF_HOLDS)),
+            rid,
+            it,
+            other,
+            third,
+        )?
+    } else {
+        0
+    })
+}
+
+pub(crate) fn path_declared(node: u64, other: u64, third: u64) -> Result<u64, SiftError> {
+    let [ops, rid, it] = fd_batch(
+        u2p(node),
+        [FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_IS_TABLE],
+    );
+    let jb = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB));
+    Ok(invoke::bool_u32_bool_int_ptr(
+        u2p(fd_get(jb, FD_SIFTJSONBOPS_PATH_DECLARED)),
+        rid,
+        it,
+        other,
+        third,
+    )?)
+}
+
+pub(crate) fn load_schema(node: u64, other: u64, third: u64) -> Result<u64, SiftError> {
+    let ops = fd_get(u2p(node), FD_AGGPLAN_OPS);
+    Ok(if ops != 0 {
+        invoke::bool_u32_bool_ptr(
+            u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA)),
+            other,
+            u64::from(third != 0),
+            p2u(fd_addr(u2p(node), FD_AGGPLAN_SCH)),
+        )?
+    } else {
+        0
+    })
+}
+
+pub(crate) fn attr_numbers(node: u64) -> Result<u64, SiftError> {
+    Ok(fd_get(u2p(node), FD_ATTRMAP_ATTNUMS))
+}
+
+pub(crate) fn missing_column(node: u64, other: u64) -> Result<u64, SiftError> {
+    let [rt, rl] = fd_batch(u2p(node), [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL]);
+    let ra = pg::planner_rte(u2p(rt), read::relopt_relid(rl))?;
+    let rid = fd_get(ra, FD_RANGETBLENTRY_RELID);
+    let an = u2p(invoke::call!(get_attname, ptr_u32_i16_bool, rid, other, 0)?);
+    let s = unsafe { CStr::from_ptr(an.cast()) }.to_str().unwrap_or("");
+    let msg = format!("the index does not hold the column \"{s}\"\0");
+    Ok(p2u(pg::duplicate(msg.as_ptr().cast_mut().cast())?))
 }
 pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     match a.u[0] {

@@ -467,9 +467,6 @@ AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_bool_bool, (void * fn_ptr, void * x0, void
 AP_PG_CALL(sift_ap_invoke_void_u32_ptr_i64_ptr, (void * fn_ptr, uint32 x0, void * x1, int64 x2, void * x3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (uint32, void *, int64, void *)) fn_ptr)(x0, x1, x2, x3)))
 AP_PG_CALL(sift_ap_invoke_ptr_u32_bool_int_ptr, (void * fn_ptr, uint32 x0, bool x1, int x2, void * x3, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (uint32, bool, int, void *)) fn_ptr)(x0, x1, x2, x3)))
 AP_PG_CALL(sift_ap_invoke_void_ptr_bool_int, (void * fn_ptr, void * x0, bool x1, int x2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, bool, int)) fn_ptr)(x0, x1, x2)))
-AP_PG_CALL(sift_ap_invoke_u64_u32_ptr_ptr_ptr_int_ptr,
-		   (void *fn_ptr, uint32 x0, void *x1, void *x2, void *x3, int x4, void *x5, uint64 *out, SiftErrBuf *err),
-		   *out = ((uint64 (*)(uint32, void *, void *, void *, int, void *)) fn_ptr)(x0, x1, x2, x3, x4, x5))
 AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_u32_ptr,
 		   (void * fn_ptr, void * x0, void * x1, uint32 x2, void * x3, uint64 *out, SiftErrBuf *err),
 		   *out=SIFT_U64_PTR(((void *(*) (void *, void *, uint32, void *)) fn_ptr)(x0, x1, x2, x3)))

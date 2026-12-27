@@ -10,12 +10,13 @@ use crate::plan::consts::{
 use crate::plan::scope::dim_map::{sift_agg_scope_add_dim_group, sift_agg_scope_find_layout_dim};
 use crate::plan::scope::matching::pairs::plain_table;
 use crate::plan::scope::periods::is_int_type;
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect,
     bms_is_member, bms_next, bms_singleton_member, cat, collect_rtis, copy_obj, cstr_to_pg, exec,
     expr_eq, expr_type_mod_coll, extract_plain_var_op2, lappend, list_len, list_make1, list_member,
-    list_member_oid, list_nth, list_nth_int, p2u, pg, pg_alloc_typed, rel_at, rte_fetch,
-    scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
+    list_member_oid, list_nth, list_nth_int, p2u, pg_alloc_typed, rel_at, rte_fetch, scope_pg_call,
+    strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};
@@ -104,7 +105,7 @@ pub fn dim_fk_col(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {
     let (fact_id, fk_att) = unsafe {
         let pl = &*p;
         (
-            pg(10, p2u(pl.fact), 0, 0)?[0],
+            scope_pg::relation(p2u(pl.fact), 0)?[0],
             (*pl.dim_rels.add(k as usize)).fk_att,
         )
     };
@@ -117,7 +118,7 @@ pub fn add_dim_str(p: *mut CScopePlan, s: &str) -> Result<i32, SiftError> {
         let n = list_len(p2u(pl.spec.dim_strs))?;
         for idx in 0..n {
             let item = list_nth(p2u(pl.spec.dim_strs), idx)?;
-            let sp = pg(7, item, 0, 30)?[0];
+            let sp = scope_pg::node_fields(item, 0, 30)?[0];
             let existing = crate::guard::cstr_or_empty(u2p::<c_char>(sp));
             if existing == s {
                 return Ok(idx);
@@ -130,7 +131,7 @@ pub fn add_dim_str(p: *mut CScopePlan, s: &str) -> Result<i32, SiftError> {
     }
 }
 fn const_int_or_bool(c_node: u64) -> Result<Option<i64>, SiftError> {
-    let kc = pg(5, c_node, 0, 0)?;
+    let kc = scope_pg::constant(c_node, 0)?;
     if kc[0] != 0 {
         return Ok(None);
     }
@@ -155,7 +156,7 @@ pub fn scalar_dim(
             if col < 1 {
                 return Ok(-1);
             }
-            let vt = pg(4, bare, 0, 1)?[0] as u32;
+            let vt = scope_pg::variable(bare, 1)?[0] as u32;
             let k = if is_int_type(vt) || vt == OID_BOOL {
                 SIFT_SLDIM_INT
             } else if vt == OID_TEXT || vt == OID_VARCHAR {
@@ -194,11 +195,11 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
     unsafe {
         let t = tag(n)?;
         let (fid, args) = if t == 4 {
-            let fe = pg(7, n, 0, 2)?;
+            let fe = scope_pg::node_fields(n, 0, 2)?;
             (fe[1] as u32, fe[0])
         } else if t == 3 {
-            let op = pg(7, n, 0, 1)?;
-            (pg(6, op[1], 0, 19)?[0] as u32, op[0])
+            let op = scope_pg::node_fields(n, 0, 1)?;
+            (scope_pg::expression(op[1], 0, 19)?[0] as u32, op[0])
         } else {
             return Ok(None);
         };
@@ -213,7 +214,7 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
                 if st != 2 {
                     return Ok(None);
                 }
-                let sc = pg(5, silent, 0, 0)?;
+                let sc = scope_pg::constant(silent, 0)?;
                 if sc[0] != 0 || (sc[2] & 0xFF) != 0 {
                     return Ok(None);
                 }
@@ -227,7 +228,7 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
         if dt != 1 || pt != 2 {
             return Ok(None);
         }
-        let pc = pg(5, path_arg, 0, 0)?;
+        let pc = scope_pg::constant(path_arg, 0)?;
         if pc[0] != 0 {
             return Ok(None);
         }
@@ -297,7 +298,7 @@ pub fn dim_match_arr_filter(
     let mut inner = p2u(filter);
     *neg_out = false;
     if tag(inner)? == 7 {
-        let be = pg(7, inner, 0, 6)?;
+        let be = scope_pg::node_fields(inner, 0, 6)?;
         if be[1] == 2 && list_len(be[0])? == 1 {
             *neg_out = true;
             inner = list_nth(be[0], 0)?;
@@ -315,10 +316,10 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
         if tag(n)? != 3 {
             return Ok(None);
         }
-        let op = pg(7, n, 0, 1)?;
+        let op = scope_pg::node_fields(n, 0, 1)?;
         let pl = &*p;
         let o_fl = exec(5, p2u(pl.ops), 100, 0, &[])?[0];
-        if pg(6, op[1], 0, 19)?[0] as u32 != F_JSONB_EXISTS
+        if scope_pg::expression(op[1], 0, 19)?[0] as u32 != F_JSONB_EXISTS
             || list_len(op[0])? != 2
             || (o_fl & 4096) == 0
         {
@@ -329,7 +330,7 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
         if dt != 1 || kt != 2 {
             return Ok(None);
         }
-        let kc = pg(5, key, 0, 0)?;
+        let kc = scope_pg::constant(key, 0)?;
         if kc[0] != 0 || kc[1] as u32 != OID_TEXT {
             return Ok(None);
         }
@@ -405,7 +406,7 @@ pub fn dim_extract_pred(
     let mut dk = 0u8;
     let t = tag(cl)?;
     if t == 6 {
-        let nt = pg(7, cl, 0, 7)?;
+        let nt = scope_pg::node_fields(cl, 0, 7)?;
         if nt[2] != 0 {
             return Ok(None);
         }
@@ -422,14 +423,14 @@ pub fn dim_extract_pred(
             sval: ptr::null(),
         }));
     }
-    if t == 1 && pg(4, cl, 0, 1)?[0] as u32 == OID_BOOL {
+    if t == 1 && scope_pg::variable(cl, 1)?[0] as u32 == OID_BOOL {
         return bool_var_dim_pred(p, cl, false);
     }
     if t == 7 {
-        let be = pg(7, cl, 0, 6)?;
+        let be = scope_pg::node_fields(cl, 0, 6)?;
         if be[1] == 2 && list_len(be[0])? == 1 {
             let (at, arg) = strip_relabel(list_nth(be[0], 0)?)?;
-            if at == 1 && pg(4, arg, 0, 1)?[0] as u32 == OID_BOOL {
+            if at == 1 && scope_pg::variable(arg, 1)?[0] as u32 == OID_BOOL {
                 return bool_var_dim_pred(p, arg, true);
             }
             if let Some(dim) = match_key_exists_dim(p, arg)? {
@@ -479,12 +480,12 @@ pub fn dim_extract_pred(
         }));
     }
     if t == 3 {
-        let op = pg(7, cl, 0, 1)?;
+        let op = scope_pg::node_fields(cl, 0, 1)?;
         if list_len(op[0])? == 2 {
             let (mut lt, mut l) = strip_relabel(list_nth(op[0], 0)?)?;
             let (mut rt, mut r) = strip_relabel(list_nth(op[0], 1)?)?;
             let lhs_ty = expr_type_mod_coll(if lt == 2 { r } else { l })?.0;
-            let st = pg(6, op[1], u64::from(lhs_ty), 27)?[0] as i32;
+            let st = scope_pg::expression(op[1], u64::from(lhs_ty), 27)?[0] as i32;
             if st != 3 && st != 6 {
                 return Ok(None);
             }
@@ -492,7 +493,7 @@ pub fn dim_extract_pred(
                 core::mem::swap(&mut l, &mut r);
                 core::mem::swap(&mut lt, &mut rt);
             }
-            if rt != 2 || pg(5, r, 0, 0)?[0] != 0 {
+            if rt != 2 || scope_pg::constant(r, 0)?[0] != 0 {
                 return Ok(None);
             }
             let dim = scalar_dim(p, u2p(l), &mut dk)?;
@@ -514,10 +515,10 @@ pub fn dim_extract_pred(
                 }));
             }
             if dk == SIFT_SLDIM_DICT {
-                let rc = pg(5, r, 0, 0)?;
+                let rc = scope_pg::constant(r, 0)?;
                 let incoll = (op[3] >> 32) as u32;
                 if rc[1] as u32 != OID_TEXT
-                    || (incoll != 0 && pg(6, u64::from(incoll), 0, 29)?[0] == 0)
+                    || (incoll != 0 && scope_pg::expression(u64::from(incoll), 0, 29)?[0] == 0)
                 {
                     return Ok(None);
                 }
@@ -549,7 +550,7 @@ pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut c_void, Si
             p2u(dj.filter_exprs),
         )
     };
-    let dr_id = pg(10, dr, 0, 0)?[0];
+    let dr_id = scope_pg::relation(dr, 0)?[0];
     let v = cat(
         1,
         dr_id,
@@ -568,31 +569,31 @@ pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut c_void, Si
         let _ = cat(1, pt, 20, 1, &[e])?;
     }
     let _ = cat(1, root, 21, 1, &[pt])?;
-    let ch = pg(10, dr, 0, 3)?[3];
+    let ch = scope_pg::relation(dr, 3)?[3];
     Ok(u2p(cat(1, root, 4, 1, &[dr, ch, pt])?[0]))
 }
 pub fn scope_ec_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
     let opf = cat(3, u64::from(typid), 13, 1, &[0x200])?[0] as u32;
-    let e0 = pg(11, ec, 0, 0)?;
-    let e1 = pg(11, ec, 0, 1)?;
+    let e0 = scope_pg::equivalence(ec, 0)?;
+    let e1 = scope_pg::equivalence(ec, 1)?;
     let coll = e0[3] as u32;
     Ok((e0[0] & 1) == 0
         && opf != 0
         && list_member_oid(e1[0], opf)?
-        && (coll == 0 || pg(6, u64::from(coll), 0, 29)?[0] != 0))
+        && (coll == 0 || scope_pg::expression(u64::from(coll), 0, 29)?[0] != 0))
 }
 fn find_unique_1col_index(
     drel: u64,
     pk_att: i16,
     mut opf_ok: impl FnMut(u32) -> Result<bool, SiftError>,
 ) -> Result<u32, SiftError> {
-    let ixs = pg(10, drel, 0, 4)?[2];
+    let ixs = scope_pg::relation(drel, 4)?[2];
     for i in 0..list_len(ixs)? {
         let ix = list_nth(ixs, i)?;
-        let info = pg(12, ix, 0, 0)?;
+        let info = scope_pg::plan_fields(ix, 0, 0)?;
         let fl = info[2];
         if (fl & 7) == 3 && info[3] == 0 && ((fl >> 8) & 0xFFFF) == 1 {
-            let k0 = pg(12, ix, 0, 1)?;
+            let k0 = scope_pg::plan_fields(ix, 0, 1)?;
             if k0[0] as i16 == pk_att && opf_ok(k0[1] as u32)? {
                 return Ok(info[0] as u32);
             }
@@ -601,7 +602,7 @@ fn find_unique_1col_index(
     Ok(0)
 }
 pub fn scope_unique_col_oid(drel: u64, pk_att: i16, ec: u64) -> Result<u32, SiftError> {
-    let ec_opfs = pg(11, ec, 0, 1)?[0];
+    let ec_opfs = scope_pg::equivalence(ec, 1)?[0];
     find_unique_1col_index(drel, pk_att, |opf| list_member_oid(ec_opfs, opf))
 }
 pub fn scope_unique_col(drel: u64, pk_att: i16, ec: u64) -> Result<bool, SiftError> {
@@ -609,7 +610,7 @@ pub fn scope_unique_col(drel: u64, pk_att: i16, ec: u64) -> Result<bool, SiftErr
 }
 pub fn scope_unique_op_index(drel: u64, pk_att: i16, opno: u32) -> Result<u32, SiftError> {
     find_unique_1col_index(drel, pk_att, |opf| {
-        Ok(pg(6, u64::from(opno), u64::from(opf), 23)?[0] == 3)
+        Ok(scope_pg::expression(u64::from(opno), u64::from(opf), 23)?[0] == 3)
     })
 }
 pub fn add_dim_rel(
@@ -626,25 +627,27 @@ pub fn add_dim_rel(
         let pl = &mut *p;
         let root = p2u(pl.root);
         let dr = p2u(drel);
-        let d0 = pg(10, dr, 0, 0)?;
-        let d3 = pg(10, dr, 0, 3)?;
+        let d0 = scope_pg::relation(dr, 0)?;
+        let d3 = scope_pg::relation(dr, 3)?;
         let mut is_union_all = false;
         if (d3[0] & 1) == 0
             || d0[2] != 0
             || d3[3] == 0
             || !dim_rel_source_ok(root, dr, &mut is_union_all)?
-            || pg(6, root, dr, 37)?[0] == 0
+            || scope_pg::expression(root, dr, 37)?[0] == 0
             || !dim_rel_budget_ok(
-                f64::from_bits(pg(10, dr, 0, 4)?[0]),
-                f64::from_bits(pg(10, p2u(pl.pairs), 0, 4)?[0]),
-                f64::from_bits(pg(10, p2u(pl.fact), 0, 4)?[0]),
+                f64::from_bits(scope_pg::relation(dr, 4)?[0]),
+                f64::from_bits(scope_pg::relation(p2u(pl.pairs), 4)?[0]),
+                f64::from_bits(scope_pg::relation(p2u(pl.fact), 4)?[0]),
             )
         {
             return Ok(false);
         }
         for i in 0..list_len(d0[1])? {
-            let cl = pg(7, list_nth(d0[1], i)?, 0, 12)?[0];
-            if pg(6, cl, 0, 44)?[0] == 0 || pg(6, root, cl, 40)?[0] != 0 {
+            let cl = scope_pg::node_fields(list_nth(d0[1], i)?, 0, 12)?[0];
+            if scope_pg::expression(cl, 0, 44)?[0] == 0
+                || scope_pg::expression(root, cl, 40)?[0] != 0
+            {
                 return Ok(false);
             }
         }
@@ -695,9 +698,12 @@ pub fn dim_compose_setup(
     rtis_out: *mut *mut c_int,
     nr_out: *mut c_int,
 ) -> Result<bool, SiftError> {
-    let rels = bms_intersect(pg(10, p2u(in_rel), 0, 3)?[1], pg(10, p2u(root), 0, 6)?[1])?;
+    let rels = bms_intersect(
+        scope_pg::relation(p2u(in_rel), 3)?[1],
+        scope_pg::relation(p2u(root), 6)?[1],
+    )?;
     let nrels = bms_count(rels)?;
-    let jlen = pg(10, p2u(root), 0, 2)?[0] as i32;
+    let jlen = scope_pg::relation(p2u(root), 2)?[0] as i32;
     let ok = nrels >= 3 && jlen < nrels;
     if ok {
         let v = collect_rtis(rels)?;

@@ -35,6 +35,12 @@ use sift_plan_ir::pg_ast::{
     RT_WHOLE,
 };
 
+fn test_node(id: usize) -> PgPtr {
+    PgPtr {
+        raw: core::ptr::without_provenance_mut(id),
+    }
+}
+
 #[derive(Default)]
 struct MockAst {
     lists: HashMap<PgPtr, Vec<PgPtr>>,
@@ -263,13 +269,13 @@ impl CtePropsSeriesHost for MockAst {
     fn fold_gs_fn_args(&mut self, _: PgPtr) -> Result<Option<SeriesFnArgs>, ()> {
         Ok(Some(SeriesFnArgs {
             fn_kind: 0,
-            lo: PgPtr(1),
-            hi: PgPtr(2),
-            step: PgPtr(3),
+            lo: test_node(1),
+            hi: test_node(2),
+            step: test_node(3),
         }))
     }
     fn const_series_info(&mut self, n: PgPtr) -> Result<SeriesConstInfo, ()> {
-        let val = match n.0 {
+        let val = match n.raw.addr() {
             1 => 10,
             2 => 20,
             _ => 5,
@@ -281,7 +287,7 @@ impl CtePropsSeriesHost for MockAst {
         })
     }
     fn make_series_const(&mut self, _kind: u8, val: i64) -> Result<PgPtr, ()> {
-        Ok(PgPtr(1000 + val as u64))
+        Ok(test_node(1000 + val as usize))
     }
     fn ts_pl_interval_safe(&mut self, _: bool, _: PgPtr, _: PgPtr) -> Result<Option<i64>, ()> {
         Ok(None)
@@ -390,13 +396,13 @@ fn repeated_lateral_work_and_tuplestore_cost_behavior() {
 #[test]
 fn from_tree_unnullable_lhs_covers_and_setop_props() {
     let mut ast = MockAst::default();
-    let r1 = PgPtr(1);
-    let r2 = PgPtr(2);
-    let j_left = PgPtr(3);
-    let j_inner = PgPtr(4);
-    let j_full = PgPtr(5);
-    let from = PgPtr(6);
-    let flist = PgPtr(7);
+    let r1 = test_node(1);
+    let r2 = test_node(2);
+    let j_left = test_node(3);
+    let j_inner = test_node(4);
+    let j_full = test_node(5);
+    let from = test_node(6);
+    let flist = test_node(7);
     ast.joins.insert(
         r1,
         PgJoinInfo {
@@ -459,16 +465,16 @@ fn from_tree_unnullable_lhs_covers_and_setop_props() {
     assert!(!run_rel_unnullable_in_from(&ast, j_full, 1));
     assert_eq!(run_lhs_rels(&ast, from), Some(1));
 
-    let bms = PgPtr(10);
+    let bms = test_node(10);
     ast.bms.insert(bms, BTreeSet::from([1]));
     assert!(run_from_covers_uncond(&ast, j_left, bms));
     assert!(!run_from_covers_uncond(&ast, j_inner, bms));
     assert!(run_from_covers_uncond(&ast, j_full, bms));
 
     // Check RIGHT/SEMI/ANTI branches.
-    let j_right = PgPtr(8);
-    let j_semi = PgPtr(9);
-    let j_anti = PgPtr(11);
+    let j_right = test_node(8);
+    let j_semi = test_node(9);
+    let j_anti = test_node(11);
     ast.joins.insert(
         j_right,
         PgJoinInfo {
@@ -504,7 +510,7 @@ fn from_tree_unnullable_lhs_covers_and_setop_props() {
     assert!(run_from_covers_uncond(&ast, j_anti, bms));
 
     // Setop props clears RT_UNCOND|RT_LOCAL_UNCOND_W for non-UNION setops.
-    let setop = PgPtr(12);
+    let setop = test_node(12);
     ast.joins.insert(
         setop,
         PgJoinInfo {
@@ -524,10 +530,10 @@ fn from_tree_unnullable_lhs_covers_and_setop_props() {
 #[test]
 fn calendar_endpoint_and_series_driver_checks() {
     let mut ast = MockAst::default();
-    let d0 = PgPtr(100);
-    let ts0 = PgPtr(101);
-    let trunc = PgPtr(102);
-    let oob = PgPtr(103);
+    let d0 = test_node(100);
+    let ts0 = test_node(101);
+    let trunc = test_node(102);
+    let oob = test_node(103);
     ast.cal_steps.insert(
         d0,
         CalEndpointStep {
@@ -569,8 +575,8 @@ fn calendar_endpoint_and_series_driver_checks() {
     );
     assert_eq!(run_calendar_endpoint(&mut ast, oob), Ok(None));
     const { assert!(CAL_MIN_DAY < 0 && CAL_END_DAY > 0) };
-    let res = eval_series_fn_driver(&mut ast, PgPtr(99), true, true, true).unwrap();
+    let res = eval_series_fn_driver(&mut ast, test_node(99), true, true, true).unwrap();
     assert!(res.ok && res.multi && !res.clean_empty);
-    assert_eq!(res.c0, PgPtr(1));
-    assert_eq!(res.c1, PgPtr(1015));
+    assert_eq!(res.c0, test_node(1));
+    assert_eq!(res.c1, test_node(1015));
 }

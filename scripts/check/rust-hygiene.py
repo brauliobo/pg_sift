@@ -37,7 +37,7 @@ import time
 LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
-RETIRED_DISPATCHERS = {"node_set", "node_get", "node_get_rest", "pg_cb_rs", "get_planner_path", "get_query_rte"}
+RETIRED_DISPATCHERS = {"pg_raw_ap", "scope_rw_ext_cb_rs", "sift_scope_pg_cb", "pred_full", "cte_predicate", "node_set", "node_get", "node_get_rest", "pg_cb_rs", "get_planner_path", "get_query_rte"}
 POINTER_BASELINE = "scripts/check/rust-pointer-casts.baseline"
 POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"
@@ -90,7 +90,7 @@ class Source:
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
         self.c_functions = set()
-        self.retired_readers = []
+        self.retired_dispatchers = []
         is_abi = path.startswith("rust/crates/sift-abi/src/")
         is_ffi = path.startswith(tuple(f"rust/crates/sift-{c}/src/" for c in ("ffi", "pg-agg-exec", "pg-sys", "pg-base", "pg-bm25", "pg-col", "pg-core", "pg-table", "pg-f1", "pg-f2-storage", "pg-f2-scope", "pg-f2-agg")))
         tok_attrs = {}
@@ -201,7 +201,7 @@ class Source:
                 if words[i - 2:i] == ["extern", '"C"']:
                     self.c_functions.add(name)
                 if name in RETIRED_DISPATCHERS:
-                    self.retired_readers.append((lines[i + 1], name))
+                    self.retired_dispatchers.append((lines[i + 1], name))
                 if extern_c_depth is not None and depth == extern_c_depth:
                     self.extern_c_imports.append((lines[i + 1], name))
                 elif is_ffi and (no_mangle or export_name is not None):
@@ -417,7 +417,9 @@ def read_baseline(path, version=BASELINE_VERSION):
 def pointer_casts(src):
     words = src.words
     for i, word in enumerate(words):
-        if word in ("p2u", "u2p") or (word == "as" and words[i+1:i+4] == ["usize", "as", "u64"]):
+        if word in ("p2u", "u2p", "pg_ptr", "ptr_u") or (
+            word == "as" and words[i+1:i+4] == ["usize", "as", "u64"]
+        ):
             yield src.lines[i]
 
 
@@ -469,7 +471,12 @@ def check_hygiene(tree, paths, sources):
         if src.nlines > LOC_LIMIT:
             print(f"{src.path}: {src.nlines} lines (limit {LOC_LIMIT}): split into submodules", file=sys.stderr)
             ok = False
-        for ln, name in src.retired_readers:
+        for i, word in enumerate(src.words):
+            if word == "struct" and src.words[i+1:i+3] == ["PgPtr", "("] and "u64" in src.words[i+3:i+5]:
+                print(f"{src.path}:{src.lines[i]}: store the opaque PostgreSQL node pointer directly in PgPtr.",
+                      file=sys.stderr)
+                ok = False
+        for ln, name in src.retired_dispatchers:
             print(f"{src.path}:{ln}: retired planner dispatch `{name}`. "
                   "Use a named typed operation for the field.", file=sys.stderr)
             ok = False
@@ -614,10 +621,13 @@ def selftest():
         ok, err = run()
         assert ok, err
         (tree / "postgres/callbacks/demo.h").unlink()
+        w(b, "pub struct PgPtr(pub u64);")
+        ok, err = run()
+        assert not ok and "opaque PostgreSQL node pointer" in err, err
         w(b, "fn node_get(op: u32) {}")
         ok, err = run()
         assert not ok and "retired planner dispatch" in err, err
-        for expr in ("p2u(ptr)", "u2p::<List>(n)", "ptr as usize /* comment */ as\nu64"):
+        for expr in ("pg_ptr(n)", "ptr_u(node)", "p2u(ptr)", "u2p::<List>(n)", "ptr as usize /* comment */ as\nu64"):
             w(b, f"fn encode() {{ {expr}; }}")
             ok, err = run(update=True)
             assert not ok and "pointer encoding count grew" in err, err

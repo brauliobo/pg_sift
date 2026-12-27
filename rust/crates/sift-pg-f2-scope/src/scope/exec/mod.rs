@@ -1,5 +1,4 @@
 pub mod core;
-pub mod cte_left;
 pub mod dimension_filter;
 pub mod dimensions;
 pub mod lookup_dist;
@@ -8,7 +7,6 @@ pub mod lookup_prep;
 pub mod map_dim;
 pub mod map_each;
 pub mod merge;
-pub mod plan;
 pub mod read;
 pub mod run;
 pub mod spec_pack;

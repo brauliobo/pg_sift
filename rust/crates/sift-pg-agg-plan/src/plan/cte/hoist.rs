@@ -1,5 +1,8 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
     FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CTE_COLCOLLS, FD_CTE_COLNAMES, FD_CTE_COLTYPES,
@@ -13,14 +16,17 @@ use crate::plan::cte::leaf::{
     PG_SL_ANY, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
     QTW_IGNORE_RT_SUBQUERIES, cstr_u64, deferred_fence_new, deferred_fence_ref, fd_get, fd_set,
     node_tags, p_bms_add, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_nth_int,
-    p_list_nth_oid, p_list_vec, p_ptrs_to_list, pred, pred_full, with_cstr,
+    p_list_nth_oid, p_list_vec, with_cstr,
 };
 use crate::plan::cte::tree::{
     PlanWalkAct, WalkCtrl, make_int_const, make_tle, make_var, stmt_walk, walk_expr, walk_query,
 };
+use crate::plan::host::client;
 use crate::plan::host::client::read;
 use crate::plan::host::cte;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
+use crate::plan::host::scope::shape::checks;
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_plan_ir::cte::hoist::deferred_fence_hit_index;
@@ -58,7 +64,7 @@ fn outer_ref_walk(
         }
         if k == NK_RTE {
             if !owner.is_null() && read::rte_kind(n) == PG_RTE_CTE {
-                let ok = run_hoistable_cte_ref(host, PgPtr(n), owner, target, d)?;
+                let ok = run_hoistable_cte_ref(host, pg_ptr(n), owner, target, d)?;
                 return Ok(if ok { WalkCtrl::Skip } else { WalkCtrl::Stop });
             }
             return Ok(WalkCtrl::Skip);
@@ -95,7 +101,7 @@ pub fn wrap_rte_offset_zero_rs(rte: u64) -> Result<(), SiftError> {
     if n != p_list_len(coltypes) || n != p_list_len(coltypmods) || n != p_list_len(colcolls) {
         return Ok(());
     }
-    let inner = pred(63, rte, 0, 0)?;
+    let inner = ptr_u(expressions::copy_node(pg_ptr(rte))?);
     fd_set(inner, FD_RTE_CTE_LVL, fd_get(inner, FD_RTE_CTE_LVL) + 1)?;
     fd_set(inner, FD_RTE_ALIAS, 0)?;
     fd_set(inner, FD_RTE_IN_FROM, 1)?;
@@ -111,10 +117,15 @@ pub fn wrap_rte_offset_zero_rs(rte: u64) -> Result<(), SiftError> {
             p_list_nth_oid(colcolls, i),
             0,
         )?;
-        let te = pred_full(130, &[v, (i + 1) as u64, sval_ptr, 0])?[0];
+        let te = ptr_u(expressions::target_entry(
+            pg_ptr(v),
+            (i + 1) as u64,
+            pg_ptr(sval_ptr),
+            0,
+        )?);
         tlist = p_lappend(tlist, te)?;
     }
-    let sub = pred(140, inner, 0, tlist)?;
+    let sub = checks::single_rel_query(inner, 0, tlist)?;
     fd_set(sub, FD_Q_LIMIT_OFF, make_int_const(INT8OID, false, 0)?)?;
     fd_set(rte, FD_RTE_KIND, PG_RTE_SUBQUERY)?;
     fd_set(rte, FD_RTE_SUBQUERY, sub)?;
@@ -140,7 +151,8 @@ pub fn hit_deferred_fences_rs(stmt: u64, n_fences: i32) -> Result<u64, SiftError
                 if node_tags(fe).1 == NK_FUNC {
                     let loc = fd_get(fe, FD_FE_LOC) as i32;
                     let is_js = is_jsonb_srf_oid_rs(read::func_id(fe) as u32)?;
-                    let has_vp = pred(109, fns, 0, 0)? != 0 || pred(24, fns, 0, 0)? != 0;
+                    let has_vp = expressions::has_vars(pg_ptr(fns))? != 0
+                        || checks::exec_param(pg_ptr(fns))? != 0;
                     if let Some(idx) = deferred_fence_hit_index(loc, n_fences, is_js, has_vp) {
                         hits = p_bms_add(hits, idx)?;
                     }
@@ -158,7 +170,7 @@ impl CteHoistHost for PgCteHost {
             walk_expr(n, true, &mut |x| {
                 let (_, k, _) = node_tags(x);
                 if k == NK_SUBLINK {
-                    out.push(PgPtr(x));
+                    out.push(pg_ptr(x));
                     visit(fd_get(x, FD_SL_TESTEXPR), out)?;
                     return Ok(WalkCtrl::Skip);
                 }
@@ -171,7 +183,7 @@ impl CteHoistHost for PgCteHost {
             Ok(())
         }
         walk_query(
-            q.0,
+            ptr_u(q),
             QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
             true,
             &mut |x| {
@@ -182,13 +194,13 @@ impl CteHoistHost for PgCteHost {
         Ok(out)
     }
     fn sublink_info(&self, sl: PgPtr) -> (bool, PgPtr, PgPtr) {
-        if sl.is_null() || node_tags(sl.0).1 != NK_SUBLINK {
+        if sl.is_null() || client::node_tags(sl.raw.cast(), false).1 != NK_SUBLINK {
             return (false, PgPtr::default(), PgPtr::default());
         }
         (
-            fd_get(sl.0, FD_SL_TYPE) == PG_SL_ANY,
-            PgPtr(fd_get(sl.0, FD_SL_SUBSELECT)),
-            PgPtr(fd_get(sl.0, FD_SL_TESTEXPR)),
+            client::fd_get(sl.raw.cast(), FD_SL_TYPE) == PG_SL_ANY,
+            pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_SUBSELECT)),
+            pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_TESTEXPR)),
         )
     }
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
@@ -200,7 +212,7 @@ impl CteHoistHost for PgCteHost {
         owner: PgPtr,
         target: PgPtr,
     ) -> Result<bool, SiftError> {
-        outer_ref_walk(self, sub.0, owner, target, -1)
+        outer_ref_walk(self, ptr_u(sub), owner, target, -1)
     }
     fn rel_unnullable_in_from(&mut self, jt: PgPtr, rti: u32) -> Result<bool, SiftError> {
         Ok(run_rel_unnullable_in_from(self, jt, rti))
@@ -210,7 +222,7 @@ impl CteHoistHost for PgCteHost {
         ctequery: PgPtr,
         safe_queries: PgPtr,
     ) -> Result<bool, SiftError> {
-        Ok(pred(16, ctequery.0, safe_queries.0, 0)? != 0)
+        Ok(checks::query_raises_except(ptr_u(ctequery), ptr_u(safe_queries))? != 0)
     }
     fn check_inlined_dep_raises(
         &mut self,
@@ -219,42 +231,53 @@ impl CteHoistHost for PgCteHost {
         dq: PgPtr,
         safe_queries: PgPtr,
     ) -> Result<(bool, bool), SiftError> {
-        let da = pred(80, ancestors.0, dist as u64, 0)?;
-        let dp = run_parents_top_first(self, PgPtr(da))?.0;
-        let cd = resolve_values_rtes_rs(dq.0, da)?;
-        let q_sz = (pred(151, 0, 0, 0)? >> 32) & 0xffff;
-        let chk = pred(64, q_sz, 0, 0)?;
-        pred(150, chk, cd, q_sz)?;
+        let da = ptr_u(expressions::copy_tail(ancestors, dist as u64)?);
+        let dp = ptr_u(run_parents_top_first(self, pg_ptr(da))?);
+        let cd = resolve_values_rtes_rs(ptr_u(dq), da)?;
+        let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
+        let chk = expressions::alloc_zero(q_sz)?;
+        expressions::copy_bytes(chk, cd, q_sz)?;
         let cd_jt = fd_get(cd, FD_Q_JOINTREE);
-        let fr = pred(131, fd_get(cd_jt, FD_FROM_LIST), 0, 0)?;
+        let fr = ptr_u(expressions::from_expr(
+            pg_ptr(fd_get(cd_jt, FD_FROM_LIST)),
+            Default::default(),
+        )?);
         fd_set(chk, FD_Q_JOINTREE, fr)?;
-        let b1 = pred_full(17, &[dp, chk, chk, safe_queries.0, 0])?[0] != 0;
+        let b1 = checks::body_raises(pg_ptr(dp), pg_ptr(chk), pg_ptr(chk), safe_queries, 0)? != 0;
         let b2 = if !b1 {
-            pred_full(
-                17,
-                &[dp, cd, fd_get(cd_jt, FD_FROM_QUALS), safe_queries.0, 0],
-            )?[0]
-                != 0
+            checks::body_raises(
+                pg_ptr(dp),
+                pg_ptr(cd),
+                pg_ptr(fd_get(cd_jt, FD_FROM_QUALS)),
+                safe_queries,
+                0,
+            )? != 0
         } else {
             false
         };
         pg::free(chk as *mut _)?;
         p_list_free(dp);
-        if da != ancestors.0 {
+        if da != ptr_u(ancestors) {
             p_list_free(da);
         }
         Ok((b1, b2))
     }
     fn body_quals_implicit(&mut self, body: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let jt = fd_get(body.0, FD_Q_JOINTREE);
+        let jt = client::fd_get(body.raw.cast(), FD_Q_JOINTREE);
         if jt == 0 {
             return Ok(Vec::new());
         }
-        let lp = pred(102, fd_get(jt, FD_FROM_QUALS), 0, 0)?;
-        Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
+        let lp = ptr_u(expressions::implicit_ands(pg_ptr(fd_get(
+            jt,
+            FD_FROM_QUALS,
+        )))?);
+        Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
     }
     fn resolve_values_rtes(&mut self, body: PgPtr, ancestors: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr(resolve_values_rtes_rs(body.0, ancestors.0)?))
+        Ok(pg_ptr(resolve_values_rtes_rs(
+            ptr_u(body),
+            ptr_u(ancestors),
+        )?))
     }
     fn body_expr_may_raise_stack(
         &mut self,
@@ -263,7 +286,7 @@ impl CteHoistHost for PgCteHost {
         expr: PgPtr,
         safe_queries: PgPtr,
     ) -> Result<bool, SiftError> {
-        Ok(pred_full(17, &[parents_tf.0, chk_body.0, expr.0, safe_queries.0, 0])?[0] != 0)
+        Ok(checks::body_raises(parents_tf, chk_body, expr, safe_queries, 0)? != 0)
     }
     fn check_body_keep_raises(
         &mut self,
@@ -273,30 +296,36 @@ impl CteHoistHost for PgCteHost {
         keep: &[PgPtr],
         safe_queries: PgPtr,
     ) -> Result<bool, SiftError> {
-        let q_sz = (pred(151, 0, 0, 0)? >> 32) & 0xffff;
-        let chk = pred(64, q_sz, 0, 0)?;
-        pred(150, chk, chk_body.0, q_sz)?;
-        let raw: Vec<u64> = keep.iter().map(|p| p.0).collect();
-        let kl = p_ptrs_to_list(&raw)?;
-        let quals = if kl == 0 { 0 } else { pred(45, kl, 0, 0)? };
-        let b_jt = fd_get(body.0, FD_Q_JOINTREE);
-        let jt = pred(131, fd_get(b_jt, FD_FROM_LIST), quals, 0)?;
+        let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
+        let chk = expressions::alloc_zero(q_sz)?;
+        expressions::copy_bytes(chk, ptr_u(chk_body), q_sz)?;
+        let kl = ptr_u(pg_list_from(keep.iter().copied())?);
+        let quals = if kl == 0 {
+            0
+        } else {
+            ptr_u(expressions::explicit_ands(pg_ptr(kl))?)
+        };
+        let b_jt = client::fd_get(body.raw.cast(), FD_Q_JOINTREE);
+        let jt = ptr_u(expressions::from_expr(
+            pg_ptr(fd_get(b_jt, FD_FROM_LIST)),
+            pg_ptr(quals),
+        )?);
         fd_set(chk, FD_Q_JOINTREE, jt)?;
-        let r = pred_full(17, &[parents_tf.0, chk, chk, safe_queries.0, 0])?[0] != 0;
+        let r = checks::body_raises(parents_tf, pg_ptr(chk), pg_ptr(chk), safe_queries, 0)? != 0;
         p_list_free(kl);
         pg::free(chk as *mut _)?;
         Ok(r)
     }
     fn drop_restated_sublink(&mut self, sl: PgPtr, owner_ctes: PgPtr) -> Result<bool, SiftError> {
-        Ok(pred(35, sl.0, owner_ctes.0, 0)? != 0)
+        Ok(checks::drop_restated(ptr_u(sl), ptr_u(owner_ctes))? != 0)
     }
     fn make_hoisted_cte(&mut self, sl: PgPtr, id: i32) -> Result<PgPtr, SiftError> {
-        let cte = pred(121, 0, 0, 0)?;
-        let sub = fd_get(sl.0, FD_SL_SUBSELECT);
-        let rte = pred(120, 0, 0, 0)?;
+        let cte = ptr_u(expressions::new_cte()?);
+        let sub = client::fd_get(sl.raw.cast(), FD_SL_SUBSELECT);
+        let rte = ptr_u(expressions::new_rte()?);
         pg::ast_increment_levels(sub as *mut _, -1, 1)?;
         let name_str = format!("sift_hoisted_{id}");
-        let name_pg = with_cstr(&name_str, |s| pred(65, s, 0, 0))?;
+        let name_pg = with_cstr(&name_str, |s| expressions::copy_string(s))?;
         fd_set(cte, FD_CTE_NAME, name_pg)?;
         fd_set(cte, FD_CTE_MAT, PG_CTE_MAT_ALWAYS)?;
         fd_set(cte, FD_CTE_QUERY, sub)?;
@@ -305,7 +334,10 @@ impl CteHoistHost for PgCteHost {
         fd_set(rte, FD_RTE_CTENAME, name_pg)?;
         fd_set(rte, FD_RTE_CTE_LVL, 2)?;
         fd_set(rte, FD_RTE_IN_FROM, 1)?;
-        let eref = pred(134, name_pg, 0, 0)?;
+        let eref = ptr_u(expressions::make_alias(
+            pg_ptr(name_pg),
+            Default::default(),
+        )?);
         fd_set(rte, FD_RTE_EREF, eref)?;
         let (mut cnames, mut ctypes, mut cmods, mut ccolls, mut tlist) =
             (0u64, 0u64, 0u64, 0u64, 0u64);
@@ -316,18 +348,18 @@ impl CteHoistHost for PgCteHost {
             }
             attno += 1;
             let ex = read::tle_expr(tle);
-            let ti = pred_full(71, &[ex])?;
+            let ti = expressions::expression_info(pg_ptr(ex))?;
             let rname = fd_get(tle, FD_TE_RESNAME);
             let cname = if rname != 0 {
                 cstr_u64(rname)
             } else {
                 format!("c{}", read::tle_resno(tle) as i16)
             };
-            let s_node = with_cstr(&cname, |s| pred(135, s, 0, 0))?;
+            let s_node = with_cstr(&cname, |s| expressions::make_string(pg_ptr(s)).map(ptr_u))?;
             cnames = p_lappend(cnames, s_node)?;
-            ctypes = pred(83, ctypes, ti[0], 0)?;
-            cmods = pred(82, cmods, ti[1], 0)?;
-            ccolls = pred(83, ccolls, ti[2], 0)?;
+            ctypes = ptr_u(expressions::append_oid(pg_ptr(ctypes), ti[0])?);
+            cmods = ptr_u(expressions::append_int(pg_ptr(cmods), ti[1])?);
+            ccolls = ptr_u(expressions::append_oid(pg_ptr(ccolls), ti[2])?);
             let v = make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)?;
             let te = make_tle(v, attno, Some(&cname), false)?;
             tlist = p_lappend(tlist, te)?;
@@ -340,9 +372,9 @@ impl CteHoistHost for PgCteHost {
         fd_set(rte, FD_RTE_COLTYPES, ctypes)?;
         fd_set(rte, FD_RTE_COLTYPMODS, cmods)?;
         fd_set(rte, FD_RTE_COLCOLLS, ccolls)?;
-        let wrap = pred(140, rte, 0, tlist)?;
-        fd_set(sl.0, FD_SL_SUBSELECT, wrap)?;
-        Ok(PgPtr(cte))
+        let wrap = checks::single_rel_query(rte, 0, tlist)?;
+        client::fd_set(sl.raw.cast(), FD_SL_SUBSELECT, wrap);
+        Ok(pg_ptr(cte))
     }
     fn insert_ctes_before(
         &mut self,
@@ -351,23 +383,24 @@ impl CteHoistHost for PgCteHost {
         added: &[PgPtr],
     ) -> Result<(), SiftError> {
         let mut out = 0u64;
-        for cte in p_list_vec(fd_get(owner.0, FD_Q_CTES)) {
-            if cte == target.0 {
+        for cte in p_list_vec(client::fd_get(owner.raw.cast(), FD_Q_CTES)) {
+            if cte == ptr_u(target) {
                 for &a in added {
-                    out = p_lappend(out, a.0)?;
+                    out = p_lappend(out, ptr_u(a))?;
                 }
             }
             out = p_lappend(out, cte)?;
         }
-        fd_set(owner.0, FD_Q_CTES, out)
+        client::fd_set(owner.raw.cast(), FD_Q_CTES, out);
+        Ok(())
     }
     fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), SiftError> {
-        wrap_rte_offset_zero_rs(rte.0)
+        wrap_rte_offset_zero_rs(ptr_u(rte))
     }
     fn rtf_jsonb_funcexpr(&mut self, rtf: PgPtr) -> Result<Option<(PgPtr, i32)>, SiftError> {
-        let fe = fd_get(rtf.0, FD_RTF_EXPR);
+        let fe = client::fd_get(rtf.raw.cast(), FD_RTF_EXPR);
         if node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(fe) as u32)? {
-            return Ok(Some((PgPtr(fe), fd_get(fe, FD_FE_LOC) as i32)));
+            return Ok(Some((pg_ptr(fe), fd_get(fe, FD_FE_LOC) as i32)));
         }
         Ok(None)
     }
@@ -377,15 +410,13 @@ impl CteHoistHost for PgCteHost {
         func_exprs: &[PgPtr],
         orig_locs: &[i32],
     ) -> Result<PgPtr, SiftError> {
-        let r_raw: Vec<u64> = fence_rtes.iter().map(|p| p.0).collect();
-        let f_raw: Vec<u64> = func_exprs.iter().map(|p| p.0).collect();
-        let rl = p_ptrs_to_list(&r_raw)?;
-        let fl = p_ptrs_to_list(&f_raw)?;
+        let rl = ptr_u(pg_list_from(fence_rtes.iter().copied())?);
+        let fl = ptr_u(pg_list_from(func_exprs.iter().copied())?);
         let mut ll = 0u64;
         for &loc in orig_locs {
-            ll = pred(82, ll, loc as i64 as u64, 0)?;
+            ll = ptr_u(expressions::append_int(pg_ptr(ll), loc as i64 as u64)?);
         }
-        deferred_fence_new(PgPtr(rl), PgPtr(fl), PgPtr(ll))
+        deferred_fence_new(pg_ptr(rl), pg_ptr(fl), pg_ptr(ll))
     }
     fn deferred_fence_parts(&self, df: PgPtr) -> (PgPtr, PgPtr, PgPtr) {
         deferred_fence_ref(df).map_or(
@@ -394,11 +425,11 @@ impl CteHoistHost for PgCteHost {
         )
     }
     fn set_funcexpr_loc(&mut self, fe: PgPtr, loc: i32) {
-        let _ = fd_set(fe.0, FD_FE_LOC, loc as i64 as u64);
+        client::fd_set(fe.raw.cast(), FD_FE_LOC, loc as i64 as u64);
     }
     fn planner_info_rtable(&self, root: PgPtr) -> PgPtr {
-        let parse = fd_get(root.0, FD_PINFO_PARSE);
-        PgPtr(read::query_rtable(parse))
+        let parse = client::fd_get(root.raw.cast(), FD_PINFO_PARSE);
+        pg_ptr(read::query_rtable(parse))
     }
     fn collect_stmt_fn_scans(&mut self, _stmt: PgPtr) -> Result<Vec<DeferredScanHit>, SiftError> {
         Ok(Vec::new())

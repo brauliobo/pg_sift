@@ -737,19 +737,19 @@ pub fn run_resolve_uncond_reach_ctes<H: CteHoistHost>(
     if n_groups == 0 {
         return Ok(true);
     }
-    let ur: Vec<u64> = (0..host.list_len(uncond_reach_ctes))
-        .map(|i| host.list_nth(uncond_reach_ctes, i).0)
+    let ur: Vec<PgPtr> = (0..host.list_len(uncond_reach_ctes))
+        .map(|i| host.list_nth(uncond_reach_ctes, i))
         .collect();
     let n_edges = host.list_len(mat_edge_ctes);
     let mut ec = Vec::with_capacity(n_edges);
     let mut eo = Vec::with_capacity(n_edges + 1);
     let mut ed = Vec::new();
     for i in 0..n_edges {
-        ec.push(host.list_nth(mat_edge_ctes, i).0);
+        ec.push(host.list_nth(mat_edge_ctes, i));
         eo.push(ed.len() as u32);
         let dl = host.list_nth(mat_edge_deps, i);
         for j in 0..host.list_len(dl) {
-            ed.push(host.list_nth(dl, j).0);
+            ed.push(host.list_nth(dl, j));
         }
     }
     eo.push(ed.len() as u32);
@@ -760,7 +760,7 @@ pub fn run_resolve_uncond_reach_ctes<H: CteHoistHost>(
         go.push(gc.len() as u32);
         let grp = host.list_nth(need_uncond_groups, i);
         for j in 0..host.list_len(grp) {
-            gc.push(host.list_nth(grp, j).0);
+            gc.push(host.list_nth(grp, j));
         }
     }
     go.push(gc.len() as u32);
@@ -769,7 +769,7 @@ pub fn run_resolve_uncond_reach_ctes<H: CteHoistHost>(
         return Ok(false);
     };
     for tok in res {
-        *barriers = host.list_append_unique_ptr(*barriers, PgPtr(tok))?;
+        *barriers = host.list_append_unique_ptr(*barriers, tok)?;
     }
     Ok(true)
 }

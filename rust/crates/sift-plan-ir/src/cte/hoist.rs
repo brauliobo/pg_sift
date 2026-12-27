@@ -256,20 +256,20 @@ impl CteSafeQueryGraph {
 ///
 /// Returns `Some(barriers)` on success (preserving first-seen deduplication order),
 /// or `None` if any required group has no unconditionally reachable CTE.
-pub fn resolve_uncond_reach_ctes(
-    uncond_reach: &[u64],
-    edge_ctes: &[u64],
+pub fn resolve_uncond_reach_ctes<T: Copy + Eq + std::hash::Hash>(
+    uncond_reach: &[T],
+    edge_ctes: &[T],
     edge_dep_offsets: &[u32],
-    edge_deps: &[u64],
+    edge_deps: &[T],
     group_offsets: &[u32],
-    group_ctes: &[u64],
-) -> Option<Vec<u64>> {
+    group_ctes: &[T],
+) -> Option<Vec<T>> {
     if group_offsets.len() <= 1 {
         return Some(Vec::new());
     }
 
     // Map CTE token -> parent CTE token (`None` for root unconditional seeds).
-    let mut via_map: HashMap<u64, Option<u64>> = HashMap::new();
+    let mut via_map: HashMap<T, Option<T>> = HashMap::new();
     for &cte in uncond_reach {
         via_map.entry(cte).or_insert(None);
     }
@@ -292,7 +292,7 @@ pub fn resolve_uncond_reach_ctes(
     }
 
     let mut barriers = Vec::new();
-    let mut barrier_set: HashSet<u64> = HashSet::new();
+    let mut barrier_set: HashSet<T> = HashSet::new();
     let n_groups = group_offsets.len() - 1;
     for g in 0..n_groups {
         let start = group_offsets[g] as usize;

@@ -5,8 +5,9 @@ use crate::plan::scope::keys_cube::keys::{
 };
 use crate::plan::scope::match_driver::{sift_agg_scope_matches, sift_agg_scope_pairs_ok};
 use crate::plan::scope::periods::cover::semi_ok;
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    cat, list_len, list_nth, p2u, pg, pg_alloc_typed, pg_free, rel_at, scope_pg_call, u2p,
+    cat, list_len, list_nth, p2u, pg_alloc_typed, pg_free, rel_at, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{
@@ -71,7 +72,7 @@ impl ScopeTopkHost for DirectTopkHost {
     }
     fn n_fact_indexes(&self) -> i32 {
         let fact = unsafe { (*self.plan).fact };
-        pg(10, p2u(fact), 0, 4)
+        scope_pg::relation(p2u(fact), 4)
             .and_then(|r| list_len(r[2]))
             .unwrap_or(0)
     }
@@ -83,7 +84,7 @@ impl ScopeTopkHost for DirectTopkHost {
     }
     fn try_fact_index_cand(&mut self, idx: i32) -> bool {
         let fact = unsafe { (*self.plan).fact };
-        pg(10, p2u(fact), 0, 4)
+        scope_pg::relation(p2u(fact), 4)
             .and_then(|r| list_nth(r[2], idx))
             .and_then(|ix| Ok(cat(5, p2u(self.plan), 0, 3, &[p2u(fact), ix])?[0] != 0))
             .unwrap_or(false)

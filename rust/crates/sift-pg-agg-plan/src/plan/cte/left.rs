@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct,
@@ -9,10 +10,11 @@ use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
     FD_Q_HAS_SRFS, FD_Q_JOINTREE, FD_Q_SETOPS, FD_RTR_RTI, NK_PARAM, NK_QUERY, NK_RTR, NK_SUBLINK,
     NK_SUBPLAN, NK_VAR, cstr_u64, fd_get, node_tags, p_bms_add, p_bms_empty, p_bms_free,
-    p_bms_member, p_list_free, p_ptrs_to_list, pred,
+    p_bms_member, p_list_free, p_ptrs_to_list,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
 use crate::plan::host::client::read;
+use crate::plan::host::scope::shape::checks;
 use core::cell::RefCell;
 use sift_host::SiftError;
 use sift_plan_ir::cte::body_driver::{ColReachParams, run_col_reaches_rel};
@@ -71,8 +73,13 @@ impl PgAstHost for LeftHost<'_> {
                         tr = p_bms_add(tr, x)?;
                     }
                     let mut host = PgCteHost;
-                    let ok =
-                        run_series_nonempty_ex(&mut host, PgPtr(a), PgPtr(oq), b as u8, PgPtr(tr))?;
+                    let ok = run_series_nonempty_ex(
+                        &mut host,
+                        pg_ptr(a),
+                        pg_ptr(oq),
+                        b as u8,
+                        pg_ptr(tr),
+                    )?;
                     p_bms_free(tr);
                     p_list_free(oq);
                     out[0] = u64::from(ok);
@@ -111,21 +118,21 @@ impl PgAstHost for LeftHost<'_> {
                             let vno = read::var_no(n) as u32;
                             if p_bms_member(cx.uncond_reach_rtis, vno as i32) {
                                 let params = ColReachParams {
-                                    parents_top_first: PgPtr(cx.parents_top_first),
-                                    owner: PgPtr(cx.owner),
-                                    body: PgPtr(cx.body),
+                                    parents_top_first: pg_ptr(cx.parents_top_first),
+                                    owner: pg_ptr(cx.owner),
+                                    body: pg_ptr(cx.body),
                                     name: cx.name_str.clone(),
-                                    safe_queries: PgPtr(cx.safe_queries),
+                                    safe_queries: pg_ptr(cx.safe_queries),
                                     reader_varno: vno,
-                                    fn_rte: PgPtr(b),
+                                    fn_rte: pg_ptr(b),
                                     depth: c,
                                     where_raises: cx.where_raises,
                                     require_body: true,
                                 };
                                 if run_col_reaches_rel(
                                     &mut host,
-                                    PgPtr(cx.lat_q),
-                                    PgPtr(cx.stack_list),
+                                    pg_ptr(cx.lat_q),
+                                    pg_ptr(cx.stack_list),
                                     vno,
                                     read::var_attno(n) as i16,
                                     &params,
@@ -186,7 +193,7 @@ pub fn run_projection_source_rs(
     run_projection_source(&mut host, q, stack, rti as i32, cross)
 }
 pub fn run_left_column_nonconstant_rs(q: u64, stack: &[u64], var: u64) -> Result<bool, SiftError> {
-    let leaf_rtr = pred(138, read::var_no(var), 0, 0)?;
+    let leaf_rtr = checks::range_ref(read::var_no(var))?;
     let tracked = [read::var_attno(var) as i32];
     let mut host = LeftHost { cx: None };
     run_left_nonempty_walk(&mut host, q, stack, leaf_rtr, 2, &tracked)

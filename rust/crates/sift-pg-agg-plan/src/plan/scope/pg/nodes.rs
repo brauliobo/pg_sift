@@ -1,10 +1,12 @@
 #![cfg(feature = "host-pg")]
 use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
+use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{inspect, pg};
 pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
+    let mut ap = ap_host::SiftApArgs::default();
     let pa = u2p(a);
     let pb = u2p(b);
     match c {
@@ -34,15 +36,8 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
         10 => Ok(pg::ast_returns_set(pa)?),
         11 => Ok(pg::ast_is_and(pa)),
         12 => Ok(pg::ast_is_or(pa)),
-        15 => {
-            if a != 0 {
-                host_op!(ap, cte_predicate, u = [28], p = [pa, pb])?;
-                Ok(ap.u[0])
-            } else {
-                host_op!(ap, unnest_plan, u = [10], i = [0], p = [pb])?;
-                Ok(ap.u[0])
-            }
-        }
+        15 if a != 0 => checks::planned_raises(pg_ptr(a), pg_ptr(b)),
+        15 => checks::may_raise(pg_ptr(b)),
         16 | 44 => {
             host_op!(
                 ap,
@@ -53,15 +48,8 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             )?;
             Ok(ap.u[0])
         }
-        17 | 18 => {
-            host_op!(
-                ap,
-                cte_predicate,
-                u = [if c == 17 { 23 } else { 24 }],
-                p = [pa]
-            )?;
-            Ok(ap.u[0])
-        }
+        17 => checks::has_param(pg_ptr(a)),
+        18 => checks::exec_param(pg_ptr(a)),
         19 | 20 | 36 => {
             let ap = pg::operator_info(a)?;
             Ok(if c == 19 {
@@ -90,10 +78,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             let ap = pg::family_proc(a, b, b, 1)?;
             Ok(ap)
         }
-        26 => {
-            host_op!(ap, cte_predicate, u = [30], p = [pa])?;
-            Ok(ap.u[0])
-        }
+        26 => checks::plain_var(a),
         27 => {
             host_op!(ap, unnest_plan, u = [10, a, b], i = [5])?;
             Ok(ap.u[0])
@@ -128,10 +113,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             host_op!(ap, unnest_plan, u = [10], i = [7], p = [pa, pb])?;
             Ok(ap.u[0])
         }
-        43 => {
-            host_op!(ap, cte_predicate, u = [15], p = [pa])?;
-            Ok(ap.u[0])
-        }
+        43 => checks::query_raises(a),
         47 => {
             let ap = pg::parallel_safe(pa, pb)?;
             Ok(ap)
@@ -151,10 +133,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             pg::ast_fix_ops(pa)?;
             Ok(0)
         }
-        60 => {
-            host_op!(ap, cte_predicate, u = [50, a])?;
-            Ok(ap.u[0])
-        }
+        60 => checks::type_class(a),
         61 => {
             host_op!(ap, unnest_plan, u = [12, 59, a])?;
             Ok(ap.u[0])

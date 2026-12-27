@@ -94,12 +94,23 @@ pub const fn side_keys_scope_ok(
     (!by_month || by_key || nkey_rel_groups > 0 || !keys_listed) && key_count_ok
 }
 
-/// Rewrite extension opcodes (`ext_cb`).
-pub(crate) const RW_COLLECT_SCOPES: u32 = 100;
-pub(crate) const RW_QUERY_READS_RELS: u32 = 101;
-pub(crate) const RW_MAKE_IN: u32 = 102;
-pub(crate) const RW_MAKE_ARRAY_SA: u32 = 103;
-pub(crate) const RW_WALK_QUERIES: u32 = 104;
+#[derive(Debug, Default)]
+pub struct ScopeKeys {
+    pub columns: Vec<(u32, i32)>,
+    pub relations: HashSet<u32>,
+}
+
+pub trait ScopeRewrite: ScopeHost {
+    fn collect_scopes(&self, root: *mut sift_abi::PgNode) -> Result<ScopeKeys, Self::Error>;
+    fn queries(
+        &self,
+        root: *mut sift_abi::PgNode,
+    ) -> Result<Vec<*mut sift_abi::PgNode>, Self::Error>;
+    fn reads_relations(&self, query: u64, relations: &HashSet<u32>) -> Result<bool, Self::Error>;
+    fn make_in(&self, clause: u64, target: u64) -> Result<u64, Self::Error>;
+    fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, Self::Error>;
+    fn set_quals(&self, jointree: u64, quals: u64);
+}
 
 /// Key-rels extension opcodes (`ext_cb`).
 pub(crate) const KR_SIDE_REL_OK: u32 = 200;
@@ -210,26 +221,20 @@ fn key_column<H: ScopeHost>(
     Ok(vf[2] == 0 && key_column(h, key_pairs, sq, vf[0] as i32, vf[1] as i16)?)
 }
 
-/// Matches `sift_agg_scope_rewrite` in `src/agg/scope/rewrite.c`.
-pub fn run_scope_rewrite<H: ScopeHost>(h: &H, root_q: u64) -> Result<bool, H::Error> {
-    let col = h.ext0(RW_COLLECT_SCOPES, root_q, 0, 0)?;
-    let (key_rel_list, key_att_list, rels_list) = (col[0], col[1], col[2]);
-    if rels_list == 0 {
+pub fn run_scope_rewrite<H: ScopeRewrite>(
+    h: &H,
+    root: *mut sift_abi::PgNode,
+) -> Result<bool, H::Error> {
+    let ScopeKeys {
+        columns: key_pairs,
+        relations,
+    } = h.collect_scopes(root)?;
+    if relations.is_empty() {
         return Ok(false);
     }
-    let nk = h.slist_len(key_rel_list)?;
-    let mut key_pairs = Vec::with_capacity(nk as usize);
-    for i in 0..nk {
-        key_pairs.push((
-            h.slist_nth_oid(key_rel_list, i)?,
-            h.slist_nth_int(key_att_list, i)?,
-        ));
-    }
-    let queries = h.ext0(RW_WALK_QUERIES, root_q, 0, 0)?[0];
-    let nq = h.slist_len(queries)?;
     let mut found = 0i32;
-    for qi in 0..nq {
-        let q = h.slist_nth(queries, qi)?;
+    for query in h.queries(root)? {
+        let q = query as u64;
         let jt = h.squery(q, 0)?[2];
         if jt == 0 {
             continue;
@@ -255,7 +260,7 @@ pub fn run_scope_rewrite<H: ScopeHost>(h: &H, root_q: u64) -> Result<bool, H::Er
                         let slf = h.snode(a1, SN_SUBLINK)?;
                         if slf[0] == u64::from(ARRAY_SUBLINK)
                             && plain_subselect(h, slf[1])?
-                            && h.ext0(RW_QUERY_READS_RELS, slf[1], rels_list, 0)?[0] != 0
+                            && h.reads_relations(slf[1], &relations)?
                         {
                             let te = output_of(h, slf[1])?;
                             let te_expr = h.snode(te, SN_TLE)?[0];
@@ -263,7 +268,7 @@ pub fn run_scope_rewrite<H: ScopeHost>(h: &H, root_q: u64) -> Result<bool, H::Er
                             let arr_elem =
                                 h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(arr_t), 0)? as u32;
                             if h.sexpr_type(te_expr)?.0 == arr_elem {
-                                repl = h.ext0(RW_MAKE_IN, c, te, 0)?[0];
+                                repl = h.make_in(c, te)?;
                             }
                         }
                     }
@@ -286,7 +291,7 @@ pub fn run_scope_rewrite<H: ScopeHost>(h: &H, root_q: u64) -> Result<bool, H::Er
                                 let te_expr = h.snode(te, SN_TLE)?[0];
                                 let te_t = h.sexpr_type(te_expr)?.0;
                                 if h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(te_t), 2)? != 0 {
-                                    repl = h.ext0(RW_MAKE_ARRAY_SA, c, v, 0)?[0];
+                                    repl = h.make_array_test(c, v)?;
                                 }
                             }
                         }
@@ -303,7 +308,7 @@ pub fn run_scope_rewrite<H: ScopeHost>(h: &H, root_q: u64) -> Result<bool, H::Er
         }
         if any {
             let expl = h.sexpr_u64(SE_ANDS_EXPLICIT, out_quals, 0)?;
-            let _ = h.ext0(RW_WALK_QUERIES, jt, expl, 1)?;
+            h.set_quals(jt, expl);
         }
     }
     Ok(found > 0)

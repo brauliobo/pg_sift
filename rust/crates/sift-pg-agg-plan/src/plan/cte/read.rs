@@ -3,6 +3,11 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
+use crate::plan::host::client;
+use crate::plan::host::cte::expressions;
+use crate::plan::host::scope::shape::checks;
 use core::cell::RefCell;
 
 use sift_host::SiftError;
@@ -54,7 +59,7 @@ use crate::plan::cte::leaf::{
     PG_SL_EXISTS, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES,
     cstr_eq_str, cstr_u64, fd_get, node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member,
     p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_free, p_list_len, p_list_make5,
-    p_list_member_ptr, p_list_nth, p_ptrs_to_list, pred,
+    p_list_member_ptr, p_list_nth, p_ptrs_to_list,
 };
 use crate::plan::cte::tree::{WalkCtrl, child_cols_read, walk_expr, walk_query};
 use crate::plan::host::client::read;
@@ -182,7 +187,7 @@ fn post_srf_whole_reader_rs(f: u64, rconds: u64, rti: u32, body: u64) -> Result<
     {
         let bi = (idx + 1) as i32;
         if read::rte_kind(brte) == PG_RTE_FUNCTION
-            && pred(5, body, fd_get(brte, FD_RTE_FUNCS), 0)? != 0
+            && checks::query_expr_raises(pg_ptr(body), pg_ptr(fd_get(brte, FD_RTE_FUNCS)))? != 0
         {
             srf_rtis = p_bms_add(srf_rtis, bi)?;
         } else {
@@ -193,7 +198,7 @@ fn post_srf_whole_reader_rs(f: u64, rconds: u64, rti: u32, body: u64) -> Result<
                 fd_get(brte, FD_RTE_TABLESAMPLE),
                 fd_get(brte, FD_RTE_TABLEFUNC),
             )?;
-            let r = pred(5, body, l5, 0)? != 0;
+            let r = checks::query_expr_raises(pg_ptr(body), pg_ptr(l5))? != 0;
             p_list_free(l5);
             if r {
                 p_bms_free(srf_rtis);
@@ -206,25 +211,26 @@ fn post_srf_whole_reader_rs(f: u64, rconds: u64, rti: u32, body: u64) -> Result<
     }
     let btlist = read::query_target_list(body);
     for &cond in crate::plan::cte::leaf::p_list_slice(rconds) {
-        if pred(6, f, cond, 0)? != 0 {
+        if checks::query_qual_raises(pg_ptr(f), pg_ptr(cond))? != 0 {
             p_bms_free(srf_rtis);
             return Ok(false);
         }
         let mut bvars = 0u64;
-        for &v in crate::plan::cte::leaf::p_list_slice(pred(103, cond, 0, 0)?) {
+        for &v in crate::plan::cte::leaf::p_list_slice(ptr_u(expressions::pull_vars(pg_ptr(cond))?))
+        {
             if read::var_no(v) as u32 == rti && read::var_levelsup(v) == 0 {
                 let att = read::var_attno(v) as i32;
                 if att > 0 {
-                    let te = pred(105, btlist, att as u64, 0)?;
+                    let te = ptr_u(expressions::target_by_resno(pg_ptr(btlist), att as u64)?);
                     if te != 0 {
-                        let vn = pred(104, read::tle_expr(te), 0, 0)?;
-                        bvars = pred(98, bvars, vn, 0)?;
+                        let vn = ptr_u(expressions::varnos(pg_ptr(read::tle_expr(te)))?);
+                        bvars = ptr_u(expressions::bitmap_extend(pg_ptr(bvars), pg_ptr(vn))?);
                         p_bms_free(vn);
                     }
                 }
             }
         }
-        let ok = pred(92, srf_rtis, bvars, 0)? != 0;
+        let ok = expressions::bitmap_subset(pg_ptr(srf_rtis), pg_ptr(bvars))? != 0;
         p_bms_free(bvars);
         if !ok {
             p_bms_free(srf_rtis);
@@ -257,29 +263,29 @@ impl PgAstHost for ReadHost {
         match op {
             100 => return LeftHost { cx: None }.ext(100, a, b, c, in_u64, in_i32, io_u8),
             200 => out[0] = folded_query_cached_rs(self.folded_cache, a)?,
-            201 => out[0] = run_reader_conds(&mut h, PgPtr(a))?.0,
-            202 => out[0] = u64::from(run_grouped_bounds_ok(&mut h, PgPtr(a))?),
-            203 => out[0] = u64::from(run_cte_union_all(&mut h, PgPtr(a))?),
+            201 => out[0] = ptr_u(run_reader_conds(&mut h, pg_ptr(a))?),
+            202 => out[0] = u64::from(run_grouped_bounds_ok(&mut h, pg_ptr(a))?),
+            203 => out[0] = u64::from(run_cte_union_all(&mut h, pg_ptr(a))?),
             204 => {
                 let n = in_i32.first().copied().unwrap_or(0).max(0) as usize;
                 let lim = (n + 1).min(io_u8.len());
-                run_setop_props(&h, PgPtr(a), c as u8, &mut io_u8[..lim], &|s| {
-                    fd_get(s.0, FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+                run_setop_props(&h, pg_ptr(a), c as u8, &mut io_u8[..lim], &|s| {
+                    client::fd_get(s.raw.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
                 });
             }
-            205 => out[0] = run_full_join_leaves(&mut h, PgPtr(a), PgPtr(b))?.0,
+            205 => out[0] = ptr_u(run_full_join_leaves(&mut h, pg_ptr(a), pg_ptr(b))?),
             206 => {
                 let stk = p_ptrs_to_list(in_u64)?;
                 let nrt = in_i32.first().copied().unwrap_or(0).max(0) as u32;
                 let want_pjf = in_i32.get(1).copied().unwrap_or(0) != 0;
                 let res = run_window_subquery_props(
                     &mut h,
-                    PgPtr(a),
-                    PgPtr(b),
-                    PgPtr(stk),
+                    pg_ptr(a),
+                    pg_ptr(b),
+                    pg_ptr(stk),
                     c != 0,
                     nrt,
-                    PgPtr(self.folded_cache),
+                    pg_ptr(self.folded_cache),
                     want_pjf,
                 )?;
                 p_list_free(stk);
@@ -291,17 +297,23 @@ impl PgAstHost for ReadHost {
                 out[0] = u64::from(res.matched);
                 out[1] = u64::from(res.post_join_filter);
             }
-            207 => out[0] = u64::from(run_full_join_merged_nonnull_ok(&mut h, PgPtr(a), PgPtr(b))?),
+            207 => {
+                out[0] = u64::from(run_full_join_merged_nonnull_ok(
+                    &mut h,
+                    pg_ptr(a),
+                    pg_ptr(b),
+                )?)
+            }
             208 => {
                 let stk = p_ptrs_to_list(in_u64)?;
                 let n = in_i32.first().copied().unwrap_or(0).max(0) as usize;
                 let lim = (n + 1).min(io_u8.len());
                 let res = run_mat_barrier_props(
                     &mut h,
-                    PgPtr(a),
-                    PgPtr(b),
-                    PgPtr(stk),
-                    PgPtr(self.owner),
+                    pg_ptr(a),
+                    pg_ptr(b),
+                    pg_ptr(stk),
+                    pg_ptr(self.owner),
                     &self.name_str,
                     c != 0,
                     &io_u8[..lim],
@@ -314,7 +326,7 @@ impl PgAstHost for ReadHost {
                 }
                 let mut st = self.st.borrow_mut();
                 for cte in res.barriers {
-                    st.mat_barriers = p_list_append_unique_ptr(st.mat_barriers, cte.0)?;
+                    st.mat_barriers = p_list_append_unique_ptr(st.mat_barriers, ptr_u(cte))?;
                 }
             }
             209 => {
@@ -324,22 +336,22 @@ impl PgAstHost for ReadHost {
                 let cols = if is_cov {
                     run_reader_covers_cols(
                         &mut h,
-                        PgPtr(a),
+                        pg_ptr(a),
                         c as u32,
                         all,
-                        PgPtr(b),
+                        pg_ptr(b),
                         whole,
-                        PgPtr(self.raising),
-                        PgPtr(self.folded),
+                        pg_ptr(self.raising),
+                        pg_ptr(self.folded),
                     )?
                 } else {
                     run_reader_takes_cols(
                         &mut h,
-                        PgPtr(a),
+                        pg_ptr(a),
                         c as u32,
                         all,
-                        PgPtr(b),
-                        PgPtr(self.raising),
+                        pg_ptr(b),
+                        pg_ptr(self.raising),
                     )?
                 };
                 let mut bms = 0u64;
@@ -350,12 +362,20 @@ impl PgAstHost for ReadHost {
             }
             210 => {
                 let stk = p_ptrs_to_list(in_u64)?;
-                let mut uo = PgPtr(b);
+                let mut uo = pg_ptr(b);
                 let mut ua = in_i32.first().copied().unwrap_or(0);
                 let mut mx = in_i32.get(1).copied().unwrap_or(0) != 0;
-                run_note_exact_reader(&mut h, PgPtr(a), PgPtr(stk), c, &mut uo, &mut ua, &mut mx)?;
+                run_note_exact_reader(
+                    &mut h,
+                    pg_ptr(a),
+                    pg_ptr(stk),
+                    c,
+                    &mut uo,
+                    &mut ua,
+                    &mut mx,
+                )?;
                 p_list_free(stk);
-                out = [uo.0, ua as i64 as u64, u64::from(mx), 0];
+                out = [ptr_u(uo), ua as i64 as u64, u64::from(mx), 0];
             }
             211 => {
                 let all = in_u64.first().copied().unwrap_or(0) != 0;
@@ -380,12 +400,12 @@ impl PgAstHost for ReadHost {
                 }
                 let rc = p_ptrs_to_list(in_u64)?;
                 let cname = cstr_u64(fd_get(b, FD_CTE_NAME));
-                let ok = run_ref_in_reading(&mut h, PgPtr(a), &cname, PgPtr(rr), PgPtr(rc))?;
+                let ok = run_ref_in_reading(&mut h, pg_ptr(a), &cname, pg_ptr(rr), pg_ptr(rc))?;
                 p_bms_free(rr);
                 p_list_free(rc);
                 out[0] = u64::from(ok);
             }
-            214 => out[0] = u64::from(run_from_covers_uncond(&h, PgPtr(a), PgPtr(b))),
+            214 => out[0] = u64::from(run_from_covers_uncond(&h, pg_ptr(a), pg_ptr(b))),
             215 => {
                 let stk = p_ptrs_to_list(in_u64)?;
                 let (ok, ij) = run_lateral_subq_after_body_ok_rs(
@@ -407,19 +427,19 @@ impl PgAstHost for ReadHost {
             }
             216 => {
                 let mut st = self.st.borrow_mut();
-                let mut fr = PgPtr(st.fence_rtes);
-                let mut dr = PgPtr(st.deferred_fence_rtes);
+                let mut fr = pg_ptr(st.fence_rtes);
+                let mut dr = pg_ptr(st.deferred_fence_rtes);
                 run_record_lat_fence(
                     &mut h,
-                    PgPtr(a),
-                    PgPtr(b),
-                    PgPtr(self.body),
+                    pg_ptr(a),
+                    pg_ptr(b),
+                    pg_ptr(self.body),
                     c != 0,
                     &mut fr,
                     &mut dr,
                 )?;
-                st.fence_rtes = fr.0;
-                st.deferred_fence_rtes = dr.0;
+                st.fence_rtes = ptr_u(fr);
+                st.deferred_fence_rtes = ptr_u(dr);
             }
             217 => {
                 let mut pairs = 0u64;
@@ -453,14 +473,14 @@ impl PgAstHost for ReadHost {
                 let stk = p_ptrs_to_list(in_u64)?;
                 let cte = run_query_mat_barrier(
                     &mut h,
-                    PgPtr(a),
-                    PgPtr(b),
-                    PgPtr(stk),
-                    PgPtr(self.owner),
+                    pg_ptr(a),
+                    pg_ptr(b),
+                    pg_ptr(stk),
+                    pg_ptr(self.owner),
                     &self.name_str,
                 )?;
                 p_list_free(stk);
-                out[0] = cte.0;
+                out[0] = ptr_u(cte);
             }
             219 => {
                 let stk = p_ptrs_to_list(in_u64)?;
@@ -473,15 +493,15 @@ impl PgAstHost for ReadHost {
                 let rest_only = self.raising == 0 && self.rest_raises && !self.where_raises;
                 let res = run_query_own_raises(
                     &mut h,
-                    PgPtr(a),
-                    PgPtr(b),
+                    pg_ptr(a),
+                    pg_ptr(b),
                     c as u32,
                     in_i32.first().copied().unwrap_or(0) != 0,
                     in_i32.get(1).copied().unwrap_or(0) != 0,
                     rest_only,
                     self.where_raises,
-                    PgPtr(self.folded_cache),
-                    PgPtr(core::ptr::from_ref(&ocx) as usize as u64),
+                    pg_ptr(self.folded_cache),
+                    pg_ptr(core::ptr::from_ref(&ocx) as usize as u64),
                 )?;
                 p_list_free(stk);
                 out[0] = u64::from(res.raises);
@@ -492,7 +512,7 @@ impl PgAstHost for ReadHost {
                     true
                 } else if c != 0 {
                     let oq = p_ptrs_to_list(in_u64)?;
-                    let s = run_series_query_safe(&mut h, PgPtr(a), PgPtr(oq))?;
+                    let s = run_series_query_safe(&mut h, pg_ptr(a), pg_ptr(oq))?;
                     p_list_free(oq);
                     s
                 } else {
@@ -505,31 +525,31 @@ impl PgAstHost for ReadHost {
                 let ar = in_u64.get(1).copied().unwrap_or(0);
                 let stk = p_ptrs_to_list(if in_u64.len() > 2 { &in_u64[2..] } else { &[] })?;
                 let mut st = self.st.borrow_mut();
-                let mut fr = PgPtr(st.fence_rtes);
-                let mut dr = PgPtr(st.deferred_fence_rtes);
+                let mut fr = pg_ptr(st.fence_rtes);
+                let mut dr = pg_ptr(st.deferred_fence_rtes);
                 let mut wff = false;
                 let ok = run_quiet_own_raises_ok(
                     &mut h,
-                    PgPtr(a),
-                    PgPtr(b),
+                    pg_ptr(a),
+                    pg_ptr(b),
                     (c & 1) != 0,
                     self.where_raises,
                     (c & 2) != 0,
-                    PgPtr(ur),
-                    PgPtr(ar),
+                    pg_ptr(ur),
+                    pg_ptr(ar),
                     self.inline_dimension,
-                    PgPtr(stk),
-                    PgPtr(self.parents_top_first),
-                    PgPtr(self.owner),
-                    PgPtr(self.body),
-                    PgPtr(self.name_ptr),
-                    PgPtr(self.safe_queries),
+                    pg_ptr(stk),
+                    pg_ptr(self.parents_top_first),
+                    pg_ptr(self.owner),
+                    pg_ptr(self.body),
+                    pg_ptr(self.name_ptr),
+                    pg_ptr(self.safe_queries),
                     &mut fr,
                     &mut dr,
                     &mut wff,
                 )?;
-                st.fence_rtes = fr.0;
-                st.deferred_fence_rtes = dr.0;
+                st.fence_rtes = ptr_u(fr);
+                st.deferred_fence_rtes = ptr_u(dr);
                 p_list_free(stk);
                 out[0] = u64::from(ok);
                 out[1] = u64::from(wff);
@@ -538,20 +558,20 @@ impl PgAstHost for ReadHost {
                 let stk = p_ptrs_to_list(in_u64)?;
                 let ok = run_postagg_mat_dep_ok(
                     &mut h,
-                    PgPtr(a),
-                    PgPtr(stk),
-                    PgPtr(self.owner),
-                    PgPtr(self.body),
-                    PgPtr(self.name_ptr),
+                    pg_ptr(a),
+                    pg_ptr(stk),
+                    pg_ptr(self.owner),
+                    pg_ptr(self.body),
+                    pg_ptr(self.name_ptr),
                     self.where_raises,
                 )?;
                 p_list_free(stk);
                 out[0] = u64::from(ok);
             }
-            223 => out[0] = u64::from(run_full_join_reads_both(&mut h, PgPtr(a), PgPtr(b))?),
-            224 => out[0] = u64::from(run_from_has_full_join(&mut h, PgPtr(a))?),
+            223 => out[0] = u64::from(run_full_join_reads_both(&mut h, pg_ptr(a), pg_ptr(b))?),
+            224 => out[0] = u64::from(run_from_has_full_join(&mut h, pg_ptr(a))?),
             225 => {
-                out[0] = if let Some(rti) = run_lhs_rels(&h, PgPtr(a)) {
+                out[0] = if let Some(rti) = run_lhs_rels(&h, pg_ptr(a)) {
                     p_bms_add(0, rti as i32)?
                 } else {
                     0
@@ -582,21 +602,21 @@ impl PgAstHost for ReadHost {
                             }
                             if att > 0 {
                                 let params = ColReachParams {
-                                    parents_top_first: PgPtr(self.parents_top_first),
-                                    owner: PgPtr(self.owner),
-                                    body: PgPtr(self.body),
+                                    parents_top_first: pg_ptr(self.parents_top_first),
+                                    owner: pg_ptr(self.owner),
+                                    body: pg_ptr(self.body),
                                     name: self.name_str.clone(),
-                                    safe_queries: PgPtr(self.safe_queries),
+                                    safe_queries: pg_ptr(self.safe_queries),
                                     reader_varno: vno,
-                                    fn_rte: PgPtr(fn_rte),
+                                    fn_rte: pg_ptr(fn_rte),
                                     depth: c,
                                     where_raises: self.where_raises,
                                     require_body: false,
                                 };
                                 if run_col_reaches_rel(
                                     &mut h,
-                                    PgPtr(a),
-                                    PgPtr(stk),
+                                    pg_ptr(a),
+                                    pg_ptr(stk),
                                     vno,
                                     att,
                                     &params,
@@ -613,23 +633,23 @@ impl PgAstHost for ReadHost {
                 p_list_free(stk);
                 out[0] = u64::from(found);
             }
-            227 => out[0] = u64::from(run_sub_quals_ok(&mut h, PgPtr(a))?),
+            227 => out[0] = u64::from(run_sub_quals_ok(&mut h, pg_ptr(a))?),
             228 => {
                 let body = in_u64.first().copied().unwrap_or(0);
                 out[0] = u64::from(post_srf_whole_reader_rs(a, b, c as u32, body)?);
             }
             229 => {
                 let mut st = self.st.borrow_mut();
-                let mut mb = PgPtr(st.mat_barriers);
+                let mut mb = pg_ptr(st.mat_barriers);
                 let ok = run_resolve_uncond_reach_ctes(
                     &mut h,
-                    PgPtr(st.uncond_reach_ctes),
-                    PgPtr(st.mat_edge_ctes),
-                    PgPtr(st.mat_edge_deps),
-                    PgPtr(st.need_uncond_groups),
+                    pg_ptr(st.uncond_reach_ctes),
+                    pg_ptr(st.mat_edge_ctes),
+                    pg_ptr(st.mat_edge_deps),
+                    pg_ptr(st.need_uncond_groups),
                     &mut mb,
                 )?;
-                st.mat_barriers = mb.0;
+                st.mat_barriers = ptr_u(mb);
                 out[0] = u64::from(ok);
             }
             230 => out[0] = u64::from(p_list_member_ptr(self.safe_queries, a)),
@@ -701,7 +721,7 @@ fn run_try_one(
         .into_iter()
         .map(|x| x as i32)
         .collect();
-    let max_steps = pred(70, 0, 0, 0)?;
+    let max_steps = crate::plan::host::snapshot::plan_limits().cte_steps;
     let name_ptr = fd_get(cte, FD_CTE_NAME);
     let mut host = ReadHost {
         owner,
@@ -792,16 +812,16 @@ pub fn run_cte_readers_raise_alike_rs(
 ) -> Result<ReadersRaiseOut, SiftError> {
     let body = fd_get(cte, FD_CTE_QUERY);
     let mut h = PgCteHost;
-    let ancestors = run_find_ancestors(&mut h, PgPtr(top), PgPtr(owner))?.0;
-    let parents_tf = run_parents_top_first(&mut h, PgPtr(ancestors))?.0;
+    let ancestors = ptr_u(run_find_ancestors(&mut h, pg_ptr(top), pg_ptr(owner))?);
+    let parents_tf = ptr_u(run_parents_top_first(&mut h, pg_ptr(ancestors))?);
     let cb = run_check_body(
         &mut h,
-        PgPtr(top),
-        PgPtr(owner),
-        PgPtr(cte),
-        PgPtr(ancestors),
-        PgPtr(parents_tf),
-        PgPtr(safe_queries),
+        pg_ptr(top),
+        pg_ptr(owner),
+        pg_ptr(cte),
+        pg_ptr(ancestors),
+        pg_ptr(parents_tf),
+        pg_ptr(safe_queries),
         force_where_raises,
     )?;
     p_list_free(ancestors);
@@ -833,7 +853,7 @@ pub fn run_cte_readers_raise_alike_rs(
             | (u32::from(cb.only_hoist_where) << 5)
             | (u32::from(qb) << 6)
             | (u32::from(cb.rest) << 7);
-        if qb || (!indim && !run_drops_rows(&mut h, PgPtr(owner), PgPtr(body))?) {
+        if qb || (!indim && !run_drops_rows(&mut h, pg_ptr(owner), pg_ptr(body))?) {
             res = run_try_one(
                 top,
                 cte,

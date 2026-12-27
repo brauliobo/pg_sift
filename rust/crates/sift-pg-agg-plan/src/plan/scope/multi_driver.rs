@@ -16,8 +16,9 @@ use crate::plan::scope::lookup_map::{
 use crate::plan::scope::map_summary::sift_agg_scope_map_bin_filter;
 use crate::plan::scope::match_driver::{sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok};
 use crate::plan::scope::periods::cover::outer_join;
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    bms_free, bms_is_member, guc_snapshot, lappend, list_free, p2u, pg, pg_alloc_typed, pg_free,
+    bms_free, bms_is_member, guc_snapshot, lappend, list_free, p2u, pg_alloc_typed, pg_free,
     rel_at, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
@@ -35,12 +36,12 @@ const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 use crate::plan::consts::OID_INT8;
 #[inline]
 fn rel_joininfo_empty(rel: *const c_void) -> Result<bool, SiftError> {
-    Ok(pg(10, p2u(rel), 0, 3)?[2] == 0)
+    Ok(scope_pg::relation(p2u(rel), 3)?[2] == 0)
 }
 #[inline]
 fn map_fact_lateral_ok(fact: *const c_void, map_rel: *const c_void) -> Result<bool, SiftError> {
-    let fact_rti = pg(10, p2u(fact), 0, 0)?[0] as i32;
-    let lat = pg(10, p2u(map_rel), 0, 0)?[2];
+    let fact_rti = scope_pg::relation(p2u(fact), 0)?[0] as i32;
+    let lat = scope_pg::relation(p2u(map_rel), 0)?[2];
     bms_is_member(fact_rti, lat)
 }
 #[inline]

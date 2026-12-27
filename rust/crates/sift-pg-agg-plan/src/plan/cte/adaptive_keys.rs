@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::leaf::{
@@ -20,10 +22,12 @@ use crate::plan::cte::leaf::{
     PG_SET_COMBINE_UNION, PG_SL_CTE, PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs,
     QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_u64, fd_get, fd_set,
     is_adaptive_routing_active, node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth,
-    p_list_vec, pred, pred_full, with_cstr,
+    p_list_vec, with_cstr,
 };
 use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
 use crate::plan::host::client::read;
+use crate::plan::host::cte::expressions;
+use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{cte, pg};
 use core::sync::atomic::Ordering;
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
@@ -124,48 +128,54 @@ fn shift_lifted_cte_levels(node: u64, lifted: &[String], depth: i32) -> Result<(
 fn tle_resname_node(tle: u64) -> Result<u64, SiftError> {
     let rn = fd_get(tle, FD_TE_RESNAME);
     if rn != 0 {
-        pred(135, rn, 0, 0)
+        expressions::make_string(pg_ptr(rn)).map(ptr_u)
     } else {
-        with_cstr("c", |s| pred(135, s, 0, 0))
+        with_cstr("c", |s| expressions::make_string(pg_ptr(s)).map(ptr_u))
     }
 }
 fn make_cte_rte_from_query(ctename: &str, cte_q: u64, ctelevelsup: u32) -> Result<u64, SiftError> {
-    let rte = pred(120, 0, 0, 0)?;
+    let rte = ptr_u(expressions::new_rte()?);
     fd_set(rte, FD_RTE_KIND, PG_RTE_CTE)?;
-    let nm = with_cstr(ctename, |s| pred(65, s, 0, 0))?;
+    let nm = with_cstr(ctename, |s| expressions::copy_string(s))?;
     fd_set(rte, FD_RTE_CTENAME, nm)?;
     fd_set(rte, FD_RTE_CTE_LVL, u64::from(ctelevelsup))?;
     fd_set(rte, FD_RTE_SELF_REF, 0)?;
     fd_set(rte, FD_RTE_IN_FROM, 1)?;
-    let (mut cnames, mut ctypes, mut cmods, mut ccolls) = (0u64, 0u64, 0u64, 0u64);
+    let mut cnames = 0;
+    let [mut ctypes, mut cmods, mut ccolls] = [PgPtr::default(); 3];
     for tle in p_list_vec(read::query_target_list(cte_q)) {
         if read::tle_resjunk(tle) != 0 {
             continue;
         }
         cnames = p_lappend(cnames, tle_resname_node(tle)?)?;
-        let ti = pred_full(71, &[read::tle_expr(tle)])?;
-        ctypes = pred(83, ctypes, ti[0], 0)?;
-        cmods = pred(82, cmods, ti[1], 0)?;
-        ccolls = pred(83, ccolls, ti[2], 0)?;
+        let ti = expressions::expression_info(pg_ptr(read::tle_expr(tle)))?;
+        ctypes = expressions::append_oid(ctypes, ti[0])?;
+        cmods = expressions::append_int(cmods, ti[1])?;
+        ccolls = expressions::append_oid(ccolls, ti[2])?;
     }
-    fd_set(rte, FD_RTE_COLTYPES, ctypes)?;
-    fd_set(rte, FD_RTE_COLTYPMODS, cmods)?;
-    fd_set(rte, FD_RTE_COLCOLLS, ccolls)?;
-    let eref = with_cstr(ctename, |s| pred(134, s, cnames, 0))?;
+    fd_set(rte, FD_RTE_COLTYPES, ptr_u(ctypes))?;
+    fd_set(rte, FD_RTE_COLTYPMODS, ptr_u(cmods))?;
+    fd_set(rte, FD_RTE_COLCOLLS, ptr_u(ccolls))?;
+    let eref = with_cstr(ctename, |s| {
+        expressions::make_alias(pg_ptr(s), pg_ptr(cnames)).map(ptr_u)
+    })?;
     fd_set(rte, FD_RTE_EREF, eref)?;
     Ok(rte)
 }
 fn make_route_cte(route_name: &str, key_cte: u64, threshold: i64) -> Result<u64, SiftError> {
     let key_q = fd_get(key_cte, FD_CTE_QUERY);
     let key_name = cstr_u64(fd_get(key_cte, FD_CTE_NAME));
-    let probe_q = pred(119, 0, 0, 0)?;
+    let probe_q = ptr_u(expressions::new_query()?);
     fd_set(probe_q, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
     let krte = make_cte_rte_from_query(&key_name, key_q, 2)?;
     fd_set(probe_q, FD_Q_RTABLE, p_lappend(0, krte)?)?;
     fd_set(
         probe_q,
         FD_Q_JOINTREE,
-        pred(131, p_lappend(0, pred(138, 1, 0, 0)?)?, 0, 0)?,
+        ptr_u(expressions::from_expr(
+            pg_ptr(p_lappend(0, checks::range_ref(1)?)?),
+            Default::default(),
+        )?),
     )?;
     let c1 = make_int_const(INT4OID, true, 1)?;
     fd_set(
@@ -179,21 +189,28 @@ fn make_route_cte(route_name: &str, key_cte: u64, threshold: i64) -> Result<u64,
         make_int_const(INT8OID, false, threshold)?,
     )?;
     fd_set(probe_q, FD_Q_LIMIT_OPT, PG_LIMIT_COUNT)?;
-    let sl = pred(122, 0, 0, 0)?;
+    let sl = ptr_u(expressions::new_sublink()?);
     fd_set(sl, FD_SL_TYPE, PG_SL_EXISTS)?;
     fd_set(sl, FD_SL_SUBSELECT, probe_q)?;
     fd_set(sl, FD_SL_LOC, (-1i32) as i64 as u64)?;
-    let route_q = pred(119, 0, 0, 0)?;
+    let route_q = ptr_u(expressions::new_query()?);
     fd_set(route_q, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
     fd_set(route_q, FD_Q_HAS_SUBLINKS, 1)?;
-    fd_set(route_q, FD_Q_JOINTREE, pred(131, 0, 0, 0)?)?;
+    fd_set(
+        route_q,
+        FD_Q_JOINTREE,
+        ptr_u(expressions::from_expr(
+            Default::default(),
+            Default::default(),
+        )?),
+    )?;
     fd_set(
         route_q,
         FD_Q_TLIST,
         p_lappend(0, make_tle(sl, 1, Some("use_scan"), false)?)?,
     )?;
-    let rcte = pred(121, 0, 0, 0)?;
-    let rnm = with_cstr(route_name, |s| pred(65, s, 0, 0))?;
+    let rcte = ptr_u(expressions::new_cte()?);
+    let rnm = with_cstr(route_name, |s| expressions::copy_string(s))?;
     fd_set(rcte, FD_CTE_NAME, rnm)?;
     fd_set(rcte, FD_CTE_MAT, PG_CTE_MAT_ALWAYS)?;
     fd_set(rcte, FD_CTE_QUERY, route_q)?;
@@ -206,29 +223,50 @@ fn make_route_cte(route_name: &str, key_cte: u64, threshold: i64) -> Result<u64,
     Ok(rcte)
 }
 fn make_route_sublink(route_name: &str) -> Result<u64, SiftError> {
-    let rte = pred(120, 0, 0, 0)?;
+    let rte = ptr_u(expressions::new_rte()?);
     fd_set(rte, FD_RTE_KIND, PG_RTE_CTE)?;
-    let rnm = with_cstr(route_name, |s| pred(65, s, 0, 0))?;
+    let rnm = with_cstr(route_name, |s| expressions::copy_string(s))?;
     fd_set(rte, FD_RTE_CTENAME, rnm)?;
     fd_set(rte, FD_RTE_CTE_LVL, 2)?;
     fd_set(rte, FD_RTE_IN_FROM, 1)?;
-    let us = with_cstr("use_scan", |s| pred(135, s, 0, 0))?;
-    let eref = with_cstr(route_name, |s| pred(134, s, p_lappend(0, us)?, 0))?;
+    let us = with_cstr("use_scan", |s| {
+        expressions::make_string(pg_ptr(s)).map(ptr_u)
+    })?;
+    let eref = with_cstr(route_name, |s| {
+        expressions::make_alias(pg_ptr(s), pg_ptr(p_lappend(0, us)?)).map(ptr_u)
+    })?;
     fd_set(rte, FD_RTE_EREF, eref)?;
-    fd_set(rte, FD_RTE_COLTYPES, pred(83, 0, u64::from(BOOLOID), 0)?)?;
+    fd_set(
+        rte,
+        FD_RTE_COLTYPES,
+        ptr_u(expressions::append_oid(
+            Default::default(),
+            u64::from(BOOLOID),
+        )?),
+    )?;
     fd_set(
         rte,
         FD_RTE_COLTYPMODS,
-        pred(82, 0, (-1i32) as i64 as u64, 0)?,
+        ptr_u(expressions::append_int(
+            Default::default(),
+            (-1i32) as i64 as u64,
+        )?),
     )?;
-    fd_set(rte, FD_RTE_COLCOLLS, pred(83, 0, 0, 0)?)?;
-    let sub = pred(119, 0, 0, 0)?;
+    fd_set(
+        rte,
+        FD_RTE_COLCOLLS,
+        ptr_u(expressions::append_oid(Default::default(), 0)?),
+    )?;
+    let sub = ptr_u(expressions::new_query()?);
     fd_set(sub, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
     fd_set(sub, FD_Q_RTABLE, p_lappend(0, rte)?)?;
     fd_set(
         sub,
         FD_Q_JOINTREE,
-        pred(131, p_lappend(0, pred(138, 1, 0, 0)?)?, 0, 0)?,
+        ptr_u(expressions::from_expr(
+            pg_ptr(p_lappend(0, checks::range_ref(1)?)?),
+            Default::default(),
+        )?),
     )?;
     let v = make_var(1, 1, BOOLOID, -1, 0, 0)?;
     fd_set(
@@ -236,15 +274,15 @@ fn make_route_sublink(route_name: &str) -> Result<u64, SiftError> {
         FD_Q_TLIST,
         p_lappend(0, make_tle(v, 1, Some("use_scan"), false)?)?,
     )?;
-    let sl = pred(122, 0, 0, 0)?;
+    let sl = ptr_u(expressions::new_sublink()?);
     fd_set(sl, FD_SL_TYPE, PG_SL_EXPR)?;
     fd_set(sl, FD_SL_SUBSELECT, sub)?;
     fd_set(sl, FD_SL_LOC, (-1i32) as i64 as u64)?;
     Ok(sl)
 }
 fn wrap_arm_query(inner: u64, alias_name: &str, gate_qual: u64) -> Result<u64, SiftError> {
-    let arm = pred(119, 0, 0, 0)?;
-    let rte = pred(120, 0, 0, 0)?;
+    let arm = ptr_u(expressions::new_query()?);
+    let rte = ptr_u(expressions::new_rte()?);
     let (mut colnames, mut tlist, mut attno) = (0u64, 0u64, 0i16);
     for tle in p_list_vec(read::query_target_list(inner)) {
         if read::tle_resjunk(tle) != 0 {
@@ -253,14 +291,19 @@ fn wrap_arm_query(inner: u64, alias_name: &str, gate_qual: u64) -> Result<u64, S
         attno += 1;
         let rn = fd_get(tle, FD_TE_RESNAME);
         let sn = if rn != 0 {
-            pred(135, rn, 0, 0)?
+            ptr_u(expressions::make_string(pg_ptr(rn))?)
         } else {
-            with_cstr("c", |s| pred(135, s, 0, 0))?
+            with_cstr("c", |s| expressions::make_string(pg_ptr(s)).map(ptr_u))?
         };
         colnames = p_lappend(colnames, sn)?;
-        let ti = pred_full(71, &[read::tle_expr(tle)])?;
+        let ti = expressions::expression_info(pg_ptr(read::tle_expr(tle)))?;
         let v = make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)?;
-        let out_te = pred_full(130, &[v, attno as i64 as u64, rn, 0])?[0];
+        let out_te = ptr_u(expressions::target_entry(
+            pg_ptr(v),
+            attno as i64 as u64,
+            pg_ptr(rn),
+            0,
+        )?);
         tlist = p_lappend(tlist, out_te)?;
     }
     fd_set(rte, FD_RTE_KIND, PG_RTE_SUBQUERY)?;
@@ -268,12 +311,16 @@ fn wrap_arm_query(inner: u64, alias_name: &str, gate_qual: u64) -> Result<u64, S
     fd_set(
         rte,
         FD_RTE_ALIAS,
-        with_cstr(alias_name, |s| pred(134, s, 0, 0))?,
+        with_cstr(alias_name, |s| {
+            expressions::make_alias(pg_ptr(s), Default::default()).map(ptr_u)
+        })?,
     )?;
     fd_set(
         rte,
         FD_RTE_EREF,
-        with_cstr(alias_name, |s| pred(134, s, colnames, 0))?,
+        with_cstr(alias_name, |s| {
+            expressions::make_alias(pg_ptr(s), pg_ptr(colnames)).map(ptr_u)
+        })?,
     )?;
     fd_set(rte, FD_RTE_IN_FROM, 1)?;
     fd_set(arm, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
@@ -282,21 +329,24 @@ fn wrap_arm_query(inner: u64, alias_name: &str, gate_qual: u64) -> Result<u64, S
     fd_set(
         arm,
         FD_Q_JOINTREE,
-        pred(131, p_lappend(0, pred(138, 1, 0, 0)?)?, gate_qual, 0)?,
+        ptr_u(expressions::from_expr(
+            pg_ptr(p_lappend(0, checks::range_ref(1)?)?),
+            pg_ptr(gate_qual),
+        )?),
     )?;
     fd_set(arm, FD_Q_TLIST, tlist)?;
     Ok(arm)
 }
 fn make_setop_arm_rte(arm: u64, alias_name: &str) -> Result<u64, SiftError> {
-    let rte = pred(120, 0, 0, 0)?;
+    let rte = ptr_u(expressions::new_rte()?);
     let mut colnames = 0u64;
     for tle in p_list_vec(read::query_target_list(arm)) {
         if read::tle_resjunk(tle) == 0 {
             let rn = fd_get(tle, FD_TE_RESNAME);
             let sn = if rn != 0 {
-                pred(135, rn, 0, 0)?
+                ptr_u(expressions::make_string(pg_ptr(rn))?)
             } else {
-                with_cstr("c", |s| pred(135, s, 0, 0))?
+                with_cstr("c", |s| expressions::make_string(pg_ptr(s)).map(ptr_u))?
             };
             colnames = p_lappend(colnames, sn)?;
         }
@@ -306,7 +356,9 @@ fn make_setop_arm_rte(arm: u64, alias_name: &str) -> Result<u64, SiftError> {
     fd_set(
         rte,
         FD_RTE_EREF,
-        with_cstr(alias_name, |s| pred(134, s, colnames, 0))?,
+        with_cstr(alias_name, |s| {
+            expressions::make_alias(pg_ptr(s), pg_ptr(colnames)).map(ptr_u)
+        })?,
     )?;
     fd_set(rte, FD_RTE_IN_FROM, 0)?;
     Ok(rte)
@@ -324,7 +376,9 @@ fn build_adaptive_query(
     let mut lifted_names = Vec::new();
     let plain_ctes = fd_get(plain_q, FD_Q_CTES);
     for i in 0..=key_idx {
-        let cte = pred(63, p_list_nth(plain_ctes, i as usize), 0, 0)?;
+        let cte = ptr_u(expressions::copy_node(pg_ptr(p_list_nth(
+            plain_ctes, i as usize,
+        )))?);
         let rc = fd_get(cte, FD_CTE_REFCOUNT) as i32;
         if i == key_idx {
             fd_set(cte, FD_CTE_MAT, PG_CTE_MAT_ALWAYS)?;
@@ -340,10 +394,13 @@ fn build_adaptive_query(
         lifted_ctes,
         make_route_cte(&route_name, key_cte, threshold)?,
     )?;
-    let small_q = pred(63, plain_q, 0, 0)?;
-    let large_q = pred(63, alt_q, 0, 0)?;
+    let small_q = ptr_u(expressions::copy_node(pg_ptr(plain_q))?);
+    let large_q = ptr_u(expressions::copy_node(pg_ptr(alt_q))?);
     for q in [small_q, large_q] {
-        let tail = pred(80, fd_get(q, FD_Q_CTES), (key_idx + 1) as u64, 0)?;
+        let tail = ptr_u(expressions::copy_tail(
+            pg_ptr(fd_get(q, FD_Q_CTES)),
+            (key_idx + 1) as u64,
+        )?);
         fd_set(q, FD_Q_CTES, tail)?;
         fd_set(q, FD_Q_SCLAUSE, 0)?;
         fd_set(q, FD_Q_DCLAUSE, 0)?;
@@ -353,81 +410,73 @@ fn build_adaptive_query(
         fd_set(q, FD_Q_LIMIT_OPT, PG_LIMIT_COUNT)?;
         shift_lifted_cte_levels(q, &lifted_names, -1)?;
         let mut host = PgCteHost;
-        run_move_readers(&mut host, PgPtr(q))?;
+        run_move_readers(&mut host, pg_ptr(q))?;
     }
-    let not_sl = pred(
-        132,
+    let not_sl = ptr_u(expressions::bool_expr(
         PG_BOOL_NOT,
-        p_lappend(0, make_route_sublink(&route_name)?)?,
-        0,
-    )?;
+        pg_ptr(p_lappend(0, make_route_sublink(&route_name)?)?),
+    )?);
     let arm1 = wrap_arm_query(small_q, ADAPTIVE_SMALL_ALIAS, not_sl)?;
     let arm2 = wrap_arm_query(
         large_q,
         ADAPTIVE_LARGE_ALIAS,
         make_route_sublink(&route_name)?,
     )?;
-    let setop = pred(123, 0, 0, 0)?;
+    let setop = ptr_u(expressions::new_set_operation()?);
     fd_set(setop, FD_SET_COMBINE_OP, PG_SET_COMBINE_UNION)?;
     fd_set(setop, FD_SET_COMBINE_ALL, 1)?;
-    fd_set(setop, FD_SET_COMBINE_LARG, pred(138, 1, 0, 0)?)?;
-    fd_set(setop, FD_SET_COMBINE_RARG, pred(138, 2, 0, 0)?)?;
-    let adaptive = pred(119, 0, 0, 0)?;
+    fd_set(setop, FD_SET_COMBINE_LARG, checks::range_ref(1)?)?;
+    fd_set(setop, FD_SET_COMBINE_RARG, checks::range_ref(2)?)?;
+    let adaptive = ptr_u(expressions::new_query()?);
     fd_set(adaptive, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
     fd_set(adaptive, FD_Q_QUERY_ID, fd_get(plain_q, FD_Q_QUERY_ID))?;
     fd_set(adaptive, FD_Q_CTES, lifted_ctes)?;
     let r1 = make_setop_arm_rte(arm1, "*SELECT* 1")?;
     let r2 = make_setop_arm_rte(arm2, "*SELECT* 2")?;
     fd_set(adaptive, FD_Q_RTABLE, p_lappend(p_lappend(0, r1)?, r2)?)?;
-    fd_set(adaptive, FD_Q_JOINTREE, pred(131, 0, 0, 0)?)?;
+    fd_set(
+        adaptive,
+        FD_Q_JOINTREE,
+        ptr_u(expressions::from_expr(
+            Default::default(),
+            Default::default(),
+        )?),
+    )?;
     fd_set(adaptive, FD_Q_SETOPS, setop)?;
-    let (mut ct, mut cm, mut cc, mut out_tl) = (0u64, 0u64, 0u64, 0u64);
+    let [mut ct, mut cm, mut cc] = [PgPtr::default(); 3];
+    let mut out_tl = 0;
     let mut attno = 0i16;
     for tle in p_list_vec(read::query_target_list(plain_q)) {
         if read::tle_resjunk(tle) != 0 {
             continue;
         }
         attno += 1;
-        let ti = pred_full(71, &[read::tle_expr(tle)])?;
-        ct = pred(83, ct, ti[0], 0)?;
-        cm = pred(82, cm, ti[1], 0)?;
-        cc = pred(83, cc, ti[2], 0)?;
+        let ti = expressions::expression_info(pg_ptr(read::tle_expr(tle)))?;
+        ct = expressions::append_oid(ct, ti[0])?;
+        cm = expressions::append_int(cm, ti[1])?;
+        cc = expressions::append_oid(cc, ti[2])?;
         let v = make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)?;
-        let ote = pred_full(
-            130,
-            &[v, attno as i64 as u64, fd_get(tle, FD_TE_RESNAME), 0],
-        )?[0];
+        let ote = ptr_u(expressions::target_entry(
+            pg_ptr(v),
+            attno as i64 as u64,
+            pg_ptr(fd_get(tle, FD_TE_RESNAME)),
+            0,
+        )?);
         fd_set(ote, FD_TE_SGREF, fd_get(tle, FD_TE_SGREF))?;
         out_tl = p_lappend(out_tl, ote)?;
     }
-    fd_set(setop, FD_SET_COMBINE_COLTYPES, ct)?;
-    fd_set(setop, FD_SET_COMBINE_COLTYPMODS, cm)?;
-    fd_set(setop, FD_SET_COMBINE_COLCOLLS, cc)?;
+    fd_set(setop, FD_SET_COMBINE_COLTYPES, ptr_u(ct))?;
+    fd_set(setop, FD_SET_COMBINE_COLTYPMODS, ptr_u(cm))?;
+    fd_set(setop, FD_SET_COMBINE_COLCOLLS, ptr_u(cc))?;
     fd_set(adaptive, FD_Q_TLIST, out_tl)?;
-    fd_set(
-        adaptive,
-        FD_Q_SCLAUSE,
-        pred(63, fd_get(plain_q, FD_Q_SCLAUSE), 0, 0)?,
-    )?;
-    fd_set(
-        adaptive,
-        FD_Q_DCLAUSE,
-        pred(63, fd_get(plain_q, FD_Q_DCLAUSE), 0, 0)?,
-    )?;
+    for field in [FD_Q_SCLAUSE, FD_Q_DCLAUSE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF] {
+        let copied = expressions::copy_node(pg_ptr(fd_get(plain_q, field)))?;
+        fd_set(adaptive, field, ptr_u(copied))?;
+    }
     fd_set(
         adaptive,
         FD_Q_HAS_DIST_ON,
         fd_get(plain_q, FD_Q_HAS_DIST_ON),
-    )?;
-    fd_set(
-        adaptive,
-        FD_Q_LIMIT_CNT,
-        pred(63, fd_get(plain_q, FD_Q_LIMIT_CNT), 0, 0)?,
-    )?;
-    fd_set(
-        adaptive,
-        FD_Q_LIMIT_OFF,
-        pred(63, fd_get(plain_q, FD_Q_LIMIT_OFF), 0, 0)?,
     )?;
     fd_set(adaptive, FD_Q_LIMIT_OPT, fd_get(plain_q, FD_Q_LIMIT_OPT))?;
     Ok(adaptive)
@@ -451,7 +500,7 @@ fn adaptive_ext(
             } else {
                 let (_, _, pk) = node_tags(a);
                 let mut flags = 0u64;
-                if pk == 20 && (pred(61, a, 0, 0)? & 2) != 0 {
+                if pk == 20 && (expressions::scan_flags(a)? & 2) != 0 {
                     flags |= 1;
                 }
                 let rt = fd_get(a, FD_PLAN_RIGHT);
@@ -494,25 +543,25 @@ fn adaptive_ext(
                 }
             }
         }
-        4 => out[0] = pred(153, ac_ptr, a, 0)?,
+        4 => out[0] = expressions::runs_agg(ac_ptr, a)?,
         5 => {
             let ctxs = cte::plan(&[4, ac_ptr, 0, 0, 0, 0, 0, 0])?;
-            pred(67, ctxs[0], 0, 0)?;
-            let probe_alt = pred(63, a, 0, 0)?;
+            expressions::switch_context(ctxs[0])?;
+            let probe_alt = ptr_u(expressions::copy_node(pg_ptr(a))?);
             let mut host = PgCteHost;
-            run_move_readers(&mut host, PgPtr(probe_alt))?;
+            run_move_readers(&mut host, pg_ptr(probe_alt))?;
             out[0] = cte::plan(&[2, ac_ptr, probe_alt, b, 0, 0, 0, 0])?[0];
         }
         6 => {
             let ctxs = cte::plan(&[4, ac_ptr, 0, 0, 0, 0, 0, 0])?;
-            pred(67, ctxs[0], 0, 0)?;
+            expressions::switch_context(ctxs[0])?;
             let adaptive = build_adaptive_query(a, b, d, c as i64)?;
             if adaptive != 0 {
                 let mut host = PgCteHost;
-                run_prune_materialized_outputs(&mut host, PgPtr(adaptive))?;
-                run_move_readers(&mut host, PgPtr(adaptive))?;
+                run_prune_materialized_outputs(&mut host, pg_ptr(adaptive))?;
+                run_move_readers(&mut host, pg_ptr(adaptive))?;
             }
-            pred(67, ctxs[1], 0, 0)?;
+            expressions::switch_context(ctxs[1])?;
             out[0] = adaptive;
         }
         7 => {
@@ -541,7 +590,7 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
     if already {
         return Ok(false);
     }
-    let mcxt = pred(66, 0, 0, 0)?;
+    let mcxt = expressions::current_context()?;
     let prev = cte::plan(&[9, 1, 0, 0, 0, 0, 0, 0])?[0];
     PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
@@ -606,19 +655,19 @@ fn shadow_rel_for_rs(relid: u32, root: u64, rel: u64, mcxt: u64) -> Result<u64, 
                 .map(|&(_, _, sh)| sh)
         })
     });
-    let sizes = pred(151, 0, 0, 0)?;
+    let sizes = expressions::plan_sizes()?;
     let rel_sz = sizes & 0xffff;
     let idx_sz = (sizes >> 16) & 0xffff;
     if let Some(sh) = existing {
         let il = fd_get(sh, FD_REL_IDXLIST);
-        pred(150, sh, rel, rel_sz)?;
+        expressions::copy_bytes(sh, rel, rel_sz)?;
         fd_set(sh, FD_REL_IDXLIST, il)?;
         return Ok(sh);
     }
-    let old = pred(67, mcxt, 0, 0)?;
+    let old = expressions::switch_context(mcxt)?;
     let res = (|| -> Result<u64, SiftError> {
-        let sh = pred(64, rel_sz, 0, 0)?;
-        pred(150, sh, rel, rel_sz)?;
+        let sh = expressions::alloc_zero(rel_sz)?;
+        expressions::copy_bytes(sh, rel, rel_sz)?;
         fd_set(sh, FD_REL_IDXLIST, 0)?;
         let mut il = 0u64;
         for idx in p_list_vec(fd_get(rel, FD_REL_IDXLIST)) {
@@ -626,9 +675,9 @@ fn shadow_rel_for_rs(relid: u32, root: u64, rel: u64, mcxt: u64) -> Result<u64, 
                 && fd_get(idx, FD_IDXOPT_NKEYCOLS) == 1
                 && fd_get(idx, FD_IDXOPT_INDPRED) == 0
             {
-                let u = pred(64, idx_sz, 0, 0)?;
-                pred(150, u, idx, idx_sz)?;
-                let key = pred(64, 4, 0, 0)?;
+                let u = expressions::alloc_zero(idx_sz)?;
+                expressions::copy_bytes(u, idx, idx_sz)?;
+                let key = expressions::alloc_zero(4)?;
                 let k0 = arr_get(fd_get(idx, FD_IDXOPT_KEYS), 4, 0, true);
                 arr_set(key, 4, 0, k0)?;
                 fd_set(u, FD_IDXOPT_KEYS, key)?;
@@ -640,7 +689,7 @@ fn shadow_rel_for_rs(relid: u32, root: u64, rel: u64, mcxt: u64) -> Result<u64, 
         fd_set(sh, FD_REL_IDXLIST, il)?;
         Ok(sh)
     })();
-    let _ = pred(67, old, 0, 0);
+    let _ = expressions::switch_context(old);
     let sh = res?;
     PROBE_ONCE.with(|p| {
         if let Some(pr) = p.borrow_mut().probed.get_mut(&relid) {
@@ -683,7 +732,7 @@ pub fn probe_once_stats_hook_rs(
     });
     let mcxt = match action {
         Action::Prev(prev) => {
-            if pred_full(154, &[prev, root, rte, attnum as i64 as u64, vardata])?[0] != 0 {
+            if expressions::relation_stats(prev, root, rte, attnum as i64 as u64, vardata)? != 0 {
                 return Ok(true);
             }
             if is_subq_or_cte {

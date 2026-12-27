@@ -5,10 +5,11 @@ use crate::plan::consts::{OID_INT2, OID_INT4, OID_INT8};
 use crate::plan::join::lookup_found::CSiftConnKeys;
 use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;
 use crate::plan::scope::matching::{key_clause, scope_quals};
+use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, bms_is_member, bms_is_subset, cat, copy_obj, cost_snapshot, exec,
     expr_eq, expr_type_mod_coll, guc_snapshot, lappend, list_free, list_len, list_make1, list_nth,
-    list_nth_oid, p2u, pg, rte_fetch, scope_pg_call, sift_agg_scope_union_path_methods,
+    list_nth_oid, p2u, rte_fetch, scope_pg_call, sift_agg_scope_union_path_methods,
     sift_agg_scope_union_semi_probe_methods, tag, u2p,
 };
 use crate::plan::scope::union_probe::{
@@ -274,9 +275,13 @@ pub fn union_match_precheck(
     if subq.is_null() || scope_am == 0 {
         return Ok(None);
     }
-    let q0 = pg(8, p2u(subq), 0, 0)?;
-    let so = pg(8, p2u(subq), 0, 1)?[0];
-    if so == 0 || tag(so)? != 48 || (pg(7, so, 0, 23)?[0] & 1) == 0 || list_len(q0[3])? != 1 {
+    let q0 = scope_pg::query_fields(p2u(subq), 0)?;
+    let so = scope_pg::query_fields(p2u(subq), 1)?[0];
+    if so == 0
+        || tag(so)? != 48
+        || (scope_pg::node_fields(so, 0, 23)?[0] & 1) == 0
+        || list_len(q0[3])? != 1
+    {
         return Ok(None);
     }
     let memo = cat(5, 0, 3, 2, &[])?;
@@ -328,8 +333,8 @@ fn extract_union_key_const(
     matched: u64,
     leg: &CSiftScopeLeg,
 ) -> Result<Option<(i64, u32)>, SiftError> {
-    let jt = pg(8, matched, 0, 0)?[2];
-    let quals = scope_quals(pg(7, jt, 0, 13)?[1])?;
+    let jt = scope_pg::query_fields(matched, 0)?[2];
+    let quals = scope_quals(scope_pg::node_fields(jt, 0, 13)?[1])?;
     let (mut kexpr, mut found) = (0u64, false);
     for i in 0..list_len(quals)? {
         let mut k = 0u64;
@@ -345,7 +350,7 @@ fn extract_union_key_const(
     if !found || kexpr == 0 || tag(kexpr)? != 2 {
         return Ok(None);
     }
-    let kc = pg(5, kexpr, 0, 0)?;
+    let kc = scope_pg::constant(kexpr, 0)?;
     if kc[0] != 0 {
         return Ok(None);
     }

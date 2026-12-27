@@ -220,9 +220,12 @@ pub fn preagg_answered_rs(
     )?;
     Ok(ans)
 }
-pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut c_void) -> *mut c_void {
+pub fn cte_root_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rte: *mut sift_abi::PgNode,
+) -> *mut sift_abi::HostPlannerInfo {
     unsafe {
-        let rti = query::rte_info(rte);
+        let rti = query::rte_info(rte.cast());
         let levelsup = rti.levelsup;
         let ctename_p = rti.cte_name.cast::<c_char>();
         let mut owner = root;
@@ -248,7 +251,7 @@ pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut c_void) -> *m
                 if ci.recursive != 0 {
                     return ptr::null_mut();
                 }
-                return query::node_fields::subroot(root.cast(), owner.cast(), ndx as i64);
+                return query::node_fields::subroot(root.cast(), owner.cast(), ndx as i64).cast();
             }
         }
         ptr::null_mut()
@@ -359,7 +362,7 @@ pub(super) fn relation_subroot(
     let rte = query::planner_rt(root, relid);
     match query::rte_info(rte).kind {
         RTE_SUBQUERY => query::rel_lists(rel.cast_mut().cast()).subroot.cast(),
-        RTE_CTE => cte_root_rs(root, rte).cast(),
+        RTE_CTE => cte_root_rs(root, rte.cast()).cast(),
         _ => ptr::null_mut(),
     }
 }

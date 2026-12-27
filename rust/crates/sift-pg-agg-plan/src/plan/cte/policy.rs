@@ -1,12 +1,16 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::leaf::{
     FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free,
-    p_list_len, p_list_nth, p_list_nth_oid, pred,
+    p_list_len, p_list_nth, p_list_nth_oid,
 };
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk, walk_expr};
+use crate::plan::host::client;
 use crate::plan::host::client::read;
 use crate::plan::host::cte;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
@@ -20,9 +24,9 @@ impl CtePolicyHost for PgCteHost {
     fn collect_agg_fact_oids(&mut self, stmt: PgPtr) -> Result<Vec<u32>, SiftError> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        let rtable = fd_get(stmt.0, FD_PSTMT_RTABLE);
+        let rtable = client::fd_get(stmt.raw.cast(), FD_PSTMT_RTABLE);
         let rlen = p_list_len(rtable);
-        stmt_walk(stmt.0, &mut |p, _| {
+        stmt_walk(ptr_u(stmt), &mut |p, _| {
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
                 let list = cte::plan(&[0, p, 0, 0, 0, 0, 0, 0])?[0];
@@ -37,7 +41,7 @@ impl CtePolicyHost for PgCteHost {
                     p_list_free(list);
                 } else {
                     let srid = fd_get(p, FD_SCAN_RELID) as usize;
-                    if srid > 0 && srid <= rlen && (pred(61, p, 0, 0)? & 2) != 0 {
+                    if srid > 0 && srid <= rlen && (expressions::scan_flags(p)? & 2) != 0 {
                         let rte = p_list_nth(rtable, srid - 1);
                         if read::rte_kind(rte) == PG_RTE_RELATION {
                             let oid = read::rte_relid(rte) as u32;
@@ -53,15 +57,15 @@ impl CtePolicyHost for PgCteHost {
         Ok(out)
     }
     fn rel_competing_index_leads(&mut self, relid: u32) -> Result<RelIndexLeads, SiftError> {
-        let rel = pred(142, u64::from(relid), ACCESS_SHARE_LOCK as u64, 0)?;
+        let rel = expressions::table_open(u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
         let res = (|| -> Result<RelIndexLeads, SiftError> {
-            let idxs = pred(143, rel, 0, 0)?;
+            let idxs = expressions::relation_indexes(rel)?;
             let n = p_list_len(idxs);
             let mut has_expr_index = false;
             let mut lead_attnos = Vec::new();
             for i in 0..n {
                 let idxoid = p_list_nth_oid(idxs, i);
-                let ir = pred(144, u64::from(idxoid), 0, 0)?;
+                let ir = expressions::index_open(u64::from(idxoid))?;
                 let index = crate::plan::host::inspect::index_relation(ir as *const _);
                 pg::index_close(ir as *mut _, 0)?;
                 if index.valid_lead {
@@ -84,9 +88,9 @@ impl CtePolicyHost for PgCteHost {
     }
     fn collect_expr_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let mut vars = Vec::new();
-        walk_expr(expr.0, false, &mut |n| {
+        walk_expr(ptr_u(expr), false, &mut |n| {
             if node_tags(n).1 == NK_VAR {
-                vars.push(PgPtr(n));
+                vars.push(pg_ptr(n));
                 return Ok(WalkCtrl::Skip);
             }
             Ok(WalkCtrl::Recurse)
