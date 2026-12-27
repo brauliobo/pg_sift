@@ -363,7 +363,6 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             if err_failed(err) || store.is_null() {
                 return;
             }
-            let mut spec_buf = Vec::new();
             let mut quals_copy = CSiftStoreQuals::default();
             let use_q = if scope_table_unit_quals(
                 s,
