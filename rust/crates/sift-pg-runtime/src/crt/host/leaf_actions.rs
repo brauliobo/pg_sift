@@ -856,24 +856,13 @@ pub(super) unsafe fn shm_test_epoch_leave(a_u0: u64, err: *mut SiftErrBuf) -> Si
 
 pub(super) unsafe fn shm_test_epoch_stats(
     a_p0: *mut c_void,
+    vals: &mut [u64; 9],
     out_ret: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let fc = a_p0;
-        let st_ptr = pg::sift_crt_pg_epoch_stats() as usize as *const u64;
-        let s = core::slice::from_raw_parts(st_ptr, 8);
-        let mut vals: [usize; 8] = [
-            s[0] as usize,
-            s[1] as usize,
-            s[2] as usize,
-            s[3] as usize,
-            s[4] as usize,
-            s[5] as usize,
-            s[6] as usize,
-            s[7] as usize,
-        ];
-        let mut nulls = [false; 8];
+        let mut nulls = [false; 9];
         let mut td: *mut c_void = ptr::null_mut();
         let mut ha_ret: u64 = 0;
 

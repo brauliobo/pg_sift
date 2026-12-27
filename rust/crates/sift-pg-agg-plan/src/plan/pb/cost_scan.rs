@@ -278,7 +278,8 @@ pub fn spec_cols_keys_derive_rs(
             }
         }
     }
-    let derive_row = per_row + 2.0 * (pg_exprs - 1).max(0) as f64 * cpu_op;
+    let derive_row =
+        per_row + 2.0 * f64::from((pg_exprs - 1).max(0)) * cpu_op / sift_vec::VEC_LEN as f64;
     Ok((
         filter,
         filter_leaves,

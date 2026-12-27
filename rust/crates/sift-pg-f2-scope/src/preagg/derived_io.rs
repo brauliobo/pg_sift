@@ -61,6 +61,14 @@ pub(super) fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
 pub(super) struct CPageHost(pub(super) SiftDerivedIoHostC);
 
 impl DerivedPageHost for CPageHost {
+    fn note_read_epochs(&mut self) {
+        crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_EPOCHS);
+    }
+
+    fn note_write_epochs(&mut self) {
+        crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_WRITE_EPOCHS);
+    }
+
     fn note_v3_check_branch(&mut self) {
         // SAFETY: pure phase-visit counter increment in C.
         unsafe { sift_derived_v3_phase_visit(0) };

@@ -86,6 +86,7 @@ pub fn read_epoch_chain_io<H: DerivedPageHost>(
     check: Option<&[SiftDerivedEpoch]>,
     collect: bool,
 ) -> Result<EpochChainReadOut, SiftError> {
+    host.note_read_epochs();
     let count = mark.count as usize;
     let npages = if count == 0 {
         0
@@ -373,6 +374,7 @@ pub fn write_epoch_chain_io<H: DerivedPageHost>(
     generation: u64,
     below: u32,
 ) -> Result<(u32, Vec<u32>), SiftError> {
+    host.note_write_epochs();
     let count = if epochs.is_empty() {
         0
     } else {

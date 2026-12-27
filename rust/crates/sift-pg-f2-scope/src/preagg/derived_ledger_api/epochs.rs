@@ -83,7 +83,6 @@ pub(crate) unsafe fn derived_read_epochs(
     check: *const SiftDerivedEpoch,
     ledger: *mut SiftDerivedLedger,
 ) -> bool {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_EPOCHS);
     unsafe {
         read_epochs(index, |host, same, pages_read| {
             sift_rs_derived_read_epochs_io(host, mark, check, ledger, same, pages_read)

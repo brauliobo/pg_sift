@@ -13,9 +13,10 @@ use sift_host::SiftError;
 use super::derived_am::derived_allows_async_refresh_rs;
 use super::derived_bind::{derived_bind_rs, derived_kind_rs, sift_am_oid_is_derived};
 use super::*;
+use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
 use crate::f2::preagg::api::abi::{CColMetaPageData, CDerivedBase, CDerivedPredicate};
 use crate::f2::preagg::common::f2c_phase_visit;
-use crate::f2::preagg::derived_abi::DerivedBranchEntry;
+use crate::f2::preagg::derived_abi::{DerivedBranchEntry, GranuleDirPageHeader};
 use crate::f2::preagg::derived_check::sift_derived_cell_value;
 use crate::f2::preagg::derived_maint_api::inspect::CDerivedStatusReadOut;
 use crate::f2::preagg::derived_status::sift_derived_state_label;
@@ -83,21 +84,21 @@ pub(crate) unsafe fn sift_derived_read_root_branches_raw(
         )?;
         let sum_ok = a.0 != 0;
         let used = a.1 as usize;
-        // SiftPageGetData(img) starts at offset 24 (SizeOfPageHeaderData); GranuleDirPage header is 8 bytes: u32 magic, i32 n.
-        let pg_data = &img[24..];
-        let pg_magic = u32::from_ne_bytes([pg_data[0], pg_data[1], pg_data[2], pg_data[3]]);
-        let pg_n = i32::from_ne_bytes([pg_data[4], pg_data[5], pg_data[6], pg_data[7]]);
+        let pg_data = &img[SIFT_PAGE_DATA_OFFSET..];
+        let header = unsafe {
+            pg_data
+                .as_ptr()
+                .cast::<GranuleDirPageHeader>()
+                .read_unaligned()
+        };
+        let entries = size_of::<GranuleDirPageHeader>() + root_ext_sz;
         let bytes = (n as usize) * size_of::<DerivedBranchEntry>();
-        if !sum_ok || pg_magic != magic || pg_n != n || used < 8 + root_ext_sz + bytes {
+        if !sum_ok || header.magic != magic || i32::from(header.n) != n || used < entries + bytes {
             let msg = format!("Block {root_blk} has an invalid derived root branch.\0");
             sift_pdl_pg_corrupt(index.cast(), msg.as_ptr().cast_mut().cast())?;
         }
         unsafe {
-            ptr::copy_nonoverlapping(
-                pg_data.as_ptr().add(8 + root_ext_sz),
-                out.cast::<u8>(),
-                bytes,
-            );
+            ptr::copy_nonoverlapping(pg_data.as_ptr().add(entries), out.cast::<u8>(), bytes);
         }
         Ok(())
     });

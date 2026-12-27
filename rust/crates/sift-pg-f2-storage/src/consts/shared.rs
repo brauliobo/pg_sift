@@ -242,6 +242,7 @@ pub const F2C_PV_RETIRE_RECORDS: c_int = 106;
 pub const F2C_PV_RETIREMENT_DIFF: c_int = 107;
 pub const F2C_PV_SOURCE_RECORD: c_int = 108;
 pub const F2C_PV_UNCHANGED_SOURCES: c_int = 109;
+pub const F2C_PV_WRITE_EPOCHS: c_int = 110;
 pub const F2C_PV_CURSOR_LEAF_BSEARCH: c_int = 111;
 pub const F2C_PV_V3_CURSOR_FIND: c_int = 112;
 pub const F2C_PV_V3_READ_ROOT_BRANCHES: c_int = 113;

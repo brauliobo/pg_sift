@@ -163,7 +163,7 @@ pub fn datum_op(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     raw as i64
                 };
                 if is7 {
-                    if on >= 64 {
+                    if on >= crate::plan::consts::SIFT_FUSE_MAX_SPANS || v == i64::MAX {
                         a.u[0] = 0;
                         return Ok(());
                     }

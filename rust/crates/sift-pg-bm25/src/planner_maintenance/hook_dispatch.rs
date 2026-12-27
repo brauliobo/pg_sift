@@ -6,6 +6,7 @@ use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::abi::consts::SIFT_META_BM25_64BIT;
 use sift_pg_base::sys::pg_layout;
 use std::cell::RefCell;
 
@@ -122,7 +123,7 @@ pub(super) struct BufferOptions {
 pub(super) fn buffer_options(index: *mut sift_abi::HostRel) -> Result<BufferOptions, SiftError> {
     pg_try(|| unsafe {
         let inf = host::wbuf_options(index);
-        let mut pos = sift_store_meta_has_flag(index, 1 << 4) && inf.positions;
+        let mut pos = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) && inf.positions;
         if pos {
             let mut cfg = SiftAnalyzerConfig::zeroed();
             sift_analyzer_config_from_options(inf.options, &mut cfg);

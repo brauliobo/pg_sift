@@ -23,6 +23,8 @@ pub trait DerivedPageHost {
     fn read_page(&mut self, blk: u32, out: &mut [u8; BLCKSZ]) -> Result<(), SiftError>;
     fn alloc_meta(&mut self) -> Result<u32, SiftError>;
     fn write_pages(&mut self, blks: &[u32], images: &[[u8; BLCKSZ]]) -> Result<(), SiftError>;
+    fn note_read_epochs(&mut self) {}
+    fn note_write_epochs(&mut self) {}
     fn note_v3_check_branch(&mut self) {}
     fn note_v3_branch_summary(&mut self) {}
 }

@@ -298,9 +298,28 @@ pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(
     out_datum: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let info = unsafe { epoch_info() };
+    let active = if info.mine_idx >= 0 {
+        let view = unsafe { mine_epoch_view(&info) };
+        unsafe { (*view.count).load(core::sync::atomic::Ordering::Relaxed) }
+    } else {
+        0
+    };
+    let s = unsafe { &*info.stats };
+    let mut vals = [
+        u64::from(active),
+        s.registrations,
+        s.samples,
+        s.checked,
+        s.conflicts,
+        s.reader_blocked,
+        s.replay_blocked,
+        s.meta_locks,
+        s.overflows,
+    ];
     match unsafe {
         super::outputs(|(result_ret,)| {
-            super::leaf_actions::shm_test_epoch_stats(fcinfo.cast(), result_ret, err)
+            super::leaf_actions::shm_test_epoch_stats(fcinfo.cast(), &mut vals, result_ret, err)
         })
     } {
         Ok((result_ret,)) => {

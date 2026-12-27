@@ -9,12 +9,11 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2::manifest::mf_io::CSiftStructRead;
 use crate::f2::manifest::mf_rt_aux::read_parts_vec;
 use crate::f2::manifest::mf_rt_read::{
-    collect_range_inner, struct_read_end_inner, struct_read_push_inner,
+    StructReadGuard, open_walk_from_read, sift_manifest_walk_close, walk_entries_inner,
 };
-use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
+use crate::f2::manifest::mf_rt_tail::part_tail_read_captured_inner;
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
@@ -487,28 +486,9 @@ unsafe fn kll_parts_sketch(
         let _vf = VisFree(vis.as_mut_ptr());
         let mut xc = unsafe { core::mem::zeroed::<CXidCache>() };
         unsafe { sift_xid_cache_init(&mut xc, snap) };
-        let mut read = unsafe { core::mem::zeroed::<CSiftStructRead>() };
-        struct_read_push_inner(idx, &mut read, false)?;
-        struct EndR(*mut CSiftStructRead);
-        impl Drop for EndR {
-            fn drop(&mut self) {
-                let _ = struct_read_end_inner(unsafe { &mut *self.0 });
-            }
-        }
-        let _er = EndR(&mut read);
-        let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
-        host_try(|eb| unsafe {
-            crate::f2::manifest::pg_io::sift_f2_pg_col_meta_read_try(idx, &mut meta, eb)
-        })?;
-        let ver = meta.manifest_version;
-        let (entries, _) = collect_range_inner(
-            idx,
-            meta.partdir_root_blk,
-            meta.partdir_level as u16,
-            None,
-            None,
-            false,
-        )?;
+        let read = StructReadGuard::begin(idx)?;
+        let mut walk = open_walk_from_read(idx, read.as_ref())?;
+        let ver = walk.version;
         let mut gr = SiftF2StorReq::default().with_i32s([5, 5]);
         unsafe { st_op_res(7, &mut gr)? };
         let mut fnr = SiftF2StorReq::default()
@@ -519,12 +499,10 @@ unsafe fn kll_parts_sketch(
 
         let mut rows_total = 0u64;
         let mut dirty_total = 0u64;
-        let mut tails: Vec<crate::f2::manifest::common::CSiftPartTailView> =
-            Vec::with_capacity(entries.len());
-        for e in &entries {
-            let mut tv =
-                unsafe { core::mem::zeroed::<crate::f2::manifest::common::CSiftPartTailView>() };
-            part_tail_read_inner(idx, e, &mut tv)?;
+        let mut partitions = Vec::new();
+        let result = walk_entries_inner(&walk, |e| {
+            let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
+            part_tail_read_captured_inner(idx, e, ver, &mut tv)?;
             let mut chain = 0u64;
             unsafe { sift_r3_mcxt_switch(partition_cx) };
             if tv.l0_head != INVALID_BLOCK_NUMBER {
@@ -573,13 +551,16 @@ unsafe fn kll_parts_sketch(
                 sift_r3_mcxt_switch(read_cx);
                 reset_mcxt(partition_cx);
             }
-            tails.push(tv);
-        }
+            partitions.push((*e, tv));
+            Ok(false)
+        });
+        unsafe { sift_manifest_walk_close(&mut walk) };
+        result?;
         if !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM) {
             return Ok(false);
         }
         let mut too_dirty = false;
-        for (e, tv) in entries.iter().zip(tails.iter()) {
+        for (e, tv) in &partitions {
             if too_dirty {
                 break;
             }

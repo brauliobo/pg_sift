@@ -232,7 +232,7 @@ impl Lower {
             let mo = s1_ast_6(31, [self.rel, pl, 1, 0, 0, 0], 12, i64::from(self.att))?;
             let map = (mo[0] & 0xffff_ffff) as i32;
             let parent = (mo[0] >> 32) as i16;
-            if map < 0 || parent >= 0 {
+            if map < 0 || parent < 0 {
                 return Ok(false);
             }
             let store = ((mo[2] >> 8) & 0xff) as i32;
