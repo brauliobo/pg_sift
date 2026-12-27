@@ -86,7 +86,7 @@ pub fn adaptive_branch_rs(root: u64) -> u32 {
 fn cte_name_used(ctes: u64, name: &str) -> bool {
     p_list_vec(ctes)
         .into_iter()
-        .any(|cte| cstr_u64(fd_get(cte, FD_CTE_NAME)) == name)
+        .any(|cte| crate::plan::cte::leaf::cstr_eq_str(fd_get(cte, FD_CTE_NAME), name))
 }
 
 fn unique_route_cte_name(plain_q: u64, alt_q: u64) -> Option<String> {
@@ -122,9 +122,9 @@ fn shift_lifted_cte_levels(node: u64, lifted: &[String], depth: i32) -> Result<(
             let lvl = fd_get(node, FD_RTE_CTE_LVL) as i32;
             if lvl > depth
                 || (lvl == depth
-                    && lifted
-                        .iter()
-                        .any(|s| s == &cstr_u64(fd_get(node, FD_RTE_CTENAME))))
+                    && lifted.iter().any(|s| {
+                        crate::plan::cte::leaf::cstr_eq_str(fd_get(node, FD_RTE_CTENAME), s)
+                    }))
             {
                 fd_set(node, FD_RTE_CTE_LVL, (lvl + 2) as u64)?;
             }
@@ -567,7 +567,8 @@ pub fn try_adaptive_key_plan_rs(
     plain: u64,
     rewritten: u64,
 ) -> Result<u64, SiftError> {
-    let host = PtRestHost::new(|op, a, b, c, d, _, _| adaptive_ext(ac_ptr, op, a, b, c, d));
+    let _ext = PtRestHost::bind(|op, a, b, c, d, _, _| adaptive_ext(ac_ptr, op, a, b, c, d));
+    let host = PtRestHost::new(&_ext);
     run_try_adaptive_key_plan(&host, parse, alt_snap, plain, rewritten)
 }
 

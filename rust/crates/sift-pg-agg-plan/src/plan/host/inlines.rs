@@ -43,7 +43,6 @@ use crate::pg::p2u;
 
 use sift_pg_agg_abi::externs::MemoryContextReset;
 use sift_pg_agg_abi::externs::get_collation_isdeterministic;
-use sift_pg_agg_abi::externs::get_hash_memory_limit;
 use sift_pg_agg_abi::externs::getBaseType;
 
 pub fn pgstat_count_index_scan(rel: *mut c_void) -> Result<(), SiftError> {
@@ -488,7 +487,8 @@ pub fn sift_work_budget() -> u64 {
 }
 
 pub fn sift_hash_budget() -> Result<u64, SiftError> {
-    invoke::call!(get_hash_memory_limit, u64)
+    // SAFETY: `sift_r3_dist_hash_budget` reads PostgreSQL hash memory budget without throwing.
+    Ok(unsafe { crate::hooks::sift_r3_dist_hash_budget() })
 }
 
 pub fn sift_agg_par_two_stage_cap(workers: u32) -> u32 {

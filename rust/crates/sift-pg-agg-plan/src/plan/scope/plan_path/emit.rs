@@ -105,7 +105,7 @@ pub fn out_price_delta_for(p: &CScopePlan, rows: f64) -> Result<(f64, f64), Sift
 }
 
 pub fn take_child(out: *mut c_void, limit: f64) -> Result<*mut c_void, SiftError> {
-    let h = PgScopeHost::new(path_ext);
+    let h = PgScopeHost::new(&path_ext);
     Ok(u2p(run_take_child(&h, p2u(out), limit)?))
 }
 
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn sift_agg_scope_out_has_summary_path(out: *const c_void)
                     return Ok(false);
                 }
             }
-            let h = PgScopeHost::new(path_ext);
+            let h = PgScopeHost::new(&path_ext);
             run_out_has_summary_path(&h, p2u(out))
         })
     }
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_agg_scope_detach_summary_paths(
 ) -> *mut c_void {
     unsafe {
         scope_pg_call(ptr::null_mut(), || {
-            let h = PgScopeHost::new(path_ext);
+            let h = PgScopeHost::new(&path_ext);
             let (det, prev) = run_detach_summary_paths(&h, p2u(out))?;
             *prev_skip_out = u2p(prev);
             Ok(u2p(det))
@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_agg_scope_reattach_summary_paths(
 ) {
     unsafe {
         scope_pg_call((), || {
-            let h = PgScopeHost::new(path_ext);
+            let h = PgScopeHost::new(&path_ext);
             run_reattach_summary_paths(&h, p2u(root), p2u(out), p2u(detached), p2u(prev_skip_out))
         })
     }

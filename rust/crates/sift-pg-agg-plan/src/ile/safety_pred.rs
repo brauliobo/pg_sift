@@ -160,19 +160,21 @@ pub unsafe extern "C" fn agg_node_has_param(n: *const c_void) -> bool {
     ile_pg_entry!(false, { has_any_param_impl(n) })
 }
 
+pub(crate) fn node_nonstrict_impl(n: *mut c_void) -> Result<bool, SiftError> {
+    Ok(native::expression_bool(ptr_u64(n), 3, 0)? || contains_seek(n, Seek::HiddenNonStrict)?)
+}
+
 pub unsafe extern "C" fn agg_node_nonstrict(n: *mut c_void) -> bool {
-    ile_pg_entry!(true, {
-        Ok(native::expression_bool(ptr_u64(n), 3, 0)? || contains_seek(n, Seek::HiddenNonStrict)?)
-    })
+    ile_pg_entry!(true, { node_nonstrict_impl(n) })
+}
+
+pub(crate) fn node_null_on_null_impl(n: *mut c_void) -> Result<bool, SiftError> {
+    Ok(contains_seek(n, Seek::LocalVar)? && !node_nonstrict_impl(n)?)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_null_on_null(n: *mut c_void) -> bool {
-    ile_pg_entry!(false, {
-        Ok(contains_seek(n, Seek::LocalVar)?
-            && !(native::expression_bool(ptr_u64(n), 3, 0)?
-                || contains_seek(n, Seek::HiddenNonStrict)?))
-    })
+    ile_pg_entry!(false, { node_null_on_null_impl(n) })
 }
 
 pub fn index_complete_impl(ii: *const c_void) -> Result<bool, SiftError> {
@@ -185,23 +187,25 @@ pub unsafe extern "C" fn agg_index_complete(ii: *const c_void) -> bool {
     ile_pg_entry!(false, { index_complete_impl(ii) })
 }
 
+pub(crate) fn index_col_impl(ii: *const c_void, a: i16) -> i32 {
+    if a <= 0 {
+        return -1;
+    }
+    let w = fields::index(ptr_u64(ii));
+    let ncols = w[3] as usize;
+    // SAFETY: `IndexOptInfo.indexkeys` holds `ncolumns` `int` entries.
+    let keys = unsafe { super::pg_leaf::index_opt_keys(w[4], ncols) };
+    for (i, &k) in keys.iter().enumerate() {
+        if k == i32::from(a) {
+            return i as i32;
+        }
+    }
+    -1
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_index_col(ii: *const sift_abi::HostIndexOptInfo, a: i16) -> c_int {
-    ile_pg_entry!(-1, {
-        if a <= 0 {
-            return Ok(-1);
-        }
-        let w = fields::index(ptr_u64(ii));
-        let ncols = w[3] as usize;
-        // SAFETY: `IndexOptInfo.indexkeys` holds `ncolumns` `int` entries.
-        let keys = unsafe { super::pg_leaf::index_opt_keys(w[4], ncols) };
-        for (i, &k) in keys.iter().enumerate() {
-            if k == i32::from(a) {
-                return Ok(i as c_int);
-            }
-        }
-        Ok(-1)
-    })
+    index_col_impl(ii.cast(), a)
 }
 
 fn outer_refs_impl(

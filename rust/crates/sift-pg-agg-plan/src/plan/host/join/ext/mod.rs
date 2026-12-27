@@ -282,27 +282,44 @@ pub fn planned_errors(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], S
 }
 pub fn node_errors(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     let value = match c {
-        0 => invoke::call!(agg_node_may_raise, bool_ptr, a)?,
-        1 => invoke::call!(agg_node_nonstrict, bool_ptr, a)?,
-        2 => invoke::call!(agg_node_null_on_null, bool_ptr, a)?,
-        3 => invoke::call!(agg_rinfos_may_raise, bool_ptr, a)?,
-        4 => invoke::call!(agg_query_has_rls, bool_ptr, a)?,
-        5 => invoke::call!(agg_rte_has_rls, bool_ptr_ptr, a, b)?,
-        _ => invoke::call!(agg_rel_security_ok, bool_ptr_ptr, a, b)?,
+        0 => u64::from(crate::ile::safety_pred::node_may_raise_impl(u2p(a))?),
+        1 => u64::from(crate::ile::safety_pred::node_nonstrict_impl(u2p(a))?),
+        2 => u64::from(crate::ile::safety_pred::node_null_on_null_impl(u2p(a))?),
+        3 => u64::from(crate::ile::safety::rinfos_may_raise_impl(u2p(a).cast())?),
+        4 => u64::from(crate::ile::safety::query_has_rls_root_impl(u2p(a).cast())?),
+        5 => u64::from(crate::ile::safety::root_rte_has_rls_impl(
+            u2p(a).cast(),
+            u2p(b),
+        )?),
+        _ => u64::from(crate::ile::safety::rel_security_ok_impl(
+            u2p(a).cast(),
+            u2p(b).cast(),
+        )?),
     };
     Ok([value, 0, 0, 0])
 }
 pub fn query_errors(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
-    bind_join!(a, b, g);
     let value = match c {
-        0 => invoke::call!(agg_query_sorts_raise, bool_ptr, a)?,
+        0 => u64::from(crate::ile::safety::query_sorts_raise_impl(u2p(a))?),
         1 => invoke::call!(agg_query_aggs_may_raise, bool_ptr, a)?,
-        2 => invoke::call!(agg_sort_raises, bool_ptr_ptr, a, b)?,
-        3 => invoke::call!(agg_query_expr_may_raise, bool_ptr_ptr, a, b)?,
+        2 => u64::from(crate::ile::safety::sort_raises_impl(
+            u2p(a).cast(),
+            u2p(b).cast(),
+        )?),
+        3 => u64::from(crate::ile::safety_pred::query_expr_may_raise_impl(
+            u2p(a),
+            u2p(b),
+        )?),
         4 => invoke::call!(agg_planned_query_has_outer_refs, bool_ptr, a)?,
-        5 => invoke::call!(agg_type_user_compared, bool_u32, a)?,
-        6 => call!(agg_btree_pair_user_proc, bool_u32_u32_u32, [0])?,
+        5 => u64::from(crate::ile::call_raises_ops::type_user_compared_impl(
+            a as u32,
+        )?),
+        6 => u64::from(crate::ile::call_raises_ops::btree_pair_user_proc_impl(
+            a as u32,
+            b as u32,
+            g(0) as u32,
+        )?),
         7 => u64::from(crate::plan::host::inlines::agg_coll_det(a)?),
         _ => u64::from(crate::plan::host::inlines::agg_refused_at(
             u2p(a),
@@ -314,11 +331,11 @@ pub fn query_errors(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sif
 }
 pub fn plain_var(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     let value = match c {
-        0 => invoke::call!(sift_agg_plain_var, ptr_ptr, a)?,
+        0 => crate::plan::bridge::ast_helpers::plain_var_impl(a),
         1 => crate::plan::host::inlines::sift_strip_relabel_const(u2p(a)) as usize as u64,
         2 => invoke::call!(sift_agg_pgexpr_plan_ok, bool_ptr_ptr, a, b)?,
         3 => invoke::call!(sift_agg_session_dependent, bool_ptr, a)?,
-        4 => invoke::call!(sift_agg_piped_keeps_fact, bool_ptr, a)?,
+        4 => u64::from(crate::plan::cte::cols_api::piped_keeps_fact_rs(a)?),
         5 => invoke::call!(sift_agg_ext_new, ptr)?,
         6 => invoke::call!(sift_agg_spec_pack, ptr_ptr, a)?,
         7 => invoke::call!(sift_agg_spec_unpack, ptr_ptr_ptr, a, b)?,
@@ -331,33 +348,33 @@ pub fn aggregate_class(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
         return Ok([
             crate::plan::host::inlines::sift_agg_class(a),
             0,
-            invoke::call!(sift_agg_type_native, bool_u32, a)?,
+            u64::from(crate::plan::node::datum::type_native(a as u32)?),
             0,
         ]);
     } else {
         return Ok([
             0,
-            invoke::call!(sift_text_bytes_equal, bool_u32, a)?,
+            u64::from(a != 0 && crate::plan::bridge::ast_helpers::coll_det(a as u32)?),
             0,
-            invoke::call!(sift_distinct_collation_ok, bool_u32, a)?,
+            u64::from(a == 0 || crate::plan::bridge::ast_helpers::coll_det(a as u32)?),
         ]);
     }
 }
 pub fn result_type(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     return Ok([
         if a != 0 {
-            invoke::call!(sift_agg_result_vec_type, u32_u32, a)?
+            u64::from(sift_agg_vexpr::datum_ops::agg_result_vec_type(a as i32))
         } else {
             0
         },
         crate::plan::host::inlines::sift_vec_cell_size(b),
         if c != 0 {
-            invoke::call!(sift_agg_placeholder_strip, ptr_ptr, c)?
+            crate::plan::tail::rows_out::below_join_strip_mut(c)?
         } else {
             0
         },
         if c != 0 {
-            invoke::call!(sift_agg_placeholder_below_join, bool_ptr, c)?
+            u64::from(crate::plan::tail::rows_out::ph_below_join(c))
         } else {
             0
         },
@@ -366,7 +383,7 @@ pub fn result_type(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
 pub fn aggregate_errors(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     return Ok([
         if a != 0 {
-            invoke::call!(sift_agg_gen_raises, bool_ptr, a)?
+            u64::from(crate::plan::cte::cols_api::gen_raises_rs(a)?)
         } else {
             0
         },
@@ -426,8 +443,8 @@ pub fn relation_checks(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], 
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
     let value = match c {
-        0 => invoke::call!(sift_agg_rel_owned, bool_u32_bool, a, b)?,
-        1 => invoke::call!(sift_agg_index_owned, bool_ptr, a)?,
+        0 => u64::from(crate::ile::util::rel_owned_impl(a as u32, b != 0)?),
+        1 => u64::from(crate::plan::rewrites::plan_core::index_owned_impl(a)?),
         2 => u64::from(crate::plan::host::inlines::sift_agg_rte_stored(u2p(a))),
         3 => invoke::call!(sift_agg_rel_scannable, bool_u32, a)?,
         4 => invoke::call!(sift_agg_rel_ordered, bool_u32_bool, a, b)?,

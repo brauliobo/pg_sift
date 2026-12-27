@@ -50,23 +50,53 @@ pub fn install_panic_hook() {
     });
 }
 
+/// Non-generic core of [`run_ffi`] so `catch_unwind` and error-reporting glue
+/// are monomorphized once across the workspace without emitting vtables.
+///
+/// # Safety
+/// - `err_out` must be null or a valid, writable, properly aligned `*mut SiftErrBuf`.
+/// - `call(data)` must be valid to invoke once.
+#[inline(never)]
+pub unsafe fn run_ffi_raw(
+    err_out: *mut SiftErrBuf,
+    data: *mut core::ffi::c_void,
+    call: unsafe fn(*mut core::ffi::c_void) -> Result<(), SiftError>,
+) -> SiftStatus {
+    match panic::catch_unwind(AssertUnwindSafe(|| unsafe { call(data) })) {
+        Ok(Ok(())) => SiftStatus::Ok,
+        // SAFETY: guaranteed by `run_ffi_raw`'s safety contract.
+        Ok(Err(e)) => unsafe { report_error(err_out, e) },
+        // SAFETY: guaranteed by `run_ffi_raw`'s safety contract.
+        Err(payload) => unsafe { report_panic(err_out, payload) },
+    }
+}
+
 /// Executes `f` inside `catch_unwind`, translating `Result<(), SiftError>` and
 /// panics into `(SiftStatus, SiftErrBuf)`.
 ///
 /// # Safety
 /// `err_out` must be either null or a valid, writable, properly aligned
 /// `*mut SiftErrBuf` for the duration of this call.
+#[inline]
 pub unsafe fn run_ffi<F>(err_out: *mut SiftErrBuf, f: F) -> SiftStatus
 where
     F: FnOnce() -> Result<(), SiftError>,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe fn invoke<F: FnOnce() -> Result<(), SiftError>>(
+        data: *mut core::ffi::c_void,
+    ) -> Result<(), SiftError> {
+        // SAFETY: `data` points to an initialized `ManuallyDrop<F>` invoked at most once.
+        let func = unsafe { core::ptr::read(data.cast::<F>()) };
+        func()
+    }
+    let mut f = core::mem::ManuallyDrop::new(f);
+    // SAFETY: `f` is read and consumed exactly once by `invoke::<F>` inside `run_ffi_raw`.
     unsafe {
-        match panic::catch_unwind(AssertUnwindSafe(f)) {
-            Ok(Ok(())) => SiftStatus::Ok,
-            Ok(Err(e)) => report_error(err_out, e),
-            Err(payload) => report_panic(err_out, payload),
-        }
+        run_ffi_raw(
+            err_out,
+            (&raw mut f).cast::<core::ffi::c_void>(),
+            invoke::<F>,
+        )
     }
 }
 
@@ -251,12 +281,21 @@ thread_local! {
     static HOST_ERR_POOL: HostErrPool = const { HostErrPool::new() };
 }
 
-struct HostErrDepthGuard<'a>(&'a Cell<usize>);
+struct HostErrLease<'a> {
+    pool: &'a HostErrPool,
+    eb: *mut SiftErrBuf,
+    heap: bool,
+}
 
-impl Drop for HostErrDepthGuard<'_> {
+impl Drop for HostErrLease<'_> {
     #[inline]
     fn drop(&mut self) {
-        self.0.set(self.0.get() - 1);
+        if !self.heap {
+            self.pool.depth.set(self.pool.depth.get() - 1);
+        } else {
+            // SAFETY: `self.eb` was allocated by `alloc_overflow_err_buf`.
+            unsafe { drop_overflow_err_buf(self.eb) };
+        }
     }
 }
 
@@ -268,9 +307,15 @@ fn host_try_err(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
 
 #[cold]
 #[inline(never)]
-fn host_try_overflow(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    invoke_host(&mut eb, f)
+fn alloc_overflow_err_buf() -> *mut SiftErrBuf {
+    Box::into_raw(Box::new(SiftErrBuf::zeroed()))
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn drop_overflow_err_buf(ptr: *mut SiftErrBuf) {
+    // SAFETY: `ptr` came from `Box::into_raw` in `alloc_overflow_err_buf`.
+    drop(unsafe { Box::from_raw(ptr) });
 }
 
 #[inline]
@@ -329,19 +374,35 @@ pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), Si
 
 impl HostErrPool {
     #[inline]
-    fn run(&self, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+    fn lease(&self) -> HostErrLease<'_> {
         let d = self.depth.get();
         if d < HOST_ERR_POOL_DEPTH {
             self.depth.set(d + 1);
-            let _guard = HostErrDepthGuard(&self.depth);
             // SAFETY: `d < HOST_ERR_POOL_DEPTH` and `depth` was incremented so slot `d` is
-            // exclusively borrowed for the duration of this call; re-entrant calls use `d + 1`.
-            let eb = unsafe { &mut (*self.bufs.get())[d] };
-            eb.clear_header();
-            invoke_host(eb, f)
+            // exclusively borrowed for the duration of this lease; re-entrant calls use `d + 1`.
+            let eb = unsafe { (*self.bufs.get()).as_mut_ptr().add(d) };
+            // SAFETY: `eb` points to an initialized `SiftErrBuf` slot in `self.bufs`.
+            unsafe { (*eb).clear_header() };
+            HostErrLease {
+                pool: self,
+                eb,
+                heap: false,
+            }
         } else {
-            host_try_overflow(f)
+            HostErrLease {
+                pool: self,
+                eb: alloc_overflow_err_buf(),
+                heap: true,
+            }
         }
+    }
+
+    #[inline]
+    fn run(&self, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+        let lease = self.lease();
+        // SAFETY: `lease.eb` is exclusively borrowed for the duration of `lease`.
+        let eb = unsafe { &mut *lease.eb };
+        invoke_host(eb, f)
     }
 }
 

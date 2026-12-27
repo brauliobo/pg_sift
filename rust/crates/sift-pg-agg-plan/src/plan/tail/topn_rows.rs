@@ -26,7 +26,7 @@ use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_source_scan_price, sift_agg_table_qual_cost};
 use crate::ile::safety::agg_planned_qual_may_raise;
 use crate::ile::safety_pred::agg_planned_expr_may_raise;
-use crate::ile::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
+use crate::ile::util::sift_agg_rel_row_frac;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, AGG_REFUSE_TOPN_SHAPE, CAggPlan,
     CSiftAggCostIn, RELOPT_BASEREL, RELOPT_JOINREL, REWRITE_TAG_CONST as TAG_CONST,
@@ -194,7 +194,7 @@ fn sorts_all(mut path: u64) -> bool {
 }
 
 fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    let host = PtRestHost::new(|_, a, b, c, d, _, _| {
+    let _ext = PtRestHost::bind(|_, a, b, c, d, _, _| {
         let mut out = [0u64; 4];
         // SAFETY: `p` is valid.
         let ap = unsafe { &*p };
@@ -255,6 +255,7 @@ fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
         }
         Ok(out)
     });
+    let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(30, &host, &[], &mut out)?;
     // SAFETY: `p` is valid.
@@ -443,7 +444,7 @@ fn rows_rel_path(
         return Ok(0);
     }
     let mut scan = 0.0f64;
-    if invoke::call!(sift_agg_rel_owned, bool_u32_bool, u64::from(relid), 1)? != 0 {
+    if crate::ile::util::rel_owned_impl(relid, true)? {
         let mut p = CAggPlan::zeroed();
         p.root = u2p(root);
         p.rel = u2p(rel);

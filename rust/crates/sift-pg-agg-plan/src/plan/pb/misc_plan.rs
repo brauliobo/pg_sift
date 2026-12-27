@@ -298,7 +298,7 @@ pub(super) fn union_day_shifts_rs(
         // SAFETY: caller provides `narms` readable pointers.
         args[i] = unsafe { *exprs.add(i) } as usize as u64;
     }
-    let host = PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4]));
+    let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let Some((base, values)) = date_shift::union_day_shifts(&host, &args[..n])? else {
         return Ok(false);
     };
@@ -327,7 +327,7 @@ pub(super) fn place_date_shift_key_rs(
         return Ok(false);
     }
     let context = [p, has_var, add_var];
-    let host = PtRestHost::new(|op, a, b, c, _, _, ints| {
+    let _ext = PtRestHost::bind(|op, a, b, c, _, _, ints| {
         let context = context.as_ptr().cast_mut().cast();
         match op {
             1 => backend::core_ops::path_properties::shift_plan(context),
@@ -356,6 +356,7 @@ pub(super) fn place_date_shift_key_rs(
             _ => unreachable!(),
         }
     });
+    let host = PtRestHost::new(&_ext);
     date_shift::run_place_date_shift_key(&host, out_e as u64, group_exprs as u64)
 }
 

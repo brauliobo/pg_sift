@@ -15,13 +15,21 @@ macro_rules! leaf {
     (@wrap $spec:tt $($name:ident -> $result:ty = |$out:ident| $value:expr);*) => {
         $(leaf!(@one $spec $name -> $result = |$out| $value);)*
     };
-    (@one ($ffi:ident, ($($arg:ident: $ty:ty),*) $(, $err:ident)?) $name:ident -> $result:ty = |$out:ident| $value:expr) => {
+    (@one ($ffi:ident, ($($arg:ident: $ty:ty),*), $err:ident) $name:ident -> $result:ty = |$out:ident| $value:expr) => {
+        #[inline(never)]
+        pub(super) fn $name($($arg: $ty),*) -> Result<$result, SiftError> {
+            let mut $out = [0u64; 8];
+            call_host(|$err| unsafe {
+                $ffi($($arg,)* $out.as_mut_ptr(), $err)
+            })?;
+            Ok($value)
+        }
+    };
+    (@one ($ffi:ident, ($($arg:ident: $ty:ty),*)) $name:ident -> $result:ty = |$out:ident| $value:expr) => {
         #[inline]
         pub(super) fn $name($($arg: $ty),*) -> Result<$result, SiftError> {
             let mut $out = [0u64; 8];
-            call_host(|_err| unsafe {
-                $ffi($($arg,)* $out.as_mut_ptr() $(, {let $err = _err; $err})?)
-            })?;
+            let _st = unsafe { $ffi($($arg,)* $out.as_mut_ptr()) };
             Ok($value)
         }
     };
@@ -245,10 +253,33 @@ leaf!(sift_ile_populated(arg0: u64, arg1: u64, arg2: u64), err; populated_bool -
 leaf!(sift_ile_predicate(arg0: u64, arg1: u64, arg2: u64), err; predicate_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_private(arg0: Ptr, arg1: Ptr), err; private_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_query_children(arg0: Ptr), err; query_children_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(
-    sift_ile_raises(arg0: u64, arg1: Ptr, arg2: u64, arg3: u64, arg4: u64, arg5: Ptr, arg6: Ptr, arg7: Ptr), err;
-    raises_bool -> bool = |out| out[0] != 0
-);
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub(crate) fn raises_bool(
+    arg0: u64,
+    arg1: Ptr,
+    arg2: u64,
+    arg3: u64,
+    arg4: u64,
+    arg5: Ptr,
+    arg6: Ptr,
+    arg7: Ptr,
+) -> Result<bool, SiftError> {
+    crate::plan::node::misc::builtin_fid_raises_impl(
+        arg0 as u32,
+        arg1,
+        arg2 as u32,
+        arg3 as u32,
+        (arg4 & 1) != 0,
+        (arg4 >> 32) as i32,
+        (arg4 & 2) != 0,
+        (arg4 & 4) != 0,
+        arg5,
+        arg6.cast(),
+        arg7.cast(),
+        (arg4 & 8) != 0,
+    )
+}
 leaf!(
     sift_ile_rank(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
     rank_bool -> bool = |out| out[0] != 0;

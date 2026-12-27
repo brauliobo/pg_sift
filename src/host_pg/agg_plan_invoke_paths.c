@@ -703,9 +703,6 @@ AP_PG_CALL(sift_ap_invoke_bool_ptr_i32_i32_bool_ptr_ptr,
 AP_PG_CALL(sift_ap_invoke_ptr_u32_u32,
 		   (void * fn_ptr, uint32 x0, uint32 x1, uint64 *out, SiftErrBuf *err),
 		   *out=SIFT_U64_PTR(((void *(*) (uint32, uint32)) fn_ptr)(x0, x1)))
-AP_PG_CALL(sift_ap_invoke_int_ptr_i16,
-		   (void * fn_ptr, void * x0, int16 x1, uint64 *out, SiftErrBuf *err),
-		   *out=(uint64) (int64) ((int (*) (void *, int16)) fn_ptr)(x0, x1))
 AP_PG_CALL(sift_ap_invoke_u64_ptr_u32,
 		   (void * fn_ptr, void * x0, uint32 x1, uint64 *out, SiftErrBuf *err),
 		   *out=((uint64 (*) (void *, uint32)) fn_ptr)(x0, x1))

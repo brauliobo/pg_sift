@@ -17,6 +17,16 @@ macro_rules! pg_call {
     };
 }
 
+unsafe extern "C" {
+    fn sift_ap_stack_ok() -> bool;
+}
+
+#[inline]
+pub(crate) fn stack_ok() -> bool {
+    // SAFETY: reads `InterruptPending` and checks stack depth without throwing.
+    unsafe { sift_ap_stack_ok() }
+}
+
 pg_call!(append, sift_ap_append, (list: Ptr, item: Ptr), Ptr);
 pg_call!(append_int, sift_ap_append_int, (list: Ptr, index: i64), Ptr);
 pg_call!(append_oid, sift_ap_append_oid, (list: Ptr, oid: u64), Ptr);

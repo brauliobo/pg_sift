@@ -332,10 +332,11 @@ fn run_rw(
     out: &mut [u64],
 ) -> Result<u64, SiftError> {
     let cell = core::cell::RefCell::new(rc);
-    let host = PlanRestHost::new(|op, a, b, c, u, i, b8| {
+    let _ext = PlanRestHost::bind(|op, a, b, c, u, i, b8| {
         let mut g = cell.borrow_mut();
         rw_ext_dispatch(g.as_deref_mut(), op, a, b, c, u, i, b8)
     });
+    let host = PlanRestHost::new(&_ext);
     dispatch_entry(entry, &host, args, out)?;
     Ok(out.first().copied().unwrap_or(0))
 }

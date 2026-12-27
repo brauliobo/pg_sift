@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
 
 /* ---- 2. BM25 text bridge ---- */
 
-fn text_index_ok(ix: *const c_void) -> Result<bool, SiftError> {
+pub(crate) fn text_index_ok(ix: *const c_void) -> Result<bool, SiftError> {
     let cat = native::catalog_raw()?;
     let w = native::index_info_raw(ix as *mut _)?;
     let flags = w[5];

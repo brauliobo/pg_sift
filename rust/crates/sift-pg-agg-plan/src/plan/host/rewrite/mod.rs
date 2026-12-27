@@ -52,11 +52,10 @@ pub fn pl_tag_code(n: *const c_void) -> u64 {
     sift_pg_sys::pg_rewrite_tag_code(read::node_tag(n as u64) as usize)
 }
 
+#[inline]
 pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
-    let p = u2p(a) as *const c_void;
     match op {
-        0 => [pl_tag_code(p), 0, 0, 0],
-        1 | 2 => get_query_rte(op, p, b),
+        0 => [pl_tag_code(u2p(a) as *const c_void), 0, 0, 0],
         11 if b == 1 => [
             read::var_typmod(a),
             read::var_nulling(a),
@@ -117,6 +116,21 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             read::null_row(a),
             0,
         ],
+        28 => [
+            read::tle_expr(a),
+            read::tle_resno(a),
+            read::tle_sortgroupref(a) | (read::tle_resjunk(a) << 32),
+            read::tle_resname(a),
+        ],
+        _ => node_get_rest(op, a, b),
+    }
+}
+
+#[inline(never)]
+fn node_get_rest(op: u32, a: u64, b: u64) -> [u64; 4] {
+    let p = u2p(a) as *const c_void;
+    match op {
+        1 | 2 => get_query_rte(op, p, b),
         19 => {
             let [st, te, ss, loc] = [
                 read::sublink_type(a),
@@ -201,12 +215,6 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
                 [u64::from(sop == 1) | (u64::from(all != 0) << 8), l, r, ct]
             }
         }
-        28 => [
-            read::tle_expr(a),
-            read::tle_resno(a),
-            read::tle_sortgroupref(a) | (read::tle_resjunk(a) << 32),
-            read::tle_resname(a),
-        ],
         29 => {
             let [rf, eq, so, nf, hb] = fd_batch(
                 p,

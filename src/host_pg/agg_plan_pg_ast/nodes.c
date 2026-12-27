@@ -493,9 +493,6 @@ ap_make_or_copy(uint32 k, const void *src)
 }
 
 AP_PG_CALL(sift_ap_make_or_copy, (uint64 kind, const void *src, void **out, SiftErrBuf *err), *out = ap_make_or_copy((uint32) kind, src))
-AP_PG_CALL(sift_ap_append, (List *list, void *item, List **out, SiftErrBuf *err), *out = lappend(list,item))
-AP_PG_CALL(sift_ap_append_int, (List *list, int64 index, List **out, SiftErrBuf *err), *out = lappend_int(list,(int)index))
-AP_PG_CALL(sift_ap_append_oid, (List *list, uint64 oid, List **out, SiftErrBuf *err), *out = lappend_oid(list,(Oid)oid))
 AP_PG_CALL(sift_ap_prepend, (List *list, void *item, List **out, SiftErrBuf *err), *out = lcons(item,list))
 AP_PG_CALL(sift_ap_list1, (void *a, List **out, SiftErrBuf *err), *out = list_make1(a))
 AP_PG_CALL(sift_ap_list2, (void *a, void *b, List **out, SiftErrBuf *err), *out = list_make2(a,b))
@@ -529,11 +526,9 @@ AP_PG_CALL(sift_ap_truncate, (List *list, int64 index, List **out, SiftErrBuf *e
 	}
 AP_PG_NULL_CALL(sift_ap_free_list, (List *list, List **out, SiftErrBuf *err), (list == NIL && (*out = NIL, true)), list_free(list); *out = list)
 AP_PG_CALL(sift_ap_free_deep, (List *list, List **out, SiftErrBuf *err), *out = (list_free_deep(list), list))
-AP_PG_NULL_CALL(sift_ap_list_member, (List *list, void *item, uint64 *out, SiftErrBuf *err), (list == NIL && (*out = 0, true)), *out = list_member(list, item))
 AP_PG_CALL(sift_ap_sort_paths, (List *list, List **out, SiftErrBuf *err), *out = (list_sort(list,ap_path_cost_cmp), list))
 AP_PG_CALL(sift_ap_append_unique, (List *list, void *item, List **out, SiftErrBuf *err), *out = list_append_unique(list,item))
 AP_PG_CALL(sift_ap_bms_singleton, (int64 member, Bitmapset **out, SiftErrBuf *err), *out = bms_make_singleton((int)member))
-AP_PG_CALL(sift_ap_bms_add_member, (Bitmapset *set, int64 member, Bitmapset **out, SiftErrBuf *err), *out = bms_add_member(set,(int)member))
 AP_PG_CALL(sift_ap_bms_del_member, (Bitmapset *set, int64 member, Bitmapset **out, SiftErrBuf *err), *out = bms_del_member(set,(int)member))
 AP_PG_CALL(sift_ap_bms_add_range, (Bitmapset *set, int64 member, int64 last, Bitmapset **out, SiftErrBuf *err), *out = bms_add_range(set,(int)member,(int)last))
 AP_PG_CALL(sift_ap_bms_union, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_union(set,other))
@@ -858,11 +853,46 @@ sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacity, bool app
 	SIFT_HOST_CATCH();
 	return st;
 }
-AP_PG_CALL(sift_ap_walk_expr_children, (Node * node, List **out, SiftErrBuf *err), List *kids = NIL;
-		   expression_tree_walker(node, ap_collect_child_cb, &kids); *out = kids)
-AP_PG_CALL(sift_ap_walk_expr, (Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err),
-	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
-	*out = expression_tree_walker(node, ap_cb_walk, &cb); st = cb.st)
+extern SiftStatus sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err);
+SiftStatus
+sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == NULL || IsA(node, Var) || IsA(node, Const) || IsA(node, Param))
+	{
+		*out = NIL;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		List *kids = NIL;
+		expression_tree_walker(node, ap_collect_child_cb, &kids);
+		*out = kids;
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+extern SiftStatus sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == NULL || IsA(node, Var) || IsA(node, Const) || IsA(node, Param) || IsA(node, RangeTblRef))
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+		*out = expression_tree_walker(node, ap_cb_walk, &cb);
+		st = cb.st;
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 AP_PG_CALL(sift_ap_mutate_expr_children, (Node * node, List **out, SiftErrBuf *err), List *kids = NIL;
 		   expression_tree_mutator(node, ap_collect_mut_cb, &kids); *out = kids)
 AP_PG_CALL(sift_ap_mutate_expr, (Node *node, void *callback, void *context, Node **out, SiftErrBuf *err),

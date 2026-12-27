@@ -444,17 +444,17 @@ pub fn period_values_label(p: *const CScopePlan, n: *const c_void) -> Result<boo
             pg(10, p2u((*p).period_rel), 0, 0)?[0] as u32
         }
     };
-    let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
+    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     is_period_values_label(&h, p2u(p), pr_id, p2u(n))
 }
 
 pub fn period_col(p: *mut CScopePlan, n: *const c_void) -> Result<i32, SiftError> {
-    let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
+    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_period_col(&h, p2u(p), p2u(n))
 }
 
 pub fn periods_begin(p: *mut CScopePlan) -> Result<(), SiftError> {
-    let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
+    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_periods_begin(&h, p2u(p))
 }
 
@@ -462,30 +462,31 @@ pub fn period_rel_rows(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
 ) -> Result<u64, SiftError> {
-    let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
+    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_period_rel_rows(&h, p2u(root), p2u(rel))
 }
 
 pub fn compile_periods(p: *mut CScopePlan) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
+    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_compile_periods(&h, p2u(p))
 }
 
 pub fn try_periods(tc: &TryAuxCtx) -> Result<bool, SiftError> {
     // SAFETY: `tc.semi` is valid readable `CSiftScopeSemi`.
     let (rels, folded) = unsafe { (p2u((*tc.semi).rels), (*tc.semi).folded) };
-    let h =
-        PgScopeHost::new(|op, a, b, c, iu, ii, ib| periods_ext(Some(tc), op, a, b, c, iu, ii, ib));
+    let _ext =
+        PgScopeHost::bind(|op, a, b, c, iu, ii, ib| periods_ext(Some(tc), op, a, b, c, iu, ii, ib));
+    let h = PgScopeHost::new(&_ext);
     run_try_periods(&h, p2u(tc.root), rels, folded)
 }
 
 pub fn period_case_label(p: *const CScopePlan, n: *const c_void) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
+    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_period_case_label(&h, p2u(p), p2u(n))
 }
 
 pub fn period_same_labels(a: u64, b: u64) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(|op, x, y, c, iu, ii, ib| periods_ext(None, op, x, y, c, iu, ii, ib));
+    let h = PgScopeHost::new(&|op, x, y, c, iu, ii, ib| periods_ext(None, op, x, y, c, iu, ii, ib));
     run_period_same_labels(&h, a, b)
 }
 
@@ -555,7 +556,7 @@ pub fn try_key_rels(
     let in_relids = pg(10, p2u(input_rel), 0, 3)?[1];
     let rels = bms_intersect(in_relids, all_base)?;
     let having = pg(12, p2u(extra), 2, 9)?[0];
-    let h = PgScopeHost::new(|op, a, b, c, in_u64, in_i32, _| {
+    let _ext = PgScopeHost::bind(|op, a, b, c, in_u64, in_i32, _| {
         let mut res = [0u64; 4];
         match op {
             200 => {
@@ -692,6 +693,7 @@ pub fn try_key_rels(
         }
         Ok(res)
     });
+    let h = PgScopeHost::new(&_ext);
     run_try_key_rels(&h, p2u(root), rels, p2u(out_rel), having)
 }
 

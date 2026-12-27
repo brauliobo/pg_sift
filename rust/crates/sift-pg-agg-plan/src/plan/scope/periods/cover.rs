@@ -369,7 +369,7 @@ pub fn nested_arm(
     key: *mut *mut c_void,
     why: *mut *const c_char,
 ) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(cover_ext);
+    let h = PgScopeHost::new(&cover_ext);
     if let Some(k) = run_nested_arm(&h, p2u(b), p2u(leg))? {
         // SAFETY: caller passes valid out pointers.
         unsafe {
@@ -389,7 +389,7 @@ pub fn match_mat_cte(
     nlegs: i32,
     matched_out: *mut *mut c_void,
 ) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(cover_ext);
+    let h = PgScopeHost::new(&cover_ext);
     if let Some(m) = run_match_mat_cte(&h, p2u(p), p2u(legs), nlegs)? {
         // SAFETY: caller passes valid out pointer.
         unsafe { *matched_out = u2p(m) };
@@ -399,12 +399,12 @@ pub fn match_mat_cte(
 }
 
 pub fn compile_member_cover(p: *mut CScopePlan, clause: *mut c_void) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(cover_ext);
+    let h = PgScopeHost::new(&cover_ext);
     run_compile_member_cover(&h, p2u(p), p2u(clause))
 }
 
 pub fn topk_in_reach(p: *const CScopePlan) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(cover_ext);
+    let h = PgScopeHost::new(&cover_ext);
     run_topk_in_reach(&h, p2u(p))
 }
 
@@ -457,7 +457,7 @@ pub fn resolve_semi(
     let mut folded_att: i16 = 0;
     let has_exec = exec(5, p2u(scope), 4, 1, &[])?[0] != 0;
     if folded == 0 && has_exec {
-        let h = PgScopeHost::new(cover_ext);
+        let h = PgScopeHost::new(&cover_ext);
         let (best, att) = run_cover_semi(&h, p2u(root), base)?;
         folded = best;
         folded_att = att;

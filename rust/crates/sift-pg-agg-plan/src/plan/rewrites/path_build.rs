@@ -234,7 +234,7 @@ pub fn postgres_path_for(
     };
     let ir1 = node_get(48, input_rel, 1);
     if q1[1] != 0 {
-        let host = PtRestHost::new(path_build_ext);
+        let host = PtRestHost::new(&path_build_ext);
         let mut res = [0u64; 2];
         let args = [
             root,
@@ -251,7 +251,7 @@ pub fn postgres_path_for(
         return Ok(res[0]);
     }
     let mut in_p = if serial_only {
-        let host = PtRestHost::new(path_build_ext);
+        let host = PtRestHost::new(&path_build_ext);
         let mut res = [0u64; 2];
         run_plan_tail_entry(32, &host, &[ir1[3], ir1[2]], &mut res)?;
         res[0]
@@ -341,7 +341,7 @@ pub fn price_distinct_sorts_impl(root: u64, out_rel: u64) -> Result<(), SiftErro
         return Ok(());
     }
     let pl = node_get(48, out_rel, 1)[2];
-    let host = PtRestHost::new(path_build_ext);
+    let host = PtRestHost::new(&path_build_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(34, &host, &[root, pl], &mut out)?;
     if out[0] != 0 {

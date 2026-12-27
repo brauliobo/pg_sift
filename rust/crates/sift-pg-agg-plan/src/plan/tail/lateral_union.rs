@@ -9,7 +9,6 @@ use core::ffi::{c_char, c_void};
 
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
-use sift_planner::plan_rewrites::dispatch_entry;
 
 use crate::ile::unique_key::sift_agg_unique_key_under;
 use crate::plan::abi::rewrite::{
@@ -638,10 +637,7 @@ pub unsafe extern "C" fn sift_agg_left_join_partials(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PlanRestHost::new(lp_ext_dispatch);
-            let mut out = [0u64; 1];
-            dispatch_entry(5, &host, &[p2u(q)], &mut out)?;
-            Ok(out[0] != 0)
+            PlanRestHost::run_query_entry(5, &lp_ext_dispatch, p2u(q))
         })
     }
 }

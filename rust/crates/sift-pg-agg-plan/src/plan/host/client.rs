@@ -404,6 +404,40 @@ pub(crate) fn try_visit_expr_children<E>(
             emit_node(read::sublink_test(node), mutate, &mut visit)?
                 || emit_node(read::sublink_select(node), mutate, &mut visit)?
         }
+        14 => emit_list(
+            fd_get(node as *const _, crate::plan::cte::leaf::FD_SCALAR_ARR_ARGS),
+            mutate,
+            &mut visit,
+        )?,
+        18 => emit_list(
+            fd_get(
+                node as *const _,
+                crate::plan::host::fields::FD_COALESCEEXPR_ARGS,
+            ),
+            mutate,
+            &mut visit,
+        )?,
+        21 => emit_node(
+            fd_get(
+                node as *const _,
+                crate::plan::host::fields::FD_PLACEHOLDERVAR_PHEXPR,
+            ),
+            mutate,
+            &mut visit,
+        )?,
+        30 => {
+            use crate::plan::host::fields::*;
+            let np = node as *const c_void;
+            emit_node(fd_get(np, FD_CASEEXPR_ARG), mutate, &mut visit)?
+                || emit_list(fd_get(np, FD_CASEEXPR_ARGS), mutate, &mut visit)?
+                || emit_node(fd_get(np, FD_CASEEXPR_DEFRESULT), mutate, &mut visit)?
+        }
+        31 => {
+            use crate::plan::host::fields::*;
+            let np = node as *const c_void;
+            emit_node(fd_get(np, FD_CASEWHEN_EXPR), mutate, &mut visit)?
+                || emit_node(fd_get(np, FD_CASEWHEN_RESULT), mutate, &mut visit)?
+        }
         17 if !mutate => {
             emit_list(read::agg_directargs(node), false, &mut visit)?
                 || emit_list(read::agg_args(node), false, &mut visit)?

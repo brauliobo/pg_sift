@@ -362,8 +362,12 @@ pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo)
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }
 
+pub(crate) fn query_reads_rls_impl(q: *const c_void) -> Result<bool, SiftError> {
+    query_has_rls(&IleSafetyHost, ptr_u64(q))
+}
+
 pub unsafe extern "C" fn agg_query_reads_rls(q: *const c_void) -> bool {
-    ile_pg_entry!(true, { query_has_rls(&IleSafetyHost, ptr_u64(q)) })
+    ile_pg_entry!(true, { query_reads_rls_impl(q) })
 }
 
 #[unsafe(no_mangle)]

@@ -54,25 +54,27 @@ fn nonconst_walk(n: *const c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
+pub(crate) fn unplanned_const_call_impl(fid: u32, args: *mut c_void) -> Result<bool, SiftError> {
+    if nonconst_walk(args)? {
+        return Ok(false);
+    }
+    let widen = list_len(args)? == 1
+        && node_tag(list_nth(args, 0)?)? == TAG_CONST
+        && matches!(
+            fid,
+            F_INT8_INT4
+                | F_INT8_INT2
+                | F_INT4_INT2
+                | F_INT2_NUMERIC
+                | F_INT4_NUMERIC
+                | F_INT8_NUMERIC
+                | F_FLOAT8_FLOAT4
+        );
+    Ok(!widen)
+}
+
 pub unsafe fn agg_unplanned_const_call(fid: u32, args: *mut c_void) -> bool {
-    ile_pg_entry!(false, {
-        if nonconst_walk(args)? {
-            return Ok(false);
-        }
-        let widen = list_len(args)? == 1
-            && node_tag(list_nth(args, 0)?)? == TAG_CONST
-            && matches!(
-                fid,
-                F_INT8_INT4
-                    | F_INT8_INT2
-                    | F_INT4_INT2
-                    | F_INT2_NUMERIC
-                    | F_INT4_NUMERIC
-                    | F_INT8_NUMERIC
-                    | F_FLOAT8_FLOAT4
-            );
-        Ok(!widen)
-    })
+    ile_pg_entry!(false, { unplanned_const_call_impl(fid, args) })
 }
 
 pub fn sublink_accumulates_arrays_impl(kind: u32, coltype: u32) -> Result<bool, SiftError> {
@@ -291,9 +293,13 @@ pub unsafe extern "C" fn agg_query_derives_raising(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_derives_raising_impl(q) })
 }
 
+pub(crate) fn type_user_compared_impl(typid: u32) -> Result<bool, SiftError> {
+    user_compared(typid, 0)
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_type_user_compared(typid: u32) -> bool {
-    ile_pg_entry!(true, { user_compared(typid, 0) })
+    ile_pg_entry!(true, { type_user_compared_impl(typid) })
 }
 
 fn constant_pattern_match(
@@ -326,8 +332,12 @@ pub unsafe fn agg_call_is_raising_name(name: *const c_char) -> bool {
     call_is_raising_name(unsafe { cstr_or_empty(name) })
 }
 
+pub(crate) fn type_user_range_impl(typid: u32) -> Result<bool, SiftError> {
+    user_range(typid)
+}
+
 pub unsafe fn agg_type_user_range(typid: u32) -> bool {
-    ile_pg_entry!(true, { user_range(typid) })
+    ile_pg_entry!(true, { type_user_range_impl(typid) })
 }
 
 pub fn builtin_call_raises_queries_impl(
@@ -478,40 +488,42 @@ pub unsafe extern "C" fn agg_inner_quals(n: *mut c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { inner_quals_impl(n) })
 }
 
+pub(crate) fn btree_pair_user_proc_impl(opf: u32, lt: u32, rt: u32) -> Result<bool, SiftError> {
+    if !native::populated_bool(1, u64::from(opf), 0)? {
+        return Ok(false);
+    }
+    let eq = native::opfamily_member(
+        u64::from(opf),
+        u64::from(lt),
+        u64::from(rt),
+        BTEQUAL_STRATEGY,
+    )? as u32;
+    let (mut lhash, mut rhash) = (0u32, 0u32);
+    if eq != 0 {
+        let hw = native::operators_raw(0, u64::from(eq), 0, 0, 0)?;
+        if hw[0] != 0 {
+            lhash = hw[1] as u32;
+            rhash = hw[2] as u32;
+        }
+    }
+    let eq_code = if eq != 0 {
+        leaf::operator_function(u64::from(eq))? as u32
+    } else {
+        0
+    };
+    let ord_proc = native::operators(
+        4,
+        u64::from(opf),
+        u64::from(lt),
+        u64::from(rt),
+        BTORDER_PROC,
+    )? as u32;
+    Ok((eq != 0 && eq_code >= FIRST_NORMAL_OID)
+        || lhash >= FIRST_NORMAL_OID
+        || rhash >= FIRST_NORMAL_OID
+        || ord_proc >= FIRST_NORMAL_OID)
+}
+
 pub unsafe extern "C" fn agg_btree_pair_user_proc(opf: u32, lt: u32, rt: u32) -> bool {
-    ile_pg_entry!(true, {
-        if !native::populated_bool(1, u64::from(opf), 0)? {
-            return Ok(false);
-        }
-        let eq = native::opfamily_member(
-            u64::from(opf),
-            u64::from(lt),
-            u64::from(rt),
-            BTEQUAL_STRATEGY,
-        )? as u32;
-        let (mut lhash, mut rhash) = (0u32, 0u32);
-        if eq != 0 {
-            let hw = native::operators_raw(0, u64::from(eq), 0, 0, 0)?;
-            if hw[0] != 0 {
-                lhash = hw[1] as u32;
-                rhash = hw[2] as u32;
-            }
-        }
-        let eq_code = if eq != 0 {
-            leaf::operator_function(u64::from(eq))? as u32
-        } else {
-            0
-        };
-        let ord_proc = native::operators(
-            4,
-            u64::from(opf),
-            u64::from(lt),
-            u64::from(rt),
-            BTORDER_PROC,
-        )? as u32;
-        Ok((eq != 0 && eq_code >= FIRST_NORMAL_OID)
-            || lhash >= FIRST_NORMAL_OID
-            || rhash >= FIRST_NORMAL_OID
-            || ord_proc >= FIRST_NORMAL_OID)
-    })
+    ile_pg_entry!(true, { btree_pair_user_proc_impl(opf, lt, rt) })
 }

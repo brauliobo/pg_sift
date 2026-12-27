@@ -169,7 +169,7 @@ pub struct VarsState {
     unguarded_members: u64,
 }
 
-fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
+pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     if root == 0 {
         return Ok(false);
     }

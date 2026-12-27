@@ -346,14 +346,15 @@ fn rows_out_ext(
 
 pub fn rows_window_aggs_impl(expr: u64) -> Result<u64, SiftError> {
     let host =
-        PtRestHost::new(|_, a, b, c, d, _, i| rows_out_ext(core::ptr::null_mut(), a, b, c, d, i));
+        PtRestHost::new(&|_, a, b, c, d, _, i| rows_out_ext(core::ptr::null_mut(), a, b, c, d, i));
     let mut out = [0u64; 2];
     run_plan_tail_entry(28, &host, &[expr], &mut out)?;
     Ok(out[0])
 }
 
 pub fn rows_outputs_impl(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    let host = PtRestHost::new(|_, a, b, c, d, _, i| rows_out_ext(p, a, b, c, d, i));
+    let _ext = PtRestHost::bind(|_, a, b, c, d, _, i| rows_out_ext(p, a, b, c, d, i));
+    let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(29, &host, &[], &mut out)?;
     Ok(out[0] != 0)
@@ -542,11 +543,11 @@ fn has_phv_walk(n: u64) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-fn ph_below_join(n: u64) -> bool {
+pub(crate) fn ph_below_join(n: u64) -> bool {
     n != 0 && tag_of(n) == TAG_PHV && bms_is_empty(node_get(38, n, 0)[2])
 }
 
-fn below_join_strip_mut(n: u64) -> Result<u64, SiftError> {
+pub(crate) fn below_join_strip_mut(n: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
     }
@@ -585,7 +586,8 @@ pub fn placeholder_values_impl(p: *mut CAggPlan, n: u64) -> Result<(bool, u64), 
     {
         return Ok((true, copy_object(n)?));
     }
-    let host = PtRestHost::new(|_, a, b, c, d, u, _| ph_ext(p, a, b, c, d, u));
+    let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(p, a, b, c, d, u));
+    let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(22, &host, &[n], &mut out)?;
     Ok((out[0] != 0, out[1]))
@@ -600,7 +602,8 @@ pub fn placeholder_key_impl(p: *mut CAggPlan, n: u64) -> Result<(bool, u64, bool
     {
         return Ok((true, copy_object(n)?, false));
     }
-    let host = PtRestHost::new(|_, a, b, c, d, u, _| ph_ext(p, a, b, c, d, u));
+    let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(p, a, b, c, d, u));
+    let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 3];
     run_plan_tail_entry(23, &host, &[n], &mut out)?;
     Ok((out[0] != 0, out[1], out[2] != 0))
@@ -628,8 +631,9 @@ pub unsafe extern "C" fn sift_agg_nulled_placeholder(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host =
-                PtRestHost::new(|_, a, b, c, d, u, _| ph_ext(core::ptr::null_mut(), a, b, c, d, u));
+            let host = PtRestHost::new(&|_, a, b, c, d, u, _| {
+                ph_ext(core::ptr::null_mut(), a, b, c, d, u)
+            });
             let mut out = [0u64; 2];
             run_plan_tail_entry(20, &host, &[p2u(n), p2u(root)], &mut out)?;
             Ok(out[0] != 0)
@@ -646,6 +650,16 @@ pub unsafe extern "C" fn sift_agg_placeholder_strip(n: *mut c_void) -> *mut c_vo
     u2p(unsafe { run_pg(0u64, || below_join_strip_mut(p2u(n))) })
 }
 
+pub(crate) fn placeholder_unwrap_impl(root: u64, n: u64) -> Result<u64, SiftError> {
+    if n == 0 || root == 0 || node_get(47, root, 3)[1] == 0 || tag_of(n) != TAG_PHV {
+        return Ok(n);
+    }
+    let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(core::ptr::null_mut(), a, b, c, d, u));
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(21, &host, &[root, n], &mut out)?;
+    Ok(out[0])
+}
+
 pub unsafe extern "C" fn sift_agg_placeholder_unwrap(
     root: *const sift_abi::HostPlannerInfo,
     n: *const c_void,
@@ -658,15 +672,7 @@ pub unsafe extern "C" fn sift_agg_placeholder_unwrap(
         return n;
     }
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(p2u(n), || {
-            let host =
-                PtRestHost::new(|_, a, b, c, d, u, _| ph_ext(core::ptr::null_mut(), a, b, c, d, u));
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(21, &host, &[p2u(root), p2u(n)], &mut out)?;
-            Ok(out[0])
-        })
-    })
+    u2p(unsafe { run_pg(p2u(n), || placeholder_unwrap_impl(p2u(root), p2u(n))) })
 }
 
 pub unsafe extern "C" fn sift_agg_placeholder_strip_strict(n: *mut c_void) -> *mut c_void {
@@ -692,7 +698,7 @@ pub unsafe extern "C" fn sift_agg_placeholder_above_join(n: *mut c_void) -> *mut
             if !has_phv_walk(p2u(n))? {
                 return Ok(p2u(n));
             }
-            let host = PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4]));
+            let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
             let mut out = [0u64; 2];
             run_plan_tail_entry(24, &host, &[p2u(n)], &mut out)?;
             Ok(out[0])
@@ -740,7 +746,7 @@ pub unsafe extern "C" fn sift_agg_having_filter_push(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4]));
+            let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
             let mut out = [0u64; 2];
             run_plan_tail_entry(3, &host, &[p2u(q)], &mut out)?;
             Ok(out[0] != 0)

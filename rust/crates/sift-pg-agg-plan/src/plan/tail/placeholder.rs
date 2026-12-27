@@ -8,7 +8,6 @@ use core::ffi::{c_int, c_void};
 
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
-use sift_planner::plan_rewrites::dispatch_entry;
 
 use crate::plan::abi::rewrite::{
     ANYOID, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_QUERY as TAG_QUERY,
@@ -388,7 +387,7 @@ pub unsafe fn sift_agg_cte_drop_restated_at(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4]));
+            let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
             let mut out = [0u64; 2];
             run_plan_tail_entry(
                 4,
@@ -410,7 +409,7 @@ pub unsafe extern "C" fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4]));
+            let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
             let mut out = [0u64; 2];
             run_plan_tail_entry(5, &host, &[p2u(q)], &mut out)?;
             Ok(out[0] != 0)
@@ -425,10 +424,7 @@ pub unsafe extern "C" fn sift_agg_union_partials(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PlanRestHost::new(up_ext_dispatch);
-            let mut out = [0u64; 1];
-            dispatch_entry(1, &host, &[p2u(q)], &mut out)?;
-            Ok(out[0] != 0)
+            PlanRestHost::run_query_entry(1, &up_ext_dispatch, p2u(q))
         })
     }
 }

@@ -236,18 +236,51 @@ SiftStatus
 sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus status;
+	Oid		   oid = (Oid) arg1;
+
+	if (arg0 == 7)
+	{
+		out[0] = IsPolymorphicType(oid);
+		return SIFT_STATUS_OK;
+	}
+	if (oid == BOOLOID || oid == INT8OID || oid == INT2OID || oid == INT4OID ||
+		oid == TEXTOID || oid == OIDOID || oid == FLOAT4OID || oid == FLOAT8OID ||
+		oid == VARCHAROID || oid == DATEOID || oid == TIMESTAMPOID ||
+		oid == TIMESTAMPTZOID || oid == INTERVALOID || oid == NUMERICOID ||
+		oid == UUIDOID || oid == JSONBOID)
+	{
+		if (arg0 == 0)
+		{
+			out[0] = (uint64) (uint8) TYPTYPE_BASE;
+			return SIFT_STATUS_OK;
+		}
+		if (arg0 == 3 || arg0 == 4 || arg0 == 5)
+		{
+			out[0] = 0;
+			return SIFT_STATUS_OK;
+		}
+		if (arg0 == 6 && oid != JSONBOID)
+		{
+			out[0] = InvalidOid;
+			return SIFT_STATUS_OK;
+		}
+		if (arg0 >= 8)
+		{
+			out[0] = oid;
+			return SIFT_STATUS_OK;
+		}
+	}
 	SIFT_HOST_TRY(err, status)
 	{
 		Oid a = InvalidOid;
-		out[0] = ((arg0 == 0   ? (uint64)(uint8)get_typtype((Oid)arg1)
-				   : arg0 == 1 ? get_range_subtype((Oid)arg1)
-				   : arg0 == 2 ? get_multirange_range((Oid)arg1)
-				   : arg0 == 3 ? type_is_range((Oid)arg1)
-				   : arg0 == 4 ? type_is_multirange((Oid)arg1)
-				   : arg0 == 5 ? type_is_array_domain((Oid)arg1)
-				   : arg0 == 6 ? get_typsubscript((Oid)arg1, &a)
-				   : arg0 == 7 ? IsPolymorphicType((Oid)arg1)
-							   : sift_base_type((Oid)arg1)));
+		out[0] = ((arg0 == 0   ? (uint64)(uint8)get_typtype(oid)
+				   : arg0 == 1 ? get_range_subtype(oid)
+				   : arg0 == 2 ? get_multirange_range(oid)
+				   : arg0 == 3 ? type_is_range(oid)
+				   : arg0 == 4 ? type_is_multirange(oid)
+				   : arg0 == 5 ? type_is_array_domain(oid)
+				   : arg0 == 6 ? get_typsubscript(oid, &a)
+							   : sift_base_type(oid)));
 	}
 	SIFT_HOST_CATCH();
 	return status;
@@ -576,23 +609,6 @@ sift_ile_predicate(uint64 arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBu
 	SIFT_HOST_TRY(err, status)
 	{
 		out[0] = (DatumGetBool(OidFunctionCall1Coll((Oid)arg1, (Oid)arg2, ObjectIdGetDatum((Oid)arg3))));
-	}
-	SIFT_HOST_CATCH();
-	return status;
-}
-
-extern SiftStatus sift_ile_raises(uint64 arg0, List *arg1, uint64 arg2, uint64 arg3, uint64 arg4, Node *arg5,
-								  List *arg6, List *arg7, uint64 *out, SiftErrBuf *err);
-SiftStatus
-sift_ile_raises(uint64 arg0, List *arg1, uint64 arg2, uint64 arg3, uint64 arg4, Node *arg5, List *arg6,
-				List *arg7, uint64 *out, SiftErrBuf *err)
-{
-	SiftStatus status;
-	SIFT_HOST_TRY(err, status)
-	{
-		out[0] = (agg_builtin_fid_raises((Oid)arg0, arg1, (Oid)arg2, (Oid)arg3, (arg4 & 1) != 0,
-										 (int)(int32)(arg4 >> 32), (arg4 & 2) != 0, (arg4 & 4) != 0, arg5,
-										 arg6, arg7, (arg4 & 8) != 0));
 	}
 	SIFT_HOST_CATCH();
 	return status;

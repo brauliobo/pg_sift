@@ -36,11 +36,9 @@ use crate::hooks::sift_tbl_is_f1_oid;
 use crate::hooks::sift_text_bytes_equal;
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::safety::agg_rte_has_rls;
-use crate::ile::safety_pred::agg_index_col;
 use crate::ile::sip_plan::sift_agg_sip_rel_paths;
 use crate::ile::unique_key::sift_agg_rel_unique_in_bound;
 use crate::ile::util::sift_agg_index_addr_frac;
-use crate::ile::util::sift_agg_rel_card_leaf;
 use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::cost::model::sift_card_mean;
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
@@ -53,7 +51,6 @@ use crate::plan::pb::exports::part3::sift_agg_scope_spec_unpack;
 use crate::plan::pb::exports::sift_agg_const_array_len;
 use crate::plan::qual::exports::sift_agg_bq_pg_clauses;
 use crate::plan::qual::exports::sift_agg_json_member;
-use crate::plan::rewrites::plan_core::sift_agg_index_owned;
 use crate::plan::tail::rows_out::sift_agg_nulled_placeholder;
 
 use sift_pg_agg_abi::externs::sift_vis_nblocks;
@@ -270,7 +267,9 @@ pub fn scannable(relid: u64) -> Result<u64, SiftError> {
 }
 
 pub fn index_owned(index: *mut c_void) -> Result<u64, SiftError> {
-    invoke::call!(sift_agg_index_owned, bool_ptr, p2u(index))
+    Ok(u64::from(
+        crate::plan::rewrites::plan_core::index_owned_impl(p2u(index))?,
+    ))
 }
 
 pub fn unforced_cost(cost: f64) -> Result<f64, SiftError> {
@@ -508,7 +507,7 @@ pub fn flatten_join_vars(
     node: *mut c_void,
     relations: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let host = crate::plan::bridge::pt_bridge::PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4]));
+    let host = crate::plan::bridge::pt_bridge::PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     Ok(u2p(sift_cost::plan_tail::shared_reduce::flatten_join_vars(
         &host,
         p2u(node),
@@ -532,7 +531,10 @@ pub fn index_column(
     } else {
         0
     };
-    let column = invoke::call!(agg_index_col, int_ptr_i16, p2u(index), attno as u64)? as i64;
+    let column = i64::from(crate::ile::safety_pred::index_col_impl(
+        index.cast(),
+        attno as i16,
+    ));
     Ok(IndexColumnResult { class, column })
 }
 
@@ -549,7 +551,10 @@ pub fn hashed_column(
     attno: i64,
 ) -> Result<HashedColumnResult, SiftError> {
     let ix = index;
-    let ic = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), attno as u64)? as i64;
+    let ic = i64::from(crate::ile::safety_pred::index_col_impl(
+        ix.cast(),
+        attno as i16,
+    ));
     let lf = if ic >= 0 {
         invoke::call!(sift_agg_card_leaf, int_ptr_int, p2u(ix), ic as u64)? as i64
     } else {
@@ -671,7 +676,10 @@ pub fn json_column(
             va = FD_VAR_VARATTNO
         );
         if vn == relid && vl == 0 && vt == 3802 {
-            let cl = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), va)? as i64;
+            let cl = i64::from(crate::ile::safety_pred::index_col_impl(
+                ix.cast(),
+                va as i16,
+            ));
             if cl >= 0 {
                 let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
                 let ops = u2p(invoke::call!(

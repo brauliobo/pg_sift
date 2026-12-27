@@ -69,43 +69,38 @@ pub fn exec(op: u32, a: u64, b: u64, c: i32, args: &[u64]) -> Result<[u64; 4], S
     crate::plan::scope::pg::exec::exec_ap(op, a, b, c, &buf)
 }
 
-/// Rust-native [`PgAstHost`] bridging directly to `sift_scope_pg_cb` and an
-/// in-Rust `ext` closure (no C `ext_cb` trampoline).
-#[derive(Debug)]
-pub struct PgScopeHost<F> {
-    ext_fn: F,
+/// Concrete callback signature for [`PgScopeHost`] extension ops.
+pub type PgScopeExtFn<'a> =
+    &'a dyn Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>;
+
+/// Rust-native [`PgAstHost`] bridging directly to `sift_scope_pg_cb` and a
+/// borrowed dynamic `ext` callback (single monomorphization across `sift_scope_plan`).
+pub struct PgScopeHost<'a> {
+    ext_fn: PgScopeExtFn<'a>,
 }
 
-impl<F> PgScopeHost<F>
-where
-    F: for<'a, 'b, 'c> Fn(
-        u32,
-        u64,
-        u64,
-        i32,
-        &'a [u64],
-        &'b [i32],
-        &'c mut [u8],
-    ) -> Result<[u64; 4], SiftError>,
-{
-    #[inline]
-    pub fn new(ext_fn: F) -> Self {
-        Self { ext_fn }
+impl core::fmt::Debug for PgScopeHost<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PgScopeHost").finish_non_exhaustive()
     }
 }
 
-impl<F> PgAstHost for PgScopeHost<F>
-where
-    F: for<'a, 'b, 'c> Fn(
-        u32,
-        u64,
-        u64,
-        i32,
-        &'a [u64],
-        &'b [i32],
-        &'c mut [u8],
-    ) -> Result<[u64; 4], SiftError>,
-{
+impl<'a> PgScopeHost<'a> {
+    #[inline]
+    pub fn new(ext_fn: PgScopeExtFn<'a>) -> Self {
+        Self { ext_fn }
+    }
+
+    #[inline]
+    pub fn bind<F>(f: F) -> F
+    where
+        F: Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>,
+    {
+        f
+    }
+}
+
+impl PgAstHost for PgScopeHost<'_> {
     type Error = SiftError;
 
     #[inline]

@@ -10,7 +10,7 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::plan::host::client::{fd_batch, fd_get, list_length, list_ptr, node_tags};
+use crate::plan::host::client::{fd_batch, fd_get, list_length, list_ptr, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::unnest::host::SiftUnPgNode;
 
@@ -135,13 +135,54 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         inspect_plan_or_state(n, hint, plan_tag, &mut out);
         return Ok(out);
     }
+    let nu = n as usize as u64;
     match ast_tag {
-        6 => decode(n, &mut out, 1, VAR_NODE),
-        7 => decode(n, &mut out, 2, CONST_NODE),
+        6 => {
+            out.tag = 1;
+            out.i32s[0] = read::var_no(nu) as i32;
+            out.i32s[1] = read::var_attno(nu) as i32;
+            out.i32s[2] = read::var_levelsup(nu) as i32;
+            out.i32s[3] = read::var_typmod(nu) as i32;
+            out.u32s[0] = read::var_type(nu) as u32;
+            out.u32s[1] = read::var_collid(nu) as u32;
+            out.ptrs[0] = u2p(read::var_nulling(nu));
+        }
+        7 => {
+            out.tag = 2;
+            out.i32s[0] = read::const_typmod(nu) as i32;
+            out.i32s[1] = read::const_len(nu) as i32;
+            out.i32s[2] = read::const_isnull(nu) as i32;
+            out.i32s[3] = read::const_byval(nu) as i32;
+            out.u32s[0] = read::const_type(nu) as u32;
+            out.u32s[1] = read::const_collid(nu) as u32;
+            out.u64s[0] = read::const_value(nu);
+        }
         8 => decode(n, &mut out, 3, PARAM_NODE),
-        9 => decode(n, &mut out, 4, OPEXPR_NODE),
-        10 => decode(n, &mut out, 5, FUNCEXPR_NODE),
-        12 => decode(n, &mut out, 6, BOOLEXPR_NODE),
+        9 => {
+            out.tag = 4;
+            out.i32s[0] = fd_get(n, FD_OPEXPR_LOCATION) as i32;
+            out.u32s[0] = read::op_no(nu) as u32;
+            out.u32s[1] = read::op_funcid(nu) as u32;
+            out.u32s[2] = read::op_resulttype(nu) as u32;
+            out.u32s[3] = read::op_inputcollid(nu) as u32;
+            out.ptrs[0] = u2p(read::op_args(nu));
+        }
+        10 => {
+            out.tag = 5;
+            out.i32s[0] = fd_get(n, FD_FUNCEXPR_FUNCFORMAT) as i32;
+            out.i32s[1] = fd_get(n, FD_FUNCEXPR_FUNCVARIADIC) as i32;
+            out.i32s[2] = fd_get(n, FD_FUNCEXPR_LOCATION) as i32;
+            out.u32s[0] = read::func_id(nu) as u32;
+            out.u32s[1] = read::func_resulttype(nu) as u32;
+            out.u32s[2] = read::func_inputcollid(nu) as u32;
+            out.ptrs[0] = u2p(read::func_args(nu));
+        }
+        12 => {
+            out.tag = 6;
+            out.i32s[0] = read::bool_op(nu) as i32;
+            out.i32s[1] = fd_get(n, FD_BOOLEXPR_LOCATION) as i32;
+            out.ptrs[0] = u2p(read::bool_args(nu));
+        }
         11 => decode(n, &mut out, 7, NULLTEST_NODE),
         13 => decode(n, &mut out, 8, BOOLEANTEST_NODE),
         30 => decode(n, &mut out, 9, CASEEXPR_NODE),
@@ -164,7 +205,12 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         28 => out.tag = 19,
         17 => decode(n, &mut out, 20, AGGREF_NODE),
         29 => out.tag = 21,
-        19 => decode(n, &mut out, 22, TARGETENTRY_NODE),
+        19 => {
+            out.tag = 22;
+            out.i32s[0] = read::tle_resno(nu) as i32;
+            out.i32s[1] = read::tle_resjunk(nu) as i32;
+            out.ptrs[0] = u2p(read::tle_expr(nu));
+        }
         42 => decode(n, &mut out, 23, RESTRICTINFO_NODE),
         1 => {
             let [cmd, jt, rt, tl, hv, cte, pm, gc] = fd_batch(n, UNNEST_QUERY_TREE_FIELDS);
@@ -303,7 +349,6 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
 enum NodeField {
     Int(u16),
     Oid(u16),
-    Word(u16),
     Ptr(u16),
 }
 
@@ -317,18 +362,16 @@ fn decode<const N: usize>(
         assert!(N <= 8);
     }
     let ids = fields.each_ref().map(|field| match field {
-        Int(id) | Oid(id) | Word(id) | Ptr(id) => *id,
+        Int(id) | Oid(id) | Ptr(id) => *id,
     });
     out.tag = tag;
     let mut ints = out.i32s.iter_mut();
     let mut oids = out.u32s.iter_mut();
-    let mut words = out.u64s.iter_mut();
     let mut pointers = out.ptrs.iter_mut();
     for (field, value) in fields.into_iter().zip(fd_batch(n, ids)) {
         match field {
             Int(_) => *ints.next().unwrap() = value as i32,
             Oid(_) => *oids.next().unwrap() = value as u32,
-            Word(_) => *words.next().unwrap() = value,
             Ptr(_) => *pointers.next().unwrap() = u2p(value),
         }
     }
@@ -382,52 +425,12 @@ const RTE_CONTENT_FIELDS: [u16; 8] = [
 ];
 
 use NodeField::*;
-const VAR_NODE: [NodeField; 7] = [
-    Int(FD_VAR_VARNO),
-    Int(FD_VAR_VARATTNO),
-    Int(FD_VAR_VARLEVELSUP),
-    Int(FD_VAR_VARTYPMOD),
-    Oid(FD_VAR_VARTYPE),
-    Oid(FD_VAR_VARCOLLID),
-    Ptr(FD_VAR_VARNULLINGRELS),
-];
-const CONST_NODE: [NodeField; 7] = [
-    Int(FD_CONST_CONSTTYPMOD),
-    Int(FD_CONST_CONSTLEN),
-    Int(FD_CONST_CONSTISNULL),
-    Int(FD_CONST_CONSTBYVAL),
-    Oid(FD_CONST_CONSTTYPE),
-    Oid(FD_CONST_CONSTCOLLID),
-    Word(FD_CONST_CONSTVALUE),
-];
 const PARAM_NODE: [NodeField; 5] = [
     Int(FD_PARAM_PARAMKIND),
     Int(FD_PARAM_PARAMID),
     Int(FD_PARAM_PARAMTYPMOD),
     Oid(FD_PARAM_PARAMTYPE),
     Oid(FD_PARAM_PARAMCOLLID),
-];
-const OPEXPR_NODE: [NodeField; 6] = [
-    Int(FD_OPEXPR_LOCATION),
-    Oid(FD_OPEXPR_OPNO),
-    Oid(FD_OPEXPR_OPFUNCID),
-    Oid(FD_OPEXPR_OPRESULTTYPE),
-    Oid(FD_OPEXPR_INPUTCOLLID),
-    Ptr(FD_OPEXPR_ARGS),
-];
-const FUNCEXPR_NODE: [NodeField; 7] = [
-    Int(FD_FUNCEXPR_FUNCFORMAT),
-    Int(FD_FUNCEXPR_FUNCVARIADIC),
-    Int(FD_FUNCEXPR_LOCATION),
-    Oid(FD_FUNCEXPR_FUNCID),
-    Oid(FD_FUNCEXPR_FUNCRESULTTYPE),
-    Oid(FD_FUNCEXPR_INPUTCOLLID),
-    Ptr(FD_FUNCEXPR_ARGS),
-];
-const BOOLEXPR_NODE: [NodeField; 3] = [
-    Int(FD_BOOLEXPR_BOOLOP),
-    Int(FD_BOOLEXPR_LOCATION),
-    Ptr(FD_BOOLEXPR_ARGS),
 ];
 const NULLTEST_NODE: [NodeField; 4] = [
     Int(FD_NULLTEST_NULLTESTTYPE),
@@ -502,11 +505,6 @@ const AGGREF_NODE: [NodeField; 6] = [
     Ptr(FD_AGGREF_AGGFILTER),
     Ptr(FD_AGGREF_AGGORDER),
     Ptr(FD_AGGREF_AGGDISTINCT),
-];
-const TARGETENTRY_NODE: [NodeField; 3] = [
-    Int(FD_TARGETENTRY_RESNO),
-    Int(FD_TARGETENTRY_RESJUNK),
-    Ptr(FD_TARGETENTRY_EXPR),
 ];
 const RESTRICTINFO_NODE: [NodeField; 6] = [
     Int(FD_RESTRICTINFO_PSEUDOCONSTANT),

@@ -14,10 +14,7 @@ use sift_planner::plan_tail_ops::{pt_date_op_kind, pt_func_name_code, pt_is_plai
 
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
 
-use crate::hooks::{sift_default_btree_opclass, sift_text_bytes_equal};
-use crate::ile::call_raises::agg_rte_raises_itself;
-use crate::ile::safety::{agg_query_reads_rls, agg_query_rte_has_rls, agg_query_sorts_raise};
-use crate::ile::safety_pred::agg_node_nonstrict;
+use crate::hooks::sift_default_btree_opclass;
 use crate::plan::abi::rewrite::{
     F_INT8_NUMERIC, PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS,
     PVC_RECURSE_PLACEHOLDERS, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
@@ -46,32 +43,71 @@ use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
 
-/// Safe Rust `PlanHost` calling `pg_cb_rs` + `plan_bridge_dispatch` + closure `F`.
-#[derive(Debug)]
-pub struct PlanRestHost<F> {
-    pub(crate) ext_fn: F,
+/// Concrete callback signature for [`PlanRestHost`] extension ops.
+pub type PlanExtFn<'a> =
+    &'a dyn Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>;
+
+/// Safe Rust `PlanHost` calling `pg_cb_rs` + `plan_bridge_dispatch` + dynamic `ext_fn`.
+pub struct PlanRestHost<'a> {
+    pub(crate) ext_fn: PlanExtFn<'a>,
 }
 
-impl<F> PlanRestHost<F>
-where
-    F: Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>,
-{
-    pub fn new(ext_fn: F) -> Self {
-        Self { ext_fn }
+impl core::fmt::Debug for PlanRestHost<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PlanRestHost").finish_non_exhaustive()
     }
 }
 
-#[derive(Debug)]
-pub struct PtRestHost<F> {
-    ext_fn: F,
+impl<'a> PlanRestHost<'a> {
+    #[inline]
+    pub fn new(ext_fn: PlanExtFn<'a>) -> Self {
+        Self { ext_fn }
+    }
+
+    #[inline]
+    pub fn bind<F>(f: F) -> F
+    where
+        F: Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>,
+    {
+        f
+    }
+
+    pub fn run_query_entry(entry: u32, ext_fn: PlanExtFn<'a>, q: u64) -> Result<bool, SiftError> {
+        let host = Self::new(ext_fn);
+        let mut out = [0u64; 1];
+        sift_planner::plan_rewrites::dispatch_entry(entry, &host, &[q], &mut out)?;
+        Ok(out[0] != 0)
+    }
 }
 
-impl<F> PtRestHost<F>
-where
-    F: Fn(u32, u64, u64, u64, i32, &[u64], &[i32]) -> Result<[u64; 4], SiftError>,
-{
-    pub fn new(ext_fn: F) -> Self {
+/// Concrete callback signature for [`PtRestHost`] extension ops.
+pub type PtExtFn<'a> =
+    &'a dyn Fn(u32, u64, u64, u64, i32, &[u64], &[i32]) -> Result<[u64; 4], SiftError>;
+
+/// Safe Rust `PlanTailHost` backed by a concrete borrowed callback so
+/// `sift_cost::plan_tail` monomorphizes once instead of once per closure.
+pub struct PtRestHost<'a> {
+    ext_fn: PtExtFn<'a>,
+}
+
+impl core::fmt::Debug for PtRestHost<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PtRestHost").finish_non_exhaustive()
+    }
+}
+
+impl<'a> PtRestHost<'a> {
+    #[inline]
+    pub fn new(ext_fn: PtExtFn<'a>) -> Self {
         Self { ext_fn }
+    }
+
+    #[inline]
+    pub fn bind<F>(f: F) -> F
+    where
+        F: Fn(u32, u64, u64, u64, i32, &[u64], &[i32]) -> Result<[u64; 4], SiftError>,
+    {
+        f
     }
 }
 
@@ -158,8 +194,9 @@ pub fn plan_bridge_dispatch(
                 out[2] = o[1];
             }
             4 => {
-                out[0] = invoke::call!(sift_text_bytes_equal, bool_u32, a)?;
-                out[1] = u64::from(coll_det(a as u32)?);
+                let det = coll_det(a as u32)?;
+                out[0] = u64::from(a != 0 && det);
+                out[1] = u64::from(det);
                 out[2] = u64::from(a != 0 && pg_try(78, &[0, 0, 0, a, 1])?[2] != 0);
             }
             6 => {

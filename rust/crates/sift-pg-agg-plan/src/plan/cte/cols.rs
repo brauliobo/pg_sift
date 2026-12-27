@@ -347,377 +347,381 @@ fn commit_derive_col(
     Ok(true)
 }
 
-pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
-    PlanRestHost::new(move |op, a, b, c, _, _, _| {
-        let mut out = [0u64; 4];
-        let p = a;
+fn cols_ext(co: u64, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
+    let mut out = [0u64; 4];
+    let p = a;
 
-        match op {
-            800 => {
-                let x = fd_get(p, FD_AP_XSEED);
-                out[0] = fd_get(fd_get(p, FD_AP_REL), FD_REL_RELID);
-                out[1] = u64::from(x != 0)
-                    | (u64::from(x != 0 && fd_get(x, FD_EXT_UNNEST) != 0) << 1)
-                    | (u64::from(plan_unnest_keys_rs(p)?) << 2)
-                    | (u64::from(x != 0 && pred(55, x, 0, 0)? != 0) << 3)
-                    | (u64::from(fd_get(p, FD_AP_PG_DERIVE) != 0) << 4);
-                let er = fd_get(p, FD_AP_ELEM_REL);
-                out[2] = if er != 0 { fd_get(er, FD_REL_RELID) } else { 0 };
+    match op {
+        800 => {
+            let x = fd_get(p, FD_AP_XSEED);
+            out[0] = fd_get(fd_get(p, FD_AP_REL), FD_REL_RELID);
+            out[1] = u64::from(x != 0)
+                | (u64::from(x != 0 && fd_get(x, FD_EXT_UNNEST) != 0) << 1)
+                | (u64::from(plan_unnest_keys_rs(p)?) << 2)
+                | (u64::from(x != 0 && pred(55, x, 0, 0)? != 0) << 3)
+                | (u64::from(fd_get(p, FD_AP_PG_DERIVE) != 0) << 4);
+            let er = fd_get(p, FD_AP_ELEM_REL);
+            out[2] = if er != 0 { fd_get(er, FD_REL_RELID) } else { 0 };
+        }
+        801 => {
+            if c < 0 {
+                out[0] = pred(159, p, b, 0)?;
+            } else {
+                out[0] = host_att(p, b as i16) as u32 as u64;
+                if c > 0 {
+                    let satt = store_att(p, b as i32);
+                    out[1] = u64::from(
+                        (b as i32) > 0 && satt > 0 && pred(155, p, satt as u64, c as u64)? != 0,
+                    );
+                }
             }
-            801 => {
-                if c < 0 {
-                    out[0] = pred(159, p, b, 0)?;
+        }
+        802 => {
+            if co != 0 {
+                // SAFETY: `co` points to a valid `CSiftAggCol` provided by the caller.
+                let dst = unsafe { &mut *(co as usize as *mut CSiftAggCol) };
+                *dst = CSiftAggCol {
+                    attno: a as i32,
+                    typid: b as u32,
+                    scale: c,
+                    ..zero_col()
+                };
+            }
+        }
+        803 => {
+            if c == 0 {
+                let vatt = read::var_attno(b) as i32;
+                if vatt >= PL_JMEMBER_VATT {
+                    cte_leaf::columns(&[3, p, co, vatt as u64, 0, 0, 0, 0])?;
+                    out[0] = 1;
+                    out[1] = 1;
+                } else if vatt >= PL_JVIRT_VATT {
+                    out[0] = 1;
+                    out[1] = cte_leaf::columns(&[4, p, co, b, 0, 0, 0, 0])?[0];
+                }
+            } else if c == 1 {
+                out[0] = cte_leaf::columns(&[4, p, co, b, 1, 0, 0, 0])?[0];
+            } else {
+                let ex = if fd_get(p, FD_AP_COLREL) == 0 {
+                    b
                 } else {
-                    out[0] = host_att(p, b as i16) as u32 as u64;
-                    if c > 0 {
-                        let satt = store_att(p, b as i32);
-                        out[1] = u64::from(
-                            (b as i32) > 0 && satt > 0 && pred(155, p, satt as u64, c as u64)? != 0,
-                        );
+                    col_mut_rs(p, b, 0)?
+                };
+                out[0] = cte_leaf::columns(&[4, p, co, ex, 2, 0, 0, 0])?[0];
+            }
+        }
+        804 => {
+            if c == 2 {
+                let rt = fd_get(p, FD_AP_ROOT);
+                out[0] = if rt != 0 {
+                    pred(28, rt, b, 0)?
+                } else {
+                    pred(108, b, 0, 0)?
+                };
+            } else if c == 3 {
+                out[0] = u64::from(unmatched_ns(p, b)?);
+            } else {
+                let mut d = zero_derive();
+                let dp = core::ptr::from_mut(&mut d) as usize as u64;
+                let r = cte_leaf::columns(&[5, p, dp, b, 0, u64::from(c != 0), 0, 0])?;
+                if r[0] != 0 {
+                    let scale = if u64::from(d.kind) == PL_SVD_NUM_EXPR {
+                        d.aux as i32
+                    } else {
+                        0
+                    };
+                    if commit_derive_col(p, b, &d, r[1] as u32, scale, 0, co)? {
+                        out[0] = 1;
                     }
                 }
             }
-            802 => {
-                if co != 0 {
-                    // SAFETY: `co` points to a valid `CSiftAggCol` provided by the caller.
-                    let dst = unsafe { &mut *(co as usize as *mut CSiftAggCol) };
-                    *dst = CSiftAggCol {
-                        attno: a as i32,
-                        typid: b as u32,
-                        scale: c,
-                        ..zero_col()
-                    };
-                }
-            }
-            803 => {
-                if c == 0 {
-                    let vatt = read::var_attno(b) as i32;
-                    if vatt >= PL_JMEMBER_VATT {
-                        cte_leaf::columns(&[3, p, co, vatt as u64, 0, 0, 0, 0])?;
+        }
+        805 => {
+            if c == 2 {
+                let attno = fd_get(co, FD_COL_ATTNO);
+                let jleaf = (fd_get(co, FD_COL_JLEAF) as i32 - 1) as i64 as u64;
+                let typid = fd_get(co, FD_COL_TYPID);
+                let head = p_list_make3(
+                    pred(136, attno, 0, 0)?,
+                    pred(136, jleaf, 0, 0)?,
+                    pred(136, typid, 0, 0)?,
+                )?;
+                let mem = pred(85, head, b, 0)?;
+                let spec = fd_addr(p, FD_AP_SPEC);
+                let jmembers = fd_get(spec, FD_SPEC_JMEMBERS);
+                let mut found = false;
+                for (idx, kn) in p_list_vec(jmembers).into_iter().enumerate() {
+                    if pg_equal(PgPtr(kn), PgPtr(mem))? {
+                        fd_set(co, FD_COL_JMEMBER, (idx + 1) as u64)?;
                         out[0] = 1;
-                        out[1] = 1;
-                    } else if vatt >= PL_JVIRT_VATT {
-                        out[0] = 1;
-                        out[1] = cte_leaf::columns(&[4, p, co, b, 0, 0, 0, 0])?[0];
+                        found = true;
+                        break;
                     }
-                } else if c == 1 {
-                    out[0] = cte_leaf::columns(&[4, p, co, b, 1, 0, 0, 0])?[0];
-                } else {
-                    let ex = if fd_get(p, FD_AP_COLREL) == 0 {
-                        b
+                }
+                if !found && p_list_len(jmembers) < PL_MAX_JMEMBERS {
+                    let nj = p_lappend(jmembers, mem)?;
+                    fd_set(spec, FD_SPEC_JMEMBERS, nj)?;
+                    fd_set(co, FD_COL_JMEMBER, p_list_len(nj) as u64)?;
+                    out[0] = 1;
+                }
+            } else {
+                let jfl = pred(157, p, 0, 0)?;
+                let mut path = 0u64;
+                let mut len = false;
+                if c == 1 && (jfl & 4) != 0 {
+                    let a0 = p_list_nth(read::func_args(b), 0);
+                    let dc = cte_leaf::columns(&[4, p, 0, a0, 8, 0, 0, 0])?;
+                    let doc = dc[0];
+                    path = dc[1];
+                    if doc != 0 && p_list_len(path) <= 1 {
+                        let s0 = if path != 0 { p_list_nth(path, 0) } else { 0 };
+                        let dg = cte_leaf::columns(&[4, p, 0, doc, 5, s0, 0, 0])?;
+                        let grp = dg[2] as i64 as i32;
+                        if dg[0] != 0 && grp >= 0 {
+                            // SAFETY: `co` points to a valid caller-provided `CSiftAggCol`.
+                            let dst = unsafe { &mut *(co as usize as *mut CSiftAggCol) };
+                            *dst = CSiftAggCol {
+                                attno: dg[1] as i32,
+                                typid: INT4OID,
+                                jleaf: grp + 1,
+                                ..zero_col()
+                            };
+                            len = true;
+                        }
+                    }
+                }
+                let matched = len
+                    || ((fd_get(p, FD_AP_MEMBERS) != 0 || (jfl & 2) != 0) && {
+                        let mm = cte_leaf::columns(&[4, p, co, b, 4, 0, 0, 0])?;
+                        path = mm[1];
+                        mm[0] != 0
+                    });
+                if matched {
+                    let (lp, sk) = if !len {
+                        let li = cte_leaf::columns(&[4, p, co, 0, 6, 0, 0, 0])?;
+                        (li[0] as u32, li[1])
                     } else {
-                        col_mut_rs(p, b, 0)?
+                        ((-1i32) as u32, 0u64)
                     };
-                    out[0] = cte_leaf::columns(&[4, p, co, ex, 2, 0, 0, 0])?[0];
+                    let plen = p_list_len(path);
+                    let last_const =
+                        plen > 0 && node_tags(p_list_nth(path, plen - 1)).1 == NK_CONST;
+                    let ty = fd_get(co, FD_COL_TYPID);
+                    let jc = fd_get(co, FD_COL_JSONB_CAST) != 0;
+                    out[0] = 1;
+                    out[1] = u64::from(len)
+                        | (u64::from(last_const) << 1)
+                        | (u64::from(jc) << 2)
+                        | (u64::from(path == 0) << 3)
+                        | (ty << 32);
+                    out[2] = u64::from(lp) | (sk << 32);
+                    out[3] = path;
                 }
             }
-            804 => {
-                if c == 2 {
-                    let rt = fd_get(p, FD_AP_ROOT);
-                    out[0] = if rt != 0 {
-                        pred(28, rt, b, 0)?
+        }
+        806 => {
+            let x = fd_get(p, FD_AP_XSEED);
+            if c == 0 {
+                let je = fd_get(x, FD_EXT_JEXPR);
+                let rt = fd_get(p, FD_AP_ROOT);
+                let jr = je != 0
+                    && if rt != 0 {
+                        pred(29, rt, je, 0)? != 0
                     } else {
-                        pred(108, b, 0, 0)?
+                        pred(108, je, 0, 0)? != 0
                     };
-                } else if c == 3 {
-                    out[0] = u64::from(unmatched_ns(p, b)?);
-                } else {
-                    let mut d = zero_derive();
-                    let dp = core::ptr::from_mut(&mut d) as usize as u64;
-                    let r = cte_leaf::columns(&[5, p, dp, b, 0, u64::from(c != 0), 0, 0])?;
-                    if r[0] != 0 {
-                        let scale = if u64::from(d.kind) == PL_SVD_NUM_EXPR {
-                            d.aux as i32
-                        } else {
-                            0
-                        };
-                        if commit_derive_col(p, b, &d, r[1] as u32, scale, 0, co)? {
+                let ok = (fd_get(x, FD_EXT_SERIES_LO) as i32) <= 0
+                    && fd_get(x, FD_EXT_RESID) == 0
+                    && fd_get(x, FD_EXT_KEXPR) == 0
+                    && !jr;
+                let spec = fd_addr(p, FD_AP_SPEC);
+                out = [
+                    u64::from(ok),
+                    fd_get(spec, FD_SPEC_GEN_WRITTEN),
+                    fd_get(spec, FD_SPEC_GENREF),
+                    fd_get(x, FD_EXT_NDIMS),
+                ];
+            } else {
+                let dim_sz = (pred(152, 0, 0, 0)? >> 16) & 0xffff;
+                let dptr = fd_addr(x, FD_EXT_DIM) + b * dim_sz;
+                let on_val = arr_get(fd_addr(x, FD_EXT_ON), 8, b, false);
+                out = [
+                    fd_get(dptr, FD_XDIM_MODE),
+                    u64::from(on_val != 0),
+                    fd_get(dptr, FD_XDIM_FIRST_ROW),
+                    fd_get(dptr, FD_XDIM_PROBED),
+                ];
+            }
+        }
+        807 => {
+            let args = read::agg_args(a);
+            let dargs = fd_get(a, FD_AGG_DIRECTARGS);
+            let raises = pred(108, args, 0, 0)? != 0
+                || pred(108, dargs, 0, 0)? != 0
+                || pred(108, fd_get(a, FD_AGG_FILTER), 0, 0)? != 0
+                || pred(27, fd_get(a, FD_AGG_ORDER), args, 0)? != 0
+                || pred(27, fd_get(a, FD_AGG_DISTINCT), args, 0)? != 0
+                || (fd_get(a, FD_AGG_KIND) != PG_AGGKIND_NORMAL && dargs != 0)
+                || pred(19, a, 0, 0)? != 0;
+            out[0] = u64::from(raises);
+            out[1] = read::agg_fnoid(a);
+        }
+        808 => {
+            let mut e = b;
+            let idx = fd_get(p, FD_AP_INDEX);
+            if idx != 0 && fd_get(idx, FD_IDXOPT_PRS) != 0 {
+                e = col_mut_rs(p, e, 1)?;
+            }
+            let x = fd_get(p, FD_AP_XSEED);
+            if fd_get(p, FD_AP_ELEM_REL) != 0
+                && x != 0
+                && (fd_get(x, FD_EXT_ELEM_FN) as i32) >= PL_SAGG_E_EACH
+            {
+                e = col_mut_rs(p, e, 3)?;
+            }
+            if pred(60, 0, 0, 0)? == 0 || !doc_check_rs(p, e, 1)? {
+                let sp = pred(58, p, e, 0)?;
+                let jv = cte_leaf::columns(&[4, p, 0, sp, 7, 1, 0, 0])?[0];
+                let ev = pred(57, p, jv, 0)?;
+                e = col_mut_rs(p, ev, 2)?;
+                out[0] = u64::from(!doc_check_rs(p, e, 0)?);
+                out[1] = e;
+            }
+        }
+        809 => {
+            if c >= 2 {
+                let ok = fd_get(p, FD_AP_UNMATCHED_NULL) == 0
+                    && pred(52, b, 0, 0)? == 0
+                    && cte_leaf::columns(&[4, p, co, b, 3, u64::from(c == 3), 0, 0])?[0] != 0;
+                out[0] = u64::from(ok);
+            } else {
+                let key = c != 0;
+                let below = !pg_equal(PgPtr(b), PgPtr(pred(51, b, 0, 0)?))?;
+                let ex = pred(117, b, 0, 0)?;
+                let mut d = zero_derive();
+                let dp = core::ptr::from_mut(&mut d) as usize as u64;
+                let allow = !below && (key || fd_get(p, FD_AP_XSEED) != 0);
+                let r = cte_leaf::columns(&[5, p, dp, ex, 1, u64::from(allow), 0, 0])?;
+                if r[0] != 0 {
+                    let rt = r[1] as u32;
+                    let tf = pred(116, u64::from(rt), 0, 0)?;
+                    let native = (tf & 1) != 0;
+                    let generic = (tf & 2) != 0;
+                    let dkey = (tf & 4) != 0;
+                    let genkey = (tf & 8) != 0;
+                    let dm = !key && !native && dkey;
+                    if native || dm || (key && generic && genkey) {
+                        let coll = pred_full(71, &[ex])?[2] as u32;
+                        let sc = if dm { PL_SCALE_DATUM } else { 0 };
+                        if commit_derive_col(p, ex, &d, rt, sc, coll, co)? {
                             out[0] = 1;
                         }
                     }
                 }
             }
-            805 => {
-                if c == 2 {
-                    let attno = fd_get(co, FD_COL_ATTNO);
-                    let jleaf = (fd_get(co, FD_COL_JLEAF) as i32 - 1) as i64 as u64;
-                    let typid = fd_get(co, FD_COL_TYPID);
-                    let head = p_list_make3(
-                        pred(136, attno, 0, 0)?,
-                        pred(136, jleaf, 0, 0)?,
-                        pred(136, typid, 0, 0)?,
-                    )?;
-                    let mem = pred(85, head, b, 0)?;
-                    let spec = fd_addr(p, FD_AP_SPEC);
-                    let jmembers = fd_get(spec, FD_SPEC_JMEMBERS);
-                    let mut found = false;
-                    for (idx, kn) in p_list_vec(jmembers).into_iter().enumerate() {
-                        if pg_equal(PgPtr(kn), PgPtr(mem))? {
-                            fd_set(co, FD_COL_JMEMBER, (idx + 1) as u64)?;
-                            out[0] = 1;
-                            found = true;
-                            break;
-                        }
-                    }
-                    if !found && p_list_len(jmembers) < PL_MAX_JMEMBERS {
-                        let nj = p_lappend(jmembers, mem)?;
-                        fd_set(spec, FD_SPEC_JMEMBERS, nj)?;
-                        fd_set(co, FD_COL_JMEMBER, p_list_len(nj) as u64)?;
-                        out[0] = 1;
-                    }
-                } else {
-                    let jfl = pred(157, p, 0, 0)?;
-                    let mut path = 0u64;
-                    let mut len = false;
-                    if c == 1 && (jfl & 4) != 0 {
-                        let a0 = p_list_nth(read::func_args(b), 0);
-                        let dc = cte_leaf::columns(&[4, p, 0, a0, 8, 0, 0, 0])?;
-                        let doc = dc[0];
-                        path = dc[1];
-                        if doc != 0 && p_list_len(path) <= 1 {
-                            let s0 = if path != 0 { p_list_nth(path, 0) } else { 0 };
-                            let dg = cte_leaf::columns(&[4, p, 0, doc, 5, s0, 0, 0])?;
-                            let grp = dg[2] as i64 as i32;
-                            if dg[0] != 0 && grp >= 0 {
-                                // SAFETY: `co` points to a valid caller-provided `CSiftAggCol`.
-                                let dst = unsafe { &mut *(co as usize as *mut CSiftAggCol) };
-                                *dst = CSiftAggCol {
-                                    attno: dg[1] as i32,
-                                    typid: INT4OID,
-                                    jleaf: grp + 1,
-                                    ..zero_col()
-                                };
-                                len = true;
-                            }
-                        }
-                    }
-                    let matched = len
-                        || ((fd_get(p, FD_AP_MEMBERS) != 0 || (jfl & 2) != 0) && {
-                            let mm = cte_leaf::columns(&[4, p, co, b, 4, 0, 0, 0])?;
-                            path = mm[1];
-                            mm[0] != 0
-                        });
-                    if matched {
-                        let (lp, sk) = if !len {
-                            let li = cte_leaf::columns(&[4, p, co, 0, 6, 0, 0, 0])?;
-                            (li[0] as u32, li[1])
-                        } else {
-                            ((-1i32) as u32, 0u64)
-                        };
-                        let plen = p_list_len(path);
-                        let last_const =
-                            plen > 0 && node_tags(p_list_nth(path, plen - 1)).1 == NK_CONST;
-                        let ty = fd_get(co, FD_COL_TYPID);
-                        let jc = fd_get(co, FD_COL_JSONB_CAST) != 0;
-                        out[0] = 1;
-                        out[1] = u64::from(len)
-                            | (u64::from(last_const) << 1)
-                            | (u64::from(jc) << 2)
-                            | (u64::from(path == 0) << 3)
-                            | (ty << 32);
-                        out[2] = u64::from(lp) | (sk << 32);
-                        out[3] = path;
-                    }
-                }
+        }
+        810 => match c {
+            0 => {
+                out[0] = pred(53, 0, 0, 0)?;
+                out[1] = fd_get(p, FD_AP_WHY);
+                out[2] = fd_get(p, FD_AP_WHY_AT);
             }
-            806 => {
-                let x = fd_get(p, FD_AP_XSEED);
-                if c == 0 {
-                    let je = fd_get(x, FD_EXT_JEXPR);
-                    let rt = fd_get(p, FD_AP_ROOT);
-                    let jr = je != 0
-                        && if rt != 0 {
-                            pred(29, rt, je, 0)? != 0
-                        } else {
-                            pred(108, je, 0, 0)? != 0
-                        };
-                    let ok = (fd_get(x, FD_EXT_SERIES_LO) as i32) <= 0
-                        && fd_get(x, FD_EXT_RESID) == 0
-                        && fd_get(x, FD_EXT_KEXPR) == 0
-                        && !jr;
-                    let spec = fd_addr(p, FD_AP_SPEC);
-                    out = [
-                        u64::from(ok),
-                        fd_get(spec, FD_SPEC_GEN_WRITTEN),
-                        fd_get(spec, FD_SPEC_GENREF),
-                        fd_get(x, FD_EXT_NDIMS),
-                    ];
-                } else {
-                    let dim_sz = (pred(152, 0, 0, 0)? >> 16) & 0xffff;
-                    let dptr = fd_addr(x, FD_EXT_DIM) + b * dim_sz;
-                    let on_val = arr_get(fd_addr(x, FD_EXT_ON), 8, b, false);
-                    out = [
-                        fd_get(dptr, FD_XDIM_MODE),
-                        u64::from(on_val != 0),
-                        fd_get(dptr, FD_XDIM_FIRST_ROW),
-                        fd_get(dptr, FD_XDIM_PROBED),
-                    ];
-                }
+            1 => out[0] = pred(161, p, b, 0)?,
+            2 => {
+                out[0] = with_cstr(
+                    "the condition calls a volatile function, which PostgreSQL evaluates for every row",
+                    |s| pred(65, s, 0, 0),
+                )?;
             }
-            807 => {
-                let args = read::agg_args(a);
-                let dargs = fd_get(a, FD_AGG_DIRECTARGS);
-                let raises = pred(108, args, 0, 0)? != 0
-                    || pred(108, dargs, 0, 0)? != 0
-                    || pred(108, fd_get(a, FD_AGG_FILTER), 0, 0)? != 0
-                    || pred(27, fd_get(a, FD_AGG_ORDER), args, 0)? != 0
-                    || pred(27, fd_get(a, FD_AGG_DISTINCT), args, 0)? != 0
-                    || (fd_get(a, FD_AGG_KIND) != PG_AGGKIND_NORMAL && dargs != 0)
-                    || pred(19, a, 0, 0)? != 0;
-                out[0] = u64::from(raises);
-                out[1] = read::agg_fnoid(a);
-            }
-            808 => {
-                let mut e = b;
-                let idx = fd_get(p, FD_AP_INDEX);
-                if idx != 0 && fd_get(idx, FD_IDXOPT_PRS) != 0 {
-                    e = col_mut_rs(p, e, 1)?;
-                }
-                let x = fd_get(p, FD_AP_XSEED);
-                if fd_get(p, FD_AP_ELEM_REL) != 0
-                    && x != 0
-                    && (fd_get(x, FD_EXT_ELEM_FN) as i32) >= PL_SAGG_E_EACH
-                {
-                    e = col_mut_rs(p, e, 3)?;
-                }
-                if pred(60, 0, 0, 0)? == 0 || !doc_check_rs(p, e, 1)? {
-                    let sp = pred(58, p, e, 0)?;
-                    let jv = cte_leaf::columns(&[4, p, 0, sp, 7, 1, 0, 0])?[0];
-                    let ev = pred(57, p, jv, 0)?;
-                    e = col_mut_rs(p, ev, 2)?;
-                    out[0] = u64::from(!doc_check_rs(p, e, 0)?);
-                    out[1] = e;
-                }
-            }
-            809 => {
-                if c >= 2 {
-                    let ok = fd_get(p, FD_AP_UNMATCHED_NULL) == 0
-                        && pred(52, b, 0, 0)? == 0
-                        && cte_leaf::columns(&[4, p, co, b, 3, u64::from(c == 3), 0, 0])?[0] != 0;
-                    out[0] = u64::from(ok);
-                } else {
-                    let key = c != 0;
-                    let below = !pg_equal(PgPtr(b), PgPtr(pred(51, b, 0, 0)?))?;
-                    let ex = pred(117, b, 0, 0)?;
-                    let mut d = zero_derive();
-                    let dp = core::ptr::from_mut(&mut d) as usize as u64;
-                    let allow = !below && (key || fd_get(p, FD_AP_XSEED) != 0);
-                    let r = cte_leaf::columns(&[5, p, dp, ex, 1, u64::from(allow), 0, 0])?;
-                    if r[0] != 0 {
-                        let rt = r[1] as u32;
-                        let tf = pred(116, u64::from(rt), 0, 0)?;
-                        let native = (tf & 1) != 0;
-                        let generic = (tf & 2) != 0;
-                        let dkey = (tf & 4) != 0;
-                        let genkey = (tf & 8) != 0;
-                        let dm = !key && !native && dkey;
-                        if native || dm || (key && generic && genkey) {
-                            let coll = pred_full(71, &[ex])?[2] as u32;
-                            let sc = if dm { PL_SCALE_DATUM } else { 0 };
-                            if commit_derive_col(p, ex, &d, rt, sc, coll, co)? {
-                                out[0] = 1;
-                            }
-                        }
+            _ => {
+                let mut dt = b;
+                let wa = fd_get(p, FD_AP_WHY_AT);
+                if dt == 0 && wa != 0 && pred(56, wa, 0, 0)? == 0 {
+                    let vn = pred(104, wa, 0, 0)?;
+                    let relids = fd_get(fd_get(p, FD_AP_REL), FD_REL_RELIDS);
+                    if pred(92, vn, relids, 0)? != 0 {
+                        dt = cte_leaf::columns(&[7, p, 1, 0, 0, 0, 0, 0])?[0];
                     }
                 }
+                cte_leaf::columns(&[7, p, 2, dt, 0, 0, 0, 0])?;
             }
-            810 => match c {
-                0 => {
-                    out[0] = pred(53, 0, 0, 0)?;
-                    out[1] = fd_get(p, FD_AP_WHY);
-                    out[2] = fd_get(p, FD_AP_WHY_AT);
-                }
-                1 => out[0] = pred(161, p, b, 0)?,
-                2 => {
-                    out[0] = with_cstr(
-                        "the condition calls a volatile function, which PostgreSQL evaluates for every row",
-                        |s| pred(65, s, 0, 0),
-                    )?;
-                }
-                _ => {
-                    let mut dt = b;
-                    let wa = fd_get(p, FD_AP_WHY_AT);
-                    if dt == 0 && wa != 0 && pred(56, wa, 0, 0)? == 0 {
-                        let vn = pred(104, wa, 0, 0)?;
-                        let relids = fd_get(fd_get(p, FD_AP_REL), FD_REL_RELIDS);
-                        if pred(92, vn, relids, 0)? != 0 {
-                            dt = cte_leaf::columns(&[7, p, 1, 0, 0, 0, 0, 0])?[0];
-                        }
-                    }
-                    cte_leaf::columns(&[7, p, 2, dt, 0, 0, 0, 0])?;
-                }
-            },
-            811 => {
-                let mut e = b;
-                let x = fd_get(p, FD_AP_XSEED);
-                if (c & 2) == 0
-                    && (c & 1) != 0
-                    && fd_get(p, FD_AP_ELEM_REL) != 0
-                    && x != 0
-                    && (fd_get(x, FD_EXT_ELEM_FN) as i32) >= PL_SAGG_E_EACH
-                    && pred(71, e, 0, 0)? as u32 == NUMERICOID
-                {
-                    e = col_mut_rs(p, e, 3)?;
-                }
-                if x != 0 && fd_get(x, FD_EXT_UNNEST) != 0 && !plan_unnest_keys_rs(p)? {
-                    out[0] = e;
-                } else {
-                    let ex = if (x != 0 && fd_get(x, FD_EXT_UNNEST) != 0)
-                        || fd_get(p, FD_AP_COLREL) == 0
-                    {
+        },
+        811 => {
+            let mut e = b;
+            let x = fd_get(p, FD_AP_XSEED);
+            if (c & 2) == 0
+                && (c & 1) != 0
+                && fd_get(p, FD_AP_ELEM_REL) != 0
+                && x != 0
+                && (fd_get(x, FD_EXT_ELEM_FN) as i32) >= PL_SAGG_E_EACH
+                && pred(71, e, 0, 0)? as u32 == NUMERICOID
+            {
+                e = col_mut_rs(p, e, 3)?;
+            }
+            if x != 0 && fd_get(x, FD_EXT_UNNEST) != 0 && !plan_unnest_keys_rs(p)? {
+                out[0] = e;
+            } else {
+                let ex =
+                    if (x != 0 && fd_get(x, FD_EXT_UNNEST) != 0) || fd_get(p, FD_AP_COLREL) == 0 {
                         e
                     } else {
                         col_mut_rs(p, e, 0)?
                     };
-                    out[0] = cte_leaf::columns(&[
-                        4,
-                        p,
-                        0,
-                        ex,
-                        7,
-                        u64::from((c & 1) != 0),
-                        u64::from((c & 2) != 0),
-                        0,
-                    ])?[0];
-                }
+                out[0] = cte_leaf::columns(&[
+                    4,
+                    p,
+                    0,
+                    ex,
+                    7,
+                    u64::from((c & 1) != 0),
+                    u64::from((c & 2) != 0),
+                    0,
+                ])?[0];
             }
-            812 => {
-                if c == 0 {
-                    let idx = fd_get(p, FD_AP_INDEX);
-                    if idx != 0 && fd_get(idx, FD_IDXOPT_PRS) != 0 {
-                        let ncols = fd_get(idx, FD_IDXOPT_NCOLS) as usize;
-                        let keys = fd_get(idx, FD_IDXOPT_KEYS);
-                        let prs = fd_get(idx, FD_IDXOPT_PRS);
-                        let mut k = 0usize;
-                        for i in 0..ncols {
-                            if arr_get(keys, 4, i as u64, true) == 0 {
-                                let pe = p_list_nth(prs, k);
-                                k += 1;
-                                if pg_equal(PgPtr(b), PgPtr(pe))? {
-                                    if !unmatched_ns(p, b)? {
-                                        out[0] = 1;
-                                        out[1] = (i + 1) as u64;
-                                    }
-                                    break;
+        }
+        812 => {
+            if c == 0 {
+                let idx = fd_get(p, FD_AP_INDEX);
+                if idx != 0 && fd_get(idx, FD_IDXOPT_PRS) != 0 {
+                    let ncols = fd_get(idx, FD_IDXOPT_NCOLS) as usize;
+                    let keys = fd_get(idx, FD_IDXOPT_KEYS);
+                    let prs = fd_get(idx, FD_IDXOPT_PRS);
+                    let mut k = 0usize;
+                    for i in 0..ncols {
+                        if arr_get(keys, 4, i as u64, true) == 0 {
+                            let pe = p_list_nth(prs, k);
+                            k += 1;
+                            if pg_equal(PgPtr(b), PgPtr(pe))? {
+                                if !unmatched_ns(p, b)? {
+                                    out[0] = 1;
+                                    out[1] = (i + 1) as u64;
                                 }
+                                break;
                             }
                         }
                     }
-                } else if c == 1 && fd_get(p, FD_AP_IS_TABLE) != 0 && node_tags(b).1 != NK_VAR {
-                    let gens = load_generated_cols_rs(p)?;
-                    for pair in p_list_vec(gens) {
-                        if pg_equal(PgPtr(b), PgPtr(p_list_nth(pair, 0)))? && !unmatched_ns(p, b)? {
-                            out[0] = 1;
-                            out[1] = p_list_nth(pair, 1);
-                            break;
-                        }
+                }
+            } else if c == 1 && fd_get(p, FD_AP_IS_TABLE) != 0 && node_tags(b).1 != NK_VAR {
+                let gens = load_generated_cols_rs(p)?;
+                for pair in p_list_vec(gens) {
+                    if pg_equal(PgPtr(b), PgPtr(p_list_nth(pair, 0)))? && !unmatched_ns(p, b)? {
+                        out[0] = 1;
+                        out[1] = p_list_nth(pair, 1);
+                        break;
                     }
                 }
             }
-            _ => {}
         }
-        Ok(out)
-    })
+        _ => {}
+    }
+    Ok(out)
+}
+
+#[inline]
+pub fn with_cols_host<R>(co: u64, f: impl FnOnce(&PlanRestHost<'_>) -> R) -> R {
+    let ext = PlanRestHost::bind(move |op, a, b, c, _, _, _| cols_ext(co, op, a, b, c));
+    let host = PlanRestHost::new(&ext);
+    f(&host)
 }
 
 pub use crate::plan::cte::cols_api::*;

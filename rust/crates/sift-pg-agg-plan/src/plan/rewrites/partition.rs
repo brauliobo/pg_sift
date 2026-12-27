@@ -528,10 +528,11 @@ fn pt_ext_dispatch(
 
 fn run_part_rw(entry: u32, pc: Option<&mut PartRunState>, args: &[u64]) -> Result<u64, SiftError> {
     let cell = core::cell::RefCell::new(pc);
-    let host = PlanRestHost::new(|op, a, b, c, u, i, b8| {
+    let _ext = PlanRestHost::bind(|op, a, b, c, u, i, b8| {
         let mut guard = cell.borrow_mut();
         pt_ext_dispatch(guard.as_deref_mut(), op, a, b, c, u, i, b8)
     });
+    let host = PlanRestHost::new(&_ext);
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, args, &mut out)?;
     Ok(out[0])

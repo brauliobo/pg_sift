@@ -64,6 +64,17 @@ impl TreeHost for IleSafetyHost {
             items.retain(|&item| item != 0);
             return Ok(items);
         }
+        let mut local = [0u64; 8];
+        let mut wide = Vec::new();
+        if let Some(n) =
+            crate::plan::host::client::try_expr_children_fast(node, false, &mut local, &mut wide)
+        {
+            return Ok(if wide.is_empty() {
+                local[..n].to_vec()
+            } else {
+                wide
+            });
+        }
         pg_children(node, 0, 0, true)
     }
     fn any_child(
@@ -116,9 +127,11 @@ impl TreeHost for IleSafetyHost {
         Ok((fields::query(query)[7] & 1) != 0)
     }
     fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError> {
-        let rts = list_to_u64s(u64_ptr(pg_op(21, query, 0, 0)?))?;
+        let rts = crate::plan::host::client::ptr_list_slice(
+            pg_op(21, query, 0, 0)? as usize as *const sift_abi::PgList
+        );
         let mut out = Vec::with_capacity(rts.len());
-        for rte in rts {
+        for &rte in rts {
             let rw = fields::rte(rte);
             let sub = if rw[0] == u64::from(RTE_SUBQUERY) {
                 pg_op(22, rte, 0, 3)?

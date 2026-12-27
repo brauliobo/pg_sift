@@ -547,10 +547,7 @@ impl ScopeIndex {
             am = FD_INDEXOPTINFO_RELAM,
             ioid = FD_INDEXOPTINFO_INDEXOID
         );
-        if (pred != 0 && pok == 0)
-            || hyp != 0
-            || invoke::call!(sift_store_ops_may_own, bool_u32_bool, am, 0)? == 0
-        {
+        if (pred != 0 && pok == 0) || hyp != 0 || !sift_store_ops_may_own(am as u32, false) {
             a.valid = 0;
             return Ok(());
         }

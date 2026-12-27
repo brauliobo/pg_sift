@@ -61,8 +61,9 @@ fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
         exprs: 0,
         any_expr: false,
     });
-    let host =
-        PtRestHost::new(|_, a, b, c, d, u, i| order_ext(&mut ob.borrow_mut(), a, b, c, d, u, i));
+    let _ext =
+        PtRestHost::bind(|_, a, b, c, d, u, i| order_ext(&mut ob.borrow_mut(), a, b, c, d, u, i));
+    let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(entry, &host, args, &mut out)?;
     Ok(out)

@@ -32,7 +32,10 @@ pub fn add_relation_paths(
 }
 
 pub fn cardinality_leaf(column: i64, index_id: u64) -> Result<i64, SiftError> {
-    Ok(invoke::call!(sift_agg_rel_card_leaf, int_u32_u32, index_id, column as u64)? as i64)
+    Ok(i64::from(crate::ile::util::rel_card_leaf_impl(
+        index_id as u32,
+        column as i32,
+    )?))
 }
 
 #[derive(Debug, Default)]
@@ -143,7 +146,10 @@ pub fn note_qual_estimate(count: u64) -> Result<(), SiftError> {
 }
 
 pub fn may_own(access_method: u64) -> Result<u64, SiftError> {
-    invoke::call!(sift_store_ops_may_own, bool_u32_bool, access_method, 0)
+    Ok(u64::from(sift_store_ops_may_own(
+        access_method as u32,
+        false,
+    )))
 }
 
 #[derive(Debug, Default)]
@@ -396,8 +402,7 @@ pub fn column_estimate(
             0
         }
     } else if col > 0
-        && (ix.is_null()
-            || invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), col as u64)? as i64 >= 0)
+        && (ix.is_null() || crate::ile::safety_pred::index_col_impl(ix.cast(), col as i16) >= 0)
     {
         col
     } else {

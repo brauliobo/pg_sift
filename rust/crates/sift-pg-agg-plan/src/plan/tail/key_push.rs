@@ -295,7 +295,7 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<u64, SiftE
     let snap_cell = core::cell::RefCell::new(unsafe {
         MaybeUninit::<CSiftAggCompileSnap>::zeroed().assume_init()
     });
-    let host = PtRestHost::new(|_op, a, b, _c, d, _u, _i| {
+    let _ext = PtRestHost::bind(|_op, a, b, _c, d, _u, _i| {
         let mut out = [0u64; 4];
         match d {
             2 => out[0] = filter_qual(p, a)?,
@@ -351,6 +351,7 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<u64, SiftE
         }
         Ok(out)
     });
+    let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(entry, &host, &[clause], &mut out)?;
     Ok(out[0])
@@ -537,7 +538,7 @@ fn prednorm_ext(
 }
 
 pub fn implied_qual_impl(root: u64, clause: u64) -> Result<u64, SiftError> {
-    let host = PtRestHost::new(prednorm_ext);
+    let host = PtRestHost::new(&prednorm_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(11, &host, &[root, clause], &mut out)?;
     Ok(out[0])
@@ -725,7 +726,7 @@ pub unsafe extern "C" fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) 
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PtRestHost::new(|op, a, b, c, _, in_u64, _| {
+            let host = PtRestHost::new(&|op, a, b, c, _, in_u64, _| {
                 if op == 1 {
                     unnest_left_join_impl(a, b, c != 0, in_u64)
                 } else {
@@ -765,7 +766,7 @@ pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_voi
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(0u64, || {
-            let host = PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4]));
+            let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
             let mut out = [0u64; 2];
             run_plan_tail_entry(12, &host, &[p2u(d)], &mut out)?;
             Ok(out[0])
@@ -789,7 +790,7 @@ pub unsafe extern "C" fn sift_agg_normalize_or_membership(q: *mut c_void) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
-            let host = PtRestHost::new(prednorm_ext);
+            let host = PtRestHost::new(&prednorm_ext);
             let mut out = [0u64; 2];
             run_plan_tail_entry(13, &host, &[p2u(q)], &mut out)?;
             Ok(())
@@ -806,7 +807,7 @@ pub unsafe extern "C" fn sift_agg_union_buckets_rewrite(
         sift_pg_base::guard::write_opt(max_arms, 0);
 
         run_pg(false, || {
-            let host = PtRestHost::new(|op, a, b, c, d, in_u64, in_i32| {
+            let host = PtRestHost::new(&|op, a, b, c, d, in_u64, in_i32| {
                 if op == 1 {
                     Ok([
                         build_key_filter_rs(

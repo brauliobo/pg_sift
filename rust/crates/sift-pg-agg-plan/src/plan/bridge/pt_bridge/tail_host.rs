@@ -2,10 +2,7 @@ use super::*;
 use crate::plan::host::client::bitmap;
 use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
-impl<F> sift_cost::plan_tail::host::PlanTailHost for PtRestHost<F>
-where
-    F: Fn(u32, u64, u64, u64, i32, &[u64], &[i32]) -> Result<[u64; 4], SiftError>,
-{
+impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     type Error = SiftError;
     fn ext(
         &self,
@@ -365,7 +362,9 @@ where
         Ok(pg_try(51, &[a, 0, 0, 2])?[0])
     }
     fn expr_nonstrict(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(invoke::call!(agg_node_nonstrict, bool_ptr, a)?)
+        Ok(u64::from(crate::ile::safety_pred::node_nonstrict_impl(
+            u2p(a),
+        )?))
     }
     fn expr_not_clause(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(pg_try(34, &[a, 0, 2])?[0])
@@ -460,7 +459,7 @@ where
                         b as *mut _,
                     )?);
                 }
-                out[2] = invoke::call!(agg_query_sorts_raise, bool_ptr, a)?;
+                out[2] = u64::from(crate::ile::safety::query_sorts_raise_impl(u2p(a))?);
             }
             out
         })
@@ -483,10 +482,11 @@ where
             let mut out = [0u64; 4];
             {
                 if b != 0 {
-                    out[0] = invoke::call!(agg_query_rte_has_rls, bool_ptr_ptr, a, b)?;
-                    out[2] = invoke::call!(agg_rte_raises_itself, bool_ptr, b)?;
+                    out[0] =
+                        u64::from(crate::ile::safety::rte_has_rls_impl(u2p(a), u2p(b), false)?);
+                    out[2] = u64::from(crate::ile::call_raises::rte_raises_itself_impl(u2p(b))?);
                 } else {
-                    out[1] = invoke::call!(agg_query_reads_rls, bool_ptr, a)?;
+                    out[1] = u64::from(crate::ile::safety::query_reads_rls_impl(u2p(a))?);
                 }
             }
             out

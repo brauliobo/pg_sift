@@ -32,7 +32,6 @@ use crate::hooks::sift_table_scope_option;
 use crate::hooks::sift_xact_touch;
 use crate::ile::bounds::agg_append_and_quals;
 use crate::ile::bounds_exists::agg_date_in_range;
-use crate::ile::safety_pred::agg_node_has_outer_ref;
 use crate::plan::cte::exports::sift_agg_inline_laterals;
 use crate::plan::cte::exports::sift_agg_inline_mappings;
 use crate::plan::cte::exports::sift_agg_place_dimension_unnests;

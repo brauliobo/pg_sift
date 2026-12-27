@@ -739,7 +739,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_same(
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let h = PgScopeHost::new(host_ext);
+            let h = PgScopeHost::new(&host_ext);
             run_route_same(&h, p2u(a), p2u(b))
         })
     }
@@ -752,7 +752,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_same(
 pub unsafe extern "C" fn sift_agg_scope_planned(ps: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let h = PgScopeHost::new(host_ext);
+            let h = PgScopeHost::new(&host_ext);
             run_stmt_has(&h, p2u(ps), 0)
         })
     }
@@ -765,7 +765,7 @@ pub unsafe extern "C" fn sift_agg_scope_planned(ps: *const c_void) -> bool {
 pub unsafe extern "C" fn sift_agg_scope_scan_planned(ps: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let h = PgScopeHost::new(host_ext);
+            let h = PgScopeHost::new(&host_ext);
             run_stmt_has(&h, p2u(ps), 1)
         })
     }
@@ -782,7 +782,7 @@ pub unsafe extern "C" fn sift_agg_scope_placed(ps: *const c_void) -> *const c_ch
             if col_am == 0 {
                 return Ok(ptr::null());
             }
-            let h = PgScopeHost::new(host_ext);
+            let h = PgScopeHost::new(&host_ext);
             let r = run_scope_placed(&h, p2u(ps))?;
             Ok(match r {
                 1 => c"a lateral (correlated) sub-select reads the scope relation".as_ptr(),
@@ -844,7 +844,7 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
                         }
                     }
                     if holds {
-                        let h = PgScopeHost::new(host_ext);
+                        let h = PgScopeHost::new(&host_ext);
                         let hs = run_stmt_has(&h, p2u(ps), 2)?;
                         let mut rls = false;
                         if !hs {

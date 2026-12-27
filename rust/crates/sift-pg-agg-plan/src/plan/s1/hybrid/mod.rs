@@ -56,7 +56,6 @@ use crate::hooks::sift_vis_filter_page;
 use crate::hooks::sorted_by_score;
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::periodic_text::sift_agg_search_key_first;
-use crate::ile::periodic_text::sift_agg_text_index;
 use crate::plan::group::node::sift_agg_group_finish;
 use crate::plan::group::node::sift_agg_group_free;
 use crate::plan::group::node::sift_agg_group_new;
@@ -144,7 +143,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             );
             let opf = fd_get(u2p(a0), FD_INDEXOPTINFO_OPFAMILY);
             let cand = (pred == 0 || pok != 0) && hyp == 0 && {
-                invoke::call!(sift_store_ops_may_own, bool_u32_bool, am, 0)? != 0
+                sift_store_ops_may_own(am as u32, false)
                     && hyb_serves(u2p(invoke::call!(
                         sift_store_ops_for_oid,
                         ptr_u32_bool,
@@ -152,7 +151,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                         0
                     )?))
             };
-            let ti = invoke::call!(sift_agg_text_index, bool_ptr, a0)?;
+            let ti = u64::from(crate::ile::periodic_text::text_index_ok(u2p(a0))?);
             io.out[1] = ti
                 | (u64::from(cand) << 1)
                 | (u64::from(am == 403 && pred == 0) << 2)

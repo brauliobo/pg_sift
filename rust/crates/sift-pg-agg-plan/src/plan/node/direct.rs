@@ -156,16 +156,12 @@ impl Request for CollationCall {
 impl Request for UserFunction {
     fn execute(&mut self) -> Result<(), SiftError> {
         let a = self;
-        unsafe {
-            a.flag0 = match a.index0 {
-                0 => {
-                    c_try(|| crate::ile::call_raises_ops::agg_unplanned_const_call(a.oid1, a.arg0))?
-                }
-                1 => c_try(|| crate::ile::call_raises_ops::agg_type_user_range(a.oid1))?,
-                _ => c_try(|| crate::ile::call_raises_ops::agg_type_user_compared(a.oid1))?,
-            };
-            Ok(())
-        }
+        a.flag0 = match a.index0 {
+            0 => crate::ile::call_raises_ops::unplanned_const_call_impl(a.oid1, a.arg0)?,
+            1 => crate::ile::call_raises_ops::type_user_range_impl(a.oid1)?,
+            _ => crate::ile::call_raises_ops::type_user_compared_impl(a.oid1)?,
+        };
+        Ok(())
     }
 }
 impl Request for ExplainProperty {

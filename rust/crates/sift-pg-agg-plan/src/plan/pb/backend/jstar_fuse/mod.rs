@@ -36,7 +36,6 @@ use crate::hooks::sift_agg_pair_expr;
 use crate::hooks::sift_agg_rels_have_index;
 use crate::hooks::sift_store_ops_for_oid;
 use crate::hooks::zone_is_utc;
-use crate::ile::call_raises::agg_rte_raises_itself;
 use crate::ile::call_raises_ops::agg_btree_pair_user_proc;
 use crate::ile::call_raises_ops::agg_type_user_compared;
 use crate::ile::safety::agg_planned_rinfos_may_raise;
@@ -541,7 +540,7 @@ impl RteSafety {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let rz = invoke::call!(agg_rte_raises_itself, bool_ptr, p2u(a.relation))? != 0
+        let rz = crate::ile::call_raises::rte_raises_itself_impl(a.relation.cast())?
             || crate::ile::safety_pred::planned_dim_may_raise_impl(a.root.cast(), a.entry)?
             || (a.flags != 0
                 && if !a.quals.is_null() {

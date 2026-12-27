@@ -202,11 +202,13 @@ pub fn store_order_ops(relid: u32, is_table: bool) -> Result<*mut c_void, SiftEr
     native::store_ptr(3, u64::from(relid), u64::from(is_table))
 }
 
+pub(crate) fn rel_owned_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
+    Ok(!store_ops_for_oid(relid, is_table)?.is_null())
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool {
-    ile_pg_entry!(false, {
-        Ok(!store_ops_for_oid(relid, is_table)?.is_null())
-    })
+    ile_pg_entry!(false, { rel_owned_impl(relid, is_table) })
 }
 
 pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
@@ -283,22 +285,24 @@ pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> 
     })
 }
 
+pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftError> {
+    let ops = store_ops_for_oid(indexoid, false)?;
+    if ops.is_null() {
+        return Ok(-1);
+    }
+    Ok(native::store_stats(
+        3,
+        ptr_u64(ops),
+        u64::from(indexoid),
+        col as i64 as u64,
+        0,
+        0,
+        0,
+    )? as i64 as i32)
+}
+
 pub unsafe extern "C" fn sift_agg_rel_card_leaf(indexoid: u32, col: c_int) -> c_int {
-    ile_pg_entry!(-1, {
-        let ops = store_ops_for_oid(indexoid, false)?;
-        if ops.is_null() {
-            return Ok(-1);
-        }
-        Ok(native::store_stats(
-            3,
-            ptr_u64(ops),
-            u64::from(indexoid),
-            col as i64 as u64,
-            0,
-            0,
-            0,
-        )? as i64 as c_int)
-    })
+    ile_pg_entry!(-1, { rel_card_leaf_impl(indexoid, col) })
 }
 
 pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {

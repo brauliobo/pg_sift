@@ -449,11 +449,11 @@ pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {
     let q = p2u(query);
     let changed = match pass {
         0 => u64::from(all_rewrite::run_all_sublink_rewrite(
-            &PtRestHost::new(rules_cte::all_rewrite_ext),
+            &PtRestHost::new(&rules_cte::all_rewrite_ext),
             q,
         )?),
         1 => u64::from(all_rewrite::run_having_to_where(
-            &PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4])),
+            &PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4])),
             q,
         )?),
         2 => invoke::call!(sift_agg_having_filter_push, bool_ptr, q)?,
@@ -469,7 +469,7 @@ pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {
         12 => invoke::call!(sift_agg_left_join_partials, bool_ptr, q)?,
         14 => invoke::call!(sift_agg_lateral_union, bool_ptr, q)?,
         15 => u64::from(shared_reduce::run_shared_fact_reduce(
-            &PtRestHost::new(rules_cte::shared_reduce_ext),
+            &PtRestHost::new(&rules_cte::shared_reduce_ext),
             q,
         )?),
         16 => invoke::call!(sift_agg_union_partials, bool_ptr, q)?,
@@ -484,7 +484,7 @@ pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {
     Ok(changed != 0)
 }
 pub(crate) fn outer_ref(node: *mut c_void) -> Result<bool, SiftError> {
-    Ok(invoke::call!(agg_node_has_outer_ref, bool_ptr_u32, p2u(node), 0)? != 0)
+    crate::ile::safety_pred::outer_refs_node_impl(node.cast(), 0)
 }
 pub(crate) fn planner_replaces(node: *mut c_void) -> Result<bool, SiftError> {
     Ok(invoke::call!(sift_cte_planner_replaces, bool_ptr_ptr, p2u(node), 0)? != 0)

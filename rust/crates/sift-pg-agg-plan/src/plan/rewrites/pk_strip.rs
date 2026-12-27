@@ -7,7 +7,6 @@ use core::ffi::c_void;
 
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
-use sift_planner::plan_rewrites::dispatch_entry;
 
 use crate::plan::abi::rewrite::{
     QTW_DONT_COPY_QUERY, QTW_IGNORE_JOINALIASES, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION,
@@ -527,10 +526,7 @@ pub unsafe extern "C" fn sift_agg_pk_strip(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PlanRestHost::new(pk_ext_dispatch);
-            let mut out = [0u64; 1];
-            dispatch_entry(6, &host, &[p2u(q)], &mut out)?;
-            Ok(out[0] != 0)
+            PlanRestHost::run_query_entry(6, &pk_ext_dispatch, p2u(q))
         })
     }
 }

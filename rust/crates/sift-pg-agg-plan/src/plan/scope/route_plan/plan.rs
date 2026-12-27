@@ -391,7 +391,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_attach(p: *mut c_void) {
             let cands = core::cell::RefCell::new(Vec::<RouteCand>::with_capacity(
                 SIFT_AGG_SCOPE_ROUTES_MAX,
             ));
-            let h = PgScopeHost::new(|op, a, b, c, in_u64, in_i32, _| {
+            let _ext = PgScopeHost::bind(|op, a, b, c, in_u64, in_i32, _| {
                 let mut out = [0u64; 4];
                 match op {
                     200 => out[0] = u64::from(member_equality(a, b as u32)?),
@@ -739,6 +739,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_attach(p: *mut c_void) {
                 }
                 Ok(out)
             });
+            let h = PgScopeHost::new(&_ext);
             run_route_attach(&h, p2u(p))
         })
     }

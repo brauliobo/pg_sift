@@ -3,10 +3,7 @@ use crate::plan::bridge::pt_bridge::{PlanRestHost, plan_bridge_dispatch};
 use sift_planner::plan_rewrites::{
     ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead,
 };
-impl<F> sift_planner::plan_rewrites::PlanHost for PlanRestHost<F>
-where
-    F: Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>,
-{
+impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     type Error = SiftError;
 
     fn node_tag(&self, ptr: u64) -> Result<u64, Self::Error> {
@@ -150,7 +147,10 @@ where
         Ok(fd_get(node, FD_JOIN_RTI) as u32)
     }
     fn cte_matches(&self, cte: u64, rte: u64) -> Result<bool, Self::Error> {
-        Ok(cstr_u64(fd_get(cte, FD_CTE_NAME)) == cstr_u64(fd_get(rte, FD_RTE_CTENAME)))
+        Ok(crate::plan::cte::leaf::cstr_eq_u64(
+            fd_get(cte, FD_CTE_NAME),
+            fd_get(rte, FD_RTE_CTENAME),
+        ))
     }
     fn cte_query(&self, cte: u64) -> Result<u64, Self::Error> {
         Ok(fd_get(cte, FD_CTE_QUERY))

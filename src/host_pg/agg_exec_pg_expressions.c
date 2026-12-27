@@ -104,6 +104,13 @@ SiftStatus
 sift_ile_append(List *arg0, void *arg1, uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus status;
+
+	if (arg0 != NIL && arg0->type == T_List && arg0->length < arg0->max_length)
+	{
+		arg0->elements[arg0->length++].ptr_value = arg1;
+		out[0] = U(arg0);
+		return SIFT_STATUS_OK;
+	}
 	SIFT_HOST_TRY(err, status)
 	{
 		out[0] = (U(lappend(arg0, arg1)));
@@ -117,6 +124,13 @@ SiftStatus
 sift_ile_append_int(List *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus status;
+
+	if (arg0 != NIL && arg0->type == T_IntList && arg0->length < arg0->max_length)
+	{
+		arg0->elements[arg0->length++].int_value = (int) arg1;
+		out[0] = U(arg0);
+		return SIFT_STATUS_OK;
+	}
 	SIFT_HOST_TRY(err, status)
 	{
 		out[0] = (U(lappend_int(arg0, (int)arg1)));
@@ -130,6 +144,13 @@ SiftStatus
 sift_ile_append_oid(List *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus status;
+
+	if (arg0 != NIL && arg0->type == T_OidList && arg0->length < arg0->max_length)
+	{
+		arg0->elements[arg0->length++].oid_value = (Oid) arg1;
+		out[0] = U(arg0);
+		return SIFT_STATUS_OK;
+	}
 	SIFT_HOST_TRY(err, status)
 	{
 		out[0] = (U(lappend_oid(arg0, (Oid)arg1)));

@@ -155,6 +155,12 @@ sift_ks_rel_finish_layout_try(Relation rel, uint32 meta_flag, SiftErrBuf *eb)
 SiftStatus
 sift_ks_append_need(List *needs, KsNeed *need, List **out, SiftErrBuf *eb)
 {
+	if (needs != NIL && needs->type == T_List && needs->length < needs->max_length)
+	{
+		needs->elements[needs->length++].ptr_value = need;
+		*out = needs;
+		return SIFT_STATUS_OK;
+	}
 	CF_TRY(eb, *out = lappend(needs, need));
 }
 

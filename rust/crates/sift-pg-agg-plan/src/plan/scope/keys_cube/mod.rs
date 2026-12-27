@@ -192,24 +192,13 @@ fn de_ext(
     Ok(out)
 }
 
-fn walk_dim_rec<F>(
-    host: &PgScopeHost<F>,
+fn walk_dim_rec(
+    host: &PgScopeHost<'_>,
     p: u64,
     root: u64,
     n: u64,
     st: &mut DerivedDimState,
-) -> Result<(), SiftError>
-where
-    F: for<'a, 'b, 'c> Fn(
-        u32,
-        u64,
-        u64,
-        i32,
-        &'a [u64],
-        &'b [i32],
-        &'c mut [u8],
-    ) -> Result<[u64; 4], SiftError>,
-{
+) -> Result<(), SiftError> {
     let (action, aux) = derived_dim_visit_node(host, p, root, n, st)?;
     match action {
         2 => {
@@ -253,7 +242,7 @@ pub fn derived_dim_match(
     dim_out: &mut i32,
     mask_out: &mut u32,
 ) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(de_ext);
+    let h = PgScopeHost::new(&de_ext);
     // SAFETY: `p` is valid readable `CScopePlan`.
     let root = p2u(unsafe { (*p).root });
     let mut state = DerivedDimState::default();
@@ -365,7 +354,7 @@ pub fn derived_dim_rewrite(p: *const CScopePlan, g: *mut c_void) -> Result<*mut 
 }
 
 pub fn map_arg_chain(e: u64, path_out: Option<&mut u64>) -> Result<u64, SiftError> {
-    let h = PgScopeHost::new(de_ext);
+    let h = PgScopeHost::new(&de_ext);
     let (v, path) = run_map_arg_chain(&h, e)?;
     if v == 0 {
         return Ok(0);
@@ -601,16 +590,19 @@ fn lc_ext(
 
 pub fn try_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError> {
     let (rels, folded) = unsafe { (p2u((*tc.semi).rels), (*tc.semi).folded) };
-    let h =
-        PgScopeHost::new(|op, a, b, c, iu, ii, ib| lc_ext(Some(tc), None, op, a, b, c, iu, ii, ib));
+    let _ext = PgScopeHost::bind(|op, a, b, c, iu, ii, ib| {
+        lc_ext(Some(tc), None, op, a, b, c, iu, ii, ib)
+    });
+    let h = PgScopeHost::new(&_ext);
     run_try_list_cube(&h, p2u(tc.root), rels, folded)
 }
 
 pub fn list_cube_prepare(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let matched = core::cell::Cell::new(-1i32);
-    let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| {
+    let _ext = PgScopeHost::bind(|op, a, b, c, iu, ii, ib| {
         lc_ext(None, Some(&matched), op, a, b, c, iu, ii, ib)
     });
+    let h = PgScopeHost::new(&_ext);
     run_lc_prepare_where(&h, p2u(p))
 }
 
@@ -670,7 +662,8 @@ pub fn list_cube_agg(
     a: *mut c_void,
     g: *mut CSiftAggCall,
 ) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(|op, x, y, c, iu, ii, ib| lc_ext(None, None, op, x, y, c, iu, ii, ib));
+    let h =
+        PgScopeHost::new(&|op, x, y, c, iu, ii, ib| lc_ext(None, None, op, x, y, c, iu, ii, ib));
     let Some((kind, att, typ, fc)) = run_lc_agg(&h, p2u(p), p2u(a))? else {
         return Ok(false);
     };

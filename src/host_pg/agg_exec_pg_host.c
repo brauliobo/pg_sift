@@ -220,6 +220,21 @@ sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_const_list, uin
 		*n_out = b.n;
 		return SIFT_STATUS_OK;
 	}
+	if (kind == 2 && !InterruptPending && !stack_is_too_deep())
+	{
+		RangeTblEntry *rte = (RangeTblEntry *) n;
+
+		if (rte->rtekind == RTE_RELATION && rte->tablesample == NULL && rte->securityQuals == NIL)
+		{
+			*n_out = 0;
+			return SIFT_STATUS_OK;
+		}
+		if (rte->rtekind == RTE_CTE && rte->securityQuals == NIL)
+		{
+			*n_out = 0;
+			return SIFT_STATUS_OK;
+		}
+	}
 	SIFT_HOST_TRY(err, st)
 	{
 		CHECK_FOR_INTERRUPTS();

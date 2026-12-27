@@ -23,7 +23,6 @@ use crate::ile::dim_keys::{sift_agg_dim_keys_filter, sift_agg_dim_keys_plan};
 use crate::ile::host_spec::sift_agg_ext_resolve;
 use crate::ile::jsonb::sift_agg_fact_numeric_paths;
 use crate::ile::lat_plan::sift_agg_lateral_adopt;
-use crate::ile::util::sift_agg_rel_owned;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, CAggPlan, CSiftAggRel,
     REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PHV as TAG_PHV,
@@ -155,7 +154,7 @@ pub fn index_owned_impl(ix: u64) -> Result<bool, SiftError> {
     let relam = (i0[0] >> 32) as u32;
     Ok(!hyp
         && sift_store_ops_may_own(relam, false)
-        && invoke::call!(sift_agg_rel_owned, bool_u32_bool, u64::from(ix_oid), 0)? != 0
+        && crate::ile::util::rel_owned_impl(ix_oid, false)?
         && invoke::call!(sift_scope_journal_managed, bool_u32, u64::from(ix_oid))? == 0)
 }
 

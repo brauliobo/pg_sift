@@ -1,5 +1,4 @@
 #include "host_pg/ffi_pg.h"
-#include <pthread.h>
 
 #include "access/table.h"
 #include "common/hashfn.h"
@@ -19,29 +18,11 @@
 #include "core/runtime.h"
 #include "core/span.h"
 
-_Thread_local SiftFfiFrame *sift_ffi_top = NULL;
-static pthread_t backend_thread;
-static SiftFfiFrame **backend_slot;
+SiftFfiFrame *sift_ffi_top = NULL;
 
 void
 sift_ffi_bind_backend(void)
 {
-	backend_thread = pthread_self();
-	backend_slot = &sift_ffi_top;
-}
-
-static pg_noinline SiftFfiFrame **
-worker_frame_slot(void)
-{
-	return &sift_ffi_top;
-}
-
-SiftFfiFrame **
-sift_ffi_frame_slot(void)
-{
-	if (likely(backend_slot && pthread_equal(pthread_self(), backend_thread)))
-		return backend_slot;
-	return worker_frame_slot();
 }
 
 struct HostXlog
@@ -52,22 +33,18 @@ struct HostXlog
 void
 sift_ffi_frame_push(SiftFfiFrame *f, Relation rel)
 {
-	SiftFfiFrame **slot = sift_ffi_frame_slot();
-
-	f->prev = *slot;
+	f->prev = sift_ffi_top;
 	f->caller_cx = CurrentMemoryContext;
 	f->saved_err = NULL;
 	f->rel = rel;
-	*slot = f;
+	sift_ffi_top = f;
 }
 
 void
 sift_ffi_frame_pop(SiftFfiFrame *f)
 {
-	SiftFfiFrame **slot = sift_ffi_frame_slot();
-
-	Assert(*slot == f);
-	*slot = f->prev;
+	Assert(sift_ffi_top == f);
+	sift_ffi_top = f->prev;
 }
 
 static void
@@ -347,6 +324,8 @@ sift_host_check_interrupts(SiftErrBuf *err)
 {
 	SiftStatus	st;
 
+	if (likely(!InterruptPending))
+		return SIFT_STATUS_OK;
 	SIFT_HOST_TRY(err, st)
 	{
 		CHECK_FOR_INTERRUPTS();

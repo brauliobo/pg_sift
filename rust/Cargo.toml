@@ -235,6 +235,50 @@ codegen-units = 16
 panic = "unwind"
 overflow-checks = false
 
+# Optimize cold storage/maintenance/table/BM25 crates for size to keep L1 I-cache hot for planner & agg execution.
+[profile.release.package.sift-pg-f2-storage]
+opt-level = "s"
+[profile.release.package.sift-pg-f2-scope]
+opt-level = "s"
+[profile.release.package.sift-pg-f1]
+opt-level = "s"
+[profile.release.package.sift-pg-bm25]
+opt-level = "s"
+[profile.release.package.sift-pg-table]
+opt-level = "s"
+[profile.release.package.sift-bm25]
+opt-level = "s"
+[profile.release.package.sift-f2-scope-store]
+opt-level = "s"
+[profile.release.package.sift-f2-derived]
+opt-level = "s"
+[profile.release.package.sift-f2-manifest]
+opt-level = "s"
+[profile.release.package.sift-f2-tier]
+opt-level = "s"
+[profile.release.package.sift-f2-compact]
+opt-level = "s"
+[profile.release.package.sift-f2-fsm]
+opt-level = "s"
+[profile.release.package.sift-f1-store]
+opt-level = "s"
+[profile.release.package.sift-f1-col]
+opt-level = "s"
+[profile.release.package.sift-table-f1]
+opt-level = "s"
+[profile.release.package.sift-table-f2]
+opt-level = "s"
+[profile.release.package.sift-table-am]
+opt-level = "s"
+[profile.release.package.sift-maint]
+opt-level = "s"
+[profile.release.package.sift-quarantine]
+opt-level = "s"
+[profile.release.package.sift-gpu]
+opt-level = "s"
+[profile.release.package.sift-keystore]
+opt-level = "s"
+
 # Hardened profile (SIFT_HARDEN=1: overflow checks + line tables)
 [profile.sift-harden]
 inherits = "release"

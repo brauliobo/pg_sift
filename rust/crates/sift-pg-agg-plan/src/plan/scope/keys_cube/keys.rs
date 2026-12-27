@@ -331,7 +331,7 @@ pub fn distinct_count(
     a: *const c_void,
     g: *mut CSiftAggCall,
 ) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(keys_ext);
+    let h = PgScopeHost::new(&keys_ext);
     let Some((slot, fc, vt, at)) = run_distinct_count(&h, p2u(p), p2u(a))? else {
         return Ok(false);
     };
@@ -400,7 +400,7 @@ pub fn key_bound(p: *mut CScopePlan) -> Result<bool, SiftError> {
 }
 
 pub fn key_filter(p: *mut CScopePlan) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(keys_ext);
+    let h = PgScopeHost::new(&keys_ext);
     run_key_filter(&h, p2u(p))
 }
 
@@ -428,7 +428,7 @@ pub fn bin_filter(
     meas: *mut i32,
     mask: *mut i32,
 ) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(keys_ext);
+    let h = PgScopeHost::new(&keys_ext);
     let Some((m, mk)) = run_bin_filter(&h, p2u(p), p2u(n))? else {
         return Ok(false);
     };
@@ -447,7 +447,7 @@ pub fn scan_by_key_ok(
     by_key: *mut bool,
     key_var_out: *mut *mut c_void,
 ) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(keys_ext);
+    let h = PgScopeHost::new(&keys_ext);
     let (ok, bk, kv) = run_scan_by_key_ok(&h, p2u(p), p2u(out), p2u(extra))?;
     // SAFETY: caller passes valid out pointers.
     unsafe {
@@ -611,7 +611,7 @@ pub fn rm_ext(
 }
 
 pub fn any_sublink_lhs(sl: u64) -> Result<u64, SiftError> {
-    let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| {
+    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
         rm_ext(ptr::null_mut(), op, a, b, c, iu, ii, ib)
     });
     run_any_sublink_lhs(&h, sl)
@@ -626,7 +626,9 @@ pub fn route_match_query(
 ) -> Result<bool, SiftError> {
     let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
     let legs_ptr = legs.as_mut_ptr();
-    let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| rm_ext(legs_ptr, op, a, b, c, iu, ii, ib));
+    let _ext =
+        PgScopeHost::bind(|op, a, b, c, iu, ii, ib| rm_ext(legs_ptr, op, a, b, c, iu, ii, ib));
+    let h = PgScopeHost::new(&_ext);
     if let Some(k) = run_route_match_query(&h, p2u(p), ord, fact_att, pairs_att)? {
         // SAFETY: `keys_out` is valid writable pointer.
         unsafe { *keys_out = u2p(k) };

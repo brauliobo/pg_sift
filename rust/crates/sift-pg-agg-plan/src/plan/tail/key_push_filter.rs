@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PtRestHost::new(|op, a, b, c, d, in_u64, _| {
+            let host = PtRestHost::new(&|op, a, b, c, d, in_u64, _| {
                 let mut out = [0u64; 4];
                 if op == 1 {
                     out[0] = key_sublink_impl(

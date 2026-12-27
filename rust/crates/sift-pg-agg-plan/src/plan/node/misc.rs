@@ -429,6 +429,94 @@ fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
     Ok(entry)
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn builtin_fid_raises_impl(
+    fid: u32,
+    args: *mut c_void,
+    result: u32,
+    inputcollid: u32,
+    unfolded: bool,
+    in_body: c_int,
+    unrun: bool,
+    unplanned: bool,
+    quals: *mut c_void,
+    rtable: *mut PgList,
+    queries: *mut PgList,
+    ignore_bc_trunc: bool,
+) -> Result<bool, SiftError> {
+    let e = lookup_builtin_proc(fid)?;
+    if unrun {
+        let vol_bad = (e.provolatile as i32) == PROVOLATILE_VOLATILE
+            && !(e.vol_quiet_noargs && args.is_null());
+        if vol_bad {
+            return Ok(true);
+        }
+        if unplanned {
+            let mut ua = ca::UserFunction::default();
+            ua.index0 = 0;
+            ua.oid1 = fid;
+            ua.arg0 = args;
+            ua.execute()?;
+            if ua.flag0 {
+                return Ok(true);
+            }
+        }
+    }
+    let mut planned_const = !unfolded
+        && in_body <= 0
+        && !unplanned
+        && (e.provolatile as i8) == PROVOLATILE_IMMUTABLE
+        && !e.proretset
+        && result != RECORDOID
+        && e.prorettype != RECORDOID;
+    if planned_const {
+        for i in 0..pg_list_len(args.cast())? {
+            if pg_op(9, pg_list_nth(args.cast(), i)? as usize as u64, 0, 0)? != 2 {
+                planned_const = false;
+                break;
+            }
+        }
+    }
+    if planned_const {
+        return Ok(false);
+    }
+    if e.cls == BUILTIN_NEVER_RAISES {
+        let mut ra = ca::UserFunction::default();
+        ra.index0 = 1;
+        ra.oid1 = result;
+        ra.execute()?;
+        if ra.flag0 {
+            return Ok(true);
+        }
+        for i in 0..pg_list_len(args.cast())? {
+            let t = pg_op(6, pg_list_nth(args.cast(), i)? as usize as u64, 0, 0)? as u32;
+            let mut ca = ca::UserFunction::default();
+            ca.index0 = 2;
+            ca.oid1 = t;
+            ca.execute()?;
+            if ca.flag0 {
+                return Ok(true);
+            }
+        }
+        return Ok(false);
+    }
+    if e.cls == BUILTIN_ALWAYS_RAISES {
+        return Ok(true);
+    }
+    let mut qa = ca::Procedure::default();
+    qa.oid1 = fid;
+    qa.oid3 = result;
+    qa.oid4 = inputcollid;
+    qa.arg0 = args;
+    qa.arg1 = quals;
+    qa.arg2 = rtable.cast();
+    qa.arg3 = queries.cast();
+    qa.flag2 = true;
+    qa.flag4 = ignore_bc_trunc;
+    qa.execute()?;
+    Ok(qa.flag3)
+}
+
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn agg_builtin_fid_raises(
@@ -446,77 +534,20 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
     ignore_bc_trunc: bool,
 ) -> bool {
     rs_out(|| {
-        let e = lookup_builtin_proc(fid)?;
-        if unrun {
-            let vol_bad = (e.provolatile as i32) == PROVOLATILE_VOLATILE
-                && !(e.vol_quiet_noargs && args.is_null());
-            if vol_bad {
-                return Ok(true);
-            }
-            if unplanned {
-                let mut ua = ca::UserFunction::default();
-                ua.index0 = 0;
-                ua.oid1 = fid;
-                ua.arg0 = args;
-                ua.execute()?;
-                if ua.flag0 {
-                    return Ok(true);
-                }
-            }
-        }
-        let mut planned_const = !unfolded
-            && in_body <= 0
-            && !unplanned
-            && (e.provolatile as i8) == PROVOLATILE_IMMUTABLE
-            && !e.proretset
-            && result != RECORDOID
-            && e.prorettype != RECORDOID;
-        if planned_const {
-            for i in 0..pg_list_len(args.cast())? {
-                if pg_op(9, pg_list_nth(args.cast(), i)? as usize as u64, 0, 0)? != 2 {
-                    planned_const = false;
-                    break;
-                }
-            }
-        }
-        if planned_const {
-            return Ok(false);
-        }
-        if e.cls == BUILTIN_NEVER_RAISES {
-            let mut ra = ca::UserFunction::default();
-            ra.index0 = 1;
-            ra.oid1 = result;
-            ra.execute()?;
-            if ra.flag0 {
-                return Ok(true);
-            }
-            for i in 0..pg_list_len(args.cast())? {
-                let t = pg_op(6, pg_list_nth(args.cast(), i)? as usize as u64, 0, 0)? as u32;
-                let mut ca = ca::UserFunction::default();
-                ca.index0 = 2;
-                ca.oid1 = t;
-                ca.execute()?;
-                if ca.flag0 {
-                    return Ok(true);
-                }
-            }
-            return Ok(false);
-        }
-        if e.cls == BUILTIN_ALWAYS_RAISES {
-            return Ok(true);
-        }
-        let mut qa = ca::Procedure::default();
-        qa.oid1 = fid;
-        qa.oid3 = result;
-        qa.oid4 = inputcollid;
-        qa.arg0 = args;
-        qa.arg1 = quals;
-        qa.arg2 = rtable.cast();
-        qa.arg3 = queries.cast();
-        qa.flag2 = true;
-        qa.flag4 = ignore_bc_trunc;
-        qa.execute()?;
-        Ok(qa.flag3)
+        builtin_fid_raises_impl(
+            fid,
+            args,
+            result,
+            inputcollid,
+            unfolded,
+            in_body,
+            unrun,
+            unplanned,
+            quals,
+            rtable,
+            queries,
+            ignore_bc_trunc,
+        )
     })
 }
 

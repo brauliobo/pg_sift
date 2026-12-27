@@ -145,7 +145,9 @@ where
     if node == 0 {
         return Ok(false);
     }
-    pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg_leaf::stack_ok() {
+        pg_leaf::ast_check_stack()?;
+    }
     if pred(44, node, 0, 0)? != 0 {
         return Ok(false);
     }
@@ -287,7 +289,9 @@ where
     if node == 0 {
         return Ok(0);
     }
-    pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg_leaf::stack_ok() {
+        pg_leaf::ast_check_stack()?;
+    }
     if let Some(repl) = f(node)? {
         return Ok(repl);
     }
@@ -305,7 +309,9 @@ where
     if q == 0 {
         return Ok(0);
     }
-    pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg_leaf::stack_ok() {
+        pg_leaf::ast_check_stack()?;
+    }
     let mut kids = tree_children(q, true, true, qtw_flags)?;
     for c in kids.remaining() {
         *c = mutate_expr(*c, f)?;
@@ -328,7 +334,9 @@ where
     if p == 0 {
         return Ok(false);
     }
-    pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg_leaf::stack_ok() {
+        pg_leaf::ast_check_stack()?;
+    }
     match visit(p, in_nl_inner)? {
         PlanWalkAct::Stop => return Ok(true),
         PlanWalkAct::Skip => return Ok(false),
@@ -422,7 +430,9 @@ fn strip_sublinks_rec(node: u64, strip_sl: bool, depth: i32) -> Result<(), SiftE
     if node == 0 {
         return Ok(());
     }
-    pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg_leaf::stack_ok() {
+        pg_leaf::ast_check_stack()?;
+    }
     let (_, k, _) = node_tags(node);
     if strip_sl && depth == 0 && k == NK_SUBLINK {
         let sub = fd_get(node, FD_SL_SUBSELECT);

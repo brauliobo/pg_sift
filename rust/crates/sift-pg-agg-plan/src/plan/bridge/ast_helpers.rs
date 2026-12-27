@@ -274,7 +274,7 @@ pub fn collect_union_arms_impl(
     arm_ok_arg: u64,
     refs: &mut u64,
 ) -> Result<bool, SiftError> {
-    let _ = pg_try(96, &[])?;
+    sift_pg_base::pg::error::check_interrupts()?;
     let t = tag_of(node);
     if t == TAG_RTR {
         if max_arms > 0 && list_len(*refs) >= max_arms {
@@ -510,7 +510,7 @@ fn stmt_walk_plan(
     if p == 0 {
         return Ok(false);
     }
-    let _ = pg_try(96, &[])?;
+    sift_pg_base::pg::error::check_interrupts()?;
     let act = if is_pred {
         if invoke::bool_ptr_ptr(u2p(visit_fn), p, arg)? != 0 {
             2
@@ -524,7 +524,7 @@ fn stmt_walk_plan(
         return Ok(act == 2);
     }
     let p1 = node_get(52, p, 1);
-    for c in list_to_vec(p1[1])? {
+    for &c in crate::plan::host::client::ptr_list_slice(p1[1] as usize as *const _) {
         if stmt_walk_plan(c, in_nl_inner, visit_fn, arg, is_pred)? {
             return Ok(true);
         }
@@ -554,7 +554,7 @@ pub fn stmt_walk_impl(
     if stmt_walk_plan(s[0], false, visit_fn, arg, is_pred)? {
         return Ok(true);
     }
-    for sp in list_to_vec(s[1])? {
+    for &sp in crate::plan::host::client::ptr_list_slice(s[1] as usize as *const _) {
         if stmt_walk_plan(sp, false, visit_fn, arg, is_pred)? {
             return Ok(true);
         }
@@ -765,18 +765,19 @@ pub unsafe extern "C" fn sift_agg_collect_sublinks(node: *mut c_void, mode: c_in
     u2p(unsafe { run_pg(0u64, || collect_sublinks_impl(p2u(node), mode)) })
 }
 
+pub fn ptrs_to_list_impl(ptrs: *const *const c_void, n: u32) -> Result<u64, SiftError> {
+    // SAFETY: caller guarantees `ptrs` has `n` readable elements when `n > 0`.
+    let slice = unsafe { opt_slice(ptrs, n as usize) };
+    let mut l = 0u64;
+    for &p in slice {
+        l = lappend(l, p2u(p))?;
+    }
+    Ok(l)
+}
+
 pub unsafe extern "C" fn sift_agg_ptrs_to_list(ptrs: *const *const c_void, n: u32) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(0u64, || {
-            let slice = opt_slice(ptrs, n as usize);
-            let mut l = 0u64;
-            for &p in slice {
-                l = lappend(l, p2u(p))?;
-            }
-            Ok(l)
-        })
-    })
+    u2p(unsafe { run_pg(0u64, || ptrs_to_list_impl(ptrs, n)) })
 }
 
 pub unsafe fn sift_agg_ungroup_expr(q: *mut c_void, n: *mut c_void) -> *mut c_void {

@@ -70,8 +70,8 @@ use crate::plan::cte::leaf::{
     PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_LIMIT_COUNT, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL,
     PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES,
     PG_SET_COMBINE_UNION, PG_SL_EXISTS, PL_FIRST_NORMAL_OID, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, fd_set, node_tags,
-    p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
+    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, cstr_eq_str, cstr_u64, fd_get, fd_set,
+    node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
     p_list_append_unique_ptr, p_list_free, p_list_len, p_list_make5, p_list_member_ptr, p_list_nth,
     p_list_nth_int, p_list_nth_oid, p_list_vec, p_ptrs_to_list, pg_is_18_plus, pred,
 };
@@ -668,8 +668,8 @@ impl PgAstHost for ReadHost {
                     _ => {}
                 }
             }
-            232 => out[0] = u64::from(cstr_u64(fd_get(a, FD_RTE_CTENAME)) == self.name_str),
-            233 => out[0] = u64::from(cstr_u64(fd_get(a, FD_CTE_NAME)) == self.name_str),
+            232 => out[0] = u64::from(cstr_eq_str(fd_get(a, FD_RTE_CTENAME), &self.name_str)),
+            233 => out[0] = u64::from(cstr_eq_str(fd_get(a, FD_CTE_NAME), &self.name_str)),
             _ => {}
         }
         Ok(out)

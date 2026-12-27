@@ -37,7 +37,7 @@ use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
 
 fn run_ql(entry: u32, args: &[u64]) -> Result<u64, SiftError> {
-    let host = PlanRestHost::new(ql_ext_dispatch);
+    let host = PlanRestHost::new(&ql_ext_dispatch);
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, args, &mut out)?;
     Ok(out[0])

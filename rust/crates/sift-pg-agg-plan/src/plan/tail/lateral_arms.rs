@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PlanRestHost::new(|op, a, b, c, u, i, _| {
+            let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
                 lu_ext_dispatch(0, 0, core::ptr::null_mut(), op, a, b, c, u, i)
             });
             let mut out = [0u64; 1];
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let host = PlanRestHost::new(|op, a, b, c, u, i, _| {
+            let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
                 lu_ext_dispatch(0, 0, core::ptr::null_mut(), op, a, b, c, u, i)
             });
             let mut out = [0u64; 1];
@@ -503,9 +503,10 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
             } else {
                 *in_short as u32 as u64
             };
-            let host = PlanRestHost::new(|op, a, b, c, u, i, _| {
+            let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
                 lu_ext_dispatch(p2u(fn_ptr), p2u(ctx), in_short, op, a, b, c, u, i)
             });
+            let host = PlanRestHost::new(&_ext);
             let mut out = [0u64; 1];
             dispatch_entry(4, &host, &[p2u(n), p2u(root), init_s], &mut out)?;
             Ok(out[0])

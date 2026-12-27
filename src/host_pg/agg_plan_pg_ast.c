@@ -735,3 +735,136 @@ sift_ap_deep_query(Query *node, void *callback, void *context, bool skip, uint64
 	SIFT_HOST_CATCH();
 	return st;
 }
+
+extern SiftStatus sift_ap_append(List *list, void *item, List **out, SiftErrBuf *err);
+SiftStatus
+sift_ap_append(List *list, void *item, List **out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (list != NIL && list->type == T_List && list->length < list->max_length)
+	{
+		list->elements[list->length++].ptr_value = item;
+		*out = list;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = lappend(list, item);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+extern SiftStatus sift_ap_append_int(List *list, int64 index, List **out, SiftErrBuf *err);
+SiftStatus
+sift_ap_append_int(List *list, int64 index, List **out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (list != NIL && list->type == T_IntList && list->length < list->max_length)
+	{
+		list->elements[list->length++].int_value = (int) index;
+		*out = list;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = lappend_int(list, (int) index);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+extern SiftStatus sift_ap_append_oid(List *list, uint64 oid, List **out, SiftErrBuf *err);
+SiftStatus
+sift_ap_append_oid(List *list, uint64 oid, List **out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (list != NIL && list->type == T_OidList && list->length < list->max_length)
+	{
+		list->elements[list->length++].oid_value = (Oid) oid;
+		*out = list;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = lappend_oid(list, (Oid) oid);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+extern SiftStatus sift_ap_list_member(List *list, void *item, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ap_list_member(List *list, void *item, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (list == NIL)
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
+	if (list->type == T_List)
+	{
+		bool	need_equal = false;
+		NodeTag want = item != NULL ? nodeTag(item) : T_Invalid;
+
+		foreach_ptr(Node, elem, list)
+		{
+			if (elem == item)
+			{
+				*out = 1;
+				return SIFT_STATUS_OK;
+			}
+			if (elem != NULL && item != NULL && nodeTag(elem) == want)
+				need_equal = true;
+		}
+		if (!need_equal)
+		{
+			*out = 0;
+			return SIFT_STATUS_OK;
+		}
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = list_member(list, item);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+extern SiftStatus sift_ap_bms_add_member(Bitmapset *set, int64 member, Bitmapset **out, SiftErrBuf *err);
+SiftStatus
+sift_ap_bms_add_member(Bitmapset *set, int64 member, Bitmapset **out, SiftErrBuf *err)
+{
+	SiftStatus st;
+	int		   x = (int) member;
+
+	if (set != NULL && x >= 0)
+	{
+		int wordnum = x / BITS_PER_BITMAPWORD;
+
+		if (wordnum < set->nwords)
+		{
+			set->words[wordnum] |= ((bitmapword) 1 << (x % BITS_PER_BITMAPWORD));
+			*out = set;
+			return SIFT_STATUS_OK;
+		}
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = bms_add_member(set, x);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+extern bool sift_ap_stack_ok(void);
+bool
+sift_ap_stack_ok(void)
+{
+	return likely(!InterruptPending && !stack_is_too_deep());
+}

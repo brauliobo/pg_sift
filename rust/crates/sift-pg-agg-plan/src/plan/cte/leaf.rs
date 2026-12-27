@@ -71,6 +71,37 @@ pub fn pred_full(sub: u64, a: &[u64]) -> Result<[u64; 8], SiftError> {
     cte_leaf::predicate(&args)
 }
 
+/// Compares two nullable NUL-terminated C string pointers without heap allocation.
+#[inline]
+pub fn cstr_eq_u64(a: u64, b: u64) -> bool {
+    if a == b {
+        return true;
+    }
+    let sa = if a == 0 {
+        &[][..]
+    } else {
+        // SAFETY: `a` is a valid NUL-terminated PG string pointer.
+        unsafe { CStr::from_ptr(a as usize as *const c_char) }.to_bytes()
+    };
+    let sb = if b == 0 {
+        &[][..]
+    } else {
+        // SAFETY: `b` is a valid NUL-terminated PG string pointer.
+        unsafe { CStr::from_ptr(b as usize as *const c_char) }.to_bytes()
+    };
+    sa == sb
+}
+
+/// Compares a nullable NUL-terminated C string pointer against a Rust `&str` without allocation.
+#[inline]
+pub fn cstr_eq_str(a: u64, b: &str) -> bool {
+    if a == 0 {
+        return b.is_empty();
+    }
+    // SAFETY: `a` is a valid NUL-terminated PG string pointer.
+    unsafe { CStr::from_ptr(a as usize as *const c_char) }.to_bytes() == b.as_bytes()
+}
+
 /// Reads a nullable C string pointer into an owned Rust `String`.
 pub fn cstr_u64(p: u64) -> String {
     if p == 0 {

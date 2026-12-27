@@ -305,6 +305,8 @@ rs_disarm_drop_handle(void *handle)
 SiftStatus
 sift_bm25_host_check_interrupts(SiftErrBuf *err)
 {
+	if (likely(!InterruptPending))
+		return SIFT_STATUS_OK;
 	BM25_TRY_RET(err, CHECK_FOR_INTERRUPTS());
 }
 

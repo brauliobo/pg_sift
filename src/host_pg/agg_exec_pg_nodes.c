@@ -62,8 +62,47 @@ NODE_READ(sift_ast_length(const List *node),
     (uint64) list_length(node))
 NODE_READ(sift_ast_nth(const List *node, int index),
     SIFT_U64_PTR(list_nth(node, index)))
-NODE_CALL(sift_ast_equal(const Node *node, const Node *other, uint64 *out, SiftErrBuf *err),
-    equal(node, other))
+extern SiftStatus sift_ast_equal(const Node *node, const Node *other, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_equal(const Node *node, const Node *other, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == other)
+	{
+		*out = 1;
+		return SIFT_STATUS_OK;
+	}
+	if (node == NULL || other == NULL || nodeTag(node) != nodeTag(other))
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
+	if (IsA(node, Var))
+	{
+		const Var *a = (const Var *) node;
+		const Var *b = (const Var *) other;
+
+		if (a->varno != b->varno || a->varattno != b->varattno ||
+			a->vartype != b->vartype || a->vartypmod != b->vartypmod ||
+			a->varcollid != b->varcollid || a->varlevelsup != b->varlevelsup)
+		{
+			*out = 0;
+			return SIFT_STATUS_OK;
+		}
+		if (a->varnullingrels == b->varnullingrels)
+		{
+			*out = 1;
+			return SIFT_STATUS_OK;
+		}
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = equal(node, other);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 NODE_CALL(sift_ast_copy(const Node *node, uint64 *out, SiftErrBuf *err),
     SIFT_U64_PTR(copyObject(node)))
 NODE_READ(sift_ast_strip(Node *node),

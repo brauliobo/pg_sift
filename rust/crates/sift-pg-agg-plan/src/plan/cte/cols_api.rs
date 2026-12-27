@@ -17,7 +17,7 @@ use crate::plan::host::client::read;
 use crate::plan::rewrites::planner::remap_parent_schema_rs;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
-use crate::plan::cte::cols::{col_mut_rs, cols_host, host_att, store_att, zero_col};
+use crate::plan::cte::cols::{col_mut_rs, host_att, store_att, with_cols_host, zero_col};
 use crate::plan::cte::leaf::{
     FD_AP_COLREL, FD_AP_ELEM_REL, FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_NUM_PATHS, FD_AP_OPS,
     FD_AP_PAIR_DOC, FD_AP_REL, FD_AP_SCH, FD_AP_TAB_ATT, FD_AP_XSEED, FD_COLREL_FIRST,
@@ -78,29 +78,31 @@ pub fn plan_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, Sif
     if fast_plain_var_col(p, e, co)? {
         return Ok(true);
     }
-    Ok(cols::run_column_of(&cols_host(co), p, e, num_ok)?)
+    with_cols_host(co, |h| cols::run_column_of(h, p, e, num_ok))
 }
 
 pub fn plan_read_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
     if fast_plain_var_col(p, e, co)? {
         return Ok(true);
     }
-    Ok(cols::run_plan_read_column(&cols_host(co), p, e, num_ok)?)
+    with_cols_host(co, |h| cols::run_plan_read_column(h, p, e, num_ok))
 }
 
 pub fn read_of_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
     if fast_plain_var_col(p, e, co)? {
         return Ok(true);
     }
-    Ok(cols::run_read_of(&cols_host(co), p, e, num_ok)?)
+    with_cols_host(co, |h| cols::run_read_of(h, p, e, num_ok))
 }
 
 pub fn plan_doc_column_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
-    Ok(e != 0 && pred(48, e, 0, 0)? != 0 && cols::run_plan_doc_column(&cols_host(co), p, e)?)
+    Ok(e != 0
+        && pred(48, e, 0, 0)? != 0
+        && with_cols_host(co, |h| cols::run_plan_doc_column(h, p, e))?)
 }
 
 pub fn plan_expr_column_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
-    Ok(cols::run_plan_expr_column(&cols_host(co), p, e)?)
+    with_cols_host(co, |h| cols::run_plan_expr_column(h, p, e))
 }
 
 pub fn resolve_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
@@ -111,7 +113,7 @@ pub fn resolve_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, 
 }
 
 pub fn resolve_datum_col_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
-    Ok(cols::run_datum_column_of(&cols_host(co), p, e)?
+    Ok(with_cols_host(co, |h| cols::run_datum_column_of(h, p, e))?
         || plan_doc_column_rs(p, e, co)?
         || plan_read_column_rs(p, e, num_ok, co)?
         || cte_leaf::columns(&[4, p, co, e, 10, 0, 0, 0])?[0] != 0)
@@ -124,7 +126,7 @@ pub fn member_vatt_rs(p: u64, e: u64) -> Result<(i32, u32), SiftError> {
     }
     let mut col = zero_col();
     let cp = core::ptr::from_mut(&mut col) as usize as u64;
-    if !cols::run_member_of(&cols_host(cp), p, e)? {
+    if !with_cols_host(cp, |h| cols::run_member_of(h, p, e))? {
         return Ok((0, 0));
     }
     let res = cte_leaf::columns(&[4, p, cp, 0, 11, 0, 0, 0])?;
@@ -140,7 +142,7 @@ pub fn plan_json_vars_or_test_rs(
     if e == 0 || pred(48, e, 0, 0)? == 0 {
         return pred(63, e, 0, 0);
     }
-    cols::run_json_vars(&cols_host(0), p, e, values, is_test)
+    with_cols_host(0, |h| cols::run_json_vars(h, p, e, values, is_test))
 }
 
 pub fn doc_nulls_as_presence_rs(p: u64, e: u64) -> Result<u64, SiftError> {
@@ -151,23 +153,23 @@ pub fn doc_nulls_as_presence_rs(p: u64, e: u64) -> Result<u64, SiftError> {
 }
 
 pub fn gen_raises_rs(aggs: u64) -> Result<bool, SiftError> {
-    Ok(cols::run_gen_raises(&cols_host(0), aggs)?)
+    with_cols_host(0, |h| cols::run_gen_raises(h, aggs))
 }
 
 pub fn piped_keeps_fact_rs(p: u64) -> Result<bool, SiftError> {
-    Ok(cols::run_piped_keeps_fact(&cols_host(0), p)?)
+    with_cols_host(0, |h| cols::run_piped_keeps_fact(h, p))
 }
 
 pub fn derived_col_rs(p: u64, e: u64, key: bool, co: u64) -> Result<bool, SiftError> {
-    Ok(e != 0 && cols::run_derived_col(&cols_host(co), p, e, key)?)
+    Ok(e != 0 && with_cols_host(co, |h| cols::run_derived_col(h, p, e, key))?)
 }
 
 pub fn pg_derived_col_rs(p: u64, e: u64, key: bool, co: u64) -> Result<bool, SiftError> {
-    Ok(e != 0 && cols::run_pg_derived_col(&cols_host(co), p, e, key)?)
+    Ok(e != 0 && with_cols_host(co, |h| cols::run_pg_derived_col(h, p, e, key))?)
 }
 
 pub fn single_refused_rs(p: u64) -> Result<(), SiftError> {
-    cols::run_single_refused(&cols_host(0), p)?;
+    with_cols_host(0, |h| cols::run_single_refused(h, p))?;
     Ok(())
 }
 

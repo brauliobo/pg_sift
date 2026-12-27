@@ -22,7 +22,6 @@ use crate::hooks::sift_agg_placeholder_is_expr;
 use crate::hooks::sift_dkey_datum_type;
 use crate::hooks::sift_store_ops_for_oid;
 use crate::hooks::sift_text_bytes_equal;
-use crate::ile::call_raises::agg_rte_raises_itself;
 use crate::ile::call_raises_ops::agg_query_derives_raising;
 use crate::ile::call_raises_ops::agg_type_user_compared;
 use crate::ile::exists_split::sift_agg_exists_filters_late;
@@ -38,16 +37,9 @@ use crate::ile::keys_src::sift_agg_rel_sources_alloc;
 use crate::ile::safety::agg_aggref_raises;
 use crate::ile::safety::agg_aggref_trans_raises;
 use crate::ile::safety::agg_planned_rinfos_may_raise;
-use crate::ile::safety::agg_query_reads_rls;
-use crate::ile::safety::agg_query_rte_has_rls;
-use crate::ile::safety::agg_query_sorts_raise;
-use crate::ile::safety::agg_sort_raises;
 use crate::ile::unique_key::sift_agg_rel_unique_on;
 use crate::ile::unique_key::sift_agg_unique_key;
-use crate::ile::util::sift_agg_rel_card_leaf;
 use crate::ile::util::sift_agg_rel_card_view;
-use crate::plan::bridge::ast_helpers::sift_agg_collect_sublinks;
-use crate::plan::bridge::ast_helpers::sift_agg_ptrs_to_list;
 use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
 use crate::plan::bridge::shells_spill::sift_agg_elems_rte;
 use crate::plan::bridge::shells_spill::sift_agg_elems_seed;
@@ -72,7 +64,6 @@ use crate::plan::pb::exports::sift_agg_plan_fact_ok;
 use crate::plan::pb::exports::sift_agg_plan_query_ok;
 use crate::plan::pb::exports::sift_agg_refuse;
 use crate::plan::qual::exports::sift_agg_doc_chain;
-use crate::plan::qual::exports::sift_agg_expr_has_jsonb;
 use crate::plan::qual::exports::sift_agg_json_member;
 use crate::plan::qual::exports::sift_agg_json_text_unambiguous;
 use crate::plan::qual::exports::sift_agg_rel_leaves;
@@ -95,9 +86,6 @@ use crate::plan::tail::key_push::sift_agg_distinct_tests;
 use crate::plan::tail::lateral_arms::sift_agg_is_lateral_arm_case;
 use crate::plan::tail::placeholder::sift_agg_cte_drop_restated;
 use crate::plan::tail::rows_out::sift_agg_placeholder_above_join;
-use crate::plan::tail::rows_out::sift_agg_placeholder_below_join;
-use crate::plan::tail::rows_out::sift_agg_placeholder_strip;
-use crate::plan::tail::rows_out::sift_agg_placeholder_unwrap;
 use crate::plan::tail::rows_out::sift_agg_placeholder_values;
 use crate::plan::unnest::elements::sift_agg_elem_reads_as_vars;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_vatt;
@@ -105,8 +93,6 @@ use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
 use safety_pred::agg_cte_query_may_raise;
 use safety_pred::agg_cte_query_may_raise_except;
 use safety_pred::agg_node_alone;
-use safety_pred::agg_node_has_outer_ref;
-use safety_pred::agg_node_nonstrict;
 use safety_pred::agg_node_quiet;
 use safety_pred::agg_op_strategy;
 use safety_pred::agg_query_dropped_may_raise;
@@ -215,7 +201,10 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     1 => invoke::call!(agg_node_quiet, bool_ptr, p0)?,
                     2 => invoke::call!(agg_node_alone, bool_ptr, p0)?,
                     3 => u64::from(safety_pred::node_has_extern_param_impl(p0 as *mut _)?),
-                    4 => invoke::call!(agg_node_has_outer_ref, bool_ptr_int, p0, a.i[1] as u64)?,
+                    4 => u64::from(crate::ile::safety_pred::outer_refs_node_impl(
+                        u2p(p0),
+                        a.i[1] as c_int,
+                    )?),
                     5 => invoke::call!(agg_op_strategy, int_u32_u32, a.u[1], a.u[2])?,
                     6 => u64::from(safety_pred::planned_expr_may_raise_after_impl(
                         p0 as *mut _,
@@ -237,8 +226,12 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         p1 as *mut _,
                     )?),
                     11 => invoke::call!(agg_query_has_outer_refs, bool_ptr, p0)?,
-                    12 => invoke::call!(agg_query_reads_rls, bool_ptr, p0)?,
-                    13 => invoke::call!(agg_query_rte_has_rls, bool_ptr_ptr, p0, p1)?,
+                    12 => u64::from(crate::ile::safety::query_reads_rls_impl(u2p(p0))?),
+                    13 => u64::from(crate::ile::safety::rte_has_rls_impl(
+                        u2p(p0),
+                        u2p(p1),
+                        false,
+                    )?),
                     14 => invoke::call!(
                         agg_lookup_skip_unsafe,
                         bool_ptr_bool_ptr,
@@ -316,7 +309,10 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 )?)
             }
             10 | 11 => {
-                a.u[0] = invoke::call!(sift_agg_rel_card_leaf, int_u32_int, a.u[1], a.i[1] as u64)?
+                a.u[0] = i64::from(crate::ile::util::rel_card_leaf_impl(
+                    a.u[1] as u32,
+                    a.i[1] as i32,
+                )?) as u64
             }
             _ => return Ok(false),
         },
@@ -397,8 +393,12 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?;
                     a.p[2] = out;
                 }
-                35 => a.p[0] = u2p(invoke::call!(sift_agg_placeholder_strip, ptr_ptr, p0)?),
-                36 => a.p[0] = pair(sift_agg_placeholder_unwrap as *mut _)?,
+                35 => a.p[0] = u2p(crate::plan::tail::rows_out::below_join_strip_mut(p0)?),
+                36 => {
+                    a.p[0] = u2p(crate::plan::tail::rows_out::placeholder_unwrap_impl(
+                        p0, p1,
+                    )?)
+                }
                 37 => a.u[0] = invoke::call!(sift_agg_placeholder_is_expr, bool_ptr_ptr, p0, p1)?,
                 38 => {
                     a.p[0] = u2p(invoke::call!(
@@ -476,7 +476,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
 pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let [p1, p2, p3, p4] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
     a.u[0] = match a.u[0] {
-        7 => invoke::call!(agg_query_sorts_raise, bool_ptr, p1)?,
+        7 => u64::from(crate::ile::safety::query_sorts_raise_impl(u2p(p1))?),
         8 => invoke::call!(agg_query_derives_raising, bool_ptr, p1)?,
         9 => invoke::call!(agg_query_dropped_may_raise, bool_ptr_ptr, p1, p2)?,
         13 => u64::from(safety_pred::query_one_row_impl(p1 as *mut _)?),
@@ -493,12 +493,15 @@ pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         18 => invoke::call!(agg_aggref_raises, bool_ptr, p1)?,
         19 => invoke::call!(agg_aggref_trans_raises, bool_ptr, p1)?,
         20 => u64::from(safety_pred::limit_raises_impl(p1 as *mut _)?),
-        21 => invoke::call!(agg_rte_raises_itself, bool_ptr, p1)?,
+        21 => u64::from(crate::ile::call_raises::rte_raises_itself_impl(u2p(p1))?),
         23 => u64::from(safety_pred::has_any_param_impl(p1 as *mut _)?),
         24 => u64::from(safety_pred::node_has_exec_param_impl(p1 as *mut _)?),
         25 => invoke::call!(agg_unplanned_node_may_raise, bool_ptr, p1)?,
         26 => invoke::call!(agg_type_user_compared, bool_u32, a.u[1])?,
-        27 => invoke::call!(agg_sort_raises, bool_ptr_ptr, p1, p2)?,
+        27 => u64::from(crate::ile::safety::sort_raises_impl(
+            u2p(p1).cast(),
+            u2p(p2).cast(),
+        )?),
         28 => u64::from(safety_pred::planned_expr_may_raise_impl(
             p1 as *mut _,
             p2 as *mut _,
@@ -521,8 +524,8 @@ pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         36 => invoke::call!(sift_agg_subplan_is_quiet, bool_ptr_ptr, p1, p2)?,
         37 => invoke::call!(sift_gset_having_safe, bool_ptr, p1)?,
         38 => invoke::call!(sift_gset_strip_bounded_arith, ptr_ptr_ptr, p1, p2)?,
-        39 => invoke::call!(sift_agg_collect_sublinks, ptr_ptr_int, p1, a.i[0] as u64)?,
-        48 => invoke::call!(sift_agg_expr_has_jsonb, bool_ptr, p1)?,
+        39 => crate::plan::bridge::ast_helpers::collect_sublinks_impl(p1, a.i[0] as i32)?,
+        48 => u64::from(crate::plan::qual::jsonb::expr_has_jsonb(p1)?),
         49 => u64::from(sift_agg_jsonb_number_cast(a.u[1] as u32)),
         50 => match a.u[1] as u32 {
             21 | 23 | 1082 => 1,
@@ -533,13 +536,13 @@ pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             _ => 0,
         },
         51 => invoke::call!(sift_agg_placeholder_above_join, ptr_ptr, p1)?,
-        52 => invoke::call!(sift_agg_placeholder_below_join, bool_ptr, p1)?,
+        52 => u64::from(crate::plan::tail::rows_out::ph_below_join(p1)),
         56 => invoke::call!(sift_agg_pgexpr_exec, bool_ptr, p1)?,
         57 => invoke::call!(sift_agg_elem_reads_as_vars, ptr_ptr_ptr, p1, p2)?,
         58 => invoke::call!(sift_agg_tests_split, ptr_ptr_ptr, p1, p2)?,
         59 => invoke::call!(sift_agg_rel_leaves, ptr_ptr, p1)?,
-        100 => invoke::call!(sift_agg_ptrs_to_list, ptr_ptr_u32, p1, a.u[1])?,
-        112 => invoke::call!(agg_node_nonstrict, bool_ptr, p1)?,
+        100 => crate::plan::bridge::ast_helpers::ptrs_to_list_impl(u2p(p1).cast(), a.u[1] as u32)?,
+        112 => u64::from(crate::ile::safety_pred::node_nonstrict_impl(u2p(p1))?),
         116 => {
             u64::from(crate::plan::node::datum::type_native(a.u[1] as u32)?)
                 | (u64::from(type_generic(a.u[1] as u32)?) << 1)
