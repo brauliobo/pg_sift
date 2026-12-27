@@ -405,12 +405,7 @@ pub unsafe extern "C" fn sift_maint_rel_release(
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_rel_held(
-    m: *const sift_abi::HostMaintTable,
-    db: u32,
-    rel: u32,
-) -> bool {
+pub unsafe fn sift_maint_rel_held(m: *const sift_abi::HostMaintTable, db: u32, rel: u32) -> bool {
     // SAFETY: caller holds lock or seqlock on `m`.
     unsafe {
         let v = fetch_full_view(m.cast_mut());

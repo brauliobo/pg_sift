@@ -389,7 +389,6 @@ pub(crate) unsafe fn sift_rs_f2b_rewrite_overflow_nulls(
 }
 
 /// Exact C ABI descriptor for one `LeafShapeAcc` update (`include_zone` / `sift_f2s_leaf_shape`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CLeafShapeAcc {
     pub nrows: u64,

@@ -299,8 +299,7 @@ fn pace_wal_only() -> bool {
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_pace_active() -> bool {
+pub fn sift_f2_pace_active() -> bool {
     pace_active()
 }
 
@@ -499,8 +498,7 @@ fn wal_debit(now_us: u64) {
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_pace_reset() {
+pub fn sift_f2_pace_reset() {
     if PACE.with(|p| p.borrow().wal_started) && pace_active() {
         wal_debit(leaf_q(3, ptr::null(), ptr::null(), 3));
     }

@@ -61,7 +61,6 @@ struct CountBar {
     worst: i64,
 }
 
-#[repr(C)]
 struct Cand {
     g: *const CSiftAggGroup,
     set: *const CAggSet,

@@ -18,7 +18,6 @@ use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
 use crate::f2::storage::l0::ops::sift_r3_l0_part_lock_release;
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
 
-#[repr(C)]
 pub(crate) struct CDelCommitEdit {
     pub part_id: u64,
     pub key_lo: *const u8,

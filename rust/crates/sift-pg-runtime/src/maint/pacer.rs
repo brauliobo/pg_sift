@@ -448,8 +448,7 @@ pub extern "C" fn sift_pacer_note_foreground(usecs: i64) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_note_lock_yield(rel: u32) {
+pub fn sift_pacer_note_lock_yield(rel: u32) {
     let t = telemetry();
     let db = my_db_id();
     let y = &t.yield_slots[sift_rs_pacer_yield_slot(db, rel) as usize];

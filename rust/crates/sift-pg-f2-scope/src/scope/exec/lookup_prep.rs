@@ -27,7 +27,6 @@ const fn lkey_is_int(kind: u8) -> bool {
     kind == SCOPE_LKEY_DIM_INT || kind == SCOPE_LKEY_MEMBER
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct LookupJoinSpec {
     pub nkeys: i32,
@@ -38,7 +37,6 @@ pub struct LookupJoinSpec {
     pub key_coll: [Oid; SCOPE_LOOKUP_MAX_KEYS],
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct LookupGroupSpec {
     pub lookup: i32,

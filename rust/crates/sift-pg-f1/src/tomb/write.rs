@@ -126,7 +126,6 @@ pub unsafe extern "C" fn sift_rs_f1_tomb_chan_same(
     )
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CRewriteState {
     pub(crate) hb: i32,

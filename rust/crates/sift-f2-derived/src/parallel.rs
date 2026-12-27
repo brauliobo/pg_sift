@@ -193,7 +193,6 @@ pub enum ScanAction {
 }
 
 /// Running totals of the parallel refresh classification.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftDerivedRefreshScan {
     pub cap: u64,

@@ -55,7 +55,7 @@ c_unsafe fn sift_esc_in_the_way(
     want: CEscModes,
 ) -> u32;
 c_safe fn sift_f2_pace_pages(npages: u64);
-c_safe fn sift_f2_pace_reset();
+rs_safe fn sift_f2_pace_reset();
 c_safe fn sift_f2_step_budget() -> u64;
 rs_safe fn sift_fast_intent_bytes() -> usize;
 c_unsafe fn sift_fast_intent_conflict(
@@ -110,7 +110,7 @@ rs_unsafe fn sift_names_option_names_column(
     column: *const c_char,
 ) -> bool;
 rs_safe fn sift_new_relation_format_major() -> u16;
-c_safe fn sift_pacer_note_lock_yield(rel: u32);
+rs_safe fn sift_pacer_note_lock_yield(rel: u32);
 c_safe fn sift_pacer_record_foreground(usecs: i64);
 c_unsafe fn sift_part_append_counter(loc: *const CRelFileLocator, part_id: u32) -> *mut AtomicU64;
 c_unsafe fn sift_part_appends(loc: *const CRelFileLocator, part_id: u32) -> u64;

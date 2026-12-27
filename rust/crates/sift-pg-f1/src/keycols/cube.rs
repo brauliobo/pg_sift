@@ -31,7 +31,6 @@ use sift_abi::col::SIFT_COLD_DERIVED; // SIFT_COLD_FOUND (0x0020) | SIFT_COLD_SC
 const SIFT_COL_ARRLEN_AUTO: c_int = 0;
 const SIFT_COL_ARRLEN_ON: c_int = 1;
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct ArrCandResC {
     pub idx: c_int,
@@ -46,7 +45,6 @@ pub struct ArrCandResC {
     pub distinct_els: u64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CubeCandC {
     pub leaf: c_int,
@@ -56,7 +54,6 @@ pub struct CubeCandC {
     pub groups: u64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct RowsPairC {
     pub ok: u32,

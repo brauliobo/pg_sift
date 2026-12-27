@@ -65,7 +65,6 @@ pub struct CSiftGranSum {
 }
 
 /// Extracted aggregate call info for `totals.rs`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTotalsAggInfo {
     pub kind: u32,

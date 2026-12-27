@@ -71,7 +71,6 @@ struct DerivedCheckCtx {
     index: *mut sift_abi::HostRel,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCheckBaseInfo {
     pub has_rel: bool,
@@ -82,7 +81,6 @@ pub struct CCheckBaseInfo {
     pub rel: *mut sift_abi::HostRel,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCheckMetaTotals {
     pub total_rows: u64,

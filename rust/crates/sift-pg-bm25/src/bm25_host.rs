@@ -401,7 +401,7 @@ c_unsafe fn sift_wt_index(wt: *const sift_abi::HostWriteTarget) -> *mut sift_abi
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_pace_worker(wt: *mut sift_abi::HostWriteTarget);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_explain_index(es: *mut sift_abi::PgExplainState, indexoid: u32);
+rs_unsafe fn sift_explain_index(es: *mut sift_abi::PgExplainState, indexoid: u32);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_is_index(idx: *mut sift_abi::HostRel) -> bool;
 #[cfg(feature = "host-pg")]
@@ -503,7 +503,7 @@ c_unsafe fn sift_sr_unlock(sr: *mut CStreamReader);
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 c_unsafe fn sift_mem_assert_within(t_ptr: *mut sift_abi::HostMemTracker);
 #[cfg(all(feature = "host-pg", feature = "testing"))]
-c_unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize);
+rs_unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize);
 #[cfg(feature = "host-pg")]
 c_safe fn sift_job_name(job: i32) -> *const c_char;
 #[cfg(feature = "host-pg")]

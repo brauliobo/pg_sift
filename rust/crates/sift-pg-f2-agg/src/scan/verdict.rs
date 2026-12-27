@@ -32,7 +32,6 @@ pub struct CSiftF2RowWin {
 
 /// Extracted view of the small subset of `F2Scan` fields needed by `verdict.rs`
 /// so Rust never duplicates the 100-field PG-dependent `F2Scan` struct.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2ScanVerdictView {
     pub preds: *const SiftColPred,

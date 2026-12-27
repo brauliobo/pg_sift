@@ -55,7 +55,6 @@ pub struct CBrinCheckInfo {
     pub relname: *const c_char,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CUtilityPreInfo {
     pub relids: *mut sift_abi::PgBitmapset,

@@ -31,7 +31,6 @@ pub use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf};
 
 /// Extracted `SiftAggSpec` summary for `colstat.rs`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CColstatSpecInfo {
     pub plain: bool,
@@ -40,7 +39,6 @@ pub struct CColstatSpecInfo {
 }
 
 /// Extracted `SiftAggCall` summary for `colstat.rs`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CColstatAggInfo {
     pub kind: u32,

@@ -13,7 +13,6 @@ use sift_pg_base::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_OTHER};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CR3RowState {
     pub found: bool,
@@ -23,7 +22,6 @@ pub struct CR3RowState {
     pub cmax: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CR3MetaPeek {
     pub status: c_int,

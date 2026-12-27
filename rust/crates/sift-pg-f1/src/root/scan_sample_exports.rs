@@ -264,7 +264,6 @@ pub unsafe fn sift_rs_eng_init_batch_mask(mask: *mut u64, n: c_int, prev_mask: *
 }
 
 /// Flat descriptor of one stored rollup for coverage matching (`pg_preagg_b.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRollupCoverDescC {
     pub list: c_int,

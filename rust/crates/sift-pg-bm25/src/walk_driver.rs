@@ -48,7 +48,6 @@ fn call_page_mask_flag(
 }
 
 /// Host callbacks for `LiveBoundsHost` (`src/bm25/bridge/livebounds_fielddl.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftLiveBoundsOps {
     pub docref_sb:

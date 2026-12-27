@@ -96,7 +96,6 @@ pub struct CSiftCardPartition {
 }
 
 /// Extracted `SiftColMetaPageData` fields used by `synopsis.rs`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSynMetaInfo {
     pub compat_flags: u64,
@@ -109,7 +108,6 @@ pub struct CSynMetaInfo {
 }
 
 /// Extracted `SiftPlanSnapshot` fields used by `synopsis.rs`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSynPlanInfo {
     pub manifest_version: u64,

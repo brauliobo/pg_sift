@@ -20,7 +20,6 @@ use sift_table_am::chain_cache::{
 
 use crate::cd::xlog::CSiftColDeltaAnchor;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CPageStamp {
     pub blk: u32,

@@ -255,7 +255,6 @@ pub fn select_collapse_mode(
 }
 
 /// Input flags for one common qual in `guarded_quals`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CommonQualFlags {
     pub may_raise: bool,
@@ -350,7 +349,6 @@ pub const fn eval_raising_filter_safe(
 }
 
 /// Per-arm flags for `merge_column`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct MergeArmColFlags {
     pub resjunk: bool,

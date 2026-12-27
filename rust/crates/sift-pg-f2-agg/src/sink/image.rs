@@ -26,7 +26,6 @@ const ARRAY_NULL: i32 = 1;
 pub use sift_pg_base::abi::sift_types::CSiftStrCell;
 
 /// Extracted `SiftF2Pull` fields for image-array group decoding.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPullImageView {
     pub n: u32,

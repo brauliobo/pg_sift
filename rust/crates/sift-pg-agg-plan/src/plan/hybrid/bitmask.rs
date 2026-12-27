@@ -53,7 +53,6 @@ pub struct CHybridParHdr {
     pub workers_ran: AtomicU64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CHybridParTotals {
     pub chunks: u64,

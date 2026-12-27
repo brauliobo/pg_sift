@@ -18,7 +18,6 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::SiftMeasMaskC;
 
 /// C ABI summary of one column schema entry for list-measure decisions.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ListColMetaFfi {
     pub parent: i32,
@@ -35,7 +34,6 @@ pub struct ListColMetaFfi {
 }
 
 /// C ABI summary of one P1 column dictionary for `sift_rs_f2b_lists_from_p1`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ListP1ColFfi {
     pub dict_overflow: bool,

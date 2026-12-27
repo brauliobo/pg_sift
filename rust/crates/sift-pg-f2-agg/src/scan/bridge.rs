@@ -30,7 +30,6 @@ const _: () = {
 };
 
 /// Extracted view of the `F2Scan` bridge fields.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2ScanBridgeView {
     pub bridge: *const c_void,

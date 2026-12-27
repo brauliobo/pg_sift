@@ -47,7 +47,6 @@ pub fn parallel_admission(
 }
 
 /// Progress of the serial refresh loop over the planned parts.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftDerivedRun {
     pub more: bool,

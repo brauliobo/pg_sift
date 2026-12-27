@@ -337,7 +337,6 @@ pub struct SiftDerivedPgIoCtxC {
 
 pub use sift_pg_f2_storage::host::SiftPreaggSketchSpec;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDerivedLeafInput {
     pub pruned: bool,

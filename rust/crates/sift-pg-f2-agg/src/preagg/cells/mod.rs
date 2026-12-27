@@ -216,7 +216,6 @@ impl Default for CPreaggCellsView {
 }
 
 /// Extracted `AggBind` + `SiftAggCall` for aggregate `j`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCellsAggInfo {
     pub src: u32,

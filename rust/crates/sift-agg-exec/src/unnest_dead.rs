@@ -16,7 +16,6 @@ const SAGG_SRC_DIM: u32 = 1;
 const SAGG_SRC_ELEM: u32 = 2;
 
 /// Per-dim metadata input to [`classify_two_filter_dims`].
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TwoFilterDimMeta {
     pub mode: u32,

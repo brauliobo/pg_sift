@@ -34,7 +34,6 @@ pub struct CF1RecMeta {
     pub cmin: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF1AuxIo {
     pub i0: c_int,

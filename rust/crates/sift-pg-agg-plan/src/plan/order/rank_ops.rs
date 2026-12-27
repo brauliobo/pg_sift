@@ -295,7 +295,6 @@ pub unsafe fn sift_rs_rank_restore(st: *mut RankState) {
     ex.eof = ex.mark_eof;
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRankExplainInfo {
     pub done: bool,

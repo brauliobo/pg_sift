@@ -99,7 +99,6 @@ pub struct CDerivedPreReclaim {
 const _: () = assert!(size_of::<CDerivedPreReclaim>() == 3);
 
 /// Compact part geometry extracted from `SiftPart` by `sift_host_derived_part_tail_info`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPartTailInfo {
     pub part_gen: u64,

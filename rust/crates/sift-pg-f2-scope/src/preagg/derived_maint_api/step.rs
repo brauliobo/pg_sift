@@ -119,7 +119,6 @@ pub(crate) struct CRefreshMetaSnap {
     pub _pad: [u8; 6],
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStepOpen {
     pub heapoid: u32,

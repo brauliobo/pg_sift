@@ -106,7 +106,6 @@ thread_local! {
     static RUN_CACHE: RefCell<RunCache> = RefCell::new(RunCache::default());
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPointTailView {
     pub anchor: CSiftColDeltaAnchor,

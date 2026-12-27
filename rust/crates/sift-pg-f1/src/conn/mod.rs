@@ -44,7 +44,6 @@ pub const SIFT_TOMB_TAG_SHIFT: u32 = 2;
 pub use crate::col::scope::journal::SiftConnKeysC;
 
 /// Compact tomb record summary passed out of PG journal walk hook.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ConnTombRecC {
     pub succ: u64,

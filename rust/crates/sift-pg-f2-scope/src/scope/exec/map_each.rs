@@ -33,7 +33,6 @@ use crate::shared::SiftScopeShapeC;
 
 use crate::f2::scope::common::{DIST_FALLBACK_MAX_MEMBERS, SIFT_SCOPE_LAYOUT_MEAS};
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct EntMonthInfo {
     pub has_entity: bool,

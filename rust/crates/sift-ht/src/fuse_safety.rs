@@ -52,7 +52,6 @@ pub const FS_RAISE_UNNEST: u8 = 0x04;
 pub const FS_RAISE_OTHER: u8 = 0x08;
 
 /// Compact `SiftAggCol` IR.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct FuseColIr {
     pub jmember: i32,
@@ -64,7 +63,6 @@ pub struct FuseColIr {
 }
 
 /// Compact `SiftAggXElem` IR.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct FuseElemIr {
     pub fn_kind: u32,
@@ -81,7 +79,6 @@ pub struct FuseElemIr {
 }
 
 /// Compact `SiftAggCall` IR.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct FuseAggIr {
     pub folds_overflow: bool,
@@ -138,7 +135,6 @@ pub struct FuseCastScan {
 }
 
 /// State of plan-time / exec-time path-bounds proof.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct FuseBoundsState {
     pub ok: bool,

@@ -16,7 +16,6 @@ use sift_abi::ffi::CRelFileLocator;
 
 use crate::f2::consts::SIFT_WIDE_BLOCK_SIZE;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWideIoStats {
     pub blocks_read: u64,

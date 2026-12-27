@@ -265,7 +265,6 @@ thread_local! {
     pub(super) static MC: RefCell<MapCacheState> = RefCell::new(MapCacheState::default());
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapCacheReqInfo {
     pub loc: RelFileLocator,
@@ -290,7 +289,6 @@ pub struct CMapCacheReqInfo {
     pub scan_bytes: usize,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMapTailInfo {
     pub has_col_delta: bool,

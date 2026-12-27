@@ -144,7 +144,6 @@ pub(crate) fn sift_rs_f2b_replacement_row_limit(cap: u64, eligible: u64) -> u64 
 // ---------------------------------------------------------------------------
 
 /// Compact scope-ref identity passed from C (`SiftManifestScopeRef` fields).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct F2bScopeRefIdC {
     pub scope_ord: u16,

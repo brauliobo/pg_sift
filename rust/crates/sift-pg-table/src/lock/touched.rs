@@ -24,7 +24,6 @@ use crate::host_helpers::{host_alloc, host_free};
 use crate::common::CSiftTouched;
 
 /// Host memory/budget callbacks registered by PostgreSQL at `_PG_init`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTouchedHostOps {
     pub txn_cx: unsafe extern "C" fn() -> *mut HostMemCtx,

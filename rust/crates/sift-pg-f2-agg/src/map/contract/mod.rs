@@ -48,7 +48,6 @@ pub struct CMapCubeCoverage {
     pub refuse: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapEnumBindCtx {
     pub nn_col: i32,
@@ -64,7 +63,6 @@ pub struct CMapEnumBindCtx {
     pub enum_group_col: i32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPartDict {
     pub n: u32,

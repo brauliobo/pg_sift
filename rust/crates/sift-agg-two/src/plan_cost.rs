@@ -61,7 +61,6 @@ pub const AGG_ACT_GEN: u8 = 2;
 pub const AGG_ACT_NATIVE_FUSE_DIST: u8 = 3;
 
 /// Per-arm cost inputs collected in `build_two_path` (`src/agg/two/plan.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TwoArmCostEntry {
     pub path_rows: f64,
@@ -76,7 +75,6 @@ pub struct TwoArmCostEntry {
 }
 
 /// Per-dim cost inputs collected in `build_two_path` (`src/agg/two/plan.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TwoDimCostEntry {
     pub total_cost: f64,
@@ -101,7 +99,6 @@ pub struct TwoFoldCostInput {
 
 /// Intermediate summary produced by [`accumulate_two_arm_costs`] before checking `worth_stored`
 /// and `sift_two_gen_fits`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TwoArmCostSummary {
     pub cells: f64,

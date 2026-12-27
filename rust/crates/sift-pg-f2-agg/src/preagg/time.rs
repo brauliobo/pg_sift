@@ -24,7 +24,6 @@ use crate::consts::{PQ_AND, PQ_PRED};
 pub use sift_pg_f2_storage::host::CSiftPreaggQual;
 
 /// Extracted `SiftTimeBound` fields from `sift_agg_time_bound_of`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTimeBoundOut {
     pub vartype: u32,

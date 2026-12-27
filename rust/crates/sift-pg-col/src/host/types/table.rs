@@ -253,7 +253,6 @@ pub struct CScanKeyView {
 }
 
 #[cfg(feature = "host-pg")]
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CReloptDesc {
     pub kind: c_int,

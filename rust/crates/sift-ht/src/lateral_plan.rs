@@ -38,7 +38,6 @@ pub const LAT_PICK_UNKEYED: u8 = 1;
 pub const LAT_PICK_PROBED: u8 = 2;
 
 /// Compact query shape inputs for `one_row_table` & `ranked_rows`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct LatShapeIn {
     pub flags: u32,
@@ -53,7 +52,6 @@ pub const LAT_SF_HAS_SORT: u32 = 1 << 2;
 pub const LAT_SF_RTE_OK: u32 = 1 << 3;
 
 /// Output of `lat_check_shape`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct LatShapeOut {
     pub ok: bool,
@@ -64,7 +62,6 @@ pub struct LatShapeOut {
 }
 
 /// Compact per-side equality candidate extracted from a PG `OpExpr` / `DistinctExpr`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct LatSideIr {
     pub inner_var: bool,
@@ -80,7 +77,6 @@ pub struct LatSideIr {
 }
 
 /// Compact WHERE conjunct IR for `lat_classify_qual`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct LatQualIr {
     pub local: bool,

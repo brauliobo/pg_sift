@@ -31,7 +31,6 @@ thread_local! {
     pub(crate) static CUT_ONLINE: Cell<bool> = const { Cell::new(false) };
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFreePlan {
     pub ext: *mut CSiftFreeExtent,

@@ -59,7 +59,6 @@ pub struct CStreamParResult {
     pub arm: u8,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStreamParContResult {
     pub key: [i64; SIFT_AGG_MAX_KEYS],
@@ -69,7 +68,6 @@ pub struct CStreamParContResult {
     pub arm: u8,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct COuterPlanMeta {
     pub outer_nkeys: i32,

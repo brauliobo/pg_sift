@@ -28,11 +28,9 @@ use crate::abi::ws::{SiftAggBatchC, SiftF1ElemBatchC};
 use crate::root::pg_callbacks::{mcxt_switch, palloc_cur};
 use core::mem::size_of;
 
-#[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(super) struct UnBatchInfoC {
     pub n: c_int,
-    pub words: u32,
     pub ntests: c_int,
     pub nst: c_int,
     pub nbq: c_int,
@@ -51,7 +49,6 @@ pub(super) struct UnBatchInfoC {
     pub sp: [*const u64; SIFT_AGG_XSTREAMS],
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct UnTestMetaC {
     pub needs: [c_int; SIFT_AGG_XTESTS],

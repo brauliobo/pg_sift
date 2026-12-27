@@ -113,7 +113,6 @@ pub(crate) struct Bm25aDocTextState {
     pub wmax: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aProbeRowOut {
     pub status: c_int,

@@ -20,7 +20,6 @@ pub const PNODE_OR: u8 = 3;
 pub const PNODE_ATOM: u8 = 4;
 
 /// Flat AST node representing a jsonpath filter expression.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PathExprNode {
     pub lhs: u16,

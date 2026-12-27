@@ -93,7 +93,6 @@ pub fn estimate_parts_surv(
 }
 
 /// Inputs to the two-pass F2 scan cost estimate (`sift_f2_amcostestimate`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct AmCostParams {
     pub seq_page_cost: f64,
@@ -125,7 +124,6 @@ pub struct AmCostParams {
 }
 
 /// Output of [`compute_am_cost`].
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct AmCostOut {
     pub startup: f64,
@@ -186,7 +184,6 @@ pub fn compute_am_cost(p: &AmCostParams) -> AmCostOut {
 }
 
 /// Intermediate point-directory geometry (`point_cost` in `src/col/f2/cost.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct PointCostPlan {
     pub read: f64,

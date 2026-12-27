@@ -30,7 +30,6 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const INITIAL_RUN_CAP: usize = 8;
 
 /// Host cache-context callbacks registered by PostgreSQL at `_PG_init`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CForeignHostOps {
     pub shared_cx: unsafe extern "C" fn() -> *mut HostMemCtx,

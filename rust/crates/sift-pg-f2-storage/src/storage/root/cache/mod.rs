@@ -66,7 +66,6 @@ pub struct CManifestRoute {
     pub version: u64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPlanPartStats {
     pub nparts: u64,

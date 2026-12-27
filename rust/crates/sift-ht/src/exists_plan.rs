@@ -27,7 +27,6 @@ pub const EX_JQ_SKIP: u8 = 1;
 pub const EX_JQ_KEEP: u8 = 2;
 
 /// Compact EquivalenceClass summary for `plain_sub`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExEcIr {
     pub has_const: bool,
@@ -37,7 +36,6 @@ pub struct ExEcIr {
 }
 
 /// Compact base relation summary for `sub_rels`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExRelIr {
     pub relid: u32,
@@ -45,7 +43,6 @@ pub struct ExRelIr {
 }
 
 /// Compact SpecialJoinInfo summary for `left_joins`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExSjIr {
     pub is_left: bool,
@@ -55,7 +52,6 @@ pub struct ExSjIr {
 }
 
 /// Compact variable reference inside a test_dim key probe.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExProbeVarIr {
     pub varno: u32,
@@ -65,7 +61,6 @@ pub struct ExProbeVarIr {
 }
 
 /// Compact key probe summary inside a test_dim dimension.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExTestKeyIr {
     pub has_probe: bool,
@@ -76,7 +71,6 @@ pub struct ExTestKeyIr {
 }
 
 /// Compact test_dim dimension summary for `extend_test_dim` post-validation.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExTestDimIr {
     pub dim_idx: i32,
@@ -88,7 +82,6 @@ pub struct ExTestDimIr {
 }
 
 /// Compact `DATERANGE` interval bounds for `disjoint_values_ranges`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExDateRangeIr {
     pub empty: bool,
@@ -101,7 +94,6 @@ pub struct ExDateRangeIr {
 }
 
 /// Compact main-dimension summary for `sift_agg_exists_main_unique`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExMainDimIr {
     pub mode: i32,

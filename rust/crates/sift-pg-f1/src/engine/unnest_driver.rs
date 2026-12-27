@@ -31,7 +31,6 @@ use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
 const SIFT_F1_ZONE_READ: c_int = -2;
 
-#[repr(C)]
 #[derive(Debug)]
 pub struct UnCubeBindInC {
     pub u: *mut c_void,

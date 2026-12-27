@@ -14,7 +14,6 @@ pub const MARK_BATCH: usize = 256;
 
 /// One mark of the log. `rows` is the row count of a deletion record head (`Dvec`), else 0.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-#[repr(C)]
 pub struct LogMark {
     pub key: u64,
     pub xid: u32,

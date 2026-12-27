@@ -96,7 +96,6 @@ struct CFrontierPartInfo {
 }
 
 /// Extracted view for `sift_f2_scan_stride_mask`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CStrideMaskView {
     sub_km: *const c_void,

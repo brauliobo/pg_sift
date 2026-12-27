@@ -298,7 +298,7 @@ c_unsafe fn sift_maint_unlock(index: *mut HostRel);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_maint_standby_info(lag_bytes: *mut u64, replay_floor: *mut u64) -> bool;
 #[cfg(feature = "host-pg")]
-c_safe fn sift_pacer_note_lock_yield(rel: u32);
+rs_safe fn sift_pacer_note_lock_yield(rel: u32);
 #[cfg(feature = "host-pg")]
 c_safe fn sift_vacuum_rewrite_cap() -> u64;
 #[cfg(feature = "host-pg")]

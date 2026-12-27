@@ -119,7 +119,6 @@ use sift_pg_base::abi::consts_shared::SIFT_CDCOL_GROUP_REPLACE;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_F2_HOST_INDEX;
 
-#[repr(C)]
 #[derive(Debug)]
 pub struct CPlacement {
     pub v: *mut CPlaced,

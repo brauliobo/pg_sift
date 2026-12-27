@@ -214,7 +214,6 @@ pub struct CTailIoSnap {
     pub temp_written: i64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTailOwnerCounters {
     pub list_pages: u64,
@@ -223,7 +222,6 @@ pub struct CTailOwnerCounters {
     pub owner_peak: u64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTailLockRes {
     pub lock_skipped: bool,

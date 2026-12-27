@@ -51,7 +51,6 @@ impl Default for CPatchCheckView {
 }
 
 /// Extracted inputs for `sift_agg_preagg_repatch_cells`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRepatchView {
     pub cd: *const CSiftPreaggCubeDesc,

@@ -110,7 +110,6 @@ pub struct CPreaggSoaInfoAgg {
 
 pub use crate::abi::sift_types::CTimeStride;
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct COrderScanOut {
     pub rows: i64,
@@ -123,7 +122,6 @@ pub struct COrderScanOut {
     pub _pad: c_int,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTestPreaggRunOut {
     pub fallback: bool,

@@ -150,7 +150,6 @@ pub struct CGpuDriveDiag {
 type StreamEmitFn = unsafe extern "C" fn(*mut c_void, u32, *const c_void, u32, u32, u64);
 
 /// Host callback vtable supplied by `src/agg/gpu/scan.c`.
-#[repr(C)]
 #[derive(Debug)]
 pub struct CGpuScanHostVtbl {
     pub open_plan:

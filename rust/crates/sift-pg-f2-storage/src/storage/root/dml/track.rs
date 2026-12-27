@@ -33,7 +33,6 @@ use crate::f2::storage::abi::consts::{
 const UNCHANGED_NOTES_PER_KB: usize = 4;
 const TRIGGER_MEMO_N: usize = 4;
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTrackWitness {
     pub id: u32,
@@ -91,7 +90,6 @@ thread_local! {
     static TRACK: RefCell<DmlTrackState> = RefCell::new(DmlTrackState::new());
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub(super) struct CTrackReadinessInfo {
     pub(super) serializable: bool,

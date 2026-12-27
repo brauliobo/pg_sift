@@ -70,7 +70,6 @@ pub fn dv_extents_hi(slab_lo: u32, high_water: u32, dv_extents: &[Extent]) -> u3
 }
 
 /// Outcome of `admit_holder` (`tail_collect.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct HolderAdmit {
     pub admitted: bool,

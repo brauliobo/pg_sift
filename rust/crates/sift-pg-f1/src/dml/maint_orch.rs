@@ -19,7 +19,6 @@ use crate::table::common::{
     TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF1MaintOp {
     pub p0: *mut c_void,

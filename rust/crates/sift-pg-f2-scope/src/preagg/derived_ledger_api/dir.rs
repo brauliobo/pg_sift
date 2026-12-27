@@ -165,7 +165,6 @@ pub(super) struct PendingPart {
 }
 
 /// Compact metadata extracted from `SiftColMetaPageData` by `sift_host_derived_meta_info`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CDerivedMetaInfo {
     pub derived_link_blk: u32,

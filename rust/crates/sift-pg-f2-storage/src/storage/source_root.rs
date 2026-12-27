@@ -57,7 +57,6 @@ pub fn sift_f2rs_plan_snap_memo_put(
     });
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2RsCardKeepMetaC {
     pub card_built: bool,
@@ -78,14 +77,12 @@ pub struct F2RsCardKeepMetaC {
     pub new_nparts: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2RsPartKeyC {
     pub part_gen: u64,
     pub header_blk: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2RsPartFpEntryC {
     pub part_gen: u64,
@@ -112,7 +109,6 @@ impl From<&F2RsPartFpEntryC> for PlanPartFpEntry {
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2RsPlanPartStatInC {
     pub nparts: u32,
@@ -120,7 +116,6 @@ pub struct F2RsPlanPartStatInC {
     pub has_tail: bool,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct F2RsPlanPartStatsOutC {
     pub nparts: u64,
@@ -128,7 +123,6 @@ pub struct F2RsPlanPartStatsOutC {
     pub tails: u64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2RsAutoCandSummaryC {
     pub hatt: i16,

@@ -118,7 +118,6 @@ impl Default for CVmPartSnap {
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVmIo {
     pub a: u64,

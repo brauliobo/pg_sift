@@ -18,7 +18,6 @@ use crate::dml::scan::{
 use crate::table::common::{rs_out, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF1ScanHostOp {
     pub p0: *mut c_void,

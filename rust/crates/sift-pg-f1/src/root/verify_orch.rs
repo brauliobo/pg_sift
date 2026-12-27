@@ -51,7 +51,6 @@ use crate::abi::consts::{SHARE_LOCK, SIFT_MAINT_LOCK_BLKNO};
 pub use sift_pg_col::host::types::SiftDirPartC;
 
 /// Callback table provided by thin PG tuplesort/shape/interval leaf helpers in `f1_pg_hooks_v.c`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct VfyHostCbs {
     pub put_key:

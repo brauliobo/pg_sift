@@ -52,7 +52,6 @@ struct FsmWindow {
     finished: bool,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CR3WindowSwap {
     pub prev: u32,

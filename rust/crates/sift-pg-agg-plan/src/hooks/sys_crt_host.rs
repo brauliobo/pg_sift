@@ -22,7 +22,7 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn sift_hybrid_set_batch_check(run: *mut core::ffi::c_void, check: Option<sift_pg_agg_abi::sys_crt_host_hybrid_driver::SiftHybridBatchCheck>);
     [unsafe extern "C" ] unsafe fn sift_hybrid_set_limit(run: *mut core::ffi::c_void, limit: i64);
     [unsafe extern "C" ] unsafe fn sift_default_btree_opclass(type_oid: u32) -> u32;
-    [unsafe extern "C" ] unsafe fn sift_explain_index(es: *mut sift_abi::PgExplainState, indexoid: u32);
+    [unsafe ] unsafe fn sift_explain_index(es: *mut sift_abi::PgExplainState, indexoid: u32);
     [unsafe extern "C" ] unsafe fn sift_explain_wanted(es: *mut sift_abi::PgExplainState) -> bool;
     [unsafe extern "C" ] unsafe fn sift_mem_alloc(t: *mut sift_pg_base::abi::engine::CMemTracker, cx: *mut core::ffi::c_void, bytes: usize) -> *mut core::ffi::c_void;
     [unsafe extern "C" ] unsafe fn runtime_ext_sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut core::ffi::c_void;

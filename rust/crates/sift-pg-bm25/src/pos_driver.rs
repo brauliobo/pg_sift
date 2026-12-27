@@ -27,7 +27,6 @@ pub struct RsPosCache(PosCache);
 pub struct RsPosReader(PosReaderState);
 
 /// Host callbacks for keyspool I/O (`src/bm25/bridge/pos.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftKeySpoolOps {
     pub spool_write:

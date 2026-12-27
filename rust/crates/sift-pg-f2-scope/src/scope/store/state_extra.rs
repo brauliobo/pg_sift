@@ -24,7 +24,6 @@ use super::state::opt_slice;
 /* ---- 1. sibling_preagg.c FFI ---- */
 
 /// Flat FFI input for matching one sibling preagg cube against a scope target.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiblingMatchInFfi {
     pub cd_flags: u8,

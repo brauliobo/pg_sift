@@ -37,7 +37,6 @@ pub struct CDictInfo {
     pub nbytes: usize,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDirSnapView {
     pub snap: *mut c_void,

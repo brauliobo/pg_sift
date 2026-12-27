@@ -21,7 +21,6 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const SIFT_VAC_ROW_BYTES: u64 = 64;
 const SIFT_VAC_EXPANSION: u64 = 8;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVacIo {
     pub i0: i32,

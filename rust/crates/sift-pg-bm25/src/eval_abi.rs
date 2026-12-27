@@ -356,7 +356,6 @@ pub struct CIterCurs {
     pub pos: *mut c_void,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSegCurs {
     pub posting: *mut c_void,
@@ -426,7 +425,6 @@ pub struct CTopTerm {
     pub info: *mut SiftTermInfo,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTopTerms {
     pub e: c_int,

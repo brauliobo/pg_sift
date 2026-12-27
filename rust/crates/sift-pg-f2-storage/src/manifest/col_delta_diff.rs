@@ -30,7 +30,6 @@ const SIFT_PRED_ENTERED: c_int = 1;
 const SIFT_PRED_EXITED: c_int = 2;
 use crate::f2::consts::SIFT_PRED_BOTH;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2AttDesc {
     pub attlen: i16,

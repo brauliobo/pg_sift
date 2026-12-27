@@ -163,7 +163,6 @@ pub unsafe fn scope_rec_view(s: &SiftScopeShapeC, rec: *const u8, nk: u32) -> Sc
 }
 
 /// Compact snapshot of a `ScopeSpec` aggregate entry.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ScopeAggDesc {
     pub kind: u32,
@@ -176,7 +175,6 @@ pub struct ScopeAggDesc {
 }
 
 /// Compact snapshot of a `ScopeDimFilter` + prepared `SiftScopeFilterExec`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ScopeDimFilterDesc {
     pub dim: i32,

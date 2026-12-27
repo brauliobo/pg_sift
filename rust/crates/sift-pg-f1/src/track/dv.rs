@@ -29,7 +29,6 @@ const DV_ROUTE_PROBE: u32 = 256;
 #[unsafe(no_mangle)]
 pub static sift_col_dead_segments: AtomicI64 = AtomicI64::new(0);
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DvCutInitC {
     pub flush_at: u32,

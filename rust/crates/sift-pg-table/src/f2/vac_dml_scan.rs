@@ -18,7 +18,6 @@ use sift_table_am::vac_runs_engine::{
 
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVacItemMeta {
     pub nbytes: u64,
@@ -30,7 +29,6 @@ pub struct CVacItemMeta {
     pub hi: [u8; SIFT_VAC_BOUND_BYTES],
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVacSpoolIo {
     pub a: u64,

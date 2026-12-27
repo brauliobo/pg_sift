@@ -38,7 +38,6 @@ use crate::consts::PG_ERROR;
 use crate::engine::pg_pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info};
 
 /// Host callbacks for PG type formatting (`key_text`, `w128_numeric`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct PaggSqlCbs {
     pub key_text: unsafe extern "C" fn(

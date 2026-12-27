@@ -34,7 +34,6 @@ const SIFT_COL_DICT_ON: c_int = 1;
 const SIFT_COL_DICT_OFF: c_int = 2;
 use crate::table::col::gorder_meta::{SIFT_CGORD_OL_AUTO, SIFT_CGORD_OL_WHOLE};
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct F1RelOptViewC {
     pub ncols: c_int,

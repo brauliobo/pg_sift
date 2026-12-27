@@ -27,7 +27,6 @@ const fn to_mm(c: CSiftMeasMask) -> MeasMask {
 }
 
 /// FFI descriptor for `detect_dual_excl_leaf` (`build.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CDualExclCand {
     pub leaf: i16,
@@ -65,7 +64,6 @@ pub(crate) unsafe fn sift_rs_f2b_distinct_i64_count(vals: *const i64, n: u32) ->
 }
 
 /// FFI descriptor for `sift_f2s_parts_rows` (`build.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPartRunSlot {
     pub part_gen: u64,
@@ -148,7 +146,6 @@ pub(crate) extern "C" fn sift_rs_f2b_apportion_pages(pages: u64, g: u32, ng: u32
 }
 
 /// FFI output for `sift_f2s_par_begin` solver (`build_par.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CParBudgetOut {
     pub found: bool,

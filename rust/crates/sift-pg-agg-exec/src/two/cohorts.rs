@@ -870,7 +870,6 @@ pub struct CohortPrepReq {
     pub fold_was_null: bool,
 }
 
-#[repr(C)]
 #[derive(Debug)]
 pub struct CohortFinReq {
     pub st: *mut sift_abi::PgCustomScanState,

@@ -95,7 +95,6 @@ const _: () = assert!(size_of::<CSiftLaneIter>() == 88);
 
 const _: () = assert!(size_of::<CItemPointerData>() == 6);
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPjdirPageSnapshot {
     pub nrecs: u16,

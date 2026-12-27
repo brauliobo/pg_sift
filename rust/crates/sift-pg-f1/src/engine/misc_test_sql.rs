@@ -23,7 +23,6 @@ use crate::guard::host_try;
 use sift_pg_base::host_result;
 
 /// Flat info for `sift_test_f1_ops` returned by PG store ops inspection.
-#[repr(C)]
 #[derive(Debug, Default)]
 pub struct TestF1OpsInfoC {
     pub has_ops: bool,

@@ -196,7 +196,6 @@ pub struct CWalSenderSample {
     pub flush_lsn: u64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStandbyResult {
     pub found: bool,
@@ -276,7 +275,6 @@ pub fn sift_rs_vacuum_parallel_defer(in_parallel_mode: bool, has_active_snapshot
 const CRASH_SUBDIR: &str = "pg_sift/maint_crash";
 
 /// Outcome for one reaped leftover crash marker.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCrashReapEvent {
     pub db: u32,

@@ -60,7 +60,6 @@ pub(super) struct ListLookupDeclPrefix {
     pub(super) relation: [*mut c_char; 2],
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct AttrMeta {
     pub(super) attnum: i16,

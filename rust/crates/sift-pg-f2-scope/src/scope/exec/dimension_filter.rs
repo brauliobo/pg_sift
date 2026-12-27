@@ -61,7 +61,6 @@ use crate::shared::SiftScopeGroupExtC;
 use crate::shared::SiftScopeGroupMC;
 use crate::shared::SiftScopeShapeC;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PkTableView {
     pub n_out: i32,
@@ -72,7 +71,6 @@ pub struct PkTableView {
     pub pk_nulls: *const bool,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DimGroupMeta {
     pub dim: i32,

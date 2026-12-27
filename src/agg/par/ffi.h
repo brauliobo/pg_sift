@@ -165,10 +165,6 @@ extern void sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummar
 /* The rows of the lookup tables the leader shared with the workers through the block */
 extern uint64 sift_agg_par_node_lookup_rows(const SiftAggParNode *pn);
 
-/* What the participants of the scan counted, added to the counters of EXPLAIN (ANALYZE) */
-struct SiftAggExplainStats;
-extern void sift_agg_par_node_explain(const SiftAggParNode *par, struct SiftAggExplainStats *ex);
-
 #define SIFT_PAR_WORD_AGGS	16
 
 /* A sum of gs: the validity (1 for a non-NULL argument) or the value (0 for a NULL one) of the argument of aggregate agg */

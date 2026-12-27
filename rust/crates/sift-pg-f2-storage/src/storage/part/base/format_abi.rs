@@ -142,7 +142,6 @@ pub struct CWideAdaptiveMark {
 }
 
 /// Probed dynamic JSONB target metadata returned from C.
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CDynProbe {
     pub ok: bool,

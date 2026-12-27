@@ -18,7 +18,6 @@ use crate::guard::opt_slice;
 use super::{SiftTermInfo, cb_call_bytes, cb_call_interrupts, cb_missing, cb_status_ok};
 
 /// Host callbacks for `DictWriterState` (`src/bm25/bridge/dict.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDictWriteOps {
     pub write_dict:

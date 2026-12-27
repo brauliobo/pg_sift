@@ -15,7 +15,6 @@ use crate::sys::runtime::maint_sched::{
 
 const MAINT_HEAT_SLOTS: usize = 1024;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CWorkerTicket {
     pub worker: i32,
@@ -24,7 +23,6 @@ pub struct CWorkerTicket {
     pub session_launched: u8,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CReapOwners {
     pub gen_seen: u32,
@@ -33,7 +31,6 @@ pub struct CReapOwners {
     pub worker_gen: [i32; MAX_WORKERS],
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CReapClaimOut {
     pub slot_idx: i32,

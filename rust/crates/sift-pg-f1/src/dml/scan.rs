@@ -31,7 +31,6 @@ const _: () = assert!(size_of::<CSiftTblBlockRow>() == 24);
 
 pub use sift_pg_table::types::CF1IndexDelItem;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF1ScanIo {
     pub a: u64,

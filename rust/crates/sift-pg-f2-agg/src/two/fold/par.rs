@@ -62,7 +62,6 @@ pub struct TwoDistSet {
     pub count: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TwoDistInput {
     pub cap: u32,

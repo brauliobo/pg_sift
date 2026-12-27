@@ -200,7 +200,6 @@ pub unsafe fn sift_rs_cdp_scan_page_postings(
 }
 
 /// Phase-visit counts collected during `sift_rs_cdp_visit_page`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CVisitPageStats {
     pub records: u64,

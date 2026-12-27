@@ -68,7 +68,6 @@ pub struct SiftF1GWalkShapeC {
     pub relid: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct SiftF1GWinnersC {
     pub nkeys: c_int,

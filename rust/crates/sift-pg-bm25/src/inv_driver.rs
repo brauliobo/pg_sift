@@ -19,7 +19,6 @@ use crate::{cb_call_term, cb_call_unit, cb_missing, cb_status_ok};
 pub struct RsInvBuf(InvDriver);
 
 /// Host callbacks supplied by `src/bm25/bridge/inv.c`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftInvHostOps {
     pub check_reserve: Option<

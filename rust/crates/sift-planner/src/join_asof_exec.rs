@@ -304,7 +304,6 @@ enum DriverPhase {
 }
 
 /// Sans-IO execution driver for `AggAsof` (`src/agg/join/asof_run.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct AsofExecDriver {
     lookahead: bool,

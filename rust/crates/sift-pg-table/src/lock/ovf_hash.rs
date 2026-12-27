@@ -67,7 +67,6 @@ const _: () = assert!(size_of::<COvfChunkDirPage>() == size_of::<CSiftRowLockChu
 const _: () = assert!(size_of::<COvfRoot>() == size_of::<CSiftRowLockChunk>());
 const _: () = assert!(offset_of!(COvfRoot, magic) == offset_of!(CSiftRowLockChunk, n));
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftRowLockCount {
     pub in_table: u64,
@@ -75,7 +74,6 @@ pub struct CSiftRowLockCount {
     pub chunks: u64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStripeView {
     pub entries: *mut RowLockEntry,

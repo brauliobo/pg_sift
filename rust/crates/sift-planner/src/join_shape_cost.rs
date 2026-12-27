@@ -7,7 +7,6 @@ use crate::join_shape_plan::{
 };
 
 /// Compact per-dimension key descriptor for hop-chasing `fact_probe_att`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ProbeAttDim {
     pub mode: u32,
@@ -196,7 +195,6 @@ pub fn dim_lookup_cost(
 }
 
 /// Chain-eligibility flags matching `chainable_dim` / `scoping_dim` / `chain_one` in `shape.c`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ChainDimInfo {
     pub mode: u32,

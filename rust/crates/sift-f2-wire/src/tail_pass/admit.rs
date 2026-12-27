@@ -52,7 +52,6 @@ pub struct Window {
     pub streamed: bool,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct Admission {
     pub admitted: bool,

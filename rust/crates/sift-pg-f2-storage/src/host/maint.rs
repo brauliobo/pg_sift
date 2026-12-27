@@ -5,16 +5,16 @@ fn host() -> &'static MaintHost {
 sift_pg_base::host_table! {
 MaintHost;
 rs_unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char;
-c_safe fn sift_f2_pace_active() -> bool;
+rs_safe fn sift_f2_pace_active() -> bool;
 c_safe fn sift_f2_pace_pages(npages: u64);
 c_safe fn sift_f2_pace_pay();
-c_safe fn sift_f2_pace_reset();
+rs_safe fn sift_f2_pace_reset();
 c_safe fn sift_f2_step_budget() -> u64;
 c_safe fn sift_maint_standby_blocks_tail() -> bool;
 c_unsafe fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64;
 rs_safe fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -> usize;
 rs_safe fn sift_pacer_defer(tier: u32, rel: u32) -> bool;
-c_safe fn sift_pacer_note_lock_yield(rel: u32);
+rs_safe fn sift_pacer_note_lock_yield(rel: u32);
 c_safe fn sift_pacer_should_yield(tier: u32, db: u32, now: i64) -> bool;
 c_safe fn sift_maint_active_workers() -> c_int;
 c_safe fn sift_maint_diag() -> CMaintDiag;

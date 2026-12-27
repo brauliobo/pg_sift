@@ -20,7 +20,6 @@ pub const LOCK_SHARE_ROW_EXCL: c_int = 6;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::LOCK_ACCESS_EXCL;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CAlterIdxScan {
     pub has_opts: bool,
@@ -39,7 +38,6 @@ pub struct CAlterIdxScan {
     pub rem_list: *mut c_void,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CEvTrigInfo {
     pub valid: bool,

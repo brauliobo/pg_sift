@@ -150,7 +150,6 @@ pub struct CDerivedDirtyPlan {
 const _: () = assert!(size_of::<CDerivedDirtyPlan>() == 152);
 
 /// Compact metadata extracted from `SiftPreaggIndexSpec` for dirty planning.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPlanSpecMeta {
     pub granularity: c_int,

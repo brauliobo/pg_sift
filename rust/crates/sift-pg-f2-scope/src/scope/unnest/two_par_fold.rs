@@ -47,7 +47,6 @@ pub(crate) enum ContKind {
     Last,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStreamParPlanInfo {
     pub narms: i32,

@@ -50,7 +50,6 @@ pub const HYB_ARRAY_GUESS: f64 = 10.0;
 pub const HYB_FMT_2_1: i32 = 1;
 
 /// Candidate `sift_col` index summary for `col_index`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct HybIndexCand {
     pub pushed: i32,
@@ -61,7 +60,6 @@ pub struct HybIndexCand {
 }
 
 /// Scalar inputs collected from PG for building a `SiftHybridEst` and `estimate_consts`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct HybEstInput {
     pub is_table: bool,
@@ -103,7 +101,6 @@ pub struct HybEstInput {
 }
 
 /// Computed estimate fields & executor constants (`SIFT_NHYBE = 8`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct HybEstCalc {
     pub host: i32,
@@ -134,7 +131,6 @@ pub struct HybEstCalc {
 }
 
 /// Inputs to scan path decision.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct HybScanChoiceIn {
     pub is_table: bool,
@@ -173,7 +169,6 @@ pub struct HybScanChoiceOut {
 }
 
 /// Inputs to aggregate path decision.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct HybAggChoiceIn {
     pub is_table: bool,

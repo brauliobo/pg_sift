@@ -71,7 +71,6 @@ pub const JQ_PRES_ACT_OR_DOC_IS_NULL: u8 = 6;
 pub const JQ_PRES_ACT_AND_NOT_DOC_IS_NOT_NULL: u8 = 7;
 
 /// Compact column IR for `jsonb_type_clash`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct JsonbColIr {
     pub jleaf: i32,
@@ -82,7 +81,6 @@ pub struct JsonbColIr {
 }
 
 /// Output of leaf validation.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct JsonbLeafCheckOut {
     pub ok: bool,

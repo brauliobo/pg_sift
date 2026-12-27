@@ -57,7 +57,6 @@ pub struct CSiftPreaggSoaGran {
 }
 
 /// Extracted view for `sift_agg_preagg_fold_soa`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSoaFoldView {
     pub cd: *const CSiftPreaggCubeDesc,

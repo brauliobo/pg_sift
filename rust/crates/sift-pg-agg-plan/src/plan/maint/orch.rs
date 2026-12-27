@@ -210,7 +210,6 @@ unsafe fn promote_sealed_inner(
 }
 
 /// Directory snapshot summary fetched from the host.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DirSnapInfo {
     pub nsegs: c_int,

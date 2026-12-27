@@ -19,7 +19,6 @@ pub use sift_abi::ffi::CItemPointerData;
 
 const _: () = assert!(size_of::<CSiftTblDel>() == 40);
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CF1WbufSpan {
     pub vbase: u64,
@@ -27,7 +26,6 @@ pub struct CF1WbufSpan {
     pub pad: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CF1VacSummary {
     pub newest_kept: u32,

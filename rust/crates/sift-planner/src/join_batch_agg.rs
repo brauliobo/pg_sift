@@ -19,7 +19,6 @@ pub const BAGG_EVAL_DONE_VEC: i32 = 1;
 pub const BAGG_EVAL_NEED_ROWS: i32 = 2;
 
 /// Input to [`bagg_classify_agg`].
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct BaggClassifyIn {
     pub agglevelsup: u32,
@@ -43,7 +42,6 @@ pub struct BaggClassifyIn {
 }
 
 /// Output of [`bagg_classify_agg`].
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct BaggClassifyOut {
     pub ok: bool,
@@ -204,7 +202,6 @@ pub const fn bagg_vec_cell_size(vt: u32) -> usize {
 }
 
 /// Compiled vector/buffer plan for one key or aggregate column (`init_col_eval` + `bagg_begin`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct BaggColPlan {
     pub vtype: u32,

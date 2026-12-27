@@ -29,7 +29,6 @@ pub struct ProbeDeadHitC {
 }
 
 /// Contiguous run of dead hits belonging to one `part_slot`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ProbeSlotRunC {
     pub part_slot: u16,
@@ -125,7 +124,6 @@ pub const fn probe_unsort_key_i64(key: i64) -> u64 {
 
 /// Coalesces consecutive non-skipped granules into scan runs of at most
 /// `batch_granules` (`offer_part` in `write.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct GranuleScanRunC {
     pub g0: u32,

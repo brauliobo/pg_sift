@@ -13,7 +13,6 @@ use crate::plan::scope::periods::window::{expr_grain, window_extract_bound};
 use crate::plan::scope::pg_leaf::{list_nth, p2u, u2p};
 
 /// Window bound metadata extracted from a PG `Const` expression.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftRsWindowBound {
     pub val: i64,

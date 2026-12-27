@@ -21,7 +21,6 @@ pub const fn carried_by_partial_step(src_gen: u64, flags: u32, keep_root: bool) 
 }
 
 /// Totals of the mergeable records of the refreshed ledger.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftGlobalTally {
     pub total_nrows: u64,

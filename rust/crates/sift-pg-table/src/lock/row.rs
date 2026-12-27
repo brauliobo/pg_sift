@@ -28,7 +28,6 @@ const LOCK_WAIT_ERROR: c_int = 2;
 use crate::common::TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS;
 pub const TUPLE_LOCK_FLAG_FIND_LAST_VERSION: u8 = 1 << 1;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftRowLockResult {
     pub result: c_int,

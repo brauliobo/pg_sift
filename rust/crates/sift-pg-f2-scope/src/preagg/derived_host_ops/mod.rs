@@ -78,7 +78,6 @@ use crate::f2::preagg::common::{SIFT_AM_PREAGG, SIFT_DERIVED_BASE_DICT_REF, SIFT
 const SKIP_HELD_SNAPSHOT: c_int = 12;
 const SKIP_OLTP_PRESSURE: c_int = sift_pg_base::abi::consts::SIFT_SKIP_PACER_OLTP as c_int;
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 struct CDerivedTailPart {
     stream: *const SiftExtentC,

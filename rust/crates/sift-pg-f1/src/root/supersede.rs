@@ -93,7 +93,6 @@ unsafe impl Sync for SyncSup {}
 
 static SUP_G: SyncSup = SyncSup(UnsafeCell::new(SupersedeGlobals::new()));
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SupPrepC {
     pub skip: bool,

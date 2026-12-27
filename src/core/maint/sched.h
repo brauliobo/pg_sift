@@ -775,7 +775,6 @@ extern void sift_maint_rel_purge_vacuum(SiftMaintShmem *m, Oid db, Oid rel, uint
 /* Pauses background claims for (db, rel) while a foreground VACUUM runs; procno is woken when an active claim completes */
 extern bool sift_maint_rel_hold(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel, int procno);
 extern void sift_maint_rel_release(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel);
-extern bool sift_maint_rel_held(const SiftMaintShmem *m, Oid db, Oid rel);
 extern bool sift_maint_rel_claimed(SiftMaintShmem *m, Oid db, Oid rel);
 extern void sift_maint_db_mark_rescan(SiftMaintShmem *m, Oid db);
 extern SiftMaintKick sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host);

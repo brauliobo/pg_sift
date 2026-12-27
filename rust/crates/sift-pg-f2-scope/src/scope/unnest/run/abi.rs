@@ -498,7 +498,6 @@ const _: () = {
     assert!(size_of::<CSiftUnArith>() == 32);
 };
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CUHeapIter {
     pub st: *const CUnStream,

@@ -663,31 +663,6 @@ pub unsafe extern "C" fn sift_cc_filter(c: *const c_void, lo: i64, hi: i64, bits
 }
 
 /// # Safety
-/// Caller upholds `sift_cc_filter_member` contracts.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cc_filter_member(
-    c: *const c_void,
-    member: *const u64,
-    nmember: u32,
-    bits: *mut u64,
-) {
-    // SAFETY: forwarded through `cc_call_rs`.
-    unsafe {
-        cc_call_rs(c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
-                sift_pg_f2_storage::storage::codec::core::sift_rs_cc_filter_member_live(
-                    rs,
-                    member,
-                    nmember,
-                    ptr::null(),
-                    bits,
-                )
-            })
-        })
-    };
-}
-
-/// # Safety
 /// Caller upholds `sift_cc_sum` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_sum(c: *const c_void, bits: *const u64, sum: *mut i64) -> u64 {

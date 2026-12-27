@@ -24,7 +24,6 @@ pub struct CNameChange {
     pub to: *const c_char,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CConnItem {
     pub fk: *const c_char,
@@ -33,7 +32,6 @@ pub struct CConnItem {
     pub parent_key: *const c_char,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeRel {
     pub schema: *const c_char,
@@ -43,7 +41,6 @@ pub struct CScopeRel {
     pub index_name: *const c_char,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeItem {
     pub key_name: *const c_char,

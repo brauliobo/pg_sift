@@ -33,7 +33,6 @@ use crate::row::state::{
 };
 use sift_pg_base::c_host::{sift_host_free, sift_host_limit_get};
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRowOp {
     pub p0: *mut c_void,

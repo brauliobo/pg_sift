@@ -19,7 +19,6 @@ use super::SiftCur;
 pub struct RsPostStream(PostStreamState);
 
 /// Host callbacks supplied by `src/bm25/bridge/posting.c`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPostStreamOps {
     pub read_bytes: Option<

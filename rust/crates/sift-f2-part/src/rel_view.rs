@@ -156,7 +156,6 @@ pub const fn is_time_leaf(
 }
 
 /// Descriptor passed to [`select_time_leaves`].
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TimeLeafMetaC {
     pub parent: i16,

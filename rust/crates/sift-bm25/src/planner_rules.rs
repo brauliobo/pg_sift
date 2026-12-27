@@ -302,7 +302,6 @@ pub const fn cscan_heap_superblocks(nblocks: u32) -> u32 {
 }
 
 /// Accumulates scan totals from plan, visibility, and filter counters (`cscan.c:add_stats` & `exec.c:sift_explain`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScanTotals {
     pub searches: i64,

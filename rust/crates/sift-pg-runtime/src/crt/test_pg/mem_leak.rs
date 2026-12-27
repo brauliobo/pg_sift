@@ -276,8 +276,7 @@ pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_memtrack_note(t_ptr: *mut c_void, used: usize) {
+pub unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     let mut eb = SiftErrBuf::zeroed();
     note_tree_rs(t.name, t.root_cx, used, t.budget, false, &mut eb);

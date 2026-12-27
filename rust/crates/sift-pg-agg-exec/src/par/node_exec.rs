@@ -488,8 +488,7 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_node_explain(
+pub unsafe fn sift_agg_par_node_explain(
     par: *const CSiftAggParNode,
     ex: *mut CSiftAggExplainStats,
 ) {

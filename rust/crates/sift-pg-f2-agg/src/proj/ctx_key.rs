@@ -99,7 +99,6 @@ const _: () = {
     assert!(size_of::<CSiftAggProjCtx>() == 152);
 };
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CKeyScanMeta {
     pub(crate) att: u32,

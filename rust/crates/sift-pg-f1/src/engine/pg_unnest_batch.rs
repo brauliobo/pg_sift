@@ -228,7 +228,6 @@ pub(super) unsafe fn prepare_batch(
     u.bs.n_raw = b.n;
     *bi = UnBatchInfoC {
         n: c_int::from(b.n),
-        words: (u32::from(b.n) + 63) / 64,
         ntests: u.ntests,
         nst: u.nst,
         nbq: u.nbq,

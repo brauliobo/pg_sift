@@ -40,7 +40,6 @@ pub use crate::abi::ws::SiftSrcRollupNeedC;
 pub use crate::abi::ws::SiftSrcPresenceC;
 
 /// Flat descriptor populated by PG AST extraction in `f1_pg_eng_preagg_a.c` for `CubeState`.
-#[repr(C)]
 #[derive(Debug)]
 pub struct CubeBindInC {
     pub group: *mut c_void,

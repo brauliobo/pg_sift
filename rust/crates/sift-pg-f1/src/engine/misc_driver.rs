@@ -109,7 +109,6 @@ pub struct SiftScopeMembersC {
 }
 
 /// Flat descriptor extracted from PG for `HybScan`.
-#[repr(C)]
 #[derive(Debug)]
 pub struct HybScanSetupC {
     pub src: *mut c_void,
@@ -125,7 +124,6 @@ pub struct HybScanSetupC {
 }
 
 /// Flat descriptor extracted from PG for `HybFold`.
-#[repr(C)]
 #[derive(Debug)]
 pub struct HybFoldSetupC {
     pub fold: *mut c_void,

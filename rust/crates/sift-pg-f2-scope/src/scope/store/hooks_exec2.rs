@@ -33,7 +33,6 @@ impl From<&CScopePartitionV3> for V3PartDirItem {
 pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
 
 /// Compact manifest summary passed into `sift_rs_f2b_v3_scan_plan`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct V3ManifestItemC {
     pub part_id: u64,

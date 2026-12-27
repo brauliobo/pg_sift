@@ -80,7 +80,6 @@ pub const fn attr_op_from_btree_strat(strat: i32) -> i32 {
 }
 
 /// Heap position span `[lo, hi]` as fractions of the heap (`pushdown.c:HeapSpan`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct PushdownSpan {
     pub lo: f64,

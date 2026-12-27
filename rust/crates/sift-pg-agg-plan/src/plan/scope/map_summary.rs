@@ -22,7 +22,6 @@ use crate::plan::scope::pg_leaf::{expr_eq, lappend, list_len, list_nth, p2u, sco
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 
 /// Candidate measure descriptor for `prepare_map_slots`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftRsMapMeasCand {
     pub cut0: f64,

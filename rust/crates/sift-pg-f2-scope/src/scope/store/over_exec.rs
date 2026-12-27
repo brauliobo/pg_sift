@@ -232,7 +232,6 @@ pub(crate) unsafe fn sift_rs_f2b_cached_slab_count(
 }
 
 /// Flat dirty-part DV stamp tuple for live-cube signature hashing.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DvSigStampFfi {
     pub part_gen: u64,

@@ -19,7 +19,6 @@ use sift_pg_core::kll_wire::sift_kll_quantiles;
 use sift_pg_core::{kll::SiftKll, kll::sift_kll_free, kll::sift_kll_init};
 
 /// Extracted target metadata for `sift.approx_percentile` / `sift.approx_quantiles`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CR3KllTarget {
     pub heap: u32,

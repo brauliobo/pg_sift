@@ -295,8 +295,7 @@ pub unsafe extern "C" fn sift_explain_wanted(es: *mut PgExplainState) -> bool {
     unsafe { pg::sift_crt_pg_explain_state(es) != 0 }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_explain_index(es: *mut PgExplainState, indexoid: u32) {
+pub unsafe fn sift_explain_index(es: *mut PgExplainState, indexoid: u32) {
     // SAFETY: reads index stats and formats `Sift Index State` line.
     unsafe {
         if !sift_explain_wanted(es) {

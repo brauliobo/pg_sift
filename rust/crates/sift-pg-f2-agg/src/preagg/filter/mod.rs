@@ -77,7 +77,6 @@ pub struct SiftPreaggFcols {
 }
 
 /// Extracted `SiftAggCol` for FILTER column checks.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFcolInfo {
     pub src: u32,
@@ -93,7 +92,6 @@ pub struct CFcolInfo {
 }
 
 /// Extracted `SiftPred` fields for zone checks.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFilterPredInfo {
     pub op: u32,
@@ -109,7 +107,6 @@ pub struct CFilterPredInfo {
 }
 
 /// Extracted `SiftAggCall` + `PartBind` fields for `bind_cond_agg` / `bind_agg_filter`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFilterAggBindInfo {
     pub agg_kind: u32,

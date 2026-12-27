@@ -14,7 +14,6 @@ use crate::{SiftAnalyzerConfig, SiftTermFreq};
 pub(crate) use crate::index_access::host_ranges::*;
 pub(crate) use crate::index_access::host_scan::*;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aRunMeta {
     pub ndocs: u64,

@@ -506,7 +506,6 @@ pub struct CSiftDerivedPredicate {
     pub attrs: *mut sift_abi::PgBitmapset,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPgEnvState {
     pub inval: u64,
@@ -576,7 +575,6 @@ pub struct CPgPlanRelInfo {
     pub indexlist: *mut c_void,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftPreaggCostInput {
     pub cube_bytes: f64,

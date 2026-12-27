@@ -24,7 +24,6 @@ thread_local! {
     static COST_PART_CACHE: RefCell<CostPartCache> = const { RefCell::new(CostPartCache::new()) };
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub(super) struct CAmCostPgInput {
     pub(super) locator: CRelFileLocator,

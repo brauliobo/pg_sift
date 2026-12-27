@@ -34,7 +34,6 @@ use crate::host::sift_horizon_vacuum_read_end;
 use crate::f2::consts::SIFT_PACKED_MIN_BATCH;
 use crate::f2::storage::abi::consts::SIFT_COMPAT_PACK_OWNERS;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct PackCand {
     pub(super) part_id: u64,
@@ -58,7 +57,6 @@ use super::prims::{
     sift_f2s3_pack_step_budget, sift_f2s3_pack_step_spent, sift_f2s3_pack_visit,
 };
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct PackGroupC {
     pub(super) part_id: u64,

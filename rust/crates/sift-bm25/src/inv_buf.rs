@@ -71,7 +71,6 @@ pub struct InvTermInput<'a> {
 }
 
 /// Exact capacity requirements for adding one document without allocating inside Rust.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct InvGrowPlan {
     pub need_maxdocs: u32,
@@ -91,7 +90,6 @@ pub const INV_ERR_POOL_EXHAUSTED: i32 = 3;
 pub const INV_ERR_INVARIANT_POS: i32 = 4;
 
 /// Mutable cursor iterating postings of one `InvTerm` in the slice pool.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct InvTermCursor {
     pub cur: u64,
@@ -426,7 +424,6 @@ pub fn admit_doc(
 }
 
 /// State snapshot used by `plan_add_doc`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct InvPlanState {
     pub key: u64,

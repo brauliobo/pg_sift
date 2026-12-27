@@ -42,7 +42,6 @@ pub struct SiftColShredAdapter {
     pub attr: *mut ShredAttr,
 }
 
-#[repr(C)]
 #[derive(Default, Debug)]
 pub struct SlotData {
     pub state: u8,
@@ -53,7 +52,6 @@ pub struct SlotData {
     pub str_len: u32,
 }
 
-#[repr(C)]
 #[derive(Default, Debug)]
 pub struct SpecColInfo {
     pub name: *const c_char,
@@ -61,7 +59,6 @@ pub struct SpecColInfo {
     pub group: c_int,
 }
 
-#[repr(C)]
 #[derive(Default, Debug)]
 pub struct SpecGroupInfo {
     pub name: *const c_char,

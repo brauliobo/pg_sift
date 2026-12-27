@@ -53,7 +53,6 @@ pub struct CSiftPreaggReadSpec {
 }
 
 /// Extracted view of the `TwoPreaggCtx` fields needed by `two_preagg_star_read_spec`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoStarReadView {
     pub pred: *const SiftColPred,
