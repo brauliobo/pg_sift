@@ -27,7 +27,6 @@
 #include "utils/resowner.h"
 #include "utils/snapmgr.h"
 #include "utils/wait_event.h"
-
 #include "col/ffi.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/col_delta/idx.h"
@@ -55,35 +54,28 @@
 #include "core/sift.h"
 #include "host_pg/ffi_pg.h"
 #include "table/ffi.h"
-
 static inline uint16
 sift_scope_list_meas_slots(const SiftScopeListMeasures *lists)
 {
 	uint16		total = 0;
-
 	if (lists == NULL)
 		return 0;
 	for (int i = 0; i < lists->n; i++)
 		total += (uint16) (2 + lists->entry[i].nenums);
 	return total;
 }
-
 static inline uint32
 sift_derived_payload_slot(const SiftDerivedRecord *record, uint32 g)
 {
 	return sift_derived_slice_offset(record) + (g - record->granule);
 }
-
-
 static inline bool
 sift_f2_path_tag_exact(uint8 tag)
 {
 	return tag == 0 || tag == SIFT_COLTAG_JNULL || tag == SIFT_COLTAG_ROOTKEY;
 }
-
 #define SIFT_BRIDGE_DSM_NAME	"sift_scope_bridge_7"
 #define SIFT_BRIDGE_NSTRIPES	8
-
 typedef struct ScopeReloptions
 {
 	SiftDerivedOptions common;
@@ -103,6 +95,11 @@ static bool w6a_exit_registered = false;
 static bool w6a_xact_registered = false;
 static bool w6b_par_exit_reg = false;
 
+extern bool sift_rs_f2b_am_covers(Relation index, const SiftDerivedBase *base);
+extern bool sift_rs_f2b_am_validate(Relation index, const SiftDerivedBase *base, bool creating);
+extern void sift_rs_f2b_am_prepare(Relation heap, Relation index, const IndexInfo *info);
+extern void sift_rs_f2b_am_prepare_concurrent(Relation heap, Relation index);
+extern bool sift_rs_f2b_am_refresh_needed(Relation base, Relation index, const SiftDerivedLedger *previous, bool for_refresh);
 extern SiftMaintStep sift_rs_f2b_am_build(Relation heap, Relation index, const SiftDerivedBase *base,
 										  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
 										  SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
